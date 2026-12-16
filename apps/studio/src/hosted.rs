@@ -63,6 +63,9 @@ pub fn Hosted(props: HostedProps) -> Element {
     // Every dropdown in the window, the platform's own menu (a Mac's).
     #[cfg(feature = "window")]
     crate::menus::use_native_menus(props.window.clone());
+    // Every track's input menu in the window (the track panel's, the
+    // mixer's): what it offers and where its choices run.
+    crate::screen::use_input_sources(&screen);
     // Keys pressed on the window's bars (its tabs, its controls), outside
     // the screen's body: the arrangement's, as if pressed in it (space
     // plays). The body takes its own keys and stops them there.

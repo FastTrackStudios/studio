@@ -11,13 +11,13 @@
 use super::studio_parts;
 use std::sync::Arc;
 
+use crate::{Config, Engine, Output};
 use midi_device::MidiDevice as _;
 use midi_item::MidiItem;
 use midi_ports::{Clock, MidiPorts};
 use mixer::{Input, MixerAction, Monitoring};
 use project::{Project, ProjectAction};
 use recording::RecorderAction;
-use crate::{Config, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
@@ -41,15 +41,31 @@ fn synth(id: u64) -> signal::Block {
 /// (every one when none), armed and monitored on auto.
 fn keyboard_track(id: u64, channel: Option<u8>) -> Vec<ProjectAction> {
     let track = TrackId(id);
-    let block = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block: synth(id * 10), at: None };
+    let block = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block: synth(id * 10),
+        at: None,
+    };
     vec![
-        TrackAction::AddTrack { track: Track::new(track, "Keys") }.into(),
-        ProjectAction::Effects(effect_chains::EffectsAction { owner: effect_chains::Owner::Track(track), action: block }),
+        TrackAction::AddTrack {
+            track: Track::new(track, "Keys"),
+        }
+        .into(),
+        ProjectAction::Effects(effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Track(track),
+            action: block,
+        }),
         ProjectAction::Mixer(MixerAction::SetInput {
             id: track,
-            input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel }),
+            input: Some(Input::Midi {
+                device: Some(mixer::VIRTUAL_KEYBOARD),
+                channel,
+            }),
         }),
-        ProjectAction::Mixer(MixerAction::SetMonitoring { id: track, monitoring: Monitoring::Auto }),
+        ProjectAction::Mixer(MixerAction::SetMonitoring {
+            id: track,
+            monitoring: Monitoring::Auto,
+        }),
         ProjectAction::Mixer(MixerAction::SetRecordArm { id: track, armed: true }),
     ]
 }
@@ -82,7 +98,10 @@ fn notes_played_into_the_virtual_keyboard_are_heard_and_recorded_on_an_armed_tra
     let clock = Clock::manual(0);
     let ports = Arc::new(MidiPorts::new("studio keyboard tests", clock.clone()).expect("the MIDI driver answers"));
     assert!(
-        ports.state().port(&midi_device::PortId(midi_device::VIRTUAL_KEYBOARD.into())).is_some(),
+        ports
+            .state()
+            .port(&midi_device::PortId(midi_device::VIRTUAL_KEYBOARD.into()))
+            .is_some(),
         "the keyboard is listed with the ports"
     );
     engine.open_midi(ports.clone());
@@ -117,7 +136,13 @@ fn notes_played_into_the_virtual_keyboard_are_heard_and_recorded_on_an_armed_tra
             .items
             .on(TrackId(track))
             .filter_map(MidiItem::of)
-            .flat_map(|content| content.notes.values().map(|note| (note.pitch, note.start, note.length)).collect::<Vec<_>>())
+            .flat_map(|content| {
+                content
+                    .notes
+                    .values()
+                    .map(|note| (note.pitch, note.start, note.length))
+                    .collect::<Vec<_>>()
+            })
             .collect()
     };
     // At 120 bpm a frame is 0.04 ticks: 632 is tick 25.28, 2,680 is 107.2.
@@ -133,10 +158,36 @@ fn a_note_with_the_ports_shut_or_out_of_range_is_refused() {
         ..Config::default()
     })
     .unwrap();
-    let note = |channel: u8| actions::Action::MidiDevice(midi_device::MidiDeviceAction::VirtualNote { note: 60, velocity: 100, channel, on: true });
-    let refused = engine.run(actions::Request { by: session::Author::LOCAL, action: note(1) });
-    assert!(matches!(refused, Err(actions::Refusal::MidiDevice(midi_device::MidiDeviceError::Driver(_)))), "no ports, nothing to play into: {refused:?}");
-    engine.open_midi(Arc::new(MidiPorts::new("studio keyboard tests", Clock::manual(0)).expect("the MIDI driver answers")));
-    let refused = engine.run(actions::Request { by: session::Author::LOCAL, action: note(17) });
-    assert!(matches!(refused, Err(actions::Refusal::MidiDevice(midi_device::MidiDeviceError::BadChannel { channel: 17 }))), "{refused:?}");
+    let note = |channel: u8| {
+        actions::Action::MidiDevice(midi_device::MidiDeviceAction::VirtualNote {
+            note: 60,
+            velocity: 100,
+            channel,
+            on: true,
+        })
+    };
+    let refused = engine.run(actions::Request {
+        by: session::Author::LOCAL,
+        action: note(1),
+    });
+    assert!(
+        matches!(refused, Err(actions::Refusal::MidiDevice(midi_device::MidiDeviceError::Driver(_)))),
+        "no ports, nothing to play into: {refused:?}"
+    );
+    engine.open_midi(Arc::new(
+        MidiPorts::new("studio keyboard tests", Clock::manual(0)).expect("the MIDI driver answers"),
+    ));
+    let refused = engine.run(actions::Request {
+        by: session::Author::LOCAL,
+        action: note(17),
+    });
+    assert!(
+        matches!(
+            refused,
+            Err(actions::Refusal::MidiDevice(midi_device::MidiDeviceError::BadChannel {
+                channel: 17
+            }))
+        ),
+        "{refused:?}"
+    );
 }

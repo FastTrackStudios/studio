@@ -115,6 +115,10 @@ pub trait Recording {
     fn input_names(&self) -> Vec<String>;
     /// The devices a track can record from, each with whether it's open.
     fn input_devices(&self) -> Vec<(String, bool)>;
+    /// The computer's MIDI inputs by name, listed again, in device order
+    /// (a track's `mixer::Input::Midi` device): the hardware, the virtual
+    /// keyboard aside.
+    fn midi_inputs(&self) -> Vec<String>;
 }
 
 impl Recording for studio_engine::Engine {
@@ -141,6 +145,10 @@ impl Recording for studio_engine::Engine {
 
     fn input_devices(&self) -> Vec<(String, bool)> {
         studio_engine::Engine::input_devices(self)
+    }
+
+    fn midi_inputs(&self) -> Vec<String> {
+        self.midi_state().devices(midi_device::Direction::Input).map(|port| port.name.clone()).collect()
     }
 }
 
@@ -455,6 +463,12 @@ impl Studio {
     /// none without the engine's recorder here.
     pub fn input_devices(&self) -> Vec<(String, bool)> {
         self.recorder.as_ref().map(|recorder| recorder.input_devices()).unwrap_or_default()
+    }
+
+    /// The computer's MIDI inputs in device order: none without the
+    /// engine's recorder here.
+    pub fn midi_inputs(&self) -> Vec<String> {
+        self.recorder.as_ref().map(|recorder| recorder.midi_inputs()).unwrap_or_default()
     }
 
     /// Whether the engine's recorder is recording.

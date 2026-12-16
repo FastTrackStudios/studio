@@ -3030,6 +3030,21 @@ fn faces_shown(width: f64, fixed: f64, wanted: Faces) -> Faces {
 }
 
 #[cfg(test)]
+mod input_menu_tests {
+    /// Each input menu choice is the action an agent sends for it by
+    /// `session do`, by its name.
+    #[test]
+    fn an_input_menu_choice_is_the_action_session_do_sends() {
+        let track = track::TrackId(1);
+        let named = |choice: input_select::Choice| super::input_action(input_select::action(track, &choice)).name().to_string();
+        let keyboard = Some(mixer::Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: Some(1) });
+        assert_eq!(named(input_select::Choice::Input(keyboard)), "mixer.set_input");
+        assert_eq!(named(input_select::Choice::Monitoring(mixer::Monitoring::Auto)), "mixer.set_monitoring");
+        assert_eq!(named(input_select::Choice::Device("Galaxy 32".into())), "audio_output.choose_input");
+    }
+}
+
+#[cfg(test)]
 mod faces_tests {
     use super::{Faces, faces_shown};
 
@@ -3742,6 +3757,35 @@ fn ArrangementPanel() -> Element {
     rsx! { ArrangementHere { tcp } }
 }
 
+/// What a track's input menu (the track panel's, the mixer strip's)
+/// offers, asked as it opens (the card's open inputs, the computer's MIDI
+/// inputs, the devices to record from), and where each choice's action
+/// runs: this window, as a press runs it.
+pub fn use_input_sources(screen: &Screen) {
+    let (asking, running) = (screen.clone(), screen.clone());
+    use_context_provider(|| input_select::Sources {
+        offered: Callback::new(move |()| {
+            let studio = asking.platform.studio.borrow();
+            input_select::Offered {
+                channels: studio.input_names(),
+                midi: studio.midi_inputs(),
+                devices: studio.input_devices(),
+            }
+        }),
+        run: Callback::new(move |sent: input_select::Sent| running.run_action(input_action(sent))),
+    });
+}
+
+/// What an input menu's choice sends, as the action every front end
+/// sends: `mixer.set_input`, `mixer.set_monitoring`,
+/// `audio_output.choose_input`.
+pub fn input_action(sent: input_select::Sent) -> Action {
+    match sent {
+        input_select::Sent::Mixer(action) => Action::Mixer(action),
+        input_select::Sent::InputDevice(input_device) => Action::AudioOutput(audio_device::OutputAction::ChooseInput { input_device }),
+    }
+}
+
 /// The arrangement with no dock around it (Home's Session tab): `tcp`
 /// is the track panel's width, the look's own when `None`.
 #[component]
@@ -3761,16 +3805,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     }
     // Lighting items' colour strips, when the engine's in this process
     // (their workers are threads of its own).
-    // What an armed track's input list offers, asked as it opens: the
-    // card's open inputs, and the devices to record from.
-    let (naming, listing, choosing) = (screen.clone(), screen.clone(), screen.clone());
-    use_context_provider(|| timeline_view::Inputs {
-        names: Callback::new(move |()| naming.platform.studio.borrow().input_names()),
-        devices: Callback::new(move |()| listing.platform.studio.borrow().input_devices()),
-        choose_device: Callback::new(move |input_device: String| {
-            choosing.run_action(Action::AudioOutput(audio_device::OutputAction::ChooseInput { input_device }));
-        }),
-    });
+    use_input_sources(&screen);
     let pictures = use_hook(|| screen.peak_store().map(|_| timeline_view::ItemPictures(studio_assembly::item_pictures())));
     if let Some(pictures) = pictures {
         use_context_provider(|| pictures);

@@ -261,90 +261,29 @@ pub(crate) struct RowAt<'a> {
     pub(crate) automation: bool,
 }
 
-/// What an armed row's input list offers, asked as it opens: the sound
-/// card's open input channels by name (the first the engine's input 1),
-/// the devices it can record from (each with whether it's the one open),
-/// and choosing one of them. The app provides it; without one the list
-/// offers only "No input".
-#[derive(Clone, Copy)]
-pub struct Inputs {
-    pub names: Callback<(), Vec<String>>,
-    pub devices: Callback<(), Vec<(String, bool)>>,
-    pub choose_device: Callback<String>,
-}
-
-/// What a row of an input list chooses.
-#[derive(Debug, Clone, PartialEq)]
-enum InputPick {
-    Input(Option<mixer::Input>),
-    Device(String),
-}
-
-/// An armed row's input list, open under its input field: no input, the
-/// open device's channels, its stereo pairs (1/2, 3/4…), then the devices
-/// to record from, each group under its heading, the one chosen ticked. The
-/// kit's menu (the platform's own, where the app has it). A choice sets the
-/// track's input (or opens the device) and shuts the list.
+/// An armed row's input list, open under its input field: the
+/// `input-select` crate's menu (REAPER's: no input, mono, stereo, MIDI by
+/// device and channel with the virtual keyboard, monitoring), the window's
+/// `input_select::Sources` saying what there is and running each choice's
+/// action. Nothing for the master, which records nothing.
 #[component]
-pub(crate)
-fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen: EventHandler<()>) -> Element {
-    use components::MenuRow;
-    let execute = use_execute();
-    let inputs = try_use_context::<Inputs>();
-    let names = inputs.map(|inputs| inputs.names.call(())).unwrap_or_default();
-    let devices = inputs.map(|inputs| inputs.devices.call(())).unwrap_or_default();
-    let mut choices = mixer_view_model::input::input_choices(&names).into_iter();
-    let (none_label, _) = choices.next().expect("no input comes first");
-    let channels: Vec<(String, Option<mixer::Input>)> = choices.collect();
-    let pairs = mixer_view_model::input::stereo_choices(&names);
-    let open = devices.iter().find(|(_, open)| *open).map(|(device, _)| device.clone());
-    let mut rows = vec![MenuRow::item(none_label, track.record_input.is_none())];
-    let mut picks = vec![Some(InputPick::Input(None))];
-    let group = |heading: String, rows: &mut Vec<MenuRow>, picks: &mut Vec<Option<InputPick>>| {
-        rows.extend([MenuRow::Separator, MenuRow::Heading(heading)]);
-        picks.extend([None, None]);
+pub(crate) fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen: EventHandler<()>) -> Element {
+    let mixer::StripId::Track(id) = track.id else {
+        return rsx! {};
     };
-    if !channels.is_empty() {
-        group(open.clone().unwrap_or_else(|| "Inputs".to_owned()), &mut rows, &mut picks);
-        for (label, input) in channels {
-            rows.push(MenuRow::item(label, track.record_input == input));
-            picks.push(Some(InputPick::Input(input)));
-        }
-    }
-    if !pairs.is_empty() {
-        group("Stereo".to_owned(), &mut rows, &mut picks);
-        for (label, input) in pairs {
-            rows.push(MenuRow::item(label, track.record_input == Some(input)));
-            picks.push(Some(InputPick::Input(Some(input))));
-        }
-    }
-    if !devices.is_empty() {
-        group("Record from".to_owned(), &mut rows, &mut picks);
-        for (device, open) in devices {
-            rows.push(MenuRow::item(device.clone(), open));
-            picks.push(Some(InputPick::Device(device)));
-        }
-    }
     rsx! {
         div { "data-input-list": "", style: "display:contents;",
-            components::Menu {
-                rows,
-                left: f64::from(left),
-                top: f64::from(top),
-                width: f64::from (width.max(220.0)),
-                on_pick: move |n: usize| match picks.get(n).cloned().flatten() {
-                    Some(InputPick::Input(input)) =>
-            run(execute, "input", strip_gesture::choose_input(&track, input)), Some(InputPick::Device(device)) => {
-                                    if let Some(inputs) = inputs {
-                                        inputs.choose_device.call(device);
-                                    }
-                    }
-                    None => {}
-                },
-                on_close: move |()|
-                                    onchosen.call(()),
-                            }
-                        } }
+            input_select::InputMenu {
+                track: id,
+                input: track.record_input,
+                monitoring: track.input_monitor,
+                left,
+                top,
+                width: width.max(220.0),
+                onchosen,
+            }
+        }
+    }
 }
 
 /// One track's row in the panel, drawn by the pack's `tcp.row`.
