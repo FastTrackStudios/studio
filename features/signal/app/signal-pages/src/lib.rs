@@ -29,3 +29,6 @@ pub mod song_rig;
 pub use app::{MODE_BAR, ShownPlaying, SignalApp, SignalAppProps, starts_at};
 pub use host::{AutoNow, Began, HostRef, RigNow, SignalHost, SongSection, Tick, Transport};
 pub use mode::{Link, Mode};
+
+#[cfg(test)]
+mod tests;

@@ -41,12 +41,3 @@ macro-modulation = { workspace = true }
 serde = { version = "1.0", features = ["derive"] }
 
 # The restored Loro document tests (b79cf3475^), as they were.
-[[test]]
-name = "doc_roundtrip"
-path = "tests/doc_roundtrip.rs"
-required-features = ["doc"]
-
-[[test]]
-name = "doc_granularity"
-path = "tests/doc_granularity.rs"
-required-features = ["doc"]

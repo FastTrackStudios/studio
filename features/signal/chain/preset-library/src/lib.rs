@@ -406,3 +406,6 @@ pub fn write_all(folder: &Path, presets: &Presets) -> Result<(), SignalError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

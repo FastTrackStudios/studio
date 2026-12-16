@@ -338,3 +338,6 @@ fn copy_out(io: &[Vec<f32>; CHANNELS], out: &mut AudioBuffer, frames: usize) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

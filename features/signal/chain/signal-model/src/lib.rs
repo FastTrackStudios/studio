@@ -134,3 +134,6 @@ pub use model::{
 pub use crate::block::*;
 pub use crate::module_type::*;
 pub use crate::signal_chain::*;
+
+#[cfg(test)]
+mod tests;
