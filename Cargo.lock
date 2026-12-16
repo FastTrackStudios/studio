@@ -8804,7 +8804,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=9dbe03a964e94947a53193244d05006eb32728dd#9dbe03a964e94947a53193244d05006eb32728dd"
+source = "git+https://github.com/FastTrackStudios/frame?rev=eecf752c9e0d908b394e881af4bb0c66618af6a9#eecf752c9e0d908b394e881af4bb0c66618af6a9"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -8834,6 +8834,8 @@ dependencies = [
  "uuid",
  "vello",
  "vello_cpu",
+ "web-time",
+ "wgpu 30.0.2",
  "winit 0.30.13",
  "zip 2.6.1",
 ]
@@ -20262,6 +20264,7 @@ dependencies = [
  "tuner-dsp",
  "uuid",
  "vello",
+ "web-canvas",
  "web-time",
 ]
 

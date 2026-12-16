@@ -40,7 +40,7 @@ pub fn Routing() -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
     let applied = rig.applied.read().clone();
-    let faces = use_hook(Faces::load);
+    let faces = use_faces();
     let blocks = rig::blocks(&profile);
     // A delay's machine, a reverb's algorithm: what picks its face.
     let algorithm = |b: &Block| {
@@ -267,6 +267,19 @@ const AMP_EQ: &str = "Amp EQ";
 /// the pre effects and the rest down their columns; delays and reverbs
 /// side by side with the dry; the Amp its two amps into their EQ. The Core
 /// is a tag on what it owns, not a box.
+/// The faces' manifest: natively read from the faces' folder once per
+/// mount; in a browser fetched from beside the page (none until it is here).
+#[cfg(not(target_arch = "wasm32"))]
+fn use_faces() -> Faces {
+    use_hook(Faces::load)
+}
+#[cfg(target_arch = "wasm32")]
+fn use_faces() -> Faces {
+    let fetched = use_resource(|| super::web_face::fetched(format!("{}faces.json", super::web_face::FACES)));
+    let faces = use_memo(move || fetched.read().clone().flatten().map(|text| Faces::parse(&text)).unwrap_or_default());
+    faces.read().clone()
+}
+
 pub(super) fn canvas_modules(placed: Vec<(Module, Vec<Live>)>, faces: &Faces) -> Vec<CanvasModule> {
     placed
         .into_iter()
@@ -436,14 +449,10 @@ pub(super) struct Faces {
 
 impl Faces {
     /// The manifest, read once per mount (none: no faces).
+    #[cfg(not(target_arch = "wasm32"))]
     fn load() -> Faces {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let path = super::faces_dir().join("rig-faces").join("faces.json");
-            std::fs::read_to_string(path).map(|t| Faces::parse(&t)).unwrap_or_default()
-        }
-        #[cfg(target_arch = "wasm32")]
-        Faces::default()
+        let path = super::faces_dir().join("rig-faces").join("faces.json");
+        std::fs::read_to_string(path).map(|t| Faces::parse(&t)).unwrap_or_default()
     }
 
     fn parse(text: &str) -> Faces {

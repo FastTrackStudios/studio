@@ -18,10 +18,10 @@ use super::fx_row::Cards;
 use crate::adapter::Rig;
 
 /// Where the faces are served, relative to the page.
-const FACES: &str = "signal/rig-faces/";
+pub(super) const FACES: &str = "signal/rig-faces/";
 
 /// A file's text, fetched (none: not served).
-async fn fetched(url: String) -> Option<String> {
+pub(super) async fn fetched(url: String) -> Option<String> {
     let mut eval = document::eval(
         r#"const url = await dioxus.recv();
         try { const r = await fetch(url); dioxus.send(r.ok ? await r.text() : ""); }
@@ -30,6 +30,17 @@ async fn fetched(url: String) -> Option<String> {
     eval.send(url).ok()?;
     let text: String = eval.recv().await.ok()?;
     (!text.is_empty()).then_some(text)
+}
+
+/// A file's bytes, fetched (none: not served): a face's pictures and fonts.
+pub(super) async fn fetched_bytes(url: String) -> Option<Vec<u8>> {
+    let mut eval = document::eval(
+        r#"const url = await dioxus.recv();
+        try { const r = await fetch(url); dioxus.send(r.ok ? Array.from(new Uint8Array(await r.arrayBuffer())) : null); }
+        catch (e) { dioxus.send(null); }"#,
+    );
+    eval.send(url).ok()?;
+    eval.recv::<Option<Vec<u8>>>().await.ok().flatten()
 }
 
 /// Milliseconds since the page opened, for the face's motion.
