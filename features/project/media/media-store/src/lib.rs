@@ -60,6 +60,11 @@ pub struct FileStore {
     streaming: Option<Streaming>,
     /// Started with the first window.
     reader: Mutex<Option<stream::Reader>>,
+    /// Files read once and found not to stream (not a WAV, another rate,
+    /// too short): played whole, never opened again to ask. A player asks
+    /// for every item each time it follows an edit, and opening a file on
+    /// a network or FUSE drive took seconds.
+    whole: Mutex<std::collections::HashSet<PathBuf>>,
 }
 
 impl FileStore {
@@ -73,6 +78,7 @@ impl FileStore {
             ready: Mutex::new(HashMap::new()),
             streaming: None,
             reader: Mutex::new(None),
+            whole: Mutex::new(std::collections::HashSet::new()),
         }
     }
 
@@ -100,11 +106,19 @@ impl FileStore {
     fn streams(&self, id: &MediaId) -> Option<(Streaming, PathBuf, stream::WavFrames)> {
         let streaming = self.streaming?;
         let path = self.path(id);
-        if !is_riff_wave(&path) {
+        if self.whole.lock().unwrap_or_else(PoisonError::into_inner).contains(&path) {
             return None;
         }
-        let source = stream::WavFrames::open(&path).ok()?;
-        (source.rate() == self.rate && source.frames() >= streaming.longer_than).then_some((streaming, path, source))
+        // A file that isn't there yet (recorded, synced) is asked about again.
+        if !path.exists() {
+            return None;
+        }
+        let source = is_riff_wave(&path).then(|| stream::WavFrames::open(&path).ok()).flatten();
+        let Some(source) = source.filter(|source| source.rate() == self.rate && source.frames() >= streaming.longer_than) else {
+            self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path);
+            return None;
+        };
+        Some((streaming, path, source))
     }
 
     /// Make `id` ready to play, as playing it would: loaded whole when it

@@ -104,6 +104,7 @@ impl Engine {
         let stage = SetStage {
             lighting: cooking.clone(),
             mix: self.mix.clone(),
+            hearing_now: self.hearing_now.clone(),
             switch_to: self.switch_to.clone(),
             land_on: self.land_on.clone(),
             lead: if matches!(self.config.output, Output::Offline) { 0 } else { 2 * u64::from(self.config.block_frames) },
@@ -226,7 +227,7 @@ impl Engine {
 
     /// How songs are heard now ([`hear`](Self::hear)).
     pub fn hearing(&self) -> setlist::Hearing {
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hearing
+        *self.hearing_now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The song in `folder` as it is in the engine: the one open (as it
@@ -574,6 +575,8 @@ pub(crate) struct SetStage {
     pub(crate) lighting: Cooking,
     /// The mix, to check each song's items in ahead.
     pub(crate) mix: Arc<Mutex<Mix>>,
+    /// How songs are heard now, read without the mix's lock.
+    pub(crate) hearing_now: Arc<Mutex<setlist::Hearing>>,
     /// Where to land a song gone to by an outside player (the place it
     /// says), in place of the song's start.
     pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
@@ -700,6 +703,6 @@ impl set_performance::Engine for SetStage {
     }
 
     fn hearing(&self) -> setlist::Hearing {
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hearing
+        *self.hearing_now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

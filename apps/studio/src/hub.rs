@@ -373,6 +373,7 @@ impl Hub {
     /// carrier of its own into the session, which the engine fills: two
     /// songs' documents are never merged. Called first in each frame,
     /// before any window takes in what arrived. Whether they followed.
+    #[tracing::instrument(skip_all, name = "hub.follow")]
     pub fn follow(&mut self, now_ms: f64) -> bool {
         use setlist::SetPerformer as _;
         // Not into a session the engine is still opening.
@@ -444,13 +445,15 @@ impl Hub {
 
     /// What the setlist bar shows: the setlist shown, its songs, and each
     /// song's outline (its session's regions, read once a folder).
+    #[tracing::instrument(skip_all, name = "hub.bar")]
     pub fn bar(&mut self) -> Option<(setlist_bar::model::Set, BTreeMap<EntryId, setlist_bar::model::Outline>)> {
         use setlist::{SetPerformer as _, SetlistStore as _};
         let shown = self.sets.shown.clone()?;
         let store = self.engine.setlist_store()?;
-        let resolved = store.resolve(shown).ok()?;
+        let resolved = tracing::info_span!("setlists.resolve").in_scope(|| store.resolve(shown)).ok()?;
         let performance = self.engine.performer().and_then(|performer| performer.performance());
-        let set = setlist_bar::model::Set::of(&resolved, &store.library(), performance.as_ref());
+        let library = tracing::info_span!("setlists.library").in_scope(|| store.library());
+        let set = setlist_bar::model::Set::of(&resolved, &library, performance.as_ref());
         let mut outlines = BTreeMap::new();
         let mut unread = Vec::new();
         for (entry, available) in resolved.setlist.entries.iter().zip(&resolved.availability) {
@@ -470,11 +473,12 @@ impl Hub {
 
     /// Every setlist in the library, for the switcher: its id, name, and
     /// whether it's open here and shown.
+    #[tracing::instrument(skip_all, name = "hub.listed")]
     pub fn listed(&self) -> Vec<setlist_bar::model::Listed> {
         use setlist::SetlistStore as _;
         let Some(store) = self.engine.setlist_store() else { return Vec::new() };
-        let mut listed: Vec<setlist_bar::model::Listed> = store
-            .setlists()
+        let setlists = tracing::info_span!("setlists.setlists").in_scope(|| store.setlists());
+        let mut listed: Vec<setlist_bar::model::Listed> = setlists
             .setlists()
             .map(|setlist| setlist_bar::model::Listed {
                 id: setlist.id.clone(),

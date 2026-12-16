@@ -41,6 +41,10 @@ pub(crate) struct Mix {
     /// alone with no effect on anything (`set_performance::reference_playback`),
     /// the click silent. The engine's, never a song's.
     pub(crate) hearing: setlist::Hearing,
+    /// [`Mix::hearing`], for whoever reads it without the mix's lock (the
+    /// window, every frame): that lock is held while the mix follows an
+    /// edit, which may open media.
+    pub(crate) hearing_now: Arc<Mutex<setlist::Hearing>>,
     /// The project last followed in reference mode, and what was heard of
     /// it: made again only when the project changes.
     pub(crate) heard: Option<(ProjectState, Option<Arc<ProjectState>>)>,
@@ -522,6 +526,7 @@ impl Mix {
             return;
         }
         self.hearing = by;
+        *self.hearing_now.lock().unwrap_or_else(PoisonError::into_inner) = by;
         self.forget_players();
         self.follow(project);
     }
@@ -560,7 +565,7 @@ impl Mix {
             midi_out: &midi_out,
             key_in: &key_in,
         };
-        let mut next = project_graph::describe(project, &makes);
+        let mut next = tracing::info_span!("mix.describe").in_scope(|| project_graph::describe(project, &makes));
         // The open live taps, by edges off the strips' nodes.
         project_graph::place_taps(&mut next, project, &makes, self.taps.keys().copied());
         // Leading a clock is the computer's setting, not the project's.
@@ -639,6 +644,7 @@ impl Mix {
         for (id, send) in &mut self.sends {
             send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
         }
+        let effects_span = tracing::info_span!("mix.effects", effects = self.effects.len()).entered();
         for (id, node) in &mut self.effects {
             let Some(run) = project_graph::effects::find(&project.effects, *id) else { continue };
             if let Some(controller) = &node.controller {
@@ -694,6 +700,7 @@ impl Mix {
                 self.uncommitted = true;
             }
         }
+        drop(effects_span);
         if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
@@ -735,6 +742,7 @@ impl Mix {
         let mut checked = std::mem::take(&mut self.checked);
         let swapped = std::mem::take(&mut self.swapped);
         self.read_claims(project);
+        let following_span = tracing::info_span!("mix.followed").entered();
         let following: Vec<_> = self
             .players
             .iter()
@@ -752,8 +760,10 @@ impl Mix {
             let sources: Vec<_> = sounding.filter_map(|item| audio_item::AudioItem::from_data(&item.data)).map(|audio| audio.source).collect();
             self.loading.plan_media(&sources);
         }
+        drop(following_span);
         for (player, sounding) in &following {
             let items: Vec<&item::Item> = sounding.iter().collect();
+            let _span = tracing::info_span!("mix.player", items = items.len()).entered();
             player.follow(&items, &song);
         }
         for (id, (_, player)) in &self.parked_lights {
