@@ -240,6 +240,41 @@ pub fn default_steps(project: &project::ProjectState) -> Vec<actions::Action> {
 /// How long the lights' item runs from the start: a day, past any Realtime.
 const LIGHTS_SPAN: f64 = 24.0 * 60.0 * 60.0;
 
+/// Another default venue (`launcher_model::live_fx::VENUES`): the desk and
+/// its looks taken away, the venue paired and a desk made from its rig, then
+/// the look that was playing seeded and played again on it.
+fn switch_venue(screen: &Screen, busk: Signal<Busk>, venue: &str) {
+    let project = screen.project.peek().clone();
+    let library = ignition_library::Library::shared();
+    let playing = busk.peek().look.clone();
+    let look = playing.as_deref().and_then(|name| library.looks.iter().find(|(_, look)| look.name == name).map(|(id, _)| id.clone())).unwrap_or_else(|| DEFAULT_LOOK.to_owned());
+    let mut steps: Vec<actions::Action> = project.show.desk.looks.iter().map(|one| actions::Action::Desk(DeskAction::RemoveLook { look: one.id })).collect();
+    steps.extend(project.show.desk.columns.iter().map(|column| actions::Action::Desk(DeskAction::RemoveColumn { id: column.id })));
+    steps.push(actions::Action::PatchImport(patch::PatchImport::ImportVenue { venue: venue.to_owned(), profile: None }));
+    steps.push(actions::Action::DeskConvert(playback::DeskConvert::DeskFromRig));
+    // The front layer was worked out for the old desk's columns.
+    LAYER.with_borrow_mut(|kept| *kept = None);
+    let screen = screen.clone();
+    spawn(async move {
+        for step in steps {
+            if let Err(why) = run_here_or_engine(&screen, step.clone()) {
+                tracing::warn!(step = %step.name(), %why, "venue switch: refused");
+            }
+        }
+        for _ in 0..50 {
+            if !screen.project.peek().show.desk.columns.is_empty() {
+                break;
+            }
+            futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+        }
+        // The look the busk had is the same by name: let go of it first, so
+        // playing it again lands (on the new desk's columns).
+        let mut busk = busk;
+        busk.write().look = None;
+        from_library(&screen, busk, &look);
+    });
+}
+
 /// Realtime made ready to play: [`default_steps`] run, then, once the desk
 /// has its columns, the default look up (when nothing is up yet).
 pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
@@ -268,8 +303,15 @@ pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
             }
             futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
         }
-        if busk.peek().look.is_none() && !screen.project.peek().show.desk.columns.is_empty() {
-            from_library(&screen, busk, DEFAULT_LOOK);
+        // The look the busk names (it remembers the last), else the default,
+        // played on this desk: let go of first, so playing it lands.
+        if !screen.project.peek().show.desk.columns.is_empty() {
+            let library = ignition_library::Library::shared();
+            let named = busk.peek().look.clone();
+            let look = named.as_deref().and_then(|name| library.looks.iter().find(|(_, look)| look.name == name).map(|(id, _)| id.clone())).unwrap_or_else(|| DEFAULT_LOOK.to_owned());
+            let mut busk = busk;
+            busk.write().look = None;
+            from_library(&screen, busk, &look);
         }
         // Realtime's clock running: effects, hits and fills move on the
         // transport's time, which stands still while it's stopped.
@@ -628,7 +670,21 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 let key = (look.clone(), focus.to_bits(), busk.leads.clone());
                 let kept = LAYER.with_borrow(|kept| kept.as_ref().filter(|(was, _)| *was == key).map(|(_, presses)| presses.clone()));
                 let keep: Vec<ColumnId> = kept.iter().flatten().filter_map(pressed_column).map(ColumnId).collect();
-                let _ = screen.run_playback(PlaybackAction::RecallLook { look: id, energy, focus, fade: (fade > 0.0).then_some(fade), keep });
+                let recall = PlaybackAction::RecallLook { look: id, energy, focus, fade: (fade > 0.0).then_some(fade), keep };
+                if screen.run_playback(recall.clone()).is_err() {
+                    // A look just added to the desk reaches the engine's
+                    // playback a moment after (refused "there's no look"
+                    // meanwhile): tried again until it's there.
+                    let screen = screen.clone();
+                    spawn(async move {
+                        for _ in 0..20 {
+                            futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+                            if screen.run_playback(recall.clone()).is_ok() {
+                                break;
+                            }
+                        }
+                    });
+                }
                 if kept.is_none() {
                     let desk = desk();
                     let own = desk.look_named(&look).is_some_and(|l| l.recorded.iter().any(|(_, f)| *f == Focus::nearest(focus)));
@@ -836,6 +892,7 @@ pub fn ask(screen: &Screen, mut busk: Signal<Busk>, open: Option<Callback<Tab>>,
             act(screen, busk, acts);
         }
         LightAsk::FromLibrary(id) => from_library(screen, busk, &id),
+        LightAsk::Venue(id) => switch_venue(screen, busk, &id),
         LightAsk::Open(tab) => {
             if let Some(open) = open {
                 open.call(tab);
