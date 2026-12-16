@@ -23,6 +23,9 @@ use transport::TransportAction;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Press {
     PlayPause,
+    /// Play; pressed while playing, back to where this playback started,
+    /// still playing (Logic's).
+    Play,
     Loop,
     Record,
     Arm,
@@ -52,6 +55,8 @@ pub struct Song<'a> {
     pub looping: bool,
     /// Where the playhead is, seconds.
     pub at: f64,
+    /// Where this playback started, seconds (while playing).
+    pub started: f64,
     /// Its sections, the project's regions, in any order.
     pub sections: &'a [Region],
     /// Where it ends, seconds (`ProjectState::end`).
@@ -64,6 +69,8 @@ pub fn press(pressed: Press, song: &Song<'_>) -> Does {
     match pressed {
         Press::PlayPause if song.playing => Does::Transport(TransportAction::Stop),
         Press::PlayPause => Does::Transport(TransportAction::Play),
+        Press::Play if song.playing => seek(song.started),
+        Press::Play => Does::Transport(TransportAction::Play),
         Press::Loop => Does::Transport(TransportAction::SetLooping { on: !song.looping }),
         Press::Record => Does::ToggleRecording,
         Press::Arm => Does::ToggleArm,
@@ -83,7 +90,7 @@ fn starts(sections: &[Region]) -> Vec<f64> {
 fn back(song: &Song<'_>) -> f64 {
     let starts = starts(song.sections);
     // The last section that started at or before the playhead.
-    let Some(this) = starts.iter().rposition(|start| *start <= song.at) else { return 0.0 };
+    let Some(this) = starts.iter().rposition(|start| *start <= song.at) else { return 0.0; };
     if song.at - starts[this] >= AGAIN {
         return starts[this];
     }
@@ -97,9 +104,41 @@ fn forward(song: &Song<'_>) -> f64 {
         .unwrap_or(song.end)
 }
 
+/// The bars a loop spans when nothing says where it goes: the first four.
+pub const DEFAULT_LOOP_BARS: f64 = 4.0;
+
+/// Where a loop turned on goes, seconds: the time selection, if there is
+/// one; else the range it had; else the first [`DEFAULT_LOOP_BARS`] bars at
+/// `bpm` (quarter notes) in `numerator`/`denominator`, so Loop always has a
+/// range to loop (the owner, 2026-12-15).
+pub fn loop_range(selection: Option<(f64, f64)>, current: Option<(f64, f64)>, bpm: f64, numerator: u16, denominator: u16) -> (f64, f64) {
+    let real = |range: &(f64, f64)| range.1 - range.0 >= 0.01;
+    if let Some(range) = selection.filter(real).or(current.filter(real)) {
+        return range;
+    }
+    let quarters_a_bar = f64::from(numerator) * 4.0 / f64::from(denominator.max(1));
+    (0.0, DEFAULT_LOOP_BARS * quarters_a_bar * 60.0 / bpm.max(1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loop_takes_the_selection_then_its_range_then_four_bars() {
+        assert_eq!(
+            loop_range(Some((2.0, 6.0)), Some((0.0, 8.0)), 120.0, 4, 4),
+            (2.0, 6.0),
+            "the selection wins"
+        );
+        assert_eq!(loop_range(None, Some((0.0, 8.0)), 120.0, 4, 4), (0.0, 8.0), "else the range it had");
+        assert_eq!(
+            loop_range(Some((3.0, 3.0)), None, 120.0, 4, 4),
+            (0.0, 8.0),
+            "an empty selection isn't one: four bars of 4/4 at 120 are 8 s"
+        );
+        assert_eq!(loop_range(None, None, 90.0, 6, 8), (0.0, 8.0), "four bars of 6/8 at 90 are 8 s");
+    }
     use marker::MarkId;
 
     fn section(id: u64, start: f64, end: f64) -> Region {
@@ -119,6 +158,7 @@ mod tests {
             playing: false,
             looping: false,
             at,
+            started: 0.0,
             sections,
             end: 60.0,
         }
@@ -139,7 +179,8 @@ mod tests {
         for playing in [false, true] {
             for looping in [false, true] {
                 let at = Song { playing, looping, ..song(25.0, &sections) };
-                for pressed in [Press::PlayPause, Press::Loop, Press::Record, Press::Arm, Press::Back, Press::Forward] {
+                for pressed in [Press::PlayPause, Press::Play,
+                    Press::Loop, Press::Record, Press::Arm, Press::Back, Press::Forward,] {
                     let does = press(pressed, &at);
                     let valid = match does {
                         Does::Transport(action) => transport::TransportState { playing, ..transport::TransportState::new(time::SampleRate::constant(48_000), 120.0) }
@@ -165,7 +206,19 @@ mod tests {
         let sections = [];
         let stopped = song(0.0, &sections);
         assert_eq!(press(Press::PlayPause, &stopped), Does::Transport(TransportAction::Play));
-        assert_eq!(press(Press::PlayPause, &Song { playing: true, ..stopped }), Does::Transport(TransportAction::Stop));
+        assert_eq!(press(Press::PlayPause, &Song { playing: true, ..stopped }), Does::Transport(TransportAction::Stop)
+        );
+        assert_eq!(press(Press::Play, &stopped), Does::Transport(TransportAction::Play));
+        let playing = Song {
+            playing: true,
+            at: 31.5,
+            started: 12.0,
+            ..stopped
+        };
+        assert_eq!(
+            press(Press::Play, &playing),
+            Does::Transport(TransportAction::Seek { seconds: 12.0 }),
+            "play again: back to where it started, playing");
         assert_eq!(press(Press::Loop, &stopped), Does::Transport(TransportAction::SetLooping { on: true }));
         assert_eq!(press(Press::Loop, &Song { looping: true, ..stopped }), Does::Transport(TransportAction::SetLooping { on: false }));
         assert_eq!(press(Press::Record, &stopped), Does::ToggleRecording);

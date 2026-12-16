@@ -1,0 +1,29 @@
+# Session's desktop pages, on the demo song (apps/studio/gallery/DemoSong):
+# `just gallery-desktop`, or `session gallery apps/studio/gallery/session.txt
+# --desktop --open apps/studio/gallery/DemoSong`. The words after the `|` are
+# the window's own states (src/gallery/states.rs): ruler=open,
+# menu=clock|note|timebase|count-in, status=audio|midi|sync,
+# settings=audio|midi, transport=play|stop, at=<seconds>. A word left out is
+# the default: the ruler condensed, nothing open, stopped.
+
+## Arrangement
+Arrangement · ruler condensed | ruler=condensed
+Arrangement · ruler open | ruler=open
+
+## Title bar menus
+Clock units | menu=clock
+Note value | menu=note
+Timebase | menu=timebase
+Count-in | menu=count-in
+
+## Status panels
+Audio | status=audio
+MIDI | status=midi
+
+## Settings (the window's drawer: a headless window opens no OS windows)
+Settings · Audio | settings=audio
+Settings · MIDI | settings=midi
+
+## Transport
+Playing (from 0:20) | transport=play,at=20
+Playing, ruler open | transport=play,at=20,ruler=open

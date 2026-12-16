@@ -157,15 +157,15 @@ pub fn details(following: &Following, song: Option<&str>) -> Vec<(&'static str, 
     };
     let beats = following.position.map_or_else(|| "–".to_owned(), |beats| format!("beat {beats:.2}"));
     rows.extend([
-        ("Ableton", format!("{place} ({beats}), {}", if following.playing { "playing" } else { "stopped" })),
-        ("Last message", following.quiet_ms.map_or_else(|| "–".to_owned(), |quiet| format!("{quiet:.0} ms ago"))),
+        ("Ableton", format!("{place} ({beats}), {}", if following.playing { "playing" } else { "stopped" }),),
+        ("Last message", following.quiet_ms.map_or_else(|| "–".to_owned(), |quiet| format!("{quiet:.0} ms ago")),),
         ("Link latency", ms(following.late_ms, false)),
         ("Follow error", ms(following.error_ms, true)),
     ]);
     // Following by rate (OSC): how hard Studio is pulled onto Ableton, and
     // how often it had to jump.
     if let Some(ppm) = following.rate_ppm {
-        rows.push(("Correction", format!("{ppm:+.0} ppm, {} seek{}", following.seeks, if following.seeks == 1 { "" } else { "s" })));
+        rows.push(("Correction", format!("{ppm:+.0} ppm, {} seek{}", following.seeks, if following.seeks == 1 { "" } else { "s" }),));
     }
     if following.role == Role::Remote {
         let commands = match (following.asked, following.unheard) {
@@ -207,13 +207,13 @@ pub struct Item {
 pub fn items(following: &Following, hearing: Hearing) -> Vec<Item> {
     let now = mode(following);
     let linked = linked(following);
-    let item = |choice, label, on, enabled| Item { choice, label, on, enabled };
+    let item = |choice, label, on, enabled| Item { choice, label, on, enabled, };
     let reference = hearing.is_reference();
     vec![
         item(Choice::Follow, "Follow Ableton", now == Mode::Follow, linked),
-        item(Choice::Remote, "Remote Ableton", now == Mode::Remote, linked && following.remote_known),
+        item(Choice::Remote, "Remote Ableton", now == Mode::Remote, linked && following.remote_known,),
         item(Choice::Detached, "Detached", matches!(now, Mode::Detached | Mode::Local), true),
-        item(Choice::Reference(!reference), if reference { "Reference audio: on" } else { "Reference audio: off" }, reference, true),
+        item(Choice::Reference(!reference), if reference { "Reference audio: on" } else { "Reference audio: off" }, reference, true,),
     ]
 }
 
@@ -243,7 +243,8 @@ pub fn offset_words(ms: f64) -> String {
 /// is the mode alone; the offset moves a step from `offset_ms`.
 pub fn actions(choice: Choice, offset_ms: f64, password: Option<&str>) -> (Vec<transport_link::LinkAction>, Option<Hearing>) {
     use transport_link::LinkAction;
-    let set = |mode, password: Option<&str>| vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None, password: password.map(String::from) }];
+    let set = |mode, password: Option<&str>| { vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None, password: password.map(String::from), }]
+    };
     match choice {
         Choice::Follow => (set(LinkMode::Follow, None), None),
         // Refused (locked) without the password: following stays.
@@ -261,8 +262,9 @@ pub fn actions(choice: Choice, offset_ms: f64, password: Option<&str>) -> (Vec<t
 
 // ── on screen ────────────────────────────────────────────────────────────
 
-/// How wide the face is in the bar.
-pub const FACE_WIDTH: f64 = 206.0;
+/// How wide the face is in the bar: one icon, as Signal's top bar's
+/// status icons (`signal-live-view`'s `tablet/status.rs`).
+pub const FACE_WIDTH: f64 = 44.0;
 
 // Old Studio's chrome (`shell.rs`, `chrome.rs`).
 const BAR_BG: &str = "#17181b";
@@ -273,49 +275,39 @@ const RAISED: &str = "#26292f";
 /// The face while Ignition sends Live play, stop and seek: unmistakable.
 pub const CONTROLLING: &str = "#dc2626";
 
-/// The face in the bar: the dot, the mode's name, and under it where
-/// Ableton is. Pressing it opens the menu ([`Menu`]).
+/// The face in the bar: an icon in the mode's colour, as Signal's status
+/// icons, its name and where Ableton is in its title. Pressing it opens the
+/// menu ([`Menu`]), where the modes are.
 #[component]
-pub fn Face(following: ReadSignal<Following>, hearing: ReadSignal<Hearing>, song: ReadSignal<Option<String>>, open: Signal<bool>, on_choose: EventHandler<Choice>) -> Element {
+pub fn Face(following: ReadSignal<Following>, hearing: ReadSignal<Hearing>, song: ReadSignal<Option<String>>, open: Signal<bool>,) -> Element {
     let following = following();
     let now = mode(&following);
     let colour = face_colour(&following);
-    let press = face_press(&following);
     let under = subtitle(&following, hearing(), song().as_deref());
     let controlling = now == Mode::Remote;
-    let (bg, fg) = match (controlling, open()) {
-        (true, _) => (CONTROLLING, TEXT),
-        (false, true) => (RAISED, TEXT),
-        (false, false) => ("transparent", DIM),
+    let bg = match (controlling, open()) {
+        (true, _) =>CONTROLLING,
+        (false, true) =>RAISED,
+        (false, false) =>"transparent",
+    };
+    let ink = if controlling { TEXT } else { colour
     };
     let name = if controlling { "CONTROLLING LIVE" } else { now.label() };
     let mut open = open;
     rsx! {
         div {
-            style: "flex:none; width:{FACE_WIDTH}px; height:100%; display:flex; align-items:center; gap:8px; padding:0 10px; box-sizing:border-box; \
-                    border-left:1px solid #23262b; background:{bg}; color:{fg}; cursor:pointer; overflow:hidden;",
+            style: "flex:none; width:{FACE_WIDTH}px; height:100%; display:flex; align-items:center; justify-content:center; \
+                    background:{bg}; cursor:pointer;",
             "data-link-mode": "{now.label()}",
             "data-controlling-live": controlling,
-            title: if press.is_some() { "Press: Follow Ableton ⇄ Detached. ▾: the menu" } else { "The link's menu" },
+            "data-link-menu": "",
+            title: "{name} · {under}",
             onpointerdown: move |event| event.stop_propagation(),
-            onclick: move |_| match press {
-                Some(choice) => on_choose.call(choice),
-                None => open.toggle(),
-            },
-            div { style: "flex:none; width:10px; height:10px; border-radius:5px; background:{colour};" }
-            div {
-                style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:1px; overflow:hidden;",
-                span { style: "font-size:13px; line-height:16px; font-weight:700; color:{TEXT}; white-space:nowrap; overflow:hidden;", "{name}" }
-                span { style: "font-size:10px; line-height:12px; font-weight:600; white-space:nowrap; overflow:hidden;", "{under}" }
+            onclick: move |_| open.toggle(),
+            svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16",
+                circle { cx: "8", cy: "8", r: "6.2", fill: "none", stroke: ink, stroke_width: "1.4"
             }
-            div {
-                style: "flex:none; width:18px; height:100%; display:flex; align-items:center; justify-content:center; color:{DIM};",
-                "data-link-menu": "",
-                onclick: move |event| {
-                    event.stop_propagation();
-                    open.toggle();
-                },
-                "▾"
+                path { d: "M5 9.5 7 7.5l1.6 1.6L11.5 6", fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round", stroke_linejoin: "round" }
             }
         }
     }
@@ -528,7 +520,7 @@ mod tests {
         assert_eq!(now(&Following::default(), Hearing::Stems).mode, Device::Full);
         let controlled = now(&remote(), Hearing::Reference);
         assert_eq!((controlled.mode, controlled.control_ableton, controlled.reference), (Device::Follow, true, true));
-        let detached = now(&Following { detached: true, ..remote() }, Hearing::Stems);
+        let detached = now(&Following { detached: true, ..remote() }, Hearing::Stems,);
         assert_eq!((detached.mode, detached.keep_ableton_link), (Device::Full, true));
         assert_eq!(now(&Following { role: Role::Follow, ..remote() }, Hearing::Stems).mode, Device::Follow);
     }
@@ -577,16 +569,17 @@ mod tests {
             [("Follow Ableton", false, false), ("Remote Ableton", false, false), ("Detached", true, true), ("Reference audio: on", true, true)],
             "no link: following can't be picked; reference mode on its own"
         );
-        let detached = items(&Following { detached: true, ..remote() }, Hearing::Reference);
+        let detached = items(&Following { detached: true, ..remote() }, Hearing::Reference,);
         assert!(detached[0].enabled && detached[1].enabled && detached[2].on, "detached: back to either in one move");
         assert_eq!(detached[3].choice, Choice::Reference(false), "the toggle turns it off");
-        let follow_only = items(&Following { role: Role::Follow, remote_known: false, ..remote() }, Hearing::Stems);
+        let follow_only = items(&Following { role: Role::Follow, remote_known: false, ..remote() }, Hearing::Stems,);
         assert!(!follow_only[1].enabled, "no remote known: Remote can't be picked");
     }
 
     #[test]
     fn each_choice_s_actions() {
-        let set = |mode, password: Option<&str>| vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None, password: password.map(String::from) }];
+        let set = |mode, password: Option<&str>| { vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None, password: password.map(String::from), }]
+        };
         assert_eq!(actions(Choice::Follow, 0.0, Some("Ableton")), (set(LinkMode::Follow, None), None), "following never carries the password");
         assert_eq!(actions(Choice::Remote, 0.0, None), (set(LinkMode::Remote, None), None), "refused by the link: locked");
         assert_eq!(actions(Choice::Remote, 0.0, Some("Ableton")), (set(LinkMode::Remote, Some("Ableton")), None));

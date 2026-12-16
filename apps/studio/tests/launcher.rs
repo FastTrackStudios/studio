@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use project::Project as _;
-use studio::launcher::{self as home, Places};
 use studio::hub::Hub;
+use studio::launcher::{self as home, Places};
 use studio_engine::{Config, Output};
 
 /// The bound New project is held to here, press to opened: the owner's
@@ -93,7 +93,7 @@ fn with_nothing_home_offers_to_start_and_says_where() {
     let root = tempfile::tempdir().expect("a folder");
     let places = places(root.path());
     let hub = hub();
-    let shown = launcher_home::home(&launcher_home::files::Disk, &places, hub.engine().setlist_store().as_deref(), &hub.engine().presets(), None);
+    let shown = launcher_home::home(&launcher_home::files::Disk, &places, hub.engine().setlist_store().as_deref(), &hub.engine().presets(), None,);
     assert!(shown.is_empty());
     assert_eq!(shown.songs_folder, places.songs.display().to_string());
 }
@@ -280,6 +280,7 @@ fn two_sets(root: &std::path::Path) -> Hub {
         rooms: root.join("Rooms"),
         lighting_effects: root.join("Effects"),
         themes: root.join("Themes"),
+        keymaps: root.join("Keymaps"),
         device_settings: None,
         person: None,
         plugin_folders: Vec::new(),
@@ -289,10 +290,10 @@ fn two_sets(root: &std::path::Path) -> Hub {
     let store = engine.setlist_store().expect("the setlists, opened");
     for (id, name, first) in [("sunday", "Sunday", 1), ("friday", "Friday", 3)] {
         let id = SetlistId(id.into());
-        store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: name.into(), details: Details::default() }).expect("made");
+        store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: name.into(), details: Details::default(), }).expect("made");
         for n in first..first + 2 {
             store
-                .execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None })
+                .execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None, })
                 .expect("added");
         }
     }

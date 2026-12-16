@@ -6,18 +6,18 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
 impl Engine {
     /// [`run`](Self::run)'s midi actions (its arms, as they were).
     pub(crate) fn run_midi(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        use actions::{Action};
+        use actions::Action;
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             // The computer's MIDI ports: their settings, kept until the
@@ -27,6 +27,30 @@ impl Engine {
             Action::ControlSurface(change) => self.control_surface(change).map(|surfaces| answer(serde_json::to_value(surfaces))),
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// The computer's MIDI inputs by name, as last listed, and how many
+    /// messages have come in on the ports since the start; none before the
+    /// ports open: what the window's MIDI icon says.
+    pub fn midi_inputs(&self) -> Option<(Vec<String>, u64)> {
+        let midi = self.midi.lock().unwrap_or_else(PoisonError::into_inner);
+        midi.ports.as_ref().map(|ports| {
+            let inputs = ports
+                .listed()
+                .ports
+                .into_iter()
+                .filter(|port| port.direction == midi_device::Direction::Input)
+                .map(|port| port.name)
+                .collect();
+            (inputs, ports.arrived())
+        })
+    }
+
+    /// The MIDI ports and every port's settings, plugged in or not: what
+    /// the Settings window's MIDI page lists (asked before the ports open,
+    /// the settings waiting for them).
+    pub fn midi_state(&self) -> midi_device::MidiState {
+        self.midi.lock().unwrap_or_else(PoisonError::into_inner).state()
     }
 
     /// MIDI coming in from `ports` from now on: the audio thread reads
@@ -149,7 +173,7 @@ impl Engine {
                     Ok(action) => action,
                     Err(why) => return Some(actions::Refusal::Action(why)),
                 };
-                self.run(actions::Request { by: session::Author::LOCAL, action }).err()
+                self.run(actions::Request { by: session::Author::LOCAL, action, }).err()
             })
             .collect()
     }
@@ -222,14 +246,14 @@ pub(crate) fn settings_of(state: &midi_device::MidiState) -> Vec<midi_device::Mi
     use midi_device::MidiDeviceAction as A;
     let mut actions = Vec::new();
     for (port, input) in &state.inputs {
-        actions.push(A::SetInputChannels { port: port.clone(), channels: input.channels });
-        actions.push(A::MapInputChannel { port: port.clone(), to: input.map_to });
-        actions.push(A::SetInputSync { port: port.clone(), clock: input.clock, transport: input.transport });
-        actions.push(A::EnableInput { port: port.clone(), enabled: input.enabled });
+        actions.push(A::SetInputChannels { port: port.clone(), channels: input.channels, });
+        actions.push(A::MapInputChannel { port: port.clone(), to: input.map_to, });
+        actions.push(A::SetInputSync { port: port.clone(), clock: input.clock, transport: input.transport, });
+        actions.push(A::EnableInput { port: port.clone(), enabled: input.enabled, });
     }
     for (port, output) in &state.outputs {
-        actions.push(A::SetOutputSync { port: port.clone(), clock: output.clock, transport: output.transport });
-        actions.push(A::EnableOutput { port: port.clone(), enabled: output.enabled });
+        actions.push(A::SetOutputSync { port: port.clone(), clock: output.clock, transport: output.transport, });
+        actions.push(A::EnableOutput { port: port.clone(), enabled: output.enabled, });
     }
     actions
 }

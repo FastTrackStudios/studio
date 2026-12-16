@@ -1,0 +1,859 @@
+//! Settings: one surface, its sections down the left and the chosen one's
+//! page beside them, hosted as each platform hosts a settings surface: a
+//! window of its own on the desktop, a drawer on a phone, a dialog on the
+//! web (the owner, 2026-12-15). Audio is the first section: the output and
+//! input devices, the rate and the buffer.
+//!
+//! ⌘, opens it on the section it last showed; ⌘⇧, and the audio icon on
+//! Audio.
+//!
+//! The desktop's window is an app-shell pop-out, a document of its own, so
+//! it can't read the main window's signals. It reads the engine through the
+//! window's hub instead ([`Source`], handed over as the window opens), on the
+//! same thread, as the main window's status icons do.
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+use actions::Request;
+use dioxus::prelude::*;
+use session::Author;
+
+use crate::status_icons::{AudioChange, Reading};
+
+/// The pop-out's id: one settings window, whoever opens it.
+pub const WINDOW: &str = "settings";
+
+/// A section of Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Audio,
+    Midi,
+    /// How the arrangement zooms and what follows the pointer (REAPER's
+    /// Zoom/Scroll/Offset, Logic's).
+    Editing,
+}
+
+impl Section {
+    /// Every section, in the order the list shows them.
+    pub const ALL: [Section; 3] = [Section::Audio, Section::Midi, Section::Editing];
+
+    fn name(self) -> &'static str {
+        match self {
+            Section::Audio => "Audio",
+            Section::Midi => "MIDI",
+            Section::Editing => "Editing",
+        }
+    }
+}
+
+/// The window's own view settings Settings changes: shared cells, as it may
+/// be another window (read by the arrangement as it zooms and draws).
+#[derive(Clone)]
+pub struct View {
+    pub zooming: timeline_view_model::tools::ZoomingCell,
+    pub pointer_line: Rc<Cell<bool>>,
+}
+
+impl PartialEq for View {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.zooming.0, &other.zooming.0) && Rc::ptr_eq(&self.pointer_line, &other.pointer_line)
+    }
+}
+
+/// Where Settings reads the engine and runs its changes: the window's hub
+/// and the person it acts as.
+#[derive(Clone)]
+pub struct Source {
+    pub hub: Rc<RefCell<crate::hub::Hub>>,
+    pub by: Author,
+    pub zooming: timeline_view_model::tools::ZoomingCell,
+    pub pointer_line: Rc<Cell<bool>>,
+}
+
+impl Source {
+    /// The audio as it is now.
+    pub fn reading(&self) -> Reading {
+        crate::status_icons::reading(self.hub.borrow().engine(), Vec::new())
+    }
+
+    /// `change` run on the engine. A refusal is said on the span; the
+    /// page shows what the engine has after it either way.
+    pub fn change(&self, change: AudioChange) {
+        let action = change.action();
+        let done = self.hub.borrow().engine().run(Request { by: self.by, action });
+        if let Err(why) = done {
+            tracing::warn!(%why, "settings: the audio change was refused");
+        }
+    }
+}
+
+thread_local! {
+    // layout:allow(static) what the settings window reads and the section it opens on, handed over by the main window as it opens it (a pop-out's root takes no props)
+    static SOURCE: RefCell<Option<(Source, Section)>> = const { RefCell::new(None) };
+    // layout:allow(static) the section Settings last showed, for ⌘, to open on again (this run's; not kept)
+    static LAST: Cell<Section> = const { Cell::new(Section::Audio) };
+}
+
+/// The section Settings last showed: where ⌘, opens it.
+pub fn last() -> Section {
+    LAST.with(Cell::get)
+}
+
+/// Hand `source` to the settings window that opens next, open on `section`.
+pub fn hand_over(source: Source, section: Section) {
+    SOURCE.with(|slot| *slot.borrow_mut() = Some((source, section)));
+}
+
+// ── Look ────────────────────────────────────────────────────────────────
+
+const FONT: &str = "-apple-system, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif";
+const GROUND: &str = "#111214";
+const SIDEBAR: &str = "#16171a";
+const CARD: &str = "#1b1c20";
+const RULE: &str = "#2a2c31";
+const TEXT: &str = "#e8e9ec";
+const DIM: &str = "#8b9099";
+const FAINT: &str = "#5d6169";
+const RAISED: &str = "#26282d";
+const ACCENT: &str = "#3b82f6";
+const GOOD: &str = "#22c55e";
+const WARN: &str = "#f59e0b";
+const BAD: &str = "#ef4444";
+
+/// The title strip's height: room for the window's lights, and its grip.
+const STRIP_H: u32 = 38;
+
+/// How often an open page looks at the engine again, ms.
+const LOOK_MS: u64 = 1000;
+
+// ── The window ──────────────────────────────────────────────────────────
+
+/// The settings window's root (the pop-out with id [`WINDOW`]).
+#[component]
+pub fn SettingsWindow() -> Element {
+    // Taken as it mounts: a hot-patch's code has its own, empty `SOURCE`.
+    let source = use_hook(|| SOURCE.with(|slot| slot.borrow().clone()));
+    // Its dropdowns, the platform's own menus (a Mac's).
+    #[cfg(feature = "window")]
+    crate::menus::use_native_menus(app_shell::WindowId::new(WINDOW));
+    let Some((source, section)) = source else {
+        return rsx! { div { style: "position:absolute; inset:0; padding:{STRIP_H}px 24px; font-family:{FONT}; color:{DIM}; background:{GROUND};", "Press ⌘, in the session's window to open Settings again." } };
+    };
+    let reading = source.clone();
+    let read = use_callback(move |()| reading.reading());
+    let view = View {
+        zooming: source.zooming.clone(),
+        pointer_line: source.pointer_line.clone(),
+    };
+    let on_audio = move |change: AudioChange| source.change(change);
+    rsx! {
+        div { style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{GROUND}; font-family:{FONT}; overflow:hidden;",
+            TitleStrip {}
+            div { style: "flex:1 1 0; min-height:0; display:flex;",
+                Settings { read, on_audio, section, view }
+            }
+        }
+    }
+}
+
+/// The strip along the window's top: its lights' room, its title, and a
+/// grip that moves the window (a double press zooms it).
+#[component]
+fn TitleStrip() -> Element {
+    let title = rsx! {
+        div { style: "flex:1 1 0; min-width:0; height:{STRIP_H}px; display:flex; align-items:center; justify-content:center; \
+                      font-size:13px; font-weight:600; color:{DIM};",
+            "Settings"
+        }
+    };
+    let style = format!("flex:none; height:{STRIP_H}px; display:flex; border-bottom:1px solid {RULE}; background:{SIDEBAR};");
+    #[cfg(feature = "window")]
+    return rsx! { app_shell::ui::DragArea { style, {title} } };
+    #[cfg(not(feature = "window"))]
+    rsx! { div { style, {title} } }
+}
+
+/// Settings: the sections, and the chosen one's page.
+#[component]
+pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>, section: Section, view: View) -> Element {
+    let mut chosen = use_signal(|| section);
+    let mut now = use_signal(|| read.call(()));
+    use_future(move || async move {
+        loop {
+            futures_timer::Delay::new(std::time::Duration::from_millis(LOOK_MS)).await;
+            let fresh = read.call(());
+            if *now.peek() != fresh {
+                now.set(fresh);
+            }
+        }
+    });
+    let change = move |asked: AudioChange| {
+        on_audio.call(asked);
+        now.set(read.call(()));
+    };
+    // The open dropdown, and where this root is in the window (what the
+    // window's coordinates a field gives are measured from).
+    let mut popup = use_context_provider(|| Popups(Signal::new(None))).0;
+    let mut origin = use_signal(|| (0.0f64, 0.0f64));
+    rsx! {
+        div {
+            "data-settings": "",
+            style: "position:relative; flex:1 1 0; min-width:0; display:flex; color:{TEXT}; font-family:{FONT}; font-size:13px;",
+            onmounted: move |event| async move {
+                if let Ok(rect) = event.data().get_client_rect().await {
+                    origin.set((rect.origin.x, rect.origin.y));
+                }
+            },
+            if let Some(open) = popup() {
+                components::Menu {
+                    rows: open.rows.clone(),
+                    left: open.at.0 - origin().0,
+                    top: open.at.1 - origin().1,
+                    width: open.width,
+                    on_pick: move |n: usize| (open.pick)(n),
+                    on_close: move |()| popup.set(None),
+                }
+            }
+            nav { style: "flex:none; width:180px; padding:10px 8px; border-right:1px solid {RULE}; background:{SIDEBAR}; display:flex; flex-direction:column; gap:2px;",
+                for one in Section::ALL {
+                    {
+                        let on = chosen() == one;
+                        let (bg, ink) = if on { (RAISED, TEXT) } else { ("transparent", DIM) };
+                        rsx! {
+                            div {
+                                key: "{one.name()}",
+                                "data-settings-section": "{one.name()}",
+                                style: "min-height:30px; display:flex; align-items:center; gap:10px; padding:0 8px; border-radius:7px; cursor:pointer; background:{bg}; color:{ink}; font-weight:500;",
+                                onclick: move |_| {
+                                    chosen.set(one);
+                                    LAST.with(|last| last.set(one));
+                                },
+                                SectionIcon { section: one, on }
+                                "{one.name()}"
+                            }
+                        }
+                    }
+                }
+            }
+            div { style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column;",
+                PresetBar {}
+                div { style: "flex:1 1 0; min-height:0; overflow-y:scroll;",
+                    div { style: "max-width:720px; padding:16px 24px 24px; display:flex; flex-direction:column; gap:14px;",
+                        match chosen() {
+                            Section::Audio => rsx! { AudioPage { reading: now(), on_change: change } },
+                            Section::Midi => rsx! { MidiPage { reading: now(), on_change: change } },
+                            Section::Editing => rsx! { EditingPage { view: view.clone() } },
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A section's icon in the list: a rounded tile with its glyph.
+#[component]
+fn SectionIcon(section: Section, on: bool) -> Element {
+    let tile = if on { ACCENT } else { RAISED };
+    let ink = if on { "#ffffff" } else { DIM };
+    rsx! {
+        div { style: "flex:none; width:22px; height:22px; border-radius:6px; background:{tile}; display:flex; align-items:center; justify-content:center;",
+            svg { key: "{on}", width: "14", height: "14", view_box: "0 0 16 16", style: "width:14px; height:14px;",
+                match section {
+                    Section::Audio => rsx! {
+                        path { d: "M1.5 8h2l1.5-4 2.5 8 2-6 1.5 4 1-2h2.5", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
+                    },
+                    Section::Midi => rsx! {
+                        circle { cx: "8", cy: "8", r: "6", fill: "none", stroke: ink, stroke_width: "1.5" }
+                        for (x, y) in [(4.8, 8.0), (5.8, 5.6), (8.0, 4.7), (10.2, 5.6), (11.2, 8.0)] {
+                            circle { key: "{x}", cx: "{x}", cy: "{y}", r: "0.9", fill: ink }
+                        }
+                    },
+                    Section::Editing => rsx! {
+                        circle { cx: "7", cy: "7", r: "4.2", fill: "none", stroke: ink, stroke_width: "1.5" }
+                        path { d: "M10.2 10.2 13.5 13.5M5.2 7h3.6M7 5.2v3.6", fill: "none", stroke: ink, stroke_width: "1.5", stroke_linecap: "round" }
+                    },
+                }
+            }
+        }
+    }
+}
+
+// ── Editing ─────────────────────────────────────────────────────────────
+
+/// What a zoom of the time holds still, as Segments picks it.
+const TIME_CENTERS: [(u32, timeline_view_model::tools::ZoomCenter, &str); 3] = [
+    (0, timeline_view_model::tools::ZoomCenter::Pointer, "Pointer"),
+    (1, timeline_view_model::tools::ZoomCenter::EditCursor, "Edit cursor"),
+    (2, timeline_view_model::tools::ZoomCenter::ViewCenter, "Middle of view"),
+];
+/// What a zoom of the rows holds still.
+const ROWS_CENTERS: [(u32, timeline_view_model::tools::RowsCenter, &str); 3] = [
+    (0, timeline_view_model::tools::RowsCenter::UnderPointer, "Track under pointer"),
+    (1, timeline_view_model::tools::RowsCenter::ViewCenter, "Middle of view"),
+    (2, timeline_view_model::tools::RowsCenter::Top, "Top"),
+];
+
+/// Editing: how the arrangement zooms (REAPER's horizontal and vertical
+/// zoom center, Logic's default: about the pointer) and whether a line
+/// follows the pointer.
+#[component]
+fn EditingPage(view: View) -> Element {
+    let mut zooming = use_signal(|| view.zooming.0.get());
+    let mut line = use_signal(|| view.pointer_line.get());
+    let (zooming_cell, line_cell) = (view.zooming.clone(), view.pointer_line.clone());
+    let set_zooming = use_callback(move |next: timeline_view_model::tools::Zooming| {
+        zooming_cell.0.set(next);
+        zooming.set(next);
+    });
+    let now = zooming();
+    let time_on = TIME_CENTERS
+        .iter()
+        .find(|(_, center, _)| *center == now.time)
+        .map(|(code, ..)| *code);
+    let rows_on = ROWS_CENTERS
+        .iter()
+        .find(|(_, center, _)| *center == now.rows)
+        .map(|(code, ..)| *code);
+    rsx! {
+        div { style: "font-size:11px; font-weight:600; letter-spacing:0.06em; color:{FAINT}; padding:4px 14px 0;", "ZOOM" }
+        div { style: "border-radius:10px; background:{CARD}; border:1px solid {RULE}; padding:6px 0;",
+            Field { label: "Time zooms about",
+                Segments {
+                    values: TIME_CENTERS.iter().map(|(code, ..)| *code).collect::<Vec<_>>(),
+                    on: time_on,
+                    mark: "zoom-time",
+                    words: |code| TIME_CENTERS.iter().find(|(c, ..)| *c == code).map_or("", |(.., word)| *word).to_string(),
+                    onpick: move |code: u32| {
+                        if let Some((_, center, _)) = TIME_CENTERS.iter().find(|(c, ..)| *c == code) {
+                            set_zooming.call(timeline_view_model::tools::Zooming { time: *center, ..zooming() });
+                        }
+                    },
+                }
+            }
+            Note { "A pinch or ⌘ with the wheel zooms the time about this." }
+            Field { label: "Rows zoom about",
+                Segments {
+                    values: ROWS_CENTERS.iter().map(|(code, ..)| *code).collect::<Vec<_>>(),
+                    on: rows_on,
+                    mark: "zoom-rows",
+                    words: |code| ROWS_CENTERS.iter().find(|(c, ..)| *c == code).map_or("", |(.., word)| *word).to_string(),
+                    onpick: move |code: u32| {
+                        if let Some((_, center, _)) = ROWS_CENTERS.iter().find(|(c, ..)| *c == code) {
+                            set_zooming.call(timeline_view_model::tools::Zooming { rows: *center, ..zooming() });
+                        }
+                    },
+                }
+            }
+            Note { "⌥ with the wheel sets the tracks' height: from a line each to one taking most of the view." }
+        }
+        div { style: "font-size:11px; font-weight:600; letter-spacing:0.06em; color:{FAINT}; padding:4px 14px 0;", "POINTER" }
+        div { style: "border-radius:10px; background:{CARD}; border:1px solid {RULE}; padding:6px 0;",
+            Field { label: "Line at pointer",
+                Toggle {
+                    on: line(),
+                    mark: "pointer-line",
+                    ontoggle: move |on: bool| {
+                        line_cell.set(on);
+                        line.set(on);
+                    },
+                }
+            }
+            Note { "A faint line down the lanes where the pointer is." }
+        }
+    }
+}
+
+// ── Audio ───────────────────────────────────────────────────────────────
+
+/// The rates and buffers offered.
+const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
+const BUFFERS: [u32; 6] = [32, 64, 128, 256, 512, 1024];
+
+/// A dropdown asked for by a field of a page: the kit's menu, drawn over
+/// Settings from its root (a card clips what's in it), under the field.
+#[derive(Clone)]
+struct Popup {
+    /// Which field asked (its chevron points up while it's open).
+    mark: &'static str,
+    rows: Vec<components::MenuRow>,
+    /// Where, in the window: the field's foot, its left.
+    at: (f64, f64),
+    width: f64,
+    pick: Rc<dyn Fn(usize)>,
+}
+
+/// The open dropdown, if one is: the pages ask for it, the root draws it.
+#[derive(Clone, Copy)]
+struct Popups(Signal<Option<Popup>>);
+
+/// Which device list is open, if either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Listing {
+    Output,
+    Input,
+}
+
+/// Audio, as one form: each setting once, a label and its control, and what
+/// it costs (the latency) beside the buffer that sets it.
+#[component]
+fn AudioPage(reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
+    let mut popup = use_context::<Popups>().0;
+    let output = reading.outputs.iter().find(|name| reading.device.contains(name.as_str())).cloned();
+    let input = reading.inputs.iter().find(|(_, open)| *open).map(|(name, _)| name.clone());
+    let open_mark = popup().map(|open| open.mark);
+    // A field's list, as the kit's menu under it: the one chosen ticked.
+    let mut list = move |which: Listing, names: Vec<String>, on: Option<String>, at: (f64, f64, f64)| {
+        let mark = match which {
+            Listing::Output => "output",
+            Listing::Input => "input",
+        };
+        if popup.peek().as_ref().is_some_and(|open| open.mark == mark) {
+            popup.set(None);
+            return;
+        }
+        let rows = if names.is_empty() {
+            vec![components::MenuRow::Item {
+                label: "No devices".into(),
+                checked: false,
+                enabled: false,
+            }]
+        } else {
+            names
+                .iter()
+                .map(|name| components::MenuRow::item(name.clone(), on.as_deref() == Some(name.as_str())))
+                .collect()
+        };
+        let pick: Rc<dyn Fn(usize)> = Rc::new(move |n: usize| {
+            if let Some(name) = names.get(n) {
+                on_change.call(match which {
+                    Listing::Output => AudioChange::Output(name.clone()),
+                    Listing::Input => AudioChange::Input(name.clone()),
+                });
+            }
+        });
+        popup.set(Some(Popup {
+            mark,
+            rows,
+            at: (at.0, at.1),
+            width: at.2,
+            pick,
+        }));
+    };
+    let output_shown = output.clone().unwrap_or_else(|| {
+        if reading.device.is_empty() || reading.device == "null" {
+            "None".to_owned()
+        } else {
+            reading.device.clone()
+        }
+    });
+    let input_names: Vec<String> = reading.inputs.iter().map(|(name, _)| name.clone()).collect();
+    let (dot, state) = running(&reading);
+    let guard = reading.guard;
+    rsx! {
+        div { style: "display:flex; align-items:center; gap:12px;",
+            h1 { style: "flex:1 1 0; margin:0; font-size:18px; line-height:24px; font-weight:700;", "Audio" }
+            div { "data-audio-status": "{state}", style: "flex:none; display:flex; align-items:center; gap:8px; color:{DIM}; font-size:12px;",
+                div { style: "width:8px; height:8px; border-radius:4px; background:{dot};" }
+                "{state}"
+            }
+        }
+        Group { title: "Devices",
+            Field { label: "Output",
+                Select { value: output_shown, open: open_mark == Some("output"), mark: "output", ontoggle: {
+                    let (names, on) = (reading.outputs.clone(), output.clone());
+                    move |at| list(Listing::Output, names.clone(), on.clone(), at)
+                } }
+            }
+            Field { label: "Input",
+                Select { value: input.clone().unwrap_or_else(|| "None".to_owned()), open: open_mark == Some("input"), mark: "input", ontoggle: {
+                    let on = input.clone();
+                    move |at| list(Listing::Input, input_names.clone(), on.clone(), at)
+                } }
+            }
+        }
+        Group { title: "Format",
+            Field { label: "Sample rate",
+                RateField { rate: reading.rate, onpick: move |hz| on_change.call(AudioChange::Rate(hz)) }
+            }
+            Field { label: "Buffer size",
+                Segments { values: BUFFERS.to_vec(), on: reading.block, mark: "buffer", words: frames_word, onpick: move |frames| on_change.call(AudioChange::Block(frames)) }
+            }
+            Field { label: "Latency",
+                div { "data-audio-latency": "", style: "display:flex; gap:18px; color:{TEXT}; font-variant-numeric:tabular-nums;",
+                    Figure { label: "In", value: ms_word(reading.input_ms) }
+                    Figure { label: "Out", value: ms_word(reading.output_ms) }
+                    Figure { label: "Round trip", value: ms_word(reading.latency_ms) }
+                }
+            }
+        }
+        Group { title: "Buffer Guard",
+            Field { label: "Buffer Guard",
+                Toggle { on: guard.on, mark: "guard", ontoggle: move |on| on_change.call(AudioChange::Guard(on)) }
+            }
+            Note { "Tracks you aren't playing render ahead in larger blocks, so a busy session doesn't glitch; armed and monitored tracks stay on the buffer above. Like Logic's dual buffer." }
+            Field { label: "Render ahead", dim: !guard.on,
+                Segments { values: render_ahead::DEPTHS.to_vec(), on: Some(guard.depth_ms), mark: "guard-depth", words: depth_word, onpick: move |ms| on_change.call(AudioChange::GuardDepth(ms)) }
+            }
+            Field { label: "Guard block", dim: !guard.on,
+                Segments { values: render_ahead::BLOCKS.to_vec(), on: Some(guard.block_frames), mark: "guard-block", words: frames_word, onpick: move |frames| on_change.call(AudioChange::GuardBlock(frames)) }
+            }
+        }
+    }
+}
+
+/// Whether the card runs, in a dot's colour and words.
+fn running(reading: &Reading) -> (&'static str, String) {
+    match (reading.rate.is_some(), reading.xruns) {
+        (false, _) => (BAD, "Not running".to_owned()),
+        (true, 0) => (GOOD, "Running".to_owned()),
+        (true, 1) => (WARN, "Running · 1 glitch".to_owned()),
+        (true, n) => (WARN, format!("Running · {n} glitches")),
+    }
+}
+
+/// A rate in kHz as it's said: 44.1, 48.
+fn khz(hz: u32) -> String {
+    let khz = format!("{:.1}", f64::from(hz) / 1000.0);
+    khz.strip_suffix(".0").map_or(khz.clone(), str::to_owned)
+}
+
+/// A buffer as its segment says it.
+fn frames_word(frames: u32) -> String {
+    frames.to_string()
+}
+
+/// A rate as its segment says it: 44.1 kHz, 48 kHz.
+fn khz_word(hz: u32) -> String {
+    format!("{} kHz", khz(hz))
+}
+
+/// A depth as its segment says it.
+fn depth_word(ms: u32) -> String {
+    format!("{ms} ms")
+}
+
+/// A latency, or a dash before the device runs.
+fn ms_word(ms: Option<f64>) -> String {
+    ms.map_or("–".to_owned(), |ms| format!("{ms:.1} ms"))
+}
+
+/// One reading in a row of them: its value, its label under it.
+#[component]
+fn Figure(label: &'static str, value: String) -> Element {
+    rsx! {
+        div { style: "display:flex; flex-direction:column; gap:1px;",
+            span { style: "font-size:14px; font-weight:600;", "{value}" }
+            span { style: "font-size:11px; color:{DIM};", "{label}" }
+        }
+    }
+}
+
+/// A line under a field saying what it does.
+#[component]
+fn Note(children: Element) -> Element {
+    rsx! { div { style: "padding:0 14px 8px 148px; color:{DIM}; font-size:12px; line-height:16px;", {children} } }
+}
+
+/// A switch: on is lit.
+#[component]
+fn Toggle(on: bool, mark: &'static str, ontoggle: EventHandler<bool>) -> Element {
+    let (track, knob) = if on { (ACCENT, "18px") } else { (RAISED, "2px") };
+    rsx! {
+        div {
+            "data-settings-toggle": "{mark}",
+            "data-settings-on": "{on}",
+            style: "position:relative; flex:none; width:38px; height:22px; border-radius:11px; background:{track}; border:1px solid {RULE}; cursor:pointer;",
+            onclick: move |_| ontoggle.call(!on),
+            div { style: "position:absolute; top:2px; left:{knob}; width:16px; height:16px; border-radius:8px; background:#ffffff;" }
+        }
+    }
+}
+
+/// A field: its label right-aligned in a column, its control beside it.
+#[component]
+fn Field(label: &'static str, #[props(default)] dim: bool, children: Element) -> Element {
+    let opacity = if dim { "0.45" } else { "1" };
+    rsx! {
+        div { style: "min-height:36px; display:flex; align-items:center; gap:14px; padding:3px 14px;",
+            span { style: "flex:none; width:120px; text-align:right; color:{DIM};", "{label}" }
+            div { style: "flex:1 1 0; min-width:0; display:flex; align-items:center; opacity:{opacity};", {children} }
+        }
+    }
+}
+
+#[component]
+/// A dropdown's face: the value chosen and a chevron; pressed, it says
+/// where its foot is in the window and how wide it is (`(left, foot,
+/// width)`), for its list to drop there.
+fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<(f64, f64, f64)>) -> Element {
+    let mut width = use_signal(|| 300.0f64);
+    let chevron = if open { "M4 10l4-4 4 4" } else { "M4 6l4 4 4-4" };
+    let border = if open { ACCENT } else { RULE };
+    rsx! {
+        div {
+            "data-settings-device": "{mark}",
+            style: "flex:1 1 0; min-width:0; max-width:380px; height:28px; display:flex; align-items:center; gap:8px; padding:0 10px; \
+                    border-radius:7px; border:1px solid {border}; background:{GROUND}; cursor:pointer;",
+            onmounted: move |event| async move {
+                if let Ok(rect) = event.data().get_client_rect().await {
+                    width.set(rect.size.width);
+                }
+            },
+            onclick: move |event| {
+                let (client, inside) = (event.client_coordinates(), event.element_coordinates());
+                ontoggle.call((client.x - inside.x, client.y - inside.y + 30.0, width()));
+            },
+            span { style: "flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden;", "{value}" }
+            svg { key: "{open}", width: "14", height: "14", view_box: "0 0 16 16", style: "flex:none; width:14px; height:14px;",
+                path { d: chevron, fill: "none", stroke: DIM, stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
+            }
+        }
+    }
+}
+
+/// A titled group of rows, as one card.
+#[component]
+fn Group(title: &'static str, children: Element) -> Element {
+    rsx! {
+        div { style: "display:flex; flex-direction:column; gap:6px;",
+            div { style: "padding:0 4px; font-size:11px; font-weight:600; letter-spacing:0.04em; text-transform:uppercase; color:{FAINT};", "{title}" }
+            div { style: "border:1px solid {RULE}; border-radius:10px; background:{CARD}; overflow:hidden; display:flex; flex-direction:column; padding:4px 0;",
+                {children}
+            }
+        }
+    }
+}
+
+/// A segmented control: one value of `values`, the chosen one lit.
+#[component]
+fn Segments(values: Vec<u32>, on: Option<u32>, mark: &'static str, words: fn(u32) -> String, onpick: EventHandler<u32>) -> Element {
+    rsx! {
+        div { "data-settings-segments": "{mark}", style: "display:flex; padding:2px; gap:2px; border-radius:8px; background:{GROUND}; border:1px solid {RULE};",
+            for value in values {
+                {
+                    let lit = on == Some(value);
+                    let (bg, ink, weight) = if lit { (ACCENT, "#ffffff", 600) } else { ("transparent", DIM, 500) };
+                    rsx! {
+                        div {
+                            key: "{value}",
+                            "data-settings-pick": "{mark}-{value}",
+                            "data-settings-on": "{lit}",
+                            style: "min-width:40px; height:24px; display:flex; align-items:center; justify-content:center; padding:0 8px; \
+                                    border-radius:6px; background:{bg}; color:{ink}; font-weight:{weight}; cursor:pointer;",
+                            onclick: move |_| onpick.call(value),
+                            "{words(value)}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The engine preset in use, across the top of Settings: Custom until
+/// presets are saved (the shared preset store isn't in yet).
+#[component]
+fn PresetBar() -> Element {
+    rsx! {
+        div { "data-engine-preset": "custom", style: "flex:none; min-height:44px; display:flex; align-items:center; gap:10px; padding:0 24px; border-bottom:1px solid {RULE}; background:{GROUND};",
+            span { style: "flex:none; color:{DIM};", "Engine preset" }
+            div { style: "flex:none; min-width:200px; height:28px; display:flex; align-items:center; gap:8px; padding:0 10px; border-radius:7px; border:1px solid {RULE}; background:{CARD};",
+                span { style: "flex:1 1 0; color:{TEXT};", "Custom" }
+                span { style: "flex:none; font-size:11px; color:{FAINT};", "not saved" }
+            }
+            div { title: "Engine presets arrive with the shared preset store", style: "flex:none; height:28px; display:flex; align-items:center; padding:0 12px; border-radius:7px; border:1px solid {RULE}; color:{FAINT};", "Save as…" }
+        }
+    }
+}
+
+/// The sample rate: type any rate (Enter or leaving the field takes it),
+/// or pick one of the usual ones from the list, as REAPER's field.
+#[component]
+fn RateField(rate: Option<u32>, onpick: EventHandler<u32>) -> Element {
+    let mut typed = use_signal(|| None::<String>);
+    let mut open = use_signal(|| false);
+    let shown = typed().unwrap_or_else(|| rate.map_or_else(String::new, |hz| hz.to_string()));
+    let mut take = move || {
+        if let Some(hz) = typed
+            .peek()
+            .as_deref()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+            .filter(|hz| (8_000..=384_000).contains(hz))
+        {
+            onpick.call(hz);
+        }
+        typed.set(None);
+    };
+    rsx! {
+        div { style: "display:flex; flex-direction:column; gap:4px;",
+            div { style: "display:flex; align-items:center; gap:0; height:28px; border-radius:7px; border:1px solid {RULE}; background:{GROUND};",
+                input {
+                    "data-settings-rate": "",
+                    r#type: "text",
+                    value: "{shown}",
+                    style: "width:90px; height:26px; padding:0 8px; border:none; background:transparent; color:{TEXT}; font-size:13px; font-family:{FONT};",
+                    oninput: move |event| typed.set(Some(event.value())),
+                    onkeydown: move |event| {
+                        if event.key().to_string() == "Enter" {
+                            take();
+                        }
+                    },
+                    onblur: move |_| take(),
+                }
+                span { style: "padding:0 6px 0 0; color:{DIM};", "Hz" }
+                div {
+                    "data-settings-rate-list": "",
+                    style: "width:26px; height:26px; display:flex; align-items:center; justify-content:center; border-left:1px solid {RULE}; cursor:pointer;",
+                    onclick: move |_| open.toggle(),
+                    svg { width: "14", height: "14", view_box: "0 0 16 16", style: "width:14px; height:14px;",
+                        path { d: "M4 6l4 4 4-4", fill: "none", stroke: DIM, stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
+                    }
+                }
+            }
+            if open() {
+                div { style: "display:flex; flex-direction:column; padding:4px; border-radius:7px; border:1px solid {RULE}; background:{GROUND};",
+                    for hz in RATES {
+                        {
+                            let on = rate == Some(hz);
+                            let (bg, ink) = if on { (RAISED, TEXT) } else { ("transparent", DIM) };
+                            rsx! {
+                                div { key: "{hz}", "data-settings-pick": "rate-{hz}", style: "min-height:26px; display:flex; align-items:center; padding:0 8px; border-radius:5px; background:{bg}; color:{ink}; cursor:pointer;",
+                                    onclick: move |_| {
+                                        open.set(false);
+                                        onpick.call(hz);
+                                    },
+                                    "{khz_word(hz)}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// MIDI: every input and output, as REAPER's MIDI Devices page lists them:
+/// each on or off, and what it follows or sends.
+#[component]
+fn MidiPage(reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
+    use midi_device::{Direction, MidiDeviceAction as A};
+    let state = reading.ports.clone();
+    let present = |direction: Direction| {
+        state
+            .ports
+            .iter()
+            .filter(move |port| port.direction == direction)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let (inputs, outputs) = (present(Direction::Input), present(Direction::Output));
+    rsx! {
+        h1 { style: "margin:0; font-size:18px; line-height:24px; font-weight:700;", "MIDI" }
+        Group { title: "Inputs",
+            PortHead { columns: &["Device", "On", "Channels", "Clock", "Transport"] }
+            if inputs.is_empty() {
+                div { style: "padding:8px 14px; color:{FAINT};", "No MIDI inputs plugged in" }
+            }
+            for port in inputs {
+                {
+                    let settings = state.input(&port.id);
+                    let (a, b, c) = (port.id.clone(), port.id.clone(), port.id.clone());
+                    let channels = if settings.channels == midi_device::Channels::ALL { "All".to_owned() } else { format!("{} of 16", (1..=16).filter(|ch| settings.channels.has(*ch)).count()) };
+                    rsx! {
+                        PortRow { key: "{port.id.0}", name: port.name.clone(), on: settings.enabled, mark: "input",
+                            ontoggle: move |on| on_change.call(AudioChange::Midi(A::EnableInput { port: a.clone(), enabled: on })),
+                            PortCell { "{channels}" }
+                            PortCell { Toggle { on: settings.clock, mark: "input-clock", ontoggle: move |on| on_change.call(AudioChange::Midi(A::SetInputSync { port: b.clone(), clock: on, transport: settings.transport })) } }
+                            PortCell { Toggle { on: settings.transport, mark: "input-transport", ontoggle: move |on| on_change.call(AudioChange::Midi(A::SetInputSync { port: c.clone(), clock: settings.clock, transport: on })) } }
+                        }
+                    }
+                }
+            }
+        }
+        Group { title: "Outputs",
+            PortHead { columns: &["Device", "On", "", "Clock", "Transport"] }
+            if outputs.is_empty() {
+                div { style: "padding:8px 14px; color:{FAINT};", "No MIDI outputs plugged in" }
+            }
+            for port in outputs {
+                {
+                    let settings = state.output(&port.id);
+                    let (a, b, c) = (port.id.clone(), port.id.clone(), port.id.clone());
+                    rsx! {
+                        PortRow { key: "{port.id.0}", name: port.name.clone(), on: settings.enabled, mark: "output",
+                            ontoggle: move |on| on_change.call(AudioChange::Midi(A::EnableOutput { port: a.clone(), enabled: on })),
+                            PortCell {}
+                            PortCell { Toggle { on: settings.clock, mark: "output-clock", ontoggle: move |on| on_change.call(AudioChange::Midi(A::SetOutputSync { port: b.clone(), clock: on, transport: settings.transport })) } }
+                            PortCell { Toggle { on: settings.transport, mark: "output-transport", ontoggle: move |on| on_change.call(AudioChange::Midi(A::SetOutputSync { port: c.clone(), clock: settings.clock, transport: on })) } }
+                        }
+                    }
+                }
+            }
+        }
+        Note { "Ports that aren't plugged in keep their settings, and take them up when they come back." }
+    }
+}
+
+/// The columns of a port table: the device's name widest.
+const PORT_COLUMNS: &str = "minmax(0, 1fr) 56px 80px 64px 72px";
+
+/// A port table's heading row.
+#[component]
+fn PortHead(columns: &'static [&'static str]) -> Element {
+    rsx! {
+        div { style: "display:grid; grid-template-columns:{PORT_COLUMNS}; gap:8px; padding:4px 14px 6px; border-bottom:1px solid {RULE}; font-size:11px; color:{FAINT};",
+            for column in columns.iter() {
+                span { key: "{column}", "{column}" }
+            }
+        }
+    }
+}
+
+/// A port's row: its name, on or off, then its other cells.
+#[component]
+fn PortRow(name: String, on: bool, mark: &'static str, ontoggle: EventHandler<bool>, children: Element) -> Element {
+    let ink = if on { TEXT } else { DIM };
+    rsx! {
+        div { "data-midi-port": "{mark}", "data-midi-name": "{name}", style: "display:grid; grid-template-columns:{PORT_COLUMNS}; gap:8px; align-items:center; min-height:34px; padding:0 14px;",
+            span { style: "min-width:0; white-space:nowrap; overflow:hidden; color:{ink};", "{name}" }
+            Toggle { on, mark, ontoggle }
+            {children}
+        }
+    }
+}
+
+/// A cell of a port's row.
+#[component]
+fn PortCell(children: Element) -> Element {
+    rsx! { div { style: "min-width:0; display:flex; align-items:center; color:{DIM};", {children} } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rate_is_said_as_its_segment_says_it() {
+        assert_eq!(khz(48_000), "48");
+        assert_eq!(khz(44_100), "44.1");
+        assert_eq!(khz(88_200), "88.2");
+    }
+
+    #[test]
+    fn the_status_line_says_running_and_its_glitches() {
+        assert_eq!(running(&Reading::default()).1, "Not running");
+        let clean = Reading {
+            rate: Some(48_000),
+            ..Reading::default()
+        };
+        assert_eq!(running(&clean).1, "Running");
+        assert_eq!(running(&Reading { xruns: 3, ..clean }).1, "Running · 3 glitches");
+        assert_eq!(ms_word(None), "–");
+        assert_eq!(ms_word(Some(5.33)), "5.3 ms");
+    }
+}

@@ -9,7 +9,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use common::{Room, Window, engine};
 use dioxus::prelude::*;
-use dock_model::dockspace::{Node, Share};
+use dock_model::dockspace::{Node, Share, Shown};
 use studio::{screen, studio::Studio};
 use workspace::{ScreensetRef, WorkspaceAction};
 
@@ -84,7 +84,8 @@ fn signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off() {
         channel: Some(0),
         ..studio::signal_live::Plan::default()
     });
-    let rig_track = |room: &Room| project::Project::state(&*room.engine.project).tracks.all().iter().any(|track| track.name == "Worship Bass");
+    let rig_track = |room: &Room| { project::Project::state(&*room.engine.project).tracks.all().iter().any(|track| track.name == "Worship Bass")
+    };
     let window = Window::open_on(cody.clone(), Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
     let html = window.html();
     assert!(html.contains(r#"data-signal-live="controller""#) && html.contains("data-signal-load"), "a controller, offering Load");
@@ -170,14 +171,50 @@ fn each_screenset_holds_its_panels_and_leaves_no_empty_place() {
         if holds.transport {
             wanted.push("transport");
         }
+        // The arrangement alone in the centre: its groups, shut (the
+        // editor, FX and mixer one stack along the bottom; the browser,
+        // then the inspector against the arrangement, at the left).
+        let grouped = holds.centre == "arrangement" && holds.under.is_none() && holds.beside.is_none();
+        if grouped {
+            wanted.extend(["midi editor", "fx-row", "mixer", "inspector", "browser"]);
+            let kind_of = |node: &Node| match node {
+                Node::Stack(stack) => stack
+                    .tabs
+                    .first()
+                    .and_then(|id| space.panel(*id))
+                    .map(|panel| panel.kind.as_str().to_owned()),
+                Node::Split { .. } => None,
+            };
+            match &space.edges.left.root {
+                Some(Node::Split { first, second, share, .. }) => {
+                    assert_eq!(
+                        (kind_of(first).as_deref(), kind_of(second).as_deref()),
+                        (Some("browser"), Some("inspector")),
+                        "{name}: the browser outermost, the inspector beside the arrangement"
+                    );
+                    assert!(
+                        matches!(share, Share::Second(_)),
+                        "{name}: the inspector keeps its width as the group grows"
+                    );
+                }
+                other => panic!("{name}: the left group is a split: {other:?}"),
+            }
+        }
         let mut found = kinds.clone();
         found.sort_unstable();
         wanted.sort_unstable();
         assert_eq!(found, wanted, "{name} holds its panels, each once");
         assert!(space.center.is_some(), "{name} has something in the centre");
         let stacks: Vec<_> = space.areas().flat_map(|(_, root)| root.stacks()).collect();
-        assert!(stacks.iter().all(|stack| stack.tabs.len() == 1), "{name}: one panel in each place, none empty, none behind another");
-        assert_eq!(stacks.len(), wanted.len(), "{name}: a place for each panel");
+        let behind = if grouped { 2 } else { 0 };
+        assert_eq!(
+            stacks.iter().map(|stack| stack.tabs.len() - 1).sum::<usize>(),
+            behind,
+            "{name}: none behind another but the bottom group's"
+        );
+        assert!(stacks.iter().all(|stack| ! stack.tabs.is_empty()), "{name}: no empty place");
+        assert_eq!(stacks.len(), wanted.len() - behind,
+            "{name}: a place for each panel (the bottom group's three in one)");
     }
 }
 
@@ -200,10 +237,37 @@ fn ignition_shows_the_3d_stage_with_the_cue_list_beside_it_and_no_arrangement() 
 }
 
 #[test]
-fn the_session_is_old_studios_main_window() {
-    let session = screen::layout(screen::holds("Session").expect("this window shows the Session"));
-    assert!(matches!(session.center, Some(Node::Split { share: Share::Ratio(share), .. }) if (share - 0.62).abs() < 1e-6), "the arrangement over the mixer at 0.62");
-    assert_eq!(session.of_kind("transport").count(), 1, "the progress bar and the transport along the top");
+fn the_session_opens_on_the_arrangement_alone_with_its_progress_bar_hidden() {
+    for name in ["Session", "Collaborate"] {
+        let space = screen::layout(screen::holds(name).expect("this window shows it"));
+        assert!(
+            space.center.as_ref().is_some_and(|centre| centre.stacks().len() == 1),
+            "{name}: the arrangement alone, the mixer closed (the owner, 2026-12-15)"
+        );
+        let mixer = space
+            .of_kind("mixer")
+            .next()
+            .map(|panel| panel.id)
+            .expect("{name}: the mixer in its group");
+        assert!(
+            matches!(
+                space.locate(mixer),
+                Some((dock_model::dockspace::AreaRef::Edge(dock_model::dockspace::Side::Bottom), _))
+            ),
+            "{name}: the mixer in the bottom group"
+        );
+        assert_eq!(
+            space.edges.bottom.shown,
+            dock_model::dockspace::Shown::Hidden,
+            "{name}: hidden until asked for (no rail)"
+        );
+    }
+    let session = screen::layout(screen::holds("Session").expect("Session"));
+    assert_eq!(session.of_kind("transport").count(), 1, "the progress bar is there to show");
+    assert_eq!(
+        session.edges.top.shown,
+        dock_model::dockspace::Shown::Hidden,
+        "hidden until its switch shows it: an empty session's is only black");
 }
 
 #[test]
@@ -211,7 +275,9 @@ fn a_screenset_is_switched_by_the_workspace_action_and_its_number() {
     let (_room, cody) = person();
     let mut window = Window::open_on(cody.clone(), None, "Session");
     assert_eq!(shown(&mut window).as_deref(), Some("Session"));
-    assert!(window.html().contains("data-transport-panel"), "the Session has the transport (its progress bar; its buttons hidden for now)");
+    assert!(
+        !window.html().contains("data-transport-panel"),
+        "the Session's progress bar is hidden until its switch shows it");
 
     window.does(|screen| screen.run_action(recall(ScreensetRef::Name("mix".into()))));
     window.settle();
@@ -236,7 +302,9 @@ fn performance_is_the_lighting_surface() {
     let html = window.html();
     assert!(html.contains("data-surface=\"Lighting\""), "the lighting surface is drawn");
     assert!(html.contains("data-element=\"go\""), "with its GO");
-    assert!(html.contains("data-transport-panel"), "under the progress bar");
+    assert!(
+        !html.contains("data-transport-panel"),
+        "the progress bar hidden by default (the owner, 2026-12-15)");
 }
 
 #[test]
@@ -259,14 +327,15 @@ fn a_dragged_divider_stays_dragged_in_its_screenset() {
     let (_room, cody) = person();
     let mut window = Window::open_on(cody, None, "Session");
     let dock = window.does(|screen| screen.dock().expect("the dock is built"));
-    // The divider between the arrangement and the mixer, dragged to 0.4.
-    let split = window.dom.in_runtime(|| match dock.space().center {
+    // The divider between the browser and the inspector, dragged to 0.4.
+    let split = window.dom.in_runtime(|| match dock.space().edges.left.root {
         Some(Node::Split { id, .. }) => id,
-        other => panic!("the Session's centre is a split: {other:?}"),
+        other => panic!("the Session's left group is a split: {other:?}"),
     });
-    window.dom.in_runtime(|| dock.ask(dock_model::intent::DockIntent::Share { split, share: Share::Ratio(0.4) }));
+    window.dom.in_runtime(|| { dock.ask(dock_model::intent::DockIntent::Share { split, share: Share::Ratio(0.4), })
+    });
     let share = |window: &mut Window| {
-        window.dom.in_runtime(|| match dock.space().center {
+        window.dom.in_runtime(|| match dock.space().edges.left.root {
             Some(Node::Split { share, .. }) => share,
             other => panic!("a split: {other:?}"),
         })
@@ -287,7 +356,7 @@ fn panels_cant_be_arranged_or_given_tabs() {
         dock.set_arranging(true);
         assert!(!dock.arranging(), "holding the arrange key does nothing");
         let stack = before.areas().flat_map(|(_, root)| root.stacks()).next().expect("a stack").id;
-        dock.ask(dock_model::intent::DockIntent::Chrome { stack, chrome: dock_model::dockspace::Chrome::Tabs });
+        dock.ask(dock_model::intent::DockIntent::Chrome { stack, chrome: dock_model::dockspace::Chrome::Tabs, });
     });
     assert_eq!(window.dom.in_runtime(|| dock.space()), before, "no tab strip comes back");
 }
@@ -298,7 +367,7 @@ fn the_window_is_drawn_in_the_theme_the_workspace_names_and_one_it_cant_find_is_
     let mut window = Window::open(cody, None);
     let look = |window: &mut Window| window.does(|screen| (screen.look.peek().pack.clone(), screen.look.peek().name.clone()));
     assert_eq!(look(&mut window), ("fts".to_owned(), "console".to_owned()), "the default");
-    let set = |pack: &str| -> actions::Action { WorkspaceAction::SetTheme { theme: Some(workspace::ThemeChoice { pack: pack.into(), theme: None }) }.into() };
+    let set = |pack: &str| -> actions::Action { WorkspaceAction::SetTheme { theme: Some(workspace::ThemeChoice { pack: pack.into(), theme: None, }), }.into() };
     // No pack by that name (this window has no themes folder): refused,
     // drawn as it was.
     window.does(|screen| screen.run_action(set("nowhere")));
@@ -311,8 +380,9 @@ fn the_window_is_drawn_in_the_theme_the_workspace_names_and_one_it_cant_find_is_
 
 // ── an ultrawide: the mixer beside the arrangement (old Studio's rule) ──
 
-/// The screensets whose arrangement is over the mixer on a desk.
-const ARRANGEMENT_OVER_THE_MIXER: [&str; 3] = ["Session", "Edit", "Collaborate"];
+/// The screensets whose arrangement is over the mixer on a desk (Session
+/// and Collaborate open without it: the owner, 2026-12-15).
+const ARRANGEMENT_OVER_THE_MIXER: [&str; 1] = [ "Edit"];
 
 #[test]
 fn on_an_ultrawide_the_mixer_is_beside_the_arrangement_at_its_width() {
@@ -367,10 +437,10 @@ fn class_and_mixer(window: &mut Window) -> (dock_model::screenset::FormClass, Op
 }
 
 #[test]
-fn a_5120_by_1440_window_opens_the_session_with_the_mixer_on_the_right() {
+fn a_5120_by_1440_window_opens_edit_with_the_mixer_on_the_right() {
     use dock_model::{dockspace::Axis, screenset::FormClass};
     let (_room, cody) = person();
-    let mut window = Window::open_sized(cody, None, "Session", Some((5120, 1440)));
+    let mut window = Window::open_sized(cody, None, "Edit", Some((5120, 1440)));
     assert_eq!(class_and_mixer(&mut window), (FormClass::Wide, Some(Axis::Row)));
 }
 
@@ -379,7 +449,7 @@ fn a_16_by_9_window_keeps_the_mixer_under_the_arrangement() {
     use dock_model::{dockspace::Axis, screenset::FormClass};
     for size in [(1920, 1080), (2560, 1440), (3440, 1440)] {
         let (_room, cody) = person();
-        let mut window = Window::open_sized(cody, None, "Session", Some(size));
+        let mut window = Window::open_sized(cody, None, "Edit", Some(size));
         assert_eq!(class_and_mixer(&mut window), (FormClass::Desk, Some(Axis::Column)), "{size:?}");
     }
 }
@@ -388,7 +458,7 @@ fn a_16_by_9_window_keeps_the_mixer_under_the_arrangement() {
 fn a_window_with_no_size_given_is_a_desk() {
     use dock_model::{dockspace::Axis, screenset::FormClass};
     let (_room, cody) = person();
-    let mut window = Window::open_on(cody, None, "Session");
+    let mut window = Window::open_on(cody, None, "Edit");
     assert_eq!(class_and_mixer(&mut window), (FormClass::Desk, Some(Axis::Column)));
 }
 
@@ -434,6 +504,7 @@ mod drawn {
             screenset: "Session".into(),
             presents: false,
             themes: None,
+            keymaps: None,
             control: None,
             home: None,
         };
@@ -487,7 +558,7 @@ fn signal_live_opens_on_the_selected_track_whose_fx_holds_a_profile() {
     let (track, _) = room.engine.load_profile(&made_up_profile("Made Up Bass"), None, 0).expect("loaded on a track");
     // What the engine was told directly reaches the windows by the next heartbeat.
     room.heartbeat();
-    common::run(&cody, timeline::TimelineAction::SelectTracks { tracks: vec![track], how: timeline::Pick::Only }).expect("selected");
+    common::run(&cody, timeline::TimelineAction::SelectTracks { tracks: vec![track], how: timeline::Pick::Only, },).expect("selected");
     let empty = tempfile::tempdir().expect("a library with nothing in it");
     room.hub.borrow_mut().plan_signal_live(studio::signal_live::Plan { home: Some(empty.path().to_owned()), foot_controller: false, ..studio::signal_live::Plan::default() });
     let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
@@ -533,7 +604,7 @@ signal_performance_conformance::suite!(document, sessions_profile);
 /// brought up to date.
 fn pair(room: &mut Room, window: &mut Window, venue: &str) {
     room.engine
-        .execute(studio_engine::EngineAction::Project(show::ShowAction::SetShowVenue { venue: venue.into() }.into()))
+        .execute(studio_engine::EngineAction::Project(show::ShowAction::SetShowVenue { venue: venue.into() }.into(),))
         .expect("pairing is the engine's to do");
     for _ in 0..4 {
         room.pump();
@@ -655,29 +726,42 @@ fn centre(window: &mut Window) -> (Vec<String>, Option<(dock_model::dockspace::A
 }
 
 #[test]
-fn x_hides_the_mixer_beside_the_arrangement_and_brings_it_back() {
-    use dock_model::dockspace::Axis;
+fn x_opens_the_bottom_group_on_the_mixer_and_shuts_it_again() {
+    for size in [None, Some((5120, 1440))] {
     let (_room, cody) = person();
-    let mut window = Window::open_sized(cody, None, "Session", Some((5120, 1440)));
-    let beside = (vec!["arrangement".to_owned(), "mixer".to_owned()], Some((Axis::Row, Share::Second(screen::MIXER_BESIDE))));
-    assert_eq!(centre(&mut window), beside, "the stage window opens with the mixer beside");
+    let mut window = match size {
+            Some(size) => Window::open_sized(cody, None, "Session", Some(size)),
+            None => Window::open_on(cody, None, "Session"),
+        };
+    let alone = (vec!["arrangement".to_owned()], None);
+    assert_eq!(centre(&mut window), alone, "the arrangement alone in the centre");
+        assert_eq!(
+            bottom(&mut window),
+            (Shown::Hidden, Some("midi editor".to_owned())),
+            "the group hidden, the editor first");
     assert!(x(&mut window), "X is the profile's");
     assert_eq!(refused(&mut window), None, "served");
-    assert_eq!(centre(&mut window), (vec!["arrangement".to_owned()], None), "the arrangement takes the width");
-    assert!(x(&mut window));
-    assert_eq!(centre(&mut window), beside, "back where it was, as wide as it was");
+    assert_eq!(
+            bottom(&mut window), (Shown::Open, Some("mixer".to_owned())),
+            "X: the group open on the mixer");
+    assert_eq!(centre(&mut window), alone, "the centre as it was");
+        x(&mut window);
+        assert_ne!(bottom(&mut window).0, Shown::Open, "X again: shut");
     assert_eq!(shown(&mut window).as_deref(), Some("Session"), "still the Session screenset");
 }
+}
 
-#[test]
-fn x_on_a_desk_hides_the_mixer_under_the_arrangement_and_brings_it_back() {
-    use dock_model::dockspace::Axis;
-    let (_room, cody) = person();
-    let mut window = Window::open_on(cody, None, "Session");
-    let under = centre(&mut window);
-    assert_eq!(under.1.map(|(axis, _)| axis), Some(Axis::Column), "the mixer under the arrangement");
-    x(&mut window);
-    assert_eq!(centre(&mut window), (vec!["arrangement".to_owned()], None));
-    x(&mut window);
-    assert_eq!(centre(&mut window), under);
+/// The bottom group: whether it shows, and the panel it's on.
+fn bottom(window: &mut Window) -> (Shown, Option<String>) {
+    window.does(|screen| {
+        let dock = screen.dock().expect("the dock is built");
+    let space = dock.space();
+    let edge = &space.edges.bottom;
+    let on = edge
+            .root
+            .as_ref()
+            .and_then(|root| root.stacks().into_iter().next().cloned())
+            .and_then(|stack| stack.tabs.get(stack.active).copied())
+            .and_then(|id| space.panel(id).map(|panel| panel.kind.as_str().to_owned()));(edge.shown, on)
+    })
 }

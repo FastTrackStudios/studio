@@ -68,7 +68,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { size: (5120, 1440), hz: 120.0, screensets: vec!["Session".into(), "Mix".into()], rounds: 1, probe: None, setlist: false }
+        Options { size: (5120, 1440), hz: 120.0, screensets: vec!["Session".into(), "Mix".into()], rounds: 1, probe: None, setlist: false, }
     }
 }
 
@@ -157,7 +157,7 @@ pub struct Frame {
 
 /// One frame drawn as the window draws it, on the GPU: what's due run, the
 /// page laid out, painted into vello (timed: `encode`) and rendered.
-fn gpu_frame(window: &mut Headless, renderer: &mut anyrender_vello::VelloImageRenderer, pixels: &mut Vec<u8>, now: f64) -> (f64, f64, f64, f64) {
+fn gpu_frame(window: &mut Headless, renderer: &mut anyrender_vello::VelloImageRenderer, pixels: &mut Vec<u8>, now: f64,) -> (f64, f64, f64, f64) {
     use anyrender::ImageRenderer as _;
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
     let (work, resolve) = {
@@ -250,7 +250,7 @@ fn open_as_a_setlist(engine: &studio_engine::Engine, hub: &mut Hub, folder: &Pat
         studio_config::ENV_SETLISTS => Some(songs.join("Setlists").display().to_string()),
         _ => None,
     };
-    let platform = studio_config::Platform { config_dir: None, data_dir: Some(songs.to_path_buf()), home_dir: None };
+    let platform = studio_config::Platform { config_dir: None, data_dir: Some(songs.to_path_buf()), home_dir: None, };
     let config = studio_config::load(&env, &platform, &|_| Ok(None)).map_err(|why| why.to_string())?;
     engine.open_library(&config);
     let store = engine.setlist_store().ok_or("no setlist store")?;
@@ -258,11 +258,11 @@ fn open_as_a_setlist(engine: &studio_engine::Engine, hub: &mut Hub, folder: &Pat
     if store.setlists().get(&id).is_some() {
         store.execute(setlist::SetlistAction::DeleteSetlist { setlist: id.clone() }).map_err(|why| why.to_string())?;
     }
-    store.execute(setlist::SetlistAction::CreateSetlist { id: id.clone(), name: "Bench".into(), details: setlist::Details::default() }).map_err(|why| why.to_string())?;
+    store.execute(setlist::SetlistAction::CreateSetlist { id: id.clone(), name: "Bench".into(), details: setlist::Details::default(), }).map_err(|why| why.to_string())?;
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let song = song::SongId::from_title(&name).ok_or("a song's id")?;
     store
-        .execute(setlist::SetlistAction::AddEntry { setlist: id.clone(), piece: setlist::Piece::song(song, &name), at: None })
+        .execute(setlist::SetlistAction::AddEntry { setlist: id.clone(), piece: setlist::Piece::song(song, &name), at: None, })
         .map_err(|why| why.to_string())?;
     hub.perform(setlist::PerformAction::OpenSetlist { setlist: id, from: None }, now_ms())
 }
@@ -277,14 +277,14 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
     engine.open(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     let engine = Arc::new(engine);
     let status = engine
-        .run(Request { by: Author::LOCAL, action: ConnectionAction::Share.into() })
+        .run(Request { by: Author::LOCAL, action: ConnectionAction::Share.into(), })
         .map_err(|why| format!("the session: {why}"))?;
-    let invite = carrier::Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned());
+    let invite = carrier::Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned(),);
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
     if options.setlist {
         open_as_a_setlist(&engine, &mut hub.borrow_mut(), folder)?;
     }
-    let author = Author { person: PersonId(1), device: DeviceId(101) };
+    let author = Author { person: PersonId(1), device: DeviceId(101), };
     let copy = studio_assembly::copy(author.peer());
     let parts = Parts {
         project: copy.project,
@@ -293,7 +293,7 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
         invite,
         transport: engine.transport.clone(),
     };
-    let who = Who { author, name: "You".into(), role: Role::Member, device: DeviceKind::Desktop };
+    let who = Who { author, name: "You".into(), role: Role::Member, device: DeviceKind::Desktop, };
     let studio = Rc::new(RefCell::new(Studio::new(who, parts, 0.0)));
     let mut result = Run::default();
     let step_ms = 1000.0 / options.hz;
@@ -308,6 +308,7 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
             screenset: screenset.clone(),
             presents: false,
             themes: None,
+            keymaps: None,
             control: None,
             home: None,
         };
@@ -404,7 +405,7 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
                     let gpu = (gpu - readback).max(0.0);
                     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
                     let total = ms(started.elapsed()) - readback;
-                    result.frames.push((screenset.clone(), step.name(), Frame { total, tick: ms(tick), input: ms(input), work, resolve, encode, gpu }));
+                    result.frames.push((screenset.clone(), step.name(), Frame { total, tick: ms(tick), input: ms(input), work, resolve, encode, gpu, },));
                     let perf = window.in_runtime(|| handles.perf.peek().clone());
                     if perf.is_some() && perf != last_perf {
                         let report = perf.clone().unwrap_or_else(|| unreachable!());
@@ -422,14 +423,14 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
         }
         engine.transport.execute(TransportAction::Stop).map_err(|why| why.to_string())?;
     }
-    let _ = engine.run(Request { by: Author::LOCAL, action: ConnectionAction::Disconnect.into() });
+    let _ = engine.run(Request { by: Author::LOCAL, action: ConnectionAction::Disconnect.into(), });
     Ok(result)
 }
 
 /// A razor drag over the lanes (Ctrl held, as a person makes one), a
 /// picture mid-drag and after it, and a solo pressed as the panel presses
 /// it, each step timed until its frame is drawn.
-fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen::Screen, studio: &Rc<RefCell<Studio>>, step_ms: f64, out: &Path, notes: &mut Vec<String>) -> Result<(), String> {
+fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen::Screen, studio: &Rc<RefCell<Studio>>, step_ms: f64, out: &Path, notes: &mut Vec<String>,) -> Result<(), String> {
     use blitz_traits::events::Modifiers;
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
     let (x, y) = window.middle("[data-lanes]").ok_or("no arrangement on screen")?;
@@ -479,7 +480,7 @@ fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen:
     // A solo, as the track panel's button sends it.
     let track = studio.borrow().project().tracks.all().first().map(|track| track.id).ok_or("no tracks")?;
     let soloed = studio.borrow().project().mixer.strip(track).soloed;
-    let edit: timeline_view_model::Edit = mixer_view_model::Edit::from(mixer::MixerAction::SetSolo { id: track, soloed: !soloed }).into();
+    let edit: timeline_view_model::Edit = mixer_view_model::Edit::from(mixer::MixerAction::SetSolo { id: track, soloed: !soloed, }).into();
     let _ = handles.arrangement.report();
     let started = Instant::now();
     window.in_runtime(|| handles.run(edit));
@@ -603,16 +604,16 @@ impl Run {
         let arr: Vec<_> = self.reports.iter().filter_map(|(_, p)| p.arrangement).collect();
         let mix: Vec<_> = self.reports.iter().filter_map(|(_, p)| p.mixer).collect();
         key(&mut out, "ui_arrangement_render_ms", arr.iter().map(|a| a.render_ms).collect());
-        key(&mut out, "ui_arrangement_render_max_ms", arr.iter().map(|a| a.render_max_ms).collect());
-        key(&mut out, "ui_arrangement_renders", arr.iter().map(|a| f64::from(a.renders)).collect());
-        key(&mut out, "ui_arrangement_publish_max_ms", arr.iter().map(|a| a.publish_max_ms).collect());
-        key(&mut out, "ui_arrangement_lanes_built", arr.iter().map(|a| f64::from(a.lanes_built)).collect());
+        key(&mut out, "ui_arrangement_render_max_ms", arr.iter().map(|a| a.render_max_ms).collect(),);
+        key(&mut out, "ui_arrangement_renders", arr.iter().map(|a| f64::from(a.renders)).collect(),);
+        key(&mut out, "ui_arrangement_publish_max_ms", arr.iter().map(|a| a.publish_max_ms).collect(),);
+        key(&mut out, "ui_arrangement_lanes_built", arr.iter().map(|a| f64::from(a.lanes_built)).collect(),);
         key(&mut out, "ui_arrangement_paint_ms", arr.iter().map(|a| a.canvas.paint_ms).collect());
-        key(&mut out, "ui_arrangement_paint_max_ms", arr.iter().map(|a| a.canvas.paint_max_ms).collect());
-        key(&mut out, "ui_arrangement_pages_recorded", arr.iter().map(|a| a.canvas.recorded as f64).collect());
-        key(&mut out, "ui_arrangement_pages_stretched", arr.iter().map(|a| a.canvas.pending as f64).collect());
-        key(&mut out, "ui_arrangement_placed_max", arr.iter().map(|a| a.canvas.placed_max as f64).collect());
-        key(&mut out, "ui_arrangement_wave_columns", arr.iter().map(|a| a.canvas.columns as f64).collect());
+        key(&mut out, "ui_arrangement_paint_max_ms", arr.iter().map(|a| a.canvas.paint_max_ms).collect(),);
+        key(&mut out, "ui_arrangement_pages_recorded", arr.iter().map(|a| a.canvas.recorded as f64).collect(),);
+        key(&mut out, "ui_arrangement_pages_stretched", arr.iter().map(|a| a.canvas.pending as f64).collect(),);
+        key(&mut out, "ui_arrangement_placed_max", arr.iter().map(|a| a.canvas.placed_max as f64).collect(),);
+        key(&mut out, "ui_arrangement_wave_columns", arr.iter().map(|a| a.canvas.columns as f64).collect(),);
         key(&mut out, "ui_mixer_paint_ms", mix.iter().map(|m| m.paint_ms).collect());
         key(&mut out, "ui_mixer_paint_max_ms", mix.iter().map(|m| m.paint_max_ms).collect());
         key(&mut out, "ui_mixer_reused", mix.iter().map(|m| f64::from(m.reused)).collect());

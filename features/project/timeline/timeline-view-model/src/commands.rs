@@ -73,33 +73,33 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         // one a stop makes back to where play started.
         Command::PlayPause if now.playing => vec![
             Asked::Edit(TransportAction::Stop.into()),
-            Asked::Edit(TransportAction::Seek { seconds: now.playhead.max(0.0) }.into()),
+            Asked::Edit(TransportAction::Seek { seconds: now.playhead.max(0.0), }.into(),),
         ],
         Command::PlayPause => edit(TransportAction::Play.into()),
         Command::GoToStart => edit(TransportAction::Seek { seconds: 0.0 }.into()),
-        Command::GoToEnd => edit(TransportAction::Seek { seconds: song_end(now.project) }.into()),
+        Command::GoToEnd => edit(TransportAction::Seek { seconds: song_end(now.project), }.into(),),
         Command::GoToLoopStart => now.loop_range.map_or_else(Vec::new, |(start, _)| edit(TransportAction::Seek { seconds: start }.into())),
         Command::GoToLoopEnd => now.loop_range.map_or_else(Vec::new, |(_, end)| edit(TransportAction::Seek { seconds: end }.into())),
-        Command::ToggleFollow => edit(TimelineAction::SetFollow { on: !now.timeline.view.follow }.into()),
+        Command::ToggleFollow => edit(TimelineAction::SetFollow { on: !now.timeline.view.follow, }.into(),),
         Command::ToggleRecording => vec![Asked::Recorder(RecorderAction::ToggleRecording)],
         // Turned on over a time selection, the loop is the selection
         // (REAPER's loop points linked to the time selection).
         Command::ToggleRepeat => match (now.looping, presence.time_selection) {
             (false, Some(range)) => vec![
-                Asked::Edit(TransportAction::SetLoopRange { start: range.start, end: range.end }.into()),
+                Asked::Edit(TransportAction::SetLoopRange { start: range.start, end: range.end, }.into(),),
                 Asked::Edit(TransportAction::SetLooping { on: true }.into()),
             ],
             (looping, _) => edit(TransportAction::SetLooping { on: !looping }.into()),
         },
         Command::ToggleMetronome => edit(TransportAction::SetMetronome { on: !now.metronome }.into()),
-        Command::MoveCursorBars { by } => edit(cursor_to(cursor + f64::from(by) * gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar))),
+        Command::MoveCursorBars { by } => edit(cursor_to(cursor + f64::from(by) * gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar),)),
         Command::MoveCursorBeats { by } => edit(cursor_to(cursor + f64::from(by) * 60.0 / ruler.bpm.max(1.0))),
         Command::StepMarker { by } => step_marker(now.project, cursor, by).map_or_else(Vec::new, |at| edit(cursor_to(at))),
         Command::GoToMarker { number } => marker_numbered(now.project, number).map_or_else(Vec::new, |at| edit(cursor_to(at))),
         Command::InsertMarker => {
             let marks = &now.project.marks;
             let id = marks.markers().iter().map(|marker| marker.id.0).chain(marks.regions().iter().map(|region| region.id.0)).max().unwrap_or(0) + 1;
-            edit(Edit::Project(MarkerAction::AddMarker { marker: Marker::new(MarkId(id), cursor, "") }.into()))
+            edit(Edit::Project(MarkerAction::AddMarker { marker: Marker::new(MarkId(id), cursor, ""), }.into(),))
         }
         Command::Undo => vec![Asked::History(HistoryAction::Undo)],
         Command::Redo => vec![Asked::History(HistoryAction::Redo)],
@@ -125,7 +125,8 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::TimeSelectionToItems => {
             let selected = presence.items.iter().filter_map(|id| now.project.items.get(*id));
             let span = selected.map(|item| (item.position, item.end())).reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)));
-            span.map_or_else(Vec::new, |(start, end)| edit(TimelineAction::SetTimeSelection { range: Some(timeline::Range { start, end }) }.into()))
+            span.map_or_else(Vec::new, |(start, end)| { edit(TimelineAction::SetTimeSelection { range: Some(timeline::Range { start, end }), }.into(),)
+            })
         }
         Command::ClearSelection => vec![
             Asked::Edit(TimelineAction::ClearSelection.into()),
@@ -136,15 +137,15 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::MuteSelectedItems => {
             let items: Vec<&item::Item> = presence.items.iter().filter_map(|id| now.project.items.get(*id)).collect();
             let muted = !items.iter().all(|item| item.muted);
-            together(items.iter().map(|item| ItemAction::SetItemMute { id: item.id, muted }.into()).collect())
+            together(items.iter().map(|item| ItemAction::SetItemMute { id: item.id, muted }.into()).collect(),)
         }
         Command::SoloSelectedTracks => {
             let soloed = !presence.tracks.iter().all(|track| now.project.mixer.strip(*track).soloed);
-            together(presence.tracks.iter().map(|id| MixerAction::SetSolo { id: *id, soloed }.into()).collect())
+            together(presence.tracks.iter().map(|id| MixerAction::SetSolo { id: *id, soloed }.into()).collect(),)
         }
         Command::MuteSelectedTracks => {
             let muted = !presence.tracks.iter().all(|track| now.project.mixer.strip(*track).muted);
-            together(presence.tracks.iter().map(|id| MixerAction::SetMute { id: (*id).into(), muted }.into()).collect())
+            together(presence.tracks.iter().map(|id| MixerAction::SetMute { id: (*id).into(), muted }.into()).collect(),)
         }
         Command::ZoomIn => edit(gesture::zoom_by(&now.timeline.view, 1.25)),
         Command::ZoomOut => edit(gesture::zoom_by(&now.timeline.view, 0.8)),
@@ -162,11 +163,11 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ZoomItems
         | Command::ZoomBack
         | Command::ZoomForward => Vec::new(),
-        Command::ToggleSnap => edit(TimelineAction::SetSnap { on: !now.timeline.view.snap }.into()),
+        Command::ToggleSnap => edit(TimelineAction::SetSnap { on: !now.timeline.view.snap, }.into(),),
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
         // The window's layout is the window's: it shows or hides the panel
         // itself (`Command::panel`), and asks nothing here.
-        Command::ToggleMixer | Command::ToggleStage3d => Vec::new(),
+        Command::ToggleMixer | Command::ToggleStage3d | Command::ToggleBrowser | Command::ToggleInspector => Vec::new(),
     }
 }
 
@@ -181,7 +182,7 @@ pub fn song_end(project: &ProjectState) -> f64 {
 
 /// The tracks drawn `factor` times as tall, kept inside the contract's range.
 fn rows_by(view: &timeline::View, factor: f64) -> Edit {
-    TimelineAction::SetRows { rows: (view.rows * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS) }.into()
+    TimelineAction::SetRows { rows: (view.rows * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS), }.into()
 }
 
 /// The edit cursor to `at`, never before the start.
@@ -235,7 +236,7 @@ fn step_track(project: &ProjectState, timeline: &Timeline, by: i32, extend: bool
     let from = selected.last().and_then(|last| tracks.iter().position(|track| track == last))?;
     let to = i64::try_from(from).ok()? + i64::from(by);
     let next = *tracks.get(usize::try_from(to).ok()?)?;
-    Some(TimelineAction::SelectTracks { tracks: vec![next], how: Pick::Add }.into())
+    Some(TimelineAction::SelectTracks { tracks: vec![next], how: Pick::Add, }.into(),)
 }
 
 #[cfg(test)]
@@ -260,14 +261,14 @@ mod tests {
         let mut numbered = Marker::new(MarkId(31), 5.0, "Chorus");
         numbered.number = Some(7);
         let actions: Vec<ProjectAction> = vec![
-            TrackAction::AddTrack { track: Track::new(DRUMS, "Drums") }.into(),
-            TrackAction::AddTrack { track: Track::new(BASS, "Bass") }.into(),
-            TrackAction::AddTrack { track: Track::new(KEYS, "Keys") }.into(),
-            ItemAction::AddItem { item: AudioItem::new("drums.wav").item(LOOP, DRUMS, 0.0, 4.0) }.into(),
-            ItemAction::AddItem { item: AudioItem::new("bass.wav").item(RIFF, BASS, 2.0, 4.0) }.into(),
-            MarkerAction::AddMarker { marker: Marker::new(MarkId(30), 1.0, "Verse") }.into(),
+            TrackAction::AddTrack { track: Track::new(DRUMS, "Drums"), }.into(),
+            TrackAction::AddTrack { track: Track::new(BASS, "Bass"), }.into(),
+            TrackAction::AddTrack { track: Track::new(KEYS, "Keys"), }.into(),
+            ItemAction::AddItem { item: AudioItem::new("drums.wav").item(LOOP, DRUMS, 0.0, 4.0), }.into(),
+            ItemAction::AddItem { item: AudioItem::new("bass.wav").item(RIFF, BASS, 2.0, 4.0), }.into(),
+            MarkerAction::AddMarker { marker: Marker::new(MarkId(30), 1.0, "Verse"), }.into(),
             MarkerAction::AddMarker { marker: numbered }.into(),
-            TempoAction::ReplaceTempoMap { bpm: 120.0, signature: TimeSignature::new(4, 4), points: Vec::new() }.into(),
+            TempoAction::ReplaceTempoMap { bpm: 120.0, signature: TimeSignature::new(4, 4), points: Vec::new(), }.into(),
         ];
         ProjectState::default().apply_all(&actions).expect("the project builds")
     }
@@ -277,7 +278,7 @@ mod tests {
     }
 
     fn asked(command: Command, project: &ProjectState, timeline: &Timeline) -> Vec<Asked> {
-        resolve(command, &Now { project, timeline, playing: false, looping: false, metronome: false, playhead: 0.0, loop_range: None })
+        resolve(command, &Now { project, timeline, playing: false, looping: false, metronome: false, playhead: 0.0, loop_range: None, },)
     }
 
     fn edit(edit: impl Into<Edit>) -> Vec<Asked> {
@@ -288,9 +289,10 @@ mod tests {
     fn j_and_k_step_the_track_selection_and_shift_extends_it() {
         let project = project();
         let none = Timeline::default();
-        let only = |track| edit(TimelineAction::SelectTracks { tracks: vec![track], how: Pick::Only });
+        let only = |track| { edit(TimelineAction::SelectTracks { tracks: vec![track], how: Pick::Only, })
+        };
         assert_eq!(asked(Command::StepTrack { by: 1, extend: false }, &project, &none), only(DRUMS), "j with none selected: the first");
-        let on_drums = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
+        let on_drums = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only, }]);
         assert_eq!(asked(Command::StepTrack { by: 1, extend: false }, &project, &on_drums), only(BASS), "j: the next");
         assert_eq!(asked(Command::StepTrack { by: -1, extend: false }, &project, &on_drums), only(DRUMS), "k at the top stays");
         assert_eq!(
@@ -298,32 +300,32 @@ mod tests {
             edit(TimelineAction::SelectTracks { tracks: vec![BASS], how: Pick::Add }),
             "J adds the next"
         );
-        let on_keys = timeline(&[TimelineAction::SelectTracks { tracks: vec![KEYS], how: Pick::Only }]);
+        let on_keys = timeline(&[TimelineAction::SelectTracks { tracks: vec![KEYS], how: Pick::Only, }]);
         assert!(asked(Command::StepTrack { by: 1, extend: true }, &project, &on_keys).is_empty(), "J past the last: nothing");
     }
 
     #[test]
     fn a_folded_folders_tracks_are_stepped_over() {
         let actions: Vec<ProjectAction> = vec![
-            TrackAction::AddTrack { track: Track::new(DRUMS, "Drums") }.into(),
-            TrackAction::AddTrack { track: Track { parent: Some(DRUMS), ..Track::new(BASS, "Kick") } }.into(),
-            TrackAction::AddTrack { track: Track::new(KEYS, "Keys") }.into(),
+            TrackAction::AddTrack { track: Track::new(DRUMS, "Drums"), }.into(),
+            TrackAction::AddTrack { track: Track { parent: Some(DRUMS), ..Track::new(BASS, "Kick") }, }.into(),
+            TrackAction::AddTrack { track: Track::new(KEYS, "Keys"), }.into(),
         ];
         let project = ProjectState::default().apply_all(&actions).expect("builds");
-        let folded = timeline(&[TimelineAction::FoldTrack { track: DRUMS, folded: true }, TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
+        let folded = timeline(&[TimelineAction::FoldTrack { track: DRUMS, folded: true, }, TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only, },]);
         assert_eq!(asked(Command::StepTrack { by: 1, extend: false }, &project, &folded), edit(TimelineAction::SelectTracks { tracks: vec![KEYS], how: Pick::Only }));
     }
 
     #[test]
     fn play_stop_depends_on_whether_it_plays_and_repeat_loops_the_time_selection() {
         let (project, none) = (project(), Timeline::default());
-        let now = |playing, looping| Now { project: &project, timeline: &none, playing, looping, metronome: true, playhead: 0.0, loop_range: None };
+        let now = |playing, looping| Now { project: &project, timeline: &none, playing, looping, metronome: true, playhead: 0.0, loop_range: None, };
         assert_eq!(resolve(Command::PlayStop, &now(false, false)), edit(TransportAction::Play));
         assert_eq!(resolve(Command::PlayStop, &now(true, false)), edit(TransportAction::Stop));
         assert_eq!(resolve(Command::ToggleRepeat, &now(false, true)), edit(TransportAction::SetLooping { on: false }));
         assert_eq!(resolve(Command::ToggleMetronome, &now(false, false)), edit(TransportAction::SetMetronome { on: false }));
         assert_eq!(resolve(Command::ToggleRecording, &now(false, false)), [Asked::Recorder(RecorderAction::ToggleRecording)]);
-        let selected = timeline(&[TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 4.0 }) }]);
+        let selected = timeline(&[TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 4.0 }), }]);
         assert_eq!(
             resolve(Command::ToggleRepeat, &Now { timeline: &selected, ..now(false, false) }),
             [
@@ -356,7 +358,7 @@ mod tests {
     #[test]
     fn item_commands_act_on_the_selection_as_one_step() {
         let project = project();
-        let both = timeline(&[TimelineAction::SelectItems { items: vec![LOOP, RIFF], how: Pick::Only }, TimelineAction::SetEditCursor { at: 3.0 }]);
+        let both = timeline(&[TimelineAction::SelectItems { items: vec![LOOP, RIFF], how: Pick::Only, }, TimelineAction::SetEditCursor { at: 3.0 },]);
         let Some(Asked::Edit(Edit::Together(removed))) = asked(Command::DeleteSelectedItems, &project, &both).pop() else { panic!("one step") };
         assert_eq!(removed.len(), 2);
         assert!(asked(Command::DeleteSelectedItems, &project, &Timeline::default()).is_empty(), "nothing selected");
@@ -372,11 +374,11 @@ mod tests {
     #[test]
     fn solo_and_mute_toggle_the_selected_tracks_together() {
         let project = project();
-        let two = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS], how: Pick::Only }]);
+        let two = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS], how: Pick::Only, }]);
         let Some(Asked::Edit(Edit::Together(soloed))) = asked(Command::SoloSelectedTracks, &project, &two).pop() else { panic!("one step") };
         assert_eq!(soloed[1], MixerAction::SetSolo { id: BASS, soloed: true }.into());
-        let muted = project.apply(&MixerAction::SetMute { id: DRUMS.into(), muted: true }.into()).expect("mutes");
-        let muted = muted.apply(&MixerAction::SetMute { id: BASS.into(), muted: true }.into()).expect("mutes");
+        let muted = project.apply(&MixerAction::SetMute { id: DRUMS.into(), muted: true, }.into(),).expect("mutes");
+        let muted = muted.apply(&MixerAction::SetMute { id: BASS.into(), muted: true, }.into(),).expect("mutes");
         let Some(Asked::Edit(Edit::Together(unmuted))) = asked(Command::MuteSelectedTracks, &muted, &two).pop() else { panic!("one step") };
         assert_eq!(unmuted[0], MixerAction::SetMute { id: DRUMS.into(), muted: false }.into(), "all muted: unmute");
     }
@@ -408,7 +410,7 @@ mod tests {
     #[test]
     fn play_pause_stops_where_it_is_heard_and_plays_from_there() {
         let (project, none) = (project(), Timeline::default());
-        let now = |playing| Now { project: &project, timeline: &none, playing, looping: false, metronome: false, playhead: 3.5, loop_range: Some((1.0, 2.0)) };
+        let now = |playing| Now { project: &project, timeline: &none, playing, looping: false, metronome: false, playhead: 3.5, loop_range: Some((1.0, 2.0)), };
         assert_eq!(
             resolve(Command::PlayPause, &now(true)),
             vec![Asked::Edit(TransportAction::Stop.into()), Asked::Edit(TransportAction::Seek { seconds: 3.5 }.into())],
@@ -426,12 +428,12 @@ mod tests {
     fn items_are_selected_by_track_or_time_and_the_time_selection_set_over_them() {
         let project = project();
         let at = |timeline: Timeline, action: TimelineAction| timeline.apply(&action).expect("applies");
-        let timeline = at(Timeline::default(), TimelineAction::SelectTracks { tracks: vec![BASS], how: Pick::Only });
-        let timeline = at(timeline, TimelineAction::SetTimeSelection { range: Some(Range { start: 4.5, end: 5.0 }) });
+        let timeline = at(Timeline::default(), TimelineAction::SelectTracks { tracks: vec![BASS], how: Pick::Only, },);
+        let timeline = at(timeline, TimelineAction::SetTimeSelection { range: Some(Range { start: 4.5, end: 5.0 }), },);
         assert_eq!(asked(Command::SelectItemsOnSelectedTracks, &project, &timeline), edit(TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only }));
         assert_eq!(asked(Command::SelectItemsInTimeSelection, &project, &timeline), edit(TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only }), "only the bass reaches past 4 s");
         assert_eq!(asked(Command::TimeSelectionToItems, &project, &timeline), Vec::new(), "no items selected");
-        let timeline = at(timeline, TimelineAction::SelectItems { items: vec![LOOP, RIFF], how: Pick::Only });
+        let timeline = at(timeline, TimelineAction::SelectItems { items: vec![LOOP, RIFF], how: Pick::Only, },);
         assert_eq!(asked(Command::TimeSelectionToItems, &project, &timeline), edit(TimelineAction::SetTimeSelection { range: Some(Range { start: 0.0, end: 6.0 }) }));
     }
 }

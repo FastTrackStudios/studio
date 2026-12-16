@@ -11,9 +11,6 @@ use timeline_lanes::Song;
 
 use crate::{Ask, ZOOM_STEP, loop_press};
 
-/// The profile the keys come from: Studio's default (its `keys::DEFAULT_PROFILE`).
-pub const PROFILE: &str = "fasttrackstudio";
-
 /// The shipped profile, looked up in the arrangement's context.
 #[derive(Clone)]
 pub struct Keymap {
@@ -32,12 +29,12 @@ pub enum Pressed {
 }
 
 impl Keymap {
-    /// The shipped profile ([`PROFILE`]).
+    /// The factory's keymap (`factory-settings`).
     #[must_use]
     pub fn shipped() -> Keymap {
-        let profiles: Vec<key_bindings::Profile> = key_profiles::embedded::profile(PROFILE).map(|loaded| loaded.profile).into_iter().collect();
-        let active = profiles.first().map(|profile| profile.name.clone());
-        Keymap { bindings: KeyBindings::from_profiles(profiles, active) }
+        let (profile, _) = factory_settings::keymaps::keymap(None);
+        let active = Some( profile.name.clone());
+        Keymap { bindings: KeyBindings::from_profiles(vec![profile], active), }
     }
 
     /// What `keys` (one chord, or a sequence of them) do in the arrangement.
@@ -77,11 +74,11 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
     };
     let held = |shift| Modifiers { ctrl, alt, shift, meta };
     if key.len() > 1 && key.starts_with('F') && key[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) {
-        return Some(Chord { key: key.into(), modifiers: held(shift) });
+        return Some(Chord { key: key.into(), modifiers: held(shift), });
     }
     if let Some(name) = named {
         let symbol = matches!(key, "+" | "-");
-        return Some(Chord { key: name.into(), modifiers: held(shift && !symbol) });
+        return Some(Chord { key: name.into(), modifiers: held(shift && !symbol), });
     }
     let mut chars = key.chars();
     let (Some(one), None) = (chars.next(), chars.next()) else {
@@ -90,12 +87,12 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
     if one.is_alphabetic() {
         let plain = !(ctrl || alt || meta);
         return Some(if plain {
-            Chord { key: one.to_string(), modifiers: held(false) }
+            Chord { key: one.to_string(), modifiers: held(false), }
         } else {
-            Chord { key: one.to_lowercase().to_string(), modifiers: held(shift) }
+            Chord { key: one.to_lowercase().to_string(), modifiers: held(shift), }
         });
     }
-    Some(Chord { key: one.to_string(), modifiers: held(false) })
+    Some(Chord { key: one.to_string(), modifiers: held(false), })
 }
 
 /// What a command asks of the arrangement.

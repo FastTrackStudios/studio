@@ -45,7 +45,7 @@ fn moving_the_pointer_re_renders_nothing_but_the_pointer() {
 
     for n in 0..MOVES {
         // What the arrangement reports as the pointer moves: time and track.
-        let at = timeline_view_model::gesture::PointerAt { seconds: 3.0 + f64::from(n) * 0.1, track: Some(TrackId(1 + u64::from(n) % 8)), across: 0.5 };
+        let at = timeline_view_model::gesture::PointerAt { seconds: 3.0 + f64::from(n) * 0.1, track: Some(TrackId(1 + u64::from(n) % 8)), across: 0.5, };
         mine.does(|screen| screen.pointer_at(Some(at)));
         mine.tick();
         theirs.tick();
@@ -165,7 +165,8 @@ fn an_idle_window_never_reads_the_project_and_an_edit_reads_it_again() {
         window.tick();
     }
     assert_eq!(reads::take(), 0, "a second of idle frames reads nothing");
-    window.does(|screen| screen.run_action(track::TrackAction::AddTrack { track: Track::new(TrackId(9), "Keys") }.into()));
+    window.does(|screen| { screen.run_action(track::TrackAction::AddTrack { track: Track::new(TrackId(9), "Keys"), }.into(),)
+    });
     window.tick();
     assert!(reads::take() >= 1, "an edit is read");
     assert!(window.html().contains("Keys"));
@@ -202,8 +203,8 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
     let mut room = Room::new(engine(), 0);
     let cody = room.join(1, "Cody");
     room.pump();
-    let mut wash = Column::new(ColumnId(1), "Wash colour", Some(palette::Target::Group("Wash".into())), Family::Colour);
-    wash.entries = vec![Entry { id: EntryId(1), name: "Off".into(), content: Content::Off, mode: Mode::default(), releases_all: false, tags: Vec::new() }];
+    let mut wash = Column::new(ColumnId(1), "Wash colour", Some(palette::Target::Group("Wash".into())), Family::Colour,);
+    wash.entries = vec![Entry { id: EntryId(1), name: "Off".into(), content: Content::Off, mode: Mode::default(), releases_all: false, tags: Vec::new(), }];
     common::run(&cody, actions::Action::Desk(DeskAction::AddColumn { column: wash, index: 0 })).expect("the desk takes a column");
     let platform = studio::screen::Platform {
         kind: "headless",
@@ -215,6 +216,7 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
         screenset: "Edit".to_owned(),
         presents: false,
         themes: None,
+        keymaps: None,
         control: None,
         home: None,
     };

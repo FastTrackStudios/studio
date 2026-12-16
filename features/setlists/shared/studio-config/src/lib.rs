@@ -7,7 +7,8 @@
 //! 1. The defaults: `<data dir>/studio/Songs`, `<data dir>/studio/Setlists`,
 //!    `<data dir>/studio/Presets` (the user's presets),
 //!    `<data dir>/studio/Rooms` (the rooms, one file each),
-//!    `<data dir>/studio/Themes` (theme packs a person adds, a folder each) and
+//!    `<data dir>/studio/Themes` (theme packs a person adds, a folder each),
+//!    `<data dir>/studio/Keymaps` (a person's keys over the factory's) and
 //!    `<data dir>/studio/Factory Presets` (the presets shipped, read only);
 //!    the device's settings in `<config dir>/studio/device.styx`
 //!    (the platform's data directory: `~/.local/share` on Linux,
@@ -62,6 +63,7 @@ pub const ENV_REFERENCE: &str = "STUDIO_REFERENCE";
 pub const ENV_PRESETS: &str = "STUDIO_PRESETS";
 pub const ENV_ROOMS: &str = "STUDIO_ROOMS";
 pub const ENV_THEMES: &str = "STUDIO_THEMES";
+pub const ENV_KEYMAPS: &str = "STUDIO_KEYMAPS";
 pub const ENV_PLUGIN_FOLDERS: &str = "STUDIO_PLUGIN_FOLDERS";
 
 /// Where the songs and setlists are, and the local person's name.
@@ -73,6 +75,9 @@ pub struct Config {
     pub presets: PathBuf,
     /// The presets shipped with the app: read, never written.
     pub factory_presets: Option<PathBuf>,
+    /// The person's own keymap files (`.styx` sections), read over the
+    /// factory's (`factory-settings`): a key bound here is theirs.
+    pub keymaps: PathBuf,
     /// The rooms: one plain file a room (`room-files`).
     pub rooms: PathBuf,
     /// The user's lighting effects and MAtricks presets, Luau files laid
@@ -140,6 +145,7 @@ pub fn load(
         rooms: data.as_ref().map(|dir| dir.join("Rooms")).unwrap_or_default(),
         lighting_effects: data.as_ref().map(|dir| dir.join("lighting").join("effects")).unwrap_or_default(),
         themes: data.as_ref().map(|dir| dir.join("Themes")).unwrap_or_default(),
+        keymaps: data.as_ref().map(|dir| dir.join("Keymaps")).unwrap_or_default(),
         factory_presets: data.as_ref().map(|dir| dir.join("Factory Presets")),
         device_settings: platform.config_dir.as_ref().map(|dir| dir.join("studio").join("device.styx")),
         person: None,
@@ -185,6 +191,9 @@ pub fn load(
     if let Some(rooms) = env(ENV_ROOMS) {
         config.rooms = expand(&rooms, &base, platform);
     }
+    if let Some(keymaps) = env(ENV_KEYMAPS) {
+        config.keymaps = PathBuf::from(keymaps);
+    }
     if let Some(themes) = env(ENV_THEMES) {
         config.themes = expand(&themes, &base, platform);
     }
@@ -216,7 +225,8 @@ const fn this_os() -> plugin_host::Os {
 /// platform's CLAP folders (`~` the home folder, `%NAME%` a variable; one
 /// naming what isn't set is left out). Each once.
 fn plugin_folders(env: &dyn Fn(&str) -> Option<String>, platform: &Platform, configured: Vec<PathBuf>) -> Vec<PathBuf> {
-    let listed = |name: &str| env(name).map(|list| std::env::split_paths(&list).collect::<Vec<_>>()).unwrap_or_default();
+    let listed = |name: &str| { env(name).map(|list| std::env::split_paths(&list).collect::<Vec<_>>()).unwrap_or_default()
+    };
     let standard = plugin_host::search_folders(plugin_host::Format::Clap, this_os()).iter().filter_map(|folder| {
         if let Some(rest) = folder.strip_prefix("~/") {
             return platform.home_dir.as_ref().map(|home| home.join(rest));
@@ -290,12 +300,14 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
         let value = scalar(&entry.value)?;
         match name.as_str() {
             "version" if value == "1" => version = true,
-            "version" => return Err(refused(entry.value.span, format!("it's version {value}; this build reads version 1"))),
+            "version" => { return Err(refused(entry.value.span, format!("it's version {value}; this build reads version 1"),));
+            }
             "songs" => config.songs = expand(&value, &base, platform),
             "setlists" => config.setlists = expand(&value, &base, platform),
             "presets" => config.presets = expand(&value, &base, platform),
             "rooms" => config.rooms = expand(&value, &base, platform),
             "themes" => config.themes = expand(&value, &base, platform),
+            "keymaps" => config.keymaps = expand(&value, &base, platform),
             "factory_presets" => config.factory_presets = Some(expand(&value, &base, platform)),
             "device_settings" => config.device_settings = Some(expand(&value, &base, platform)),
             "person" => config.person = Some(value).filter(|name| !name.trim().is_empty()),
@@ -306,11 +318,13 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
                     _ => return Err(refused(entry.value.span, format!("`reference` is true or false, not `{value}`"))),
                 };
             }
-            "plugin_folders" => plugin_folders.extend(std::env::split_paths(&value).map(|folder| expand(&folder.to_string_lossy(), &base, platform))),
+            "plugin_folders" => { plugin_folders.extend(std::env::split_paths(&value).map(|folder| expand(&folder.to_string_lossy(), &base, platform)))
+            }
             other => {
                 return Err(refused(
                     entry.key.span,
-                    format!("there's no setting called `{other}` (songs, setlists, presets, rooms, themes, factory_presets, device_settings, person, plugin_folders, reference)"),
+                    format!(
+                        "there's no setting called `{other}` (songs, setlists, presets, rooms, themes, keymaps, factory_presets, device_settings, person, plugin_folders, reference)"),
                 ));
             }
         }

@@ -18,7 +18,7 @@ const ENGINE_FRAMES_A_FRAME: u64 = 800;
 
 /// Intro 0–0.25 s, Verse 0.25–8.25 s, Chorus 8.25–16.25 s, each coloured.
 fn sections() -> Vec<ProjectAction> {
-    [(1, 0.0, 0.25, "Intro", 0xcc3333), (2, 0.25, 8.25, "Verse", 0x33cc33), (3, 8.25, 16.25, "Chorus", 0x3366cc)]
+    [(1, 0.0, 0.25, "Intro", 0xcc3333), (2, 0.25, 8.25, "Verse", 0x33cc33), (3, 8.25, 16.25, "Chorus", 0x3366cc),]
         .map(|(id, start, end, name, colour)| {
             ProjectAction::Marker(MarkerAction::AddRegion {
                 region: Region {
@@ -46,10 +46,16 @@ fn playing_a_second_re_renders_the_progress_bars_leaves_and_nothing_else() {
     let cody = room.join(1, "Cody");
     room.pump();
     let mut window = Window::open_on(cody, Some(room.hub.clone()), "Session");
+    // The progress bar shown (hidden by default), as its button does.
+    window.does(|screen| {
+        let dock = screen.dock().expect("the dock is built");
+        dock.edit(|space| space.set_shown(dock_model::dockspace::Side::Top, dock_model::dockspace::Shown::Open));
+    });
     for _ in 0..4 {
         window.tick();
     }
-    assert!(window.html().contains("Verse"), "the Session screenset shows the progress bar");
+    assert!(window.html().contains("Verse"),
+        "the Session screenset shows the progress bar once it's shown");
     // Play, and let a block take it and the window show it.
     room.engine.render_wav(256).expect("a first block");
     window.does(|screen| screen.run_action(TransportAction::Play.into()));

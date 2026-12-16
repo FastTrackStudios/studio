@@ -68,7 +68,7 @@ fn project() -> ProjectState {
         .into(),
         AutomationAction::AddEnvelope { envelope: volume }.into(),
         AutomationAction::AddEnvelope { envelope: hidden }.into(),
-        MixerAction::SetMute { id: BASS.into(), muted: true }.into(),
+        MixerAction::SetMute { id: BASS.into(), muted: true, }.into(),
     ];
     ProjectState::default().apply_all(&actions).expect("the project builds")
 }
@@ -316,7 +316,7 @@ fn a_name_typed_and_entered_renames_the_track() {
     use crate::gesture::{Renaming, Typed, rename_key};
     use project::ProjectAction;
     use track::{TrackAction, TrackId};
-    let mut renaming = Renaming { track: TrackId(3), typed: String::new() };
+    let mut renaming = Renaming { track: TrackId(3), typed: String::new(), };
     for key in ["D", "r", "x", "Backspace", "u", "m", "s", "ArrowLeft"] {
         renaming = match rename_key(&renaming, key, "Track 3") {
             Typed::Still(next) => next,
@@ -334,7 +334,7 @@ fn a_name_typed_and_entered_renames_the_track() {
 fn escape_or_nothing_new_leaves_the_name() {
     use crate::gesture::{Renaming, Typed, rename_key};
     use track::TrackId;
-    let typed = |typed: &str| Renaming { track: TrackId(1), typed: typed.into() };
+    let typed = |typed: &str| Renaming { track: TrackId(1), typed: typed.into(), };
     assert_eq!(rename_key(&typed("Bass"), "Escape", "Track 1"), Typed::Done(None));
     assert_eq!(rename_key(&typed("  "), "Enter", "Track 1"), Typed::Done(None), "nothing typed");
     assert_eq!(rename_key(&typed("Track 1"), "Enter", "Track 1"), Typed::Done(None), "the same name");
@@ -353,10 +353,11 @@ fn a_track_panel_knob_dragged_up_is_the_mixers_drag() {
 
 #[test]
 fn a_drag_across_the_ruler_selects_that_time_and_a_click_does_not() {
-    use crate::gesture::ruler_drag;
+    use crate::gesture::loop_drag;
     use timeline::{Range, TimelineAction};
-    assert_eq!(ruler_drag(240.0, 80.0, 40.0), Some(crate::Edit::Timeline(TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 6.0 }) })));
-    assert_eq!(ruler_drag(80.0, 81.0, 40.0), None, "a click seeks instead");
+    assert_eq!(
+        loop_drag(240.0, 80.0, 40.0, None)[0],crate::Edit::Timeline(TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 6.0 }) }));
+    assert!(loop_drag(80.0, 81.0, 40.0, None).is_empty(), "a click seeks instead");
 }
 
 #[test]
@@ -389,7 +390,7 @@ fn a_track_dragged_onto_another_takes_its_place() {
     use crate::gesture::reorder;
     use project::{ProjectAction, ProjectState};
     use track::{Track, TrackAction, TrackId};
-    let song = ProjectState::from_parts([Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Snare"), Track::new(TrackId(3), "Bass")], []);
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Snare"), Track::new(TrackId(3), "Bass"),], [],);
     let edit = reorder(&song, TrackId(3), Some(TrackId(1))).expect("a move");
     assert_eq!(edit, crate::Edit::Project(ProjectAction::Track(TrackAction::MoveTrack { id: TrackId(3), to: 0, parent: None })));
     let crate::Edit::Project(action) = edit else { unreachable!() };
@@ -408,7 +409,7 @@ fn a_midi_items_box_shows_its_notes_in_seconds() {
     let mut midi = MidiItem::new();
     midi.notes.insert(NoteId(1), Note::new(TICKS_PER_QUARTER, TICKS_PER_QUARTER / 2, 60, 90));
     let song = ProjectState::from_parts([Track::new(TrackId(1), "Keys")], [])
-        .apply(&ProjectAction::Item(item::ItemAction::AddItem { item: midi.item(ItemId(5), TrackId(1), 0.0, 4.0) }))
+        .apply(&ProjectAction::Item(item::ItemAction::AddItem { item: midi.item(ItemId(5), TrackId(1), 0.0, 4.0), }))
         .unwrap();
     let previews = crate::note_previews(&song);
     // At 120 BPM a quarter is half a second; it can be engraved: its staff
@@ -433,7 +434,7 @@ fn a_file_dropped_on_a_lane_is_an_audio_item_there() {
     use project::ProjectState;
     use track::{Track, TrackId};
     let song = ProjectState::from_parts([Track::new(TrackId(2), "Bass")], []);
-    let Some(crate::Edit::Project(action)) = media_drop(&song, "media/Bass loop.wav", 16.0, PointerAt { seconds: 2.0, track: Some(TrackId(2)), across: 0.5 }) else { panic!("an item") };
+    let Some(crate::Edit::Project(action)) = media_drop(&song, "media/Bass loop.wav", 16.0, PointerAt { seconds: 2.0, track: Some(TrackId(2)), across: 0.5, },) else { panic!("an item") };
     let after = song.apply(&action).unwrap();
     let item = &after.items.all()[0];
     assert_eq!((item.track, item.position, item.length), (TrackId(2), 2.0, 16.0));
@@ -487,12 +488,12 @@ fn rig_with_a_patch_change(profile: &signal_performance::Profile, sound: &str) -
     let mut block = signal::Block::signal("40", "signal");
     block.state = Some(serde_json::to_string(profile).unwrap());
     let actions: Vec<ProjectAction> = vec![
-        TrackAction::AddTrack { track: Track::new(TrackId(1), "Bass") }.into(),
+        TrackAction::AddTrack { track: Track::new(TrackId(1), "Bass"), }.into(),
         ProjectAction::Effects(effect_chains::EffectsAction {
             owner: effect_chains::Owner::Track(TrackId(1)),
-            action: signal::ChainAction::ReplaceChain { chain: signal::Chain::serial("Bass", vec![block]) },
+            action: signal::ChainAction::ReplaceChain { chain: signal::Chain::serial("Bass", vec![block]), },
         }),
-        ItemAction::AddItem { item: patch_change::PatchChange::of(sound).item(ItemId(7), TrackId(1), 2.0, 4.0) }.into(),
+        ItemAction::AddItem { item: patch_change::PatchChange::of(sound).item(ItemId(7), TrackId(1), 2.0, 4.0), }.into(),
     ];
     ProjectState::default().apply_all(&actions).expect("a rig and a patch change")
 }
@@ -521,16 +522,16 @@ fn a_patch_change_is_drawn_as_its_patch_and_follows_a_rename() {
 /// pooled, and its curve as it plays.
 #[test]
 fn an_automation_item_is_drawn_on_its_envelopes_lane() {
-    use automation::{AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, Pool, PoolId, Target};
+    use automation::{AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, Pool, PoolId, Target,};
     let project = project::ProjectState::default()
         .apply_all(&[
-            track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Vox") }.into(),
+            track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Vox"), }.into(),
             AutomationAction::AddEnvelope {
                 envelope: Envelope { points: vec![curve::Point::new(0.0, 0.0)], visible: true, ..Envelope::new(EnvelopeId(1), Target::Pan(track::TrackId(1))) },
             }
             .into(),
-            AutomationItemAction::AddPool { pool: Pool { id: PoolId(4), length: 1.0, points: vec![curve::Point::new(0.0, -1.0), curve::Point::new(1.0, 1.0)] } }.into(),
-            AutomationItemAction::AddAutomationItem { item: AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(4), 2.0, 2.0) }.into(),
+            AutomationItemAction::AddPool { pool: Pool { id: PoolId(4), length: 1.0, points: vec![curve::Point::new(0.0, -1.0), curve::Point::new(1.0, 1.0)], }, }.into(),
+            AutomationItemAction::AddAutomationItem { item: AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(4), 2.0, 2.0), }.into(),
         ])
         .expect("a pan envelope with an item");
     let lanes = crate::envelope_lanes(&project);

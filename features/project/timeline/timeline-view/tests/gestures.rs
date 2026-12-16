@@ -29,7 +29,7 @@ fn an_item_dragged_along_the_timeline_moves_by_as_much() {
     let (from, to) = (view.at(2.0, song::BASS), view.at(5.0, song::BASS));
     view.drag(from, to);
     // It now overlaps the next bass item by 3 s: one step, the move and the crossfade.
-    let moved = ItemAction::MoveItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0 }.into();
+    let moved = ItemAction::MoveItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0, }.into();
     assert!(matches!(view.applied().as_slice(), [Edit::Together(actions)] if actions.first() == Some(&moved)), "the move, with its crossfade, as one step");
     assert_eq!(position(&view, song::BASS_INTRO), Some(3.0));
     let intro = view.project().items.get(song::BASS_INTRO).expect("still there").fade_out.seconds;
@@ -92,7 +92,7 @@ fn ctrl_wheel_zooms_about_the_time_under_the_pointer() {
 /// pixels, the view slid toward the top).
 #[test]
 fn alt_wheel_zooms_the_rows_about_the_track_under_the_pointer() {
-    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 800));
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 800),);
     let lanes = view.find("data-lanes", "origin").expect("the lanes");
     view.wheel((lanes.0 + 200.0, 400.0), 4.0);
     let pointer = (lanes.0 + 200.0, 500.0);
@@ -115,7 +115,7 @@ fn a_drag_on_a_shown_lane_swipes_that_lane_into_the_comp() {
     // take 2 is the lowest, the last fifth of its row.
     let (from, to) = (view.at_height(30.0, song::VOCAL, 0.9), view.at_height(34.0, song::VOCAL, 0.9));
     view.drag(from, to);
-    let swiped = LaneAction { owner: Owner::Track(song::VOCAL), action: comping::CompingAction::AddCompArea { comp: song::COMP, area: Area::new(30.0, 34.0, song::LANE_2) } };
+    let swiped = LaneAction { owner: Owner::Track(song::VOCAL), action: comping::CompingAction::AddCompArea { comp: song::COMP, area: Area::new(30.0, 34.0, song::LANE_2), }, };
     assert_eq!(view.applied(), [Edit::Project(swiped.into())]);
     let areas = view.project().comping(Owner::Track(song::VOCAL)).comp(song::COMP).map(|comp| comp.areas.len());
     assert_eq!(areas, Some(3));
@@ -272,7 +272,8 @@ fn the_wheel_scrolls_the_tracks_on_screen() {
 fn tree(view: &Mounted) -> Vec<(String, String)> {
     let project = view.project();
     let tracks = project.tracks.all();
-    tracks.iter().map(|track| (track.name.clone(), track.parent.and_then(|parent| tracks.iter().find(|t| t.id == parent)).map_or_else(String::new, |folder| folder.name.clone()))).collect()
+    tracks.iter().map(|track| { (track.name.clone(), track.parent.and_then(|parent| tracks.iter().find(|t| t.id == parent)).map_or_else(String::new, |folder| folder.name.clone()),)
+        }).collect()
 }
 
 /// A track panel row's box on screen, by its track's name.
@@ -329,8 +330,14 @@ fn tcp_control(view: &Mounted, name: &str, control: &str) -> (f32, f32) {
 #[test]
 fn an_envelope_point_dragged_up_raises_its_value_and_shift_click_adds_one() {
     let mut view = Mounted::new(View::Arrangement, view_fixtures::automation());
+    // Automation shown (hidden by default), as the toolbar's button does.
+    view.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::ShowAllAutomation {
+        on: true,
+    }))
+    .expect("shown");
     let envelope = automation::EnvelopeId(1);
-    let value = |view: &Mounted, index: usize| view.project().automation.get(envelope).map(|e| e.points[index].value).expect("the bass's volume");
+    let value = |view: &Mounted, index: usize| { view.project().automation.get(envelope).map(|e| e.points[index].value).expect("the bass's volume")
+    };
     let before = value(&view, 2);
     // The bass's volume lane: its third point (the dip at 3 s).
     let (x, y, w, h) = view.anchor(&format!("envelope:{}@point:3", envelope.0)).expect("the dip is drawn");
@@ -347,7 +354,7 @@ fn an_envelope_point_dragged_up_raises_its_value_and_shift_click_adds_one() {
 /// the selection stays.
 #[test]
 fn a_ruler_click_with_the_lanes_scrolled_down_keeps_the_selection() {
-    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 800));
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 800),);
     let (x, y, w, h) = view.find_anchor("item", "kind", "lighting").expect("the lighting item");
     view.click((x + w / 2.0, y + h / 2.0));
     let selected = view.timeline().presence.items;
@@ -376,7 +383,7 @@ fn the_edge_a_trim_is_grabbed_within_is_where_the_pack_declares_it() {
     assert!(trims_from_just_outside(&mut fts), "FTS: within its declared margin");
     let mut absurd = opened();
     let pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/packs/absurd");
-    absurd.set_look(std::sync::Arc::new(theme::Look::open(&pack, None, Some(&theme::Look::fts())).expect("the test pack reads")));
+    absurd.set_look(std::sync::Arc::new(theme::Look::open(&pack, None, Some(&theme::Look::fts())).expect("the test pack reads"),));
     assert!(!trims_from_just_outside(&mut absurd), "the absurd pack: its edges are inside the item");
 }
 
@@ -429,7 +436,8 @@ fn every_zoom_and_scroll_is_an_action() {
     view.run(Edit::Timeline(ScrollTracks { top: 100.0 })).expect("scrolled down");
     let visible = view.geometry().visible;
     assert_eq!((visible.x, visible.y), (200.0, 100.0), "4 s across at 50 px a second, 100 px down");
-    assert!(view.run(Edit::Timeline(SetRows { rows: 9.0 })).is_err(), "out of range: refused");
+    assert!(view.run(Edit::Timeline(SetRows { rows: 20.0 })).is_err(),
+        "out of range (past 16): refused");
 }
 
 #[test]
@@ -453,7 +461,8 @@ fn a_drag_let_go_outside_the_window_ends_at_the_next_move() {
 #[test]
 fn holding_ctrl_shows_the_razor_cursor() {
     let mut view = opened();
-    let cursor = |view: &Mounted| ["default", "crosshair", "grab", "ew-resize", "text"].into_iter().find(|cursor| view.find("data-cursor", cursor).is_some()).expect("the lanes' cursor");
+    let cursor = |view: &Mounted| { ["default", "crosshair", "grab", "ew-resize", "text"].into_iter().find(|cursor| view.find("data-cursor", cursor).is_some()).expect("the lanes' cursor")
+    };
     let at = view.at(30.0, song::BASS);
     // Clicked first: the view has the keys.
     view.click(at);
@@ -490,7 +499,7 @@ fn a_track_dragged_in_the_panel_shows_where_it_would_land() {
 /// The golden fixture (a band with a "Lights" track, its one lighting item
 /// from 0 to the end) at the owner's display size.
 fn lit() -> Mounted {
-    Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (5120, 1440))
+    Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (5120, 1440),)
 }
 
 fn lighting_item(view: &Mounted) -> item::Item {
@@ -540,7 +549,7 @@ fn a_lighting_items_start_dragged_trims_it_and_its_show_stays_put() {
 /// colours, its fade drawn.
 #[test]
 fn a_lighting_track_looks_as_its_picture() {
-    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440));
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440),);
     headless_window::assert_pixels("lighting-track", view.pixels(), 0.01);
 }
 
@@ -557,7 +566,7 @@ impl arrangement_canvas::Tiles for Magenta {
     }
     fn tile(&self, _level: i32, _n: usize) -> Option<(peniko::ImageData, bool)> {
         let pixels: Vec<u8> = [255, 0, 255, 255].repeat(256 * 4);
-        Some((peniko::ImageData { data: peniko::Blob::new(std::sync::Arc::new(pixels)), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: 256, height: 4 }, true))
+        Some((peniko::ImageData { data: peniko::Blob::new(std::sync::Arc::new(pixels)), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: 256, height: 4, }, true,))
     }
 }
 
@@ -583,10 +592,11 @@ fn magenta_in_lighting_item(view: &mut view_test::Mounted) -> f64 {
 /// the host's maker asked for it; without one, its swatches.
 #[test]
 fn a_lighting_items_picture_is_drawn_where_its_swatches_were() {
-    let maker = timeline_view::ItemPictures(std::sync::Arc::new(|_, _, _| Some(std::sync::Arc::new(Magenta) as std::sync::Arc<dyn arrangement_canvas::Tiles>)));
-    let mut pictured = Mounted::with_item_pictures(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440), maker);
+    let maker = timeline_view::ItemPictures(std::sync::Arc::new(|_, _, _| { Some(std::sync::Arc::new(Magenta) as std::sync::Arc<dyn arrangement_canvas::Tiles>)
+    }));
+    let mut pictured = Mounted::with_item_pictures(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440), maker,);
     let share = magenta_in_lighting_item(&mut pictured);
     assert!(share > 0.5, "the picture fills most of the item: {share}");
-    let mut plain = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440));
+    let mut plain = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440),);
     assert_eq!(magenta_in_lighting_item(&mut plain), 0.0, "its swatches");
 }

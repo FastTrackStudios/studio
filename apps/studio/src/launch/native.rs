@@ -7,13 +7,10 @@
 
 use std::cell::{Cell, RefCell};
 
-use app_shell::{
-    WindowId,
-    ui::Windows,
-};
-use dioxus::prelude::*;
 use crate::hosted::Hosted;
 use crate::screen::Platform;
+use app_shell::{WindowId, ui::Windows};
+use dioxus::prelude::*;
 
 thread_local! {
     // layout:allow(static) the windows' platforms, handed from `main` to the roots app-shell builds (fn pointers take no arguments)
@@ -53,6 +50,13 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
         // agent's look takes (`control.rs`). Named STUDIO_CONTROL, or for
         // this process.
         control: Some(shot_name()),
+        // A Mac's own title bar, 28 pt, the lights where macOS puts them:
+        // Logic's strip of tabs (`tab_strip`), the controls in a bar under it.
+        top_bar: crate::tab_strip::STRIP_H,
+        lights_left: crate::tab_strip::LIGHTS_LEFT,
+        // The Mac's menu bar, its picks run by the main window (`menus`).
+        menu: Some(crate::menus::bar()),
+        on_menu: Some(app_shell_native::MenuHandler(std::rc::Rc::new(crate::menus::picked))),
         ..app_shell_native::Config::default()
     };
     app_shell_native::launch(main_window, popout, config);
@@ -104,8 +108,8 @@ fn main_window() -> Element {
         {
             // What the last frame cost, as the window's shell timed it.
             let micros = |counter: &std::sync::atomic::AtomicU64| counter.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1_000.0;
-            let (frame, encode, present) = (micros(&blitz_traits::LAST_FRAME_MICROS), micros(&blitz_traits::LAST_ENCODE_MICROS), micros(&blitz_traits::LAST_PRESENT_MICROS));
-            screen.presented((frame > 0.0).then(|| crate::meter::Cost { frame, resolve: (frame - encode - present).max(0.0), encode, present }));
+            let (frame, encode, present) = (micros(&blitz_traits::LAST_FRAME_MICROS), micros(&blitz_traits::LAST_ENCODE_MICROS), micros(&blitz_traits::LAST_PRESENT_MICROS),);
+            screen.presented((frame > 0.0).then(|| crate::meter::Cost { frame, resolve: (frame - encode - present).max(0.0), encode, present, }));
         }
     });
     let title = title_of(0);
@@ -176,6 +180,10 @@ fn title_of(n: usize) -> String {
 }
 
 fn popout(id: WindowId) -> Element {
+    // Settings: its own window, reading the engine the main window handed it.
+    if id == WindowId::new(crate::settings::WINDOW) {
+        return rsx! { crate::settings::SettingsWindow {} };
+    }
     let n = PLATFORMS.with(|all| (0..all.borrow().len()).find(|n| window_of(*n) == id));
     let Some(platform) = n.and_then(platform) else {
         return rsx! { "This window has no one in it." };

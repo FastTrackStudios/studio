@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use showcase::{NotTaken, gallery, interactions, take};
-use showcase_kit::{chrome::LOOKS, diff, film, gallery::{file_name, page}};
+use showcase_kit::{chrome::LOOKS, diff, film, gallery::{file_name, page},};
 
 /// The share of pixels that may move before a shot counts as changed.
 const CHANGED: f64 = 0.005;
@@ -34,7 +34,8 @@ fn main() -> ExitCode {
         Some("stills") => stills(&args[1..]),
         Some("gallery") => whole(&args[1..]),
         Some("interactions") => clips(&args[1..]),
-        _ => Err("usage: showcase shot <name> [--theme t] [--out f.png] | stills --theme t --out dir | gallery [--out dir] [--check]".into()),
+        _ => { Err("usage: showcase shot <name> [--theme t] [--out f.png] | stills --theme t --out dir | gallery [--out dir] [--check]".into())
+        }
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -52,9 +53,11 @@ fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 fn shot(args: &[String]) -> Result<(), String> {
     let name = args.first().ok_or("which shot?")?;
     let gallery = gallery();
-    let shot = gallery.shot(name).ok_or_else(|| format!("no shot named {name}: {}", gallery.shots.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+    let shot = gallery.shot(name).ok_or_else(|| { format!("no shot named {name}: {}", gallery.shots.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", "))
+    })?;
     let theme = value(args, "--theme").unwrap_or("studio");
-    let out = value(args, "--out").map_or_else(|| PathBuf::from("target/showcase/shots").join(theme).join(format!("{}.png", file_name(&shot.name))), PathBuf::from);
+    let out = value(args, "--out").map_or_else(|| { PathBuf::from("target/showcase/shots").join(theme).join(format!("{}.png", file_name(&shot.name)))
+        }, PathBuf::from,);
     let (picture, _) = take(shot, theme).map_err(|why| why.to_string())?;
     film::write(&out, &film::png(&picture)).map_err(|why| why.to_string())?;
     println!("{}", out.display());
@@ -75,7 +78,7 @@ fn all_in(theme: &str, out: &Path, check: bool) -> Result<(Vec<String>, Taken), 
         let taken = take(shot, theme);
         // A shot from a script is made by the app (`just showcase-shot`): the page shows it when it's there.
         let made_by_the_app = matches!(taken, Err(NotTaken::NeedsTheApp)) && path.exists();
-        made.push((shot.name.clone(), if made_by_the_app { Ok(relative.clone()) } else { taken.as_ref().map(|_| relative.clone()).map_err(ToString::to_string) }));
+        made.push((shot.name.clone(), if made_by_the_app { Ok(relative.clone()) } else { taken.as_ref().map(|_| relative.clone()).map_err(ToString::to_string) },));
         match taken {
             Ok((picture, _)) if check => {
                 let old = std::fs::read(&path).ok().and_then(|bytes| film::read_png(&bytes));
@@ -168,14 +171,14 @@ fn clips_of(set: &interactions::Set, args: &[String]) -> Result<(), String> {
             println!("{} ({} bytes): {}", path.display(), bytes.len(), done.as_ref().map_or_else(|why| format!("NOT YET: {why}"), |()| "done".to_owned()));
             state.get_or_insert(done);
         }
-        rows.push(interactions::Row { name: interaction.name, binding: interaction.binding, from: set.file, clip: state });
+        rows.push(interactions::Row { name: interaction.name, binding: interaction.binding, from: set.file, clip: state, });
     }
     if only.is_some() {
         return Ok(());
     }
     for (name, binding) in set.gestures {
         if !rows.iter().any(|row| row.name.eq_ignore_ascii_case(name)) {
-            rows.push(interactions::Row { name: (*name).into(), binding: (*binding).into(), from: "the view's gestures", clip: None });
+            rows.push(interactions::Row { name: (*name).into(), binding: (*binding).into(), from: "the view's gestures", clip: None, });
         }
     }
     let mut page = format!(
@@ -188,7 +191,7 @@ fn clips_of(set: &interactions::Set, args: &[String]) -> Result<(), String> {
         let file = file_name(&row.name);
         let (clip, state) = match &row.clip {
             Some(Ok(())) => (format!("![{}]({}/{file}.gif)", row.name, themes[0]), "done".to_owned()),
-            Some(Err(why)) => (format!("![{}]({}/{file}.gif)", row.name, themes[0]), format!("**not yet**: {}", why.replace('|', "\\|"))),
+            Some(Err(why)) => (format!("![{}]({}/{file}.gif)", row.name, themes[0]), format!("**not yet**: {}", why.replace('|', "\\|")),),
             None => (String::new(), format!("no clip ({})", row.from)),
         };
         let others: Vec<String> = themes[1..].iter().filter(|_| row.clip.is_some()).map(|t| format!("[{t}]({t}/{file}.gif)")).collect();
@@ -196,7 +199,7 @@ fn clips_of(set: &interactions::Set, args: &[String]) -> Result<(), String> {
     }
     if set.view == view_shell::View::Arrangement {
         let map = interactions::mouse_map();
-        page.push_str(&format!("\n## The mouse map's arrangement bindings ({})\n\nFrom the default profile (`key-profiles`, `fasttrackstudio/mouse-profile.styx`): each is a gesture the arrangement is meant to have. A clip above covers some; the rest are gaps.\n\n<details><summary>All {} bindings</summary>\n\n| context | modifiers | does |\n|---|---|---|\n", map.len(), map.len()));
+        page.push_str(&format!("\n## The mouse map's arrangement bindings ({})\n\nFrom the factory mouse map (`factory-settings`, `keymaps/studio/mouse-profile.styx`): each is a gesture the arrangement is meant to have. A clip above covers some; the rest are gaps.\n\n<details><summary>All {} bindings</summary>\n\n| context | modifiers | does |\n|---|---|---|\n", map.len(), map.len()));
         for (ctx, mods, desc) in map {
             page.push_str(&format!("| {ctx} | `{}` | {desc} |\n", if mods.is_empty() { "none" } else { &mods }));
         }

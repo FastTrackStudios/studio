@@ -111,9 +111,8 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(spec::schema);
 
 /// FTS's pages, compiled once.
 // layout:allow(static) the built-in pack's pages, compiled once: every look without a pack of its own, and every pack's base layer, draws from them
-static FTS: LazyLock<Pages> = LazyLock::new(|| {
-    Pages::compile(&[], None).unwrap_or_else(|why| panic!("the built-in FTS pages compile (its test holds it): {why}"))
-});
+static FTS: LazyLock<Pages> = LazyLock::new(||
+    Pages::compile(&[], None).unwrap_or_else(|why| panic!("the built-in FTS pages compile (its test holds it): {why}")));
 
 /// A look's pages: one compiled theme, or (a pack that doesn't compile
 /// over FTS's) the pack's and FTS's, asked in that order.
@@ -154,11 +153,11 @@ impl Pages {
         layered.extend_from_slice(files);
         let joined = |errors: Vec<frame::theme::runtime::Diagnostic>| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
         match Theme::from_sources(&layered, SCHEMA.clone(), mode) {
-            Ok(theme) => Ok(Pages { themes: vec![Arc::new(theme)], layering: None }),
+            Ok(theme) => Ok(Pages { themes: vec![Arc::new(theme)], layering: None, }),
             Err(over) if !files.is_empty() => {
                 // The pack's pages alone, then FTS's for what it lacks.
                 let own = Theme::from_sources(files, SCHEMA.clone(), mode).map_err(joined)?;
-                Ok(Pages { themes: vec![Arc::new(own), FTS.themes[0].clone()], layering: Some(joined(over)) })
+                Ok(Pages { themes: vec![Arc::new(own), FTS.themes[0].clone()], layering: Some(joined(over)), })
             }
             Err(errors) => Err(joined(errors)),
         }
@@ -189,14 +188,14 @@ impl Pages {
     /// (canvas ← instance space), `slots` filling its slots. `ink` is a
     /// slot's colour when it names none. False: no such page.
     #[expect(clippy::too_many_arguments, reason = "a page is painted from its parts by position; a struct would only rename them")]
-    pub fn paint<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine, ink: peniko::Color, slots: &mut SlotPaint<'_>) -> bool {
+    pub fn paint<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine, ink: peniko::Color, slots: &mut SlotPaint<'_>,) -> bool {
         let Some(theme) = self.theme_of(role) else { return false };
         theme.record_slots(role, size, values, canvas, at, &mut |canvas, slot| {
             let ink = slot.color("ink").map_or(ink, |c| {
                 let [r, g, b, a] = c.to_rgba8();
                 peniko::Color::from_rgba8(r, g, b, a)
             });
-            slots(canvas, &SlotAt { name: &slot.name, rect: slot.rect, at, ink });
+            slots(canvas, &SlotAt { name: &slot.name, rect: slot.rect, at, ink, },);
         });
         theme.live(role, size, values, canvas, at);
         true
@@ -207,14 +206,14 @@ impl Pages {
     /// [`Values::static_key`] and paints [`Pages::live`] over each frame.
     /// False: no such page.
     #[allow(clippy::too_many_arguments)]
-    pub fn record<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine, ink: peniko::Color, slots: &mut SlotPaint<'_>) -> bool {
+    pub fn record<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine, ink: peniko::Color, slots: &mut SlotPaint<'_>,) -> bool {
         let Some(theme) = self.theme_of(role) else { return false };
         theme.record_slots(role, size, values, canvas, at, &mut |canvas, slot| {
             let ink = slot.color("ink").map_or(ink, |c| {
                 let [r, g, b, a] = c.to_rgba8();
                 peniko::Color::from_rgba8(r, g, b, a)
             });
-            slots(canvas, &SlotAt { name: &slot.name, rect: slot.rect, at, ink });
+            slots(canvas, &SlotAt { name: &slot.name, rect: slot.rect, at, ink, },);
         });
         true
     }
@@ -233,7 +232,7 @@ impl Pages {
     /// each slot's ink.
     #[must_use]
     pub fn places(&self, role: &str, size: (f64, f64), values: &Values) -> Places {
-        let Some(theme) = self.theme_of(role) else { return Places::default() };
+        let Some(theme) = self.theme_of(role) else { return Places::default(); };
         let targets = theme
             .targets(role, size, values)
             .into_iter()
@@ -255,12 +254,12 @@ impl Pages {
         if !self.paint(role, size, values, &mut canvas, Affine::IDENTITY, paint_of(ink), &mut |canvas, slot| {
             inks.push((slot.name.to_owned(), svg::css(slot.ink)));
             slots(canvas, slot);
-        }) {
+        },) {
             return None;
         }
         let places = self.places(role, size, values);
         let svg = canvas.finish(size.0, size.1);
-        Some(Drawn { svg, targets: places.targets, slots: places.slots.into_iter().map(|(name, at, _)| (name, at)).collect(), inks })
+        Some(Drawn { svg, targets: places.targets, slots: places.slots.into_iter().map(|(name, at, _)| (name, at)).collect(), inks, })
     }
 
     /// The hit area under `point` (instance space), by name without its `@`.
@@ -385,7 +384,8 @@ impl Values {
     /// so a meter moving never records it again.
     #[must_use]
     pub fn static_key(&self) -> String {
-        self.key_where(|slot| crate::spec::FIELDS.get(slot).is_none_or(|field| field.class != crate::spec::Class::Live))
+        self.key_where(|slot| { crate::spec::FIELDS.get(slot).is_none_or(|field| field.class != crate::spec::Class::Live)
+        })
     }
 
     fn key_where(&self, keep: impl Fn(usize) -> bool) -> String {
@@ -428,6 +428,20 @@ impl Values {
         SCHEMA.slot(name).and_then(|s| usize::try_from(s).ok()).and_then(|slot| self.0.get(slot)).is_some_and(|value| matches!(value, Value::Bool(true)))
     }
 
+    /// Number `name`, when it's set to one: what a canvas reads back of a
+    /// mark's size (`tag.width`).
+    #[must_use]
+    pub fn num_of(&self, name: &str) -> Option<f64> {
+        SCHEMA
+            .slot(name)
+            .and_then(|s| usize::try_from(s).ok())
+            .and_then(|slot| self.0.get(slot))
+            .and_then(|value| match value {
+                Value::Num(n) => Some(*n),
+                _ => None,
+            })
+    }
+
     #[must_use]
     pub fn text(self, name: &str, value: &str) -> Self {
         self.set(name, Value::text(value))
@@ -454,7 +468,8 @@ mod tests {
 
     #[test]
     fn a_static_key_leaves_out_the_live_fields() {
-        let at = |meter: f64, name: &str| Values::new().text("track.name", name).num("meter.left", meter).num("track.fader", meter);
+        let at = |meter: f64, name: &str| { Values::new().text("track.name", name).num("meter.left", meter).num("track.fader", meter)
+        };
         assert_eq!(at(0.1, "Kick").static_key(), at(0.9, "Kick").static_key(), "a meter or a fader moving keeps the recording");
         assert_ne!(at(0.1, "Kick").static_key(), at(0.1, "Snare").static_key(), "a static field changing doesn't");
         assert_ne!(at(0.1, "Kick").key(), at(0.9, "Kick").key(), "the whole key still sees them");
@@ -465,10 +480,11 @@ mod tests {
     #[test]
     fn a_muted_item_and_someone_idle_are_drawn_faded() {
         let pages = Pages::fts();
-        let draw = |role: &str, values: &Values| pages.draw(role, (100.0, 60.0), values, "probe", Color::rgb(255, 255, 255), &mut |_, _| {}).expect("drawn").svg;
+        let draw = |role: &str, values: &Values| { pages.draw(role, (100.0, 60.0), values, "probe", Color::rgb(255, 255, 255), &mut |_, _| {}).expect("drawn").svg
+        };
         let muted = draw("item.audio", &Values::new().flag("item.muted", true));
         assert!(muted.contains("opacity=\"0.45\""), "{muted}");
-        let idle = draw("selection.time", &Values::new().flag("person.active", false).color("person.color", Color::rgb(82, 177, 224)));
+        let idle = draw("selection.time", &Values::new().flag("person.active", false).color("person.color", Color::rgb(82, 177, 224)),);
         assert!(idle.contains("opacity=\"0.45\""), "{idle}");
     }
 
@@ -501,8 +517,8 @@ mod tests {
         let drawn = pages
             .draw("zz.test", (80.0, 10.0), &Values::new(), "k", Color::rgb(1, 2, 3), &mut |canvas, slot| {
                 asked.push((slot.name.to_owned(), slot.rect));
-                canvas.fill(slot.at, peniko::Fill::NonZero, &peniko::Brush::Solid(slot.ink), None, &kurbo::Shape::to_path(&slot.rect, 0.1));
-            })
+                canvas.fill(slot.at, peniko::Fill::NonZero, &peniko::Brush::Solid(slot.ink), None, &kurbo::Shape::to_path(&slot.rect, 0.1),);
+            },)
             .expect("drawn");
         assert_eq!(drawn.target("mute"), Some(Rect::new(70.0, 0.0, 80.0, 10.0)), "laid out at the size asked");
         assert_eq!(asked, [("peaks".to_owned(), Rect::new(2.0, 2.0, 8.0, 8.0))]);

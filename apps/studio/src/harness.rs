@@ -25,9 +25,9 @@ use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc, time::Instant};
 use actions::Request;
 use dioxus::prelude::*;
 use headless_window::Headless;
+use project::Project as _;
 use session::{Author, DeviceId, DeviceKind, PersonId, Role};
 use studio_engine::{Config, Engine, Output};
-use project::Project as _;
 use transport::{Transport as _, TransportAction};
 
 use crate::{
@@ -55,7 +55,7 @@ fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
 }
 
 /// Whoever the engine is in the session.
-const ENGINE: Author = Author { person: PersonId(0), device: DeviceId(1) };
+const ENGINE: Author = Author { person: PersonId(0), device: DeviceId(1), };
 
 /// How a run makes what takes time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -209,8 +209,8 @@ impl Harness {
         engine.open(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
         let engine = Arc::new(engine);
         let traffic = studio_assembly::Traffic::default();
-        let network = Network { relay: studio_assembly::host_counted(traffic.clone()).map_err(|why| format!("a relay: {why}"))?, traffic, lost: std::cell::Cell::new(false) };
-        let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), network.carrier(ENGINE.peer())?, network.invite())));
+        let network = Network { relay: studio_assembly::host_counted(traffic.clone()).map_err(|why| format!("a relay: {why}"))?, traffic, lost: std::cell::Cell::new(false), };
+        let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), network.carrier(ENGINE.peer())?, network.invite(),)));
         // A song switched to: each window back into the session on a carrier of its own.
         {
             let (addr, traffic, invite) = (network.relay.addr(), network.traffic.clone(), network.invite());
@@ -223,7 +223,7 @@ impl Harness {
         if options.mode == Mode::Live {
             hub.borrow_mut().receive_apart(wall_ms);
         }
-        Ok(Harness { engine, hub, network, people: Vec::new(), options, frame: 0, frames: Vec::new(), log: Vec::new(), counted: std::collections::BTreeMap::new() })
+        Ok(Harness { engine, hub, network, people: Vec::new(), options, frame: 0, frames: Vec::new(), log: Vec::new(), counted: std::collections::BTreeMap::new(), })
     }
 
     /// `name` joins, with a copy and a window of their own, and the session
@@ -237,18 +237,18 @@ impl Harness {
     /// (the stage desk's windows: each its own).
     pub fn join_on(&mut self, name: &str, screenset: &str) -> Result<(), String> {
         let n = self.people.len() as u64 + 1;
-        let author = Author { person: PersonId(n), device: DeviceId(100 + n) };
+        let author = Author { person: PersonId(n), device: DeviceId(100 + n), };
         let copy = match self.options.mode {
             Mode::Exact => studio_assembly::copy(author.peer()),
             Mode::Live => studio_assembly::copy_reading_apart(author.peer()),
         };
-        let parts = Parts { project: copy.project, shared: copy.shared, carrier: self.network.carrier(author.peer())?, invite: self.network.invite(), transport: self.engine.transport.clone() };
-        let who = Who { author, name: name.to_owned(), role: Role::Member, device: DeviceKind::Desktop };
+        let parts = Parts { project: copy.project, shared: copy.shared, carrier: self.network.carrier(author.peer())?, invite: self.network.invite(), transport: self.engine.transport.clone(), };
+        let who = Who { author, name: name.to_owned(), role: Role::Member, device: DeviceKind::Desktop, };
         let studio = Rc::new(RefCell::new(Studio::new(who, parts, now_ms())));
         self.hub.borrow_mut().add_window(studio.clone(), match self.options.mode {
             Mode::Exact => studio_assembly::copy,
             Mode::Live => studio_assembly::copy_reading_apart,
-        });
+        },);
         let platform = Platform {
             // The desktop's window makes the arrangement on threads; a
             // headless one in place.
@@ -261,13 +261,14 @@ impl Harness {
             screenset: screenset.to_owned(),
             presents: false,
             themes: None,
+            keymaps: None,
             control: None,
             home: self.options.home.clone().filter(|_| self.people.is_empty()),
         };
         let slot = platform.screen.clone();
         #[cfg(feature = "window")]
         let root = if self.options.shell {
-            VirtualDom::new_with_props(crate::hosted::Hosted, crate::hosted::HostedProps { platform: platform.clone(), title: format!("Studio — {name}"), window: app_shell::WindowId::main() })
+            VirtualDom::new_with_props(crate::hosted::Hosted, crate::hosted::HostedProps { platform: platform.clone(), title: format!("Studio — {name}"), window: app_shell::WindowId::main(), },)
         } else {
             VirtualDom::new(App)
         };
@@ -279,8 +280,9 @@ impl Harness {
         }
         let window = Headless::new(vdom, self.options.size, now_ms());
         let screen = slot.borrow().clone().ok_or("the window didn't build its screen")?;
-        let renderer = self.options.gpu.then(|| (<anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(self.options.size.0, self.options.size.1), Vec::new()));
-        self.people.push(Person { name: name.to_owned(), studio, window, screen, pointer: (0.0, 0.0), down: false, renderer });
+        let renderer = self.options.gpu.then(|| { (<anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(self.options.size.0, self.options.size.1), Vec::new(),)
+        });
+        self.people.push(Person { name: name.to_owned(), studio, window, screen, pointer: (0.0, 0.0), down: false, renderer, });
         self.log.push(format!("{name} joined"));
         // Until the session has arrived and the window has drawn it. On
         // Home (`options.home`) the arrangement may not be on screen at all
@@ -321,10 +323,10 @@ impl Harness {
             _ => None,
         };
         let data = Path::new(songs).parent().map(Path::to_path_buf);
-        let platform = studio_config::Platform { config_dir: None, data_dir: data, home_dir: None };
+        let platform = studio_config::Platform { config_dir: None, data_dir: data, home_dir: None, };
         let config = studio_config::load(&env, &platform, &|_| Ok(None)).map_err(|why| why.to_string())?;
         self.engine.open_library(&config);
-        let action = setlist::PerformAction::OpenSetlist { setlist: setlist::SetlistId(id.to_owned()), from: None };
+        let action = setlist::PerformAction::OpenSetlist { setlist: setlist::SetlistId(id.to_owned()), from: None, };
         self.hub.borrow_mut().perform(action, now_ms())?;
         self.settle_on_the_engines()
     }
@@ -398,7 +400,7 @@ impl Harness {
         let x = geometry.to_px(tool::Along::X, "seconds", seconds).ok_or("the arrangement has no time across")?;
         let (left, top, _, _) = person.window.find("[data-lanes=origin]").ok_or("the lanes aren't on screen")?;
         let visible = geometry.visible;
-        let at = (left + (x - visible.x) as f32, top + (lane.rect.y + lane.rect.h / 2.0 - visible.y) as f32);
+        let at = (left + (x - visible.x) as f32, top + (lane.rect.y + lane.rect.h / 2.0 - visible.y) as f32,);
         let size = self.options.size;
         if at.0 < 0.0 || at.1 < 0.0 || at.0 >= size.0 as f32 || at.1 >= size.1 as f32 {
             return Err(format!("{seconds} s on {track} isn't on screen (scroll-to it, or scroll the rows)"));
@@ -485,7 +487,7 @@ impl Harness {
                 let first = space.of_kind("arrangement").next().map(|panel| panel.id).ok_or("no arrangement in the window")?;
                 let (_, stack) = space.locate(first).ok_or("the arrangement isn't placed")?;
                 space
-                    .add(Panel::new("arrangement"), Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.5))))
+                    .add(Panel::new("arrangement"), Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.5))),)
                     .map_err(|why| format!("a second arrangement: {why:?}"))
             })
         })
@@ -536,11 +538,12 @@ impl Harness {
             .find(|track| {
                 // Each folder named somewhere above it, in order.
                 let mut at = track.parent;
-                folders.iter().rev().all(|folder| loop {
+                folders.iter().rev().all(|folder| { loop {
                     let Some(id) = at else { break false };
                     at = parent(id);
                     if name_of(id).eq_ignore_ascii_case(folder) {
                         break true;
+                        }
                     }
                 })
             })
@@ -688,7 +691,7 @@ fn draw(person: &mut Person, now: f64, tick: f64) -> Frame {
         let started = Instant::now();
         let mut scene = anyrender::NullScenePainter;
         person.window.paint_into(&mut scene);
-        return Frame { tick, work: ms(work), resolve: ms(resolve), encode: ms(started.elapsed()), gpu: 0.0, raster: 0.0 };
+        return Frame { tick, work: ms(work), resolve: ms(resolve), encode: ms(started.elapsed()), gpu: 0.0, raster: 0.0, };
     };
     let mut encode = std::time::Duration::ZERO;
     // What another window's widgets rendered isn't this one's.
@@ -705,7 +708,7 @@ fn draw(person: &mut Person, now: f64, tick: f64) -> Frame {
     );
     let gpu = started.elapsed().saturating_sub(encode);
     let raster = fts_audio_ui::widget::take_widget_nanos() as f64 / 1e6;
-    Frame { tick, work: ms(work), resolve: ms(resolve), encode: ms(encode), gpu: ms(gpu), raster }
+    Frame { tick, work: ms(work), resolve: ms(resolve), encode: ms(encode), gpu: ms(gpu), raster, }
 }
 
 /// A run's steps as text, one a line (`#` starts a comment), each for the
@@ -828,7 +831,7 @@ fn items_within(harness: &mut Harness, who: &str, (from, to): (&str, &str), (sta
     let person = harness.person(who)?;
     let project = person.studio.borrow().project();
     let order: Vec<track::TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
-    let (a, b) = (order.iter().position(|id| *id == first).unwrap_or(0), order.iter().position(|id| *id == last).unwrap_or(0));
+    let (a, b) = (order.iter().position(|id| *id == first).unwrap_or(0), order.iter().position(|id| *id == last).unwrap_or(0),);
     let tracks = &order[a.min(b)..=a.max(b)];
     Ok(project.items.all().iter().filter(|item| tracks.contains(&item.track) && item.position < end && item.position + item.length > start).map(|item| item.id).collect())
 }
@@ -870,17 +873,17 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
             harness.run(who, serde_json::from_str(json).map_err(|why| format!("not JSON: {why}"))?)
         }
         "select-time" => {
-            let range = Range { start: number(words.get(1), "start")?, end: number(words.get(2), "end")? };
+            let range = Range { start: number(words.get(1), "start")?, end: number(words.get(2), "end")?, };
             harness.timeline(who, TimelineAction::SetTimeSelection { range: Some(range) })
         }
         "razor" => {
             let track = harness.track(who, word(&words, 1, "the track")?)?;
-            let range = Range { start: number(words.get(2), "start")?, end: number(words.get(3), "end")? };
-            harness.timeline(who, TimelineAction::SetRazor { areas: vec![RazorArea { track, range }], how: Pick::Only })
+            let range = Range { start: number(words.get(2), "start")?, end: number(words.get(3), "end")?, };
+            harness.timeline(who, TimelineAction::SetRazor { areas: vec![RazorArea { track, range }], how: Pick::Only, },)
         }
         "select-items" => {
             let track = word(&words, 1, "the track")?;
-            let items = items_within(harness, who, (track, track), (number(words.get(2), "start")?, number(words.get(3), "end")?))?;
+            let items = items_within(harness, who, (track, track), (number(words.get(2), "start")?, number(words.get(3), "end")?),)?;
             harness.timeline(who, TimelineAction::SelectItems { items, how: Pick::Only })
         }
         "marquee" => {
@@ -933,18 +936,19 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
             let track = harness.track(who, word(&words, 1, "the track")?)?;
             let person = harness.person(who)?;
             let project = person.studio.borrow().project();
-            let lines: Vec<String> = project.items.on(track).map(|item| format!("  {:.3} to {:.3}: {}", item.position, item.position + item.length, timeline_view_model::item_name(item))).collect();
+            let lines: Vec<String> = project.items.on(track).map(|item| { format!("  {:.3} to {:.3}: {}", item.position, item.position + item.length, timeline_view_model::item_name(item))
+                }).collect();
             harness.log.extend(lines);
             Ok(())
         }
-        "scroll-to" => harness.timeline(who, TimelineAction::ScrollTo { at: number(words.get(1), "seconds")? }),
-        "zoom" => harness.timeline(who, TimelineAction::SetZoom { zoom: number(words.get(1), "pixels a second")? }),
-        "rows" => harness.timeline(who, TimelineAction::SetRows { rows: number(words.get(1), "the rows' zoom")? }),
+        "scroll-to" => harness.timeline(who, TimelineAction::ScrollTo { at: number(words.get(1), "seconds")?, },),
+        "zoom" => harness.timeline(who, TimelineAction::SetZoom { zoom: number(words.get(1), "pixels a second")?, },),
+        "rows" => harness.timeline(who, TimelineAction::SetRows { rows: number(words.get(1), "the rows' zoom")?, },),
         "height" => {
             let track = harness.track(who, word(&words, 1, "the track")?)?;
             let height = number(words.get(2), "the height")?;
             // Saved with the song, as REAPER's track height is.
-            harness.run(who, serde_json::json!({"action": "track.set_height", "id": track.0, "height": height.round() as u32}))
+            harness.run(who, serde_json::json!({"action": "track.set_height", "id": track.0, "height": height.round() as u32}),)
         }
         "hold" => {
             // Keys held for the pointer's moves and presses after this.
@@ -980,8 +984,8 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
                 let geometry = person.screen.geometry.borrow().clone().ok_or("the arrangement isn't drawn")?;
                 geometry.get(&format!("lane:{}", id.0)).map(|lane| lane.rect.y).ok_or("its lane isn't drawn (in a shut folder?)")?
             };
-            harness.timeline(who, TimelineAction::ScrollTo { at: (seconds - 2.0).max(0.0) })?;
-            harness.timeline(who, TimelineAction::ScrollTracks { top: (top - 40.0).max(0.0) })?;
+            harness.timeline(who, TimelineAction::ScrollTo { at: (seconds - 2.0).max(0.0), },)?;
+            harness.timeline(who, TimelineAction::ScrollTracks { top: (top - 40.0).max(0.0), },)?;
             harness.frames(5);
             Ok(())
         }
@@ -1010,7 +1014,7 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
             (have == want).then_some(()).ok_or_else(|| format!("{have}, not {want}"))
         }
         "shot" => harness.shot(who, &base.join(word(&words, 1, "the file")?)),
-        "setlist" => harness.setlist(word(&words, 1, "the songs' folder")?, word(&words, 2, "the setlists' folder")?, word(&words, 3, "the setlist's id")?),
+        "setlist" => harness.setlist(word(&words, 1, "the songs' folder")?, word(&words, 2, "the setlists' folder")?, word(&words, 3, "the setlist's id")?,),
         "settle" => harness.settle_on_the_engines(),
         "state" => {
             let to = base.join(word(&words, 1, "the file")?);

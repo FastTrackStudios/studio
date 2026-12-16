@@ -4,9 +4,8 @@
 //! person's presence or the engine's transport changes.
 
 mod common;
-
-use dioxus::prelude::*;
 use common::{Room, Window, engine};
+use dioxus::prelude::*;
 use item::{Item, ItemId};
 use mixer::StripId;
 use mixer_view_model::gesture::{Feel, drag_gain, drag_volume, toggle_mute};
@@ -17,7 +16,7 @@ use transport::Transport;
 
 fn opened() -> (Room, Window) {
     let engine = engine();
-    let song = ProjectState::from_parts([Track::new(TrackId(1), "Drums")], [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0)]);
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Drums")], [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0)],);
     engine.project.execute_all(song.building_actions()).expect("the song builds");
     let mut room = Room::new(engine, 0);
     let cody = room.join(1, "Cody");
@@ -99,7 +98,7 @@ fn zooming_is_this_windows_view_only() {
 fn recording_engine(folder: &std::path::Path) -> std::sync::Arc<studio_engine::Engine> {
     let engine = studio::start_engine(studio_engine::Config {
         output: studio_engine::Output::Offline,
-        loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }),
+        loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300, }),
         ..studio_engine::Config::default()
     })
     .expect("an offline engine");
@@ -121,10 +120,12 @@ fn the_record_button_records_the_armed_track_and_both_people_get_the_take() {
     let carter = room.join(2, "Carter");
     cody.borrow_mut().set_recorder(engine.clone());
     room.pump();
-    // The Session screenset: the transport bar over the arrangement and mixer.
+    // The Session screenset: the arrangement (its mixer closed; the strip's
+    // gesture runs on the project all the same).
     let mut window = Window::open_on(cody.clone(), Some(room.hub.clone()), "Session");
     // The input, then the strip's arm button (the mixer's gesture).
-    window.does(|screen| screen.run_action(actions::Action::from(mixer::MixerAction::SetInput { id: TrackId(1), input: Some(mixer::Input::Audio { channel: 0 }) })));
+    window.does(|screen| { screen.run_action(actions::Action::from(mixer::MixerAction::SetInput { id: TrackId(1), input: Some(mixer::Input::Audio { channel: 0 }), }))
+    });
     let strip = mixer_view_model::strips(&cody.borrow().project(), None)
         .into_iter()
         .find(|strip| strip.id == StripId::Track(TrackId(1)))
@@ -161,7 +162,8 @@ fn the_record_button_records_the_armed_track_and_both_people_get_the_take() {
 #[test]
 fn the_bars_arm_button_arms_the_selected_tracks() {
     let (mut room, mut window) = opened();
-    window.does(|screen| screen.run_action(actions::Action::from(timeline::TimelineAction::SelectTracks { tracks: vec![TrackId(1)], how: timeline::Pick::Only })));
+    window.does(|screen| { screen.run_action(actions::Action::from(timeline::TimelineAction::SelectTracks { tracks: vec![TrackId(1)], how: timeline::Pick::Only, }))
+    });
     window.does(|screen| screen.toggle_arm_selected());
     room.pump();
     assert!(window.screen.studio().borrow().project().mixer.strip(TrackId(1)).armed);

@@ -188,6 +188,8 @@ pub fn SetlistTitle(
                 title: if go { "The song after" } else { "The song before" },
                 style: "position:relative; flex:none; width:{STEP}px; height:100%; cursor:pointer;",
                 onmousedown: move |event| event.stop_propagation(),
+                // Not a drag of the window (the bar around it is: `DragArea`).
+                onpointerdown: move |event| event.stop_propagation(),
                 onclick: move |_| {
                     // The set read, and let go, before the step is asked
                     // for: the switch it makes writes the set.
@@ -211,6 +213,8 @@ pub fn SetlistTitle(
                 title: "The navigator: every song in the set, and the sections of the one playing",
                 style: "position:relative; flex:none; width:{SWITCH}px; height:100%; cursor:pointer;",
                 onmousedown: move |event| event.stop_propagation(),
+                // Not a drag of the window (the bar around it is: `DragArea`).
+                onpointerdown: move |event| event.stop_propagation(),
                 onclick: move |_| navigator.toggle(),
                 {page(NAVIGATOR_SWITCH, Values::new().flag("button.on", navigator()))}
             }
@@ -220,6 +224,8 @@ pub fn SetlistTitle(
                 title: "The setlists: switch to one, open another, close this one",
                 style: "position:relative; flex:none; width:{switcher}px; height:100%; cursor:pointer;",
                 onmousedown: move |event| event.stop_propagation(),
+                // Not a drag of the window (the bar around it is: `DragArea`).
+                onpointerdown: move |event| event.stop_propagation(),
                 onmouseenter: move |_| hover.set(Some(Over::Switcher)),
                 onmouseleave: move |_| hover.set(None),
                 onclick: move |_| menu.toggle(),
@@ -236,6 +242,8 @@ pub fn SetlistTitle(
                             "data-setlist": "{listed.id.0}",
                             style: "position:relative; flex:none; height:{ROW.1}px; cursor:pointer;",
                             onmousedown: move |event| event.stop_propagation(),
+                            // Not a drag of the window (the bar around it is: `DragArea`).
+                            onpointerdown: move |event| event.stop_propagation(),
                             onmouseenter: move |_| hover.set(Some(Over::Row(index))),
                             onmouseleave: move |_| hover.set(None),
                             onclick: {
@@ -270,6 +278,8 @@ pub fn SetlistTitle(
                                 title: "{tab.title}",
                                 style: "position:relative; flex:1 1 0px; min-width:0; height:100%; cursor:pointer;",
                                 onmousedown: move |event| event.stop_propagation(),
+                                // Not a drag of the window (the bar around it is: `DragArea`).
+                                onpointerdown: move |event| event.stop_propagation(),
                                 onclick: move |_| {
                                     let action = model::press(&set.peek(), entry); // let go before the switch writes the set
                                     if let Some(action) = action {
@@ -308,7 +318,7 @@ pub fn Navigator(
     if !navigator() || set.read().songs.is_empty() {
         return rsx! {};
     }
-    let rows = model::navigator(&set.read(), &outlines.read(), current.read().as_ref(), f64::from(playhead()), &left_at.read());
+    let rows = model::navigator(&set.read(), &outlines.read(), current.read().as_ref(), f64::from(playhead()), &left_at.read(),);
     let ink = theme::pages::paint_of(look.chrome.text);
     let ground = look.chrome.surface.css();
     let border = look.chrome.border.css();

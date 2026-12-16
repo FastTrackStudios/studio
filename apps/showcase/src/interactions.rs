@@ -209,7 +209,7 @@ impl Fast {
         screen.settle(0.0);
         let bench = bench_slot.borrow().clone().ok_or("the shell didn't make its bench")?;
         let caption = (*slot.0.borrow()).ok_or("the clip didn't make its caption")?;
-        Ok(Fast { screen, bench, desk, caption, look, words: crate::vocabulary(), refused: None, view })
+        Ok(Fast { screen, bench, desk, caption, look, words: crate::vocabulary(), refused: None, view, })
     }
 
     /// What the gesture left: the selection, the time selection, and every
@@ -218,7 +218,8 @@ impl Fast {
         let desk = self.desk.borrow();
         let timeline = desk.timeline();
         let mut out = format!("presence: {:?}\nplayhead: {:.3}\n", timeline.presence, desk.playhead(view_shell::desk_clock(now_ms())));
-        let mut items: Vec<_> = desk.project().items.all().iter().map(|item| format!("item {} on track {}: {:.3} s, {:.3} s long\n", item.id.0, item.track.0, item.position, item.length)).collect();
+        let mut items: Vec<_> = desk.project().items.all().iter().map(|item| { format!("item {} on track {}: {:.3} s, {:.3} s long\n", item.id.0, item.track.0, item.position, item.length)
+            }).collect();
         items.sort();
         out.extend(items);
         // Every lighting clip and the show's cues' colours, when there's
@@ -308,10 +309,11 @@ impl Window for Fast {
         let tree = self.screen.tree();
         // What the arrangement's, the mixer's and the MIDI editor's canvases
         // draw, as anchors.
-        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone(), self.bench.midi_geometry.borrow().clone()]
+        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone(), self.bench.midi_geometry.borrow().clone(),]
             .into_iter()
             .flatten()
-            .fold(tree, |tree, geometry| headless_window::with_anchors(tree, &geometry, self.screen.size()))
+            .fold(tree, |tree, geometry| { headless_window::with_anchors(tree, &geometry, self.screen.size())
+        })
     }
 
     fn screen(&mut self) -> &mut Headless {
@@ -360,7 +362,8 @@ impl Window for Fast {
             .tree()
             .elements
             .iter()
-            .filter_map(|e| e.attr("data-mark").map(|mark| format!("{mark}@{:?}", e.rect)).or_else(|| e.attr("data-notation-status").map(str::to_owned)))
+            .filter_map(|e| { e.attr("data-mark").map(|mark| format!("{mark}@{:?}", e.rect)).or_else(|| e.attr("data-notation-status").map(str::to_owned))
+            })
             .collect();
         [
             format!("{:?}", desk.project()),
@@ -408,7 +411,7 @@ pub fn film(interaction: &Interaction, view: View, theme: &str, filming: &Filmin
             Err(why) => unmet.push(format!("expected {want}: {why}")),
         }
     }
-    Ok(Filmed { run, outcome: room.outcome(), unmet })
+    Ok(Filmed { run, outcome: room.outcome(), unmet, })
 }
 
 /// Whether every step was done through the UI and everything expected is there.
@@ -457,9 +460,9 @@ pub fn mouse_map() -> Vec<(String, String, String)> {
         description: String,
         settings: Vec<Setting>,
     }
-    let text = key_profiles::embedded::FASTTRACKSTUDIO.iter().find(|(name, _)| *name == "mouse-profile.styx").map(|(_, text)| *text).unwrap_or("");
-    let Ok(map) = facet_styx::from_str::<Map>(text) else { return Vec::new() };
-    let arrangement = ["MM_CTX_ITEM", "MM_CTX_AREASEL", "MM_CTX_TRACK", "MM_CTX_RULER", "MM_CTX_ENV", "MM_CTX_CROSSFADE", "MM_CTX_ARRANGE", "MM_CTX_CURSORHANDLE", "MM_CTX_MARKER", "MM_CTX_REGION", "MM_CTX_TCP"];
+    let text = factory_settings::keymaps::MOUSE_PROFILE;
+    let Ok(map) = facet_styx::from_str::<Map>(text) else { return Vec::new(); };
+    let arrangement = ["MM_CTX_ITEM", "MM_CTX_AREASEL", "MM_CTX_TRACK", "MM_CTX_RULER", "MM_CTX_ENV", "MM_CTX_CROSSFADE", "MM_CTX_ARRANGE", "MM_CTX_CURSORHANDLE", "MM_CTX_MARKER", "MM_CTX_REGION", "MM_CTX_TCP",];
     map.settings
         .into_iter()
         .filter(|s| arrangement.iter().any(|a| s.ctx.starts_with(a)) && s.desc != "No action")

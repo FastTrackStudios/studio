@@ -5,7 +5,7 @@
 //! dragging a razor area moves what's in it, Alt pressed while already
 //! dragging makes that a copy; Alt+drag on empty space selects time.
 //!
-//! The FastTrackStudio mouse map (`key-profiles`, `mouse-profile.styx`)
+//! The factory's mouse map (`factory-settings`, `mouse-profile.styx`)
 //! agrees on the marquee (`MM_CTX_TRACK` none / `<S->`) and on Alt copying
 //! an item (`MM_CTX_ITEM <A->`); it binds Ctrl+drag on empty space to
 //! drawing an empty MIDI item, which the owner's razor binding replaces
@@ -20,12 +20,12 @@ pub struct Held {
 }
 
 impl Held {
-    pub const NONE: Held = Held { ctrl: false, shift: false, alt: false };
-    pub const CTRL: Held = Held { ctrl: true, shift: false, alt: false };
-    pub const SHIFT: Held = Held { ctrl: false, shift: true, alt: false };
-    pub const ALT: Held = Held { ctrl: false, shift: false, alt: true };
-    pub const CTRL_SHIFT: Held = Held { ctrl: true, shift: true, alt: false };
-    pub const CTRL_ALT: Held = Held { ctrl: true, shift: false, alt: true };
+    pub const NONE: Held = Held { ctrl: false, shift: false, alt: false, };
+    pub const CTRL: Held = Held { ctrl: true, shift: false, alt: false, };
+    pub const SHIFT: Held = Held { ctrl: false, shift: true, alt: false, };
+    pub const ALT: Held = Held { ctrl: false, shift: false, alt: true, };
+    pub const CTRL_SHIFT: Held = Held { ctrl: true, shift: true, alt: false, };
+    pub const CTRL_ALT: Held = Held { ctrl: true, shift: false, alt: true, };
 }
 
 /// Where a drag starts.
@@ -175,7 +175,7 @@ mod tests {
     fn a_binding_changed_as_data_changes_what_a_drag_does() {
         let mut bindings = Bindings::default();
         bindings.drags.retain(|b| b.does != Does::Razor);
-        bindings.drags.push(Binding { place: Place::EmptyLane, held: Held::ALT, does: Does::Razor });
+        bindings.drags.push(Binding { place: Place::EmptyLane, held: Held::ALT, does: Does::Razor, });
         assert_eq!(bindings.does(Place::EmptyLane, Held::ALT), Some(Does::SelectTime), "the first binding found wins");
         bindings.drags.retain(|b| !(b.place == Place::EmptyLane && b.held == Held::ALT && b.does == Does::SelectTime));
         assert_eq!(bindings.does(Place::EmptyLane, Held::ALT), Some(Does::Razor));

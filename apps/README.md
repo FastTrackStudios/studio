@@ -6,7 +6,7 @@ Every folder here is a binary or an assembly. Each has its own `README.md` sayin
 
 | Folder | What it is | Web build |
 |---|---|---|
-| [`session`](session/README.md) | Session, the coordinator (package `session-app`) | [`session-web`](session-web/README.md) |
+| [`session`](session/README.md) | Session, the coordinator (package `session-app`; its web build too) | |
 | [`ignition`](ignition/README.md) | Ignition, the lights | [`ignition-web`](ignition-web/README.md) |
 | [`signal`](signal/README.md) | Signal, the rig (package `signal-app`) | [`signal-web-app`](signal-web-app/README.md) |
 | `keyflow` | Keyflow, the charts: setlists of charts, transpose, parts, following a playing Session (package `keyflow-app`) | itself (`keyflow.fasttrackstudio.app`) |

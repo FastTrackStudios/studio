@@ -37,16 +37,16 @@ impl Song {
     /// the song and a minute on).
     #[must_use]
     pub fn of(base: &SongBase) -> Song {
-        let regions = base.sections.iter().map(|section| Region { name: section.name.clone(), start: section.start, end: section.end, colour: section.colour }).collect();
+        let regions = base.sections.iter().map(|section| Region { name: section.name.clone(), start: section.start, end: section.end, colour: section.colour, }).collect();
         let until = base.end.max(base.sections.last().map_or(0.0, |section| section.end)) + 60.0;
-        Song { regions, markers: Vec::new(), tempo: tempo_chips(&base.tempo), bars: bars(&base.tempo, until), beats_per_bar: base.tempo.signature_at(Seconds(0.0)).numerator.max(1), end: base.end }
+        Song { regions, markers: Vec::new(), tempo: tempo_chips(&base.tempo), bars: bars(&base.tempo, until), beats_per_bar: base.tempo.signature_at(Seconds(0.0)).numerator.max(1), end: base.end, }
     }
 }
 
 /// The tempo band's chips: the song's own tempo and meter, then each point.
 #[must_use]
 pub fn tempo_chips(map: &TempoMap) -> Vec<Tempo> {
-    let chip = |at: f64, bpm: f64, (numerator, denominator): (u32, u32)| Tempo { at, tempo: Chip::says(format!("{bpm:.0}")), meter: Chip::says(format!("{numerator}/{denominator}")) };
+    let chip = |at: f64, bpm: f64, (numerator, denominator): (u32, u32)| Tempo { at, tempo: Chip::says(format!("{bpm:.0}")), meter: Chip::says(format!("{numerator}/{denominator}")), };
     let first = map.signature_at(Seconds(0.0));
     std::iter::once(chip(0.0, map.bpm, (first.numerator, first.denominator)))
         .chain(map.points().iter().map(|point| {
@@ -61,7 +61,7 @@ pub fn tempo_chips(map: &TempoMap) -> Vec<Tempo> {
 pub fn bars(map: &TempoMap, until: f64) -> Vec<f64> {
     let mut out = Vec::new();
     for bar in 1.. {
-        let at = map.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+        let at = map.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0, }).0;
         // A map that can't move on (no tempo) stops here.
         if at > until || out.last().is_some_and(|last: &f64| at <= *last) {
             break;
@@ -109,7 +109,7 @@ pub struct Layout {
 
 impl Default for Layout {
     fn default() -> Layout {
-        Layout { ruler: 26.0, band: 18.0, panel: 160.0 }
+        Layout { ruler: 26.0, band: 18.0, panel: 160.0, }
     }
 }
 
@@ -118,12 +118,13 @@ impl Default for Layout {
 pub fn lanes(look: &Look, song: &Song, lanes: &[Lane], layout: Layout) -> Lanes {
     let mut out = Lanes::empty(look.pages.clone());
     out.ink = ::theme::pages::paint_of(look.chrome.text);
-    let shown = crate::bands::Shown { regions: &song.regions, markers: &song.markers, tempo: &song.tempo, more: &[] };
+    let shown = crate::bands::Shown { regions: &song.regions, markers: &song.markers, tempo: &song.tempo, more: &[],
+        compact: false, };
     (out.bands, out.marks, out.drops) = crate::bands::bands(look, &shown, layout.ruler, layout.band);
     out.ruler = layout.ruler;
-    out.top = layout.ruler + crate::bands::count(&shown) as f64 * layout.band;
+    out.top = layout.ruler + crate::bands::count(&shown) * layout.band;
     out.panel = layout.panel;
-    (out.bars, out.beats_per_bar) = (song.bars.clone(), song.beats_per_bar.max(1));
+    (out.bars, out.bar_beats) = (song.bars.clone(), vec![ song.beats_per_bar.max(1)]);
     let mut items = Vec::new();
     let mut top = 0.0;
     for (n, lane) in lanes.iter().enumerate() {
@@ -136,8 +137,8 @@ pub fn lanes(look: &Look, song: &Song, lanes: &[Lane], layout: Layout) -> Lanes 
             .flag("track.mute", false)
             .flag("lane.alt", n % 2 == 1);
         let head_values = Values::new().text("band.label", &lane.name);
-        let head = Some(Head { page: "band.head", key: key_of(head_values.key()), values: head_values, meter: None });
-        out.rows.push(Row { top, height: lane.height, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers: Vec::new(), follow: None, scales: true });
+        let head = Some(Head { page: "band.head", key: key_of(head_values.key()), values: head_values, meter: None, });
+        out.rows.push(Row { top, height: lane.height, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers: Vec::new(), follow: None, scales: true, });
         for item in &lane.items {
             let colour = item.colour.or(lane.colour).map(rgb);
             let values = Values::new()
@@ -182,7 +183,7 @@ pub fn lanes(look: &Look, song: &Song, lanes: &[Lane], layout: Layout) -> Lanes 
     out.items = Arc::new(items);
     out.join_runs();
     let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
-    out.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
+    out.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection), };
     out
 }
 
@@ -192,7 +193,7 @@ mod tests {
     use tempo_map::{TempoPoint, TimeSignature};
 
     fn base() -> SongBase {
-        let section = |name: &str, start: f64, end: f64| song_base::Section { name: name.into(), colour: Some(0x3366ff), start, end };
+        let section = |name: &str, start: f64, end: f64| song_base::Section { name: name.into(), colour: Some(0x3366ff), start, end, };
         SongBase {
             start: 0.0,
             end: 16.0,
@@ -216,10 +217,10 @@ mod tests {
 
     #[test]
     fn each_lane_is_a_row_under_the_bands_with_its_items_on_it_in_order() {
-        let item = |start: f64, name: &str| Item { start, length: 1.0, name: name.into(), colour: None, page: "item.lighting", muted: false, fill: None, wave: None };
+        let item = |start: f64, name: &str| Item { start, length: 1.0, name: name.into(), colour: None, page: "item.lighting", muted: false, fill: None, wave: None, };
         let made = [
-            Lane { name: "Reference".into(), height: 60.0, colour: None, items: vec![item(0.0, "song.wav")] },
-            Lane { name: "Looks".into(), height: 40.0, colour: Some(0xff8800), items: vec![item(4.0, "Wash"), item(1.0, "Blue")] },
+            Lane { name: "Reference".into(), height: 60.0, colour: None, items: vec![item(0.0, "song.wav")], },
+            Lane { name: "Looks".into(), height: 40.0, colour: Some(0xff8800), items: vec![item(4.0, "Wash"), item(1.0, "Blue")], },
         ];
         let layout = Layout::default();
         let painted = lanes(&Look::fts(), &Song::of(&base()), &made, layout);

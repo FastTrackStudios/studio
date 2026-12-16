@@ -28,7 +28,8 @@ fn after(bindings: &KeyBindings, action: KeyAction) -> KeyBindings {
 fn mine() -> KeyBindings {
     let bindings = after(&KeyBindings::default(), AddProfile { name: "Mine".into() });
     let bindings = after(&bindings, UseProfile { name: Some("Mine".into()) });
-    let bind = |bindings: &KeyBindings, b| after(bindings, BindKeys { profile: "Mine".into(), binding: b });
+    let bind = |bindings: &KeyBindings, b| { after(bindings, BindKeys { profile: "Mine".into(), binding: b, },)
+    };
     let bindings = bind(&bindings, binding("<space>", Context::Global, "transport.play"));
     let bindings = bind(&bindings, binding("g g", Context::Main, "undo"));
     bind(&bindings, binding("<C-z>", Context::Midi, "stop"))
@@ -80,9 +81,9 @@ fn profile_actions_are_refused_for_names_that_are_missing_taken_or_empty() {
     assert_eq!(bindings.apply(&AddProfile { name: " ".into() }, &known), Err(KeyError::NoName));
     for action in [
         RemoveProfile { name: "Theirs".into() },
-        UseProfile { name: Some("Theirs".into()) },
-        BindKeys { profile: "Theirs".into(), binding: binding("x", Context::Global, "stop") },
-        UnbindKeys { profile: "Theirs".into(), keys: keys("x"), context: Context::Global },
+        UseProfile { name: Some("Theirs".into()), },
+        BindKeys { profile: "Theirs".into(), binding: binding("x", Context::Global, "stop"), },
+        UnbindKeys { profile: "Theirs".into(), keys: keys("x"), context: Context::Global, },
     ] {
         assert_eq!(bindings.apply(&action, &known), Err(KeyError::NoSuchProfile { name: "Theirs".into() }), "{action:?}");
     }
@@ -92,7 +93,7 @@ fn profile_actions_are_refused_for_names_that_are_missing_taken_or_empty() {
 fn a_context_binding_wins_over_a_global_one_and_a_prefix_waits() {
     let bindings = after(
         &mine(),
-        BindKeys { profile: "Mine".into(), binding: binding("<space>", Context::Midi, "stop") },
+        BindKeys { profile: "Mine".into(), binding: binding("<space>", Context::Midi, "stop"), },
     );
     let run = |context, notation| match bindings.lookup(&context, &keys(notation)) {
         Lookup::Run(binding) => Some(binding.run.name.clone()),
@@ -108,7 +109,8 @@ fn a_context_binding_wins_over_a_global_one_and_a_prefix_waits() {
 #[test]
 fn binding_keys_already_held_or_overlapping_is_a_conflict_naming_the_holder() {
     let bindings = mine();
-    let bind = |b| bindings.apply(&BindKeys { profile: "Mine".into(), binding: b }, &known);
+    let bind = |b| { bindings.apply(&BindKeys { profile: "Mine".into(), binding: b, }, &known,)
+    };
     assert_eq!(
         bind(binding("<space>", Context::Global, "stop")),
         Err(KeyError::Conflict {
@@ -140,7 +142,7 @@ fn binding_is_refused_with_no_keys_or_an_action_nobody_has() {
 
 #[test]
 fn unbinding() {
-    let bindings = after(&mine(), UnbindKeys { profile: "Mine".into(), keys: keys("g g"), context: Context::Main });
+    let bindings = after(&mine(), UnbindKeys { profile: "Mine".into(), keys: keys("g g"), context: Context::Main, },);
     assert_eq!(bindings.lookup(&Context::Main, &keys("g g")), Lookup::Miss);
     assert_eq!(
         bindings.apply(&UnbindKeys { profile: "Mine".into(), keys: keys("g g"), context: Context::Main }, &known),
@@ -172,7 +174,7 @@ fn zooming() -> KeyBindings {
     ] {
         profile.bindings.push(Binding { description: description.map(Into::into), ..binding(notation, context, action) });
     }
-    profile.labels = vec![Label { keys: keys("z"), label: "Zoom".into() }, Label { keys: keys("z t"), label: "Tracks".into() }];
+    profile.labels = vec![Label { keys: keys("z"), label: "Zoom".into(), }, Label { keys: keys("z t"), label: "Tracks".into(), },];
     bindings
 }
 
@@ -258,6 +260,8 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         Command::ToggleSnap,
         Command::ToggleMixer,
         Command::ToggleStage3d,
+        Command::ToggleBrowser,
+        Command::ToggleInspector,
         Command::PlayPause,
         Command::GoToEnd,
         Command::GoToLoopStart,
@@ -281,6 +285,9 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
     assert_eq!(Command::ToggleMixer.panel(), Some("mixer"), "the mixer is the window's to show or hide");
     assert_eq!(Command::ToggleStage3d.call().name, "command.toggle_stage_3d");
     assert_eq!(Command::ToggleStage3d.panel(), Some("3d stage"), "so is the 3D stage");
+    assert_eq!(Command::ToggleBrowser.call().name, "command.toggle_browser");
+    assert_eq!(Command::ToggleBrowser.panel(), Some("browser"), "and the browser (B)");
+    assert_eq!(Command::ToggleInspector.panel(), Some("inspector"), "and the inspector (I)");
     assert_eq!(Command::ToggleSnap.panel(), None);
     assert_eq!(Command::of_call(&Call::new("transport.play")), None, "an action is no command");
     assert_eq!(Command::of_call(&Call::new("command.fly")), None);
@@ -289,7 +296,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
 
 #[test]
 fn a_command_can_be_bound_like_an_action() {
-    let bound = mine().apply(&BindKeys { profile: "Mine".into(), binding: Binding { run: Command::StepTrack { by: 1, extend: false }.call(), ..binding("j", Context::Main, "x") } }, &known);
+    let bound = mine().apply(&BindKeys { profile: "Mine".into(), binding: Binding { run: Command::StepTrack { by: 1, extend: false }.call(), ..binding("j", Context::Main, "x") }, }, &known,);
     let bound = bound.expect("a command binds");
     let Lookup::Run(found) = bound.lookup(&Context::Main, &keys("j")) else { panic!("j runs") };
     assert_eq!(Command::of_call(&found.run), Some(Command::StepTrack { by: 1, extend: false }));

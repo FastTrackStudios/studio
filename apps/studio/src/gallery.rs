@@ -22,6 +22,15 @@
 //! Ignition · Synced | setlist=<id>,tab=ignition,song=2,ignition=synced
 //! Realtime · Manual | realtime,ignition=manual
 //! ```
+//!
+//! `--desktop` shoots a desktop window instead (1440x900, 2 pixels a
+//! point), with `--app session` starting Session rather than this program
+//! and `--open <session>` opening a copy of a session in it: the window's
+//! own states (the ruler open, a title-bar menu, a status panel, Settings)
+//! are words of the same line ([`states`]), as `apps/studio/gallery/session.txt`
+//! has them.
+
+pub mod states;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -57,8 +66,9 @@ pub fn pages(text: &str) -> Vec<Page> {
             group = heading.trim().to_owned();
         } else if line.is_empty() || line.starts_with('#') {
         } else if let Some((name, rest)) = line.split_once('|') {
-            let (at, press) = rest.split_once('|').map_or((rest, None), |(at, press)| (at, Some(press.trim().to_owned()).filter(|press| !press.is_empty())));
-            out.push(Page { group: group.clone(), name: name.trim().to_owned(), at: at.trim().to_owned(), press });
+            let (at, press) = rest.split_once('|').map_or((rest, None), |(at, press)| { (at, Some(press.trim().to_owned()).filter(|press| !press.is_empty()))
+            });
+            out.push(Page { group: group.clone(), name: name.trim().to_owned(), at: at.trim().to_owned(), press, });
         }
     }
     out
@@ -86,6 +96,7 @@ pub const HELP: &str = "studio gallery: every page of a list shot in the running
 
   studio gallery [<list.txt>] [--out <folder>] [--size WxH | --sizes Name:WxH,…] [--density N] [--readme <title>]
                  [--windowed | --running] [--compare <folder>] [--wait <ms>] [--follow <file>] [--columns N] [--only <word>]
+                 [--desktop] [--app <program>] [--open <session>]
 
   <list.txt>   the pages, `name | where` a line, `## heading` a group (default apps/studio/gallery/phone.txt)
   --out        where the shots, sheet.png and index.html go (default target/gallery/<list>,
@@ -105,6 +116,12 @@ pub const HELP: &str = "studio gallery: every page of a list shot in the running
   --follow     with --running, the file Home follows (default $TMPDIR/studio-home-at)
   --columns    the sheet's columns (default 6)
   --only       just the pages whose name or group has this word
+  --desktop    a desktop window: --size 1440x900 and --density 2 unless given, the sheet's shots wider
+               (default list apps/studio/gallery/session.txt)
+  --app        the program started for the gallery, beside this one (`session`: Session's window, its
+               own place rail); default this program
+  --open       a session (its folder, or its .session file) copied into <out>/session/ and opened in
+               the gallery's own app, its recent projects kept in <out>/recent.json, not yours
 ";
 
 /// `studio gallery …`.
@@ -123,12 +140,19 @@ pub fn gallery(args: &[String]) -> i32 {
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    let list = args.first().filter(|arg| !arg.starts_with("--")).map_or_else(|| PathBuf::from("apps/studio/gallery/phone.txt"), PathBuf::from);
+    let desktop = args.iter().any(|arg| arg == "--desktop");
+    let fallback = if desktop {
+        "apps/studio/gallery/session.txt"
+    } else {
+        "apps/studio/gallery/phone.txt"
+    };
+    let list = args.first().filter(|arg| !arg.starts_with("--")).map_or_else(|| PathBuf::from(fallback), PathBuf::from);
     let text = std::fs::read_to_string(&list).map_err(|why| format!("{}: {why}", list.display()))?;
     let only = flag(args, "--only").map(|word| word.to_lowercase());
     let pages: Vec<Page> = pages(&text)
         .into_iter()
-        .filter(|page| only.as_ref().is_none_or(|word| page.name.to_lowercase().contains(word) || page.group.to_lowercase().contains(word)))
+        .filter(|page| { only.as_ref().is_none_or(|word| page.name.to_lowercase().contains(word) || page.group.to_lowercase().contains(word))
+        })
         .collect();
     if pages.is_empty() {
         return Err(format!("{} lists no pages", list.display()));
@@ -138,13 +162,13 @@ fn run(args: &[String]) -> Result<(), String> {
     let out = flag(args, "--out").map_or_else(|| PathBuf::from("target/gallery").join(format!("{stem}{suffix}")), PathBuf::from);
     std::fs::create_dir_all(&out).map_err(|why| format!("{}: {why}", out.display()))?;
     let wait = flag(args, "--wait").and_then(|ms| ms.parse().ok()).unwrap_or(2500);
-    let columns = flag(args, "--columns").and_then(|n| n.parse().ok()).unwrap_or(6usize).max(1);
+    let columns = flag(args, "--columns").and_then(|n| n.parse().ok()).unwrap_or(if desktop { 3usize } else { 6 }).max(1);
     let sizes = match flag(args, "--sizes") {
         Some(listed) => sizes_of(&listed)?,
-        None => vec![Sized { name: String::new(), size: flag(args, "--size").as_deref().map_or(Ok(PHONE), size_of)? }],
+        None => vec![Sized { name: String::new(), size: flag(args, "--size").as_deref().map_or(Ok(if desktop { DESKTOP } else {PHONE }), size_of)?, }],
     };
     let size = sizes[0].size;
-    let density = flag(args, "--density").and_then(|density| density.parse::<f64>().ok()).unwrap_or(1.0);
+    let density = flag(args, "--density").and_then(|density| density.parse::<f64>().ok()).unwrap_or(if desktop { 2.0 } else {1.0 });
     let mode = if args.iter().any(|arg| arg == "--running") {
         Mode::Running
     } else if args.iter().any(|arg| arg == "--windowed") {
@@ -163,7 +187,16 @@ fn run(args: &[String]) -> Result<(), String> {
             let follow = std::env::temp_dir().join(format!("studio-gallery-at-{}", std::process::id()));
             std::fs::write(&follow, &pages[0].at).map_err(|why| format!("{}: {why}", follow.display()))?;
             let starting = std::time::Instant::now();
-            let own = Own::start(mode, &follow, size, &out.join("studio.log"))?;
+            let program = program_of(flag(args, "--app").as_deref())?;
+            let opened = flag(args, "--open")
+                .map(|session| copy_session(Path::new(&session), &out.join("session")))
+                .transpose()?;
+            let starting_as = Starting {
+                program,
+                opened,
+                recent: out.join("recent.json"),
+            };
+            let own = Own::start(mode, &follow, size, &starting_as, &out.join("studio.log"))?;
             eprintln!("studio gallery: started in {:.1} s", starting.elapsed().as_secs_f64());
             (follow, Some(own))
         }
@@ -199,8 +232,9 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     if sizes.len() == 1 {
         let sheet = out.join("sheet.png");
-        contact_sheet(&shot, columns, &sheet)?;
-        std::fs::write(out.join("index.html"), index(&stem, &shot)).map_err(|why| why.to_string())?;
+        let cell = if size.0 > size.1 { WIDE_CELL } else { CELL };
+        contact_sheet(&shot, columns, cell, &sheet)?;
+        std::fs::write(out.join("index.html"), index(&stem, &shot, cell)).map_err(|why| why.to_string())?;
         println!("sheet: {}\npage: {}", sheet.display(), out.join("index.html").display());
     }
     if let Some(other) = flag(args, "--compare") {
@@ -213,7 +247,7 @@ fn run(args: &[String]) -> Result<(), String> {
 /// each gone to through `follow` and given `wait` ms to settle, its press
 /// (if any) made, into `folder` as `NN-name.png`: the pages shot, in order.
 /// A page that can't be shot is said, and left out.
-fn shoot(windows: &Windows, follow: &Path, pages: &[Page], asked: &Value, folder: &Path, wait: u64) -> Result<Vec<(Page, PathBuf)>, String> {
+fn shoot(windows: &Windows, follow: &Path, pages: &[Page], asked: &Value, folder: &Path, wait: u64,) -> Result<Vec<(Page, PathBuf)>, String> {
     let mut shot = Vec::new();
     for (n, page) in pages.iter().enumerate() {
         std::fs::write(follow, &page.at).map_err(|why| format!("{}: {why}", follow.display()))?;
@@ -250,7 +284,7 @@ fn sizes_of(text: &str) -> Result<Vec<Sized>, String> {
         .filter(|one| !one.is_empty())
         .map(|one| {
             let (name, size) = one.rsplit_once(':').unwrap_or(("", one));
-            Ok(Sized { name: name.trim().to_owned(), size: size_of(size)? })
+            Ok(Sized { name: name.trim().to_owned(), size: size_of(size)?, })
         })
         .collect::<Result<_, String>>()?;
     if sizes.is_empty() {
@@ -274,7 +308,7 @@ fn readme_of(title: &str, out: &Path, every: &[(Sized, Vec<(Page, PathBuf)>)]) -
         }
         text.push_str(&format!("\n### {}\n\n", page.name));
         for (sized, shots) in every {
-            let Some((_, file)) = shots.iter().find(|(shot, _)| shot == page) else { continue };
+            let Some((_, file)) = shots.iter().find(|(shot, _)| shot == page) else { continue; };
             let link = file.strip_prefix(out).unwrap_or(file).display().to_string();
             let label = format!("{} {}×{}", sized.name, sized.size.0, sized.size.1).trim().to_owned();
             text.push_str(&format!("**{label}**\n\n![{}, {label}]({link})\n\n", page.name));
@@ -285,6 +319,56 @@ fn readme_of(title: &str, out: &Path, every: &[(Sized, Vec<(Page, PathBuf)>)]) -
 
 /// A phone's size, logical px: the gallery's own.
 const PHONE: (u32, u32) = (402, 874);
+
+/// A laptop's window, logical px: `--desktop`'s.
+const DESKTOP: (u32, u32) = (1440, 900);
+
+/// What the gallery's own app is started as: which program, the session
+/// it opens (none: Home), and its recent projects' file.
+struct Starting {
+    program: PathBuf,
+    opened: Option<PathBuf>,
+    recent: PathBuf,
+}
+
+/// The program `--app` names, beside this one (`session`), else this one.
+fn program_of(app: Option<&str>) -> Result<PathBuf, String> {
+    let me = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|why| why.to_string())?;
+    let Some(app) = app else { return Ok(me) };
+    let beside = me.with_file_name(format!("{app}{}", std::env::consts::EXE_SUFFIX));
+    if beside.is_file() {
+        Ok(beside)
+    } else {
+        Err(format!("--app {app}: no {} (build it: cargo build -p {app}-app)", beside.display()))
+    }
+}
+
+/// `session` (a session's folder, or its `.session` file) copied fresh into
+/// `into`: its files, not its history (`.session-history*`, `.session-host`),
+/// so every run opens the same song and the original is never written.
+/// The folder the copy is in: what's opened.
+fn copy_session(session: &Path, into: &Path) -> Result<PathBuf, String> {
+    let folder = if session.is_dir() {
+        session.to_path_buf()
+    } else {
+        session.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+    };
+    let name = folder.file_name().map_or_else(|| "Session".into(), std::ffi::OsStr::to_os_string);
+    let copy = into.join(name);
+    let _ = std::fs::remove_dir_all(&copy); // A run before's copy: gone or never there.
+    std::fs::create_dir_all(&copy).map_err(|why| format!("{}: {why}", copy.display()))?;
+    let files = std::fs::read_dir(&folder).map_err(|why| format!("--open {}: {why}", session.display()))?;
+    for file in files.flatten().filter(|file| file.path().is_file()) {
+        let name = file.file_name();
+        if name.to_string_lossy().starts_with(".session-") {
+            continue;
+        }
+        std::fs::copy(file.path(), copy.join(&name)).map_err(|why| format!("{}: {why}", file.path().display()))?;
+    }
+    Ok(copy)
+}
 
 /// `402x874`.
 fn size_of(text: &str) -> Result<(u32, u32), String> {
@@ -313,17 +397,22 @@ struct Own {
 impl Own {
     /// This program, on Home (no session, no setlist), offline (no sound
     /// card), with no lights sent anywhere and no crowd, following `follow`;
-    /// headless, or in a window of `size`. Attached to once its control
-    /// socket answers.
-    fn start(mode: Mode, follow: &Path, size: (u32, u32), log: &Path) -> Result<Own, String> {
+    /// headless, or in a window of `size`; `starting`'s program, on the
+    /// session it opens if any. Attached to once its control socket answers.
+    fn start(mode: Mode, follow: &Path, size: (u32, u32), starting: &Starting, log: &Path) -> Result<Own, String> {
         let log = std::fs::File::create(log).map_err(|why| format!("{}: {why}", log.display()))?;
-        let me = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|why| why.to_string())?;
-        let mut command = std::process::Command::new(me);
+        let mut command = std::process::Command::new(&starting.program);
+        if let Some(session) = &starting.opened {
+            command.arg(session);
+        }
         if mode == Mode::Headless {
             command.args(["--headless", "--keep"]);
         }
         command
             .arg("--offline")
+            // Its recent projects its own: the next Session you start
+            // opens your latest song, not the gallery's copy.
+            .env("STUDIO_RECENT", &starting.recent)
             .env("STUDIO_LAUNCHER_FOLLOW", follow)
             .env("STUDIO_WINDOW_SIZE", format!("{}x{}", size.0, size.1))
             .env("STUDIO_CONTROL", format!("studio-gallery-{}", std::process::id()))
@@ -461,7 +550,7 @@ fn shrink(picture: &Rgba, width: usize) -> Rgba {
     for y in 0..height {
         for x in 0..width {
             let (x0, y0) = ((x as f64 * scale) as usize, (y as f64 * scale) as usize);
-            let (x1, y1) = ((((x + 1) as f64 * scale) as usize).min(picture.width).max(x0 + 1), (((y + 1) as f64 * scale) as usize).min(picture.height).max(y0 + 1));
+            let (x1, y1) = ((((x + 1) as f64 * scale) as usize).min(picture.width).max(x0 + 1), (((y + 1) as f64 * scale) as usize).min(picture.height).max(y0 + 1),);
             let mut sum = [0u32; 4];
             for sy in y0..y1 {
                 for sx in x0..x1 {
@@ -481,37 +570,46 @@ fn shrink(picture: &Rgba, width: usize) -> Rgba {
     Rgba { width, height, pixels }
 }
 
-/// The shots side by side, `columns` a row, on the app's dark ground.
-fn contact_sheet(shots: &[(Page, PathBuf)], columns: usize, file: &Path) -> Result<(), String> {
-    const CELL: usize = 240;
+/// A phone shot's width on the sheet, px.
+const CELL: usize = 240;
+
+/// A desktop shot's width on the sheet, px.
+const WIDE_CELL: usize = 560;
+
+/// The shots side by side, `columns` a row, each `cell` px wide, on the
+/// app's dark ground.
+fn contact_sheet(shots: &[(Page, PathBuf)], columns: usize, cell: usize, file: &Path) -> Result<(), String> {
     const GAP: usize = 24;
-    let pictures: Vec<Rgba> = shots.iter().filter_map(|(_, file)| read_png(file).ok()).map(|picture| shrink(&picture, CELL)).collect();
+    let pictures: Vec<Rgba> = shots.iter().filter_map(|(_, file)| read_png(file).ok()).map(|picture| shrink(&picture, cell)).collect();
     if pictures.is_empty() {
         return Err("no shots to lay out".into());
     }
     let cell_height = pictures.iter().map(|picture| picture.height).max().unwrap_or(0);
     let rows = pictures.len().div_ceil(columns);
-    let width = columns.min(pictures.len()) * (CELL + GAP) + GAP;
+    let width = columns.min(pictures.len()) * (cell + GAP) + GAP;
     let height = rows * (cell_height + GAP) + GAP;
     let mut sheet: Vec<u8> = [0x16, 0x16, 0x1a, 0xff].repeat(width * height);
     for (n, picture) in pictures.iter().enumerate() {
-        let (left, top) = (GAP + (n % columns) * (CELL + GAP), GAP + (n / columns) * (cell_height + GAP));
+        let (left, top) = (GAP + (n % columns) * (cell + GAP), GAP + (n / columns) * (cell_height + GAP));
         for y in 0..picture.height {
             let from = y * picture.width * 4;
             let to = ((top + y) * width + left) * 4;
             sheet[to..to + picture.width * 4].copy_from_slice(&picture.pixels[from..from + picture.width * 4]);
         }
     }
-    let mut encoder = png::Encoder::new(std::fs::File::create(file).map_err(|why| why.to_string())?, width as u32, height as u32);
+    let mut encoder = png::Encoder::new(std::fs::File::create(file).map_err(|why| why.to_string())?, width as u32, height as u32,);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(|why| why.to_string())?;
     writer.write_image_data(&sheet).map_err(|why| why.to_string())
 }
 
-/// The gallery's page: each group's shots with their names.
-fn index(title: &str, shots: &[(Page, PathBuf)]) -> String {
-    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+/// The gallery's page: each group's shots with their names, `cell` px wide
+/// (a phone's 240, a desktop's wider).
+fn index(title: &str, shots: &[(Page, PathBuf)], cell: usize) -> String {
+    let shown = cell * 201 / CELL;
+    let escape = |text: &str| { text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    };
     let mut body = String::new();
     let mut group = None::<&str>;
     for (page, file) in shots {
@@ -528,7 +626,7 @@ fn index(title: &str, shots: &[(Page, PathBuf)]) -> String {
     body.push_str("</div>");
     let value: Value = json!(title);
     format!(
-        "<!doctype html><meta charset=utf-8><title>{}</title><style>body{{margin:0;padding:24px;background:#111114;color:#ededf0;font:14px system-ui}}h1{{font-size:20px}}h2{{font-size:15px;color:#9a9aa3;margin:28px 0 12px}}.row{{display:flex;flex-wrap:wrap;gap:20px}}figure{{margin:0;width:201px}}img{{width:201px;border-radius:14px;display:block;background:#000}}figcaption{{margin-top:8px;font-weight:650}}small{{display:block;color:#6d6d76;font-weight:400;word-break:break-all}}</style><h1>{}</h1>{body}",
+        "<!doctype html><meta charset=utf-8><title>{}</title><style>body{{margin:0;padding:24px;background:#111114;color:#ededf0;font:14px system-ui}}h1{{font-size:20px}}h2{{font-size:15px;color:#9a9aa3;margin:28px 0 12px}}.row{{display:flex;flex-wrap:wrap;gap:20px}}figure{{margin:0;width:{shown}px}}img{{width:{shown}px;border-radius:14px;display:block;background:#000}}figcaption{{margin-top:8px;font-weight:650}}small{{display:block;color:#6d6d76;font-weight:400;word-break:break-all}}</style><h1>{}</h1>{body}",
         escape(value.as_str().unwrap_or_default()),
         escape(value.as_str().unwrap_or_default())
     )
@@ -557,7 +655,8 @@ mod tests {
     fn the_readme_has_every_page_at_every_size() {
         use std::path::{Path, PathBuf};
         let page = super::pages("## Live\nThe live page | setlist=a,tab=ignition\n").remove(0);
-        let at = |w: u32, h: u32| (super::Sized { name: "Desktop".into(), size: (w, h) }, vec![(page.clone(), PathBuf::from(format!("out/{w}x{h}/01-the-live-page.png")))]);
+        let at = |w: u32, h: u32| { (super::Sized { name: "Desktop".into(), size: (w, h), }, vec![(page.clone(), PathBuf::from(format!("out/{w}x{h}/01-the-live-page.png")))],)
+        };
         let text = super::readme_of("Ignition's pages", Path::new("out"), &[at(1440, 900), at(1920, 1080)]);
         assert!(text.starts_with("# Ignition's pages"));
         assert!(text.contains("## Live") && text.contains("### The live page"));
@@ -573,10 +672,10 @@ mod tests {
     #[test]
     fn two_shots_differ_by_their_pixels_past_a_shade_or_their_size() {
         use super::{Difference, Rgba, difference};
-        let picture = |shade: u8| Rgba { width: 2, height: 1, pixels: vec![shade, 0, 0, 255, 10, 10, 10, 255] };
+        let picture = |shade: u8| Rgba { width: 2, height: 1, pixels: vec![shade, 0, 0, 255, 10, 10, 10, 255], };
         assert_eq!(difference(&picture(100), &picture(104)), Difference::Same, "anti-aliasing aside");
         assert_eq!(difference(&picture(100), &picture(200)), Difference::Pixels(1));
-        let wide = Rgba { width: 1, height: 2, pixels: vec![0; 8] };
+        let wide = Rgba { width: 1, height: 2, pixels: vec![0; 8], };
         assert_eq!(difference(&picture(0), &wide), Difference::Size((2, 1), (1, 2)));
     }
 }

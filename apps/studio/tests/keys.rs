@@ -18,7 +18,7 @@ fn opened() -> (Room, Window) {
     let engine = engine();
     let song = ProjectState::from_parts(
         [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
-        [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0), Item::new(ItemId(11), TrackId(2), "audio", 2.0, 2.0)],
+        [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0), Item::new(ItemId(11), TrackId(2), "audio", 2.0, 2.0),],
     );
     engine.project.execute_all(song.building_actions()).expect("the song builds");
     let mut room = Room::new(engine, 0);
@@ -78,7 +78,8 @@ fn space_plays_and_stops() {
 #[test]
 fn ctrl_z_undoes_and_ctrl_shift_z_redoes_this_persons_step() {
     let (_room, mut window) = opened();
-    window.does(|screen| screen.run_action(TrackAction::RenameTrack { id: TrackId(2), name: "Bass DI".into() }.into()));
+    window.does(|screen| { screen.run_action(TrackAction::RenameTrack { id: TrackId(2), name: "Bass DI".into(), }.into(),)
+    });
     assert_eq!(project(&window).tracks.get(TrackId(2)).expect("bass").name, "Bass DI");
 
     press(&mut window, "z", true, false, false);
@@ -91,7 +92,8 @@ fn ctrl_z_undoes_and_ctrl_shift_z_redoes_this_persons_step() {
 #[test]
 fn delete_removes_the_selected_items_as_one_step() {
     let (_room, mut window) = opened();
-    window.does(|screen| screen.run_action(TimelineAction::SelectItems { items: vec![ItemId(10), ItemId(11)], how: Pick::Only }.into()));
+    window.does(|screen| { screen.run_action(TimelineAction::SelectItems { items: vec![ItemId(10), ItemId(11)], how: Pick::Only, }.into(),)
+    });
     press(&mut window, "Delete", false, false, false);
     assert!(project(&window).items.all().is_empty(), "both selected items are gone");
     assert!(window.screen.studio().borrow().timeline().presence.items.is_empty(), "and not selected any more");
@@ -164,11 +166,13 @@ fn a_key_a_panel_used_is_not_the_profiles_and_a_panel_names_its_context() {
     let chord = studio::keys::chord("j", false, false, false, false).expect("a key");
     assert!(!window.does(|screen| screen.key(chord.clone(), false, true)), "the arrangement's tool took it");
     assert!(selected_tracks(&window).is_empty(), "so no track was stepped to");
-    // In the MIDI editor, j is its own binding (a MIDI section id not served yet).
+    // In the MIDI editor no panel took it: the keymap's j, which binds no
+    // MIDI key of its own, steps the track as everywhere (the old files'
+    // `passthrough true`).
     window.does(|screen| screen.key_in(Context::Midi));
-    assert!(window.does(|screen| screen.key(chord.clone(), false, false)), "the MIDI editor's j");
-    assert!(refused(&mut window).is_some_and(|why| why.contains("isn't served here yet")), "{:?}", refused(&mut window));
-    assert!(selected_tracks(&window).is_empty(), "not the arrangement's");
+    assert!(window.does(|screen| screen.key(chord.clone(), false, false)), "the keymap's j");
+    assert_eq!(refused(&mut window), None, "served");
+    assert_eq!(selected_tracks(&window).len(), 1, "a track stepped to");
 }
 
 /// This window's view of the arrangement, once what a key deferred has run.
@@ -274,7 +278,7 @@ mod drawn {
         let engine = engine();
         let song = ProjectState::from_parts(
             [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
-            [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0), Item::new(ItemId(11), TrackId(2), "audio", 2.0, 2.0)],
+            [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0), Item::new(ItemId(11), TrackId(2), "audio", 2.0, 2.0),],
         );
         engine.project.execute_all(song.building_actions()).expect("the song builds");
         let mut room = Room::new(engine, 0);
@@ -291,6 +295,7 @@ mod drawn {
             screenset: "Session".into(),
             presents: false,
             themes: None,
+            keymaps: None,
             control: None,
             home: None,
         };

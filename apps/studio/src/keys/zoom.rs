@@ -31,7 +31,7 @@ pub struct Framed {
 impl Framed {
     #[must_use]
     pub fn of(view: &View) -> Framed {
-        Framed { zoom: view.zoom, scroll: view.scroll, top: view.top, rows: view.rows }
+        Framed { zoom: view.zoom, scroll: view.scroll, top: view.top, rows: view.rows, }
     }
 
     /// The same view, near enough, for a toggle's "am I showing it" (old
@@ -89,12 +89,12 @@ impl Lanes {
             .anchors
             .iter()
             .filter_map(|anchor| match anchor.kind.as_str() {
-                "lane" => Some((Some(TrackId(anchor.num("track") as u64)), anchor.rect.y / rows, anchor.rect.h / rows)),
+                "lane" => Some((Some(TrackId(anchor.num("track") as u64)), anchor.rect.y / rows, anchor.rect.h / rows,)),
                 "envelope-lane" => Some((None, anchor.rect.y / rows, anchor.rect.h / rows)),
                 _ => None,
             })
             .collect();
-        (width > 0.0 && height > 0.0).then_some(Lanes { width, height, rows: lanes })
+        (width > 0.0 && height > 0.0).then_some(Lanes { width, height, rows: lanes, })
     }
 
     /// From the top of the first of `tracks`' lanes to the bottom of the
@@ -108,7 +108,7 @@ impl Lanes {
 /// The view a frame key asks for from `timeline`'s now, in `lanes`; the
 /// view actions that get there (none when it's there, or `z u` has
 /// nowhere to go). `Err` says why there's nothing to frame.
-pub fn frame(zoom: Zoom, project: &project::ProjectState, timeline: &Timeline, lanes: &Lanes, history: &mut History) -> Result<Vec<TimelineAction>, String> {
+pub fn frame(zoom: Zoom, project: &project::ProjectState, timeline: &Timeline, lanes: &Lanes, history: &mut History,) -> Result<Vec<TimelineAction>, String> {
     let now = Framed::of(&timeline.view);
     let presence = &timeline.presence;
     let song = (0.0, song_end(project));
@@ -184,9 +184,9 @@ mod tests {
     fn song() -> (ProjectState, Lanes) {
         let project = ProjectState::from_parts(
             [Track::new(DRUMS, "Drums"), Track::new(BASS, "Bass")],
-            [Item::new(ItemId(10), DRUMS, "audio", 0.0, 4.0), Item::new(ItemId(11), BASS, "audio", 6.0, 4.0)],
+            [Item::new(ItemId(10), DRUMS, "audio", 0.0, 4.0), Item::new(ItemId(11), BASS, "audio", 6.0, 4.0),],
         );
-        let lanes = Lanes { width: 1000.0, height: 400.0, rows: vec![(Some(DRUMS), 0.0, 50.0), (Some(BASS), 50.0, 50.0)] };
+        let lanes = Lanes { width: 1000.0, height: 400.0, rows: vec![(Some(DRUMS), 0.0, 50.0), (Some(BASS), 50.0, 50.0)], };
         (project, lanes)
     }
 
@@ -205,7 +205,7 @@ mod tests {
         let asked = frame(Zoom::All, &project, &start, &lanes, &mut history).expect("frames");
         let all = applied(&start, &asked);
         assert_eq!((all.view.zoom, all.view.scroll), (100.0, 0.0), "10 s in 1000 px");
-        assert_eq!((all.view.rows, all.view.top), (MAX_ROWS, 0.0), "two short tracks: as tall as rows go");
+        assert_eq!((all.view.rows, all.view.top), (4.0, 0.0), "two short tracks fill the lanes");
         let back = frame(Zoom::All, &project, &all, &lanes, &mut history).expect("frames");
         assert_eq!(Framed::of(&applied(&all, &back).view), Framed::of(&start.view), "again: back where it was");
     }
@@ -217,11 +217,11 @@ mod tests {
         let start = with(&[TimelineAction::ScrollTracks { top: 20.0 }]);
         let across = applied(&start, &frame(Zoom::Song, &project, &start, &lanes, &mut history).expect("frames"));
         assert_eq!((across.view.zoom, across.view.top, across.view.rows), (100.0, 20.0, 1.0), "down left as it was");
-        let down = applied(&start, &frame(Zoom::FitTracks, &project, &start, &lanes, &mut history).expect("frames"));
+        let down = applied(&start, &frame(Zoom::FitTracks, &project, &start, &lanes, &mut history).expect("frames"),);
         assert_eq!((down.view.zoom, down.view.scroll), (start.view.zoom, start.view.scroll), "across left as it was");
-        assert_eq!((down.view.rows, down.view.top), (MAX_ROWS, 0.0));
+        assert_eq!((down.view.rows, down.view.top), (4.0, 0.0), "the two tracks fill the lanes");
         let many = Lanes { rows: (0..20).map(|n| (Some(TrackId(n)), f64::from(n as u32) * 50.0, 50.0)).collect(), ..lanes.clone() };
-        let fitted = applied(&start, &frame(Zoom::FitTracks, &project, &start, &many, &mut history).expect("frames"));
+        let fitted = applied(&start, &frame(Zoom::FitTracks, &project, &start, &many, &mut history).expect("frames"),);
         assert_eq!(fitted.view.rows, 0.4, "1000 px of tracks in 400");
     }
 
@@ -229,16 +229,17 @@ mod tests {
     fn z_s_and_z_f_frame_the_selection_and_z_t_the_selected_tracks() {
         let (project, lanes) = song();
         let mut history = History::default();
-        let picked = with(&[TimelineAction::SelectItems { items: vec![ItemId(11)], how: Pick::Only }]);
-        let s = applied(&picked, &frame(Zoom::Selection, &project, &picked, &lanes, &mut history).expect("frames"));
+        let picked = with(&[TimelineAction::SelectItems { items: vec![ItemId(11)], how: Pick::Only, }]);
+        let s = applied(&picked, &frame(Zoom::Selection, &project, &picked, &lanes, &mut history).expect("frames"),);
         assert_eq!((s.view.zoom, s.view.scroll), (250.0, 6.0), "the bass item's 4 s in 1000 px");
-        let timed = with(&[TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 4.0 }) }]);
-        let s = applied(&timed, &frame(Zoom::Selection, &project, &timed, &lanes, &mut history).expect("frames"));
+        let timed = with(&[TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 4.0 }), }]);
+        let s = applied(&timed, &frame(Zoom::Selection, &project, &timed, &lanes, &mut history).expect("frames"),);
         assert_eq!((s.view.zoom, s.view.scroll), (500.0, 2.0), "the time selection first");
-        let f = applied(&picked, &frame(Zoom::Items, &project, &picked, &lanes, &mut history).expect("frames"));
-        assert_eq!((f.view.top, f.view.rows), (50.0 * MAX_ROWS, MAX_ROWS), "down to the bass's row");
-        let tracks = with(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
-        let t = applied(&tracks, &frame(Zoom::ToggleTracks, &project, &tracks, &lanes, &mut history).expect("frames"));
+        let f = applied(&picked, &frame(Zoom::Items, &project, &picked, &lanes, &mut history).expect("frames"),);
+        assert_eq!((f.view.top, f.view.rows), (50.0 * 8.0, 8.0),
+            "down to the bass's row, filling the lanes");
+        let tracks = with(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only, }]);
+        let t = applied(&tracks, &frame(Zoom::ToggleTracks, &project, &tracks, &lanes, &mut history).expect("frames"),);
         assert_eq!((t.view.top, t.view.zoom), (0.0, tracks.view.zoom), "the drums' row; no time selection, across as it was");
     }
 
@@ -249,7 +250,7 @@ mod tests {
         assert!(frame(Zoom::Selection, &project, &none, &lanes, &mut history).is_err());
         assert!(frame(Zoom::Items, &project, &none, &lanes, &mut history).is_err());
         assert_eq!(frame(Zoom::ToggleTracks, &project, &none, &lanes, &mut history), Err("select a track to zoom to".into()));
-        let h = applied(&none, &frame(Zoom::ToggleHorizontal, &project, &none, &lanes, &mut history).expect("frames"));
+        let h = applied(&none, &frame(Zoom::ToggleHorizontal, &project, &none, &lanes, &mut history).expect("frames"),);
         assert_eq!(h.view.zoom, 100.0, "nothing selected: the whole song");
     }
 
@@ -261,7 +262,7 @@ mod tests {
         let across = applied(&start, &frame(Zoom::Song, &project, &start, &lanes, &mut history).expect("frames"));
         let back = applied(&across, &frame(Zoom::Back, &project, &across, &lanes, &mut history).expect("back"));
         assert_eq!(back.view.zoom, start.view.zoom);
-        let forward = applied(&back, &frame(Zoom::Forward, &project, &back, &lanes, &mut history).expect("forward"));
+        let forward = applied(&back, &frame(Zoom::Forward, &project, &back, &lanes, &mut history).expect("forward"),);
         assert_eq!(forward.view.zoom, across.view.zoom);
     }
 

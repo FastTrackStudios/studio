@@ -40,8 +40,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
-pub use self::gesture::{Gesture, Reshape, Spot, Tool};
 pub use self::arrangement::{Arrangement, ArrangementAction, ArrangementError, ItemStyle, Page, PageAt, PageFrame, SpanAsk};
+pub use self::gesture::{Gesture, Reshape, Spot, Tool};
 
 /// A stretch of the song in seconds, from `start` up to `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -62,7 +62,7 @@ impl Range {
     fn check(&self) -> Result<(), TimelineError> {
         check_time(self.start)?;
         check_time(self.end)?;
-        if self.end > self.start { Ok(()) } else { Err(TimelineError::EmptyRange { start: self.start, end: self.end }) }
+        if self.end > self.start { Ok(()) } else { Err(TimelineError::EmptyRange { start: self.start, end: self.end, }) }
     }
 }
 
@@ -111,7 +111,7 @@ fn add_razor(areas: &mut Vec<RazorArea>, area: RazorArea) {
     areas.retain(|other| {
         let touches = other.track == merged.track && other.range.start <= merged.range.end && merged.range.start <= other.range.end;
         if touches {
-            merged.range = Range { start: merged.range.start.min(other.range.start), end: merged.range.end.max(other.range.end) };
+            merged.range = Range { start: merged.range.start.min(other.range.start), end: merged.range.end.max(other.range.end), };
         }
         !touches
     });
@@ -122,9 +122,11 @@ fn add_razor(areas: &mut Vec<RazorArea>, area: RazorArea) {
 /// a narrow window, a single sample across several pixels.
 pub const MIN_ZOOM: f64 = 0.01;
 pub const MAX_ZOOM: f64 = 200_000.0;
-/// How tall the tracks may be drawn, times the look's track height.
-pub const MIN_ROWS: f64 = 0.4;
-pub const MAX_ROWS: f64 = 3.0;
+/// How tall the tracks may be drawn, times the look's track height: from a
+/// single line (Logic's least) up to one track filling a tall window's
+/// lanes. A view keeps inside its own range of these (its lanes' height).
+pub const MIN_ROWS: f64 = 0.2;
+pub const MAX_ROWS: f64 = 16.0;
 /// The tallest a track can be drawn, in pixels.
 pub const MAX_HEIGHT: u32 = 4_000;
 
@@ -162,6 +164,10 @@ pub struct View {
     /// song's key (on by default); off, each part as its player reads it.
     #[serde(default = "yes")]
     pub concert: bool,
+    /// Automation shown: each track's envelope lanes, and its button for
+    /// them. Off by default: the tracks alone (the owner, 2026-12-15).
+    #[serde(default)]
+    pub automation: bool,
 }
 
 fn yes() -> bool {
@@ -186,6 +192,7 @@ impl Default for View {
             snap: true,
             follow: false,
             concert: true,
+            automation: false,
         }
     }
 }
@@ -380,6 +387,7 @@ impl Timeline {
             TimelineAction::SetSnap { on } => view.snap = *on,
             TimelineAction::SetFollow { on } => view.follow = *on,
             TimelineAction::SetConcertPitch { on } => view.concert = *on,
+            TimelineAction::ShowAllAutomation { on } => view.automation = *on,
         }
         Ok(next)
     }
@@ -400,7 +408,7 @@ fn check_zoom(zoom: f64) -> Result<(), TimelineError> {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum TimelineAction {
     /// Put the edit cursor at `at` seconds.
-    SetEditCursor { at: f64 },
+    SetEditCursor { at: f64, },
     /// Select a stretch of time, the edit cursor at its start; none clears it.
     SetTimeSelection {
         #[serde(default)]
@@ -439,17 +447,17 @@ pub enum TimelineAction {
     /// Select nothing: no tracks, items or marks.
     ClearSelection,
     /// Set the zoom, in pixels a second.
-    SetZoom { zoom: f64 },
+    SetZoom { zoom: f64, },
     /// Zoom by `factor`, keeping `at` seconds under the same pixel.
-    ZoomAround { factor: f64, at: f64 },
+    ZoomAround { factor: f64, at: f64, },
     /// Put `at` seconds at the window's left edge.
-    ScrollTo { at: f64 },
+    ScrollTo { at: f64, },
     /// Scroll the tracks down to `top` pixels.
-    ScrollTracks { top: f64 },
+    ScrollTracks { top: f64, },
     /// Draw the tracks `rows` times the look's track height.
-    SetRows { rows: f64 },
+    SetRows { rows: f64, },
     /// Shut a folder, or open it.
-    FoldTrack { track: TrackId, folded: bool },
+    FoldTrack { track: TrackId, folded: bool, },
     /// Draw a track at a height of its own, or the default.
     SetTrackHeight {
         track: TrackId,
@@ -457,11 +465,16 @@ pub enum TimelineAction {
         height: Option<u32>,
     },
     /// Show a track's lanes, or only what sounds.
-    ShowLanes { track: TrackId, shown: bool },
-    SetSnap { on: bool },
-    SetFollow { on: bool },
+    ShowLanes { track: TrackId, shown: bool, },
+    SetSnap { on: bool, },
+    SetFollow { on: bool, },
     /// Show transposing parts at concert pitch, or as their players read them.
-    SetConcertPitch { on: bool },
+    SetConcertPitch { on: bool,
+    },
+    /// Show every track's automation (its envelope lanes and its button for
+    /// them), or hide it all.
+    ShowAllAutomation {
+        on: bool, },
 }
 
 impl TimelineAction {
@@ -491,7 +504,8 @@ impl TimelineAction {
             | TimelineAction::ShowLanes { .. }
             | TimelineAction::SetSnap { .. }
             | TimelineAction::SetFollow { .. }
-            | TimelineAction::SetConcertPitch { .. } => false,
+            | TimelineAction::SetConcertPitch { .. }
+            | TimelineAction::ShowAllAutomation { .. } => false,
         }
     }
 }

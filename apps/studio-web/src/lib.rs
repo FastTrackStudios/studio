@@ -4,7 +4,7 @@
 //! tab set's pages behind a feature of its own.
 //!
 //! [`launch`] starts it as one [`Product`]: Studio (every page, `studio-web`'s
-//! own binary), or one of the split apps (`apps/session-web`,
+//! own binary), or one of the split apps (`apps/session` built for wasm32,
 //! `apps/ignition-web`, `apps/signal-web-app`), each a thin binary built with
 //! only its own pages. The transition (docs/apps.md, "Where it stands"): the
 //! shell moves into ui crates and an assembly per app, and the split apps'
@@ -32,9 +32,9 @@ mod fixture;
 #[cfg(feature = "hub-pages")]
 mod hub;
 #[cfg(feature = "hub-pages")]
-mod hub_send;
-#[cfg(feature = "hub-pages")]
 mod hub_mine;
+#[cfg(feature = "hub-pages")]
+mod hub_send;
 mod library;
 #[cfg(feature = "lights-pages")]
 mod lights;

@@ -48,7 +48,7 @@ pub fn author(person: u64) -> Author {
 pub enum Net {
     /// The app's own carrier: a relay on 127.0.0.1, with what's in flight
     /// counted so a test can wait for it.
-    Loopback { relay: studio_assembly::Relay, traffic: studio_assembly::Traffic },
+    Loopback { relay: studio_assembly::Relay, traffic: studio_assembly::Traffic, },
     /// The in-memory fake, which can lose a share of what's sent.
     Lossy(carrier_fake::FakeNetwork),
 }
@@ -64,7 +64,8 @@ impl Net {
 
     fn carrier(&self, peer: u64) -> carrier::CarrierRef {
         match self {
-            Net::Loopback { relay, traffic } => studio_assembly::join_counted(relay.addr(), peer, traffic.clone()).expect("the relay takes a peer"),
+            Net::Loopback { relay, traffic } => { studio_assembly::join_counted(relay.addr(), peer, traffic.clone()).expect("the relay takes a peer")
+            }
             Net::Lossy(network) => std::sync::Arc::new(network.join(carrier::PeerId(peer))),
         }
     }
@@ -240,6 +241,7 @@ impl Window {
             screenset: screenset.to_owned(),
             presents: false,
             themes: None,
+            keymaps: None,
             control: None,
             home: None,
         };
@@ -309,7 +311,8 @@ impl Window {
     pub fn named(&self, kind: &str) -> Vec<String> {
         self.geometry()
             .of_kind(kind)
-            .filter_map(|anchor| anchor.fields.iter().find(|(name, _)| name == "name").map(|(_, value)| value.clone()))
+            .filter_map(|anchor| { anchor.fields.iter().find(|(name, _)| name == "name").map(|(_, value)| value.clone())
+            })
             .filter_map(|value| match value {
                 tool::Value::Text(text) => Some(text.to_string()),
                 _ => None,

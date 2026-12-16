@@ -140,7 +140,8 @@ pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackI
     let seconds = (x / pixels_per_second.max(f64::EPSILON)).max(0.0);
     let row = rows.iter().find(|(_, top, height)| (f64::from(*top)..f64::from(*top + *height)).contains(&y));
     let track = row.and_then(|(track, _, _)| *track);
-    let across = row.map_or(0.5, |(_, top, height)| ((y - f64::from(*top)) / f64::from(height.max(1.0))).clamp(0.0, 1.0));
+    let across = row.map_or(0.5, |(_, top, height)| { ((y - f64::from(*top)) / f64::from(height.max(1.0))).clamp(0.0, 1.0)
+    });
     PointerAt { seconds, track, across }
 }
 
@@ -151,7 +152,7 @@ pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackI
 pub fn add_track(project: &project::ProjectState) -> Edit {
     let id = project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0) + 1;
     let name = format!("Track {}", project.tracks.all().len() + 1);
-    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(TrackId(id), name) }))
+    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(TrackId(id), name), }))
 }
 
 /// A track's name being typed in the track panel (view state, this
@@ -182,7 +183,8 @@ pub fn rename_key(renaming: &Renaming, key: &str, current: &str) -> Typed {
         "Enter" => {
             let name = renaming.typed.trim();
             let edit = (!name.is_empty() && name != current)
-                .then(|| Edit::Project(project::ProjectAction::Track(track::TrackAction::RenameTrack { id: renaming.track, name: name.to_owned() })));
+                .then(|| { Edit::Project(project::ProjectAction::Track(track::TrackAction::RenameTrack { id: renaming.track, name: name.to_owned(), }))
+            });
             Typed::Done(edit)
         }
         "Escape" => Typed::Done(None),
@@ -222,16 +224,63 @@ pub fn knob_release(knob: Knob, strip: mixer::StripId, grab_value: f64, grab_y: 
 /// time instead of being a click (which seeks).
 pub const RULER_DRAG_PX: f32 = 3.0;
 
-/// A drag across the ruler from `from_x` to `to_x` pixels into the canvas:
-/// the time between selected (REAPER's `MM_CTX_RULER` default). None when
-/// it moved less than [`RULER_DRAG_PX`]: a click.
-pub fn ruler_drag(from_x: f32, to_x: f32, pixels_per_second: f32) -> Option<Edit> {
-    if (to_x - from_x).abs() < RULER_DRAG_PX || pixels_per_second <= 0.0 {
+/// The fewest pixels a snapped loop range's step may be: narrower beats,
+/// the ruler snaps to bars.
+pub const LOOP_SNAP_PX: f64 = 8.0;
+
+/// What a drag across the ruler snaps to, seconds: none with snapping off;
+/// a beat, or a bar where beats are narrower than [`LOOP_SNAP_PX`] at
+/// `pixels_per_second`.
+pub fn ruler_grid(ruler: crate::Ruler, snap: bool, pixels_per_second: f64) -> Option<f64> {
+    if !snap {
         return None;
     }
-    let (a, b) = (from_x.min(to_x).max(0.0), from_x.max(to_x).max(0.0));
-    let range = timeline::Range { start: f64::from(a / pixels_per_second), end: f64::from(b / pixels_per_second) };
-    Some(TimelineAction::SetTimeSelection { range: Some(range) }.into())
+    let beat = 60.0 / ruler.bpm.max(1.0);
+    Some(if beat * pixels_per_second >= LOOP_SNAP_PX {
+        beat
+    } else {
+        bar_seconds(ruler.bpm, ruler.beats_per_bar)
+    })
+}
+
+/// The stretch a drag across the ruler from `from_x` to `to_x` pixels into
+/// the canvas marks, seconds: its ends snapped to `grid` (seconds) when
+/// there's one, never shorter than a step of it (a drag within one beat
+/// marks that beat), never before the start. None when it moved less than
+/// [`RULER_DRAG_PX`] (a click) or would be shorter than the transport's
+/// 10 ms.
+pub fn ruler_range(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<f64>) -> Option<timeline::Range> {
+    if (to_x - from_x).abs() < f64::from( RULER_DRAG_PX) || pixels_per_second <= 0.0 {
+        return None;
+    }
+    let (a, b) = (
+        (from_x.min(to_x) / pixels_per_second).max(0.0),
+        ( from_x.max(to_x) / pixels_per_second).max(0.0),);
+    let (start, end) = match grid.filter(|step| *step > 0.0) {
+        Some(step) => {
+            let start = (a / step).floor() * step;
+            (start, ((b / step).ceil() * step).max(start + step))
+        }
+        None => (a, b),
+    };
+    (end - start >= 0.01).then_some( timeline::Range { start, end })
+}
+
+/// A drag across the ruler (Logic's bar ruler): the stretch it marks
+/// ([`ruler_range`]) becomes the loop range and the time selection with
+/// it. Never a seek: the playhead stays where it is. Nothing for a click.
+pub fn loop_drag(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<f64>) -> Vec<Edit> {
+    ruler_range(from_x, to_x, pixels_per_second, grid).map_or_else(Vec::new, |range| {
+        // Logic's cycle area: dragging a range there loops it.
+        vec![TimelineAction::SetTimeSelection { range: Some(range) }.into(),
+            TransportAction::SetLoopRange {
+                start: range.start,
+                end: range.end,
+            }
+            .into(),
+            TransportAction::SetLooping { on: true }.into(),
+        ]
+    })
 }
 
 /// The arrangement's surface scrolled to `left`, `top` pixels (the wheel,
@@ -276,7 +325,7 @@ pub fn wheel(view: &View, by: WheelBy, page_px: f64, shift: bool) -> Edit {
         let at = (view.scroll + px / view.zoom.max(f64::EPSILON)).max(0.0);
         TimelineAction::ScrollTo { at }.into()
     } else {
-        TimelineAction::ScrollTracks { top: (view.top + px).max(0.0) }.into()
+        TimelineAction::ScrollTracks { top: (view.top + px).max(0.0), }.into()
     }
 }
 
@@ -288,13 +337,13 @@ pub fn reorder(project: &project::ProjectState, dragged: TrackId, onto: Option<T
     let tracks = project.tracks.all();
     let to = tracks.iter().position(|track| track.id == onto)?;
     let parent = tracks[to].parent.filter(|parent| *parent != dragged);
-    Some(Edit::Project(project::ProjectAction::Track(track::TrackAction::MoveTrack { id: dragged, to: to as u32, parent })))
+    Some(Edit::Project(project::ProjectAction::Track(track::TrackAction::MoveTrack { id: dragged, to: to as u32, parent, })))
 }
 
 /// A click on a track's panel: that track selected, and nothing else (or,
 /// `add`, as well as the others).
 pub fn select_track(track: TrackId, add: bool) -> Edit {
-    TimelineAction::SelectTracks { tracks: vec![track], how: if add { Pick::Add } else { Pick::Only } }.into()
+    TimelineAction::SelectTracks { tracks: vec![track], how: if add { Pick::Add } else { Pick::Only }, }.into()
 }
 
 /// A media file (`media/Bass loop.wav`, `seconds` long) dragged from the
@@ -360,7 +409,7 @@ pub fn tracks_dragged(project: &project::ProjectState, grabbed: TrackId, selecte
 /// made of it) at the right. `rows` are the rows shown, top first: each
 /// track, its top and height.
 #[must_use]
-pub fn track_drop(project: &project::ProjectState, moving: &[TrackId], rows: &[(TrackId, f64, f64)], y: f64, across: f64) -> Option<TrackDrop> {
+pub fn track_drop(project: &project::ProjectState, moving: &[TrackId], rows: &[(TrackId, f64, f64)], y: f64, across: f64,) -> Option<TrackDrop> {
     let tracks = project.tracks.all();
     let shown: Vec<&(TrackId, f64, f64)> = rows.iter().filter(|(track, _, _)| !moving.iter().any(|moved| within(tracks, *track, *moved))).collect();
     let gap = shown.iter().filter(|(_, top, height)| top + height / 2.0 <= y).count();
@@ -377,7 +426,7 @@ pub fn track_drop(project: &project::ProjectState, moving: &[TrackId], rows: &[(
             parent = parent.and_then(|at| tracks.iter().find(|track| track.id == at)).and_then(|track| track.parent);
         }
     }
-    Some(TrackDrop { after: above, parent: if depth == 0 { None } else { parent } })
+    Some(TrackDrop { after: above, parent: if depth == 0 { None } else { parent }, })
 }
 
 /// The moves that put `moving` (and what's in them) where `drop` says, in
@@ -397,7 +446,8 @@ pub fn move_tracks(project: &project::ProjectState, moving: &[TrackId], drop: Tr
     };
     let mut order = rest;
     order.splice(at..at, taken.iter().copied());
-    let parent_of = |id: TrackId| if moving.contains(&id) { drop.parent } else { tracks.iter().find(|track| track.id == id).and_then(|track| track.parent) };
+    let parent_of = |id: TrackId| { if moving.contains(&id) { drop.parent } else { tracks.iter().find(|track| track.id == id).and_then(|track| track.parent)
+        } };
     let unmoved = order.iter().zip(tracks).all(|(id, track)| *id == track.id && parent_of(*id) == track.parent);
     if unmoved {
         return Vec::new();
@@ -415,7 +465,7 @@ pub fn move_tracks(project: &project::ProjectState, moving: &[TrackId], drop: Tr
         let from = now.iter().position(|each| each == id).unwrap_or(to);
         now.remove(from);
         now.insert(to, *id);
-        moves.push(track::TrackAction::MoveTrack { id: *id, to: to as u32, parent: parent_of(*id) });
+        moves.push(track::TrackAction::MoveTrack { id: *id, to: to as u32, parent: parent_of(*id), });
     }
     moves
 }
@@ -434,7 +484,7 @@ mod track_drops {
     /// Drums (Kick, Snare), Bass, Keys; rows of 60 pixels.
     fn song() -> (project::ProjectState, Vec<(TrackId, f64, f64)>) {
         let inside = |id, name, parent| Track { parent: Some(parent), ..Track::new(id, name) };
-        let project = project::ProjectState::from_parts([Track::new(DRUMS, "Drums"), inside(KICK, "Kick", DRUMS), inside(SNARE, "Snare", DRUMS), Track::new(BASS, "Bass"), Track::new(KEYS, "Keys")], []);
+        let project = project::ProjectState::from_parts([Track::new(DRUMS, "Drums"), inside(KICK, "Kick", DRUMS), inside(SNARE, "Snare", DRUMS), Track::new(BASS, "Bass"), Track::new(KEYS, "Keys"),], [],);
         let rows = [DRUMS, KICK, SNARE, BASS, KEYS].iter().enumerate().map(|(n, id)| (*id, n as f64 * 60.0, 60.0)).collect();
         (project, rows)
     }
@@ -493,5 +543,53 @@ mod track_drops {
         // Let go where it was: nothing.
         let still = track_drop(&project, &[BASS], &rows, 175.0, 0.0).expect("where it is");
         assert!(move_tracks(&project, &[BASS], still).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod ruler_loop {
+    use super::*;
+
+    #[test]
+    fn a_drag_snaps_out_to_the_beats_it_covers() {
+        // 100 px a second, a beat of half a second (120 bpm).
+        let range = |from, to, grid| ruler_range(from, to, 100.0, grid).map(|range| (range.start, range.end));
+        assert_eq!(range(120.0, 260.0, Some(0.5)), Some((1.0, 3.0)), "1.2 s to 2.6 s: out to the beats");
+        assert_eq!(range(260.0, 120.0, Some(0.5)), Some((1.0, 3.0)), "dragged back: the same");
+        assert_eq!(range(110.0, 120.0, Some(0.5)), Some((1.0, 1.5)), "within a beat: that beat");
+        assert_eq!(range(120.0, 260.0, None), Some((1.2, 2.6)), "snap off: where it was dragged");
+        assert_eq!(range(100.0, 101.0, Some(0.5)), None, "a click");
+        assert_eq!(range(-50.0, 30.0, None), Some((0.0, 0.3)), "never before the start");
+    }
+
+    #[test]
+    fn snapping_is_to_beats_or_to_bars_zoomed_out() {
+        let ruler = crate::Ruler {
+            bpm: 120.0,
+            beats_per_bar: 4,
+        };
+        assert_eq!(ruler_grid(ruler, false, 100.0), None);
+        assert_eq!(ruler_grid(ruler, true, 100.0), Some(0.5), "a beat is 50 px");
+        assert_eq!(ruler_grid(ruler, true, 10.0), Some(2.0), "a beat is 5 px: the bar");
+    }
+
+    #[test]
+    fn a_ruler_drag_sets_the_loop_range_and_the_selection_loops_it_and_never_seeks() {
+        let edits = loop_drag(100.0, 400.0, 100.0, None);
+        let range = timeline::Range { start: 1.0, end: 4.0 };
+        assert_eq!(
+            edits,
+            vec![
+                Edit::from(TimelineAction::SetTimeSelection { range: Some(range) }),
+                Edit::from(TransportAction::SetLoopRange { start: 1.0, end: 4.0 }),
+                Edit::from(TransportAction::SetLooping { on: true })
+            ]
+        );
+        assert!(
+            !edits
+                .iter()
+                .any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { .. })))
+        );
+        assert!(loop_drag(100.0, 101.0, 100.0, None).is_empty(), "a click is a seek, elsewhere");
     }
 }

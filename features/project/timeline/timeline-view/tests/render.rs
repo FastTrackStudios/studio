@@ -83,7 +83,8 @@ fn the_arrangement_draws_tracks_items_marks_and_envelope_lanes() {
         rsx! {
             ArrangementView {
                 project: project(),
-                timeline: Timeline::default(),
+                // Automation shown (hidden by default).
+                timeline: Timeline { view: timeline::View { automation: true, ..timeline::View::default() }, .. Timeline::default() },
                 play_position: play,
                 execute: execute(),
                 on_geometry: move |geometry| PUBLISHED.with(|held| *held.borrow_mut() = Some(geometry)),
@@ -113,7 +114,7 @@ fn a_folder_shut_in_the_timeline_hides_its_tracks_and_their_items() {
     fn app() -> Element {
         let play = use_signal(|| 0.0f32);
         let timeline = Timeline::default()
-            .apply(&TimelineAction::FoldTrack { track: DRUMS, folded: true })
+            .apply(&TimelineAction::FoldTrack { track: DRUMS, folded: true, })
             .expect("folds");
         rsx! {
             ArrangementView {
@@ -159,7 +160,7 @@ fn someone_elses_presence_puts_no_element_in_the_window() {
         let mut sam = Someone { key: "2-2".into(), name: "Sam".into(), initials: "SA".into(), hue: 200, ..Someone::default() };
         sam.presence.items = vec![ItemId(11)];
         sam.presence.time_selection = Some(timeline::Range { start: 1.0, end: 2.0 });
-        sam.pointer = Some((timeline::Spot { seconds: 2.5, track: Some(BASS), down: 0.5 }, timeline::Tool::Razor));
+        sam.pointer = Some((timeline::Spot { seconds: 2.5, track: Some(BASS), down: 0.5, }, timeline::Tool::Razor,));
         let people = use_signal(move || vec![sam.clone()]);
         rsx! {
             ArrangementView { project: project(), timeline: Timeline::default(), play_position: play, execute: execute(), people: Some(people.into()) }
@@ -216,7 +217,7 @@ fn published(look: Option<theme::Look>) -> std::sync::Arc<tool::Geometry> {
         let play = use_signal(|| 0.0f32);
         let mut timeline = Timeline::default();
         timeline.presence.items = vec![ItemId(11)];
-        timeline.presence.razor = vec![timeline::RazorArea { track: KICK, range: timeline::Range { start: 1.0, end: 2.0 } }];
+        timeline.presence.razor = vec![timeline::RazorArea { track: KICK, range: timeline::Range { start: 1.0, end: 2.0 }, }];
         rsx! {
             ArrangementView {
                 project: project(),
@@ -253,7 +254,7 @@ fn the_arrangement_publishes_its_lanes_items_hit_areas_and_selection() {
     assert_eq!(geometry.of_kind("razor").count(), 1);
     assert_eq!(geometry.of_kind("lane").count(), 3);
     // What's under a point, topmost first: the hit area over the item over its lane.
-    let under: Vec<&str> = geometry.at(tool::Point { x: bass.rect.x + 1.0, y: start.rect.y + 10.0 }).iter().map(|a| a.id.as_str()).collect();
+    let under: Vec<&str> = geometry.at(tool::Point { x: bass.rect.x + 1.0, y: start.rect.y + 10.0, }).iter().map(|a| a.id.as_str()).collect();
     assert_eq!(under, ["selection", "item:11@start", "item:11", "lane:3"]);
 }
 

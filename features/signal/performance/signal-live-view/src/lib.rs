@@ -27,5 +27,6 @@ pub mod face_choice {
 pub use tablet::audio::{AudioDevice, AudioHere, AudioPanel, LinkState, Live as LiveLink, Practice, RigMode, Verdict, verdict};
 pub use tablet::sidebar::{RigHere, RigState};
 pub use tablet::{colors, menu, song_stacks, status, tokens};
-pub use tablet::{WindowButtons, WindowDrag, drag_window, window_buttons};
-pub use tablet::{Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, ViewPrefs, SongSwitch, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches};
+// The foot bar and its buttons: Session's window has one too.
+pub use tablet::{Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches, SongSwitch, ViewPrefs,};
+pub use tablet::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, window_buttons};

@@ -127,7 +127,8 @@ mod tests {
         let drawn = moving.apply(&drawn, &TimelineAction::ScrollTracks { top: 30.0 }).expect("and down");
         assert_eq!((moving.settle(&document).rows, drawn.rows), (1.5, 1.5), "drawn taller at once");
         assert_eq!(moving.sends(&document), [TimelineAction::SetRows { rows: 1.5 }, TimelineAction::ScrollTracks { top: 30.0 }], "the rows before the scroll they're scrolled at");
-        assert!(moving.apply(&drawn, &TimelineAction::SetRows { rows: 9.0 }).is_none(), "out of range: refused");
+        assert!(moving.apply(&drawn, &TimelineAction::SetRows { rows: 20.0 }).is_none(),
+            "out of range (past 16): refused");
     }
 
     #[test]

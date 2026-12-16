@@ -27,6 +27,11 @@ pub const MIXER: &str = "mixer";
 /// The 3D stage's panel kind, which [`Command::ToggleStage3d`] shows or hides.
 pub const STAGE_3D: &str = "3d stage";
 
+/// The browser's and the inspector's panel kinds, which
+/// [`Command::ToggleBrowser`] and [`Command::ToggleInspector`] show or hide.
+pub const BROWSER: &str = "browser";
+pub const INSPECTOR: &str = "inspector";
+
 /// What a key asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -52,14 +57,14 @@ pub enum Command {
     ToggleRepeat,
     ToggleMetronome,
     /// The edit cursor `by` bars on (back when below zero; 40837, 40838).
-    MoveCursorBars { by: i32 },
+    MoveCursorBars { by: i32, },
     /// The edit cursor `by` beats on: the arrangement's grid step (40646, 40647).
-    MoveCursorBeats { by: i32 },
+    MoveCursorBeats { by: i32, },
     /// The edit cursor to the `by`th marker after it (before it below zero; 40173, 40172).
-    StepMarker { by: i32 },
+    StepMarker { by: i32, },
     /// The edit cursor to marker `number` (the number on it, else the
     /// `number`th from the start; 40161 to 40170).
-    GoToMarker { number: u32 },
+    GoToMarker { number: u32, },
     /// A marker at the edit cursor (40157).
     InsertMarker,
     Undo,
@@ -121,7 +126,7 @@ pub enum Command {
     /// Snapping on or off (1157).
     ToggleSnap,
     /// The workspace's screenset in slot `slot` (40454 to 40463).
-    RecallScreenset { slot: u8 },
+    RecallScreenset { slot: u8, },
     /// The mixer shown in the window it was pressed in, or hidden: the
     /// arrangement takes its room (40078).
     ToggleMixer,
@@ -129,6 +134,10 @@ pub enum Command {
     /// arrangement takes its room (Alt+V).
     #[serde(rename = "toggle_stage_3d")]
     ToggleStage3d,
+    /// The browser shown in the window it was pressed in, or hidden (B).
+    ToggleBrowser,
+    /// The inspector shown in the window it was pressed in, or hidden (I).
+    ToggleInspector,
 }
 
 impl Command {
@@ -182,13 +191,16 @@ impl Command {
             Command::RecallScreenset { .. } => "command.recall_screenset",
             Command::ToggleMixer => "command.toggle_mixer",
             Command::ToggleStage3d => "command.toggle_stage_3d",
+            Command::ToggleBrowser => "command.toggle_browser",
+            Command::ToggleInspector => "command.toggle_inspector",
         }
     }
 
     /// The call a binding holds for it.
     pub fn call(&self) -> Call {
         let call = Call::new(self.name());
-        let int = |n: i32| if n < 0 { Value::Int(i64::from(n)) } else { Value::Uint(n.unsigned_abs().into()) };
+        let int = |n: i32| { if n < 0 { Value::Int(i64::from(n)) } else { Value::Uint(n.unsigned_abs().into())
+            } };
         match *self {
             Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
@@ -234,7 +246,9 @@ impl Command {
             | Command::ZoomForward
             | Command::ToggleSnap
             | Command::ToggleMixer
-            | Command::ToggleStage3d => call,
+            | Command::ToggleStage3d
+            | Command::ToggleBrowser
+            | Command::ToggleInspector => call,
         }
     }
 
@@ -266,6 +280,8 @@ impl Command {
         match self {
             Command::ToggleMixer => Some(MIXER),
             Command::ToggleStage3d => Some(STAGE_3D),
+            Command::ToggleBrowser => Some(BROWSER),
+            Command::ToggleInspector => Some(INSPECTOR),
             _ => None,
         }
     }

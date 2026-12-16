@@ -83,14 +83,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use account::Accounts as _;
-use actions::Request;
-use carrier::{ConnectionAction, Invite, PeerId};
-use session::{Author, DeviceId, DeviceKind, Role};
 use crate::{
     hub::Hub,
     screen::Platform,
     studio::{Parts, Studio, Who},
+};
+use account::Accounts as _;
+use actions::Request;
+use carrier::{ConnectionAction, Invite, PeerId};
+use session::{Author, DeviceId, DeviceKind, Role
 };
 use studio_engine::{Config, Engine, Open, Output};
 
@@ -188,7 +189,7 @@ impl Options {
                     options.headless = true;
                 }
                 "--screenset" => {
-                    options.screenset = Some(args.next().cloned().ok_or("--screenset takes a screenset's number or name (3 Session, 4 Mix, 5 Edit, Collaborate)")?);
+                    options.screenset = Some(args.next().cloned().ok_or("--screenset takes a screenset's number or name (3 Session, 4 Mix, 5 Edit, Collaborate)")?,);
                 }
                 "--join" => {
                     let invite = args.next().map(|invite| Invite(invite.clone()));
@@ -197,22 +198,22 @@ impl Options {
                 "--headless" => options.headless = true,
                 "--stage-desk" => options.stage_desk = true,
                 "--stage-without" => {
-                    options.stage_without.push(args.next().cloned().ok_or("--stage-without takes a stage-desk window's name (Chart, Lighting, Mixer)")?);
+                    options.stage_without.push(args.next().cloned().ok_or("--stage-without takes a stage-desk window's name (Chart, Lighting, Mixer)")?,);
                 }
                 "--keep" => options.keep = true,
                 "--maximized" => options.maximized = true,
                 "--reference" => options.reference = true,
                 "--follow-ableton" => {
-                    options.follow_ableton = Some(args.next().cloned().ok_or("--follow-ableton takes Live's address or name (127.0.0.1 for Live on this machine)")?);
+                    options.follow_ableton = Some(args.next().cloned().ok_or("--follow-ableton takes Live's address or name (127.0.0.1 for Live on this machine)")?,);
                 }
                 "--follow-session" => {
-                    options.follow_session = Some(args.next().cloned().ok_or("--follow-session takes the Session app's address, and its port if not 47711")?);
+                    options.follow_session = Some(args.next().cloned().ok_or("--follow-session takes the Session app's address, and its port if not 47711")?,);
                 }
                 "--session-pass" => {
-                    options.session_pass = Some(args.next().cloned().ok_or("--session-pass takes the Session app's show-link pass")?);
+                    options.session_pass = Some(args.next().cloned().ok_or("--session-pass takes the Session app's show-link pass")?,);
                 }
                 "--setlist" => {
-                    options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
+                    options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?,);
                 }
                 "--dmx-to" => {
                     let to = args.next().and_then(|to| dmx_destination(to));
@@ -220,7 +221,7 @@ impl Options {
                 }
                 "--dmx-usb" => {
                     let port = args.next().and_then(|port| dmx_out::UsbDevice::named(port));
-                    options.dmx_usb = Some(port.ok_or("--dmx-usb takes the converter's port: a path (/dev/ttyUSB0, /dev/cu.usbserial-…) or serial:<number>")?);
+                    options.dmx_usb = Some(port.ok_or("--dmx-usb takes the converter's port: a path (/dev/ttyUSB0, /dev/cu.usbserial-…) or serial:<number>")?,);
                 }
                 "--import-to" => {
                     let to = args.next().map(PathBuf::from);
@@ -323,9 +324,22 @@ pub fn act_as(product: Product) {
     let _ = PRODUCT.set(product); // Once: a second asks nothing new.
 }
 
+/// The process's environment variable naming which app it is: what a
+/// hot-patch reads ([`product`]), patched code having its own, empty copy
+/// of [`PRODUCT`].
+const PRODUCT_VAR: &str = "FTS_STUDIO_PRODUCT";
+
 /// Which app this process is ([`main_as`]); Studio unless told.
 pub fn product() -> Product {
-    PRODUCT.get().copied().unwrap_or(Product::Studio)
+    PRODUCT.get().copied().or_else(product_from_env).unwrap_or(Product::Studio)
+}
+
+/// The app [`PRODUCT_VAR`] names, if it names one.
+fn product_from_env() -> Option<Product> {
+    let named = std::env::var(PRODUCT_VAR).ok()?;
+    [Product::Studio, Product::Ignition, Product::Session, Product::Signal]
+        .into_iter()
+        .find(|product| product.name() == named)
 }
 
 /// The program: what `studio` (and on a phone, `studio-ios`) runs.
@@ -338,6 +352,9 @@ pub fn main() -> ExitCode {
 #[must_use]
 pub fn main_as(product: Product) -> ExitCode {
     let _ = PRODUCT.set(product); // Set once, here, before any reader: a second call keeps the first.
+    // SAFETY: first thing in `main`, before any thread starts, so nothing
+    // reads the environment while it's written.
+    unsafe { std::env::set_var(PRODUCT_VAR, product.name()) };
     STARTED.get_or_init(Instant::now);
     let given: Vec<String> = std::env::args().skip(1).collect();
     // A command (`do`, `mcp`, `look`, …) takes no launch defaults.
@@ -402,7 +419,8 @@ pub fn main_as(product: Product) -> ExitCode {
     if std::env::args_os().next().is_some_and(|me| Path::new(&me).file_stem().is_some_and(|name| name == "studio-mcp")) {
         args.insert(0, "mcp".to_owned());
     }
-    let env = move |name: &str| std::env::var(name).ok().or_else(|| remembered.as_ref().and_then(|last| last.env(name)));
+    let env = move |name: &str| { std::env::var(name).ok().or_else(|| remembered.as_ref().and_then(|last| last.env(name)))
+    };
     match run(&args, &env) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
@@ -463,7 +481,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 path => paths.push(path),
             }
         }
-        let [rpp, folder] = paths.as_slice() else { return Err(USAGE.into()) };
+        let [rpp, folder] = paths.as_slice() else { return Err(USAGE.into()); };
         let rate = time::SampleRate::constant(rate);
         let engine = crate::start_engine(Config { output: Output::Offline, rate, ..Config::default() }).map_err(|why| why.to_string())?;
         print!("{}", crate::sync_check::run(&engine, Path::new(rpp), Path::new(folder), playing_on)?);
@@ -535,7 +553,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // joined, not opened twice.
     let folder = options.path.as_deref().and_then(session_folder);
     // `--join <session folder>` is the launcher's join, asked for.
-    let folder = folder.or_else(|| options.join.as_ref().map(|invite| PathBuf::from(&invite.0)).filter(|path| path.is_dir()));
+    let folder = folder.or_else(|| { options.join.as_ref().map(|invite| PathBuf::from(&invite.0)).filter(|path| path.is_dir())
+    });
     // Host or join, decided by the folder's lock before anything opens it:
     // of two Studios started on one folder at once, the one that doesn't
     // get the lock never opened the folder, and joins the one that did.
@@ -586,7 +605,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         .map_err(|why| format!("the configuration: {why}"))?;
     eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
     // Home's places: where new projects go, the recent projects' file.
-    let places = Rc::new(crate::launcher::Places::of(&config, crate::library::platform().data_dir.as_deref(), env));
+    let places = Rc::new(crate::launcher::Places::of(&config, crate::library::platform().data_dir.as_deref(), env,));
     if joining.is_none()
         && let Some(folder) = &folder
     {
@@ -606,7 +625,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // here, again every few seconds until it's heard (Live may open later).
     // Following the Session app instead, asked for: its song and place.
     if let Some(address) = options.follow_session.clone().filter(|_| joining.is_none()) {
-        let pass = crate::show_follow::pass(options.session_pass.clone().or_else(|| env("STUDIO_SHOW_PASS")), crate::show_follow::pass_file(crate::library::platform().data_dir).as_deref())?;
+        let pass = crate::show_follow::pass(options.session_pass.clone().or_else(|| env("STUDIO_SHOW_PASS")), crate::show_follow::pass_file(crate::library::platform().data_dir).as_deref(),)?;
         crate::show_follow::follow(engine.clone(), &address, &pass)?;
     } else if let Some(host) = options.follow_ableton.clone().filter(|_| joining.is_none()) {
         follow_ableton(engine.clone(), host);
@@ -631,7 +650,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         match hosted {
             // Session's is its job; anyone else's is for Signal, and the
             // lights never wait on it (another app may hold the port).
-            Err(why) if product() != Product::Session => eprintln!("{}: no show link for Signal ({why}); carrying on", product().name().to_lowercase()),
+            Err(why) if product() != Product::Session => { eprintln!("{}: no show link for Signal ({why}); carrying on", product().name().to_lowercase())
+            }
             hosted => hosted?,
         }
     }
@@ -658,7 +678,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         .map_err(|why| format!("the session: {why}"))?;
     let invite = match &joining {
         Some(invite) => invite.clone(),
-        None => Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned()),
+        None => Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned(),),
     };
     // A folder Home opens is locked naming the relay this session is shared on.
     if joining.is_none()
@@ -671,7 +691,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         // REAPER project imported, unsaved) by the invite it's shared on.
         eprintln!("studio: hosting the session; another studio joins with `studio {}`", folder.as_deref().map_or_else(|| format!("--join {}", invite.0), |folder| folder.display().to_string()));
     }
-    let carrier = |peer: u64| network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"));
+    let carrier = |peer: u64| { network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"))
+    };
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
     // The setlists asked for, through the hub (what the setlist bar shows):
     // the last one shown, its first song loaded.
@@ -714,8 +735,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let me = accounts.state();
     // The stage desk: three windows, all me, for the setlist shown; else a window a person.
     let stage = options.stage_desk.then(|| {
-        let (set, kind) = shown_setlist(&engine, options.setlists.last()).unwrap_or_else(|| (folder.as_deref().and_then(Path::file_name).map_or_else(|| "Stage".to_owned(), |name| name.to_string_lossy().into_owned()), setlist::Kind::Show));
-        let left_out = |window: &crate::stage::StageWindow| options.stage_without.iter().any(|name| window.title.split(" — ").next() == Some(name.as_str()));
+        let (set, kind) = shown_setlist(&engine, options.setlists.last()).unwrap_or_else(|| { (folder.as_deref().and_then(Path::file_name).map_or_else(|| "Stage".to_owned(), |name| name.to_string_lossy().into_owned()), setlist::Kind::Show,)
+        });
+        let left_out = |window: &crate::stage::StageWindow| { options.stage_without.iter().any(|name| window.title.split(" — ").next() == Some(name.as_str()))
+        };
         crate::stage::desk(&set, kind).into_iter().filter(|window| !left_out(window)).collect::<Vec<_>>()
     });
     let windows = stage.as_ref().map_or(options.people, |desk| desk.len());
@@ -724,7 +747,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let platforms = (0..windows)
         .map(|n| {
             // The first window is me, as the account says; the others stand in.
-            let (person, name) = crate::library::window(&me, if stage.is_some() { 0 } else { n }, seed, PEOPLE[if stage.is_some() { 0 } else { n }]);
+            let (person, name) = crate::library::window(&me, if stage.is_some() { 0 } else { n }, seed, PEOPLE[if stage.is_some() { 0 } else { n }],);
             let author = Author {
                 person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
@@ -762,6 +785,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 // The main window's host counts what it presents (`native.rs`).
                 presents: false,
                 themes: Some(config.themes.clone()),
+                keymaps: Some(config.keymaps.clone()),
                 // Several people: the set with the thin track panel, more timeline.
                 screenset: stage.as_ref().map(|desk| desk[n].screenset.to_owned()).or_else(|| options.screenset.clone()).unwrap_or_else(|| {
                     (if product() == Product::Ignition {
@@ -789,7 +813,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     {
         let mut hub = hub.borrow_mut();
         for platform in &platforms {
-            hub.add_window(platform.studio.clone(), if options.headless { studio_assembly::copy } else { studio_assembly::copy_reading_apart });
+            hub.add_window(platform.studio.clone(), if options.headless { studio_assembly::copy } else { studio_assembly::copy_reading_apart },);
         }
         let (network, invite) = (network_ref.clone(), invite.clone());
         hub.rejoin_with(Box::new(move |peer| {
@@ -814,7 +838,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             let shots = (!options.headless).then(native::shot_socket);
             #[cfg(not(feature = "window"))]
             let shots = None;
-            let host = Arc::new(crate::control::Host { inbox, windows: platforms.len(), engine: engine.clone(), shots });
+            let host = Arc::new(crate::control::Host { inbox, windows: platforms.len(), engine: engine.clone(), shots, });
             match agent_socket::serve(host, product().name(), &agent_socket::runtime_path(), folder.as_deref()) {
                 Ok(serving) => {
                     let (name, me) = (product().name(), product().name().to_lowercase());
@@ -859,7 +883,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         // Each window's title: the stage desk's own (what the desktop places
         // by), else whose window it is.
         let titles: Vec<String> =
-            platforms.iter().enumerate().map(|(n, platform)| stage.as_ref().map_or_else(|| format!("{} — {}", product().name(), platform.studio.borrow().who().name), |desk| desk[n].title.clone())).collect();
+            platforms.iter().enumerate().map(|(n, platform)| { stage.as_ref().map_or_else(|| format!("{} — {}", product().name(), platform.studio.borrow().who().name), |desk| desk[n].title.clone(),)
+            }).collect();
         // On KDE the stage desk places itself, for as long as it runs.
         let _placed = stage.as_ref().filter(|_| crate::stage::on_kde(env("XDG_CURRENT_DESKTOP").as_deref())).and_then(|desk| {
             let dir = env("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
@@ -1109,7 +1134,7 @@ fn shown_setlist(engine: &Engine, id: Option<&String>) -> Option<(String, setlis
 fn open_setlist(hub: &mut Hub, id: &str) -> Result<(), String> {
     use setlist::SetPerformer as _;
     let started = Instant::now();
-    hub.perform(setlist::PerformAction::OpenSetlist { setlist: setlist::SetlistId(id.to_owned()), from: None }, now_ms())
+    hub.perform(setlist::PerformAction::OpenSetlist { setlist: setlist::SetlistId(id.to_owned()), from: None, }, now_ms(),)
         .map_err(|why| format!("setlist {id}: {why}"))?;
     let followed = hub.engine().performer().and_then(|performer| performer.followed());
     eprintln!(
@@ -1133,7 +1158,7 @@ fn universe_one(to: Option<std::net::SocketAddrV4>, usb: Option<dmx_out::UsbDevi
     let sacn = to.map(|to| {
         dmx_out::OutputKind::Sacn(dmx_out::Sacn {
             multicast: false,
-            unicast: vec![dmx_out::Destination { ip: to.ip().octets(), port: to.port() }],
+            unicast: vec![dmx_out::Destination { ip: to.ip().octets(), port: to.port(), }],
             ..dmx_out::Sacn::default()
         })
     });
@@ -1278,7 +1303,7 @@ fn process_seed() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u32(std::process::id());
-    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()));
+    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()),);
     // Room for a few people above it.
     hasher.finish() >> 8
 }
@@ -1329,7 +1354,8 @@ mod tests {
         let songs = root.path().join("Songs");
         std::fs::create_dir_all(songs.join("Untitled")).expect("one there already");
         let env = |name: &str| (name == studio_config::ENV_SONGS).then(|| songs.display().to_string());
-        let args = |line: &[&str]| new_project_args(&line.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), &env).expect("a command line");
+        let args = |line: &[&str]| { new_project_args(&line.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), &env).expect("a command line")
+        };
         assert_eq!(args(&["new", "--null"]), [songs.join("Untitled 2").display().to_string(), "--null".to_owned()]);
         assert_eq!(args(&["new", "Sleigh Ride"]), [songs.join("Sleigh Ride").display().to_string()]);
         assert_eq!(args(&["Song", "--null"]), ["Song", "--null"], "anything else as it is");
@@ -1346,7 +1372,7 @@ mod tests {
         let mut windowed = parsed(&[]).unwrap();
         windowed.headless = false;
         assert!(windowed.handed_nothing());
-        for handed in [&["Songs/Demo"][..], &["--setlist", "recital"], &["--join", "unix:/tmp/s.sock"], &["--stage-desk"]] {
+        for handed in [&["Songs/Demo"][..], &["--setlist", "recital"], &["--join", "unix:/tmp/s.sock"], &["--stage-desk"],] {
             let mut options = parsed(handed).unwrap();
             options.headless = false;
             assert!(!options.handed_nothing(), "{handed:?}");

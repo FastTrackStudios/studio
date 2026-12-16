@@ -71,19 +71,19 @@ pub struct Size {
 /// A desktop window.
 pub const DESKTOP: Size = Size {
     width: 1600,
-    height: 900,
+    height: 900
 };
 
 /// A phone held upright.
 pub const PHONE: Size = Size {
     width: 390,
-    height: 844,
+    height: 844
 };
 
 /// A close look at a few tracks or strips.
 pub const CLOSEUP: Size = Size {
     width: 900,
-    height: 600,
+    height: 600
 };
 
 /// A stretch of the timeline, in seconds: `from` at the lanes' left edge,
@@ -315,7 +315,7 @@ const STRING_HUES: &[&str] = &[
     "editor.string_6",
     "editor.string_7",
 ];
-const BAND_HUES: &[&str] = &["editor.band_0", "editor.band_1", "editor.band_2", "editor.band_3", "editor.microtonal"];
+const BAND_HUES: &[&str] = &["editor.band_0", "editor.band_1", "editor.band_2", "editor.band_3", "editor.microtonal",];
 const FAMILY_HUES: &[&str] = &[
     "editor.family_kick",
     "editor.family_snare",
@@ -349,7 +349,7 @@ const PAGE_TYPE: &[&str] = &[
     "radius.control",
     "size.label",
     "size.small",
-    "font.ui",
+    "font.ui"
 ];
 
 /// The shared controls a track panel row and a mixer strip both place.
@@ -379,11 +379,16 @@ const RULER_PAGES: &[&str] = &[
     "ruler",
     "ruler.bar",
     "ruler.tick",
+    "ruler.cycle",
+    "ruler.meter",
+    "ruler.notch",
+    "ruler.end",
     "ruler.corner",
     "band",
     "band.head",
     "band.region",
     "band.marker",
+    "band.tag",
     "band.tempo",
     "band.signature",
     "band.key",
@@ -391,7 +396,7 @@ const RULER_PAGES: &[&str] = &[
 ];
 
 const CONTROLS: &[&str] = &[
-    "mute", "solo", "arm", "monitor", "phase", "pan", "volume", "fx", "routing",
+    "mute", "solo", "arm", "monitor", "phase", "pan", "volume", "fx", "routing"
 ];
 
 /// The clip palette, every entry.
@@ -494,7 +499,7 @@ const EDITOR_PAGES: &[&str] = &[
 /// The golden session's song runs this long: the overview frames it all.
 const SONG: Span = Span {
     from: 0.0,
-    to: 96.0,
+    to: 96.0
 };
 
 /// Every shot, in the order a gallery shows them.
@@ -517,7 +522,7 @@ pub const SHOTS: &[Shot] = &[
             PANEL,
             PAGE_TYPE,
             CLIPS,
-            &["mute", "solo", "rec", "pan"],
+            &["mute", "solo", "rec", "pan"]
         ],
         parts: &[&["tcp.row", "controls"], CONTROLS, ARRANGEMENT_PAGES],
     },
@@ -530,7 +535,7 @@ pub const SHOTS: &[Shot] = &[
         frame: Frame {
             time: Some(Span {
                 from: 0.0,
-                to: 32.0,
+                to: 32.0
             }),
             first: Some("States"),
             zoom_y: 1.0,
@@ -548,7 +553,7 @@ pub const SHOTS: &[Shot] = &[
         frame: Frame {
             time: Some(Span {
                 from: 4.0,
-                to: 36.0,
+                to: 36.0
             }),
             first: Some("Clips"),
             zoom_y: 1.4,
@@ -566,7 +571,7 @@ pub const SHOTS: &[Shot] = &[
         frame: Frame {
             time: Some(Span {
                 from: 28.0,
-                to: 60.0,
+                to: 60.0
             }),
             ..Frame::OPENING
         },
@@ -582,7 +587,7 @@ pub const SHOTS: &[Shot] = &[
         frame: Frame {
             time: Some(Span {
                 from: 0.0,
-                to: 32.0,
+                to: 32.0
             }),
             first: Some("Automation"),
             zoom_y: 1.0,
@@ -600,7 +605,7 @@ pub const SHOTS: &[Shot] = &[
         frame: Frame {
             time: Some(Span {
                 from: 0.0,
-                to: 32.0,
+                to: 32.0
             }),
             first: Some("Vocal"),
             zoom_y: 1.5,
@@ -618,7 +623,7 @@ pub const SHOTS: &[Shot] = &[
         frame: Frame {
             time: Some(Span {
                 from: 0.0,
-                to: 16.0,
+                to: 16.0
             }),
             first: Some("States"),
             zoom_y: 2.5,
@@ -660,7 +665,7 @@ pub const SHOTS: &[Shot] = &[
                 "mcp.rackback",
                 "rails",
                 "rail.button",
-                "controls",
+                "controls"
             ],
             CONTROLS,
         ],
@@ -694,7 +699,7 @@ pub const SHOTS: &[Shot] = &[
             "mcp.rackback",
             "rack.unit",
             "rack.rail",
-            "rack.phase",
+            "rack.phase"
         ]],
     },
     Shot {
@@ -709,7 +714,7 @@ pub const SHOTS: &[Shot] = &[
         },
         tokens: &[
             INK,
-            &["meter.safe", "meter.warn", "meter.danger", "meter.well"],
+            &["meter.safe", "meter.warn", "meter.danger", "meter.well"]
         ],
         parts: &[&["mcp.strip", "volume"]],
     },
@@ -739,7 +744,7 @@ pub const SHOTS: &[Shot] = &[
         tokens: &[
             EDITOR,
             KIT,
-            &["editor.row_a", "editor.row_b", "editor.gold"],
+            &["editor.row_a", "editor.row_b", "editor.gold"]
         ],
         parts: &[EDITOR_PAGES, &["editor.keygroup"]],
     },
@@ -798,7 +803,7 @@ pub const SHOTS: &[Shot] = &[
         frame: Frame::OPENING,
         tokens: &[
             EDITOR,
-            &["editor.reference", "editor.handle", "editor.zone"],
+            &["editor.reference", "editor.handle", "editor.zone"]
         ],
         parts: &[&["editor.bar", "editor.ruler", "editor.strip"]],
     },
@@ -827,7 +832,7 @@ pub const SHOTS: &[Shot] = &[
             "editor.panel",
             "editor.text",
             "editor.text_dim",
-            "editor.control_hover",
+            "editor.control_hover"
         ]],
         parts: &[&["editor.menu", "editor.menuitem"]],
     },
@@ -843,7 +848,7 @@ pub const SHOTS: &[Shot] = &[
         },
         tokens: &[
             INK,
-            &["strip.live", "mute", "solo", "meter.safe", "meter.warn"],
+            &["strip.live", "mute", "solo", "meter.safe", "meter.warn"]
         ],
         parts: &[&["mcp.strip"]],
     },
@@ -856,7 +861,7 @@ pub const SHOTS: &[Shot] = &[
         frame: Frame {
             time: Some(Span {
                 from: 0.0,
-                to: 16.0,
+                to: 16.0
             }),
             ..Frame::OPENING
         },
@@ -919,7 +924,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Transport,
         size: Size {
             width: 1280,
-            height: 160,
+            height: 160
         },
         frame: Frame::OPENING,
         tokens: &[INK, TRANSPORT],
@@ -936,22 +941,22 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, LANES],
-        parts: &[&["selection.time", "razor", "cursor.edit", "cursor.other", "selection.item", "selection.track", "drag.ghost", "drag.tracks"]],
+        parts: &[&["selection.time", "razor", "cursor.edit", "cursor.other", "selection.item", "selection.track", "drag.ghost", "drag.tracks",]],
     },
 ];
 
 /// The spec's names no shot can show, each with the reason.
 pub const UNSHOWN: &[(&str, &str)] = &[
     ("arrange.kick", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
-    ("arrange.snare", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
+    ("arrange.snare", "a shut drum folder's item: no gallery fixture has a kit folder yet",),
     ("arrange.toms", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
-    ("editor.pointer", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
-    ("editor.empty", "the editor with no MIDI item to edit: every gallery shot has one open; drawn and checked by midi-editor-view's `no_midi_item_is_a_page_too` (#834)"),
+    ("editor.pointer", "another person's: the gallery's shots have one person in them, until its people shot (#1137)",),
+    ("editor.empty", "the editor with no MIDI item to edit: every gallery shot has one open; drawn and checked by midi-editor-view's `no_midi_item_is_a_page_too` (#834)",),
     (
         "strip.touch",
         "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
     ),
-    ("item.score", "a MIDI item engraved once zoomed in: the gallery's arrangement shots are zoomed out; the showcase's orchestra shot shows it (#1139)"),
+    ("item.score", "a MIDI item engraved once zoomed in: the gallery's arrangement shots are zoomed out; the showcase's orchestra shot shows it (#1139)",),
     ("notation.paper", ENGRAVED),
     ("notation.selection", ENGRAVED),
     ("notation.caret", ENGRAVED),

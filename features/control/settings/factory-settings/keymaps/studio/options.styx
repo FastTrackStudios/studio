@@ -1,0 +1,12 @@
+
+which_key (
+    {
+        prefix "o",
+        label "Options",
+        entries (
+            {key "s", label "Toggle Snap", action "command.toggle_snap"}
+            {key "m", label "Toggle Metronome", action "command.toggle_metronome"}
+            {key "v", label "Auto-scroll Playback", action "command.toggle_follow"}
+        )
+    }
+)

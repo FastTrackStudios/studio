@@ -38,6 +38,7 @@ fn engine(dir: &std::path::Path) -> Engine {
         rooms: dir.join("Rooms"),
         lighting_effects: dir.join("lighting/effects"),
         themes: dir.join("Themes"),
+        keymaps: dir.join("Keymaps"),
         factory_presets: Some(dir.join("Factory")),
         device_settings: None,
         person: None,
@@ -47,13 +48,13 @@ fn engine(dir: &std::path::Path) -> Engine {
     });
     run(&engine, "track.add_track", json!({"track": Track::new(TrackId(1), "Kick")})).unwrap();
     let eq = signal::Block::signal("7", "eq");
-    run(&engine, "effects.add_block", json!({"owner": {"track": 1}, "layer": "Main", "block": eq})).unwrap();
+    run(&engine, "effects.add_block", json!({"owner": {"track": 1}, "layer": "Main", "block": eq}),).unwrap();
     gain(&engine, 3.0);
     engine
 }
 
 fn gain(engine: &Engine, value: f64) {
-    run(engine, "effects.set_block_parameter", json!({"owner": {"track": 1}, "layer": "Main", "block": "7", "parameter": "gain", "value": value}))
+    run(engine, "effects.set_block_parameter", json!({"owner": {"track": 1}, "layer": "Main", "block": "7", "parameter": "gain", "value": value}),)
         .unwrap();
 }
 
@@ -66,10 +67,10 @@ fn gain_now(engine: &Engine) -> f64 {
 fn a_block_saved_is_a_file_and_loading_it_is_one_step() {
     let dir = tempfile::tempdir().unwrap();
     let engine = engine(dir.path());
-    run(&engine, "presets.save_block_preset", json!({"id": "mine.eq", "name": "Bright", "owner": {"track": 1}, "layer": "Main", "block": "7"})).unwrap();
+    run(&engine, "presets.save_block_preset", json!({"id": "mine.eq", "name": "Bright", "owner": {"track": 1}, "layer": "Main", "block": "7"}),).unwrap();
     assert!(dir.path().join("Presets/Blocks/Bright.styx").is_file(), "the preset is a file in the library's folder");
     gain(&engine, -6.0);
-    run(&engine, "presets.load_block_preset", json!({"id": "mine.eq", "owner": {"track": 1}, "layer": "Main", "block": "7"})).unwrap();
+    run(&engine, "presets.load_block_preset", json!({"id": "mine.eq", "owner": {"track": 1}, "layer": "Main", "block": "7"}),).unwrap();
     assert_eq!(gain_now(&engine), 3.0, "loaded");
     engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).unwrap();
     assert_eq!(gain_now(&engine), -6.0, "one undo takes the load back");
@@ -85,12 +86,12 @@ fn every_presets_name_is_served() {
         let engine = engine(dir.path());
         let owner = json!({"track": 1});
         for (id, level) in [("b", "save_block_preset"), ("m", "save_layer_preset"), ("c", "save_chain_preset")] {
-            run(&engine, &format!("presets.{level}"), json!({"id": id, "name": id, "owner": owner, "layer": "Main", "block": "7"})).unwrap();
+            run(&engine, &format!("presets.{level}"), json!({"id": id, "name": id, "owner": owner, "layer": "Main", "block": "7"}),).unwrap();
         }
         let value = match name.as_str() {
             "presets.save_block_preset" => json!({"id": "x", "name": "X", "owner": owner, "layer": "Main", "block": "7"}),
             "presets.save_module_preset" => {
-                run(&engine, "effects.create_module", json!({"owner": owner, "layer": "Main", "module": "tone", "name": "Tone", "blocks": ["7"]})).expect("a module");
+                run(&engine, "effects.create_module", json!({"owner": owner, "layer": "Main", "module": "tone", "name": "Tone", "blocks": ["7"]}),).expect("a module");
                 json!({"id": "x", "name": "X", "owner": owner, "layer": "Main", "module": "tone"})
             }
             "presets.save_layer_preset" => json!({"id": "x", "name": "X", "owner": owner, "layer": "Main"}),

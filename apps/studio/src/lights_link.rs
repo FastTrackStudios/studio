@@ -64,7 +64,7 @@ struct Slot {
 }
 
 // layout:allow(static) one host per process: every window's root asks the same slot, and the link outlives any one window
-static SLOT: Mutex<Slot> = Mutex::new(Slot { settings: None, link: None, owner: None, failed_at: None, why: None });
+static SLOT: Mutex<Slot> = Mutex::new(Slot { settings: None, link: None, owner: None, failed_at: None, why: None, });
 
 fn slot() -> MutexGuard<'static, Slot> {
     SLOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -154,7 +154,7 @@ pub fn set_on(on: bool) -> std::io::Result<()> {
         if let Some(folder) = settings.off_file.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        std::fs::write(&settings.off_file, "The phone's lights link is off. Delete this file (or turn it on in Studio) to host it again.\n")?;
+        std::fs::write(&settings.off_file, "The phone's lights link is off. Delete this file (or turn it on in Studio) to host it again.\n",)?;
         slot.close();
     }
     Ok(())
@@ -308,7 +308,7 @@ pub fn use_host(screen: crate::screen::Screen, busk: Signal<launcher_model::busk
 // ── on screen ────────────────────────────────────────────────────────────
 
 /// How wide the chip is in the bar.
-pub const CHIP_WIDTH: f64 = 176.0;
+pub const CHIP_WIDTH: f64 = 44.0;
 
 fn dot_colour(colour: &str) -> &'static str {
     match colour {
@@ -319,27 +319,28 @@ fn dot_colour(colour: &str) -> &'static str {
     }
 }
 
-/// The chip in the window's bar, beside the mode selector: whether phones
-/// can drive the lights, the pass, how many are on. Pressing it opens the
-/// menu ([`Menu`]). Nothing where this Studio doesn't host the link.
+/// The chip in the window's bar, beside the mode selector: an icon, as
+/// Signal's status icons, in the link's colour (grey: no phone on, green:
+/// phones on, red: down), the pass and the phones in its title. Pressing it
+/// opens the menu ([`Menu`]). Nothing where this Studio doesn't host the link.
 #[component]
 pub fn ChipFace(chip: ReadSignal<Chip>, open: Signal<bool>) -> Element {
     let Some((words, colour)) = chip() else { return rsx! {} };
     let mut open = open;
-    let (bg, fg) = if open() { ("#26292f", "#e5e7eb") } else { ("transparent", "#8b9099") };
-    let dot = dot_colour(&colour);
+    let bg = if open() {"#26292f" } else {"transparent" };
+    let ink = dot_colour(&colour);
     rsx! {
         div {
             "data-lights-link": "{words}",
-            style: "flex:none; width:{CHIP_WIDTH}px; height:100%; display:flex; align-items:center; gap:8px; padding:0 10px; box-sizing:border-box; \
-                    border-left:1px solid #23262b; background:{bg}; color:{fg}; cursor:pointer; overflow:hidden;",
+            title: "Lights link · {words}",
+            style: "flex:none; width:{CHIP_WIDTH}px; height:100%; display:flex; align-items:center; justify-content:center; \
+                    background:{bg}; cursor:pointer;",
             onpointerdown: move |event| event.stop_propagation(),
             onclick: move |_| open.toggle(),
-            div { style: "flex:none; width:10px; height:10px; border-radius:5px; background:{dot};" }
-            div {
-                style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:1px; overflow:hidden;",
-                span { style: "font-size:13px; line-height:16px; font-weight:700; color:#e5e7eb; white-space:nowrap; overflow:hidden;", "Lights link" }
-                span { style: "font-size:10px; line-height:12px; font-weight:600; white-space:nowrap; overflow:hidden;", "{words}" }
+            // A phone with waves beside it: phones driving the lights.
+            svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16",
+                rect { x: "2.5", y: "2", width: "7", height: "12", rx: "1.5", fill: "none", stroke: ink, stroke_width: "1.4" }
+                path { d: "M11.5 5.5a3.5 3.5 0 0 1 0 5M13.5 3.5a6.3 6.3 0 0 1 0 9", fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round" }
             }
         }
     }

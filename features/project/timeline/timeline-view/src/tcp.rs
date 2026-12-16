@@ -22,10 +22,10 @@ use mixer_view_model::input::record_input_name;
 
 use mixer_store::{run, use_execute, use_live_track, use_meters, use_strips, use_track_store};
 
-use timeline_lanes::painted::{self, picture, place};
 use crate::prelude::*;
 use project::ProjectState;
 use timeline::Timeline;
+use timeline_lanes::painted::{self, picture, place};
 
 /// How far a folder level indents a row's name, px.
 const INDENT: f32 = 10.0;
@@ -45,7 +45,130 @@ pub fn row_height(look: &Look) -> f32 {
 
 /// What a row's controls are called in a page (`@name`) and to a script
 /// (`data-control`): the same word.
-const CONTROLS: &[&str] = &["number", "name", "folder", "arm", "input", "monitor", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp", "lanes"];
+const CONTROLS: &[&str] = &["number", "name", "folder", "arm", "input", "monitor", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp", "lanes",];
+
+/// What a track's icon shows: a glyph on a tile in its colour (Logic's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconKind {
+    Audio,
+    Instrument,
+    Folder,
+    Vocals,
+    Drums,
+    Guitar,
+}
+
+impl IconKind {
+    /// Its number in the row page (`row.icon_kind`).
+    #[must_use]
+    pub fn number(self) -> f64 {
+        match self {
+            IconKind::Audio => 0.0,
+            IconKind::Instrument => 1.0,
+            IconKind::Folder => 2.0,
+            IconKind::Vocals => 3.0,
+            IconKind::Drums => 4.0,
+            IconKind::Guitar => 5.0,
+        }
+    }
+}
+
+/// `track`'s icon, as Logic picks one: a folder's; else what its own icon
+/// or its name says (a vocal, drums, a guitar or bass, keys or a synth);
+/// else an instrument for a track recording MIDI, audio for the rest.
+#[must_use]
+pub fn icon_kind(track: &Track) -> IconKind {
+    icon_said(
+        track.is_folder,
+        track.icon.as_deref().unwrap_or(""),
+        &track.name,
+        matches!(track.record_input, Some(mixer::Input::Midi { .. })),
+    )
+}
+
+/// [`icon_kind`] from what it reads: whether it's a folder, its own icon's
+/// name, its name, and whether it records MIDI.
+#[must_use]
+pub fn icon_said(folder: bool, icon: &str, name: &str, midi: bool) -> IconKind {
+    if folder {
+        return IconKind::Folder;
+    }
+    let said = format!("{icon} {name}").to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    if says(&["vox", "vocal", "voice", "bgv", "choir", "lead vo", "sing"]) {
+        IconKind::Vocals
+    } else if says(&["drum", "kick", "snare", "tom", "hat", "cymbal", "overhead", "perc", "kit"]) {
+        IconKind::Drums
+    } else if says(&["guitar", "gtr", "bass"]) {
+        IconKind::Guitar
+    } else if says(&["key", "piano", "synth", "pad", "organ", "rhodes", "wurli", "midi", "instrument"]) || midi {
+        IconKind::Instrument
+    } else {
+        IconKind::Audio
+    }
+}
+
+/// Where a row's icon is: its place and size (px), and whether it's the
+/// big one, centred under a tall row's second line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IconPlace {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub big: bool,
+}
+
+/// Where a row's icon goes, or none in a row too short for one: a row
+/// `height` tall, `indent` in, `panel_w` wide (Logic's, the owner,
+/// 2026-12-15). Inline it scales with the row, down its left side past the
+/// rail, the top line's controls after it; once the row has room under its
+/// second line, it's large and centred there.
+#[must_use]
+pub fn icon_place(height: f32, indent: f32, panel_w: f32) -> Option<IconPlace> {
+    // The big icon's room: across the panel (past the rail, short of the
+    // meter), under the second line's controls.
+    let (left, right) = (indent + 22.0, panel_w - 56.0);
+    let (top, bottom) = (BIG_ICON_TOP, height - 6.0);
+    if bottom - top >= BIG_ICON_LEAST && right - left >= BIG_ICON_LEAST {
+        let size = ((bottom - top).min(right - left) * 0.8).clamp(BIG_ICON_LEAST, BIG_ICON_MOST);
+        return Some(IconPlace {
+            x: left + (right - left - size) / 2.0,
+            y: top + (bottom - top - size) / 2.0,
+            size,
+            big: true,
+        });
+    }
+    // Inline: as tall as the row lets it, centred down it.
+    let size = (height - 12.0).min(INLINE_ICON_MOST);
+    if size < INLINE_ICON_LEAST {
+        return None;
+    }
+    Some(IconPlace {
+        x: indent + 23.0,
+        y: (height - size) / 2.0,
+        size,
+        big: false,
+    })
+}
+
+/// Where the top line's controls start (record, then the name): after the
+/// inline icon, else just past the rail.
+#[must_use]
+pub fn line_lead(icon: Option<IconPlace>, indent: f32) -> f32 {
+    match icon {
+        Some(icon) if !icon.big => icon.x + icon.size + 5.0,
+        _ => indent + 24.0,
+    }
+}
+
+/// The inline icon's least and most size, px.
+const INLINE_ICON_LEAST: f32 = 8.0;
+const INLINE_ICON_MOST: f32 = 30.0;
+/// Where the big icon's room starts (under the row's second line), and its
+/// least and most size, px.
+const BIG_ICON_TOP: f32 = 58.0;
+const BIG_ICON_LEAST: f32 = 56.0;
+const BIG_ICON_MOST: f32 = 160.0;
 
 /// `track`'s fields for `tcp.row`: what the spec lists for it.
 pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
@@ -60,6 +183,8 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         Some(typed) => format!("{typed}|"),
         None => track.name.clone(),
     };
+    let icon = icon_place(at.height, indent, panel_width(look));
+    let (icon_x, icon_y, icon_size) = icon.map_or((0.0, 0.0, 0.0), |icon| (icon.x, icon.y, icon.size));
     Values::new()
         .text("track.name", &track.name)
         .num("track.number", f64::from(at.index + 1))
@@ -96,21 +221,29 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .num("row.number_x", f64::from(indent + (20.0 - number_w) / 2.0))
         .num("row.number_baseline", f64::from(at.height / 2.0 + 4.0))
         .flag("row.has_number", true)
-        .flag("row.icon", false)
+        .flag("row.icon", icon.is_some())
+        .num("row.icon_x", f64::from(icon_x))
+        .num("row.icon_y", f64::from(icon_y))
+        .num("row.icon_size", f64::from(icon_size))
+        .num("row.icon_kind", icon_kind(track).number())
+        .num("row.lead", f64::from(line_lead(icon, indent)))
         .text("row.name", &name)
         .num("row.name_size", 11.0)
         .text("row.input", &record_input_name(track.record_input))
         .flag("row.renaming", at.renaming.is_some())
         .flag("ui.recording", true)
+        .flag("ui.automation", at.automation)
         .text("ui.hover", at.hover.unwrap_or(""))
         .text("ui.pressed", "")
 }
 
 /// Where a row's hit areas are (`@number`, `@mute`…), as the pack's
 /// `tcp.row` puts them: what the arrangement publishes for its tools.
-pub(crate) fn row_targets(look: &Look, track: &Track, index: u32, height: f32, depth: u32, selected: bool, collapsed: bool) -> Vec<(String, kurbo::Rect)> {
-    let at = RowAt { index, height, depth, selected, collapsed, renaming: None, hover: None };
-    look.pages.places("tcp.row", (f64::from(panel_width(look)), f64::from(height)), &row_values(look, track, at)).targets
+pub(crate) fn row_targets(look: &Look, track: &Track, index: u32, height: f32, depth: u32, selected: bool,
+    ( collapsed, automation): ( bool, bool),) -> Vec<(String, kurbo::Rect)> {
+    let at = RowAt { index, height, depth, selected, collapsed, renaming: None, hover: None,
+        automation, };
+    look.pages.places("tcp.row", (f64::from(panel_width(look)), f64::from(height)), &row_values(look, track, at),).targets
 }
 
 /// Where a row is and what it shows beyond its track.
@@ -123,6 +256,8 @@ pub(crate) struct RowAt<'a> {
     pub(crate) collapsed: bool,
     pub(crate) renaming: Option<&'a str>,
     pub(crate) hover: Option<&'static str>,
+    /// Automation shown in the window: the row's button for it.
+    pub(crate) automation: bool,
 }
 
 /// What an armed row's input list offers, asked as it opens: the sound
@@ -137,15 +272,22 @@ pub struct Inputs {
     pub choose_device: Callback<String>,
 }
 
-/// How many channel buttons an input list's grid holds a line.
-const CHANNELS_A_LINE: usize = 8;
+/// What a row of an input list chooses.
+#[derive(Debug, Clone, PartialEq)]
+enum InputPick {
+    Input(Option<mixer::Input>),
+    Device(String),
+}
 
 /// An armed row's input list, open under its input field: no input, the
-/// open device's channels as a grid of numbers, its stereo pairs (1/2,
-/// 3/4…), then the devices to record from. A choice sets the track's input (or opens the device) and
-/// shuts the list.
+/// open device's channels, its stereo pairs (1/2, 3/4…), then the devices
+/// to record from, each group under its heading, the one chosen ticked. The
+/// kit's menu (the platform's own, where the app has it). A choice sets the
+/// track's input (or opens the device) and shuts the list.
 #[component]
+pub(crate)
 fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen: EventHandler<()>) -> Element {
+    use components::MenuRow;
     let execute = use_execute();
     let inputs = try_use_context::<Inputs>();
     let names = inputs.map(|inputs| inputs.names.call(())).unwrap_or_default();
@@ -154,102 +296,54 @@ fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen: EventHandl
     let (none_label, _) = choices.next().expect("no input comes first");
     let channels: Vec<(String, Option<mixer::Input>)> = choices.collect();
     let pairs = mixer_view_model::input::stereo_choices(&names);
-    let pair_cell = (width - 2.0) / (CHANNELS_A_LINE / 2) as f32;
     let open = devices.iter().find(|(_, open)| *open).map(|(device, _)| device.clone());
-    let cell = (width - 2.0) / CHANNELS_A_LINE as f32;
-    let choose = move |input: Option<mixer::Input>, track: Track| {
-        move |evt: MouseEvent| {
-            evt.stop_propagation();
-            run(execute, "input", strip_gesture::choose_input(&track, input));
-            onchosen.call(());
-        }
+    let mut rows = vec![MenuRow::item(none_label, track.record_input.is_none())];
+    let mut picks = vec![Some(InputPick::Input(None))];
+    let group = |heading: String, rows: &mut Vec<MenuRow>, picks: &mut Vec<Option<InputPick>>| {
+        rows.extend([MenuRow::Separator, MenuRow::Heading(heading)]);
+        picks.extend([None, None]);
     };
-    rsx! {
-        div {
-            "data-input-list": "",
-            style: "position:absolute; left:{left}px; top:{top}px; width:{width}px; z-index:50; display:flex; flex-direction:column; \
-                    background:#18181b; border:1px solid #3f3f46; font-size:11px; color:#e4e4e7;",
-            onmousedown: move |evt: MouseEvent| evt.stop_propagation(),
-            onclick: move |evt: MouseEvent| evt.stop_propagation(),
-            div {
-                "data-input-choice": "none",
-                style: "padding:3px 8px; height:15px; cursor:pointer; background:{choice_ground(track.record_input.is_none())};",
-                onclick: choose(None, track.clone()),
-                "{none_label}"
-            }
-            if !channels.is_empty() {
-                div { style: "padding:3px 8px 1px; height:13px; font-size:10px; color:#a1a1aa; overflow:hidden;", "{open.clone().unwrap_or_default()}" }
-                div {
-                    style: "display:flex; flex-wrap:wrap;",
-                    for (label, input) in channels {
-                        {
-                            let chosen = track.record_input == input;
-                            let number = match input { Some(mixer::Input::Audio { channel }) => channel + 1, _ => 0 };
-                            rsx! {
-                                div {
-                                    key: "{number}",
-                                    "data-input-choice": "{number}",
-                                    title: "{label}",
-                                    style: "width:{cell}px; height:18px; line-height:18px; text-align:center; cursor:pointer; background:{choice_ground(chosen)};",
-                                    onclick: choose(input, track.clone()),
-                                    "{number}"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if !pairs.is_empty() {
-                div { style: "padding:3px 8px 1px; height:13px; font-size:10px; color:#a1a1aa;", "Stereo" }
-                div {
-                    style: "display:flex; flex-wrap:wrap;",
-                    for (label, input) in pairs {
-                        {
-                            let chosen = track.record_input == Some(input);
-                            let shown = label.trim_start_matches("Input ").to_owned();
-                            rsx! {
-                                div {
-                                    key: "{shown}",
-                                    "data-input-choice": "{shown}",
-                                    style: "width:{pair_cell}px; height:18px; line-height:18px; text-align:center; cursor:pointer; background:{choice_ground(chosen)};",
-                                    onclick: choose(Some(input), track.clone()),
-                                    "{shown}"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if !devices.is_empty() {
-                div { style: "padding:5px 8px 1px; height:13px; font-size:10px; color:#a1a1aa; border-top:1px solid #3f3f46;", "Record from" }
-                for (device, open) in devices {
-                    {
-                        let choosing = device.clone();
-                        rsx! {
-                            div {
-                                key: "{device}",
-                                "data-input-device": "{device}",
-                                style: "padding:2px 8px; height:15px; overflow:hidden; cursor:pointer; background:{choice_ground(open)};",
-                                onclick: move |evt: MouseEvent| {
-                                    evt.stop_propagation();
-                                    if let Some(inputs) = inputs {
-                                        inputs.choose_device.call(choosing.clone());
-                                    }
-                                    onchosen.call(());
-                                },
-                                "{device}"
-                            }
-                        }
-                    }
-                }
-            }
+    if !channels.is_empty() {
+        group(open.clone().unwrap_or_else(|| "Inputs".to_owned()), &mut rows, &mut picks);
+        for (label, input) in channels {
+            rows.push(MenuRow::item(label, track.record_input == input));
+            picks.push(Some(InputPick::Input(input)));
         }
     }
-}
-
-/// An input list's row's ground: the track's own input lit.
-fn choice_ground(chosen: bool) -> &'static str {
-    if chosen { "#27272a" } else { "transparent" }
+    if !pairs.is_empty() {
+        group("Stereo".to_owned(), &mut rows, &mut picks);
+        for (label, input) in pairs {
+            rows.push(MenuRow::item(label, track.record_input == Some(input)));
+            picks.push(Some(InputPick::Input(Some(input))));
+        }
+    }
+    if !devices.is_empty() {
+        group("Record from".to_owned(), &mut rows, &mut picks);
+        for (device, open) in devices {
+            rows.push(MenuRow::item(device.clone(), open));
+            picks.push(Some(InputPick::Device(device)));
+        }
+    }
+    rsx! {
+        div { "data-input-list": "", style: "display:contents;",
+            components::Menu {
+                rows,
+                left: f64::from(left),
+                top: f64::from(top),
+                width: f64::from (width.max(220.0)),
+                on_pick: move |n: usize| match picks.get(n).cloned().flatten() {
+                    Some(InputPick::Input(input)) =>
+            run(execute, "input", strip_gesture::choose_input(&track, input)), Some(InputPick::Device(device)) => {
+                                    if let Some(inputs) = inputs {
+                                        inputs.choose_device.call(device);
+                                    }
+                    }
+                    None => {}
+                },
+                on_close: move |()|
+                                    onchosen.call(()),
+                            }
+                        } }
 }
 
 /// One track's row in the panel, drawn by the pack's `tcp.row`.
@@ -305,7 +399,8 @@ pub fn TrackRow(
     let mut hover = use_signal(|| None::<&'static str>);
     let mut choosing_input = use_signal(|| false);
     let width = panel_width(&look);
-    let at = RowAt { index, height, depth, selected, collapsed, renaming: renaming.as_deref(), hover: hover() };
+    let at = RowAt { index, height, depth, selected, collapsed, renaming: renaming.as_deref(), hover: hover(),
+        automation: true, };
     let values = row_values(&look, &track, at);
     let drawn = painted::draw(&look, "tcp.row", (width, height), &values, &format!("tcp{}", track.guid));
     let meter = drawn.slot("meter").map(|(at, ink)| (at, ink.to_owned()));
@@ -595,6 +690,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_track_icon_is_its_folder_or_what_its_name_says() {
+        assert_eq!(icon_said(true, "", "Drums", false), IconKind::Folder);
+        assert_eq!(icon_said(false, "", "Lead Vox", false), IconKind::Vocals);
+        assert_eq!(icon_said(false, "", "Snare Top", false), IconKind::Drums);
+        assert_eq!(icon_said(false, "", "Bass DI", false), IconKind::Guitar);
+        assert_eq!(icon_said(false, "", "Track 3", true), IconKind::Instrument, "recording MIDI");
+        assert_eq!(
+            icon_said(false, "piano.png", "Track 3", false),
+            IconKind::Instrument,
+            "its own icon's name"
+        );
+        assert_eq!(icon_said(false, "", "Room", false), IconKind::Audio);
+    }
+
+    #[test]
+    fn a_short_row_has_its_icon_inline_and_a_tall_one_large_and_centred() {
+        assert_eq!(icon_place(6.0, 0.0, 343.0), None, "too short for one");
+        let small = icon_place(24.0, 0.0, 343.0).expect("inline");
+        assert!(!small.big && small.size < 20.0 && small.x > 20.0, "small, past the rail: {small:?}");
+        let middling = icon_place(70.0, 0.0, 343.0).expect("a 70 px row: inline");
+        assert!(
+            !middling.big && (middling.size - INLINE_ICON_MOST).abs() < 0.01,
+            "as big as an inline one gets: {middling:?}"
+        );
+        assert!((middling.y + middling.size / 2.0 - 35.0).abs() < 0.01, "centred down the row");
+        assert!(
+            line_lead(Some(middling), 0.0) > middling.x + middling.size,
+            "the top line starts after it"
+        );
+        let big = icon_place(300.0, 0.0, 343.0).expect("big");
+        assert!(big.big && big.size > 100.0, "large: {big:?}");
+        assert!(big.y >= BIG_ICON_TOP && big.y + big.size <= 294.0, "under the second line");
+        assert!(
+            (big.x + big.size / 2.0 - (22.0 + (343.0 - 56.0 - 22.0) / 2.0)).abs() < 0.5,
+            "centred across"
+        );
+        assert_eq!(line_lead(Some(big), 0.0), 24.0, "big: the top line just past the rail");
+        assert!(
+            icon_place(2000.0, 0.0, 343.0).expect("huge").size <= BIG_ICON_MOST,
+            "never bigger than the most"
+        );
+    }
+
+    #[test]
     fn every_control_the_view_listens_on_is_a_hit_area_the_spec_lists_for_the_row() {
         let part = ::theme::spec::part("tcp.row").expect("the spec's row");
         for name in CONTROLS {
@@ -609,7 +748,8 @@ mod tests {
         let part = ::theme::spec::part("tcp.row").expect("the spec's row");
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
-        let values = row_values(&look, &track, RowAt { index: 0, height: 70.0, depth: 0, selected: false, collapsed: false, renaming: None, hover: None });
+        let values = row_values(&look, &track, RowAt { index: 0, height: 70.0, depth: 0, selected: false, collapsed: false, renaming: None, hover: None,
+                automation: true, },);
         for name in values.named() {
             assert!(part.fields.contains(&name), "the row hands {name}, which the spec doesn't list for tcp.row");
         }

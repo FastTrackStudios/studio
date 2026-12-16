@@ -21,24 +21,22 @@ pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_face;
 pub(crate) mod fx_row;
-#[cfg(target_arch = "wasm32")]
-mod web_face;
 mod keys;
 mod macros;
 mod marks;
 #[allow(dead_code)]
 pub mod menu;
-mod preset_bar;
 mod prefs;
+mod preset_bar;
 mod routing;
 #[allow(dead_code)]
 mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
-mod song_scope;
 pub mod sidebar;
-pub mod status;
+mod song_scope;
 pub mod song_stacks;
+pub mod status;
 #[allow(dead_code)]
 mod switches;
 mod take;
@@ -46,14 +44,16 @@ mod take;
 pub mod tokens;
 mod topbar;
 mod tuner;
+#[cfg(target_arch = "wasm32")]
+mod web_face;
 
 use std::{rc::Rc, time::Duration};
 
 use dioxus::prelude::*;
 
 pub use self::prefs::{PrefsHost, ViewPrefs};
-pub use self::shell::{WindowButtons, WindowDrag, drag_window, window_buttons};
-use self::shell::{Dock, FootBar, FootButton, Frame, Group, Main, Middle, Rule, Sidebar, ink};
+use self::shell::{Dock, Frame, Group, Main, Middle, Rule, Sidebar, ink};
+pub use self::shell::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, window_buttons};
 use self::tokens::*;
 use crate::adapter::{Live, Rig};
 
@@ -358,7 +358,8 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     // The song on's overrides, laid on what the FX row shows; a new song
     // starts with edits going to the profile.
     let lent = around.as_ref().and_then(|around| around.overrides.clone());
-    let same = |a: &Option<crate::adapter::SongOverridesNow>| a.as_ref().map(|s| (&s.title, &s.overrides)) == lent.as_ref().map(|s| (&s.title, &s.overrides));
+    let same = |a: &Option<crate::adapter::SongOverridesNow>| { a.as_ref().map(|s| (&s.title, &s.overrides)) == lent.as_ref().map(|s| (&s.title, &s.overrides))
+    };
     if !same(&rig.song.peek()) {
         let (mut song_on, mut scope) = (rig.song, rig.scope);
         if rig.song.peek().as_ref().map(|s| &s.title) != lent.as_ref().map(|s| &s.title) {
@@ -446,7 +447,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     // back), decided once.
     let mut fitted = use_signal(|| false);
     use_effect(move || {
-        let Some(size) = try_consume_context::<shell::WindowSize>() else { return };
+        let Some(size) = try_consume_context::<shell::WindowSize>() else { return; };
         let (width, height) = size.0();
         if *fitted.peek() || width <= 0.0 {
             return;
@@ -463,7 +464,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept, own_keys) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig, keys: own_keys, overrides: _ }) => {
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig, keys: own_keys, overrides: _, }) => {
             if let Some(load) = load_rig {
                 provide_context(LoadRig(load));
             }
@@ -473,7 +474,8 @@ fn TabletRemote(around: Option<Around>) -> Element {
     };
     // The keys: the defaults, and the player's own over them.
     let key_map = use_context_provider(|| {
-        let own = own_keys.as_deref().and_then(|text| serde_json::from_str::<key_bindings::Profile>(text).inspect_err(|why| tracing::warn!(%why, "signal: keys.json doesn't read")).ok());
+        let own = own_keys.as_deref().and_then(|text| { serde_json::from_str::<key_bindings::Profile>(text).inspect_err(|why| tracing::warn!(%why, "signal: keys.json doesn't read")).ok()
+        });
         SignalKeys(Signal::new(keys::bindings(own.as_ref())))
     });
     // The layout choices: the app's at the start, each change handed back.
@@ -724,7 +726,7 @@ fn TabletFoot(
     on_fx: EventHandler<()>,
 ) -> Element {
     let rig = use_context::<Rig>();
-    let (chart, routing, browser, arrangement) = (middle == MainView::Chart && has_chart, middle == MainView::Routing || (middle == MainView::Chart && !has_chart), middle == MainView::Browser, middle == MainView::Arrangement);
+    let (chart, routing, browser, arrangement) = (middle == MainView::Chart && has_chart, middle == MainView::Routing || (middle == MainView::Chart && !has_chart), middle == MainView::Browser, middle == MainView::Arrangement,);
     // Narrower than every label needs: the buttons are their marks, their
     // names in their titles.
     let compact = narrow || try_use_context::<shell::WindowSize>().is_some_and(|size| compact_foot(size.0.read().0));

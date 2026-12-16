@@ -1,11 +1,10 @@
-//! Keys: the default profile (`key-profiles`' FastTrackStudio, read into
-//! the `key-bindings` contract) looked up as keys are pressed, and what a
-//! binding names turned into the named actions the window's one `execute`
-//! runs.
+//! Keys: the keymap (the factory's, `factory-settings`, with a person's own
+//! over it, read into the `key-bindings` contract) looked up as keys are
+//! pressed, and what a binding names turned into the named actions the
+//! window's one `execute` runs.
 //!
 //! A binding runs what its file says. A named action (`transport.play`)
-//! runs as it is. A Studio command (`command.play_stop`: the profiles'
-//! REAPER ids are read as these, `key-profiles`' `commands`) is worked out
+//! runs as it is. A Studio command (`command.play_stop`) is worked out
 //! from what the window shows now (`timeline_view_model::commands`):
 //! play/stop depends on whether it's playing, delete on what's selected.
 //! An id no command does yet is said to be not served. A zoom key's frame
@@ -20,18 +19,16 @@ use timeline_view_model::commands::{self, Asked};
 
 use crate::studio::named;
 
-/// The profile the window starts with.
-pub const DEFAULT_PROFILE: &str = "fasttrackstudio";
-
-/// Every profile shipped, with the default in use.
-pub fn bindings() -> KeyBindings {
-    let profiles: Vec<key_bindings::Profile> = key_profiles::embedded::PROFILES
-        .iter()
-        .filter_map(|(slug, _)| key_profiles::embedded::profile(slug))
-        .map(|loaded| loaded.profile)
-        .collect();
-    let active = key_profiles::embedded::profile(DEFAULT_PROFILE).map(|loaded| loaded.profile.name);
-    KeyBindings::from_profiles(profiles, active)
+/// The keymap a window uses: the factory's, with the person's own files in
+/// `yours` (their Keymaps folder) over it. A file of theirs that doesn't
+/// read is left out, and said.
+pub fn bindings(yours: Option<&std::path::Path>) -> KeyBindings {
+    let (profile, unread) = factory_settings::keymaps::keymap(yours);
+    for (file, why) in unread {
+        tracing::warn!(%file, %why, "keys: a keymap file of yours didn't read; the factory's keys stand for it");
+    }
+    let active = Some(profile.name.clone());
+    KeyBindings::from_profiles(vec![profile], active)
 }
 
 /// A key as the window reports it, with the modifiers held, as the
@@ -81,7 +78,7 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
             Asked::Edit(Edit::Engine(_)) => {}
             Asked::History(action) => out.push(action.into()),
             Asked::Recorder(action) => out.push(action.into()),
-            Asked::Screenset(slot) => out.push(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into()),
+            Asked::Screenset(slot) => out.push(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot), }.into(),),
         }
     }
     out
@@ -125,7 +122,7 @@ mod tests {
     fn a_command_runs_as_the_actions_it_asks_for() {
         let project = project::ProjectState::default();
         let timeline = timeline::Timeline::default();
-        let now = Now { project: &project, timeline: &timeline, playing: true, looping: false, metronome: false, playhead: 0.0, loop_range: None };
+        let now = Now { project: &project, timeline: &timeline, playing: true, looping: false, metronome: false, playhead: 0.0, loop_range: None, };
         assert_eq!(command_actions(&Command::PlayStop.call(), &now), Some(vec![transport::TransportAction::Stop.into()]));
         assert_eq!(command_actions(&Command::Undo.call(), &now), Some(vec![project::HistoryAction::Undo.into()]));
         assert_eq!(command_actions(&Command::ToggleRecording.call(), &now), Some(vec![recording::RecorderAction::ToggleRecording.into()]));
@@ -147,10 +144,10 @@ mod tests {
 
     #[test]
     fn the_window_serves_commands_and_named_actions_and_not_unread_ids() {
-        let bind = |name: &str| Binding { keys: Keys::parse("x").expect("keys"), context: Context::Global, run: action_call::Call::new(name), description: None };
+        let bind = |name: &str| Binding { keys: Keys::parse("x").expect("keys"), context: Context::Global, run: action_call::Call::new(name), description: None, };
         assert!(served(&bind("command.play_stop")));
         assert!(served(&bind("transport.play")));
-        assert!(!served(&bind("40001")), "a REAPER id no command does yet");
+        assert!(!served(&bind("40001")), "a name nothing answers to");
     }
 
     #[test]
@@ -163,8 +160,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_profiles_j_and_k_step_the_track_selection() {
-        let keys = bindings();
+    fn the_factory_keymaps_j_and_k_step_the_track_selection() {
+        let keys = bindings(None);
         for (notation, by) in [("j", 1), ("k", -1)] {
             let Lookup::Run(binding) = keys.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) else { panic!("{notation} is bound") };
             assert_eq!(Command::of_call(&binding.run), Some(Command::StepTrack { by, extend: false }), "{notation}");

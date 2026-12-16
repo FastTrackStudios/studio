@@ -33,8 +33,8 @@ pub const LAUNCHER: &str = "Launcher";
 pub const PROJECT: &str = "Session";
 
 use launcher_home::loader::{Arrived, SongLoader};
-use launcher_home::{home, running_order, session_facts, unix_ms, SongRead};
 use launcher_home::new_project_folder;
+use launcher_home::{SongRead,home, running_order, session_facts, unix_ms};
 
 /// Where Home finds and puts things on this machine
 /// ([`launcher_home::Places`]), and the lock on the folder it opened.
@@ -49,7 +49,7 @@ pub struct Places {
 impl Places {
     /// [`launcher_home::Places::of`], nothing locked yet.
     pub fn of(config: &studio_config::Config, data_dir: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> Places {
-        Places { home: launcher_home::Places::of(config, data_dir, env), locks: FolderLocks::default() }
+        Places { home: launcher_home::Places::of(config, data_dir, env), locks: FolderLocks::default(), }
     }
 }
 
@@ -202,8 +202,8 @@ pub fn IgnitionHere(
     let on_ask = move |ask: Ask| match ask {
         // The song's own lighting is loaded already.
         Ask::Load(name) if name == IN_THE_SONG => {}
-        Ask::Load(name) => asking.run_action(actions::Action::ProjectFile(project_file::ProjectFileAction::ChooseLightShow { name: Some(name) })),
-        Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
+        Ask::Load(name) => asking.run_action(actions::Action::ProjectFile(project_file::ProjectFileAction::ChooseLightShow { name: Some(name), })),
+        Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0), })),
         Ask::Manual(on) => {
             let _ = asking.run_playback(playback::PlaybackAction::SetManual { on });
         }
@@ -326,7 +326,8 @@ pub fn press_open(screen: &Screen, path: &str) {
 /// The sessions a window's Open list offers: the recent ones still here,
 /// the latest first, each its title and folder. None without Home.
 pub fn recent_sessions(screen: &Screen) -> Vec<(String, String)> {
-    screen.platform.home.as_ref().map(|places| places.recents().list().iter().map(|recent| (recent.title.clone(), recent.path.clone())).collect()).unwrap_or_default()
+    screen.platform.home.as_ref().map(|places| { places.recents().list().iter().map(|recent| (recent.title.clone(), recent.path.clone())).collect()
+        }).unwrap_or_default()
 }
 
 /// The screenset a More item shows the set on.
@@ -374,7 +375,7 @@ fn act(screen: &Screen, does: Does) {
         }
         Does::Project => (Ok(()), PROJECT),
         // No pages for these yet: said, not done.
-        Does::LightingSettings => (Err("Not yet: Lighting settings (venue and rig, outputs, safety, the library)".to_owned()), PROJECT),
+        Does::LightingSettings => (Err("Not yet: Lighting settings (venue and rig, outputs, safety, the library)".to_owned()), PROJECT,),
         Does::AddPeople => (Err("Not yet: adding people to a set's team".to_owned()), PROJECT),
         Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::StepSong(_) | Does::Nothing => return,
     };
@@ -453,7 +454,8 @@ fn open_heard_by_references(hub: &mut Hub, setlist: &SetlistId, from: Option<Ent
     let _span = tracing::info_span!("home.load_set", setlist = %setlist.0).entered();
     let hearing = hub.engine().hearing();
     let heard = if hearing.is_reference() { Ok(()) } else { hub.engine().hear(Hearing::Reference).map_err(|why| why.to_string()) };
-    heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now))?;
+    heard.and_then(|()| { hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from, }, now,)
+    })?;
     // Ignition's next plain start opens this one (`launch::last_set`).
     crate::launch::last_set::remember(&setlist.0);
     Ok(())
@@ -495,7 +497,7 @@ fn listen(screen: &Screen, setlist: &SetlistId, from: Option<EntryId>) {
     match done {
         Ok(true) => {}
         // Pause, or on again from where it was.
-        Ok(false) => screen.run_action(if playing { transport::TransportAction::Stop } else { transport::TransportAction::Play }.into()),
+        Ok(false) => screen.run_action(if playing { transport::TransportAction::Stop } else { transport::TransportAction::Play }.into(),),
         Err(why) => {
             let mut refused = screen.refused;
             refused.set(Some(why));
@@ -542,7 +544,7 @@ pub fn LauncherPanel() -> Element {
                 ..{
                     let hub = hub.borrow();
                     let store = hub.engine().setlist_store();
-                    home(&launcher_home::files::Disk, places, store.as_deref(), &hub.engine().presets(), project_name(&screen))
+                    home(&launcher_home::files::Disk, places, store.as_deref(), &hub.engine().presets(), project_name(&screen),)
                 }
             },
             _ => Launcher::default(),
@@ -552,7 +554,8 @@ pub fn LauncherPanel() -> Element {
     // In this process's app (Ignition: the Overview and the lights' sets
     // alone), kept on every move (`go`).
     // As the app has it from the first frame: Ignition on its lighting view.
-    let mut at = use_signal(|| Where { app: crate::launch::app(), ..Where::default() }.within(crate::launch::app()));
+    let mut at = use_signal(|| { Where { app: crate::launch::app(), ..Where::default() }.within(crate::launch::app())
+    });
     let mut order = use_signal(|| None::<RunningOrder>);
     let mut session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);
@@ -746,7 +749,7 @@ pub fn LauncherPanel() -> Element {
         use_future(move || {
             let mut go = go.clone();
             async move {
-                let Some(file) = std::env::var_os("STUDIO_LAUNCHER_FOLLOW").map(PathBuf::from) else { return };
+                let Some(file) = std::env::var_os("STUDIO_LAUNCHER_FOLLOW").map(PathBuf::from) else { return; };
                 let mut seen = String::new();
                 loop {
                     futures_timer::Delay::new(std::time::Duration::from_millis(200)).await;
@@ -877,7 +880,7 @@ pub fn LauncherPanel() -> Element {
             },
         }
     } else {
-        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind(), width() > launcher_view::PHONE_WIDTH)
+        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind(), width() > launcher_view::PHONE_WIDTH,)
     };
     // The song's bar, the arrangement's own: the session's when it's the
     // one playing, else as its file has it, at its start.
@@ -927,7 +930,7 @@ const KEEP_READ: usize = 8;
 /// tempo and length its `.song` didn't say, kept (the farthest from the
 /// song shown let go past [`KEEP_READ`], never it), and shown when Chart,
 /// Lyrics or Ignition waits on it.
-fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut reads: Signal<std::collections::HashMap<usize, SongRead>>, mut chart: Signal<Option<SongRead>>, mut song: Signal<Option<SongSheet>>, at: &Where) {
+fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut reads: Signal<std::collections::HashMap<usize, SongRead>>, mut chart: Signal<Option<SongRead>>, mut song: Signal<Option<SongSheet>>, at: &Where,) {
     if order.peek().as_ref().is_none_or(|order| order.id != arrived.setlist) {
         return;
     }
@@ -950,7 +953,7 @@ fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut read
     kept.insert(n, read);
     while kept.len() > KEEP_READ {
         let spare = kept.keys().copied().filter(|kept| *kept != at.song);
-        let Some(farthest) = spare.max_by_key(|kept| kept.abs_diff(at.song)) else { break };
+        let Some(farthest) = spare.max_by_key(|kept| kept.abs_diff(at.song)) else { break; };
         kept.remove(&farthest);
     }
 }
@@ -964,7 +967,8 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
     let width = width as f32;
     // The page each tab shows: the table the phone app routes by too.
     match (live, PhonePage::of(tab)) {
-        (true, PhonePage::Chart) => return rsx! { div { "data-home-chart": "live", crate::screen::ChartSheet { width, height: None, stand: false, bare: true } } },
+        (true, PhonePage::Chart) => { return rsx! { div { "data-home-chart": "live", crate::screen::ChartSheet { width, height: None, stand: false, bare: true } } };
+        }
         (true, PhonePage::Lyrics) => {
             return rsx! {
                 div { "data-home-lyrics": "live", style: "position:relative; width:{width}px; height:520px; border-radius:8px; overflow:hidden;",
@@ -1129,7 +1133,7 @@ fn HomeRigNow(page: RigPage, pressed: Signal<u32>) -> Element {
     let shown = use_hook(|| std::rc::Rc::new(crate::screen::signal_shown(&screen, None)));
     if let Some(state) = shown.state() {
         let screen = screen.clone();
-        use_context_provider(|| signal_live_view::RigHere { state, on_load: EventHandler::new(move |load| crate::screen::signal_load(&screen, load, pressed)) });
+        use_context_provider(|| signal_live_view::RigHere { state, on_load: EventHandler::new(move |load| crate::screen::signal_load(&screen, load, pressed)), });
     }
     // No engine in this window: the profile Signal Live keeps, unplugged.
     let live = shown.live().unwrap_or_else(unplugged);
@@ -1261,7 +1265,8 @@ mod starting {
         use launcher_model::navigation::{App, Where};
         let (sunday, monday) = (SetlistId("sunday".into()), SetlistId("monday".into()));
         let ignition = Where { app: App::Ignition, ..Where::default() }.within(App::Ignition);
-        let on = |at: &Where, id: &SetlistId| super::follows_shown(at, None, Some(id.clone())).expect("moved").within(App::Ignition);
+        let on = |at: &Where, id: &SetlistId| { super::follows_shown(at, None, Some(id.clone())).expect("moved").within(App::Ignition)
+        };
         let on_sunday = on(&ignition, &sunday);
         assert_eq!((on_sunday.top(), on_sunday.tab()), (Some(&Opened::Setlist(sunday.clone())), Some(Tab::Ignition)));
         assert_eq!(super::follows_shown(&on_sunday, Some(&sunday), Some(sunday.clone())), None, "the set open already");
@@ -1337,7 +1342,8 @@ fn phone_patch(screen: &Screen) -> launcher_model::address::PhonePatch {
         // fixture's other lamps at its address.
         if fixture.cell.is_some()
             && !addresses.is_empty()
-            && let Some(whole) = fixtures.iter_mut().find(|each| each.addresses == addresses && (each.kind == fixture.fixture_type || each.kind.starts_with(&format!("{} ", fixture.fixture_type))))
+            && let Some(whole) = fixtures.iter_mut().find(|each| { each.addresses == addresses && (each.kind == fixture.fixture_type || each.kind.starts_with(&format!("{} ", fixture.fixture_type)))
+            })
         {
             whole.lamps.push(fixture.chan);
             whole.name = shared_words(&whole.name, &fixture.name);
@@ -1370,13 +1376,13 @@ fn address_press(screen: &Screen, press: launcher_model::address::AddressPress) 
     use launcher_model::address::AddressPress;
     use patch::{DmxAddress, PatchAction};
     let (chan, addresses) = match press {
-        AddressPress::Set { chan, universe, start } => (chan, vec![DmxAddress { universe, start_channel: start }]),
+        AddressPress::Set { chan, universe, start } => (chan, vec![DmxAddress { universe, start_channel: start, }],),
         AddressPress::Unpatch { chan } => (chan, Vec::new()),
     };
     // A fixture patched lamp by lamp moves every lamp's record together.
     let lamps = phone_patch(screen).fixture(chan).map(|fixture| fixture.lamps.clone()).unwrap_or_default();
     for chan in std::iter::once(chan).chain(lamps) {
-        screen.run_action(actions::Action::Patch(PatchAction::SetAddresses { chan, addresses: addresses.clone(), force: true }));
+        screen.run_action(actions::Action::Patch(PatchAction::SetAddresses { chan, addresses: addresses.clone(), force: true, }));
     }
 }
 
@@ -1413,14 +1419,15 @@ pub(crate) fn desk_of(project: &project::ProjectState, live: &playback::Live) ->
         .iter()
         .map(|column| {
             let state = live.columns.get(&column.id);
-            let family = Family::of(&serde_json::to_value(column.family).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default());
+            let family = Family::of(&serde_json::to_value(column.family).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),);
             let entries = column
                 .entries
                 .iter()
                 .map(|entry| {
                     let (off, swatch) = match &entry.content {
                         playback::Content::Off => (true, Vec::new()),
-                        playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Colour => (false, swatch_of(&palette.name)),
+                        playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Colour => { (false, swatch_of(&palette.name))
+                        }
                         _ if family == Family::Hit => (false, swatch_of(&entry.name)),
                         _ => (false, Vec::new()),
                     };
@@ -1433,20 +1440,20 @@ pub(crate) fn desk_of(project: &project::ProjectState, live: &playback::Live) ->
                         held: state.is_some_and(|s| s.held.contains(&entry.id)),
                         off,
                         effect: match &entry.content {
-                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Fx => match palettes.get(palette::PaletteKind::Fx, &palette.name).map(|found| &found.body) {
+                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Fx => { match palettes.get(palette::PaletteKind::Fx, &palette.name).map(|found| &found.body) {
                                 Some(palette::Body::Fx(fx)) => Some(fx.effect.clone()),
                                 _ => None,
-                            },
+                            }
+                            }
                             _ => None,
                         },
                         tags: entry.tags.clone(),
                         level: match &entry.content {
-                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Intensity => {
+                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Intensity =>
                                 match palettes.get(palette::PaletteKind::Intensity, &palette.name).map(|found| found.swatch(palettes)) {
                                     Some(palette::Swatch::Level(level)) => Some(level),
                                     _ => None,
-                                }
-                            }
+                                },
                             _ => None,
                         },
                     }
@@ -1473,7 +1480,8 @@ pub(crate) fn desk_of(project: &project::ProjectState, live: &playback::Live) ->
             };
             // The group by the column's own name ("Tower 1 colour"), which
             // reads better than its target ("Towers + 24 fixtures").
-            let group = column.target.as_ref().map(|target| column.name.rsplit_once(' ').map_or_else(|| target_name(target), |(group, _)| group.to_owned()));
+            let group = column.target.as_ref().map(|target| { column.name.rsplit_once(' ').map_or_else(|| target_name(target), |(group, _)| group.to_owned())
+            });
             (group, made)
         })
         .collect();
@@ -1504,10 +1512,10 @@ pub(crate) fn desk_press(screen: &Screen, press: launcher_model::desk::DeskPress
     use launcher_model::desk::{DeskParam, DeskPress};
     use playback::{ColumnId, DeskConvert, EntryId, Param, PlaybackAction};
     let action = match press {
-        DeskPress::Select { column, entry } => PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(entry) },
-        DeskPress::Flash { column, entry, down } => PlaybackAction::FlashEntry { column: ColumnId(column), entry: EntryId(entry), down },
+        DeskPress::Select { column, entry } => PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(entry), },
+        DeskPress::Flash { column, entry, down } => PlaybackAction::FlashEntry { column: ColumnId(column), entry: EntryId(entry), down, },
         DeskPress::Release { column } => PlaybackAction::ReleaseColumn { column: ColumnId(column) },
-        DeskPress::Lock { column, on } => PlaybackAction::LockColumn { column: ColumnId(column), on },
+        DeskPress::Lock { column, on } => PlaybackAction::LockColumn { column: ColumnId(column), on, },
         DeskPress::Param { column, param, value } => {
             let param = match param {
                 DeskParam::Level => Param::Level,
@@ -1516,7 +1524,7 @@ pub(crate) fn desk_press(screen: &Screen, press: launcher_model::desk::DeskPress
                 DeskParam::Phase => Param::Phase,
                 DeskParam::Fade => Param::Fade,
             };
-            PlaybackAction::SetColumnParam { column: ColumnId(column), param, value }
+            PlaybackAction::SetColumnParam { column: ColumnId(column), param, value, }
         }
         DeskPress::ReleaseAll => PlaybackAction::ReleaseAll,
         DeskPress::MakeDesk => return screen.run_action(actions::Action::DeskConvert(DeskConvert::DeskFromRig)),
@@ -1556,6 +1564,7 @@ fn step_section(screen: &Screen, by: isize) {
         playing: screen.transport.peek().playing,
         looping: false,
         at: f64::from(*screen.playhead.peek()),
+        started: screen.played_from.get(),
         sections: project.marks.regions(),
         end: project.end(),
     };
