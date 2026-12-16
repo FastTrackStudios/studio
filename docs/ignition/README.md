@@ -50,7 +50,7 @@ Don't make a one-off in the song or in your user folder and leave it there.
   busker can reach it live.
 - **How:** see "Promoting an item" below. A look or preset is a JSON file, an
   effect a Luau file; then regenerate the reference (`UPDATE_REFERENCE=1 cargo
-  test -p ignition-library --test reference`), bump the library version, and
+  test -p ignition-library tests::reference`), bump the library version, and
   open a PR.
 - **When a one-off is right:** a moment that only makes sense in one song
   (Out Of The Black's 55 stabs) is an **intent cue** in that song, built from
@@ -222,7 +222,7 @@ Promoting a user item to the factory is moving it into this repository:
    light-show-authoring --example bake-profile --
    features/lighting/shared/lighting-data/data/profiles/ignition.ig-profile`.
 4. Bump `library.json`'s version, run `UPDATE_REFERENCE=1 cargo test -p
-   ignition-library --test reference`, then `cargo test -p ignition-library -p
+   ignition-library tests::reference`, then `cargo test -p ignition-library -p
    light-effect-library`.
 5. Open a PR. Once it ships, everyone has it on their next install or update,
    and the person's own copy shows as an override of the factory item they can

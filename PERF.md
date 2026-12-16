@@ -326,7 +326,7 @@ on every par with a quarter-second fade, so every DMX frame changes every
 par. 40 DMX frames a second; blocks of 256 frames at 48 kHz.
 
 ```text
-$ cargo test -p show-engine --test cost -- --nocapture
+$ cargo test -p show-engine --lib tests::cost -- --nocapture
 | fixtures | universes | cook, per DMX frame | play, per 256-frame block | play, a block with a frame that changes | events in it |
 |---|---|---|---|---|---|
 | 8 | 1 | 27 µs | 84 ns | 0.4 µs | 24 |
@@ -346,7 +346,7 @@ Bye Bye Bye's shipped cue list at the Norco venue (69 fixtures on two
 universes, the shipped profile's effects and looks), a cue a bar at 173 bpm:
 
 ```text
-$ cargo test -p show-engine --test no_alloc a_block -- --nocapture
+$ cargo test -p show-engine --lib tests::no_alloc -- --nocapture
 Bye Bye Bye at Norco: cooked 30 s (1201 frames) in 1038 ms (865 µs a frame); played 5000 blocks of 256: 71 ns a block, 12927 events
 ```
 
@@ -367,7 +367,7 @@ delay line, made with the graph (one port per lighting track's player, one
 for the outlet). Same machine and conditions as the entry above.
 
 ```text
-$ cargo test -p show-engine --test cost --test no_alloc -- --nocapture
+$ cargo test -p show-engine --lib -- --nocapture tests::cost tests::no_alloc
 | fixtures | universes | cook, per DMX frame | play, per 256-frame block | play, a block with a frame that changes | events in it |
 |---|---|---|---|---|---|
 | 8 | 1 | 31 µs | 82 ns | 0.4 µs | 24 |
@@ -389,7 +389,7 @@ each version swapped in by the processor and the one it replaces given back
 to be freed on the control side. Same machine and conditions as above.
 
 ```text
-$ cargo test -p show-engine --test edit -- --nocapture
+$ cargo test -p show-engine --lib tests::edit -- --nocapture
 Bye Bye Bye at Norco, 4 min: first cook 7.0 s; an edit at 2:00 on the wire in 107 ms (published after 103 ms), recooked whole in 7.1 s; 50347915 blocks ran meanwhile, the longest 46 µs
 ```
 
@@ -412,7 +412,7 @@ allocating nothing; the processor places each frame's changes on the
 sample it starts on.
 
 ```bash
-devenv shell -- cargo test -q --release -p show-engine --test cost -- --nocapture --test-threads 1
+devenv shell -- cargo test -q --release -p show-engine --lib tests::cost -- --nocapture --test-threads 1
 ```
 
 Measured on airlock (M-series Mac mini), release, with other builds
@@ -454,7 +454,7 @@ processor before each block reads (`ShowEngine::offline`,
 ### What the control side rebuilds per change (Norco)
 
 ```bash
-devenv shell -- cargo test -q --release -p show-engine --test cost what_each_change -- --nocapture
+devenv shell -- cargo test -q --release -p show-engine --lib tests::cost::what_each_change -- --nocapture
 ```
 
 | change | what's rebuilt | control side |
@@ -870,7 +870,7 @@ frames and made again only when what they came from changes.
 
 | Effect | Before | After | Command |
 |---|---|---|---|
-| Luau `frame` function | 88.3 | 17.4 (the table the script returns) | `cargo test -p effect-library-folder --test frame_allocations -- --nocapture` |
+| Luau `frame` function | 88.3 | 17.4 (the table the script returns) | `cargo test -p effect-library-folder --lib tests::frame_allocations -- --nocapture` |
 | phaser | 68.0 | 0 | same |
 
 ## Listening and a song's analysis (2026-12-07, `rw/agent-analysis`)

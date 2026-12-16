@@ -403,3 +403,6 @@ mod hint_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

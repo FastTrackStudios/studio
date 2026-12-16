@@ -41,3 +41,6 @@ pub enum Error {
     #[error("{0}: {1}")]
     Io(String, #[source] std::io::Error),
 }
+
+#[cfg(test)]
+mod tests;

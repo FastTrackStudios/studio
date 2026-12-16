@@ -291,3 +291,5 @@ fn the_recital_maps_onto_the_factory_library() {
     assert_eq!(songs, 18, "every recital song is mapped");
     assert!(covered / all >= 0.95, "the factory library covers {:.1}% of the recital", 100.0 * covered / all);
 }
+
+mod reference;

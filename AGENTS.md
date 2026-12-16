@@ -189,7 +189,7 @@ presets in `features/lighting/ignition/ignition-library/library`), never Rust.
 - **When programming reaches for something the library lacks, add it to the
   library** (named by function, tagged, with its intent), bump
   `library.json`'s version and regenerate the reference
-  (`UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`).
+  (`UPDATE_REFERENCE=1 cargo test -p ignition-library tests::reference`).
   Don't leave a one-off in a song or a user folder.
 - The running show from the command line: `docs/agents/lighting-live.md`.
 
