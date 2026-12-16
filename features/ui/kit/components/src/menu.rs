@@ -3,6 +3,12 @@
 //! groups. A row lights under the pointer and as the arrow keys move to
 //! it; Enter picks it, Escape or a press outside shuts the menu.
 //!
+//! A row may open a submenu ([`MenuRow::Submenu`]): its rows fly out
+//! beside it while the pointer is on it, or as the right arrow (or Enter)
+//! opens it; the left arrow goes back. Every row is numbered in one count,
+//! a submenu's rows straight after it ([`flatten`]), so a pick from inside
+//! one is an index like any other.
+//!
 //! The list is drawn where its caller says (`left`, `top`), over a layer
 //! that takes the press outside it, so a menu asked for by a right press or
 //! from inside a clipped group drops where it was asked for and is never
@@ -41,6 +47,9 @@ pub enum MenuRow {
     /// Something to read, not pick: its label dim, its value beside it (an
     /// engine's device, its latency).
     Info { label: String, value: String },
+    /// A row that opens more rows beside it (REAPER's input menu: MIDI ▸
+    /// a device ▸ a channel). Numbered before its rows, which follow it.
+    Submenu { label: String, rows: Vec<MenuRow> },
 }
 
 impl MenuRow {
@@ -54,16 +63,78 @@ impl MenuRow {
         }
     }
 
+    /// A submenu of `rows`.
+    #[must_use]
+    pub fn submenu(label: impl Into<String>, rows: Vec<MenuRow>) -> MenuRow {
+        MenuRow::Submenu { label: label.into(), rows }
+    }
+
     fn pickable(&self) -> bool {
         matches!(self, MenuRow::Item { enabled: true, .. })
     }
+
+    /// What the keys stop on: a choice, or a submenu with rows to open.
+    fn reachable(&self) -> bool {
+        match self {
+            MenuRow::Submenu { rows, .. } => !rows.is_empty(),
+            row => row.pickable(),
+        }
+    }
+
+    /// How many rows it numbers: itself and every row inside it.
+    fn count(&self) -> usize {
+        match self {
+            MenuRow::Submenu { rows, .. } => 1 + rows.iter().map(MenuRow::count).sum::<usize>(),
+            _ => 1,
+        }
+    }
 }
 
-/// The row the keys move to from `from` (`down` or up) among `rows`' pickable
-/// ones, round from the last to the first; none when none can be picked.
+/// Every row of `rows`, a submenu's straight after it, each with the index
+/// of the submenu it's in (none at the top): the one count a pick's index
+/// is in.
+#[must_use]
+pub fn flatten(rows: &[MenuRow]) -> Vec<(&MenuRow, Option<usize>)> {
+    fn walk<'a>(rows: &'a [MenuRow], parent: Option<usize>, out: &mut Vec<(&'a MenuRow, Option<usize>)>) {
+        for row in rows {
+            let at = out.len();
+            out.push((row, parent));
+            if let MenuRow::Submenu { rows, .. } = row {
+                walk(rows, Some(at), out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(rows, None, &mut out);
+    out
+}
+
+/// The submenus open to show row `n`: each it's inside, outermost first.
+#[must_use]
+pub fn path_to(rows: &[MenuRow], n: usize) -> Vec<usize> {
+    let flat = flatten(rows);
+    let mut path = Vec::new();
+    let mut at = flat.get(n).and_then(|(_, parent)| *parent);
+    while let Some(parent) = at {
+        path.insert(0, parent);
+        at = flat.get(parent).and_then(|(_, up)| *up);
+    }
+    path
+}
+
+/// The first row of submenu `n` the keys can stop on.
+fn first_inside(rows: &[MenuRow], n: usize) -> Option<usize> {
+    flatten(rows).iter().enumerate().find(|(_, (row, parent))| *parent == Some(n) && row.reachable()).map(|(at, _)| at)
+}
+
+/// The row the keys move to from `from` (`down` or up) among the rows of
+/// its own list (the top's from none) that can be picked or opened, round
+/// from the last to the first; none when there are none.
 #[must_use]
 pub fn next_row(rows: &[MenuRow], from: Option<usize>, down: bool) -> Option<usize> {
-    let pickable: Vec<usize> = rows.iter().enumerate().filter(|(_, row)| row.pickable()).map(|(n, _)| n).collect();
+    let flat = flatten(rows);
+    let level = from.and_then(|from| flat.get(from)).and_then(|(_, parent)| *parent);
+    let pickable: Vec<usize> = flat.iter().enumerate().filter(|(_, (row, parent))| *parent == level && row.reachable()).map(|(n, _)| n).collect();
     let at = from.and_then(|from| pickable.iter().position(|n| *n == from));
     let next = match (at, down) {
         (None, true) => 0,
@@ -74,9 +145,24 @@ pub fn next_row(rows: &[MenuRow], from: Option<usize>, down: bool) -> Option<usi
     pickable.get(next).copied()
 }
 
+/// Whether anything inside a submenu is ticked: its row is marked, so the
+/// way to the choice made shows before it's opened.
+fn rows_checked(rows: &[MenuRow]) -> bool {
+    rows.iter().any(|row| match row {
+        MenuRow::Item { checked, .. } => *checked,
+        MenuRow::Submenu { rows, .. } => rows_checked(rows),
+        MenuRow::Heading(_) | MenuRow::Separator | MenuRow::Info { .. } => false,
+    })
+}
+
+/// A list's box: the menu's and each submenu's.
+const LIST_STYLE: &str = "box-sizing:border-box; padding:5px; outline:none; border-radius:9px; background:#1d1e22; border:1px solid #34363c; \
+                          box-shadow:0 10px 28px rgba(0,0,0,0.45); font-family:-apple-system, 'SF Pro Text', system-ui, sans-serif; font-size:13px;";
+
 /// The menu: `rows` in a list `width` wide at `left`, `top` (px, in the
-/// layer it's drawn in). `on_pick` is told a picked row's index, then
-/// `on_close`; a press outside or Escape tells `on_close` alone.
+/// layer it's drawn in). `on_pick` is told a picked row's index (in
+/// [`flatten`]'s count), then `on_close`; a press outside or Escape tells
+/// `on_close` alone.
 #[component]
 pub fn Menu(
     rows: Vec<MenuRow>,
@@ -91,6 +177,7 @@ pub fn Menu(
     // (the window's points), then handed its rows.
     let mut drawn = use_signal(|| native.is_none());
     let mut lit = use_signal(|| None::<usize>);
+    let mut open = use_signal(Vec::<usize>::new);
     if !drawn() {
         let native = native.clone();
         let asked = rows.clone();
@@ -128,7 +215,7 @@ pub fn Menu(
     let pick = {
         let rows = rows.clone();
         move |n: usize| {
-            if rows.get(n).is_some_and(MenuRow::pickable) {
+            if flatten(&rows).get(n).is_some_and(|(row, _)| row.pickable()) {
                 on_pick.call(n);
                 on_close.call(());
             }
@@ -139,14 +226,32 @@ pub fn Menu(
         let pick = pick.clone();
         move |event: KeyboardEvent| {
             let now = *lit.peek();
+            let is_submenu = |n: usize| matches!(flatten(&rows).get(n), Some((MenuRow::Submenu { .. }, _)));
+            let mut enter = |n: usize| {
+                let mut path = path_to(&rows, n);
+                path.push(n);
+                open.set(path);
+                lit.set(first_inside(&rows, n));
+            };
             match event.key().to_string().as_str() {
                 "ArrowDown" => lit.set(next_row(&rows, now, true)),
                 "ArrowUp" => lit.set(next_row(&rows, now, false)),
-                "Enter" => {
-                    if let Some(n) = now {
-                        pick(n);
+                "ArrowRight" => {
+                    if let Some(n) = now.filter(|n| is_submenu(*n)) {
+                        enter(n);
                     }
                 }
+                "ArrowLeft" => {
+                    if let Some(parent) = now.and_then(|n| path_to(&rows, n).last().copied()) {
+                        open.set(path_to(&rows, parent));
+                        lit.set(Some(parent));
+                    }
+                }
+                "Enter" => match now {
+                    Some(n) if is_submenu(n) => enter(n),
+                    Some(n) => pick(n),
+                    None => {}
+                },
                 "Escape" => on_close.call(()),
                 _ => return,
             }
@@ -154,6 +259,7 @@ pub fn Menu(
             event.stop_propagation();
         }
     };
+    let pick = EventHandler::new(pick);
     rsx! {
         document::Style {
             r#"
@@ -174,45 +280,110 @@ pub fn Menu(
             },
             onkeydown: keys,
             onmousedown: move |event| event.stop_propagation(),
-            style: "position:absolute; left:{left}px; top:{top}px; z-index:59; width:{width}px; box-sizing:border-box; padding:5px; outline:none; \
-                    border-radius:9px; background:#1d1e22; border:1px solid #34363c; box-shadow:0 10px 28px rgba(0,0,0,0.45); \
-                    font-family:-apple-system, 'SF Pro Text', system-ui, sans-serif; font-size:13px;",
-            for (n, row) in rows.into_iter().enumerate() {
-                {
-                    match row {
-                        MenuRow::Heading(label) => rsx! {
-                            div { key: "{n}", style: "padding:7px 10px 3px 26px; font-size:11px; font-weight:600; color:#6b7079;", "{label}" }
-                        },
-                        MenuRow::Separator => rsx! {
-                            div { key: "{n}", style: "height:1px; margin:5px 6px; background:#34363c;" }
-                        },
-                        MenuRow::Info { label, value } => rsx! {
-                            div { key: "{n}", "data-menu-info": "{label}", style: "height:22px; display:flex; align-items:center; gap:8px; padding:0 10px 0 26px; color:#e5e7eb;",
-                                span { style: "flex:none; width:64px; color:#8b9099;", "{label}" }
-                                span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums;", "{value}" }
-                            }
-                        },
-                        MenuRow::Item { label, checked, enabled } => {
-                            let pick = pick.clone();
-                            rsx! {
-                                div {
-                                    key: "{n}",
-                                    class: "fts-menu-item",
-                                    "data-menu-item": "{label}",
-                                    "data-lit": "{lit() == Some(n)}",
-                                    "data-enabled": "{enabled}",
-                                    style: "height:24px; display:flex; align-items:center; gap:4px; padding:0 10px 0 6px; border-radius:5px; cursor:default;",
-                                    onmouseenter: move |_| {
-                                        if enabled {
-                                            lit.set(Some(n));
-                                        }
-                                    },
-                                    onclick: move |event| {
-                                        event.stop_propagation();
-                                        pick(n);
-                                    },
-                                    span { class: "fts-menu-check", style: "flex:none; width:16px; text-align:center; font-size:11px; color:#e5e7eb;", if checked { "✓" } }
-                                    span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{label}" }
+            style: "position:absolute; left:{left}px; top:{top}px; z-index:59; width:{width}px; {LIST_STYLE}",
+            MenuList { rows, first: 0, chain: Vec::new(), width, lit, open, pick }
+        }
+    }
+}
+
+/// One list's rows, the first numbered `first`; `chain` the submenus open
+/// down to it. A submenu row draws its own rows beside it while it's open.
+#[component]
+fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, lit: Signal<Option<usize>>, open: Signal<Vec<usize>>, pick: EventHandler<usize>) -> Element {
+    let mut lit = lit;
+    let mut open = open;
+    let mut at = first;
+    let numbered: Vec<(usize, MenuRow)> = rows
+        .into_iter()
+        .map(|row| {
+            let n = at;
+            at += row.count();
+            (n, row)
+        })
+        .collect();
+    rsx! {
+        for (n, row) in numbered {
+            {
+                let chain = chain.clone();
+                // The pointer on a row: what's open is the way to it (and
+                // it, a submenu).
+                let mut hovered = {
+                    let chain = chain.clone();
+                    move |submenu: bool| {
+                        let mut path = chain.clone();
+                        if submenu {
+                            path.push(n);
+                        }
+                        if *open.peek() != path {
+                            open.set(path);
+                        }
+                    }
+                };
+                match row {
+                    MenuRow::Heading(label) => rsx! {
+                        div { key: "{n}", style: "padding:7px 10px 3px 26px; font-size:11px; font-weight:600; color:#6b7079;", "{label}" }
+                    },
+                    MenuRow::Separator => rsx! {
+                        div { key: "{n}", style: "height:1px; margin:5px 6px; background:#34363c;" }
+                    },
+                    MenuRow::Info { label, value } => rsx! {
+                        div { key: "{n}", "data-menu-info": "{label}", style: "height:22px; display:flex; align-items:center; gap:8px; padding:0 10px 0 26px; color:#e5e7eb;",
+                            span { style: "flex:none; width:64px; color:#8b9099;", "{label}" }
+                            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums;", "{value}" }
+                        }
+                    },
+                    MenuRow::Item { label, checked, enabled } => rsx! {
+                        div {
+                            key: "{n}",
+                            class: "fts-menu-item",
+                            "data-menu-item": "{label}",
+                            "data-lit": "{lit() == Some(n)}",
+                            "data-enabled": "{enabled}",
+                            style: "height:24px; display:flex; align-items:center; gap:4px; padding:0 10px 0 6px; border-radius:5px; cursor:default;",
+                            onmouseenter: move |_| {
+                                hovered(false);
+                                if enabled {
+                                    lit.set(Some(n));
+                                }
+                            },
+                            onclick: move |event| {
+                                event.stop_propagation();
+                                pick.call(n);
+                            },
+                            span { class: "fts-menu-check", style: "flex:none; width:16px; text-align:center; font-size:11px; color:#e5e7eb;", if checked { "✓" } }
+                            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{label}" }
+                        }
+                    },
+                    MenuRow::Submenu { label, rows } => {
+                        let shown = open().contains(&n);
+                        let mut inner = chain.clone();
+                        inner.push(n);
+                        let checked = rows_checked(&rows);
+                        let flyout_left = width - 14.0;
+                        rsx! {
+                            div {
+                                key: "{n}",
+                                class: "fts-menu-item",
+                                "data-menu-submenu": "{label}",
+                                "data-lit": "{lit() == Some(n) || shown}",
+                                "data-open": "{shown}",
+                                style: "position:relative; height:24px; display:flex; align-items:center; gap:4px; padding:0 10px 0 6px; border-radius:5px; cursor:default;",
+                                onmouseenter: move |_| {
+                                    hovered(true);
+                                    lit.set(Some(n));
+                                },
+                                onclick: move |event| event.stop_propagation(),
+                                span { class: "fts-menu-check", style: "flex:none; width:16px; text-align:center; font-size:11px; color:#e5e7eb;", if checked { "•" } }
+                                span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{label}" }
+                                span { style: "flex:none; font-size:10px;", "▸" }
+                                if shown {
+                                    div {
+                                        "data-menu-flyout": "{label}",
+                                        // The pointer on its rows isn't on the row it hangs from.
+                                        onmouseenter: move |event| event.stop_propagation(),
+                                        style: "position:absolute; left:{flyout_left}px; top:-6px; z-index:60; width:{width}px; {LIST_STYLE}",
+                                        MenuList { rows, first: n + 1, chain: inner, width, lit, open, pick }
+                                    }
                                 }
                             }
                         }
@@ -245,5 +416,50 @@ mod tests {
         assert_eq!(next_row(&rows, Some(4), true), Some(1), "round to the first");
         assert_eq!(next_row(&rows, None, false), Some(4), "up from none: the last");
         assert_eq!(next_row(&[MenuRow::Heading("x".into())], None, true), None, "nothing to pick");
+    }
+
+    fn nested() -> Vec<MenuRow> {
+        vec![
+            MenuRow::item("No input", false),
+            MenuRow::submenu(
+                "MIDI",
+                vec![
+                    MenuRow::submenu("Keys", vec![MenuRow::item("All channels", false), MenuRow::item("Channel 1", true)]),
+                    MenuRow::item("Pads", false),
+                ],
+            ),
+            MenuRow::item("Off", false),
+        ]
+    }
+
+    #[test]
+    fn a_submenu_s_rows_are_numbered_straight_after_it() {
+        let rows = nested();
+        let labels: Vec<String> = flatten(&rows)
+            .iter()
+            .map(|(row, parent)| match row {
+                MenuRow::Item { label, .. } | MenuRow::Submenu { label, .. } => format!("{label}<{parent:?}"),
+                MenuRow::Heading(_) | MenuRow::Separator | MenuRow::Info { .. } => String::new(),
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            ["No input<None", "MIDI<None", "Keys<Some(1)", "All channels<Some(2)", "Channel 1<Some(2)", "Pads<Some(1)", "Off<None"]
+        );
+        assert_eq!(path_to(&rows, 4), [1, 2], "Channel 1 is inside MIDI, then Keys");
+        assert_eq!(path_to(&rows, 6), Vec::<usize>::new());
+        assert!(rows_checked(&rows[1..2]), "the way to the tick is marked");
+        assert!(!rows_checked(&rows[2..]));
+    }
+
+    #[test]
+    fn the_keys_move_within_one_list_and_into_a_submenu() {
+        let rows = nested();
+        assert_eq!(next_row(&rows, None, true), Some(0));
+        assert_eq!(next_row(&rows, Some(0), true), Some(1), "a submenu is stopped on");
+        assert_eq!(next_row(&rows, Some(1), true), Some(6), "past its rows: they're another list");
+        assert_eq!(first_inside(&rows, 1), Some(2));
+        assert_eq!(next_row(&rows, Some(2), true), Some(5), "within MIDI's own rows");
+        assert_eq!(next_row(&rows, Some(3), false), Some(4), "round within Keys'");
     }
 }
