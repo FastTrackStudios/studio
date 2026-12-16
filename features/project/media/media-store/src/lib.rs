@@ -65,7 +65,18 @@ pub struct FileStore {
     /// for every item each time it follows an edit, and opening a file on
     /// a network or FUSE drive took seconds.
     whole: Mutex<std::collections::HashSet<PathBuf>>,
+    /// Each file asked about, whether it's here ([`media::MediaStore::availability`]):
+    /// looked at once, then kept fresh by a thread of its own every
+    /// [`LOOK_AGAIN`], so asking never touches the disk again (a window
+    /// asks for every item as it draws, and a look on a network or FUSE
+    /// drive took seconds).
+    seen: Arc<Mutex<HashMap<PathBuf, bool>>>,
+    /// Whether the thread keeping `seen` fresh has started.
+    watching: std::sync::Once,
 }
+
+/// How often the files asked about are looked at again.
+const LOOK_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl FileStore {
     /// A store that holds media at `rate`, finding relative ids from the
@@ -79,6 +90,8 @@ impl FileStore {
             streaming: None,
             reader: Mutex::new(None),
             whole: Mutex::new(std::collections::HashSet::new()),
+            seen: Arc::new(Mutex::new(HashMap::new())),
+            watching: std::sync::Once::new(),
         }
     }
 
@@ -173,6 +186,24 @@ impl FileStore {
         Some(window)
     }
 
+    /// Whether a file is at `path`: as last looked ([`FileStore::seen`]),
+    /// looked at now only the first time it's asked about.
+    fn here(&self, path: &Path) -> bool {
+        if let Some(here) = self.seen.lock().unwrap_or_else(PoisonError::into_inner).get(path) {
+            return *here;
+        }
+        let here = path.is_file();
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner).insert(path.to_path_buf(), here);
+        self.watching.call_once(|| {
+            let seen = Arc::downgrade(&self.seen);
+            let started = std::thread::Builder::new().name("media-seen".into()).spawn(move || look_again(&seen));
+            if let Err(why) = started {
+                tracing::warn!(%why, "no thread to look at media again: what's here is as first seen");
+            }
+        });
+        here
+    }
+
     /// The windows its reader fills, and the memory they hold, bytes.
     pub fn streamed(&self) -> (usize, usize) {
         self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or((0, 0), stream::Reader::held)
@@ -226,11 +257,11 @@ impl media::MediaStore for FileStore {
     }
 
     fn availability(&self, id: MediaId) -> Availability {
-        if self.path(&id).is_file() {
+        if self.here(&self.path(&id)) {
             return Availability::Here;
         }
         match media_streaming::proxy_path(&id.0) {
-            Some(proxy) if self.path(&MediaId(proxy.clone())).is_file() => Availability::Proxy { path: proxy },
+            Some(proxy) if self.here(&self.path(&MediaId(proxy.clone()))) => Availability::Proxy { path: proxy },
             _ => Availability::Offline,
         }
     }
@@ -265,6 +296,21 @@ fn read(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
 }
 
 /// Whether the file starts as a WAV file does: `RIFF`, a length, `WAVE`.
+/// Every [`LOOK_AGAIN`], each file in `seen` looked at again, off the
+/// lock; until the store is gone.
+fn look_again(seen: &std::sync::Weak<Mutex<HashMap<PathBuf, bool>>>) {
+    loop {
+        std::thread::sleep(LOOK_AGAIN);
+        let Some(seen) = seen.upgrade() else { return };
+        let paths: Vec<PathBuf> = seen.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect();
+        let looked: Vec<(PathBuf, bool)> = paths.into_iter().map(|path| {
+            let here = path.is_file();
+            (path, here)
+        }).collect();
+        seen.lock().unwrap_or_else(PoisonError::into_inner).extend(looked);
+    }
+}
+
 fn is_riff_wave(path: &Path) -> bool {
     use std::io::Read;
     let mut head = [0; 12];
