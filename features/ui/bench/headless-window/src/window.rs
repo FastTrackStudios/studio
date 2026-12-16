@@ -28,6 +28,43 @@ const FONT: &[u8] = include_bytes!("../../../../music/engraving/engraver/fonts/F
 /// A point in the window, in pixels.
 pub type At = (f32, f32);
 
+/// The window's only loader: a `data:` URL's bytes (base64 or plain), at
+/// once; any other URL is never answered, as with no network.
+struct DataUrls;
+
+impl blitz_traits::net::NetProvider for DataUrls {
+    fn fetch(&self, _doc_id: usize, request: blitz_traits::net::Request, handler: Box<dyn blitz_traits::net::NetHandler>) {
+        if request.url.scheme() != "data" {
+            return;
+        }
+        let Some(bytes) = data_url_bytes(request.url.as_str()) else { return };
+        handler.bytes(request.url.to_string(), blitz_traits::net::Bytes::from(bytes));
+    }
+}
+
+/// What a `data:` URL holds: its base64 decoded, or its text as it is.
+fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
+    let (head, body) = url.strip_prefix("data:")?.split_once(',')?;
+    if !head.ends_with(";base64") {
+        return Some(body.as_bytes().to_vec());
+    }
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' | b'-' => Some(62),
+        b'/' | b'_' => Some(63),
+        _ => None,
+    };
+    let digits: Vec<u8> = body.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=').map(value).collect::<Option<_>>()?;
+    let mut out = Vec::with_capacity(digits.len() * 3 / 4);
+    for chunk in digits.chunks(4) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, d)| n | (u32::from(*d) << (18 - 6 * i)));
+        out.extend_from_slice(&n.to_be_bytes()[1..chunk.len()]);
+    }
+    Some(out)
+}
+
 /// RGBA pixels, `width × height`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Picture {
@@ -83,6 +120,9 @@ impl Headless {
                 // Inner HTML parsed as the window parses it: the pages a
                 // view hosts are SVG markup.
                 html_parser_provider: Some(std::sync::Arc::new(blitz_html::HtmlProvider)),
+                // `data:` URLs read as the window's loader reads them (an
+                // icon bundled in the app); nothing else is fetched.
+                net_provider: Some(std::sync::Arc::new(DataUrls)),
                 ..Default::default()
             },
         );
@@ -617,6 +657,15 @@ mod tests {
     use dioxus::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn a_data_url_reads_as_its_bytes() {
+        assert_eq!(data_url_bytes("data:image/png;base64,iVBORw==").as_deref(), Some(&b"\x89PNG"[..]));
+        assert_eq!(data_url_bytes("data:text/plain;base64,aGk=").as_deref(), Some(&b"hi"[..]));
+        assert_eq!(data_url_bytes("data:text/plain,hello").as_deref(), Some(&b"hello"[..]));
+        assert_eq!(data_url_bytes("data:;base64,a*b"), None, "not base64");
+        assert_eq!(data_url_bytes("https://example.com/x.png"), None);
+    }
 
     /// A scroller with a header stuck to its top, and a row pulled up 20
     /// pixels under it (what scrolling does to the first row).
