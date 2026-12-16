@@ -102,6 +102,26 @@ from the root. That filled the log at about 100 MB in 20 minutes. `perf` is
 now created in the root scope. If the log grows like that again, look for
 `__copy_value_hoisted` in it: it names the signal and both scopes.
 
+## Session
+
+`just session-dev` (`just serve session`). Like Signal, Session is a Blitz
+window, so it is served with `--renderer native`.
+
+- **Which dx on Linux:** inside the dev shell, `dx` is the bundling one
+  (`dioxus 0.8.0-alpha.3 (cb27832)`), whose devtools don't match the app's.
+  Name the pinned one: `DX=$(readlink -f ~/.nix-profile/bin/dx) just
+  session-dev` on battleship.
+- **Started from a background job** (an agent's, a systemd unit), the window
+  needs the desktop's `WAYLAND_DISPLAY` and `DISPLAY` set, or blitz-shell
+  panics with "neither WAYLAND_DISPLAY nor WAYLAND_SOCKET nor DISPLAY is set".
+- **Measured on battleship, 2026-12-16:** cold fat build 4 min 23 s; a Rust
+  edit in `title_bar.rs` hot-patched in 1.0 s; a relaunch after an edit to
+  `screen.rs` 25 s.
+- **The window froze every few seconds** when the dock's screensets and form
+  class were owned by `App`'s scope: the title bar reads them from outside
+  it, so dioxus printed a long warning on every render (14 MB in 90 s). They
+  are now owned by the root, as `perf` is (#1402).
+
 ## Signal
 
 Signal's window opens through `dioxus_native::launch_cfg_with_props`, not

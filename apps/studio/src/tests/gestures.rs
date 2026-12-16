@@ -121,7 +121,8 @@ fn the_record_button_records_the_armed_track_and_both_people_get_the_take() {
     let carter = room.join(2, "Carter");
     cody.borrow_mut().set_recorder(engine.clone());
     room.pump();
-    // The Session screenset: the transport bar over the arrangement and mixer.
+    // The Session screenset: the arrangement (its mixer closed; the strip's
+    // gesture runs on the project all the same).
     let mut window = Window::open_on(cody.clone(), Some(room.hub.clone()), "Session");
     // The input, then the strip's arm button (the mixer's gesture).
     window.does(|screen| screen.run_action(actions::Action::from(mixer::MixerAction::SetInput { id: TrackId(1), input: Some(mixer::Input::Audio { channel: 0 }) })));

@@ -5,12 +5,9 @@
 //! into the key sequences its leaves are at.
 //!
 //! A binding runs what its file says: a named action (`transport.play`),
-//! or for a REAPER action id (`40044`) the Studio command it asks for
-//! (`command.play_stop`, [`crate::commands`]; an id with no command yet
-//! stays as written, and is listed as not yet). Mouse
-//! wheel bindings have no place in the contract and are not read.
-
-use std::collections::BTreeMap;
+//! or a Studio command (`command.play_stop`), with its arguments as
+//! `name=value` after the name ([`said`], [`call_of`]). Mouse wheel
+//! bindings have no place in the contract and are not read.
 
 use action_call::Call;
 use key_bindings::{Binding, Context, Keys, Label, Profile};
@@ -30,16 +27,53 @@ pub fn context(ctx: &KeybindContext) -> Context {
     }
 }
 
-/// What a binding runs: the Studio command the file's id asks for
-/// ([`crate::commands`]), else the action as the file names it, with no
-/// arguments (a named action, or an id not done yet).
-fn run(action: &str, context: &Context) -> Call {
-    match crate::commands::command(action, context) {
-        Some(command) => command.call(),
-        None => Call {
-            name: action.to_owned(),
-            args: BTreeMap::new(),
-        },
+/// A call as a keymap file writes it: its name, then each argument as
+/// `name=value` (`command.step_track by=-1 extend=true`). Only plain
+/// values are said (true and false, numbers, words without spaces).
+#[must_use]
+pub
+fn said(call: &Call) -> String {
+    use action_call::Value;
+    let mut out = call.name.clone();
+    for (name, value) in &call.args {
+        let value = match value {
+            Value::Bool(on) => on.to_string(),
+            Value::Int(n) => n.to_string(),
+            Value::Uint(n) => n.to_string(),
+            Value::Float(x) => x.to_string(),
+            Value::Text(text) => text.clone(),
+            _ => continue,
+        };
+        out.push_str(&format!(" {name}={value}"));
+    }
+    out
+}
+
+/// The call a keymap file's action says ([`said`]): its name, and its
+/// `name=value` arguments read as true or false, a whole number, a number,
+/// else a word.
+#[must_use]
+pub fn call_of(action: &str) -> Call {
+    use action_call::Value;
+    let mut words = action.split_whitespace();
+    let name = words.next().unwrap_or_default().to_owned();
+    let args = words
+        .filter_map(|word| word.split_once('='))
+        .map(|(name, value)| {
+            let value = match value {
+                "true" => Value::Bool(true),
+                "false" => Value::Bool(false),
+                _ => match (value.parse::<u64>(), value.parse::<i64>(), value.parse::<f64>()) {(Ok(n), _, _) => Value::Uint(n),
+                    (_, Ok(n), _) => Value::Int(n),
+                    (_, _, Ok(x)) => Value::Float(x),
+                    _ => Value::Text(value.to_owned()),
+                },
+            };
+            (
+            name.to_owned(), value)
+        })
+        .collect();
+    Call { name, args
     }
 }
 
@@ -62,7 +96,7 @@ pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -
         let context = def.context.as_ref().map_or(Context::Global, context);
         put(Binding {
             keys,
-            run: run(&def.action, &context),
+            run: call_of(&def.action),
             context,
             description: def.desc.clone(),
         });
@@ -71,7 +105,7 @@ pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -
         put(Binding {
             keys,
             context: Context::Global,
-            run: run(&action, &Context::Global),
+            run: call_of(&action),
             description: Some(label),
         });
     }

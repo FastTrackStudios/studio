@@ -215,6 +215,7 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
         screenset: "Edit".to_owned(),
         presents: false,
         themes: None,
+        keymaps: None,
         control: None,
         home: None,
     };

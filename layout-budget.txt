@@ -2,14 +2,14 @@
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    8 ableton
    7 ableton-remote
-  22 account
+  23 account
    0 account-auth
    3 account-conformance
    0 account-fake
    7 account-local
   52 action-call
   11 action-surface
-  17 actions
+  18 actions
    5 agent-socket
    1 alignment
    0 alignment-dsp
@@ -25,7 +25,7 @@
   10 au-host
   88 audio
   20 audio-controls
-  26 audio-device
+  27 audio-device
    3 audio-device-conformance
    5 audio-files
   62 audio-item
@@ -39,14 +39,15 @@
    2 automation-conformance
    0 automation-lane
    7 automation-writer
-  20 automation-writing
+  21 automation-writing
    1 automation-writing-conformance
    1 benchmark-scenarios
   13 block-faces
+   4 browser
   52 carrier
    5 carrier-conformance
   11 carrier-fake
-  20 changes
+  21 changes
    2 changes-conformance
    0 changes-fake
   41 chart
@@ -68,7 +69,7 @@
  177 comping
    8 comping-dsp
   23 components
-  19 control-surface
+  20 control-surface
    0 cradle-mix
    4 crash-report
  176 curve
@@ -97,7 +98,7 @@
   34 dmx
    7 dmx-artnet
   39 dmx-encode
-  23 dmx-out
+  24 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
    7 dmx-outlet
@@ -121,7 +122,7 @@
    7 editing-engine
    0 editing-fake
  101 effect-chains
-  20 effect-library
+  21 effect-library
    1 effect-library-conformance
    7 effect-library-folder
   13 effect-library-show
@@ -141,6 +142,7 @@
    8 event-report
   28 face
   31 face-form
+  12 factory-settings
    0 fasttrackstudio
   28 finale-import
  126 fixture
@@ -162,7 +164,7 @@
   31 guide
    8 guide-instrument
   14 headless-window
-  21 history
+  22 history
    2 history-conformance
    0 history-fake
    8 hits-dsp
@@ -174,7 +176,7 @@
    3 interchange
  175 item
    7 job-board
-  24 jobs
+  25 jobs
    2 jobs-conformance
    2 jobs-fake
   47 key-bindings
@@ -213,7 +215,7 @@
   20 lighting-lane
    7 lighting-lens
    7 lighting-pictures
-  18 lights
+  19 lights
   29 limiter
   10 limiter-engine
    7 live-tap
@@ -232,7 +234,7 @@
   72 media
    3 media-conformance
    7 media-store
-  22 media-streaming
+  23 media-streaming
    2 media-streaming-conformance
    0 media-streaming-fake
    7 metronome
@@ -240,9 +242,9 @@
    9 mic-modeling-dsp
    8 mic-modeling-engine
   19 mic-modeling-view
-  43 midi
+  44 midi
   56 midi-conventions
-  21 midi-device
+  22 midi-device
    2 midi-device-conformance
    0 midi-device-fake
   19 midi-editor-canvas
@@ -292,7 +294,7 @@
    7 patch-change-local
    8 peak-store
   49 people
-  19 performance-meter
+  20 performance-meter
   61 pitch
    1 pitch-detection-dsp
   47 pitch-dsp
@@ -322,8 +324,8 @@
   88 project
    3 project-conformance
    7 project-document
-  18 project-export
-  21 project-file
+  19 project-export
+  22 project-file
    2 project-file-conformance
    0 project-file-fake
   10 project-graph
@@ -344,7 +346,7 @@
   42 reverb-dsp
   10 reverb-engine
   19 reverb-view
-  21 room
+  22 room
    2 room-conformance
    0 room-fake
    7 room-files
@@ -365,7 +367,7 @@
   26 score-items
    5 screen-surface
    4 screen-surface-view
-  31 session
+  32 session
    0 session-app
    2 session-conformance
    0 session-fake
@@ -374,9 +376,8 @@
    9 session-link
    5 session-people
   30 session-text
-   0 session-web
    8 set-performance
-  22 set-playback
+  23 set-playback
    2 set-playback-conformance
    0 set-playback-fake
   48 setlist
@@ -408,7 +409,7 @@
    0 signal-fake
    0 signal-grid
    5 signal-lens
-  18 signal-live
+  19 signal-live
   12 signal-live-view
   23 signal-model
    2 signal-pages
@@ -464,7 +465,7 @@
    6 studio-web-assembly
    0 studio-web-engine
    7 surface-host
-  37 sync
+  38 sync
    3 sync-conformance
    3 sync-fake
   25 synth
@@ -505,20 +506,20 @@
    2 transport-conformance
    7 transport-engine
    0 transport-fake
-  23 transport-link
+  24 transport-link
   11 transport-sync
   13 tuner-dsp
   37 unison
   10 unison-engine
    0 valverig-nam
   54 video
-  26 video-decoder
+  27 video-decoder
    3 video-decoder-conformance
    3 video-decoder-fake
-  37 video-device
+  38 video-device
    0 video-device-conformance
    7 video-edit-list
-  35 video-item
+  36 video-item
    8 video-item-document
    8 video-item-player
    9 video-making
@@ -538,5 +539,5 @@
    9 web-carrier
    7 web-drive-access
    4 which-key
-  18 workspace
+  19 workspace
    0 xtask

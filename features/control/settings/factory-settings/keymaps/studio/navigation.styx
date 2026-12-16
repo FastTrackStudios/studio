@@ -1,0 +1,17 @@
+bindings (
+    {keys "<left>", action "command.move_cursor_bars by=-1", desc "Move edit cursor to current/previous measure (no seek)"}
+    {keys "<right>", action "command.move_cursor_bars by=1", desc "Move edit cursor to next measure (no seek)"}
+    {keys "<A-right>", action "perform.next_song", desc "The next song of the setlist shown"}
+    {keys "<A-left>", action "perform.previous_song", desc "The song before, in the setlist shown"}
+    {keys "h", action "command.move_cursor_bars by=-1", desc "Move edit cursor to current/previous measure (no seek)"}
+    {keys "l", action "command.move_cursor_bars by=1", desc "Move edit cursor to next measure (no seek)"}
+    {keys "j", action "command.step_track by=1 extend=false", desc "Select next track"}
+    {keys "k", action "command.step_track by=-1 extend=false", desc "Select previous track"}
+    {keys "<C-h>", action "command.move_cursor_beats by=-1", desc "Move cursor left to grid division"}
+    {keys "<C-l>", action "command.move_cursor_beats by=1", desc "Move cursor right to grid division"}
+    {keys "0", action "command.go_to_start", desc "Go to start of project"}
+    {keys "<S-j>", action "command.step_track by=1 extend=true", desc "Extend selection to next track"}
+    {keys "<S-k>", action "command.step_track by=-1 extend=true", desc "Extend selection to previous track"}
+    {keys "m", action "command.insert_marker", desc "Insert marker at cursor"}
+    {keys "<C-m>", action "command.step_marker by=-1", desc "Go to previous marker"}
+)

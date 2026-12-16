@@ -29,6 +29,30 @@ impl Engine {
         }
     }
 
+    /// The computer's MIDI inputs by name, as last listed, and how many
+    /// messages have come in on the ports since the start; none before the
+    /// ports open: what the window's MIDI icon says.
+    pub fn midi_inputs(&self) -> Option<(Vec<String>, u64)> {
+        let midi = self.midi.lock().unwrap_or_else(PoisonError::into_inner);
+        midi.ports.as_ref().map(|ports| {
+            let inputs = ports
+                .listed()
+                .ports
+                .into_iter()
+                .filter(|port| port.direction == midi_device::Direction::Input)
+                .map(|port| port.name)
+                .collect();
+            (inputs, ports.arrived())
+        })
+    }
+
+    /// The MIDI ports and every port's settings, plugged in or not: what
+    /// the Settings window's MIDI page lists (asked before the ports open,
+    /// the settings waiting for them).
+    pub fn midi_state(&self) -> midi_device::MidiState {
+        self.midi.lock().unwrap_or_else(PoisonError::into_inner).state()
+    }
+
     /// MIDI coming in from `ports` from now on: the audio thread reads
     /// them, and each track whose input names one of them hears it.
     pub fn open_midi(&self, ports: Arc<midi_ports::MidiPorts>) {

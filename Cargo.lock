@@ -115,7 +115,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -356,7 +356,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -736,7 +735,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -826,7 +825,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=64bb8eaf0e6325d5901e135e52aab8a9515efcaf#64bb8eaf0e6325d5901e135e52aab8a9515efcaf"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=0328f2975a0f3d5cf7ffe10883bed7035b003796#0328f2975a0f3d5cf7ffe10883bed7035b003796"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -841,7 +840,7 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=64bb8eaf0e6325d5901e135e52aab8a9515efcaf#64bb8eaf0e6325d5901e135e52aab8a9515efcaf"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=0328f2975a0f3d5cf7ffe10883bed7035b003796#0328f2975a0f3d5cf7ffe10883bed7035b003796"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -853,6 +852,7 @@ dependencies = [
  "blitz-paint",
  "blitz-shell",
  "blitz-traits",
+ "block2 0.6.2",
  "dioxus",
  "dioxus-asset-resolver 0.8.0-alpha.3 (registry+https://github.com/rust-lang/crates.io-index)",
  "dioxus-devtools",
@@ -860,6 +860,7 @@ dependencies = [
  "futures-channel",
  "futures-timer",
  "futures-util",
+ "muda",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "opentelemetry 0.30.0",
@@ -3552,7 +3553,7 @@ dependencies = [
  "bitflags 2.13.2",
  "cexpr",
  "clang-sys",
- "itertools 0.10.5",
+ "itertools 0.12.1",
  "proc-macro2",
  "quote",
  "regex",
@@ -3683,7 +3684,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -3694,7 +3695,7 @@ dependencies = [
  "color",
  "cssparser 0.38.0",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -3734,7 +3735,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -3745,7 +3746,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -3757,7 +3758,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -3779,7 +3780,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -3806,7 +3807,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -3947,6 +3948,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50986a054f56ca3e15382f3c09abee2bf494c00311b238daae118a06bc1c15f1"
 dependencies = [
  "alloc-no-stdlib 3.0.0",
+]
+
+[[package]]
+name = "browser"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
 ]
 
 [[package]]
@@ -4802,7 +4811,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.1.14",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -5895,7 +5904,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 
 [[package]]
 name = "delay"
@@ -8360,6 +8369,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "factory-settings"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "key-bindings",
+ "key-profiles",
+]
+
+[[package]]
 name = "fallible-iterator"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9927,7 +9945,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.58.0",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -10569,7 +10587,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.58.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -14569,7 +14587,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 1.3.1",
+ "proc-macro-crate 3.5.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -15525,7 +15543,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.45.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -17214,7 +17232,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a56d757972c98b346a9b766e3f02746cde6dd1cd1d1d563472929fdd74bec4d"
 dependencies = [
  "anyhow",
- "itertools 0.10.5",
+ "itertools 0.14.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -19338,9 +19356,11 @@ version = "26.12.3"
 dependencies = [
  "deterministic",
  "dioxus",
+ "launcher-model",
  "libc",
  "serde_json",
  "studio",
+ "studio-web",
  "tempfile",
 ]
 
@@ -19473,15 +19493,6 @@ dependencies = [
  "timebase",
  "track",
  "vocal-leveling",
-]
-
-[[package]]
-name = "session-web"
-version = "26.12.3"
-dependencies = [
- "dioxus",
- "launcher-model",
- "studio-web",
 ]
 
 [[package]]
@@ -19890,8 +19901,8 @@ dependencies = [
  "dioxus",
  "facet",
  "facet-styx",
+ "factory-settings",
  "headless-window",
- "key-profiles",
  "lighting-item",
  "lighting-item-view",
  "media",
@@ -20810,8 +20821,8 @@ version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
  "dioxus",
+ "factory-settings",
  "key-bindings",
- "key-profiles",
  "media",
  "reference-lane",
  "song-base",
@@ -21399,12 +21410,14 @@ dependencies = [
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",
+ "browser",
  "carrier",
  "carrier-fake",
  "chart",
  "chart-apply",
  "chart-editing",
  "comping",
+ "components",
  "crash-report",
  "desk-view",
  "deterministic",
@@ -21421,6 +21434,7 @@ dependencies = [
  "effect-library",
  "face",
  "face-form",
+ "factory-settings",
  "fixture",
  "fixture-test",
  "flate2",
@@ -21439,7 +21453,6 @@ dependencies = [
  "item",
  "jiff 0.2.46",
  "key-bindings",
- "key-profiles",
  "key-sequence",
  "keyboard-focus",
  "kurbo 0.13.1",
@@ -21461,6 +21474,7 @@ dependencies = [
  "marker",
  "media",
  "midi-conventions",
+ "midi-device",
  "midi-editor-canvas",
  "midi-editor-view",
  "midi-item",
@@ -21478,6 +21492,7 @@ dependencies = [
  "patch",
  "peniko 0.6.1",
  "playback",
+ "plugin-host",
  "png 0.17.16",
  "pollster",
  "progress-view",
@@ -21486,6 +21501,7 @@ dependencies = [
  "project-file",
  "recording",
  "render",
+ "render-ahead",
  "rmcp",
  "rpp",
  "screen-surface",
@@ -21531,6 +21547,7 @@ dependencies = [
  "theme",
  "thiserror 2.0.21",
  "time 26.12.3",
+ "timebase",
  "timeline",
  "timeline-editing",
  "timeline-view",
@@ -22217,7 +22234,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=98ecfea2ec72f8d92c3965f035363bce1a435295#98ecfea2ec72f8d92c3965f035363bce1a435295"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
@@ -22440,7 +22457,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa 0.42.1",
+ "skrifa 0.44.0",
  "yazi",
  "zeno",
 ]
@@ -22991,7 +23008,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -23326,6 +23343,7 @@ dependencies = [
  "chart-editing",
  "chart-reader",
  "comping",
+ "components",
  "curve",
  "dioxus",
  "dioxus-ssr",

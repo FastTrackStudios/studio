@@ -323,9 +323,22 @@ pub fn act_as(product: Product) {
     let _ = PRODUCT.set(product); // Once: a second asks nothing new.
 }
 
+/// The process's environment variable naming which app it is: what a
+/// hot-patch reads ([`product`]), patched code having its own, empty copy
+/// of [`PRODUCT`].
+const PRODUCT_VAR: &str = "FTS_STUDIO_PRODUCT";
+
 /// Which app this process is ([`main_as`]); Studio unless told.
 pub fn product() -> Product {
-    PRODUCT.get().copied().unwrap_or(Product::Studio)
+    PRODUCT.get().copied().or_else(product_from_env).unwrap_or(Product::Studio)
+}
+
+/// The app [`PRODUCT_VAR`] names, if it names one.
+fn product_from_env() -> Option<Product> {
+    let named = std::env::var(PRODUCT_VAR).ok()?;
+    [Product::Studio, Product::Ignition, Product::Session, Product::Signal]
+        .into_iter()
+        .find(|product| product.name() == named)
 }
 
 /// The program: what `studio` (and on a phone, `studio-ios`) runs.
@@ -338,6 +351,9 @@ pub fn main() -> ExitCode {
 #[must_use]
 pub fn main_as(product: Product) -> ExitCode {
     let _ = PRODUCT.set(product); // Set once, here, before any reader: a second call keeps the first.
+    // SAFETY: first thing in `main`, before any thread starts, so nothing
+    // reads the environment while it's written.
+    unsafe { std::env::set_var(PRODUCT_VAR, product.name()) };
     STARTED.get_or_init(Instant::now);
     let given: Vec<String> = std::env::args().skip(1).collect();
     // A command (`do`, `mcp`, `look`, …) takes no launch defaults.
@@ -762,6 +778,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 // The main window's host counts what it presents (`native.rs`).
                 presents: false,
                 themes: Some(config.themes.clone()),
+                keymaps: Some(config.keymaps.clone()),
                 // Several people: the set with the thin track panel, more timeline.
                 screenset: stage.as_ref().map(|desk| desk[n].screenset.to_owned()).or_else(|| options.screenset.clone()).unwrap_or_else(|| {
                     (if product() == Product::Ignition {

@@ -443,7 +443,7 @@ pub fn engrave_chart(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geo
 }
 
 /// [`engrave_chart`] as the chart's form, for a zoom too far out to read
-/// its bars (#1139): its sections' labels at their first bars, a tick at
+/// its bars (#1139): a line at each section's first bar, a tick at
 /// each barline, its chords' symbols where they change and fit
 /// (`ChartLayoutEngine::layout_chart_form`): what a whole song across a
 /// window reads as.
@@ -459,7 +459,10 @@ fn chart_along(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geometry,
     use engraver::layout::chart::BarAlong;
     let chart = keyflow_lang::text::chart::parse_chart(text).map_err(|why| why.to_string())?;
     let pipeline = ChartPipeline::shared().map_err(|why| why.to_string())?;
-    let (_, config) = ChartPipeline::resolve_preset(Preset::Page, PresetOptions::for_export());
+    let (_, mut config) = ChartPipeline::resolve_preset(Preset::Page, PresetOptions::for_export());
+    // Along the arrangement the ruler names the sections (its regions):
+    // the lane shows the chart itself, its chords (the owner, 2026-12-15).
+    config.hide_section_labels = true;
     // The chart's own units to the slot's pixels.
     let scale = geometry.spatium / config.spatium.max(1e-9);
     let mut x = 0.0;

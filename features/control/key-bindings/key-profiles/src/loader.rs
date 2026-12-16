@@ -30,19 +30,62 @@ pub fn load_profile_dir(dir: &Path) -> Option<Profile> {
 /// compiled in ([`crate::embedded`]). `None` if `profile.styx` can't be
 /// read; a section that can't be read is skipped.
 pub fn load_profile_from(read: impl Fn(&str) -> Option<String>) -> Option<Profile> {
+    let (config, definitions) = definitions_from(read)?;
+    Some(Profile {
+        profile: definitions.profile(&config.name),
+    })
+}
+
+/// A keymap's bindings and which-key trees as its files define them, in
+/// file order, before they're read into a [`key_bindings::Profile`]: what
+/// another file's are put over ([`Definitions::then`]).
+#[derive(Debug, Clone, Default)]
+pub struct Definitions {
+    pub bindings: Vec<KeybindDef>,
+    pub trees: Vec<WhichKeyTreeDef>,
+}
+
+impl Definitions {
+    /// One section file's.
+    ///
+    /// # Errors
+    ///
+    /// Why the file doesn't read as a section.
+    pub fn of_section(styx: &str) -> Result<Definitions, String> {
+        let section: SectionConfig = facet_styx::from_str(styx).map_err(|e| e.to_string())?;
+        Ok(Definitions {
+            bindings: section.bindings().to_vec(),
+            trees: section.which_key().to_vec(),
+        })
+    }
+
+    /// These, then `later`'s: the same keys in the same context bound
+    /// later win.
+    #[must_use]
+    pub fn then(mut self, later: Definitions) -> Definitions {
+        self.bindings.extend(later.bindings);
+        self.trees.extend(later.trees);
+        self
+    }
+
+    /// Read into the contract's profile, named `name`.
+    #[must_use]
+    pub fn profile(&self, name: &str) -> key_bindings::Profile {
+        crate::bridge::profile(name, &self.bindings, &self.trees)
+    }
+}
+
+/// A profile's header and its sections' definitions, from any source of
+/// its files ([`load_profile_from`]).
+pub fn definitions_from(read: impl Fn(&str) -> Option<String>) -> Option<(ProfileConfig, Definitions)> {
     let config = facet_styx::from_str::<ProfileConfig>(&read("profile.styx")?).ok()?;
-    let mut bindings: Vec<KeybindDef> = Vec::new();
-    let mut trees: Vec<WhichKeyTreeDef> = Vec::new();
+    let mut out = Definitions::default();
     for filename in &config.sections {
-        let section = read(filename).and_then(|text| facet_styx::from_str::<SectionConfig>(&text).ok());
-        if let Some(section) = section {
-            bindings.extend(section.bindings().iter().cloned());
-            trees.extend(section.which_key().iter().cloned());
+        if let Some(section) = read(filename).and_then(|text| Definitions::of_section(&text).ok()) {
+            out = out.then(section);
         }
     }
-    Some(Profile {
-        profile: crate::bridge::profile(&config.name, &bindings, &trees),
-    })
+    Some((config, out))
 }
 
 /// Every profile under `root` (one subdirectory each, with its own

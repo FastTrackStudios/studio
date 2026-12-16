@@ -329,6 +329,11 @@ fn tcp_control(view: &Mounted, name: &str, control: &str) -> (f32, f32) {
 #[test]
 fn an_envelope_point_dragged_up_raises_its_value_and_shift_click_adds_one() {
     let mut view = Mounted::new(View::Arrangement, view_fixtures::automation());
+    // Automation shown (hidden by default), as the toolbar's button does.
+    view.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::ShowAllAutomation {
+        on: true,
+    }))
+    .expect("shown");
     let envelope = automation::EnvelopeId(1);
     let value = |view: &Mounted, index: usize| view.project().automation.get(envelope).map(|e| e.points[index].value).expect("the bass's volume");
     let before = value(&view, 2);
@@ -429,7 +434,8 @@ fn every_zoom_and_scroll_is_an_action() {
     view.run(Edit::Timeline(ScrollTracks { top: 100.0 })).expect("scrolled down");
     let visible = view.geometry().visible;
     assert_eq!((visible.x, visible.y), (200.0, 100.0), "4 s across at 50 px a second, 100 px down");
-    assert!(view.run(Edit::Timeline(SetRows { rows: 9.0 })).is_err(), "out of range: refused");
+    assert!(view.run(Edit::Timeline(SetRows { rows: 20.0 })).is_err(),
+        "out of range (past 16): refused");
 }
 
 #[test]

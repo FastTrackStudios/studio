@@ -40,7 +40,7 @@ media = { workspace = true, features = ["fake"] }
 facet.workspace = true
 facet-styx.workspace = true
 # The mouse map: what every pointer gesture should do (the profile's data).
-key-profiles.workspace = true
+factory-settings.workspace = true
 
 [dev-dependencies]
 # Structural snapshots on disk, as every view test keeps them.

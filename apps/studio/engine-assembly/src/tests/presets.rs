@@ -38,6 +38,7 @@ fn engine(dir: &std::path::Path) -> Engine {
         rooms: dir.join("Rooms"),
         lighting_effects: dir.join("lighting/effects"),
         themes: dir.join("Themes"),
+        keymaps: dir.join("Keymaps"),
         factory_presets: Some(dir.join("Factory")),
         device_settings: None,
         person: None,

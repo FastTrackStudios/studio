@@ -1,5 +1,5 @@
-//! The general-purpose components the screens use: button, card, segmented
-//! control, select, switch and tabs.
+//! The general-purpose components the screens use: button, card, menu,
+//! segmented control, select, switch and tabs.
 //!
 //! Copied as they were from architect-ui (FastTrackStudios/architect 7e36656,
 //! `features/ui/architect-ui/src/components/`), which the rewrite does not
@@ -8,6 +8,7 @@
 
 mod button;
 mod card;
+mod menu;
 mod segmented_control;
 mod select;
 mod switch;
@@ -15,6 +16,7 @@ mod tabs;
 
 pub use button::*;
 pub use card::*;
+pub use menu::*;
 pub use segmented_control::*;
 pub use select::*;
 pub use switch::*;

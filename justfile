@@ -132,8 +132,9 @@ serve app *args="":
     #!/usr/bin/env bash
     set -euo pipefail
     case "{{app}}" in
-      session) package=session-app bin=session ;;
-      # A Blitz window: dx's `desktop` would build it as a webview app.
+      # Blitz windows: dx's `desktop` would build them as webview apps (on
+      # Linux the webview crates then fail for want of dbus-1).
+      session) package=session-app bin=session renderer="--renderer native" ;;
       signal) package=signal-app bin=signal renderer="--renderer native" ;;
       ignition) package=ignition bin=ignition ;;
       studio) package=studio bin=studio ;;
@@ -260,6 +261,13 @@ phone-gallery *args="":
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio gallery {{args}}
+
+# Session's desktop pages (apps/studio/gallery/session.txt: the ruler open, the title bar's menus, the status panels,
+# Settings, playing) shot headless by Session itself at 1440x900, 2 pixels a point, on a copy of the demo song, into
+# target/gallery/session/ (`--out <folder>`, `--only <word>`, `--windowed` to check against a real window).
+gallery-desktop *args="":
+    cargo build --profile release-fast -p session-app
+    "${CARGO_TARGET_DIR:-target}"/release-fast/session gallery apps/studio/gallery/session.txt --desktop --open apps/studio/gallery/DemoSong {{args}}
 
 # The golden bench's script on your screen: the golden session (a fresh copy in
 # target/golden-open/unbreakable) in a real window, playing, its view moved one
@@ -651,9 +659,9 @@ stage-into out base:
 # target/dx/<package>/release/web/public. Session: the web audio engine
 # beside it (engine/), for Synced · Follow · Full.
 web-app-session:
-    rm -rf target/dx/session-web/release/web/public
-    cd apps/session-web && dx bundle --platform web -p session-web --release
-    just engine-into target/dx/session-web/release/web/public/engine
+    rm -rf target/dx/session-app/release/web/public
+    cd apps/session && dx bundle --platform web -p session-app --release
+    just engine-into target/dx/session-app/release/web/public/engine
 
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.
@@ -682,6 +690,10 @@ web-app-signal:
 # "Signal"): `just serve signal`. Its web build live: `just signal-serve`.
 signal-dev *args="":
     just serve signal {{args}}
+
+# Session's desktop window under `dx serve`, hot-patched (`just serve session`).
+session-dev *args="":
+    just serve session {{args}}
 
 # Signal's web build served live with hot reload, on every interface at
 # :8081: its rig and faces into apps/signal/public/signal (dx serves the

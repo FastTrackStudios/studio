@@ -11,9 +11,6 @@ use timeline_lanes::Song;
 
 use crate::{Ask, ZOOM_STEP, loop_press};
 
-/// The profile the keys come from: Studio's default (its `keys::DEFAULT_PROFILE`).
-pub const PROFILE: &str = "fasttrackstudio";
-
 /// The shipped profile, looked up in the arrangement's context.
 #[derive(Clone)]
 pub struct Keymap {
@@ -32,12 +29,12 @@ pub enum Pressed {
 }
 
 impl Keymap {
-    /// The shipped profile ([`PROFILE`]).
+    /// The factory's keymap (`factory-settings`).
     #[must_use]
     pub fn shipped() -> Keymap {
-        let profiles: Vec<key_bindings::Profile> = key_profiles::embedded::profile(PROFILE).map(|loaded| loaded.profile).into_iter().collect();
-        let active = profiles.first().map(|profile| profile.name.clone());
-        Keymap { bindings: KeyBindings::from_profiles(profiles, active) }
+        let (profile, _) = factory_settings::keymaps::keymap(None);
+        let active = Some( profile.name.clone());
+        Keymap { bindings: KeyBindings::from_profiles(vec![profile], active) }
     }
 
     /// What `keys` (one chord, or a sequence of them) do in the arrangement.

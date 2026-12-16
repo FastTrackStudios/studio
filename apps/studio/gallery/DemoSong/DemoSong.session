@@ -1,0 +1,28 @@
+// A Studio session. Edit it and import it: what changed is applied as one undo step.
+// The dev demo: tempo and meter changes, regions and markers, to see how the ruler draws them.
+version 1
+tempo {bpm 120, signature 4/4}
+tempo-changes (
+    {at 0, bpm 120, signature 4/4}
+    {at 16, bpm 120, signature 5/4}
+    {at 21, bpm 120, signature 6/8}
+    {at 27, bpm 96, signature 4/4}
+)
+tracks (
+    {id 1, name Guitar, color #f59e0b}
+    {id 2, name Bass, color #ef4444}
+    {id 3, name Keys, color #8b5cf6}
+    {id 4, name Vocals, color #22c55e}
+)
+markers (
+    {id 1, at 12, name Hit, color #f97316}
+    {id 2, at 27, name Drop, color #e11d48}
+    {id 3, at 47, name End, color #64748b}
+)
+regions (
+    {id 4, start 0, end 8, name Intro, color #38bdf8}
+    {id 5, start 8, end 16, name Verse, color #34d399}
+    {id 6, start 16, end 21, name Pre-Chorus, color #bfdbfe}
+    {id 7, start 21, end 27, name Bridge, color #f472b6}
+    {id 8, start 27, end 47, name Chorus, color #fb7185}
+)

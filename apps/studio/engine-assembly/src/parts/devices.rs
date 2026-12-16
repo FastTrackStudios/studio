@@ -165,6 +165,12 @@ impl Engine {
         }).collect()
     }
 
+    /// The devices the engine can play on, by name (the sound card's
+    /// output devices): what the window's audio settings offer.
+    pub fn output_devices(&self) -> Vec<String> {
+        sound_card::device_names().0
+    }
+
     /// What the output is called, and what it's doing.
     pub fn device_name(&self) -> String {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().name()

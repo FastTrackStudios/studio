@@ -669,7 +669,7 @@ impl Painter {
         // bars thinned to 16 px apart, beats where they're 12 apart.
         let ground = (plan.height() - camera.top).min(lanes_h);
         if ground > 0.0 {
-            for (at, bar) in grid(&lanes.bars, lanes.beats_per_bar, (left_s, right_s), camera.zoom) {
+            for (at, bar) in grid(&lanes.bars, & lanes.bar_beats, (left_s, right_s), camera.zoom) {
                 let page = if bar { "grid.bar" } else { "grid.beat" };
                 let values = theme::pages::Values::new().flag("tick.bar", bar);
                 let recorded = self.recorded(lanes, u64::from(bar), page, (1.0, ground), &values, None, &mut painted);
@@ -991,12 +991,64 @@ impl Painter {
             scene.push_clip_layer(peniko::Fill::NonZero, device, &strip);
             let ground = self.recorded(lanes, 0, "ruler", (camera.width, lanes.ruler), &theme::pages::Values::new(), None, &mut painted);
             scene.append_shared(&ground, device);
-            for tick in crate::ruler::ticks(&lanes.bars, lanes.beats_per_bar, (left_s - 1.0, right_s), camera.zoom) {
+            let marks = &lanes.ruler_marks;
+            // Past the project's end, hatched (Logic's), in tiles that
+            // scroll with the time.
+            if let Some(end) = marks.end {
+                let hatch = self.recorded(
+                    lanes,
+                    0,
+                    RULER_END_PAGE,
+                    (crate::ruler::HATCH_W, lanes.ruler),
+                    &theme::pages::Values::new(),
+                    None,
+                    &mut painted,
+                );
+            for left in crate::ruler::hatch_tiles(camera.x_of(end).round(), camera.width) {
+                    scene.append_shared(&hatch, device * Affine::translate((left, 0.0)));
+                    painted.placed += 1;
+                }
+            }
+            // The loop range behind the numbers: lit while it loops.
+            if let Some(cycle) = marks.cycle
+                && let Some((left, width)) =
+                    crate::ruler::on_screen(camera.x_of(cycle.start).round(), camera.x_of(cycle.end).round(), camera.width)
+            {
+                let values = theme::pages::Values::new().flag("cycle.on", cycle.on);
+                let band = self.recorded(
+                    lanes,
+                    u64::from(cycle.on),
+                    RULER_CYCLE_PAGE,
+                    (width, lanes.ruler),
+                    &values,
+                    None,
+                    &mut painted,
+                );
+                scene.append_shared(&band, device * Affine::translate((left, 0.0)));
+                painted.placed += 1;
+            }
+            let lit = marks.cycle.filter(|cycle| cycle.on);
+            // The bar-number row: each bar's line and number, nothing finer
+            // (the beats are notches at the ruler's foot, below). A number
+            // gives way to a meter's numerator (`ruler::clear_ticks`).
+            let signs = crate::ruler::sign_labels(&marks.signs, |at| camera.x_of(at).floor(), camera.width);
+            let taken: Vec<(f64, f64)> = signs
+                .iter()
+                .map(|sign| (sign.left.round(), sign.left.round() + sign.width))
+                .collect();
+            let bars: Vec<crate::ruler::Tick> = crate::ruler::ticks(&lanes.bars, & lanes.bar_beats, (left_s - 1.0, right_s), camera.zoom)
+                .into_iter()
+                .filter(|tick| tick.level == 0)
+                .collect();
+            for (x, tick) in crate::ruler::clear_ticks(bars, |at| camera.x_of(at).floor(), &taken) {
                 let label = tick.label.clone().unwrap_or_default();
-                let key = key_of(&(tick.level, &label));
-                let values = theme::pages::Values::new().num("tick.level", f64::from(tick.level)).text("tick.label", &label).flag("tick.labelled", tick.label.is_some());
+                // A number on the lit loop range: dark ink, to read on it.
+                let on_cycle = lit.is_some_and(|cycle| tick.at >= cycle.start - 1e-9 && tick.at < cycle.end - 1e-9);
+                let key = key_of(&(tick.level, &label, on_cycle));
+                let values = theme::pages::Values::new().num("tick.level", f64::from(tick.level)).text("tick.label", &label).flag("tick.labelled", tick.label.is_some())
+                    .flag("tick.on_cycle", on_cycle);
                 let recorded = self.recorded(lanes, key, "ruler.tick", (TICK_W, lanes.ruler), &values, None, &mut painted);
-                scene.append_shared(&recorded, device * Affine::translate((camera.x_of(tick.at).floor(), 0.0)));
+                scene.append_shared(&recorded, device * Affine::translate((x, 0.0)));
                 painted.placed += 1;
             }
             scene.pop_layer();
@@ -1010,7 +1062,16 @@ impl Painter {
                 let ground = self.recorded(lanes, band.key, "band", (camera.width, band.height), &band.values, None, &mut painted);
                 scene.append_shared(&ground, device * Affine::translate((0.0, band.top)));
             }
+            // A faint repeat that would meet another mark isn't drawn.
+            let drawn = if lanes.marks.iter().any(|mark| mark.yields) {
+                super::model::marks_drawn(&lanes.marks, camera.zoom)
+            } else {
+                Vec::new()
+            };
             for (n, mark) in lanes.marks.iter().enumerate() {
+                if drawn.get(n) == Some(&false) {
+                    continue;
+                }
                 let Some(band) = lanes.bands.get(mark.band) else { continue };
                 let x0 = camera.x_of(mark.start) + mark.nudge;
                 // A region as far as it's on screen (named where it shows);
@@ -1028,6 +1089,83 @@ impl Painter {
                 let size = (width.round(), (band.height - 4.0).max(1.0));
                 let recorded = self.recorded(lanes, mark.key, mark.page, size, &mark.values, None, &mut painted);
                 scene.append_shared(&recorded, device * Affine::translate((left.round(), band.top + 2.0)));
+                painted.placed += 1;
+            }
+            scene.pop_layer();
+        }
+
+        // Names hung just under the condensed ruler, over the tracks: a
+        // marker's or a key change's that falls on a section's start (the
+        // section keeps the lane; the ruler is no taller).
+        if with_lanes && lanes.marks.iter().any(|mark| mark.values.flag_of(HANGS)) {
+            scene.push_clip_layer(
+                peniko::Fill::NonZero,
+                device,
+                &Rect::new(0.0, lanes.top, camera.width, lanes.top + TAG_H),
+            );
+            for (n, mark) in lanes.marks.iter().enumerate().filter(|(_, mark)| mark.values.flag_of(HANGS)) {
+                let left = camera.x_of(mark.start).round();
+                // Its name's width, up to the next marker's (or chip's).
+                let wanted = mark.values.num_of("tag.width").unwrap_or(mark.width);
+                let width = wanted
+                    .min(super::model::marker_room(&lanes.marks, n, camera.zoom))
+                    .min(camera.width - left)
+                    .round();
+                if width < 1.0 || left + width < 0.0 {
+                    continue;
+                }
+                let recorded = self.recorded(lanes, mark.key, TAG_PAGE, (width, TAG_H), &mark.values, None, &mut painted);
+                scene.append_shared(&recorded, device * Affine::translate((left, lanes.top)));
+                painted.placed += 1;
+            }
+            scene.pop_layer();
+        }
+
+        // Over the ruler and its bands as one: each meter change stacked
+        // across the bar-number row and the first band (its numerator just
+        // before the barline, its denominator under it), and the notches
+        // along the foot, over the bands' fills (Logic's).
+        if with_lanes && lanes.ruler > 0.0 {
+            scene.push_clip_layer(
+                peniko::Fill::NonZero,
+                device,
+                &Rect::new(0.0, 0.0, camera.width, lanes.top.max(lanes.ruler)),
+            );
+            let lit = lanes.ruler_marks.cycle.filter(|cycle| cycle.on);
+            for sign in crate::ruler::sign_labels(&lanes.ruler_marks.signs, |at| camera.x_of(at).floor(), camera.width) {
+                let on_cycle = lit.is_some_and(|cycle| sign.at > cycle.start && sign.at <= cycle.end);
+                let (numerator, denominator) = sign.lines;
+                let values = theme::pages::Values::new()
+                    .text("meter.numerator", numerator)
+                    .text("meter.denominator", denominator)
+                    .flag("tick.on_cycle", on_cycle);
+                let recorded = self.recorded(
+                    lanes,
+                    key_of(&(numerator, denominator, on_cycle)),
+                    RULER_METER_PAGE,
+                    (sign.width, lanes.ruler * 2.0),
+                    &values,
+                    None,
+                    &mut painted,
+                );
+                scene.append_shared(&recorded, device * Affine::translate((sign.left.round(), 0.0)));
+                painted.placed += 1;
+            }
+            let foot = lanes.top.max(lanes.ruler);
+            for tick in crate::ruler::ticks(&lanes.bars, &lanes.bar_beats, (left_s - 1.0, right_s), camera.zoom) {
+                let values = theme::pages::Values::new().num("tick.level", f64::from(tick.level));
+                let recorded = self.recorded(
+                    lanes,
+                    u64::from(tick.level),
+                    RULER_NOTCH_PAGE,
+                    (1.0, NOTCH_H),
+                    &values,
+                    None,
+                    &mut painted,
+                );
+                scene.append_shared(
+                    &recorded,
+                    device * Affine::translate((camera.x_of(tick.at).floor(), foot - NOTCH_H)),);
                 painted.placed += 1;
             }
             scene.pop_layer();
@@ -1828,6 +1966,24 @@ fn paint_meter(scene: &mut anyrender::Scene, at: Affine, (rect, ink): (Rect, pen
 
 /// How wide a ruler tick's page is laid out: its line and its number.
 const TICK_W: f64 = 40.0;
+/// The page that hatches the ruler row past the project's end, one tile
+/// [`crate::ruler::HATCH_W`] wide.
+const RULER_END_PAGE: &str = "ruler.end";
+/// The page that draws the loop range across the ruler row.
+const RULER_CYCLE_PAGE: &str = "ruler.cycle";
+/// The page that draws a meter change, stacked across the bar-number row
+/// and the band under it (drawn twice the row's height).
+const RULER_METER_PAGE: &str = "ruler.meter";
+/// A name hung under the condensed ruler (`marker.hangs` on its mark), and
+/// how tall it is.
+const TAG_PAGE: &str = "band.tag";
+const TAG_H: f64 = 14.0;
+const HANGS: &str = "marker.hangs";
+/// The page that draws a notch at the ruler's foot: a bar's, a beat's, a
+/// subdivision's (`tick.level`).
+const RULER_NOTCH_PAGE: &str = "ruler.notch";
+/// How tall a notch's page is, px (the bar's notch, the tallest).
+const NOTCH_H: f64 = 8.0;
 
 /// A number for what a recording depends on.
 fn key_of(parts: &impl std::hash::Hash) -> u64 {
@@ -1840,7 +1996,7 @@ fn key_of(parts: &impl std::hash::Hash) -> u64 {
 /// The grid's lines between `from` and `to` seconds at `zoom`: each bar's
 /// (thinned so they're 16 px apart), each beat's where beats are 12 apart;
 /// true for a bar.
-fn grid(bars: &[f64], beats: u32, (from, to): (f64, f64), zoom: f64) -> Vec<(f64, bool)> {
+fn grid(bars: &[f64], beats: &[ u32], (from, to): (f64, f64), zoom: f64) -> Vec<(f64, bool)> {
     let mut out = Vec::new();
     let first = bars.partition_point(|at| *at < from).saturating_sub(1);
     let length = |i: usize| bars.get(i + 1).map_or_else(|| if i > 0 { bars[i] - bars[i - 1] } else { 2.0 }, |next| next - bars[i]);
@@ -1849,8 +2005,8 @@ fn grid(bars: &[f64], beats: u32, (from, to): (f64, f64), zoom: f64) -> Vec<(f64
         return out;
     }
     let lined = crate::ruler::bars_between_lines(bar_px);
-    let beats = beats.max(1);
-    let with_beats = bar_px / f64::from(beats) >= crate::ruler::GRID_BEAT_ROOM;
+    // Each bar in its own meter's beats (six in 6/8), the last carried on.
+    let beats_of = |i: usize| beats.get(i).or( beats.last()).copied().unwrap_or(4).max(1);
     for (i, start) in bars.iter().enumerate().skip(first) {
         if *start > to {
             break;
@@ -1858,7 +2014,8 @@ fn grid(bars: &[f64], beats: u32, (from, to): (f64, f64), zoom: f64) -> Vec<(f64
         if i % lined == 0 {
             out.push((*start, true));
         }
-        if with_beats {
+        let beats = beats_of(i);
+        if length(i) * zoom / f64::from(beats) >= crate::ruler::GRID_BEAT_ROOM {
             out.extend((1..beats).map(|beat| (start + length(i) * f64::from(beat) / f64::from(beats), false)));
         }
     }

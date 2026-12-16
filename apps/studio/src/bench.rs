@@ -308,6 +308,7 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
             screenset: screenset.clone(),
             presents: false,
             themes: None,
+            keymaps: None,
             control: None,
             home: None,
         };

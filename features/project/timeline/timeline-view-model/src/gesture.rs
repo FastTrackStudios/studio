@@ -222,16 +222,63 @@ pub fn knob_release(knob: Knob, strip: mixer::StripId, grab_value: f64, grab_y: 
 /// time instead of being a click (which seeks).
 pub const RULER_DRAG_PX: f32 = 3.0;
 
-/// A drag across the ruler from `from_x` to `to_x` pixels into the canvas:
-/// the time between selected (REAPER's `MM_CTX_RULER` default). None when
-/// it moved less than [`RULER_DRAG_PX`]: a click.
-pub fn ruler_drag(from_x: f32, to_x: f32, pixels_per_second: f32) -> Option<Edit> {
-    if (to_x - from_x).abs() < RULER_DRAG_PX || pixels_per_second <= 0.0 {
+/// The fewest pixels a snapped loop range's step may be: narrower beats,
+/// the ruler snaps to bars.
+pub const LOOP_SNAP_PX: f64 = 8.0;
+
+/// What a drag across the ruler snaps to, seconds: none with snapping off;
+/// a beat, or a bar where beats are narrower than [`LOOP_SNAP_PX`] at
+/// `pixels_per_second`.
+pub fn ruler_grid(ruler: crate::Ruler, snap: bool, pixels_per_second: f64) -> Option<f64> {
+    if !snap {
         return None;
     }
-    let (a, b) = (from_x.min(to_x).max(0.0), from_x.max(to_x).max(0.0));
-    let range = timeline::Range { start: f64::from(a / pixels_per_second), end: f64::from(b / pixels_per_second) };
-    Some(TimelineAction::SetTimeSelection { range: Some(range) }.into())
+    let beat = 60.0 / ruler.bpm.max(1.0);
+    Some(if beat * pixels_per_second >= LOOP_SNAP_PX {
+        beat
+    } else {
+        bar_seconds(ruler.bpm, ruler.beats_per_bar)
+    })
+}
+
+/// The stretch a drag across the ruler from `from_x` to `to_x` pixels into
+/// the canvas marks, seconds: its ends snapped to `grid` (seconds) when
+/// there's one, never shorter than a step of it (a drag within one beat
+/// marks that beat), never before the start. None when it moved less than
+/// [`RULER_DRAG_PX`] (a click) or would be shorter than the transport's
+/// 10 ms.
+pub fn ruler_range(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<f64>) -> Option<timeline::Range> {
+    if (to_x - from_x).abs() < f64::from( RULER_DRAG_PX) || pixels_per_second <= 0.0 {
+        return None;
+    }
+    let (a, b) = (
+        (from_x.min(to_x) / pixels_per_second).max(0.0),
+        ( from_x.max(to_x) / pixels_per_second).max(0.0),);
+    let (start, end) = match grid.filter(|step| *step > 0.0) {
+        Some(step) => {
+            let start = (a / step).floor() * step;
+            (start, ((b / step).ceil() * step).max(start + step))
+        }
+        None => (a, b),
+    };
+    (end - start >= 0.01).then_some( timeline::Range { start, end })
+}
+
+/// A drag across the ruler (Logic's bar ruler): the stretch it marks
+/// ([`ruler_range`]) becomes the loop range and the time selection with
+/// it. Never a seek: the playhead stays where it is. Nothing for a click.
+pub fn loop_drag(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<f64>) -> Vec<Edit> {
+    ruler_range(from_x, to_x, pixels_per_second, grid).map_or_else(Vec::new, |range| {
+        // Logic's cycle area: dragging a range there loops it.
+        vec![TimelineAction::SetTimeSelection { range: Some(range) }.into(),
+            TransportAction::SetLoopRange {
+                start: range.start,
+                end: range.end,
+            }
+            .into(),
+            TransportAction::SetLooping { on: true }.into(),
+        ]
+    })
 }
 
 /// The arrangement's surface scrolled to `left`, `top` pixels (the wheel,
@@ -493,5 +540,53 @@ mod track_drops {
         // Let go where it was: nothing.
         let still = track_drop(&project, &[BASS], &rows, 175.0, 0.0).expect("where it is");
         assert!(move_tracks(&project, &[BASS], still).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod ruler_loop {
+    use super::*;
+
+    #[test]
+    fn a_drag_snaps_out_to_the_beats_it_covers() {
+        // 100 px a second, a beat of half a second (120 bpm).
+        let range = |from, to, grid| ruler_range(from, to, 100.0, grid).map(|range| (range.start, range.end));
+        assert_eq!(range(120.0, 260.0, Some(0.5)), Some((1.0, 3.0)), "1.2 s to 2.6 s: out to the beats");
+        assert_eq!(range(260.0, 120.0, Some(0.5)), Some((1.0, 3.0)), "dragged back: the same");
+        assert_eq!(range(110.0, 120.0, Some(0.5)), Some((1.0, 1.5)), "within a beat: that beat");
+        assert_eq!(range(120.0, 260.0, None), Some((1.2, 2.6)), "snap off: where it was dragged");
+        assert_eq!(range(100.0, 101.0, Some(0.5)), None, "a click");
+        assert_eq!(range(-50.0, 30.0, None), Some((0.0, 0.3)), "never before the start");
+    }
+
+    #[test]
+    fn snapping_is_to_beats_or_to_bars_zoomed_out() {
+        let ruler = crate::Ruler {
+            bpm: 120.0,
+            beats_per_bar: 4,
+        };
+        assert_eq!(ruler_grid(ruler, false, 100.0), None);
+        assert_eq!(ruler_grid(ruler, true, 100.0), Some(0.5), "a beat is 50 px");
+        assert_eq!(ruler_grid(ruler, true, 10.0), Some(2.0), "a beat is 5 px: the bar");
+    }
+
+    #[test]
+    fn a_ruler_drag_sets_the_loop_range_and_the_selection_loops_it_and_never_seeks() {
+        let edits = loop_drag(100.0, 400.0, 100.0, None);
+        let range = timeline::Range { start: 1.0, end: 4.0 };
+        assert_eq!(
+            edits,
+            vec![
+                Edit::from(TimelineAction::SetTimeSelection { range: Some(range) }),
+                Edit::from(TransportAction::SetLoopRange { start: 1.0, end: 4.0 }),
+                Edit::from(TransportAction::SetLooping { on: true })
+            ]
+        );
+        assert!(
+            !edits
+                .iter()
+                .any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { .. })))
+        );
+        assert!(loop_drag(100.0, 101.0, 100.0, None).is_empty(), "a click is a seek, elsewhere");
     }
 }

@@ -1,0 +1,135 @@
+//! The factory's keymap, and a person's over it.
+
+use std::path::Path;
+
+use key_profiles::Definitions;
+
+/// The keymap's name, as the window lists it.
+pub const NAME: &str = "Studio";
+
+/// The factory's keymap files, by name: `profile.styx` lists the sections
+/// in the order they're read.
+pub const STUDIO: &[(&str, &str)] = &[
+    ("editing.styx", include_str!("../keymaps/studio/editing.styx")),
+    ("midi.styx", include_str!("../keymaps/studio/midi.styx")),
+    ("navigation.styx", include_str!("../keymaps/studio/navigation.styx")),
+    ("options.styx", include_str!("../keymaps/studio/options.styx")),
+    ("profile.styx", include_str!("../keymaps/studio/profile.styx")),
+    ("scrolling.styx", include_str!("../keymaps/studio/scrolling.styx")),
+    ("transport.styx", include_str!("../keymaps/studio/transport.styx")),
+    ("views.styx", include_str!("../keymaps/studio/views.styx")),
+];
+
+/// The arrangement's mouse map (each gesture it's meant to have, as
+/// modifiers and what they do).
+pub const MOUSE_PROFILE: &str = include_str!("../keymaps/studio/mouse-profile.styx");
+
+/// The factory's keymap as its files define it.
+#[must_use]
+pub fn factory() -> Definitions {
+    let read = |name: &str| STUDIO.iter().find(|(file, _)| *file == name).map(|(_, text)| (*text).to_owned());
+    key_profiles::definitions_from(read)
+        .map(|(_, definitions)| definitions)
+        .unwrap_or_default()
+}
+
+/// A person's keymap files in `folder` (every `.styx` section there, by
+/// name), and each that didn't read with why; none when there's no folder.
+#[must_use]
+pub fn yours(folder: &Path) -> (Definitions, Vec<(String, String)>) {
+    let Ok(read) = std::fs::read_dir(folder) else {
+        return (Definitions::default(), Vec::new());
+    };
+    let mut files: Vec<_> = read
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "styx"))
+        .collect();
+    files.sort();
+    let mut out = Definitions::default();
+    let mut unread = Vec::new();
+    for path in files {
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        match std::fs::read_to_string(&path)
+            .map_err(|why| why.to_string())
+            .and_then(|text| Definitions::of_section(&text))
+        {
+            Ok(section) => out = out.then(section),
+            Err(why) => unread.push((name, why)),
+        }
+    }
+    (out, unread)
+}
+
+/// The keymap a window uses: the factory's, then a person's own from
+/// `folder` (theirs win on the same keys), and the files of theirs that
+/// didn't read.
+#[must_use]
+pub fn keymap(folder: Option<&Path>) -> (key_bindings::Profile, Vec<(String, String)>) {
+    let (yours, unread) = folder.map(yours).unwrap_or_default();
+    (factory().then(yours).profile(NAME), unread)
+}
+
+#[cfg(test)]
+mod tests {
+    use key_bindings::{Command, Context, Keys};
+
+    use super::*;
+
+    fn bound(profile: &key_bindings::Profile, keys: &str) -> Option<String> {
+        let keys = Keys::parse(keys)?;
+        profile
+            .bindings
+            .iter()
+            .find(|binding| binding.keys == keys && binding.context == Context::Global)
+            .map(|binding| binding.run.name.clone())
+    }
+
+    #[test]
+    fn every_factory_key_runs_something_studio_does() {
+        let profile = factory().profile(NAME);
+        assert!(profile.bindings.len() > 50, "the factory's keys: {}", profile.bindings.len());
+        let unserved: Vec<String> = profile
+            .bindings
+            .iter()
+            .filter(|binding| Command::of_call(&binding.run).is_none() && !actions::is_action(&binding.run.name))
+            .map(|binding| format!("{} → {}", binding.keys, binding.run.name))
+            .collect();
+        assert!(unserved.is_empty(), "keys that run nothing: {unserved:#?}");
+    }
+
+    #[test]
+    fn b_and_i_show_the_browser_and_the_inspector_and_z_is_the_zoom_menu() {
+        let profile = factory().profile(NAME);
+        assert_eq!(bound(&profile, "b").as_deref(), Some("command.toggle_browser"));
+        assert_eq!(bound(&profile, "i").as_deref(), Some("command.toggle_inspector"));
+        assert_eq!(bound(&profile, "z z").as_deref(), Some("command.zoom_all"));
+        let z = Keys::parse("z").expect("z");
+        assert!(
+            profile.labels.iter().any(|label| label.keys == z && label.label == "Zoom"),
+            "z opens the Zoom menu"
+        );
+        let screenset = profile
+            .bindings
+            .iter()
+            .find(|binding| Some(&binding.keys) == Keys::parse("<D-2>").as_ref())
+            .map(|binding| Command::of_call(&binding.run));
+        assert_eq!(
+            screenset,
+            Some(Some(Command::RecallScreenset { slot: 2 })),
+            "a command's arguments come through"
+        );
+    }
+
+    #[test]
+    fn a_persons_own_key_wins_over_the_factorys() {
+        let theirs = Definitions::of_section(r#"bindings ({keys "b", action "command.toggle_mixer", desc "Mine"})"#).expect("reads");
+        let profile = factory().then(theirs).profile(NAME);
+        assert_eq!(bound(&profile, "b").as_deref(), Some("command.toggle_mixer"));
+        assert_eq!(
+            bound(&profile, "i").as_deref(),
+            Some("command.toggle_inspector"),
+            "the rest stay the factory's"
+        );
+    }
+}

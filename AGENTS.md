@@ -11,7 +11,7 @@ This repo is the FastTrackStudio apps, written in Rust on the FastTrackStudios s
 
 | App | Folders |
 |---|---|
-| Session | `apps/session` (package `session-app`), web `apps/session-web` |
+| Session | `apps/session` (package `session-app`; desktop, iOS and web from one crate) |
 | Ignition | `apps/ignition` (desktop, iOS and web), the 3D stage's page `apps/studio-web/stage-page`, its viewer `apps/visualizer-3d` |
 | Signal | `apps/signal` (package `signal-app`), desktop wiring `apps/signal/desktop-assembly`, web the same crate (`dx serve --platform web` in `apps/signal`), the rig's browser module `apps/signal/web-assembly` |
 | FastTrackStudio | `apps/fasttrackstudio` (web, at `app.fasttrackstudio.app`), its pages `features/setlists/planning/setlist-planner` |
