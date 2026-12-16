@@ -504,11 +504,10 @@ pub fn Studio(ready: Ready) -> Element {
     // The song's bar: the foot's, and a laptop Ignition's beside the stage.
     let project = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
     let playhead = use_memo(move || seconds().max(0.0) as f32);
-    // Each song's sections, for the title bar's tabs (read once a set).
-    let song_outlines = use_memo({
-        let store = store.clone();
-        move || order.read().as_ref().map(|order| crate::title::outlines(&store, order)).unwrap_or_default()
-    });
+    // The other songs' sections on the title bar's tabs: none yet (reading
+    // every session at once held the page; the current song's are drawn from
+    // its project).
+    let song_outlines = || std::collections::BTreeMap::<setlist::EntryId, setlist_bar::model::Outline>::new();
     // Where the song is for Ignition's arrangement on a laptop.
     let song_at = use_memo(move || seconds().max(0.0));
     let page = match tab {
