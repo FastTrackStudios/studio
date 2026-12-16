@@ -391,7 +391,9 @@ impl Screen {
                 recording: false,
                 armed: 0,
             }),
-            perf: Signal::new(None),
+            // The root writes it (each report): owned there, not by `Hosted`
+            // (owned by `Hosted`, a debug build warned on every report).
+            perf: Signal::new_in_scope(None, dioxus::prelude::ScopeId::ROOT),
             arrangement: timeline_view::ArrangementMeter::new(),
             mixer: mixer_canvas::Meter::new(),
             midi: midi_editor_canvas::Meter::new(),

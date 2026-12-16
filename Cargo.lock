@@ -826,7 +826,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=b6b6b07f72d4db0a58af63df512db37fe1b8d92e#b6b6b07f72d4db0a58af63df512db37fe1b8d92e"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=64bb8eaf0e6325d5901e135e52aab8a9515efcaf#64bb8eaf0e6325d5901e135e52aab8a9515efcaf"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -841,7 +841,7 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=b6b6b07f72d4db0a58af63df512db37fe1b8d92e#b6b6b07f72d4db0a58af63df512db37fe1b8d92e"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=64bb8eaf0e6325d5901e135e52aab8a9515efcaf#64bb8eaf0e6325d5901e135e52aab8a9515efcaf"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -855,6 +855,7 @@ dependencies = [
  "blitz-traits",
  "dioxus",
  "dioxus-asset-resolver 0.8.0-alpha.3 (registry+https://github.com/rust-lang/crates.io-index)",
+ "dioxus-devtools",
  "dioxus-native",
  "futures-channel",
  "futures-timer",
