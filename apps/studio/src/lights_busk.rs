@@ -504,6 +504,14 @@ pub fn drive(screen: &Screen, busk: &Busk, drives: Vec<Drive>) {
     drive_with(screen, busk, drives, None);
 }
 
+/// The column a desk press plays on, when it plays on one.
+fn pressed_column(press: &DeskPress) -> Option<u32> {
+    match press {
+        DeskPress::Select { column, .. } | DeskPress::Flash { column, .. } | DeskPress::Release { column } | DeskPress::Lock { column, .. } | DeskPress::Param { column, .. } => Some(*column),
+        _ => None,
+    }
+}
+
 thread_local! {
     /// The front layer last laid, and the look, focus and leads it was
     /// worked out for: an energy move alone lays it again as it was.
@@ -606,21 +614,22 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
         match one {
             Drive::Hold { hold, fade } => match look_id(screen, hold.name()) {
                 Some(look) => {
-                    let _ = screen.run_playback(PlaybackAction::RecallLook { look, energy: busk.energy, focus: busk.focus, fade: (fade > 0.0).then_some(fade) });
+                    let _ = screen.run_playback(PlaybackAction::RecallLook { look, energy: busk.energy, focus: busk.focus, fade: (fade > 0.0).then_some(fade), keep: Vec::new() });
                 }
                 None => desk().hold_presses(hold, fade).into_iter().for_each(|one| press(screen, one)),
             },
             Drive::Look { look, energy, focus, fade } => {
                 let Some(id) = look_id(screen, &look) else { continue };
-                let _ = screen.run_playback(PlaybackAction::RecallLook { look: id, energy, focus, fade: (fade > 0.0).then_some(fade) });
                 // The front layer by focus, unless the look has its own at
                 // this focus: worked out from the desk once for a look,
-                // focus and leads, then laid again as kept (an energy
-                // fader's every move reads no desk; the recall above lets
-                // the layer go each time).
+                // focus and leads. An energy move alone keeps it live
+                // through the recall (no frame without it, and no desk read
+                // for it); anything else lays it again after.
                 let key = (look.clone(), focus.to_bits(), busk.leads.clone());
                 let kept = LAYER.with_borrow(|kept| kept.as_ref().filter(|(was, _)| *was == key).map(|(_, presses)| presses.clone()));
-                let presses = kept.unwrap_or_else(|| {
+                let keep: Vec<ColumnId> = kept.iter().flatten().filter_map(pressed_column).map(ColumnId).collect();
+                let _ = screen.run_playback(PlaybackAction::RecallLook { look: id, energy, focus, fade: (fade > 0.0).then_some(fade), keep });
+                if kept.is_none() {
                     let desk = desk();
                     let own = desk.look_named(&look).is_some_and(|l| l.recorded.iter().any(|(_, f)| *f == Focus::nearest(focus)));
                     let presses: Vec<DeskPress> = if own {
@@ -630,9 +639,8 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                         desk.focus_layer(focus, &leads).into_iter().chain(desk.lead_aim(&busk.leads)).collect()
                     };
                     LAYER.with_borrow_mut(|kept| *kept = Some((key, presses.clone())));
-                    presses
-                });
-                presses.into_iter().for_each(|one| press(screen, one));
+                    presses.into_iter().for_each(|one| press(screen, one));
+                }
             }
             Drive::Release => press(screen, DeskPress::ReleaseAll),
             // A hold let go: only what it took, and the show seen again (no

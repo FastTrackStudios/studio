@@ -748,6 +748,11 @@ pub enum PlaybackAction {
         /// Seconds each of its columns fades in over, over the cell's own.
         #[serde(default)]
         fade: Option<f32>,
+        /// Columns the recall leaves as they are, rather than letting them
+        /// go: a layer laid over the look (the busk's focus layer) that an
+        /// energy move keeps live, with no frame between without it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keep: Vec<ColumnId>,
     },
     /// The busk's masters, each that's given ([`Masters`]).
     SetMasters {
@@ -1019,7 +1024,7 @@ impl Live {
             }
             PlaybackAction::HoldOverShow { on } => next.over_show = *on,
             PlaybackAction::SetManual { on } => next.manual = *on,
-            PlaybackAction::RecallLook { look, energy, focus, fade } => {
+            PlaybackAction::RecallLook { look, energy, focus, fade, keep } => {
                 let saved = desk.look(*look).ok_or(PlaybackError::UnknownLook { look: look.0 })?;
                 if let Some(value) = [*energy, *focus].into_iter().find(|v| !v.is_finite()) {
                     return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value });
@@ -1032,7 +1037,7 @@ impl Live {
                 {
                     return Err(PlaybackError::ParamOutOfRange { param: Param::Fade, value: *fade });
                 }
-                next.recall(desk, cell, by, since);
+                next.recall(desk, cell, by, since, keep);
                 if let Some(fade) = fade {
                     for each in &cell.columns {
                         if let Some(state) = next.columns.get_mut(&each.column) {
@@ -1063,7 +1068,12 @@ impl Live {
     /// Every column but the protected: nothing live, no hold, back to the
     /// timeline.
     fn release_all(&mut self, desk: &Desk) {
-        for column in desk.columns.iter().filter(|c| !c.protected) {
+        self.release_all_but(desk, &[]);
+    }
+
+    /// Every column but the protected and `keep` released.
+    fn release_all_but(&mut self, desk: &Desk, keep: &[ColumnId]) {
+        for column in desk.columns.iter().filter(|c| !c.protected && !keep.contains(&c.id)) {
             if let Some(state) = self.columns.get_mut(&column.id) {
                 state.live.clear();
                 state.held.clear();

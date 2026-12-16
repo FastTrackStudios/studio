@@ -237,12 +237,12 @@ impl Ignition {
             let desk = self.phone_desk();
             match one {
                 Drive::Hold { hold, fade } => match self.desk.look_named(hold.name()).map(|look| look.id) {
-                    Some(look) => self.quietly(&PlaybackAction::RecallLook { look, energy: self.busk.energy, focus: self.busk.focus, fade: (fade > 0.0).then_some(fade) }),
+                    Some(look) => self.quietly(&PlaybackAction::RecallLook { look, energy: self.busk.energy, focus: self.busk.focus, fade: (fade > 0.0).then_some(fade), keep: Vec::new() }),
                     None => desk.hold_presses(hold, fade).into_iter().for_each(|one| self.desk_press(one)),
                 },
                 Drive::Look { look, energy, focus, fade } => {
                     if let Some(look) = self.look_on_desk(&look) {
-                        self.quietly(&PlaybackAction::RecallLook { look, energy, focus, fade: (fade > 0.0).then_some(fade) });
+                        self.quietly(&PlaybackAction::RecallLook { look, energy, focus, fade: (fade > 0.0).then_some(fade), keep: Vec::new() });
                     }
                 }
                 Drive::Release => self.desk_press(DeskPress::ReleaseAll),

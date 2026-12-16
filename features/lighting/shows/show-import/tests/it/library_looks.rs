@@ -125,7 +125,7 @@ fn a_library_look_seeded_onto_room_138_plays_by_energy_and_focus() {
     let lit = room.apply(&project::ProjectAction::Desk(playback::DeskAction::AddLook { look, index: 0 })).unwrap();
     let recall = |energy: f32, focus: f32| {
         let by = Owner::Hand { by: "busk".into() };
-        let live = Live::default().apply(&lit.show.desk, &PlaybackAction::RecallLook { look: LookId(1), energy, focus, fade: None }, &by, 0.0).unwrap();
+        let live = Live::default().apply(&lit.show.desk, &PlaybackAction::RecallLook { look: LookId(1), energy, focus, fade: None, keep: Vec::new() }, &by, 0.0).unwrap();
         shown(&lit, &live)
     };
     let level = |read: &[stage_picture::Reading], group: &str| of_group(&lit, read, group).iter().map(|r| r.fixture.intensity).fold(0.0_f32, f32::max);
@@ -153,7 +153,7 @@ fn a_library_look_seeded_onto_room_138_plays_by_energy_and_focus() {
     // A hit at Glow in the dark (`lights_busk::drive`): a glimmer, on the
     // roles a low energy reaches (the back, not the faces), as strong as
     // the look's curve says.
-    let live = Live::default().apply(&lit.show.desk, &PlaybackAction::RecallLook { look: LookId(1), energy: 0.25, focus: 0.0, fade: None }, &Owner::Hand { by: "busk".into() }, 0.0).unwrap();
+    let live = Live::default().apply(&lit.show.desk, &PlaybackAction::RecallLook { look: LookId(1), energy: 0.25, focus: 0.0, fade: None, keep: Vec::new() }, &Owner::Hand { by: "busk".into() }, 0.0).unwrap();
     let groups = hit_groups(&roles, &hit_roles(0.25, Focus::Dark));
     assert!(groups.contains(&back) && !groups.contains(&key), "{groups:?}");
     let (_, hang) = library.look_named("Cinematic Hang").unwrap();

@@ -381,6 +381,7 @@ pub fn apply_drives(engine: &Engine, desk: &PhoneDesk, drives: Vec<Drive>) {
                                 energy: 0.5,
                                 focus: 1.0,
                                 fade: (fade > 0.0).then_some(fade),
+                                keep: Vec::new(),
                             }),
                         );
                     }

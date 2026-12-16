@@ -428,8 +428,8 @@ impl Live {
     /// column but the protected released first), each column it names
     /// taken by `by` from `since`; a column or entry gone since it was
     /// recorded, or a pin column the automation can't take, left out.
-    pub(crate) fn recall(&mut self, desk: &Desk, cell: &LookCell, by: &crate::Owner, since: Option<f64>) {
-        self.release_all(desk);
+    pub(crate) fn recall(&mut self, desk: &Desk, cell: &LookCell, by: &crate::Owner, since: Option<f64>, keep: &[crate::ColumnId]) {
+        self.release_all_but(desk, keep);
         for each in &cell.columns {
             let Some(column) = desk.column(each.column) else { continue };
             if *by == crate::Owner::Auto && column.tier == crate::Tier::Pin {

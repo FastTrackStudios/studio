@@ -309,19 +309,23 @@ fn recalling_a_look_releases_the_rest_and_plays_its_cell() {
     let pressed = |live: &Live, action: PlaybackAction| live.apply(&desk, &action, &by, 4.0).unwrap();
     let soloist = pressed(&Live::default(), PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) });
     let walk_in = pressed(&soloist, PlaybackAction::SelectEntry { column: LOOKS, entry: EntryId(1) });
-    let recalled = pressed(&walk_in, PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::Lead.at(), fade: None });
+    let recalled = pressed(&walk_in, PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::Lead.at(), fade: None, keep: Vec::new() });
     assert!(!recalled.columns.contains_key(&LOOKS), "released");
+    // Kept: an energy move leaves the busk's layer live, no frame without it.
+    let kept = pressed(&walk_in, PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::Lead.at(), fade: None, keep: vec![LOOKS] });
+    assert_eq!(kept.columns[&LOOKS].live, vec![EntryId(1)], "kept as it was");
+    assert_eq!(kept.columns[&WASH].live, vec![EntryId(2)], "the look's cell plays all the same");
     assert_eq!(recalled.columns[&ZONES].live, vec![EntryId(1)], "a protected column stays");
     let wash = &recalled.columns[&WASH];
     assert_eq!((wash.live.clone(), wash.params.level, wash.owner.clone(), wash.since), (vec![EntryId(2)], 0.6, by.clone(), Some(4.0)));
     // What's live records as the cell it came from.
     assert_eq!(recalled.record(&desk), vec![cell(2, Focus::All, 2, 0.6).columns[0].clone(), CellColumn { column: ZONES, live: vec![EntryId(1)], params: Params::default() }]);
-    assert_eq!(Live::default().apply(&desk, &PlaybackAction::RecallLook { look: LookId(9), energy: 0.00, focus: Focus::All.at(), fade: None }, &by, 0.0), Err(PlaybackError::UnknownLook { look: 9 }));
+    assert_eq!(Live::default().apply(&desk, &PlaybackAction::RecallLook { look: LookId(9), energy: 0.00, focus: Focus::All.at(), fade: None, keep: Vec::new() }, &by, 0.0), Err(PlaybackError::UnknownLook { look: 9 }));
     let empty = with_look();
-    assert_eq!(Live::default().apply(&empty, &PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::All.at(), fade: None }, &by, 0.0), Err(PlaybackError::LookEmpty { look: 1 }));
+    assert_eq!(Live::default().apply(&empty, &PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::All.at(), fade: None, keep: Vec::new() }, &by, 0.0), Err(PlaybackError::LookEmpty { look: 1 }));
     // A column gone since it was recorded plays without it.
     let gone = desk.apply(&DeskAction::RemoveColumn { id: WASH }).unwrap();
-    assert!(Live::default().apply(&gone, &PlaybackAction::RecallLook { look: SET, energy: 0.67, focus: Focus::All.at(), fade: None }, &by, 0.0).unwrap().columns.is_empty());
+    assert!(Live::default().apply(&gone, &PlaybackAction::RecallLook { look: SET, energy: 0.67, focus: Focus::All.at(), fade: None, keep: Vec::new() }, &by, 0.0).unwrap().columns.is_empty());
 }
 
 #[test]
@@ -379,9 +383,9 @@ fn colour_presets_are_kept_in_order_and_a_freeze_leaves_the_desk_as_it_is() {
 #[test]
 fn a_look_recalled_with_a_fade_and_the_masters_set_in_range() {
     let desk = with_look().apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::All, 1, 1.0) }).unwrap();
-    let faded = Live::default().apply(&desk, &PlaybackAction::RecallLook { look: SET, energy: 0.33, focus: Focus::All.at(), fade: Some(2.0) }, &hand(), 0.0).unwrap();
+    let faded = Live::default().apply(&desk, &PlaybackAction::RecallLook { look: SET, energy: 0.33, focus: Focus::All.at(), fade: Some(2.0), keep: Vec::new() }, &hand(), 0.0).unwrap();
     assert_eq!(faded.columns[&WASH].params.fade, 2.0, "the crossfade over the cell's own");
-    assert!(Live::default().apply(&desk, &PlaybackAction::RecallLook { look: SET, energy: 0.33, focus: Focus::All.at(), fade: Some(-1.0) }, &hand(), 0.0).is_err());
+    assert!(Live::default().apply(&desk, &PlaybackAction::RecallLook { look: SET, energy: 0.33, focus: Focus::All.at(), fade: Some(-1.0), keep: Vec::new() }, &hand(), 0.0).is_err());
     let set = |live: &Live, intensity, fx_size, fx_speed| live.apply(&desk, &PlaybackAction::SetMasters { intensity, fx_size, fx_speed }, &hand(), 0.0);
     let half = set(&Live::default(), Some(0.5), None, Some(2.0)).unwrap();
     assert_eq!(half.masters, Masters { intensity: 0.5, fx_size: 1.0, fx_speed: 2.0 }, "each that's given");
@@ -448,7 +452,7 @@ fn a_column_one_side_only_fades_if_it_can_else_plays_to_the_midpoint() {
     // The desk's four levels, evenly from the first step (0.2) to 1: a
     // quarter of the way from the first to the second.
     let energy = crate::FIRST_STEP_AT + 0.25 * (1.0 - crate::FIRST_STEP_AT) / 3.0;
-    let live = Live::default().apply(&both, &PlaybackAction::RecallLook { look: SET, energy, focus: Focus::All.at(), fade: None }, &hand(), 0.0).unwrap();
+    let live = Live::default().apply(&both, &PlaybackAction::RecallLook { look: SET, energy, focus: Focus::All.at(), fade: None, keep: Vec::new() }, &hand(), 0.0).unwrap();
     assert!((live.columns[&ColumnId(9)].params.level - 0.25).abs() < 1e-5);
 }
 
@@ -497,6 +501,6 @@ fn below_the_first_step_the_look_fades_to_dark() {
     // Recalled at 0: the effect is there, dark.
     let on = with_look_on(&desk, &[]).apply(&DeskAction::SetLookSteps { look: SET, steps: steps.clone() }).unwrap();
     let on = on.apply(&DeskAction::RecordLookCell { look: SET, cell: look.cells[0].clone() }).unwrap();
-    let live = Live::default().apply(&on, &PlaybackAction::RecallLook { look: SET, energy: 0.0, focus: Focus::All.at(), fade: None }, &hand(), 0.0).unwrap();
+    let live = Live::default().apply(&on, &PlaybackAction::RecallLook { look: SET, energy: 0.0, focus: Focus::All.at(), fade: None, keep: Vec::new() }, &hand(), 0.0).unwrap();
     assert_eq!(live.columns[&ColumnId(9)].params.level, 0.0);
 }
