@@ -59,12 +59,3 @@ parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true
 
-[[test]]
-name = "param_round_trip"
-path = "tests/param_round_trip.rs"
-required-features = ["saturate-native"]
-
-[[test]]
-name = "parameters"
-path = "tests/parameters.rs"
-required-features = ["saturate-native"]

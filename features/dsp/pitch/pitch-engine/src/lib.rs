@@ -430,3 +430,6 @@ impl PitchProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

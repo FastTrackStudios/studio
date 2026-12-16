@@ -19,3 +19,6 @@ pub mod registered {
         named: &[],
     };
 }
+
+#[cfg(test)]
+mod tests;

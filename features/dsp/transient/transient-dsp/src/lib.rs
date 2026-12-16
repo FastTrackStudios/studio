@@ -215,6 +215,8 @@ impl TransientDesigner {
 
 #[cfg(test)]
 mod tests {
+    mod contract;
+
     extern crate alloc;
     use super::*;
     use alloc::vec::Vec;

@@ -170,3 +170,6 @@ impl VocalLeveler {
         x
     }
 }
+
+#[cfg(test)]
+mod tests;

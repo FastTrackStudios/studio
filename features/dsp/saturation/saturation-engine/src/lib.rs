@@ -497,3 +497,6 @@ fn stage_values(stage: &Stage) -> Option<Values> {
     values.0[PROFILE] = at as f64;
     Some(values)
 }
+
+#[cfg(test)]
+mod tests;

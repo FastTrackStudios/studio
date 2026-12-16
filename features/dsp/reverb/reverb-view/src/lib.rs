@@ -3,3 +3,6 @@
 
 #[cfg(feature = "reverb-ui")]
 pub mod ui;
+
+#[cfg(test)]
+mod tests;

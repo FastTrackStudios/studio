@@ -328,3 +328,6 @@ impl Processor for UnisonProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

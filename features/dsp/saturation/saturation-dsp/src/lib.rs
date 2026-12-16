@@ -250,6 +250,13 @@ impl StereoSaturator {
 
 #[cfg(test)]
 mod tests {
+    mod bluebox;
+    mod bluebox_no_alloc;
+    mod deluxe;
+    mod gain_comp;
+    mod golden;
+    mod shaper_contract;
+
     use super::*;
 
     #[test]

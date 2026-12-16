@@ -59,8 +59,3 @@ nice-plug.workspace = true
 parameters.workspace = true
 serde_json.workspace = true
 
-
-[[test]]
-name = "parameters"
-path = "tests/parameters.rs"
-required-features = ["modulation-native"]

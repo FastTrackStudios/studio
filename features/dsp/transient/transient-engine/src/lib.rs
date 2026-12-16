@@ -235,3 +235,6 @@ impl Processor for TransientProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
