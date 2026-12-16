@@ -223,8 +223,21 @@ pub fn default_steps(project: &project::ProjectState) -> Vec<actions::Action> {
     if project.show.desk.columns.is_empty() {
         steps.push(actions::Action::DeskConvert(playback::DeskConvert::DeskFromRig));
     }
+    // Something to play the lights: the rig's output comes from a lighting
+    // item's player (the engine's graph has the lighting outlet only for a
+    // track that holds one), so a session with none lights nothing, the
+    // desk's presses included. One empty item, on a track of its own.
+    if !project.items.all().iter().any(|item| item.kind == lighting_item::KIND) {
+        let track = track::TrackId(project.tracks.all().iter().map(|t| t.id.0).max().map_or(1, |most| most + 1));
+        let item = item::ItemId(project.items.all().iter().map(|i| i.id.0).max().map_or(1, |most| most + 1));
+        steps.push(actions::Action::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Lights") }));
+        steps.push(actions::Action::Item(item::ItemAction::AddItem { item: item::Item::new(item, track, lighting_item::KIND, 0.0, LIGHTS_SPAN) }));
+    }
     steps
 }
+
+/// How long the lights' item runs from the start: a day, past any Realtime.
+const LIGHTS_SPAN: f64 = 24.0 * 60.0 * 60.0;
 
 /// Realtime made ready to play: [`default_steps`] run, then, once the desk
 /// has its columns, the default look up (when nothing is up yet).
