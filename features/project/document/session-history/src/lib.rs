@@ -775,6 +775,10 @@ impl SessionHistory {
             return self.open(folder);
         }
         let before = self.inner().kept.files.clone();
+        // What's open written whole first: reopening the same folder reads
+        // its history file from a second handle, which a write still on
+        // the writer's thread would hold locked.
+        self.flush();
         let (inner, opened) = Self::read(folder, &before)?;
         *self.inner() = inner;
         drop(reading);
