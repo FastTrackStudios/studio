@@ -523,3 +523,6 @@ pub fn chords_written(chart: &SongChart, chart_item: Option<&midi_item::MidiItem
     let text = chart.text.clone().or_else(|| chart_item.and_then(|item| chart_midi::read(item).ok()));
     text.and_then(|text| written_chords(&text, tempo).ok()).unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests;

@@ -80,3 +80,6 @@ pub use crate::time::{
 // `<svc>::descriptor`, `<svc>::serve`, `<svc>::layer`) live under
 // `services::*` — touch those at the mounting site only.
 pub use services::{ChartParsers, Charts, GuideRequest, Guides, ParseRequest, ParseResponse, Parsers};
+
+#[cfg(test)]
+mod tests;

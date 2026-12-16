@@ -31,3 +31,6 @@ pub mod view;
 /// mounted [`view::KeyflowEditor`] by its `id`.
 #[cfg(feature = "view")]
 pub use view::{EditorState, focus, set_cursor, set_cursor_at, set_text, state};
+
+#[cfg(test)]
+mod tests;

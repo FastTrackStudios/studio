@@ -91,3 +91,6 @@ pub use engraver::{export, fonts, interaction, layout, model, notation, quantize
 pub use engraver::renderer;
 
 // endregion: --- Re-exports
+
+#[cfg(test)]
+mod tests;

@@ -15,3 +15,6 @@
 pub mod musx;
 pub mod pdfscore;
 pub mod score;
+
+#[cfg(test)]
+mod tests;

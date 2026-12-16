@@ -430,3 +430,6 @@ impl Lyrics {
         Self { lines }
     }
 }
+
+#[cfg(test)]
+mod tests;
