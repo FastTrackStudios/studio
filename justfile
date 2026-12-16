@@ -132,8 +132,9 @@ serve app *args="":
     #!/usr/bin/env bash
     set -euo pipefail
     case "{{app}}" in
-      session) package=session-app bin=session ;;
-      # A Blitz window: dx's `desktop` would build it as a webview app.
+      # Blitz windows: dx's `desktop` would build them as webview apps (on
+      # Linux the webview crates then fail for want of dbus-1).
+      session) package=session-app bin=session renderer="--renderer native" ;;
       signal) package=signal-app bin=signal renderer="--renderer native" ;;
       ignition) package=ignition bin=ignition ;;
       studio) package=studio bin=studio ;;
@@ -689,6 +690,10 @@ web-app-signal:
 # "Signal"): `just serve signal`. Its web build live: `just signal-serve`.
 signal-dev *args="":
     just serve signal {{args}}
+
+# Session's desktop window under `dx serve`, hot-patched (`just serve session`).
+session-dev *args="":
+    just serve session {{args}}
 
 # Signal's web build served live with hot reload, on every interface at
 # :8081: its rig and faces into apps/signal/public/signal (dx serves the

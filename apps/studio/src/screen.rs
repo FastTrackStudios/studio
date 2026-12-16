@@ -1986,7 +1986,10 @@ pub fn App() -> Element {
     crate::gallery::states::use_follow(&screen);
 
     let starting = screen.studio().borrow().workspace().clone();
-    let sets = use_signal(move || screensets(&starting));
+    // Owned by the root: the title bar's tabs and pill read them from
+    // outside `App` (app-shell's top bar), so `App`'s scope would leave
+    // them dropped under a reader, and warn on every render (#1402).
+    let sets = use_hook(move || Signal::new_in_scope(screensets(&starting), ScopeId::ROOT));
     let class = use_window_class();
     let dock = use_dock_provider(sets, class, catalog());
     use_hook({
@@ -2971,7 +2974,8 @@ fn use_window_class() -> Signal<FormClass> {
         (None, Some(WindowSize(w, h))) => FormClass::desk_window(f64::from(w), f64::from(h)),
         (None, None) => FormClass::Desk,
     };
-    let mut class = use_signal(measured);
+    // In the root's scope, as the screensets are ([`App`]).
+    let mut class = use_hook(move || Signal::new_in_scope(measured(), ScopeId::ROOT));
     use_effect(move || {
         let now = measured();
         if *class.peek() != now {
