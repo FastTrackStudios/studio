@@ -19,7 +19,14 @@ use dioxus::prelude::*;
 /// row's index, or none when it's dismissed); `false` when it can't, and
 /// the menu draws its own.
 #[derive(Clone)]
-pub struct NativeMenus(pub Rc<dyn Fn(Vec<MenuRow>, (f64, f64), Box<dyn FnOnce(Option<usize>)>) -> bool>);
+pub struct NativeMenus(pub Rc<PopUp>);
+
+/// What's told of a native menu's pick: the row's index, or none.
+pub type Picked = Box<dyn FnOnce(Option<usize>)>;
+
+/// Pops a native menu up: its rows, where, what to tell of the pick;
+/// `false` when it can't.
+pub type PopUp = dyn Fn(Vec<MenuRow>, (f64, f64), Picked) -> bool;
 
 /// One row of a [`Menu`].
 #[derive(Debug, Clone, PartialEq)]
