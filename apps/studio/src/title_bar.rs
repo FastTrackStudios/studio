@@ -295,6 +295,7 @@ pub fn TitleMiddle(screen: ScreenHandle) -> Element {
 pub fn TitleRight(screen: ScreenHandle) -> Element {
     rsx! {
         div { style: "flex:none; display:flex; align-items:center; gap:6px; padding:0 8px;",
+            SongViews { screen: screen.clone() }
             Click { screen: screen.clone() }
             RateAndTimebase { screen }
         }
@@ -319,29 +320,13 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
     };
     let ink = |on: bool| if on { "#ffffff" } else { INK };
     let (mixer, editor, browser, fx) = (shows("mixer"), shows("midi editor"), shows(key_bindings::command::BROWSER), shows("fx-row"));
-    let (inspector, chart) = (shows(key_bindings::command::INSPECTOR), shows("chart"));
-    // The progress bar is the top edge's transport panel: shown or hidden.
-    let progress = dock.is_some_and(|dock| dock.space().edges.top.shown == dock_model::dockspace::Shown::Open);
-    let toggle_progress = EventHandler::new(move |()| {
-        if let Some(dock) = dock {
-            let next = if dock.space().edges.top.shown == dock_model::dockspace::Shown::Open {
-                dock_model::dockspace::Shown::Hidden
-            } else {
-                dock_model::dockspace::Shown::Open
-            };
-            dock.edit(|space| space.set_shown(dock_model::dockspace::Side::Top, next));
-        }
-    });
+    let inspector = shows(key_bindings::command::INSPECTOR);
     let mixer_glyph = rsx! { path { d: "M4 2.5v11M8 2.5v11M12 2.5v11M2.5 9h3M6.5 5h3M10.5 10.5h3", fill: "none", stroke: ink(mixer), stroke_width: "1.4", stroke_linecap: "round" } };
     let browser_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(browser), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(browser), stroke_width: "1.4" } };
     let fx_ink = ink(fx);
     let fx_glyph = rsx! { circle { cx: "5", cy: "8", r: "3", fill: "none", stroke: fx_ink, stroke_width: "1.4" } path { d: "M5 8l1.6-1.6", stroke: fx_ink, stroke_width: "1.4", stroke_linecap: "round" } circle { cx: "11.5", cy: "8", r: "2.2", fill: "none", stroke: fx_ink, stroke_width: "1.4" } };
-    let progress_ink = ink(progress);
-    let progress_glyph = rsx! { rect { x: "1.5", y: "5", width: "13", height: "6", rx: "1.5", fill: "none", stroke: progress_ink, stroke_width: "1.3" } rect { x: "3", y: "6.5", width: "5", height: "3", rx: "0.6", fill: progress_ink } };
     let editor_glyph = rsx! { path { d: "M3 12.5l1-3.5 6.5-6.5 2.5 2.5-6.5 6.5z M9.5 3.5l2.5 2.5", fill: "none", stroke: ink(editor), stroke_width: "1.4", stroke_linejoin: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
-    let chart_ink = ink(chart);
-    let chart_glyph = rsx! { rect { x: "3", y: "2", width: "10", height: "12", rx: "1.5", fill: "none", stroke: chart_ink, stroke_width: "1.3" } path { d: "M5.5 5.5h5M5.5 8h5M5.5 10.5h3", stroke: chart_ink, stroke_width: "1.2", stroke_linecap: "round" } };
     rsx! {
         div { style: "flex:none; display:flex; align-items:center; gap:6px; padding:0 8px;",
             // The left group: the browser and the Inspector, each its own (B, I).
@@ -355,11 +340,51 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
                 {pill_button("editor", "Editor".to_owned(), editor.then_some("#3b82f6"), editor_glyph, toggle("midi editor"))}
                 {pill_button("fx", "FX".to_owned(), fx.then_some("#3b82f6"), fx_glyph, toggle("fx-row"))}
             }
-            // The song's own views: its progress bar and its chart.
-            Pill {
-                {pill_button("progress", (if progress { "Hide the progress bar" } else { "Show the progress bar" }).to_owned(), progress.then_some("#3b82f6"), progress_glyph, toggle_progress)}
-                {pill_button("chart", "Chart".to_owned(), chart.then_some("#3b82f6"), chart_glyph, toggle("chart"))}
-            }
+        }
+    }
+}
+
+/// The song's own views, at the bar's right (the owner, 2026-12-16): its
+/// progress bar (the top edge), its chart and its lyrics (the right side,
+/// the chart over the lyrics).
+#[component]
+fn SongViews(screen: ScreenHandle) -> Element {
+    let screen = screen.0;
+    let dock = screen.dock();
+    // Read so a panel opened or shut redraws its button.
+    let _ = dock.map(|dock| dock.sets.read().active);
+    let shows = |kind: &str| dock.is_some_and(|dock| dock.shows(kind));
+    let toggle = |kind: &'static str| {
+        let toggling = screen.clone();
+        EventHandler::new(move |()| {
+            let _ = toggling.toggle_panel(kind);
+        })
+    };
+    let ink = |on: bool| if on { "#ffffff" } else { INK };
+    let (chart, lyrics) = (shows("chart"), shows(dock::builtin::kind::LYRICS));
+    // The progress bar is the top edge's transport panel: shown or hidden.
+    let progress = dock.is_some_and(|dock| dock.space().edges.top.shown == dock_model::dockspace::Shown::Open);
+    let toggle_progress = EventHandler::new(move |()| {
+        if let Some(dock) = dock {
+            let next = if dock.space().edges.top.shown == dock_model::dockspace::Shown::Open {
+                dock_model::dockspace::Shown::Hidden
+            } else {
+                dock_model::dockspace::Shown::Open
+            };
+            dock.edit(|space| space.set_shown(dock_model::dockspace::Side::Top, next));
+        }
+    });
+    let progress_ink = ink(progress);
+    let progress_glyph = rsx! { rect { x: "1.5", y: "5", width: "13", height: "6", rx: "1.5", fill: "none", stroke: progress_ink, stroke_width: "1.3" } rect { x: "3", y: "6.5", width: "5", height: "3", rx: "0.6", fill: progress_ink } };
+    let chart_ink = ink(chart);
+    let chart_glyph = rsx! { rect { x: "3", y: "2", width: "10", height: "12", rx: "1.5", fill: "none", stroke: chart_ink, stroke_width: "1.3" } path { d: "M5.5 5.5h5M5.5 8h5M5.5 10.5h3", stroke: chart_ink, stroke_width: "1.2", stroke_linecap: "round" } };
+    let lyrics_ink = ink(lyrics);
+    let lyrics_glyph = rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: lyrics_ink, stroke_width: "1.3", stroke_linecap: "round" } };
+    rsx! {
+        Pill {
+            {pill_button("progress", (if progress { "Hide the progress bar" } else { "Show the progress bar" }).to_owned(), progress.then_some("#3b82f6"), progress_glyph, toggle_progress)}
+            {pill_button("chart", "Chart".to_owned(), chart.then_some("#3b82f6"), chart_glyph, toggle("chart"))}
+            {pill_button("lyrics", "Lyrics".to_owned(), lyrics.then_some("#3b82f6"), lyrics_glyph, toggle(dock::builtin::kind::LYRICS))}
         }
     }
 }

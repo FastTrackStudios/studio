@@ -852,6 +852,13 @@ impl Screen {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
         };
+        // The song's chart and lyrics: one column at the right, the chart
+        // over the lyrics when both are showing.
+        if RIGHT_GROUP.contains(&kind) {
+            dock.edit(|space| show_or_hide_stacked(space, kind));
+            self.redraw();
+            return Ok(());
+        }
         // A panel of an edge's group (the Session's editor, FX and mixer
         // along the bottom, its inspector and browser at the left): that
         // edge opened on it, or shut when it's already showing it.
@@ -2555,8 +2562,8 @@ fn catalog() -> Catalog {
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
         kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
-        kind("chart", "Chart", "CHT", Place::Center, Chrome::Bare, |_| rsx! { ChartPanel {} }),
-        kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Center, Chrome::Bare, |_| rsx! { LyricsPanel {} }),
+        kind("chart", "Chart", "CHT", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { ChartPanel {} }),
+        kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { LyricsPanel {} }),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind("3d stage", "3D stage", "3D", Place::Center, Chrome::Bare, |instance| rsx! { crate::stage_pane::StagePane { instance: instance.to_string() } }),
         kind("fixture test", "Fixture test", "TEST", Place::Center, Chrome::Bare, |_| rsx! { crate::fixture_test_pane::FixtureTestPanel {} }),
@@ -3174,6 +3181,50 @@ fn open_or_shut_in_its_group(space: &mut Dockspace, kind: &str) {
 
 /// The left group, outermost first: the browser, the inspector.
 const LEFT_GROUP: [&str; 2] = ["browser", "inspector"];
+
+/// The right side's group, top to bottom: the song's chart, then its lyrics.
+const RIGHT_GROUP: [&str; 2] = ["chart", dock::builtin::kind::LYRICS];
+
+/// `kind` (the chart or the lyrics) shown in the right group, or hidden,
+/// each on its own: shown beside the other if that's showing, in the same
+/// column with the chart on top; hidden, the other keeps the column, or
+/// the right edge shuts.
+fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
+    use dock_model::dockspace::{AreaRef, Shown};
+    let open = space.edges.get_mut(Side::Right).shown == Shown::Open;
+    let here = |space: &Dockspace, kind: &str| {
+        space
+            .of_kind(kind)
+            .map(|panel| panel.id)
+            .find(|id| matches!(space.locate(*id), Some((AreaRef::Edge(Side::Right), _))))
+    };
+    let other = if kind == RIGHT_GROUP[0] { RIGHT_GROUP[1] } else { RIGHT_GROUP[0] };
+    let (mine, theirs) = (here(space, kind), here(space, other));
+    match (open, mine, theirs) {
+        // Showing: hidden, the other keeping the column if it's there.
+        (true, Some(id), Some(_)) => {
+            let _ = space.close(id);
+        }
+        (true, Some(_), None) => space.set_shown(Side::Right, Shown::Hidden),
+        // Open on the other: this under it (the lyrics) or over it (the chart).
+        (true, None, Some(id)) => {
+            if let Some((_, stack)) = space.locate(id) {
+                let side = if kind == RIGHT_GROUP[0] { Side::Top } else { Side::Bottom };
+                let _ = space.open(kind, Place::Stack(stack, Zone::Split(side, Share::Ratio(0.5))));
+            }
+        }
+        // The column shut or empty: opened on this alone.
+        (_, mine, theirs) => {
+            if let (false, Some(id)) = (open, theirs) {
+                let _ = space.close(id);
+            }
+            if mine.is_none() {
+                let _ = space.open(kind, Place::Edge(Side::Right));
+            }
+            space.set_shown(Side::Right, Shown::Open);
+        }
+    }
+}
 
 /// `kind` (the browser or the inspector) shown in the left group, or
 /// hidden, each on its own (Logic's B and I): shown, beside the other if
