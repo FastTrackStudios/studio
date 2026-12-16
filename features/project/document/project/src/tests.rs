@@ -261,6 +261,8 @@ fn full() -> ProjectState {
         color: Some(0xFF_00_00),
         icon: Some("kick.png".into()),
         notes: Some("the 47, a foot off the hole".into()),
+        hidden_in_arrangement: false,
+        hidden_in_mixer: true,
     };
     parts.mixing = mixer::Settings {
         pan_mode: mixer::PanMode::Classic,

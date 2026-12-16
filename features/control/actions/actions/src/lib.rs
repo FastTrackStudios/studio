@@ -1161,6 +1161,8 @@ actions! {
         SetExclusiveSolo "set_exclusive_solo" Changes,
         SetColor "set_color" Changes,
         SetIcon "set_icon" Changes,
+        SetShownInArrangement "set_shown_in_arrangement" Changes,
+        SetShownInMixer "set_shown_in_mixer" Changes,
         SetNotes "set_notes" Changes,
         SetMasterOutputs "set_master_outputs" Changes,
     }

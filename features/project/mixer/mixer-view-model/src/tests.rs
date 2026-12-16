@@ -118,6 +118,24 @@ fn folders_and_their_deltas_are_as_reaper_writes_them() {
 }
 
 #[test]
+fn a_track_left_out_of_one_panel_is_still_in_the_other() {
+    let project = project()
+        .apply(&MixerAction::SetShownInMixer { id: SNARE, shown: false }.into())
+        .and_then(|project| project.apply(&MixerAction::SetShownInArrangement { id: BASS, shown: false }.into()))
+        .expect("allowed");
+    let strips = crate::strips(&project, None);
+    let names = |shown: &[crate::Strip]| shown.iter().map(|strip| strip.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&strips).len(), 4, "every track keeps its strip: the panels choose");
+    let (mixer, depths) = crate::visible_in_mixer(&strips, &[]);
+    assert_eq!(names(&mixer), ["Drums", "Kick", "Bass"]);
+    assert_eq!(depths, [0, 1, 0]);
+    let (arrangement, _) = crate::visible(&strips, &[]);
+    assert_eq!(names(&arrangement), ["Drums", "Kick", "Snare"]);
+    let (shut, _) = crate::visible(&strips, &[DRUMS]);
+    assert_eq!(names(&shut), ["Drums"], "a shut folder and a track left out, both gone");
+}
+
+#[test]
 fn a_solo_silences_what_isnt_soloed_or_on_its_way() {
     let strips = crate::strips(&project(), None);
     let silenced: Vec<bool> = strips.iter().map(|strip| strip.silenced_by_solo).collect();

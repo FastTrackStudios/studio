@@ -470,6 +470,8 @@ impl Groups {
             | MixerAction::SetIcon { .. }
             | MixerAction::SetTrim { .. }
             | MixerAction::SetNotes { .. }
+            | MixerAction::SetShownInArrangement { .. }
+            | MixerAction::SetShownInMixer { .. }
             | MixerAction::SetMasterOutputs { .. } => {}
         }
         out

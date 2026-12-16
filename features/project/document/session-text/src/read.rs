@@ -402,6 +402,8 @@ impl<'t> Reader<'t> {
             color: fields.take("color").map(|v| self.color(v)).transpose()?,
             icon: fields.take("icon").map(|v| self.text(v)).transpose()?,
             notes: fields.take("notes").map(|v| self.text(v)).transpose()?,
+            hidden_in_arrangement: fields.take("hidden-in-arrangement").map(|v| self.flag(v)).transpose()?.unwrap_or(false),
+            hidden_in_mixer: fields.take("hidden-in-mixer").map(|v| self.flag(v)).transpose()?.unwrap_or(false),
         };
         let timebase = fields.take("timebase").map(|v| self.word(v)).transpose()?;
         let height = fields.take("height").map(|v| self.whole::<u32>(v, "a track's height in pixels")).transpose()?;

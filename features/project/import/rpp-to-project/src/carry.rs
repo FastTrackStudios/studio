@@ -148,12 +148,17 @@ pub(crate) fn mixing(file: &ReaperProject) -> Settings {
     }
 }
 
-/// A track's look: its colour (`PEAKCOL`, as markers' are read).
+/// A track's look: its colour (`PEAKCOL`, as markers' are read), and
+/// where it's shown (`SHOWINMIX`'s first field the mixer, its fourth the
+/// track panel).
 pub(crate) fn look(from: &rpp::Track) -> Look {
+    let shown = from.show_in_mixer.as_ref();
     Look {
         color: from.peak_color.and_then(color),
         icon: None,
         notes: None,
+        hidden_in_arrangement: shown.is_some_and(|shown| !shown.show_in_track_list),
+        hidden_in_mixer: shown.is_some_and(|shown| !shown.show_in_mixer),
     }
 }
 

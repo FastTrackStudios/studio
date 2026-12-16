@@ -114,6 +114,10 @@ pub struct Strip {
     /// How tall its track is drawn at a rows' zoom of 1, pixels, when
     /// not the look's height (saved with the song).
     pub height: Option<u32>,
+    /// Left out of the arrangement ([`visible`] drops it) or of the mixer
+    /// ([`visible_in_mixer`] drops it): `mixer::Look`'s.
+    pub hidden_in_arrangement: bool,
+    pub hidden_in_mixer: bool,
 }
 
 impl Strip {
@@ -157,6 +161,8 @@ impl Strip {
             lane_count: 0,
             silenced_by_solo: false,
             height: None,
+            hidden_in_arrangement: false,
+            hidden_in_mixer: false,
         }
     }
 }
@@ -245,6 +251,8 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 lane_count: project.comping(project::lanes::Owner::Track(track.id)).lanes().len() as u32,
                 silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
                 height: track.height,
+                hidden_in_arrangement: project.mixer.look(track.id).hidden_in_arrangement,
+                hidden_in_mixer: project.mixer.look(track.id).hidden_in_mixer,
             }
         })
         .collect()
@@ -288,14 +296,31 @@ pub fn master(project: &ProjectState) -> Strip {
         lane_count: 0,
         silenced_by_solo: false,
         height: None,
+        hidden_in_arrangement: false,
+        hidden_in_mixer: false,
     }
 }
 
-/// The strips a mixer shows when `folded` folders are shut, in order,
-/// with how deep each is. A shut folder's own strip stays; what's inside
-/// it, however deep, goes. (Old `daw_view::folders::FolderState::visible`,
-/// on parents rather than REAPER's deltas.)
+/// The tracks the arrangement shows when `folded` folders are shut, in
+/// order, with how deep each is: [`shown`] with those left out of the
+/// arrangement (`Look::hidden_in_arrangement`) gone too.
 pub fn visible(strips: &[Strip], folded: &[TrackId]) -> (Vec<Strip>, Vec<u32>) {
+    shown(strips, folded, |strip| strip.hidden_in_arrangement)
+}
+
+/// The strips the mixer shows when `folded` folders are shut, in order,
+/// with how deep each is: [`shown`] with those left out of the mixer
+/// (`Look::hidden_in_mixer`) gone too.
+pub fn visible_in_mixer(strips: &[Strip], folded: &[TrackId]) -> (Vec<Strip>, Vec<u32>) {
+    shown(strips, folded, |strip| strip.hidden_in_mixer)
+}
+
+/// The strips shown when `folded` folders are shut, in order, with how
+/// deep each is, leaving out those `left_out` says. A shut folder's own
+/// strip stays; what's inside it, however deep, goes. (Old
+/// `daw_view::folders::FolderState::visible`, on parents rather than
+/// REAPER's deltas.)
+fn shown(strips: &[Strip], folded: &[TrackId], left_out: impl Fn(&Strip) -> bool) -> (Vec<Strip>, Vec<u32>) {
     let shut: Vec<String> = folded.iter().map(|track| guid_of((*track).into())).collect();
     let parent = |guid: &str| strips.iter().find(|strip| strip.guid == guid).and_then(|strip| strip.parent_guid.clone());
     let hidden = |strip: &Strip| {
@@ -311,7 +336,7 @@ pub fn visible(strips: &[Strip], folded: &[TrackId]) -> (Vec<Strip>, Vec<u32>) {
     };
     strips
         .iter()
-        .filter(|strip| !hidden(strip))
+        .filter(|strip| !hidden(strip) && !left_out(strip))
         .map(|strip| (strip.clone(), strip.depth))
         .unzip()
 }

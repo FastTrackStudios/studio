@@ -107,6 +107,7 @@ impl ProjectAction {
                 X::SetIcon { .. } => "Track icon",
                 X::SetTrim { .. } => "Track trim",
                 X::SetNotes { .. } => "Track notes",
+                X::SetShownInArrangement { .. } | X::SetShownInMixer { .. } => "Track visibility",
                 X::SetMasterOutputs { .. } => "Master outputs",
             },
             ProjectAction::Grouped { grouped } => return ProjectAction::Mixer(grouped.clone()).undo(),

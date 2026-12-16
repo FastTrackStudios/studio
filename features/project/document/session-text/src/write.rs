@@ -239,7 +239,7 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     let TrackEntry {
         track: Track { id, name, parent, height },
         strip: track_strip,
-        look: Look { color: shade, icon, notes },
+        look: Look { color: shade, icon, notes, hidden_in_arrangement, hidden_in_mixer },
         timebase,
     } = entry;
     let mut line = Line::new();
@@ -250,6 +250,8 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
         .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
         .unless("icon", icon.as_deref(), None, |icon| icon.map_or_else(String::new, quoted))
         .unless("notes", notes.as_deref(), None, |notes| notes.map_or_else(String::new, quoted))
+        .unless("hidden-in-arrangement", *hidden_in_arrangement, false, flag)
+        .unless("hidden-in-mixer", *hidden_in_mixer, false, flag)
         .unless("timebase", *timebase, None, |timebase| timebase.map_or_else(String::new, |timebase| timebase.word().into()))
         .unless("height", *height, None, |height| height.map_or_else(String::new, |h| h.to_string()));
     line.done()

@@ -159,6 +159,19 @@ fn an_item_starting_before_its_source_is_trimmed_to_it() {
 }
 
 #[test]
+fn a_track_left_out_of_the_mixer_or_the_track_panel_is_so_here() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Print\n    SHOWINMIX 0 0.6667 0.5 1 0.5 0 0 0\n  >\n  <TRACK\n    NAME Stem\n    SHOWINMIX 1 0.6667 0.5 0 0.5 0 0 0\n  >\n  <TRACK\n    NAME Plain\n  >\n>\n";
+    let (state, _) = opened(file);
+    let shown = |id| {
+        let look = state.mixer.look(TrackId(id));
+        (look.hidden_in_arrangement, look.hidden_in_mixer)
+    };
+    assert_eq!(shown(1), (false, true), "out of the mixer only");
+    assert_eq!(shown(2), (true, false), "out of the track panel only");
+    assert_eq!(shown(3), (false, false), "no SHOWINMIX: shown in both");
+}
+
+#[test]
 fn a_track_s_mix_and_routing_are_carried() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTER_VOLUME 0.5 0 -1 -1 1\n  MASTERMUTESOLO 1\n  <TRACK\n    NAME Bus\n    VOLPAN 0.5 -0.25 -1 -1 1\n    MUTESOLO 1 1 0\n    IPHASE 1\n    ISBUS 1 1\n    REC 1 2 2 0 0 0 0 0\n    MIDIOUT 74\n  >\n  <TRACK\n    NAME In\n    ISBUS 2 -1\n    MAINSEND 0 0\n    MIDIOUT -1 -1\n    AUXRECV 0 3 0.5 -1 1 0 1 2 0 -1:U 0 -1 ''\n    AUXRECV 7 0 1 0 0 0 0 0 0 -1:U 0 -1 ''\n    HWOUT 2 0 0.25 0 0 0 0 -1:U -1\n  >\n>\n";
     let (state, notes) = opened(file);
