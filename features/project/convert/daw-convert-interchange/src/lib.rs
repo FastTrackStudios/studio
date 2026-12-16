@@ -12,3 +12,6 @@ mod dawproject;
 pub use aaf::aaf_to_rpp;
 #[cfg(feature = "dawproject")]
 pub use dawproject::dawproject_to_rpp;
+
+#[cfg(test)]
+mod tests;

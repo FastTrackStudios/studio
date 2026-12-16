@@ -259,6 +259,8 @@ impl Notes {
 
 #[cfg(test)]
 mod tests {
+    mod fixtures;
+
     use super::relative;
     use std::path::{Path, PathBuf};
 

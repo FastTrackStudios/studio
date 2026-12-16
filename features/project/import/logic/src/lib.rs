@@ -87,3 +87,6 @@ pub use types::{
     ClipKind, LogicChunk, LogicClip, LogicCompRange, LogicMarker, LogicMidiNote, LogicSession, LogicSummingGroup, LogicTake,
     LogicTakeFolder, LogicTempoEvent, LogicTrack, TrackKind,
 };
+
+#[cfg(test)]
+mod tests;

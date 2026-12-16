@@ -74,3 +74,6 @@ pub fn ableton_to_rpp(path: &str) -> Result<String, Box<dyn std::error::Error>> 
     let project = builder.build();
     Ok(project.to_rpp_string())
 }
+
+#[cfg(test)]
+mod tests;

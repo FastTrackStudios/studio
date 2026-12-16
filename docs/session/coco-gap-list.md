@@ -12,7 +12,7 @@ read-only from the Mac it was made on, to
 How this was measured: the file, copied (the original is never touched),
 run through the importer Session uses (`rpp_to_project::open`, through
 `project::ProjectState::apply_all`) by the probe test
-`RPP_FILE=<file> cargo test -p rpp-to-project --test open_one -- --nocapture`,
+`RPP_FILE=<file> cargo test -p rpp-to-project --lib tests::open_one -- --nocapture`,
 and read against the engine's code for what plays. The counts are the
 project's own tracks: the file's SWS snapshots hold copies of every track
 and are left out of them.

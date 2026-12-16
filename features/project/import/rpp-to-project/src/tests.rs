@@ -868,7 +868,7 @@ fn reapers_volenv3_is_the_trim_envelope_on_a_track_and_the_master() {
     );
     let (state, _) = opened(&file);
     for holder in [parameters::Holder::Track(1), parameters::Holder::Master] {
-        let trim = parameters::Address::new(holder.clone(), parameters::strip::TRIM_VOLUME);
+        let trim = parameters::Address::new(holder, parameters::strip::TRIM_VOLUME);
         let points = state.automation.on(&trim).map(|e| e.points.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>());
         assert_eq!(points, Some(vec![(0.0, 1.0), (2.0, 0.5)]), "{holder:?}'s VOLENV3");
         assert_eq!(state.automation.on(&trim).map(|e| e.scaling), Some(curve::Scaling::Fader), "VOLTYPE 1: along the fader");
@@ -1015,3 +1015,6 @@ fn a_plug_in_whose_sidechain_reaper_feeds_from_channels_3_and_4_listens_for_a_ke
     let blocks = &stereo.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
     assert!(blocks.iter().all(|block| block.key.is_none()));
 }
+
+mod not_carried;
+mod open_one;

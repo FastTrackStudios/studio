@@ -78,6 +78,24 @@ pub mod types;
 
 #[cfg(test)]
 mod tests {
+    mod chunk_tree_fidelity;
+    mod combine_rpl;
+    mod combine_trimmed;
+    mod corpus;
+    mod diff_setlist_sync;
+    mod fixed_lanes;
+    mod fixture_roundtrip;
+    mod full_project_audit;
+    mod item_take_roundtrip;
+    mod organize_project;
+    mod perf_guardrails;
+    mod roundtrip;
+    mod setlist_concatenation;
+    mod setlist_real_rpl;
+    mod tempo_map_advanced;
+    mod tmp_fidelity;
+    mod vst3_header_roundtrip;
+
     use super::*;
 
     #[test]
