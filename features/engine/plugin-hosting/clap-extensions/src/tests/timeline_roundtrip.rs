@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex};
 
 use clap_sys::host::clap_host;
 use clap_sys::version::CLAP_VERSION;
-use clap_extensions::host::{HostTimeline, HostTimelineLookup, HostTimelineVtable};
-use clap_extensions::plugin::HostTimelineClient;
-use clap_extensions::sys;
-use clap_extensions::timeline::{Control, Ctrl, Note, Tempo, TempoShape, Timeline};
+use crate::host::{HostTimeline, HostTimelineLookup, HostTimelineVtable};
+use crate::plugin::HostTimelineClient;
+use crate::sys;
+use crate::timeline::{Control, Ctrl, Note, Tempo, TempoShape, Timeline};
 
 /// One instance's track, as Studio would answer it.
 struct Track {

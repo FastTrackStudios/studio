@@ -91,6 +91,8 @@ fn four_chars(code: u32) -> String {
 
 #[cfg(test)]
 mod tests {
+    mod apple;
+
     use super::*;
 
     #[test]

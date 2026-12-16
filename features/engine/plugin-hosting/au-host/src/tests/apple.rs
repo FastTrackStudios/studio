@@ -5,7 +5,7 @@
 
 architect::rt::count_allocations!();
 
-use au_host::{AuHost, Setup};
+use crate::{AuHost, Setup};
 use audio::Audio;
 use parameters::Normalized;
 use plugin_host::{Format, InstanceAction, PluginHost, PluginId};

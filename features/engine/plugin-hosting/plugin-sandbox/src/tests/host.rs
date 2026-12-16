@@ -17,7 +17,7 @@ use audio::Audio;
 use plugin_audio::PluginSound;
 use plugin_host::{Descriptor, Health, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost};
 use plugin_host_fake::FakeHost;
-use plugin_sandbox::{
+use crate::{
     SandboxHost, Setup,
     child::{self, Opened},
     launch::{Launch, Launched, Process},
@@ -142,7 +142,7 @@ fn sandbox() -> (SandboxHost, Arc<Children>) {
     let host = SandboxHost::new(Setup {
         launch: Arc::new(ThreadLaunch(Arc::clone(&children))),
         catalog: Arc::new(FakeHost::new()),
-        wait: plugin_sandbox::Wait::Live {
+        wait: crate::Wait::Live {
             deadline: Duration::from_millis(500),
         },
         answer_within: Duration::from_millis(500),

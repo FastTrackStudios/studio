@@ -135,6 +135,10 @@ fn json_string(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    mod automation_roundtrip;
+    mod roundtrip;
+    mod timeline_roundtrip;
+
     use super::*;
 
     #[test]

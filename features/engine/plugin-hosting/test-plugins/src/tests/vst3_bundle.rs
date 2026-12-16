@@ -3,7 +3,7 @@
 
 #[test]
 fn the_vst3_gain_delay_is_a_bundle_with_its_library_where_the_platform_looks() {
-    let built = test_plugins::vst3();
+    let built = crate::vst3();
     let bundle = &built.gain_delay;
     assert_eq!(bundle.parent(), Some(built.folder.as_path()));
     assert_eq!(bundle.extension().and_then(|it| it.to_str()), Some("vst3"));
@@ -16,5 +16,5 @@ fn the_vst3_gain_delay_is_a_bundle_with_its_library_where_the_platform_looks() {
         contents.join(format!("{}-linux", std::env::consts::ARCH)).join("FTS Test VST3 Gain Delay.so")
     };
     assert!(library.is_file(), "{} isn't there", library.display());
-    assert_eq!(test_plugins::vst3().gain_delay, *bundle, "built once");
+    assert_eq!(crate::vst3().gain_delay, *bundle, "built once");
 }

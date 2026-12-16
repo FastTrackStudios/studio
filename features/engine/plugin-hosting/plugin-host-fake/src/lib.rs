@@ -481,6 +481,8 @@ impl Reloading for FakeHost {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+
     use super::*;
 
     #[test]

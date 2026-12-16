@@ -7,11 +7,11 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::{Arc, Mutex};
 
 use clap_sys::host::clap_host;
-use clap_extensions::automation::{
+use crate::automation::{
     AutomationPoint, By, Caller, HostAutomation, HostAutomationClient, HostAutomationLookup,
     HostAutomationVtable, LaneInfo, LaneMode, TimeRange, WriteFlags, WriteReport, merge_points,
 };
-use clap_extensions::{ExtError, sys};
+use crate::{ExtError, sys};
 
 /// A host keeping lanes per (plugin, param), with an undo list.
 #[derive(Default)]
