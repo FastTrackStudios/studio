@@ -89,6 +89,8 @@ fn render(engine: &Engine, frames: u64) -> Vec<f32> {
     let mut all = Vec::with_capacity(frames as usize * 2);
     let mut chunk = Vec::new();
     for _ in 0..frames / CHUNK {
+        // `render_into` appends: each chunk on its own.
+        chunk.clear();
         engine.render_into(CHUNK, &mut chunk).unwrap();
         all.extend_from_slice(&chunk);
     }
@@ -98,10 +100,16 @@ fn render(engine: &Engine, frames: u64) -> Vec<f32> {
 /// What the song in `folder` renders alone, from its start, playing:
 /// `frames` frames, as an engine of its own opens it.
 fn alone(folder: &Path, frames: u64) -> Vec<f32> {
-    let engine = offline();
+    let engine = playing();
     engine.open(folder).unwrap();
-    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
     render(&engine, frames)
+}
+
+/// [`offline`], playing from its first block: nothing fades in, as nothing
+/// does when a setlist hands over to a song while playing.
+fn playing() -> Engine {
+    let config = Config { output: Output::Offline, block_frames: 256, rate: SampleRate::constant(RATE), ..Config::default() };
+    studio_parts::start(Config { transport: super::already_playing(&config), ..config }).unwrap()
 }
 
 /// Where the two differ most, and at which sample (none when they null).
@@ -123,12 +131,11 @@ fn playhead(engine: &Engine) -> f64 {
 fn only_the_current_song_of_a_set_made_ready_sounds() {
     let root = tempfile::tempdir().unwrap();
     let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = offline();
+    let engine = playing();
     let songs: Vec<PathBuf> = [(0.1_f32, 1_u64), (0.3, 1), (0.5, 7)].iter().enumerate().map(|(n, ramp)| make_song(&engine, &folders.songs, n as u32 + 1, Some(*ramp), None)).collect();
     let performer = open_setlist(&engine, folders, 3);
     assert_eq!(engine.setlist_ready().unwrap().ready, 3, "all three made ready");
 
-    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
     let five = u64::from(RATE) * 5;
     let heard = render(&engine, five);
     assert_eq!(worst(&heard, &alone(&songs[0], five)), None, "5 s of song 1, and nothing else: (sample, heard, song 1 alone)");

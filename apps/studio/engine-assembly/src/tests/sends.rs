@@ -18,13 +18,15 @@ use transport::{Transport, TransportAction};
 
 const FRAMES: u64 = 30_000;
 
+/// An offline engine already playing, so [`play`]'s stop, seek and play
+/// land on one block and nothing fades in: the click is heard from frame 0.
 fn engine() -> Engine {
-    studio_parts::start(Config {
+    let config = Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()
-    })
-    .expect("the offline output always opens")
+    };
+    studio_parts::start(Config { transport: super::already_playing(&config), ..config }).expect("the offline output always opens")
 }
 
 /// Track 1 holding the click as MIDI: a click on frame 0 (and 24,000).

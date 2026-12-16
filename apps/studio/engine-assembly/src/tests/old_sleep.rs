@@ -163,7 +163,8 @@ fn song(mode: &str, note: Option<f64>) -> (Song, std::sync::Arc<InProcess>, &'st
     // A folder of its own: two tests make the same song, side by side.
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let made = MADE.fetch_add(1, Ordering::Relaxed);
-    let song = Song::new(
+    // Playing, so what's heard from 0 isn't faded in: it nulls against a render.
+    let song = Song::playing(
         &format!("sleep-{mode}-{}-{made}", note.map_or(0, |n| (n * 10.0) as u32)),
         BLOCK as u32,
         Some(&host),

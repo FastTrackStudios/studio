@@ -1365,7 +1365,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
     run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
-    run(&engine, "transport_link.control_remote", json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}})).unwrap();
+    run(&engine, "transport_link.control_remote", json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}, "password": transport_link::REMOTE_PASSWORD})).unwrap();
     let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
     rig.live.beats = 10.0;
     rig.run(200);
@@ -1444,7 +1444,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
-    run(&engine, "transport_link.set_link_mode", json!({"mode": "remote", "port": port, "host": "127.0.0.1", "remote_port": live.command_port()})).unwrap();
+    run(&engine, "transport_link.set_link_mode", json!({"mode": "remote", "port": port, "host": "127.0.0.1", "remote_port": live.command_port(), "password": transport_link::REMOTE_PASSWORD})).unwrap();
     let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
     rig.live.beats = 10.0;
     rig.live.playing = true;
@@ -1472,7 +1472,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     assert!(rig.live.nothing_sent(), "following sends nothing");
 
     // Remote: the remote kept, Studio's stop goes to Live.
-    run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "remote"})).unwrap();
+    run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "remote", "password": transport_link::REMOTE_PASSWORD})).unwrap();
     rig.run(10);
     assert_eq!(mode(&rig), transport_link::LinkMode::Remote);
     rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
@@ -1481,7 +1481,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     // Detached and back to remote: as it was, where Live is.
     run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "detached"})).unwrap();
     rig.run(50);
-    run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "remote"})).unwrap();
+    run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "remote", "password": transport_link::REMOTE_PASSWORD})).unwrap();
     rig.run(50);
     assert_eq!(mode(&rig), transport_link::LinkMode::Remote);
     assert!(rig.live.nothing_sent(), "switching pushes nothing to Live");
@@ -1507,7 +1507,7 @@ fn live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent() {
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
     run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
-    run(&engine, "transport_link.control_remote", json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}})).unwrap();
+    run(&engine, "transport_link.control_remote", json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}, "password": transport_link::REMOTE_PASSWORD})).unwrap();
     let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
     // Live playing in song 1, two seconds before its end.
     (rig.live.beats, rig.live.playing) = (12.0, true);

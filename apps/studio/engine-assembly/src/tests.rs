@@ -92,3 +92,17 @@ fn target_tmpdir() -> &'static str {
     let target = exe.ancestors().nth(3).expect("target/<profile>/deps/<test program>");
     Box::leak(target.join("tmp").to_string_lossy().into_owned().into_boxed_str())
 }
+
+/// The transport `config` starts with, playing from 0 on its first block
+/// with the metronome off, as a render's copy starts (`mixdown.rs`): no
+/// play is started, so nothing fades in (play's fade-in,
+/// `transport::DECLICK_FRAMES`, is for what's heard live) and what's
+/// rendered is the song's samples from its first frame.
+fn already_playing(config: &crate::Config) -> Option<transport::TransportState> {
+    use transport::TransportAction;
+    let state = transport::TransportState::new(config.rate, config.bpm)
+        .apply(TransportAction::SetMetronome { on: false }, 0)
+        .and_then(|state| state.apply(TransportAction::Play, 0))
+        .expect("a stopped transport plays");
+    Some(state)
+}

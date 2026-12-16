@@ -23,6 +23,13 @@ fn run(engine: &Engine, action: ProjectAction) {
     engine.execute(EngineAction::Project(action)).expect("a project action");
 }
 
+/// An offline engine of `block` frames playing from its first frame, the
+/// metronome off, nothing faded in: a curve is heard whole from frame 0.
+fn playing(block: u32) -> Engine {
+    let config = Config { output: Output::Offline, block_frames: block, ..Config::default() };
+    studio_parts::start(Config { transport: super::already_playing(&config), ..config }).expect("the offline output always opens")
+}
+
 /// Track 1 playing two seconds of a steady `LEVEL`, its volume moved by
 /// `points` (read), in an engine of `block` frames: the first `frames`
 /// played, left.
@@ -42,12 +49,7 @@ fn render_with(dir: &Path, block: u32, envelope: Envelope, frames: u64) -> Vec<f
 
 /// [`render_with`], track 1 in `mode`.
 fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64) -> Vec<f32> {
-    let engine = studio_parts::start(Config {
-        output: Output::Offline,
-        block_frames: block,
-        ..Config::default()
-    })
-    .expect("the offline output always opens");
+    let engine = playing(block);
     let path = dir.join("steady.wav");
     if !path.exists() {
         let spec = hound::WavSpec {
@@ -72,8 +74,6 @@ fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
     run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
     run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode }));
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
-    engine.transport.execute(TransportAction::Play).unwrap();
     let wav = engine.render_wav(frames).unwrap();
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
     reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
@@ -211,8 +211,7 @@ fn a_trim_envelope_multiplies_the_volume_whatever_the_mode() {
     };
     for mode in [Mode::TrimRead, Mode::Read] {
         let heard = render_in(dir.path(), 128, trim.clone(), mode, 4_800);
-        // Past the start of play's ramp (the known failures above).
-        assert!(heard[2_400..].iter().all(|s| (s - LEVEL * 0.5).abs() < 1e-6), "{mode:?}: {:?}", &heard[2_400..2_404]);
+        assert!(heard.iter().all(|s| (s - LEVEL * 0.5).abs() < 1e-6), "{mode:?}: {:?}", &heard[..4]);
     }
 }
 
@@ -229,15 +228,13 @@ fn sine_through(dir: &Path, block: u32, points: &[Point]) -> (Vec<f32>, Vec<f32>
         }
         writer.finalize().expect("finish the wav");
     }
-    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
+    let engine = playing(block);
     run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Sine") }));
     let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 1.0);
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
     let envelope = Envelope { points: points.to_vec(), ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
     run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
     run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Read }));
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
-    engine.transport.execute(TransportAction::Play).unwrap();
     let wav = engine.render_wav(u64::from(RATE)).unwrap();
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
     (reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect(), sine)
@@ -301,7 +298,7 @@ fn a_looped_triangle_item_on_the_volume_nulls_at_every_block_size() {
                 }
                 writer.finalize().expect("finish the wav");
             }
-            let engine = studio_parts::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
+            let engine = playing(block);
             run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Sine") }));
             run(&engine, ProjectAction::Item(ItemAction::AddItem { item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 1.0) }));
             let envelope = Envelope { points: engine_points.to_vec(), ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
@@ -314,8 +311,6 @@ fn a_looped_triangle_item_on_the_volume_nulls_at_every_block_size() {
             let state = engine.project.state();
             let envelope = state.automation.get(EnvelopeId(1)).unwrap().clone();
             let expected: Vec<f32> = (0..RATE).map(|n| state.automation_items.value_at(&envelope, f64::from(n) / f64::from(RATE)).unwrap() as f32).collect();
-            engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
-            engine.transport.execute(TransportAction::Play).unwrap();
             let wav = engine.render_wav(u64::from(RATE)).unwrap();
             let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
             let heard: Vec<f32> = reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect();

@@ -156,17 +156,16 @@ fn kit_song_with(name: &str, kits: usize, stages: usize, seconds: f64, block: u3
     ];
     plugs.dedup_by(|a, b| a.id == b.id);
     let host = InProcess::new(plugs);
-    let song = Song::configured(
-        &format!("parallel-{name}"),
-        Some(&host),
-        crate::Config {
-            output: crate::Output::Offline,
-            block_frames: block,
-            workers,
-            realtime_workers: Some(realtime),
-            ..crate::Config::default()
-        },
-    );
+    let config = crate::Config {
+        output: crate::Output::Offline,
+        block_frames: block,
+        workers,
+        realtime_workers: Some(realtime),
+        ..crate::Config::default()
+    };
+    // Already playing, so `play_from`'s stop and play land on one block and
+    // nothing fades in: playback is the song from its first frame, as a render is.
+    let song = Song::configured(&format!("parallel-{name}"), Some(&host), crate::Config { transport: super::already_playing(&config), ..config });
     let mut next = 0;
     let mut add = |name: String, parent: Option<u64>| {
         next += 1;

@@ -58,6 +58,11 @@ fn sample(name: &str) -> Option<Value> {
         "transport_link.set_link_role" => json!({"role": "local"}),
         "transport_link.set_link_mode" => json!({"mode": "detached"}),
         "transport_link.detach" | "transport_link.attach" => json!({}),
+        // Both wait on the network: a wait of none is refused by the
+        // contract's own rule before anything is sent (connect_ableton.rs
+        // has them against a Live on this machine).
+        "transport_link.connect_ableton" => json!({"host": "127.0.0.1", "seconds": 0.0}),
+        "transport_link.find_ableton" => json!({"seconds": 0.0}),
         _ => return None,
     })
 }
@@ -69,7 +74,7 @@ fn every_device_host_name_is_served() {
         .filter(|e| matches!(e.name.contract, "midi_device" | "control_surface" | "transport_link"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 24, "{names:?}");
+    assert_eq!(names.len(), 26, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let engine = offline();
@@ -82,6 +87,8 @@ fn every_device_host_name_is_served() {
         };
         match run(&engine, name, value) {
             Ok(Some(_)) => {}
+            // Refused by its own rule: it reached the link, so it's served.
+            Err(Refusal::TransportLink(transport_link::LinkError::NotAWait { .. })) if name.ends_with("_ableton") => {}
             Err(Refusal::Action(ActionError::NotServed { .. })) => problems.push(format!("{name}: not served")),
             other => problems.push(format!("{name}: {other:?}")),
         }
