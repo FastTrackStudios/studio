@@ -1666,19 +1666,14 @@ pub fn ArrangementView(
                 // scrolled with the tracks; out of sight once scrolled up
                 // under the ruler.
                 if let Some(below) = below_tracks.clone() {
-                    {
-                        let header = RULER_H + band_count * MARKER_BAND_H;
-                        let rows_end = plan.iter().map(|(_, top, rh)| top + rh).fold(0.0f32, f32::max);
-                        let top = header + rows_end - scrolled.get().1 as f32;
-                        let display = if top >= header && top < h { "flex" } else { "none" };
-                        rsx! {
-                            div {
-                                "data-tcp-toolbar": "",
-                                style: "position:absolute; left:0; top:{top}px; width:{row_w}px; height:{BELOW_TRACKS_H}px; z-index:5; box-sizing:border-box; \
-                                        display:{display}; align-items:center; justify-content:center; gap:6px; padding:0 8px;",
-                                {below}
-                            }
-                        }
+                    BelowTracks {
+                        moved,
+                        live: LiveView { scrolled: scrolled.clone(), rows_laid: rows_laid.clone(), rows_moved: rows_moved.clone() },
+                        header: RULER_H + band_count * MARKER_BAND_H,
+                        rows_end: plan.iter().map(|(_, top, rh)| top + rh).fold(0.0f32, f32::max),
+                        height: h,
+                        width: row_w,
+                        {below}
                     }
                 }
                 if let Some(corner) = corner.clone() {
@@ -2575,6 +2570,43 @@ struct CanvasFrom {
     envelopes: HashMap<String, Vec<EnvelopeLaneView>>,
     /// Transposing parts at concert pitch.
     concert: bool,
+}
+
+/// Where the view has moved to since the arrangement last rendered (a
+/// scroll or a rows' zoom in progress moves the canvas first): read by the
+/// leaves that must move with it on the same frame.
+#[derive(Clone)]
+struct LiveView {
+    scrolled: std::rc::Rc<std::cell::Cell<(f64, f64)>>,
+    rows_laid: std::rc::Rc<std::cell::Cell<f64>>,
+    rows_moved: std::rc::Rc<std::cell::Cell<f64>>,
+}
+
+impl PartialEq for LiveView {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.scrolled, &other.scrolled) && std::rc::Rc::ptr_eq(&self.rows_laid, &other.rows_laid) && std::rc::Rc::ptr_eq(&self.rows_moved, &other.rows_moved)
+    }
+}
+
+/// The track toolbar under the last track (its +): a leaf of its own that
+/// renders again with every move of the view (`moved`), so it moves with
+/// the rows on the same frame, never lagging over them until the view
+/// rests. `rows_end` is where the rows end as laid out; out of sight once
+/// scrolled up under the ruler (`header`) or past the bottom.
+#[component]
+fn BelowTracks(moved: ReadSignal<u64>, live: LiveView, header: f32, rows_end: f32, height: f32, width: f32, children: Element) -> Element {
+    let _ = moved();
+    let scale = (live.rows_moved.get() / live.rows_laid.get().max(f64::EPSILON)) as f32;
+    let top = header + rows_end * scale - live.scrolled.get().1 as f32;
+    let display = if top >= header && top < height { "flex" } else { "none" };
+    rsx! {
+        div {
+            "data-tcp-toolbar": "",
+            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{BELOW_TRACKS_H}px; z-index:5; box-sizing:border-box; \
+                    display:{display}; align-items:center; justify-content:center; gap:6px; padding:0 8px;",
+            {children}
+        }
+    }
 }
 
 /// The strips' meters, copied to the canvas's heads: a leaf of its own,
