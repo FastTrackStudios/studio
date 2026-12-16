@@ -266,6 +266,10 @@ pub struct Screen {
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     /// The ruler's global tracks open, or folded into it (the default).
     pub ruler_open: Signal<bool>,
+    /// The workspace's mode (Organize, Record, Edit, Mix…), as drawn: which
+    /// toolbars the window shows where (`toolbars::shown`). Set from the
+    /// workspace on each redraw, so a `workspace.set_mode` from anywhere shows.
+    pub mode: Signal<workspace::WindowMode>,
     /// What the arrangement's zooms hold still, and whether a hairline
     /// follows the pointer over the lanes (off unless asked for): set in
     /// Settings (another window, so shared cells, read as they're used).
@@ -439,6 +443,7 @@ impl Screen {
             (studio.project(), studio.timeline().clone(), drawn(&studio.others()), people::others(&session, author, now, &mut seen.borrow_mut()), people::me(&session, author))
         };
         let version = platform.studio.borrow().version();
+        let mode = platform.studio.borrow().workspace().mode;
         Screen {
             freezes: Rc::new(RefCell::new(crate::freezes::Freezes::watching())),
             has_video: Rc::new(std::cell::Cell::new(project.items.all().iter().any(|item| item.kind == "video"))),
@@ -473,6 +478,7 @@ impl Screen {
             browse_focus: Signal::new(None),
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             ruler_open: Signal::new(false),
+            mode: Signal::new(mode),
             zooming: timeline_view_model::tools::ZoomingCell::default(),
             pointer_line: Rc::new(Cell::new(false)),
             meter_hz: Rc::new(Cell::new(mixer_view_model::meters::DEFAULT_HZ)),
@@ -774,6 +780,11 @@ impl Screen {
         }
         if *timeline_signal.peek() != timeline {
             timeline_signal.set(timeline);
+        }
+        let mode = self.platform.studio.borrow().workspace().mode;
+        let mut mode_signal = self.mode;
+        if *mode_signal.peek() != mode {
+            mode_signal.set(mode);
         }
         if let Some(others) = others
             && *others_signal.peek() != others
@@ -3833,6 +3844,12 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             // A key on its way to the window: the arrangement's bindings first.
             onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
+            // The left rail (the track templates in Organize and Record):
+            // none in a mode that shows none there.
+            crate::toolbars::LeftToolbar {}
+            // The arrangement in the rest, its own box for what's drawn
+            // over it in its coordinates (the pointer's line).
+            div { style: "position:relative; flex:1 1 0; min-width:0; height:100%; display:flex;",
             ArrangementView {
                 // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
                 view_settle_ms: 120,
@@ -3876,6 +3893,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 },
             }
             OwnPointer { row_w } }
+            }
             }
         }
 

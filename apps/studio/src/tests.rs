@@ -29,6 +29,7 @@ mod socket_session;
 #[cfg(feature = "showcase")]
 mod threads;
 mod together;
+mod toolbars;
 mod two_studios;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.
