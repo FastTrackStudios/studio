@@ -14,7 +14,7 @@ use video_decoder::{FrameReader, VideoDecoder, card};
 use video_decoder_fake::FakeDecoder;
 use video_item::VideoInfo;
 use view_shell::View;
-use view_test::Mounted;
+use crate::Mounted;
 
 const SIZE: (u32, u32) = (640, 360);
 

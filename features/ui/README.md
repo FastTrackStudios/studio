@@ -62,7 +62,7 @@ ids a test needs in a `pub mod` beside it, the way `song::BASS` is.
 ## Write a gesture test
 
 Add `view-test`, `view-fixtures` and `view-shell` to `[dev-dependencies]`.
-Then, as in `project/timeline/timeline-view/tests/gestures.rs`:
+Then, as in `ui/bench/view-test/src/tests/gestures.rs`:
 
 ```rust
 let mut view = Mounted::new(View::Arrangement, view_fixtures::song());

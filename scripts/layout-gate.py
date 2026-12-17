@@ -12,6 +12,11 @@ this gate fails on:
 
 Fewer problems, or smaller counts, pass and print how to lower the baseline.
 
+The gate adds one rule of its own to the tool's: a crate's tests are unit
+tests (`src/tests/`), one program per crate. A test program in `tests/` is a
+problem, except `tests/integration.rs` (or `tests/integration/main.rs`), for
+tests that need the built binary or the main thread. `spikes/` is not checked.
+
     scripts/layout-gate.py                 run `cargo xtask layout` and check it
     scripts/layout-gate.py --from FILE     check a saved output (the tests use this)
     scripts/layout-gate.py --record        write the baseline (refuses a worse one)
@@ -42,6 +47,8 @@ RECOMPILES = re.compile(
     r"recompiles (\d+)( crates)?(, was \d+)?(, more than [\w-]+ \(\d+\))?(: [\w, -]+)?"
 )
 SOURCE_LINE = re.compile(r"(\.rs):\d+")
+# `<crate>/tests/<name>.rs` or `<crate>/tests/<name>/main.rs`, outside any `src/`.
+TEST_PROGRAM = re.compile(r"^(?!spikes/)((?:(?!/src/).)+)/tests/([\w-]+)(?:\.rs|/main\.rs)$")
 
 
 def normalise(line: str) -> tuple[str, int]:
@@ -106,6 +113,21 @@ def compare(found: dict[str, list[int]], known: dict[str, list[int]]) -> tuple[l
     return worse, better
 
 
+def stray_test_programs(paths: list[str]) -> list[str]:
+    """A `layout:` line for each test program that isn't the crate's one integration test."""
+    return [
+        f"layout: {path}: a test program of its own; a crate's tests are unit tests "
+        "(src/tests/), or one tests/integration.rs"
+        for path in sorted(paths)
+        if (match := TEST_PROGRAM.match(path)) and match.group(2) != "integration"
+    ]
+
+
+def tracked_files() -> list[str]:
+    done = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True)
+    return done.stdout.splitlines()
+
+
 def run_layout() -> tuple[int, str]:
     done = subprocess.run(
         ["cargo", "xtask", "layout"], cwd=ROOT, capture_output=True, text=True, check=False
@@ -122,6 +144,7 @@ def main(argv: list[str]) -> int:
         status = 0
     else:
         status, output = run_layout()
+        output += "\n" + "\n".join(stray_test_programs(tracked_files()))
     found = problems(output)
     if status != 0 and not found:
         # The tool didn't run (a build error, no workspace): not "no problems".

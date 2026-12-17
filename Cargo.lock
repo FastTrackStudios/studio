@@ -25303,17 +25303,8 @@ name = "video-view"
 version = "26.12.3"
 dependencies = [
  "dioxus",
- "headless-window",
  "png 0.17.16",
- "timeline-view-model",
- "transport",
  "video",
- "video-decoder",
- "video-decoder-fake",
- "video-item",
- "view-fixtures",
- "view-shell",
- "view-test",
 ]
 
 [[package]]
@@ -25435,6 +25426,8 @@ dependencies = [
 name = "view-test"
 version = "26.12.3"
 dependencies = [
+ "arrangement-canvas",
+ "automation",
  "blitz-traits",
  "comping",
  "dioxus",
@@ -25442,6 +25435,7 @@ dependencies = [
  "headless-window",
  "item",
  "media",
+ "peniko 0.6.1",
  "project",
  "theme",
  "timeline",
@@ -25450,6 +25444,11 @@ dependencies = [
  "tool",
  "track",
  "transport",
+ "video",
+ "video-decoder",
+ "video-decoder-fake",
+ "video-item",
+ "video-view",
  "view-fixtures",
  "view-shell",
 ]

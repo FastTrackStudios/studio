@@ -60,6 +60,19 @@ class LayoutGate(unittest.TestCase):
     def test_the_summary_line_is_not_a_problem(self):
         self.assertEqual(gate.problems("layout: 449 problem(s)\nexit 1"), {})
 
+    def test_a_test_program_of_its_own_is_a_problem_and_integration_is_not(self):
+        stray = gate.stray_test_programs([
+            "features/a/b/c/tests/gestures.rs",
+            "apps/x/tests/it/main.rs",
+            "apps/x/tests/integration.rs",
+            "apps/y/tests/integration/main.rs",
+            "features/a/b/c/src/tests/gestures.rs",
+            "features/a/b/c/tests/helpers/mod.rs",
+            "spikes/p/f/tests/gain.rs",
+        ])
+        self.assertEqual([line.split(":")[1].strip() for line in stray], ["apps/x/tests/it/main.rs", "features/a/b/c/tests/gestures.rs"])
+        self.assertEqual(len(gate.problems("\n".join(stray))), 2)
+
     def test_the_committed_baseline_reads_back_as_itself(self):
         baseline = HERE.parent / "layout-baseline.txt"
         if baseline.exists():
