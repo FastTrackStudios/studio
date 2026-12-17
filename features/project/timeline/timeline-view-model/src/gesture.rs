@@ -222,25 +222,6 @@ pub fn knob_release(knob: Knob, strip: mixer::StripId, grab_value: f64, grab_y: 
 /// time instead of being a click (which seeks).
 pub const RULER_DRAG_PX: f32 = 3.0;
 
-/// The fewest pixels a snapped loop range's step may be: narrower beats,
-/// the ruler snaps to bars.
-pub const LOOP_SNAP_PX: f64 = 8.0;
-
-/// What a drag across the ruler snaps to, seconds: none with snapping off;
-/// a beat, or a bar where beats are narrower than [`LOOP_SNAP_PX`] at
-/// `pixels_per_second`.
-pub fn ruler_grid(ruler: crate::Ruler, snap: bool, pixels_per_second: f64) -> Option<f64> {
-    if !snap {
-        return None;
-    }
-    let beat = 60.0 / ruler.bpm.max(1.0);
-    Some(if beat * pixels_per_second >= LOOP_SNAP_PX {
-        beat
-    } else {
-        bar_seconds(ruler.bpm, ruler.beats_per_bar)
-    })
-}
-
 /// The stretch a drag across the ruler from `from_x` to `to_x` pixels into
 /// the canvas marks, seconds. With a `grid` (seconds): the press snaps to
 /// its nearest line, which stays the pivot whichever way the drag goes,
@@ -617,16 +598,6 @@ mod ruler_loop {
         assert_eq!(range(-50.0, 30.0, None), Some((0.0, 0.3)), "never before the start");
     }
 
-    #[test]
-    fn snapping_is_to_beats_or_to_bars_zoomed_out() {
-        let ruler = crate::Ruler {
-            bpm: 120.0,
-            beats_per_bar: 4,
-        };
-        assert_eq!(ruler_grid(ruler, false, 100.0), None);
-        assert_eq!(ruler_grid(ruler, true, 100.0), Some(0.5), "a beat is 50 px");
-        assert_eq!(ruler_grid(ruler, true, 10.0), Some(2.0), "a beat is 5 px: the bar");
-    }
 
     #[test]
     fn a_ruler_drag_sets_the_loop_range_and_the_selection_loops_it_and_never_seeks() {

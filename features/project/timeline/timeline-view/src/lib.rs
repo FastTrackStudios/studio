@@ -30,6 +30,7 @@ mod presence;
 mod song_bands;
 mod score;
 mod slots;
+pub mod snap_controls;
 pub mod tcp;
 pub mod toolbars;
 pub mod zoom_sliders;

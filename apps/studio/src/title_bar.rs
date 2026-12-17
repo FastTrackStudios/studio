@@ -284,7 +284,17 @@ pub fn TitleMiddle(screen: ScreenHandle) -> Element {
         div { style: "position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%); z-index:5; display:flex; align-items:center; gap:6px;",
             Transport { screen: screen.clone() }
             Position { screen: screen.clone() }
-            TempoAndMeter { screen: screen.clone() }
+            TempoAndMeter { screen }
+        }
+    }
+}
+
+/// The bar's right end: the click and the count-in, then the play rate
+/// and the timebase, against the window's right edge (the owner, 2026-12-16).
+#[component]
+pub fn TitleRight(screen: ScreenHandle) -> Element {
+    rsx! {
+        div { style: "flex:none; display:flex; align-items:center; gap:6px; padding:0 8px;",
             ClickAndCountIn { screen: screen.clone() }
             RateAndTimebase { screen }
         }

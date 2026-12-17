@@ -130,7 +130,7 @@ fn the_ruler_seeks_on_a_click_and_selects_time_on_a_drag() {
     assert_eq!(ruler.input(&geometry, &Input::Release { at: on_ruler(300.0), held: none }), commit(vec![crate::gesture::seek(300.0, PPS as f32)]), "a click seeks");
     ruler.input(&geometry, &press(on_ruler(200.0), none));
     let marked = crate::gesture::loop_drag(200.0, 600.0, PPS,
-        crate::gesture::ruler_grid(crate::ruler(&scene.borrow().project), scene.borrow().timeline.view.snap, PPS),
+        crate::snapping::Snapping::of(&timeline::View { zoom: PPS, ..scene.borrow().timeline.view.clone() }, crate::ruler(&scene.borrow().project), false).step,
     );
     assert_eq!(marked.len(), 3, "the selection, the loop range, looping on");
     assert!(

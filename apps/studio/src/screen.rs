@@ -2290,6 +2290,10 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
                     on_perform,
                 } }
             }
+            // The click and count-in, the play rate and the timebase: right-aligned.
+            if commands {
+                crate::title_bar::TitleRight { screen: ScreenHandle(screen.clone()) }
+            }
             // New and Open where there's no menu bar to hold them (a headless
             // window); a native window's are in its File menu (the owner,
             // 2026-12-15).
