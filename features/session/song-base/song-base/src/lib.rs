@@ -101,13 +101,14 @@ pub fn sections(marks: &Marks) -> Vec<&Region> {
     marks.regions().iter().filter(|region| lane_of(region) == lane).collect()
 }
 
-/// Whether a track's own name makes it a reference: `Reference` (any
-/// case, as Studio's sessions and old Studio's folders name it), or
-/// tagged `+G:REFERENCE` (old Studio's group tag, on a song's
-/// `SONG REFERENCE` track).
+/// Whether a track's own name makes it a reference: `Reference` or
+/// `References` (any case: Studio's sessions, old Studio's folders and the
+/// golden template's `REFERENCES` folder), or tagged `+G:REFERENCE` (old
+/// Studio's group tag, on a song's `SONG REFERENCE` track).
 #[must_use]
 pub fn names_a_reference(name: &str) -> bool {
-    name.trim().eq_ignore_ascii_case("reference") || name.to_ascii_uppercase().contains("+G:REFERENCE")
+    let name = name.trim();
+    name.eq_ignore_ascii_case("reference") || name.eq_ignore_ascii_case("references") || name.to_ascii_uppercase().contains("+G:REFERENCE")
 }
 
 /// A song's reference tracks: each named or tagged a reference

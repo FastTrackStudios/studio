@@ -14,7 +14,12 @@ use track::{TrackAction, TrackId};
 /// The top level, in order: the first names first, then anything not
 /// named, as it was, then the last names.
 const FIRST: [&str; 7] = ["Guide", "Drums", "Bass", "Electric GTR", "Keys", "Synth", "Orchestra"];
-const LAST: [&str; 4] = ["Reference", "REFERENCES", "UTILITY BUS", "MIX BUS"];
+const LAST: [&str; 3] = ["REFERENCES", "UTILITY BUS", "MIX BUS"];
+
+/// The references folder: one at the top. A `Reference` folder the source
+/// carried beside it (old Studio's) is folded into it.
+const REFERENCES: &str = "REFERENCES";
+const OLD_REFERENCE: &str = "Reference";
 
 /// The guide's second track, made beside the Guide folder: not wanted.
 const SECOND_GUIDE: &str = "CLICK + GUIDE BUS";
@@ -87,19 +92,31 @@ pub fn actions(project: &ProjectState, golden: &Golden) -> Vec<ProjectAction> {
             actions.push(MixerAction::SetColor { id: track.id, color: Some(color) }.into());
         }
     }
+    // One references folder: the old `Reference` folder's tracks into
+    // REFERENCES, after its own; the empty folder goes once they're out.
+    let folded = top(OLD_REFERENCE).zip(top(REFERENCES));
     // The top level in order, each with everything inside it after it.
     let rank = |name: &str| match (FIRST.iter().position(|first| *first == name), LAST.iter().position(|last| *last == name)) {
         (Some(at), _) => (0, at),
         (None, Some(at)) => (2, at),
         (None, None) => (1, 0),
     };
-    let mut tops: Vec<&track::Track> = tracks.iter().filter(|track| track.parent.is_none() && Some(track.id) != gone).collect();
+    let old = folded.map(|(old, _)| old);
+    let mut tops: Vec<&track::Track> = tracks.iter().filter(|track| track.parent.is_none() && Some(track.id) != gone && Some(track.id) != old).collect();
     tops.sort_by_key(|track| rank(&track.name));
-    let mut wanted: Vec<&track::Track> = Vec::with_capacity(tracks.len());
+    // Each track, and the folder it's to be in.
+    let mut wanted: Vec<(&track::Track, Option<TrackId>)> = Vec::with_capacity(tracks.len());
+    let within = |folder: TrackId| tracks.iter().filter(move |track| track.id != folder && project.tracks.is_within(track.id, folder));
     for top in tops {
-        wanted.push(top);
-        wanted.extend(tracks.iter().filter(|track| track.id != top.id && project.tracks.is_within(track.id, top.id)));
+        wanted.push((top, top.parent));
+        wanted.extend(within(top.id).map(|track| (track, track.parent)));
+        if let Some((old, into)) = folded.filter(|(_, into)| *into == top.id) {
+            wanted.extend(within(old).map(|track| (track, if track.parent == Some(old) { Some(into) } else { track.parent })));
+        }
     }
-    actions.extend(wanted.iter().enumerate().map(|(to, track)| TrackAction::MoveTrack { id: track.id, to: to as u32, parent: track.parent }.into()));
+    actions.extend(wanted.iter().enumerate().map(|(to, (track, parent))| TrackAction::MoveTrack { id: track.id, to: to as u32, parent: *parent }.into()));
+    if let Some(old) = old {
+        actions.push(TrackAction::RemoveTrack { id: old }.into());
+    }
     actions
 }

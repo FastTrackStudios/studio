@@ -47,8 +47,15 @@ fn every_action_has_one_name_and_every_bare_name_one_contract() {
     let mut bare = BTreeSet::new();
     for entry in CATALOG {
         assert!(names.insert(entry.name), "{} twice", entry.name);
-        assert!(bare.insert(entry.name.action), "{} is used by two contracts", entry.name.action);
+        // The keymap's commands are named whole only (`command.play`): a bare
+        // name is never theirs (`resolve`).
+        if entry.name.contract != crate::COMMANDS {
+            assert!(bare.insert(entry.name.action), "{} is used by two contracts", entry.name.action);
+        }
     }
+    // And a bare name that's a command's too resolves to the other contract's.
+    assert_eq!(crate::resolve(CATALOG, "play").map(|entry| entry.name.contract), Ok("transport"));
+    assert_eq!(crate::resolve(CATALOG, "command.play").map(|entry| entry.name.contract), Ok("command"));
     assert!(CATALOG.len() >= 127, "{} actions", CATALOG.len());
 }
 

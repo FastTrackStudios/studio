@@ -497,6 +497,17 @@ class Checks:
 
     # -- what is affected
 
+    def spec(self, name: str) -> str:
+        """`name` as cargo takes it unambiguously: `name@version` for a workspace
+        member (a member called `time` beside crates.io's `time` is otherwise
+        refused as ambiguous), the name as it is for anything else."""
+        metadata = self.cargo_metadata()
+        members = set(metadata.get("workspace_members", []))
+        for package in metadata.get("packages", []):
+            if package.get("name") == name and package.get("id") in members:
+                return f"{name}@{package['version']}"
+        return name
+
     def cargo_metadata(self) -> dict:
         if self.metadata is not None:
             return self.metadata
@@ -597,7 +608,7 @@ class Checks:
         if kind == "none":
             step.state, step.description = "success", "no Rust package touched"
             return
-        selection = ["--workspace"] if kind == "workspace" else [arg for n in names for arg in ("-p", n)]
+        selection = ["--workspace"] if kind == "workspace" else [arg for n in names for arg in ("-p", self.spec(n))]
         self.run.note += f"\n**Clippy** ran on {'the whole workspace' if kind == 'workspace' else f'{len(names)} package(s)'} ({why}), red only for findings in the files this PR touches."
         argv = [*self.prefix, "cargo", "clippy", *selection, "--all-targets", "--locked", "--message-format=json", "--", "-D", "warnings"]
         messages: list[dict] = []

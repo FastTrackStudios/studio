@@ -228,13 +228,21 @@ impl From<CallError> for ActionError {
     }
 }
 
+/// The keymap's commands' contract: named whole only ([`resolve`]).
+const COMMANDS: &str = "command";
+
 /// The entry `name` names in `catalog`: `contract.action`, or a bare
-/// action that only one contract has.
+/// action that only one contract has. The keymap's commands answer only
+/// to their whole name (`command.play`): a bare `play` is the transport's.
 pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry, ActionError> {
     let parsed = action_call::Name::parse(name);
-    let mut found = catalog
-        .iter()
-        .filter(|entry| entry.name.action == parsed.action && parsed.contract.is_none_or(|contract| contract == entry.name.contract));
+    let mut found = catalog.iter().filter(|entry| {
+        entry.name.action == parsed.action
+            && match parsed.contract {
+                Some(contract) => contract == entry.name.contract,
+                None => entry.name.contract != COMMANDS,
+            }
+    });
     match (found.next(), found.next()) {
         (Some(entry), None) => Ok(entry),
         (None, _) => Err(ActionError::UnknownAction { name: name.to_owned() }),
@@ -335,7 +343,8 @@ impl Action {
             Action::AutomationItems(action) => P::AutomationItems(action.clone()),
             Action::LiveTracks(action) => P::LiveTracks(action.clone()),
             Action::History(action) => P::History(*action),
-            Action::Transport(_)
+            Action::Command(_)
+            | Action::Transport(_)
             | Action::Timeline(_)
             | Action::MidiSelection(_)
             | Action::AudioItem(_)
@@ -971,6 +980,60 @@ const fn needs_const(contract: &str) -> Option<Permission> {
 }
 
 actions! {
+    // The keymap's commands (`key_bindings::Command`): what a key asks of a
+    // window, run in it as the key does (resolved, then its actions), so
+    // `session do command.<name>` and the key are the same path.
+    Command("command", key_bindings::Command, key_bindings::Command) {
+        ToggleStage3d "toggle_stage_3d" Changes,
+        PlayStop "play_stop" Changes,
+        Play "play" Changes,
+        Stop "stop" Changes,
+        PlayPause "play_pause" Changes,
+        GoToStart "go_to_start" Changes,
+        GoToEnd "go_to_end" Changes,
+        GoToLoopStart "go_to_loop_start" Changes,
+        GoToLoopEnd "go_to_loop_end" Changes,
+        ToggleFollow "toggle_follow" Changes,
+        ToggleRecording "toggle_recording" Changes,
+        ToggleRepeat "toggle_repeat" Changes,
+        ToggleMetronome "toggle_metronome" Changes,
+        MoveCursorBars "move_cursor_bars" Changes,
+        MoveCursorBeats "move_cursor_beats" Changes,
+        StepMarker "step_marker" Changes,
+        GoToMarker "go_to_marker" Changes,
+        InsertMarker "insert_marker" Changes,
+        Undo "undo" Changes,
+        Redo "redo" Changes,
+        StepTrack "step_track" Changes,
+        SelectAllItems "select_all_items" Changes,
+        SelectItemsOnSelectedTracks "select_items_on_selected_tracks" Changes,
+        SelectItemsInTimeSelection "select_items_in_time_selection" Changes,
+        TimeSelectionToItems "time_selection_to_items" Changes,
+        ClearSelection "clear_selection" Changes,
+        DeleteSelectedItems "delete_selected_items" Destroys,
+        SplitAtCursor "split_at_cursor" Changes,
+        MuteSelectedItems "mute_selected_items" Changes,
+        SoloSelectedTracks "solo_selected_tracks" Changes,
+        MuteSelectedTracks "mute_selected_tracks" Changes,
+        ZoomIn "zoom_in" Changes,
+        ZoomOut "zoom_out" Changes,
+        ZoomRowsIn "zoom_rows_in" Changes,
+        ZoomRowsOut "zoom_rows_out" Changes,
+        ZoomAll "zoom_all" Changes,
+        ZoomToggleHorizontal "zoom_toggle_horizontal" Changes,
+        ZoomSong "zoom_song" Changes,
+        ZoomFitTracks "zoom_fit_tracks" Changes,
+        ZoomToggleTracks "zoom_toggle_tracks" Changes,
+        ZoomSelection "zoom_selection" Changes,
+        ZoomItems "zoom_items" Changes,
+        ZoomBack "zoom_back" Changes,
+        ZoomForward "zoom_forward" Changes,
+        ToggleSnap "toggle_snap" Changes,
+        RecallScreenset "recall_screenset" Changes,
+        ToggleMixer "toggle_mixer" Changes,
+        ToggleBrowser "toggle_browser" Changes,
+        ToggleInspector "toggle_inspector" Changes,
+    }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
         Stop "stop" Changes,
