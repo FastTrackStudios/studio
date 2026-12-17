@@ -13190,6 +13190,7 @@ dependencies = [
  "symphonia",
  "tempfile",
  "time 26.12.3",
+ "tracing",
 ]
 
 [[package]]
