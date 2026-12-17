@@ -278,6 +278,7 @@
    1 notation-conformance
    0 notation-fake
   22 notation-view
+   4 notes-view
    7 null-device
    7 offline-device
    9 old-session
