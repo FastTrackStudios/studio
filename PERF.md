@@ -800,8 +800,8 @@ THEBATTLESHIP, release, headless through Blitz (the event, Dioxus's
 render, style and layout; "paint" a CPU raster of the window, separately),
 1600x900, the `midi` fixture's item given generated notes (sixteenths,
 eight at a time, over five octaves). Load average 25 to 45 from other
-workers' builds. `cargo test -p midi-editor-view --release --test it
-frames:: -- --ignored --nocapture --test-threads 1`.
+workers' builds. `cargo test -p midi-editor-view --release --lib
+tests::frames:: -- --ignored --nocapture --test-threads 1`.
 
 A frame's host work (a wheel notch, then the render it asks for), median:
 

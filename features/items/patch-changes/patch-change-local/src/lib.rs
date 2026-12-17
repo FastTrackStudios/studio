@@ -59,3 +59,6 @@ impl SoundTarget for LocalRig {
         self.resolve(&self.profile.playing_id())
     }
 }
+
+#[cfg(test)]
+mod tests;

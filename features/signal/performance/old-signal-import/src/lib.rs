@@ -948,3 +948,6 @@ pub fn merge_cues(existing: &CueSheet, previous: Option<&CueSheet>, imported: &C
     }
     (out, kept)
 }
+
+#[cfg(test)]
+mod tests;

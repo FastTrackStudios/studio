@@ -1,0 +1,6 @@
+//! notation-view's tests, modules of the library: the engraving's published geometry
+//! over the fixture charts (`geometry`).
+
+mod geometry;
+mod modes;
+mod playing;

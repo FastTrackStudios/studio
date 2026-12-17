@@ -345,3 +345,6 @@ impl Profile {
         self.play_patch(stack, patch)
     }
 }
+
+#[cfg(test)]
+mod tests;

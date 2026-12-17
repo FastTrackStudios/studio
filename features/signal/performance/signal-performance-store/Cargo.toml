@@ -20,5 +20,5 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile = "3.8"
-# The rig's files' promises (tests/it/conformance.rs).
+# The rig's files' promises (src/tests/conformance.rs).
 signal-performance-conformance.workspace = true

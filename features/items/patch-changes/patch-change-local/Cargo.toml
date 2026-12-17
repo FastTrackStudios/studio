@@ -20,5 +20,5 @@ track.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-# The mapping's promises (tests/it).
+# The mapping's promises (src/tests).
 patch-change-conformance.workspace = true

@@ -16,5 +16,5 @@ serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-# The rig block's state is JSON (tests/it/rig.rs).
+# The rig block's state is JSON (src/tests/rig.rs).
 serde_json.workspace = true

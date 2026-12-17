@@ -41,3 +41,6 @@ impl SoundTarget for FakeTarget {
         self.sounds().into_iter().next().map(|(_, resolved)| resolved)
     }
 }
+
+#[cfg(test)]
+mod tests;

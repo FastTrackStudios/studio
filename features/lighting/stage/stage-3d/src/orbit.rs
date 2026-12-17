@@ -1,6 +1,6 @@
 //! The camera Studio's panel drags: turning, moving and coming closer
 //! around a point. Old Studio's pane camera (`ignition/src/process_view.rs`,
-//! `Orbit`), unchanged; its tests are in `tests/it/orbit.rs`.
+//! `Orbit`), unchanged; its tests are in `src/tests/orbit.rs`.
 
 use crate::camera::CameraState;
 use bevy::math::Vec3;

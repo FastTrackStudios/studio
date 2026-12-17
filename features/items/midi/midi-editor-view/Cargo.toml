@@ -34,13 +34,13 @@ dioxus.workspace = true
 [dev-dependencies]
 proptest = "1"
 track.workspace = true
-# The gesture tests: the editor mounted headless on the `midi` fixture (tests/it/gestures.rs).
+# The gesture tests: the editor mounted headless on the `midi` fixture (src/tests/gestures.rs).
 view-test.workspace = true
 view-fixtures.workspace = true
 view-shell.workspace = true
 timeline-view-model.workspace = true
 project.workspace = true
-# The interaction clips (tests/it/interactions.rs): apps/showcase/midi-editor.styx
+# The interaction clips (src/tests/interactions.rs): apps/showcase/midi-editor.styx
 # run through the showcase kit's runner, as the showcase runs the arrangement's.
 showcase-kit.workspace = true
 headless-window.workspace = true
