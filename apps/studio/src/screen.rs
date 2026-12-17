@@ -852,6 +852,13 @@ impl Screen {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
         };
+        // The song's chart and lyrics: one column at the right, the chart
+        // over the lyrics when both are showing.
+        if RIGHT_GROUP.contains(&kind) {
+            dock.edit(|space| show_or_hide_stacked(space, kind));
+            self.redraw();
+            return Ok(());
+        }
         // A panel of an edge's group (the Session's editor, FX and mixer
         // along the bottom, its inspector and browser at the left): that
         // edge opened on it, or shut when it's already showing it.
@@ -2555,8 +2562,9 @@ fn catalog() -> Catalog {
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
         kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
-        kind("chart", "Chart", "CHT", Place::Center, Chrome::Bare, |_| rsx! { ChartPanel {} }),
-        kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Center, Chrome::Bare, |_| rsx! { LyricsPanel {} }),
+        kind("chart", "Chart", "CHT", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { ChartPanel {} }),
+        kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { LyricsPanel {} }),
+        kind(NOTES, "Notes", "NTS", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { NotesPanelHere {} }),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind("3d stage", "3D stage", "3D", Place::Center, Chrome::Bare, |instance| rsx! { crate::stage_pane::StagePane { instance: instance.to_string() } }),
         kind("fixture test", "Fixture test", "TEST", Place::Center, Chrome::Bare, |_| rsx! { crate::fixture_test_pane::FixtureTestPanel {} }),
@@ -3174,6 +3182,70 @@ fn open_or_shut_in_its_group(space: &mut Dockspace, kind: &str) {
 
 /// The left group, outermost first: the browser, the inspector.
 const LEFT_GROUP: [&str; 2] = ["browser", "inspector"];
+
+/// The right side's panels: the song's chart over its lyrics in one
+/// column, and its review notes at the far right.
+const RIGHT_GROUP: [&str; 3] = ["chart", dock::builtin::kind::LYRICS, NOTES];
+
+/// The notes panel's kind.
+const NOTES: &str = "notes";
+
+/// The notes column's width, and the chart and lyrics column's, logical px.
+const NOTES_W: f32 = 320.0;
+const CHART_W: f32 = 480.0;
+
+/// `kind` (the chart, the lyrics or the notes) shown at the right, or
+/// hidden, each on its own, and the right side laid out again from what's
+/// showing: the notes at the far right, the chart and the lyrics in a
+/// column left of them (the chart on top). None showing, the edge shuts.
+fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
+    use dock_model::dockspace::{AreaRef, Shown};
+    let open = space.edges.get_mut(Side::Right).shown == Shown::Open;
+    let here = |space: &Dockspace, kind: &str| {
+        space
+            .of_kind(kind)
+            .map(|panel| panel.id)
+            .find(|id| matches!(space.locate(*id), Some((AreaRef::Edge(Side::Right), _))))
+    };
+    // What shows after the press: the others as they are, this one flipped.
+    let showing = |which: &str| {
+        let now = open && here(space, which).is_some();
+        if which == kind { !now } else { now }
+    };
+    let (chart, lyrics, notes) = (showing(RIGHT_GROUP[0]), showing(RIGHT_GROUP[1]), showing(NOTES));
+    // Wide enough first, for the notes beside the column (a split the edge
+    // has no room for is refused).
+    let column = if chart || lyrics { CHART_W } else { 0.0 };
+    space.set_edge_size(Side::Right, column + if notes { NOTES_W } else { 0.0 });
+    for which in RIGHT_GROUP {
+        while let Some(id) = here(space, which) {
+            if space.close(id).is_err() {
+                break;
+            }
+        }
+    }
+    let notes_at = notes.then(|| open_at(space, NOTES, Place::Edge(Side::Right))).flatten();
+    let chart_at = chart
+        .then(|| match notes_at {
+            Some(stack) => open_at(space, RIGHT_GROUP[0], Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W)))),
+            None => open_at(space, RIGHT_GROUP[0], Place::Edge(Side::Right)),
+        })
+        .flatten();
+    if lyrics {
+        let _ = match (chart_at, notes_at) {
+            (Some(stack), _) => open_at(space, RIGHT_GROUP[1], Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5)))),
+            (None, Some(stack)) => open_at(space, RIGHT_GROUP[1], Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W)))),
+            (None, None) => open_at(space, RIGHT_GROUP[1], Place::Edge(Side::Right)),
+        };
+    }
+    space.set_shown(Side::Right, if chart || lyrics || notes { Shown::Open } else { Shown::Hidden });
+}
+
+/// `kind` opened at `place`: the stack it landed in.
+fn open_at(space: &mut Dockspace, kind: &str, place: Place) -> Option<dock_model::dockspace::StackId> {
+    let id = space.open(kind, place).ok()?;
+    space.locate(id).map(|(_, stack)| stack)
+}
 
 /// `kind` (the browser or the inspector) shown in the left group, or
 /// hidden, each on its own (Logic's B and I): shown, beside the other if
@@ -4109,6 +4181,29 @@ const SHELL_TOP_BAR: f32 = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTRO
 /// The song's lyrics, as its chart has them (each bar's words, at each time
 /// the bar plays), lit at the playhead; under the chart in Chart and Lyrics.
 /// A press on a line of the Performer's prompter plays from there.
+/// The song's review notes (its points of interest), each gesture its
+/// own action; a press on a note's time puts the playhead there.
+#[component]
+fn NotesPanelHere() -> Element {
+    let screen: Screen = use_context();
+    let points = screen.project.read().points_of_interest.clone();
+    let taken: Vec<marker::MarkId> = {
+        let project = screen.project.read();
+        project.marks.markers().iter().map(|marker| marker.id).chain(project.marks.regions().iter().map(|region| region.id)).chain(points.points().iter().map(|point| point.id)).collect()
+    };
+    let playhead = f64::from((screen.playhead)());
+    let (acting, going) = (screen.clone(), screen.clone());
+    rsx! {
+        notes_view::NotesPanel {
+            points,
+            playhead,
+            taken,
+            on_action: move |action: marker::PointOfInterestAction| acting.run_action(Action::PointsOfInterest(action)),
+            on_go: move |seconds: f64| going.run_action(transport::TransportAction::Seek { seconds }.into()),
+        }
+    }
+}
+
 #[component]
 fn LyricsPanel() -> Element {
     let screen: Screen = use_context();
@@ -4344,5 +4439,32 @@ mod toolbar_tests {
         // Session's window: New and Open first, Open lit while its list is out.
         let session: Vec<_> = toolbar_buttons(idle, true, true).into_iter().map(|button| (toolbar_id(button.press), button.lit)).collect();
         assert_eq!(session[..3], [("new-session", false), ("open-session", true), ("add-track", false)]);
+    }
+}
+
+#[cfg(test)]
+mod right_group_tests {
+    use super::*;
+    use dock_model::dockspace::{AreaRef, Shown};
+
+    fn on_the_right(space: &Dockspace, kind: &str) -> bool {
+        space.of_kind(kind).any(|panel| matches!(space.locate(panel.id), Some((AreaRef::Edge(Side::Right), _))))
+    }
+
+    #[test]
+    fn the_notes_sit_far_right_and_the_chart_over_the_lyrics_left_of_them() {
+        let mut space = layout(holds("Session").expect("the Session screenset"));
+        for kind in [NOTES, RIGHT_GROUP[0], RIGHT_GROUP[1]] {
+            show_or_hide_stacked(&mut space, kind);
+            assert!(on_the_right(&space, kind), "{kind} opened at the right");
+        }
+        assert!(RIGHT_GROUP.iter().all(|kind| on_the_right(&space, kind)), "all three showing");
+        assert_eq!(space.edges.get_mut(Side::Right).shown, Shown::Open);
+        // Each shut on its own: the others stay; the last one shuts the edge.
+        show_or_hide_stacked(&mut space, RIGHT_GROUP[0]);
+        assert!(!on_the_right(&space, RIGHT_GROUP[0]) && on_the_right(&space, RIGHT_GROUP[1]) && on_the_right(&space, NOTES));
+        show_or_hide_stacked(&mut space, RIGHT_GROUP[1]);
+        show_or_hide_stacked(&mut space, NOTES);
+        assert_eq!(space.edges.get_mut(Side::Right).shown, Shown::Hidden);
     }
 }
