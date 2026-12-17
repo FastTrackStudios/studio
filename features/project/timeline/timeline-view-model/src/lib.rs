@@ -40,6 +40,7 @@ pub mod bindings;
 pub mod commands;
 pub mod drag;
 pub mod editing_ui;
+pub mod edge;
 pub mod envelope;
 pub mod hits;
 pub mod kits;

@@ -11,7 +11,10 @@
 //!
 //! A song's view that is still its fit is fitted again when the lanes
 //! change width (a window made fullscreen after it opened: the stage desk's
-//! are) or the song grows; one a hand moved is left as the hand left it.
+//! are); one a hand moved is left as the hand left it. The song growing
+//! (an item dragged past its end) zooms it out only when the window's Zoom
+//! preferences ask a drag to zoom the time axis ([`Growing::Followed`]),
+//! and it never zooms back in (the owner, 2026-12-17).
 //!
 //! The window asks, each frame, [`SongViews::remember`] with the view now
 //! (before it follows a song switch: the copy it swaps in has a new view),
@@ -30,13 +33,32 @@ pub type Key = Option<setlist::EntryId>;
 /// copy arriving (its view the default) can move it after it's put.
 pub const HOLD_FRAMES: u32 = 30;
 
-/// What a song's view is: its fit (the whole song across the lanes as they
-/// are now: fitted again when they widen, or the song grows), or where a
-/// hand left it.
+/// What a song's view is: its fit (the span across the lanes as they are
+/// now, fitted again when they widen: the span the fit settled on, none
+/// while it settles), or where a hand left it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kept {
-    Fit,
+    Fit(Option<(f64, f64)>),
     Hand(Framed),
+}
+
+/// What a fitted view does when the song grows past the span it was
+/// fitted to: stays as it is (by default), or zooms out to take it in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Growing {
+    #[default]
+    Held,
+    Followed,
+}
+
+/// The span a fit shows: the one it settled on (`held`), taking in what
+/// the song spans `now` only when `growing` follows it, and never less.
+fn fitted_span(held: Option<(f64, f64)>, now: (f64, f64), growing: Growing) -> (f64, f64) {
+    match (held, growing) {
+        (None, _) => now,
+        (Some(held), Growing::Held) => held,
+        (Some((start, end)), Growing::Followed) => (start.min(now.0), end.max(now.1)),
+    }
 }
 
 /// The song shown, each song's view, the view last put (a view moved from
@@ -49,6 +71,7 @@ pub struct SongViews {
     put: Option<Framed>,
     /// Frames held since the switch; none once it's held [`HOLD_FRAMES`].
     settling: Option<u32>,
+    growing: Growing,
 }
 
 impl SongViews {
@@ -62,6 +85,11 @@ impl SongViews {
             self.kept.insert(shown, Kept::Hand(now));
             self.put = None;
         }
+    }
+
+    /// What a fitted view does as the song grows, from now on.
+    pub fn grow(&mut self, growing: Growing) {
+        self.growing = growing;
     }
 
     /// The song `key` is shown, its span `span` (seconds: the whole song,
@@ -82,20 +110,26 @@ impl SongViews {
             (self.put, self.settling) = (None, None);
             return None;
         }
-        let to = match self.kept.get(&key).copied().unwrap_or(Kept::Fit) {
+        let to = match self.kept.get(&key).copied().unwrap_or(Kept::Fit(None)) {
             Kept::Hand(left) if self.settling.is_some() => left,
             // Left by a hand, and there: nothing to put.
             Kept::Hand(_) => return None,
             // The whole span across, worked out again each frame: the
             // song's session arrives over a few, the window is resized.
-            Kept::Fit => fit(now, lanes?, Some(span?), None),
+            Kept::Fit(held) => {
+                let span = fitted_span(held, span?, self.growing);
+                if held.is_some() {
+                    self.kept.insert(key, Kept::Fit(Some(span)));
+                }
+                fit(now, lanes?, Some(span), None)
+            }
         };
         if to.near(&now) {
             self.put = Some(to);
             if let Some(held) = self.settling {
                 self.settling = (held + 1 < HOLD_FRAMES).then_some(held + 1);
                 if self.settling.is_none() && !matches!(self.kept.get(&key), Some(Kept::Hand(_))) {
-                    self.kept.insert(key, Kept::Fit);
+                    self.kept.insert(key, Kept::Fit(span));
                 }
             }
             None
@@ -271,5 +305,46 @@ mod hand {
         assert!(views.follow(key, Some((0.0, 200.0)), hand, Some(&lanes)).is_none(), "the hand's, left alone");
         assert!(!views.settling());
         assert!(views.follow(key, Some((0.0, 200.0)), hand, Some(&lanes)).is_none());
+    }
+}
+
+#[cfg(test)]
+mod grown {
+    use super::*;
+
+    const KEY: Key = Some(setlist::EntryId(1));
+
+    /// Frames of the window doing as it's told, the song spanning `end`
+    /// seconds: the view.
+    fn run(views: &mut SongViews, end: f64, mut now: Framed, frames: u32) -> Framed {
+        let lanes = Lanes { width: 1000.0, height: 400.0, rows: Vec::new() };
+        for _ in 0..frames {
+            views.remember(now);
+            if let Some(to) = views.follow(KEY, Some((0.0, end)), now, Some(&lanes)) {
+                now = to;
+            }
+        }
+        now
+    }
+
+    fn fitted(growing: Growing) -> (SongViews, Framed) {
+        let mut views = SongViews::default();
+        views.grow(growing);
+        let now = run(&mut views, 200.0, Framed::of(&timeline::View::default()), HOLD_FRAMES * 2);
+        (views, now)
+    }
+
+    #[test]
+    fn a_fitted_song_grown_by_a_drag_keeps_its_zoom_by_default() {
+        let (mut views, now) = fitted(Growing::Held);
+        assert_eq!(run(&mut views, 400.0, now, 3), now);
+    }
+
+    #[test]
+    fn followed_a_fitted_song_zooms_out_as_it_grows_and_never_back_in() {
+        let (mut views, now) = fitted(Growing::Followed);
+        let out = run(&mut views, 400.0, now, 3);
+        assert!((out.zoom * 400.0 - 1000.0).abs() < 1.0, "out to take it in: {out:?}");
+        assert_eq!(run(&mut views, 200.0, out, 3), out, "dragged back: no zoom in");
     }
 }

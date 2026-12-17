@@ -302,7 +302,8 @@ const ROWS_CENTERS: [(u32, timeline_view_model::tools::RowsCenter, &str); 3] = [
 ];
 
 /// Editing: how the arrangement zooms (REAPER's horizontal and vertical
-/// zoom center, Logic's default: about the pointer), whether a line
+/// zoom center, Logic's default: about the pointer; whether a drag at the
+/// tracks' edge zooms out, each way, off by default: it scrolls), whether a line
 /// follows the pointer, and the meter update rate (REAPER's meter update
 /// frequency; ours starts at 60 Hz).
 #[component]
@@ -355,6 +356,27 @@ fn EditingPage(view: View) -> Element {
                 }
             }
             Note { "⌥ with the wheel sets the tracks' height: from a line each to one taking most of the view." }
+            Field { label: "Drag zooms horizontally",
+                Toggle {
+                    on: zooming().drag.time,
+                    mark: "drag-zoom-time",
+                    ontoggle: move |time: bool| {
+                        let now = zooming();
+                        set_zooming.call(timeline_view_model::tools::Zooming { drag: timeline_view_model::edge::DragZoom { time, ..now.drag }, ..now });
+                    },
+                }
+            }
+            Field { label: "Drag zooms vertically",
+                Toggle {
+                    on: zooming().drag.rows,
+                    mark: "drag-zoom-rows",
+                    ontoggle: move |rows: bool| {
+                        let now = zooming();
+                        set_zooming.call(timeline_view_model::tools::Zooming { drag: timeline_view_model::edge::DragZoom { rows, ..now.drag }, ..now });
+                    },
+                }
+            }
+            Note { "Off: a drag held at the edge of the tracks scrolls the view that way. On: the view zooms out to take the drag in instead (horizontally, also as the song grows past its end). A drag never zooms back in." }
         }
         div { style: "font-size:11px; font-weight:600; letter-spacing:0.06em; color:{FAINT}; padding:4px 14px 0;", "POINTER" }
         div { style: "border-radius:10px; background:{CARD}; border:1px solid {RULE}; padding:6px 0;",
