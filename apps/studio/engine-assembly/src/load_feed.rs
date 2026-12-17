@@ -251,6 +251,7 @@ impl Feed {
     /// later stage `project` has, once in a load. Media, effects and
     /// instruments are counted by the mix as it gets to them
     /// ([`Feed::plan_media`], [`Feed::plan_effects`]).
+    #[tracing::instrument(skip_all, name = "load_feed.plan")]
     pub(crate) fn plan(&self, project: &ProjectState) {
         if !self.waiting(Stage::Lighting) {
             return;

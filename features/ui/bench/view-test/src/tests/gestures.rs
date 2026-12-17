@@ -28,9 +28,10 @@ fn an_item_dragged_along_the_timeline_moves_by_as_much() {
     let mut view = opened();
     let (from, to) = (view.at(2.0, song::BASS), view.at(5.0, song::BASS));
     view.drag(from, to);
-    // It now overlaps the next bass item by 3 s: one step, the move and the crossfade.
-    let moved = ItemAction::MoveItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0 }.into();
-    assert!(matches!(view.applied().as_slice(), [Edit::Together(actions)] if actions.first() == Some(&moved)), "the move, with its crossfade, as one step");
+    // It now overlaps the next bass item by 3 s: one action, `place_item`
+    // (what `session do place_item` sends), its crossfade by its rule.
+    let placed = Edit::Project(ItemAction::PlaceItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0, copy: None }.into());
+    assert_eq!(view.applied().as_slice(), [placed], "the drag as one action");
     assert_eq!(position(&view, song::BASS_INTRO), Some(3.0));
     let intro = view.project().items.get(song::BASS_INTRO).expect("still there").fade_out.seconds;
     assert_eq!(intro, 3.0, "it fades out across the overlap");
@@ -514,8 +515,7 @@ fn a_lighting_item_dragged_along_its_lane_moves() {
     let from = (x + w.min(400.0) / 2.0, y + h / 2.0);
     view.drag(from, (from.0 + 200.0, from.1));
     let moved = view.applied().iter().any(|edit| match edit {
-        Edit::Project(project::ProjectAction::Item(ItemAction::MoveItem { id, .. })) => *id == before.id,
-        Edit::Together(actions) => actions.iter().any(|a| matches!(a, project::ProjectAction::Item(ItemAction::MoveItem { id, .. }) if *id == before.id)),
+        Edit::Project(project::ProjectAction::Item(ItemAction::PlaceItem { id, copy: None, .. })) => *id == before.id,
         _ => false,
     });
     assert!(moved, "a move of the lighting item: {:?}", view.applied());

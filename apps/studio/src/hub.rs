@@ -60,6 +60,9 @@ pub struct Hub {
     sets: crate::sets::Sets,
     /// Each song's outline, by its session folder, read apart.
     outlines: Outlines,
+    /// The setlists, the library and the set shown, as their files last
+    /// read, apart: what the bar and the switcher show.
+    shelf: Shelf,
     /// The 3D stage's panes (`stage_pane`), each its viewer's loopback
     /// port and the universes it shows; and what's routed to them now.
     stages: BTreeMap<String, (u16, Vec<u16>)>,
@@ -133,6 +136,7 @@ impl Hub {
             following: Following::default(),
             sets: crate::sets::Sets::default(),
             outlines: Outlines::default(),
+            shelf: Shelf::default(),
             stages: BTreeMap::new(),
             routed: Vec::new(),
             opening: None,
@@ -260,7 +264,7 @@ impl Hub {
     /// setlist switched to, one opened or closed, a song's outline read).
     /// Both counts only grow, so their sum changes whenever either does.
     pub fn sets_revision(&self) -> u64 {
-        self.following.revision + self.outlines.arrived()
+        self.following.revision + self.outlines.arrived() + self.shelf.arrived()
     }
 
     /// Where the engine's playhead is, seconds.
@@ -373,6 +377,7 @@ impl Hub {
     /// carrier of its own into the session, which the engine fills: two
     /// songs' documents are never merged. Called first in each frame,
     /// before any window takes in what arrived. Whether they followed.
+    #[tracing::instrument(skip_all, name = "hub.follow")]
     pub fn follow(&mut self, now_ms: f64) -> bool {
         use setlist::SetPerformer as _;
         // Not into a session the engine is still opening.
@@ -444,13 +449,15 @@ impl Hub {
 
     /// What the setlist bar shows: the setlist shown, its songs, and each
     /// song's outline (its session's regions, read once a folder).
+    #[tracing::instrument(skip_all, name = "hub.bar")]
     pub fn bar(&mut self) -> Option<(setlist_bar::model::Set, BTreeMap<EntryId, setlist_bar::model::Outline>)> {
         use setlist::{SetPerformer as _, SetlistStore as _};
         let shown = self.sets.shown.clone()?;
         let store = self.engine.setlist_store()?;
-        let resolved = store.resolve(shown).ok()?;
+        let shelved = self.shelf.read(&store, self.following.revision, Some(&shown))?;
+        let resolved = shelved.resolved.as_ref().filter(|resolved| resolved.setlist.id == shown)?;
         let performance = self.engine.performer().and_then(|performer| performer.performance());
-        let set = setlist_bar::model::Set::of(&resolved, &store.library(), performance.as_ref());
+        let set = setlist_bar::model::Set::of(resolved, &shelved.library, performance.as_ref());
         let mut outlines = BTreeMap::new();
         let mut unread = Vec::new();
         for (entry, available) in resolved.setlist.entries.iter().zip(&resolved.availability) {
@@ -470,11 +477,13 @@ impl Hub {
 
     /// Every setlist in the library, for the switcher: its id, name, and
     /// whether it's open here and shown.
+    #[tracing::instrument(skip_all, name = "hub.listed")]
     pub fn listed(&self) -> Vec<setlist_bar::model::Listed> {
         use setlist::SetlistStore as _;
         let Some(store) = self.engine.setlist_store() else { return Vec::new() };
-        let mut listed: Vec<setlist_bar::model::Listed> = store
-            .setlists()
+        let Some(shelved) = self.shelf.read(&store, self.following.revision, self.sets.shown.as_ref()) else { return Vec::new() };
+        let mut listed: Vec<setlist_bar::model::Listed> = shelved
+            .setlists
             .setlists()
             .map(|setlist| setlist_bar::model::Listed {
                 id: setlist.id.clone(),
@@ -652,6 +661,76 @@ impl Hub {
 /// sessions (35 MB of text) read in the bar's first frame held the
 /// window's thread for 11 s at launch (Voyager, 2026-12-07). The bar shows
 /// each song's outline when it arrives ([`Hub::sets_revision`]).
+/// The setlist files as last read, for the bar and the switcher: read on
+/// a thread of its own whenever the setlists change, never on the
+/// window's (each read is every song and setlist file in the library,
+/// seconds on a network or FUSE drive).
+#[derive(Default)]
+struct Shelf {
+    /// The last read, and the asking it answered.
+    read: std::cell::RefCell<Option<(Asking, Arc<Shelved>)>>,
+    /// A read under way, and what it was asked for.
+    reading: std::cell::RefCell<Option<(Asking, std::sync::mpsc::Receiver<Shelved>)>>,
+    /// How many reads have arrived: the windows follow each.
+    arrived: std::cell::Cell<u64>,
+}
+
+/// What a read of the shelf answers: the setlists as of `revision`, and
+/// the set `shown` resolved.
+type Asking = (u64, Option<SetlistId>);
+
+/// The setlists, the library, and the set shown resolved, as read.
+struct Shelved {
+    setlists: setlist::Setlists,
+    library: song::Library,
+    resolved: Option<setlist::Resolved>,
+}
+
+impl Shelf {
+    /// The last read (it may be older than `revision`), a new one started
+    /// on a thread when it is and none is under way. `None` before the
+    /// first read arrives.
+    fn read(&self, store: &setlist::SetlistStoreRef, revision: u64, shown: Option<&SetlistId>) -> Option<Arc<Shelved>> {
+        let asking: Asking = (revision, shown.cloned());
+        let arrived = self.reading.borrow().as_ref().and_then(|(asked, told)| told.try_recv().ok().map(|shelved| (asked.clone(), shelved)));
+        if let Some((asked, shelved)) = arrived {
+            *self.reading.borrow_mut() = None;
+            *self.read.borrow_mut() = Some((asked, Arc::new(shelved)));
+            self.arrived.set(self.arrived.get() + 1);
+        }
+        let fresh = self.read.borrow().as_ref().is_some_and(|(asked, _)| *asked == asking);
+        if !fresh && self.reading.borrow().is_none() {
+            let (tell, told) = std::sync::mpsc::channel();
+            let (store, shown) = (store.clone(), asking.1.clone());
+            let started = std::thread::Builder::new().name("setlist-shelf".into()).spawn(move || {
+                let shelved = shelve(&store, shown);
+                // The window may have closed: nobody to tell is fine.
+                let _ = tell.send(shelved);
+            });
+            // No thread: the last read stands, asked for again next frame.
+            if started.is_ok() {
+                *self.reading.borrow_mut() = Some((asking, told));
+            }
+        }
+        self.read.borrow().as_ref().map(|(_, shelved)| shelved.clone())
+    }
+
+    fn arrived(&self) -> u64 {
+        self.arrived.get()
+    }
+}
+
+/// The setlist files read: every setlist, the library, `shown` resolved.
+#[tracing::instrument(skip_all, name = "setlists.shelve")]
+fn shelve(store: &setlist::SetlistStoreRef, shown: Option<SetlistId>) -> Shelved {
+    use setlist::SetlistStore as _;
+    Shelved {
+        setlists: store.setlists(),
+        library: store.library(),
+        resolved: shown.and_then(|id| store.resolve(id).ok()),
+    }
+}
+
 #[derive(Default)]
 struct Outlines {
     read: Arc<std::sync::Mutex<BTreeMap<String, Option<setlist_bar::model::Outline>>>>,

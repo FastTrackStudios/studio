@@ -47,14 +47,15 @@ fn render(resampled: bool) -> Vec<f32> {
     let folder = tempfile::tempdir().unwrap();
     write(&folder.path().join("a.wav"), 48_000, 2, 30_000, 16);
     write(&folder.path().join("b.wav"), 44_100, 1, 20_000, 32);
-    let engine = studio_parts::start(Config {
+    let config = Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()
-    })
-    .unwrap();
+    };
+    // Playing from the first block, the metronome off: the media as read,
+    // with no fade-in on play (that's the transport's, not the media's).
+    let engine = studio_parts::start(Config { transport: super::already_playing(&config), ..config }).unwrap();
     engine.new_session(folder.path()).unwrap();
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     let item = |id: u64, track: u64, source: &str, position: f64, length: f64, offset: f64| {
         let mut item = Item::new(ItemId(id), TrackId(track), audio_item::KIND, position, length);
         item.data = AudioItem::new(source).to_data();
@@ -73,7 +74,6 @@ fn render(resampled: bool) -> Vec<f32> {
     if resampled {
         engine.project.execute(item(3, 2, "b.wav", 0.1, 0.4, 0.0)).unwrap();
     }
-    engine.transport.execute(TransportAction::Play).unwrap();
     let mut samples = Vec::new();
     engine.render_into(36_000, &mut samples).unwrap();
     assert!(samples.iter().any(|sample| *sample != 0.0));

@@ -16,7 +16,7 @@ use support::{
     BuskItems, BuskOp, apply_drives, apply_shaped, desk_live, diff_lights, dmx_energy, engage, import_out_of_the_black, load_show,
     phone_desk, release, synced_busk,
 };
-use transport::TransportAction;
+use transport::{Transport as _, TransportAction};
 
 const RATE: u64 = 48_000;
 const HZ: u64 = 40;
@@ -298,7 +298,14 @@ fn a_shaped_hit_or_fill_layers_on_the_show_and_takes_no_column() {
         }
         assert!(changed, "{name}: the DMX never changed while it was down");
         apply_shaped(&busked, &item, false, &groups, 0.6);
-        step_both(&reference, &busked, 2);
+        // A library effect let go plays its fall-away from its peak (a clip
+        // of four beats from the release, `desk_items`, #1397); an entry
+        // lets go at once.
+        let fall_away = match &item {
+            launcher_model::live_fx::FxItem::Effect(_) => (4.0 * 60.0 / busked.transport.sent().bpm * HZ as f64).ceil() as usize,
+            launcher_model::live_fx::FxItem::Entry(_) => 0,
+        };
+        step_both(&reference, &busked, 2 + fall_away);
         for frame in 0..10 {
             step_both(&reference, &busked, 1);
             if let Some(diff) = diff_lights(&busked.lights().unwrap(), &reference.lights().unwrap()) {

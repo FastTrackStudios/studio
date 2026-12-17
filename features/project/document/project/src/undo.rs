@@ -24,7 +24,8 @@ impl ProjectAction {
             ProjectAction::Item(action) => match action {
                 I::AddItem { .. } => "Add item",
                 I::RemoveItem { .. } => "Remove item",
-                I::MoveItem { .. } => "Move item",
+                I::MoveItem { .. } | I::PlaceItem { copy: None, .. } => "Move item",
+                I::PlaceItem { copy: Some(_), .. } => "Copy item",
                 I::TrimItem { .. } => "Trim item",
                 I::SplitItem { .. } => "Split item",
                 I::SetRate { .. } => "Item rate",

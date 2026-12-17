@@ -771,6 +771,35 @@ impl Items {
         self.list.iter().filter(move |item| item.track == track)
     }
 
+    /// What an [`ItemAction::PlaceItem`] is, as the actions that do it:
+    /// the item moved there (or its copy added there), then a crossfade
+    /// with each item it overlaps on that track, the overlap faded out of
+    /// the earlier and into the later. A fade that wouldn't fit in its item
+    /// is left as it was. Anything else is itself.
+    pub fn placing(&self, action: &ItemAction) -> Result<Vec<ItemAction>, ItemError> {
+        let ItemAction::PlaceItem { id, track, position, copy } = action else {
+            return Ok(alloc::vec![action.clone()]);
+        };
+        let original = self.get(*id).ok_or(ItemError::NoSuchItem { id: *id })?;
+        let landed = Item { id: copy.unwrap_or(*id), track: *track, position: *position, ..original.clone() };
+        let mut actions = alloc::vec![match copy {
+            Some(_) => ItemAction::AddItem { item: landed.clone() },
+            None => ItemAction::MoveItem { id: *id, track: *track, position: *position },
+        }];
+        for other in self.all().iter().filter(|other| other.id != landed.id && other.track == landed.track) {
+            let (start, end) = (landed.position.max(other.position), landed.end().min(other.end()));
+            if end <= start {
+                continue;
+            }
+            let overlap = end - start;
+            let (earlier, later) = if other.position <= landed.position { (other, &landed) } else { (&landed, other) };
+            let fit = |item: &Item, fade_in: f64, fade_out: f64| (fade_in + fade_out <= item.length).then_some(ItemAction::SetFades { id: item.id, fade_in, fade_out });
+            actions.extend(fit(earlier, earlier.fade_in.seconds, overlap));
+            actions.extend(fit(later, overlap, later.fade_out.seconds));
+        }
+        Ok(actions)
+    }
+
     fn item_mut(&mut self, id: ItemId) -> Result<&mut Item, ItemError> {
         let at = self.list.binary_search_by_key(&id, |item| item.id).map_err(|_| ItemError::NoSuchItem { id })?;
         Ok(&mut Arc::make_mut(&mut self.list)[at])
@@ -827,8 +856,15 @@ impl Items {
         if let Some(id) = action.moves_or_reshapes().filter(|id| self.get(*id).is_some_and(|item| item.locked)) {
             return Err(ItemError::Locked { id });
         }
+        if let ItemAction::PlaceItem { .. } = action {
+            for placed in self.placing(action)? {
+                self.apply_in_place(&placed)?;
+            }
+            return Ok(());
+        }
         let next = self;
         match action {
+            ItemAction::PlaceItem { .. } => unreachable!("placed above, as the actions it is"),
             ItemAction::AddItem { item } => {
                 let Err(at) = next.list.binary_search_by_key(&item.id, |item| item.id) else {
                     return Err(ItemError::ItemExists { id: item.id });
@@ -1099,6 +1135,7 @@ impl ItemAction {
     pub fn moves_or_reshapes(&self) -> Option<ItemId> {
         match self {
             ItemAction::MoveItem { id, .. }
+            | ItemAction::PlaceItem { id, copy: None, .. }
             | ItemAction::TrimItem { id, .. }
             | ItemAction::SplitItem { id, .. }
             | ItemAction::SetRate { id, .. }
@@ -1116,6 +1153,8 @@ impl ItemAction {
             | ItemAction::SetTake { id, .. }
             | ItemAction::ClearTake { id, .. } => Some(*id),
             ItemAction::AddItem { .. }
+            // A copy placed: the original isn't moved.
+            | ItemAction::PlaceItem { copy: Some(_), .. }
             | ItemAction::RemoveItem { .. }
             | ItemAction::SetItemMute { .. }
             | ItemAction::SetItemData { .. }
@@ -1157,6 +1196,16 @@ pub enum ItemAction {
     RemoveItem { id: ItemId },
     /// Move an item to a track and a position, in seconds.
     MoveItem { id: ItemId, track: TrackId, position: f64 },
+    /// Put an item on a track at a position, in seconds, crossfaded with
+    /// each item it then overlaps there: what dragging it does. With
+    /// `copy`, a copy of it goes there under that id and it stays.
+    PlaceItem {
+        id: ItemId,
+        track: TrackId,
+        position: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy: Option<ItemId>,
+    },
     /// Move an item's edges to `start` and `end`, in seconds; its content stays where it was on the timeline.
     TrimItem { id: ItemId, start: f64, end: f64 },
     /// Cut an item in two at `at` seconds, outside its fades. The second part gets `new_id`.

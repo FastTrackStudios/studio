@@ -275,6 +275,17 @@ impl Product {
         }
     }
 
+    /// Its window's app id (Wayland's app id, X11's class): what the
+    /// desktop's window rules match. Ignition keeps Studio's, which its
+    /// rules were written for.
+    pub fn app_id(self) -> &'static str {
+        match self {
+            Product::Studio | Product::Ignition => "studio",
+            Product::Session => "session",
+            Product::Signal => "signal",
+        }
+    }
+
     /// The launch arguments it adds before the ones given (a later flag of
     /// the same name wins: `--follow-ableton <host>`, `--screenset`).
     pub fn defaults(self) -> Vec<String> {

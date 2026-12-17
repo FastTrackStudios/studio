@@ -27,6 +27,9 @@
 
 mod kept;
 mod store;
+mod writer;
+#[cfg(test)]
+mod tests;
 
 use std::{
     fs,
@@ -60,6 +63,11 @@ pub struct SessionHistory {
 
 struct Shared {
     inner: Mutex<Inner>,
+    /// The open folder as the last change left it, copied out as each
+    /// lets go of `inner` ([`HeldInner`]): what [`SessionHistory::folder`]
+    /// reads. `inner` is held across disk work (a save, a restore, an
+    /// open), and a window asks every frame.
+    folder_now: Mutex<Option<PathBuf>>,
     /// Songs made ready to open ([`SessionHistory::prepare`]), by folder:
     /// each opened whole, its project worked out. Opening one swaps it in.
     prepared: Mutex<std::collections::HashMap<PathBuf, Prepared>>,
@@ -80,6 +88,36 @@ struct Shared {
     /// How many times this session wrote its text ([`SessionHistory::save`]):
     /// a song made ready whose text changed by its own save isn't stale.
     saves: std::sync::atomic::AtomicU64,
+}
+
+/// A session's `inner`, held: as it's let go, the folder it leaves open is
+/// copied to `folder_now`, read without waiting for whoever holds `inner`.
+struct HeldInner<'a> {
+    inner: MutexGuard<'a, Inner>,
+    folder_now: &'a Mutex<Option<PathBuf>>,
+}
+
+impl core::ops::Deref for HeldInner<'_> {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.inner
+    }
+}
+
+impl core::ops::DerefMut for HeldInner<'_> {
+    fn deref_mut(&mut self) -> &mut Inner {
+        &mut self.inner
+    }
+}
+
+impl Drop for HeldInner<'_> {
+    fn drop(&mut self) {
+        let now = self.inner.folder.as_ref().map(|folder| &folder.path);
+        let mut published = self.folder_now.lock().unwrap_or_else(PoisonError::into_inner);
+        if published.as_ref() != now {
+            *published = now.cloned();
+        }
+    }
 }
 
 /// Change notices held while a group is open, told once when it closes:
@@ -160,12 +198,21 @@ struct Inner {
 struct Folder {
     path: PathBuf,
     name: String,
-    store: Store,
-    /// What the history file has (encoded version), so what's appended is
-    /// exactly what it lacks, even after a write that failed.
+    /// The history file, written on a thread of its own: an edit never
+    /// waits for the disk.
+    store: writer::Writer,
+    /// What's been queued for the history file (encoded version), so what's
+    /// appended is exactly what it lacks.
     kept: Vec<u8>,
-    /// Why the last write to the history failed, until one succeeds.
-    failed: Option<String>,
+    /// What the history file is known to have: where appending starts
+    /// again after a write that failed.
+    confirmed: std::sync::Arc<Mutex<Vec<u8>>>,
+    /// Set by an append that failed; the next change appends from
+    /// `confirmed`, so nothing is lost.
+    append_failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Updates appended since the last snapshot: one is taken every
+    /// [`SNAPSHOT_EVERY`].
+    since_snapshot: i64,
     /// The light show the song plays, kept in its own file
     /// (`Ignition/<name>.ignition`, `session_text::light_show`); none
     /// when the song's text holds its lighting itself.
@@ -323,6 +370,7 @@ impl SessionHistory {
     fn holding(inner: Inner) -> SessionHistory {
         SessionHistory {
             shared: Arc::new(Shared {
+                folder_now: Mutex::new(inner.folder.as_ref().map(|folder| folder.path.clone())),
                 inner: Mutex::new(inner),
                 prepared: Mutex::new(std::collections::HashMap::new()),
                 told: Mutex::new(None),
@@ -335,8 +383,8 @@ impl SessionHistory {
         }
     }
 
-    fn inner(&self) -> MutexGuard<'_, Inner> {
-        self.shared.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    fn inner(&self) -> HeldInner<'_> {
+        HeldInner { inner: self.shared.inner.lock().unwrap_or_else(PoisonError::into_inner), folder_now: &self.shared.folder_now }
     }
 
     /// Call `follower` with the project after every change: an action, an
@@ -527,14 +575,8 @@ impl SessionHistory {
                 })?;
             }
         }
-        let mut folder = Folder {
-            path: folder.to_path_buf(),
-            name: name_of(folder),
-            kept: doc.version(),
-            store,
-            failed: None,
-            show: None,
-        };
+        let since_snapshot = store.last_update().and_then(|last| Ok(last - store.last_snapshot()?)).map_err(history_error(&history))?;
+        let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
         let text_file = folder.text_file();
         let text = match fs::read_to_string(&text_file) {
             Ok(text) => {
@@ -545,7 +587,7 @@ impl SessionHistory {
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
             Err(why) => return Err(SessionError::File { path: shown(&text_file), why }),
         };
-        let last_save = folder.store.last_save().map_err(history_error(&history))?;
+        let last_save = folder.store.store().last_save().map_err(history_error(&history))?;
         // A show named whose file isn't here (not synced yet, moved): the
         // history's lighting stands, never taken away by its absence.
         let show_missing = folder.show.as_ref().is_some_and(|name| !session_text::light_show::file(&folder.path, name).exists());
@@ -583,7 +625,7 @@ impl SessionHistory {
 
     /// The folder open, if one is.
     pub fn folder(&self) -> Option<PathBuf> {
-        self.inner().folder.as_ref().map(|folder| folder.path.clone())
+        self.shared.folder_now.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Which document is open: another for every song or session opened
@@ -733,12 +775,26 @@ impl SessionHistory {
             return self.open(folder);
         }
         let before = self.inner().kept.files.clone();
+        // What's open written whole first: reopening the same folder reads
+        // its history file from a second handle, which a write still on
+        // the writer's thread would hold locked.
+        self.flush();
         let (inner, opened) = Self::read(folder, &before)?;
         *self.inner() = inner;
         drop(reading);
         self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.changed();
         Ok(opened)
+    }
+
+    /// Wait until the history file holds every change made so far: they're
+    /// written on a thread of their own, so an edit never waits for the
+    /// disk. Dropping the session waits the same way; another handle on
+    /// the same folder reads it whole only after this.
+    pub fn flush(&self) {
+        if let Some(folder) = &self.inner().folder {
+            folder.store.flush();
+        }
     }
 
     /// Write the project as text to `<folder>/<name>.session`, and note in
@@ -781,7 +837,7 @@ impl SessionHistory {
         write_whole(&file, &text)?;
         folder.note_save(&joined)?;
         // The history file whole on disk, its log emptied, as of the save.
-        folder.store.checkpoint().map_err(history_error(&folder.path.join(HISTORY)))?;
+        folder.store.store().checkpoint().map_err(history_error(&folder.path.join(HISTORY)))?;
         self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(file)
     }
@@ -844,39 +900,63 @@ impl Folder {
         self.path.join(format!("{}.{EXTENSION}", self.name))
     }
 
-    /// Append what the history file lacks of `doc`, and a snapshot every
-    /// [`SNAPSHOT_EVERY`] updates. A failure is kept, and what failed is
-    /// written with the next change; [`check`](Self::check) reports it.
+    /// A folder's history, `store`, holding the document at `kept`,
+    /// `since_snapshot` updates past its last snapshot.
+    fn new(path: &Path, store: Store, kept: Vec<u8>, since_snapshot: i64) -> Folder {
+        Folder {
+            path: path.to_path_buf(),
+            name: name_of(path),
+            store: writer::Writer::new(store),
+            confirmed: std::sync::Arc::new(Mutex::new(kept.clone())),
+            kept,
+            append_failed: std::sync::Arc::default(),
+            since_snapshot,
+            show: None,
+        }
+    }
+
+    /// Queue what the history file lacks of `doc`, and a snapshot every
+    /// [`SNAPSHOT_EVERY`] updates, for the writer's thread. After an append
+    /// that failed, what's queued starts from what the file is known to
+    /// have, so the change is written with the next; [`check`](Self::check)
+    /// reports it meanwhile.
     fn keep(&mut self, doc: &LoroProject) {
+        use std::sync::atomic::Ordering;
         let version = doc.version();
+        let retrying = self.append_failed.swap(false, Ordering::AcqRel);
+        if retrying {
+            self.kept = self.confirmed.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        }
         if version == self.kept {
             return;
         }
         let missing = doc.missing_from(&self.kept);
-        let written = self.store.append(&missing).and_then(|seq| {
-            if seq - self.store.last_snapshot()? >= SNAPSHOT_EVERY {
-                self.store.snapshot(seq, &doc.snapshot())?;
-            }
-            Ok(())
-        });
-        match written {
-            Ok(()) => {
-                self.kept = version;
-                self.failed = None;
-            }
-            Err(why) => {
-                tracing::error!(error = %why, "a change couldn't be kept in the session's history; it's kept in memory and written with the next");
-                self.failed = Some(why.to_string());
-            }
+        self.since_snapshot += 1;
+        let snapshot = (self.since_snapshot >= SNAPSHOT_EVERY).then(|| doc.snapshot());
+        if snapshot.is_some() {
+            self.since_snapshot = 0;
         }
+        let (confirmed, failed) = (self.confirmed.clone(), self.append_failed.clone());
+        let written = version.clone();
+        self.store.write("a change", move |store| {
+            let appended = store.append(&missing).and_then(|seq| snapshot.map_or(Ok(()), |snapshot| store.snapshot(seq, &snapshot)));
+            match &appended {
+                Ok(()) => *confirmed.lock().unwrap_or_else(PoisonError::into_inner) = written,
+                Err(_) => failed.store(true, Ordering::Release),
+            }
+            appended
+        });
+        self.kept = version;
     }
 
-    /// Whether everything is in the history file.
+    /// Whether everything is in the history file: every queued write done,
+    /// and none failed since one last succeeded.
     fn check(&self) -> Result<(), SessionError> {
-        match &self.failed {
+        self.store.flush();
+        match self.store.failed() {
             Some(why) => Err(SessionError::History {
                 path: shown(&self.path.join(HISTORY)),
-                why: StoreError::Unwritten(why.clone()),
+                why: StoreError::Unwritten(why),
             }),
             None => Ok(()),
         }
@@ -884,8 +964,9 @@ impl Folder {
 
     fn note_save(&self, text: &str) -> Result<(), SessionError> {
         let history = self.path.join(HISTORY);
-        let upto = self.store.last_update().map_err(history_error(&history))?;
-        self.store
+        let store = self.store.store();
+        let upto = store.last_update().map_err(history_error(&history))?;
+        store
             .save_point(upto, &hash_of(text), &format!("{}.{EXTENSION}", self.name))
             .map_err(history_error(&history))
     }
@@ -969,7 +1050,7 @@ impl SessionHistory {
     pub fn last_save(&self) -> Result<Option<SavePoint>, SessionError> {
         let inner = self.inner();
         let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
-        folder.store.last_save().map_err(history_error(&folder.path.join(HISTORY)))
+        folder.store.store().last_save().map_err(history_error(&folder.path.join(HISTORY)))
     }
 
     /// The bytes the open folder's history keeps: its updates', and its
@@ -977,16 +1058,13 @@ impl SessionHistory {
     pub fn history_bytes(&self) -> Result<(u64, u64), SessionError> {
         let inner = self.inner();
         let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
-        folder.store.bytes().map_err(history_error(&folder.path.join(HISTORY)))
+        folder.store.store().bytes().map_err(history_error(&folder.path.join(HISTORY)))
     }
 
     /// How many updates the open folder's history holds.
     pub fn update_count(&self) -> Result<i64, SessionError> {
         let inner = self.inner();
         let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
-        folder.store.update_count().map_err(history_error(&folder.path.join(HISTORY)))
+        folder.store.store().update_count().map_err(history_error(&folder.path.join(HISTORY)))
     }
 }
-
-#[cfg(test)]
-mod tests;

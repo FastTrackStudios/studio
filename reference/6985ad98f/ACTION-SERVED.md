@@ -64,6 +64,7 @@ The transport (not the document) is heard too: `engine.rs: it_plays_a_click_on_e
 | `item.add_item` | changes | document, heard or seen |
 | `item.remove_item` | destroys | document, heard or seen |
 | `item.move_item` | changes | document, heard or seen |
+| `item.place_item` | changes | document, heard or seen |
 | `item.trim_item` | changes | document, heard or seen |
 | `item.split_item` | changes | document, heard or seen |
 | `item.set_rate` | changes | document, heard or seen |

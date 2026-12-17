@@ -10,6 +10,7 @@ description = "Media from files: WAV decoded with hound, FLAC, Ogg Vorbis, MP3, 
 kind = "impl"
 
 [dependencies]
+tracing.workspace = true
 media.workspace = true
 # Where a media file's proxy is (`proxy_path`): played when the file isn't here.
 media-streaming.workspace = true

@@ -141,7 +141,7 @@ fn describe(window: usize, screen: &Screen) -> Value {
     json!({
         "window": window,
         "id": window_id(window),
-        "title": format!("Studio — {}", studio.who().name),
+        "title": format!("{} — {}", crate::launch::product().name(), studio.who().name),
         "name": studio.who().name,
         "author": studio.who().author,
         "screenset": screen.screenset(),
@@ -397,7 +397,7 @@ fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, picture: bool, a
         ..platform.clone()
     };
     let slot = shown.screen.clone();
-    let title = format!("Studio — {}", platform.studio.borrow().who().name);
+    let title = format!("{} — {}", crate::launch::product().name(), platform.studio.borrow().who().name);
     // As the window is: inside the shell (its title bar, the setlist in it),
     // laid out at the window's size (an ultrawide's own layout).
     #[cfg(feature = "window")]
@@ -462,11 +462,18 @@ fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, picture: bool, a
 /// `asked` (`selector` or `selector@ms`) pressed in `drawn`, held for its
 /// ms (the window kept running meanwhile, on the wall clock), and let go:
 /// what it matched and how long the press, the hold and the release took.
+/// `selector>dx,dy` is a drag instead: pressed, moved `dx`, `dy` px in
+/// [`DRAG_STEPS`], let go, each part timed.
 fn press_in(drawn: &mut headless_window::Headless, size: (u32, u32), asked: &str) -> Value {
     let (selector, hold) = match asked.rsplit_once('@') {
         Some((selector, ms)) if ms.parse::<u64>().is_ok() => (selector, ms.parse::<u64>().unwrap_or(0)),
         _ => (asked, 0),
     };
+    if let Some((selector, by)) = selector.rsplit_once('>')
+        && let Some((dx, dy)) = by.split_once(',').and_then(|(dx, dy)| Some((dx.trim().parse::<f32>().ok()?, dy.trim().parse::<f32>().ok()?)))
+    {
+        return drag_in(drawn, size, asked, selector, (dx, dy));
+    }
     let tree = drawn.tree();
     let Some(at) = headless_window::find_matching(&tree, selector, Some(size)) else {
         return json!({ "press": asked, "error": "nothing on screen matches it" });
@@ -489,6 +496,62 @@ fn press_in(drawn: &mut headless_window::Headless, size: (u32, u32), asked: &str
     let up = up_began.elapsed();
     drawn.settle_until_quiet(now(&clock), Duration::from_millis(300), Duration::from_secs(3));
     json!({ "press": asked, "at": [point.0.round(), point.1.round()], "down_ms": ms(down), "up_ms": ms(up), "total_ms": ms(began.elapsed()) })
+}
+
+/// The moves a drag of [`press_in`] takes between its press and its release.
+const DRAG_STEPS: u32 = 10;
+
+/// `selector`'s middle pressed in `drawn`, moved `by` px in [`DRAG_STEPS`]
+/// (the window settled after each), and let go: how long the press, each
+/// move (the slowest too) and the release took, `asked` named.
+fn drag_in(drawn: &mut headless_window::Headless, size: (u32, u32), asked: &str, selector: &str, by: (f32, f32)) -> Value {
+    // A point (`x,y`, window px) for what's drawn on a canvas (an item),
+    // else the middle of what the selector matches.
+    let point = selector.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)));
+    let from = match point {
+        Some(point) => point,
+        None => {
+            let tree = drawn.tree();
+            let Some(at) = headless_window::find_matching(&tree, selector, Some(size)) else {
+                return json!({ "press": asked, "error": "nothing on screen matches it" });
+            };
+            let (x, y, w, h) = tree.elements[at].shown;
+            (x + w / 2.0, y + h / 2.0)
+        }
+    };
+    let clock = Instant::now();
+    let now = |clock: &Instant| clock.elapsed().as_secs_f64() * 1e3;
+    let began = Instant::now();
+    drawn.down(from, now(&clock));
+    drawn.settle(now(&clock));
+    let down = began.elapsed();
+    let mut moves = Vec::new();
+    for step in 1..=DRAG_STEPS {
+        #[expect(clippy::cast_precision_loss, reason = "at most DRAG_STEPS")]
+        let part = step as f32 / DRAG_STEPS as f32;
+        let to = (from.0 + by.0 * part, from.1 + by.1 * part);
+        let moved = Instant::now();
+        drawn.move_to(to, true, now(&clock));
+        drawn.settle(now(&clock));
+        moves.push(moved.elapsed());
+    }
+    let to = (from.0 + by.0, from.1 + by.1);
+    let up_began = Instant::now();
+    drawn.up(to, now(&clock));
+    drawn.settle(now(&clock));
+    let up = up_began.elapsed();
+    drawn.settle_until_quiet(now(&clock), Duration::from_millis(300), Duration::from_secs(3));
+    let slowest = moves.iter().max().copied().unwrap_or_default();
+    json!({
+        "press": asked,
+        "from": [from.0.round(), from.1.round()],
+        "to": [to.0.round(), to.1.round()],
+        "down_ms": ms(down),
+        "moves_ms": moves.iter().map(|moved| ms(*moved)).collect::<Vec<_>>(),
+        "slowest_move_ms": ms(slowest),
+        "up_ms": ms(up),
+        "total_ms": ms(began.elapsed()),
+    })
 }
 
 #[cfg(feature = "window")]

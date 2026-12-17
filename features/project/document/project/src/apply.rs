@@ -106,11 +106,42 @@ impl ProjectState {
         Ok(self)
     }
 
+    /// What an [`ItemAction::PlaceItem`] does here (`Items::placing`), as
+    /// put on another track: on the lane of the same id there, or on none
+    /// when that track has no such lane (dropped on a track, it plays).
+    fn landing(&self, action: &ItemAction) -> Result<Vec<ItemAction>, ProjectError> {
+        let mut placed = self.items.placing(action)?;
+        let ItemAction::PlaceItem { id, track, copy, .. } = action else { return Ok(placed) };
+        let lost = self
+            .items
+            .get(*id)
+            .filter(|item| item.track != *track)
+            .and_then(|item| item.lane)
+            .is_some_and(|lane| !self.compings.has_lane(Owner::Track(*track), lane));
+        if lost {
+            match (copy, placed.first_mut()) {
+                (Some(_), Some(ItemAction::AddItem { item })) => item.lane = None,
+                // Let go of its lane where it is, then moved.
+                _ => placed.insert(0, ItemAction::SetItemLane { id: *id, lane: None }),
+            }
+        }
+        Ok(placed)
+    }
+
     /// [`ProjectState::apply_item`] on this project. Refused, it may be
     /// changed part way: only its items, which [`ProjectState::apply_mut`]
     /// puts back.
     fn apply_item_mut(&mut self, action: &ItemAction) -> Result<(), ProjectError> {
+        // A placing is the moves and fades it is (`Items::placing`), each
+        // checked as its own.
+        if let ItemAction::PlaceItem { .. } = action {
+            for placed in self.landing(action)? {
+                self.apply_item_mut(&placed)?;
+            }
+            return Ok(());
+        }
         let onto = match action {
+            ItemAction::PlaceItem { track, .. } => Some(*track),
             ItemAction::AddItem { item } => Some(item.track),
             ItemAction::MoveItem { track, .. } => Some(*track),
             ItemAction::RemoveItem { .. }
@@ -553,9 +584,10 @@ impl ProjectState {
 fn item_ids(action: &ItemAction) -> Vec<item::ItemId> {
     match action {
         ItemAction::AddItem { item } => alloc::vec![item.id],
-        ItemAction::SplitItem { id, new_id, .. } => alloc::vec![*id, *new_id],
+        ItemAction::SplitItem { id, new_id, .. } | ItemAction::PlaceItem { id, copy: Some(new_id), .. } => alloc::vec![*id, *new_id],
         ItemAction::RemoveItem { id }
         | ItemAction::MoveItem { id, .. }
+        | ItemAction::PlaceItem { id, copy: None, .. }
         | ItemAction::TrimItem { id, .. }
         | ItemAction::SetRate { id, .. }
         | ItemAction::SlipItem { id, .. }

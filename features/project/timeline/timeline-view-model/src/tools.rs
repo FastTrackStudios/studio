@@ -1037,13 +1037,16 @@ pub struct Panel {
     /// A press on a row: its track selected when it's let go without a
     /// drag (Ctrl: added). A commit ends a press, so the selection waits
     /// for the release: a drag takes the selected tracks with it.
-    select_on_release: Option<(TrackId, bool)>,
+    select_on_release: Option<(TrackId, crate::gesture::TrackPress)>,
+    /// Where a Shift press's range starts: the track pressed last without
+    /// Shift ([`crate::gesture::press_track`]).
+    anchor: Option<TrackId>,
 }
 
 impl Panel {
     #[must_use]
     pub fn new(scene: SceneRef) -> Panel {
-        Panel { scene, knob: None, row: None, select_on_release: None }
+        Panel { scene, knob: None, row: None, select_on_release: None, anchor: None }
     }
 
     /// What a press at `at` does, `clicks` in a row, with `keys` held.
@@ -1092,7 +1095,14 @@ impl Panel {
             // and a drag of it begun.
             _ if clicks == 1 => {
                 self.row = Some(TrackDrag::new(track, at));
-                self.select_on_release = Some((track, keys.ctrl || keys.meta));
+                let how = if keys.shift {
+                    crate::gesture::TrackPress::Range
+                } else if keys.ctrl || keys.meta {
+                    crate::gesture::TrackPress::Toggle
+                } else {
+                    crate::gesture::TrackPress::Only
+                };
+                self.select_on_release = Some((track, how));
                 None
             }
             _ => None,
@@ -1137,7 +1147,15 @@ impl Tool for Panel {
                     // Dragged: moved, and what was dragged selected.
                     (Some(moves), _) if !moves.is_empty() => Out::Commit(moves),
                     (Some(_), _) => Out::Nothing,
-                    (None, Some((track, add))) => Out::Commit(vec![Act::Edit(crate::gesture::select_track(track, add))]),
+                    (None, Some((track, how))) => {
+                        let scene = self.scene.borrow();
+                        let shown = crate::commands::shown_tracks(&scene.project, &scene.timeline);
+                        let (edit, anchor) = crate::gesture::press_track(track, how, self.anchor, &shown);
+                        self.anchor = Some(anchor);
+                        // Tracks picked last: Delete takes them, not items picked before.
+                        let no_items = Edit::Timeline(timeline::TimelineAction::SelectItems { items: Vec::new(), how: timeline::Pick::Only });
+                        Out::Commit(vec![Act::Edit(no_items), Act::Edit(edit)])
+                    }
                     (None, None) => Out::Nothing,
                 }
             }

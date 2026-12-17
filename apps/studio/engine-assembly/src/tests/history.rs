@@ -90,6 +90,7 @@ fn sample(name: &str, dir: &Path) -> Option<Value> {
             "from": dir.join("Old").join("Small Song").display().to_string(),
             "to": dir.join("Imported").display().to_string(),
         }),
+        "project_file.choose_light_show" => json!({"name": "Acoustic"}),
         "project_file_read.list_versions" | "project_file_read.list_recent" | "project_file_read.get_opening" | "project_file_read.get_song_file" => {
             json!({})
         }
@@ -106,7 +107,7 @@ fn every_history_file_and_comp_analysis_name_is_served() {
         .filter(|e| matches!(e.name.contract, "project_history" | "project_history_read" | "project_file" | "project_file_read" | "comp_analysis"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 22, "{names:?}");
+    assert_eq!(names.len(), 23, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();

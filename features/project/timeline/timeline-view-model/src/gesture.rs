@@ -242,26 +242,31 @@ pub fn ruler_grid(ruler: crate::Ruler, snap: bool, pixels_per_second: f64) -> Op
 }
 
 /// The stretch a drag across the ruler from `from_x` to `to_x` pixels into
-/// the canvas marks, seconds: its ends snapped to `grid` (seconds) when
-/// there's one, never shorter than a step of it (a drag within one beat
-/// marks that beat), never before the start. None when it moved less than
-/// [`RULER_DRAG_PX`] (a click) or would be shorter than the transport's
-/// 10 ms.
+/// the canvas marks, seconds. With a `grid` (seconds): the press snaps to
+/// its nearest line, which stays the pivot whichever way the drag goes,
+/// and the other end snaps away from it (right: up to the line past the
+/// pointer; left: down to the line before it), never less than a step. So
+/// a drag from bar 4 marks bars 4 to 6 going right and bars 2 to 4 going
+/// left, never part of bar 4 the other way. Never before the start. None
+/// when it moved less than [`RULER_DRAG_PX`] (a click) or would be shorter
+/// than the transport's 10 ms.
 pub fn ruler_range(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<f64>) -> Option<timeline::Range> {
-    if (to_x - from_x).abs() < f64::from( RULER_DRAG_PX) || pixels_per_second <= 0.0 {
+    if (to_x - from_x).abs() < f64::from(RULER_DRAG_PX) || pixels_per_second <= 0.0 {
         return None;
     }
-    let (a, b) = (
-        (from_x.min(to_x) / pixels_per_second).max(0.0),
-        ( from_x.max(to_x) / pixels_per_second).max(0.0),);
+    let (from, to) = ((from_x / pixels_per_second).max(0.0), (to_x / pixels_per_second).max(0.0));
     let (start, end) = match grid.filter(|step| *step > 0.0) {
         Some(step) => {
-            let start = (a / step).floor() * step;
-            (start, ((b / step).ceil() * step).max(start + step))
+            let pivot = (from / step).round() * step;
+            if to >= from {
+                (pivot, ((to / step).ceil() * step).max(pivot + step))
+            } else {
+                (((to / step).floor() * step).min(pivot - step).max(0.0), pivot)
+            }
         }
-        None => (a, b),
+        None => (from.min(to), from.max(to)),
     };
-    (end - start >= 0.01).then_some( timeline::Range { start, end })
+    (end - start >= 0.01).then_some(timeline::Range { start, end })
 }
 
 /// A drag across the ruler (Logic's bar ruler): the stretch it marks
@@ -342,6 +347,55 @@ pub fn reorder(project: &project::ProjectState, dragged: TrackId, onto: Option<T
 /// `add`, as well as the others).
 pub fn select_track(track: TrackId, add: bool) -> Edit {
     TimelineAction::SelectTracks { tracks: vec![track], how: if add { Pick::Add } else { Pick::Only } }.into()
+}
+
+/// How a press on a track's panel picks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackPress {
+    /// That track, nothing else.
+    Only,
+    /// That track in if it was out, out if it was in (Cmd).
+    Toggle,
+    /// Every track from the anchor to it added (Shift).
+    Range,
+}
+
+/// A press on `track`'s panel, picking `how`, from `anchor` (the track
+/// pressed last without Shift), over the tracks as the panel lists them
+/// (`shown`): the selection it makes, and the anchor after it. A plain
+/// press and a Cmd press both move the anchor to `track`, so a range picked
+/// after a Cmd press starts there, the tracks picked before staying picked.
+/// A range with no anchor, or one no longer listed, is a plain press.
+pub fn press_track(track: TrackId, how: TrackPress, anchor: Option<TrackId>, shown: &[TrackId]) -> (Edit, TrackId) {
+    let at = |one: TrackId| shown.iter().position(|listed| *listed == one);
+    match (how, anchor.and_then(|anchor| Some((anchor, at(anchor)?, at(track)?)))) {
+        (TrackPress::Range, Some((anchor, from, to))) => {
+            let range = shown[from.min(to)..=from.max(to)].to_vec();
+            (TimelineAction::SelectTracks { tracks: range, how: Pick::Add }.into(), anchor)
+        }
+        (TrackPress::Toggle, _) => (TimelineAction::SelectTracks { tracks: vec![track], how: Pick::Toggle }.into(), track),
+        (TrackPress::Only | TrackPress::Range, _) => (select_track(track, false), track),
+    }
+}
+
+/// `tracks` deleted, as one step: those inside them too, every item on
+/// them first, then each track with nothing left inside it (a folder after
+/// what's in it). Nothing for no tracks.
+pub fn remove_tracks(project: &project::ProjectState, tracks: &[TrackId]) -> Vec<project::ProjectAction> {
+    let all = project.tracks.all();
+    let going: Vec<TrackId> = all.iter().map(|track| track.id).filter(|id| tracks.iter().any(|picked| picked == id || project.tracks.is_within(*id, *picked))).collect();
+    let mut actions: Vec<project::ProjectAction> =
+        project.items.all().iter().filter(|item| going.contains(&item.track)).map(|item| item::ItemAction::RemoveItem { id: item.id }.into()).collect();
+    let mut left = going;
+    while !left.is_empty() {
+        let (leaves, folders): (Vec<TrackId>, Vec<TrackId>) =
+            left.iter().partition(|id| !all.iter().any(|track| track.parent == Some(**id) && left.contains(&track.id)));
+        // Folders are a tree (`Tracks` keeps them one), so each round has a leaf.
+        assert!(!leaves.is_empty(), "folders form a tree");
+        actions.extend(leaves.into_iter().map(|id| project::ProjectAction::from(track::TrackAction::RemoveTrack { id })));
+        left = folders;
+    }
+    actions
 }
 
 /// A media file (`media/Bass loop.wav`, `seconds` long) dragged from the
@@ -548,12 +602,16 @@ mod ruler_loop {
     use super::*;
 
     #[test]
-    fn a_drag_snaps_out_to_the_beats_it_covers() {
+    fn a_drag_pivots_on_the_line_it_was_pressed_at_and_snaps_out_the_way_it_goes() {
         // 100 px a second, a beat of half a second (120 bpm).
         let range = |from, to, grid| ruler_range(from, to, 100.0, grid).map(|range| (range.start, range.end));
-        assert_eq!(range(120.0, 260.0, Some(0.5)), Some((1.0, 3.0)), "1.2 s to 2.6 s: out to the beats");
-        assert_eq!(range(260.0, 120.0, Some(0.5)), Some((1.0, 3.0)), "dragged back: the same");
-        assert_eq!(range(110.0, 120.0, Some(0.5)), Some((1.0, 1.5)), "within a beat: that beat");
+        assert_eq!(range(120.0, 260.0, Some(0.5)), Some((1.0, 3.0)), "pressed by 1 s, to 2.6 s: 1 s out to 3 s");
+        assert_eq!(range(260.0, 120.0, Some(0.5)), Some((1.0, 2.5)), "pressed by 2.5 s, back to 1.2 s: 1 s to 2.5 s");
+        // Bars of 2 s (zoomed out): pressed at bar 4 (6 s), either way bar 4 is the pivot.
+        assert_eq!(range(610.0, 950.0, Some(2.0)), Some((6.0, 10.0)), "right: bars 4 to 6");
+        assert_eq!(range(610.0, 380.0, Some(2.0)), Some((2.0, 6.0)), "left: bars 2 to 4, none of bar 4 after it");
+        assert_eq!(range(610.0, 590.0, Some(2.0)), Some((4.0, 6.0)), "a little left: the bar before the pivot");
+        assert_eq!(range(110.0, 120.0, Some(0.5)), Some((1.0, 1.5)), "within a beat: a step from the pivot");
         assert_eq!(range(120.0, 260.0, None), Some((1.2, 2.6)), "snap off: where it was dragged");
         assert_eq!(range(100.0, 101.0, Some(0.5)), None, "a click");
         assert_eq!(range(-50.0, 30.0, None), Some((0.0, 0.3)), "never before the start");

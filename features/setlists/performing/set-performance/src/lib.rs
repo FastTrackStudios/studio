@@ -206,6 +206,11 @@ pub struct Performer<E: Engine> {
     engine: E,
     store: SetlistStoreRef,
     inner: Mutex<Inner>,
+    /// The performance as the last change left it, copied out as each
+    /// change lets go of `inner` ([`Held`]): what [`SetPerformer::performance`]
+    /// reads. `inner` is held through a whole song switch (reading the
+    /// setlist's files, opening the session), and a window asks every frame.
+    published: Mutex<Option<Performance>>,
     /// The loaded song's end and when it was read: [`rolls_into`] is asked
     /// every few milliseconds while playing, and reading the end reads the
     /// whole project, so it's read again only after [`END_KEPT`].
@@ -214,6 +219,37 @@ pub struct Performer<E: Engine> {
 
 /// How long the loaded song's end is kept before it's read again.
 const END_KEPT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// [`Performer`]'s `inner`, held: as it's let go, the performance it
+/// leaves is copied to `published`, where it's read without waiting for
+/// whatever holds `inner` next.
+struct Held<'a> {
+    inner: MutexGuard<'a, Inner>,
+    published: &'a Mutex<Option<Performance>>,
+}
+
+impl core::ops::Deref for Held<'_> {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.inner
+    }
+}
+
+impl core::ops::DerefMut for Held<'_> {
+    fn deref_mut(&mut self) -> &mut Inner {
+        &mut self.inner
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let now = &self.inner.stage.performance;
+        let mut published = self.published.lock().unwrap_or_else(PoisonError::into_inner);
+        if published.as_ref() != now.as_ref() {
+            published.clone_from(now);
+        }
+    }
+}
 
 fn stage_error(folder: &str) -> impl Fn(String) -> PerformError + '_ {
     move |why| PerformError::Stage {
@@ -235,6 +271,7 @@ impl<E: Engine> Performer<E> {
             engine,
             store,
             end: Mutex::new(None),
+            published: Mutex::new(None),
             inner: Mutex::new(Inner {
                 loaded: None,
                 stage: Stage::default(),
@@ -249,9 +286,10 @@ impl<E: Engine> Performer<E> {
         &self.engine
     }
 
-    /// Nothing that holds it panics halfway through a change.
-    fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Nothing that holds it panics halfway through a change. Let go, the
+    /// performance it leaves is published ([`Held`]).
+    fn lock(&self) -> Held<'_> {
+        Held { inner: self.inner.lock().unwrap_or_else(PoisonError::into_inner), published: &self.published }
     }
 
     /// Load `entry`'s song as the project (unless its session is the one
@@ -568,7 +606,7 @@ impl<E: Engine> SetPerformer for Performer<E> {
     }
 
     fn performance(&self) -> Option<Performance> {
-        self.lock().stage.performance.clone()
+        self.published.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     fn followed(&self) -> Option<Followed> {

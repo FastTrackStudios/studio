@@ -84,7 +84,7 @@ fn TabStripBody(screen: ScreenHandle, title: String) -> Element {
     let read_status = use_callback(move |()| looking.status_now());
     let open_settings = crate::screen::use_open_settings(&screen);
     rsx! {
-        div { "data-tab-strip": "", style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:2px; padding:0; min-width:0;",
+        crate::screen::TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:2px; padding:0; min-width:0;",
             for (n, tab) in shown.into_iter().enumerate() {
                 TabFace { key: "{n}", tab, screen: ScreenHandle(screen.clone()) }
             }

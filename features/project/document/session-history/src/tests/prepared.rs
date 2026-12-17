@@ -54,7 +54,8 @@ fn a_prepared_song_is_swapped_in_and_the_one_it_replaces_kept_ready() {
     session.open(&b).unwrap();
     assert_eq!(names(&session), ["B1", "B2"], "B as it was left, its edit kept");
 
-    // On disk: B's history has its edit.
+    // On disk: B's history has its edit, once its queued writes are done.
+    session.flush();
     let fresh = SessionHistory::new(3);
     fresh.open(&b).unwrap();
     assert_eq!(names(&fresh), ["B1", "B2"]);

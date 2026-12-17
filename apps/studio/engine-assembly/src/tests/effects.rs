@@ -34,15 +34,14 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
             feed: None,
         }
     });
-    studio_parts::start_hosting(
-        Config {
-            output: Output::Offline,
-            block_frames: BLOCK,
-            ..Config::default()
-        },
-        hosting,
-    )
-    .expect("the offline output always opens")
+    let config = Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    };
+    // Already playing, so `from_the_start`'s stop, seek and play land on
+    // one block and nothing fades in: heard from frame 0.
+    studio_parts::start_hosting(Config { transport: super::already_playing(&config), ..config }, hosting).expect("the offline output always opens")
 }
 
 /// Track `track` holding the click as MIDI for 2 s: four clicks at full
@@ -826,10 +825,11 @@ fn two_tracks_stay_aligned_when_an_eq_band_turns_spectral_while_playing() {
 }
 
 /// When a synced quarter-note delay, all wet, first sounds the click on
-/// frame 0, the transport at `bpm`.
+/// frame 0, the song at `bpm` (the song's tempo is the transport's:
+/// `song_transport`).
 fn first_repeat_at(bpm: f64) -> usize {
     let engine = engine(None);
-    engine.transport.execute(TransportAction::SetTempo { bpm }).unwrap();
+    engine.project.execute(tempo_map::TempoAction::SetSongTempo { bpm }.into()).unwrap();
     click_track(&engine, 1, 0.0);
     let parameters = delay::parameters();
     let at = |name: &str| delay::position(name).expect("a delay parameter");

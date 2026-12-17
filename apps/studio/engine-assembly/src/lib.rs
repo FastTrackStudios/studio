@@ -346,6 +346,8 @@ pub struct Engine {
     /// Buffer Guard, when the engine has it.
     guard: Option<Guard>,
     mix: Arc<Mutex<Mix>>,
+    /// How songs are heard now, read without the mix's lock (`Mix::hearing_now`).
+    hearing_now: Arc<Mutex<setlist::Hearing>>,
     /// How it renders: what its plug-in host is made for.
     rendering: effect_making::Rendering,
     /// Automation written by hand: the writer, and what faders hold.
@@ -679,6 +681,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let lights = dmx_outlet::Source::default();
     let pictures = Pictures::default();
     let keep_pitch = audio_item_player::KeepPitch::default();
+    let hearing_now = Arc::new(Mutex::new(setlist::Hearing::Stems));
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         claimed: Default::default(),
@@ -703,6 +706,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         master,
         following: false,
         hearing: setlist::Hearing::Stems,
+        hearing_now: hearing_now.clone(),
         heard: None,
         checked: std::collections::HashMap::new(),
         ready: BTreeMap::new(),
@@ -756,7 +760,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     }
     let following = mix.clone();
     session.on_change(move |project| {
-        let mut mix = following.lock().unwrap_or_else(PoisonError::into_inner);
+        // Waiting for the mix's lock (another thread making it): timed apart.
+        let mut mix = tracing::info_span!("mix.lock").in_scope(|| following.lock().unwrap_or_else(PoisonError::into_inner));
         mix.follow(project);
         // Effects newly unheard: parked once they've stayed so a while
         // (the fader's fade and their tails done).
@@ -828,6 +833,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let project: ProjectRef = Arc::new(Traced(session.clone()));
     let link = Arc::new(Mutex::new(LinkHost::default()));
     Ok(Engine {
+        hearing_now,
         effect_watch: Mutex::new(None),
         rendering: if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live },
         clock,

@@ -531,11 +531,12 @@ fn a_plugin_first_run_at_a_small_block_still_runs_at_a_bigger_one() {
 
 /// Track 1 silent through a plug-in `delay` late; track 2 playing `audio`
 /// with no effect, so the graph delays it `delay` frames to meet track 1:
-/// the master's left channel over `frames`, in blocks of `block`.
+/// the master's left channel over `frames`, in blocks of `block`, nothing
+/// faded in.
 fn through_a_line(name: &str, delay: usize, audio: &[f32], block: u32, frames: u64) -> Vec<f32> {
     let id: &'static str = Box::leak(format!("old.late.{delay}").into_boxed_str());
     let host = InProcess::new(vec![late_by(id, delay)]);
-    let song = Song::new(&format!("line-{name}-{delay}"), block, Some(&host));
+    let song = Song::playing(&format!("line-{name}-{delay}"), block, Some(&host));
     song.track(1, "Late", None);
     song.track(2, "Heard", None);
     song.audio(2, 2, 0.0, audio);

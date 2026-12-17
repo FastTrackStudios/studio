@@ -73,7 +73,7 @@ fn a_drag_through_the_tool_commits_what_letting_go_asks_for_and_previews_on_the_
     let none = tool::Held::default();
     assert_eq!(tool.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none)), Out::Nothing);
     let moving = tool.input(&geometry, &Input::Move { at: Point { x: 550.0, y: 105.0 }, held: none });
-    let wanted = vec![Edit::Project(ItemAction::MoveItem { id: RIFF, track: BASS, position: 4.5 }.into())];
+    let wanted = vec![Edit::Project(ItemAction::PlaceItem { id: RIFF, track: BASS, position: 4.5, copy: None }.into())];
     assert_eq!(moving, Out::Preview { actions: acts(wanted.clone()), readout: None }, "what letting go here would do");
     assert!(matches!(scene.borrow().gesture, Some(Gesture::Item { track: BASS, .. })), "presence: the item on its way");
     assert_eq!(tool.input(&geometry, &Input::Release { at: Point { x: 550.0, y: 105.0 }, held: none }), commit(wanted));
@@ -536,8 +536,10 @@ fn a_click_on_a_row_selects_its_track_and_a_double_click_on_its_name_types_it() 
         assert_eq!(panel.input(&panel_geometry(), &press(at, held)), Out::Nothing, "held: it may be a drag");
         panel.input(&panel_geometry(), &Input::Release { at, held })
     };
-    assert_eq!(click(&mut panel, Point { x: -200.0, y: 100.0 }, none), Out::Commit(vec![Act::Edit(crate::gesture::select_track(BASS, false))]));
-    assert_eq!(click(&mut panel, Point { x: -200.0, y: 30.0 }, ctrl), Out::Commit(vec![Act::Edit(crate::gesture::select_track(GUITAR, true))]), "Ctrl adds it");
+    let no_items = Act::Edit(crate::Edit::Timeline(timeline::TimelineAction::SelectItems { items: Vec::new(), how: timeline::Pick::Only }));
+    let toggled = |track| Act::Edit(crate::Edit::Timeline(timeline::TimelineAction::SelectTracks { tracks: vec![track], how: timeline::Pick::Toggle }));
+    assert_eq!(click(&mut panel, Point { x: -200.0, y: 100.0 }, none), Out::Commit(vec![no_items.clone(), Act::Edit(crate::gesture::select_track(BASS, false))]));
+    assert_eq!(click(&mut panel, Point { x: -200.0, y: 30.0 }, ctrl), Out::Commit(vec![no_items, toggled(GUITAR)]), "Ctrl toggles it");
     assert_eq!(panel.input(&panel_geometry(), &press_n(Point { x: -200.0, y: 14.0 }, none, 2)), Out::Commit(vec![Act::Rename(GUITAR)]));
 }
 

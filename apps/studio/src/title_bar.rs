@@ -430,6 +430,7 @@ fn Position(screen: ScreenHandle) -> Element {
                 "data-title-clock": "{primary}",
                 title: "Where the playhead is: press for its units",
                 style: "min-width:84px; display:flex; flex-direction:column; justify-content:center; gap:1px; padding:0 10px; cursor:pointer;",
+                onpointerdown: move |event| event.stop_propagation(),
                 onclick: {
                     let screen = screen.clone();
                     move |event: MouseEvent| {
@@ -486,6 +487,7 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
                 "data-title-note": "{prefs.note.name()}",
                 title: "The note the tempo counts: press to change it",
                 style: "display:flex; align-items:center; padding:0 3px 0 11px; cursor:pointer;",
+                onpointerdown: move |event| event.stop_propagation(),
                 onclick: {
                     let screen = screen.clone();
                     move |event: MouseEvent| {
@@ -701,6 +703,7 @@ fn TypedFace(
     };
     rsx! {
         div { "data-title-typed": "{mark}", title: "{title}", style: "position:relative; flex:none; width:{width}px; display:flex; align-items:center; justify-content:center; padding:0 8px;",
+            onpointerdown: move |event| event.stop_propagation(),
             if let Some(ondrag) = ondrag {
                 DragNumber { mark, px, ondrag, ondoublepress: EventHandler::new({
                     let mut start_typing = start_typing.clone();
@@ -794,6 +797,7 @@ fn RateAndTimebase(screen: ScreenHandle) -> Element {
                 "data-title-timebase": "{timebase_name(timebase)}",
                 title: "Timebase: {timebase_name(timebase)}",
                 style: "width:38px; display:flex; align-items:center; justify-content:center; cursor:pointer;",
+                onpointerdown: move |event| event.stop_propagation(),
                 onclick: {
                     let screen = screen.clone();
                     move |event: MouseEvent| {
@@ -836,6 +840,7 @@ fn TypedCell(
     let value = typed().unwrap_or_else(|| shown.clone());
     rsx! {
         div { "data-title-typed": "{mark}", title: "{title}", style: "display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; padding:0 10px;",
+            onpointerdown: move |event| event.stop_propagation(),
             input {
                 r#type: "text",
                 value: "{value}",

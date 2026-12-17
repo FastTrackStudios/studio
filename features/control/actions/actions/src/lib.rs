@@ -996,6 +996,7 @@ actions! {
         AddItem "add_item" Changes,
         RemoveItem "remove_item" Destroys,
         MoveItem "move_item" Changes,
+        PlaceItem "place_item" Changes,
         TrimItem "trim_item" Changes,
         SplitItem "split_item" Changes,
         SetRate "set_rate" Changes,

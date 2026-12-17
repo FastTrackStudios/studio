@@ -26,7 +26,7 @@
                           text [] @0,0 0x0 "Concert pitch"
                   object [data-lanes-canvas= data-drawn=1] @0,30 5120x1389
                   object [data-lanes-panel=] @0,30 343x1389
-                  object [data-lanes-moving=] @0,30 5120x1389
+                  object [data-lanes-moving= data-edits=1 data-play=0] @0,30 5120x1389
                   div [data-pointer-capture=lanes] @0,30 5120x1389
                     div [data-lanes=origin data-geometry=arrangement] @343,150 4777x1269
                     div [data-cursor=default] @343,150 4777x1269

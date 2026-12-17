@@ -215,6 +215,8 @@ struct Moving {
     levels: Option<crate::Levels>,
     overlay: Option<crate::Overlay>,
     edits: Option<crate::cursor::Edits>,
+    /// The play cursor's jumps as last painted: a new one is painted at once.
+    painted_jumps: u64,
 }
 
 impl Moving {
@@ -242,6 +244,23 @@ impl blitz_dom::Widget for Moving {
         {
             return scene.clone();
         }
+        // The play cursor put somewhere new, first painted: how long since.
+        if let Some(play) = &self.play {
+            let (jumps, at) = play.jumps();
+            if jumps != self.painted_jumps {
+                self.painted_jumps = jumps;
+                if let Some(at) = at {
+                    tracing::info!(shown_ms = at.elapsed().as_secs_f64() * 1e3, jumps, "arrangement.play_shown");
+                }
+            }
+        }
+        // A new edit cursor or time selection, first painted: how long since it was set.
+        if let Some(edits) = &self.edits
+            && self.kept.as_ref().is_none_or(|((.., edited, _), _, _)| *edited != edits.changes())
+            && let Some(at) = edits.changed_at()
+        {
+            tracing::info!(shown_ms = at.elapsed().as_secs_f64() * 1e3, changes = edits.changes(), "arrangement.edit_shown");
+        }
         let mut scene = anyrender::Scene::new();
         let span = tracing::info_span!("arrangement.paint", layer = "moving", placed = tracing::field::Empty);
         let _painting = span.enter();
@@ -260,6 +279,7 @@ impl blitz_dom::Widget for Moving {
                     || self.overlay.as_ref().is_some_and(|overlay| overlay.changes() != *over)
                     || self.edits.as_ref().is_some_and(|edits| edits.changes() != *edited)
             })
+            || self.play.as_ref().is_some_and(|play| play.jumps().0 != self.painted_jumps)
     }
 
     /// Frames at the display's rate while the play cursor moves (or its
@@ -305,6 +325,16 @@ pub fn Canvas(
     /// drawn on the moving layer. None: from the lanes.
     #[props(default)]
     edits: Option<crate::cursor::Edits>,
+    /// How many times the edit cursor or the time selection changed
+    /// (`Edits::changes`): a change re-renders this leaf and tells Blitz
+    /// to paint the moving layer again, as a click that moves the edit
+    /// cursor wants seen at once, with nothing else asking for a frame.
+    #[props(default)]
+    edits_changed: u64,
+    /// How many times the play cursor jumped (a seek while stopped): read
+    /// here so a jump re-renders this leaf and repaints the moving layer.
+    #[props(default)]
+    play_jumps: Option<ReadSignal<u64>>,
     /// Told of each frame, for whoever reports what the canvas costs.
     #[props(default)]
     meter: Option<crate::Meter>,
@@ -415,12 +445,12 @@ pub fn Canvas(
     #[cfg(not(target_arch = "wasm32"))]
     let moving = use_hook({
         let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
-        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Moving { lanes: shared, aim, painter, kept: None, play, levels, overlay, edits }))
+        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Moving { lanes: shared, aim, painter, kept: None, play, levels, overlay, edits, painted_jumps: 0 }))
     });
     #[cfg(target_arch = "wasm32")]
     let moving = use_hook({
         let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
-        move || web_canvas::Hosted::new(Moving { lanes: shared, aim, painter, kept: None, play, levels, overlay, edits })
+        move || web_canvas::Hosted::new(Moving { lanes: shared, aim, painter, kept: None, play, levels, overlay, edits, painted_jumps: 0 })
     });
     #[cfg(target_arch = "wasm32")]
     return rsx! {
@@ -452,6 +482,8 @@ pub fn Canvas(
         }
         object {
             "data-lanes-moving": "",
+            "data-edits": "{edits_changed}",
+            "data-play": "{play_jumps.map_or(0, |jumps| jumps())}",
             data: moving,
             style: "display:block; pointer-events:none; position:absolute; left:0; top:0; width:100%; height:100%;",
         }

@@ -313,15 +313,18 @@ fn a_metronome_switched_off_just_before_a_render_stays_off_after_it() {
     assert!(!engine.transport.state().metronome, "and it's what plays");
 }
 
-/// The transport takes a play rate (varispeed), but the engine's item
-/// players read a sample a frame: a rate other than 1 is refused, saying
-/// why, rather than heard wrong; 1 is taken.
+/// The engine plays a play rate (varispeed: the item players read through
+/// a sinc, `audio-item-player`'s `varispeed`): a rate in range is taken,
+/// one outside it is refused, saying why, and 1 is taken back.
 #[test]
-fn a_play_rate_the_players_dont_follow_is_refused() {
+fn a_play_rate_in_range_is_taken_and_one_outside_is_refused() {
     let engine = offline();
-    let refused = engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 2.0}))).unwrap_err();
-    assert!(refused.to_string().contains("don't follow a play rate"), "{refused}");
+    engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 2.0}))).unwrap();
+    assert_eq!(engine.transport.sent().play_rate, 2.0);
+    let refused = engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 8.0}))).unwrap_err();
+    assert!(refused.to_string().contains("is outside"), "{refused}");
     engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 1.0}))).unwrap();
+    assert_eq!(engine.transport.sent().play_rate, 1.0);
 }
 
 /// The owner's song (the golden session: 159 tracks, 25,491 items, 246

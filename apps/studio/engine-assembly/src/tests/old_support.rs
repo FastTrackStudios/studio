@@ -434,6 +434,19 @@ impl Song {
         Song::on_workers(name, block, host, None)
     }
 
+    /// [`new`](Self::new), already playing: [`play_from`](Self::play_from)'s
+    /// stop and play land on one block, so nothing fades in (play's
+    /// fade-in is for what's heard live) and what's heard is the song from
+    /// its first frame, as a render is.
+    pub fn playing(name: &str, block: u32, host: Option<&Arc<InProcess>>) -> Song {
+        let config = Config {
+            output: Output::Offline,
+            block_frames: block,
+            ..Config::default()
+        };
+        Song::configured(name, host, Config { transport: crate::tests::already_playing(&config), ..config })
+    }
+
     /// [`new`](Self::new), the graph on `workers` threads beside the
     /// real-time one (`None`: as many as suit the machine).
     pub fn on_workers(name: &str, block: u32, host: Option<&Arc<InProcess>>, workers: Option<usize>) -> Song {

@@ -251,20 +251,13 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             if to == position && onto == track {
                 return Vec::new();
             }
-            let Some(original) = project.items.get(item) else { return Vec::new() };
-            let (id, placed) = if copy || bindings.copies(held) {
-                let id = ItemId(next_item_id(project));
-                (id, ItemAction::AddItem { item: Item { id, track: onto, position: to, ..original.clone() } })
-            } else {
-                (item, ItemAction::MoveItem { id: item, track: onto, position: to })
-            };
-            let landed = Item { id, track: onto, position: to, ..original.clone() };
-            let mut actions = vec![placed.into()];
-            actions.extend(crossfades(project, &landed));
-            if actions.len() == 1 {
-                return one(Edit::Project(actions.remove(0)));
+            if project.items.get(item).is_none() {
+                return Vec::new();
             }
-            one(Edit::Together(actions))
+            // One action, as `session do place_item` sends: the crossfades
+            // it makes are its rule's (`Items::placing`).
+            let copy = (copy || bindings.copies(held)).then(|| ItemId(next_item_id(project)));
+            one(ItemAction::PlaceItem { id: item, track: onto, position: to, copy }.into_edit())
         }
         Grab::Trim { item, edge, start, end } => {
             let (start, end) = match edge {
@@ -383,28 +376,6 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
     }
     edits.push(TimelineAction::SetRazor { areas: moved, how: Pick::Only }.into());
     edits
-}
-
-/// Where `landed` (an item moved or copied there) overlaps another item on
-/// its track, a crossfade: the earlier one fades out and the later one in
-/// across the overlap (REAPER's auto-crossfade), each fade kept no longer
-/// than its item allows.
-pub fn crossfades(project: &ProjectState, landed: &Item) -> Vec<project::ProjectAction> {
-    let mut actions = Vec::new();
-    for other in project.items.all().iter().filter(|other| other.id != landed.id && other.track == landed.track) {
-        let (start, end) = (landed.position.max(other.position), landed.end().min(other.end()));
-        if end <= start {
-            continue;
-        }
-        let overlap = end - start;
-        let (earlier, later) = if other.position <= landed.position { (other, landed) } else { (landed, other) };
-        let fit = |item: &Item, fade_in: f64, fade_out: f64| -> Option<project::ProjectAction> {
-            (fade_in + fade_out <= item.length).then(|| ItemAction::SetFades { id: item.id, fade_in, fade_out }.into())
-        };
-        actions.extend(fit(earlier, earlier.fade_in.seconds, overlap));
-        actions.extend(fit(later, overlap, later.fade_out.seconds));
-    }
-    actions
 }
 
 /// The tracks from `a` to `b` in the project's order, both included.
@@ -535,7 +506,7 @@ mod tests {
     fn a_body_dragged_moves_the_item_keeping_where_it_was_held() {
         let grab = press(&project(), &Timeline::default(), at(3.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
         assert!(matches!(grab, Grab::Move { item: RIFF, .. }));
-        assert_eq!(release(&project(), &Timeline::default(), grab, at(5.5, BASS), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::MoveItem { id: RIFF, track: BASS, position: 4.5 }.into_edit()));
+        assert_eq!(release(&project(), &Timeline::default(), grab, at(5.5, BASS), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::PlaceItem { id: RIFF, track: BASS, position: 4.5, copy: None }.into_edit()));
     }
 
     // ── a gesture in progress: where it would land, as presence ──────────
@@ -586,7 +557,7 @@ mod tests {
     #[test]
     fn an_item_is_never_moved_before_the_start() {
         let grab = press(&project(), &Timeline::default(), at(3.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
-        assert_eq!(release(&project(), &Timeline::default(), grab, at(0.5, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::MoveItem { id: RIFF, track: GUITAR, position: 0.0 }.into_edit()));
+        assert_eq!(release(&project(), &Timeline::default(), grab, at(0.5, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::PlaceItem { id: RIFF, track: GUITAR, position: 0.0, copy: None }.into_edit()));
     }
 
     #[test]
@@ -726,9 +697,14 @@ mod tests {
     #[test]
     fn alt_dragging_an_item_copies_it() {
         let edits = let_go(&Timeline::default(), at(3.0, GUITAR), at(10.0, GUITAR), Held::ALT);
-        let Some(Edit::Project(ProjectAction::Item(ItemAction::AddItem { item }))) = edits.first() else { panic!("a copy: {edits:?}") };
+        let Some(Edit::Project(ProjectAction::Item(ItemAction::PlaceItem { id: RIFF, track: GUITAR, position, copy: Some(copy) }))) = edits.first() else { panic!("a copy: {edits:?}") };
+        assert_eq!(*position, 9.0);
+        assert_ne!(*copy, RIFF);
+        let Some(Edit::Project(placing)) = edits.first() else { unreachable!("matched above") };
+        let after = project().apply(placing).expect("the contracts take it");
+        let item = after.items.get(*copy).expect("the copy is there");
         assert_eq!((item.track, item.position, item.length), (GUITAR, 9.0, 4.0));
-        assert_ne!(item.id, RIFF);
+        assert_eq!(after.items.get(RIFF).map(|riff| riff.position), Some(2.0), "the original stays");
     }
 
 
@@ -758,8 +734,8 @@ mod tests {
         song = song.apply(&ItemAction::AddItem { item: Item::new(ItemId(77), GUITAR, "audio", 7.0, 2.0) }.into()).unwrap();
         let grab = press(&song, &Timeline::default(), at(3.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
         let edits = release(&song, &Timeline::default(), grab, at(5.0, GUITAR), Held::NONE, &Bindings::default());
-        let Some(Edit::Together(actions)) = edits.first() else { panic!("one step: {edits:?}") };
-        let after = song.apply_all(actions).expect("the contracts take it");
+        let Some(Edit::Project(placing)) = edits.first() else { panic!("one action: {edits:?}") };
+        let after = song.apply(placing).expect("the contracts take it");
         let (riff, other) = (after.items.get(RIFF).unwrap(), after.items.get(ItemId(77)).unwrap());
         assert_eq!((riff.position, riff.fade_out.seconds), (4.0, 1.0), "the earlier fades out across the overlap");
         assert_eq!(other.fade_in.seconds, 1.0, "the later fades in");

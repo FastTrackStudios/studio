@@ -32,14 +32,20 @@ fn engine() -> Engine {
     test_plugins::binary("clap-host", "clap-scan");
     // CLAP plug-ins run sandboxed: the child program beside the tests.
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
-    let engine = studio_parts::start(Config {
+    let engine = playing();
+    engine.host_plugins(vec![folder]);
+    engine
+}
+
+/// An offline engine already playing, so [`from_the_start`]'s stop, seek
+/// and play land on one block and nothing fades in: heard from frame 0.
+fn playing() -> Engine {
+    let config = Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()
-    })
-    .expect("the offline output always opens");
-    engine.host_plugins(vec![folder]);
-    engine
+    };
+    studio_parts::start(Config { transport: super::already_playing(&config), ..config }).expect("the offline output always opens")
 }
 
 /// Track `track` holding the click as MIDI: four clicks at full velocity
@@ -90,12 +96,7 @@ fn from_the_start(engine: &Engine, frames: u64) -> Vec<f32> {
 
 /// The click track with no effect, rendered by an engine with no host.
 fn dry(frames: u64) -> Vec<f32> {
-    let engine = studio_parts::start(Config {
-        output: Output::Offline,
-        block_frames: BLOCK,
-        ..Config::default()
-    })
-    .unwrap();
+    let engine = playing();
     click_track(&engine, 1);
     from_the_start(&engine, frames)
 }
@@ -418,12 +419,7 @@ fn a_send_into_channels_3_and_4_keys_a_hosted_plug_ins_sidechain() {
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let sidechain = format!("clap:{}", test_plugins::SIDECHAIN);
     let render = |keyed: bool, blocks: Vec<signal::Block>| {
-        let engine = studio_parts::start(Config {
-            output: Output::Offline,
-            block_frames: BLOCK,
-            ..Config::default()
-        })
-        .expect("the offline output always opens");
+        let engine = playing();
         engine.host_plugins(vec![test_plugins::bundles().keyed.clone()]);
         click_track(&engine, 1);
         engine

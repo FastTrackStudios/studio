@@ -121,6 +121,10 @@ struct PlayState {
     /// The last position reported, and when: a position that stops
     /// changing is the transport stopped.
     last: Option<(f64, Instant)>,
+    /// How many times it jumped (a seek, a click on the ruler), and when
+    /// it last did: a jump is painted at once, however still the rest is.
+    jumps: u64,
+    jumped_at: Option<Instant>,
 }
 
 impl PartialEq for Play {
@@ -131,7 +135,7 @@ impl PartialEq for Play {
 
 impl Default for Play {
     fn default() -> Self {
-        Play(Rc::new(RefCell::new(PlayState { playhead: Playhead::stopped(0.0), trail: Trail::default(), last: None })))
+        Play(Rc::new(RefCell::new(PlayState { playhead: Playhead::stopped(0.0), trail: Trail::default(), last: None, jumps: 0, jumped_at: None })))
     }
 }
 
@@ -158,12 +162,46 @@ impl Play {
             state.playhead.report(seconds, 1.0, now);
         } else if moved {
             state.playhead.seek(seconds, now);
+            state.jumps += 1;
+            state.jumped_at = Some(now);
         } else if state.last.is_none() {
             state.playhead = Playhead::stopped(seconds);
         }
         if moved || state.last.is_none() {
             state.last = Some((seconds, now));
         }
+    }
+
+    /// The transport's position now, in seconds, and whether it's playing,
+    /// as the transport says (nothing guessed): playing, it glides; stopped,
+    /// it's exactly there, and a new place is a jump, painted at once.
+    /// Whether it jumped.
+    pub fn report_playing(&self, seconds: f64, playing: bool, now: Instant) -> bool {
+        let mut state = self.0.borrow_mut();
+        if playing {
+            if !state.playhead.playing() {
+                state.playhead.set_playing(true, 1.0, now);
+            }
+            state.playhead.report(seconds, 1.0, now);
+            state.last = Some((seconds, now));
+            return false;
+        }
+        let was = state.last.map(|(was, _)| was);
+        let jumped = state.playhead.playing() || was.is_none_or(|was| (seconds - was).abs() > 1e-9);
+        if jumped {
+            state.playhead = Playhead::stopped(seconds);
+            state.last = Some((seconds, now));
+            state.jumps += 1;
+            state.jumped_at = Some(now);
+        }
+        jumped
+    }
+
+    /// How many times it has jumped, and when it last did.
+    #[must_use]
+    pub fn jumps(&self) -> (u64, Option<Instant>) {
+        let state = self.0.borrow();
+        (state.jumps, state.jumped_at)
     }
 
     /// Where to draw the cursor now, and how long its trail is (pixels, at
@@ -255,6 +293,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stopped_the_play_cursor_lands_exactly_where_it_is_put_and_a_new_place_is_a_jump() {
+        let start = Instant::now();
+        let play = Play::new();
+        assert!(play.report_playing(4.0, false, start), "the first place");
+        // A click a little later on the ruler (bar 2, a hair right of where it
+        // was): exactly there, never gliding past it as if playing.
+        let later = start + Duration::from_millis(200);
+        assert!(play.report_playing(4.1, false, later));
+        assert_eq!(play.at(later + Duration::from_millis(500), 100.0, 50.0).0, 4.1, "still where it was put");
+        assert_eq!(play.jumps().0, 2);
+        assert!(!play.report_playing(4.1, false, later), "the same place again isn't a jump");
+        // Playing, it glides on from what the transport reports.
+        assert!(!play.report_playing(4.1, true, later));
+        assert!(play.at(later + Duration::from_millis(100), 100.0, 50.0).0 > 4.1, "playing moves on");
+        // Stopped again, it's exactly where the transport stopped.
+        assert!(play.report_playing(4.2, false, later + Duration::from_millis(100)));
+        assert_eq!(play.at(later + Duration::from_secs(1), 100.0, 50.0).0, 4.2);
+    }
+
+    #[test]
     fn a_trail_drags_out_behind_a_moving_cursor_and_catches_up_after_a_stop() {
         let start = Instant::now();
         let mut trail = Trail::default();
@@ -313,8 +371,9 @@ mod tests {
 /// Where the edit cursor and the time selection are (seconds), shared:
 /// set by the view as they change, drawn by the moving layer over the lanes
 /// (never the lanes: a click moving the edit cursor draws no item again).
-/// The edit cursor, the time selection, and how many times they've been set.
-type EditsNow = (Option<f64>, Option<(f64, f64)>, u64);
+/// The edit cursor, the time selection, how many times they've been set,
+/// and when they last were.
+type EditsNow = (Option<f64>, Option<(f64, f64)>, u64, Option<web_time::Instant>);
 
 #[derive(Clone, Default)]
 pub struct Edits(Rc<std::cell::Cell<EditsNow>>);
@@ -333,15 +392,15 @@ impl Edits {
 
     /// The edit cursor and the time selection now; a change is counted.
     pub fn set(&self, edit: Option<f64>, selection: Option<(f64, f64)>) {
-        let (was_edit, was_selection, changes) = self.0.get();
+        let (was_edit, was_selection, changes, _) = self.0.get();
         if (was_edit, was_selection) != (edit, selection) {
-            self.0.set((edit, selection, changes.wrapping_add(1)));
+            self.0.set((edit, selection, changes.wrapping_add(1), Some(web_time::Instant::now())));
         }
     }
 
     #[must_use]
     pub fn get(&self) -> (Option<f64>, Option<(f64, f64)>) {
-        let (edit, selection, _) = self.0.get();
+        let (edit, selection, _, _) = self.0.get();
         (edit, selection)
     }
 
@@ -349,5 +408,11 @@ impl Edits {
     #[must_use]
     pub fn changes(&self) -> u64 {
         self.0.get().2
+    }
+
+    /// When they last changed: how long a change takes to be seen.
+    #[must_use]
+    pub fn changed_at(&self) -> Option<web_time::Instant> {
+        self.0.get().3
     }
 }
