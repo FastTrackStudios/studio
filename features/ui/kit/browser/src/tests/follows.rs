@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use browser::{BrowseFocus, Browser, Focus, Item, Kind, Libraries, Library, Place, Source};
+use crate::{BrowseFocus, Browser, Focus, Item, Kind, Libraries, Library, Place, Source};
 use dioxus::prelude::*;
 
 /// A rig: Drive, with a pedal slot holding two presets.
