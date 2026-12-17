@@ -219,6 +219,10 @@ effect-chains.workspace = true
 timeline-view-model.workspace = true
 components.workspace = true
 browser.workspace = true
+# The Project Media Bay, the FX Bay and the Track Manager (View menu).
+media-bay.workspace = true
+fx-bay.workspace = true
+track-manager.workspace = true
 mixer-view.workspace = true
 mixer-canvas.workspace = true
 midi-editor-canvas.workspace = true

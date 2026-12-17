@@ -53,6 +53,10 @@ pub fn bar() -> MenuBar {
                 vec![
                     action("command.toggle_mixer", "Mixer", None),
                     MenuItem::Separator,
+                    action("command.toggle_media_bay", "Project Media Bay", None),
+                    action("command.toggle_fx_bay", "FX Bay", None),
+                    action("command.toggle_track_manager", "Track Manager", None),
+                    MenuItem::Separator,
                     action("command.zoom_in", "Zoom In", None),
                     action("command.zoom_out", "Zoom Out", None),
                     action("command.zoom_song", "Zoom to Song", None),

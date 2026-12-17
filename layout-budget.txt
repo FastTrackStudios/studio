@@ -150,6 +150,7 @@
    5 follower
   46 fts-audio-ui
   59 fts-theme
+   4 fx-bay
   49 gate
   10 gate-engine
    9 gdtf
@@ -233,6 +234,7 @@
   24 macro-modulation
  115 marker
   72 media
+   4 media-bay
    3 media-conformance
    7 media-store
   23 media-streaming
@@ -499,6 +501,7 @@
    9 track-colours
    2 track-conformance
    7 track-fader
+   4 track-manager
   31 track-template
   32 transient
   14 transient-dsp

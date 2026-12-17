@@ -185,6 +185,7 @@ fixture-test = { path = "features/lighting/fixtures/fixture-test" }
 follower = { path = "features/session/transport-link/follower" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fts-theme = { path = "features/ui/themes/fts" }
+fx-bay = { path = "features/project/fx-chain/fx-bay" }
 gate = { path = "features/dsp/dynamics/gate" }
 gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
@@ -220,6 +221,7 @@ lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-pre
 lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
 ignition-arrangement = { path = "features/lighting/ignition/ignition-arrangement" }
 notes-view = { path = "features/project/notes/notes-view" }
+media-bay = { path = "features/project/media/media-bay" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }
 part-charts = { path = "features/setlists/sending/part-charts" }
 plugin-audio = { path = "features/engine/plugin-hosting/plugin-audio" }
@@ -527,6 +529,7 @@ track = { path = "features/project/tracks/track" }
 track-colours = { path = "features/project/track-templates/track-colours" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
+track-manager = { path = "features/project/tracks/track-manager" }
 track-template = { path = "features/project/track-templates/track-template" }
 transient = { path = "features/dsp/transient/transient" }
 transient-dsp = { path = "features/dsp/transient/transient-dsp" }

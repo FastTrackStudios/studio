@@ -1,0 +1,252 @@
+//! The Project Media Bay, the FX Bay and the Track Manager in a window:
+//! each panel drawn from the window's project and selection, its gestures
+//! run as this window's person (`Screen::run_actions`, one step each).
+//! Opened from the View menu, or `session do command.toggle_media_bay`,
+//! `command.toggle_fx_bay`, `command.toggle_track_manager`, each floating
+//! over the window (their kinds' home in `screen.rs`'s catalog).
+//!
+//! What the media bay knows of the disk is looked at on a thread of its
+//! own (`media_bay::disk`), as `follow_media` does for the browser: when
+//! the panel opens, when the files the session plays change, after a
+//! rename or a deletion, and every few seconds while it's open (files
+//! arrive, a drive is plugged in). The window's thread only takes the
+//! answer in.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
+
+use actions::Action;
+use dioxus::prelude::*;
+use media_bay::{Scan, disk};
+
+use crate::screen::Screen;
+
+/// How often an open media bay looks at the disk again.
+const LOOK_AGAIN: Duration = Duration::from_secs(5);
+/// How often it checks whether a look has finished.
+const POLL: Duration = Duration::from_millis(200);
+
+/// What the media bay asked of the disk and hasn't heard back from.
+#[derive(Default)]
+struct Asked {
+    /// A look, and the files it was asked about.
+    scan: Option<(Receiver<Scan>, Vec<String>)>,
+    /// Renames (from, to), and what each came to.
+    renames: Vec<Receiver<(String, String, Result<(), disk::DiskError>)>>,
+    /// Deletions, and what each file came to.
+    deletes: Vec<Receiver<Vec<(String, Result<(), disk::DiskError>)>>>,
+}
+
+/// The engine's media store and the session's folder, when this window has
+/// an engine with a session open.
+fn disk_of(screen: &Screen) -> Option<(media::MediaStoreRef, PathBuf)> {
+    let hub = screen.platform.hub.as_ref()?;
+    let hub = hub.borrow();
+    Some((hub.engine().media.clone(), hub.session_folder()?))
+}
+
+/// A look at the disk for `used` files, on its own thread; none when
+/// there's no session folder here or no thread to look with.
+fn look(screen: &Screen, used: Vec<String>) -> Option<(Receiver<Scan>, Vec<String>)> {
+    let (store, folder) = disk_of(screen)?;
+    let (tell, told) = std::sync::mpsc::channel();
+    let asked = used.clone();
+    std::thread::Builder::new()
+        .name("media-bay-scan".into())
+        .spawn(move || {
+            let availability = |id: &str| media::MediaStore::availability(&*store, media::MediaId(id.to_owned()));
+            // The panel may have closed: nobody to tell is fine.
+            let _ = tell.send(disk::scan(&folder, &asked, &availability));
+        })
+        .ok()?;
+    Some((told, used))
+}
+
+/// The Project Media Bay, on this window's project.
+#[component]
+pub(crate) fn MediaBayHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let used: Vec<String> = media_bay::uses(&project).into_keys().collect();
+    let mut scan = use_signal(Scan::default);
+    let asked = use_hook(|| Rc::new(RefCell::new(Asked::default())));
+    // The files the session plays, for the loop to see a change by.
+    let playing = use_hook(|| Rc::new(RefCell::new(Vec::<String>::new())));
+    *playing.borrow_mut() = used;
+
+    let looking = (screen.clone(), asked.clone(), playing.clone());
+    use_future(move || {
+        let (screen, asked, playing) = looking.clone();
+        async move {
+            let mut since = Duration::MAX;
+            let mut looked_for: Option<Vec<String>> = None;
+            loop {
+                let wanted = playing.borrow().clone();
+                let stale = since >= LOOK_AGAIN || looked_for.as_ref() != Some(&wanted);
+                let idle = asked.borrow().scan.is_none();
+                if stale && idle {
+                    asked.borrow_mut().scan = look(&screen, wanted.clone());
+                    looked_for = Some(wanted);
+                    since = Duration::ZERO;
+                }
+                take_answers(&screen, &asked, &mut scan, &mut since);
+                futures_timer::Delay::new(POLL).await;
+                since = since.saturating_add(POLL);
+            }
+        }
+    });
+
+    let running = screen.clone();
+    let execute = move |actions: Vec<Action>| running.run_actions(actions);
+    let renaming = (screen.clone(), asked.clone());
+    let on_rename = move |(from, to): (String, String)| {
+        let (screen, asked) = &renaming;
+        let Some((_, folder)) = disk_of(screen) else {
+            let mut refused = screen.refused;
+            refused.set(Some("there's no session folder here to rename a file in".into()));
+            return;
+        };
+        let (tell, told) = std::sync::mpsc::channel();
+        let started = std::thread::Builder::new().name("media-bay-rename".into()).spawn(move || {
+            let done = disk::rename(&folder, &from, &to);
+            // The panel may have closed: the file is renamed, its items
+            // keep the old name until relinked by hand.
+            let _ = tell.send((from, to, done));
+        });
+        if started.is_ok() {
+            asked.borrow_mut().renames.push(told);
+        }
+    };
+    let deleting = (screen.clone(), asked.clone());
+    let on_delete = move |ids: Vec<String>| {
+        let (screen, asked) = &deleting;
+        let Some((_, folder)) = disk_of(screen) else { return };
+        let (tell, told) = std::sync::mpsc::channel();
+        let started = std::thread::Builder::new().name("media-bay-delete".into()).spawn(move || {
+            // The panel may have closed: the files are deleted either way.
+            let _ = tell.send(disk::delete(&folder, &ids));
+        });
+        if started.is_ok() {
+            asked.borrow_mut().deletes.push(told);
+        }
+    };
+    rsx! {
+        media_bay::MediaBay { project, scan: scan(), execute, on_rename, on_delete }
+    }
+}
+
+/// Takes in whatever the disk has answered: a look's facts, a rename (its
+/// items relinked to the new name, one step), a deletion (looked at again).
+/// A refusal is said in the window's words.
+fn take_answers(screen: &Screen, asked: &Rc<RefCell<Asked>>, scan: &mut Signal<Scan>, since: &mut Duration) {
+    let mut asked = asked.borrow_mut();
+    if let Some((told, _)) = &asked.scan {
+        match told.try_recv() {
+            Ok(fresh) => {
+                if *scan.peek() != fresh {
+                    scan.set(fresh);
+                }
+                asked.scan = None;
+            }
+            Err(TryRecvError::Empty) => {}
+            // No folder, or its thread ended without one: the next look tries again.
+            Err(TryRecvError::Disconnected) => asked.scan = None,
+        }
+    }
+    let mut refused = screen.refused;
+    let mut relinks = Vec::new();
+    asked.renames.retain(|told| match told.try_recv() {
+        Ok((from, to, Ok(()))) => {
+            relinks.push((from, to));
+            false
+        }
+        Ok((_, _, Err(why))) => {
+            refused.set(Some(why.to_string()));
+            false
+        }
+        Err(TryRecvError::Empty) => true,
+        Err(TryRecvError::Disconnected) => false,
+    });
+    let mut deleted = false;
+    asked.deletes.retain(|told| match told.try_recv() {
+        Ok(done) => {
+            deleted = true;
+            if let Some((_, Err(why))) = done.into_iter().find(|(_, done)| done.is_err()) {
+                refused.set(Some(why.to_string()));
+            }
+            false
+        }
+        Err(TryRecvError::Empty) => true,
+        Err(TryRecvError::Disconnected) => false,
+    });
+    drop(asked);
+    for (from, to) in &relinks {
+        screen.run_action(
+            audio_item::AudioItemAction::Relink {
+                from: media::MediaId(from.clone()),
+                to: media::MediaId(to.clone()),
+            }
+            .into(),
+        );
+    }
+    if deleted || !relinks.is_empty() {
+        // Look again now: what's on disk has changed.
+        *since = Duration::MAX;
+    }
+}
+
+/// The FX Bay, on this window's project, offering the plug-ins this
+/// window's engine found as replacements.
+#[component]
+pub(crate) fn FxBayHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let installed = use_hook(|| {
+        screen
+            .platform
+            .hub
+            .as_ref()
+            .map(|hub| hub.borrow().engine().installed_plugins())
+            .unwrap_or_default()
+    });
+    let running = screen.clone();
+    let execute = move |actions: Vec<Action>| running.run_actions(actions);
+    let opening = screen.clone();
+    // The effect's track is picked (its own action); the inspector shows the
+    // picked track's chain, so it's opened when it isn't on screen.
+    let on_open = move |_: track::TrackId| {
+        let shown = opening.dock().is_some_and(|dock| {
+            let space = dock.space();
+            space
+                .of_kind(key_bindings::command::INSPECTOR)
+                .any(|panel| space.on_screen(panel.id))
+        });
+        if !shown {
+            opening.run_action(
+                workspace::DockAction::OpenPanel {
+                    kind: key_bindings::command::INSPECTOR.to_owned(),
+                }
+                .into(),
+            );
+        }
+    };
+    rsx! {
+        fx_bay::FxBay { project, installed, execute, on_open }
+    }
+}
+
+/// The Track Manager, on this window's project and track selection.
+#[component]
+pub(crate) fn TrackManagerHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let selected = screen.timeline.read().presence.tracks.clone();
+    let running = screen.clone();
+    let execute = move |actions: Vec<Action>| running.run_actions(actions);
+    rsx! {
+        track_manager::TrackManager { project, selected, execute }
+    }
+}
