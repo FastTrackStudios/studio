@@ -166,6 +166,8 @@ item.workspace = true
 comping.workspace = true
 # The screens.
 timeline-view.workspace = true
+# A track's input menu (track panel and mixer), REAPER's.
+input-select.workspace = true
 # The headless harness fits the canvas's pages in place.
 arrangement-canvas.workspace = true
 # What the arrangement's canvas publishes of what it draws: a script finds it by its anchors.

@@ -44,7 +44,7 @@ pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectP
 pub use meter::{ArrangementMeter, ArrangementReport};
 pub use agent_pointer::{AgentPointer, Pointed, PointerInput};
 pub use arrangement_view::{Driver, lanes_for};
-pub use tcp::{EnvcpRow, Inputs, TrackPanel, TrackRow};
+pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 
 /// What can be pointed at in the arrangement and its track panel, by name:
 /// `(phrase, find)`, for a script (`showcase`'s vocabulary). `find` is

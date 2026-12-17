@@ -80,7 +80,7 @@ fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<
     let keyboard = midir::MidiOutput::new("studio test keyboard").unwrap().create_virtual(&name).expect("a virtual source");
     let ports = Arc::new(MidiPorts::new("studio engine tests", clock.clone()).expect("the MIDI driver answers"));
     let listed = ports.state();
-    let inputs: Vec<_> = listed.ports.iter().filter(|port| port.direction == Direction::Input).collect();
+    let inputs: Vec<_> = listed.devices(Direction::Input).collect();
     let device = inputs.iter().position(|port| port.name == name).expect("the keyboard is listed");
     ports
         .execute(MidiDeviceAction::EnableInput {

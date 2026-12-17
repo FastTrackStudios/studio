@@ -242,3 +242,38 @@ fn the_state_reads_back_as_itself() {
     let json = serde_json::to_string(&state).unwrap();
     assert_eq!(serde_json::from_str::<MidiState>(&json).unwrap(), state);
 }
+
+#[test]
+fn a_virtual_note_is_checked_and_changes_no_setting() {
+    let state = plugged();
+    let note = |note: u8, velocity: u8, channel: u8, on: bool| state.apply(&MidiDeviceAction::VirtualNote { note, velocity, channel, on });
+    assert_eq!(note(60, 100, 1, true), Ok(state.clone()), "a note plays and the settings stay");
+    assert_eq!(note(60, 0, 16, false), Ok(state.clone()), "a note off may have no velocity");
+    assert_eq!(note(60, 100, 17, true), Err(MidiDeviceError::BadChannel { channel: 17 }));
+    assert_eq!(note(128, 100, 1, true), Err(MidiDeviceError::BadNote { value: 128 }));
+    assert_eq!(note(60, 128, 1, true), Err(MidiDeviceError::BadNote { value: 128 }));
+    assert_eq!(note(60, 0, 1, true), Err(MidiDeviceError::BadNote { value: 0 }), "a note on with no velocity is a note off: say off");
+    assert_eq!(note_message(60, 100, 1, true), [0x90, 60, 100]);
+    assert_eq!(note_message(60, 64, 10, false), [0x89, 60, 64]);
+}
+
+#[test]
+fn a_virtual_note_reads_with_its_defaults() {
+    let read: MidiDeviceAction = serde_json::from_str(r#"{"action": "virtual_note", "note": 60, "on": true}"#).unwrap();
+    assert_eq!(read, MidiDeviceAction::VirtualNote { note: 60, velocity: 100, channel: 1, on: true });
+}
+
+#[test]
+fn devices_are_numbered_without_the_virtual_keyboard() {
+    let state = MidiState::default()
+        .plugged(PortInfo::virtual_keyboard())
+        .plugged(keys())
+        .plugged(synth())
+        .plugged(PortInfo::input("hw:3,0", "Launchpad"));
+    let named = |n| state.device(Direction::Input, n).map(|port| port.name.clone());
+    assert_eq!(named(0).as_deref(), Some("Keystation 61 MIDI 1"), "the keyboard listed first isn't device 0");
+    assert_eq!(named(1).as_deref(), Some("Launchpad"));
+    assert_eq!(named(2), None);
+    assert_eq!(state.device(Direction::Output, 0).map(|port| port.id.0.as_str()), Some("hw:2,0"));
+    assert!(state.port(&PortId(VIRTUAL_KEYBOARD.into())).is_some_and(PortInfo::is_virtual_keyboard));
+}

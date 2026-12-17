@@ -1,0 +1,24 @@
+[package]
+name = "input-select"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A track's input menu, REAPER's: no input, mono and stereo inputs, MIDI by device (the virtual keyboard too) and channel, monitoring; each choice one action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a choice sends (mixer.set_input, mixer.set_monitoring). Not the
+# `actions` catalog: it names every contract, and the screens using this
+# would rebuild with each.
+mixer.workspace = true
+track.workspace = true
+# The menu it's drawn as (with submenus), or the platform's own.
+components.workspace = true
+dioxus.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true

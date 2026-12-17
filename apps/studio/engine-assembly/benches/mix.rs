@@ -189,7 +189,7 @@ fn keyboard(engine: &Engine) -> (midir::MidiOutputConnection, u8) {
     let keys = midir::MidiOutput::new("studio bench").expect("the MIDI driver").create_virtual(&name).expect("a virtual source");
     let ports = Arc::new(midi_ports::MidiPorts::new("studio bench", midi_ports::Clock::monotonic()).expect("the MIDI driver answers"));
     let listed = ports.state();
-    let inputs: Vec<_> = listed.ports.iter().filter(|port| port.direction == Direction::Input).collect();
+    let inputs: Vec<_> = listed.devices(Direction::Input).collect();
     let device = inputs.iter().position(|port| port.name == name).expect("the keyboard is listed");
     ports
         .execute(MidiDeviceAction::EnableInput {

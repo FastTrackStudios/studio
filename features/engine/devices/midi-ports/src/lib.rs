@@ -19,6 +19,12 @@
 //!   message through the input's settings, stamps it with the [`Clock`]
 //!   and queues it; the audio thread reads each block's messages from
 //!   [`InputReader::read_block`] at the frame [`stamp`]'s rule gives.
+//! - **The virtual keyboard** ([`midi_device::VIRTUAL_KEYBOARD`]): an input
+//!   of its own, no driver's, listed beside the hardware and on from the
+//!   start, in the last input slot ([`KEYBOARD_SLOT`]). A note played into
+//!   it ([`MidiDeviceAction::VirtualNote`], [`MidiPorts::play_keyboard`])
+//!   is queued as a device's message is, so it routes, monitors and
+//!   records like one.
 //! - **Going out**, the audio thread queues a message for an output slot
 //!   ([`OutputWriter::send`]); a sender thread sends it when it's due.
 //!   [`MidiPorts::send`] sends now, from the control side.
@@ -52,11 +58,15 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use midi_device::{Direction, MidiDevice, MidiDeviceAction, MidiDeviceError, MidiState, PortId, PortInfo};
+use midi_device::{Direction, InputSettings, MidiDevice, MidiDeviceAction, MidiDeviceError, MidiState, PortId, PortInfo};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputConnection, MidiOutputPort};
 
 pub use clock::Clock;
 pub use queues::{Arrivals, INPUT_SLOTS, InputReader, OUTPUT_SLOTS, OutputWriter, QUEUE_LEN, Stamped};
+
+/// The input slot the virtual keyboard's messages come in on: the last, so
+/// the hardware's keep the slots they had.
+pub const KEYBOARD_SLOT: usize = INPUT_SLOTS - 1;
 
 /// How long the sender thread rests between looks at its queue.
 const SENDER_REST: Duration = Duration::from_micros(500);
@@ -133,6 +143,9 @@ struct Inner {
     settings: [Arc<AtomicU64>; INPUT_SLOTS],
     connections: BTreeMap<usize, MidiInputConnection<Arrivals>>,
     handing: queues::Handing,
+    /// The virtual keyboard's end of its queue: what a note played into it
+    /// arrives through.
+    keyboard: Arrivals,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -163,7 +176,19 @@ impl MidiPorts {
     }
 
     fn make(client: &str, clock: Clock, threaded: bool) -> Result<MidiPorts, MidiDeviceError> {
-        let (reader, handing) = queues::reader();
+        let (reader, mut handing) = queues::reader();
+        let (dropped_in, arrived) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+        let settings: [Arc<AtomicU64>; INPUT_SLOTS] = std::array::from_fn(|_| Arc::new(AtomicU64::new(0)));
+        // The virtual keyboard: its queue handed to the audio thread now,
+        // its port listed and on.
+        let (keyboard, queue) = queues::input_queue(settings[KEYBOARD_SLOT].clone(), clock.clone(), dropped_in.clone(), arrived.clone());
+        handing
+            .to_audio
+            .push(queues::Handoff { slot: KEYBOARD_SLOT, queue })
+            .map_err(|_| driver("the audio thread's hand-over is full"))?;
+        let keys = PortInfo::virtual_keyboard();
+        let mut state = MidiState::default().plugged(keys.clone());
+        state.inputs.insert(keys.id.clone(), InputSettings { enabled: true, ..InputSettings::default() });
         let dropped_out = Arc::new(AtomicU64::new(0));
         let (writer, outgoing) = queues::writer(dropped_out.clone());
         let outputs: Outputs = Arc::new(Mutex::new((0..OUTPUT_SLOTS).map(|_| None).collect()));
@@ -186,20 +211,21 @@ impl MidiPorts {
             client: client.to_string(),
             clock,
             inner: Mutex::new(Inner {
-                state: MidiState::default(),
+                state,
                 present: Default::default(),
-                input_slots: BTreeMap::new(),
+                input_slots: BTreeMap::from([(keys.id, KEYBOARD_SLOT)]),
                 output_slots: BTreeMap::new(),
-                settings: std::array::from_fn(|_| Arc::new(AtomicU64::new(0))),
+                settings,
                 connections: BTreeMap::new(),
                 handing,
+                keyboard,
             }),
             outputs,
             reader: Mutex::new(Some(reader)),
             writer: Mutex::new(Some(writer)),
-            dropped_in: Arc::new(AtomicU64::new(0)),
+            dropped_in,
             dropped_out,
-            arrived: Arc::new(AtomicU64::new(0)),
+            arrived,
             sending,
             listening: Mutex::new(BTreeMap::new()),
             listened: Arc::new(AtomicU64::new(0)),
@@ -286,6 +312,13 @@ impl MidiPorts {
         self.listened.load(Ordering::Acquire)
     }
 
+    /// Play `bytes` (one message, status first) into the virtual keyboard
+    /// now: through its settings, stamped, queued as a device's message
+    /// is. Nothing while it's off.
+    pub fn play_keyboard(&self, bytes: &[u8]) {
+        lock(&self.inner).keyboard.arrive(bytes);
+    }
+
     /// The ports and settings as last listed, without listing them again.
     pub fn listed(&self) -> MidiState {
         lock(&self.inner).state.clone()
@@ -336,7 +369,15 @@ impl MidiPorts {
         let listed = self.list()?;
         let mut inner = lock(&self.inner);
         let present: Vec<&PortId> = listed.inputs.iter().map(|(info, _)| &info.id).chain(listed.outputs.iter().map(|(info, _)| &info.id)).collect();
-        let gone: Vec<PortId> = inner.state.ports.iter().map(|port| port.id.clone()).filter(|id| !present.contains(&id)).collect();
+        // The virtual keyboard is never unplugged: no driver lists it.
+        let gone: Vec<PortId> = inner
+            .state
+            .ports
+            .iter()
+            .filter(|port| !port.is_virtual_keyboard())
+            .map(|port| port.id.clone())
+            .filter(|id| !present.contains(&id))
+            .collect();
         for id in gone {
             inner.state = inner.state.unplugged(&id)?;
             if let Some(slot) = inner.input_slots.get(&id).copied() {
@@ -363,20 +404,23 @@ impl MidiPorts {
     /// each open input's settings where its callback reads them.
     fn reconcile(&self, inner: &mut Inner, listed: &Listed) -> Result<(), MidiDeviceError> {
         while inner.handing.back.pop().is_ok() {}
+        let keyboard = inner.state.input(&PortId(midi_device::VIRTUAL_KEYBOARD.into()));
+        inner.settings[KEYBOARD_SLOT].store(settings::pack(keyboard), Ordering::Release);
         let mut problems = Vec::new();
         for (info, port) in &listed.inputs {
             let settings = inner.state.input(&info.id);
             let slot = match inner.input_slots.get(&info.id) {
                 Some(slot) => Some(*slot),
-                None if settings.enabled && inner.input_slots.len() < INPUT_SLOTS => {
-                    let slot = inner.input_slots.len();
-                    inner.input_slots.insert(info.id.clone(), slot);
-                    Some(slot)
-                }
-                None if settings.enabled => {
-                    problems.push(format!("{}: only {INPUT_SLOTS} inputs can be open", info.name));
-                    None
-                }
+                None if settings.enabled => match free_slot(&inner.input_slots) {
+                    Some(slot) => {
+                        inner.input_slots.insert(info.id.clone(), slot);
+                        Some(slot)
+                    }
+                    None => {
+                        problems.push(format!("{}: only {KEYBOARD_SLOT} inputs can be open", info.name));
+                        None
+                    }
+                },
                 None => None,
             };
             let Some(slot) = slot else { continue };
@@ -457,6 +501,11 @@ impl MidiDevice for MidiPorts {
         {
             let mut inner = lock(&self.inner);
             inner.state = inner.state.apply(&action)?;
+            // A note into the virtual keyboard: played, no port to open.
+            if let MidiDeviceAction::VirtualNote { note, velocity, channel, on } = action {
+                inner.keyboard.arrive(&midi_device::note_message(note, velocity, channel, on));
+                return Ok(());
+            }
         }
         self.rescan()
     }
@@ -471,6 +520,11 @@ impl MidiDevice for MidiPorts {
         let connection = slot.and_then(|slot| outputs[slot].as_mut()).ok_or_else(|| driver(format!("{} isn't open", port.0)))?;
         connection.send(&message).map_err(driver)
     }
+}
+
+/// The lowest input slot no port holds, the keyboard's aside.
+fn free_slot(slots: &BTreeMap<PortId, usize>) -> Option<usize> {
+    (0..KEYBOARD_SLOT).find(|slot| !slots.values().any(|held| held == slot))
 }
 
 /// Each listed port's [`PortInfo`] (its id by [`ids::assign`]) with

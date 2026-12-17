@@ -200,6 +200,10 @@ fn input_names_count_audio_from_one_and_midi_channels_as_they_are() {
     );
     assert_eq!(input::record_input_label(Some(Input::Midi { device: None, channel: None })), "midi all/all");
     assert_eq!(input::record_input_label(None), "in —");
+    let keyboard = |channel| Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel });
+    assert_eq!(input::record_input_name(keyboard(None)), "Virtual keyboard");
+    assert_eq!(input::record_input_name(keyboard(Some(2))), "Virtual keyboard ch 2");
+    assert_eq!(input::record_input_label(keyboard(Some(2))), "midi vkb/2");
 }
 
 // ── gestures ───────────────────────────────────────────────────────

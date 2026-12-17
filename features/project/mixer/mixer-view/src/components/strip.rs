@@ -172,6 +172,8 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let signal = use_memo(use_reactive!(|guid| meters.signal(&guid)));
     let levels = signal()();
     let mut hover = use_signal(|| None::<&'static str>);
+    // The input menu, open under the input field.
+    let mut choosing_input = use_signal(|| None::<(f64, f64)>);
     // The fader held: the panel's, or this strip's own when it has none.
     let own = use_signal(|| None::<(String, Drag, f32, f64)>);
     let mut held = try_use_context::<FaderHeld>().map_or(own, |panel| panel.0);
@@ -244,13 +246,17 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
                                         toggle.call(());
                                     }
                                 }
-                                // The lists and typed entry: their hosts land
-                                // with #856 and #904.
+                                Press::Open(hit::Menu::Input) => choosing_input.set(Some((at.x0, at.y1))),
+                                // The other lists and typed entry: their hosts
+                                // land with #856 and #904.
                                 Press::Open(_) | Press::Type(_) | Press::Nothing => {}
                             },
                         }
                     }
                 }
+            }
+            if let Some((left, top)) = choosing_input() {
+                super::input_menu::StripInputMenu { track: track.clone(), left, top, onchosen: move |()| choosing_input.set(None) }
             }
         }
     }

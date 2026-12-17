@@ -68,6 +68,8 @@ pub fn MixerPanel(
     // Measured beats seeded: the strips draw at the row the dock actually
     // gave them, or the prop until the measurement lands.
     let strip_h = measured_h.read().unwrap_or(height);
+    // A strip's input menu, open: whose, and where in the strips' box.
+    let mut choosing_input = use_signal(|| None::<(Track, f64, f64)>);
 
     // A fader held follows the pointer anywhere over the panel, and is let
     // go anywhere: one edit.
@@ -282,8 +284,11 @@ pub fn MixerPanel(
                                 held.set(Some((track.guid.clone(), drag, evt.client_coordinates().y as f32, mixer_view_model::gesture::grabbed(drag, &track))));
                             }
                             Press::Fold => toggle_folder(),
-                            // The lists and typed entry: their hosts land
-                            // with #856 and #904.
+                            Press::Open(hit::Menu::Input) => {
+                                choosing_input.set(Some((track.clone(), on.x, super::input_menu::menu_top(on.y, f64::from(strip_h)))));
+                            }
+                            // The other lists and typed entry: their hosts
+                            // land with #856 and #904.
                             Press::Open(_) | Press::Type(_) | Press::Nothing => {}
                         }
                     }
@@ -310,6 +315,9 @@ pub fn MixerPanel(
                 // Where the strips' box is, unmoved by the scroll: what the
                 // published geometry is placed against.
                 div { "data-strips": "origin", "data-geometry": "mixer", style: "position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none;" }
+                if let Some((track, left, top)) = choosing_input() {
+                    super::input_menu::StripInputMenu { track, left, top, onchosen: move |()| choosing_input.set(None) }
+                }
             }
         }
     }

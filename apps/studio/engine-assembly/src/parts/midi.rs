@@ -29,19 +29,14 @@ impl Engine {
         }
     }
 
-    /// The computer's MIDI inputs by name, as last listed, and how many
+    /// The computer's MIDI inputs by name (the hardware, in device order:
+    /// a track's `Input::Midi` device numbers), as last listed, and how many
     /// messages have come in on the ports since the start; none before the
     /// ports open: what the window's MIDI icon says.
     pub fn midi_inputs(&self) -> Option<(Vec<String>, u64)> {
         let midi = self.midi.lock().unwrap_or_else(PoisonError::into_inner);
         midi.ports.as_ref().map(|ports| {
-            let inputs = ports
-                .listed()
-                .ports
-                .into_iter()
-                .filter(|port| port.direction == midi_device::Direction::Input)
-                .map(|port| port.name)
-                .collect();
+            let inputs = ports.listed().devices(midi_device::Direction::Input).map(|port| port.name.clone()).collect();
             (inputs, ports.arrived())
         })
     }
@@ -107,6 +102,14 @@ impl Engine {
     /// inputs routed again), else kept for when they are.
     pub(crate) fn midi_device(&self, change: &midi_device::MidiDeviceAction) -> Result<midi_device::MidiState, actions::Refusal> {
         use midi_device::MidiDevice as _;
+        // A note into the virtual keyboard: played on the open ports, no
+        // setting changed and nothing routed again (a play surface sends
+        // many a second).
+        if let midi_device::MidiDeviceAction::VirtualNote { .. } = change {
+            let ports = self.midi_ports().ok_or_else(|| actions::Refusal::MidiDevice(midi_device::MidiDeviceError::Driver("the MIDI ports aren't open".into())))?;
+            ports.execute(change.clone()).map_err(actions::Refusal::MidiDevice)?;
+            return Ok(ports.listed());
+        }
         let state = {
             let mut midi = self.midi.lock().unwrap_or_else(PoisonError::into_inner);
             match &midi.ports {
@@ -239,6 +242,18 @@ impl MidiHost {
         use midi_device::MidiDevice as _;
         self.ports.as_ref().map_or_else(|| self.pending.clone(), |ports| ports.state())
     }
+}
+
+/// The input slot a track's MIDI device number (`mixer::Input::Midi`'s)
+/// comes in on, once it has been on: the n-th hardware input
+/// ([`midi_device::MidiState::device`]) or the virtual keyboard.
+pub(crate) fn input_slot(ports: &midi_ports::MidiPorts, device: u8) -> Option<usize> {
+    let port = if device == mixer::VIRTUAL_KEYBOARD {
+        midi_device::PortId(midi_device::VIRTUAL_KEYBOARD.into())
+    } else {
+        ports.listed().device(midi_device::Direction::Input, usize::from(device))?.id.clone()
+    };
+    ports.input_slot(&port)
 }
 
 /// Every setting in `state` as the actions that make it.

@@ -213,23 +213,14 @@ pub(crate) struct Live {
 
 impl Live {
     /// What a track's input takes: `device` is the n-th MIDI input the
-    /// computer lists (REAPER's device number), none every input; one that
-    /// isn't open takes nothing.
+    /// computer lists (REAPER's device number) or the virtual keyboard,
+    /// none every input; one that isn't open takes nothing.
     pub(crate) fn route(&self, strip: &mixer::Strip) -> midi_ports::live::Route {
         let (device, channel) = match strip.input {
             Some(mixer::Input::Midi { device, channel }) => (device, channel),
             _ => (None, None),
         };
-        let slot = device.map(|n| {
-            self.ports
-                .as_ref()
-                .and_then(|ports| {
-                    let listed = ports.listed();
-                    let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Input).nth(usize::from(n))?.id.clone();
-                    ports.input_slot(&port)
-                })
-                .unwrap_or(usize::MAX)
-        });
+        let slot = device.map(|n| self.ports.as_ref().and_then(|ports| crate::parts::midi::input_slot(ports, n)).unwrap_or(usize::MAX));
         midi_ports::live::Route { slot, channel }
     }
 

@@ -108,14 +108,26 @@ pub fn use_native_menus(window: app_shell::WindowId) {
 }
 
 /// The kit's `rows` as the platform's menu: each pickable one's id its
-/// index; a heading and what's only read, shown and not picked.
+/// index (in `components::flatten`'s count, a submenu's rows straight
+/// after it); a heading and what's only read, shown and not picked; a
+/// submenu, the platform's own.
 #[must_use]
 pub fn native_menu(rows: &[components::MenuRow]) -> Menu {
+    Menu::new("", native_items(rows, 0))
+}
+
+/// `rows` as the platform's items, the first numbered `first`.
+fn native_items(rows: &[components::MenuRow], first: usize) -> Vec<MenuItem> {
     use components::MenuRow;
-    let items = rows
-        .iter()
-        .enumerate()
+    let mut next = first;
+    rows.iter()
+        .map(|row| {
+            let n = next;
+            next += components::flatten(std::slice::from_ref(row)).len();
+            (n, row)
+        })
         .map(|(n, row)| match row {
+            MenuRow::Submenu { label, rows } => MenuItem::Submenu(Menu::new(label.clone(), native_items(rows, n + 1))),
             MenuRow::Heading(label) => MenuItem::Action {
                 id: n.to_string(),
                 label: label.clone(),
@@ -136,8 +148,7 @@ pub fn native_menu(rows: &[components::MenuRow]) -> Menu {
             },
             MenuRow::Separator => MenuItem::Separator,
         })
-        .collect();
-    Menu::new("", items)
+        .collect()
 }
 
 /// What a pick runs: the main window's screen, in its runtime.
@@ -211,6 +222,25 @@ mod tests {
             matches!(&menu.items[0], MenuItem::Action { enabled: false, .. }),
             "a heading: shown, not picked"
         );
+    }
+
+    /// A submenu is the platform's own, its rows numbered straight after
+    /// it as the drawn menu numbers them: a pick from inside one reads the
+    /// same index either way.
+    #[test]
+    fn a_kit_submenu_is_the_platforms_its_rows_numbered_after_it() {
+        use components::MenuRow;
+        let menu = native_menu(&[
+            MenuRow::item("No input", false),
+            MenuRow::submenu("MIDI", vec![MenuRow::submenu("Keys", vec![MenuRow::item("Channel 1", true)]), MenuRow::item("Pads", false)]),
+            MenuRow::item("Off", false),
+        ]);
+        let MenuItem::Submenu(midi) = &menu.items[1] else { panic!("MIDI is a submenu: {:?}", menu.items[1]) };
+        assert_eq!(midi.title, "MIDI");
+        let MenuItem::Submenu(keys) = &midi.items[0] else { panic!("Keys is a submenu") };
+        assert!(matches!(&keys.items[0], MenuItem::Check { id, .. } if id == "3"));
+        assert!(matches!(&midi.items[1], MenuItem::Check { id, .. } if id == "4"));
+        assert!(matches!(&menu.items[2], MenuItem::Check { id, .. } if id == "5"));
     }
 
     #[test]

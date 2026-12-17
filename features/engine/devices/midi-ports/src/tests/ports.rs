@@ -195,6 +195,41 @@ fn a_note_in_reaches_the_audio_thread_at_the_frame_the_rule_gives() {
     assert_eq!(got, [(slot, midi::MidiEvent::note_on(120, 1, 60, 100))], "2.5 ms into the window, moved to channel 2");
 }
 
+/// The virtual keyboard is listed beside the hardware and on, a note
+/// played into it reaches the audio thread on its slot at the frame the
+/// rule gives, as a device's would, and its settings are kept: turned off,
+/// it lets nothing through. No driver's port and no waiting: the note is
+/// queued before `execute` returns.
+#[test]
+fn a_note_played_into_the_virtual_keyboard_reaches_the_audio_thread_like_a_device_s() {
+    use midi_device::VIRTUAL_KEYBOARD;
+    use crate::KEYBOARD_SLOT;
+    let clock = Clock::manual(1_000);
+    let rig = Rig::with_clock(clock.clone());
+    let keyboard = PortId(VIRTUAL_KEYBOARD.into());
+    let state = rig.state();
+    assert!(state.port(&keyboard).is_some_and(|port| port.virtual_port), "listed, as a port the ports make");
+    assert!(state.input(&keyboard).enabled, "on from the start");
+    assert_eq!(rig.ports.input_slot(&keyboard), Some(KEYBOARD_SLOT));
+    let mut reader = rig.ports.take_reader().expect("the reader, once");
+    reader.read_block(1_000, 480, 48_000, |_, _| {});
+    clock.set(3_500);
+    let note = |on: bool| MidiDeviceAction::VirtualNote { note: 60, velocity: 90, channel: 3, on };
+    rig.execute(note(true)).unwrap();
+    assert_eq!(rig.ports.arrived(), 1, "queued as it was played");
+    let mut got = Vec::new();
+    reader.read_block(11_000, 480, 48_000, |slot, event| got.push((slot, event)));
+    assert_eq!(got, [(KEYBOARD_SLOT, midi::MidiEvent::note_on(120, 2, 60, 90))], "2.5 ms into the window, on channel 3");
+    assert_eq!(
+        rig.execute(MidiDeviceAction::VirtualNote { note: 60, velocity: 90, channel: 0, on: true }),
+        Err(MidiDeviceError::BadChannel { channel: 0 })
+    );
+    rig.execute(MidiDeviceAction::EnableInput { port: keyboard.clone(), enabled: false }).unwrap();
+    rig.execute(note(false)).unwrap();
+    assert_eq!(rig.ports.arrived(), 1, "off: nothing let through");
+    assert!(rig.state().port(&keyboard).is_some(), "still listed after a listing: no driver unplugs it");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_note_out_leaves_when_it_is_due() {
