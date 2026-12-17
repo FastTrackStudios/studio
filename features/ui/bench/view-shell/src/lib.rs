@@ -369,6 +369,9 @@ pub struct Bench {
     pub picture: Signal<Option<video_view::Picture>>,
     /// The chain editor's lane meters, by layer: what a test moves.
     pub levels: Signal<Vec<(String, f32)>>,
+    /// Every strip's levels, for the track panel's and the mixer's meters,
+    /// as the app's window feeds them: what a test moves.
+    pub strip_levels: Signal<Vec<(mixer::StripId, mixer::Levels)>>,
     /// Presets saved in the chain editor, in memory.
     pub presets: Signal<signal::Presets>,
     /// Every preset edit the chain editor sent, in order (its effects
@@ -414,6 +417,7 @@ impl Bench {
             peaks: Signal::new(host.peaks.as_ref().map_or(0, |peaks| media::PeakStore::version(&**peaks))),
             picture: Signal::new(None),
             levels: Signal::new(Vec::new()),
+            strip_levels: Signal::new(Vec::new()),
             presets: Signal::new(signal::Presets::default()),
             preset_edits: Signal::new(Vec::new()),
             geometry: Rc::new(RefCell::new(None)),
@@ -622,6 +626,9 @@ pub fn Shell() -> Element {
     use_context_provider(|| bench.renders.looks.clone());
     use_context_provider(|| bench.renders.progress.clone());
     use_context_provider(|| bench.renders.arrangement.clone());
+    // Every strip's meter, for every view here that shows meters, fed
+    // below from `strip_levels` (the app's window feeds its own the same way).
+    use_context_provider(mixer_store::Meters::new);
     if let Some(store) = host.peaks.clone() {
         use_context_provider(|| timeline_view::Waves {
             store,
@@ -651,6 +658,7 @@ pub fn Shell() -> Element {
     });
     rsx! {
         style { {mixer_view::TAILWIND_CSS} }
+        mixer_store::MeterFeed { levels: bench.strip_levels }
         div {
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{ground}; color:{ink}; \
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",

@@ -121,3 +121,63 @@ fn a_refused_action_is_said_on_the_window_and_changes_nothing() {
     assert!(window.html().contains("Refused"));
     assert_eq!(cody.borrow().project(), before);
 }
+
+/// The meters every view in the window reads (the track panel's, the
+/// mixer's): the window's own, fed from the engine's.
+fn window_meters(window: &mut Window) -> mixer_store::Meters {
+    window.does(|_| dioxus::dioxus_vdom::consume_context_from_scope::<mixer_store::Meters>(ScopeId::APP)).expect("the window provides its meters")
+}
+
+/// The loudest peak any track's meter shows in the window.
+fn loudest(window: &mut Window, meters: &mixer_store::Meters, project: &project::ProjectState) -> f32 {
+    let guids: Vec<String> = project.tracks.all().iter().map(|track| mixer_view_model::guid_of(mixer::StripId::Track(track.id))).collect();
+    window.does(|_| guids.iter().map(|guid| meters.levels(guid)).map(|levels| levels.peak_left.max(levels.peak_right)).fold(0.0, f32::max))
+}
+
+/// A second of a full-scale 1 kHz sine, written to `path`.
+fn sine(path: &Path) {
+    let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut writer = hound::WavWriter::create(path, spec).expect("the wav made");
+    for n in 0..48_000 {
+        writer.write_sample((f64::from(n) / 48.0 * std::f64::consts::TAU).sin() as f32).expect("a sample written");
+    }
+    writer.finalize().expect("the wav finished");
+}
+
+/// What plays shows on its track's meter in the window (the track
+/// headers' and the mixer's read the same), and after Stop it falls,
+/// frame by frame, to rest.
+#[test]
+fn the_windows_meters_show_what_plays_and_fall_to_rest_after_stop() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let wav = folder.path().join("sine.wav");
+    sine(&wav);
+    let engine = engine();
+    engine.execute(EngineAction::Project(TrackAction::AddTrack { track: Track::new(TrackId(1), "Sine") }.into())).expect("a track");
+    let item = audio_item::AudioItem::new(wav.display().to_string()).item(ItemId(10), TrackId(1), 0.0, 1.0);
+    engine.execute(EngineAction::Project(ItemAction::AddItem { item }.into())).expect("an item");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open(cody.clone(), Some(room.hub.clone()));
+    let project = cody.borrow().project();
+    let meters = window_meters(&mut window);
+    window.does(|screen| screen.run_action(TransportAction::Play.into()));
+    room.engine.render_wav(24_000).expect("an offline render");
+    // A frame, and what it set drawn (the meters' feed runs after it renders).
+    window.tick();
+    window.settle();
+    let playing = loudest(&mut window, &meters, &project);
+    assert!(playing > 0.5, "the sine shows on its track's meter: {playing}");
+    window.does(|screen| screen.run_action(TransportAction::Stop.into()));
+    room.engine.render_wav(4_800).expect("silence rendered");
+    let mut shown = vec![playing];
+    for _ in 0..240 {
+        window.tick();
+        window.settle();
+        shown.push(loudest(&mut window, &meters, &project));
+    }
+    assert!(shown[1] > 0.0 && shown[1] < playing, "a frame after Stop it has begun to fall: {:?}", &shown[..4]);
+    assert!(shown.windows(2).all(|pair| pair[1] <= pair[0]), "and only falls");
+    assert_eq!(shown.last().copied(), Some(0.0), "at rest within four seconds");
+}

@@ -221,6 +221,7 @@ mixer-view.workspace = true
 mixer-canvas.workspace = true
 midi-editor-canvas.workspace = true
 mixer-view-model.workspace = true
+mixer-store.workspace = true
 transport-bar.workspace = true
 progress-view.workspace = true
 # Ignition's arrangement on a laptop: the shared one, made of the song with

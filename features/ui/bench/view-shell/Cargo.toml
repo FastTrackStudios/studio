@@ -28,6 +28,8 @@ transport.workspace = true
 item.workspace = true
 timeline-view-model.workspace = true
 mixer-view-model.workspace = true
+mixer-store.workspace = true
+mixer.workspace = true
 # The fixtures and the desk the default source is.
 view-fixtures.workspace = true
 # The views the bench opens.

@@ -268,6 +268,9 @@ pub struct Screen {
     /// Settings (another window, so shared cells, read as they're used).
     pub zooming: timeline_view_model::tools::ZoomingCell,
     pub pointer_line: Rc<Cell<bool>>,
+    /// How many times a second the meters are read, Hz (REAPER's meter
+    /// update frequency; set in Settings).
+    pub meter_hz: Rc<Cell<u32>>,
     pub perf: Signal<Option<Perf>>,
     /// What the arrangement costs, taken into each report.
     pub arrangement: timeline_view::ArrangementMeter,
@@ -278,10 +281,13 @@ pub struct Screen {
     /// What the MIDI editor last published of what it draws (its notes,
     /// keys, rows and the lane's points).
     pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
-    /// Every strip's levels, for the mixer's meters: the engine's meters
-    /// read each frame (none without an engine in this process).
+    /// Every strip's levels as the meters show them (the mixer's, the
+    /// track panel's): the engine's meters read at [`Self::meter_hz`],
+    /// falling between readings (none without an engine in this process).
     pub levels: Signal<Vec<(mixer::StripId, mixer::Levels)>>,
     meters: Option<studio_engine::Meters>,
+    /// When the meters are next read, and when they last were (ms).
+    meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
@@ -465,6 +471,7 @@ impl Screen {
             ruler_open: Signal::new(false),
             zooming: timeline_view_model::tools::ZoomingCell::default(),
             pointer_line: Rc::new(Cell::new(false)),
+            meter_hz: Rc::new(Cell::new(mixer_view_model::meters::DEFAULT_HZ)),
             transport: Signal::new(Shown::default()),
             // The root writes it (each report): owned there, not by `Hosted`.
             perf: Signal::new_in_scope(None, dioxus::prelude::ScopeId::ROOT),
@@ -474,6 +481,7 @@ impl Screen {
             midi_geometry: Rc::default(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
+            meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
@@ -1726,7 +1734,7 @@ impl Screen {
         self.redraw();
         self.follow_transport();
         self.follow_link();
-        self.follow_levels();
+        self.follow_levels(now);
         if frame.is_multiple_of(LIVE_EVERY_FRAMES) {
             self.follow_live();
         }
@@ -1806,16 +1814,26 @@ impl Screen {
         }
     }
 
-    /// The mixer's meters, from the engine's: set only when a reading moved.
+    /// The meters, from the engine's, at the meter update rate (on this
+    /// frame or a later one, never twice in one), each level falling from
+    /// what was shown: set only when a meter moved, so meters at rest
+    /// draw nothing.
     #[tracing::instrument(skip_all, name = "ui.follow_levels")]
-    fn follow_levels(&self) {
+    fn follow_levels(&self, now_ms: f64) {
         let Some(meters) = &self.meters else { return };
+        let (mut pace, last) = self.meter_pace.get();
+        let due = pace.due(now_ms, self.meter_hz.get());
+        self.meter_pace.set((pace, if due { now_ms } else { last }));
+        if !due {
+            return;
+        }
         let now = meters.levels();
         let read: Vec<(mixer::StripId, mixer::Levels)> =
             std::iter::once((mixer::StripId::MASTER, now.master)).chain(now.tracks.into_iter().map(|(id, levels)| (mixer::StripId::Track(id), levels))).collect();
         let mut levels = self.levels;
-        if *levels.peek() != read {
-            levels.set(read);
+        let shown = mixer_view_model::meters::shown_all(&levels.peek(), &read, ((now_ms - last) / 1_000.0).max(0.0));
+        if *levels.peek() != shown {
+            levels.set(shown);
         }
     }
 
@@ -1898,6 +1916,7 @@ impl Screen {
             by: self.platform.studio.borrow().who().author,
             zooming: self.zooming.clone(),
             pointer_line: self.pointer_line.clone(),
+            meter_hz: self.meter_hz.clone(),
         })
     }
 
@@ -2045,6 +2064,9 @@ pub fn App() -> Element {
     use_context_provider(|| screen.renders.lanes.clone());
     use_context_provider(|| screen.zooming.clone());
     use_context_provider(|| browser::BrowseFocus(screen.browse_focus));
+    // Every strip's meter signal, for every view in the window that shows
+    // meters (the track panel's, the mixer's), fed below from the engine.
+    use_context_provider(mixer_store::Meters::new);
     // A window on the display's clock makes the arrangement's items apart
     // from its frames; one on its own clock (headless) in place.
     use_context_provider(|| timeline_view::builder::Apart(platform.kind == "desktop"));
@@ -2087,6 +2109,9 @@ pub fn App() -> Element {
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
         style { {mixer_view::TAILWIND_CSS} }
+        // The meters' one feed, for the whole window: a leaf, so a meter
+        // moving renders only what shows that meter.
+        mixer_store::MeterFeed { levels: screen.levels }
         div {
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#09090b; color:#e4e4e7; \
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
@@ -2176,7 +2201,7 @@ fn StatusPanelHere() -> Element {
             div {
                 "data-settings-drawer": "",
                 style: "position:absolute; top:0; right:0; bottom:0; width:min(560px, 100%); z-index:51; background:#111214; border-left:1px solid #2a2c31;",
-                crate::settings::Settings { read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone() } }
+                crate::settings::Settings { read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone(), meter_hz: screen.meter_hz.clone() } }
             }
         }
     }
@@ -3867,7 +3892,6 @@ pub fn MixerPanelHere() -> Element {
         running.run(edit.into());
         Ok(())
     });
-    let levels = screen.levels;
     // Each FX slot's embedded face: its block in the strip form.
     let chains = use_memo(move || screen.project.read().effects.clone());
     let (registry, catalog) = use_hook(signal_parts);
@@ -3877,7 +3901,8 @@ pub fn MixerPanelHere() -> Element {
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     let published = screen.mixer_geometry.clone();
-    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(screen.mixer.clone()) } }
+    // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
+    rsx! { MixerPanel { project, timeline: Some(timeline), levels: None, execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(screen.mixer.clone()) } }
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its

@@ -11,6 +11,7 @@ use std::{
 use project::{ProjectAction, ProjectState};
 use rpp::{reapeaks::ReaPeaks, sessionpeaks};
 
+pub mod chart;
 pub mod harmony;
 pub mod keys;
 pub mod orchestra;
@@ -152,7 +153,9 @@ pub fn rebuild(source: &Path, scratch: &Path) -> Result<Built, String> {
     // guitars, the orchestra after them, references and buses last; the
     // added tracks in the golden template's colours.
     let tidied = tidy::actions(&with_orchestra, &golden_template::golden());
-    let project = with_orchestra.apply_all(&tidied).map_err(|why| format!("tidying the session: {why}"))?;
+    let tidy = with_orchestra.apply_all(&tidied).map_err(|why| format!("tidying the session: {why}"))?;
+    // The song's chart: its sections, the harmony's chords (his session has none).
+    let project = tidy.apply_all(&[chart::action(&tidy, &chords)]).map_err(|why| format!("charting the song: {why}"))?;
     let mut not_carried = BTreeMap::new();
     for entry in &opened.not_carried {
         let what = serde_json_kind(&entry.what);

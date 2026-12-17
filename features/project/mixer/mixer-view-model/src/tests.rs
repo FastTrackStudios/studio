@@ -10,6 +10,8 @@ use track::{Track, TrackAction, TrackId};
 use crate::gesture::{self, Feel};
 use crate::{Edit, fader, input};
 
+mod meters;
+
 const DRUMS: TrackId = TrackId(1);
 const KICK: TrackId = TrackId(2);
 const SNARE: TrackId = TrackId(3);
