@@ -67,8 +67,12 @@ pub const WINDOWS_OWN: &[&str] = &[
     "timeline.set_track_height",
     "timeline.show_lanes",
     "timeline.set_snap",
+    "timeline.set_grid",
+    "timeline.set_snap_relative",
     "timeline.set_follow",
     "timeline.set_concert_pitch",
+    // The keymap's commands: what a key does in the window it's pressed in.
+    "command",
 ];
 
 /// Whether `entry` is a window's own.
@@ -274,6 +278,16 @@ pub fn fault_of(refusal: &Refusal) -> Fault {
 impl<R: Runner + 'static> Surface for ActionSurface<R> {
     fn ops(&self) -> &[Op] {
         &self.ops
+    }
+
+    /// As the table resolves a name: the keymap's commands answer only to
+    /// their whole name (`command.play`), so a bare `play` is the transport's.
+    fn op(&self, name: &str) -> Result<&Op, Fault> {
+        let actions_only: Vec<&Op> = self.ops.iter().filter(|op| op.short() == name && !op.name.starts_with("command.")).collect();
+        match actions_only.as_slice() {
+            [op] if !name.contains('.') => Ok(op),
+            _ => architect_surface::resolve(&self.ops, name),
+        }
     }
 
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
