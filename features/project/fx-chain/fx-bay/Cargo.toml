@@ -1,0 +1,30 @@
+[package]
+name = "fx-bay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The FX Bay: every effect in the project (tracks, inputs, items, the master) grouped by plug-in, bypassed, removed or replaced across its instances, a row opening its track's chain"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# Every chain and the blocks in it, by owner; the tracks they're on.
+project.workspace = true
+track.workspace = true
+effect-chains.workspace = true
+signal.workspace = true
+# The plug-ins the host found: what an effect can be replaced with.
+plugin-host.workspace = true
+# What a gesture sends: the named actions, one `execute` each.
+actions.workspace = true
+timeline.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# The golden session's effects, and the view drawn and pressed with no screen.
+golden-session.workspace = true
+headless-window.workspace = true
+# A track coloured, in the small project the tests build.
+mixer.workspace = true
