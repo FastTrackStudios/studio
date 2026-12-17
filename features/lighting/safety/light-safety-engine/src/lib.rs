@@ -276,3 +276,5 @@ pub fn clamp_dimmer_bytes(levels: &mut [u8], dimmers: &[usize], rules: &SafetyRu
     reading
 }
 
+#[cfg(test)]
+mod tests;

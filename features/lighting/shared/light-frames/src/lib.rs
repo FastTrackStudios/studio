@@ -287,7 +287,7 @@ impl std::fmt::Display for Report {
 }
 
 #[cfg(test)]
-mod tests {
+mod compare_tests {
     use super::*;
 
     #[test]
@@ -410,3 +410,6 @@ mod strobe_tests {
         assert!(flashing(&run(20), &kinds, STROBE_CEILING_HZ).is_empty());
     }
 }
+
+#[cfg(test)]
+mod tests;

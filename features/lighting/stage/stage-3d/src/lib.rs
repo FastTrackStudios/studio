@@ -72,3 +72,6 @@ pub use camera::{
 pub use dmx::{DmxUniverses, ResolvedAttributes};
 pub use venue::Venue;
 pub use view::ViewPreset;
+
+#[cfg(test)]
+mod tests;

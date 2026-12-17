@@ -348,3 +348,6 @@ impl FootController for FakeFootswitch {
         self.port.clone()
     }
 }
+
+#[cfg(test)]
+mod tests;

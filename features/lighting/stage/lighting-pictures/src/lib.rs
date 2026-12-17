@@ -675,3 +675,6 @@ impl Picture {
         shared.made.get(&before).map(|(tile, _)| (tile.clone(), false))
     }
 }
+
+#[cfg(test)]
+mod tests;

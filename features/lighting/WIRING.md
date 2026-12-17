@@ -196,7 +196,7 @@ the groove's ring, the ending, next-beat landings and AUTO.
   first where it has no entry for them), writes the look's default preset
   into the `Live` scheme, and lands it at its default focus as a person's
   press (`lights_busk::from_library`). Tested on Room 138's desk
-  (`show-import` `tests/it/library_looks.rs`).
+  (`show-import` `src/tests/library_looks.rs`).
 - **Walk-in, blue out, black out**: the saved look of that name, else
   made from the desk by data (`PhoneDesk::hold_presses`: the washes' warmest
   colour at 35% and a breathing effect where one is named so; the bluest

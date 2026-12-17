@@ -14,7 +14,7 @@ patch-change.workspace = true
 parameters.workspace = true
 
 [dev-dependencies]
-# The mapping's promises, and the contract's rules run against the fake (tests/it).
+# The mapping's promises, and the contract's rules run against the fake (src/tests).
 patch-change-conformance.workspace = true
 item.workspace = true
 curve.workspace = true

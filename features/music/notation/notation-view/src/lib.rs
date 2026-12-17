@@ -773,3 +773,6 @@ fn status_line(look: &Look, text: &str) -> Element {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

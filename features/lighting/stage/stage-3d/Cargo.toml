@@ -12,13 +12,7 @@ kind = "ui"
 [lib]
 name = "stage_3d"
 path = "src/lib.rs"
-# One test binary per crate: tests/it.
-test = false
 doctest = false
-
-[[test]]
-name = "it"
-path = "tests/it/main.rs"
 
 [dependencies]
 # What a byte of a fixture means (Attribute, ChannelMap, Curve).
@@ -106,6 +100,6 @@ bevy = { workspace = true, features = ["webgpu"] }
 getrandom = { workspace = true, features = ["wasm_js"] }
 
 [dev-dependencies]
-# The pane's input, as Studio sends it (tests/it/controls.rs).
+# The pane's input, as Studio sends it (src/tests/controls.rs).
 architect-process-view = { workspace = true, features = ["host", "guest-frames"] }
 light-frames.workspace = true

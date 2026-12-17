@@ -40,7 +40,7 @@ midi-item.workspace = true
 midi-conventions.workspace = true
 
 [dev-dependencies]
-# A library look seeded onto a real desk and played (tests/it/library_looks.rs).
+# A library look seeded onto a real desk and played (src/tests/library_looks.rs).
 launcher-model.workspace = true
 ignition-library.workspace = true
 light-effect-library.workspace = true

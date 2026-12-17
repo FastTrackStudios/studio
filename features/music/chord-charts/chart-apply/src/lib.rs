@@ -813,3 +813,6 @@ pub fn lyrics_item(lrc: &str, layout: &Layout, state: &ProjectState, folder: Tra
     };
     one_item(state, folder, LYRICS_TRACK, midi_conventions::Role::Lyrics, wanted, fresh)
 }
+
+#[cfg(test)]
+mod tests;

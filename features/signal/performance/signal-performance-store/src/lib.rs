@@ -454,3 +454,6 @@ fn save(path: &Path, profile: &Profile) {
         Err(why) => tracing::error!(%why, path = %path.display(), "the profile wasn't saved"),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -104,3 +104,6 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("change the grid", "click a division"),
     ("snap on and off", "the snap button"),
 ];
+
+#[cfg(test)]
+mod tests;
