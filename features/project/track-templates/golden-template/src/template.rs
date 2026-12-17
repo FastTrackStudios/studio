@@ -28,7 +28,7 @@ fn track(group: &Group, parent: Option<TemplateKey>) -> TemplateTrack {
         look: Look {
             color: group.color,
             icon: group.icon.clone(),
-            notes: None,
+            ..Look::default()
         },
         vocabulary: Vocabulary {
             prefix: group.prefix.clone(),
@@ -81,7 +81,7 @@ impl Golden {
                 parent,
                 patterns: Vec::new(),
                 aliases: bus.aliases.clone(),
-                look: Look { color: bus.color, icon: None, notes: None },
+                look: Look { color: bus.color, ..Look::default() },
                 ..TemplateTrack::new(bus.name.clone())
             });
         }

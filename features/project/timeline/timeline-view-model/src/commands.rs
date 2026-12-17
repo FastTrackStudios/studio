@@ -175,7 +175,13 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
         // The window's layout is the window's: it shows or hides the panel
         // itself (`Command::panel`), and asks nothing here.
-        Command::ToggleMixer | Command::ToggleStage3d | Command::ToggleBrowser | Command::ToggleInspector => Vec::new(),
+        Command::ToggleMixer
+        | Command::ToggleStage3d
+        | Command::ToggleBrowser
+        | Command::ToggleInspector
+        | Command::ToggleMediaBay
+        | Command::ToggleFxBay
+        | Command::ToggleTrackManager => Vec::new(),
         // A kind of instrument's tracks at the selection, from the golden
         // template, as one step; its folder selected after.
         Command::CreateNewTracks { tracks } => match golden_template::golden().template() {

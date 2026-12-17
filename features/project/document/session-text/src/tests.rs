@@ -233,6 +233,8 @@ fn song() -> ProjectState {
                 icon: Some("bass.png".into()),
             }
             .into(),
+            MixerAction::SetShownInMixer { id: TrackId(3), shown: false }.into(),
+            MixerAction::SetShownInArrangement { id: TrackId(3), shown: false }.into(),
             MixerAction::SetDefaultPanning {
                 mode: mixer::PanMode::StereoPan,
                 law: 0.5,
@@ -1110,6 +1112,8 @@ fn everything_the_project_holds_is_written_and_read_back() {
     assert_eq!(read.groups.all().count(), 1);
     assert_eq!(read.snapshots.all().count(), 1);
     assert_eq!(read.mixer.look(TrackId(3)).icon.as_deref(), Some("bass.png"));
+    assert!(read.mixer.look(TrackId(3)).hidden_in_mixer && read.mixer.look(TrackId(3)).hidden_in_arrangement);
+    assert!(text.contains("hidden-in-mixer true") && text.contains("hidden-in-arrangement true"), "{text}");
     assert!(text.contains("mixing {pan-mode stereo-pan, pan-law 0.5}"), "{text}");
     assert!(text.contains("{id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow})}"), "{text}");
     assert!(text.contains("{id 1, name Verse, head true, scope (3), only (volume pan), strips ({track 3, mix {"), "{text}");
@@ -1700,8 +1704,13 @@ fn item_extras() -> impl Strategy<Value = ItemExtras> {
 
 /// A track's look.
 fn look() -> impl Strategy<Value = mixer::Look> {
-    (proptest::option::of(0u32..0x0100_0000), proptest::option::of("[a-z]{1,8}\\.png"), proptest::option::of("[a-z][a-z \"\n]{0,20}"))
-        .prop_map(|(color, icon, notes)| mixer::Look { color, icon, notes })
+    (
+        proptest::option::of(0u32..0x0100_0000),
+        proptest::option::of("[a-z]{1,8}\\.png"),
+        proptest::option::of("[a-z][a-z \"\n]{0,20}"),
+        any::<(bool, bool)>(),
+    )
+        .prop_map(|(color, icon, notes, (hidden_in_arrangement, hidden_in_mixer))| mixer::Look { color, icon, notes, hidden_in_arrangement, hidden_in_mixer })
 }
 
 fn parts() -> impl Strategy<Value = Parts> {

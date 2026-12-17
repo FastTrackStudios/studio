@@ -367,6 +367,12 @@ impl Plan {
             if now.notes != will.notes {
                 self.push(MixerAction::SetNotes { id: track.id, notes: will.notes.clone() });
             }
+            if now.hidden_in_arrangement != will.hidden_in_arrangement {
+                self.push(MixerAction::SetShownInArrangement { id: track.id, shown: !will.hidden_in_arrangement });
+            }
+            if now.hidden_in_mixer != will.hidden_in_mixer {
+                self.push(MixerAction::SetShownInMixer { id: track.id, shown: !will.hidden_in_mixer });
+            }
         }
     }
 

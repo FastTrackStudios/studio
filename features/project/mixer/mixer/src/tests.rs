@@ -411,6 +411,8 @@ fn a_track_has_a_colour_and_an_icon() {
             color: Some(0xFF_00_00),
             icon: Some("kick.png".into()),
             notes: None,
+            hidden_in_arrangement: false,
+            hidden_in_mixer: false,
         }
     );
     let cleared = apply(&iconned, SetColor { id: t(2), color: None }).expect("allowed");
@@ -543,6 +545,21 @@ fn set_trim_refuses_past_its_range_and_a_track_that_isnt_there() {
         assert!(matches!(apply(&Mixer::default(), SetTrim { id: t(2), db }), Err(MixerError::TrimOutOfRange { .. })), "{db}");
     }
     assert_eq!(apply(&Mixer::default(), SetTrim { id: t(9), db: 0.0 }), Err(MixerError::NoSuchTrack { id: t(9) }));
+}
+
+#[test]
+fn a_track_is_left_out_of_the_arrangement_or_the_mixer_and_shown_again() {
+    let out = after(SetShownInArrangement { id: t(2), shown: false });
+    assert!(out.look(t(2)).hidden_in_arrangement, "out of the arrangement");
+    assert!(!out.look(t(2)).hidden_in_mixer, "the mixer still shows it");
+    let both = apply(&out, SetShownInMixer { id: t(2), shown: false }).expect("allowed");
+    assert!(both.look(t(2)).hidden_in_arrangement && both.look(t(2)).hidden_in_mixer);
+    let back = apply(&both, SetShownInArrangement { id: t(2), shown: true }).expect("allowed");
+    let back = apply(&back, SetShownInMixer { id: t(2), shown: true }).expect("allowed");
+    assert_eq!(back.looks().count(), 0, "shown everywhere is the default look, not kept");
+    assert_eq!(both.without_track(t(2)).looks().count(), 0, "a track removed takes its look with it");
+    assert_eq!(apply(&Mixer::default(), SetShownInArrangement { id: t(9), shown: false }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert_eq!(apply(&Mixer::default(), SetShownInMixer { id: t(9), shown: false }), Err(MixerError::NoSuchTrack { id: t(9) }));
 }
 
 #[test]

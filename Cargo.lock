@@ -9035,6 +9035,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-bay"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "dioxus",
+ "effect-chains",
+ "golden-session",
+ "headless-window",
+ "mixer",
+ "plugin-host",
+ "project",
+ "signal",
+ "timeline",
+ "track",
+]
+
+[[package]]
 name = "fxhash"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13184,6 +13201,24 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "media-bay"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "audio-files",
+ "audio-item",
+ "dioxus",
+ "golden-session",
+ "headless-window",
+ "item",
+ "media",
+ "project",
+ "thiserror 2.0.21",
+ "timeline",
+ "track",
 ]
 
 [[package]]
@@ -21469,6 +21504,7 @@ dependencies = [
  "fts-audio-ui",
  "fts-theme",
  "futures-timer",
+ "fx-bay",
  "golden-template",
  "headless-window",
  "history",
@@ -21500,6 +21536,7 @@ dependencies = [
  "lyrics-view",
  "marker",
  "media",
+ "media-bay",
  "midi-conventions",
  "midi-device",
  "midi-editor-canvas",
@@ -21587,6 +21624,7 @@ dependencies = [
  "tracing-subscriber",
  "track",
  "track-colours",
+ "track-manager",
  "transport",
  "transport-bar",
  "transport-link",
@@ -24123,6 +24161,23 @@ dependencies = [
  "processor",
  "processor-conformance",
  "time 26.12.3",
+]
+
+[[package]]
+name = "track-manager"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "blitz-traits",
+ "dioxus",
+ "effect-chains",
+ "golden-session",
+ "headless-window",
+ "mixer",
+ "project",
+ "timeline",
+ "timeline-view-model",
+ "track",
 ]
 
 [[package]]

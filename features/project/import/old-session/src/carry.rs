@@ -123,6 +123,8 @@ pub(crate) fn open(found: &Found, source: &ModelSource, media: &Path) -> Opened 
                 color: from.color.map(|color| color & 0x00ff_ffff),
                 icon: None,
                 notes: None,
+                hidden_in_arrangement: false,
+                hidden_in_mixer: !from.visible_in_mixer,
             },
             timebase: None,
         });

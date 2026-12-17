@@ -1,0 +1,30 @@
+[package]
+name = "track-manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Track Manager: every track as a row of a table (number, name, colour, folder, shown in the arrangement and the mixer, mute, solo, arm, input, lanes, items, effects), picked and switched many at a time"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a row shows: the tracks, their strips and looks, items, lanes, effects.
+project.workspace = true
+track.workspace = true
+mixer.workspace = true
+effect-chains.workspace = true
+# What a gesture sends: the named actions, one `execute` each.
+actions.workspace = true
+timeline.workspace = true
+# A row picked as the arrangement's track panel picks one (click, Shift, Cmd).
+timeline-view-model.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# Rows of the real song, and the view drawn and pressed with no screen.
+golden-session.workspace = true
+headless-window.workspace = true
+# The keys held over a press (Shift for a range).
+blitz-traits.workspace = true

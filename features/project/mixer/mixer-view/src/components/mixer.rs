@@ -64,7 +64,7 @@ pub fn MixerPanel(
 
     // Shut folders: the timeline's when there is one, the panel's own when not.
     let folded = timeline.as_ref().map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
-    let (track_list, depths) = mixer_view_model::visible(&strips, &folded);
+    let (track_list, depths) = mixer_view_model::visible_in_mixer(&strips, &folded);
     // Measured beats seeded: the strips draw at the row the dock actually
     // gave them, or the prop until the measurement lands.
     let strip_h = measured_h.read().unwrap_or(height);

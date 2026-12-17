@@ -1,0 +1,88 @@
+/* The FX Bay (fx-bay): Session's panel palette, as the browser and the
+   inspector have it. */
+.fts-fx {
+  position: relative; width: 100%; height: 100%;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: #18191c; color: #e5e7eb; font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fts-fx-head {
+  flex: none; min-height: 34px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 4px 10px; border-bottom: 1px solid #2a2c31;
+}
+.fts-fx-title { flex: none; font-weight: 600; }
+.fts-fx-filter {
+  flex: 0 1 220px; min-width: 80px; height: 24px; padding: 0 8px;
+  border-radius: 6px; border: 1px solid #2a2c31; background: #1d1e22;
+  color: #e5e7eb; font-size: 12px;
+}
+.fts-fx-filter:focus { border-color: #2f6fea; outline: none; }
+.fts-fx-kinds { flex: none; display: flex; gap: 4px; }
+.fts-fx-count { flex: none; color: #8b9099; margin-left: auto; }
+.fts-fx .chip {
+  height: 22px; padding: 0 8px; border-radius: 11px; border: 1px solid #2a2c31;
+  background: transparent; color: #8b9099; font-size: 11px; cursor: pointer;
+}
+.fts-fx .chip:hover { border-color: #6b7079; color: #e5e7eb; }
+.fts-fx .chip.lit { background: #2f6fea; border-color: #2f6fea; color: #ffffff; }
+
+.fts-fx-columns, .fts-fx-row { display: flex; align-items: center; padding: 0 10px 0 22px; }
+.fts-fx-columns {
+  flex: none; height: 24px; color: #8b9099; font-size: 11px; font-weight: 600;
+  border-bottom: 1px solid #2a2c31; background: #1d1e22;
+}
+.fts-fx-list { flex: 1 1 0; min-height: 0; overflow-y: scroll; padding-bottom: 8px; }
+.fts-fx-empty { padding: 12px; color: #5d6169; }
+
+.fts-fx-group {
+  display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px;
+  margin-top: 6px; border-top: 1px solid #2a2c31; border-bottom: 1px solid #23252a;
+  background: #1d1e22;
+}
+.fts-fx-group .plugin { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fts-fx-group .instances { color: #8b9099; white-space: nowrap; }
+.fts-fx-group .spacer { flex: 1 1 auto; }
+.fts-fx .badge {
+  flex: none; height: 16px; padding: 0 5px; border-radius: 3px; display: flex; align-items: center;
+  background: #26282d; color: #aeb4be; font-size: 10px; font-weight: 600; letter-spacing: .02em;
+}
+.fts-fx .act {
+  flex: none; height: 22px; padding: 0 9px; border-radius: 5px; border: 1px solid #2a2c31;
+  background: transparent; color: #e5e7eb; font-size: 11px; cursor: pointer;
+}
+.fts-fx .act:hover { border-color: #6b7079; }
+.fts-fx .act.lit { border-color: #2f6fea; color: #ffffff; background: #22314f; }
+.fts-fx .act.danger:hover { border-color: #b4463d; color: #ff9b92; }
+.fts-fx .act.danger.armed { background: #8d2b24; border-color: #c4473e; color: #ffffff; }
+
+.fts-fx-picker {
+  display: flex; flex-direction: column; gap: 1px; padding: 6px 10px 8px 22px;
+  background: #1a1b1f; border-bottom: 1px solid #23252a; max-height: 220px; overflow-y: scroll;
+}
+.fts-fx-picker .fts-fx-filter { flex: none; width: 260px; margin-bottom: 4px; }
+.fts-fx-picker .pick { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 6px; border-radius: 5px; cursor: pointer; }
+.fts-fx-picker .pick:hover { background: #24262b; }
+.fts-fx-picker .pick .name { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fts-fx-picker .pick .vendor { flex: none; color: #8b9099; }
+
+.fts-fx-row { height: 26px; border-bottom: 1px solid #1f2024; cursor: default; }
+.fts-fx-row:hover { background: #202126; }
+.fts-fx-row.off .c-name, .fts-fx-row.off .c-place .text { color: #6f7580; }
+.fts-fx .c-place { flex: 0 0 220px; min-width: 0; display: flex; align-items: center; gap: 6px; padding-right: 8px; }
+.fts-fx .c-place .swatch { flex: none; width: 8px; height: 14px; border-radius: 2px; }
+.fts-fx .c-place .text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fts-fx .c-slot { flex: 0 0 64px; color: #8b9099; }
+.fts-fx .c-name { flex: 1 1 auto; min-width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+.fts-fx .c-state { flex: 0 0 104px; display: flex; align-items: center; gap: 6px; }
+.fts-fx .c-state .said { color: #8b9099; }
+.fts-fx .c-act { flex: 0 0 24px; display: flex; justify-content: flex-end; }
+.fts-fx .power {
+  flex: none; width: 26px; height: 14px; border-radius: 7px; padding: 0;
+  border: 1px solid #3a3d44; background: #26282d; cursor: pointer;
+}
+.fts-fx .power.on { background: #2f9e5f; border-color: #2f9e5f; }
+.fts-fx .remove {
+  width: 20px; height: 20px; border-radius: 4px; border: none; padding: 0;
+  background: transparent; color: #5d6169; font-size: 14px; cursor: pointer;
+}
+.fts-fx .remove:hover { color: #ff9b92; background: #2a1d1d; }

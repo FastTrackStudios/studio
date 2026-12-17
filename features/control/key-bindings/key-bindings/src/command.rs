@@ -32,6 +32,14 @@ pub const STAGE_3D: &str = "3d stage";
 pub const BROWSER: &str = "browser";
 pub const INSPECTOR: &str = "inspector";
 
+/// The Project Media Bay's, the FX Bay's and the Track Manager's panel
+/// kinds, which [`Command::ToggleMediaBay`], [`Command::ToggleFxBay`] and
+/// [`Command::ToggleTrackManager`] show or hide (REAPER's Project Bay and
+/// Track Manager windows).
+pub const MEDIA_BAY: &str = "media bay";
+pub const FX_BAY: &str = "fx bay";
+pub const TRACK_MANAGER: &str = "track manager";
+
 /// What a key asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -138,6 +146,13 @@ pub enum Command {
     ToggleBrowser,
     /// The inspector shown in the window it was pressed in, or hidden (I).
     ToggleInspector,
+    /// The Project Media Bay: every media file the session uses (REAPER's
+    /// Project Bay, media tab).
+    ToggleMediaBay,
+    /// The FX Bay: every effect in the project (REAPER's Project Bay, FX tab).
+    ToggleFxBay,
+    /// The Track Manager: every track as a row of a table (REAPER's).
+    ToggleTrackManager,
     /// A kind of instrument's tracks added at the selection, its folder and
     /// what's in it, as one step: the track templates of the Organize and
     /// Record modes' left toolbar (old Studio's `FTS_SESSION_CREATE_NEW_*`,
@@ -318,6 +333,9 @@ impl Command {
             Command::ToggleBrowser => "command.toggle_browser",
             Command::ToggleInspector => "command.toggle_inspector",
             Command::CreateNewTracks { .. } => "command.create_new_tracks",
+            Command::ToggleMediaBay => "command.toggle_media_bay",
+            Command::ToggleFxBay => "command.toggle_fx_bay",
+            Command::ToggleTrackManager => "command.toggle_track_manager",
         }
     }
 
@@ -373,7 +391,10 @@ impl Command {
             | Command::ToggleMixer
             | Command::ToggleStage3d
             | Command::ToggleBrowser
-            | Command::ToggleInspector => call,
+            | Command::ToggleInspector
+            | Command::ToggleMediaBay
+            | Command::ToggleFxBay
+            | Command::ToggleTrackManager => call,
         }
     }
 
@@ -407,6 +428,9 @@ impl Command {
             Command::ToggleStage3d => Some(STAGE_3D),
             Command::ToggleBrowser => Some(BROWSER),
             Command::ToggleInspector => Some(INSPECTOR),
+            Command::ToggleMediaBay => Some(MEDIA_BAY),
+            Command::ToggleFxBay => Some(FX_BAY),
+            Command::ToggleTrackManager => Some(TRACK_MANAGER),
             _ => None,
         }
     }

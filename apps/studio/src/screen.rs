@@ -2613,7 +2613,17 @@ fn catalog() -> Catalog {
         kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
         kind("surface", "Surface", "SURF", Place::Center, Chrome::Bare, |_| rsx! { crate::surface_pane::SurfacePanel {} }),
         kind("launcher", "Launcher", "LNCH", Place::Center, Chrome::Bare, |_| rsx! { crate::launcher::LauncherPanel {} }),
+        // The bays and the track manager float over the window, as REAPER's windows do.
+        kind(key_bindings::command::MEDIA_BAY, "Project Media", "MEDIA", floating(120.0, 90.0, 1040.0, 560.0), Chrome::Bare, |_| rsx! { crate::bays::MediaBayHere {} }),
+        kind(key_bindings::command::FX_BAY, "FX Bay", "FX", floating(160.0, 110.0, 900.0, 540.0), Chrome::Bare, |_| rsx! { crate::bays::FxBayHere {} }),
+        kind(key_bindings::command::TRACK_MANAGER, "Track Manager", "TRKS", floating(140.0, 100.0, 1080.0, 600.0), Chrome::Bare, |_| rsx! { crate::bays::TrackManagerHere {} }),
     ])
+}
+
+/// A floating window at `x`, `y`, `w` by `h`: where a panel that opens over
+/// the window opens.
+fn floating(x: f32, y: f32, w: f32, h: f32) -> Place {
+    Place::Float(dock_model::dockspace::Rect::new(x, y, w, h))
 }
 
 /// Signal Live: on the selected track when its Signal fx holds a profile

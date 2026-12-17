@@ -1,0 +1,65 @@
+/* The Track Manager (track-manager): Session's panel palette, as the
+   browser and the inspector have it. */
+.fts-tm {
+  position: relative; width: 100%; height: 100%;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: #18191c; color: #e5e7eb; font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fts-tm-head {
+  flex: none; height: 34px; display: flex; align-items: center; gap: 8px;
+  padding: 0 10px; border-bottom: 1px solid #2a2c31;
+}
+.fts-tm-title { flex: none; font-weight: 600; }
+.fts-tm-filter {
+  flex: 0 1 220px; min-width: 80px; height: 24px; padding: 0 8px;
+  border-radius: 6px; border: 1px solid #2a2c31; background: #1d1e22;
+  color: #e5e7eb; font-size: 12px;
+}
+.fts-tm-filter:focus { border-color: #2f6fea; outline: none; }
+.fts-tm-count { flex: none; color: #8b9099; }
+
+.fts-tm-columns, .fts-tm-row {
+  display: flex; align-items: center; gap: 0; padding: 0 8px 0 4px;
+}
+.fts-tm-columns {
+  flex: none; height: 24px; color: #8b9099; font-size: 11px; font-weight: 600;
+  border-bottom: 1px solid #2a2c31; background: #1d1e22;
+}
+.fts-tm-rows { flex: 1 1 0; min-height: 0; overflow-y: scroll; }
+.fts-tm-empty { padding: 14px 12px; color: #5d6169; }
+
+.fts-tm-row {
+  height: 26px; border-bottom: 1px solid #1f2024; cursor: default;
+}
+.fts-tm-row:hover { background: #202126; }
+.fts-tm-row.picked { background: #22314f; }
+.fts-tm-row.picked:hover { background: #26375a; }
+
+.fts-tm .c-num { flex: none; width: 34px; text-align: right; padding-right: 8px; color: #8b9099; }
+.fts-tm .c-swatch { flex: none; width: 18px; display: flex; align-items: center; }
+.fts-tm .c-swatch .swatch { width: 10px; height: 14px; border-radius: 2px; }
+.fts-tm .c-name {
+  flex: 1 1 auto; min-width: 80px; display: flex; align-items: center; gap: 4px;
+  overflow: hidden; white-space: nowrap; padding-right: 8px;
+}
+.fts-tm .c-name .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fts-tm .c-name .folder { flex: none; color: #8b9099; font-size: 10px; }
+.fts-tm-rename {
+  flex: 1 1 auto; min-width: 0; height: 20px; padding: 0 6px; border-radius: 4px;
+  border: 1px solid #2f6fea; background: #1d1e22; color: #e5e7eb; font-size: 12px;
+}
+.fts-tm .c-switch { flex: none; width: 36px; display: flex; justify-content: center; }
+.fts-tm .c-input { flex: none; width: 96px; padding-left: 8px; color: #8b9099; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fts-tm .c-count { flex: none; width: 46px; text-align: right; }
+.fts-tm .c-count.none { color: #5d6169; }
+
+.fts-tm .switch {
+  width: 22px; height: 16px; border-radius: 4px; padding: 0;
+  border: 1px solid #3a3d44; background: transparent; cursor: pointer;
+}
+.fts-tm .switch:hover { border-color: #6b7079; }
+.fts-tm .switch.on.arrangement, .fts-tm .switch.on.mixer { background: #4a505b; border-color: #5a616d; }
+.fts-tm .switch.on.mute { background: #e8a317; border-color: #e8a317; }
+.fts-tm .switch.on.solo { background: #2fa8e8; border-color: #2fa8e8; }
+.fts-tm .switch.on.arm { background: #e0443a; border-color: #e0443a; }

@@ -147,6 +147,12 @@ impl ProjectState {
                     .into(),
                 );
             }
+            if look.hidden_in_arrangement {
+                actions.push(MixerAction::SetShownInArrangement { id, shown: false }.into());
+            }
+            if look.hidden_in_mixer {
+                actions.push(MixerAction::SetShownInMixer { id, shown: false }.into());
+            }
         }
         actions.extend(
             Mixer::default()

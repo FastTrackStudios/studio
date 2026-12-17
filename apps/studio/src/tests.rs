@@ -1,5 +1,6 @@
 mod common;
 mod app;
+mod bays;
 mod gestures;
 #[cfg(feature = "showcase")]
 mod harness;

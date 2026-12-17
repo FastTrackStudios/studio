@@ -239,7 +239,7 @@ fn unity() -> f64 {
     1.0
 }
 
-/// A track's look: its colour, its icon and its notes.
+/// A track's look: its colour, its icon, its notes, and where it's shown.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Look {
     /// `0xRRGGBB`, or none (the theme's).
@@ -253,6 +253,14 @@ pub struct Look {
     /// [`MAX_NOTES`] characters, or none.
     #[serde(default)]
     pub notes: Option<String>,
+    /// Left out of the arrangement's track panel and its lanes (REAPER's
+    /// "show in TCP" off): it still plays, and the mixer still shows it
+    /// unless [`hidden_in_mixer`](Look::hidden_in_mixer).
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub hidden_in_arrangement: bool,
+    /// Left out of the mixer (REAPER's "show in mixer" off): it still plays.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub hidden_in_mixer: bool,
 }
 
 /// One of the master's hardware outputs (REAPER's `MASTERHWOUT`).
@@ -839,6 +847,14 @@ impl Mixer {
                 }
                 next.set_look(*id, Look { icon: icon.clone(), ..self.look(*id) });
             }
+            MixerAction::SetShownInArrangement { id, shown } => {
+                track_strip(*id)?;
+                next.set_look(*id, Look { hidden_in_arrangement: !*shown, ..self.look(*id) });
+            }
+            MixerAction::SetShownInMixer { id, shown } => {
+                track_strip(*id)?;
+                next.set_look(*id, Look { hidden_in_mixer: !*shown, ..self.look(*id) });
+            }
             MixerAction::SetMasterOutputs { outputs } => {
                 for output in outputs {
                     check_output(output)?;
@@ -988,6 +1004,12 @@ pub enum MixerAction {
         #[serde(default)]
         notes: Option<String>,
     },
+    /// A track shown in the arrangement (its panel and lanes), or left out
+    /// of it: REAPER's "show in TCP". It still plays.
+    SetShownInArrangement { id: TrackId, shown: bool },
+    /// A track shown in the mixer, or left out of it: REAPER's "show in
+    /// mixer". It still plays.
+    SetShownInMixer { id: TrackId, shown: bool },
     /// Where the master goes: its hardware outputs, each with its gain and
     /// mute. None is nowhere.
     SetMasterOutputs { outputs: Vec<MasterOutput> },
