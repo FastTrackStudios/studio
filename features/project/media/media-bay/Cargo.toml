@@ -1,0 +1,32 @@
+[package]
+name = "media-bay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Project Media Bay: every media file the session uses and those in its media folder it doesn't, with length, channels, rate, size, where it's used and whether it's here; sorted, searched, its items selected, replaced, renamed or removed"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What the session uses: its items' and takes' sources, their tracks.
+project.workspace = true
+item.workspace = true
+track.workspace = true
+audio-item.workspace = true
+# Whether a file is here (the media store's answer), and what it is.
+media.workspace = true
+# A WAV file's length, channels and rate from its header, never decoded.
+audio-files = { workspace = true, default-features = false }
+# What the disk refused, said.
+thiserror.workspace = true
+# What a gesture sends: the named actions, one `execute` each.
+actions.workspace = true
+timeline.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# The golden session's media, and the view drawn and pressed with no screen.
+golden-session.workspace = true
+headless-window.workspace = true
