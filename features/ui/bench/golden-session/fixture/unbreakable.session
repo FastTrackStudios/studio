@@ -96,37 +96,37 @@ tracks (
     {id 78, name Clean, parent 77, gain 0.8dB, monitor on, input @midi{device 31}, color #0369a1}
     {id 79, name L, parent 78, gain -0.566557286041134dB, pan -1, monitor on, input @midi{device 31}, color #0369a1}
     {id 80, name Main, parent 79, input @audio(0), color #0369a1}
-    {id 81, name DI, parent 80, mute true, input @audio(2), color #0369a1}
+    {id 81, name DI, parent 80, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
     {id 82, name R, parent 78, gain -5.632853391526632dB, pan 1, monitor on, input @midi{device 31}, color #0369a1}
     {id 83, name Main, parent 82, input @audio(0), color #0369a1}
-    {id 84, name DI, parent 83, mute true, input @audio(2), color #0369a1}
+    {id 84, name DI, parent 83, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
     {id 85, name Rhythm, parent 77, monitor on, input @midi{device 31}, color #0369a1}
     {id 86, name L, parent 85, pan -1, monitor on, input @midi{device 31}, color #0369a1}
     {id 87, name Main, parent 86, input @audio(0), color #0369a1}
-    {id 88, name DI, parent 87, mute true, input @audio(2), color #0369a1}
+    {id 88, name DI, parent 87, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
     {id 89, name R, parent 85, pan 1, monitor on, input @midi{device 31}, color #0369a1}
     {id 90, name Main, parent 89, input @audio(0), color #0369a1}
-    {id 91, name DI, parent 90, mute true, input @audio(2), color #0369a1}
+    {id 91, name DI, parent 90, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
     {id 92, name Lead, parent 77, gain 0.5dB, monitor on, input @midi{device 31}, color #0369a1}
     {id 93, name L, parent 92, pan -1, monitor on, input @midi{device 31}, color #0369a1}
     {id 94, name Main, parent 93, input @audio(0), color #0369a1}
-    {id 95, name DI, parent 94, mute true, input @audio(2), color #0369a1}
+    {id 95, name DI, parent 94, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
     {id 96, name R, parent 92, gain 0.8dB, pan 1, monitor on, input @midi{device 31}, color #0369a1}
     {id 97, name Main, parent 96, input @audio(0), color #0369a1}
-    {id 98, name DI, parent 97, mute true, input @audio(2), color #0369a1}
+    {id 98, name DI, parent 97, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
     {id 99, name "Lead Harm", parent 77, gain 0.92dB, monitor on, input @midi{device 31}, color #0369a1}
     {id 100, name L, parent 99, pan -1, monitor on, input @midi{device 31}, color #0369a1}
     {id 101, name Main, parent 100, input @audio(0), color #0369a1}
-    {id 102, name DI, parent 101, mute true, input @audio(2), color #0369a1}
+    {id 102, name DI, parent 101, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
     {id 103, name C, parent 99, gain -3.23568958489866dB, pan 0.336, monitor on, input @midi{device 31}, color #0369a1}
     {id 104, name Main, parent 103, input @audio(0), color #0369a1}
     {id 105, name DI, parent 104, mute true, input @audio(2), color #0369a1}
     {id 106, name R, parent 99, pan 1, monitor on, input @midi{device 31}, color #0369a1}
     {id 107, name Main, parent 106, input @audio(0), color #0369a1}
-    {id 108, name DI, parent 107, mute true, input @audio(2), color #0369a1}
+    {id 108, name DI, parent 107, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
     {id 109, name Solo, parent 77, gain 5.22dB, monitor on, input @midi{device 31}, color #0369a1}
     {id 110, name Main, parent 109, input @audio(0), color #0369a1}
-    {id 111, name DI, parent 110, mute true, input @audio(2), color #0369a1}
+    {id 111, name DI, parent 110, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
     {id 140, name Keys, color #22c55e}
     {id 141, name Piano, parent 140, color #22c55e}
     {id 142, name Synth, color #8b5cf6}
