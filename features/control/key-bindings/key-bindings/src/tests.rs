@@ -286,6 +286,15 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
     assert_eq!(Command::ToggleBrowser.call().name, "command.toggle_browser");
     assert_eq!(Command::ToggleBrowser.panel(), Some("browser"), "and the browser (B)");
     assert_eq!(Command::ToggleInspector.panel(), Some("inspector"), "and the inspector (I)");
+    for (command, name, kind) in [
+        (Command::ToggleMediaBay, "command.toggle_media_bay", "media bay"),
+        (Command::ToggleFxBay, "command.toggle_fx_bay", "fx bay"),
+        (Command::ToggleTrackManager, "command.toggle_track_manager", "track manager"),
+    ] {
+        assert_eq!(command.call().name, name);
+        assert_eq!(Command::of_call(&command.call()), Some(command), "{name} reads back");
+        assert_eq!(command.panel(), Some(kind), "the bays and the track manager are the window's to show or hide");
+    }
     assert_eq!(Command::ToggleSnap.panel(), None);
     assert_eq!(Command::of_call(&Call::new("transport.play")), None, "an action is no command");
     assert_eq!(Command::of_call(&Call::new("command.fly")), None);

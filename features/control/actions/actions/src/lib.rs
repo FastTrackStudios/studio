@@ -1034,6 +1034,9 @@ actions! {
         ToggleBrowser "toggle_browser" Changes,
         ToggleInspector "toggle_inspector" Changes,
         CreateNewTracks "create_new_tracks" Changes,
+        ToggleMediaBay "toggle_media_bay" Changes,
+        ToggleFxBay "toggle_fx_bay" Changes,
+        ToggleTrackManager "toggle_track_manager" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
