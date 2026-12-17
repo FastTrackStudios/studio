@@ -12,7 +12,7 @@ use effect_chains::{Owner as Chain, ParamValue};
 use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker};
 use timebase::{BeatPlace, Ruler};
 use marker::{Marker, Region};
-use recording::{LanePolicy, PreRoll, RecordMode, RecordingSettings};
+use recording::{LanePolicy, PostRoll, PreRoll, RecordMode, RecordingSettings};
 use group::{Family, Group, GroupId, Member};
 use mix_snapshot::{Category, FxMix, Snapshot, SnapshotId, StripMix};
 use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Record, Settings, Strip};
@@ -638,13 +638,18 @@ fn comping(owned: &OwnedComping) -> String {
 }
 
 /// How the project records, at its defaults left out: the mode (and its
-/// span, project seconds), where takes go, the pre-roll (measures, count-in)
-/// and the hand offset (frames).
+/// span, project seconds), where takes go, the pre-roll (measures, whether
+/// it's on when that isn't what its length says, count-in), the post-roll
+/// (the same) and the hand offset (frames).
 fn recording_line(settings: &RecordingSettings) -> String {
     let RecordingSettings {
         mode,
         lanes,
-        pre_roll: PreRoll { measures, count_in },
+        pre_roll: PreRoll { on, measures, count_in },
+        post_roll: PostRoll {
+            on: post_on,
+            measures: post_measures,
+        },
         offset_frames,
     } = *settings;
     let mut line = Line::new();
@@ -659,7 +664,10 @@ fn recording_line(settings: &RecordingSettings) -> String {
     }
     line.unless("lanes", lanes, LanePolicy::LowestFree, |lanes| lanes.word().into())
         .unless("pre-roll", measures, 0.0, number)
+        .unless("pre-roll-on", on, measures > 0.0, flag)
         .unless("count-in", count_in, false, flag)
+        .unless("post-roll", post_measures, 0.0, number)
+        .unless("post-roll-on", post_on, post_measures > 0.0, flag)
         .unless("offset", offset_frames, 0, |frames| frames.to_string());
     line.done()
 }

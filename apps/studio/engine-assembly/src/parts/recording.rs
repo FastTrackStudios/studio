@@ -76,6 +76,7 @@ impl Engine {
                     })
                     .map_err(recording::RecordingError::from)?;
                 self.hear_while_recording(true, &state);
+                *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(by);
                 if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
                     let _ = self.move_transport(TransportAction::SetLoopRange { start: from, end });
                     let _ = self.move_transport(TransportAction::SetLooping { on: true });
@@ -133,6 +134,7 @@ impl Engine {
                 });
                 let _ = self.move_transport(TransportAction::Stop);
                 self.hear_while_recording(false, &state);
+                self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
                 let done = stopped.map_err(recording::RecordingError::from)?;
                 let actions: Vec<ProjectAction> = done
                     .actions
@@ -168,6 +170,22 @@ impl Engine {
         mix.live.recording = recording;
         mix.live.follow(state);
         mix.follow_inputs(state);
+    }
+
+    /// A punch's post-roll played out: the recording stopped by itself, its
+    /// takes in as one step of whoever started it, as their stop would
+    /// have. Asked on every tick ([`link_tick`](Self::link_tick)); nothing
+    /// while no post-roll is due.
+    pub(crate) fn post_roll(&self) {
+        let recording::Recorder::Recording { recording } = self.recorder.state() else { return };
+        if !recording.post_roll_done(self.playhead()) {
+            return;
+        }
+        let by = self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or(session::Author::LOCAL);
+        match self.run_recorder(recording::RecorderAction::StopRecording, by) {
+            Ok(_) => tracing::info!(recording.stop = "post-roll", "the post-roll played out: recording stopped"),
+            Err(why) => tracing::warn!(%why, "the post-roll played out, and stopping the recording was refused"),
+        }
     }
 
     /// Whether a recording is under way, and where.

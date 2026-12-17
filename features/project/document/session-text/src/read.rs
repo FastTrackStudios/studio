@@ -980,6 +980,19 @@ impl<'t> Reader<'t> {
         if let Some(v) = fields.take("pre-roll") {
             want.pre_roll.measures = self.number(v)?;
         }
+        // Left out, a pre- or post-roll is on when it has a length (text
+        // written before the switch says only its length).
+        want.pre_roll.on = match fields.take("pre-roll-on") {
+            Some(v) => self.flag(v)?,
+            None => want.pre_roll.measures > 0.0,
+        };
+        if let Some(v) = fields.take("post-roll") {
+            want.post_roll.measures = self.number(v)?;
+        }
+        want.post_roll.on = match fields.take("post-roll-on") {
+            Some(v) => self.flag(v)?,
+            None => want.post_roll.measures > 0.0,
+        };
         if let Some(v) = fields.take("count-in") {
             want.pre_roll.count_in = self.flag(v)?;
         }

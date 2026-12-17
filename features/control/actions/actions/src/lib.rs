@@ -1033,6 +1033,7 @@ actions! {
         ToggleMixer "toggle_mixer" Changes,
         ToggleBrowser "toggle_browser" Changes,
         ToggleInspector "toggle_inspector" Changes,
+        CreateNewTracks "create_new_tracks" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
@@ -1244,7 +1245,10 @@ actions! {
         SetPreRoll "set_pre_roll" Changes,
         DoublePreRoll "double_pre_roll" Changes,
         HalvePreRoll "halve_pre_roll" Changes,
+        SetPreRollOn "set_pre_roll_on" Changes,
         SetCountIn "set_count_in" Changes,
+        SetPostRoll "set_post_roll" Changes,
+        SetPostRollOn "set_post_roll_on" Changes,
         SetRecordOffset "set_record_offset" Changes,
     }
     Group("group", group::GroupAction, group::GroupAction) {

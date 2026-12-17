@@ -1,0 +1,170 @@
+//! The toolbars a mode shows: the mode on the track toolbar, changed from
+//! its list; the track templates down the left in Organize and Record, none
+//! in Mix; a template pressed adds its tracks as one step; Record's pre-
+//! and post-roll across the top.
+
+use super::common;
+
+use std::{cell::RefCell, rc::Rc};
+
+use common::{Room, Window, engine};
+use dioxus::prelude::*;
+use key_bindings::{Command, NewTracks};
+use project::{HistoryAction, Project as _, ProjectState};
+use track::{Track, TrackId};
+use workspace::{WindowMode, WorkspaceAction};
+
+use crate::studio::Studio;
+
+/// Cody, with a song of one track, "Click".
+fn person() -> (Room, Rc<RefCell<Studio>>) {
+    let engine = engine();
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Click")], []);
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    (room, cody)
+}
+
+fn set_mode(window: &mut Window, mode: WindowMode) {
+    window.does(|screen| screen.run_action(WorkspaceAction::SetMode { mode }.into()));
+    window.settle();
+}
+
+fn names(studio: &Rc<RefCell<Studio>>) -> Vec<String> {
+    studio.borrow().project().tracks.all().iter().map(|track| track.name.clone()).collect()
+}
+
+#[test]
+fn the_track_templates_show_down_the_left_in_organize_and_record_and_not_in_mix() {
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody, None, "Session");
+    for (mode, rail) in [(WindowMode::Organize, true), (WindowMode::Mix, false), (WindowMode::Record, true), (WindowMode::Edit, false)] {
+        set_mode(&mut window, mode);
+        assert_eq!(window.does(|screen| *screen.mode.peek()), mode, "the window follows the workspace");
+        let html = window.html();
+        assert_eq!(html.contains("data-left-toolbar=\"Track templates\""), rail, "{mode:?}");
+        assert_eq!(html.contains("data-new-tracks=\"drum_kit\""), rail, "{mode:?}");
+        assert!(html.contains(&format!("data-mode=\"{}\"", crate::toolbars::mode_label(mode))), "{mode:?}: the mode on the track toolbar");
+        assert_eq!(html.contains("data-roll=\"pre-roll\""), mode == WindowMode::Record, "{mode:?}: the pre-roll is Record's");
+    }
+}
+
+#[test]
+fn a_template_pressed_adds_its_tracks_at_the_selection_as_one_step() {
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody.clone(), None, "Session");
+    set_mode(&mut window, WindowMode::Organize);
+    window.does(|screen| screen.run_command(Command::CreateNewTracks { tracks: NewTracks::DrumKit }));
+    window.settle();
+    assert_eq!(names(&cody), ["Click", "Drums", "Drum Kit", "Kick", "Snare", "Toms", "Cymbals", "Rooms"]);
+    let kick = cody.borrow().project().tracks.all().iter().find(|track| track.name == "Kick").expect("a kick").id;
+    assert!(cody.borrow().project().mixer.look(kick).color.is_some(), "coloured by the golden template");
+    // One step: undone once, every track of it goes.
+    window.does(|screen| screen.run_action(HistoryAction::Undo.into()));
+    window.settle();
+    assert_eq!(names(&cody), ["Click"]);
+}
+
+/// The same press as an agent sends it (`session do`): the command by name.
+#[test]
+fn a_template_is_an_action_by_name_and_the_mode_one_too() {
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody.clone(), None, "Session");
+    let call = |json: &str| -> actions::Action { actions::Action::from_value(serde_json::from_str(json).expect("JSON")).expect("an action") };
+    window.does(|screen| screen.run_request(call(r#"{"action": "workspace.set_mode", "mode": "record"}"#))).expect("the mode set");
+    window.settle();
+    assert_eq!(window.does(|screen| *screen.mode.peek()), WindowMode::Record);
+    assert!(window.html().contains("data-left-toolbar"));
+    window.does(|screen| screen.run_request(call(r#"{"action": "command.create_new_tracks", "tracks": "bass_guitar"}"#))).expect("the tracks added");
+    window.settle();
+    assert_eq!(names(&cody), ["Click", "Bass", "Bass Guitar"]);
+}
+
+/// Drawn by Blitz: the rail's buttons pressed with the pointer, as a hand
+/// does; the pictures in `target/tmp/toolbars`.
+mod drawn {
+    use super::*;
+    use crate::screen::{App, Platform, Screen, WindowSize};
+
+    fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+        Box::pin(std::future::pending())
+    }
+
+    fn now_ms() -> f64 {
+        0.0
+    }
+
+    fn drawn(size: (u32, u32), studio: Rc<RefCell<Studio>>) -> (headless_window::Headless, Screen) {
+        let slot = Rc::new(RefCell::new(None));
+        let platform = Platform {
+            kind: "headless",
+            studio,
+            hub: None,
+            now_ms,
+            next_frame: never,
+            screen: slot.clone(),
+            screenset: "Session".into(),
+            presents: false,
+            themes: None,
+            keymaps: None,
+            control: None,
+            home: None,
+        };
+        let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(size.0, size.1));
+        let mut window = headless_window::Headless::new(vdom, size, 0.0);
+        window.settle(16.0);
+        let _ = window.pixels();
+        let screen = slot.borrow().clone().expect("the window made its screen");
+        (window, screen)
+    }
+
+    fn click(window: &mut headless_window::Headless, selector: &str, at_ms: f64) {
+        let at = window.middle(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+        window.down(at, at_ms);
+        window.up(at, at_ms + 30.0);
+        window.settle(at_ms + 60.0);
+        let _ = window.pixels();
+    }
+
+    fn picture(window: &mut headless_window::Headless, name: &str) {
+        let out = std::path::Path::new(crate::tests::target_tmpdir()).join("toolbars");
+        std::fs::create_dir_all(&out).expect("a folder for the pictures");
+        headless_window::write_png(&out.join(name), &window.pixels()).expect("pictured");
+    }
+
+    #[test]
+    fn the_mode_is_changed_on_the_track_toolbar_and_a_rail_button_adds_its_tracks() {
+        let (_room, cody) = person();
+        let (mut window, screen) = drawn((1600, 900), cody.clone());
+        assert!(window.find("[data-left-toolbar]").is_none(), "no rail in Edit");
+        // The mode's list, from the track toolbar; Organize picked.
+        click(&mut window, "[data-mode]", 100.0);
+        assert!(window.find("[data-mode-list]").is_some(), "the modes listed under it");
+        picture(&mut window, "mode-list.png");
+        click(&mut window, "[data-mode-choice=Organize]", 200.0);
+        assert_eq!(*screen.mode.peek(), WindowMode::Organize);
+        let rail = window.find("[data-left-toolbar]").expect("the rail in Organize");
+        let tracks = window.find("[data-track-toolbar]").expect("the track toolbar");
+        assert!(rail.0 + rail.2 <= tracks.0 + 0.5, "the rail left of the track panel: {rail:?} {tracks:?}");
+        picture(&mut window, "organize.png");
+        click(&mut window, "[data-new-tracks=electric_guitar]", 300.0);
+        assert_eq!(names(&cody), ["Click", "Guitars", "Electric Guitar"]);
+        // Mix: the rail goes, and the arrangement has the room.
+        window.in_runtime(|| screen.run_action(WorkspaceAction::SetMode { mode: WindowMode::Mix }.into()));
+        window.settle(400.0);
+        let _ = window.pixels();
+        assert!(window.find("[data-left-toolbar]").is_none(), "no rail in Mix");
+        // Record: the pre-roll turned on from the top toolbar counts in.
+        window.in_runtime(|| screen.run_action(WorkspaceAction::SetMode { mode: WindowMode::Record }.into()));
+        window.settle(500.0);
+        let _ = window.pixels();
+        click(&mut window, "[data-roll-toggle=pre-roll]", 600.0);
+        let recording = cody.borrow().project().recording;
+        assert!(recording.pre_roll.on && recording.pre_roll.count_in, "{recording:?}");
+        click(&mut window, "[data-roll-longer=post-roll]", 700.0);
+        assert_eq!(cody.borrow().project().recording.post_roll.measures, 2.0);
+        picture(&mut window, "record.png");
+    }
+}

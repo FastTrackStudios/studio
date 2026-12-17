@@ -42,6 +42,7 @@ pub mod drag;
 pub mod editing_ui;
 pub mod envelope;
 pub mod hits;
+pub mod kits;
 pub mod folds;
 pub mod gesture;
 pub mod people;

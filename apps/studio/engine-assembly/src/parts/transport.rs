@@ -261,6 +261,7 @@ impl Engine {
             tracing::info!(lighting.freeze = "let go", "the transport started: the stage's freeze let go");
         }
         self.roll_on();
+        self.post_roll();
         let (heard, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
             let Mode::Follow { source: source @ (Source::MidiClock { .. } | Source::Mtc { .. } | Source::Osc { .. }) } = host.link.mode.clone() else {

@@ -176,6 +176,21 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         // The window's layout is the window's: it shows or hides the panel
         // itself (`Command::panel`), and asks nothing here.
         Command::ToggleMixer | Command::ToggleStage3d | Command::ToggleBrowser | Command::ToggleInspector => Vec::new(),
+        // A kind of instrument's tracks at the selection, from the golden
+        // template, as one step; its folder selected after.
+        Command::CreateNewTracks { tracks } => match golden_template::golden().template() {
+            Ok(golden) => crate::kits::add(now.project, &golden, &presence.tracks, &crate::kits::kit(tracks)).map_or_else(
+                |why| {
+                    tracing::warn!(%why, tracks = tracks.slug(), "new tracks not added");
+                    Vec::new()
+                },
+                |edits| edits.into_iter().map(Asked::Edit).collect(),
+            ),
+            Err(why) => {
+                tracing::warn!(%why, "the golden template doesn't make a template");
+                Vec::new()
+            }
+        },
     }
 }
 

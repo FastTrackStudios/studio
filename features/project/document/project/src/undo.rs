@@ -295,7 +295,9 @@ impl ProjectAction {
                 RecordingAction::SetRecordMode { .. } => "Record mode",
                 RecordingAction::SetTakeLanePolicy { .. } => "Take lanes",
                 RecordingAction::SetPreRoll { .. } | RecordingAction::DoublePreRoll | RecordingAction::HalvePreRoll => "Pre-roll",
+                RecordingAction::SetPreRollOn { .. } => "Pre-roll",
                 RecordingAction::SetCountIn { .. } => "Count-in",
+                RecordingAction::SetPostRoll { .. } | RecordingAction::SetPostRollOn { .. } => "Post-roll",
                 RecordingAction::SetRecordOffset { .. } => "Record offset",
             },
         })
