@@ -26,7 +26,7 @@ use mixer_store::{use_meters, use_strips, use_track_store};
 use mixer_view_model::Strip as Track;
 use project::ProjectState;
 use timeline::Timeline;
-use timeline_view_model::{song_lanes, 
+use timeline_view_model::{edge, song_lanes, 
     AutomationItemView, Edit, EnvelopeLaneView, EnvelopePreview, ItemPreview, ItemRow as Item, NotePreview,
     Refusal, gesture,
 };
@@ -1429,6 +1429,69 @@ pub fn ArrangementView(
             }
         })
     };
+    // A drag held at the lanes' edge: the view follows it, a step a frame
+    // until it's let go or comes back in, panning (or, with the window's
+    // Zoom preferences, zooming out), the drag fed again at the pointer
+    // each step so what's dragged goes with the view (`edge`).
+    let edge_held = use_hook(|| Rc::new(Cell::new(EdgeHeld::default())));
+    let refeed = use_hook(|| Rc::new(std::cell::RefCell::new(None::<MoveFn>)));
+    let drag_zooming = try_consume_context::<timeline_view_model::tools::ZoomingCell>();
+    let hold_at_edge: Rc<dyn Fn(At, ::tool::Held)> = {
+        let (edge_held, refeed, origin, bounds, scene) = (edge_held.clone(), refeed.clone(), origin.clone(), bounds.clone(), scene.clone());
+        let (rows_anchor, rows_laid) = (rows_anchor.clone(), rows_laid.clone());
+        let header = f64::from(RULER_H + band_count * MARKER_BAND_H);
+        Rc::new(move |at: At, keys: ::tool::Held| {
+            let ((left, top), (width, height, _)) = (origin.get(), bounds.get());
+            let lanes_left = left + f64::from(row_w);
+            let push = edge::Push {
+                across: edge::push(at.0, edge::Reach { start: lanes_left, end: lanes_left + width }),
+                down: edge::push(at.1, edge::Reach { start: top + header, end: top + height }),
+            };
+            let ticking = edge_held.get().ticking;
+            edge_held.set(EdgeHeld { at, keys, push, ticking: ticking || push.any() });
+            if ticking || !push.any() {
+                return;
+            }
+            let (edge_held, refeed, bounds, scene, rows_anchor, rows_laid) = (edge_held.clone(), refeed.clone(), bounds.clone(), scene.clone(), rows_anchor.clone(), rows_laid.clone());
+            let zooming = drag_zooming.as_ref().map(|cell| cell.0.clone());
+            spawn(async move {
+                let mut stepped = web_time::Instant::now();
+                loop {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(EDGE_STEP_MS)).await;
+                    // A step as far as the time since the last asks, so a
+                    // slow frame doesn't slow the pan.
+                    let frames = (stepped.elapsed().as_secs_f64() * 1000.0 / EDGE_STEP_MS as f64).clamp(1.0, EDGE_MOST_FRAMES);
+                    stepped = web_time::Instant::now();
+                    let now = edge_held.get();
+                    let (view, holding) = {
+                        let scene = scene.borrow();
+                        (scene.timeline.view.clone(), scene.holding)
+                    };
+                    if !now.push.any() || !follows_edge(holding) {
+                        edge_held.set(EdgeHeld { ticking: false, ..now });
+                        break;
+                    }
+                    let (width, height, furthest) = bounds.get();
+                    let lanes = edge::Lanes { width, height: height - header, furthest_top: furthest * view.rows / rows_laid.get().max(f64::EPSILON) };
+                    let drag = zooming.as_ref().map(|cell| cell.get().drag).unwrap_or_default();
+                    let push = edge::Push { across: now.push.across * frames, down: now.push.down * frames };
+                    for step in edge::follow(&view, push, drag, lanes) {
+                        match step {
+                            edge::Follow::View(action) => move_view.call(action),
+                            edge::Follow::Rows { factor, held } => {
+                                rows_anchor.set(if held == edge::Held::Top { 0.0 } else { lanes.height });
+                                zoom_rows.call((factor, None));
+                            }
+                        }
+                    }
+                    let motion = refeed.borrow().clone();
+                    if let Some(motion) = motion {
+                        motion(now.at, now.keys, true);
+                    }
+                }
+            });
+        })
+    };
     // The pointer's input, one function a kind, in the window's
     // coordinates: the mouse's handlers below call these, and so does an
     // agent's pointer (`AgentPointer`), so a gesture an agent makes is the
@@ -1582,6 +1645,9 @@ pub fn ArrangementView(
                     }
                 }
                 last_at.set(at);
+                if pressed && follows_edge(scene.borrow().holding) {
+                    hold_at_edge((client_x, client_y), keys);
+                }
                 let cursor = cursor_of(tool, scene.borrow().holding.is_some());
                 if *cursor_now.peek() != cursor {
                     cursor_now.set(cursor);
@@ -1633,6 +1699,7 @@ pub fn ArrangementView(
                 committed
             })
         };
+        *refeed.borrow_mut() = Some(motion.clone());
         Pointing { press, double, release, motion, wheel }
     };
     // An agent's pointer: placed in the window as the mouse would be (its
@@ -2342,6 +2409,28 @@ impl std::future::Future for YieldOnce {
 
 /// A point in the window, as a mouse event's client coordinates.
 type At = (f64, f64);
+
+/// How often a drag held at the lanes' edge moves the view, ms (a frame).
+const EDGE_STEP_MS: u64 = 16;
+/// The most frames' worth one step at the edge moves the view after a slow frame.
+const EDGE_MOST_FRAMES: f64 = 8.0;
+
+/// Where a drag is held, with the keys, and how hard it pushes at the
+/// lanes' edge; `ticking` while the view follows it.
+#[derive(Debug, Clone, Copy, Default)]
+struct EdgeHeld {
+    at: At,
+    keys: ::tool::Held,
+    push: edge::Push,
+    ticking: bool,
+}
+
+/// Whether the drag a tool holds follows the view to the lanes' edge:
+/// what's dragged along the lanes, not a click or a fade's handle.
+fn follows_edge(holding: Option<timeline::Tool>) -> bool {
+    use timeline::Tool;
+    matches!(holding, Some(Tool::Move | Tool::Trim | Tool::Slip | Tool::Marquee | Tool::Time | Tool::Swipe | Tool::Razor))
+}
 
 /// What the tools committed for one input.
 type Acts = Vec<timeline_view_model::tools::Act>;

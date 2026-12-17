@@ -112,11 +112,13 @@ impl RowsCenter {
     }
 }
 
-/// How the arrangement zooms: what each zoom holds still.
+/// How the arrangement zooms: what each zoom holds still, and whether a
+/// drag held at the lanes' edge zooms out (off: it pans).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Zooming {
     pub time: ZoomCenter,
     pub rows: RowsCenter,
+    pub drag: crate::edge::DragZoom,
 }
 
 /// The window's zooming, shared with whoever changes it (Settings): read at
