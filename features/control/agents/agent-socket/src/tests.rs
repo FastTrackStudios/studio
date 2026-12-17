@@ -8,7 +8,7 @@ use action_surface::Runner;
 use actions::{Action, Refusal, Request};
 use serde_json::{Value, json};
 
-use crate::{Card, Client, Host, Look, Which, find, running, serve};
+use crate::{Card, Client, Host, Look, PointStep, Pointing, Which, find, running, serve};
 
 /// Keeps what it was asked and answers like a window would.
 #[derive(Default)]
@@ -34,6 +34,9 @@ impl Host for Fake {
     }
     fn look(&self, window: Option<usize>, look: Look) -> Result<Value, String> {
         Ok(json!({ "window": window, "anchor": look.anchor, "picture": look.picture }))
+    }
+    fn point(&self, window: Option<usize>, pointing: Pointing) -> Result<Value, String> {
+        Ok(json!({ "window": window, "steps": pointing.steps.len(), "held": pointing.held }))
     }
 }
 
@@ -164,4 +167,52 @@ fn the_effect_library_is_the_apps_whatever_song_calls_are_pointed_at() {
     assert_eq!(host.asked.lock().unwrap().len(), 1);
     let play = Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "transport.play" })).unwrap()).unwrap() };
     assert_eq!(client.run(play).unwrap(), Some(json!({ "ran": "transport.play", "on": "For You" })), "the rest still on the song");
+}
+
+fn args(line: &str) -> Vec<String> {
+    line.split(' ').map(str::to_owned).collect()
+}
+
+#[test]
+fn a_point_goes_to_the_window_named_and_answers_what_it_did() {
+    let (dir, _host, _serving) = serving();
+    let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    client.use_window(Some(1));
+    let pointing = Pointing::from_args(&args("--held ctrl --drag t=1,track=2 t=3,track=2")).unwrap();
+    assert_eq!(client.point(&pointing).unwrap(), json!({ "window": 1, "steps": 3, "held": ["ctrl"] }));
+}
+
+#[test]
+fn a_command_lines_pointer_steps_are_in_its_order_each_flag_changing_the_step_before() {
+    let pointing = Pointing::from_args(&args("--held shift,Ctrl --press item:110 --clicks 2 --move t=12,track=5 --steps 20 --ms 300 --release --wheel -1,0.5 --over 640,380 --wait 50 --window 0")).unwrap();
+    assert_eq!(pointing.held, ["shift", "ctrl"]);
+    assert_eq!(
+        pointing.steps,
+        [
+            PointStep::Press { at: "item:110".into(), button: None, clicks: 2 },
+            PointStep::Move { to: "t=12,track=5".into(), steps: Some(20), ms: 300 },
+            PointStep::Release { at: None },
+            PointStep::Wheel { at: Some("640,380".into()), lines: -1.0, across: 0.5 },
+            PointStep::Wait { ms: 50 },
+        ]
+    );
+}
+
+#[test]
+fn a_drags_steps_and_ms_are_its_moves_and_a_release_may_say_where() {
+    let pointing = Pointing::from_args(&args("--drag 10,10 200,10 --ms 400 --press 5,5 --button right --release 9,9")).unwrap();
+    assert_eq!(pointing.steps[1], PointStep::Move { to: "200,10".into(), steps: None, ms: 400 });
+    assert_eq!(pointing.steps[3], PointStep::Press { at: "5,5".into(), button: Some("right".into()), clicks: 1 });
+    assert_eq!(pointing.steps[4], PointStep::Release { at: Some("9,9".into()) });
+    assert_eq!(PointStep::moves(None, 400), 25, "a move a frame");
+    assert_eq!(PointStep::moves(Some(0), 0), 1);
+}
+
+#[test]
+fn a_pointer_command_line_that_doesnt_read_is_refused_with_the_usage() {
+    assert!(Pointing::from_args(&args("--press")).unwrap_err().contains("needs a value"));
+    assert!(Pointing::from_args(&args("--steps 4")).unwrap_err().contains("changes the step before"));
+    assert!(Pointing::from_args(&args("--press 1,1 --steps 4")).unwrap_err().contains("follows the step it changes"));
+    assert!(Pointing::from_args(&args("--fly 1,1")).unwrap_err().contains("--fly?"));
+    assert!(Pointing::from_args(&[]).unwrap_err().contains("nothing to do"));
 }

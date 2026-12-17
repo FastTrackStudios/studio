@@ -8,6 +8,7 @@
 //! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
 //! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
 //! studio look [--out picture.png] [--window <n>]
+//! studio point [--held ctrl] --drag "t=1,track=3" "t=4,track=5" [--ms 300]   the arrangement's pointer, as the mouse
 //! studio light-set <setlist> [--start]        each song: its session, sections, lighting, length
 //! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
 //!                         5 Edit, or Collaborate (the thin track panel;
@@ -31,7 +32,7 @@
 //!
 //! **Agents.** Every Studio serves a control socket, this user's alone,
 //! behind a pass on a card beside it (`agent-socket`; `STUDIO_AGENTS=0`
-//! turns it off): `studio mcp`, `studio do` and `studio look` act through
+//! turns it off): `studio mcp`, `studio do`, `studio look` and `studio point` act through
 //! it on this session and its windows, as a press would (`agent.rs`,
 //! `control.rs`). `--headless --keep` keeps a headless Studio running for
 //! them.
@@ -469,6 +470,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             std::process::exit(crate::agent::act(&call))
         }
         Some(("look", rest)) => std::process::exit(crate::agent::look(rest)),
+        Some(("point", rest)) => std::process::exit(crate::agent::point(rest)),
         Some(("gallery", rest)) => std::process::exit(crate::gallery::gallery(rest)),
         Some(("script", rest)) => std::process::exit(crate::agent::script(rest)),
         Some(("plan", rest)) => std::process::exit(crate::agent::plan(rest)),

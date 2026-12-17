@@ -45,6 +45,7 @@ pub mod hits;
 pub mod folds;
 pub mod gesture;
 pub mod people;
+pub mod pointing;
 pub mod tools;
 pub mod snapping;
 pub mod song_lanes;

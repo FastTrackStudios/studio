@@ -21,6 +21,7 @@
 //! port's report.
 
 
+mod agent_pointer;
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;
@@ -41,6 +42,7 @@ mod prelude {
 
 pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
 pub use meter::{ArrangementMeter, ArrangementReport};
+pub use agent_pointer::{AgentPointer, Pointed, PointerInput};
 pub use arrangement_view::{Driver, lanes_for};
 pub use tcp::{EnvcpRow, Inputs, TrackPanel, TrackRow};
 

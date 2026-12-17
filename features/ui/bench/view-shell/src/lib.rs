@@ -391,6 +391,9 @@ pub struct Bench {
     pub midi_meter: midi_editor_canvas::Meter,
     /// What the arrangement costs, taken into each frame-rate report.
     pub arrangement_meter: timeline_view::ArrangementMeter,
+    /// The arrangement's pointer, for an agent (or a test) to press, move
+    /// and let go through, as the mouse does.
+    pub pointer: timeline_view::AgentPointer,
     /// What the mixer costs, taken into each frame-rate report.
     pub mixer_meter: mixer_canvas::Meter,
     meter: Rc<RefCell<Meter>>,
@@ -426,6 +429,7 @@ impl Bench {
             midi_geometry: Rc::new(RefCell::new(None)),
             midi_meter: midi_editor_canvas::Meter::new(),
             arrangement_meter: timeline_view::ArrangementMeter::new(),
+            pointer: timeline_view::AgentPointer::new(),
             mixer_meter: mixer_canvas::Meter::new(),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
@@ -726,6 +730,7 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
                 },
                 view_settle_ms,
                 meter: Some(bench.arrangement_meter.clone()),
+                pointer: Some(bench.pointer.clone()),
             }
         }
     }

@@ -216,6 +216,19 @@ impl Mounted {
         self.up(to)
     }
 
+    /// `input` given to the arrangement's agent pointer (`session point`'s
+    /// way in), inside the window's runtime as its frame loop does, then
+    /// settled: what it committed, and where it went.
+    ///
+    /// # Errors
+    /// When its target isn't drawn.
+    pub fn point(&mut self, input: timeline_view::PointerInput) -> Result<timeline_view::Pointed, timeline_view_model::pointing::Unplaced> {
+        let pointer = self.bench.pointer.clone();
+        let pointed = self.window.in_runtime(|| pointer.feed(input));
+        self.settle();
+        pointed
+    }
+
     /// The wheel turned at `at`: `lines` down (negative: up).
     pub fn wheel(&mut self, at: At, lines: f64) -> &mut Mounted {
         self.window.wheel(at, lines, now_ms());
