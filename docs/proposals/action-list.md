@@ -1,0 +1,228 @@
+# The Action List: every input is a named action
+
+Status: proposal, 2026-12-17. Scope: Session first (the arrangement, the MIDI
+editor, the mixer, the window), then the other apps and plug-in UIs.
+
+## What we want
+
+Nothing a keyboard or a mouse can do is anything but an action in one list.
+REAPER splits this into **Actions** (with their shortcuts) and **Mouse
+Modifiers** (per context: what a click, a drag, a double-click does with each
+modifier held). We keep that split and add two things REAPER doesn't have:
+
+1. **One way in.** A key, a mouse gesture, a menu item, a toolbar button,
+   `session do`, `session point` and an MCP tool all run the same action
+   through the same dispatcher, under the same trace span. An agent can do
+   exactly what a hand can, and we can see what either did.
+2. **Tools as data, then as code you load.** The behaviours a mouse context
+   offers (move an item, razor, trim, draw a MIDI note, paint velocity…) are
+   named, and people can compose their own tools from them without a
+   rebuild, and later write new ones.
+
+## The rules
+
+1. **Every input resolves to an action.** A key resolves through the Keymap,
+   a pointer gesture through the Mouse Map, to an `Action` from the catalog
+   (`features/control/actions/actions/src/lib.rs`), or to a named
+   **behaviour** (below). No handler decides what a key or a modifier does in
+   its own code.
+2. **Bindings are data.** The keymap and the mouse map are `.styx` files: the
+   factory's, with each person's layered on top (the `Keymaps` folder, as
+   today). They're read again when they change.
+3. **Bindings are edited by actions.** `bindings.bind`, `bindings.unbind`,
+   `bindings.reset`, `bindings.use_profile`, and the reads `bindings.list`,
+   `bindings.for_action`, `bindings.conflicts`. The Action List window is one
+   client of these; the CLI and MCP are others.
+4. **One dispatcher, one span.** Every action runs through one function that
+   opens `action.run {name, source, binding, window, took_ms, outcome}`.
+   `source` is `key | mouse | menu | button | cli | mcp | agent_pointer`.
+   A gesture opens `gesture {context, trigger, held, behaviour}` around the
+   actions it commits.
+5. **Text fields keep their typing.** Characters, the caret, selection inside
+   a field and its own Backspace stay local (they aren't actions). Enter and
+   Escape in a field are the context actions `field.commit` and
+   `field.cancel`, so they're bindable too.
+
+## The parts
+
+### Actions (exists; tighten)
+The catalog already names about 980 actions (`contract.op`, effect,
+schema, permission) and `session do` and MCP already reach them.
+
+- **Add window and view actions for what's missing**: `window.open_settings`,
+  `window.new_project`, `screenset.recall {slot}`, `dock.*` for layout
+  (share, edge size, collapse, chrome), `midi_editor.*` view state (grid,
+  snap, lane, camera), `stage.camera.*`, and the modal ones (`menu.*`,
+  `list.*`, `dialog.cancel`, `field.commit`/`cancel`).
+- **`command.*` stays the "relative to what's shown" layer** (step track,
+  zoom to selection), resolved into catalog actions at run time, as today.
+  Keep `command` callable by its full name only.
+
+### Keymap (exists; one store, editable)
+Today there are two keymaps: the window reads the factory `.styx` plus the
+`Keymaps` folder once, and the `key_bindings.*` actions edit `device.styx`,
+which no window reads. Make them one: the `bindings.*` actions write the
+person's keymap file, and the window reloads it.
+
+- Contexts: `Global`, `Main` (arrangement), `Midi`, `Chart`, `Mixer`,
+  `Browser`, `Stage`, `Field`, `Menu`, `List`, plus `Custom`.
+- Native menu accelerators are read from the keymap, not written as strings.
+- Held keys that arm a mode (Z for the zoom tool, W for arranging panels)
+  become **momentary bindings**: `{keys "z", hold true, action
+  "tool.arm zoom"}`.
+
+### Mouse Map (new as data; the parts exist)
+A mouse binding is **context × trigger × held → behaviour**:
+
+- **Context**: what's under the pointer, from the geometry's anchors:
+  `item`, `item.edge`, `item.fade`, `lane`, `ruler`, `track_panel`,
+  `envelope.point`, `envelope.segment`, `razor_area`, `marker`,
+  `midi.note`, `midi.note.edge`, `midi.lane`, `midi.velocity`,
+  `mixer.fader`, `control.knob`, `dock.divider`…
+- **Trigger**: `click`, `double_click`, `drag`, `wheel`, each with a button.
+- **Held**: any of shift, ctrl, alt, meta.
+- **Behaviour**: a named thing a tool does, `<tool>.<behaviour>`:
+  `drag.move_item`, `drag.copy_item`, `drag.trim`, `drag.razor`,
+  `drag.marquee`, `drag.select_time`, `midi.draw_note`, `midi.paint_velocity`,
+  `wheel.zoom_time`, `wheel.scroll_rows`… Behaviours are listed in the
+  Action List beside actions, with what each commits.
+
+The pieces are there: `tool::Profile`/`Pick` (serde already), the tool host
+with an unused `set_profile`, `bindings.rs`'s `Place × Held → Does`, and a
+REAPER-style `MouseMap` in `midi-editor-view-model` that nothing uses. The
+work is to make `Bindings`/`Does` serde, give every `Does` a behaviour name,
+load the profile from the `.styx` (the factory's `mouse-profile.styx`
+becomes real), and take the modifier decisions out of tools' code (the
+wheel, the panel's select modes, click-to-add) into picks.
+
+### Tools (exist; make them loadable)
+A **tool** (the `tool::Tool` trait) turns press, move, release, wheel and key
+into a preview and, at the end, a commit of catalog actions. Three levels:
+
+1. **Compose** (data, first): a tool is a set of picks over existing
+   behaviours. "My razor": drag on a lane makes a razor area, Alt-drag moves
+   it, double-click splits at its edges. A `.styx` file, no code.
+2. **Describe** (data, second): a small state machine over primitives
+   (anchor hit, drag delta, snapped time, the rows crossed) whose commit is
+   an action template, e.g. `item.place {id: $hit.item, position:
+   $snapped.start}`. Enough for most custom editing tools.
+3. **Write** (code, later): a scripted tool behind the same trait, sandboxed,
+   whose only output is catalog actions, so it's traced, undoable and
+   reachable from the CLI like any other. Lua (REAPER users know it; `mlua`
+   is already a dependency somewhere) or wasm. **Owner's call.**
+
+Every level's output is actions, so a custom tool can't do anything a
+person or an agent couldn't do by name.
+
+### One pointer path for agents
+`session point` reaches only the arrangement today (`AgentPointer`). Give
+every surface that takes a pointer (MIDI editor, mixer, title bar numbers,
+dock, browser drag-and-drop) the same `Raw` input entry, so `session point`
+and MCP `studio.point` drive any of them, by anchor (`midi.note[pitch=60]`,
+`mixer.fader[track=Bass]`) as well as by pixel.
+
+### The Action List window
+One window, two tabs, like REAPER's:
+
+- **Actions**: search; filter by context and by "bound / unbound"; columns
+  name, description, context, shortcuts, effect. Select one to add a
+  shortcut (press it), remove one, or see conflicts. Run it from here.
+- **Mouse Modifiers**: pick a context (or point at something to pick its
+  context); a row per trigger × held, its behaviour, a menu of the
+  behaviours that context offers, and reset to factory.
+- Profiles (Session, REAPER, Logic, Pro Tools) switch both at once.
+
+The which-key popup and the menus read the same data.
+
+## Where it isn't the case today
+
+From a read of the code on 2026-12-17 (main at #1436).
+
+### Keyboard (about 56 handler sites)
+- **16 real commands outside the keymap**, among them:
+  - ⌘1–9 is handled three times (`apps/studio/src/screen.rs:2447`,
+    `features/ui/kit/dock/src/host.rs:621`, and the keymap). The first
+    returns early, so the keymap's own `<D-1..4>` never fires.
+  - ⌘, Settings, ⌘N new project, ⌘⇧L lights to manual
+    (`screen.rs:2428/2437/2459`), all before the keymap and untraced.
+  - Native menu accelerators are hardcoded strings (`menus.rs:33-66`).
+  - The MIDI editor's key table (Ctrl+A/I/D, Delete, arrows, Q, M, #, B, N:
+    `midi-editor-view/src/view.rs:472`) runs before the keymap and stops it.
+  - Notation's note-input keys (`notation-view/src/lib.rs:303`, `modes.rs`,
+    `gesture.rs:263`).
+  - The arrangement's `S` split duplicates `command.split_at_cursor`
+    (`timeline-view-model/src/tools.rs:490`); Z arms the zoom tool
+    (`arrangement_view.rs:1813`); W arranges panels (`dock/src/host.rs:635`).
+  - The stage camera keys (`stage-3d/src/process_view.rs:203`,
+    `controls.rs:131`), which also bubble on to the keymap.
+  - The EQ's band keys (`eq-view/src/ui/control_view.rs:437`).
+- **17 modal or navigation keys** (menus, lists, dialogs, focused controls):
+  become context actions.
+- **17 text-field keys**: stay local (rule 5), Enter and Escape aside.
+- `song-arrangement` looks up only the shipped profile, ignoring the
+  person's keymap; Signal's tablet runs a local `Command` enum, not actions.
+
+### Mouse (about 1030 handler sites)
+- **About 10 go through the tool host**: the arrangement and notation.
+- **About 30 change state with no named action** (Session):
+  - MIDI editor grid, snap, selection, lane, wheel camera
+    (`midi-editor-view/src/view.rs:385-488`);
+  - mixer fold and scroll (`mixer-view/src/components/mixer.rs:226/263`);
+  - the dock's share, edge size, collapse, chrome (`screen.rs:575`,
+    `dock/src/host.rs:803/864/953/999`);
+  - the progress toggle (`title_bar.rs:367`);
+  - the browser, media bay and FX bay view state.
+- **About 45 drags in Session outside the tool host**: the MIDI roll's own
+  tool system, mixer faders and knobs (their own `hit::press`), the title bar
+  tempo, position and rate drags, the zoom sliders, the progress scrub, the
+  dock's dividers and panel drags, browser drag-and-drop, the stage camera.
+  Plug-in UIs and widgets add about 150 more, other apps about 40.
+- **About 560 buttons that already run named actions**: fine, but each
+  should go through the dispatcher so it's traced with `source: button`.
+- `timeline-view/src/tcp.rs` (`TrackRow`) is dead code duplicating the panel
+  tool.
+
+### The plumbing
+- No span per action; only `ui.key`, `ui.control` and service spans.
+- No reverse lookup (action → its keys), no `bindings.list`.
+- The keymap is read once, never reloaded.
+- `ACTION-SERVED.md` counts 912 actions, the catalog has 980: regenerate.
+- The `command` contract is in no MCP tool set; Session's MCP help text and
+  profile disagree on the default sets.
+
+## Plan
+
+Each step ships on its own, behind tests, and leaves the app working.
+
+1. **Quick wins.** Remove the hardcoded ⌘1–9 (both), move ⌘, ⌘N and ⌘⇧L
+   into the keymap, read menu accelerators from it, make the two keymaps
+   one, regenerate `ACTION-SERVED.md`, put `command` in an MCP set.
+2. **One dispatcher and its span.** Every input path calls it with its
+   `source`. Add `bindings.list`, `bindings.for_action`, `bindings.conflicts`;
+   reload the keymap when its files change.
+3. **The Mouse Map as data.** Serde `Bindings`, name every behaviour, load
+   the factory and personal mouse map, move tools' own modifier checks into
+   picks, add the `gesture` span. `session do bindings.bind` works for mouse
+   rows.
+4. **The Action List window**, both tabs, over those actions.
+5. **Bring the stragglers onto the tool host**, one surface at a time, each
+   with its contexts in the mouse map and `session point` reaching it: the
+   MIDI editor (adopting the unused `MouseMap`'s contexts), the mixer, the
+   title bar drags and zoom sliders, the dock, browser drag-and-drop. Then
+   the MIDI editor, notation, stage and EQ key tables into their contexts.
+6. **Custom tools**: compose (level 1), then describe (level 2), then the
+   scripted tool (level 3) once the language is chosen.
+
+A test guards each step from going back: a lint (like the layout gate) that
+fails on a new `onkeydown` reading a key or a pointer handler that doesn't
+go through the tool host or the dispatcher, outside text fields and an
+allow-list.
+
+## Decisions for the owner
+
+1. The scripting language for level 3 tools: Lua or wasm (or both).
+2. Scope of the first pass: Session only, or plug-in UIs' knobs and faders
+   too (they'd become `plugin.set_param` actions with `control.*` mouse
+   contexts for fine adjust, reset, type a value).
+3. Whether the REAPER profile ships as a full second keymap and mouse map
+   from day one.
