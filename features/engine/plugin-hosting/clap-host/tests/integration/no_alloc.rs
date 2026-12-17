@@ -18,8 +18,6 @@
 //! preempted anywhere. (`host.rs` holds the sound exact; its two tests of the
 //! allocator are the plain values-while-processing case.)
 
-architect::rt::count_allocations!();
-
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
