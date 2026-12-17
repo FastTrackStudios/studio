@@ -9,7 +9,7 @@
 
 #![allow(unsafe_code, reason = "the faces folder is named through the environment, as the app reads it")]
 
-mod common;
+use super::common;
 
 use std::path::Path;
 use std::sync::Once;

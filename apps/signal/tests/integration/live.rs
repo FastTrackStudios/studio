@@ -2,7 +2,7 @@
 //! another thread is answered on the window's tick, against a rig with no
 //! sound card (`FakeRig`), and its refusals.
 
-mod common;
+use super::common;
 
 use std::time::{Duration, Instant};
 

@@ -34,7 +34,7 @@ there.
 | 5a | Play back | works | Toolbar **Play/Stop**. |
 | 5b | Undo, redo | keys only | Ctrl+Z, Ctrl+Shift+Z (REAPER's 40029/40030, `key-profiles/src/commands.rs`) → `HistoryAction`. No button or menu. |
 | 5c | Save | **missing** | Ctrl+S (40026) is in the not-yet list (`key-profiles/src/commands/not_yet.rs:21`) and no control sends `project_file.save_session`. Every step is kept in `.session-history` as it happens, so nothing is lost; only the `.session` text waits for a save (MCP, `studio do`). A newcomer looking for Save finds nothing. |
-| 5d | Reopen | works | Toolbar **Open ▾** lists recent sessions; a fresh start reopens the latest. Save and reopen is tested over MCP (`apps/session/tests/mcp.rs`). |
+| 5d | Reopen | works | Toolbar **Open ▾** lists recent sessions; a fresh start reopens the latest. Save and reopen is tested over MCP (`apps/session/tests/integration/mcp.rs`). |
 
 ## MIDI inputs: off, and picked by place in a list
 

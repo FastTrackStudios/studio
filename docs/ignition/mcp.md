@@ -131,7 +131,7 @@ On a copy of the recital (the vault's sessions and sidecars, 18 songs) under
   session text didn't, and a fresh server's `lighting_busk_looks` lists
   `Fire Hush`, `Fire Wall` with every cell.
 
-`apps/ignition/tests/mcp.rs` keeps this green on a one-song library made
+`apps/ignition/tests/integration/mcp.rs` keeps this green on a one-song library made
 from show-import's Out Of The Black fixture.
 
 ## Busk looks (the Console's)

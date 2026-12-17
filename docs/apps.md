@@ -492,7 +492,7 @@ time. Every follower's following is the `follower` crate's
 stands, where the show is and its section, and the chase.
 
 On a seek the lights are the show's state at that point, not its hits
-replayed (`apps/ignition/tests/seek.rs`, on the recital). The phone build
+replayed (`apps/ignition/tests/integration/seek.rs`, on the recital). The phone build
 ships the references encoded as Studio's does (`ios.sh` `PROXIES=1`, the
 default for Ignition too). The Home screen's clock choice comes with its
 design.
@@ -541,7 +541,7 @@ from the window's title bar switcher (`setlist-bar`; the page follows the
 set it shows), else from the foot's set button and its "Load a setlist"
 sheet (each setlist, and Realtime). The rule is `App::is_its_view_alone`,
 applied in `Where::within`, so every opening ends on it;
-`apps/ignition/tests/home.rs` checks it headless. Session and Signal keep
+`apps/ignition/tests/integration/home.rs` checks it headless. Session and Signal keep
 their Overview until their own change.
 
 **Ignition is lighting only (owner, 2026-12-10).** On every platform,
@@ -553,7 +553,7 @@ and whether that file is here, lighting kept in the session, or none;
 `launcher_home::song_lights`, read when the set opens). Open goes to
 Ignition · Looks · FX · Rig with the transport and the song's progress bar.
 The model refuses the other tabs (`App::has_tab`, `App::more`);
-`apps/ignition/tests/home.rs` checks it headless.
+`apps/ignition/tests/integration/home.rs` checks it headless.
 
 Ignition still links the chart, lyrics and notation crates: it is the
 `studio` crate launched as Ignition, and `chart` comes in through crates
@@ -776,7 +776,7 @@ or `STUDIO_SHOW_PASS`, else this machine's pass) dials it, keeps the
 clock offset from its pings, and steers its own engine with
 `show_link::steer`: the song first, then play or stop, a seek when out by
 more than 40 ms playing or 5 ms stopped. It replaces `--follow-ableton`
-for that launch. `apps/session/tests/follow.rs` runs both headless on the
+for that launch. `apps/session/tests/integration/follow.rs` runs both headless on the
 recital (each with its own library copy: a song open in one holds its
 history's lock).
 
@@ -784,7 +784,7 @@ Order (owner, 2026-12-10):
 1. **Done:** the Ignition desktop app for Saturday (headless tests on both
    show forms, notarized, staged on Voyager); iOS Ignition in the
    Simulator; the Session app on desktop with the first cut of the shared
-   transport (`show-link`, `apps/session/tests/follow.rs`).
+   transport (`show-link`, `apps/session/tests/integration/follow.rs`).
 2. The App Store Connect records and icons: each app's existing record
    (`app.fasttrackstudio.{ignition,session,signal}`), its icons, in its
    Dioxus.toml for iOS and macOS.

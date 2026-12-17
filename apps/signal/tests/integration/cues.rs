@@ -3,7 +3,7 @@
 //! chosen is that song's first section. (The pedal's stepping is
 //! `signal-cues`' tests: no MIDI here, the sheet names no pedal.)
 
-mod common;
+use super::common;
 
 use std::time::Duration;
 

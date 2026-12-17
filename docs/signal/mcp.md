@@ -98,7 +98,7 @@ any action by name, and `actions` searches them all.
 **Sizes** (`tools/list`, in characters; a client holds about 150,000).
 Attached to the window: 13,731 (17 tools) in `studio-mcp`'s test, 15,600
 (20 tools) from `signal mcp` over a real socket
-(`apps/signal/tests/window_mcp.rs`); `signal` + `signal_live` together
+(`apps/signal/tests/integration/window_mcp.rs`); `signal` + `signal_live` together
 65,078.
 Studio's `core` + `lighting` is 146,000 and its full list over 170,000;
 Signal's start list is 57,453 (52 tools; `effects_add_block` alone is
@@ -179,7 +179,7 @@ session text (`points-of-interest`) once saved.
 
 ## Proved on a recital song (2026-12-11)
 
-`apps/signal/tests/mcp.rs` runs each job over stdio against a copy of a real
+`apps/signal/tests/integration/mcp.rs` runs each job over stdio against a copy of a real
 recital song's session text (the vault's Fire, 177 tracks, 59 sends, read
 only; the repo's copy of another recital song stands in when the vault isn't
 on the machine), made into a library under `target/tmp` and served by

@@ -3,7 +3,7 @@
 //! reverb take the preset's values, saved in the library's profile), and a
 //! block preset of a kind the patch hasn't adds that block.
 
-mod common;
+use super::common;
 
 use std::path::Path;
 use std::time::Duration;

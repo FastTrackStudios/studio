@@ -6,7 +6,7 @@
 //! width (the launcher's pages) and a desktop's (the rig's whole screen:
 //! top bar, sidebar, foot bar).
 
-mod common;
+use super::common;
 
 use std::time::Duration;
 

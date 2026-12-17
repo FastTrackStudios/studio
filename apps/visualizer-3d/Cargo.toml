@@ -14,11 +14,6 @@ name = "visualizer-3d"
 path = "src/main.rs"
 test = false
 
-# The real viewer started as Studio's pane starts it.
-[[test]]
-name = "process_view"
-path = "tests/process_view.rs"
-
 [dependencies]
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
