@@ -3,7 +3,7 @@
 //! here is slow to make (as captures and a device are), so the screen is
 //! seen, then lifts once the rig plays.
 
-mod common;
+use super::common;
 
 use std::time::Duration;
 

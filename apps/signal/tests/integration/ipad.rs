@@ -5,7 +5,7 @@
 //! computer lists it, picks it and changes its patches. Run on loopback
 //! only (no internet is needed; `unshare -rn` proves it).
 
-mod common;
+use super::common;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;

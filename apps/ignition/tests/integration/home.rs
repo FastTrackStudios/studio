@@ -106,8 +106,8 @@ fn open(root: &Path) -> Run {
     // Where Ignition's launch opens it (`launch::opens_at`): the set.
     let follow = root.join("home-at");
     std::fs::write(&follow, format!("setlist={}", set.0)).expect("the place to start");
-    // SAFETY of the call: one test in this process, set before any thread
-    // that reads it is started.
+    // SAFETY of the call: the in-process launches take turns
+    // (`super::one_launch_at_a_time`), and it is set before the launch that reads it.
     unsafe { std::env::set_var("STUDIO_LAUNCHER_FOLLOW", &follow) };
     studio::launch::act_as(studio::launch::Product::Ignition);
     let env = |name: &str| match name {
@@ -145,6 +145,7 @@ fn launcher_model_today() -> i64 {
 
 #[test]
 fn a_setlist_opens_on_ignitions_live_page_and_another_is_loaded_from_inside_it() {
+    let _turn = super::one_launch_at_a_time();
     let root = tempfile::tempdir().expect("a folder");
     let mut run = open(root.path());
 

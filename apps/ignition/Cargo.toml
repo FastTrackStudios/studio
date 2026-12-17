@@ -26,20 +26,8 @@ window = ["studio/window"]
 # The iPhone app (`ignition-ios`, scripts/bundle/ios.sh with APP=ignition):
 # Studio's phone build launched as Ignition.
 phone = ["studio/phone"]
-# Studio's in-process harness, for tests/home.rs (`--features showcase`).
+# Studio's in-process harness, for tests/integration/home.rs (`--features showcase`).
 showcase = ["studio/showcase"]
-
-[[test]]
-name = "home"
-required-features = ["showcase"]
-
-[[test]]
-name = "seek"
-required-features = ["showcase"]
-
-[[test]]
-name = "badge"
-required-features = ["showcase"]
 
 [dependencies]
 # dx's renderer is chosen through the package's own dioxus.
@@ -62,7 +50,7 @@ dioxus = { workspace = true, features = ["web"] }
 [dev-dependencies]
 # tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
-# tests/devices.rs: a relay in process, an agent reaching a linked Ignition through it.
+# tests/integration/devices.rs: a relay in process, an agent reaching a linked Ignition through it.
 device-link = { workspace = true, features = ["relay"] }
 headless-window.workspace = true
 studio-engine.workspace = true
@@ -71,18 +59,18 @@ launcher-model.workspace = true
 midi-sync.workspace = true
 lan-carrier.workspace = true
 carrier.workspace = true
-# tests/signal_follows.rs: Signal's follower dialling Ignition's show link.
+# tests/integration/signal_follows.rs: Signal's follower dialling Ignition's show link.
 follower.workspace = true
 show-follow.workspace = true
 libc.workspace = true
 serde_json.workspace = true
 tempfile = "3"
-# tests/home.rs: Home on a phone-sized window, in process.
+# tests/integration/home.rs: Home on a phone-sized window, in process.
 library-bundle.workspace = true
 launcher-home.workspace = true
 studio-assembly.workspace = true
 studio-config.workspace = true
-# tests/seek.rs: the recital's bar, transport and lights.
+# tests/integration/seek.rs: the recital's bar, transport and lights.
 progress-view-model.workspace = true
 setlist.workspace = true
 transport.workspace = true

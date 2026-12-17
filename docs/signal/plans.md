@@ -10,7 +10,7 @@ python3 scripts/signal-apply-plan.py apps/signal/plans/recital-2026-12-12.json -
 Back up Signal's home first (`profiles/`, `cues.json`): a plan replaces each
 song's cues whole. `--dry-run` lists the steps. After applying, it prints
 every song's change points as Signal resolves them (`get_changes`).
-`apps/signal/tests/recital_plan.rs` runs a plan against copies of Signal's
+`apps/signal/tests/integration/recital_plan.rs` runs a plan against copies of Signal's
 home and the library (`RECITAL_PLAN`, `RECITAL_SIGNAL_HOME`,
 `RECITAL_LIBRARY`).
 

@@ -138,6 +138,7 @@ fn copy_tree(from: &Path, to: &Path) {
 
 #[test]
 fn every_ignition_tab_has_one_live_queued_blind_badge() {
+    let _turn = super::one_launch_at_a_time();
     let Some(recital) = std::env::var_os("IGNITION_RECITAL").map(PathBuf::from) else {
         eprintln!("IGNITION_RECITAL isn't set: the recital isn't opened");
         return;
@@ -150,8 +151,8 @@ fn every_ignition_tab_has_one_live_queued_blind_badge() {
     let set = store.setlists().setlists().next().map(|set| set.id.clone()).expect("the recital's set");
     let follow = root.path().join("home-at");
     std::fs::write(&follow, format!("setlist={}", set.0)).expect("the place to start");
-    // SAFETY of the call: one test in this process, set before any thread
-    // that reads it is started.
+    // SAFETY of the call: the in-process launches take turns
+    // (`super::one_launch_at_a_time`), and it is set before the launch that reads it.
     unsafe { std::env::set_var("STUDIO_LAUNCHER_FOLLOW", &follow) };
     studio::launch::act_as(studio::launch::Product::Ignition);
     let env = |name: &str| match name {

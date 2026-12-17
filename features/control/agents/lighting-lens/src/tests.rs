@@ -279,7 +279,7 @@ fn a_show_is_programmed_as_presses_of_the_desk() {
 /// made, given steps, recorded at two steps and a focus with columns and
 /// entries by name, renamed, moved ahead of another, one cell cleared,
 /// read back as the Console lists it; a name the desk hasn't is refused
-/// with what it has; and removed. (One undo step: apps/ignition/tests/mcp.rs,
+/// with what it has; and removed. (One undo step: apps/ignition/tests/integration/mcp.rs,
 /// on the engine.)
 #[test]
 fn a_busk_look_is_made_recorded_and_arranged_by_name() {

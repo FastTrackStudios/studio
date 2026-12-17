@@ -5,7 +5,7 @@
 //! loaded, a song whose session holds a rig of its own plays that rig, and
 //! a song with none leaves it. Nothing loads before Load.
 
-mod common;
+use super::common;
 
 use std::time::Duration;
 

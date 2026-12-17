@@ -545,7 +545,7 @@ softened, or removed before launch:
 | Signal "follows Session": progress bar and chart on screen, patch changes fired at the section or bar (Signal, Session) | owner decision 2026-12-11 (`docs/apps.md`, 5562979dd); designed, not built: the Signal web app has no progress bar or chart yet, so the preview is labelled; `signal_live.rs` runs the rig on a track today |
 | "Session mixes and routes; processing is Signal's job" | owner decision 2026-12-10; the extraction is step 5 of the order, not done |
 | Ignition "follows Session's clock, Ableton's, or its own" | built: `--follow-session`, Ableton follow, `--own-clock` (`docs/apps.md`) |
-| "a seek shows the show's state, not every hit replayed" | built, tested (`apps/ignition/tests/seek.rs`) |
+| "a seek shows the show's state, not every hit replayed" | built, tested (`apps/ignition/tests/integration/seek.rs`) |
 | Ignition MCP, `claude mcp add ignition -- ignition mcp`, tools `actions`/`describe`/`script`/`studio.use_song`, one undo step per change | built (`docs/ignition/mcp.md`, `docs/agents/lighting-live.md`) |
 | iPhone/iPad "sACN" (Ignition) and browser "drives a lights machine over the lights link" | `docs/apps.md` platform table |
 | TestFlight for each app | `docs/apps.md` order: Ignition iOS first, then Session, then Signal; internal groups only |

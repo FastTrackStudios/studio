@@ -185,7 +185,7 @@ const TREMOLO_MODES: &[Option<f64>] = &[Some(16.0), Some(17.0), Some(18.0)];
 
 /// Each modulation profile's four character knobs (`knoba`…`knobd`), by
 /// role, in the contract's profile order (`modulation::profiles::PROFILES`,
-/// each one's `voicing.knobs`; checked by `apps/signal/tests/blocks.rs`).
+/// each one's `voicing.knobs`; checked by `apps/signal/tests/integration/blocks.rs`).
 /// A face's Color, Feedback, Width or Position is the knob in that role.
 pub(crate) const MODULATION_KNOBS: [[&str; 4]; 22] = [
     ["Voices", "Colour", "Feedback", "Width"],

@@ -148,7 +148,7 @@ decimal number, and its `kind` is `{signal: "eq"}` (one of Signal's own) or
 
 ## Proved on a copy of the recital (2026-12-11)
 
-`apps/session/tests/mcp.rs` copies two songs of the recital (Seven Nation Army,
+`apps/session/tests/integration/mcp.rs` copies two songs of the recital (Seven Nation Army,
 209 tracks; Fire, with its written chart and lyrics) into a library under
 `target/tmp`, serves it with `session mcp --library`, and does each job over
 stdio; the recital's own files are checked unchanged at the end.

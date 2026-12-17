@@ -21,8 +21,9 @@ test *filter:
 
 # The opt-in whole-app tests: every app crate's one `tests/integration.rs`, each test
 # `#[ignore = "integration: …"]` (the style guide's testing page). On request and before a release.
+# Signal's faces gallery is ignored there too, but it writes docs/: `just signal-faces-gallery`.
 test-integration *filter:
-    cargo nextest run --workspace --run-ignored ignored-only -E 'binary(integration)' {{filter}}
+    cargo nextest run --workspace --run-ignored ignored-only -E 'binary(integration) & not test(=blocks::gallery::draw_the_gallery)' {{filter}}
 
 # The first-run journeys (docs/onboarding/): Session's live tracks, Signal's guitar rig,
 # Ignition's light show, and Keyflow's rehearsal charts and band member (apps/keyflow, run once
@@ -753,11 +754,11 @@ web-check-drive:
 # algorithms' faces as the FX row draws them on desktop, iPad and iPhone
 # (landscape and portrait). Draw again whenever a face or its binding changes.
 signal-faces-gallery:
-    OTEL_SDK_DISABLED=true cargo test -p signal-app --test blocks -- --ignored draw_the_gallery
+    OTEL_SDK_DISABLED=true cargo test -p signal-app --test integration -- --ignored blocks::gallery::draw_the_gallery
 
 # Signal's block inventory (docs/signal/blocks.md, blocks.json, face-gaps.txt), written from the code.
 signal-blocks:
-    UPDATE_BLOCKS=1 OTEL_SDK_DISABLED=true cargo test -p signal-app --test blocks
+    UPDATE_BLOCKS=1 OTEL_SDK_DISABLED=true cargo test -p signal-app --test integration blocks::
 
 # Signal's pages gallery: every main page at desktop, iPad and iPhone sizes,
 # 2×, drawn with the demo set and the factory rig, into docs/signal/pages.

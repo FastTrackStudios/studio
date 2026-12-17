@@ -89,7 +89,7 @@ objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", 
 [dev-dependencies]
 # tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
-# tests/live.rs, tests/window_mcp.rs: the window's actions.
+# tests/integration/live.rs, tests/integration/window_mcp.rs: the window's actions.
 signal-live.workspace = true
 # The made-up library, in a folder of the test's own.
 library-bundle.workspace = true
@@ -97,22 +97,22 @@ setlist.workspace = true
 launcher-model.workspace = true
 # A rig with no sound card, and Session's side of the show link.
 signal-performance-fake.workspace = true
-# tests/browser.rs: the saved patch's blocks.
+# tests/integration/browser.rs: the saved patch's blocks.
 signal.workspace = true
-# tests/cues.rs: the cue sheet's edits.
+# tests/integration/cues.rs: the cue sheet's edits.
 signal-cues.workspace = true
-# tests/faces.rs: the few block faces it draws, written to a folder of its own.
+# tests/integration/faces.rs: the few block faces it draws, written to a folder of its own.
 plugin-faces.workspace = true
 show-link.workspace = true
 show-follow.workspace = true
 show-position.workspace = true
 serde_json.workspace = true
 tempfile = "3"
-# tests/mcp.rs: another app's control socket (a fake), and stopping the headless Signal.
+# tests/integration/mcp.rs: another app's control socket (a fake), and stopping the headless Signal.
 agent-socket.workspace = true
 actions.workspace = true
 libc.workspace = true
-# The block inventory and faces gallery (tests/blocks.rs): every kind's
+# The block inventory and faces gallery (tests/integration/blocks.rs): every kind's
 # contract, for its parameters and algorithms, and the faces painted on the CPU.
 parameters.workspace = true
 delay.workspace = true
@@ -137,13 +137,5 @@ vello.workspace = true
 parley = { version = "0.12", default-features = false, features = ["std", "bytemuck", "system"] }
 bytemuck.workspace = true
 png = "0.17"
-# A block's face as a plug-in's editor (tests/plugin_editor.rs).
+# A block's face as a plug-in's editor (tests/integration/plugin_editor.rs).
 block-faces = { workspace = true, features = ["plugin-editor"] }
-
-[[test]]
-name = "mcp"
-required-features = ["agent"]
-
-[[test]]
-name = "window_mcp"
-required-features = ["agent"]

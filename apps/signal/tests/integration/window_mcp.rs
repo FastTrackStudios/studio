@@ -3,7 +3,7 @@
 //! start), its live tools listed from the start, and a call that moves the
 //! set a section on.
 
-mod common;
+use super::common;
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};

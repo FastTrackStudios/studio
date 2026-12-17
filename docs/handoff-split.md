@@ -138,7 +138,7 @@ direnv exec . cargo test -p launcher-model
 direnv exec . cargo test -p launcher-view
 direnv exec . cargo test -p launcher-home
 direnv exec . cargo test -p song-base -p song-base-project -p show-follow -p show-link -p set-performance -p progress-view-model
-direnv exec . cargo test -p ignition --features showcase --test seek --test recital --test home --test badge
+direnv exec . cargo test -p ignition --features showcase --test integration -- seek:: recital:: home:: badge::
 direnv exec . cargo test -p studio --features showcase,window --lib phone:: --lib launcher::
 direnv exec . cargo check -p studio-web
 direnv exec . cargo xtask layout          # count must not rise (490 at d2df07b72)

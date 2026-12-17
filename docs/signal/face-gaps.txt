@@ -1,4 +1,4 @@
-# Every block, algorithm and parameter still without a face or a binding: apps/signal/tests/blocks.rs's list.
+# Every block, algorithm and parameter still without a face or a binding: apps/signal/tests/integration/blocks.rs's list.
 # Fix one and delete its line; never add one to get green.
 reverb.pre_sync: no face control
 reverb.pre_div: no face control

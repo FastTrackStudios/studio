@@ -3,7 +3,7 @@
 //! the pane's size, and its process is gone once the session ends.
 //!
 //! It draws on the GPU, which this binary's other tests never do, so it's
-//! ignored by default: `cargo test -p visualizer-3d --test it -- --ignored process_view`.
+//! ignored by default: `cargo test -p visualizer-3d --test integration -- --ignored process_view`.
 
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use architect_process_view::wire::Adapter;
 const WITHIN: Duration = Duration::from_secs(180);
 
 #[test]
-#[ignore = "draws on the GPU: cargo test -p visualizer-3d --test it -- --ignored process_view"]
+#[ignore = "integration: draws on the GPU: cargo test -p visualizer-3d --test integration -- --ignored process_view"]
 fn process_view_the_real_viewer_serves_the_panes_frames_and_ends_with_its_session() {
     let port = std::net::UdpSocket::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
     let venue = lighting_data::root().join("data/venues/room138-cbu");
