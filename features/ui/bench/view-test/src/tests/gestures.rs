@@ -11,7 +11,7 @@ use timeline_view_model::Edit;
 use transport::TransportAction;
 use view_fixtures::song;
 use view_shell::View;
-use view_test::{Modifiers, Mounted};
+use crate::{Modifiers, Mounted};
 
 /// The song in a window the width of the display Studio is built for, so
 /// the times the tests point at (up to 40 s at the song's zoom) are on screen.
@@ -380,7 +380,7 @@ fn the_edge_a_trim_is_grabbed_within_is_where_the_pack_declares_it() {
     let mut fts = opened();
     assert!(trims_from_just_outside(&mut fts), "FTS: within its declared margin");
     let mut absurd = opened();
-    let pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/packs/absurd");
+    let pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../project/timeline/timeline-view/tests/packs/absurd");
     absurd.set_look(std::sync::Arc::new(theme::Look::open(&pack, None, Some(&theme::Look::fts())).expect("the test pack reads")));
     assert!(!trims_from_just_outside(&mut absurd), "the absurd pack: its edges are inside the item");
 }
@@ -569,7 +569,7 @@ impl arrangement_canvas::Tiles for Magenta {
 
 /// How much of the golden fixture's lighting item is magenta, drawn by
 /// `view`: a share of its pixels.
-fn magenta_in_lighting_item(view: &mut view_test::Mounted) -> f64 {
+fn magenta_in_lighting_item(view: &mut crate::Mounted) -> f64 {
     let (x, y, w, h) = view.find_anchor("item", "kind", "lighting").expect("the lighting item");
     let (width, height, pixels) = view.pixels();
     let (x0, y0) = (x.max(0.0) as u32, y.max(0.0) as u32);

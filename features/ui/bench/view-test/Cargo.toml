@@ -36,3 +36,13 @@ blitz-traits.workspace = true
 fts-audio-ui.workspace = true
 comping.workspace = true
 transport.workspace = true
+# The arrangement's gestures on the song fixture (src/tests/gestures.rs).
+automation.workspace = true
+arrangement-canvas.workspace = true
+peniko.workspace = true
+# The video panel drawn from the fake decoder (src/tests/video_panel.rs).
+video.workspace = true
+video-view.workspace = true
+video-item.workspace = true
+video-decoder.workspace = true
+video-decoder-fake.workspace = true

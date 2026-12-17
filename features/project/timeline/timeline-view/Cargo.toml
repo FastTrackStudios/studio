@@ -65,7 +65,7 @@ media.workspace = true
 [dev-dependencies]
 tool.workspace = true
 curve.workspace = true
-# A peak store the waveform tests hand the view (tests/waveforms.rs).
+# A peak store the waveform tests hand the view (src/tests/waveforms.rs).
 media = { workspace = true, features = ["fake"] }
 dioxus-ssr.workspace = true
 item.workspace = true
@@ -73,7 +73,7 @@ audio-item.workspace = true
 marker.workspace = true
 track.workspace = true
 comping.workspace = true
-# The gesture tests: the view mounted headless on a fixture (tests/gestures.rs).
+# The view mounted headless on a fixture (src/tests/themes.rs, waveforms.rs).
 view-test.workspace = true
 # The headless window's snapshot asserts.
 headless-window.workspace = true

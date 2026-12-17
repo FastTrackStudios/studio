@@ -1,7 +1,7 @@
 //! Each view drawn in the window's look: switching the look (the
 //! workspace's `set_theme`) redraws it in the new one, each part that draws
 //! with the look rendering once, and switching back draws it as it was.
-//! (The arrangement's own is in `timeline-view/tests/themes.rs`.)
+//! (The arrangement's own is in `timeline-view/src/tests/themes.rs`.)
 
 use theme::Look;
 use view_shell::View;
