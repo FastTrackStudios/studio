@@ -256,10 +256,14 @@ Each step ships on its own, behind tests, and leaves the app working.
 6. **Custom tools**: compose (level 1), then describe (level 2), then the
    scripted tool (level 3) once the language is chosen.
 
-A test guards each step from going back: a lint (like the layout gate) that
-fails on a new `onkeydown` reading a key or a pointer handler that doesn't
-go through the tool host or the dispatcher, outside text fields and an
-allow-list.
+A test guards each step from going back. **Done:** the layout gate
+(`scripts/layout-gate.py`, run by `just pr-merge`) counts, in each file of
+`apps/` and `features/` (tests aside), the places that read a key's
+identity or take a raw press, move or wheel themselves, and holds each to
+`layout-baseline.txt` (90 files, 323 places when it started). A new file
+that reads input itself, or more places in one, is red; fewer pass. A
+text field's own typing counts too: a new one raises the baseline by hand
+with the reason in the commit.
 
 ## Decisions for the owner
 

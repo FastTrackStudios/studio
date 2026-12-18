@@ -73,6 +73,21 @@ class LayoutGate(unittest.TestCase):
         self.assertEqual([line.split(":")[1].strip() for line in stray], ["apps/x/tests/it/main.rs", "features/a/b/c/tests/gestures.rs"])
         self.assertEqual(len(gate.problems("\n".join(stray))), 2)
 
+    def test_a_key_or_pointer_read_outside_the_action_list_is_counted_and_held_to_its_baseline(self):
+        reads = 'onkeydown: move |e| if e.key() == Key::Enter {}\nonmousedown: move |_| {}\n// e.code() == x in a comment\nonclick: move |_| run()'
+        self.assertEqual(gate.direct_inputs("features/a/b/c/src/lib.rs", reads), 2)
+        self.assertEqual(gate.direct_inputs("features/a/b/c/src/tests/view.rs", reads), 0, "tests aren't counted")
+        self.assertEqual(gate.direct_inputs("features/a/b/c/src/tests.rs", reads), 0)
+        self.assertEqual(gate.direct_inputs("spikes/p/src/lib.rs", reads), 0)
+        self.assertEqual(gate.direct_inputs("features/a/b/c/src/lib.rs", "onclick: move |_| run()"), 0, "a button isn't")
+        before = gate.problems("\n".join(gate.input_problems({"features/a/src/lib.rs": reads})))
+        more = gate.problems("\n".join(gate.input_problems({"features/a/src/lib.rs": reads + "\nonwheel: move |_| {}", "features/b/src/lib.rs": "onpointermove: x"})))
+        worse, _ = gate.compare(more, before)
+        self.assertEqual(len(worse), 2, "a file reading more, and a new file reading any")
+        fewer = gate.problems("\n".join(gate.input_problems({"features/a/src/lib.rs": "onmousedown: x"})))
+        worse, better = gate.compare(fewer, before)
+        self.assertEqual((worse, len(better)), ([], 1))
+
     def test_the_committed_baseline_reads_back_as_itself(self):
         baseline = HERE.parent / "layout-baseline.txt"
         if baseline.exists():
