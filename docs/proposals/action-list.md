@@ -226,10 +226,16 @@ Each step ships on its own, behind tests, and leaves the app working.
    `midi.empty`, `midi.empty.double_click`, `midi.velocity`, `midi.cc`,
    `midi.cc.double_click`, `midi.keys`, `midi.wheel`) and behaviours
    (`midi.move_note`, `midi.copy_note`, `midi.marquee`, `midi.draw_note`,
-   `midi.paint_velocity`…). Left: `session point` reaching the mixer and
-   the MIDI editor (its target words are the arrangement's), the mixer's
-   wheel scroll as an action (no contract holds the mixer's view yet),
-   typed values over a control (#904), held keys as momentary bindings.
+   `midi.paint_velocity`…). The chart's keys are `chart_view.*` (36 window's
+   own actions, `chart::ChartViewAction`), bound in the factory's
+   `chart.styx` under the `chart` context, which the chart says while it's
+   editing (an input mode, something selected); the view keeps only what's
+   typed into a field, and a view with no keymap (Signal, the web) reads
+   the same table (`notation_view::keys::action_for`, a test holds the two
+   together). Left: `session point` reaching the mixer and the MIDI editor
+   (its target words are the arrangement's), the mixer's wheel scroll as an
+   action (no contract holds the mixer's view yet), typed values over a
+   control (#904), held keys as momentary bindings.
 6. **Custom tools**: compose (level 1), then describe (level 2), then the
    scripted tool (level 3) once the language is chosen.
 

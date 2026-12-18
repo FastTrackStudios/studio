@@ -4,3 +4,4 @@
 mod geometry;
 mod modes;
 mod playing;
+mod window_keys;

@@ -111,3 +111,13 @@ fn a_text_that_does_not_read_says_where() {
     let old: ChartRefusal = serde_json::from_str(r#"{"error":"does_not_read","why":"no bars"}"#).expect("a refusal saved before it had a place still reads");
     assert_eq!(old, ChartRefusal::does_not_read("no bars"));
 }
+
+#[test]
+fn a_chart_views_action_is_named_as_a_key_binding_writes_it() {
+    let step: ChartViewAction = serde_json::from_str(r#"{"action":"step_chart","by":-1}"#).expect("reads");
+    assert_eq!(step, ChartViewAction::StepChart { by: -1 });
+    let letter = serde_json::to_value(ChartViewAction::ChartLetter { letter: 'C' }).expect("writes");
+    assert_eq!(letter, serde_json::json!({"action": "chart_letter", "letter": "C"}));
+    let named: ChartViewAction = serde_json::from_str(r#"{"action":"note_input_by_name"}"#).expect("reads");
+    assert_eq!(named, ChartViewAction::NoteInputByName);
+}

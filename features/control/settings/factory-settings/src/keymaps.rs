@@ -10,6 +10,7 @@ pub const NAME: &str = "Studio";
 /// The factory's keymap files, by name: `profile.styx` lists the sections
 /// in the order they're read.
 pub const STUDIO: &[(&str, &str)] = &[
+    ("chart.styx", include_str!("../keymaps/studio/chart.styx")),
     ("editing.styx", include_str!("../keymaps/studio/editing.styx")),
     ("midi.styx", include_str!("../keymaps/studio/midi.styx")),
     ("navigation.styx", include_str!("../keymaps/studio/navigation.styx")),
@@ -136,6 +137,22 @@ mod tests {
         assert_eq!(run("b"), Some(Command::MidiSpellFlats), "the editor's b, not the browser");
         assert_eq!(run("#"), Some(Command::MidiSpellSharps));
         assert_eq!(run("<escape>"), Some(Command::MidiSelectNone));
+    }
+
+    #[test]
+    fn the_charts_keys_are_its_own_context_s_named_actions() {
+        let profile = factory().profile(NAME);
+        let chart = Context::Custom("chart".into());
+        let in_chart = |keys: &str| {
+            let keys = Keys::parse(keys).expect("keys");
+            profile.bindings.iter().find(|binding| binding.keys == keys && binding.context == chart).map(|binding| binding.run.clone())
+        };
+        assert_eq!(in_chart("n").map(|run| run.name), Some("chart_view.note_input_by_name".to_owned()));
+        assert_eq!(in_chart("<C-k>").map(|run| run.name), Some("chart_view.type_chord".to_owned()));
+        let step = in_chart("<left>").expect("← steps back");
+        assert_eq!(key_profiles::bridge::said(&step), "chart_view.step_chart by=-1");
+        assert_eq!(bound(&profile, "b").as_deref(), Some("command.toggle_browser"), "b stays the browser outside the chart");
+        assert!(profile.bindings.iter().filter(|binding| binding.context == chart).count() > 80);
     }
 
     #[test]

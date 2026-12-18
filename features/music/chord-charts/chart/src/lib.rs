@@ -10,15 +10,22 @@
 //! as they must be. What only the chart's text can say (a bar that shares
 //! its text with others, say) `chart-editing` refuses with
 //! [`ChartRefusal::CannotEdit`].
+//!
+//! - [`view`]: what a key asks of the chart shown ([`ChartViewAction`]):
+//!   the view's own actions, bound in the keymap's `chart` context.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
 
+pub mod view;
+
 use alloc::{string::String, vec::Vec};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+pub use self::view::ChartViewAction;
 
 /// Ticks of a whole note: a bar's places are counted in these (a quarter
 /// is 96).

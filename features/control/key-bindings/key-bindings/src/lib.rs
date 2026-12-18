@@ -95,6 +95,7 @@ impl Chord {
             "ArrowDown" => Some("down"),
             "Home" => Some("home"),
             "End" => Some("end"),
+            "Insert" => Some("insert"),
             _ => None,
         };
         let held = |shift| Modifiers { ctrl, alt, shift, meta };

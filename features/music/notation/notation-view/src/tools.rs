@@ -16,11 +16,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chart::{ChartAction, ChartPage};
+use chart::{ChartAction, ChartPage, ChartViewAction};
 use tool::{Geometry, Input, Mark, Out, Rect, Tool, Value};
 
 use crate::gesture::{self, Editing, Selected};
-use crate::keys::Held;
+use crate::keys::{self, Held};
 use crate::modes::{self, Input as NoteInput, Model};
 
 /// The tool's id.
@@ -78,35 +78,75 @@ impl ChartTool {
         }
     }
 
-    /// A key (`name`, `held`): the note input modes first, unless Normal
-    /// mode is typing something, then Normal mode's gestures.
+    /// A key (`name`, `held`) as a view with no keymap reads it: typed
+    /// into what's being typed, else its action ([`keys::action_for`]).
     pub fn key(&mut self, name: &str, held: Held) -> Out<ChartAction> {
         let mut context = self.context.borrow_mut();
-        let typing = context.editing.typing.is_some();
-        // Into an input mode from a selection: the input starts there.
-        let mut entering = context.input.clone();
-        if !entering.mode().is_input()
-            && let Some((bar, tick)) = start_of(context.editing.selected, &context.page)
-        {
-            // The input's cursor, and what it acts on (a chord's quality
-            // stepped, say), is the selection's.
-            let at = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick };
-            entering.state.cursor = at;
-            entering.state.selected = Some(at);
-        }
-        let model = context.model.clone();
-        if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::key(model, &entering, name, held)) {
-            context.input = step.input;
-            context.said = step.said;
-            drop(context);
-            return self.after(step.action);
-        }
-        let out = gesture::key(&context.page, &context.editing, name, held);
-        context.editing = out.editing;
-        context.said = None;
+        let action = if context.is_typing() && keys::is_typing(held) {
+            typed(&mut context, name)
+        } else {
+            match keys::action_for(name, held) {
+                Some(action) => run(&mut context, action),
+                None => None,
+            }
+        };
         drop(context);
-        self.after(out.action)
+        self.after(action)
     }
+}
+
+impl Context {
+    /// Whether something is being typed: a chord, a key, words, a name in
+    /// Normal mode, or Keyflow in the syntax mode. Its keys are the field's
+    /// ([`keys::is_typing`]).
+    pub fn is_typing(&self) -> bool {
+        self.editing.typing.is_some() || self.input.mode() == keyflow_lang::edit::Mode::Syntax
+    }
+}
+
+/// `key` typed into what's being typed: the syntax mode's, else Normal
+/// mode's field. The edit it makes, if any.
+pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
+    if let Some(model) = context.model.clone()
+        && let Some(step) = modes::typed(&model, &context.input, key)
+    {
+        context.input = step.input;
+        context.said = step.said;
+        return step.action;
+    }
+    let typing = context.editing.typing.clone()?;
+    let out = gesture::typing(&context.page, &context.editing, &typing, key);
+    context.editing = out.editing;
+    context.said = None;
+    out.action
+}
+
+/// A chart view's action (a key the keymap bound, `session do
+/// chart_view.…`): the note input modes first, unless Normal mode is
+/// typing something, then Normal mode's. The edit it makes, if any.
+pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
+    let typing = context.editing.typing.is_some();
+    // Into an input mode from a selection: the input starts there.
+    let mut entering = context.input.clone();
+    if !entering.mode().is_input()
+        && let Some((bar, tick)) = start_of(context.editing.selected, &context.page)
+    {
+        // The input's cursor, and what it acts on (a chord's quality
+        // stepped, say), is the selection's.
+        let at = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick };
+        entering.state.cursor = at;
+        entering.state.selected = Some(at);
+    }
+    let model = context.model.clone();
+    if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::run(model, &entering, action)) {
+        context.input = step.input;
+        context.said = step.said;
+        return step.action;
+    }
+    let out = gesture::run(&context.page, &context.editing, action);
+    context.editing = out.editing;
+    context.said = None;
+    out.action
 }
 
 impl Tool for ChartTool {
@@ -189,7 +229,7 @@ impl Tool for ChartTool {
                 context.editing = Editing::default();
                 if let Some(model) = context.model.clone() {
                     let input = context.input.clone();
-                    context.input = modes::key(&model, &input, "Escape", Held::default()).map_or(input, |step| step.input);
+                    context.input = modes::run(&model, &input, ChartViewAction::LeaveChartInput).map_or(input, |step| step.input);
                 }
                 self.label = None;
                 Out::Cancel

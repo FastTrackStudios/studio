@@ -1,11 +1,19 @@
-//! The keys of the input modes: MuseScore's, onto keyflow-lang's note
-//! input (`keyflow_lang::edit::input::Op`), which holds what each one does
-//! (by note name, by duration, via syntax; Normal acts on the selection).
+//! The chart's keys: MuseScore's, each a named action
+//! ([`chart::ChartViewAction`]), and what each action is in the note
+//! input modes (keyflow-lang's `Op`, which holds what each one does: by
+//! note name, by duration, via syntax; Normal acts on the selection).
+//!
+//! In Session the keymap decides the keys (its `chart` context, the
+//! factory's `chart.styx`, the same table as [`action_for`]); the view
+//! keeps only what's typed into a field ([`is_typing`]). A view with no
+//! keymap around it (Signal's chart, the web's sheet) reads its keys
+//! with [`action_for`].
 //!
 //! OWNER #953 (key bindings): MuseScore's are the default, on the
 //! recommendation. MuseScore has no keys for "input by duration" or for the
-//! syntax mode; here they are Shift+N and Ctrl+T (one place to change).
+//! syntax mode; here they are Shift+N and Ctrl+T.
 
+use chart::ChartViewAction as A;
 use keyflow_lang::edit::{Mode, Op, Value};
 
 /// Keys held with a key.
@@ -17,52 +25,119 @@ pub struct Held {
     pub alt: bool,
 }
 
-/// The operation `key` is in `mode`, if it is one. `key` is the key's name
-/// as the window gives it (`a`, `A`, `ArrowUp`, `Escape`, ` `).
-pub fn op_for(key: &str, held: Held, mode: Mode) -> Option<Op> {
-    let input = mode.is_input();
+/// The action `key` (its name as the window gives it: `a`, `A`,
+/// `ArrowUp`, `Escape`) runs with `held`, as the factory's keymap binds
+/// it in the `chart` context. None for a key the chart doesn't bind.
+#[must_use]
+pub fn action_for(key: &str, held: Held) -> Option<A> {
     let letter = key.chars().next().filter(|_| key.chars().count() == 1);
-    match (key, held.ctrl, held.alt) {
-        // Into and out of the modes.
-        ("n" | "N", false, false) if !held.shift => Some(Op::Mode(if mode == Mode::NoteName { Mode::Normal } else { Mode::NoteName })),
-        ("n" | "N", false, false) => Some(Op::Mode(if mode == Mode::Duration { Mode::Normal } else { Mode::Duration })),
-        ("t" | "T", true, false) => Some(Op::Mode(if mode == Mode::Syntax { Mode::Normal } else { Mode::Syntax })),
-        ("Escape", _, _) if input => Some(Op::Escape),
-        // Moving.
-        ("ArrowRight", false, false) if input => Some(Op::Next),
-        ("ArrowLeft", false, false) if input => Some(Op::Prev),
-        ("ArrowRight", true, false) if input => Some(Op::NextBar),
-        ("ArrowLeft", true, false) if input => Some(Op::PrevBar),
-        ("Home", true, _) if input => Some(Op::First),
-        ("End", true, _) if input => Some(Op::Last),
-        // Pitch.
-        ("ArrowUp" | "ArrowDown", false, false) if input => Some(Op::Semitone(key == "ArrowUp")),
-        ("ArrowUp" | "ArrowDown", true, false) if input => Some(Op::Octave(key == "ArrowUp")),
-        ("ArrowUp" | "ArrowDown", false, true) => Some(Op::Quality(key == "ArrowUp")),
-        ("j" | "J", false, false) if input => Some(Op::Respell),
-        // Duration: 1 a 64th … 5 a quarter … 7 a whole; `.` dotted.
-        (_, false, false) if input && letter.is_some_and(|c| ('1'..='7').contains(&c)) => {
-            Value::from_key(letter.and_then(|c| c.to_digit(10)).map_or(0, |d| d as u8)).map(Op::Duration)
-        }
-        (_, true, true) if input && letter.is_some_and(|c| ('1'..='4').contains(&c)) => letter.and_then(|c| c.to_digit(10)).map(|d| Op::Voice(d as u8 - 1)),
-        (_, false, true) if input && letter.is_some_and(|c| ('1'..='9').contains(&c)) => letter.and_then(|c| c.to_digit(10)).map(|d| Op::Interval(d as i8)),
-        ("3", true, false) if input => Some(Op::Triplet),
-        (".", false, false) if input => Some(Op::Dot),
-        ("w" | "W", false, false) if input => Some(if held.shift { Op::Longer } else { Op::Double }),
-        ("q" | "Q", false, false) if input => Some(if held.shift { Op::Shorter } else { Op::Halve }),
-        // Accidentals for the next note, a rest, a tie.
-        ("-", false, false) if input => Some(Op::Accidental(-1)),
-        ("+", false, false) if input => Some(Op::Accidental(1)),
-        ("=", false, false) if input => Some(Op::Accidental(0)),
-        ("0", false, false) if input => Some(Op::Rest),
-        ("t" | "T", false, false) if input => Some(Op::Tie),
-        ("Delete" | "Backspace", false, false) if input => Some(Op::Delete),
-        // A–G a note (or chord symbol root); Shift+A–G added to the chord.
-        (_, false, false) if input && letter.is_some_and(|c| ('a'..='g').contains(&c.to_ascii_lowercase())) => {
-            let c = letter.map_or('C', |c| c.to_ascii_uppercase());
-            Some(if held.shift { Op::AddToChord(c) } else { Op::Letter(c) })
-        }
+    // A character's Shift is in it (`N`, `+`); a named key's is held.
+    let shift = held.shift && letter.is_none();
+    if letter.is_some() {
+        return character(letter?, held.ctrl, held.alt);
+    }
+    let way = |forward: bool| if forward { 1 } else { -1 };
+    let forward = key == "ArrowRight";
+    let up = key == "ArrowUp";
+    match (key, held.ctrl, held.alt, shift) {
+        ("Escape", false, false, false) => Some(A::LeaveChartInput),
+        ("ArrowRight" | "ArrowLeft", false, false, true) => Some(A::ExtendChartSelection { by: way(forward) }),
+        ("ArrowRight" | "ArrowLeft", false, false, false) => Some(A::StepChart { by: way(forward) }),
+        ("ArrowRight" | "ArrowLeft", true, false, false) => Some(A::StepChartBar { by: way(forward) }),
+        ("Home", true, false, false) => Some(A::ChartToFirst),
+        ("End", true, false, false) => Some(A::ChartToLast),
+        ("ArrowUp" | "ArrowDown", false, false, false) => Some(A::StepPitch { up }),
+        ("ArrowUp" | "ArrowDown", true, false, false) => Some(A::StepOctave { up }),
+        ("ArrowUp" | "ArrowDown", false, true, false) => Some(A::StepQuality { up }),
+        ("Delete" | "Backspace", true, false, false) => Some(A::ChartRemoveBar),
+        ("Delete" | "Backspace", false, false, false) => Some(A::ChartDelete),
+        ("Insert", false, false, false) => Some(A::InsertBar),
+        ("Enter", false, false, false) => Some(A::RenameSection),
         _ => None,
+    }
+}
+
+/// The action a character typed with Ctrl and Alt held or not runs.
+fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
+    let digit = c.to_digit(10).map(|d| d as u8);
+    let note = ('a'..='g').contains(&c.to_ascii_lowercase()).then(|| c.to_ascii_uppercase());
+    match (c, ctrl, alt) {
+        ('n', false, false) => Some(A::NoteInputByName),
+        ('N', false, false) => Some(A::NoteInputByDuration),
+        ('t', true, false) => Some(A::NoteInputViaSyntax),
+        ('j' | 'J', false, false) => Some(A::RespellNote),
+        ('y' | 'Y', false, false) => Some(A::SwitchNoteTarget),
+        ('3', true, false) => Some(A::ToggleTriplet),
+        ('1'..='4', true, true) => digit.map(|voice| A::SetVoice { voice }),
+        ('1'..='9', false, true) => digit.map(|d| A::AddInterval { interval: d as i8 }),
+        ('1'..='7', false, false) => digit.map(|digit| A::ChartDigit { digit }),
+        ('0', false, false) => Some(A::EnterRest),
+        ('.', false, false) => Some(A::ToggleDot),
+        ('w', false, false) => Some(A::DoubleDuration),
+        ('W', false, false) => Some(A::LengthenNote),
+        ('q', false, false) => Some(A::HalveDuration),
+        ('Q', false, false) => Some(A::ShortenNote),
+        ('-', false, false) => Some(A::SetAccidental { by: -1 }),
+        ('+', false, false) => Some(A::SetAccidental { by: 1 }),
+        ('=', false, false) => Some(A::SetAccidental { by: 0 }),
+        ('t' | 'T', false, false) => Some(A::ToggleTie),
+        ('k', true, false) => Some(A::TypeChord),
+        ('k' | 'K', false, false) => Some(A::TypeKeyChange),
+        ('l', true, false) => Some(A::TypeWords),
+        ('\'', false, false) => Some(A::TogglePush),
+        (_, false, false) => note.map(|letter| if c.is_uppercase() { A::AddToChord { letter } } else { A::ChartLetter { letter } }),
+        _ => None,
+    }
+}
+
+/// Whether a key with `held` is the field's while something is typed (a
+/// chord, a key, words, a name, Keyflow syntax): any key without Ctrl, Alt
+/// or ⌘ (a character, Space, Tab, Backspace, Enter, Escape; an arrow does
+/// nothing there). A key with them goes to the keymap (Ctrl+T out of the
+/// syntax mode).
+#[must_use]
+pub fn is_typing(held: Held) -> bool {
+    !held.ctrl && !held.alt
+}
+
+/// What `action` is in the note input modes, in `mode`; None when it isn't
+/// theirs there (Normal mode's own: the selection's). Into and out of the
+/// modes, and a chord's quality, are in any mode.
+#[must_use]
+pub fn op_for(action: A, mode: Mode) -> Option<Op> {
+    let toggled = |into: Mode| Op::Mode(if mode == into { Mode::Normal } else { into });
+    let input = mode.is_input();
+    match action {
+        A::NoteInputByName => Some(toggled(Mode::NoteName)),
+        A::NoteInputByDuration => Some(toggled(Mode::Duration)),
+        A::NoteInputViaSyntax => Some(toggled(Mode::Syntax)),
+        A::StepQuality { up } => Some(Op::Quality(up)),
+        _ if !input => None,
+        A::LeaveChartInput => Some(Op::Escape),
+        A::StepChart { by } | A::ExtendChartSelection { by } => Some(if by >= 0 { Op::Next } else { Op::Prev }),
+        A::StepChartBar { by } => Some(if by >= 0 { Op::NextBar } else { Op::PrevBar }),
+        A::ChartToFirst => Some(Op::First),
+        A::ChartToLast => Some(Op::Last),
+        A::StepPitch { up } => Some(Op::Semitone(up)),
+        A::StepOctave { up } => Some(Op::Octave(up)),
+        A::RespellNote => Some(Op::Respell),
+        A::ChartDigit { digit } => Value::from_key(digit).map(Op::Duration),
+        A::SetVoice { voice } => (1..=4).contains(&voice).then(|| Op::Voice(voice - 1)),
+        A::AddInterval { interval } => Some(Op::Interval(interval)),
+        A::ToggleTriplet => Some(Op::Triplet),
+        A::ToggleDot => Some(Op::Dot),
+        A::DoubleDuration => Some(Op::Double),
+        A::HalveDuration => Some(Op::Halve),
+        A::LengthenNote => Some(Op::Longer),
+        A::ShortenNote => Some(Op::Shorter),
+        A::SetAccidental { by } => Some(Op::Accidental(by.clamp(-1, 1))),
+        A::EnterRest => Some(Op::Rest),
+        A::ToggleTie => Some(Op::Tie),
+        A::ChartDelete => Some(Op::Delete),
+        A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),
+        A::AddToChord { letter } => Some(Op::AddToChord(letter.to_ascii_uppercase())),
+        // Normal mode's, whatever the mode: the selection's.
+        A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TogglePush | A::InsertBar | A::RenameSection => None,
     }
 }
 
@@ -75,44 +150,61 @@ mod tests {
     const CTRL: Held = Held { shift: false, ctrl: true, alt: false };
     const ALT: Held = Held { shift: false, ctrl: false, alt: true };
 
+    /// What `key` does in `mode`, as the view's keys and the op together.
+    fn op(key: &str, held: Held, mode: Mode) -> Option<Op> {
+        op_for(action_for(key, held)?, mode)
+    }
+
     #[test]
     fn n_shift_n_and_ctrl_t_go_into_each_mode_and_out() {
-        assert_eq!(op_for("n", NONE, Mode::Normal), Some(Op::Mode(Mode::NoteName)));
-        assert_eq!(op_for("n", NONE, Mode::NoteName), Some(Op::Mode(Mode::Normal)));
-        assert_eq!(op_for("N", SHIFT, Mode::Normal), Some(Op::Mode(Mode::Duration)));
-        assert_eq!(op_for("t", CTRL, Mode::Normal), Some(Op::Mode(Mode::Syntax)));
-        assert_eq!(op_for("Escape", NONE, Mode::NoteName), Some(Op::Escape));
-        assert_eq!(op_for("Escape", NONE, Mode::Normal), None, "Normal's Escape is the selection's");
+        assert_eq!(op("n", NONE, Mode::Normal), Some(Op::Mode(Mode::NoteName)));
+        assert_eq!(op("n", NONE, Mode::NoteName), Some(Op::Mode(Mode::Normal)));
+        assert_eq!(op("N", SHIFT, Mode::Normal), Some(Op::Mode(Mode::Duration)));
+        assert_eq!(op("t", CTRL, Mode::Normal), Some(Op::Mode(Mode::Syntax)));
+        assert_eq!(op("Escape", NONE, Mode::NoteName), Some(Op::Escape));
+        assert_eq!(op("Escape", NONE, Mode::Normal), None, "Normal's Escape is the selection's");
     }
 
     #[test]
     fn in_note_input_letters_are_notes_and_digits_durations() {
-        assert_eq!(op_for("c", NONE, Mode::NoteName), Some(Op::Letter('C')));
-        assert_eq!(op_for("E", SHIFT, Mode::NoteName), Some(Op::AddToChord('E')));
-        assert_eq!(op_for("5", NONE, Mode::NoteName), Some(Op::Duration(Value::Quarter)));
-        assert_eq!(op_for("7", NONE, Mode::Duration), Some(Op::Duration(Value::Whole)));
-        assert_eq!(op_for(".", NONE, Mode::NoteName), Some(Op::Dot));
-        assert_eq!(op_for("0", NONE, Mode::NoteName), Some(Op::Rest));
-        assert_eq!(op_for("t", NONE, Mode::NoteName), Some(Op::Tie));
-        assert_eq!(op_for("-", NONE, Mode::NoteName), Some(Op::Accidental(-1)));
-        assert_eq!(op_for("3", CTRL, Mode::NoteName), Some(Op::Triplet));
-        assert_eq!(op_for("2", Held { shift: false, ctrl: true, alt: true }, Mode::NoteName), Some(Op::Voice(1)));
-        assert_eq!(op_for("3", ALT, Mode::NoteName), Some(Op::Interval(3)));
+        assert_eq!(op("c", NONE, Mode::NoteName), Some(Op::Letter('C')));
+        assert_eq!(op("E", SHIFT, Mode::NoteName), Some(Op::AddToChord('E')));
+        assert_eq!(op("5", NONE, Mode::NoteName), Some(Op::Duration(Value::Quarter)));
+        assert_eq!(op("7", NONE, Mode::Duration), Some(Op::Duration(Value::Whole)));
+        assert_eq!(op(".", NONE, Mode::NoteName), Some(Op::Dot));
+        assert_eq!(op("0", NONE, Mode::NoteName), Some(Op::Rest));
+        assert_eq!(op("t", NONE, Mode::NoteName), Some(Op::Tie));
+        assert_eq!(op("-", NONE, Mode::NoteName), Some(Op::Accidental(-1)));
+        assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Triplet));
+        assert_eq!(op("2", Held { shift: false, ctrl: true, alt: true }, Mode::NoteName), Some(Op::Voice(1)));
+        assert_eq!(op("3", ALT, Mode::NoteName), Some(Op::Interval(3)));
     }
 
     #[test]
     fn arrows_move_and_pitch_in_note_input() {
-        assert_eq!(op_for("ArrowRight", NONE, Mode::NoteName), Some(Op::Next));
-        assert_eq!(op_for("ArrowLeft", CTRL, Mode::NoteName), Some(Op::PrevBar));
-        assert_eq!(op_for("ArrowUp", NONE, Mode::NoteName), Some(Op::Semitone(true)));
-        assert_eq!(op_for("ArrowDown", CTRL, Mode::NoteName), Some(Op::Octave(false)));
-        assert_eq!(op_for("ArrowUp", ALT, Mode::Normal), Some(Op::Quality(true)), "a chord's quality, in any mode");
+        assert_eq!(op("ArrowRight", NONE, Mode::NoteName), Some(Op::Next));
+        assert_eq!(op("ArrowLeft", CTRL, Mode::NoteName), Some(Op::PrevBar));
+        assert_eq!(op("ArrowUp", NONE, Mode::NoteName), Some(Op::Semitone(true)));
+        assert_eq!(op("ArrowDown", CTRL, Mode::NoteName), Some(Op::Octave(false)));
+        assert_eq!(op("ArrowUp", ALT, Mode::Normal), Some(Op::Quality(true)), "a chord's quality, in any mode");
+        assert_eq!(op("ArrowRight", SHIFT, Mode::NoteName), Some(Op::Next), "Shift doesn't extend in note input");
     }
 
     #[test]
     fn in_normal_mode_letters_and_arrows_are_not_note_input() {
         for key in ["c", "5", "ArrowRight", "Delete", "0", "."] {
-            assert_eq!(op_for(key, NONE, Mode::Normal), None, "{key}");
+            assert_eq!(op(key, NONE, Mode::Normal), None, "{key}");
         }
+    }
+
+    #[test]
+    fn every_key_of_the_chart_names_an_action_and_typing_is_the_fields() {
+        assert_eq!(action_for("k", CTRL), Some(A::TypeChord));
+        assert_eq!(action_for("Insert", NONE), Some(A::InsertBar));
+        assert_eq!(action_for("Delete", CTRL), Some(A::ChartRemoveBar));
+        assert_eq!(action_for("x", NONE), None, "not the chart's: the window's");
+        assert!(is_typing(NONE) && is_typing(SHIFT));
+        assert!(!is_typing(CTRL), "Ctrl+T leaves the syntax mode: the keymap's");
+        assert!(!is_typing(ALT));
     }
 }

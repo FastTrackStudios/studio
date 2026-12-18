@@ -1,0 +1,121 @@
+//! What a key asks of the chart shown: its view's actions, by name, so a
+//! key bound in the keymap's `chart` context, `session do chart_view.…`
+//! and MCP all do the same thing.
+//!
+//! Each is relative to what the chart shows, as MuseScore's keys are: in
+//! a note input mode an arrow moves the input's cursor, in Normal mode the
+//! selection; a letter is a note in note input, and starts a chord symbol
+//! on a selected beat in Normal mode. What one changes is the chart view's
+//! own state (the selection, the input mode, what's being typed), and the
+//! edit it makes, if any, is a [`crate::ChartAction`]. Text typed into a
+//! chord, a key, words or Keyflow syntax isn't here: a field's typing
+//! stays the field's.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A chart view's action, as JSON `{"action": "step_chart", "by": 1}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ChartViewAction {
+    /// Note input by note name (N; MuseScore's): a duration, then a
+    /// letter. Again, back to Normal mode.
+    NoteInputByName,
+    /// Note input by duration (Shift+N): the pitch, then the duration.
+    NoteInputByDuration,
+    /// Keyflow's syntax typed at the cursor (Ctrl+T).
+    NoteInputViaSyntax,
+    /// Out of note input; in Normal mode, nothing selected (Escape).
+    LeaveChartInput,
+    /// The input's cursor `by` notes on (back below zero); in Normal mode
+    /// the selection by beat, bar or section (→, ←).
+    StepChart {
+        by: i32,
+    },
+    /// By bar (Ctrl+→, Ctrl+←).
+    StepChartBar {
+        by: i32,
+    },
+    /// The selection reaching `by` bars further (Shift+→, Shift+←); in
+    /// note input, as [`ChartViewAction::StepChart`].
+    ExtendChartSelection {
+        by: i32,
+    },
+    /// The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End).
+    ChartToFirst,
+    ChartToLast,
+    /// The note a semitone up or down (↑, ↓).
+    StepPitch {
+        up: bool,
+    },
+    /// The note an octave up or down (Ctrl+↑, Ctrl+↓).
+    StepOctave {
+        up: bool,
+    },
+    /// The chord's quality stepped (Alt+↑, Alt+↓), in any mode.
+    StepQuality {
+        up: bool,
+    },
+    /// The note spelled the other way (J: C♯ for D♭).
+    RespellNote,
+    /// A digit (1 to 7): in note input the duration (1 a 64th, 5 a
+    /// quarter, 7 a whole); on a beat in Normal mode a chord by degree.
+    ChartDigit {
+        digit: u8,
+    },
+    /// Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4).
+    SetVoice {
+        voice: u8,
+    },
+    /// A note `interval` above the last added to its chord (Alt+1 to 9).
+    AddInterval {
+        interval: i8,
+    },
+    /// Triplets on or off (Ctrl+3).
+    ToggleTriplet,
+    /// The duration dotted (.).
+    ToggleDot,
+    /// The note twice as long, or half (W, Q).
+    DoubleDuration,
+    HalveDuration,
+    /// The note a dot longer or shorter (Shift+W, Shift+Q).
+    LengthenNote,
+    ShortenNote,
+    /// The next note flat (-1), sharp (1) or natural (0) (-, +, =).
+    SetAccidental {
+        by: i8,
+    },
+    /// A rest (0).
+    EnterRest,
+    /// The note tied to the next (T).
+    ToggleTie,
+    /// In note input the note before the cursor out; in Normal mode a rest
+    /// on the beat, or the bar out (Delete).
+    ChartDelete,
+    /// The selected bar out (Ctrl+Delete; MuseScore's "remove selected measures").
+    ChartRemoveBar,
+    /// A note `letter` (A to G) in note input; on a beat in Normal mode, a
+    /// chord symbol begun with it.
+    ChartLetter {
+        letter: char,
+    },
+    /// A note `letter` added to the chord (Shift+A to G); on a beat in
+    /// Normal mode, a chord symbol begun with it.
+    AddToChord {
+        letter: char,
+    },
+    /// Note input onto notes instead of chord symbols, or back (Y).
+    SwitchNoteTarget,
+    /// A chord symbol typed on the selected beat (Ctrl+K).
+    TypeChord,
+    /// A key change typed from the selected bar (K).
+    TypeKeyChange,
+    /// Words typed for the selected bar (Ctrl+L).
+    TypeWords,
+    /// The chord on the selected beat pushed an eighth early, or back (').
+    TogglePush,
+    /// A bar added after the selected one (Insert).
+    InsertBar,
+    /// The selected section's name typed (Enter).
+    RenameSection,
+}
