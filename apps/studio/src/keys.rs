@@ -187,6 +187,7 @@ mod tests {
             assert_eq!(run(&format!("<{held}-S-,>")), Command::OpenAudioSettings.call());
             assert_eq!(run(&format!("<{held}-n>")), Command::NewProject.call());
             assert_eq!(run(&format!("<{held}-o>")), Command::OpenProject.call());
+            assert_eq!(run(&format!("<{held}-s>")), action_call::Call::new("project_file.save_session"));
             assert_eq!(run(&format!("<{held}-S-l>")), Command::ToggleLightsManual.call());
             for slot in 1..=9u8 {
                 assert_eq!(run(&format!("<{held}-{slot}>")), Command::RecallScreenset { slot }.call());

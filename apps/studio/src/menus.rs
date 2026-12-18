@@ -28,6 +28,8 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                 vec![
                     action("command.new_project", "New Session…"),
                     action("command.open_project", "Open Session…"),
+                    MenuItem::Separator,
+                    action("project_file.save_session", "Save"),
                 ],
             ),
             Menu::new(
@@ -264,7 +266,7 @@ mod tests {
     fn new_and_open_are_in_file_and_every_pick_is_an_action() {
         let bar = bar(&crate::keys::bindings(None, None));
         let file = bar.menus.iter().find(|menu| menu.title == "File").expect("a File menu");
-        assert_eq!(file.ids(), ["command.new_project", "command.open_project"]);
+        assert_eq!(file.ids(), ["command.new_project", "command.open_project", "project_file.save_session"]);
         for menu in &bar.menus {
             for id in menu.ids() {
                 assert!(actions::is_action(id), "{id} is an action in the catalog");
@@ -288,6 +290,7 @@ mod tests {
         assert_eq!(shortcut("command.open_settings"), Some(Some("CmdOrCtrl+Comma".into())));
         assert_eq!(shortcut("command.open_audio_settings"), Some(Some("CmdOrCtrl+Shift+Comma".into())));
         assert_eq!(shortcut("command.new_project"), Some(Some("CmdOrCtrl+N".into())));
+        assert_eq!(shortcut("project_file.save_session"), Some(Some("CmdOrCtrl+S".into())));
         assert_eq!(shortcut("command.toggle_mixer"), Some(None), "x alone: no menu shortcut");
     }
 }

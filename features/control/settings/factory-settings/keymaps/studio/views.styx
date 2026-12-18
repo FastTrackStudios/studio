@@ -24,6 +24,8 @@ bindings (
     {keys "?", action "command.toggle_action_list", desc "The Action List: every action, its keys, the mouse map"}
     {keys "<D-n>", action "command.new_project", desc "New project"}
     {keys "<D-o>", action "command.open_project", desc "Open a project"}
+    {keys "<D-s>", action "project_file.save_session", desc "Save the session"}
+    {keys "<C-s>", action "project_file.save_session", desc "Save the session"}
     {keys "<C-o>", action "command.open_project", desc "Open a project"}
     {keys "<C-n>", action "command.new_project", desc "New project"}
     {keys "<D-S-l>", action "command.toggle_lights_manual", desc "Lights to manual, or back in sync (Ignition)"}

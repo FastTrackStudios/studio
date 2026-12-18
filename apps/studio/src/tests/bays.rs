@@ -93,3 +93,19 @@ fn the_action_list_lists_what_a_person_binds_and_keeps_the_rest_for_scripts() {
     let listed = crate::action_list::catalog().into_iter().filter(|entry| entry.bindable).count();
     assert!(listed > 100 && listed < actions::CATALOG.len() / 2, "{listed} of {}", actions::CATALOG.len());
 }
+
+/// Save from the window (its key, the File menu) is the engine's to do:
+/// the window's own copy doesn't save, so it hands it on, as a request
+/// from outside goes. Here the engine has no session open to save, and
+/// says so in its own words, not the window's "not served".
+#[test]
+fn save_from_the_window_is_done_by_the_engine() {
+    let mut room = Room::new(engine(), 0);
+    let studio = room.join(1, "Someone");
+    room.pump();
+    let mut window = Window::open_on(studio, Some(room.hub.clone()), "Session");
+    window.does(|screen| screen.run_named("project_file.save_session"));
+    window.settle();
+    let said = window.does(|screen| screen.refused.peek().clone()).unwrap_or_default();
+    assert!(!said.contains("not served"), "reached the engine: {said}");
+}
