@@ -8,6 +8,7 @@ use crate::marks::{TextMarkGroup, TickMarkGroup};
 use crate::param::ParamHandle;
 use crate::theme::*;
 use dioxus::prelude::*;
+use plugin_input::controls::Control;
 
 const DEFAULT_WIDTH: f64 = 24.0;
 const DEFAULT_HEIGHT: f64 = 120.0;
@@ -68,7 +69,7 @@ pub fn VSlider(
                         let handle = handle.clone();
                         move |evt: MouseEvent| {
                             if disabled { return; }
-                            if gesture::press_vertical(&evt, &mut drag, &handle, sensitivity)
+                            if gesture::press_vertical(&evt, &mut drag, &handle, Control::Slider, sensitivity)
                                 == Press::Menu
                             {
                                 readout_open.set(true);
@@ -77,11 +78,11 @@ pub fn VSlider(
                     },
                     ondoubleclick: {
                         let handle = handle.clone();
-                        move |_| if !disabled { gesture::double_click(&mut drag, &handle) }
+                        move |evt: MouseEvent| if !disabled { gesture::double_click(&evt, &mut drag, &handle, Control::Slider) }
                     },
                     onwheel: {
                         let handle = handle.clone();
-                        move |evt: WheelEvent| if !disabled { gesture::wheel(&evt, &handle) }
+                        move |evt: WheelEvent| if !disabled { gesture::wheel(&evt, &handle, Control::Slider) }
                     },
                     onkeydown: {
                         let handle = handle.clone();

@@ -436,3 +436,11 @@ fn a_held_binding_reads_and_writes_its_release() {
     let read: Binding = serde_json::from_value(plain).expect("reads");
     assert!(!read.is_held());
 }
+
+#[test]
+fn page_up_and_page_down_are_keys_a_binding_can_name() {
+    let shift = Modifiers { shift: true, ..Modifiers::default() };
+    assert_eq!(Chord::from_key("PageUp", Modifiers::default()), Some(Chord { key: "pageup".into(), modifiers: Modifiers::default() }));
+    assert_eq!(Chord::from_key("PageDown", shift), Some(Chord { key: "pagedown".into(), modifiers: shift }));
+    assert_eq!(Keys::parse("<S-pagedown>"), Some(Keys(vec![Chord { key: "pagedown".into(), modifiers: shift }])));
+}

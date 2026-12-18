@@ -7,6 +7,7 @@
 
 use crate::param::ParamHandle;
 use dioxus::prelude::*;
+use plugin_input::controls::Control;
 
 /// Drag axis. Vertical drag = up increases value (knobs, vertical sliders).
 /// Horizontal drag = right increases value (horizontal sliders).
@@ -41,6 +42,9 @@ pub struct DragState {
     /// until the first move: the press does not know the modifiers, so the
     /// first move adopts them without re-anchoring.
     pub last_mult: f64,
+    /// Which kind of control is dragged: its place in the plug-in's mouse
+    /// map, which says how fine a drag with which keys held is.
+    pub control: Control,
 }
 
 /// Begin a vertical drag (up = increase). Convenience for knobs.
@@ -76,6 +80,7 @@ pub fn begin_drag_axis(
         sensitivity,
         move_count: 0,
         last_mult: 0.0,
+        control: Control::Knob,
     });
 }
 
@@ -105,6 +110,7 @@ pub fn begin_drag_xy(
         sensitivity,
         move_count: 0,
         last_mult: 0.0,
+        control: Control::Pad,
     });
 }
 
@@ -132,7 +138,11 @@ pub fn drag_move(evt: &MouseEvent, drag: &mut Signal<DragState>) {
     // Screen coords: see `gesture::press`. A drag is measured against the
     // desk, not against the window it started in.
     let pos = evt.screen_coordinates();
-    let mult = crate::gesture::fine_multiplier(evt.modifiers());
+    // How fine is the plug-in's mouse map's (`control.knob` with these keys
+    // held); a drag bound to nothing doesn't move.
+    let Some(mult) = crate::gesture::drag_fineness(state.control, evt.modifiers()) else {
+        return;
+    };
 
     // A modifier pressed or released mid-drag changes the ratio from *here*:
     // re-anchor at the current cursor and value so the knob does not jump to

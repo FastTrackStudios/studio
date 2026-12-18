@@ -9,19 +9,28 @@
 //!
 //! | gesture | helper |
 //! |---|---|
-//! | pointer-down on the body | [`press`] — Alt-click resets, right-click reports a menu, else starts the drag |
-//! | double-click on the body | [`double_click`] — reset to default |
-//! | wheel | [`wheel`] — coarse / fine / ultra-fine step, one step for stepped params |
-//! | key on a focused control | [`key`] — arrows, PgUp/PgDn, Home/End, Backspace/Delete, Enter |
+//! | pointer-down on the body | [`press`] — right-click reports a menu, else `click.reset` or `click.grab` (starts the drag) |
+//! | double-click on the body | [`double_click`] — `double_click.reset` |
+//! | wheel | [`wheel`] — `wheel.step` (coarse / fine / ultra-fine), one step for stepped params |
+//! | key on a focused control | [`key`] — the `control` context's actions (`control.step_up`, `control.reset`…) |
 //! | typed text | [`parse_typed`] — `1k`, `A4`, `2x`, `50%`, unit-optional |
 //!
+//! What a gesture with which keys held does is the plug-in's, not the
+//! widget's: its mouse map (places `control.knob`, `control.slider`,
+//! `control.pad`, each with `.click`, `.double_click` and `.wheel`) and its
+//! keymap (the `control` context), from the `plugin_input::SharedInput` its
+//! editor provides, or the factory's where it provides none. Every action
+//! run opens `plugin_input::traced`'s span.
+//!
 //! The live drag itself (capture, modifier ratio, re-anchoring, detent) lives
-//! in [`crate::drag::DragProvider`], which reads [`fine_multiplier`] from here.
+//! in [`crate::drag::DragProvider`], which reads [`drag_fineness`] from here.
 
 use crate::drag::{begin_drag_axis, DragAxis, DragState};
 use crate::param::ParamHandle;
 use dioxus::prelude::*;
 use dioxus_html::input_data::MouseButton;
+use plugin_input::controls::{self, Control, ControlDoes, ControlKey, ControlPlace, Fineness, Trigger};
+use plugin_input::{traced, Held, KeyDown, Named, Offered, PluginInput, SharedInput, Source};
 
 // ── Constants ─────────────────────────────────────────────────────────────
 
@@ -31,12 +40,12 @@ pub const KNOB_SENSITIVITY: f64 = 150.0;
 /// Pixels of drag for a full sweep on a linear slider.
 pub const SLIDER_SENSITIVITY: f64 = 200.0;
 
-/// Fine modifier ratio — Ctrl/Cmd (REAPER, Pro Tools) and Shift (FabFilter,
-/// Logic) both give it.
+/// Fine ratio: what the factory's mouse map gives Ctrl/Cmd (REAPER, Pro
+/// Tools) and Shift (FabFilter, Logic).
 // r[impl fx.control.fine]
-pub const FINE: f64 = 8.0;
+pub const FINE: f64 = controls::FINE;
 /// Ctrl+Shift together.
-pub const ULTRA_FINE: f64 = 32.0;
+pub const ULTRA_FINE: f64 = controls::ULTRA_FINE;
 
 /// Coarse wheel step, normalized (≈2 % of range).
 // r[impl fx.control.wheel]
@@ -48,30 +57,43 @@ pub const PAGE_STEP: f64 = 0.10;
 /// drag (`fx.control.bipolar`).
 pub const DETENT_PX: f64 = 6.0;
 
-// ── Modifiers ─────────────────────────────────────────────────────────────
+// ── The plug-in's maps ────────────────────────────────────────────────────
 
-/// The drag / wheel ratio for a modifier state: 1, [`FINE`] or [`ULTRA_FINE`].
-// r[impl fx.control.fine]
-pub fn fine_multiplier(mods: Modifiers) -> f64 {
-    let ctrl = mods.ctrl() || mods.meta();
-    let shift = mods.shift();
-    if ctrl && shift {
-        ULTRA_FINE
-    } else if ctrl || shift {
-        FINE
-    } else {
-        1.0
+/// The keys held, as the plug-in's maps hold them (Cmd is Ctrl).
+fn held(mods: Modifiers) -> Held {
+    Held { ctrl: mods.ctrl() || mods.meta(), shift: mods.shift(), alt: mods.alt() }
+}
+
+/// The plug-in's bindings, where its editor provides them.
+fn shared() -> Option<SharedInput> {
+    try_consume_context::<SharedInput>()
+}
+
+/// The plug-in's name for its spans (`plugin` where the editor provides no
+/// bindings).
+fn plugin() -> String {
+    shared().map_or_else(|| "plugin".to_owned(), |input| input.read().plugin().to_owned())
+}
+
+/// What a gesture on `control` with `mods` held does, by the plug-in's
+/// mouse map (`control.knob`, `control.slider.wheel`…), or the factory's
+/// where the editor provides none.
+#[must_use]
+pub fn does(control: Control, trigger: Trigger, mods: Modifiers) -> Option<ControlDoes> {
+    let place = ControlPlace::new(control, trigger);
+    match shared() {
+        Some(input) => input.read().controls().does(place, held(mods)),
+        None => controls::factory_does(place, held(mods)),
     }
 }
 
-/// Whether the modifier state asks for a fine gesture at all.
-pub fn is_fine(mods: Modifiers) -> bool {
-    fine_multiplier(mods) > 1.0
-}
-
-/// Normalized step for a wheel notch / arrow key under these modifiers.
-pub fn wheel_step(mods: Modifiers) -> f64 {
-    WHEEL_STEP / fine_multiplier(mods)
+/// How many times finer than plain a drag on `control` with `mods` moves:
+/// its `drag.*` behaviour's ([`FINE`], [`ULTRA_FINE`] by the factory's),
+/// none when that drag is bound to nothing.
+// r[impl fx.control.fine]
+#[must_use]
+pub fn drag_fineness(control: Control, mods: Modifiers) -> Option<f64> {
+    does(control, Trigger::Drag, mods).map(ControlDoes::fineness)
 }
 
 // ── Pointer-down ──────────────────────────────────────────────────────────
@@ -81,20 +103,21 @@ pub fn wheel_step(mods: Modifiers) -> f64 {
 pub enum Press {
     /// A drag was started on the handle.
     Drag,
-    /// Alt-click: the parameter was reset to its default.
+    /// `click.reset` (Alt-click by the factory's): reset to its default.
     Reset,
     /// Secondary button: the widget should show its context menu (or, if it
     /// has no readout, open text entry). Nothing was changed.
     Menu,
-    /// The control is disabled / inert: nothing happened.
+    /// The control is disabled / inert, or the press is bound to nothing.
     Ignored,
 }
 
 /// Handle a pointer-down on a control body.
 ///
-/// Alt-click resets (`fx.control.reset`), right-click is reported as
-/// [`Press::Menu`] and never starts a drag (`fx.control.context-menu`),
-/// anything else begins a drag on `handle` along `axis` with the given
+/// Right-click is reported as [`Press::Menu`] and never starts a drag
+/// (`fx.control.context-menu`); otherwise the plug-in's mouse map says
+/// (`control.<kind>.click`): `click.reset` resets (`fx.control.reset`),
+/// `click.grab` begins a drag on `handle` along `axis` with the given
 /// sensitivity (`fx.control.capture`).
 // r[impl fx.control.reset]
 // r[impl fx.control.context-menu]
@@ -103,6 +126,7 @@ pub fn press(
     evt: &MouseEvent,
     drag: &mut Signal<DragState>,
     handle: &ParamHandle,
+    control: Control,
     axis: DragAxis,
     sensitivity: f64,
 ) -> Press {
@@ -110,21 +134,37 @@ pub fn press(
         evt.prevent_default();
         return Press::Menu;
     }
-    if evt.modifiers().alt() {
-        evt.prevent_default();
-        handle.reset_to_default();
-        return Press::Reset;
+    match does(control, Trigger::Click, evt.modifiers()) {
+        Some(ControlDoes::ClickReset) => {
+            evt.prevent_default();
+            traced(&plugin(), "control.reset", Source::Mouse, || handle.reset_to_default());
+            Press::Reset
+        }
+        Some(ControlDoes::Grab) => {
+            // Screen coordinates, not client. Two reasons, and the second is
+            // the one that bites: client coords are relative to the viewport,
+            // so a host that clamps an out-of-window pointer back inside it —
+            // which `nice-plug-dioxus` must, or Blitz's hit test drops the
+            // event entirely — freezes the delta at the edge. The knob stops
+            // the moment your hand reaches the top of the plugin window, which
+            // is well before it reaches the top of the parameter. Screen
+            // coords carry the true position.
+            let p = evt.screen_coordinates();
+            begin_drag_axis(drag, handle.clone(), axis, p.x, p.y, sensitivity);
+            drag.write().control = control;
+            Press::Drag
+        }
+        Some(
+            ControlDoes::Adjust
+            | ControlDoes::AdjustFine
+            | ControlDoes::AdjustFinest
+            | ControlDoes::DoubleClickReset
+            | ControlDoes::Step
+            | ControlDoes::StepFine
+            | ControlDoes::StepFinest,
+        )
+        | None => Press::Ignored,
     }
-    // Screen coordinates, not client. Two reasons, and the second is the one
-    // that bites: client coords are relative to the viewport, so a host that
-    // clamps an out-of-window pointer back inside it — which
-    // `nice-plug-dioxus` must, or Blitz's hit test drops the event entirely —
-    // freezes the delta at the edge. The knob stops the moment your hand
-    // reaches the top of the plugin window, which is well before it reaches
-    // the top of the parameter. Screen coords carry the true position.
-    let p = evt.screen_coordinates();
-    begin_drag_axis(drag, handle.clone(), axis, p.x, p.y, sensitivity);
-    Press::Drag
 }
 
 /// Vertical-axis shorthand for [`press`] (knobs, levers drawn vertically).
@@ -132,37 +172,46 @@ pub fn press_vertical(
     evt: &MouseEvent,
     drag: &mut Signal<DragState>,
     handle: &ParamHandle,
+    control: Control,
     sensitivity: f64,
 ) -> Press {
-    press(evt, drag, handle, DragAxis::Vertical, sensitivity)
+    press(evt, drag, handle, control, DragAxis::Vertical, sensitivity)
 }
 
-/// Double-click on a control body: reset to the parameter's default as one
-/// edit gesture. Any drag the second press started is abandoned first so the
-/// reset is the gesture the host records.
+/// Double-click on a control body: what the plug-in's mouse map says
+/// (`control.<kind>.double_click`; `double_click.reset` by the factory's,
+/// to the parameter's default as one edit gesture). Any drag the second
+/// press started is abandoned first so the reset is the gesture the host
+/// records.
 // r[impl fx.control.reset]
-pub fn double_click(drag: &mut Signal<DragState>, handle: &ParamHandle) {
+pub fn double_click(evt: &MouseEvent, drag: &mut Signal<DragState>, handle: &ParamHandle, control: Control) {
+    if does(control, Trigger::DoubleClick, evt.modifiers()) != Some(ControlDoes::DoubleClickReset) {
+        return;
+    }
     if drag.read().active {
         drag.set(DragState::default());
     }
-    handle.reset_to_default();
+    traced(&plugin(), "control.reset", Source::Mouse, || handle.reset_to_default());
 }
 
 // ── Wheel ─────────────────────────────────────────────────────────────────
 
-/// Wheel over a control: one coarse step per notch (fine / ultra-fine with
-/// the modifiers), exactly one step for a stepped parameter, wheel-up
-/// increases. Each notch is its own edit gesture.
+/// Wheel over a control: one step per notch, as fine as the plug-in's
+/// mouse map says (`control.<kind>.wheel`: coarse, fine, ultra-fine),
+/// exactly one step for a stepped parameter, wheel-up increases. Each
+/// notch is its own edit gesture.
 // r[impl fx.control.wheel]
 // r[impl fx.control.stepped]
-pub fn wheel(evt: &WheelEvent, handle: &ParamHandle) {
+pub fn wheel(evt: &WheelEvent, handle: &ParamHandle, control: Control) {
     evt.prevent_default();
     let dy = evt.delta().strip_units().y;
-    if dy == 0.0 {
+    let Some(step) = does(control, Trigger::Wheel, evt.modifiers()).filter(|_| dy != 0.0) else {
         return;
-    }
+    };
     let direction = if dy < 0.0 { 1.0 } else { -1.0 };
-    nudge(handle, direction, wheel_step(evt.modifiers()) as f32);
+    traced(&plugin(), step.name(), Source::Wheel, || {
+        nudge(handle, direction, (WHEEL_STEP / step.fineness()) as f32);
+    });
 }
 
 /// Move `handle` one notch: a stepped parameter snaps one step, a continuous
@@ -184,53 +233,46 @@ pub enum KeyOutcome {
     Unhandled,
     /// The value was changed (or reset).
     Edited,
-    /// Enter: the widget should open text entry.
+    /// `control.type_value`: the widget should open text entry.
     OpenTextEntry,
 }
 
-/// Keyboard on a focused control: ↑/→ increase, ↓/← decrease (wheel step,
-/// fine with the modifier), Page Up/Down ±10 %, Home/End min/max,
-/// Backspace/Delete reset, Enter opens text entry.
+/// Keyboard on a focused control: the plug-in's keymap in the `control`
+/// context says which action a key runs (`control.step_up`,
+/// `control.page_down`, `control.reset`, `control.type_value`…; by the
+/// factory's ↑/→ increase, ↓/← decrease, fine with Ctrl or Shift, Page
+/// Up/Down ±10 %, Home/End min/max, Backspace/Delete reset, Enter opens
+/// text entry), under its span.
 // r[impl fx.control.keyboard]
 pub fn key(evt: &KeyboardEvent, handle: &ParamHandle) -> KeyOutcome {
+    let input = shared().unwrap_or_else(|| SharedInput::new(PluginInput::factory(Offered::new("plugin"))));
     let mods = evt.modifiers();
-    let step = wheel_step(mods) as f32;
-    let outcome = match evt.key() {
-        Key::Named(NamedKey::ArrowUp) | Key::Named(NamedKey::ArrowRight) => {
-            nudge(handle, 1.0, step);
-            KeyOutcome::Edited
-        }
-        Key::Named(NamedKey::ArrowDown) | Key::Named(NamedKey::ArrowLeft) => {
-            nudge(handle, -1.0, step);
-            KeyOutcome::Edited
-        }
-        Key::Named(NamedKey::PageUp) => {
-            nudge(handle, 1.0, PAGE_STEP as f32);
-            KeyOutcome::Edited
-        }
-        Key::Named(NamedKey::PageDown) => {
-            nudge(handle, -1.0, PAGE_STEP as f32);
-            KeyOutcome::Edited
-        }
-        Key::Named(NamedKey::Home) => {
-            handle.set_as_gesture(0.0);
-            KeyOutcome::Edited
-        }
-        Key::Named(NamedKey::End) => {
-            handle.set_as_gesture(1.0);
-            KeyOutcome::Edited
-        }
-        Key::Named(NamedKey::Backspace) | Key::Named(NamedKey::Delete) => {
-            handle.reset_to_default();
-            KeyOutcome::Edited
-        }
-        Key::Named(NamedKey::Enter) => KeyOutcome::OpenTextEntry,
-        _ => KeyOutcome::Unhandled,
+    let held = key_bindings::Modifiers { ctrl: mods.ctrl(), alt: mods.alt(), shift: mods.shift(), meta: mods.meta() };
+    let KeyDown::Run(call) = input.key_down(&controls::context(), &evt.key().to_string(), held) else {
+        return KeyOutcome::Unhandled;
     };
-    if outcome != KeyOutcome::Unhandled {
-        evt.prevent_default();
+    let Some(asked) = ControlKey::named(&call.name) else {
+        return KeyOutcome::Unhandled;
+    };
+    evt.prevent_default();
+    let plugin = input.read().plugin().to_owned();
+    traced(&plugin, &call.name, Source::Key, || run_key(asked, handle))
+}
+
+/// A focused control's key action, run on `handle`.
+fn run_key(asked: ControlKey, handle: &ParamHandle) -> KeyOutcome {
+    let step = |fineness: Fineness| (WHEEL_STEP / fineness.ratio()) as f32;
+    match asked {
+        ControlKey::StepUp(fineness) => nudge(handle, 1.0, step(fineness)),
+        ControlKey::StepDown(fineness) => nudge(handle, -1.0, step(fineness)),
+        ControlKey::PageUp => nudge(handle, 1.0, PAGE_STEP as f32),
+        ControlKey::PageDown => nudge(handle, -1.0, PAGE_STEP as f32),
+        ControlKey::ToMin => handle.set_as_gesture(0.0),
+        ControlKey::ToMax => handle.set_as_gesture(1.0),
+        ControlKey::Reset => handle.reset_to_default(),
+        ControlKey::TypeValue => return KeyOutcome::OpenTextEntry,
     }
-    outcome
+    KeyOutcome::Edited
 }
 
 // ── Typed values ──────────────────────────────────────────────────────────

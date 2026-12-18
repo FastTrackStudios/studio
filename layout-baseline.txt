@@ -131,7 +131,6 @@
 2	features/ui/kit/fts-audio-ui/src/controls/v_slider.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 2	features/ui/kit/fts-audio-ui/src/controls/xy_pad.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 2	features/ui/kit/fts-audio-ui/src/drag.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
-11	features/ui/kit/fts-audio-ui/src/gesture.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 4	features/ui/kit/fts-audio-ui/src/hardware/knob.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 2	features/ui/kit/fts-audio-ui/src/hardware/lever.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 5	features/ui/kit/signal-widgets/src/kit.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)

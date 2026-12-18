@@ -96,6 +96,8 @@ impl Chord {
             "Home" => Some("home"),
             "End" => Some("end"),
             "Insert" => Some("insert"),
+            "PageUp" => Some("pageup"),
+            "PageDown" => Some("pagedown"),
             _ => None,
         };
         let held = |shift| Modifiers { ctrl, alt, shift, meta };

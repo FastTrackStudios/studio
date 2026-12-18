@@ -9,6 +9,7 @@ use crate::gesture::{self, KNOB_SENSITIVITY};
 use crate::param::ParamHandle;
 use crate::theme::*;
 use dioxus::prelude::*;
+use plugin_input::controls::Control;
 
 const SENSITIVITY: f64 = KNOB_SENSITIVITY;
 const SAMPLES: usize = 32;
@@ -71,16 +72,16 @@ pub fn Ramp(
                 let handle = handle.clone();
                 move |evt: MouseEvent| {
                     if disabled { return; }
-                    let _ = gesture::press_vertical(&evt, &mut drag, &handle, SENSITIVITY);
+                    let _ = gesture::press_vertical(&evt, &mut drag, &handle, Control::Knob, SENSITIVITY);
                 }
             },
             ondoubleclick: {
                 let handle = handle.clone();
-                move |_| if !disabled { gesture::double_click(&mut drag, &handle) }
+                move |evt: MouseEvent| if !disabled { gesture::double_click(&evt, &mut drag, &handle, Control::Knob) }
             },
             onwheel: {
                 let handle = handle.clone();
-                move |evt: WheelEvent| if !disabled { gesture::wheel(&evt, &handle) }
+                move |evt: WheelEvent| if !disabled { gesture::wheel(&evt, &handle, Control::Knob) }
             },
 
             svg {

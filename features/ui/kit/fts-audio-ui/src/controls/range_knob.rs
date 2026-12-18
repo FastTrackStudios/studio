@@ -9,6 +9,7 @@ use crate::gesture::{self, KNOB_SENSITIVITY};
 use crate::param::ParamHandle;
 use crate::theme::*;
 use dioxus::prelude::*;
+use plugin_input::controls::Control;
 use std::f64::consts::PI;
 
 const START_ANGLE: f64 = 135.0;
@@ -82,16 +83,16 @@ pub fn RangeKnob(
                     onmousedown: {
                         let h = min_handle.clone();
                         move |evt: MouseEvent| {
-                            let _ = gesture::press_vertical(&evt, &mut drag, &h, SENSITIVITY);
+                            let _ = gesture::press_vertical(&evt, &mut drag, &h, Control::Knob, SENSITIVITY);
                         }
                     },
                     ondoubleclick: {
                         let h = min_handle.clone();
-                        move |_| gesture::double_click(&mut drag, &h)
+                        move |evt: MouseEvent| gesture::double_click(&evt, &mut drag, &h, Control::Knob)
                     },
                     onwheel: {
                         let h = min_handle.clone();
-                        move |evt: WheelEvent| gesture::wheel(&evt, &h)
+                        move |evt: WheelEvent| gesture::wheel(&evt, &h, Control::Knob)
                     },
                 }
                 div {
@@ -99,16 +100,16 @@ pub fn RangeKnob(
                     onmousedown: {
                         let h = max_handle.clone();
                         move |evt: MouseEvent| {
-                            let _ = gesture::press_vertical(&evt, &mut drag, &h, SENSITIVITY);
+                            let _ = gesture::press_vertical(&evt, &mut drag, &h, Control::Knob, SENSITIVITY);
                         }
                     },
                     ondoubleclick: {
                         let h = max_handle.clone();
-                        move |_| gesture::double_click(&mut drag, &h)
+                        move |evt: MouseEvent| gesture::double_click(&evt, &mut drag, &h, Control::Knob)
                     },
                     onwheel: {
                         let h = max_handle.clone();
-                        move |evt: WheelEvent| gesture::wheel(&evt, &h)
+                        move |evt: WheelEvent| gesture::wheel(&evt, &h, Control::Knob)
                     },
                 }
             }

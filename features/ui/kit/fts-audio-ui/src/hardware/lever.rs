@@ -11,6 +11,7 @@ use dioxus::prelude::*;
 use crate::drag::{DragAxis, DragState};
 use crate::gesture::{self, Press};
 use crate::param::ParamHandle;
+use plugin_input::controls::Control;
 
 /// Half the lever's travel, in degrees either side of vertical.
 pub const LEVER_SWEEP_DEG: f64 = 62.0;
@@ -200,7 +201,7 @@ pub fn LeverSwitch(
                     let handle = handle.clone();
                     move |evt: MouseEvent| {
                         let x = evt.screen_coordinates().x;
-                        match gesture::press(&evt, &mut drag, &handle, DragAxis::Horizontal, DRAG_SENSITIVITY) {
+                        match gesture::press(&evt, &mut drag, &handle, Control::Slider, DragAxis::Horizontal, DRAG_SENSITIVITY) {
                             Press::Drag => press_x.set(Some(x)),
                             // A reset or a menu press is not the start of a
                             // click-to-advance.
@@ -210,9 +211,9 @@ pub fn LeverSwitch(
                 },
                 ondoubleclick: {
                     let handle = handle.clone();
-                    move |_| {
+                    move |evt: MouseEvent| {
                         press_x.set(None);
-                        gesture::double_click(&mut drag, &handle);
+                        gesture::double_click(&evt, &mut drag, &handle, Control::Slider);
                     }
                 },
                 onclick: {

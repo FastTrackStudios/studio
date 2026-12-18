@@ -24,6 +24,10 @@ theme.workspace = true
 bytemuck = { workspace = true, features = ["derive"], optional = true }
 dioxus.workspace = true
 dsp-core.workspace = true
+# What a gesture or a key on a control does: the plug-in's own keymap and
+# mouse map (its `control.*` places and actions), and the keys' type.
+plugin-input.workspace = true
+key-bindings.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
 pollster = { workspace = true, optional = true }

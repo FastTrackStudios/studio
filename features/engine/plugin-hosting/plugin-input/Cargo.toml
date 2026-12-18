@@ -1,0 +1,18 @@
+[package]
+name = "plugin-input"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A plug-in editor's own keymap, mouse map and action list: its named actions, factory bindings and a person's changes, kept per plug-in"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The bindings' types (keys, mouse rows, the changes' actions and rules).
+key-bindings.workspace = true
+action-call.workspace = true
+serde_json.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
