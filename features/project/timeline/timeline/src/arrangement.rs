@@ -77,6 +77,8 @@ impl Arrangement {
                 }
                 next.page.clone_from(page);
             }
+            ArrangementAction::ArmTool { tool } if tool.trim().is_empty() => return Err(ArrangementError::NoTool),
+            ArrangementAction::ArmTool { .. } => {}
         }
         Ok(next)
     }
@@ -95,6 +97,11 @@ pub enum ArrangementAction {
         #[serde(default)]
         page: Option<Page>,
     },
+    /// The arrangement's pointer is tool `tool` (`fts.zoom`, `fts.arrange`,
+    /// a tool of yours, by id) until another is armed: what a held key
+    /// arms (`z`, the zoom tool), and lets go of. The window's tool host
+    /// holds it, not this state.
+    ArmTool { tool: String },
 }
 
 /// Why an arrangement action, a page or a span was refused.
@@ -103,6 +110,8 @@ pub enum ArrangementAction {
 pub enum ArrangementError {
     #[error("a page must hold at least one bar")]
     NoBars,
+    #[error("arm which tool? name it by its id (`fts.zoom`)")]
+    NoTool,
     #[error("there's no bar 0")]
     NoBarZero,
     #[error("{at} isn't a time")]

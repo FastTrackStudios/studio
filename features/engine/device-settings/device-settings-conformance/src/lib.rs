@@ -26,6 +26,7 @@ fn bind(run: &str) -> DeviceAction {
             context: Context::Global,
             run: action_call::Call::new(run),
             description: None,
+            release: None,
         },
     })
 }

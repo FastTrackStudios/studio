@@ -15,6 +15,7 @@ fn bindings() -> KeyBindings {
         context,
         run: Call::new(action),
         description: None,
+        release: None,
     };
     let profile = Profile {
         name: "Mine".into(),

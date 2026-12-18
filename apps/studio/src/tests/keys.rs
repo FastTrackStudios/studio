@@ -383,3 +383,26 @@ fn a_midi_editor_mouse_binding_changed_by_action_is_the_editors_at_once() {
     assert!(listed.iter().any(|row| row.place == "midi.note" && row.does == "midi.copy_note"), "and listed with every surface's");
     assert_eq!(window.does(|screen| screen.values.drag(value_drag::Place::MixerFader, value_drag::Held::NONE)), Some(value_drag::Does::Adjust), "the other surfaces' maps as they were");
 }
+
+/// `z` held in the arrangement is the zoom tool until it's let go (a held
+/// binding, `arrangement.arm_tool`), and still starts the zoom group.
+#[test]
+fn z_held_arms_the_zoom_tool_until_its_let_go_and_starts_the_zoom_group() {
+    let (_room, mut window) = opened();
+    window.settle();
+    let in_arrangement = |window: &mut Window, key: &str| {
+        let chord = crate::keys::chord(key, false, false, false, false).expect("a key");
+        window.does(|screen| {
+            screen.key_in(Context::Main);
+            screen.key(chord, false, false)
+        })
+    };
+    assert_eq!(window.does(|screen| screen.agent_pointer.armed()).as_deref(), Some(timeline_view_model::tools::ARRANGE));
+    assert!(in_arrangement(&mut window, "z"), "the window took it");
+    assert_eq!(window.does(|screen| screen.agent_pointer.armed()).as_deref(), Some(timeline_view_model::tools::ZOOM), "held: the zoom tool");
+    assert!(which_key(&mut window).is_some(), "and the zoom group is open");
+    up(&mut window, "z");
+    assert_eq!(window.does(|screen| screen.agent_pointer.armed()).as_deref(), Some(timeline_view_model::tools::ARRANGE), "let go: the arrangement's own");
+    let refused = window.does(|screen| screen.run_request(timeline::ArrangementAction::ArmTool { tool: "fts.nothing".into() }.into()));
+    assert!(refused.is_err(), "no such tool: {refused:?}");
+}

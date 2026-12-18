@@ -172,6 +172,17 @@ mod tests {
     }
 
     #[test]
+    fn z_held_is_the_zoom_tool_beside_the_zoom_group_it_starts() {
+        let keys = key_bindings::KeyBindings::from_profiles(vec![factory().profile(NAME)], Some(NAME.into()));
+        let z = Keys::parse("z").expect("z").0[0].clone();
+        let held = keys.held(&Context::Main, &z).expect("z is held in the arrangement");
+        assert_eq!(key_profiles::bridge::said(&held.run), "arrangement.arm_tool tool=fts.zoom");
+        assert_eq!(held.release.as_ref().map(key_profiles::bridge::said).as_deref(), Some("arrangement.arm_tool tool=fts.arrange"));
+        assert_eq!(keys.lookup(&Context::Main, &Keys::parse("z").expect("z")), key_bindings::Lookup::Prefix, "still the zoom group's first key");
+        assert!(keys.held(&Context::Midi, &z).is_none(), "not in the MIDI editor");
+    }
+
+    #[test]
     fn a_persons_own_key_wins_over_the_factorys() {
         let theirs = Definitions::of_section(r#"bindings ({keys "b", action "command.toggle_mixer", desc "Mine"})"#).expect("reads");
         let profile = factory().then(theirs).profile(NAME);

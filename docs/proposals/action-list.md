@@ -246,7 +246,13 @@ Each step ships on its own, behind tests, and leaves the app working.
    mixer's wheel is `mixer_view.scroll_mixer` (and `scroll_mixer_to`;
    `mixer::MixerViewAction`, a window's own). Left: `session point`
    reaching the MIDI editor (its target words are the arrangement's), typed
-   values over a control (#904), held keys as momentary bindings.
+   values over a control (#904). Held keys are momentary bindings: a
+   binding with a `release` (`{keys "z", action "arrangement.arm_tool
+   tool=fts.zoom", release "arrangement.arm_tool tool=fts.arrange", context
+   @Main}`) runs its action as its key goes down and its release as it comes
+   up, takes no key from a sequence (`z` held and `z z` side by side), and
+   is one chord; the arrangement no longer reads `z` itself. W for arranging
+   panels was already gone (#1442).
 6. **Custom tools**: compose (level 1), then describe (level 2), then the
    scripted tool (level 3) once the language is chosen.
 

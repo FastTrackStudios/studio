@@ -51,12 +51,27 @@ pub struct Pointed {
 /// What the view answers an input with.
 pub(crate) type Feed = Rc<dyn Fn(PointerInput) -> Result<Pointed, Unplaced>>;
 
+/// What arms one of the view's tools by id (whether it has one), and
+/// says which is armed.
+#[derive(Clone)]
+pub(crate) struct Arm {
+    pub arm: Rc<dyn Fn(&str) -> bool>,
+    pub armed: Rc<dyn Fn() -> Option<String>>,
+}
+
+/// The arrangement drawn: its pointer, and its tools to arm.
+#[derive(Default)]
+struct Served {
+    feed: Option<Feed>,
+    arm: Option<Arm>,
+}
+
 /// A host's hold on the arrangement's pointer ([`ArrangementView`]'s
 /// `pointer`): set each time the view renders, empty before.
 ///
 /// [`ArrangementView`]: crate::ArrangementView
 #[derive(Clone, Default)]
-pub struct AgentPointer(Rc<RefCell<Option<Feed>>>);
+pub struct AgentPointer(Rc<RefCell<Served>>);
 
 impl PartialEq for AgentPointer {
     fn eq(&self, other: &Self) -> bool {
@@ -78,11 +93,32 @@ impl AgentPointer {
     pub fn feed(&self, input: PointerInput) -> Result<Pointed, Unplaced> {
         // Out of the cell first: what the input does may render the view,
         // which sets the cell again.
-        let feed = self.0.borrow().clone().ok_or_else(|| Unplaced("no arrangement is drawn in this window".into()))?;
+        let feed = self.0.borrow().feed.clone().ok_or_else(|| Unplaced("no arrangement is drawn in this window".into()))?;
         feed(input)
     }
 
-    pub(crate) fn serve(&self, feed: Feed) {
-        *self.0.borrow_mut() = Some(feed);
+    /// The arrangement's pointer made tool `tool` (by id, `fts.zoom`):
+    /// `arrangement.arm_tool`, what a held key arms.
+    ///
+    /// # Errors
+    /// When no arrangement has drawn, or it has no such tool.
+    pub fn arm(&self, tool: &str) -> Result<(), String> {
+        let arm = self.0.borrow().arm.clone().ok_or_else(|| "no arrangement is drawn in this window".to_owned())?;
+        if (arm.arm)(tool) {
+            Ok(())
+        } else {
+            Err(format!("the arrangement has no tool {tool}"))
+        }
+    }
+
+    /// The arrangement's armed tool, by id (none: nothing drawn, or none armed).
+    #[must_use]
+    pub fn armed(&self) -> Option<String> {
+        let arm = self.0.borrow().arm.clone()?;
+        (arm.armed)()
+    }
+
+    pub(crate) fn serve(&self, feed: Feed, arm: Arm) {
+        *self.0.borrow_mut() = Served { feed: Some(feed), arm: Some(arm) };
     }
 }

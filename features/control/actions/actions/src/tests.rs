@@ -232,6 +232,7 @@ fn key_bindings_and_surfaces_ask_the_catalog_whether_an_action_exists() {
                     context: Context::Global,
                     run: Call::new(name),
                     description: None,
+                    release: None,
                 },
             },
             &is_action,

@@ -131,6 +131,7 @@ mod tests {
                     context: key_bindings::Context::Global,
                     run: action_call::Call::new(run),
                     description: None,
+                    release: None,
                 },
             })
         };

@@ -11,6 +11,7 @@ fn bindings() -> KeyBindings {
         context: Context::Global,
         run: Call::new(action),
         description: description.map(str::to_owned),
+        release: None,
     };
     let profile = Profile {
         name: "Mine".into(),

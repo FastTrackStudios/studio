@@ -11,7 +11,7 @@ fn keys(notation: &str) -> Keys {
 }
 
 fn binding(notation: &str, run: Call) -> Binding {
-    Binding { keys: keys(notation), context: Context::Global, run, description: None }
+    Binding { keys: keys(notation), context: Context::Global, run, description: None, release: None }
 }
 
 fn catalog() -> Vec<Catalogued> {

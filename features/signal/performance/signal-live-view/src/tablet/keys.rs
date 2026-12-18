@@ -71,7 +71,7 @@ pub fn defaults() -> Profile {
         .iter()
         .flat_map(|(_, name, label, keys)| {
             keys.iter().filter_map(move |k| {
-                Some(Binding { keys: Keys::parse(k)?, context: Context::Custom(CONTEXT.into()), run: Call::new(*name), description: Some((*label).into()) })
+                Some(Binding { keys: Keys::parse(k)?, context: Context::Custom(CONTEXT.into()), run: Call::new(*name), description: Some((*label).into()), release: None })
             })
         })
         .collect();
@@ -157,7 +157,7 @@ mod tests {
         }
         let bindings = bindings(None);
         for b in &all.bindings {
-            assert_eq!(all.conflict(&b.keys, &b.context).map(|c| &c.run), Some(&b.run), "{} held by one command only", b.keys);
+            assert_eq!(all.conflict(&b.keys, &b.context, b.is_held()).map(|c| &c.run), Some(&b.run), "{} held by one command only", b.keys);
         }
         assert_eq!(command(&bindings, press("z", true, false, false, false)), Some(Command::Undo));
     }
@@ -178,7 +178,7 @@ mod tests {
     fn the_players_own_keys_replace_a_commands_defaults() {
         let own = Profile {
             name: "mine".into(),
-            bindings: vec![Binding { keys: Keys::parse("<C-u>").expect("keys"), context: Context::Global, run: Call::new("signal.undo"), description: None }],
+            bindings: vec![Binding { keys: Keys::parse("<C-u>").expect("keys"), context: Context::Global, run: Call::new("signal.undo"), description: None, release: None }],
             labels: Vec::new(),
         };
         let b = bindings(Some(&own));

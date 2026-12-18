@@ -99,6 +99,7 @@ pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -
             run: call_of(&def.action),
             context,
             description: def.desc.clone(),
+            release: def.release.as_deref().map(call_of),
         });
     }
     for (keys, action, label) in flatten(trees) {
@@ -107,6 +108,7 @@ pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -
             context: Context::Global,
             run: call_of(&action),
             description: Some(label),
+            release: None,
         });
     }
     profile
