@@ -179,6 +179,10 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Freshened<W> {
     fn needs_redraw(&self) -> bool {
         self.fresh.0.get() || self.inner.needs_redraw()
     }
+    fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+        // What the widget draws is the inner widget's to say.
+        self.inner.accessible_children()
+    }
     fn composite_texture(&self) -> Option<anyrender::ResourceId> {
         self.inner.composite_texture()
     }
@@ -287,6 +291,10 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
     fn requires_redraw(&self) -> bool {
         self.inner.requires_redraw()
     }
+    fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+        // What the widget draws is the inner widget's to say.
+        self.inner.accessible_children()
+    }
     fn composite_texture(&self) -> Option<anyrender::ResourceId> {
         self.texture.map(|(id, _)| id)
     }
@@ -341,5 +349,29 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
             );
         }
         scene
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Fresh, Freshened, Rasterized};
+    use blitz_dom::{AccessibleChild, Widget};
+
+    struct Note;
+
+    impl Widget for Note {
+        fn accessible_children(&self) -> Vec<AccessibleChild> {
+            vec![AccessibleChild { key: 7, role: "gridcell", label: "C4".into(), ..AccessibleChild::default() }]
+        }
+    }
+
+    /// A wrapper is invisible to an accessibility client: what the widget
+    /// inside draws is what the tree shows.
+    #[test]
+    fn a_wrapped_widget_still_says_what_it_draws() {
+        let rasterized = Rasterized::new(Note).accessible_children();
+        let freshened = Freshened::new(Note, Fresh::default()).accessible_children();
+        assert_eq!(rasterized, Note.accessible_children());
+        assert_eq!(freshened, Note.accessible_children());
     }
 }

@@ -24,6 +24,7 @@
 //! plain function of the two, so it's tested and timed without a window.
 //! [`Canvas`] mounts it in one.
 
+mod accessible;
 pub mod cursor;
 mod fits;
 mod instanced;
@@ -38,6 +39,7 @@ pub mod ruler;
 mod wave;
 mod widget;
 
+pub use self::accessible::accessible;
 pub use self::cursor::{Edits, Play};
 pub use self::fits::Fitters;
 pub use self::instanced::Instanced;

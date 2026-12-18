@@ -1,1 +1,2 @@
+mod accessible;
 mod canvas;

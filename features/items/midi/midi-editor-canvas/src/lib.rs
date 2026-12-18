@@ -150,6 +150,9 @@ impl Sheet {
 }
 
 /// The pages each part is drawn by.
+mod accessible;
+pub use accessible::accessible;
+
 mod page {
     pub const BAR: &str = "editor.bar";
     pub const BUTTON: &str = "editor.button";
@@ -500,6 +503,11 @@ struct Widget {
 }
 
 impl blitz_dom::Widget for Widget {
+    fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+        let sheet = self.sheet.borrow().clone();
+        sheet.zip(self.aim.get()).map_or_else(Vec::new, |(sheet, camera)| accessible::accessible(&sheet, &camera, self.size.get()))
+    }
+
     fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
         let logical = (f64::from(width) / scale, f64::from(height) / scale);
         if self.size.replace(logical) != logical
@@ -631,6 +639,27 @@ mod tests {
         assert!(first.placed < 400, "only what's on screen is placed: {first:?}");
         let scrolled = painter.paint(&sheet, &Camera { left: 960.0 * 4.0, ..camera }, (1280.0, 760.0), 1.0, &mut anyrender::Scene::new());
         assert!(scrolled.recorded <= 6, "a bar along, little is new: {scrolled:?}");
+    }
+
+    /// A client reads each note on screen by its pitch and place, its
+    /// velocity as its value, where it is drawn in the roll, and nothing
+    /// off screen.
+    #[test]
+    fn a_note_is_named_where_it_is_drawn() {
+        let sheet = sheet(40);
+        let camera = Camera { zoom: 80.0, row: 12.0, left: 0.0, top: 84.0 };
+        let shown = accessible(&sheet, &camera, (1280.0, 760.0));
+        assert!(shown.len() < 40, "only what's on screen: {}", shown.len());
+        let first = &shown[0];
+        assert_eq!(first.label, "C4, bar 1 beat 1");
+        assert_eq!(first.value.as_deref(), Some("velocity 102"));
+        assert_eq!(first.selected, Some(false));
+        assert_eq!(first.role, "gridcell");
+        // Tick 0 at the keys' edge; pitch 60 is 23 rows under the top.
+        let y = 28.0 + 24.0 + (84.0 - 60.0 - 1.0) * 12.0;
+        assert_eq!((first.bounds.x, first.bounds.y, first.bounds.width, first.bounds.height), (56.0, y, 40.0, 11.0));
+        assert_eq!(shown[1].label, "C#4, bar 1 beat 2");
+        assert_eq!(shown[5].label, "F4, bar 2 beat 2");
     }
 
     #[test]

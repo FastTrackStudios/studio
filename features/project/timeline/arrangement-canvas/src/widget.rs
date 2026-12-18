@@ -189,6 +189,14 @@ impl blitz_dom::Widget for Widget {
         scene
     }
 
+    fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+        // The lanes say what they draw; the panel's heads are the rows'.
+        if self.layer != Layer::Lanes {
+            return Vec::new();
+        }
+        self.wanted(self.size.get()).map_or_else(Vec::new, |(lanes, camera)| crate::accessible::accessible(&lanes, &camera))
+    }
+
     fn needs_redraw(&self) -> bool {
         // Items still to record exactly, or the view moved since the last
         // frame (a scroll between renders).
