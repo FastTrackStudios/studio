@@ -523,7 +523,7 @@ impl Bench {
             let Some(content) = midi_item::MidiItem::of(item) else { return false };
             let shown = midi_editor_view::model::roll::kept(&self.selected_notes(item.id), &content);
             let view = *self.midi_view.peek();
-            let ed = midi_editor_view::model::gesture::Editing { item: item.id, content: &content, selection: &shown, grid: view.grid, snap: view.snap, ids: 0, index: None };
+            let ed = midi_editor_view::model::gesture::Editing { item: item.id, content: &content, selection: &shown, grid: view.grid, snap: view.snap, ids: 0, index: None, mouse: &midi_editor_view::model::mouse::MidiBindings::default() };
             let done = midi_editor_view::model::gesture::key(&ed, key);
             midi_editor_view::send_done(item.id, &shown, done, |edit| self.run_midi_edit(edit).is_ok());
             return true;

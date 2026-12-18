@@ -1,6 +1,7 @@
               div [data-midi-editor=1] @0,0 1280x779
                 object [data-editor-canvas=] @0,0 1280x779
                 div [data-geometry=midi-editor] @0,0 1280x779
+                  anchor [data-anchor=midi-editor data-anchor-id=midi-editor] @0,0 1280x779
                   anchor [data-anchor=grid data-anchor-id=grid:3840 data-grid=1/1 data-selected=false] @8,4 33x20
                   anchor [data-anchor=grid data-anchor-id=grid:1920 data-grid=1/2 data-selected=false] @45,4 33x20
                   anchor [data-anchor=grid data-anchor-id=grid:960 data-grid=1/4 data-selected=false] @81,4 33x20

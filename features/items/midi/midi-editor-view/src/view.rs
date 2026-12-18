@@ -15,13 +15,14 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 use dioxus::prelude::*;
 use item::{Item, ItemId};
 use midi_editor::{MidiEditorAction, MidiView};
-use midi_item::{MidiItem, MidiItemAction, NoteId};
-use midi_selection::SelectionAction;
+use midi_item::{MidiItem, NoteId};
 use tempo_map::TempoMap;
 
 use crate::model::{
     camera::Camera,
-    gesture::{self, At, Done, Editing, Grab, Mods},
+    gesture::{self, At, Editing, Grab},
+    mouse::MidiMap,
+    pointer::{self, Act, Dragging, Edit},
     grid,
     index::NoteIndex,
     lanes,
@@ -93,44 +94,9 @@ fn far_from(fitted: (f64, f64), now: (f64, f64)) -> bool {
     far(fitted.0, now.0) || far(fitted.1, now.1)
 }
 
-/// What the editor asks for: an edit of the item, a selection, or a
-/// change to what it shows. Each is one named action.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Edit {
-    Item(MidiItemAction),
-    Select(SelectionAction),
-    View(MidiEditorAction),
-}
-
-/// A gesture's or a key's outcome on `item` sent as edits: its action,
-/// then the selection after (when it differs from `shown`) only if the
-/// action was taken, or there was none. What the editor does with a
-/// [`Done`], and what the window does with a key's.
-pub fn send_done(item: ItemId, shown: &BTreeSet<NoteId>, done: Done, mut send: impl FnMut(Edit) -> bool) {
-    let taken = done.action.is_none_or(|action| send(Edit::Item(action)));
-    if let (true, Some(next)) = (taken, done.selection)
-        && *shown != next
-    {
-        send(Edit::Select(gesture::selection_action(item, &next)));
-    }
-}
-
-/// The editor's camera as the view state keeps it, on `item`.
-fn kept_camera(item: ItemId, cam: &Camera) -> midi_editor::Camera {
-    midi_editor::Camera { item, zoom: cam.zoom, row: cam.row, left: cam.left, top: cam.top }
-}
-
-/// Pointer events' modifiers, as the gestures read them.
-fn mods_of(held: Modifiers) -> Mods {
-    Mods { shift: held.shift(), ctrl: held.ctrl() || held.meta(), alt: held.alt() }
-}
-
 /// The camera fitted to an item's notes, and the size it was fitted to:
 /// fitted again for another item or a size far from it.
 type Fitted = (ItemId, Camera, (f64, f64));
-
-/// The gesture under way, its modifiers, and where its part is in the window.
-type Grabbed = (Grab, Mods, (f64, f64));
 
 /// The MIDI editor on `item` (a MIDI item; anything else is said so).
 /// `tempo` is the project's tempo map; `selection` the notes this person
@@ -168,9 +134,19 @@ pub fn MidiEditor(
     // a gallery shot), else a typical one.
     let window: Option<(u32, u32)> = try_use_context();
     let (grid_ticks, snap, lane_choice) = (view.grid, view.snap, view.lane as usize);
-    // The gesture under way, its modifiers, and where its part is in the window.
-    let mut grabbed: Signal<Option<Grabbed>> = use_signal(|| None);
-    let mut dragged: Signal<Option<(At, i32, Mods)>> = use_signal(|| None);
+    // The drag under way, as the tool says letting go now would be.
+    let dragging: Signal<Option<Dragging>> = use_signal(|| None);
+    // The pointer: the editor's tool, run by the tool host, over what it
+    // reads (shared) and the geometry it aims by; and the editor's top left
+    // in the window, as the last event found it (a drag goes anywhere).
+    let mouse_map: MidiMap = try_use_context().unwrap_or_default();
+    let scene = use_hook(|| Rc::new(RefCell::new(pointer::Scene::default())));
+    let host = use_hook(|| {
+        let tool: Box<dyn tool::Tool<Action = Act>> = Box::new(pointer::MidiTool::new(scene.clone()));
+        Rc::new(RefCell::new(tool_host::host::Host::new(vec![tool], pointer::profile())))
+    });
+    let aimed = use_hook(|| Rc::new(RefCell::new(tool::Geometry::default())));
+    let corner = use_hook(|| Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     let refused: Signal<Option<String>> = use_signal(|| None);
     // What the item's fields were read as, kept while they're shared (#899).
     let read_cache = use_hook(|| Rc::new(RefCell::new(None::<Read>)));
@@ -199,15 +175,12 @@ pub fn MidiEditor(
         None => fit(&fitted, item.id, &content, (width, height), (roll_w, roll_h)),
     };
     let chosen = roll::kept(&selection, &content);
-    let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks, snap, ids, index: Some(&read.index) };
+    let mouse_now = mouse_map.0.borrow().1.clone();
+    let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks, snap, ids, index: Some(&read.index), mouse: &mouse_now };
 
     // While a drag moves: what letting go would leave, drawn instead.
-    let grab_now = grabbed();
-    let drag_now = dragged();
-    let previewed = match (&grab_now, &drag_now) {
-        (Some((grab, _, _)), Some((at, value, mods))) => gesture::preview(&ed, grab, *at, *value, *mods),
-        _ => None,
-    };
+    let drag_now = dragging();
+    let previewed = drag_now.as_ref().and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap));
     let drawn: &MidiItem = previewed.as_ref().unwrap_or(&content);
     let drawn_end = if previewed.is_some() { drawn.end() } else { read.end };
     // A drag's preview is a new content: spelt and indexed afresh (a batch
@@ -226,13 +199,13 @@ pub fn MidiEditor(
         let high = (cam.top + rows).clamp(0.0, 127.0) as u8;
         index.within((left, right), (low, high)).0
     };
-    let shown_selection: BTreeSet<NoteId> = match (&grab_now, &drag_now) {
-        (Some((grab, _, _)), Some((at, value, mods))) => gesture::release(&ed, grab, *at, *value, *mods).selection.unwrap_or_else(|| chosen.clone()),
-        _ => chosen.clone(),
+    let shown_selection: BTreeSet<NoteId> = match &drag_now {
+        Some(drag) => gesture::release(&ed, &drag.grab, drag.at, drag.value, drag.snap).selection.unwrap_or_else(|| chosen.clone()),
+        None => chosen.clone(),
     };
     let key = roll::key_at(drawn, cam.ticks_at(0.0).round() as i64);
-    let marquee = match (&grab_now, &drag_now) {
-        (Some((Grab::Marquee { from, .. }, _, _)), Some((at, _, _))) if from != at => Some((*from, *at)),
+    let marquee = match &drag_now {
+        Some(Dragging { grab: Grab::Marquee { from, .. }, at, .. }) if from != at => Some((*from, *at)),
         _ => None,
     };
 
@@ -322,14 +295,38 @@ pub fn MidiEditor(
     };
     shown_sheet.set(sheet);
 
-    // What it draws, published: what a script's words and the tests find
-    // (`headless_window::with_anchors`), the editor's own `data-` names.
-    if let Some(on_geometry) = on_geometry {
+    // What it draws, published: what the tool aims by, and what a
+    // script's words and the tests find (`headless_window::with_anchors`),
+    // the editor's own `data-` names.
+    let drawn_geometry = {
         let shown_notes = roll::shown_among(drawn, &near, &spelt, &cam, (roll_w, roll_h), &shown_selection, |at| measure.bar_at(at as f64).bar);
         let marks_on = measure.marks(cam.ticks_at(0.0), cam.ticks_at(roll_w));
         let at = Placing { cam, roll: (roll_w, roll_h), lane: lane_h, sizes, edges: edges.clone() };
-        on_geometry.call(std::sync::Arc::new(geometry(&at, (&shown_notes, &marks_on, &lane_points), (item.id, key, &lane_label, lane.map(|(_, lane)| lane)), (&bar, grid_ticks, snap), marquee, &others)));
+        std::sync::Arc::new(geometry(&at, (&shown_notes, &marks_on, &lane_points), (item.id, key, &lane_label, lane.map(|(_, lane)| lane)), (&bar, grid_ticks, snap), marquee, &others))
+    };
+    aimed.borrow_mut().clone_from(&drawn_geometry);
+    if let Some(on_geometry) = on_geometry {
+        on_geometry.call(drawn_geometry);
     }
+    // What the tool reads, as drawn now.
+    *scene.borrow_mut() = pointer::Scene {
+        item: item.id,
+        content: read.content.clone(),
+        index: Some(read.index.clone()),
+        selection: chosen.clone(),
+        grid: grid_ticks,
+        snap,
+        ids,
+        mouse: mouse_map.clone(),
+        body,
+        cam,
+        lane,
+        bar: bar.iter().map(|(what, button)| (what.button(), (button.x, button.x + button.width))).collect(),
+        edges: {
+            let edges = edges.clone();
+            Rc::new(move |w, h| edges.at(w, h))
+        },
+    };
 
     // ── what each event does ────────────────────────────────────────────
     // One edit to `execute`; a refusal said on the tool bar.
@@ -348,167 +345,102 @@ pub fn MidiEditor(
             }
         }
     };
-    let shown = chosen.clone();
-    let run = move |done: Done| send_done(item.id, &shown, done, send);
-    // A point in the roll as a tick and a pitch (a pitch past the keyboard
-    // is its end), and as a value in the lane a grab is in.
-    let roll_at = move |(x, y): (f64, f64)| -> At {
-        let pitch = cam.pitch_at(y).unwrap_or(if y < 0.0 { 127 } else { 0 });
-        At { ticks: cam.ticks_at(x).round() as i64, pitch }
-    };
-    let value_in = move |grab: &Grab, y: f64| -> i32 {
-        match grab {
-            Grab::Velocity { .. } => lanes::value_at(None, y, VELOCITY_H),
-            Grab::Point { .. } | Grab::NewPoint { .. } => lanes::value_at(lane.map(|(_, lane)| lane), y, LANE_H),
-            _ => 0,
-        }
-    };
-    // Begin a gesture pressed in a part at `origin` (in the window), the
-    // pointer at `at` (in the part).
-    let begin = move |grab: Option<Grab>, mods: Mods, origin: (f64, f64), at: (f64, f64)| {
-        let (mut grabbed, mut dragged) = (grabbed, dragged);
-        if let Some(grab) = grab {
-            dragged.set(Some((roll_at(at), value_in(&grab, at.1), mods)));
-            grabbed.set(Some((grab, mods, origin)));
-        }
-    };
-    // Where a pointer event is: the editor's surface takes every one (the
-    // canvas under it takes none), so its element coordinates are the
-    // editor's; the part it's in, and where in that part; and that part's
-    // place in the window (the pointer's less its place in the part), so a
-    // drag follows the pointer anywhere.
-    let spot_of = move |evt: &MouseEvent| -> (Option<Spot>, (f64, f64)) {
-        let (on, client) = (evt.element_coordinates(), evt.client_coordinates());
-        let (x, y) = (on.x, on.y - BAR_H);
-        let spot = if on.y < BAR_H { None } else { body.locate(x, y) };
-        let local = match spot {
-            Some(Spot::Roll { x, y } | Spot::Velocity { x, y } | Spot::Lane { x, y }) => (x, y),
-            Some(Spot::Keys { y }) => (0.0, y),
-            Some(Spot::Ruler { x }) => (x, 0.0),
-            Some(Spot::Gutter) | None => (x, y),
-        };
-        (spot, (client.x - local.0, client.y - local.1))
-    };
-
-    let pressed = {
-        let (content, chosen, bar, edges) = (content.clone(), chosen.clone(), bar.clone(), edges.clone());
-        let found = read.index.clone();
-        let run = run.clone();
-        move |evt: MouseEvent| {
-            let mods = mods_of(evt.modifiers());
-            let on = evt.element_coordinates();
-            // The tool bar: its buttons.
-            if on.y < BAR_H {
-                if let Some((what, _)) = bar.iter().find(|(_, button)| (button.x..button.x + button.width).contains(&on.x)) {
-                    match what {
-                        Tool::Grid(ticks) => _ = send(Edit::View(MidiEditorAction::SetMidiGrid { ticks: *ticks })),
-                        Tool::Snap => _ = send(Edit::View(MidiEditorAction::ToggleMidiSnap)),
-                        Tool::Readout(_) => {}
-                    }
+    // What the tool host says, done: a drag drawn as letting go would
+    // leave it; each edit run in order, the first refused stopping the
+    // rest; a camera moved on the canvas at once (its frame doesn't wait
+    // for the render that follows).
+    let apply = {
+        let aim = aim.clone();
+        move |effects: tool_host::host::Effects<Act>| {
+            let mut dragging = dragging;
+            let next = match effects.preview {
+                tool_host::host::Preview::Show { actions, .. } => actions.into_iter().find_map(|act| match act {
+                    Act::Drag(drag) => Some(drag),
+                    Act::Edit(_) => None,
+                }),
+                tool_host::host::Preview::Clear => None,
+                tool_host::host::Preview::Keep => dragging.peek().clone(),
+            };
+            if *dragging.peek() != next {
+                dragging.set(next);
+            }
+            for act in effects.commit {
+                let Act::Edit(edit) = act else { continue };
+                if let Edit::View(MidiEditorAction::SetMidiCamera { camera: Some(kept) }) = &edit {
+                    aim.set(midi_editor_canvas::Camera { zoom: kept.zoom, row: kept.row, left: kept.left, top: kept.top });
                 }
+                if !send(edit) {
+                    break;
+                }
+            }
+        }
+    };
+    // One input to the tool host, at `at` in the editor.
+    let feed = {
+        let (host, aimed) = (host.clone(), aimed.clone());
+        move |raw: tool_host::host::Raw| -> Option<String> {
+            let effects = host.borrow_mut().input(&aimed.borrow(), &raw);
+            let holding = effects.holding.clone();
+            apply.clone()(effects);
+            holding
+        }
+    };
+    // Where an event is in the editor: its surface takes every one (the
+    // canvas under it takes none), so a press's element coordinates are the
+    // editor's, and its corner in the window is kept for a move or a
+    // release anywhere.
+    let placed = {
+        let corner = corner.clone();
+        move |evt: &MouseEvent, found: bool| -> tool::Point {
+            let (on, client) = (evt.element_coordinates(), evt.client_coordinates());
+            if found {
+                corner.set((client.x - on.x, client.y - on.y));
+            }
+            let (left, top) = corner.get();
+            tool::Point { x: client.x - left, y: client.y - top }
+        }
+    };
+    let pressed = {
+        let (feed, placed) = (feed.clone(), placed.clone());
+        move |evt: MouseEvent, clicks: u8| {
+            let Some(button) = button_of(evt.trigger_button()) else { return };
+            let at = placed(&evt, true);
+            feed(tool_host::host::Raw::Down { at, held: held_of(evt.modifiers()), button, clicks });
+        }
+    };
+    let (pressed_once, pressed_twice) = (pressed.clone(), pressed);
+    // Anywhere over the editor: a gesture under way follows the pointer;
+    // else where the pointer is, for presence.
+    let moved = {
+        let (feed, placed) = (feed.clone(), placed.clone());
+        move |evt: MouseEvent| {
+            let at = placed(&evt, true);
+            if feed(tool_host::host::Raw::Move { at, held: held_of(evt.modifiers()) }).is_some() {
                 return;
             }
-            let (spot, origin) = spot_of(&evt);
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks, snap, ids, index: Some(&found) };
-            match spot {
-                Some(Spot::Roll { x, y }) => begin(gesture::press(&ed, gesture::hit_with(&content, &cam, x, y, &|w, h| edges.at(w, h)), roll_at((x, y)), mods), mods, origin, (x, y)),
-                Some(Spot::Velocity { x, y }) => {
-                    let grab = lanes::stem_at(&content, &cam, x, &chosen).and_then(|note| lanes::press_stem(&content, note, &chosen));
-                    begin(grab, mods, origin, (x, y));
-                }
-                Some(Spot::Lane { x, y }) => {
-                    let grab = lane.map(|(channel, lane)| lanes::press_lane(&content, channel, lane, &cam, x, y, LANE_H));
-                    begin(grab, mods, origin, (x, y));
-                }
-                Some(Spot::Keys { y }) => {
-                    if let Some(pitch) = cam.pitch_at(y) {
-                        run(gesture::select_row(&ed, pitch, mods));
-                    }
-                }
-                // The controller lane's name, in the gutter under the keys:
-                // the next lane.
-                Some(Spot::Gutter) if lane.is_some() && on.y - BAR_H >= body.height - LANE_H => _ = send(Edit::View(MidiEditorAction::NextMidiLane)),
-                Some(Spot::Ruler { .. } | Spot::Gutter) | None => {}
-            }
-        }
-    };
-    // Anywhere over the editor: a gesture under way follows the pointer in
-    // the part it began in; else where the pointer is, for presence.
-    let moved = move |evt: MouseEvent| {
-        if let Some((grab, _, (left, top))) = grabbed.peek().clone() {
-            let client = evt.client_coordinates();
-            let at = (client.x - left, client.y - top);
-            let next = Some((roll_at(at), value_in(&grab, at.1), mods_of(evt.modifiers())));
-            if *dragged.peek() != next {
-                dragged.set(next);
-            }
-            return;
-        }
-        if let Some(handler) = on_pointer {
-            match spot_of(&evt).0 {
-                Some(Spot::Roll { x, y }) => handler.call(Some(Pointing { ticks: cam.ticks_at(x), pitch: cam.pitch_at(y) })),
-                Some(Spot::Velocity { x, .. } | Spot::Lane { x, .. }) => handler.call(Some(Pointing { ticks: cam.ticks_at(x), pitch: None })),
+            let Some(handler) = on_pointer else { return };
+            match body.locate(at.x, at.y - BAR_H) {
+                Some(Spot::Roll { x, y }) if at.y >= BAR_H => handler.call(Some(Pointing { ticks: cam.ticks_at(x), pitch: cam.pitch_at(y) })),
+                Some(Spot::Velocity { x, .. } | Spot::Lane { x, .. }) if at.y >= BAR_H => handler.call(Some(Pointing { ticks: cam.ticks_at(x), pitch: None })),
                 _ => {}
             }
         }
     };
     let let_go = {
-        let (content, chosen) = (content.clone(), chosen.clone());
-        let found = read.index.clone();
-        let run = run.clone();
+        let (feed, placed) = (feed.clone(), placed.clone());
         move |evt: MouseEvent| {
-            let Some((grab, _, (left, top))) = grabbed.take() else { return };
-            dragged.set(None);
-            let client = evt.client_coordinates();
-            let at = (client.x - left, client.y - top);
-            let mods = mods_of(evt.modifiers());
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks, snap, ids, index: Some(&found) };
-            run(gesture::release(&ed, &grab, roll_at(at), value_in(&grab, at.1), mods));
+            let at = placed(&evt, false);
+            feed(tool_host::host::Raw::Up { at, held: held_of(evt.modifiers()) });
         }
     };
-    let doubled = {
-        let (content, chosen, edges) = (content.clone(), chosen.clone(), edges.clone());
-        let found = read.index.clone();
-        let run = run.clone();
-        move |evt: MouseEvent| {
-            let mods = mods_of(evt.modifiers());
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks, snap, ids, index: Some(&found) };
-            match spot_of(&evt).0 {
-                Some(Spot::Roll { x, y }) => run(gesture::double_click(&ed, gesture::hit_with(&content, &cam, x, y, &|w, h| edges.at(w, h)), roll_at((x, y)), mods)),
-                Some(Spot::Lane { x, y }) => {
-                    if let Some((channel, lane)) = lane
-                        && let Some(event) = lanes::point_at(&content, channel, lane, &cam, x, y, LANE_H)
-                    {
-                        run(Done { action: Some(gesture::remove_point(item.id, event)), selection: None });
-                    }
-                }
-                _ => {}
-            }
-        }
-    };
-    // The wheel: zoom or scroll about the pointer. The canvas is moved at
-    // once (its camera), so the frame doesn't wait for the render that
-    // follows to say where everything is now.
+    // The wheel: what it does with which keys held is the mouse map's.
     let wheel = {
-        let aim = aim.clone();
+        let feed = feed.clone();
         move |evt: WheelEvent| {
-            let held = evt.modifiers();
-            let dy = evt.delta().strip_units().y;
             let on = evt.element_coordinates();
-            let (x, y) = (on.x - KEYS_W, on.y - BAR_H - RULER_H);
-            let step = if dy < 0.0 { 1.25 } else { 0.8 };
-            let next = if held.ctrl() || held.meta() {
-                cam.zoom_around(step, x)
-            } else if held.alt() {
-                cam.rows_around(step, y, roll_h)
-            } else if held.shift() {
-                cam.scrolled(dy.signum() * roll_w / 8.0, 0.0, roll_h)
-            } else {
-                cam.scrolled(0.0, dy.signum() * cam.row * 3.0, roll_h)
-            };
+            let dy = evt.delta().strip_units().y;
             evt.prevent_default();
-            aim.set(canvas_camera(&next));
-            send(Edit::View(MidiEditorAction::SetMidiCamera { camera: Some(kept_camera(item.id, &next)) }));
+            feed(tool_host::host::Raw::Wheel { at: tool::Point { x: on.x, y: on.y }, lines: dy.signum(), across: 0.0, held: held_of(evt.modifiers()) });
         }
     };
 
@@ -542,10 +474,10 @@ pub fn MidiEditor(
             div {
                 "data-geometry": "midi-editor",
                 style: "position:absolute; left:0; top:0; right:0; bottom:0;",
-                onmousedown: pressed,
+                onmousedown: move |evt| pressed_once(evt, 1),
                 onmousemove: moved,
                 onmouseup: let_go,
-                ondoubleclick: doubled,
+                ondoubleclick: move |evt| pressed_twice(evt, 2),
                 onwheel: wheel,
             }
         }
@@ -565,6 +497,25 @@ fn fit(fitted: &RefCell<Option<Fitted>>, item: ItemId, content: &MidiItem, size:
     let cam = Camera::fitting(start, end, low, high, roll_w, roll_h);
     *fitted.borrow_mut() = Some((item, cam, size));
     cam
+}
+
+/// A pointer event's keys, as the tool host takes them.
+fn held_of(held: Modifiers) -> tool::Held {
+    tool::Held { shift: held.shift(), ctrl: held.ctrl(), alt: held.alt(), meta: held.meta() }
+}
+
+/// The button a press is, as the tool host takes it (the left when the
+/// event doesn't say).
+fn button_of(button: Option<dioxus::html::input_data::MouseButton>) -> Option<tool::Button> {
+    use dioxus::html::input_data::MouseButton as B;
+    Some(match button {
+        Some(B::Primary) | None => tool::Button::Left,
+        Some(B::Auxiliary) => tool::Button::Middle,
+        Some(B::Secondary) => tool::Button::Right,
+        Some(B::Fourth) => tool::Button::Back,
+        Some(B::Fifth) => tool::Button::Forward,
+        Some(B::Unknown) => return None,
+    })
 }
 
 /// The editor's camera as its canvas takes it.
@@ -591,6 +542,17 @@ enum Tool {
     Snap,
     /// Says something: the key, what's selected, a refusal.
     Readout(String),
+}
+
+impl Tool {
+    /// As the pointer's tool reads it.
+    fn button(&self) -> pointer::Button {
+        match self {
+            Tool::Grid(ticks) => pointer::Button::Grid(*ticks),
+            Tool::Snap => pointer::Button::Snap,
+            Tool::Readout(_) => pointer::Button::Readout,
+        }
+    }
 }
 
 /// The tool bar, laid out: the grid's divisions, snap, the key, what's
@@ -708,7 +670,9 @@ fn geometry(
     let (roll_x, roll_y) = (KEYS_W, BAR_H + RULER_H);
     let velocity_y = roll_y + roll_h;
     let lane_y = velocity_y + VELOCITY_H;
-    let mut anchors = Vec::new();
+    // The whole editor, under everything: what the pointer's tool is
+    // picked over.
+    let mut anchors = vec![Anchor::new("midi-editor", pointer::SURFACE, rect(0.0, 0.0, roll_x + roll_w, lane_y + at.lane))];
     // The tool bar.
     for (n, (what, button)) in bar.iter().enumerate() {
         let button_h = at.sizes.button_h;

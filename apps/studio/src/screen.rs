@@ -327,6 +327,8 @@ pub struct Screen {
     /// sliders, the progress bar, the mixer's faders and knobs): the
     /// factory's with your changes on their places over it.
     pub values: value_drag::ValueMap,
+    /// The MIDI editor's mouse map (`midi.` places), with your changes.
+    pub midi_mouse: midi_editor_view::model::mouse::MidiMap,
     /// Moves on each time the keymap or the mouse map is made again: what
     /// the Action List renders by.
     pub keys_version: Signal<u64>,
@@ -530,6 +532,7 @@ impl Screen {
             keys_from: Rc::default(),
             mouse: timeline_view_model::bindings::MouseMap::default(),
             values: value_drag::ValueMap::default(),
+            midi_mouse: midi_editor_view::model::mouse::MidiMap::default(),
             keys_version: Signal::new(0),
             your_tools: timeline_view_model::tools::YourTools(Rc::new(RefCell::new((0, Rc::new(Vec::new))))),
             your_tool_ids: Rc::default(),
@@ -901,7 +904,7 @@ impl Screen {
         }
         // The keymap as it stands: this window's to answer.
         if let Action::KeyBindings(asked) = &action
-            && let Some(answer) = crate::keys::read(&self.keys.borrow(), &self.mouse.0.borrow().1, &self.values.0.borrow().1, &self.your_tool_ids.borrow(), asked)
+            && let Some(answer) = crate::keys::read(&self.keys.borrow(), &self.mouse_rows(), &self.your_tool_ids.borrow(), asked)
         {
             return Ok(Some(answer));
         }
@@ -1373,7 +1376,7 @@ impl Screen {
             (studio.midi_selection().clone(), *studio.midi_view())
         };
         let picked = if selection.item == Some(item.id) { midi_editor_view::model::roll::kept(&selection.notes, &content) } else { std::collections::BTreeSet::new() };
-        let ed = midi_editor_view::model::gesture::Editing { item: item.id, content: &content, selection: &picked, grid: view.grid, snap: view.snap, ids: self.midi_ids(), index: None };
+        let ed = midi_editor_view::model::gesture::Editing { item: item.id, content: &content, selection: &picked, grid: view.grid, snap: view.snap, ids: self.midi_ids(), index: None, mouse: &midi_editor_view::model::mouse::MidiBindings::default() };
         let done = midi_editor_view::model::gesture::key(&ed, key);
         midi_editor_view::send_done(item.id, &picked, done, |edit| self.run_midi_edit(edit).is_ok());
     }
@@ -2064,6 +2067,11 @@ impl Screen {
         line.set(Some(refused));
     }
 
+    /// Every surface's mouse bindings now, your changes in them.
+    pub fn mouse_rows(&self) -> Vec<key_bindings::MouseBinding> {
+        crate::keys::mouse_rows(&self.mouse.0.borrow().1, &self.values.0.borrow().1, &self.midi_mouse.0.borrow().1)
+    }
+
     /// The keymap in use (the Action List lists it).
     pub fn keymap(&self) -> std::cell::Ref<'_, key_bindings::KeyBindings> {
         self.keys.borrow()
@@ -2088,11 +2096,14 @@ impl Screen {
             return;
         }
         *self.keys.borrow_mut() = crate::keys::bindings(self.platform.keymaps.as_deref(), now.0.as_ref());
-        // A value control's place is the value map's; every other the arrangement's.
-        let (values, lanes): (Vec<_>, Vec<_>) = now.2.iter().cloned().partition(|change| value_drag::ValueBindings::owns(&change.place));
+        // A value control's place is the value map's, a `midi.` place the
+        // MIDI editor's; every other the arrangement's.
+        let (values, rest): (Vec<_>, Vec<_>) = now.2.iter().cloned().partition(|change| value_drag::ValueBindings::owns(&change.place));
+        let (midi, lanes): (Vec<_>, Vec<_>) = rest.into_iter().partition(|change| midi_editor_view::model::mouse::MidiBindings::owns(&change.place));
         let (mouse, unapplied) = timeline_view_model::bindings::Bindings::default().with(&lanes);
         let (value_map, value_unapplied) = value_drag::ValueBindings::default().with(&values);
-        let unapplied = unapplied.into_iter().map(|u| (u.change, u.why)).chain(value_unapplied.into_iter().map(|u| (u.change, u.why)));
+        let (midi_map, midi_unapplied) = midi_editor_view::model::mouse::MidiBindings::default().with(&midi);
+        let unapplied = unapplied.into_iter().map(|u| (u.change, u.why)).chain(value_unapplied.into_iter().map(|u| (u.change, u.why))).chain(midi_unapplied.into_iter().map(|u| (u.change, u.why)));
         for (change, why) in unapplied {
             tracing::warn!(place = %change.place, does = %change.does, why, "keys: a mouse binding of yours didn't apply");
         }
@@ -2103,6 +2114,10 @@ impl Screen {
         {
             let mut map = self.values.0.borrow_mut();
             *map = (map.0 + 1, value_map);
+        }
+        {
+            let mut map = self.midi_mouse.0.borrow_mut();
+            *map = (map.0 + 1, midi_map);
         }
         *self.keys_from.borrow_mut() = now;
         let mut version = self.keys_version;
@@ -2372,6 +2387,7 @@ pub fn App() -> Element {
     use_context_provider(|| screen.zooming.clone());
     use_context_provider(|| screen.mouse.clone());
     use_context_provider(|| screen.values.clone());
+    use_context_provider(|| screen.midi_mouse.clone());
     use_context_provider(|| screen.your_tools.clone());
     use_context_provider({
         let screen = screen.clone();

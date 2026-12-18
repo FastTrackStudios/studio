@@ -9,6 +9,8 @@ pub mod index;
 pub mod lanes;
 pub mod layout;
 pub mod measure;
+pub mod mouse;
+pub mod pointer;
 pub mod roll;
 
 use item::{Item, ItemId};

@@ -217,10 +217,19 @@ Each step ships on its own, behind tests, and leaves the app working.
    share `value-drag`'s places and behaviours (`drag.adjust`,
    `drag.adjust_fine`, `double_click.reset`, `double_click.type_value`; a
    double click is its own place, `mixer.fader.double_click`); the mixer's
-   pointer is a tool on the tool host. Left: `session point` reaching the
-   mixer, the mixer's wheel scroll as an action (no contract holds the
-   mixer's view yet), typed values over a control (#904), held keys as
-   momentary bindings.
+   pointer is a tool on the tool host. The MIDI editor: its keys are
+   `command.midi_*` in the `Midi` context (#1447), its grid, snap, lane and
+   camera `midi_editor.*` (a window's own), its selection `midi_selection`
+   (presence); its pointer is a tool on the tool host (`fts.midi`) whose
+   gestures are the mouse map's `midi.` places (`midi.note`,
+   `midi.note.click`, `midi.note.double_click`, `midi.note_edge`,
+   `midi.empty`, `midi.empty.double_click`, `midi.velocity`, `midi.cc`,
+   `midi.cc.double_click`, `midi.keys`, `midi.wheel`) and behaviours
+   (`midi.move_note`, `midi.copy_note`, `midi.marquee`, `midi.draw_note`,
+   `midi.paint_velocity`…). Left: `session point` reaching the mixer and
+   the MIDI editor (its target words are the arrangement's), the mixer's
+   wheel scroll as an action (no contract holds the mixer's view yet),
+   typed values over a control (#904), held keys as momentary bindings.
 6. **Custom tools**: compose (level 1), then describe (level 2), then the
    scripted tool (level 3) once the language is chosen.
 

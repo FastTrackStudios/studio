@@ -20,6 +20,7 @@ use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
 
 use super::camera::Camera;
 use super::grid;
+use super::mouse::{Does, MidiBindings, Place};
 
 /// The velocity a drawn note gets.
 pub const VELOCITY: u8 = 100;
@@ -31,15 +32,31 @@ pub const NEAR_PX: f64 = 6.0;
 /// base, each base this wide: two people adding at once never pick one id.
 pub const ID_SPAN: u64 = 1 << 32;
 
-/// The modifiers held.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// The modifiers held (Cmd is Ctrl): what they do is the mouse map's
+/// ([`super::mouse`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Mods {
-    /// No snap while dragging; add to the selection on a click.
     pub shift: bool,
-    /// Toggle a note in or out of the selection; copy while dragging.
     pub ctrl: bool,
-    /// Copy while dragging a note; draw a note on empty space.
     pub alt: bool,
+}
+
+/// Whether a gesture puts what it moves on the grid (when the editor
+/// snaps), or leaves it where the pointer is: the behaviour's (its
+/// `_no_snap` twin), decided when it's pressed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Snap {
+    #[default]
+    Grid,
+    Free,
+}
+
+impl Snap {
+    /// How `does` snaps.
+    #[must_use]
+    pub fn of(does: Does) -> Snap {
+        if does.free() { Snap::Free } else { Snap::Grid }
+    }
 }
 
 /// Where the pointer is over the roll: a content tick and a pitch.
@@ -110,11 +127,20 @@ pub struct Editing<'a> {
     /// Where the notes are, when the editor keeps an index of them: a
     /// marquee then reads only the notes it crosses (#899).
     pub index: Option<&'a super::index::NoteIndex>,
+    /// What a gesture with which keys held does where: this person's
+    /// mouse map.
+    pub mouse: &'a MidiBindings,
 }
 
 impl Editing<'_> {
-    fn snapping(&self, mods: Mods) -> bool {
-        self.snap && !mods.shift
+    fn snapping(&self, snap: Snap) -> bool {
+        self.snap && snap == Snap::Grid
+    }
+
+    /// What a gesture on `place` with `mods` does, by this person's map.
+    #[must_use]
+    pub fn does(&self, place: Place, mods: Mods) -> Option<Does> {
+        self.mouse.find(place, mods)
     }
 
     fn note(&self, id: NoteId) -> Option<&Note> {
@@ -131,8 +157,9 @@ pub enum Grab {
     Draw { start: i64, pitch: u8 },
     /// Notes by a body: moved (or copied) as the pointer moves from
     /// `from`, the grabbed note's start `anchor` kept on the grid. A click
-    /// (no move) leaves `on_click` selected.
-    Move { notes: Vec<NoteId>, from: At, anchor: i64, copy: bool, on_click: BTreeSet<NoteId> },
+    /// (no move) leaves `on_click` selected; `still`: the map binds no drag
+    /// there, so a move is a click too.
+    Move { notes: Vec<NoteId>, from: At, anchor: i64, copy: bool, still: bool, on_click: BTreeSet<NoteId> },
     /// A note's edge, following the pointer; the other edge stays.
     Resize { note: NoteId, edge: Edge, start: i64, end: i64 },
     /// Stems in the velocity lane: the grabbed one's top follows the
@@ -153,36 +180,47 @@ fn toggled(selection: &BTreeSet<NoteId>, id: NoteId) -> BTreeSet<NoteId> {
     next
 }
 
-/// What a press on the roll at `at` over `hit` takes hold of.
-///
-/// | Over | Plain | Shift | Ctrl | Alt |
-/// |---|---|---|---|---|
-/// | empty | marquee | marquee, added | marquee | draw a note |
-/// | a note | move (click: select it only) | move, no snap (click: add it) | copy (click: toggle it) | copy |
-/// | an edge | resize | resize, no snap | resize | resize |
-pub fn press(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Option<Grab> {
-    Some(match hit {
-        Hit::Empty if mods.alt => Grab::Draw { start: if ed.snapping(mods) { grid::floor(at.ticks, ed.grid) } else { at.ticks }.max(0), pitch: at.pitch },
-        Hit::Empty => Grab::Marquee { from: at, add: mods.shift },
+/// What a press on the roll at `at` over `hit` takes hold of, and how it
+/// snaps: the mouse map's behaviour there with `mods` (a note's drag and
+/// its click are places of their own, so what's moved and what a click
+/// leaves selected are each the map's). None when the map binds nothing.
+pub fn press(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Option<(Grab, Snap)> {
+    match hit {
+        Hit::Empty => {
+            let does = ed.does(Place::Empty, mods)?;
+            let snap = Snap::of(does);
+            Some(match does {
+                Does::DrawNote | Does::DrawNoteNoSnap => (Grab::Draw { start: if ed.snapping(snap) { grid::floor(at.ticks, ed.grid) } else { at.ticks }.max(0), pitch: at.pitch }, snap),
+                Does::MarqueeAdd => (Grab::Marquee { from: at, add: true }, snap),
+                _ => (Grab::Marquee { from: at, add: false }, snap),
+            })
+        }
         Hit::Body(id) => {
             let note = ed.note(id)?;
             let mut with: BTreeSet<NoteId> = ed.selection.clone();
             with.insert(id);
-            let notes: BTreeSet<NoteId> = if ed.selection.contains(&id) || mods.ctrl || mods.shift { with.clone() } else { BTreeSet::from([id]) };
-            let on_click = if mods.ctrl {
-                toggled(ed.selection, id)
-            } else if mods.shift {
-                with
-            } else {
-                BTreeSet::from([id])
+            let clicked = ed.does(Place::NoteClick, mods);
+            let on_click = match clicked {
+                Some(Does::ToggleNote) => toggled(ed.selection, id),
+                Some(Does::AddNote) => with.clone(),
+                Some(Does::SelectNote) => BTreeSet::from([id]),
+                _ => ed.selection.clone(),
             };
-            Grab::Move { notes: notes.into_iter().collect(), from: at, anchor: note.start, copy: mods.alt || mods.ctrl, on_click }
+            // A click that only selects it drags it alone (or the selection
+            // it's in); one that adds or toggles drags the selection with it.
+            let carried = ed.selection.contains(&id) || matches!(clicked, Some(Does::AddNote | Does::ToggleNote));
+            let notes: BTreeSet<NoteId> = if carried { with } else { BTreeSet::from([id]) };
+            let dragged = ed.does(Place::Note, mods);
+            let copy = matches!(dragged, Some(Does::CopyNote | Does::CopyNoteNoSnap));
+            let snap = dragged.map_or(Snap::Grid, Snap::of);
+            Some((Grab::Move { notes: notes.into_iter().collect(), from: at, anchor: note.start, copy, still: dragged.is_none(), on_click }, snap))
         }
         Hit::Edge(id, edge) => {
+            let does = ed.does(Place::NoteEdge, mods)?;
             let note = ed.note(id)?;
-            Grab::Resize { note: id, edge, start: note.start, end: note.end() }
+            Some((Grab::Resize { note: id, edge, start: note.start, end: note.end() }, Snap::of(does)))
         }
-    })
+    }
 }
 
 /// What a gesture comes to: the action to send, if any, and the selection
@@ -228,9 +266,9 @@ pub fn fresh_event(content: &MidiItem, base: u64) -> EventId {
 
 /// What letting go of `grab` at `at` asks for. `y_value` is the value the
 /// pointer is at in a lane (a velocity, a controller's value), when the
-/// grab is in one.
-pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) -> Done {
-    let snapping = ed.snapping(mods);
+/// grab is in one; `snap` how its press said it snaps.
+pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) -> Done {
+    let snapping = ed.snapping(snap);
     let item = ed.item;
     match grab {
         Grab::Marquee { from, add } => {
@@ -256,7 +294,8 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             let note = Note::new(*start, length, *pitch, VELOCITY);
             Done::sends(MidiItemAction::AddNotes { id: item, notes: vec![NewNote { id, note }] }, Some(BTreeSet::from([id])))
         }
-        Grab::Move { notes, from, anchor, copy, on_click } => {
+        Grab::Move { still: true, on_click, .. } => Done::selects(on_click.clone()),
+        Grab::Move { notes, from, anchor, copy, on_click, .. } => {
             let moved: Vec<&Note> = notes.iter().filter_map(|id| ed.note(*id)).collect();
             let mut ticks = at.ticks - from.ticks;
             if snapping {
@@ -322,16 +361,20 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
     }
 }
 
-/// A double-click in the roll: on a note, it goes (old Studio's "erase
-/// note"); on empty space, a note a grid cell long in the cell clicked.
+/// A double-click in the roll, as the mouse map says: on a note, it goes
+/// (old Studio's "erase note") or every note on its pitch is selected (the
+/// selection contract's "similar", what a script sends too); on empty
+/// space, a note a grid cell long in the cell clicked.
 pub fn double_click(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Done {
     match hit {
-        // Shift: every note on its pitch selected, by the selection
-        // contract's "similar" (what a script sends too).
-        Hit::Body(id) | Hit::Edge(id, _) if mods.shift => selecting(ed, &SelectionAction::SelectSimilar { item: ed.item, to: id, by: vec![Likeness::Pitch], bar: 4 * TICKS_PER_QUARTER, how: Pick::Only }),
-        Hit::Body(id) | Hit::Edge(id, _) => Done::sends(MidiItemAction::RemoveNotes { id: ed.item, notes: vec![id].into() }, Some(BTreeSet::new())),
+        Hit::Body(id) | Hit::Edge(id, _) => match ed.does(Place::NoteDoubleClick, mods) {
+            Some(Does::SelectSimilar) => selecting(ed, &SelectionAction::SelectSimilar { item: ed.item, to: id, by: vec![Likeness::Pitch], bar: 4 * TICKS_PER_QUARTER, how: Pick::Only }),
+            Some(Does::EraseNote) => Done::sends(MidiItemAction::RemoveNotes { id: ed.item, notes: vec![id].into() }, Some(BTreeSet::new())),
+            _ => Done::default(),
+        },
         Hit::Empty => {
-            let start = if ed.snapping(mods) { grid::floor(at.ticks, ed.grid) } else { at.ticks }.max(0);
+            let Some(does) = ed.does(Place::EmptyDoubleClick, mods) else { return Done::default() };
+            let start = if ed.snapping(Snap::of(does)) { grid::floor(at.ticks, ed.grid) } else { at.ticks }.max(0);
             let id = fresh_notes(ed.content, ed.ids);
             let note = Note::new(start, ed.grid.max(1), at.pitch, VELOCITY);
             Done::sends(MidiItemAction::AddNotes { id: ed.item, notes: vec![NewNote { id, note }] }, Some(BTreeSet::from([id])))
@@ -345,9 +388,13 @@ pub fn remove_point(item: ItemId, event: EventId) -> MidiItemAction {
 }
 
 /// A click on a key: every note on that row selected (old Studio's
-/// "select row"); with shift, added.
+/// "select row"), or added, as the mouse map says.
 pub fn select_row(ed: &Editing<'_>, pitch: u8, mods: Mods) -> Done {
-    let mut selection = if mods.shift { ed.selection.clone() } else { BTreeSet::new() };
+    let mut selection = match ed.does(Place::Keys, mods) {
+        Some(Does::AddRow) => ed.selection.clone(),
+        Some(Does::SelectRow) => BTreeSet::new(),
+        _ => return Done::default(),
+    };
     selection.extend(ed.content.notes.iter().filter(|(_, note)| note.pitch == pitch).map(|(id, _)| *id));
     Done::selects(selection)
 }
@@ -465,7 +512,7 @@ pub fn selection_action(item: ItemId, notes: &BTreeSet<NoteId>) -> SelectionActi
 /// What [`release`] would leave if let go now: the content with its action
 /// applied by the contract's rule, for drawing while the pointer moves.
 /// `None` when it changes nothing or would be refused.
-pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) -> Option<MidiItem> {
-    let action = release(ed, grab, at, y_value, mods).action?;
+pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) -> Option<MidiItem> {
+    let action = release(ed, grab, at, y_value, snap).action?;
     ed.content.apply(&action).ok()
 }

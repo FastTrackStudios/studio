@@ -34,9 +34,13 @@ theme.workspace = true
 midi-editor-canvas.workspace = true
 # What the editor publishes of what it draws, for scripts and tests.
 tool.workspace = true
+# The pointer's tool runs on the tool host, as the arrangement's and the mixer's.
+tool-host.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]
+# The pointer's tool, held to the tool contract's promises.
+tool-conformance.workspace = true
 proptest = "1"
 track.workspace = true
 # The gesture tests: the editor mounted headless on the `midi` fixture (src/tests/gestures.rs).

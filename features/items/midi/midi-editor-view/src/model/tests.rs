@@ -12,7 +12,8 @@ use timebase::{Ruler, Timebase};
 use track::TrackId;
 
 use super::camera::Camera;
-use super::gesture::{self, At, Done, Edge, Editing, Grab, Hit, Key, Mods, Spell};
+use super::gesture::{self, At, Done, Edge, Editing, Grab, Hit, Key, Mods, Snap, Spell};
+use super::mouse::MidiBindings;
 use super::layout::{Layout, Spot};
 use super::measure::Measure;
 use super::{grid, lanes, roll};
@@ -48,8 +49,15 @@ fn some(ids: &[u64]) -> BTreeSet<NoteId> {
     ids.iter().map(|id| n(*id)).collect()
 }
 
+/// The factory's mouse map, for every gesture a test makes.
+fn factory() -> &'static MidiBindings {
+    // layout:allow(static) the factory's mouse map, made once and only read, so every test's `Editing` can borrow it
+    static FACTORY: std::sync::LazyLock<MidiBindings> = std::sync::LazyLock::new(MidiBindings::default);
+    &FACTORY
+}
+
 fn ed<'a>(content: &'a MidiItem, selection: &'a BTreeSet<NoteId>) -> Editing<'a> {
-    Editing { item: ITEM, content, selection, grid: 240, snap: true, ids: 0, index: None }
+    Editing { item: ITEM, content, selection, grid: 240, snap: true, ids: 0, index: None, mouse: factory() }
 }
 
 fn at(ticks: i64, pitch: u8) -> At {
@@ -63,8 +71,8 @@ const ALT: Mods = Mods { shift: false, ctrl: false, alt: true };
 
 /// Press, move to `to`, let go: the whole gesture.
 fn gesture(ed: &Editing<'_>, hit: Hit, from: At, to: At, mods: Mods) -> Done {
-    let grab = gesture::press(ed, hit, from, mods).expect("grabs");
-    gesture::release(ed, &grab, to, 0, mods)
+    let (grab, snap) = gesture::press(ed, hit, from, mods).expect("grabs");
+    gesture::release(ed, &grab, to, 0, snap)
 }
 
 /// What the contract makes of an action: the content after, or why not.
@@ -309,7 +317,7 @@ fn m_mutes_and_again_unmutes() {
 fn a_stem_dragged_sets_that_notes_velocity() {
     let c = content();
     let grab = lanes::press_stem(&c, n(4), &none()).expect("a note");
-    let done = gesture::release(&ed(&c, &none()), &grab, at(0, 0), 110, PLAIN);
+    let done = gesture::release(&ed(&c, &none()), &grab, at(0, 0), 110, Snap::Grid);
     assert_eq!(done.action, Some(MidiItemAction::SetVelocity { id: ITEM, notes: vec![n(4)].into(), velocity: 110 }));
 }
 
@@ -317,7 +325,7 @@ fn a_stem_dragged_sets_that_notes_velocity() {
 fn a_selected_stem_dragged_moves_every_selected_velocity_by_as_much() {
     let c = content();
     let grab = lanes::press_stem(&c, n(1), &some(&[1, 2, 4])).expect("a note");
-    let done = gesture::release(&ed(&c, &some(&[1, 2, 4])), &grab, at(0, 0), 100, PLAIN);
+    let done = gesture::release(&ed(&c, &some(&[1, 2, 4])), &grab, at(0, 0), 100, Snap::Grid);
     assert_eq!(done.action, Some(MidiItemAction::NudgeVelocity { id: ITEM, notes: vec![n(1), n(2), n(4)].into(), by: 10 }));
     let after = applied(&c, &done).expect("taken");
     assert_eq!(after.notes[&n(4)].velocity, 74);
@@ -327,7 +335,7 @@ fn a_selected_stem_dragged_moves_every_selected_velocity_by_as_much() {
 fn a_stem_let_go_where_it_was_sends_nothing() {
     let c = content();
     let grab = lanes::press_stem(&c, n(4), &none()).expect("a note");
-    assert_eq!(gesture::release(&ed(&c, &none()), &grab, at(0, 0), 64, PLAIN), Done::default());
+    assert_eq!(gesture::release(&ed(&c, &none()), &grab, at(0, 0), 64, Snap::Grid), Done::default());
 }
 
 #[test]
@@ -360,7 +368,7 @@ fn the_lanes_are_each_controller_the_item_has() {
 fn a_click_on_a_lane_adds_a_point_on_the_grid() {
     let c = content();
     let grab = Grab::NewPoint { channel: 0, lane: Lane::Controller(1) };
-    let done = gesture::release(&ed(&c, &none()), &grab, at(1000, 0), 64, PLAIN);
+    let done = gesture::release(&ed(&c, &none()), &grab, at(1000, 0), 64, Snap::Grid);
     let event = Event { at: 960, body: Body::Channel { channel: 0, message: Message::Controller { controller: 1, value: 64 }, shape: CurveShape::Square } };
     assert_eq!(done.action, Some(MidiItemAction::AddEvents { id: ITEM, events: vec![NewEvent { id: EventId(4), event }] }));
 }
@@ -372,7 +380,7 @@ fn a_point_dragged_moves_in_time_and_value() {
     let y = lanes::y_of(Some(Lane::Controller(1)), 90, 72.0);
     let grab = lanes::press_lane(&c, 0, Lane::Controller(1), &camera, camera.x_of(1920.0), y, 72.0);
     assert_eq!(grab, Grab::Point { event: EventId(2), from: 1920, at: 1920, value: 90 });
-    let done = gesture::release(&ed(&c, &none()), &grab, at(2900, 0), 40, PLAIN);
+    let done = gesture::release(&ed(&c, &none()), &grab, at(2900, 0), 40, Snap::Grid);
     let moved = Event { at: 2880, body: Body::Channel { channel: 0, message: Message::Controller { controller: 1, value: 40 }, shape: CurveShape::Square } };
     assert_eq!(done.action, Some(MidiItemAction::SetEvent { id: ITEM, event: EventId(2), value: moved }));
 }
@@ -389,7 +397,7 @@ fn a_pitch_bend_lane_runs_from_minus_8192_to_8191() {
     assert_eq!(lanes::value_at(Some(Lane::PitchBend), 0.0, 72.0), 8191);
     assert_eq!(lanes::value_at(Some(Lane::PitchBend), 72.0, 72.0), -8192);
     let grab = Grab::NewPoint { channel: 0, lane: Lane::PitchBend };
-    let done = gesture::release(&ed(&content(), &none()), &grab, at(0, 0), 8191, PLAIN);
+    let done = gesture::release(&ed(&content(), &none()), &grab, at(0, 0), 8191, Snap::Grid);
     assert!(applied(&content(), &done).is_ok());
 }
 
@@ -511,10 +519,10 @@ fn a_selection_drops_notes_someone_removed() {
 fn a_preview_is_the_contracts_own_result_and_none_when_refused() {
     let (c, nothing) = (content(), none());
     let e = ed(&c, &nothing);
-    let grab = gesture::press(&e, Hit::Body(n(4)), at(4900, 62), PLAIN).expect("grabs");
-    let preview = gesture::preview(&e, &grab, at(5900, 62), 0, PLAIN).expect("a change");
+    let (grab, snap) = gesture::press(&e, Hit::Body(n(4)), at(4900, 62), PLAIN).expect("grabs");
+    let preview = gesture::preview(&e, &grab, at(5900, 62), 0, snap).expect("a change");
     assert_eq!(preview.notes[&n(4)].start, BAR + 1920);
-    assert_eq!(gesture::preview(&e, &grab, at(4900, 62), 0, PLAIN), None, "nothing moved");
+    assert_eq!(gesture::preview(&e, &grab, at(4900, 62), 0, snap), None, "nothing moved");
 }
 
 #[test]

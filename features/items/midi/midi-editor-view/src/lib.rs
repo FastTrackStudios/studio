@@ -32,7 +32,8 @@
 pub mod model;
 pub mod view;
 
-pub use view::{Edit, MidiEditor, Other, Pointing, send_done};
+pub use model::pointer::{Edit, send_done};
+pub use view::{MidiEditor, Other, Pointing};
 
 /// What can be pointed at in the MIDI editor, by name: `(phrase, find)`,
 /// for a script (`showcase`'s vocabulary). `find` is attribute selectors

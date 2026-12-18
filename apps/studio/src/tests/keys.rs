@@ -367,3 +367,19 @@ fn a_value_controls_mouse_binding_changed_by_action_is_the_windows_at_once() {
     assert_eq!(window.does(|screen| screen.values.double_click(value_drag::Place::TitleTempo, value_drag::Held::NONE)), None, "a double click taken away");
     assert_eq!(window.does(|screen| screen.values.drag(value_drag::Place::TitleTempo, value_drag::Held::NONE)), Some(value_drag::Does::Adjust), "its drag stays");
 }
+
+#[test]
+fn a_midi_editor_mouse_binding_changed_by_action_is_the_editors_at_once() {
+    use midi_editor_view::model::gesture::Mods;
+    use midi_editor_view::model::mouse::{Does, Place};
+    let (_room, mut window) = opened();
+    let plain_drag = |window: &mut Window| window.does(|screen| screen.midi_mouse.0.borrow().1.find(Place::Note, Mods::default()));
+    assert_eq!(plain_drag(&mut window), Some(Does::MoveNote), "the factory's");
+    let bind = key_bindings::KeyAction::BindMouse { binding: key_bindings::MouseBinding { place: "midi.note".into(), held: key_bindings::Modifiers::default(), does: "midi.copy_note".into() } };
+    window.does(|screen| screen.change_keys(bind));
+    assert_eq!(refused(&mut window), None);
+    assert_eq!(plain_drag(&mut window), Some(Does::CopyNote), "yours, straight away");
+    let listed = window.does(|screen| screen.mouse_rows());
+    assert!(listed.iter().any(|row| row.place == "midi.note" && row.does == "midi.copy_note"), "and listed with every surface's");
+    assert_eq!(window.does(|screen| screen.values.drag(value_drag::Place::MixerFader, value_drag::Held::NONE)), Some(value_drag::Does::Adjust), "the other surfaces' maps as they were");
+}
