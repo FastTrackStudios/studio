@@ -118,6 +118,27 @@ mod tests {
         assert_eq!(released("z").as_deref(), Some("z"));
     }
 
+    /// The window's chords are the keymap's, on ⌘ and on Ctrl alike, so
+    /// rebinding one changes what it does: none is handled before it.
+    #[test]
+    fn the_windows_chords_are_the_keymaps() {
+        let bound = bindings(None);
+        let run = |notation: &str| match bound.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) {
+            Lookup::Run(binding) => binding.run.clone(),
+            _ => panic!("{notation} is bound"),
+        };
+        for held in ["C", "D"] {
+            assert_eq!(run(&format!("<{held}-,>")), Command::OpenSettings.call());
+            assert_eq!(run(&format!("<{held}-S-,>")), Command::OpenAudioSettings.call());
+            assert_eq!(run(&format!("<{held}-n>")), Command::NewProject.call());
+            assert_eq!(run(&format!("<{held}-o>")), Command::OpenProject.call());
+            assert_eq!(run(&format!("<{held}-S-l>")), Command::ToggleLightsManual.call());
+            for slot in 1..=9u8 {
+                assert_eq!(run(&format!("<{held}-{slot}>")), Command::RecallScreenset { slot }.call());
+            }
+        }
+    }
+
     #[test]
     fn a_command_runs_as_the_actions_it_asks_for() {
         let project = project::ProjectState::default();

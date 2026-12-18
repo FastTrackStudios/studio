@@ -179,7 +179,7 @@ mod ruler_conformance {
 }
 
 #[test]
-fn the_arrangements_own_tool_splits_on_s_zooms_and_scrolls_on_the_wheel_and_passes_presses() {
+fn the_arrangements_own_tool_zooms_and_scrolls_on_the_wheel_and_passes_keys_and_presses() {
     let scene = scene();
     scene.borrow_mut().page_px = 600.0;
     scene.borrow_mut().timeline.view.zoom = PPS;
@@ -187,8 +187,8 @@ fn the_arrangements_own_tool_splits_on_s_zooms_and_scrolls_on_the_wheel_and_pass
     let geometry = geometry();
     let none = tool::Held::default();
     let key = |name: &str, keys: tool::Held| Input::Key { name: name.into(), held: keys };
-    assert_eq!(arrange.input(&geometry, &key("s", none)), commit(drag::split_selected(&scene.borrow().project, &scene.borrow().timeline)));
-    assert_eq!(arrange.input(&geometry, &key("s", tool::Held { ctrl: true, ..none })), Out::Pass, "ctrl+s isn't the split");
+    // S splits through the keymap (`command.split_at_cursor`), never the tool.
+    assert_eq!(arrange.input(&geometry, &key("s", none)), Out::Pass, "the keymap's, not the tool's");
     assert_eq!(arrange.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none)), Out::Pass, "a press is the profile's");
     let wheel = |lines: f64, keys: tool::Held| Input::Wheel { at: Point { x: 300.0, y: 30.0 }, lines, across: 0.0, held: keys };
     let view = scene.borrow().timeline.view.clone();

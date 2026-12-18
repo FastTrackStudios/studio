@@ -415,7 +415,7 @@ Claude Code: claude mcp add signal -- signal mcp
 /// What `session mcp --help` prints.
 pub const SESSION_MCP_HELP: &str = "session mcp: Session's MCP server on stdio, attached to the running Session
 
-  session mcp [--tools multitrack,songs] [--socket <path>] [--start] [--http 127.0.0.1:<port>]
+  session mcp [--tools multitrack] [--socket <path>] [--start] [--http 127.0.0.1:<port>]
   session mcp --library <folder> [--setlist <id>]
   session mcp --offline [--session <folder>]
 

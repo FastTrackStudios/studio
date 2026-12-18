@@ -347,6 +347,15 @@ pub struct KeyBindings {
 }
 
 impl KeyBindings {
+    /// The keys bound in the profile in use to `name` run as it is (no
+    /// arguments), in the profile's order: an action's shortcuts, for a
+    /// menu to show and the Action List to list.
+    #[must_use]
+    pub fn keys_for(&self, name: &str) -> Vec<&Keys> {
+        let Some(profile) = self.active.as_deref().and_then(|active| self.profile(active)) else { return Vec::new() };
+        profile.bindings.iter().filter(|binding| binding.run.name == name && binding.run.args.is_empty()).map(|binding| &binding.keys).collect()
+    }
+
     /// Profiles as their files hold them, and the one in use: what reading
     /// shipped profiles gives (as deserializing does). The actions' rule
     /// ([`KeyBindings::apply`]) governs what's changed after; where a file

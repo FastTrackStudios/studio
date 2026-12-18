@@ -158,6 +158,16 @@ pub enum Command {
     /// Record modes' left toolbar (old Studio's `FTS_SESSION_CREATE_NEW_*`,
     /// the REAPER configuration's empty-TCP-area toolbar).
     CreateNewTracks { tracks: NewTracks },
+    /// Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016).
+    OpenSettings,
+    /// Settings on its Audio page (⌘⇧,; REAPER's audio device settings).
+    OpenAudioSettings,
+    /// A new empty project, in a window with Home (⌘N; 40023).
+    NewProject,
+    /// The list of projects to open (⌘O; 40025).
+    OpenProject,
+    /// Ignition: the lights to manual, or back in sync with the show (⌘⇧L).
+    ToggleLightsManual,
 }
 
 /// The kinds of instrument a [`Command::CreateNewTracks`] adds, in the
@@ -336,6 +346,11 @@ impl Command {
             Command::ToggleMediaBay => "command.toggle_media_bay",
             Command::ToggleFxBay => "command.toggle_fx_bay",
             Command::ToggleTrackManager => "command.toggle_track_manager",
+            Command::OpenSettings => "command.open_settings",
+            Command::OpenAudioSettings => "command.open_audio_settings",
+            Command::NewProject => "command.new_project",
+            Command::OpenProject => "command.open_project",
+            Command::ToggleLightsManual => "command.toggle_lights_manual",
         }
     }
 
@@ -394,7 +409,12 @@ impl Command {
             | Command::ToggleInspector
             | Command::ToggleMediaBay
             | Command::ToggleFxBay
-            | Command::ToggleTrackManager => call,
+            | Command::ToggleTrackManager
+            | Command::OpenSettings
+            | Command::OpenAudioSettings
+            | Command::NewProject
+            | Command::OpenProject
+            | Command::ToggleLightsManual => call,
         }
     }
 

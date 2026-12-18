@@ -70,6 +70,7 @@ pub fn Hosted(props: HostedProps) -> Element {
     // the screen's body: the arrangement's, as if pressed in it (space
     // plays). The body takes its own keys and stops them there.
     let open_settings = crate::screen::use_open_settings_on(&screen);
+    screen.open_settings.set(Some(open_settings));
     let (keyed, released) = (screen.clone(), screen.clone());
     rsx! {
         div {
@@ -78,7 +79,7 @@ pub fn Hosted(props: HostedProps) -> Element {
             tabindex: "-1",
             onkeydown: move |e: KeyboardEvent| {
                 keyed.key_in(key_bindings::Context::Main);
-                crate::screen::key_down(&keyed, &e, open_settings);
+                crate::screen::key_down(&keyed, &e);
             },
             onkeyup: move |e: KeyboardEvent| crate::screen::key_up(&released, &e),
             AppShell { title: props.title.clone(), window: props.window.clone(), top_bar, theme,
