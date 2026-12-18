@@ -40,6 +40,13 @@ macro_rules! dock_id {
             pub const fn from_uuid(uuid: Uuid) -> Self {
                 Self(uuid)
             }
+
+            /// The id its text names (what [`std::fmt::Display`] writes:
+            /// how a named action carries it); none for text that isn't one.
+            #[must_use]
+            pub fn parse(text: &str) -> Option<Self> {
+                Uuid::parse_str(text.trim()).ok().map(Self)
+            }
         }
 
         impl Default for $name {

@@ -314,9 +314,7 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
     // As X does: a panel of a group opens its group on it, or shuts it.
     let toggle = |kind: &'static str| {
         let toggling = screen.clone();
-        EventHandler::new(move |()| {
-            let _ = toggling.toggle_panel(kind);
-        })
+        EventHandler::new(move |()| toggling.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into()))
     };
     let ink = |on: bool| if on { "#ffffff" } else { INK };
     let (mixer, editor, browser, fx) = (shows("mixer"), shows("midi editor"), shows(key_bindings::command::BROWSER), shows("fx-row"));
@@ -356,22 +354,16 @@ fn SongViews(screen: ScreenHandle) -> Element {
     let shows = |kind: &str| dock.is_some_and(|dock| dock.shows(kind));
     let toggle = |kind: &'static str| {
         let toggling = screen.clone();
-        EventHandler::new(move |()| {
-            let _ = toggling.toggle_panel(kind);
-        })
+        EventHandler::new(move |()| toggling.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into()))
     };
     let ink = |on: bool| if on { "#ffffff" } else { INK };
     let (chart, lyrics, notes) = (shows("chart"), shows(dock::builtin::kind::LYRICS), shows("notes"));
     // The progress bar is the top edge's transport panel: shown or hidden.
     let progress = dock.is_some_and(|dock| dock.space().edges.top.shown == dock_model::dockspace::Shown::Open);
+    let showing = screen.clone();
     let toggle_progress = EventHandler::new(move |()| {
         if let Some(dock) = dock {
-            let next = if dock.space().edges.top.shown == dock_model::dockspace::Shown::Open {
-                dock_model::dockspace::Shown::Hidden
-            } else {
-                dock_model::dockspace::Shown::Open
-            };
-            dock.edit(|space| space.set_shown(dock_model::dockspace::Side::Top, next));
+            showing.run_action(crate::dock_actions::progress_toggled(dock.space().edges.top.shown).into());
         }
     });
     let progress_ink = ink(progress);

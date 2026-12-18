@@ -1,6 +1,7 @@
 mod common;
 mod app;
 mod bays;
+mod dock_actions;
 mod gestures;
 #[cfg(feature = "showcase")]
 mod harness;

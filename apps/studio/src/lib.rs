@@ -52,6 +52,7 @@ pub mod control;
 pub mod counts;
 pub mod crowd;
 pub mod devices;
+pub mod dock_actions;
 pub mod dmx_blind;
 pub mod fakes;
 pub mod fixture_test_pane;
