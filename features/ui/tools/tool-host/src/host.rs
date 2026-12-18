@@ -196,8 +196,12 @@ impl<A> Host<A> {
                 effects.preview = Preview::Clear;
                 effects.commit = actions;
             }
+            // Not this tool's. A press passed (an armed tool letting the
+            // profile pick) gives up the gesture it would have started; any
+            // other input passed (a key, the held zoom's `z` repeating mid
+            // drag) is dropped, and the gesture under way goes on.
             Out::Pass => {
-                if self.active == Some(n) {
+                if self.active == Some(n) && matches!(input, Input::Press { .. }) {
                     self.active = None;
                 }
                 passed = true;
@@ -410,6 +414,36 @@ mod tests {
 
     fn host() -> Host<&'static str> {
         Host::new(vec![mover(), stepper()], Profile { name: "test".into(), picks: vec![Pick { over: "item".into(), held: Some(Held::NONE), on: Trigger::default(), tool: "move".into() }] })
+    }
+
+    /// A key the gesture under way passes (the armed zoom's own `z`,
+    /// repeating while it is held) is dropped, not the gesture: the drag
+    /// still previews and commits. It used to end the gesture at the first
+    /// repeat, half a second in, and the release then wrote nothing.
+    #[test]
+    fn a_key_the_gesture_passes_is_dropped_and_the_gesture_goes_on() {
+        let zoom = Box::new(Scripted {
+            id: "zoom",
+            marks: Vec::new(),
+            answer: |input| match input {
+                Input::Press { .. } => Out::Cursor("zoom-in".into()),
+                Input::Move { .. } => Out::Preview { actions: vec!["zoomed"], readout: None },
+                Input::Release { .. } => Out::Commit(vec!["zoomed"]),
+                Input::Key { .. } => Out::Pass,
+                _ => Out::Nothing,
+            },
+        });
+        let geometry = geometry();
+        let mut host: Host<&'static str> = Host::new(vec![mover(), zoom], Profile::default());
+        assert!(host.arm("zoom"));
+        assert_eq!(host.input(&geometry, &Raw::Down { at: at(400.0, 40.0), held: Held::NONE, button: Button::Left, clicks: 1 }).holding.as_deref(), Some("zoom"));
+        host.input(&geometry, &Raw::Move { at: at(420.0, 40.0), held: Held::NONE });
+        let repeated = host.input(&geometry, &Raw::Key { name: "z".into(), held: Held::NONE });
+        assert_eq!((repeated.holding.as_deref(), repeated.commit), (Some("zoom"), Vec::new()), "the key dropped, the drag held");
+        let moved = host.input(&geometry, &Raw::Move { at: at(460.0, 40.0), held: Held::NONE });
+        assert_eq!(moved.preview, Preview::Show { actions: vec!["zoomed"], readout: None }, "still zooming after the key");
+        let done = host.input(&geometry, &Raw::Up { at: at(460.0, 40.0), held: Held::NONE });
+        assert_eq!((done.commit, done.holding, done.armed.as_deref()), (vec!["zoomed"], None, Some("zoom")));
     }
 
     #[test]
