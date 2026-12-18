@@ -122,6 +122,23 @@ mod tests {
     }
 
     #[test]
+    fn the_midi_editors_keys_are_the_keymaps_in_its_context() {
+        let keys = key_bindings::KeyBindings::from_profiles(vec![factory().profile(NAME)], Some(NAME.into()));
+        let run = |keys_: &str| match keys.lookup(&Context::Midi, &Keys::parse(keys_).expect("keys")) {
+            key_bindings::Lookup::Run(binding) => Command::of_call(&binding.run),
+            _ => None,
+        };
+        assert_eq!(run("<C-a>"), Some(Command::MidiSelectAll));
+        assert_eq!(run("<D-a>"), Some(Command::MidiSelectAll));
+        assert_eq!(run("<delete>"), Some(Command::MidiDeleteNotes), "in the MIDI editor, not the arrangement's delete");
+        assert_eq!(run("<S-up>"), Some(Command::MidiTransposeNotes { semitones: 12 }));
+        assert_eq!(run("<left>"), Some(Command::MidiNudgeNotes { cells: -1 }));
+        assert_eq!(run("b"), Some(Command::MidiSpellFlats), "the editor's b, not the browser");
+        assert_eq!(run("#"), Some(Command::MidiSpellSharps));
+        assert_eq!(run("<escape>"), Some(Command::MidiSelectNone));
+    }
+
+    #[test]
     fn a_persons_own_key_wins_over_the_factorys() {
         let theirs = Definitions::of_section(r#"bindings ({keys "b", action "command.toggle_mixer", desc "Mine"})"#).expect("reads");
         let profile = factory().then(theirs).profile(NAME);

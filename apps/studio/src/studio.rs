@@ -101,6 +101,12 @@ pub struct Studio {
     /// How the arrangement draws items and the page it frames: this
     /// window's own, never sent.
     arrangement: timeline::Arrangement,
+    /// What this window's MIDI editor shows (grid, snap, lane, camera):
+    /// its own, never sent.
+    midi_view: midi_editor::MidiView,
+    /// The notes this person has selected in the MIDI editor: presence,
+    /// sent to everyone with the pointer.
+    midi_selection: midi_selection::MidiSelection,
     pointer: Option<Pointer>,
     /// The tool our pointer would take up, and what we're in the middle of
     /// in the arrangement.
@@ -346,6 +352,8 @@ impl Studio {
             gesture: None,
             workspace: starting_workspace(),
             arrangement: timeline::Arrangement::default(),
+            midi_view: midi_editor::MidiView::default(),
+            midi_selection: midi_selection::MidiSelection::default(),
             presence_changed: false,
             shut_once: std::collections::HashSet::new(),
             shut_looked: None,
@@ -439,6 +447,16 @@ impl Studio {
         &self.arrangement
     }
 
+    /// What this window's MIDI editor shows.
+    pub fn midi_view(&self) -> &midi_editor::MidiView {
+        &self.midi_view
+    }
+
+    /// The notes this person has selected in the MIDI editor.
+    pub fn midi_selection(&self) -> &midi_selection::MidiSelection {
+        &self.midi_selection
+    }
+
     pub fn timeline(&self) -> &Timeline {
         &self.timeline
     }
@@ -524,8 +542,7 @@ impl Studio {
             pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }),
             playhead: None,
             gesture: self.gesture.clone(),
-            // The MIDI editor's selection isn't published from here yet.
-            midi: Default::default(),
+            midi: self.midi_selection.clone(),
         }
     }
 
@@ -630,6 +647,17 @@ impl Studio {
             }
             Action::Arrangement(action) => {
                 self.arrangement = self.arrangement.apply(&action)?;
+                Ok(None)
+            }
+            Action::MidiEditor(action) => {
+                self.midi_view = self.midi_view.apply(&action)?;
+                Ok(None)
+            }
+            // A selection is made against the item it names, as the
+            // engine's rule makes it, and sent as our presence.
+            Action::MidiSelection(action) => {
+                self.midi_selection = select_midi(&self.midi_selection, &self.project.state().items, &action)?;
+                self.presence_changed = true;
                 Ok(None)
             }
             Action::Session(action) => {
@@ -814,6 +842,20 @@ impl Studio {
         self.host.set_presence(self.presence(), now_ms);
         self.host.heartbeat(now_ms);
     }
+}
+
+/// `selection` after `action`, made against the content of the item it
+/// names (`midi_selection`'s rule; nothing selected needs no item).
+fn select_midi(selection: &midi_selection::MidiSelection, items: &item::Items, action: &midi_selection::SelectionAction) -> Result<midi_selection::MidiSelection, Refusal> {
+    use midi_selection::SelectionAction as S;
+    let content = match action {
+        S::SelectNotes { item, .. } | S::SelectWhere { item, .. } | S::SelectSimilar { item, .. } | S::InvertSelection { item } | S::SelectEvents { item, .. } | S::SelectEventsWhere { item, .. } => {
+            let found = items.get(*item).ok_or(midi_item::MidiItemError::NoSuchItem { id: *item })?;
+            midi_item::MidiItem::of(found).ok_or(midi_item::MidiItemError::NotMidi { id: *item })?
+        }
+        S::SelectNone => midi_item::MidiItem::new(),
+    };
+    Ok(selection.apply(&content, action)?)
 }
 
 /// A project action as the named action it is, for [`Studio::execute`].

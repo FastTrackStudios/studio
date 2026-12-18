@@ -369,6 +369,7 @@ impl Action {
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
+            | Action::MidiEditor(_)
             | Action::CompAnalysis(_)
             | Action::ProjectHistory(_)
             | Action::ProjectHistoryRead(_)
@@ -699,6 +700,8 @@ pub enum Refusal {
     #[error(transparent)]
     Arrangement(timeline::ArrangementError),
     #[error(transparent)]
+    MidiEditor(midi_editor::MidiEditorError),
+    #[error(transparent)]
     CompAnalysis(comping::CompAnalysisError),
     #[error(transparent)]
     ProjectHistory(history::HistoryError),
@@ -805,6 +808,7 @@ from_errors!(
     Dock(workspace::DockError),
     Windows(workspace::WindowsError),
     Arrangement(timeline::ArrangementError),
+    MidiEditor(midi_editor::MidiEditorError),
     CompAnalysis(comping::CompAnalysisError),
     ProjectHistory(history::HistoryError),
     ProjectFile(project_file::ProjectFileError),
@@ -1043,6 +1047,18 @@ actions! {
         OpenProject "open_project" Changes,
         ToggleLightsManual "toggle_lights_manual" Changes,
         ToggleActionList "toggle_action_list" Changes,
+        MidiSelectAll "midi_select_all" Changes,
+        MidiInvertSelection "midi_invert_selection" Changes,
+        MidiSelectNone "midi_select_none" Changes,
+        MidiDeleteNotes "midi_delete_notes" Destroys,
+        MidiTransposeNotes "midi_transpose_notes" Changes,
+        MidiNudgeNotes "midi_nudge_notes" Changes,
+        MidiDuplicateNotes "midi_duplicate_notes" Changes,
+        MidiQuantizeNotes "midi_quantize_notes" Changes,
+        MidiMuteNotes "midi_mute_notes" Changes,
+        MidiSpellSharps "midi_spell_sharps" Changes,
+        MidiSpellFlats "midi_spell_flats" Changes,
+        MidiSpellByRule "midi_spell_by_rule" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
@@ -2027,6 +2043,15 @@ actions! {
     Arrangement("arrangement", timeline::ArrangementAction, timeline::ArrangementAction) {
         SetItemStyle "set_item_style" Changes,
         SetPage "set_page" Changes,
+    }
+    // What a window's MIDI editor shows: its grid, snap, lane and camera.
+    MidiEditor("midi_editor", midi_editor::MidiEditorAction, midi_editor::MidiEditorAction) {
+        SetMidiGrid "set_midi_grid" Changes,
+        SetMidiSnap "set_midi_snap" Changes,
+        ToggleMidiSnap "toggle_midi_snap" Changes,
+        ShowMidiLane "show_midi_lane" Changes,
+        NextMidiLane "next_midi_lane" Changes,
+        SetMidiCamera "set_midi_camera" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

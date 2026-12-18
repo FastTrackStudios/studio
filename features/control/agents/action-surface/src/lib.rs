@@ -57,6 +57,8 @@ pub const WINDOWS_OWN: &[&str] = &[
     "dock",
     "windows",
     "arrangement",
+    // What a window's MIDI editor shows: its grid, snap, lane and camera.
+    "midi_editor",
     "read.resolve_span",
     "timeline.set_zoom",
     "timeline.zoom_around",

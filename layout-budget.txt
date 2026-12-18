@@ -67,13 +67,13 @@
   60 color-palette
   62 comp
   10 comp-engine
- 178 comping
+ 179 comping
    8 comping-dsp
   23 components
   23 control-surface
    0 cradle-mix
    4 crash-report
- 177 curve
+ 178 curve
    0 daslight
    1 daw-convert
    2 daw-convert-ableton
@@ -143,7 +143,7 @@
    8 event-report
   28 face
   31 face-form
-  12 factory-settings
+  20 factory-settings
    0 fasttrackstudio
   28 finale-import
  127 fixture
@@ -177,13 +177,13 @@
    6 ignition-link
   18 input-select
    3 interchange
- 176 item
+ 177 item
    7 job-board
   28 jobs
    2 jobs-conformance
    2 jobs-fake
   54 key-bindings
-  13 key-profiles
+  21 key-profiles
    4 key-sequence
    6 keyboard-focus
   10 keyflow-annotate
@@ -251,6 +251,7 @@
   25 midi-device
    2 midi-device-conformance
    0 midi-device-fake
+  32 midi-editor
   19 midi-editor-canvas
   18 midi-editor-view
   20 midi-editor-view-model
@@ -322,7 +323,7 @@
   23 preset-browser
    7 preset-library
    3 pro-tools
- 242 processor
+ 243 processor
   43 processor-conformance
   21 progress-view
   23 progress-view-model
@@ -481,13 +482,13 @@
    8 system-video-writer
   32 telemetry
    0 tempo-detect
- 189 tempo-map
+ 190 tempo-map
    6 test-plugins
   57 theme
   21 theme-widget
- 263 time
+ 264 time
    3 time-conformance
- 177 timebase
+ 178 timebase
   11 timecode
   59 timeline
   31 timeline-editing
@@ -499,7 +500,7 @@
    6 tool-conformance
   24 tool-host
    4 tool-script
- 197 track
+ 198 track
    9 track-colours
    2 track-conformance
    7 track-fader

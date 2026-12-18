@@ -187,7 +187,20 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::NewProject
         | Command::OpenProject
         | Command::ToggleLightsManual
-        | Command::ToggleActionList => Vec::new(),
+        | Command::ToggleActionList
+        // The MIDI editor's: resolved against it, never the arrangement.
+        | Command::MidiSelectAll
+        | Command::MidiInvertSelection
+        | Command::MidiSelectNone
+        | Command::MidiDeleteNotes
+        | Command::MidiTransposeNotes { .. }
+        | Command::MidiNudgeNotes { .. }
+        | Command::MidiDuplicateNotes
+        | Command::MidiQuantizeNotes
+        | Command::MidiMuteNotes
+        | Command::MidiSpellSharps
+        | Command::MidiSpellFlats
+        | Command::MidiSpellByRule => Vec::new(),
         // A kind of instrument's tracks at the selection, from the golden
         // template, as one step; its folder selected after.
         Command::CreateNewTracks { tracks } => match golden_template::golden().template() {

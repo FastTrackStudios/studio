@@ -221,6 +221,7 @@ library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
 lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
 ignition-arrangement = { path = "features/lighting/ignition/ignition-arrangement" }
+midi-editor = { path = "features/items/midi/midi-editor" }
 notes-view = { path = "features/project/notes/notes-view" }
 media-bay = { path = "features/project/media/media-bay" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }

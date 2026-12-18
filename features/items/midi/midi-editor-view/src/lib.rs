@@ -10,9 +10,14 @@
 //!   controller and pitch bend the item's events have.
 //! - **Every gesture is one `midi-item` action**, decided by a pure
 //!   function in [`model::gesture`] and handed to the one `execute` the
-//!   editor is given; the selection, the camera and the grid are the
-//!   editor's own (view state). While a drag moves, the editor draws what
-//!   letting go would leave, applied by the contract's own rule.
+//!   editor is given; the selection is this person's `midi_selection`
+//!   (presence) and the grid, snap, lane and camera the window's
+//!   `midi_editor` (view state), each change an action too. While a drag
+//!   moves, the editor draws what letting go would leave, applied by the
+//!   contract's own rule.
+//! - **No key is the editor's**: the keymap binds them in the `Midi`
+//!   context to `command.midi_*` (and `midi_editor.*`), which the window
+//!   resolves through [`model::gesture::key`].
 //!
 //! **Every pixel is the look's**: each part is a page of the theme pack
 //! (`editor.*`, in the theme spec), painted by `midi-editor-canvas`; the
@@ -27,7 +32,7 @@
 pub mod model;
 pub mod view;
 
-pub use view::{MidiEditor, Other, Pointing};
+pub use view::{Edit, MidiEditor, Other, Pointing, send_done};
 
 /// What can be pointed at in the MIDI editor, by name: `(phrase, find)`,
 /// for a script (`showcase`'s vocabulary). `find` is attribute selectors

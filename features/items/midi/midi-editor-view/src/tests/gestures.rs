@@ -229,7 +229,9 @@ fn a_refused_edit_is_said_and_changes_nothing() {
     // 51 up six octaves is 123; the seventh is refused by the contract's rule.
     assert_eq!(content(&view).notes[&ids::EB_ROOT].pitch, 123);
     assert_eq!(view.applied().len(), 6, "six taken");
-    assert!(view.tree().contains("data-refused=true"), "and the editor says why the seventh wasn't");
+    // A key is the keymap's, so its refusal is said where every key's is:
+    // on the window's line.
+    assert!(view.with_bench(|bench| dioxus::prelude::ReadableExt::peek(&bench.refused).clone()).is_some(), "and the window says why the seventh wasn't");
 }
 
 #[test]
