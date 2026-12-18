@@ -657,7 +657,8 @@ impl<T: ?Sized> PartialEq for Same<Arc<T>> {
     }
 }
 
-/// An anchor as scripts find it: its data attributes.
+/// An anchor as scripts find it: its data attributes, and what the
+/// accessibility tree calls it.
 #[derive(Debug, Clone, PartialEq)]
 struct Found {
     anchor: Anchor,
@@ -665,18 +666,44 @@ struct Found {
     beat: String,
     section: String,
     name: String,
+    spoken: String,
 }
 
 impl Found {
     fn of(anchor: Anchor, page: &ChartPage) -> Found {
         let name = if anchor.kind == "section" { page.sections.get((anchor.num("section") as usize).wrapping_sub(1)).map_or(String::new(), |s| s.name.clone()) } else { String::new() };
-        Found {
-            bar: named_number(&anchor, if anchor.kind == "bar" { "number" } else { "bar" }),
-            beat: named_number(&anchor, "beat"),
-            section: named_number(&anchor, "section"),
-            name,
-            anchor,
+        let (bar, beat) = (named_number(&anchor, if anchor.kind == "bar" { "number" } else { "bar" }), named_number(&anchor, "beat"));
+        let spoken = spoken(&anchor, (&bar, &beat), &name);
+        Found { section: named_number(&anchor, "section"), bar, beat, name, spoken, anchor }
+    }
+}
+
+/// What a mark on the page is called for a person (a screen reader, an
+/// automation tool finding it by name): `"Bar 5"`, `"Bar 5 beat 2"`,
+/// `"Chord Em7, bar 5 beat 2"`, `"Section Verse"`, `"Cue Build, bar 9"`.
+/// `bar` and `beat` are its numbers as written (empty when it has none),
+/// `section` a section's name.
+fn spoken(anchor: &Anchor, (bar, beat): (&str, &str), section: &str) -> String {
+    let at = match (bar, beat) {
+        ("", _) => String::new(),
+        (bar, "") => format!("bar {bar}"),
+        (bar, beat) => format!("bar {bar} beat {beat}"),
+    };
+    let written = anchor.text("written");
+    let kind = {
+        let mut words = anchor.kind.replace('-', " ");
+        if let Some(first) = words.get_mut(..1) {
+            first.make_ascii_uppercase();
         }
+        words
+    };
+    match anchor.kind.as_str() {
+        "bar" => format!("Bar {bar}"),
+        "beat" => format!("Bar {bar} beat {beat}"),
+        "section" if !section.is_empty() => format!("Section {section}"),
+        "section" => format!("Section {}", named_number(anchor, "section")),
+        "measure-number" => format!("Bar number {bar}"),
+        _ => [format!("{kind} {written}").trim_end().to_owned(), at].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", "),
     }
 }
 
@@ -782,7 +809,8 @@ fn StatusLine(text: String) -> Element {
     status_line(&look, &text)
 }
 
-/// The anchors scripts find things by, placed: the same list, nothing done.
+/// The anchors scripts find things by, placed: the same list, nothing done;
+/// each a button the accessibility tree names ([`spoken`]).
 #[component]
 fn Anchors(anchors: Same<Rc<[Found]>>) -> Element {
     rsx! {
@@ -795,6 +823,9 @@ fn Anchors(anchors: Same<Rc<[Found]>>) -> Element {
                 "data-beat": "{found.beat}",
                 "data-section": "{found.section}",
                 "data-name": "{found.name}",
+                // What it is to the accessibility tree: a press lands on it.
+                role: "button",
+                aria_label: "{found.spoken}",
                 style: "position:absolute; left:{found.anchor.rect.x}px; top:{found.anchor.rect.y}px; width:{found.anchor.rect.w}px; height:{found.anchor.rect.h}px; pointer-events:none;",
             }
         }
