@@ -497,6 +497,10 @@ pub fn ArrangementView(
     // most once per round trip (`timeline_lanes::moving`).
     let moving = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_lanes::moving::Moving::default())));
     let mut moved = use_signal(|| 0u64);
+    // The zoom and the rows' zoom as the view is drawn now, moved with it
+    // (a zoom tool's drag, the wheel): read only by the zoom sliders, so
+    // they follow in real time without the arrangement drawn again.
+    let mut live_zoom = use_signal(|| (0.0f64, 0.0f64));
     // When the view last moved, and whether a send is waiting for it to rest.
     let resting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((web_time::Instant::now(), false))));
     // When the view was last scrolled or zoomed here, if it has been.
@@ -519,6 +523,9 @@ pub fn ArrangementView(
     // "track height" zoom).
     *document_view.borrow_mut() = timeline.view.clone();
     let view = moving.borrow_mut().settle(&timeline.view);
+    if *live_zoom.peek() != (view.zoom, view.rows) {
+        live_zoom.set((view.zoom, view.rows));
+    }
     // What's moved here and not yet sent (the last send arrived): sent now.
     if !resting.get().1 {
         for action in moving.borrow_mut().sends(&timeline.view) {
@@ -552,6 +559,7 @@ pub fn ArrangementView(
         use_callback(move |action: timeline::TimelineAction| {
             let current = scene.borrow().timeline.view.clone();
             let Some(next) = moving.borrow_mut().apply(&current, &action) else { return };
+            let zooms = (next.zoom, next.rows);
             let (width, height, furthest) = bounds.get();
             // The rows drawn taller or shorter than laid out scroll as far.
             let rows = next.rows / rows_laid.get().max(f64::EPSILON);
@@ -571,6 +579,9 @@ pub fn ArrangementView(
                 (held.across, held.down) = (across, down);
             }
             *moved.write() += 1;
+            if *live_zoom.peek() != zooms {
+                live_zoom.set(zooms);
+            }
             view_moved.set(Some(web_time::Instant::now()));
             if view_settle_ms == 0 {
                 for action in moving.borrow_mut().sends(&document_view.borrow()) {
@@ -1961,9 +1972,8 @@ pub fn ArrangementView(
                         relative: view.snap_relative,
                         on_action: move |action: timeline::TimelineAction| run(Some(action.into())),
                     }
-                    crate::zoom_sliders::ZoomSliders {
-                        zoom: view.zoom,
-                        rows: view.rows,
+                    crate::zoom_sliders::LiveZoomSliders {
+                        live: live_zoom,
                         range: rows_range,
                         // One track filling the lanes: rows at this.
                         fill_rows: f64::from(lanes_h) / f64::from(crate::tcp::row_height(&look)).max(1.0),

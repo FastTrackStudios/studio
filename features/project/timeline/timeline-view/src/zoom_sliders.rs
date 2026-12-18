@@ -79,6 +79,17 @@ pub fn slider_to_rows(at: f64, (least, most): (f64, f64)) -> f64 {
     (low + at.clamp(0.0, 1.0) * (high - low)).exp()
 }
 
+/// [`ZoomSliders`] at the view's zoom and rows' zoom as drawn now (`live`,
+/// moved by each step of a zoom as it goes), read here alone: the sliders
+/// follow a zoom tool's drag or the wheel in real time.
+#[component]
+pub fn LiveZoomSliders(live: ReadSignal<(f64, f64)>, range: (f64, f64), fill_rows: f64, on_zoom: EventHandler<f64>, on_rows: EventHandler<f64>) -> Element {
+    let (zoom, rows) = live();
+    rsx! {
+        ZoomSliders { zoom, rows, range, fill_rows, on_zoom, on_rows }
+    }
+}
+
 /// Horizontal then vertical zoom. `range`: the rows' least and most in this
 /// view ([`rows_range`]); `fill_rows`: the rows at which one track would
 /// fill the lanes (the readout's 1.0).
