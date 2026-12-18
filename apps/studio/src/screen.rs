@@ -343,6 +343,9 @@ pub struct Screen {
     key_context: Rc<RefCell<Option<key_bindings::Context>>>,
     /// The context the sequence pending is typed in.
     typed_in: Rc<RefCell<key_bindings::Context>>,
+    /// The held bindings whose keys are down, by key: each one's release
+    /// runs as it comes up ([`key_bindings::Binding::release`]).
+    held_keys: Rc<RefCell<Vec<(String, key_bindings::Binding)>>>,
     /// The chart shown, which runs `chart_view.*` (its keys, the keymap's
     /// `chart` context).
     pub chart_keys: notation_view::WindowKeys,
@@ -552,6 +555,7 @@ impl Screen {
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
+            held_keys: Rc::default(),
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             mixer_remote: mixer_view::MixerRemote::default(),
@@ -930,6 +934,12 @@ impl Screen {
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
             return self.chart_keys.run(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
+        // A tool armed in the arrangement (a held `z`): its tool host's.
+        if let Action::Arrangement(timeline::ArrangementAction::ArmTool { tool }) = &action {
+            let source = self.platform.studio.borrow().source.get();
+            let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            return self.agent_pointer.arm(tool).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+        }
         // Where the mixer's strips are scrolled: the mixer shown.
         if let Action::MixerView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
@@ -1188,6 +1198,16 @@ impl Screen {
         if keyboard_focus::typing() || used {
             return false;
         }
+        // A held binding (`z`, the zoom tool): run as its key goes down, its
+        // release kept for when it comes up; the key goes on to any
+        // sequence it starts all the same.
+        let held = if repeat { None } else { self.keys.borrow().held(&context, &chord).cloned() };
+        if let Some(binding) = &held {
+            self.held_keys.borrow_mut().retain(|(key, _)| *key != chord.key);
+            self.held_keys.borrow_mut().push((chord.key.clone(), binding.clone()));
+            let description = binding.description.clone().unwrap_or_else(|| binding.run.name.clone());
+            self.from(crate::studio::Source::Key, || self.run_binding(binding.run.clone(), &description));
+        }
         // What the keys do, taken out of the keymap before a binding runs
         // (running it may change the keymap).
         let took = {
@@ -1214,7 +1234,7 @@ impl Screen {
                 return true;
             }
             Took::Held => true,
-            Took::Not => false,
+            Took::Not => held.is_some(),
         };
         self.show_which_key(&context);
         *self.typed_in.borrow_mut() = context;
@@ -1246,6 +1266,19 @@ impl Screen {
     /// a panel used the key while it was down (`z` held and dragged as the
     /// zoom tool), so it was no sequence's first key: the sequence goes.
     pub fn key_up(&self, key: &str, used: bool) {
+        // A held binding's key let go: its release runs.
+        let released: Vec<key_bindings::Binding> = {
+            let mut held = self.held_keys.borrow_mut();
+            let (gone, kept) = held.drain(..).partition(|(down, _)| down == key);
+            *held = kept;
+            gone.into_iter().map(|(_, binding)| binding).collect()
+        };
+        for binding in released {
+            if let Some(release) = binding.release {
+                let description = binding.description.unwrap_or_else(|| release.name.clone());
+                self.from(crate::studio::Source::Key, || self.run_binding(release, &description));
+            }
+        }
         let mut sequence = self.sequence.borrow_mut();
         sequence.release(key);
         if used && sequence.pending().0.first().is_some_and(|first| first.key == key) {

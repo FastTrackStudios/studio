@@ -187,6 +187,6 @@ impl Ask {
     /// The keys `keys` bound to `name` in every context, as your change.
     #[must_use]
     pub fn bind(name: &str, keys: Keys) -> Ask {
-        Ask::Bind { binding: Binding { keys, context: Context::Global, run: Call::new(name), description: None } }
+        Ask::Bind { binding: Binding { keys, context: Context::Global, run: Call::new(name), description: None, release: None } }
     }
 }

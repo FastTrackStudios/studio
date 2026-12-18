@@ -2100,6 +2100,7 @@ actions! {
     Arrangement("arrangement", timeline::ArrangementAction, timeline::ArrangementAction) {
         SetItemStyle "set_item_style" Changes,
         SetPage "set_page" Changes,
+        ArmTool "arm_tool" Changes,
     }
     // What a window's MIDI editor shows: its grid, snap, lane and camera.
     MidiEditor("midi_editor", midi_editor::MidiEditorAction, midi_editor::MidiEditorAction) {

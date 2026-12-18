@@ -1751,6 +1751,20 @@ pub fn ArrangementView(
         let (drawn_geometry, origin, scrolled, scene, lanes_at) = (drawn_geometry.clone(), origin.clone(), scrolled.clone(), scene.clone(), lanes_at.clone());
         let lanes_corner = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
         let size = (f64::from(w), f64::from(h));
+        // A tool armed by name (`arrangement.arm_tool`: a held `z`): a new
+        // zoom hold, not yet dragged.
+        let arm = {
+            let (tools, reading, zoom_dragged) = (tools.clone(), tools.clone(), zoom_dragged.clone());
+            crate::agent_pointer::Arm {
+                arm: std::rc::Rc::new(move |tool: &str| {
+                    if tool == timeline_view_model::tools::ZOOM && tools.0.borrow().armed() != Some(tool) {
+                        zoom_dragged.set(false);
+                    }
+                    tools.0.borrow_mut().arm(tool)
+                }),
+                armed: std::rc::Rc::new(move || reading.0.borrow().armed().map(str::to_owned)),
+            }
+        };
         agent.serve(std::rc::Rc::new(move |input: crate::PointerInput| {
             let place = |target: &timeline_view_model::pointing::Target| -> Result<At, timeline_view_model::pointing::Unplaced> {
                 if let timeline_view_model::pointing::Target::Window { x, y } = target {
@@ -1807,7 +1821,7 @@ pub fn ArrangementView(
             };
             agent_at.set(Some(at));
             Ok(crate::Pointed { from, at, committed, holding: scene.borrow().holding, gesture: mine.peek().clone() })
-        }));
+        }), arm);
     }
     rsx! {
         div {
@@ -1846,17 +1860,9 @@ pub fn ArrangementView(
                         }
                         return;
                     }
-                    // `z` held is the zoom tool (old Studio's), armed until
-                    // it's let go; and it goes on to the window's keys as
-                    // the zoom group's first key (`z z`, `z v`): both, as
-                    // old Studio's arrangement had it.
-                    if is_zoom_key(&evt) {
-                        if !evt.is_auto_repeating() {
-                            zoom_dragged.set(false);
-                        }
-                        tools.0.borrow_mut().arm(timeline_view_model::tools::ZOOM);
-                        return;
-                    }
+                    // `z` held, the zoom tool, is the keymap's: a held binding
+                    // (`arrangement.arm_tool`, armed as it goes down and let
+                    // go as it comes up), beside the zoom group it starts.
                     // Every other key goes to the tool host: the gesture
                     // under way's, else the armed tool's (the arrangement's
                     // own: `s` splits).
@@ -1880,13 +1886,10 @@ pub fn ArrangementView(
                 let held_changed = held_changed.clone();
                 move |evt: KeyboardEvent| {
                     held_changed(&evt);
-                    if is_zoom_key(&evt) {
-                        tools.0.borrow_mut().arm(timeline_view_model::tools::ARRANGE);
-                        // Dragged as the zoom tool: `z` was no sequence's
-                        // first key, and the window drops it.
-                        if zoom_dragged.replace(false) {
-                            evt.prevent_default();
-                        }
+                    // The zoom tool dragged while its key was held: that key
+                    // was no sequence's first, and the window drops it.
+                    if tools.0.borrow().armed() == Some(timeline_view_model::tools::ZOOM) && zoom_dragged.replace(false) {
+                        evt.prevent_default();
                     }
                 }
             },
@@ -2501,13 +2504,6 @@ fn live(effects: tool_host::host::Effects<timeline_view_model::tools::Act>) -> V
         acts.extend(actions.into_iter().filter(timeline_view_model::tools::Act::is_live));
     }
     acts
-}
-
-/// The zoom key: `z` by where it is on the keyboard (old Studio's
-/// `KeyCode::KeyZ`), with no Ctrl, Alt or Super (Ctrl+Z is undo).
-fn is_zoom_key(evt: &KeyboardEvent) -> bool {
-    let held = evt.modifiers();
-    evt.code() == Code::KeyZ && !(held.ctrl() || held.meta() || held.alt())
 }
 
 /// The published geometry read as drawn now ([`as_drawn`]).

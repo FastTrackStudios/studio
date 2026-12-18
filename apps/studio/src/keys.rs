@@ -201,7 +201,7 @@ mod tests {
         use key_bindings::KeyAction;
         let is_action = |name: &str| actions::is_action(name);
         let changes = KeyBindings::default()
-            .apply(&KeyAction::Bind { binding: Binding { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global, run: Command::ToggleMixer.call(), description: None } }, &is_action)
+            .apply(&KeyAction::Bind { binding: Binding { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global, run: Command::ToggleMixer.call(), description: None, release: None } }, &is_action)
             .and_then(|changed| changed.apply(&KeyAction::Unbind { keys: Keys::parse("<D-,>").unwrap(), context: Context::Global }, &is_action))
             .expect("allowed");
         let keymap = bindings(None, changes.yours());
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn the_window_serves_commands_and_named_actions_and_not_unread_ids() {
-        let bind = |name: &str| Binding { keys: Keys::parse("x").expect("keys"), context: Context::Global, run: action_call::Call::new(name), description: None };
+        let bind = |name: &str| Binding { keys: Keys::parse("x").expect("keys"), context: Context::Global, run: action_call::Call::new(name), description: None, release: None };
         assert!(served(&bind("command.play_stop")));
         assert!(served(&bind("transport.play")));
         assert!(!served(&bind("40001")), "a name nothing answers to");

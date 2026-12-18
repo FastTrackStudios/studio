@@ -112,3 +112,10 @@ fn resolve_span_refusals() {
     );
     let _ = action_schema();
 }
+
+#[test]
+fn arming_a_tool_names_it_and_changes_nothing_here() {
+    let before = Arrangement::default();
+    assert_eq!(before.apply(&ArmTool { tool: "fts.zoom".to_string() }), Ok(before.clone()), "the window's tool host holds it");
+    assert_eq!(before.apply(&ArmTool { tool: " ".to_string() }), Err(ArrangementError::NoTool));
+}

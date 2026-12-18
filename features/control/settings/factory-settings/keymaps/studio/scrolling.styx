@@ -3,6 +3,9 @@ bindings (
     {keys "<minus>", action "command.zoom_out", desc "Zoom out horizontal"}
     {keys "<S-plus>", action "command.zoom_rows_in", desc "Zoom in vertical"}
     {keys "<S-minus>", action "command.zoom_rows_out", desc "Zoom out vertical"}
+    /// Held: the zoom tool in the arrangement until it's let go (old
+    /// Studio's), beside the zoom group `z` starts.
+    {keys "z", action "arrangement.arm_tool tool=fts.zoom", release "arrangement.arm_tool tool=fts.arrange", context @Main, desc "Zoom tool, while held"}
 )
 
 which_key (

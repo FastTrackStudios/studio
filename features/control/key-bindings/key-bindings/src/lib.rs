@@ -275,6 +275,29 @@ pub struct Binding {
     /// What which-key shows for it.
     #[serde(default)]
     pub description: Option<String>,
+    /// A held binding's: what letting its key go runs. A held binding (a
+    /// momentary one: `z` held arms the zoom tool, let go the arrangement's
+    /// own) runs `run` as its key goes down and this as it comes up. It
+    /// takes no key from a sequence: `z` held and `z z` live side by side.
+    /// One chord only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<Call>,
+}
+
+impl Binding {
+    /// Whether it's a held binding ([`Binding::release`]).
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        self.release.is_some()
+    }
+
+    /// Whether, laid over `other`, it takes `other`'s place: the same keys
+    /// in the same context, both held or neither, or it's an unbinding
+    /// ([`UNBOUND`]), which takes both away.
+    #[must_use]
+    pub fn replaces(&self, other: &Binding) -> bool {
+        self.keys == other.keys && self.context == other.context && (self.run.name == UNBOUND || self.is_held() == other.is_held())
+    }
 }
 
 /// A named set of bindings.
@@ -300,10 +323,12 @@ pub struct Label {
 impl Profile {
     /// The binding that holds `keys` in `context`, or whose keys start or
     /// are started by them: the one a new binding there would conflict with.
-    pub fn conflict(&self, keys: &Keys, context: &Context) -> Option<&Binding> {
-        self.bindings
-            .iter()
-            .find(|binding| binding.context == *context && (binding.keys == *keys || binding.keys.starts(keys) || keys.starts(&binding.keys)))
+    /// A held binding ([`Binding::is_held`], `held`) conflicts only with
+    /// another held one on the same keys: it takes no key from a sequence.
+    pub fn conflict(&self, keys: &Keys, context: &Context, held: bool) -> Option<&Binding> {
+        self.bindings.iter().filter(|binding| binding.context == *context && binding.is_held() == held).find(|binding| {
+            binding.keys == *keys || (!held && (binding.keys.starts(keys) || keys.starts(&binding.keys)))
+        })
     }
 }
 
@@ -338,6 +363,19 @@ pub enum Next<'a> {
     Binding(&'a Binding),
 }
 
+/// A held binding's own rule ([`Binding::release`]): one chord, and what
+/// its release runs is an action or a command.
+fn check_held(binding: &Binding, is_action: &dyn Fn(&str) -> bool) -> Result<(), KeyError> {
+    let Some(release) = &binding.release else { return Ok(()) };
+    if binding.keys.0.len() != 1 {
+        return Err(KeyError::HeldIsOneKey);
+    }
+    if !is_action(&release.name) && Command::of_call(release).is_none() {
+        return Err(KeyError::UnknownAction { name: release.name.clone() });
+    }
+    Ok(())
+}
+
 /// The profile a person's own changes are kept in: bound over the
 /// keymap's files ([`over`]), on this device.
 pub const YOURS: &str = "yours";
@@ -352,7 +390,7 @@ pub const UNBOUND: &str = "none";
 #[must_use]
 pub fn over(mut base: Profile, yours: Option<&Profile>) -> Profile {
     for binding in yours.map(|yours| yours.bindings.as_slice()).unwrap_or_default() {
-        base.bindings.retain(|held| !(held.keys == binding.keys && held.context == binding.context));
+        base.bindings.retain(|held| !binding.replaces(held));
         if binding.run.name != UNBOUND {
             base.bindings.push(binding.clone());
         }
@@ -441,7 +479,7 @@ impl KeyBindings {
     pub fn lookup(&self, context: &Context, keys: &Keys) -> Lookup<'_> {
         let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else { return Lookup::Miss };
         let in_context = |context: &Context| {
-            let bound = profile.bindings.iter().filter(move |binding| binding.context == *context);
+            let bound = profile.bindings.iter().filter(move |binding| binding.context == *context && !binding.is_held());
             let mut found = Lookup::Miss;
             for binding in bound {
                 if binding.keys == *keys {
@@ -459,6 +497,17 @@ impl KeyBindings {
         }
     }
 
+    /// The held binding of `chord` in `context` ([`Binding::release`]), else
+    /// in [`Context::Global`]: what runs as it goes down and comes up, beside
+    /// whatever sequence it starts.
+    #[must_use]
+    pub fn held(&self, context: &Context, chord: &Chord) -> Option<&Binding> {
+        let profile = self.active.as_deref().and_then(|name| self.profile(name))?;
+        let keys = Keys(alloc::vec![chord.clone()]);
+        let in_context = |context: &Context| profile.bindings.iter().find(|binding| binding.is_held() && binding.context == *context && binding.keys == keys);
+        in_context(context).or_else(|| in_context(&Context::Global))
+    }
+
     /// What can follow `keys` pressed in `context` (which-key): each next
     /// chord once, sorted as written, a group or the binding it completes.
     /// As [`KeyBindings::lookup`] reads them: the context's own bindings
@@ -470,7 +519,7 @@ impl KeyBindings {
         let mut found: Vec<(Continuation<'_>, bool)> = Vec::new();
         let contexts = [Some(context), (*context != Context::Global).then_some(&Context::Global)];
         for (place, own) in contexts.into_iter().flatten().zip([true, false]) {
-            for binding in profile.bindings.iter().filter(|binding| binding.context == *place && keys.starts(&binding.keys)) {
+            for binding in profile.bindings.iter().filter(|binding| binding.context == *place && !binding.is_held() && keys.starts(&binding.keys)) {
                 let chord = binding.keys.0[keys.0.len()].clone();
                 let completes = binding.keys.0.len() == keys.0.len() + 1;
                 let at = found.iter().position(|(held, _)| held.chord == chord);
@@ -546,7 +595,8 @@ impl KeyBindings {
                         name: binding.run.name.clone(),
                     });
                 }
-                if let Some(holder) = self.profiles[at].conflict(&binding.keys, &binding.context) {
+                check_held(binding, is_action)?;
+                if let Some(holder) = self.profiles[at].conflict(&binding.keys, &binding.context, binding.is_held()) {
                     return Err(KeyError::Conflict {
                         keys: holder.keys.to_string(),
                         context: holder.context.clone(),
@@ -562,13 +612,14 @@ impl KeyBindings {
                 if !is_action(&binding.run.name) && Command::of_call(&binding.run).is_none() {
                     return Err(KeyError::UnknownAction { name: binding.run.name.clone() });
                 }
+                check_held(binding, is_action)?;
                 next.put_yours(binding.clone());
             }
             KeyAction::Unbind { keys, context } => {
                 if keys.0.is_empty() {
                     return Err(KeyError::NoKeys);
                 }
-                next.put_yours(Binding { keys: keys.clone(), context: context.clone(), run: Call::new(UNBOUND), description: None });
+                next.put_yours(Binding { keys: keys.clone(), context: context.clone(), run: Call::new(UNBOUND), description: None, release: None });
             }
             KeyAction::Reset { keys, context } => {
                 let yours = next.yours_mut();
@@ -632,7 +683,7 @@ impl KeyBindings {
     /// `binding` as your change: in place of any of yours on its keys.
     fn put_yours(&mut self, binding: Binding) {
         let yours = self.yours_mut();
-        yours.bindings.retain(|held| !(held.keys == binding.keys && held.context == binding.context));
+        yours.bindings.retain(|held| !binding.replaces(held));
         yours.bindings.push(binding);
     }
 
@@ -743,6 +794,8 @@ pub enum KeyError {
     NoName,
     #[error("a binding needs keys")]
     NoKeys,
+    #[error("a held binding is one key, held and let go")]
+    HeldIsOneKey,
     #[error("there's no action called {name}")]
     UnknownAction { name: String },
     #[error("{keys} in {context:?} already runs {bound_to}, or starts or is started by keys that do")]

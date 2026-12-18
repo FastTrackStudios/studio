@@ -83,6 +83,13 @@ pub struct KeybindDef {
     #[facet(skip_serializing_if = Option::is_none)]
     pub context: Option<KeybindContext>,
 
+    /// A held binding's (`key_bindings::Binding::release`): what letting the
+    /// key go runs, as `action` names it (`arrangement.arm_tool
+    /// tool=fts.arrange`). With it the key is held: `action` runs as it goes
+    /// down, this as it comes up, beside any sequence it starts.
+    #[facet(skip_serializing_if = Option::is_none)]
+    pub release: Option<String>,
+
     /// When a special editor (e.g. the MIDI editor) is focused, global
     /// bindings are by default passed through to that editor rather than run
     /// in the main section. Set `passthrough true` to override that and let

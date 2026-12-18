@@ -71,7 +71,7 @@ pub fn defaults() -> Profile {
         .iter()
         .flat_map(|(_, name, label, keys)| {
             keys.iter().filter_map(move |k| {
-                Some(Binding { keys: Keys::parse(k)?, context: Context::Custom(CONTEXT.into()), run: Call::new(*name), description: Some((*label).into()) })
+                Some(Binding { keys: Keys::parse(k)?, context: Context::Custom(CONTEXT.into()), run: Call::new(*name), description: Some((*label).into()), release: None })
             })
         })
         .collect();
@@ -109,7 +109,8 @@ pub fn hint(bindings: &KeyBindings, command: Command, mac: bool) -> String {
         .bindings
         .iter()
         .filter(|b| b.run.name == command.name())
-        .filter_map(|b| (b.keys.0.len() == 1).then(|| b.keys.0[0].clone()))
+        .filter(|b| b.keys.0.len() == 1)
+        .map(|b| b.keys.0[0].clone())
         .find(|chord| if mac { !chord.modifiers.ctrl } else { !chord.modifiers.meta })
         .map(|chord| spoken(&chord, mac))
         .unwrap_or_default()
@@ -157,7 +158,7 @@ mod tests {
         }
         let bindings = bindings(None);
         for b in &all.bindings {
-            assert_eq!(all.conflict(&b.keys, &b.context).map(|c| &c.run), Some(&b.run), "{} held by one command only", b.keys);
+            assert_eq!(all.conflict(&b.keys, &b.context, b.is_held()).map(|c| &c.run), Some(&b.run), "{} held by one command only", b.keys);
         }
         assert_eq!(command(&bindings, press("z", true, false, false, false)), Some(Command::Undo));
     }
@@ -178,7 +179,7 @@ mod tests {
     fn the_players_own_keys_replace_a_commands_defaults() {
         let own = Profile {
             name: "mine".into(),
-            bindings: vec![Binding { keys: Keys::parse("<C-u>").expect("keys"), context: Context::Global, run: Call::new("signal.undo"), description: None }],
+            bindings: vec![Binding { keys: Keys::parse("<C-u>").expect("keys"), context: Context::Global, run: Call::new("signal.undo"), description: None, release: None }],
             labels: Vec::new(),
         };
         let b = bindings(Some(&own));

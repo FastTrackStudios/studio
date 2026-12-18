@@ -13,6 +13,7 @@ fn binding(notation: &str, context: Context, action: &str) -> Binding {
         context,
         run: Call::new(action),
         description: None,
+        release: None,
     }
 }
 
@@ -385,4 +386,53 @@ fn the_keymap_lists_its_bindings_by_context_and_action() {
     let undo = keymap.listed(&Listed { action: Some("undo".into()), ..Listed::default() });
     assert_eq!(undo.iter().map(|binding| binding.keys.to_string()).collect::<Vec<_>>(), ["u"]);
     assert!(keymap.listed(&Listed { context: Some(Context::Midi), ..Listed::default() }).is_empty());
+}
+
+/// `g` held in the arrangement runs `set_zoom`, let go `stop`.
+fn held(notation: &str) -> Binding {
+    Binding { release: Some(Call::new("stop")), ..binding(notation, Context::Main, "set_zoom") }
+}
+
+#[test]
+fn a_held_key_runs_as_it_goes_down_and_up_and_takes_no_key_from_a_sequence() {
+    let bindings = after(&mine(), BindKeys { profile: "Mine".into(), binding: held("g") });
+    let g = keys("g").0[0].clone();
+    let bound = bindings.held(&Context::Main, &g).expect("g is held in the arrangement");
+    assert_eq!((bound.run.name.as_str(), bound.release.as_ref().map(|call| call.name.as_str())), ("set_zoom", Some("stop")));
+    assert_eq!(bindings.lookup(&Context::Main, &keys("g")), Lookup::Prefix, "still the start of `g g`");
+    assert!(matches!(bindings.lookup(&Context::Main, &keys("g g")), Lookup::Run(binding) if binding.run.name == "undo"));
+    assert!(bindings.continuations(&Context::Main, &keys("g")).iter().all(|next| next.chord.key == "g"), "which-key lists no held key");
+    assert_eq!(bindings.held(&Context::Midi, &g), None, "not in the MIDI editor");
+    assert_eq!(bindings.held(&Context::Main, &keys("<space>").0[0]), None, "space isn't held");
+}
+
+#[test]
+fn a_held_binding_is_one_known_key_and_conflicts_only_with_another_held_one() {
+    let mine = mine();
+    let bind = |binding| mine.apply(&BindKeys { profile: "Mine".into(), binding }, &known);
+    assert_eq!(bind(held("g g")), Err(KeyError::HeldIsOneKey));
+    assert_eq!(bind(Binding { release: Some(Call::new("explode")), ..held("h") }), Err(KeyError::UnknownAction { name: "explode".into() }));
+    let twice = after(&mine, BindKeys { profile: "Mine".into(), binding: held("h") });
+    assert!(matches!(twice.apply(&BindKeys { profile: "Mine".into(), binding: held("h") }, &known), Err(KeyError::Conflict { .. })));
+    // Yours over the keymap's: a held `g` beside its `g g`, and an
+    // unbinding of `g` taking it away again.
+    let base = Profile { name: "Keymap".into(), bindings: vec![binding("g g", Context::Main, "undo")], labels: Vec::new() };
+    let yours = after(&mine, Bind { binding: held("g") });
+    let over_it = over(base.clone(), yours.yours());
+    assert_eq!(over_it.bindings.len(), 2, "both: {:?}", over_it.bindings);
+    let unbound = after(&yours, Unbind { keys: keys("g"), context: Context::Main });
+    let left = over(base, unbound.yours());
+    assert!(left.bindings.iter().all(|binding| !binding.is_held()) && left.bindings.len() == 1, "the held `g` gone, `g g` kept: {:?}", left.bindings);
+}
+
+#[test]
+fn a_held_binding_reads_and_writes_its_release() {
+    let written = serde_json::to_value(held("z")).expect("writes");
+    assert!(!written["release"].is_null(), "{written}");
+    let back: Binding = serde_json::from_value(written).expect("reads");
+    assert_eq!(back, held("z"));
+    let plain = serde_json::to_value(binding("z", Context::Main, "stop")).expect("writes");
+    assert!(plain.get("release").is_none(), "only a held binding says it");
+    let read: Binding = serde_json::from_value(plain).expect("reads");
+    assert!(!read.is_held());
 }
