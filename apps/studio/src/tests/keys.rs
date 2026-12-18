@@ -351,3 +351,19 @@ mod drawn {
         assert_eq!(window.find("[data-testid=key-line]"), Some(key_line), "the key line where it was, as tall");
     }
 }
+
+#[test]
+fn a_value_controls_mouse_binding_changed_by_action_is_the_windows_at_once() {
+    let (_room, mut window) = opened();
+    let fine = |window: &mut Window, held: value_drag::Held| window.does(|screen| screen.values.drag(value_drag::Place::MixerFader, held));
+    assert_eq!(fine(&mut window, value_drag::Held::SHIFT), Some(value_drag::Does::AdjustFine), "the factory's");
+    let ctrl = key_bindings::Modifiers { ctrl: true, ..key_bindings::Modifiers::default() };
+    let bind = key_bindings::KeyAction::BindMouse { binding: key_bindings::MouseBinding { place: "mixer.fader".into(), held: ctrl, does: "drag.adjust_fine".into() } };
+    window.does(|screen| screen.change_keys(bind));
+    assert_eq!(refused(&mut window), None);
+    assert_eq!(fine(&mut window, value_drag::Held::CTRL), Some(value_drag::Does::AdjustFine), "yours, straight away");
+    let tempo = key_bindings::KeyAction::UnbindMouse { place: "title.tempo.double_click".into(), held: key_bindings::Modifiers::default() };
+    window.does(|screen| screen.change_keys(tempo));
+    assert_eq!(window.does(|screen| screen.values.double_click(value_drag::Place::TitleTempo, value_drag::Held::NONE)), None, "a double click taken away");
+    assert_eq!(window.does(|screen| screen.values.drag(value_drag::Place::TitleTempo, value_drag::Held::NONE)), Some(value_drag::Does::Adjust), "its drag stays");
+}

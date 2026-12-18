@@ -154,6 +154,7 @@ theme.workspace = true
 # Keys: the contract, the shipped profiles, the sequence being typed, the
 # which-key popup, and whether text is being typed (keys stand aside).
 key-bindings.workspace = true
+value-drag.workspace = true
 factory-settings.workspace = true
 key-sequence.workspace = true
 which-key.workspace = true

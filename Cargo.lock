@@ -17051,6 +17051,7 @@ dependencies = [
  "progress-view-model",
  "project",
  "theme",
+ "value-drag",
 ]
 
 [[package]]
@@ -21640,6 +21641,7 @@ dependencies = [
  "transport",
  "transport-bar",
  "transport-link",
+ "value-drag",
  "video-view",
  "view-fixtures",
  "wgpu 30.0.2",
@@ -23454,6 +23456,7 @@ dependencies = [
  "tracing",
  "track",
  "transport",
+ "value-drag",
  "view-fixtures",
  "view-shell",
  "view-test",
@@ -25094,6 +25097,13 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+
+[[package]]
+name = "value-drag"
+version = "26.12.3"
+dependencies = [
+ "key-bindings",
+]
 
 [[package]]
 name = "valverig-nam"

@@ -212,6 +212,8 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
     let mut bar = use_signal(|| None::<(f64, f64)>);
     let mut drag = use_signal(|| None::<Drag>);
     let mut dragged = use_signal(|| false);
+    // Whether a press scrubs: the value controls' mouse map's (`progress.scrub`).
+    let values = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
     let measure = move || {
         if let Some(node) = mounted.peek().clone() {
             spawn(async move {
@@ -242,11 +244,17 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
                 style: "position: relative; width: 100%; height: {height}; overflow: hidden; \
                         border-radius: 0.5rem; background-color: {ink.ground}; touch-action: none;",
                 "data-progress-song": "",
+                "data-mouse-place": "{value_drag::Place::ProgressScrub.name()}",
                 onmounted: move |event: MountedEvent| {
                     mounted.set(Some(event.data()));
                     measure();
                 },
                 onpointerdown: move |event: PointerEvent| {
+                    let modifiers = event.modifiers();
+                    let held = value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
+                    if values.drag(value_drag::Place::ProgressScrub, held).is_none() {
+                        return;
+                    }
                     measure();
                     let x = event.client_coordinates().x;
                     drag.set(Some(Drag { from: x, at: across(x).unwrap_or(0.0), moved: false }));

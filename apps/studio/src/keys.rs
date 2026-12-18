@@ -45,7 +45,12 @@ pub fn files_changed(folder: Option<&std::path::Path>) -> Option<std::time::Syst
 
 /// A read of the keymap as it stands (`key_bindings.list`, `for_action`,
 /// `conflicts`), answered from `keys`; none for an action that changes it.
-pub fn read(keys: &KeyBindings, mouse: &timeline_view_model::bindings::Bindings, asked: &key_bindings::KeyAction) -> Option<serde_json::Value> {
+pub fn read(
+    keys: &KeyBindings,
+    mouse: &timeline_view_model::bindings::Bindings,
+    values: &value_drag::ValueBindings,
+    asked: &key_bindings::KeyAction,
+) -> Option<serde_json::Value> {
     use key_bindings::KeyAction;
     let row = |binding: &key_bindings::Binding| {
         serde_json::json!({
@@ -62,14 +67,20 @@ pub fn read(keys: &KeyBindings, mouse: &timeline_view_model::bindings::Bindings,
             keys.bound().iter().filter(|binding| binding.context == *context && (binding.keys == *asked || binding.keys.starts(asked) || asked.starts(&binding.keys))).map(row).collect(),
         ),
         KeyAction::ListMouse => serde_json::json!({
-            "bindings": mouse.rows(),
-            "places": timeline_view_model::bindings::Place::ALL.iter().map(|place| serde_json::json!({
-                "place": place.name(),
-                "offers": place.offers().into_iter().map(timeline_view_model::bindings::Does::name).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
+            "bindings": mouse.rows().into_iter().chain(values.rows()).collect::<Vec<_>>(),
+            "places": mouse_places().into_iter().map(|(place, offers)| serde_json::json!({ "place": place, "offers": offers })).collect::<Vec<_>>(),
         }),
         _ => return None,
     })
+}
+
+/// Every place the mouse map has, the arrangement's then the value
+/// controls', each with the behaviours it offers, by name.
+#[must_use]
+pub fn mouse_places() -> Vec<(String, Vec<String>)> {
+    use timeline_view_model::bindings::{Does, Place};
+    let lanes = Place::ALL.iter().map(|place| (place.name().to_owned(), place.offers().into_iter().map(|does| Does::name(does).to_owned()).collect()));
+    lanes.chain(value_drag::ValueBindings::places()).collect()
 }
 
 /// A key as the window reports it, with the modifiers held, as the
@@ -195,14 +206,19 @@ mod tests {
         assert_eq!(binding.run, Command::ToggleMixer.call(), "rebound");
         assert_eq!(keymap.lookup(&Context::Main, &Keys::parse("<D-,>").unwrap()), Lookup::Miss, "taken away");
 
-        let settings = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &KeyAction::ForAction { name: "command.open_audio_settings".into() }).expect("a read");
+        let settings = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &KeyAction::ForAction { name: "command.open_audio_settings".into() }).expect("a read");
         assert_eq!(settings, serde_json::json!(["<S-D-,>", "<C-S-,>"]), "as the keymap writes them");
-        let clash = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &KeyAction::Conflicts { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global }).expect("a read");
+        let clash = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &KeyAction::Conflicts { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global }).expect("a read");
         assert_eq!(clash[0]["run"]["action"], "command.toggle_mixer");
-        assert!(read(&keymap, &timeline_view_model::bindings::Bindings::default(), &KeyAction::ResetAll).is_none(), "a change isn't a read");
-        let mouse = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &KeyAction::ListMouse).expect("a read");
+        assert!(read(&keymap, &timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &KeyAction::ResetAll).is_none(), "a change isn't a read");
+        let mouse = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &KeyAction::ListMouse).expect("a read");
         assert!(mouse["bindings"].as_array().is_some_and(|rows| rows.iter().any(|row| row["place"] == "empty_lane" && row["does"] == "drag.marquee")));
         assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| place["place"] == "fade_handle" && place["offers"].as_array().is_some_and(|offers| offers.contains(&serde_json::json!("drag.fade"))))));
+        assert!(
+            mouse["bindings"].as_array().is_some_and(|rows| rows.iter().any(|row| row["place"] == "mixer.fader.double_click" && row["does"] == "double_click.reset")),
+            "the value controls' with the arrangement's"
+        );
+        assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| place["place"] == "title.tempo")));
     }
 
     #[test]

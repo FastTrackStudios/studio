@@ -541,7 +541,8 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
             span { style: "flex:none; align-self:center; font-size:13px; color:{FAINT}; padding:0 1px;", "=" }
             TypedFace {
                 mark: "tempo",
-                title: "Tempo: drag it up or down, or a double press types it",
+                place: value_drag::Place::TitleTempo,
+                title: "Tempo: drag it up or down (Shift: finely), or a double press types it",
                 shown: format!("{:.0}", shown_bpm(bpm, prefs.note)),
                 width: 44,
                 px: 3.0,
@@ -624,19 +625,29 @@ fn key_face(name: &str) -> Element {
 /// A number dragged up and down (Logic's): a press holds the pointer
 /// (the window keeps sending it a press it prevented), and each `px` it
 /// moves up is a step on, down a step back, counted from the press: told
-/// `None` as it's pressed, then the steps each time they change.
+/// `None` as it's pressed, then the steps each time they change. What a
+/// drag or a double click with which keys held does at its `place` is the
+/// value controls' mouse map's (`value_drag`): a plain drag adjusts, Shift
+/// fine-adjusts ten times slower, a double click resets or types the value,
+/// each rebindable with `key_bindings.bind_mouse`.
 #[component]
 fn DragNumber(
     mark: &'static str,
+    place: value_drag::Place,
     px: f64,
     ondrag: EventHandler<Option<i32>>,
-    #[props(default)] ondoublepress: Option<EventHandler<()>>,
+    #[props(default)] onreset: Option<EventHandler<()>>,
+    #[props(default)] ontype: Option<EventHandler<()>>,
     children: Element,
 ) -> Element {
-    let mut from = use_signal(|| None::<(f64, i32)>);
+    let values = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
+    let mut from = use_signal(|| None::<(f64, i32, value_drag::Does)>);
+    let held = |modifiers: Modifiers| value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
+    let (pressing, double) = (values.clone(), values);
     rsx! {
         div {
             "data-title-drag": "{mark}",
+            "data-mouse-place": "{place.name()}",
             // Held and locked (Blitz's, as `requestPointerLock`): its moves
             // come wherever the pointer goes, the cursor hidden and kept
             // still, so a drag goes on past the window's and the screen's
@@ -647,22 +658,28 @@ fn DragNumber(
             onpointerdown: move |event| {
                 event.prevent_default();
                 event.stop_propagation();
-                from.set(Some((event.client_coordinates().y, 0)));
+                let Some(does) = pressing.drag(place, held(event.modifiers())) else { return };
+                from.set(Some((event.client_coordinates().y, 0, does)));
                 ondrag.call(None);
             },
             onpointermove: move |event| {
-                let Some((y, last)) = *from.peek() else { return };
-                let steps = ((y - event.client_coordinates().y) / px.max(1.0)).round() as i32;
+                let Some((y, last, does)) = *from.peek() else { return };
+                let steps = value_drag::steps(y - event.client_coordinates().y, px, does);
                 if steps != last {
-                    from.set(Some((y, steps)));
+                    from.set(Some((y, steps, does)));
                     ondrag.call(Some(steps));
                 }
             },
             onpointerup: move |_| from.set(None),
             ondoubleclick: move |event| {
                 event.stop_propagation();
-                if let Some(press) = ondoublepress {
-                    press.call(());
+                let asked = match double.double_click(place, held(event.modifiers())) {
+                    Some(value_drag::Does::Reset) => onreset,
+                    Some(value_drag::Does::TypeValue) => ontype,
+                    Some(value_drag::Does::Adjust | value_drag::Does::AdjustFine) | None => None,
+                };
+                if let Some(asked) = asked {
+                    asked.call(());
                 }
             },
             {children}
@@ -693,11 +710,11 @@ fn BarsDragged(screen: ScreenHandle, at: f64, bar: (i32, i32, f64)) -> Element {
     let digits = "font-size:15px; line-height:16px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap;";
     rsx! {
         div { style: "display:flex; align-items:center; {digits}",
-            DragNumber { mark: "bar", px: 4.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Bar), span { "{number}" } }
+            DragNumber { mark: "bar", place: value_drag::Place::TitlePosition, px: 4.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Bar), span { "{number}" } }
             span { style: "color:{DIM};", "." }
-            DragNumber { mark: "beat", px: 4.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Beat), span { "{beat}" } }
+            DragNumber { mark: "beat", place: value_drag::Place::TitlePosition, px: 4.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Beat), span { "{beat}" } }
             span { style: "color:{DIM};", "." }
-            DragNumber { mark: "sub", px: 2.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Sub), span { "{hundredths:02}" } }
+            DragNumber { mark: "sub", place: value_drag::Place::TitlePosition, px: 2.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Sub), span { "{hundredths:02}" } }
         }
     }
 }
@@ -715,6 +732,8 @@ fn TypedFace(
     // Dragged (Logic's): a press holds the pointer, each `px` up a step on
     // (None as it's pressed); then a double press types it.
     #[props(default)] ondrag: Option<EventHandler<Option<i32>>>,
+    /// Where it is in the value controls' mouse map, when it's dragged.
+    #[props(default)] place: Option<value_drag::Place>,
     #[props(default = 3.0)] px: f64,
     children: Element,
 ) -> Element {
@@ -745,8 +764,8 @@ fn TypedFace(
     rsx! {
         div { "data-title-typed": "{mark}", title: "{title}", style: "position:relative; flex:none; width:{width}px; display:flex; align-items:center; justify-content:center; padding:0 8px;",
             onpointerdown: move |event| event.stop_propagation(),
-            if let Some(ondrag) = ondrag {
-                DragNumber { mark, px, ondrag, ondoublepress: EventHandler::new({
+            if let (Some(ondrag), Some(place)) = (ondrag, place) {
+                DragNumber { mark, place, px, ondrag, ontype: EventHandler::new({
                     let mut start_typing = start_typing.clone();
                     move |()| start_typing()
                 }),
@@ -819,12 +838,13 @@ fn RateAndTimebase(screen: ScreenHandle) -> Element {
         Group { mark: "rate",
             DragNumber {
                 mark: "rate",
+                place: value_drag::Place::TitleRate,
                 px: 2.0,
                 ondrag: EventHandler::new(move |steps: Option<i32>| match steps {
                     None => from.set(rate),
                     Some(steps) => turning.run_action(transport::TransportAction::SetPlayRate { rate: dragged_rate(from.get(), steps) }.into()),
                 }),
-                ondoublepress: EventHandler::new(move |()| resetting.run_action(transport::TransportAction::SetPlayRate { rate: 1.0 }.into())),
+                onreset: EventHandler::new(move |()| resetting.run_action(transport::TransportAction::SetPlayRate { rate: 1.0 }.into())),
                 div { title: "Play rate: drag it up or down; a double press, its own speed", style: "display:flex; align-items:center; gap:5px; padding:0 8px 0 10px;",
                     svg { width: "16", height: "16", view_box: "0 0 16 16", style: "width:16px; height:16px;",
                         circle { cx: "8", cy: "8", r: "6.3", fill: "none", stroke: RIM, stroke_width: "1.4" }

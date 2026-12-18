@@ -8,7 +8,6 @@
 use action_list::{ActionRow, Ask, Catalogued, MousePlace};
 use dioxus::prelude::*;
 use key_bindings::KeyAction;
-use timeline_view_model::bindings::{Does, Place};
 
 use crate::screen::Screen;
 
@@ -20,7 +19,7 @@ pub(crate) fn ActionListHere() -> Element {
     let _ = (screen.keys_version)();
     let yours = screen.your_changes();
     let rows = rows(&screen.keymap(), &yours);
-    let mouse = mouse(&screen.mouse.0.borrow().1, &yours);
+    let mouse = mouse(&screen.mouse.0.borrow().1, &screen.values.0.borrow().1, &yours);
     let running = screen.clone();
     let ask = move |asked: Ask| run(&running, asked);
     rsx! {
@@ -47,9 +46,9 @@ fn rows(keymap: &key_bindings::KeyBindings, yours: &key_bindings::KeyBindings) -
 }
 
 /// The arrangement's mouse map by place, what each offers, yours marked.
-fn mouse(bindings: &timeline_view_model::bindings::Bindings, yours: &key_bindings::KeyBindings) -> Vec<MousePlace> {
-    let places: Vec<(String, Vec<String>)> = Place::ALL.iter().map(|place| (place.name().to_owned(), place.offers().into_iter().map(|does| Does::name(does).to_owned()).collect())).collect();
-    action_list::mouse_places(&places, &bindings.rows(), yours.mouse())
+fn mouse(bindings: &timeline_view_model::bindings::Bindings, values: &value_drag::ValueBindings, yours: &key_bindings::KeyBindings) -> Vec<MousePlace> {
+    let rows: Vec<_> = bindings.rows().into_iter().chain(values.rows()).collect();
+    action_list::mouse_places(&crate::keys::mouse_places(), &rows, yours.mouse())
 }
 
 /// What the list asked, run as this window's person.

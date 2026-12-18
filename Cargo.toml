@@ -545,6 +545,7 @@ transport-sync = { path = "features/session/transport-link/transport-sync" }
 tuner-dsp = { path = "features/signal/performance/tuner-dsp" }
 unison = { path = "features/dsp/pitch/unison" }
 unison-engine = { path = "features/dsp/pitch/unison-engine" }
+value-drag = { path = "features/ui/tools/value-drag" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }
 video-decoder = { path = "features/items/video/video-decoder" }
