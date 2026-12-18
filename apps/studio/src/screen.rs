@@ -320,6 +320,9 @@ pub struct Screen {
     /// The mouse map in use: the factory's with your changes over it (the
     /// arrangement's drags read it, `timeline_view_model::bindings`).
     pub mouse: timeline_view_model::bindings::MouseMap,
+    /// Moves on each time the keymap or the mouse map is made again: what
+    /// the Action List renders by.
+    pub keys_version: Signal<u64>,
     sequence: Rc<RefCell<key_sequence::Sequence>>,
     /// The context of the panel a key went down in, said by the panel as
     /// the key passes it on its way to the window (none: the window's own).
@@ -513,6 +516,7 @@ impl Screen {
             keys: Rc::new(RefCell::new(crate::keys::bindings(platform.keymaps.as_deref(), None))),
             keys_from: Rc::default(),
             mouse: timeline_view_model::bindings::MouseMap::default(),
+            keys_version: Signal::new(0),
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
@@ -1890,6 +1894,34 @@ impl Screen {
         }
     }
 
+    /// A change to your keys or mouse map, as the engine keeps it on this
+    /// device (`key_bindings.*`), the keymap made again from it straight
+    /// away; a refusal on the window's line.
+    pub fn change_keys(&self, change: key_bindings::KeyAction) {
+        let Some(hub) = &self.platform.hub else { return };
+        let by = self.platform.studio.borrow().who().author;
+        let action = Action::KeyBindings(change);
+        let source = self.platform.studio.borrow().source.get();
+        let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+        let done = hub.borrow().engine().run(Request { by, action });
+        if let Err(why) = done {
+            let mut refused = self.refused;
+            refused.set(Some(why.to_string()));
+        }
+        self.follow_keymap();
+    }
+
+    /// The keymap in use (the Action List lists it).
+    pub fn keymap(&self) -> std::cell::Ref<'_, key_bindings::KeyBindings> {
+        self.keys.borrow()
+    }
+
+    /// Your changes to the keys and the mouse map on this device: what the
+    /// Action List marks as yours.
+    pub fn your_changes(&self) -> key_bindings::KeyBindings {
+        self.platform.hub.as_ref().map(|hub| hub.borrow().engine().device_settings().key_bindings).unwrap_or_default()
+    }
+
     /// The keymap made again when what it's made from changed: your
     /// changes on this device (`key_bindings.bind` and the rest, kept by the
     /// engine), or a file in your Keymaps folder.
@@ -1911,6 +1943,8 @@ impl Screen {
             *map = (map.0 + 1, mouse);
         }
         *self.keys_from.borrow_mut() = now;
+        let mut version = self.keys_version;
+        version += 1;
     }
 
     /// The engine's presets, set when they changed (a save here or in
@@ -2677,6 +2711,7 @@ fn catalog() -> Catalog {
         kind(key_bindings::command::MEDIA_BAY, "Project Media", "MEDIA", floating(120.0, 90.0, 1040.0, 560.0), Chrome::Bare, |_| rsx! { crate::bays::MediaBayHere {} }),
         kind(key_bindings::command::FX_BAY, "FX Bay", "FX", floating(160.0, 110.0, 900.0, 540.0), Chrome::Bare, |_| rsx! { crate::bays::FxBayHere {} }),
         kind(key_bindings::command::TRACK_MANAGER, "Track Manager", "TRKS", floating(140.0, 100.0, 1080.0, 600.0), Chrome::Bare, |_| rsx! { crate::bays::TrackManagerHere {} }),
+        kind(key_bindings::command::ACTION_LIST, "Action List", "ACTS", floating(160.0, 90.0, 1000.0, 640.0), Chrome::Bare, |_| rsx! { crate::action_list::ActionListHere {} }),
     ])
 }
 

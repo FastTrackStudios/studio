@@ -54,6 +54,7 @@ account-conformance = { path = "features/session/accounts/account-conformance" }
 account-fake = { path = "features/session/accounts/account-fake" }
 account-local = { path = "features/session/accounts/account-local" }
 action-call = { path = "features/control/actions/action-call" }
+action-list = { path = "features/control/key-bindings/action-list" }
 action-surface = { path = "features/control/agents/action-surface" }
 actions = { path = "features/control/actions/actions" }
 agent-socket = { path = "features/control/agents/agent-socket" }

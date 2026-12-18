@@ -186,7 +186,8 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::OpenAudioSettings
         | Command::NewProject
         | Command::OpenProject
-        | Command::ToggleLightsManual => Vec::new(),
+        | Command::ToggleLightsManual
+        | Command::ToggleActionList => Vec::new(),
         // A kind of instrument's tracks at the selection, from the golden
         // template, as one step; its folder selected after.
         Command::CreateNewTracks { tracks } => match golden_template::golden().template() {

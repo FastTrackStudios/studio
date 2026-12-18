@@ -1042,6 +1042,7 @@ actions! {
         NewProject "new_project" Changes,
         OpenProject "open_project" Changes,
         ToggleLightsManual "toggle_lights_manual" Changes,
+        ToggleActionList "toggle_action_list" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,

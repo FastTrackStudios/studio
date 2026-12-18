@@ -52,6 +52,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.toggle_media_bay", "Project Media Bay"),
                     action("command.toggle_fx_bay", "FX Bay"),
                     action("command.toggle_track_manager", "Track Manager"),
+                    action("command.toggle_action_list", "Action List…"),
                     MenuItem::Separator,
                     action("command.zoom_in", "Zoom In"),
                     action("command.zoom_out", "Zoom Out"),
