@@ -1000,7 +1000,13 @@ impl Screen {
         let workspace = matches!(action, Action::Workspace(_));
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
-        let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
+        let here = self.platform.studio.borrow_mut().execute(Request { by, action: action.clone() }, now);
+        let done = match here {
+            // Not this window's copy's to do (saving the session, a render, a
+            // device's setting): the engine's, as a request from outside goes.
+            Err(actions::Refusal::Action(actions::ActionError::NotServed { .. })) => self.run_on_engine(action),
+            done => done,
+        };
         if let (Ok(_), Some(edge), Some(dock)) = (&done, edge, self.dock.get()) {
             // An edge is always there to size or show: nothing to refuse.
             let _ = apply_to_dock(dock, edge);
@@ -2103,6 +2109,21 @@ impl Screen {
         if *live.peek() != read {
             live.set(read);
         }
+    }
+
+    /// `action` run by the engine (its own span, with where it came from):
+    /// what this window's copy doesn't do. Not served without an engine.
+    fn run_on_engine(&self, action: Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        let Some(hub) = &self.platform.hub else {
+            return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() }));
+        };
+        let by = self.platform.studio.borrow().who().author;
+        let source = self.platform.studio.borrow().source.get();
+        let span = tracing::info_span!("action.run", action = %action.name(), source = source.word(), on = "engine", outcome = tracing::field::Empty);
+        let _entered = span.enter();
+        let done = hub.borrow().engine().run(Request { by, action });
+        span.record("outcome", if done.is_ok() { "done" } else { "refused" });
+        done
     }
 
     /// A change to your keys or mouse map, as the engine keeps it on this
