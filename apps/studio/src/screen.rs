@@ -575,38 +575,49 @@ impl Screen {
         self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: opens }.into());
     }
 
-    /// What the dock asks for. A recall is the workspace's action, through
-    /// the one `execute`; a divider dragged changes the layout on show;
-    /// nothing else changes it here: a layout changes by screenset.
+    /// What the dock asks for: each a named action through the one
+    /// `run_action` (a divider let go is `dock.set_split_share`, an edge
+    /// dragged `workspace.set_edge_size`, double-clicked or its rail pressed
+    /// `workspace.set_edge_shown`), so a drag is traced, and `session do`
+    /// can do what a hand does. A recall names its screenset; save-as and
+    /// Arrange have no control in this window (a layout changes by
+    /// screenset, arranging is off).
     fn dock_asks(&self, intent: DockIntent) {
         let Some(dock) = self.dock.get() else {
             return;
         };
-        match intent {
-            DockIntent::Recall { set } => {
-                let name = dock.sets.peek().get(set).map(|set| set.name.clone());
-                if let Some(name) = name {
-                    self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(name) }.into());
-                }
+        if let DockIntent::Recall { set } = intent {
+            let name = dock.sets.peek().get(set).map(|set| set.name.clone());
+            if let Some(name) = name {
+                self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(name) }.into());
             }
-            DockIntent::Share { .. } | DockIntent::EdgeSize { .. } => dock.apply(intent),
-            // Moving, opening, closing, tabs, floats, maximising, saving and
-            // arranging: none has a control in this window (no tab strips,
-            // arranging off), and a layout changes by screenset.
-            DockIntent::Move { .. }
-            | DockIntent::Attach { .. }
-            | DockIntent::Open { .. }
-            | DockIntent::Duplicate { .. }
-            | DockIntent::Close { .. }
-            | DockIntent::Show { .. }
-            | DockIntent::Maximize { .. }
-            | DockIntent::Chrome { .. }
-            | DockIntent::EdgeShown { .. }
-            | DockIntent::FloatBounds { .. }
-            | DockIntent::Save
-            | DockIntent::SaveAs { .. }
-            | DockIntent::Arrange => tracing::debug!(?intent, "a layout changes by screenset here"),
+            return;
         }
+        match crate::dock_actions::named(&intent) {
+            Some(action) => self.run_action(action),
+            None => tracing::debug!(?intent, "a layout changes by screenset here"),
+        }
+    }
+
+    /// A dock action carried out on this window's dock (its ids are the
+    /// dock's, as `session do` reads them from `dock.*`'s answers): the
+    /// window's own layout, not the workspace's, under its `action.run`.
+    fn run_dock(&self, action: &workspace::DockAction) -> Result<(), actions::Refusal> {
+        let source = self.platform.studio.borrow().source.get();
+        let name = || Action::Dock(action.clone()).name().to_string();
+        let _span = tracing::info_span!("action.run", action = %name(), source = source.word()).entered();
+        let Some(dock) = self.dock.get() else {
+            return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: name() }));
+        };
+        if let Some(why) = crate::dock_actions::by_screenset_only(action) {
+            return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: name(), why: why.to_owned() }));
+        }
+        let Some(intent) = crate::dock_actions::intent(action)? else {
+            return Ok(());
+        };
+        apply_to_dock(dock, intent)?;
+        self.redraw();
+        Ok(())
     }
 
     /// Show the workspace's screenset, when the dock shows another: what's
@@ -882,14 +893,39 @@ impl Screen {
         }
         // A panel shown or hidden: this window's layout, not the workspace's.
         if let Action::Dock(workspace::DockAction::TogglePanelKind { kind }) = &action {
+            let source = self.platform.studio.borrow().source.get();
+            let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
             return self.toggle_panel(kind).map(|()| None).map_err(|why| {
                 actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why })
             });
         }
+        // A divider, a stack's tabs, a panel shown: this window's layout.
+        if let Action::Dock(dock) = &action {
+            return self.run_dock(dock).map(|()| None);
+        }
+        // An edge's thickness or how much of it shows: the workspace's,
+        // and the dock on show follows it.
+        let edge = match &action {
+            Action::Workspace(asked) => crate::dock_actions::edge(asked),
+            _ => None,
+        };
+        let arranging = match &action {
+            Action::Workspace(workspace::WorkspaceAction::SetArranging { on }) => Some(*on),
+            _ => None,
+        };
         let workspace = matches!(action, Action::Workspace(_));
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
         let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
+        if let (Ok(_), Some(edge), Some(dock)) = (&done, edge, self.dock.get()) {
+            // An edge is always there to size or show: nothing to refuse.
+            let _ = apply_to_dock(dock, edge);
+        }
+        // Arranging is the dock's to draw (off in a window whose layouts
+        // change by screenset: then it stays off).
+        if let (Ok(_), Some(on), Some(dock)) = (&done, arranging, self.dock.get()) {
+            dock.set_arrange(on);
+        }
         if workspace {
             self.follow_workspace();
             self.follow_theme();
@@ -2546,6 +2582,11 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
             // the tab strip: always there, whatever this bar shows.)
         }
     }
+}
+
+/// A change of the layout on show, or the dock's refusal.
+fn apply_to_dock(dock: Dock, intent: DockIntent) -> Result<(), workspace::DockError> {
+    dock.edit(|space| intent.apply_to(space)).map(drop).map_err(|why| crate::dock_actions::refusal(&why))
 }
 
 /// A key down in the window: what's typed, the focused panel's tools and

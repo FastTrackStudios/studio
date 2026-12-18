@@ -345,6 +345,52 @@ fn a_dragged_divider_stays_dragged_in_its_screenset() {
 }
 
 #[test]
+fn a_divider_an_edge_and_the_progress_bar_change_by_named_action_as_session_do_does() {
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody, None, "Session");
+    let dock = window.does(|screen| screen.dock().expect("the dock is built"));
+    let split = window.dom.in_runtime(|| match dock.space().edges.left.root {
+        Some(Node::Split { id, .. }) => id,
+        other => panic!("the Session's left group is a split: {other:?}"),
+    });
+    let share: actions::Action = workspace::DockAction::SetSplitShare { split: workspace::SplitId(split.to_string()), share: workspace::Share::Ratio(0.3) }.into();
+    window.does(|screen| screen.run_action(share));
+    assert_eq!(refused(&mut window), None);
+    let left = window.dom.in_runtime(|| dock.space().edges.left.root);
+    assert!(matches!(left, Some(Node::Split { share: Share::Ratio(r), .. }) if (r - 0.3).abs() < 1e-6), "{left:?}");
+    // The edge's thickness: the workspace's, and the dock on show.
+    window.does(|screen| screen.run_action(WorkspaceAction::SetEdgeSize { side: workspace::Side::Left, size: 333.0 }.into()));
+    assert_eq!(window.dom.in_runtime(|| dock.space().edges.left.size), 333.0);
+    assert_eq!(cody_edge(&mut window), 333.0, "kept in the workspace too");
+    // The progress bar (the top edge): hidden, then shown by the button's action.
+    assert_eq!(window.dom.in_runtime(|| dock.space().edges.top.shown), Shown::Hidden);
+    let top = window.dom.in_runtime(|| dock.space().edges.top.shown);
+    window.does(|screen| screen.run_action(crate::dock_actions::progress_toggled(top).into()));
+    assert_eq!(window.dom.in_runtime(|| dock.space().edges.top.shown), Shown::Open);
+    // A divider nobody has: refused, nothing changes.
+    let nowhere: actions::Action = workspace::DockAction::SetSplitShare { split: workspace::SplitId("nowhere".into()), share: workspace::Share::Ratio(0.5) }.into();
+    window.does(|screen| screen.run_action(nowhere));
+    assert!(refused(&mut window).is_some_and(|why| why.contains("nowhere")), "{:?}", refused(&mut window));
+}
+
+fn cody_edge(window: &mut Window) -> f32 {
+    window.does(|screen| screen.platform.studio.borrow().workspace().edge(workspace::Side::Left).size)
+}
+
+#[test]
+fn moving_a_panel_by_name_is_refused_here() {
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody, None, "Session");
+    let dock = window.does(|screen| screen.dock().expect("the dock is built"));
+    let before = window.dom.in_runtime(|| dock.space());
+    let panel = before.of_kind("mixer").next().map(|panel| panel.id).expect("a mixer");
+    let close: actions::Action = workspace::DockAction::ClosePanel { panel: workspace::PanelId(panel.to_string()) }.into();
+    window.does(|screen| screen.run_action(close));
+    assert!(refused(&mut window).is_some_and(|why| why.contains("screenset")), "{:?}", refused(&mut window));
+    assert_eq!(window.dom.in_runtime(|| dock.space()), before);
+}
+
+#[test]
 fn panels_cant_be_arranged_or_given_tabs() {
     let (_room, cody) = person();
     let mut window = Window::open_on(cody, None, "Session");

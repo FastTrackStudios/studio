@@ -178,31 +178,12 @@ pub struct Dock {
     latched: Signal<bool>,
     /// Whether panels can be arranged at all ([`Dock::set_arrangeable`]).
     arrangeable: CopyValue<bool>,
-    key: CopyValue<ArrangeKey>,
     /// The edge docks [`Dock::toggle_docks`] hid, and how each was shown
     /// before: what the next press brings back. This window's alone, and
     /// forgotten on a recall.
     stashed: Signal<Vec<(Side, Shown)>>,
     /// Where intents go ([`Dock::ask`]); none: applied here.
     router: CopyValue<Option<Router>>,
-}
-
-/// The key held to arrange panels: while it is down, every panel shows
-/// its name and can be dragged anywhere (or right-clicked for its menu).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ArrangeKey {
-    pub code: Code,
-    pub shift: bool,
-}
-
-impl Default for ArrangeKey {
-    /// Hold W.
-    fn default() -> Self {
-        Self {
-            code: Code::KeyW,
-            shift: false,
-        }
-    }
 }
 
 /// Puts a [`Dock`] over `sets` in context for the [`DockHost`] below.
@@ -222,7 +203,6 @@ pub fn use_dock_provider(
         held: Signal::new(false),
         latched: Signal::new(false),
         arrangeable: CopyValue::new(true),
-        key: CopyValue::new(ArrangeKey::default()),
         stashed: Signal::new(Vec::new()),
         router: CopyValue::new(None),
     })
@@ -365,10 +345,13 @@ impl Dock {
         latched.set(on);
     }
 
-    /// Which key is held to arrange.
-    pub fn set_arrange_key(&self, key: ArrangeKey) {
-        let mut k = self.key;
-        k.set(key);
+    /// Arrange on or off: what `workspace.set_arranging` asks for.
+    pub fn set_arrange(&self, on: bool) {
+        let mut latched = self.latched;
+        let on = on && *self.arrangeable.peek();
+        if *latched.peek() != on {
+            latched.set(on);
+        }
     }
 
     /// True when the layout on screen shows a panel of `kind` (not in a
@@ -602,21 +585,8 @@ pub fn DockHost() -> Element {
                     font-size:13px;",
             tabindex: "0",
             onmounted: move |e| dock.mount(Mount::Host, e.data()),
-            onkeydown: move |e| {
-                // ⌘1–9 recall a screenset through the app's keymap
-                // (`command.recall_screenset`), never here.
-                let key = *dock.key.read();
-                let mods = e.modifiers();
-                if e.code() == key.code && (!key.shift || mods.shift()) {
-                    dock.set_arranging(true);
-                }
-            },
-            onkeyup: move |e| {
-                let key = *dock.key.read();
-                if e.code() == key.code || (key.shift && e.key() == Key::Named(NamedKey::Shift)) {
-                    dock.set_arranging(false);
-                }
-            },
+            // No keys of its own: holding to arrange and ⌘1–9 are the
+            // app's keymap's (`workspace.set_arranging`, `command.recall_screenset`).
             onblur: move |_| dock.set_arranging(false),
             {body}
             DragLayer {}
