@@ -349,6 +349,12 @@ pub struct Screen {
     /// The 3D stage viewer keys were last pressed in, which runs
     /// `stage_camera.*` (the keymap's `stage` context).
     pub stage_keyed: Rc<Cell<&'static str>>,
+    /// The mixer shown: an agent's pointer on it, its scroll
+    /// (`mixer_view.*`), where its strips are.
+    pub mixer_remote: mixer_view::MixerRemote,
+    /// Whether the agent's pointer last went to the mixer (a drag begun
+    /// there stays its until it's let go).
+    pointing_mixer: Rc<Cell<bool>>,
     /// The views the zoom keys framed: `z u`, `z r` and the toggles walk them.
     zooms: Rc<RefCell<crate::keys::zoom::History>>,
     /// Each song's view of the arrangement as this window left it, for the
@@ -548,6 +554,8 @@ impl Screen {
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
+            mixer_remote: mixer_view::MixerRemote::default(),
+            pointing_mixer: Rc::default(),
             zooms: Rc::default(),
             song_views: Rc::default(),
             key_line: Signal::new(None),
@@ -922,6 +930,12 @@ impl Screen {
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
             return self.chart_keys.run(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
+        // Where the mixer's strips are scrolled: the mixer shown.
+        if let Action::MixerView(asked) = &action {
+            let source = self.platform.studio.borrow().source.get();
+            let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            return self.mixer_remote.scroll(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+        }
         // The 3D stage's camera: the viewer keys were last pressed in.
         if let Action::StageCamera(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
@@ -1205,6 +1219,16 @@ impl Screen {
         self.show_which_key(&context);
         *self.typed_in.borrow_mut() = context;
         taken
+    }
+
+    /// Whether the agent's pointer last went to the mixer.
+    pub fn pointing_mixer(&self) -> bool {
+        self.pointing_mixer.get()
+    }
+
+    /// Where the agent's pointer went last: the mixer, or not.
+    pub fn point_mixer(&self, mixer: bool) {
+        self.pointing_mixer.set(mixer);
     }
 
     /// Whether a panel said the key going down is in it ([`Screen::key_in`]).
@@ -4273,8 +4297,21 @@ pub fn MixerPanelHere() -> Element {
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     let published = screen.mixer_geometry.clone();
+    // The wheel over the strips: `mixer_view.scroll_mixer`, traced, run back on the panel.
+    let scrolling = screen.clone();
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
-    rsx! { MixerPanel { project, timeline: Some(timeline), levels: None, execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(screen.mixer.clone()) } }
+    rsx! {
+        MixerPanel {
+            project,
+            timeline: Some(timeline),
+            levels: None,
+            execute,
+            on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
+            meter: Some(screen.mixer.clone()),
+            remote: Some(screen.mixer_remote.clone()),
+            on_scroll: move |action: mixer::MixerViewAction| scrolling.run_action(action.into()),
+        }
+    }
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its

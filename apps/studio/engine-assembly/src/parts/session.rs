@@ -65,6 +65,7 @@ impl Engine {
             | Action::MidiEditor(_)
             | Action::ChartView(_)
             | Action::StageCamera(_)
+            | Action::MixerView(_)
             | Action::Read(ReadAction::ResolveSpan { .. }) => Err(Refusal::Action(ActionError::WindowsOwn {
                 name: action.name().to_string(),
             })),

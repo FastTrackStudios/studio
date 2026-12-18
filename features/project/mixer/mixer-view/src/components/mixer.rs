@@ -53,6 +53,15 @@ pub fn MixerPanel(
     /// What the mixer costs, measured for whoever reports for the window.
     #[props(default)]
     meter: Option<mixer_canvas::Meter>,
+    /// A host's hold on the mixer shown: an agent's pointer, the strips'
+    /// scroll, where the strips are in the window ([`crate::MixerRemote`]).
+    #[props(default)]
+    remote: Option<crate::MixerRemote>,
+    /// Told what the wheel asks (`mixer_view.scroll_mixer`), to run it as
+    /// the named action it is (back through `remote`); none: the panel
+    /// scrolls itself.
+    #[props(default)]
+    on_scroll: Option<EventHandler<mixer::MixerViewAction>>,
 ) -> Element {
     let mut folders = mixer_store::use_folder_state();
     let mut measured_h = use_signal(|| Option::<f32>::None);
@@ -143,6 +152,54 @@ pub fn MixerPanel(
         scroll.set(at);
         aim.set(mixer_canvas::Camera { scroll: at, ..aim.get().unwrap_or_default() });
     }
+    // A view action on the strips' scroll: the wheel's, an agent's, `session do`'s.
+    let scroll_by: crate::remote::Scroll = {
+        let (scroll, view_w, aim) = (scroll.clone(), view_w.clone(), aim.clone());
+        std::rc::Rc::new(move |action: mixer::MixerViewAction| {
+            let at = action.scrolled(scroll.get(), length - view_w.get())?;
+            if at != scroll.get() {
+                scroll.set(at);
+                aim.set(mixer_canvas::Camera { scroll: at, ..aim.get().unwrap_or_default() });
+            }
+            Ok(())
+        })
+    };
+    // The wheel: the named action, run by the window when it has one.
+    let wheel = {
+        let scroll_by = scroll_by.clone();
+        move |lines: f64| {
+            let action = mixer::MixerViewAction::ScrollMixer { by: lines * WHEEL_PX };
+            match on_scroll {
+                Some(on_scroll) => on_scroll.call(action),
+                // A wheel's lines are always a number.
+                None => drop(scroll_by(action)),
+            }
+        }
+    };
+    // Where the strips' box is in the window, as the last press or render
+    // found it: what an agent's window points are placed against.
+    let origin = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
+    let mut surface_box: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
+    // The feed served last, taken back when the panel goes.
+    let serving = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<crate::remote::Feed>)));
+    let leaving = (remote.clone(), serving.clone());
+    use_drop(move || {
+        if let (Some(remote), Some(feed)) = (&leaving.0, leaving.1.borrow().as_ref()) {
+            remote.leave(feed);
+        }
+    });
+    // Where an agent's pointer last was, in the window.
+    let last_point = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<(f64, f64)>)));
+    if let (Some(remote), Some(mounted)) = (remote.clone(), surface_box.peek().clone()) {
+        let origin = origin.clone();
+        spawn(async move {
+            if let Ok(rect) = mounted.get_client_rect().await {
+                origin.set((rect.origin.x, rect.origin.y));
+                remote.place_surface((rect.origin.x, rect.origin.y, rect.size.width, rect.size.height));
+            }
+        });
+    }
+
     // The geometry: every strip, its folder step and its page's hit areas,
     // in the strips' own coordinates (`visible` the scroll), for tools,
     // tests and scripts to aim by.
@@ -227,6 +284,63 @@ pub fn MixerPanel(
     if let Some(on_geometry) = on_geometry {
         on_geometry.call(geometry_now);
     }
+    // An agent's pointer: placed on the geometry, then given to the tool
+    // host as the mouse's events are (a double click as the panel's).
+    if let Some(remote) = &remote {
+        let (tools, aimed, origin, apply, wheel, last) = (tools.clone(), aimed.clone(), origin.clone(), std::cell::RefCell::new(apply.clone()), wheel.clone(), last_point.clone());
+        let feed: crate::remote::Feed = std::rc::Rc::new(move |input: crate::remote::PointerInput| {
+            use crate::remote::{Aim, PointerInput, Pointed, in_window, place};
+            use tool_host::host::Raw;
+            let geometry = aimed.borrow().clone();
+            let from = last.get();
+            let point = |aim: Option<&Aim>| -> Result<tool::Point, String> {
+                match aim {
+                    Some(aim) => place(&geometry, aim, origin.get()).ok_or_else(|| format!("{aim:?} isn't drawn in the mixer")),
+                    None => {
+                        let (x, y) = from.ok_or("the pointer isn't anywhere yet: say where")?;
+                        Ok(place(&geometry, &Aim::Window { x, y }, origin.get()).expect("a window point is always placed"))
+                    }
+                }
+            };
+            let mut committed = Vec::new();
+            let mut give = |raw: Raw, at: tool::Point| {
+                let effects = tools.borrow_mut().input(&geometry, &raw);
+                committed.extend(effects.commit.iter().map(crate::remote::committed));
+                (apply.borrow_mut())(effects, (at.x - geometry.visible.x, at.y));
+            };
+            let at = match input {
+                PointerInput::Press { at, held, clicks } => {
+                    let at = point(Some(&at))?;
+                    give(Raw::Down { at, held, button: tool::Button::Left, clicks: clicks.max(1) }, at);
+                    if clicks >= 2 {
+                        give(Raw::Up { at, held }, at);
+                    }
+                    at
+                }
+                PointerInput::Move { to, held } => {
+                    let at = point(Some(&to))?;
+                    give(Raw::Move { at, held }, at);
+                    at
+                }
+                PointerInput::Release { at, held } => {
+                    let at = point(at.as_ref())?;
+                    give(Raw::Up { at, held }, at);
+                    at
+                }
+                PointerInput::Wheel { at, lines } => {
+                    let at = point(at.as_ref())?;
+                    wheel(lines);
+                    at
+                }
+                PointerInput::Place { at } => point(Some(&at))?,
+            };
+            let now = in_window(&geometry, at, origin.get());
+            last.set(Some(now));
+            Ok(Pointed { from, at: now, committed })
+        });
+        remote.serve(feed.clone(), scroll_by.clone());
+        *serving.borrow_mut() = Some(feed);
+    }
     // A move or a release anywhere over the panel: to the tool host, placed
     // in the strips' coordinates against the surface found at the press.
     let follow = {
@@ -282,6 +396,7 @@ pub fn MixerPanel(
                     }
                 },
                 onmounted: move |evt: MountedEvent| {
+                    surface_box.set(Some(evt.data()));
                     spawn(async move {
                         for _ in 0..8 {
                             if let Ok(rect) = evt.get_client_rect().await
@@ -295,7 +410,7 @@ pub fn MixerPanel(
                     });
                 },
                 onwheel: {
-                    let (scroll, view_w, aim) = (scroll.clone(), view_w.clone(), aim.clone());
+                    let (view_w, wheel) = (view_w.clone(), wheel.clone());
                     move |evt: WheelEvent| {
                         evt.prevent_default();
                         let lines = match evt.delta() {
@@ -303,11 +418,7 @@ pub fn MixerPanel(
                             dioxus::html::geometry::WheelDelta::Pixels(px) => (px.y + px.x) / WHEEL_PX,
                             dioxus::html::geometry::WheelDelta::Pages(pages) => (pages.y + pages.x) * view_w.get() / WHEEL_PX,
                         };
-                        let at = (scroll.get() + lines * WHEEL_PX).clamp(0.0, (length - view_w.get()).max(0.0));
-                        if at != scroll.get() {
-                            scroll.set(at);
-                            aim.set(mixer_canvas::Camera { scroll: at, ..aim.get().unwrap_or_default() });
-                        }
+                        wheel(lines);
                     }
                 },
                 onmousemove: {
@@ -323,10 +434,12 @@ pub fn MixerPanel(
                 // A press, and a double click (sent after its press and
                 // release, as the arrangement sends it): to the tool host.
                 onmousedown: {
-                    let (tools, aimed, surface_top, scroll, mut apply) = (tools.clone(), aimed.clone(), surface_top.clone(), scroll.clone(), apply.clone());
+                    let (tools, aimed, surface_top, scroll, mut apply, origin) = (tools.clone(), aimed.clone(), surface_top.clone(), scroll.clone(), apply.clone(), origin.clone());
                     move |evt: MouseEvent| {
                         let on = evt.element_coordinates();
-                        surface_top.set(evt.client_coordinates().y - on.y);
+                        let client = evt.client_coordinates();
+                        surface_top.set(client.y - on.y);
+                        origin.set((client.x - on.x, client.y - on.y));
                         let at = tool::Point { x: on.x + scroll.get(), y: on.y };
                         let raw = tool_host::host::Raw::Down { at, held: held_of(evt.modifiers()), button: tool::Button::Left, clicks: 1 };
                         let effects = tools.borrow_mut().input(&aimed.borrow(), &raw);

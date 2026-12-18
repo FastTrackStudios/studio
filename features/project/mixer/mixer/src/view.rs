@@ -1,0 +1,43 @@
+//! What the mixer shows, by name: where its strips are scrolled. A
+//! window's own (not the document's), so the wheel over the strips,
+//! `session do mixer_view.…` and MCP move the same view the same way.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A mixer view action, as JSON `{"action": "scroll_mixer", "by": 48}`.
+/// Distances are the strips' own pixels, left to right.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum MixerViewAction {
+    /// The strips scrolled `by` pixels (left below zero): the wheel.
+    ScrollMixer { by: f64 },
+    /// The strips scrolled so `x` is at the left edge.
+    ScrollMixerTo { x: f64 },
+}
+
+impl MixerViewAction {
+    /// Where the strips are scrolled to after it, from `at`, with
+    /// `room` pixels past the left edge to scroll through (the strips'
+    /// length less the view's width): always within `0..=room`.
+    ///
+    /// # Errors
+    ///
+    /// A distance that isn't a number.
+    pub fn scrolled(self, at: f64, room: f64) -> Result<f64, MixerViewError> {
+        let to = match self {
+            MixerViewAction::ScrollMixer { by } if by.is_finite() => at + by,
+            MixerViewAction::ScrollMixerTo { x } if x.is_finite() => x,
+            MixerViewAction::ScrollMixer { .. } | MixerViewAction::ScrollMixerTo { .. } => return Err(MixerViewError::NotADistance),
+        };
+        Ok(to.clamp(0.0, room.max(0.0)))
+    }
+}
+
+/// Why a mixer view action was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum MixerViewError {
+    #[error("a scroll is a number of pixels")]
+    NotADistance,
+}

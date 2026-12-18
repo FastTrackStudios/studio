@@ -578,3 +578,15 @@ fn set_notes_refuses_too_long_and_a_track_that_isnt_there() {
     assert!(apply(&Mixer::default(), SetNotes { id: t(2), notes: Some(most) }).is_ok(), "the most is allowed");
     assert_eq!(apply(&Mixer::default(), SetNotes { id: t(9), notes: None }), Err(MixerError::NoSuchTrack { id: t(9) }));
 }
+
+#[test]
+fn a_scroll_stays_within_the_strips_and_a_non_number_is_refused() {
+    use crate::{MixerViewAction, MixerViewError};
+    assert_eq!(MixerViewAction::ScrollMixer { by: 48.0 }.scrolled(100.0, 500.0), Ok(148.0));
+    assert_eq!(MixerViewAction::ScrollMixer { by: -480.0 }.scrolled(100.0, 500.0), Ok(0.0), "not before the first strip");
+    assert_eq!(MixerViewAction::ScrollMixerTo { x: 900.0 }.scrolled(0.0, 500.0), Ok(500.0), "not past the last");
+    assert_eq!(MixerViewAction::ScrollMixerTo { x: 40.0 }.scrolled(0.0, -20.0), Ok(0.0), "strips narrower than the view stay put");
+    assert_eq!(MixerViewAction::ScrollMixer { by: f64::NAN }.scrolled(0.0, 500.0), Err(MixerViewError::NotADistance));
+    let read: MixerViewAction = serde_json::from_str(r#"{"action":"scroll_mixer","by":48}"#).expect("reads");
+    assert_eq!(read, MixerViewAction::ScrollMixer { by: 48.0 });
+}

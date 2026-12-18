@@ -16,6 +16,7 @@ mod lights;
 #[cfg(feature = "showcase")]
 mod lights_link;
 mod midi_editor;
+mod mixer_point;
 mod old_live_doc;
 mod old_session_sync;
 #[cfg(feature = "showcase")]

@@ -19,12 +19,14 @@ use strip_art::theme;
 
 pub mod components;
 pub mod controls;
+pub mod remote;
 
 mod prelude {
     pub(crate) use dioxus::prelude::*;
 }
 
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
+pub use remote::MixerRemote;
 
 /// What the mixer draws with: the pages it asks a pack for and the fields
 /// it hands them, held to the theme's spec by its test.

@@ -134,7 +134,7 @@ pub trait Host: Send + Sync {
     fn windows(&self) -> Value;
     /// What `window` shows ([`Look`]).
     fn look(&self, window: Option<usize>, look: Look) -> Result<Value, String>;
-    /// `pointing`'s steps done by the pointer in `window`'s arrangement, as
+    /// `pointing`'s steps done by the pointer in `window`'s arrangement (or its mixer), as
     /// the mouse does them there: what each committed, and how long it took.
     fn point(&self, window: Option<usize>, pointing: Pointing) -> Result<Value, String> {
         let _ = (window, pointing);
@@ -142,10 +142,11 @@ pub trait Host: Send + Sync {
     }
 }
 
-/// What a pointer does in a window's arrangement (`session point`), in
+/// What a pointer does in a window's arrangement or mixer (`session point`), in
 /// order: each step's target in timeline terms or window pixels
 /// (`timeline_view_model::pointing::Target`'s words: `x,y`,
-/// `t=8.5,track=3`, `bar=5,ruler`, `item:110`, `item[name=Kick Intro]`).
+/// `t=8.5,track=3`, `bar=5,ruler`, `item:110`, `item[name=Kick Intro]`,
+/// `mixer.fader[track=Bass]`).
 ///
 /// Pointer input is the window's own view input, not a document action: a
 /// press means something only against what one window draws, so it isn't
@@ -220,7 +221,7 @@ impl PointStep {
 pub const POINT_USAGE: &str = "point [--held shift,ctrl,alt,meta] \
 (--press T [--button left|middle|right] [--clicks 2] | --move T [--steps N] [--ms N] | --release [T] | \
 --drag FROM TO [--steps N] [--ms N] | --wheel LINES[,ACROSS] [--over T] | --wait MS)… [--window N]: \
-T is `x,y` (window pixels), `t=8.5,track=3` (`track=Bass`, `bar=5`, `ruler`, `down=0.9`), an anchor id (`item:110`) or `kind[field=value]`";
+T is `x,y` (window pixels), `t=8.5,track=3` (`track=Bass`, `bar=5`, `ruler`, `down=0.9`), an anchor id (`item:110`) or `kind[field=value]` (`mixer.fader[track=Bass]` on the mixer)";
 
 impl Pointing {
     /// The steps a command line asks for ([`POINT_USAGE`]), in its order;
