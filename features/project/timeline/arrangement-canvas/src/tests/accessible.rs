@@ -1,11 +1,14 @@
 //! What the lanes show an accessibility client: rows and items where they
 //! are drawn, named for a person, cut to what is on screen.
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use crate::{Camera, Head, Lanes, Row, Shown, accessible};
 use theme::pages::{Pages, Values};
 
 /// Two tracks of 70 px under a 40 px ruler, a 200 px panel; an item on the
-/// first from 1 s to 3 s, selected, and one on the second far off screen.
+/// first from 1 s to 3 s (guid 10), and one on the second far off screen.
 fn two_tracks() -> Lanes {
     let mut lanes = Lanes::empty(Pages::fts());
     (lanes.panel, lanes.top) = (200.0, 40.0);
@@ -29,12 +32,12 @@ fn two_tracks() -> Lanes {
             scales: true,
         });
     }
-    let item = |row: usize, start: f64, selected: bool, name: &str| Shown {
+    let item = |row: usize, start: f64, id: &str, name: &str| Shown {
         row,
         start,
         length: 2.0,
         page: "item.audio",
-        values: Values::new().flag("item.selected", selected),
+        values: Values::new(),
         fades: (0.0, 0.0),
         key: row as u64,
         fill: None,
@@ -44,11 +47,12 @@ fn two_tracks() -> Lanes {
         run: None,
         plays: true,
         look: None,
-        name: std::sync::Arc::from(name),
+        name: Arc::from(name),
+        id: Arc::from(id),
     };
     let items = std::sync::Arc::make_mut(&mut lanes.items);
-    items.push(item(0, 1.0, true, "Kick In"));
-    items.push(item(1, 500.0, false, ""));
+    items.push(item(0, 1.0, "10", "Kick In"));
+    items.push(item(1, 500.0, "11", ""));
     lanes
 }
 
@@ -66,7 +70,7 @@ fn view() -> Camera {
 
 #[test]
 fn a_row_and_its_item_are_where_they_are_drawn() {
-    let shown = accessible(&two_tracks(), &view());
+    let shown = accessible(&two_tracks(), &view(), &selected(&["10"]));
     let labels: Vec<&str> = shown.iter().map(|child| child.label.as_str()).collect();
     assert_eq!(
         labels,
@@ -101,7 +105,7 @@ fn what_is_partly_off_screen_is_cut_to_the_view() {
         top: 30.0,
         ..view()
     };
-    let shown = accessible(&two_tracks(), &camera);
+    let shown = accessible(&two_tracks(), &camera, &HashSet::new());
     let item = shown
         .iter()
         .find(|child| child.role == "gridcell")
@@ -116,11 +120,23 @@ fn what_is_partly_off_screen_is_cut_to_the_view() {
 }
 
 /// An item keeps its key when it is selected, so a client's handle on it
-/// survives the click that selected it.
+/// survives the click that selected it; and says it is.
 #[test]
-fn selecting_an_item_keeps_its_key() {
-    let before = accessible(&two_tracks(), &view())[1].key;
+fn selecting_an_item_keeps_its_key_and_says_so() {
+    let before = &accessible(&two_tracks(), &view(), &HashSet::new())[1];
+    let after = &accessible(&two_tracks(), &view(), &selected(&["10"]))[1];
+    assert_eq!((before.selected, after.selected), (Some(false), Some(true)));
+    assert_eq!(after.key, before.key);
+}
+
+/// What isn't an item (a comp area) is never said to be selected or not.
+#[test]
+fn what_is_not_an_item_has_no_selection() {
     let mut lanes = two_tracks();
-    std::sync::Arc::make_mut(&mut lanes.items)[0].values = Values::new().flag("item.selected", false);
-    assert_eq!(accessible(&lanes, &view())[1].key, before);
+    Arc::make_mut(&mut lanes.items)[0].id = Arc::from("");
+    assert_eq!(accessible(&lanes, &view(), &selected(&[""]))[1].selected, None);
+}
+
+fn selected(ids: &[&str]) -> HashSet<Arc<str>> {
+    ids.iter().map(|id| Arc::from(*id)).collect()
 }

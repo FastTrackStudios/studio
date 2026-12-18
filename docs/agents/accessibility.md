@@ -24,8 +24,10 @@ Three ways in, for three kinds of work:
 - What a canvas draws, through `Widget::accessible_children` (Blitz fork,
   `blitz-dom`):
   - the arrangement: each track on screen as a row, each item on it as a
-    cell named `"Keys 2, Keys, 2:43.500 to 3:13.500"`, selectable
-    (`arrangement-canvas/src/accessible.rs`);
+    cell named `"Keys 2, Keys, 2:43.500 to 3:13.500"`, selected or not
+    (`arrangement-canvas/src/accessible.rs`; the selection reaches it
+    through `arrangement_canvas::Selected`, set by presence, since it is
+    drawn over the items rather than in them);
   - the MIDI editor: the tool bar's buttons, each note on screen as a cell
     named `"C4, bar 3 beat 2"` with its velocity as its value
     (`midi-editor-canvas/src/accessible.rs`);
@@ -67,6 +69,4 @@ second Session on the same machine needs its own show port
 
 - Notation and the plug-in editors' graphs say nothing of what they draw
   yet (`accessible_children` is theirs to add).
-- An arrangement item's cell doesn't say it is selected: the selection is
-  drawn over the items (presence), not in what the canvas is given.
 - The web build has no AT-SPI; it would need a hidden DOM copy of the tree.

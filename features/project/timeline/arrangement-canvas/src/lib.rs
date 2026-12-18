@@ -35,12 +35,14 @@ mod overlay;
 mod paint;
 mod picture;
 mod record;
+mod selected;
 pub mod ruler;
 mod wave;
 mod widget;
 
 pub use self::accessible::accessible;
 pub use self::cursor::{Edits, Play};
+pub use self::selected::Selected;
 pub use self::fits::Fitters;
 pub use self::instanced::Instanced;
 pub use self::meter::{CanvasReport, Meter};

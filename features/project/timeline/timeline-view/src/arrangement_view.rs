@@ -485,6 +485,8 @@ pub fn ArrangementView(
     // What's drawn over the lanes for the people here: handed to the
     // canvas by the presence leaves.
     let overlay = use_hook(arrangement_canvas::Overlay::new);
+    // Which items are selected, for the canvas to tell the accessibility tree.
+    let selected_items = use_hook(arrangement_canvas::Selected::new);
     // Others' pointers glide on a window drawn on the display's clock; one
     // drawing frame for frame (a test, a harness) draws them where they are.
     overlay.glide(try_consume_context::<crate::builder::Apart>().is_some_and(|apart| apart.0));
@@ -2099,6 +2101,7 @@ pub fn ArrangementView(
                     play: Some(play.clone()),
                     levels: Some(levels.clone()),
                     overlay: Some(overlay.clone()),
+                    selected: Some(selected_items.clone()),
                     edits: Some(edits.clone()),
                     edits_changed: edits.changes(),
                     play_jumps: Some(play_jumps.into()),
@@ -2262,6 +2265,7 @@ pub fn ArrangementView(
                         mine,
                         lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, ..presence_lanes.clone() },
                         overlay: overlay.clone(),
+                        selected: selected_items.clone(),
                     }
                     // The cursor the tool under the pointer shows, over the lanes.
                     LanesCursor { cursor: cursor_now, left: row_w, top: RULER_H + band_count * MARKER_BAND_H, width: arrange_w, height: lanes_h }

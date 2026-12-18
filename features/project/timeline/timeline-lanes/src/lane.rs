@@ -175,6 +175,8 @@ pub fn lanes(look: &Look, song: &Song, lanes: &[Lane], layout: Layout) -> Lanes 
                 plays: true,
                 look: None,
                 name: Arc::from(item.name.as_str()),
+                // No selection here: nothing for the canvas to say of it.
+                id: Arc::from(""),
             });
         }
         top += lane.height;
