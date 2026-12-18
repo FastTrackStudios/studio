@@ -1037,6 +1037,11 @@ actions! {
         ToggleMediaBay "toggle_media_bay" Changes,
         ToggleFxBay "toggle_fx_bay" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
+        OpenSettings "open_settings" Changes,
+        OpenAudioSettings "open_audio_settings" Changes,
+        NewProject "new_project" Changes,
+        OpenProject "open_project" Changes,
+        ToggleLightsManual "toggle_lights_manual" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,

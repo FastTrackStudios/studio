@@ -1,8 +1,32 @@
 bindings (
     {keys "<D-1>", action "command.recall_screenset slot=1", desc "Load window set 1"}
+    {keys "<C-1>", action "command.recall_screenset slot=1", desc "Load window set 1"}
     {keys "<D-2>", action "command.recall_screenset slot=2", desc "Load window set 2"}
+    {keys "<C-2>", action "command.recall_screenset slot=2", desc "Load window set 2"}
     {keys "<D-3>", action "command.recall_screenset slot=3", desc "Load window set 3"}
+    {keys "<C-3>", action "command.recall_screenset slot=3", desc "Load window set 3"}
     {keys "<D-4>", action "command.recall_screenset slot=4", desc "Load window set 4"}
+    {keys "<C-4>", action "command.recall_screenset slot=4", desc "Load window set 4"}
+    {keys "<D-5>", action "command.recall_screenset slot=5", desc "Load window set 5"}
+    {keys "<C-5>", action "command.recall_screenset slot=5", desc "Load window set 5"}
+    {keys "<D-6>", action "command.recall_screenset slot=6", desc "Load window set 6"}
+    {keys "<C-6>", action "command.recall_screenset slot=6", desc "Load window set 6"}
+    {keys "<D-7>", action "command.recall_screenset slot=7", desc "Load window set 7"}
+    {keys "<C-7>", action "command.recall_screenset slot=7", desc "Load window set 7"}
+    {keys "<D-8>", action "command.recall_screenset slot=8", desc "Load window set 8"}
+    {keys "<C-8>", action "command.recall_screenset slot=8", desc "Load window set 8"}
+    {keys "<D-9>", action "command.recall_screenset slot=9", desc "Load window set 9"}
+    {keys "<C-9>", action "command.recall_screenset slot=9", desc "Load window set 9"}
+    {keys "<D-,>", action "command.open_settings", desc "Settings"}
+    {keys "<C-,>", action "command.open_settings", desc "Settings"}
+    {keys "<D-S-,>", action "command.open_audio_settings", desc "Audio settings"}
+    {keys "<C-S-,>", action "command.open_audio_settings", desc "Audio settings"}
+    {keys "<D-n>", action "command.new_project", desc "New project"}
+    {keys "<D-o>", action "command.open_project", desc "Open a project"}
+    {keys "<C-o>", action "command.open_project", desc "Open a project"}
+    {keys "<C-n>", action "command.new_project", desc "New project"}
+    {keys "<D-S-l>", action "command.toggle_lights_manual", desc "Lights to manual, or back in sync (Ignition)"}
+    {keys "<C-S-l>", action "command.toggle_lights_manual", desc "Lights to manual, or back in sync (Ignition)"}
     {keys "x", action "command.toggle_mixer", desc "Toggle mixer"}
     {keys "<A-v>", action "command.toggle_stage_3d", desc "Toggle the 3D stage (V for visualizer)"}
     {keys "b", action "command.toggle_browser", desc "Toggle the browser (Logic's B)"}

@@ -40,6 +40,8 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
     // A window that opens on Home opens titled as Home: the desktop's rules
     // place it as a normal window, not a session's full screen.
     let on_home = platforms.first().is_some_and(|platform| platform.screenset == crate::launcher::LAUNCHER);
+    // The menu bar's shortcuts are the main window's keymap's.
+    let keys = crate::keys::bindings(platforms.first().and_then(|platform| platform.keymaps.as_deref()));
     PLATFORMS.with(|all| *all.borrow_mut() = platforms);
     FIRST_FRAME.with(|first| *first.borrow_mut() = Some(first_frame));
     let first = if on_home { crate::hosted::LAUNCHER_TITLE.to_owned() } else { titles.first().cloned().unwrap_or_else(|| "Studio".into()) };
@@ -58,7 +60,7 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
         top_bar: crate::tab_strip::STRIP_H,
         lights_left: crate::tab_strip::LIGHTS_LEFT,
         // The Mac's menu bar, its picks run by the main window (`menus`).
-        menu: Some(crate::menus::bar()),
+        menu: Some(crate::menus::bar(&keys)),
         on_menu: Some(app_shell_native::MenuHandler(std::rc::Rc::new(crate::menus::picked))),
         ..app_shell_native::Config::default()
     };

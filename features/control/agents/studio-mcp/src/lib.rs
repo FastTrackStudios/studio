@@ -298,7 +298,7 @@ pub const SETS: &[Set] = &[
     Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "song_notes", "perform", "set_playback", "read.get_setlists", "read.get_event_report", "read.get_setlist_changes", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
     Set { name: "listen", about: "Rendering and measuring sound, jobs", ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"] },
     Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "room", "account"] },
-    Set { name: "window", about: "The window's own: its workspace, docks, windows and arrangement view (only with a window attached)", ops: &["studio", "workspace", "dock", "windows", "arrangement"] },
+    Set { name: "window", about: "The window's own: workspace, docks, windows, the arrangement view, keys' commands (only with a window attached)", ops: &["studio", "workspace", "dock", "windows", "arrangement", "command"] },
     Set { name: "devices", about: "Audio output, key bindings, control surfaces, plug-ins, streaming, video capture", ops: &["audio_output", "key_bindings", "control_surface", "plugin_host", "streaming", "video_item", "video_capture"] },
 ];
 

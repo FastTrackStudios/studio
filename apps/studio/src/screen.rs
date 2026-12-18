@@ -274,6 +274,8 @@ pub struct Screen {
     /// follows the pointer over the lanes (off unless asked for): set in
     /// Settings (another window, so shared cells, read as they're used).
     pub zooming: timeline_view_model::tools::ZoomingCell,
+    /// How this window opens Settings (`command.open_settings`), set as it renders.
+    pub open_settings: Rc<Cell<Option<EventHandler<Option<crate::settings::Section>>>>>,
     pub pointer_line: Rc<Cell<bool>>,
     /// How many times a second the meters are read, Hz (REAPER's meter
     /// update frequency; set in Settings).
@@ -480,6 +482,7 @@ impl Screen {
             ruler_open: Signal::new(false),
             mode: Signal::new(mode),
             zooming: timeline_view_model::tools::ZoomingCell::default(),
+            open_settings: Rc::default(),
             pointer_line: Rc::new(Cell::new(false)),
             meter_hz: Rc::new(Cell::new(mixer_view_model::meters::DEFAULT_HZ)),
             transport: Signal::new(Shown::default()),
@@ -1213,6 +1216,9 @@ impl Screen {
     /// other is resolved against what's here now and its actions run (one
     /// step where they're the document's).
     pub fn run_command(&self, command: key_bindings::Command) {
+        if self.run_window_command(command) {
+            return;
+        }
         if let Some(zoom) = command.zoom() {
             return self.frame(zoom);
         }
@@ -1240,6 +1246,32 @@ impl Screen {
         if !actions.is_empty() {
             self.run_actions(actions);
         }
+    }
+
+    /// The commands that are the window's own (Settings, a new project,
+    /// the lights to manual): done here; false for any other.
+    fn run_window_command(&self, command: key_bindings::Command) -> bool {
+        use key_bindings::Command;
+        match command {
+            Command::OpenSettings | Command::OpenAudioSettings => {
+                let section = (command == Command::OpenAudioSettings).then_some(crate::settings::Section::Audio);
+                if let Some(open) = self.open_settings.get() {
+                    open.call(section);
+                }
+            }
+            Command::NewProject if self.platform.home.is_some() => crate::launcher::press_new(self),
+            Command::OpenProject => {
+                let mut listing = self.sessions_menu;
+                listing.toggle();
+            }
+            Command::ToggleLightsManual if crate::launch::product() == crate::launch::Product::Ignition => {
+                let on = !self.desk_live().manual;
+                let _ = self.run_playback(playback::PlaybackAction::SetManual { on });
+            }
+            Command::NewProject | Command::ToggleLightsManual => {}
+            _ => return false,
+        }
+        true
     }
 
     /// A panel's edit, as the named action it is.
@@ -2123,6 +2155,7 @@ pub fn App() -> Element {
 
     // ⌘, and ⌘⇧,: Settings.
     let open_settings = use_open_settings_on(&screen);
+    screen.open_settings.set(Some(open_settings));
 
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
@@ -2146,7 +2179,7 @@ pub fn App() -> Element {
             onkeydown: {
                 let screen = screen.clone();
                 move |e: KeyboardEvent| {
-                    key_down(&screen, &e, open_settings);
+                    key_down(&screen, &e);
                     e.stop_propagation();
                 }
             },
@@ -2419,53 +2452,11 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
     }
 }
 
-/// A key down in the window: Settings' and the screensets' chords, then
-/// what's typed, the focused panel's tools and the profile's bindings in
-/// that panel's context (`Screen::key`).
-pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent, open_settings: EventHandler<Option<crate::settings::Section>>) {
+/// A key down in the window: what's typed, the focused panel's tools and
+/// the profile's bindings in that panel's context (`Screen::key`). Every
+/// window chord (⌘, Settings, ⌘N, ⌘1–9 screensets) is the keymap's.
+pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
                     let held = e.modifiers();
-    // ⌘, Settings on the section it last showed; ⌘⇧, Audio's.
-    if (held.ctrl() || held.meta()) && e.code() == Code::Comma {
-        e.prevent_default();
-        e.stop_propagation();
-        open_settings.call(held.shift().then_some(crate::settings::Section::Audio));
-        return;
-    }
-                    // Ctrl (⌘) and N, in a window with Home: a new empty
-                    // project, from anywhere.
-                    if (held.ctrl() || held.meta())
-                        && !held.shift()
-                        && e.key().to_string().eq_ignore_ascii_case("n")
-                        && screen.platform.home.is_some()
-                    {
-                        e.prevent_default();
-                        e.stop_propagation();
-                        crate::launcher::press_new(&screen);
-                        return;
-                    }
-                    // Ctrl (⌘) and a number: the screenset in that slot, as
-                    // the dock's keys have it, from anywhere in the window.
-                    if (held.ctrl() || held.meta())
-                        && let Some(slot) = screenset_key(&e.key().to_string())
-                    {
-                        e.prevent_default();
-                        e.stop_propagation();
-                        screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot), }.into(),);
-                        return;
-                    }
-                    // Ctrl (⌘) and Shift and L, in Ignition: the lights
-                    // to manual, or back in sync with the show.
-                    if (held.ctrl() || held.meta())
-                        && held.shift()
-                        && e.key().to_string().eq_ignore_ascii_case("l")
-                        && crate::launch::product() == crate::launch::Product::Ignition
-                    {
-                        e.prevent_default();
-                        e.stop_propagation();
-                        let on = !screen.desk_live().manual;
-                        let _ = screen.run_playback(playback::PlaybackAction::SetManual { on });
-                        return;
-                    }
                     // Home isn't a session: no transport, no which-key; its
                     // own fields take the typing.
                     // (A panel that said the key is its own, Ignition's arrangement
@@ -2560,11 +2551,6 @@ fn NavigatorHere() -> Element {
             on_seek,
         }
     }
-}
-
-/// The screenset slot a number key names.
-fn screenset_key(key: &str) -> Option<u8> {
-    key.parse::<u8>().ok().filter(|slot| (1..=9).contains(slot))
 }
 
 /// The panels this window offers, each its own component so its hooks

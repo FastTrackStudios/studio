@@ -14,68 +14,64 @@ use dioxus::prelude::*;
 
 use crate::screen::Screen;
 
-/// A pick the screen does itself rather than as an action by name.
-const NEW: &str = "studio.new_session";
-const OPEN: &str = "studio.open_session";
-const SETTINGS: &str = "studio.settings";
-const AUDIO_SETTINGS: &str = "studio.settings_audio";
-
-/// The menu bar. Shortcuts only on ⌘ chords: a plain key is the window's
-/// own binding (Space plays wherever the focus is).
+/// The menu bar, every item an action by name, its shortcut the keymap's
+/// (`keys`): what the window would run for that chord. Shortcuts only on
+/// ⌘ (Ctrl) chords: a plain key is the window's own binding (Space plays
+/// wherever the focus is).
 #[must_use]
-pub fn bar() -> MenuBar {
-    let action = MenuItem::action;
+pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
+    let action = |id: &str, label: &str| MenuItem::action(id, label, shortcut(keys, id).as_deref());
     MenuBar {
         menus: vec![
             Menu::new(
                 "File",
                 vec![
-                    action(NEW, "New Session…", Some("CmdOrCtrl+N")),
-                    action(OPEN, "Open Session…", Some("CmdOrCtrl+O")),
+                    action("command.new_project", "New Session…"),
+                    action("command.open_project", "Open Session…"),
                 ],
             ),
             Menu::new(
                 "Edit",
                 vec![
-                    action("command.undo", "Undo", Some("CmdOrCtrl+Z")),
-                    action("command.redo", "Redo", Some("CmdOrCtrl+Shift+Z")),
+                    action("command.undo", "Undo"),
+                    action("command.redo", "Redo"),
                     MenuItem::Separator,
-                    action("command.select_all_items", "Select All", Some("CmdOrCtrl+A")),
-                    action("command.clear_selection", "Select None", None),
+                    action("command.select_all_items", "Select All"),
+                    action("command.clear_selection", "Select None"),
                     MenuItem::Separator,
-                    action("command.split_at_cursor", "Split at Edit Cursor", None),
-                    action("command.delete_selected_items", "Delete", None),
-                    action("command.insert_marker", "Insert Marker", None),
+                    action("command.split_at_cursor", "Split at Edit Cursor"),
+                    action("command.delete_selected_items", "Delete"),
+                    action("command.insert_marker", "Insert Marker"),
                 ],
             ),
             Menu::new(
                 "View",
                 vec![
-                    action("command.toggle_mixer", "Mixer", None),
+                    action("command.toggle_mixer", "Mixer"),
                     MenuItem::Separator,
-                    action("command.toggle_media_bay", "Project Media Bay", None),
-                    action("command.toggle_fx_bay", "FX Bay", None),
-                    action("command.toggle_track_manager", "Track Manager", None),
+                    action("command.toggle_media_bay", "Project Media Bay"),
+                    action("command.toggle_fx_bay", "FX Bay"),
+                    action("command.toggle_track_manager", "Track Manager"),
                     MenuItem::Separator,
-                    action("command.zoom_in", "Zoom In", None),
-                    action("command.zoom_out", "Zoom Out", None),
-                    action("command.zoom_song", "Zoom to Song", None),
-                    action("command.toggle_snap", "Snap", None),
+                    action("command.zoom_in", "Zoom In"),
+                    action("command.zoom_out", "Zoom Out"),
+                    action("command.zoom_song", "Zoom to Song"),
+                    action("command.toggle_snap", "Snap"),
                     MenuItem::Separator,
-                    action(SETTINGS, "Settings…", Some("CmdOrCtrl+Comma")),
-                    action(AUDIO_SETTINGS, "Audio Settings…", Some("CmdOrCtrl+Shift+Comma")),
+                    action("command.open_settings", "Settings…"),
+                    action("command.open_audio_settings", "Audio Settings…"),
                 ],
             ),
             Menu::new(
                 "Transport",
                 vec![
-                    action("command.play_stop", "Play / Stop", None),
-                    action("command.toggle_recording", "Record", None),
-                    action("command.toggle_repeat", "Loop", None),
-                    action("command.toggle_metronome", "Click", None),
+                    action("command.play_stop", "Play / Stop"),
+                    action("command.toggle_recording", "Record"),
+                    action("command.toggle_repeat", "Loop"),
+                    action("command.toggle_metronome", "Click"),
                     MenuItem::Separator,
-                    action("command.go_to_start", "Go to Start", None),
-                    action("command.go_to_end", "Go to End", None),
+                    action("command.go_to_start", "Go to Start"),
+                    action("command.go_to_end", "Go to End"),
                 ],
             ),
             Menu::new(
@@ -90,6 +86,32 @@ pub fn bar() -> MenuBar {
             ),
         ],
     }
+}
+
+/// The menu's text for the first ⌘ (Ctrl) chord bound to `name`
+/// (`CmdOrCtrl+Shift+Z`); none when only plain keys or sequences are.
+fn shortcut(keys: &key_bindings::KeyBindings, name: &str) -> Option<String> {
+    keys.keys_for(name).into_iter().find_map(accelerator)
+}
+
+/// One chord with ⌘ or Ctrl held, as a menu writes it.
+fn accelerator(keys: &key_bindings::Keys) -> Option<String> {
+    let [chord] = keys.0.as_slice() else { return None };
+    let held = chord.modifiers;
+    if !(held.ctrl || held.meta) {
+        return None;
+    }
+    let key = match chord.key.as_str() {
+        "," => "Comma".to_owned(),
+        "plus" => "Plus".to_owned(),
+        "minus" => "-".to_owned(),
+        "space" => "Space".to_owned(),
+        one if one.chars().count() == 1 => one.to_uppercase(),
+        _ => return None,
+    };
+    let shift = if held.shift { "Shift+" } else { "" };
+    let alt = if held.alt { "Alt+" } else { "" };
+    Some(format!("CmdOrCtrl+{shift}{alt}{key}"))
 }
 
 /// The platform's own menus for the window `window`, for the kit's menus
@@ -174,22 +196,12 @@ pub fn picked(id: &str) {
 
 /// The main window's screen takes the menu bar's picks, from now on.
 pub fn use_menu_target(screen: &Screen) {
-    let open_settings = crate::screen::use_open_settings_on(screen);
     let screen = screen.clone();
     use_hook(move || {
         let runtime = dioxus::dioxus_vdom::Runtime::current();
         let run: Target = Rc::new(move |id: &str| {
             let screen = screen.clone();
-            runtime.in_scope(ScopeId::ROOT, || match id {
-                NEW => crate::launcher::press_new(&screen),
-                OPEN => {
-                    let mut listing = screen.sessions_menu;
-                    listing.toggle();
-                }
-                SETTINGS => open_settings.call(None),
-                AUDIO_SETTINGS => open_settings.call(Some(crate::settings::Section::Audio)),
-                named => screen.run_named(named),
-            });
+            runtime.in_scope(ScopeId::ROOT, || screen.run_named(id));
         });
         TARGET.with(|slot| *slot.borrow_mut() = Some(run));
     });
@@ -248,17 +260,33 @@ mod tests {
     }
 
     #[test]
-    fn new_and_open_are_in_file_and_every_pick_is_named() {
-        let bar = bar();
+    fn new_and_open_are_in_file_and_every_pick_is_an_action() {
+        let bar = bar(&crate::keys::bindings(None));
         let file = bar.menus.iter().find(|menu| menu.title == "File").expect("a File menu");
-        assert_eq!(file.ids(), [NEW, OPEN]);
+        assert_eq!(file.ids(), ["command.new_project", "command.open_project"]);
         for menu in &bar.menus {
             for id in menu.ids() {
-                assert!(
-                    id.starts_with("command.") || id.starts_with("studio."),
-                    "{id} is a command or the screen's own"
-                );
+                assert!(actions::is_action(id), "{id} is an action in the catalog");
             }
         }
+    }
+
+    /// A menu shows the keymap's chord for its action, so a rebinding
+    /// shows there too; a plain key or a sequence shows none.
+    #[test]
+    fn a_menu_items_shortcut_is_the_keymaps() {
+        let bar = bar(&crate::keys::bindings(None));
+        let shortcut = |id: &str| {
+            bar.menus.iter().flat_map(|menu| menu.items.iter()).find_map(|item| match item {
+                MenuItem::Action { id: found, shortcut, .. } if found == id => Some(shortcut.clone()),
+                _ => None,
+            })
+        };
+        assert_eq!(shortcut("command.undo"), Some(Some("CmdOrCtrl+Z".into())));
+        assert_eq!(shortcut("command.redo"), Some(Some("CmdOrCtrl+R".into())), "its first chord: the keymap has Ctrl+R before Ctrl+Shift+Z");
+        assert_eq!(shortcut("command.open_settings"), Some(Some("CmdOrCtrl+Comma".into())));
+        assert_eq!(shortcut("command.open_audio_settings"), Some(Some("CmdOrCtrl+Shift+Comma".into())));
+        assert_eq!(shortcut("command.new_project"), Some(Some("CmdOrCtrl+N".into())));
+        assert_eq!(shortcut("command.toggle_mixer"), Some(None), "x alone: no menu shortcut");
     }
 }

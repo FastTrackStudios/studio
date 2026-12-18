@@ -453,12 +453,11 @@ impl Tool for Ruler {
     }
 }
 
-/// The arrangement's own tool, armed while the arrangement is: its keys
-/// (`s` splits the selected items at the edit cursor, REAPER's) and its
+/// The arrangement's own tool, armed while the arrangement is: its
 /// wheel (Ctrl: the timeline zooms about the time under the pointer;
 /// plain: the tracks scroll, Shift the time; Alt: the rows' height, Ctrl
 /// with it the timeline's zoom too, Shift with it the timeline's alone).
-/// A press, a hover or any other key isn't its: it passes.
+/// A press, a hover or a key isn't its: it passes (keys are the keymap's).
 pub struct Arrange {
     scene: SceneRef,
 }
@@ -487,9 +486,6 @@ impl Tool for Arrange {
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         let scene = self.scene.borrow();
         match input {
-            Input::Key { name, held: keys } if name.eq_ignore_ascii_case("s") && !(keys.ctrl || keys.alt || keys.meta) => {
-                Out::Commit(acts(drag::split_selected(&scene.project, &scene.timeline)))
-            }
             Input::Wheel { at, lines,
                 across, held: keys, } => {
                 let view = &scene.timeline.view;
