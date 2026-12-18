@@ -41,6 +41,7 @@ pub type SceneRef = Rc<RefCell<Scene>>;
 
 /// What the tool asks the mixer to do.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "an act is made once per input and applied; boxing the edit would change every match on it (as `hit::Press`)")]
 pub enum Act {
     /// One edit: a button, a reset, a folder shut or opened with the
     /// timeline.
