@@ -221,6 +221,9 @@ pub struct DelayWidget {
     gpu: Option<ShaderSurface>,
     uniforms: DelayUniforms,
     born: web_time::Instant,
+    /// Its box as last painted, CSS pixels: where the accessibility tree
+    /// places the taps.
+    size: std::cell::Cell<(f64, f64)>,
 }
 
 impl DelayWidget {
@@ -231,6 +234,7 @@ impl DelayWidget {
             gpu: None,
             uniforms: DelayUniforms::default(),
             born: web_time::Instant::now(),
+            size: std::cell::Cell::default(),
         }
     }
 }
@@ -254,10 +258,11 @@ impl DelayWidget {
         render_ctx: &mut dyn RenderContext,
         width: u32,
         height: u32,
-        _scale: f64,
+        scale: f64,
     ) -> Scene {
         let mut scene = Scene::new();
         let (w, h) = (f64::from(width), f64::from(height));
+        self.size.set((w / scale.max(f64::EPSILON), h / scale.max(f64::EPSILON)));
         if w < 2.0 || h < 2.0 {
             return scene;
         }
@@ -311,6 +316,55 @@ impl Widget for DelayWidget {
         scale: f64,
     ) -> Scene {
         self.paint_frame(render_ctx, width, height, scale)
+    }
+
+    fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+        accessible(&self.view.borrow(), self.size.get())
+    }
+}
+
+/// What the delay panel draws, as an accessibility client reads it, in a
+/// panel `size` CSS pixels: each tap where it lands, `"Tap 2, 375 ms,
+/// -6.0 dB, L 30"`, under a summary of the whole.
+#[must_use]
+pub fn accessible(view: &DelayView, (w, h): (f64, f64)) -> Vec<blitz_dom::AccessibleChild> {
+    use blitz_dom::{AccessibleBounds, AccessibleChild};
+    if w < 1.0 || h < 1.0 {
+        return Vec::new();
+    }
+    let (mid, window) = (h * 0.5, f64::from(view.window.max(0.05)));
+    let state = if view.on { "" } else { ", bypassed" };
+    let whole = AccessibleChild {
+        key: 0,
+        role: "group",
+        label: format!("{:?} delay, {} taps, mix {:.0}%{state}", view.family, view.taps.len(), view.mix * 100.0),
+        bounds: AccessibleBounds { x: 0.0, y: 0.0, width: w, height: h },
+        ..AccessibleChild::default()
+    };
+    let taps = view.taps.iter().enumerate().filter(|(_, tap)| f64::from(tap.at) <= window).map(|(n, tap)| {
+        let (x, reach) = (f64::from(tap.at) / window * w, (f64::from(tap.level) * h * 0.42).max(2.0));
+        let db = if tap.level > 0.0 { format!("{:.1} dB", 20.0 * tap.level.log10()) } else { "-inf dB".to_owned() };
+        AccessibleChild {
+            key: n as u64 + 1,
+            parent: Some(0),
+            role: "gridcell",
+            label: format!("Tap {}, {:.0} ms, {db}, {}", n + 1, tap.at * 1000.0, pan_words(tap.pan)),
+            bounds: AccessibleBounds { x: (x - 3.0).clamp(0.0, w - 1.0), y: mid - reach, width: 6.0_f64.min(w), height: reach * 2.0 },
+            ..AccessibleChild::default()
+        }
+    });
+    std::iter::once(whole).chain(taps).collect()
+}
+
+/// A pan as a mixer says it: `C`, `L 30`, `R 100`.
+fn pan_words(pan: f32) -> String {
+    let percent = (pan.clamp(-1.0, 1.0) * 100.0).round();
+    if percent == 0.0 {
+        "C".to_owned()
+    } else if percent < 0.0 {
+        format!("L {}", -percent)
+    } else {
+        format!("R {percent}")
     }
 }
 

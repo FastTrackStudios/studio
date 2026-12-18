@@ -20,7 +20,7 @@ default = ["eq-ui", "eq-graph-paint"]
 faces = ["dep:face", "dep:face-form", "dep:dioxus"]
 eq-ui = ["dep:dioxus", "dep:fts-audio-ui", "dep:blitz-dom", "blitz-dom/autofocus", "dep:parking_lot", "dep:web-time", "dep:plugin-input", "dep:key-bindings", "dep:action-call"]
 eq-graph-paint = []
-eq-graph = ["eq-graph-paint", "dep:components", "dep:atomic_float", "dep:blitz-traits", "dep:bytemuck", "bytemuck/derive", "dep:dioxus-native", "dep:futures-timer", "dep:fts-audio-ui", "fts-audio-ui/shader"]
+eq-graph = ["eq-graph-paint", "dep:blitz-dom", "dep:components", "dep:atomic_float", "dep:blitz-traits", "dep:bytemuck", "bytemuck/derive", "dep:dioxus-native", "dep:futures-timer", "dep:fts-audio-ui", "fts-audio-ui/shader"]
 eq-panel = ["dep:components", "dep:plugin-core", "plugin-core/editor", "dep:fts-audio-ui", "dep:nice-plug-dioxus", "dep:dioxus"]
 eq-native = ["dep:plugin-core", "plugin-core/fx-eq", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/editor", "dep:theme", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:preset-browser", "preset-browser/ui", "eq-graph", "eq-panel"]
 

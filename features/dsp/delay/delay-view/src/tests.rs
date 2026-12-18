@@ -2,3 +2,5 @@
 mod param_round_trip;
 #[cfg(feature = "delay-native")]
 mod parameters;
+#[cfg(feature = "delay-viz")]
+mod accessible;

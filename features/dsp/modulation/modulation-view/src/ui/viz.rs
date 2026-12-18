@@ -130,6 +130,9 @@ pub struct ModWidget {
     /// renderer with no device to give, which is not an error: the vector
     /// painter below draws the same engines.
     gpu: Option<ShaderSurface>,
+    /// Its box as last painted, CSS pixels: the accessibility tree's box
+    /// for it.
+    size: std::cell::Cell<(f64, f64)>,
 }
 
 impl ModWidget {
@@ -139,6 +142,7 @@ impl ModWidget {
             view,
             born: web_time::Instant::now(),
             gpu: None,
+            size: std::cell::Cell::default(),
         }
     }
 }
@@ -158,10 +162,11 @@ impl ModWidget {
         _render_ctx: &mut dyn RenderContext,
         width: u32,
         height: u32,
-        _scale: f64,
+        scale: f64,
     ) -> Scene {
         let mut scene = Scene::new();
         let (w, h) = (f64::from(width), f64::from(height));
+        self.size.set((w / scale.max(f64::EPSILON), h / scale.max(f64::EPSILON)));
         if w < 2.0 || h < 2.0 {
             return scene;
         }
@@ -216,6 +221,29 @@ impl Widget for ModWidget {
     ) -> Scene {
         self.paint_frame(render_ctx, width, height, scale)
     }
+
+    fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+        accessible(&self.view.borrow(), self.size.get())
+    }
+}
+
+/// What the modulation panel draws, as an accessibility client reads it,
+/// in a panel `size` CSS pixels: one summary of the engine it pictures,
+/// `"Chorus, rate 0.80 Hz, depth 50%, mix 40%"`.
+#[must_use]
+pub fn accessible(view: &ModView, (w, h): (f64, f64)) -> Vec<blitz_dom::AccessibleChild> {
+    use blitz_dom::{AccessibleBounds, AccessibleChild};
+    if w < 1.0 || h < 1.0 {
+        return Vec::new();
+    }
+    let state = if view.on { "" } else { ", bypassed" };
+    vec![AccessibleChild {
+        key: 0,
+        role: "group",
+        label: format!("{:?}, rate {:.2} Hz, depth {:.0}%, mix {:.0}%{state}", view.engine, view.rate, view.depth * 100.0, view.mix * 100.0),
+        bounds: AccessibleBounds { x: 0.0, y: 0.0, width: w, height: h },
+        ..AccessibleChild::default()
+    }]
 }
 
 /// The browser's canvas — vello on WebGPU, so the shader runs there too.

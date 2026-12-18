@@ -4,3 +4,5 @@ mod param_round_trip;
 mod parameters;
 #[cfg(feature = "eq-ui")]
 mod bindings;
+#[cfg(all(feature = "eq-ui", feature = "eq-graph-paint"))]
+mod accessible;
