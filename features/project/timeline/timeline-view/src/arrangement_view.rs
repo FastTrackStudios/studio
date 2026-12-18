@@ -1329,6 +1329,16 @@ pub fn ArrangementView(
             tool_host::Shared::new(host)
         }
     });
+    // The window's mouse map (your changes over the factory's): the drag's
+    // bindings and the tools' profile follow it as it changes.
+    let mouse_seen = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u64)));
+    if let Some(map) = try_consume_context::<timeline_view_model::bindings::MouseMap>() {
+        let (version, bindings) = map.0.borrow().clone();
+        if mouse_seen.replace(version) != version {
+            tools.0.borrow_mut().set_profile(timeline_view_model::tools::profile(&bindings));
+            scene.borrow_mut().bindings = bindings;
+        }
+    }
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
     // The tool bar's picture (the ruler, the bands and the corner are the
@@ -1569,8 +1579,10 @@ pub fn ArrangementView(
                 {
                     handler.call((holding.unwrap_or(timeline::Tool::Pointer), None));
                 }
-                // What the tool did: an edit, or a click's selection.
+                // What the tool did: an edit, or a click's selection, under
+                // one `gesture` span naming the tool held.
                 let committed = effects.commit.clone();
+                let _span = tracing::info_span!("gesture", tool = ?holding.unwrap_or(timeline::Tool::Pointer), committed = committed.len()).entered();
                 acted(live(effects));
                 committed
             })

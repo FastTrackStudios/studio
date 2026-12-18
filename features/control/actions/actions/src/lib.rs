@@ -1619,6 +1619,10 @@ actions! {
         List "list" Reads,
         ForAction "for_action" Reads,
         Conflicts "conflicts" Reads,
+        BindMouse "bind_mouse" Changes,
+        UnbindMouse "unbind_mouse" Changes,
+        ResetMouse "reset_mouse" Changes,
+        ListMouse "list_mouse" Reads,
     }
     ControlSurface("control_surface", control_surface::SurfaceAction, control_surface::SurfaceAction) {
         AddSurface "add_surface" Changes,

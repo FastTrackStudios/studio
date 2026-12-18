@@ -77,6 +77,7 @@ pub const WINDOWS_OWN: &[&str] = &[
     "key_bindings.list",
     "key_bindings.for_action",
     "key_bindings.conflicts",
+    "key_bindings.list_mouse",
 ];
 
 /// Whether `entry` is a window's own.
