@@ -62,6 +62,9 @@ impl<A> Effects<A> {
 /// The tools of one view, and which has the input.
 pub struct Host<A> {
     tools: Vec<Box<dyn Tool<Action = A>>>,
+    /// How many of `tools` are the view's own; the rest are added later
+    /// ([`Host::set_added`]: tools people load).
+    own: usize,
     profile: Profile,
     active: Option<usize>,
     armed: Option<usize>,
@@ -70,7 +73,23 @@ pub struct Host<A> {
 impl<A> Host<A> {
     #[must_use]
     pub fn new(tools: Vec<Box<dyn Tool<Action = A>>>, profile: Profile) -> Host<A> {
-        Host { tools, profile, active: None, armed: None }
+        let own = tools.len();
+        Host { tools, own, profile, active: None, armed: None }
+    }
+
+    /// The tools added after the view's own (tools people load), in place
+    /// of those added before; a gesture or an arming held by one of those
+    /// ends.
+    pub fn set_added(&mut self, added: Vec<Box<dyn Tool<Action = A>>>) {
+        let own = self.own;
+        if self.active.is_some_and(|n| n >= own) {
+            self.active = None;
+        }
+        if self.armed.is_some_and(|n| n >= own) {
+            self.armed = None;
+        }
+        self.tools.truncate(own);
+        self.tools.extend(added);
     }
 
     /// Arm the tool `id`: the current tool until it says it's done. False

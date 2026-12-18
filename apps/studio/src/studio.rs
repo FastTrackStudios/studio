@@ -65,6 +65,8 @@ pub enum Source {
     Socket,
     /// An agent's pointer (`session point`), as the mouse.
     AgentPointer,
+    /// A tool of yours (`crate::your_tools`), asking by name.
+    YourTool,
 }
 
 impl Source {
@@ -77,6 +79,7 @@ impl Source {
             Source::Menu => "menu",
             Source::Socket => "socket",
             Source::AgentPointer => "agent_pointer",
+            Source::YourTool => "your_tool",
         }
     }
 }

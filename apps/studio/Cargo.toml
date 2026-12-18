@@ -173,6 +173,7 @@ input-select.workspace = true
 arrangement-canvas.workspace = true
 # What the arrangement's canvas publishes of what it draws: a script finds it by its anchors.
 tool.workspace = true
+tool-script.workspace = true
 # The engine's peak store, for the arrangement's waveforms.
 media.workspace = true
 # The video panel.
@@ -333,6 +334,7 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+tool-conformance.workspace = true
 # A fixture under test's attributes (tests/lights.rs).
 fixture.workspace = true
 architect-surface = { workspace = true, features = ["testing"] }

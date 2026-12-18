@@ -526,6 +526,7 @@ timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 tool = { path = "features/ui/tools/tool" }
 tool-conformance = { path = "features/ui/tools/tool-conformance" }
 tool-host = { path = "features/ui/tools/tool-host" }
+tool-script = { path = "features/ui/tools/tool-script" }
 track = { path = "features/project/tracks/track" }
 track-colours = { path = "features/project/track-templates/track-colours" }
 track-conformance = { path = "features/project/tracks/track-conformance" }

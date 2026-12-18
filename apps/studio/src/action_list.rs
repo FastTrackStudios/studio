@@ -19,7 +19,7 @@ pub(crate) fn ActionListHere() -> Element {
     let _ = (screen.keys_version)();
     let yours = screen.your_changes();
     let rows = rows(&screen.keymap(), &yours);
-    let mouse = mouse(&screen.mouse.0.borrow().1, &screen.values.0.borrow().1, &yours);
+    let mouse = mouse(&screen.mouse.0.borrow().1, &screen.values.0.borrow().1, &yours, &screen.your_tool_ids.borrow());
     let running = screen.clone();
     let ask = move |asked: Ask| run(&running, asked);
     rsx! {
@@ -45,10 +45,12 @@ fn rows(keymap: &key_bindings::KeyBindings, yours: &key_bindings::KeyBindings) -
     action_list::rows(&catalog, keymap.bound(), mine)
 }
 
-/// The arrangement's mouse map by place, what each offers, yours marked.
-fn mouse(bindings: &timeline_view_model::bindings::Bindings, values: &value_drag::ValueBindings, yours: &key_bindings::KeyBindings) -> Vec<MousePlace> {
+/// The mouse map by place (the arrangement's, your tools offered on each
+/// of its places, then the value controls'), what each offers, yours
+/// marked.
+fn mouse(bindings: &timeline_view_model::bindings::Bindings, values: &value_drag::ValueBindings, yours: &key_bindings::KeyBindings, tools: &[String]) -> Vec<MousePlace> {
     let rows: Vec<_> = bindings.rows().into_iter().chain(values.rows()).collect();
-    action_list::mouse_places(&crate::keys::mouse_places(), &rows, yours.mouse())
+    action_list::mouse_places(&crate::keys::mouse_places(tools), &rows, yours.mouse())
 }
 
 /// What the list asked, run as this window's person.

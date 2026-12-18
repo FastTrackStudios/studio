@@ -635,6 +635,13 @@ pub fn ArrangementView(
             rows_anchor.set(0.0);
         })
     };
+    // What runs an action a tool of yours asks for by name: the window's.
+    let calls_here = try_consume_context::<timeline_view_model::tools::Calls>();
+    let calls = use_callback(move |(call, live): (action_call::Call, bool)| {
+        if let Some(calls) = &calls_here {
+            (calls.0)(call, live);
+        }
+    });
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
         for act in acts {
             match act {
@@ -654,6 +661,7 @@ pub fn ArrangementView(
                     retyped.set(Some(typing));
                 }
                 timeline_view_model::tools::Act::RowsTo(to) => zoom_rows.call((1.0, Some(f64::from(to)))),
+                timeline_view_model::tools::Act::Call { call, live } => calls.call((call, live)),
                 timeline_view_model::tools::Act::ChooseInput { track, field } => {
                     let mut choosing = choosing_input;
                     let open = choosing.peek().is_some_and(|(open, _)| open == track);
@@ -1332,6 +1340,14 @@ pub fn ArrangementView(
     // The window's mouse map (your changes over the factory's): the drag's
     // bindings and the tools' profile follow it as it changes.
     let mouse_seen = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u64)));
+    // Your tools, added to the arrangement's own as they change.
+    let yours_seen = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u64)));
+    if let Some(yours) = try_consume_context::<timeline_view_model::tools::YourTools>() {
+        let (version, make) = yours.0.borrow().clone();
+        if yours_seen.replace(version) != version {
+            tools.0.borrow_mut().set_added(make());
+        }
+    }
     if let Some(map) = try_consume_context::<timeline_view_model::bindings::MouseMap>() {
         let (version, bindings) = map.0.borrow().clone();
         if mouse_seen.replace(version) != version {

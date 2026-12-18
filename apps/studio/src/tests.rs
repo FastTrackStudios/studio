@@ -1,6 +1,7 @@
 mod common;
 mod app;
 mod bays;
+mod your_tools;
 mod dock_actions;
 mod gestures;
 #[cfg(feature = "showcase")]
