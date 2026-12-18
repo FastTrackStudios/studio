@@ -17,7 +17,9 @@ use chart::ChartAction;
 use keyflow_lang::edit::commit::{splice_syntax, write_bars};
 use keyflow_lang::edit::{InputState, Mode, Op, Pos, Score, Target};
 
-use crate::keys::{Held, op_for};
+use chart::ChartViewAction;
+
+use crate::keys::{Held, action_for, is_typing, op_for};
 
 /// The chart as note input reads it: its text, parsed, and its bars.
 #[derive(Clone)]
@@ -71,22 +73,40 @@ pub struct Step {
     pub said: Option<String>,
 }
 
-/// `key` in the input modes, or None when it isn't theirs (Normal mode's
-/// own keys: the selection's).
+/// `key` in the input modes as a view with no keymap reads it: typed in
+/// the syntax mode, else its action ([`action_for`], [`run`]). None when
+/// it isn't theirs.
 pub fn key(model: &Model, input: &Input, key: &str, held: Held) -> Option<Step> {
-    if input.mode() == Mode::Syntax && !(held.ctrl && matches!(key, "t" | "T")) {
-        return Some(syntax_key(model, input, key));
+    if is_typing(held)
+        && let Some(step) = typed(model, input, key)
+    {
+        return Some(step);
     }
+    run(model, input, action_for(key, held)?)
+}
+
+/// `action` in the input modes, or None when it isn't theirs (Normal
+/// mode's own: the selection's).
+pub fn run(model: &Model, input: &Input, action: ChartViewAction) -> Option<Step> {
     // Y: notes instead of chord symbols, or back (the status line says so).
-    if input.mode().is_input() && !held.ctrl && !held.alt && matches!(key, "y" | "Y") {
+    if action == ChartViewAction::SwitchNoteTarget {
+        if !input.mode().is_input() {
+            return None;
+        }
         let other = match input.state.target {
             Target::Chords => Target::Notes,
             Target::Notes => Target::Chords,
         };
         return Some(apply(model, input, Op::Target(other)));
     }
-    let op = op_for(key, held, input.mode())?;
+    let op = op_for(action, input.mode())?;
     Some(apply(model, input, op))
+}
+
+/// `key` typed in the syntax mode ([`crate::keys::is_typing`]), or None
+/// in any other mode.
+pub fn typed(model: &Model, input: &Input, key: &str) -> Option<Step> {
+    (input.mode() == Mode::Syntax).then(|| syntax_key(model, input, key))
 }
 
 /// A press on the bar and tick (keyflow's 384 a whole) at `at`, in a note

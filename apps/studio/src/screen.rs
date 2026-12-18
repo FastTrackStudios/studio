@@ -343,6 +343,9 @@ pub struct Screen {
     key_context: Rc<RefCell<Option<key_bindings::Context>>>,
     /// The context the sequence pending is typed in.
     typed_in: Rc<RefCell<key_bindings::Context>>,
+    /// The chart shown, which runs `chart_view.*` (its keys, the keymap's
+    /// `chart` context).
+    pub chart_keys: notation_view::WindowKeys,
     /// The views the zoom keys framed: `z u`, `z r` and the toggles walk them.
     zooms: Rc<RefCell<crate::keys::zoom::History>>,
     /// Each song's view of the arrangement as this window left it, for the
@@ -540,6 +543,7 @@ impl Screen {
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
+            chart_keys: notation_view::WindowKeys::default(),
             zooms: Rc::default(),
             song_views: Rc::default(),
             key_line: Signal::new(None),
@@ -907,6 +911,12 @@ impl Screen {
             && let Some(answer) = crate::keys::read(&self.keys.borrow(), &self.mouse_rows(), &self.your_tool_ids.borrow(), asked)
         {
             return Ok(Some(answer));
+        }
+        // The chart shown's: its selection and input modes.
+        if let Action::ChartView(asked) = &action {
+            let source = self.platform.studio.borrow().source.get();
+            let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            return self.chart_keys.run(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
         // A setlist's: the hub's, which loads the song in the engine and
         // has every window follow it.
@@ -4478,6 +4488,9 @@ fn ChartPanel() -> Element {
     rsx! { ChartSheet { width, height: Some(height), stand: stage } }
 }
 
+/// The keymap's context of the chart shown (`chart.styx`).
+pub const CHART: &str = "chart";
+
 /// The chart of the song open, as the project holds it, following the
 /// playhead, edited in place, a press on a bar going there: the session's
 /// chart pane and Home's Chart tab alike. `height`: the pane's (a CSS
@@ -4508,10 +4521,19 @@ pub fn ChartSheet(
     let running = screen.clone();
     let execute = use_callback(move |action: chart::ChartAction| running.run_chart(action));
     let seeking = screen.clone();
+    let keyed = screen.clone();
     let (page, text) = read();
     rsx! {
         div { style: "width:{width}px;{height} display:flex;",
+            // A key on its way to the window: the chart's bindings first
+            // while it's editing (an input mode, something selected).
+            onkeydown: move |_| {
+                if keyed.chart_keys.is_editing() {
+                    keyed.key_in(key_bindings::Context::Custom(CHART.to_owned()));
+                }
+            },
             notation_view::EngravedPage {
+                keys: Some(screen.chart_keys.clone()),
                 stand,
                 quiet: bare,
                 bleed: bare,

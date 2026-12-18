@@ -11,4 +11,5 @@ sections (
     scrolling.styx
     views.styx
     midi.styx
+    chart.styx
 )

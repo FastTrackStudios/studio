@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 use ::theme::look::Look;
 use ::theme::pages::Values;
-use chart::{ChartAction, ChartPage};
+use chart::{ChartAction, ChartPage, ChartViewAction};
 use keyflow_lang::edit::Mode;
 use dioxus::prelude::*;
 use tool::{Anchor, Geometry, Point, Profile, Rect};
@@ -81,6 +81,64 @@ const MARGIN: f64 = 16.0;
 pub fn profile() -> Profile {
     let picks = PRESSABLE.iter().copied().chain(["page"]).map(|over| tool::Pick { over: over.into(), held: None, on: tool::Trigger::default(), tool: tools::ID.into() }).collect();
     Profile { name: "keyflow".into(), picks }
+}
+
+/// The chart's keys as a window's keymap decides them (Session's `chart`
+/// context): given to the page, it keeps only what's typed into a field
+/// ([`keys::is_typing`]) and lets every other key go on to the window,
+/// which runs what it's bound to back here ([`WindowKeys::run`]). Without
+/// it the page reads its own keys ([`keys::action_for`]).
+#[derive(Clone, Default)]
+pub struct WindowKeys(Rc<RefCell<Served>>);
+
+/// What runs a chart view's action on the chart shown.
+type RunAction = Rc<dyn Fn(ChartViewAction)>;
+
+/// The chart shown: what runs its actions, and whether it's editing.
+#[derive(Default)]
+struct Served {
+    run: Option<RunAction>,
+    editing: bool,
+}
+
+impl PartialEq for WindowKeys {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl WindowKeys {
+    /// Whether the chart shown is editing (an input mode, or something
+    /// selected): keys pressed in it are its context's. Reading, they're
+    /// the window's (B the browser, Space play).
+    #[must_use]
+    pub fn is_editing(&self) -> bool {
+        self.0.borrow().editing
+    }
+
+    /// `action` run by the chart shown, as its key would.
+    ///
+    /// # Errors
+    ///
+    /// No chart is shown to run it.
+    pub fn run(&self, action: ChartViewAction) -> Result<(), String> {
+        let run = self.0.borrow().run.clone();
+        let run = run.ok_or_else(|| "no chart is shown in this window".to_owned())?;
+        run(action);
+        Ok(())
+    }
+
+    fn serve(&self, run: &RunAction, editing: bool) {
+        *self.0.borrow_mut() = Served { run: Some(run.clone()), editing };
+    }
+
+    /// The chart that served `run` gone: nothing shown runs them.
+    fn leave(&self, run: &RunAction) {
+        let mut served = self.0.borrow_mut();
+        if served.run.as_ref().is_some_and(|serving| Rc::ptr_eq(serving, run)) {
+            *served = Served::default();
+        }
+    }
 }
 
 /// The chart view's tools and what they work over, made once.
@@ -158,6 +216,10 @@ pub fn EngravedPage(
     /// as wide as the screen).
     #[props(default)]
     bleed: bool,
+    /// The keys decided by the window's keymap ([`WindowKeys`]); none: the
+    /// page's own.
+    #[props(default)]
+    keys: Option<WindowKeys>,
 ) -> Element {
     let look = ::theme::current::use_look();
     let tools = use_hook(Tools::new);
@@ -272,6 +334,25 @@ pub fn EngravedPage(
         refused.set(why);
         *moved.write() += 1;
     };
+    // What the window's keymap runs here: one action, then as a key's input.
+    let running = tools.clone();
+    let runner = use_hook(|| Rc::new(RefCell::new(None::<RunAction>)));
+    let serving: RunAction = Rc::new(move |action| {
+        let commit = tools::run(&mut running.context.borrow_mut(), action);
+        let mut apply = apply;
+        apply(commit.into_iter().collect());
+    });
+    if let Some(keys) = &keys {
+        keys.serve(&serving, editing);
+        *runner.borrow_mut() = Some(serving);
+    }
+    let leaving = (keys.clone(), runner.clone());
+    use_drop(move || {
+        if let (Some(keys), Some(run)) = (&leaving.0, leaving.1.borrow().as_ref()) {
+            keys.leave(run);
+        }
+    });
+    let window_keys = keys.is_some();
     let keyed = (tools.clone(), geometry.clone());
     let pressing = (tools.clone(), geometry.clone(), page.clone());
     let releasing = (tools.clone(), geometry.clone());
@@ -302,6 +383,11 @@ pub fn EngravedPage(
             },
             onkeydown: move |event: KeyboardEvent| {
                 let (name, held) = (event.key().to_string(), held_of(&event.modifiers()));
+                // The window's keymap decides every key but a field's typing:
+                // it goes on to the window (`WindowKeys`).
+                if window_keys && !(keyed.0.context.borrow().is_typing() && crate::keys::is_typing(tools::held_of(held))) {
+                    return;
+                }
                 let before = keyed.0.state();
                 let commit = keyed.0.host.borrow_mut().input(&keyed.1, &Raw::Key { name, held }).commit;
                 // A key the chart used stops here; any other (Space to play,

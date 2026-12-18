@@ -1,6 +1,7 @@
 mod common;
 mod app;
 mod bays;
+mod chart_keys;
 mod your_tools;
 mod dock_actions;
 mod gestures;

@@ -350,6 +350,7 @@ impl Action {
             | Action::AudioItem(_)
             | Action::MidiItem(_)
             | Action::Chart(_)
+            | Action::ChartView(_)
             | Action::VideoItem(_)
             | Action::LightingItem(_)
             | Action::VideoCapture(_)
@@ -1485,6 +1486,46 @@ actions! {
         SetKey "set_key" Changes,
         SetLyric "set_lyric" Changes,
         SetChartText "set_chart_text" Changes,
+    }
+    // The chart shown's own (`chart::ChartViewAction`): what a key bound in
+    // the keymap's `chart` context asks of it. A window's own.
+    ChartView("chart_view", chart::ChartViewAction, chart::ChartViewAction) {
+        NoteInputByName "note_input_by_name" Changes,
+        NoteInputByDuration "note_input_by_duration" Changes,
+        NoteInputViaSyntax "note_input_via_syntax" Changes,
+        LeaveChartInput "leave_chart_input" Changes,
+        StepChart "step_chart" Changes,
+        StepChartBar "step_chart_bar" Changes,
+        ExtendChartSelection "extend_chart_selection" Changes,
+        ChartToFirst "chart_to_first" Changes,
+        ChartToLast "chart_to_last" Changes,
+        StepPitch "step_pitch" Changes,
+        StepOctave "step_octave" Changes,
+        StepQuality "step_quality" Changes,
+        RespellNote "respell_note" Changes,
+        ChartDigit "chart_digit" Changes,
+        SetVoice "set_voice" Changes,
+        AddInterval "add_interval" Changes,
+        ToggleTriplet "toggle_triplet" Changes,
+        ToggleDot "toggle_dot" Changes,
+        DoubleDuration "double_duration" Changes,
+        HalveDuration "halve_duration" Changes,
+        LengthenNote "lengthen_note" Changes,
+        ShortenNote "shorten_note" Changes,
+        SetAccidental "set_accidental" Changes,
+        EnterRest "enter_rest" Changes,
+        ToggleTie "toggle_tie" Changes,
+        ChartDelete "chart_delete" Destroys,
+        ChartRemoveBar "chart_remove_bar" Destroys,
+        ChartLetter "chart_letter" Changes,
+        AddToChord "add_to_chord" Changes,
+        SwitchNoteTarget "switch_note_target" Changes,
+        TypeChord "type_chord" Changes,
+        TypeKeyChange "type_key_change" Changes,
+        TypeWords "type_words" Changes,
+        TogglePush "toggle_push" Changes,
+        InsertBar "insert_bar" Changes,
+        RenameSection "rename_section" Changes,
     }
     MidiItem("midi_item", midi_item::MidiItemAction, midi_item::MidiItemAction) {
         AddNotes "add_notes" Changes,
