@@ -389,6 +389,13 @@ pub struct Bench {
     pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
     /// What the MIDI editor costs, taken into each frame-rate report.
     pub midi_meter: midi_editor_canvas::Meter,
+    /// What the MIDI editor shows (grid, snap, lane, camera), as a
+    /// window keeps it: `midi_editor`'s rule.
+    pub midi_view: Signal<midi_editor::MidiView>,
+    /// The notes selected in the MIDI editor: `midi_selection`'s rule.
+    pub midi_selection: Signal<midi_selection::MidiSelection>,
+    /// The factory keymap: what a key in the MIDI editor runs.
+    keys: Rc<key_bindings::KeyBindings>,
     /// What the arrangement costs, taken into each frame-rate report.
     pub arrangement_meter: timeline_view::ArrangementMeter,
     /// The arrangement's pointer, for an agent (or a test) to press, move
@@ -428,6 +435,9 @@ impl Bench {
             gesture: Rc::new(RefCell::new(None)),
             midi_geometry: Rc::new(RefCell::new(None)),
             midi_meter: midi_editor_canvas::Meter::new(),
+            midi_view: Signal::new(midi_editor::MidiView::default()),
+            midi_selection: Signal::new(midi_selection::MidiSelection::default()),
+            keys: Rc::new(factory_keys()),
             arrangement_meter: timeline_view::ArrangementMeter::new(),
             pointer: timeline_view::AgentPointer::new(),
             mixer_meter: mixer_canvas::Meter::new(),
@@ -475,6 +485,62 @@ impl Bench {
                 Err(why.to_string())
             }
         }
+    }
+
+    /// A MIDI editor's edit: the item's through [`Bench::run_midi`], a
+    /// selection or a view change by its contract's rule, kept here.
+    pub fn run_midi_edit(&self, edit: midi_editor_view::Edit) -> Result<(), String> {
+        match edit {
+            midi_editor_view::Edit::Item(action) => self.run_midi(action),
+            midi_editor_view::Edit::Select(action) => {
+                let content = selection_item(&action).and_then(|id| self.project.peek().items.get(id).and_then(midi_item::MidiItem::of)).unwrap_or_default();
+                let next = self.midi_selection.peek().apply(&content, &action).map_err(|why| why.to_string())?;
+                let mut selection = self.midi_selection;
+                selection.set(next);
+                Ok(())
+            }
+            midi_editor_view::Edit::View(action) => {
+                let next = self.midi_view.peek().apply(&action).map_err(|why| why.to_string())?;
+                let mut view = self.midi_view;
+                if *view.peek() != next {
+                    view.set(next);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// A key gone down in the MIDI editor, as the window runs it: the
+    /// factory keymap's binding in the `Midi` context (a MIDI command
+    /// resolved against the editor on `item`, or a `midi_editor` action).
+    /// True when the keymap took it.
+    pub fn midi_key(&self, chord: key_bindings::Chord, item: &item::Item) -> bool {
+        let found = match self.keys.lookup(&key_bindings::Context::Midi, &key_bindings::Keys(vec![chord])) {
+            key_bindings::Lookup::Run(binding) => binding.run.clone(),
+            _ => return false,
+        };
+        if let Some(key) = key_bindings::Command::of_call(&found).and_then(midi_editor_view::model::gesture::key_of) {
+            let Some(content) = midi_item::MidiItem::of(item) else { return false };
+            let shown = midi_editor_view::model::roll::kept(&self.selected_notes(item.id), &content);
+            let view = *self.midi_view.peek();
+            let ed = midi_editor_view::model::gesture::Editing { item: item.id, content: &content, selection: &shown, grid: view.grid, snap: view.snap, ids: 0, index: None };
+            let done = midi_editor_view::model::gesture::key(&ed, key);
+            midi_editor_view::send_done(item.id, &shown, done, |edit| self.run_midi_edit(edit).is_ok());
+            return true;
+        }
+        match view_action_of(&found) {
+            Some(action) => {
+                let _ = self.run_midi_edit(midi_editor_view::Edit::View(action)); // A refusal is said on the window's line.
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The notes selected in `item`, none if the selection is another's.
+    pub fn selected_notes(&self, item: item::ItemId) -> std::collections::BTreeSet<midi_item::NoteId> {
+        let selection = self.midi_selection.read();
+        if selection.item == Some(item) { selection.notes.clone() } else { std::collections::BTreeSet::new() }
     }
 
     /// A cue editor's change: a lighting item's edit as its item's edits, or
@@ -736,8 +802,34 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     }
 }
 
+/// The factory keymap, as a window with no keymap folder reads it.
+fn factory_keys() -> key_bindings::KeyBindings {
+    let (profile, _) = factory_settings::keymaps::keymap(None);
+    let name = Some(profile.name.clone());
+    key_bindings::KeyBindings::from_profiles(vec![profile], name)
+}
+
+/// The item a selection action names, if it names one.
+fn selection_item(action: &midi_selection::SelectionAction) -> Option<item::ItemId> {
+    use midi_selection::SelectionAction as S;
+    match action {
+        S::SelectNotes { item, .. } | S::SelectWhere { item, .. } | S::SelectSimilar { item, .. } | S::InvertSelection { item } | S::SelectEvents { item, .. } | S::SelectEventsWhere { item, .. } => Some(*item),
+        S::SelectNone => None,
+    }
+}
+
+/// The `midi_editor` action a binding names (`midi_editor.toggle_midi_snap`).
+fn view_action_of(call: &action_call::Call) -> Option<midi_editor::MidiEditorAction> {
+    use serde::Deserialize as _;
+    let name = call.name.strip_prefix("midi_editor.")?;
+    let mut fields = call.args.clone();
+    fields.insert(action_call::ACTION.to_owned(), action_call::Value::Text(name.to_owned()));
+    midi_editor::MidiEditorAction::deserialize(action_call::Value::Map(fields)).ok()
+}
+
 /// The MIDI editor on the first MIDI item selected. Its pointer is the
-/// person's presence, in the project's seconds.
+/// person's presence, in the project's seconds; its keys the factory
+/// keymap's, in the `Midi` context.
 #[component]
 fn MidiEditorPanel() -> Element {
     let bench: Bench = use_context();
@@ -746,17 +838,31 @@ fn MidiEditorPanel() -> Element {
     let timeline = bench.timeline.read().clone();
     let opened = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned();
     let running = bench.clone();
-    let execute = use_callback(move |action: midi_item::MidiItemAction| running.run_midi(action));
+    let execute = use_callback(move |edit: midi_editor_view::Edit| running.run_midi_edit(edit));
     let Some(item) = opened else {
         return rsx! { div { "data-midi-editor": "none", style: "padding:12px;", "Select a MIDI item to edit it here." } };
     };
     let (pointing, placed, tempo) = (bench.clone(), item.clone(), project.tempo.clone());
     let timebase = project.timebases.resolve(item.timebase, item.track);
+    let (keyed, keyed_item) = (bench.clone(), item.clone());
+    let selection = bench.selected_notes(item.id);
+    let view = (bench.midi_view)();
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            onkeydown: move |evt: KeyboardEvent| {
+                let held = evt.modifiers();
+                let modifiers = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };
+                let Some(chord) = key_bindings::Chord::from_key(&evt.key().to_string(), modifiers) else { return };
+                if keyed.midi_key(chord, &keyed_item) {
+                    evt.prevent_default();
+                    evt.stop_propagation();
+                }
+            },
             midi_editor_view::MidiEditor {
                 item,
                 tempo: project.tempo.clone(),
+                selection,
+                view,
                 execute,
                 on_geometry: {
                     let published = bench.midi_geometry.clone();

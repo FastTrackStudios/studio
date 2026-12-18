@@ -108,3 +108,53 @@ fn another_persons_pointer_over_the_item_is_drawn_in_the_editor() {
     assert!((pointer.seconds - 0.5).abs() < 1e-9, "beat 2 at 120 bpm: {}", pointer.seconds);
     assert!(codys.midi_shows("pointer", "pointer", "Ana"), "drawn in Cody's editor with her name");
 }
+
+/// A key pressed in the MIDI editor (the panel said so), as the window runs it.
+fn key_in_midi(window: &mut Window, keys: &str) -> bool {
+    let chord = key_bindings::Keys::parse(keys).expect("keys").0.remove(0);
+    window.does(|screen| {
+        screen.key_in(key_bindings::Context::Midi);
+        screen.key(chord, false, false)
+    })
+}
+
+#[test]
+fn the_midi_editors_keys_are_the_keymaps_and_its_selection_is_our_presence() {
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    select_the_item(&cody);
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+
+    assert!(key_in_midi(&mut window, "<C-a>"), "the keymap's ctrl+A, in the MIDI editor's context");
+    let selected = cody.borrow().midi_selection().clone();
+    assert_eq!((selected.item, selected.notes.into_iter().collect::<Vec<_>>()), (Some(item::ItemId(10)), vec![NoteId(1)]), "every note: a midi_selection");
+    assert_eq!(cody.borrow().presence().midi.notes.len(), 1, "sent as our presence");
+
+    assert!(key_in_midi(&mut window, "<S-up>"), "shift+↑");
+    let pitch = |studio: &std::rc::Rc<std::cell::RefCell<crate::studio::Studio>>| MidiItem::of(studio.borrow().project().items.get(item::ItemId(10)).expect("the item")).expect("MIDI").notes[&NoteId(1)].pitch;
+    assert_eq!(pitch(&cody), 72, "an octave up");
+
+    assert!(key_in_midi(&mut window, "<delete>"), "Delete: the notes, not the item");
+    let item = cody.borrow().project().items.get(item::ItemId(10)).cloned().expect("the item is still there");
+    assert!(MidiItem::of(&item).expect("MIDI").notes.is_empty(), "its note is gone");
+    assert!(cody.borrow().midi_selection().notes.is_empty(), "and nothing is selected");
+}
+
+#[test]
+fn the_midi_editors_grid_and_snap_are_the_windows_own_actions() {
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    select_the_item(&cody);
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    window.does(|screen| screen.run_action(actions::Action::MidiEditor(midi_editor::MidiEditorAction::SetMidiGrid { ticks: 480 })));
+    assert!(key_in_midi(&mut window, "s"), "s: snap");
+    let view = *cody.borrow().midi_view();
+    assert_eq!((view.grid, view.snap), (480, false));
+    window.settle();
+    let drawn = window.screen.midi_geometry.borrow().clone().expect("drawn");
+    let has = |anchor: &tool::Anchor, field: &str, value: &tool::Value| anchor.fields.iter().any(|(name, have)| &**name == field && have == value);
+    assert!(drawn.of_kind("control").any(|anchor| has(anchor, "control", &tool::Value::Text("snap".into())) && has(anchor, "on", &tool::Value::Flag(false))), "the tool bar shows snap off");
+    assert!(drawn.of_kind("grid").any(|anchor| has(anchor, "grid", &tool::Value::Text("1/8".into())) && has(anchor, "selected", &tool::Value::Flag(true))), "and the grid chosen");
+}

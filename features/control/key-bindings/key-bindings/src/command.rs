@@ -175,6 +175,33 @@ pub enum Command {
     /// The Action List: every action and its keys, and the mouse map (`?`;
     /// REAPER's Actions window, 40605).
     ToggleActionList,
+    /// The MIDI editor's: every note of the item open in it selected
+    /// (REAPER's MIDI editor 40003).
+    MidiSelectAll,
+    /// Every note that wasn't selected, and none that was (40501).
+    MidiInvertSelection,
+    /// No note selected (40214).
+    MidiSelectNone,
+    /// The selected notes gone (40667).
+    MidiDeleteNotes,
+    /// The selected notes `semitones` up (down below zero; 40177, 40178,
+    /// an octave 40179, 40180).
+    MidiTransposeNotes { semitones: i32 },
+    /// The selected notes `cells` grid cells later (earlier below zero),
+    /// never before the item's start (40183, 40184).
+    MidiNudgeNotes { cells: i32 },
+    /// The selected notes copied to right after themselves, a grid cell on
+    /// at least (40883).
+    MidiDuplicateNotes,
+    /// The selected notes' starts on the grid (40469).
+    MidiQuantizeNotes,
+    /// The selected notes muted, or unmuted when every one is (40055).
+    MidiMuteNotes,
+    /// The selected notes written with sharps, with flats, or as the key's
+    /// rule writes them.
+    MidiSpellSharps,
+    MidiSpellFlats,
+    MidiSpellByRule,
 }
 
 /// The kinds of instrument a [`Command::CreateNewTracks`] adds, in the
@@ -359,6 +386,18 @@ impl Command {
             Command::OpenProject => "command.open_project",
             Command::ToggleLightsManual => "command.toggle_lights_manual",
             Command::ToggleActionList => "command.toggle_action_list",
+            Command::MidiSelectAll => "command.midi_select_all",
+            Command::MidiInvertSelection => "command.midi_invert_selection",
+            Command::MidiSelectNone => "command.midi_select_none",
+            Command::MidiDeleteNotes => "command.midi_delete_notes",
+            Command::MidiTransposeNotes { .. } => "command.midi_transpose_notes",
+            Command::MidiNudgeNotes { .. } => "command.midi_nudge_notes",
+            Command::MidiDuplicateNotes => "command.midi_duplicate_notes",
+            Command::MidiQuantizeNotes => "command.midi_quantize_notes",
+            Command::MidiMuteNotes => "command.midi_mute_notes",
+            Command::MidiSpellSharps => "command.midi_spell_sharps",
+            Command::MidiSpellFlats => "command.midi_spell_flats",
+            Command::MidiSpellByRule => "command.midi_spell_by_rule",
         }
     }
 
@@ -372,6 +411,8 @@ impl Command {
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
             Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
+            Command::MidiTransposeNotes { semitones } => call.with("semitones", int(semitones)),
+            Command::MidiNudgeNotes { cells } => call.with("cells", int(cells)),
             Command::PlayStop
             | Command::Play
             | Command::Stop
@@ -423,7 +464,17 @@ impl Command {
             | Command::NewProject
             | Command::OpenProject
             | Command::ToggleLightsManual
-            | Command::ToggleActionList => call,
+            | Command::ToggleActionList
+            | Command::MidiSelectAll
+            | Command::MidiInvertSelection
+            | Command::MidiSelectNone
+            | Command::MidiDeleteNotes
+            | Command::MidiDuplicateNotes
+            | Command::MidiQuantizeNotes
+            | Command::MidiMuteNotes
+            | Command::MidiSpellSharps
+            | Command::MidiSpellFlats
+            | Command::MidiSpellByRule => call,
         }
     }
 

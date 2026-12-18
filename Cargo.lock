@@ -237,6 +237,7 @@ dependencies = [
  "marker",
  "media-streaming",
  "midi-device",
+ "midi-editor",
  "midi-item",
  "midi-selection",
  "mix-snapshot",
@@ -13436,6 +13437,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "midi-editor"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "midi-editor-canvas"
 version = "26.12.3"
 dependencies = [
@@ -13462,6 +13474,8 @@ dependencies = [
  "facet-styx",
  "headless-window",
  "item",
+ "key-bindings",
+ "midi-editor",
  "midi-editor-canvas",
  "midi-item",
  "midi-selection",
@@ -21580,9 +21594,11 @@ dependencies = [
  "media-bay",
  "midi-conventions",
  "midi-device",
+ "midi-editor",
  "midi-editor-canvas",
  "midi-editor-view",
  "midi-item",
+ "midi-selection",
  "midi-sync",
  "midir",
  "mixer",
@@ -25537,6 +25553,7 @@ dependencies = [
 name = "view-shell"
 version = "26.12.3"
 dependencies = [
+ "action-call",
  "chart",
  "chart-editing",
  "dioxus",
@@ -25544,15 +25561,19 @@ dependencies = [
  "effect-chains",
  "face",
  "face-form",
+ "factory-settings",
  "fontique 0.12.0",
  "futures-timer",
  "item",
+ "key-bindings",
  "lighting-item",
  "lighting-item-view",
  "media",
+ "midi-editor",
  "midi-editor-canvas",
  "midi-editor-view",
  "midi-item",
+ "midi-selection",
  "mixer",
  "mixer-canvas",
  "mixer-store",
@@ -25561,6 +25582,7 @@ dependencies = [
  "notation-view",
  "progress-view",
  "project",
+ "serde",
  "signal",
  "signal-view",
  "signal-view-model",

@@ -58,6 +58,14 @@ face-form.workspace = true
 # The MIDI editor, and the actions it sends.
 midi-editor-view.workspace = true
 midi-item.workspace = true
+# What the MIDI editor shows and selects: kept here as the window keeps it.
+midi-editor.workspace = true
+midi-selection.workspace = true
+# Its keys: the factory keymap's `Midi` context, as the window reads it.
+key-bindings.workspace = true
+factory-settings.workspace = true
+action-call.workspace = true
+serde.workspace = true
 # The window on screen (`window`): dioxus-native (Blitz) with only what one
 # view needs: no HTML parser, no network loader, no accessibility tree, no
 # devtools; vello on the GPU. Declared here, not from the workspace line, so

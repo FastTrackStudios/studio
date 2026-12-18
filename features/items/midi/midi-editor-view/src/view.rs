@@ -2,16 +2,21 @@
 //! lanes, every pointer event turned into document units and handed to
 //! [`crate::model::gesture`], every action it asks for to `execute`.
 //!
-//! What the editor keeps itself (view state, this window's only): the
-//! camera, the selection, the grid and snap, which controller lane shows,
-//! and the gesture under way. The item is drawn from its props each
-//! render, so someone else's edit arrives as a new item and is drawn.
+//! What it shows comes in as props and goes out as actions: the selection
+//! (this person's `midi_selection`, their presence) and the view (the
+//! window's `midi_editor`: grid, snap, lane, camera). The editor keeps only
+//! the gesture under way. It decides no key: keys are the keymap's
+//! (`command.midi_*` in the `Midi` context, [`crate::model::gesture::key`]).
+//! The item is drawn from its props each render, so someone else's edit
+//! arrives as a new item and is drawn.
 
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 use dioxus::prelude::*;
 use item::{Item, ItemId};
+use midi_editor::{MidiEditorAction, MidiView};
 use midi_item::{MidiItem, MidiItemAction, NoteId};
+use midi_selection::SelectionAction;
 use tempo_map::TempoMap;
 
 use crate::model::{
@@ -88,27 +93,57 @@ fn far_from(fitted: (f64, f64), now: (f64, f64)) -> bool {
     far(fitted.0, now.0) || far(fitted.1, now.1)
 }
 
+/// What the editor asks for: an edit of the item, a selection, or a
+/// change to what it shows. Each is one named action.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Edit {
+    Item(MidiItemAction),
+    Select(SelectionAction),
+    View(MidiEditorAction),
+}
+
+/// A gesture's or a key's outcome on `item` sent as edits: its action,
+/// then the selection after (when it differs from `shown`) only if the
+/// action was taken, or there was none. What the editor does with a
+/// [`Done`], and what the window does with a key's.
+pub fn send_done(item: ItemId, shown: &BTreeSet<NoteId>, done: Done, mut send: impl FnMut(Edit) -> bool) {
+    let taken = done.action.is_none_or(|action| send(Edit::Item(action)));
+    if let (true, Some(next)) = (taken, done.selection)
+        && *shown != next
+    {
+        send(Edit::Select(gesture::selection_action(item, &next)));
+    }
+}
+
+/// The editor's camera as the view state keeps it, on `item`.
+fn kept_camera(item: ItemId, cam: &Camera) -> midi_editor::Camera {
+    midi_editor::Camera { item, zoom: cam.zoom, row: cam.row, left: cam.left, top: cam.top }
+}
+
 /// Pointer events' modifiers, as the gestures read them.
 fn mods_of(held: Modifiers) -> Mods {
     Mods { shift: held.shift(), ctrl: held.ctrl() || held.meta(), alt: held.alt() }
 }
 
-/// The item the camera was last set for, its camera, and where the
-/// pointer was when it was (to zoom about).
-type Viewed = (ItemId, Camera, Option<(f64, f64)>);
+/// The camera fitted to an item's notes, and the size it was fitted to:
+/// fitted again for another item or a size far from it.
+type Fitted = (ItemId, Camera, (f64, f64));
 
 /// The gesture under way, its modifiers, and where its part is in the window.
 type Grabbed = (Grab, Mods, (f64, f64));
 
 /// The MIDI editor on `item` (a MIDI item; anything else is said so).
-/// `tempo` is the project's tempo map; `execute` takes each action and
-/// says why one was refused; `ids` is this person's id base for new notes
-/// (`model::gesture::ID_SPAN` apart for each person).
+/// `tempo` is the project's tempo map; `selection` the notes this person
+/// has selected in it, `view` what the window's editor shows; `execute`
+/// takes each edit and says why one was refused; `ids` is this person's id
+/// base for new notes (`model::gesture::ID_SPAN` apart for each person).
 #[component]
 pub fn MidiEditor(
     item: Item,
     tempo: TempoMap,
-    execute: Callback<MidiItemAction, Result<(), String>>,
+    selection: BTreeSet<NoteId>,
+    view: MidiView,
+    execute: Callback<Edit, Result<(), String>>,
     #[props(default)] on_pointer: Option<EventHandler<Option<Pointing>>>,
     #[props(default)] others: Vec<Other>,
     #[props(default)] ids: u64,
@@ -127,16 +162,12 @@ pub fn MidiEditor(
     // None until measured; the camera remembers whether it was fitted to a
     // measured size, so the first real size refits it once.
     let mut size: Signal<Option<(f64, f64)>> = use_signal(|| None);
-    // The camera, and the size it was fitted to while nobody has moved it
-    // (none once they have).
-    let mut camera: Signal<Option<Viewed>> = use_signal(|| None);
+    // The camera fitted while nobody has moved it (view state holds none).
+    let fitted = use_hook(|| Rc::new(RefCell::new(None::<Fitted>)));
     // Until it's measured: the window's size, when the host says (a test,
     // a gallery shot), else a typical one.
     let window: Option<(u32, u32)> = try_use_context();
-    let selection: Signal<BTreeSet<NoteId>> = use_signal(BTreeSet::new);
-    let mut grid_ticks = use_signal(|| grid::DEFAULT);
-    let mut snap = use_signal(|| true);
-    let mut lane_choice = use_signal(|| 0usize);
+    let (grid_ticks, snap, lane_choice) = (view.grid, view.snap, view.lane as usize);
     // The gesture under way, its modifiers, and where its part is in the window.
     let mut grabbed: Signal<Option<Grabbed>> = use_signal(|| None);
     let mut dragged: Signal<Option<(At, i32, Mods)>> = use_signal(|| None);
@@ -158,26 +189,17 @@ pub fn MidiEditor(
     let content = read.content.clone();
     let measure = Measure::of(&item, &tempo);
     let all_lanes = lanes::lanes(&content);
-    let lane = all_lanes.get(lane_choice() % all_lanes.len().max(1)).copied();
+    let lane = all_lanes.get(lane_choice % all_lanes.len().max(1)).copied();
     let guess = window.map_or(UNMEASURED, |(w, h)| (f64::from(w), f64::from(h)));
     let (width, height) = size().unwrap_or(guess);
     let body = Layout { width, height: (height - BAR_H).max(0.0), lane: lane.is_some() };
     let (_, _, roll_w, roll_h) = body.roll();
-    let cam = match camera() {
-        // Fitted to a size far from this one (measured at last), and
-        // nobody has moved it since: fitted again.
-        Some((id, cam, fitted)) if id == item.id && !fitted.is_some_and(|fitted| far_from(fitted, (width, height))) => cam.held(roll_h),
-        _ => {
-            let (start, end) = content.notes.values().fold((i64::MAX, 0i64), |(s, e), note| (s.min(note.start), e.max(note.end())));
-            let (low, high) = content.notes.values().fold((127u8, 0u8), |(l, h), note| (l.min(note.pitch), h.max(note.pitch)));
-            let (start, end, low, high) = if content.notes.is_empty() { (0, content.end().max(4 * 3840), 48, 72) } else { (start, end.max(content.end()), low, high) };
-            let fitted = Camera::fitting(start, end, low, high, roll_w, roll_h);
-            camera.set(Some((item.id, fitted, Some((width, height)))));
-            fitted
-        }
+    let cam = match view.camera_on(item.id) {
+        Some(kept) => Camera { zoom: kept.zoom, row: kept.row, left: kept.left, top: kept.top }.held(roll_h),
+        None => fit(&fitted, item.id, &content, (width, height), (roll_w, roll_h)),
     };
-    let chosen = roll::kept(&selection.read(), &content);
-    let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&read.index) };
+    let chosen = roll::kept(&selection, &content);
+    let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks, snap, ids, index: Some(&read.index) };
 
     // While a drag moves: what letting go would leave, drawn instead.
     let grab_now = grabbed();
@@ -230,7 +252,7 @@ pub fn MidiEditor(
     let key_text = key.map_or_else(|| "C major".to_owned(), |key| key.name());
     let count = content.notes.len();
     let picked = chosen.len();
-    let bar = toolbar(grid_ticks(), snap(), &key_text, (count, picked), refused().as_deref());
+    let bar = toolbar(grid_ticks, snap, &key_text, (count, picked), refused().as_deref());
     // The ruler's marks near the screen (a screen either side), not every
     // bar of a long item.
     let all_marks = measure.marks(cam.ticks_at(-roll_w).max(0.0), cam.ticks_at(2.0 * roll_w).min((drawn_end.max(read.end) as f64) + 8.0 * crate::model::TPQ * 4.0));
@@ -287,7 +309,7 @@ pub fn MidiEditor(
             keys,
             notes,
             marks: all_marks.iter().map(|mark| midi_editor_canvas::Mark { ticks: mark.ticks, bar: mark.beat == 1, label: mark.bar.to_string() }).collect(),
-            grid: grid_ticks() as f64,
+            grid: grid_ticks as f64,
             end: drawn_end as f64,
             lane: lane.map(|(_, which)| midi_editor_canvas::Lane {
                 label: lane_label.clone(),
@@ -306,33 +328,28 @@ pub fn MidiEditor(
         let shown_notes = roll::shown_among(drawn, &near, &spelt, &cam, (roll_w, roll_h), &shown_selection, |at| measure.bar_at(at as f64).bar);
         let marks_on = measure.marks(cam.ticks_at(0.0), cam.ticks_at(roll_w));
         let at = Placing { cam, roll: (roll_w, roll_h), lane: lane_h, sizes, edges: edges.clone() };
-        on_geometry.call(std::sync::Arc::new(geometry(&at, (&shown_notes, &marks_on, &lane_points), (item.id, key, &lane_label, lane.map(|(_, lane)| lane)), (&bar, grid_ticks(), snap()), marquee, &others)));
+        on_geometry.call(std::sync::Arc::new(geometry(&at, (&shown_notes, &marks_on, &lane_points), (item.id, key, &lane_label, lane.map(|(_, lane)| lane)), (&bar, grid_ticks, snap), marquee, &others)));
     }
 
     // ── what each event does ────────────────────────────────────────────
-    // Run one gesture's outcome: its action to `execute`, the selection
-    // after only if the action was taken (or there was none).
-    let run = move |done: Done| {
-        let (mut refused, mut selection) = (refused, selection);
-        let taken = match done.action {
-            Some(action) => match execute.call(action) {
-                Ok(()) => {
+    // One edit to `execute`; a refusal said on the tool bar.
+    let send = move |edit: Edit| -> bool {
+        let mut refused = refused;
+        match execute.call(edit) {
+            Ok(()) => {
+                if refused.peek().is_some() {
                     refused.set(None);
-                    true
                 }
-                Err(why) => {
-                    refused.set(Some(why));
-                    false
-                }
-            },
-            None => true,
-        };
-        if let (true, Some(next)) = (taken, done.selection)
-            && *selection.peek() != next
-        {
-            selection.set(next);
+                true
+            }
+            Err(why) => {
+                refused.set(Some(why));
+                false
+            }
         }
     };
+    let shown = chosen.clone();
+    let run = move |done: Done| send_done(item.id, &shown, done, send);
     // A point in the roll as a tick and a pitch (a pitch past the keyboard
     // is its end), and as a value in the lane a grab is in.
     let roll_at = move |(x, y): (f64, f64)| -> At {
@@ -376,6 +393,7 @@ pub fn MidiEditor(
     let pressed = {
         let (content, chosen, bar, edges) = (content.clone(), chosen.clone(), bar.clone(), edges.clone());
         let found = read.index.clone();
+        let run = run.clone();
         move |evt: MouseEvent| {
             let mods = mods_of(evt.modifiers());
             let on = evt.element_coordinates();
@@ -383,15 +401,15 @@ pub fn MidiEditor(
             if on.y < BAR_H {
                 if let Some((what, _)) = bar.iter().find(|(_, button)| (button.x..button.x + button.width).contains(&on.x)) {
                     match what {
-                        Tool::Grid(ticks) => grid_ticks.set(*ticks),
-                        Tool::Snap => snap.set(!snap()),
+                        Tool::Grid(ticks) => _ = send(Edit::View(MidiEditorAction::SetMidiGrid { ticks: *ticks })),
+                        Tool::Snap => _ = send(Edit::View(MidiEditorAction::ToggleMidiSnap)),
                         Tool::Readout(_) => {}
                     }
                 }
                 return;
             }
             let (spot, origin) = spot_of(&evt);
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&found) };
+            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks, snap, ids, index: Some(&found) };
             match spot {
                 Some(Spot::Roll { x, y }) => begin(gesture::press(&ed, gesture::hit_with(&content, &cam, x, y, &|w, h| edges.at(w, h)), roll_at((x, y)), mods), mods, origin, (x, y)),
                 Some(Spot::Velocity { x, y }) => {
@@ -409,7 +427,7 @@ pub fn MidiEditor(
                 }
                 // The controller lane's name, in the gutter under the keys:
                 // the next lane.
-                Some(Spot::Gutter) if lane.is_some() && on.y - BAR_H >= body.height - LANE_H => lane_choice.set(lane_choice() + 1),
+                Some(Spot::Gutter) if lane.is_some() && on.y - BAR_H >= body.height - LANE_H => _ = send(Edit::View(MidiEditorAction::NextMidiLane)),
                 Some(Spot::Ruler { .. } | Spot::Gutter) | None => {}
             }
         }
@@ -437,22 +455,24 @@ pub fn MidiEditor(
     let let_go = {
         let (content, chosen) = (content.clone(), chosen.clone());
         let found = read.index.clone();
+        let run = run.clone();
         move |evt: MouseEvent| {
             let Some((grab, _, (left, top))) = grabbed.take() else { return };
             dragged.set(None);
             let client = evt.client_coordinates();
             let at = (client.x - left, client.y - top);
             let mods = mods_of(evt.modifiers());
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&found) };
+            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks, snap, ids, index: Some(&found) };
             run(gesture::release(&ed, &grab, roll_at(at), value_in(&grab, at.1), mods));
         }
     };
     let doubled = {
         let (content, chosen, edges) = (content.clone(), chosen.clone(), edges.clone());
         let found = read.index.clone();
+        let run = run.clone();
         move |evt: MouseEvent| {
             let mods = mods_of(evt.modifiers());
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&found) };
+            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks, snap, ids, index: Some(&found) };
             match spot_of(&evt).0 {
                 Some(Spot::Roll { x, y }) => run(gesture::double_click(&ed, gesture::hit_with(&content, &cam, x, y, &|w, h| edges.at(w, h)), roll_at((x, y)), mods)),
                 Some(Spot::Lane { x, y }) => {
@@ -463,22 +483,6 @@ pub fn MidiEditor(
                     }
                 }
                 _ => {}
-            }
-        }
-    };
-    let keyed = {
-        let (content, chosen) = (content.clone(), chosen.clone());
-        let found = read.index.clone();
-        move |evt: KeyboardEvent| {
-            let mods = mods_of(evt.modifiers());
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&found) };
-            let done = gesture::key(&ed, &evt.key().to_string(), mods);
-            if done != Done::default() {
-                // The editor's key: the window's keys don't take it too (a
-                // Delete here deletes notes, not the item in the arrangement).
-                evt.prevent_default();
-                evt.stop_propagation();
-                run(done);
             }
         }
     };
@@ -504,7 +508,7 @@ pub fn MidiEditor(
             };
             evt.prevent_default();
             aim.set(canvas_camera(&next));
-            camera.set(Some((item.id, next, None)));
+            send(Edit::View(MidiEditorAction::SetMidiCamera { camera: Some(kept_camera(item.id, &next)) }));
         }
     };
 
@@ -515,7 +519,6 @@ pub fn MidiEditor(
             // Sized as a flex item that stretches (its host is a flex box):
             // all it holds is placed absolutely, so it has no height of its own.
             style: "position:relative; flex:1 1 0; align-self:stretch; min-width:0; min-height:0; overflow:hidden; outline:none; user-select:none;",
-            onkeydown: keyed,
             onmouseleave: move |_| {
                 if let Some(handler) = on_pointer {
                     handler.call(None);
@@ -547,6 +550,21 @@ pub fn MidiEditor(
             }
         }
     }
+}
+
+/// The camera fitted to `content`'s notes in a roll `roll` big, in an
+/// editor `size` big: the one kept in `fitted` while it's for this item
+/// and a size near this one, so a frame doesn't read every note.
+fn fit(fitted: &RefCell<Option<Fitted>>, item: ItemId, content: &MidiItem, size: (f64, f64), (roll_w, roll_h): (f64, f64)) -> Camera {
+    if let Some((_, cam, _)) = fitted.borrow().as_ref().filter(|(id, _, at)| *id == item && !far_from(*at, size)) {
+        return cam.held(roll_h);
+    }
+    let (start, end) = content.notes.values().fold((i64::MAX, 0i64), |(s, e), note| (s.min(note.start), e.max(note.end())));
+    let (low, high) = content.notes.values().fold((127u8, 0u8), |(l, h), note| (l.min(note.pitch), h.max(note.pitch)));
+    let (start, end, low, high) = if content.notes.is_empty() { (0, content.end().max(4 * 3840), 48, 72) } else { (start, end.max(content.end()), low, high) };
+    let cam = Camera::fitting(start, end, low, high, roll_w, roll_h);
+    *fitted.borrow_mut() = Some((item, cam, size));
+    cam
 }
 
 /// The editor's camera as its canvas takes it.

@@ -352,54 +352,67 @@ pub fn select_row(ed: &Editing<'_>, pitch: u8, mods: Mods) -> Done {
     Done::selects(selection)
 }
 
-/// What key `name` (`"Delete"`, `"ArrowUp"`, `"q"`, `"#"`) asks of the
-/// selected notes.
-///
-/// | Key | Does |
-/// |---|---|
-/// | Delete, Backspace | remove them |
-/// | ↑ ↓ (shift: an octave) | transpose by a semitone |
-/// | ← → | move by a grid cell (never before the content) |
-/// | ctrl+D | copy them to right after themselves (a grid cell on, at least) |
-/// | Q | quantize their starts to the grid |
-/// | M | mute them, or unmute if every one is muted |
-/// | # / B | write them with sharps / with flats |
-/// | N | let the spelling rule write them again |
-/// | ctrl+A | select every note |
-/// | ctrl+I | select every note that wasn't, and none that was |
-/// | Escape | select none |
-pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
+/// What a key asks of the editor: the keymap's MIDI commands
+/// (`command.midi_*`), as the window resolves them ([`key`]). The editor
+/// decides no key itself: which key asks for which is the keymap's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    /// Every note selected.
+    SelectAll,
+    /// Every note that wasn't selected, and none that was.
+    InvertSelection,
+    /// No note selected.
+    SelectNone,
+    /// The selected notes removed.
+    Delete,
+    /// The selected notes this many semitones up (down below zero).
+    Transpose(i32),
+    /// The selected notes this many grid cells later (earlier below zero),
+    /// never before the content.
+    Nudge(i32),
+    /// The selected notes copied to right after themselves (a grid cell on, at least).
+    Duplicate,
+    /// The selected notes' starts on the grid.
+    Quantize,
+    /// The selected notes muted, or unmuted if every one is muted.
+    ToggleMute,
+    /// The selected notes written again.
+    Spell(Spell),
+}
+
+/// How [`Key::Spell`] writes the notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spell {
+    Sharps,
+    Flats,
+    /// As the key's spelling rule writes them.
+    ByRule,
+}
+
+/// What `key` asks of the selected notes: its action, and the selection after.
+pub fn key(ed: &Editing<'_>, key: Key) -> Done {
     let item = ed.item;
     let notes: Vec<NoteId> = ed.selection.iter().copied().filter(|id| ed.content.notes.contains_key(id)).collect();
     let selected = || -> Vec<&Note> { notes.iter().filter_map(|id| ed.note(*id)).collect() };
-    let lower = name.to_ascii_lowercase();
-    if lower == "a" && mods.ctrl {
-        return Done::selects(ed.content.notes.keys().copied().collect());
+    match key {
+        Key::SelectAll => return Done::selects(ed.content.notes.keys().copied().collect()),
+        Key::SelectNone => return Done::selects(BTreeSet::new()),
+        Key::InvertSelection => return selecting(ed, &SelectionAction::InvertSelection { item }),
+        _ if notes.is_empty() => return Done::default(),
+        _ => {}
     }
-    if name == "Escape" {
-        return Done::selects(BTreeSet::new());
-    }
-    if lower == "i" && mods.ctrl {
-        return selecting(ed, &SelectionAction::InvertSelection { item });
-    }
-    if notes.is_empty() {
-        return Done::default();
-    }
-    let action = match lower.as_str() {
-        "delete" | "backspace" => return Done::sends(MidiItemAction::RemoveNotes { id: item, notes: notes.into() }, Some(BTreeSet::new())),
-        "arrowup" | "arrowdown" => {
-            let by = if mods.shift { 12 } else { 1 };
-            MidiItemAction::TransposeNotes { id: item, notes: notes.into(), semitones: if lower == "arrowup" { by } else { -by } }
-        }
-        "arrowleft" | "arrowright" => {
+    let action = match key {
+        Key::Delete => return Done::sends(MidiItemAction::RemoveNotes { id: item, notes: notes.into() }, Some(BTreeSet::new())),
+        Key::Transpose(semitones) => MidiItemAction::TransposeNotes { id: item, notes: notes.into(), semitones },
+        Key::Nudge(cells) => {
             let earliest = selected().iter().map(|note| note.start).min().unwrap_or(0);
-            let ticks = if lower == "arrowleft" { -ed.grid.min(earliest) } else { ed.grid };
+            let ticks = (i64::from(cells) * ed.grid).max(-earliest);
             if ticks == 0 {
                 return Done::default();
             }
             MidiItemAction::MoveNotes { id: item, notes: notes.into(), ticks, semitones: 0 }
         }
-        "d" if mods.ctrl => {
+        Key::Duplicate => {
             let start = selected().iter().map(|note| note.start).min().unwrap_or(0);
             let end = selected().iter().map(|note| note.end()).max().unwrap_or(0);
             let span = grid::nearest(end - start, ed.grid).max(ed.grid);
@@ -407,17 +420,46 @@ pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
             let copies = (0..notes.len() as u64).map(|n| NoteId(first.0 + n)).collect();
             return Done::sends(MidiItemAction::CopyNotes { id: item, notes: notes.into(), ticks: span, semitones: 0, first }, Some(copies));
         }
-        "q" if !mods.ctrl => MidiItemAction::Quantize { id: item, notes: notes.into(), grid: ed.grid, offset: 0, strength: 1.0, ends: false },
-        "m" if !mods.ctrl => {
+        Key::Quantize => MidiItemAction::Quantize { id: item, notes: notes.into(), grid: ed.grid, offset: 0, strength: 1.0, ends: false },
+        Key::ToggleMute => {
             let muted = !selected().iter().all(|note| note.muted);
             MidiItemAction::SetNotesMuted { id: item, notes: notes.into(), muted }
         }
-        "#" => MidiItemAction::RespellNotes { id: item, notes: notes.into(), sharps: true },
-        "b" if !mods.ctrl => MidiItemAction::RespellNotes { id: item, notes: notes.into(), sharps: false },
-        "n" if !mods.ctrl => MidiItemAction::ClearNoteSpelling { id: item, notes: notes.into() },
-        _ => return Done::default(),
+        Key::Spell(Spell::Sharps) => MidiItemAction::RespellNotes { id: item, notes: notes.into(), sharps: true },
+        Key::Spell(Spell::Flats) => MidiItemAction::RespellNotes { id: item, notes: notes.into(), sharps: false },
+        Key::Spell(Spell::ByRule) => MidiItemAction::ClearNoteSpelling { id: item, notes: notes.into() },
+        Key::SelectAll | Key::SelectNone | Key::InvertSelection => return Done::default(),
     };
     Done::sends(action, None)
+}
+
+/// The key a keymap's command is, when it's one of the MIDI editor's.
+pub fn key_of(command: key_bindings::Command) -> Option<Key> {
+    use key_bindings::Command as C;
+    Some(match command {
+        C::MidiSelectAll => Key::SelectAll,
+        C::MidiInvertSelection => Key::InvertSelection,
+        C::MidiSelectNone => Key::SelectNone,
+        C::MidiDeleteNotes => Key::Delete,
+        C::MidiTransposeNotes { semitones } => Key::Transpose(semitones),
+        C::MidiNudgeNotes { cells } => Key::Nudge(cells),
+        C::MidiDuplicateNotes => Key::Duplicate,
+        C::MidiQuantizeNotes => Key::Quantize,
+        C::MidiMuteNotes => Key::ToggleMute,
+        C::MidiSpellSharps => Key::Spell(Spell::Sharps),
+        C::MidiSpellFlats => Key::Spell(Spell::Flats),
+        C::MidiSpellByRule => Key::Spell(Spell::ByRule),
+        _ => return None,
+    })
+}
+
+/// The selection a gesture leaves, as the `midi_selection` action that
+/// makes it: these notes only, or none.
+pub fn selection_action(item: ItemId, notes: &BTreeSet<NoteId>) -> SelectionAction {
+    if notes.is_empty() {
+        return SelectionAction::SelectNone;
+    }
+    SelectionAction::SelectNotes { item, notes: notes.iter().copied().collect(), how: Pick::Only }
 }
 
 /// What [`release`] would leave if let go now: the content with its action

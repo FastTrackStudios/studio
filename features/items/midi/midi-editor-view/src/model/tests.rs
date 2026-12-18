@@ -12,7 +12,7 @@ use timebase::{Ruler, Timebase};
 use track::TrackId;
 
 use super::camera::Camera;
-use super::gesture::{self, At, Done, Edge, Editing, Grab, Hit, Mods};
+use super::gesture::{self, At, Done, Edge, Editing, Grab, Hit, Key, Mods, Spell};
 use super::layout::{Layout, Spot};
 use super::measure::Measure;
 use super::{grid, lanes, roll};
@@ -165,8 +165,8 @@ fn a_click_on_a_key_selects_its_row() {
 #[test]
 fn ctrl_a_selects_every_note_and_escape_none() {
     let c = content();
-    assert_eq!(gesture::key(&ed(&c, &none()), "a", CTRL).selection, Some(some(&[1, 2, 3, 4])));
-    assert_eq!(gesture::key(&ed(&c, &some(&[1])), "Escape", PLAIN).selection, Some(none()));
+    assert_eq!(gesture::key(&ed(&c, &none()), Key::SelectAll).selection, Some(some(&[1, 2, 3, 4])));
+    assert_eq!(gesture::key(&ed(&c, &some(&[1])), Key::SelectNone).selection, Some(none()));
 }
 
 // ── moving and copying ──────────────────────────────────────────────────
@@ -226,7 +226,7 @@ fn ctrl_drag_copies_too() {
 #[test]
 fn ctrl_d_duplicates_the_selection_right_after_itself() {
     let c = content();
-    let done = gesture::key(&ed(&c, &some(&[1, 2, 3])), "d", CTRL);
+    let done = gesture::key(&ed(&c, &some(&[1, 2, 3])), Key::Duplicate);
     assert_eq!(done.action, Some(MidiItemAction::CopyNotes { id: ITEM, notes: vec![n(1), n(2), n(3)].into(), ticks: BAR, semitones: 0, first: n(5) }));
 }
 
@@ -234,18 +234,18 @@ fn ctrl_d_duplicates_the_selection_right_after_itself() {
 fn arrows_nudge_by_a_cell_and_transpose_by_a_semitone_or_an_octave() {
     let c = content();
     let sel = some(&[4]);
-    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowRight", PLAIN).action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)].into(), ticks: 240, semitones: 0 }));
-    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowLeft", PLAIN).action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)].into(), ticks: -240, semitones: 0 }));
-    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowUp", PLAIN).action, Some(MidiItemAction::TransposeNotes { id: ITEM, notes: vec![n(4)].into(), semitones: 1 }));
-    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowDown", SHIFT).action, Some(MidiItemAction::TransposeNotes { id: ITEM, notes: vec![n(4)].into(), semitones: -12 }));
-    assert_eq!(gesture::key(&ed(&c, &some(&[1])), "ArrowLeft", PLAIN), Done::default(), "at the start already: nothing");
+    assert_eq!(gesture::key(&ed(&c, &sel), Key::Nudge(1)).action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)].into(), ticks: 240, semitones: 0 }));
+    assert_eq!(gesture::key(&ed(&c, &sel), Key::Nudge(-1)).action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)].into(), ticks: -240, semitones: 0 }));
+    assert_eq!(gesture::key(&ed(&c, &sel), Key::Transpose(1)).action, Some(MidiItemAction::TransposeNotes { id: ITEM, notes: vec![n(4)].into(), semitones: 1 }));
+    assert_eq!(gesture::key(&ed(&c, &sel), Key::Transpose(-12)).action, Some(MidiItemAction::TransposeNotes { id: ITEM, notes: vec![n(4)].into(), semitones: -12 }));
+    assert_eq!(gesture::key(&ed(&c, &some(&[1])), Key::Nudge(-1)), Done::default(), "at the start already: nothing");
 }
 
 #[test]
 fn a_transposition_past_the_keyboard_is_sent_and_refused() {
     let mut c = content();
     c.notes.insert(n(9), Note::new(0, 960, 127, 100));
-    let done = gesture::key(&ed(&c, &some(&[9])), "ArrowUp", PLAIN);
+    let done = gesture::key(&ed(&c, &some(&[9])), Key::Transpose(1));
     assert_eq!(applied(&c, &done), Err(MidiItemError::PitchOutOfRange));
 }
 
@@ -280,16 +280,16 @@ fn an_edge_never_passes_the_other_nor_the_content_start() {
 #[test]
 fn delete_removes_the_selection_and_with_none_does_nothing() {
     let c = content();
-    let done = gesture::key(&ed(&c, &some(&[2, 3])), "Delete", PLAIN);
+    let done = gesture::key(&ed(&c, &some(&[2, 3])), Key::Delete);
     assert_eq!(done, Done { action: Some(MidiItemAction::RemoveNotes { id: ITEM, notes: vec![n(2), n(3)].into() }), selection: Some(none()) });
-    assert_eq!(gesture::key(&ed(&c, &none()), "Delete", PLAIN), Done::default());
+    assert_eq!(gesture::key(&ed(&c, &none()), Key::Delete), Done::default());
 }
 
 #[test]
 fn q_quantizes_the_selection_to_the_grid() {
     let mut c = content();
     c.notes.insert(n(9), Note::new(250, 100, 72, 100));
-    let done = gesture::key(&ed(&c, &some(&[9])), "q", PLAIN);
+    let done = gesture::key(&ed(&c, &some(&[9])), Key::Quantize);
     assert_eq!(done.action, Some(MidiItemAction::Quantize { id: ITEM, notes: vec![n(9)].into(), grid: 240, offset: 0, strength: 1.0, ends: false }));
     assert_eq!(applied(&c, &done).expect("taken").notes[&n(9)].start, 240);
 }
@@ -297,10 +297,10 @@ fn q_quantizes_the_selection_to_the_grid() {
 #[test]
 fn m_mutes_and_again_unmutes() {
     let c = content();
-    let done = gesture::key(&ed(&c, &some(&[4])), "m", PLAIN);
+    let done = gesture::key(&ed(&c, &some(&[4])), Key::ToggleMute);
     let muted = applied(&c, &done).expect("taken");
     assert!(muted.notes[&n(4)].muted);
-    assert_eq!(gesture::key(&ed(&muted, &some(&[4])), "m", PLAIN).action, Some(MidiItemAction::SetNotesMuted { id: ITEM, notes: vec![n(4)].into(), muted: false }));
+    assert_eq!(gesture::key(&ed(&muted, &some(&[4])), Key::ToggleMute).action, Some(MidiItemAction::SetNotesMuted { id: ITEM, notes: vec![n(4)].into(), muted: false }));
 }
 
 // ── velocity ────────────────────────────────────────────────────────────
@@ -438,11 +438,11 @@ fn sharp_flat_and_n_set_and_clear_the_selections_spelling() {
     let mut c = content();
     c.notes.insert(n(9), Note::new(0, 960, 61, 100));
     let sel = some(&[9]);
-    let sharps = applied(&c, &gesture::key(&ed(&c, &sel), "#", PLAIN)).expect("taken");
+    let sharps = applied(&c, &gesture::key(&ed(&c, &sel), Key::Spell(Spell::Sharps))).expect("taken");
     assert_eq!(sharps.notes[&n(9)].spelling, Some(spelt("C#")));
-    let flats = applied(&sharps, &gesture::key(&ed(&sharps, &sel), "b", PLAIN)).expect("taken");
+    let flats = applied(&sharps, &gesture::key(&ed(&sharps, &sel), Key::Spell(Spell::Flats))).expect("taken");
     assert_eq!(flats.notes[&n(9)].spelling, Some(spelt("Db")));
-    let cleared = gesture::key(&ed(&flats, &sel), "n", PLAIN);
+    let cleared = gesture::key(&ed(&flats, &sel), Key::Spell(Spell::ByRule));
     assert_eq!(cleared.action, Some(MidiItemAction::ClearNoteSpelling { id: ITEM, notes: vec![n(9)].into() }));
     assert_eq!(applied(&flats, &cleared).expect("taken").notes[&n(9)].spelling, None);
 }
@@ -450,8 +450,8 @@ fn sharp_flat_and_n_set_and_clear_the_selections_spelling() {
 #[test]
 fn a_key_with_nothing_selected_asks_for_nothing() {
     let c = content();
-    for name in ["Delete", "ArrowUp", "q", "m", "#", "b", "n"] {
-        assert_eq!(gesture::key(&ed(&c, &none()), name, PLAIN), Done::default(), "{name}");
+    for key in [Key::Delete, Key::Transpose(1), Key::Nudge(1), Key::Duplicate, Key::Quantize, Key::ToggleMute, Key::Spell(Spell::Sharps), Key::Spell(Spell::Flats), Key::Spell(Spell::ByRule)] {
+        assert_eq!(gesture::key(&ed(&c, &none()), key), Done::default(), "{key:?}");
     }
 }
 
@@ -660,7 +660,7 @@ proptest! {
 fn ctrl_i_inverts_the_selection() {
     let c = content();
     let selection = BTreeSet::from([n(1)]);
-    let done = gesture::key(&ed(&c, &selection), "i", Mods { ctrl: true, ..PLAIN });
+    let done = gesture::key(&ed(&c, &selection), Key::InvertSelection);
     let inverted = done.selection.expect("a selection");
     assert_eq!(inverted.len(), c.notes.len() - 1);
     assert!(!inverted.contains(&n(1)));

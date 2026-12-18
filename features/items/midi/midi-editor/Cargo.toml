@@ -1,0 +1,20 @@
+[package]
+name = "midi-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What a window's MIDI editor shows: its grid and snap, its controller lane, where its roll looks; every change one action (view state, a window's own)"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+# The item a camera looks at.
+item.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

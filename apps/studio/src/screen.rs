@@ -198,6 +198,9 @@ pub struct Screen {
     pub(crate) platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
+    /// The notes this person has selected in the MIDI editor, and what
+    /// this window's editor shows (`midi_selection`, `midi_editor`).
+    pub midi_shown: Signal<(midi_selection::MidiSelection, midi_editor::MidiView)>,
     /// Everyone else's presence: what's drawn of them, not when they
     /// were last heard from, so a heartbeat with nothing new draws nothing.
     pub others: Signal<Vec<(Author, Presence)>>,
@@ -474,6 +477,7 @@ impl Screen {
             people_looked: Rc::new(Cell::new(None)),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
+            midi_shown: Signal::new(Default::default()),
             others: Signal::new(others),
             people: Signal::new(everyone),
             me: Signal::new(me),
@@ -821,6 +825,14 @@ impl Screen {
         }
         if *timeline_signal.peek() != timeline {
             timeline_signal.set(timeline);
+        }
+        let midi = {
+            let studio = self.platform.studio.borrow();
+            (studio.midi_selection().clone(), *studio.midi_view())
+        };
+        let mut midi_signal = self.midi_shown;
+        if *midi_signal.peek() != midi {
+            midi_signal.set(midi);
         }
         let mode = self.platform.studio.borrow().workspace().mode;
         let mut mode_signal = self.mode;
@@ -1309,6 +1321,9 @@ impl Screen {
         if self.run_window_command(command) {
             return;
         }
+        if let Some(key) = midi_editor_view::model::gesture::key_of(command) {
+            return self.run_midi_key(key);
+        }
         if let Some(zoom) = command.zoom() {
             return self.frame(zoom);
         }
@@ -1336,6 +1351,61 @@ impl Screen {
         if !actions.is_empty() {
             self.run_actions(actions);
         }
+    }
+
+    /// A MIDI editor key (`command.midi_*`), resolved against the MIDI item
+    /// this person has open, the notes they've selected in it and the
+    /// editor's grid: its action, then the selection after, as the editor
+    /// sends a gesture's.
+    fn run_midi_key(&self, key: midi_editor_view::model::gesture::Key) {
+        let opened = {
+            let studio = self.platform.studio.borrow();
+            let project = studio.project();
+            midi_editor_view::model::opened(project.items.all(), &studio.timeline().presence.items).cloned()
+        };
+        let Some((item, content)) = opened.and_then(|item| midi_item::MidiItem::of(&item).map(|content| (item, content))) else {
+            let mut refused = self.refused;
+            refused.set(Some("select a MIDI item to edit its notes".into()));
+            return;
+        };
+        let (selection, view) = {
+            let studio = self.platform.studio.borrow();
+            (studio.midi_selection().clone(), *studio.midi_view())
+        };
+        let picked = if selection.item == Some(item.id) { midi_editor_view::model::roll::kept(&selection.notes, &content) } else { std::collections::BTreeSet::new() };
+        let ed = midi_editor_view::model::gesture::Editing { item: item.id, content: &content, selection: &picked, grid: view.grid, snap: view.snap, ids: self.midi_ids(), index: None };
+        let done = midi_editor_view::model::gesture::key(&ed, key);
+        midi_editor_view::send_done(item.id, &picked, done, |edit| self.run_midi_edit(edit).is_ok());
+    }
+
+    /// This person's base for new note ids: each person's count up in
+    /// their own span, so two adding at once never pick one id.
+    pub fn midi_ids(&self) -> u64 {
+        let me = self.platform.studio.borrow().who().author.person.0;
+        (me % (u64::MAX / midi_editor_view::model::gesture::ID_SPAN)) * midi_editor_view::model::gesture::ID_SPAN
+    }
+
+    /// A MIDI editor's edit, as the named action it is: an item's edit, a
+    /// selection, or what the editor shows.
+    pub fn run_midi_edit(&self, edit: midi_editor_view::Edit) -> Result<(), String> {
+        let action = match edit {
+            midi_editor_view::Edit::Item(action) => return self.run_midi(action),
+            midi_editor_view::Edit::Select(action) => Action::MidiSelection(action),
+            midi_editor_view::Edit::View(action) => Action::MidiEditor(action),
+        };
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
+        let mut refused = self.refused;
+        let done = match done {
+            Ok(_) => Ok(()),
+            Err(why) => {
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        };
+        self.redraw();
+        done
     }
 
     /// The commands that are the window's own (Settings, a new project,
@@ -4208,7 +4278,7 @@ pub(crate) fn MidiEditorPanel() -> Element {
             .collect::<Vec<_>>()
     })();
     let running = screen.clone();
-    let execute = use_callback(move |action: midi_item::MidiItemAction| running.run_midi(action));
+    let execute = use_callback(move |edit: midi_editor_view::Edit| running.run_midi_edit(edit));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned() else {
@@ -4221,9 +4291,9 @@ pub(crate) fn MidiEditorPanel() -> Element {
             }
         };
     };
-    // Each person's new notes count up in their own span of ids.
-    let me = screen.studio().borrow().who().author.person.0;
-    let ids = (me % (u64::MAX / midi_editor_view::model::gesture::ID_SPAN)) * midi_editor_view::model::gesture::ID_SPAN;
+    let ids = screen.midi_ids();
+    let (selection, view) = (screen.midi_shown)();
+    let selection = if selection.item == Some(item.id) { selection.notes } else { std::collections::BTreeSet::new() };
     let (pointing, placed) = (screen.clone(), item.clone());
     let keyed = screen.clone();
     let published = screen.midi_geometry.clone();
@@ -4234,6 +4304,8 @@ pub(crate) fn MidiEditorPanel() -> Element {
             midi_editor_view::MidiEditor {
                 item,
                 tempo: project.tempo.clone(),
+                selection,
+                view,
                 execute,
                 others,
                 ids,

@@ -62,6 +62,7 @@ impl Engine {
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
+            | Action::MidiEditor(_)
             | Action::Read(ReadAction::ResolveSpan { .. }) => Err(Refusal::Action(ActionError::WindowsOwn {
                 name: action.name().to_string(),
             })),

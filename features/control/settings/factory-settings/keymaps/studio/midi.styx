@@ -1,4 +1,30 @@
 bindings (
     {keys "u", action "command.undo", context @Midi, desc "Undo"}
     {keys "<C-r>", action "command.redo", context @Midi, desc "Redo"}
+    // The notes selected in the MIDI editor, and what's done to them.
+    // Ctrl and Cmd both: the editor took either before its keys were the keymap's.
+    {keys "<C-a>", action "command.midi_select_all", context @Midi, desc "Select every note"}
+    {keys "<D-a>", action "command.midi_select_all", context @Midi, desc "Select every note"}
+    {keys "<C-i>", action "command.midi_invert_selection", context @Midi, desc "Invert the note selection"}
+    {keys "<D-i>", action "command.midi_invert_selection", context @Midi, desc "Invert the note selection"}
+    {keys "<escape>", action "command.midi_select_none", context @Midi, desc "Select no notes"}
+    {keys "<delete>", action "command.midi_delete_notes", context @Midi, desc "Delete the selected notes"}
+    {keys "<backspace>", action "command.midi_delete_notes", context @Midi, desc "Delete the selected notes"}
+    {keys "<up>", action "command.midi_transpose_notes semitones=1", context @Midi, desc "Transpose the selected notes a semitone up"}
+    {keys "<down>", action "command.midi_transpose_notes semitones=-1", context @Midi, desc "Transpose the selected notes a semitone down"}
+    {keys "<S-up>", action "command.midi_transpose_notes semitones=12", context @Midi, desc "Transpose the selected notes an octave up"}
+    {keys "<S-down>", action "command.midi_transpose_notes semitones=-12", context @Midi, desc "Transpose the selected notes an octave down"}
+    {keys "<left>", action "command.midi_nudge_notes cells=-1", context @Midi, desc "Move the selected notes a grid cell earlier"}
+    {keys "<right>", action "command.midi_nudge_notes cells=1", context @Midi, desc "Move the selected notes a grid cell later"}
+    {keys "<C-d>", action "command.midi_duplicate_notes", context @Midi, desc "Duplicate the selected notes"}
+    {keys "<D-d>", action "command.midi_duplicate_notes", context @Midi, desc "Duplicate the selected notes"}
+    {keys "q", action "command.midi_quantize_notes", context @Midi, desc "Quantize the selected notes to the grid"}
+    {keys "m", action "command.midi_mute_notes", context @Midi, desc "Mute or unmute the selected notes"}
+    {keys "#", action "command.midi_spell_sharps", context @Midi, desc "Write the selected notes with sharps"}
+    {keys "b", action "command.midi_spell_flats", context @Midi, desc "Write the selected notes with flats"}
+    {keys "n", action "command.midi_spell_by_rule", context @Midi, desc "Let the key's rule write the selected notes"}
+    // What the editor shows: its view state.
+    {keys "s", action "midi_editor.toggle_midi_snap", context @Midi, desc "Snap notes to the grid, or not"}
+    {keys "l", action "midi_editor.next_midi_lane", context @Midi, desc "Show the next controller lane"}
+    {keys "f", action "midi_editor.set_midi_camera", context @Midi, desc "Fit the roll to the notes"}
 )

@@ -1038,6 +1038,7 @@ impl Engine {
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
+            | Action::MidiEditor(_)
             | Action::ProjectFile(_)
             | Action::ProjectFileRead(_) => self.run_session(&action, asked),
             Action::ProjectExport(_) => self.run_import_export(&action, asked),
