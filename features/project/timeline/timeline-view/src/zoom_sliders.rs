@@ -6,10 +6,13 @@
 //! takes.
 //!
 //! The slider is drawn from `div`s (Blitz has no range input): a press on
-//! its track sets it there, a drag moves it.
+//! its track sets it there, a drag moves it. Which drag and double click
+//! does what is the value controls' mouse map's (`zoom.time`, `zoom.rows`
+//! in `value_drag`): a plain drag follows the pointer, Shift moves it ten
+//! times finer from where it was, a double click puts it back.
 
 use dioxus::prelude::*;
-use timeline_view_model::gesture::ZOOM_RANGE;
+use timeline_view_model::gesture::{DEFAULT_ZOOM, ZOOM_RANGE};
 
 /// How wide a slider's track is, px (Logic's: small, beside its glyph).
 const TRACK_W: f64 = 56.0;
@@ -34,6 +37,18 @@ pub fn zoom_to_slider(zoom: f64) -> f64 {
 pub fn slider_to_zoom(at: f64) -> f64 {
     let (low, high) = (ZOOM_RANGE.0.ln(), ZOOM_RANGE.1.ln());
     (low + at.clamp(0.0, 1.0) * (high - low)).exp()
+}
+
+/// Where a slider is with the pointer at `x` along its track, a drag
+/// `does` that began at `pressed` (the pointer's x, and where the slider
+/// was): a plain drag under the pointer, a fine one moving from where it
+/// was, [`value_drag::FINE`] times slower.
+#[must_use]
+pub fn slider_dragged(does: value_drag::Does, pressed: (f64, f64), x: f64) -> f64 {
+    match does {
+        value_drag::Does::AdjustFine => value_drag::moved(pressed.1, x - pressed.0, 1.0 / TRACK_W, does, (0.0, 1.0)),
+        value_drag::Does::Adjust | value_drag::Does::Reset | value_drag::Does::TypeValue => (x / TRACK_W).clamp(0.0, 1.0),
+    }
 }
 
 /// The rows' zoom a view keeps inside, least and most, when its lanes are
@@ -81,6 +96,8 @@ pub fn ZoomSliders(
         div { "data-zoom-sliders": "", style: "flex:none; display:flex; align-items:center; gap:10px;",
             Slider {
                 mark: "vertical",
+                place: value_drag::Place::ZoomRows,
+                home: rows_to_slider(1.0, range),
                 title: "Vertical zoom: from a line a track to one taking most of the lanes (its share of them)",
                 glyph: "M8 2v12M5 4.5 8 2l3 2.5M5 11.5 8 14l3-2.5",
                 at: rows_to_slider(rows, range),
@@ -89,6 +106,8 @@ pub fn ZoomSliders(
             }
             Slider {
                 mark: "horizontal",
+                place: value_drag::Place::ZoomTime,
+                home: zoom_to_slider(DEFAULT_ZOOM),
                 title: "Horizontal zoom",
                 glyph: "M2 8h12M4.5 5 2 8l2.5 3M11.5 5 14 8l-2.5 3",
                 at: zoom_to_slider(zoom),
@@ -99,18 +118,28 @@ pub fn ZoomSliders(
     }
 }
 
-/// One slider: its glyph, its track and knob, and a readout.
+/// One slider: its glyph, its track and knob, and a readout. `home`:
+/// where a reset puts it.
 #[component]
-fn Slider(mark: &'static str, title: &'static str, glyph: &'static str, at: f64, readout: String, onset: EventHandler<f64>) -> Element {
-    let mut dragging = use_signal(|| false);
-    let set = move |event: &MouseEvent| {
-        let x = event.element_coordinates().x;
-        onset.call((x / TRACK_W).clamp(0.0, 1.0));
-    };
+fn Slider(
+    mark: &'static str,
+    place: value_drag::Place,
+    title: &'static str,
+    glyph: &'static str,
+    at: f64,
+    home: f64,
+    readout: String,
+    onset: EventHandler<f64>,
+) -> Element {
+    let values = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
+    // A drag under way: what it does, and where it was pressed (x, at).
+    let mut dragging = use_signal(|| None::<(value_drag::Does, (f64, f64))>);
+    let held = |modifiers: Modifiers| value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
+    let (pressing, double) = (values.clone(), values);
     let knob = (at.clamp(0.0, 1.0) * (TRACK_W - KNOB)).round();
     let fill = (knob + KNOB / 2.0).round();
     rsx! {
-        div { "data-zoom-slider": "{mark}", title: "{title}", style: "display:flex; align-items:center; gap:4px;",
+        div { "data-zoom-slider": "{mark}", "data-mouse-place": "{place.name()}", title: "{title}", style: "display:flex; align-items:center; gap:4px;",
             svg { width: "11", height: "11", view_box: "0 0 16 16", style: "width:11px; height:11px; flex:none;",
                 path { d: glyph, fill: "none", stroke: "#9ca0a8", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
             }
@@ -123,15 +152,23 @@ fn Slider(mark: &'static str, title: &'static str, glyph: &'static str, at: f64,
                 onmousedown: move |event| {
                     event.prevent_default();
                     event.stop_propagation();
-                    dragging.set(true);
-                    set(&event);
+                    let Some(does) = pressing.drag(place, held(event.modifiers())) else { return };
+                    let x = event.element_coordinates().x;
+                    dragging.set(Some((does, (x, at))));
+                    onset.call(slider_dragged(does, (x, at), x));
                 },
                 onmousemove: move |event| {
-                    if dragging() {
-                        set(&event);
+                    if let Some((does, pressed)) = *dragging.peek() {
+                        onset.call(slider_dragged(does, pressed, event.element_coordinates().x));
                     }
                 },
-                onmouseup: move |_| dragging.set(false),
+                onmouseup: move |_| dragging.set(None),
+                ondoubleclick: move |event| {
+                    event.stop_propagation();
+                    if double.double_click(place, held(event.modifiers())) == Some(value_drag::Does::Reset) {
+                        onset.call(home);
+                    }
+                },
                 div { style: "position:absolute; left:0; right:0; top:6px; height:3px; border-radius:1.5px; background:#3a3c42; pointer-events:none;" }
                 div { style: "position:absolute; left:0; width:{fill}px; top:6px; height:3px; border-radius:1.5px; background:#3b82f6; pointer-events:none;" }
                 div { style: "position:absolute; left:{knob}px; top:2px; width:{KNOB}px; height:{KNOB}px; box-sizing:border-box; border-radius:5px; background:#e8e9ec; border:0.5px solid rgba(0,0,0,0.35); pointer-events:none;" }
@@ -146,6 +183,15 @@ fn Slider(mark: &'static str, title: &'static str, glyph: &'static str, at: f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plain_drag_follows_the_pointer_and_a_fine_one_moves_ten_times_less_from_where_it_was() {
+        let pressed = (10.0, 0.5);
+        assert!((slider_dragged(value_drag::Does::Adjust, pressed, 28.0) - 0.5).abs() < 1e-9, "under the pointer: 28 of 56 px");
+        let fine = slider_dragged(value_drag::Does::AdjustFine, pressed, 10.0 + TRACK_W);
+        assert!((fine - 0.6).abs() < 1e-9, "a whole track's travel is a tenth of it: {fine}");
+        assert_eq!(slider_dragged(value_drag::Does::Adjust, pressed, -40.0), 0.0, "kept on the track");
+    }
 
     #[test]
     fn the_horizontal_slider_is_log_scaled_over_the_zoom_range() {

@@ -320,6 +320,10 @@ pub struct Screen {
     /// The mouse map in use: the factory's with your changes over it (the
     /// arrangement's drags read it, `timeline_view_model::bindings`).
     pub mouse: timeline_view_model::bindings::MouseMap,
+    /// The value controls' mouse map (the title bar's numbers, the zoom
+    /// sliders, the progress bar, the mixer's faders and knobs): the
+    /// factory's with your changes on their places over it.
+    pub values: value_drag::ValueMap,
     /// Moves on each time the keymap or the mouse map is made again: what
     /// the Action List renders by.
     pub keys_version: Signal<u64>,
@@ -516,6 +520,7 @@ impl Screen {
             keys: Rc::new(RefCell::new(crate::keys::bindings(platform.keymaps.as_deref(), None))),
             keys_from: Rc::default(),
             mouse: timeline_view_model::bindings::MouseMap::default(),
+            values: value_drag::ValueMap::default(),
             keys_version: Signal::new(0),
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
@@ -876,7 +881,7 @@ impl Screen {
         }
         // The keymap as it stands: this window's to answer.
         if let Action::KeyBindings(asked) = &action
-            && let Some(answer) = crate::keys::read(&self.keys.borrow(), &self.mouse.0.borrow().1, asked)
+            && let Some(answer) = crate::keys::read(&self.keys.borrow(), &self.mouse.0.borrow().1, &self.values.0.borrow().1, asked)
         {
             return Ok(Some(answer));
         }
@@ -1970,13 +1975,21 @@ impl Screen {
             return;
         }
         *self.keys.borrow_mut() = crate::keys::bindings(self.platform.keymaps.as_deref(), now.0.as_ref());
-        let (mouse, unapplied) = timeline_view_model::bindings::Bindings::default().with(&now.2);
-        for change in unapplied {
-            tracing::warn!(place = %change.change.place, does = %change.change.does, why = change.why, "keys: a mouse binding of yours didn't apply");
+        // A value control's place is the value map's; every other the arrangement's.
+        let (values, lanes): (Vec<_>, Vec<_>) = now.2.iter().cloned().partition(|change| value_drag::ValueBindings::owns(&change.place));
+        let (mouse, unapplied) = timeline_view_model::bindings::Bindings::default().with(&lanes);
+        let (value_map, value_unapplied) = value_drag::ValueBindings::default().with(&values);
+        let unapplied = unapplied.into_iter().map(|u| (u.change, u.why)).chain(value_unapplied.into_iter().map(|u| (u.change, u.why)));
+        for (change, why) in unapplied {
+            tracing::warn!(place = %change.place, does = %change.does, why, "keys: a mouse binding of yours didn't apply");
         }
         {
             let mut map = self.mouse.0.borrow_mut();
             *map = (map.0 + 1, mouse);
+        }
+        {
+            let mut map = self.values.0.borrow_mut();
+            *map = (map.0 + 1, value_map);
         }
         *self.keys_from.borrow_mut() = now;
         let mut version = self.keys_version;
@@ -2245,6 +2258,7 @@ pub fn App() -> Element {
     use_context_provider(|| screen.renders.lanes.clone());
     use_context_provider(|| screen.zooming.clone());
     use_context_provider(|| screen.mouse.clone());
+    use_context_provider(|| screen.values.clone());
     use_context_provider(|| browser::BrowseFocus(screen.browse_focus));
     // Every strip's meter signal, for every view in the window that shows
     // meters (the track panel's, the mixer's), fed below from the engine.

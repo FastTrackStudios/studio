@@ -1,0 +1,13 @@
+[package]
+name = "value-drag"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A value dragged with the mouse (a title bar number, a zoom slider, a fader): its places, behaviours and bindings as data, and the steps a drag moves"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+key-bindings.workspace = true
