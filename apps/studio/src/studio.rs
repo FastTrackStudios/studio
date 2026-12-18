@@ -51,7 +51,39 @@ pub struct Parts {
 const HOLD_AT_MOST: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// One person's Studio.
+/// Where an action came from: what its `action.run` span says.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Source {
+    /// A press in the window: a button, a panel, a mouse gesture.
+    #[default]
+    Window,
+    /// A key, through the keymap.
+    Key,
+    /// The menu bar.
+    Menu,
+    /// The control socket: `session do`, MCP.
+    Socket,
+    /// An agent's pointer (`session point`), as the mouse.
+    AgentPointer,
+}
+
+impl Source {
+    /// Its name in a span.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Source::Window => "window",
+            Source::Key => "key",
+            Source::Menu => "menu",
+            Source::Socket => "socket",
+            Source::AgentPointer => "agent_pointer",
+        }
+    }
+}
+
 pub struct Studio {
+    /// Where the action running now came from (`Screen::from` sets it).
+    pub source: std::cell::Cell<Source>,
     who: Who,
     project: ProjectRef,
     /// The same document as the session sees it: its version says, in a
@@ -317,6 +349,7 @@ impl Studio {
             prune_behind: false,
             grouped: None,
             heard: 0,
+            source: std::cell::Cell::default(),
             who,
         };
         studio.prune();
@@ -500,7 +533,17 @@ impl Studio {
     /// view, a transport action on the engine, a session action on who is
     /// here. A read answers with what it read. The session's rule decides
     /// first whether this person may.
+    /// Every action is one `action.run` span: its name, where it came
+    /// from and whether it was done.
     pub fn execute(&mut self, request: Request, now_ms: f64) -> Result<Option<Value>, Refusal> {
+        let span = tracing::info_span!("action.run", action = %request.action.name(), source = self.source.get().word(), outcome = tracing::field::Empty);
+        let _entered = span.enter();
+        let done = self.execute_here(request, now_ms);
+        span.record("outcome", if done.is_ok() { "done" } else { "refused" });
+        done
+    }
+
+    fn execute_here(&mut self, request: Request, now_ms: f64) -> Result<Option<Value>, Refusal> {
         let Request { by, action } = request;
         if by != self.who.author {
             // A window acts as its own person only.

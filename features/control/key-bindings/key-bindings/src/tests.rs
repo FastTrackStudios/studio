@@ -335,3 +335,54 @@ fn profiles_saved_before_labels_read_with_none() {
     let profile: Profile = serde_json::from_str(r#"{"name": "Old", "bindings": []}"#).expect("an old profile");
     assert!(profile.labels.is_empty());
 }
+
+/// The keymap's files: space plays, `u` undoes, `x` redoes.
+fn files() -> Profile {
+    Profile {
+        name: "Studio".into(),
+        bindings: vec![
+            binding("<space>", Context::Global, "transport.play"),
+            binding("u", Context::Global, "undo"),
+            binding("x", Context::Global, "redo"),
+        ],
+        labels: Vec::new(),
+    }
+}
+
+fn run_of(profile: &Profile, notation: &str) -> Option<String> {
+    profile.bindings.iter().find(|binding| binding.keys == keys(notation)).map(|binding| binding.run.name.clone())
+}
+
+#[test]
+fn your_changes_bind_over_the_files_take_keys_away_and_reset() {
+    let changed = after(&KeyBindings::default(), Bind { binding: binding("u", Context::Global, "stop") });
+    let changed = after(&changed, Unbind { keys: keys("x"), context: Context::Global });
+    let changed = after(&changed, Bind { binding: binding("s", Context::Global, "stop") });
+    let now = over(files(), changed.yours());
+    assert_eq!(run_of(&now, "u").as_deref(), Some("stop"), "yours replaces the file's");
+    assert_eq!(run_of(&now, "x"), None, "unbound: taken away");
+    assert_eq!(run_of(&now, "s").as_deref(), Some("stop"), "a new key");
+    assert_eq!(run_of(&now, "<space>").as_deref(), Some("transport.play"), "the rest as the files say");
+
+    let reset = after(&changed, Reset { keys: keys("u"), context: Context::Global });
+    assert_eq!(run_of(&over(files(), reset.yours()), "u").as_deref(), Some("undo"), "reset: the file's again");
+    let all = after(&changed, ResetAll);
+    assert_eq!(over(files(), all.yours()), files(), "every change undone");
+}
+
+#[test]
+fn a_change_of_yours_needs_keys_and_an_action() {
+    let none = KeyBindings::default();
+    assert_eq!(none.apply(&Bind { binding: binding("s", Context::Global, "no.such") }, &known), Err(KeyError::UnknownAction { name: "no.such".into() }));
+    assert_eq!(none.apply(&Bind { binding: Binding { keys: Keys(Vec::new()), ..binding("s", Context::Global, "stop") } }, &known), Err(KeyError::NoKeys));
+    assert_eq!(none.apply(&Reset { keys: keys("q"), context: Context::Global }, &known), Err(KeyError::NotBound { keys: "q".into() }));
+}
+
+#[test]
+fn the_keymap_lists_its_bindings_by_context_and_action() {
+    let keymap = KeyBindings::from_profiles(vec![files()], Some("Studio".into()));
+    assert_eq!(keymap.listed(&Listed::default()).len(), 3);
+    let undo = keymap.listed(&Listed { action: Some("undo".into()), ..Listed::default() });
+    assert_eq!(undo.iter().map(|binding| binding.keys.to_string()).collect::<Vec<_>>(), ["u"]);
+    assert!(keymap.listed(&Listed { context: Some(Context::Midi), ..Listed::default() }).is_empty());
+}

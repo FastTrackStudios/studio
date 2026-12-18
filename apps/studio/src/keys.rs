@@ -20,15 +20,49 @@ use timeline_view_model::commands::{self, Asked};
 use crate::studio::named;
 
 /// The keymap a window uses: the factory's, with the person's own files in
-/// `yours` (their Keymaps folder) over it. A file of theirs that doesn't
-/// read is left out, and said.
-pub fn bindings(yours: Option<&std::path::Path>) -> KeyBindings {
-    let (profile, unread) = factory_settings::keymaps::keymap(yours);
+/// `folder` (their Keymaps folder) over it, then the changes they made by
+/// action on this device (`changes`, [`key_bindings::YOURS`]) over both. A
+/// file of theirs that doesn't read is left out, and said.
+pub fn bindings(folder: Option<&std::path::Path>, changes: Option<&key_bindings::Profile>) -> KeyBindings {
+    let (profile, unread) = factory_settings::keymaps::keymap(folder);
     for (file, why) in unread {
         tracing::warn!(%file, %why, "keys: a keymap file of yours didn't read; the factory's keys stand for it");
     }
+    let profile = key_bindings::over(profile, changes);
     let active = Some(profile.name.clone());
     KeyBindings::from_profiles(vec![profile], active)
+}
+
+/// When the keymap files in `folder` last changed: the newest of them
+/// (none: no folder, or no files).
+pub fn files_changed(folder: Option<&std::path::Path>) -> Option<std::time::SystemTime> {
+    let read = std::fs::read_dir(folder?).ok()?;
+    read.filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "styx"))
+        .filter_map(|entry| entry.metadata().and_then(|meta| meta.modified()).ok())
+        .max()
+}
+
+/// A read of the keymap as it stands (`key_bindings.list`, `for_action`,
+/// `conflicts`), answered from `keys`; none for an action that changes it.
+pub fn read(keys: &KeyBindings, asked: &key_bindings::KeyAction) -> Option<serde_json::Value> {
+    use key_bindings::KeyAction;
+    let row = |binding: &key_bindings::Binding| {
+        serde_json::json!({
+            "keys": binding.keys.to_string(),
+            "context": binding.context,
+            "run": binding.run,
+            "description": binding.description,
+        })
+    };
+    Some(match asked {
+        KeyAction::List { asked } => serde_json::Value::Array(keys.listed(asked).into_iter().map(row).collect()),
+        KeyAction::ForAction { name } => serde_json::Value::Array(keys.keys_for(name).into_iter().map(|bound| serde_json::Value::String(bound.to_string())).collect()),
+        KeyAction::Conflicts { keys: asked, context } => serde_json::Value::Array(
+            keys.bound().iter().filter(|binding| binding.context == *context && (binding.keys == *asked || binding.keys.starts(asked) || asked.starts(&binding.keys))).map(row).collect(),
+        ),
+        _ => return None,
+    })
 }
 
 /// A key as the window reports it, with the modifiers held, as the
@@ -122,7 +156,7 @@ mod tests {
     /// rebinding one changes what it does: none is handled before it.
     #[test]
     fn the_windows_chords_are_the_keymaps() {
-        let bound = bindings(None);
+        let bound = bindings(None, None);
         let run = |notation: &str| match bound.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) {
             Lookup::Run(binding) => binding.run.clone(),
             _ => panic!("{notation} is bound"),
@@ -137,6 +171,28 @@ mod tests {
                 assert_eq!(run(&format!("<{held}-{slot}>")), Command::RecallScreenset { slot }.call());
             }
         }
+    }
+
+    /// Your changes on this device go over the factory's keymap, and the
+    /// window answers what's bound from the result.
+    #[test]
+    fn your_changes_are_the_keymap_and_it_answers_whats_bound() {
+        use key_bindings::KeyAction;
+        let is_action = |name: &str| actions::is_action(name);
+        let changes = KeyBindings::default()
+            .apply(&KeyAction::Bind { binding: Binding { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global, run: Command::ToggleMixer.call(), description: None } }, &is_action)
+            .and_then(|changed| changed.apply(&KeyAction::Unbind { keys: Keys::parse("<D-,>").unwrap(), context: Context::Global }, &is_action))
+            .expect("allowed");
+        let keymap = bindings(None, changes.yours());
+        let Lookup::Run(binding) = keymap.lookup(&Context::Main, &Keys::parse("<C-,>").unwrap()) else { panic!("bound") };
+        assert_eq!(binding.run, Command::ToggleMixer.call(), "rebound");
+        assert_eq!(keymap.lookup(&Context::Main, &Keys::parse("<D-,>").unwrap()), Lookup::Miss, "taken away");
+
+        let settings = read(&keymap, &KeyAction::ForAction { name: "command.open_audio_settings".into() }).expect("a read");
+        assert_eq!(settings, serde_json::json!(["<S-D-,>", "<C-S-,>"]), "as the keymap writes them");
+        let clash = read(&keymap, &KeyAction::Conflicts { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global }).expect("a read");
+        assert_eq!(clash[0]["run"]["action"], "command.toggle_mixer");
+        assert!(read(&keymap, &KeyAction::ResetAll).is_none(), "a change isn't a read");
     }
 
     #[test]
@@ -182,7 +238,7 @@ mod tests {
 
     #[test]
     fn the_factory_keymaps_j_and_k_step_the_track_selection() {
-        let keys = bindings(None);
+        let keys = bindings(None, None);
         for (notation, by) in [("j", 1), ("k", -1)] {
             let Lookup::Run(binding) = keys.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) else { panic!("{notation} is bound") };
             assert_eq!(Command::of_call(&binding.run), Some(Command::StepTrack { by, extend: false }), "{notation}");

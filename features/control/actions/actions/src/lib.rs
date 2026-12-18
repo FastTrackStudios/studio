@@ -1612,6 +1612,13 @@ actions! {
         UseProfile "use_profile" Changes,
         BindKeys "bind_keys" Changes,
         UnbindKeys "unbind_keys" Changes,
+        Bind "bind" Changes,
+        Unbind "unbind" Changes,
+        Reset "reset" Changes,
+        ResetAll "reset_all" Changes,
+        List "list" Reads,
+        ForAction "for_action" Reads,
+        Conflicts "conflicts" Reads,
     }
     ControlSurface("control_surface", control_surface::SurfaceAction, control_surface::SurfaceAction) {
         AddSurface "add_surface" Changes,

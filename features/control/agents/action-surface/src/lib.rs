@@ -73,6 +73,10 @@ pub const WINDOWS_OWN: &[&str] = &[
     "timeline.set_concert_pitch",
     // The keymap's commands: what a key does in the window it's pressed in.
     "command",
+    // The keymap as it stands is the window's (its files, with your changes over them).
+    "key_bindings.list",
+    "key_bindings.for_action",
+    "key_bindings.conflicts",
 ];
 
 /// Whether `entry` is a window's own.

@@ -58,6 +58,9 @@ fn sample(name: &str) -> Option<Value> {
         "key_bindings.use_profile" => json!({"name": "Mine"}),
         "key_bindings.bind_keys" => json!({"profile": "Mine", "binding": {"keys": keys, "run": {"action": "transport.play"}}}),
         "key_bindings.unbind_keys" => json!({"profile": "Mine", "keys": keys}),
+        "key_bindings.bind" => json!({"binding": {"keys": keys, "run": {"action": "transport.play"}}}),
+        "key_bindings.unbind" | "key_bindings.reset" => json!({"keys": keys}),
+        "key_bindings.reset_all" => json!({}),
         "transport_preferences.set_stop_behaviour" => json!({"behaviour": "stay"}),
         "render_ahead.set_render_ahead" => json!({"depth_ms": 400}),
         "audio_output.choose_output" => json!({"output_device": "Scarlett", "sample_rate": 48000}),
@@ -72,9 +75,11 @@ fn every_device_setting_name_is_served() {
     let names: Vec<String> = CATALOG
         .iter()
         .filter(|e| matches!(e.name.contract, "key_bindings" | "transport_preferences" | "render_ahead" | "audio_output"))
+        // What's bound is read in the window (a window's own).
+        .filter(|e| e.effect != actions::Effect::Reads)
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 10, "{names:?}");
+    assert_eq!(names.len(), 14, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -84,6 +89,9 @@ fn every_device_setting_name_is_served() {
         }
         if name == "key_bindings.unbind_keys" {
             run(&engine, "key_bindings.bind_keys", sample("key_bindings.bind_keys").unwrap()).unwrap();
+        }
+        if name == "key_bindings.reset" {
+            run(&engine, "key_bindings.bind", sample("key_bindings.bind").unwrap()).unwrap();
         }
         let Some(value) = sample(name) else {
             problems.push(format!("{name}: no sample: serve it and give it one"));
@@ -112,6 +120,20 @@ fn a_setting_is_kept_in_the_config_folder_and_read_by_the_next_engine() {
     assert_eq!(next.device_settings(), first.device_settings());
     assert_eq!(next.device_settings().render_ahead.depth_ms, 400);
     assert_eq!(next.device_settings().key_bindings.profiles().len(), 1);
+}
+
+/// A key you rebind is kept on this device: the next engine has it, for
+/// the window to put over the keymap's files.
+#[test]
+fn a_key_you_rebind_is_kept_on_this_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = engine(dir.path());
+    run(&first, "key_bindings.bind", json!({"binding": {"keys": [{"key": "m", "ctrl": true}], "run": {"action": "command.toggle_mixer"}}})).unwrap();
+    run(&first, "key_bindings.unbind", json!({"keys": [{"key": "x"}]})).unwrap();
+    let next = engine(dir.path());
+    let yours = next.device_settings().key_bindings.yours().cloned().expect("your changes");
+    assert_eq!(yours.bindings.len(), 2);
+    assert_eq!(yours.bindings[1].run.name, key_bindings::UNBOUND);
 }
 
 /// Seconds where the playhead is, once what was sent is applied.
