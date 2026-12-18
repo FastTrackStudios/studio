@@ -223,6 +223,7 @@ browser.workspace = true
 media-bay.workspace = true
 fx-bay.workspace = true
 track-manager.workspace = true
+action-list.workspace = true
 mixer-view.workspace = true
 mixer-canvas.workspace = true
 midi-editor-canvas.workspace = true

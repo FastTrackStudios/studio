@@ -1,0 +1,19 @@
+[package]
+name = "action-list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Action List: every action with its keys, and the mouse map by place, seen and changed in one window"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What's listed and what a change asks for: the keymap's and mouse map's own types.
+key-bindings.workspace = true
+action-call.workspace = true
+serde_json.workspace = true
+# The filter and a key capture hold the keyboard from the window's keys.
+keyboard-focus.workspace = true
+dioxus.workspace = true

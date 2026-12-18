@@ -40,6 +40,10 @@ pub const MEDIA_BAY: &str = "media bay";
 pub const FX_BAY: &str = "fx bay";
 pub const TRACK_MANAGER: &str = "track manager";
 
+/// The Action List's panel kind, which [`Command::ToggleActionList`] shows
+/// or hides (REAPER's Actions window, with its Mouse Modifiers).
+pub const ACTION_LIST: &str = "action list";
+
 /// What a key asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -168,6 +172,9 @@ pub enum Command {
     OpenProject,
     /// Ignition: the lights to manual, or back in sync with the show (⌘⇧L).
     ToggleLightsManual,
+    /// The Action List: every action and its keys, and the mouse map (`?`;
+    /// REAPER's Actions window, 40605).
+    ToggleActionList,
 }
 
 /// The kinds of instrument a [`Command::CreateNewTracks`] adds, in the
@@ -351,6 +358,7 @@ impl Command {
             Command::NewProject => "command.new_project",
             Command::OpenProject => "command.open_project",
             Command::ToggleLightsManual => "command.toggle_lights_manual",
+            Command::ToggleActionList => "command.toggle_action_list",
         }
     }
 
@@ -414,7 +422,8 @@ impl Command {
             | Command::OpenAudioSettings
             | Command::NewProject
             | Command::OpenProject
-            | Command::ToggleLightsManual => call,
+            | Command::ToggleLightsManual
+            | Command::ToggleActionList => call,
         }
     }
 
@@ -451,6 +460,7 @@ impl Command {
             Command::ToggleMediaBay => Some(MEDIA_BAY),
             Command::ToggleFxBay => Some(FX_BAY),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
+            Command::ToggleActionList => Some(ACTION_LIST),
             _ => None,
         }
     }

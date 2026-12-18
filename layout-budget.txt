@@ -7,7 +7,8 @@
    3 account-conformance
    0 account-fake
    7 account-local
-  53 action-call
+  54 action-call
+   4 action-list
   11 action-surface
   21 actions
    5 agent-socket
@@ -181,10 +182,10 @@
   28 jobs
    2 jobs-conformance
    2 jobs-fake
-  48 key-bindings
+  49 key-bindings
   13 key-profiles
    4 key-sequence
-   5 keyboard-focus
+   6 keyboard-focus
   10 keyflow-annotate
   50 keyflow-lang
    0 keyflow-lsp
