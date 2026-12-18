@@ -343,18 +343,18 @@ pub const fn fine_scale(mods: Mods) -> f64 {
 
 /// One scroll notch of dynamic range, as a fraction of the range parameter's
 /// full 0..1 travel. The parameter spans −30..30 dB, so this is 1 dB a notch
-/// before fine-tuning.
+/// before fine-tuning (`fine`: the fine scale, 1 or less).
 #[must_use]
-pub fn dyn_range_step(delta_y: f64, mods: Mods) -> f64 {
+pub fn dyn_range_step(delta_y: f64, fine: f64) -> f64 {
     let dir = if delta_y < 0.0 { 1.0 } else { -1.0 };
-    dir * (1.0 / 60.0) * fine_scale(mods)
+    dir * (1.0 / 60.0) * fine
 }
 
-/// One scroll notch of gain, in dB.
+/// One scroll notch of gain, in dB (`fine`: the fine scale, 1 or less).
 #[must_use]
-pub fn gain_step(delta_y: f64, mods: Mods) -> f64 {
+pub fn gain_step(delta_y: f64, fine: f64) -> f64 {
     let dir = if delta_y < 0.0 { 1.0 } else { -1.0 };
-    dir * fine_scale(mods)
+    dir * fine
 }
 
 // ─────────────────────────────────────────────────────────────────────────
