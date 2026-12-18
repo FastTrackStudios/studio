@@ -364,7 +364,6 @@ pub fn accessible(bands: &[EqBand], cfg: &GraphConfig, interaction: &super::eq_g
             selected: Some(interaction.selected_bands.contains(&band.index)),
             name: Some(format!("band:{}", band.index + 1)),
             bounds: AccessibleBounds { x: (x - reach).max(0.0), y: (y - reach).max(0.0), width: reach * 2.0, height: reach * 2.0 },
-            ..AccessibleChild::default()
         }
     });
     std::iter::once(whole).chain(nodes).collect()
