@@ -41,6 +41,9 @@
 //! the track panel), and this keeps a colour change out of every crate
 //! that only needs names and folders.
 //!
+//! [`view`]: where the mixer's strips are scrolled ([`MixerViewAction`]), a
+//! window's own.
+//!
 //! **Not here:** groups and VCAs (`group`, which builds on this crate:
 //! ganged edits and the VCA rule), the automation mode a fader writes in
 //! (`automation`), mix snapshots (`mix-snapshot`).
@@ -51,6 +54,7 @@ extern crate alloc;
 
 mod pan;
 mod solo;
+pub mod view;
 
 use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
 
@@ -61,6 +65,7 @@ use track::{TrackId, Tracks};
 
 pub use pan::{DualPan, MAX_PAN_LAW, MIN_PAN_LAW, Matrix, PanMode, Panning, mono};
 pub use solo::Pass;
+pub use view::{MixerViewAction, MixerViewError};
 
 /// The loudest a strip's volume goes: 4 is about +12 dB.
 pub const MAX_GAIN: f64 = 4.0;

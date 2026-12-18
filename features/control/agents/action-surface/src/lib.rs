@@ -63,6 +63,8 @@ pub const WINDOWS_OWN: &[&str] = &[
     "chart_view",
     // The 3D stage shown's camera (its presets, saved views, following cuts).
     "stage_camera",
+    // Where the mixer's strips are scrolled.
+    "mixer_view",
     "read.resolve_span",
     "timeline.set_zoom",
     "timeline.zoom_around",

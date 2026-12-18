@@ -352,6 +352,7 @@ impl Action {
             | Action::Chart(_)
             | Action::ChartView(_)
             | Action::StageCamera(_)
+            | Action::MixerView(_)
             | Action::VideoItem(_)
             | Action::LightingItem(_)
             | Action::VideoCapture(_)
@@ -1487,6 +1488,12 @@ actions! {
         SetKey "set_key" Changes,
         SetLyric "set_lyric" Changes,
         SetChartText "set_chart_text" Changes,
+    }
+    // What the mixer shows (`mixer::MixerViewAction`): where its strips are
+    // scrolled. A window's own.
+    MixerView("mixer_view", mixer::MixerViewAction, mixer::MixerViewAction) {
+        ScrollMixer "scroll_mixer" Changes,
+        ScrollMixerTo "scroll_mixer_to" Changes,
     }
     // The 3D stage's camera (`lights::StageCameraAction`): what a key bound
     // in the keymap's `stage` context asks of the stage shown. A window's own.

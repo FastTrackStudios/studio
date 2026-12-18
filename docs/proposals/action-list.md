@@ -238,10 +238,15 @@ Each step ships on its own, behind tests, and leaves the app working.
    context: the pane no longer sends its keys to the viewer (they reached
    both it and the window before); the window sends the action it bound,
    by name, and the viewer's own window reads the same table
-   (`stage_3d::controls::key_action`). Left: `session point` reaching the mixer and the MIDI editor
-   (its target words are the arrangement's), the mixer's wheel scroll as an
-   action (no contract holds the mixer's view yet), typed values over a
-   control (#904), held keys as momentary bindings.
+   (`stage_3d::controls::key_action`). `session point` and MCP's
+   `studio.point` reach the mixer: a mixer target (`mixer.fader[track=Bass]`,
+   any control or `mixer.strip`; a strip's anchor id), a window point over
+   its strips, or what follows a press there goes to its tool host
+   (`mixer_view::MixerRemote`), anything else to the arrangement. The
+   mixer's wheel is `mixer_view.scroll_mixer` (and `scroll_mixer_to`;
+   `mixer::MixerViewAction`, a window's own). Left: `session point`
+   reaching the MIDI editor (its target words are the arrangement's), typed
+   values over a control (#904), held keys as momentary bindings.
 6. **Custom tools**: compose (level 1), then describe (level 2), then the
    scripted tool (level 3) once the language is chosen.
 

@@ -130,7 +130,7 @@ impl Slot {
                 Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
                 Ask::Draw { size, density, picture, anchor, press } => Answer::Drawn(draw(platform, screen, Drawing { size, density }, picture, anchor.as_deref(), &press)),
-                Ask::Point(input) => Answer::Pointed(screen.from(crate::studio::Source::AgentPointer, || screen.agent_pointer.feed(input)).map(|pointed| pointed_json(&pointed)).map_err(|why| why.to_string())),
+                Ask::Point(input) => Answer::Pointed(screen.from(crate::studio::Source::AgentPointer, || point_in(screen, input))),
             };
             // The asker may have stopped waiting: nothing to do then.
             let _ = job.reply.send(answer);
@@ -262,6 +262,69 @@ impl Host {
         done["took_ms"] = json!(ms(began.elapsed()));
         Ok(done)
     }
+}
+
+/// An agent's pointer input given to what it's aimed at: the mixer's
+/// (`mixer.fader[track=Bass]`, a strip's anchor, a window point over its
+/// strips, or a drag begun there), else the arrangement's.
+pub(crate) fn point_in(screen: &Screen, input: timeline_view::PointerInput) -> Result<Value, String> {
+    let mixer = &screen.mixer_remote;
+    match to_mixer(&input, |at| mixer.holds(at), screen.pointing_mixer()) {
+        Some(input) => {
+            screen.point_mixer(true);
+            mixer.feed(input).map(|pointed| mixer_pointed_json(&pointed))
+        }
+        None => {
+            screen.point_mixer(false);
+            screen.agent_pointer.feed(input).map(|pointed| pointed_json(&pointed)).map_err(|why| why.to_string())
+        }
+    }
+}
+
+/// `input` as the mixer's, when it's aimed at the mixer: a target of the
+/// mixer's, a window point `over_mixer`, or (a move, a release, the wheel
+/// with no place of their own) the mixer's because the last input was
+/// (`was_mixer`). None: the arrangement's.
+pub(crate) fn to_mixer(input: &timeline_view::PointerInput, over_mixer: impl Fn((f64, f64)) -> bool, was_mixer: bool) -> Option<mixer_view::remote::PointerInput> {
+    use mixer_view::remote::{Aim, PointerInput as Mixer};
+    use timeline_view::PointerInput;
+    use timeline_view_model::pointing::Target;
+    let aim = |target: &Target| match target {
+        Target::Window { x, y } => Some(Aim::Window { x: *x, y: *y }),
+        Target::Anchor(id) => Some(Aim::Anchor(id.clone())),
+        Target::Find { kind, field, value } => Some(Aim::Find { kind: kind.clone(), field: field.clone(), value: value.clone() }),
+        Target::Timeline { .. } => None,
+    };
+    // A target's own: the mixer's when it names the mixer's, or is a
+    // point over its strips (or, for what follows a press, held there).
+    let mine = |aim: &Aim, following: bool| match aim {
+        Aim::Window { x, y } => over_mixer((*x, *y)) || (following && was_mixer),
+        _ => aim.is_the_mixers(),
+    };
+    let aimed = |target: Option<&Target>, following: bool| -> Option<Option<Aim>> {
+        match target {
+            None => was_mixer.then_some(None),
+            Some(target) => aim(target).filter(|aim| mine(aim, following)).map(Some),
+        }
+    };
+    match input {
+        PointerInput::Press { at, held, clicks, .. } => Some(Mixer::Press { at: aimed(Some(at), false)??, held: *held, clicks: *clicks }),
+        PointerInput::Place { at } => Some(Mixer::Place { at: aimed(Some(at), false)?? }),
+        PointerInput::Move { to, held } => Some(Mixer::Move { to: aimed(Some(to), true)??, held: *held }),
+        PointerInput::Release { at, held } => Some(Mixer::Release { at: aimed(at.as_ref(), true)?, held: *held }),
+        PointerInput::Wheel { at, lines, across, .. } => Some(Mixer::Wheel { at: aimed(at.as_ref(), false)?, lines: lines + across }),
+    }
+}
+
+/// What a pointer input did on the mixer, for the asker.
+fn mixer_pointed_json(pointed: &mixer_view::remote::Pointed) -> Value {
+    let point = |(x, y): (f64, f64)| json!([(x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0]);
+    json!({
+        "on": "mixer",
+        "from": pointed.from.map(point),
+        "at": point(pointed.at),
+        "committed": pointed.committed,
+    })
 }
 
 /// What a pointer input did, for the asker: where it went (window points),
@@ -432,8 +495,8 @@ impl agent_socket::Host for Host {
         Ok(seen)
     }
 
-    /// The steps done in turn by the pointer in the window's arrangement,
-    /// on the window on screen (never a copy): each taken in on the
+    /// The steps done in turn by the pointer in the window's arrangement
+    /// or its mixer (`point_in`), on the window on screen (never a copy): each taken in on the
     /// window's next frame and given to what the mouse's events go
     /// through, a move spread over its time. Stops at the first step that
     /// can't be done, with what was done before it.
