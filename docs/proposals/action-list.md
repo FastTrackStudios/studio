@@ -331,6 +331,18 @@ Each step ships on its own, behind tests, and leaves the app working.
    and the band popup only route events and pump the drag), so their
    input counts in `layout-baseline.txt` don't fall; what they decide is
    the map's.
+   Every editor has an action of its own, `editor.show_bindings` (`?`),
+   and a list to answer it: `plugin_core::editor::input::InputList`, the
+   `action-list` crate's view over the plug-in's bindings (its actions
+   with their keys, its places by combination of keys held), every change
+   the contract's action, applied and kept in the plug-in's file, keys
+   bound to a control's action going to the `control` context. The EQ
+   opens it over its graph. Left: running an action from the list (its
+   Run button does nothing in a plug-in: what an action does there is the
+   editor's code), the other editors opening the list (they have the
+   bindings, through `PluginRoot`, not yet the key), the band popup's own
+   field keys (a text field's: rule 5), and `plugin-core`'s older canvas
+   controls (`canvas/controls`), which no editor on the chrome uses.
 
 A test guards each step from going back. **Done:** the layout gate
 (`scripts/layout-gate.py`, run by `just pr-merge`) counts, in each file of

@@ -323,3 +323,16 @@ fn the_changes_are_kept_in_a_file_and_read_back() {
 fn an_action_runs_inside_its_span_and_gives_back_what_it_did() {
     assert_eq!(traced("Test EQ", "eq.place_mid", crate::Source::Key, || 3), 3);
 }
+
+#[test]
+fn every_editor_shows_its_bindings_on_a_question_mark_and_keys_bound_to_a_control_action_go_to_its_context() {
+    let mut input = PluginInput::factory(offered());
+    assert_eq!(
+        input.key_down(&Context::Global, "?", SHIFT),
+        run(crate::SHOW_BINDINGS),
+        "? is typed with Shift"
+    );
+    assert_eq!(input.context_of("control.reset"), controls::context());
+    assert_eq!(input.context_of("eq.place_mid"), Context::Global);
+    assert_eq!(input.context_of(crate::SHOW_BINDINGS), Context::Global);
+}
