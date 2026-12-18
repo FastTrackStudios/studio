@@ -385,9 +385,10 @@ impl Tool for Drag {
                 // nothing (REAPER's `MM_CTX_TRACK_CLK` default).
                 // (Only after a press: a cancelled one is nothing.)
                 if edits.is_empty() && self.last.is_some() {
-                    let add = held(*keys) == self.scene.borrow().bindings.add_to_selection;
-                    let item = geometry.at(*at).into_iter().find(|anchor| anchor.kind == "item").and_then(|anchor| anchor.id.strip_prefix("item:").and_then(crate::item_of));
-                    edits.push(crate::gesture::select_item(item, add && item.is_some()));
+                    let scene = self.scene.borrow();
+                    let add = held(*keys) == scene.bindings.add_to_selection;
+                    let under = geometry.at(*at).into_iter().find(|anchor| anchor.kind == "item").and_then(|anchor| anchor.id.strip_prefix("item:"));
+                    edits.push(clicked(&scene, under, add));
                 }
                 self.grab = None;
                 self.last = None;
@@ -405,6 +406,17 @@ impl Tool for Drag {
             Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
         }
     }
+}
+
+/// A click on the item whose guid is `guid` (none: empty lane): it alone
+/// selected, or toggled with `add`; a shut folder's span selects the items
+/// it was made from (old Studio's); empty lane selects nothing.
+fn clicked(scene: &Scene, guid: Option<&str>, add: bool) -> Edit {
+    if let Some(items) = guid.and_then(|guid| crate::folds::items_of(&scene.project, &scene.timeline.view.folded, guid)) {
+        return timeline::TimelineAction::SelectItems { items, how: if add { timeline::Pick::Toggle } else { timeline::Pick::Only } }.into();
+    }
+    let item = guid.and_then(crate::item_of);
+    crate::gesture::select_item(item, add && item.is_some())
 }
 
 /// The ruler's id.

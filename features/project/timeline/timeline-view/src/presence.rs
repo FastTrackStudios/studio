@@ -40,6 +40,8 @@ pub(crate) struct Lanes {
     pub folders: Vec<(TrackId, TrackId)>,
     /// Every item: where it is and what it's called, in its colour; by id.
     pub items: Shared<Vec<Placed>>,
+    /// Each shut folder's spans: the items each was made from.
+    pub spans: Shared<Vec<timeline_view_model::folds::Span>>,
     pub pixels_per_second: f32,
     /// The lanes' full size.
     pub width: f32,
@@ -252,6 +254,15 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
             put("item", "selection.item", Place::Span { start: item.start, end: item.end, min: 2.0 }, (top + 1.0, height - 3.0), values, 8);
         }
     }
+    // A shut folder's span, when all it was made from is selected (old
+    // Studio's): its own items are hidden in the fold.
+    let selected: std::collections::HashSet<ItemId> = people::selected_items(someone).iter().copied().collect();
+    for span in lanes.spans.iter().filter(|span| !span.items.is_empty() && span.items.iter().all(|id| selected.contains(id))) {
+        if let Some((top, height)) = lanes.row(span.folder) {
+            let values = me.clone().text("item.name", lanes.name_of(span.folder));
+            put("item", "selection.item", Place::Span { start: span.start, end: span.end, min: 2.0 }, (top + 1.0, height - 3.0), values, 8);
+        }
+    }
     // What they're in the middle of.
     match &someone.gesture {
         Some(Gesture::Marquee { from, to }) => {
@@ -406,6 +417,7 @@ mod tests {
             tracks: vec![(DRUMS, "Drums".into()), (KICK, "Kick".into()), (BASS, "Bass".into())],
             folders: vec![(KICK, DRUMS)],
             items: Shared::new(vec![item(10, KICK, 0.0, 4.0, "Kick In"), item(11, BASS, 2.0, 8.0, "Bass DI")]),
+            spans: Shared::default(),
             pixels_per_second: 100.0,
             width: 2_000.0,
             height: 180.0,
@@ -443,6 +455,24 @@ mod tests {
 
     fn of<'a>(all: &'a [Shown], kind: &str) -> Vec<&'a Shown> {
         all.iter().filter(|shown| shown.kind == kind).collect()
+    }
+
+    #[test]
+    fn a_shut_folders_span_is_outlined_when_all_it_holds_is_selected() {
+        let look = Look::fts();
+        // Drums shut: its row draws one span, made of the kick item and one
+        // more.
+        let mut lanes = lanes();
+        lanes.rows = vec![(Some(DRUMS), 0.0, 60.0), (Some(BASS), 60.0, 60.0)];
+        lanes.spans = Shared::new(vec![timeline_view_model::folds::Span { folder: DRUMS, start: 0.0, end: 6.0, items: vec![ItemId(10), ItemId(12)] }]);
+        let mut sam = Someone { name: "Sam".into(), initials: "SA".into(), hue: 200, ..Someone::default() };
+        sam.presence.items = vec![ItemId(10)];
+        assert!(of(&shown(&look, &lanes, &sam), "item").is_empty(), "half of it: not outlined, and the kick's own row isn't drawn");
+        sam.presence.items = vec![ItemId(10), ItemId(12)];
+        let all = shown(&look, &lanes, &sam);
+        let items = of(&all, "item");
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].over.start, items[0].over.end, items[0].over.top, items[0].over.height), (0.0, Some(6.0), 1.0, 57.0), "over the span, on the folder's row");
     }
 
     #[test]

@@ -94,6 +94,37 @@ fn a_press_let_go_on_the_spot_is_a_click_selecting_what_is_under_it() {
     assert_eq!(click(&mut tool, Point { x: 1000.0, y: 30.0 }, none), commit(vec![crate::gesture::select_item(None, false)]), "empty lane: nothing");
 }
 
+#[test]
+fn a_click_on_a_shut_folders_span_selects_the_items_it_was_made_from() {
+    // Guitar a shut folder holding Bass: its lane draws the bass's two
+    // items, which touch, as one span (`Guitar 1`).
+    let actions: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack { track: Track::new(GUITAR, "Guitar") }.into(),
+        TrackAction::AddTrack { track: Track { parent: Some(GUITAR), ..Track::new(BASS, "Bass") } }.into(),
+        ItemAction::AddItem { item: Item::new(ItemId(20), BASS, "audio", 2.0, 2.0) }.into(),
+        ItemAction::AddItem { item: Item::new(ItemId(21), BASS, "audio", 4.0, 2.0) }.into(),
+    ];
+    let mut scene = Scene { project: ProjectState::default().apply_all(&actions).expect("builds"), pixels_per_second: PPS, ..Scene::default() };
+    scene.timeline.view.folded = vec![GUITAR];
+    let mut tool = Drag::new(Rc::new(RefCell::new(scene)));
+    let r = |x, y, w, h| Rect { x, y, w, h };
+    let geometry = Geometry {
+        view: "arrangement".into(),
+        anchors: vec![
+            Anchor::new("lane:1", "lane", r(0.0, 0.0, 2000.0, 70.0)).with("track", Value::Num(1.0)),
+            Anchor::new("item:folded:1:1", "item", r(200.0, 1.0, 400.0, 67.0)).inside("lane:1"),
+        ],
+        axes: vec![Axis { along: Along::X, unit: "seconds".into(), points: vec![(0.0, 0.0), (PPS, 1.0)] }],
+        ..Geometry::default()
+    };
+    let at = Point { x: 400.0, y: 30.0 };
+    let none = tool::Held::default();
+    tool.input(&geometry, &press(at, none));
+    let both = vec![ItemId(20), ItemId(21)];
+    let wanted = timeline::TimelineAction::SelectItems { items: both, how: timeline::Pick::Only };
+    assert_eq!(tool.input(&geometry, &Input::Release { at, held: none }), commit(vec![wanted.into()]));
+}
+
 /// The drag, checked against the tool contract's promises.
 struct DragRig(Drag);
 

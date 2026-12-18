@@ -88,6 +88,17 @@ pub fn span_guid(span: &Span, n: usize) -> String {
     format!("folded:{}:{n}", span.folder.0)
 }
 
+/// The items the span whose guid is `guid` ([`span_guid`]) was made from,
+/// with the folders in `shut` shut: what a click on it picks. None when
+/// `guid` names no span.
+#[must_use]
+pub fn items_of(project: &ProjectState, shut: &[TrackId], guid: &str) -> Option<Vec<ItemId>> {
+    let (folder, n) = guid.strip_prefix("folded:")?.split_once(':')?;
+    let (folder, n) = (TrackId(folder.parse().ok()?), n.parse::<usize>().ok()?);
+    let span = spans(project, &[folder]).into_iter().filter(|span| shut.contains(&span.folder)).nth(n.checked_sub(1)?)?;
+    Some(span.items)
+}
+
 /// The spans as rows on their folders' lanes: named for the folder and
 /// numbered (`Drums 1`), drawn as audio, picked when all their items are.
 #[must_use]
@@ -179,6 +190,19 @@ mod tests {
         let named: Vec<(&str, bool)> = rows.iter().map(|row| (row.label.as_deref().unwrap_or_default(), row.selected)).collect();
         assert_eq!(named, [("Drums 1", true), ("Drums 2", true), ("Drums 3", false)]);
         assert_eq!(&*rows[0].track_guid, mixer_view_model::guid_of(DRUMS.into()));
+    }
+
+    #[test]
+    fn a_span_names_the_items_it_was_made_from() {
+        let project = project();
+        assert_eq!(items_of(&project, &[DRUMS], "folded:1:1"), Some(vec![ItemId(10), ItemId(20)]));
+        assert_eq!(items_of(&project, &[DRUMS], "folded:1:3"), Some(vec![ItemId(21)]));
+        assert_eq!(items_of(&project, &[DRUMS], "folded:1:4"), None, "Drums has three spans");
+        assert_eq!(items_of(&project, &[DRUMS], "folded:1:0"), None, "spans count from 1");
+        assert_eq!(items_of(&project, &[], "folded:1:1"), None, "an open folder has none");
+        assert_eq!(items_of(&project, &[DRUMS], "10"), None, "an item's guid is no span's");
+        let named = rows(&project, &spans(&project, &[DRUMS]), &[]);
+        assert_eq!(items_of(&project, &[DRUMS], &named[1].guid), Some(vec![ItemId(11)]), "a row's own guid finds it");
     }
 
     #[test]
