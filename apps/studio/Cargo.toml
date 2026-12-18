@@ -44,7 +44,7 @@ default = ["window"]
 # Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
-window = ["dep:app-shell", "dep:app-shell-native", "app-shell-native?/hot-reload", "app-shell-native?/menu", "dep:dioxus-native", "dep:fontique"]
+window = ["dep:app-shell", "dep:app-shell-native", "app-frame/window", "app-shell-native?/hot-reload", "app-shell-native?/menu", "dep:dioxus-native", "dep:fontique"]
 # The phone (docs/one-app.md): this app in a phone-sized window, with what
 # only a phone has (`src/phone`): the 3D stage drawn in this process, the
 # library given to its Documents, iOS's scene and audio session. Required on
@@ -274,6 +274,9 @@ loading-view.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 app-shell = { workspace = true, optional = true }
+# The family's window: the title strip, the control bar, the slots, and the
+# bars' pills and transport (features/ui/app-shell/app-frame).
+app-frame.workspace = true
 app-shell-native = { workspace = true, optional = true }
 # The window's redraws, counted as the frames it presents (`native.rs`).
 dioxus-native = { workspace = true, optional = true }
