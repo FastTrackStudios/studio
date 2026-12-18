@@ -442,6 +442,20 @@ impl Values {
             })
     }
 
+    /// Text `name`, when it's set to some: what an accessibility tree reads
+    /// back of a row's track name (`track.name`).
+    #[must_use]
+    pub fn text_of(&self, name: &str) -> Option<&str> {
+        SCHEMA
+            .slot(name)
+            .and_then(|s| usize::try_from(s).ok())
+            .and_then(|slot| self.0.get(slot))
+            .and_then(|value| match value {
+                Value::Text(text) => Some(&**text),
+                _ => None,
+            })
+    }
+
     #[must_use]
     pub fn text(self, name: &str, value: &str) -> Self {
         self.set(name, Value::text(value))
@@ -464,6 +478,9 @@ mod tests {
         assert!(!item.flag_of("item.muted"), "not set");
         assert!(!item.flag_of("item.name"), "not a flag");
         assert!(!item.flag_of("no.such.field"));
+        assert_eq!(item.text_of("item.name"), Some("Kick"));
+        assert_eq!(item.text_of("item.selected"), None, "not text");
+        assert_eq!(item.text_of("no.such.field"), None);
     }
 
     #[test]

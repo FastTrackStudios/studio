@@ -1,0 +1,60 @@
+# The accessibility tree: reading and driving a window from outside
+
+Every desktop window (Session, Signal, Ignition, Studio) publishes an
+accessibility tree, built by Blitz from the document and from what each
+canvas says it draws. A screen reader reads it; so does an automation tool
+like cua, which can find an element by name and click it without knowing
+where it is.
+
+Three ways in, for three kinds of work:
+
+| Way | For | Reaches |
+|---|---|---|
+| The accessibility tree (AT-SPI on Linux) | troubleshooting what is on screen, any outside tool, screen readers | what is drawn: every control, and each track row, item and note a canvas shows |
+| `session point` | agents driving gestures in the app's own coordinates | the arrangement, the mixer, the MIDI editor, any element by attributes |
+| `session do` / MCP | scripting and agents | every action, whether or not it is on screen |
+
+## What is in the tree
+
+- Every element with its box, its role, and a name: its `aria-label`, else
+  (for a control) its text, else its `title`. An element something listens
+  on for a press is a button and can be clicked.
+- `aria-valuenow`/`-valuemin`/`-valuemax`/`-valuetext` as a value,
+  `aria-checked`/`aria-pressed` as toggled, `id` as the author id.
+- What a canvas draws, through `Widget::accessible_children` (Blitz fork,
+  `blitz-dom`):
+  - the arrangement: each track on screen as a row, each item on it as a
+    cell named `"Keys 2, Keys, 2:43.500 to 3:13.500"`, selectable
+    (`arrangement-canvas/src/accessible.rs`);
+  - the MIDI editor: the tool bar's buttons, each note on screen as a cell
+    named `"C4, bar 3 beat 2"` with its velocity as its value
+    (`midi-editor-canvas/src/accessible.rs`).
+  A wrapper widget (`fts_audio_ui::widget::Rasterized`, `Freshened`)
+  forwards it; a new wrapper must too.
+
+A click on any of them (AT-SPI `DoAction`) is a real press and release at
+its middle, through the same path as the mouse, so it is traced and reaches
+whatever a person's click would.
+
+## Reading it with cua on Linux
+
+Session is a native Wayland window: cua needs its Wayland backend, and its
+MCP server may run without it. From a shell:
+
+```sh
+export CUA_DRIVER_RS_ENABLE_WAYLAND=1
+cua-driver call list_windows '{"app":"session"}'
+cua-driver call get_window_state '{"pid":PID,"window_id":PID,"tree_format":"elements","include_screenshot":false}'
+# find an element by name and click it, then check it, in one call:
+cua-driver call run_steps '{"pid":PID,"steps":[{"click":{"pid":PID,"window_id":PID,"name":"Mixer"}}]}'
+```
+
+The splash screen is its own process: wait for the main window's pid. A
+second Session on the same machine needs its own show port
+(`STUDIO_SHOW_PORT=47799`).
+
+## Not yet
+
+- The mixer's strips, notation and the plug-in editors' graphs say nothing
+  of what they draw yet (`accessible_children` is theirs to add).
+- The web build has no AT-SPI; it would need a hidden DOM copy of the tree.
