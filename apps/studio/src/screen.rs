@@ -316,7 +316,10 @@ pub struct Screen {
     keys: Rc<RefCell<key_bindings::KeyBindings>>,
     /// What the keymap was made from: your changes, and when your files last
     /// changed. Made again when either moves (`follow_keymap`).
-    keys_from: Rc<RefCell<(Option<key_bindings::Profile>, Option<std::time::SystemTime>)>>,
+    keys_from: Rc<RefCell<(Option<key_bindings::Profile>, Option<std::time::SystemTime>, Vec<key_bindings::MouseBinding>)>>,
+    /// The mouse map in use: the factory's with your changes over it (the
+    /// arrangement's drags read it, `timeline_view_model::bindings`).
+    pub mouse: timeline_view_model::bindings::MouseMap,
     sequence: Rc<RefCell<key_sequence::Sequence>>,
     /// The context of the panel a key went down in, said by the panel as
     /// the key passes it on its way to the window (none: the window's own).
@@ -509,6 +512,7 @@ impl Screen {
             mixer_geometry: Rc::default(),
             keys: Rc::new(RefCell::new(crate::keys::bindings(platform.keymaps.as_deref(), None))),
             keys_from: Rc::default(),
+            mouse: timeline_view_model::bindings::MouseMap::default(),
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
@@ -857,7 +861,7 @@ impl Screen {
         }
         // The keymap as it stands: this window's to answer.
         if let Action::KeyBindings(asked) = &action
-            && let Some(answer) = crate::keys::read(&self.keys.borrow(), asked)
+            && let Some(answer) = crate::keys::read(&self.keys.borrow(), &self.mouse.0.borrow().1, asked)
         {
             return Ok(Some(answer));
         }
@@ -1891,13 +1895,21 @@ impl Screen {
     /// engine), or a file in your Keymaps folder.
     #[tracing::instrument(skip_all, name = "ui.follow_keymap")]
     fn follow_keymap(&self) {
-        let changes = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().device_settings().key_bindings.yours().cloned());
+        let device = self.platform.hub.as_ref().map(|hub| hub.borrow().engine().device_settings().key_bindings).unwrap_or_default();
         let files = crate::keys::files_changed(self.platform.keymaps.as_deref());
-        let now = (changes, files);
+        let now = (device.yours().cloned(), files, device.mouse().to_vec());
         if *self.keys_from.borrow() == now {
             return;
         }
         *self.keys.borrow_mut() = crate::keys::bindings(self.platform.keymaps.as_deref(), now.0.as_ref());
+        let (mouse, unapplied) = timeline_view_model::bindings::Bindings::default().with(&now.2);
+        for change in unapplied {
+            tracing::warn!(place = %change.change.place, does = %change.change.does, why = change.why, "keys: a mouse binding of yours didn't apply");
+        }
+        {
+            let mut map = self.mouse.0.borrow_mut();
+            *map = (map.0 + 1, mouse);
+        }
         *self.keys_from.borrow_mut() = now;
     }
 
@@ -2162,6 +2174,7 @@ pub fn App() -> Element {
     use_context_provider(|| screen.renders.progress.clone());
     use_context_provider(|| screen.renders.lanes.clone());
     use_context_provider(|| screen.zooming.clone());
+    use_context_provider(|| screen.mouse.clone());
     use_context_provider(|| browser::BrowseFocus(screen.browse_focus));
     // Every strip's meter signal, for every view in the window that shows
     // meters (the track panel's, the mixer's), fed below from the engine.

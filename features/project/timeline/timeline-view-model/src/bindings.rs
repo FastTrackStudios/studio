@@ -127,7 +127,150 @@ impl Default for Bindings {
     }
 }
 
+impl Place {
+    /// Every place, in the order the Action List shows them.
+    pub const ALL: [Place; 6] = [Place::EmptyLane, Place::Item, Place::ItemEdge, Place::FadeHandle, Place::RazorArea, Place::TakeLane];
+
+    /// Its name in the mouse map (`item_edge`).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::EmptyLane => "empty_lane",
+            Place::Item => "item",
+            Place::ItemEdge => "item_edge",
+            Place::RazorArea => "razor_area",
+            Place::TakeLane => "take_lane",
+            Place::FadeHandle => "fade_handle",
+        }
+    }
+
+    /// The place a name names.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Place> {
+        Place::ALL.into_iter().find(|place| place.name() == name)
+    }
+
+    /// What a drag from here can do: what [`crate::drag::grab`] takes hold
+    /// of from it (a fade only from its handle, a trim only from an edge).
+    #[must_use]
+    pub fn offers(self) -> Vec<Does> {
+        use Does::*;
+        let anywhere = [Marquee, MarqueeAdd, SelectTime, Razor, RazorAdd];
+        let own: &[Does] = match self {
+            Place::EmptyLane => &[],
+            Place::Item => &[MoveItem, CopyItem, Slip],
+            Place::ItemEdge => &[Trim, MoveItem, CopyItem, Slip],
+            Place::FadeHandle => &[Fade, Trim, MoveItem, CopyItem],
+            Place::RazorArea => &[MoveRazor],
+            Place::TakeLane => &[Swipe],
+        };
+        anywhere.into_iter().chain(own.iter().copied()).collect()
+    }
+}
+
+impl Does {
+    /// Every behaviour.
+    pub const ALL: [Does; 12] = [
+        Does::Marquee,
+        Does::MarqueeAdd,
+        Does::SelectTime,
+        Does::Razor,
+        Does::RazorAdd,
+        Does::MoveRazor,
+        Does::MoveItem,
+        Does::CopyItem,
+        Does::Trim,
+        Does::Swipe,
+        Does::Fade,
+        Does::Slip,
+    ];
+
+    /// Its name in the mouse map (`drag.move_item`).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Does::Marquee => "drag.marquee",
+            Does::MarqueeAdd => "drag.marquee_add",
+            Does::SelectTime => "drag.select_time",
+            Does::Razor => "drag.razor",
+            Does::RazorAdd => "drag.razor_add",
+            Does::MoveRazor => "drag.move_razor",
+            Does::MoveItem => "drag.move_item",
+            Does::CopyItem => "drag.copy_item",
+            Does::Trim => "drag.trim",
+            Does::Swipe => "drag.swipe",
+            Does::Fade => "drag.fade",
+            Does::Slip => "drag.slip",
+        }
+    }
+
+    /// The behaviour a name names.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Does> {
+        Does::ALL.into_iter().find(|does| does.name() == name)
+    }
+}
+
+impl Held {
+    /// The keys as the key-bindings contract holds them (Cmd is Ctrl here).
+    #[must_use]
+    pub fn of(held: key_bindings::Modifiers) -> Held {
+        Held { ctrl: held.ctrl || held.meta, shift: held.shift, alt: held.alt }
+    }
+
+    /// As the contract holds them.
+    #[must_use]
+    pub fn modifiers(self) -> key_bindings::Modifiers {
+        key_bindings::Modifiers { ctrl: self.ctrl, alt: self.alt, shift: self.shift, meta: false }
+    }
+}
+
+/// The window's mouse map, shared with what changes it (the window, as
+/// your changes arrive): read as the arrangement renders, `.0` moving on
+/// at each change. A context the app provides; none is the factory's.
+#[derive(Debug, Clone, Default)]
+pub struct MouseMap(pub std::rc::Rc<std::cell::RefCell<(u64, Bindings)>>);
+
+/// A change of yours that didn't apply: what it names isn't the
+/// arrangement's, or a drag from there can't do it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unapplied {
+    pub change: key_bindings::MouseBinding,
+    pub why: &'static str,
+}
+
 impl Bindings {
+    /// These with your `changes` over them (`key_bindings.bind_mouse` and
+    /// the rest): each in place of the binding on its place and keys, an
+    /// unbinding taking it away; and the changes that didn't apply.
+    #[must_use]
+    pub fn with(mut self, changes: &[key_bindings::MouseBinding]) -> (Bindings, Vec<Unapplied>) {
+        let mut unapplied = Vec::new();
+        for change in changes {
+            let Some(place) = Place::named(&change.place) else {
+                unapplied.push(Unapplied { change: change.clone(), why: "no such place in the arrangement" });
+                continue;
+            };
+            let held = Held::of(change.held);
+            self.drags.retain(|binding| !(binding.place == place && binding.held == held));
+            if change.does == key_bindings::UNBOUND {
+                continue;
+            }
+            match Does::named(&change.does) {
+                Some(does) if place.offers().contains(&does) => self.drags.push(Binding { place, held, does }),
+                Some(_) => unapplied.push(Unapplied { change: change.clone(), why: "a drag from there can't do that" }),
+                None => unapplied.push(Unapplied { change: change.clone(), why: "no such behaviour in the arrangement" }),
+            }
+        }
+        (self, unapplied)
+    }
+
+    /// The mouse map as the contract writes it, one row a binding.
+    #[must_use]
+    pub fn rows(&self) -> Vec<key_bindings::MouseBinding> {
+        self.drags.iter().map(|binding| key_bindings::MouseBinding { place: binding.place.name().into(), held: binding.held.modifiers(), does: binding.does.name().into() }).collect()
+    }
+
     /// What a drag from `place` with `held` does, if anything.
     pub fn does(&self, place: Place, held: Held) -> Option<Does> {
         self.drags.iter().find(|binding| binding.place == place && binding.held == held).map(|binding| binding.does)
@@ -169,6 +312,37 @@ mod tests {
         }
         assert!(bindings.copies(Held::ALT) && bindings.copies(Held { ctrl: true, shift: false, alt: true }));
         assert!(!bindings.copies(Held::NONE));
+    }
+
+    fn change(place: &str, held: Held, does: &str) -> key_bindings::MouseBinding {
+        key_bindings::MouseBinding { place: place.into(), held: held.modifiers(), does: does.into() }
+    }
+
+    #[test]
+    fn your_mouse_changes_go_over_the_factorys_by_name() {
+        let changes = [
+            change("empty_lane", Held::NONE, "drag.select_time"),
+            change("item", Held::ALT, key_bindings::UNBOUND),
+            change("item", Held::SHIFT, "drag.copy_item"),
+            change("razor_area", Held::NONE, "drag.fade"),
+            change("nowhere", Held::NONE, "drag.marquee"),
+            change("item", Held::CTRL_SHIFT, "drag.teleport"),
+        ];
+        let (bindings, unapplied) = Bindings::default().with(&changes);
+        assert_eq!(bindings.does(Place::EmptyLane, Held::NONE), Some(Does::SelectTime), "rebound");
+        assert_eq!(bindings.does(Place::Item, Held::ALT), None, "taken away");
+        assert_eq!(bindings.does(Place::Item, Held::SHIFT), Some(Does::CopyItem), "a new one");
+        assert_eq!(bindings.does(Place::RazorArea, Held::NONE), None, "a fade isn't a razor area's: its binding is gone, nothing in its place");
+        let why: Vec<&str> = unapplied.iter().map(|unapplied| unapplied.why).collect();
+        assert_eq!(why, ["a drag from there can't do that", "no such place in the arrangement", "no such behaviour in the arrangement"]);
+        for place in Place::ALL {
+            assert_eq!(Place::named(place.name()), Some(place));
+        }
+        for does in Does::ALL {
+            assert_eq!(Does::named(does.name()), Some(does));
+        }
+        let factory = Bindings::default();
+        assert!(factory.drags.iter().all(|binding| binding.place.offers().contains(&binding.does)), "every factory binding is one its place offers");
     }
 
     #[test]

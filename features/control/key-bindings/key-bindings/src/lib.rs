@@ -359,10 +359,31 @@ pub fn over(mut base: Profile, yours: Option<&Profile>) -> Profile {
     base
 }
 
+/// A mouse binding: a drag (or a click) from a place with exactly these
+/// keys held does a named behaviour (REAPER's Mouse Modifiers). Places and
+/// behaviours are named by what offers them (the arrangement's: `item`,
+/// `drag.move_item`), so a tool of its own can add its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MouseBinding {
+    /// Where it starts: `empty_lane`, `item`, `item_edge`, `razor_area`,
+    /// `take_lane`, `fade_handle`, … .
+    pub place: String,
+    /// The keys held (Ctrl is Cmd on a Mac).
+    #[serde(default)]
+    pub held: Modifiers,
+    /// What it does: `drag.marquee`, `drag.razor`, `drag.move_item`, … , or
+    /// [`UNBOUND`]: nothing (your change, taking the factory's away).
+    pub does: String,
+}
+
 /// Every profile, and which is in use.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct KeyBindings {
     profiles: Vec<Profile>,
+    /// Your changes to the mouse map, over the factory's: each in place of
+    /// the factory's binding on its place and keys.
+    #[serde(default)]
+    mouse: Vec<MouseBinding>,
     /// The profile in use, if any.
     #[serde(default)]
     pub active: Option<String>,
@@ -376,6 +397,12 @@ impl KeyBindings {
     pub fn keys_for(&self, name: &str) -> Vec<&Keys> {
         let Some(profile) = self.active.as_deref().and_then(|active| self.profile(active)) else { return Vec::new() };
         profile.bindings.iter().filter(|binding| binding.run.name == name && binding.run.args.is_empty()).map(|binding| &binding.keys).collect()
+    }
+
+    /// Your changes to the mouse map ([`MouseBinding`]), in the order made.
+    #[must_use]
+    pub fn mouse(&self) -> &[MouseBinding] {
+        &self.mouse
     }
 
     /// Your own changes over the keymap's files ([`YOURS`]), if you've made any.
@@ -397,7 +424,7 @@ impl KeyBindings {
     /// binds both a key and a sequence it starts, [`KeyBindings::lookup`]
     /// runs the exact match.
     pub fn from_profiles(profiles: Vec<Profile>, active: Option<String>) -> KeyBindings {
-        KeyBindings { profiles, active }
+        KeyBindings { profiles, active, mouse: Vec::new() }
     }
 
     pub fn profiles(&self) -> &[Profile] {
@@ -550,10 +577,29 @@ impl KeyBindings {
                     return Err(KeyError::NotBound { keys: keys.to_string() });
                 }
             }
-            KeyAction::ResetAll => next.yours_mut().bindings.clear(),
+            KeyAction::ResetAll => {
+                next.yours_mut().bindings.clear();
+                next.mouse.clear();
+            }
+            KeyAction::BindMouse { binding } => {
+                if binding.place.trim().is_empty() || binding.does.trim().is_empty() {
+                    return Err(KeyError::NoMouse);
+                }
+                next.put_mouse(binding.clone());
+            }
+            KeyAction::UnbindMouse { place, held } => {
+                next.put_mouse(MouseBinding { place: place.clone(), held: *held, does: UNBOUND.into() });
+            }
+            KeyAction::ResetMouse { place, held } => {
+                let before = next.mouse.len();
+                next.mouse.retain(|binding| !(binding.place == *place && binding.held == *held));
+                if next.mouse.len() == before {
+                    return Err(KeyError::NotBound { keys: alloc::format!("{place} {held:?}") });
+                }
+            }
             // What's bound is read in the window, which holds the keymap as
             // it stands: nothing changes here.
-            KeyAction::List { .. } | KeyAction::ForAction { .. } | KeyAction::Conflicts { .. } => {}
+            KeyAction::List { .. } | KeyAction::ForAction { .. } | KeyAction::Conflicts { .. } | KeyAction::ListMouse => {}
             KeyAction::UnbindKeys { profile, keys, context } => {
                 let at = index(profile)?;
                 let bindings = &mut next.profiles[at].bindings;
@@ -573,6 +619,13 @@ impl KeyBindings {
             self.profiles.push(Profile { name: YOURS.into(), bindings: Vec::new(), labels: Vec::new() });
         }
         self.profiles.iter_mut().find(|profile| profile.name == YOURS).expect("made above")
+    }
+
+    /// `binding` as your mouse change: in place of any of yours on its
+    /// place and keys.
+    fn put_mouse(&mut self, binding: MouseBinding) {
+        self.mouse.retain(|held| !(held.place == binding.place && held.held == binding.held));
+        self.mouse.push(binding);
     }
 
     /// `binding` as your change: in place of any of yours on its keys.
@@ -658,6 +711,23 @@ pub enum KeyAction {
         #[serde(default)]
         context: Context,
     },
+    /// A mouse binding as your change, over the factory's mouse map.
+    BindMouse { binding: MouseBinding },
+    /// A mouse binding taken away, as your change.
+    UnbindMouse {
+        place: String,
+        #[serde(default)]
+        held: Modifiers,
+    },
+    /// Your change to a mouse binding undone: the factory's again.
+    ResetMouse {
+        place: String,
+        #[serde(default)]
+        held: Modifiers,
+    },
+    /// The mouse map as it stands: every place, keys and behaviour, and
+    /// the behaviours each place offers (a read, answered by the window).
+    ListMouse,
 }
 
 /// Why a key-binding action was refused.
@@ -678,6 +748,8 @@ pub enum KeyError {
     Conflict { keys: String, context: Context, bound_to: String },
     #[error("{keys} isn't bound there")]
     NotBound { keys: String },
+    #[error("a mouse binding needs a place and what it does")]
+    NoMouse,
 }
 
 /// The JSON Schema of [`KeyAction`], for the command line's and MCP's lists.

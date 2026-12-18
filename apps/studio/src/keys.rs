@@ -45,7 +45,7 @@ pub fn files_changed(folder: Option<&std::path::Path>) -> Option<std::time::Syst
 
 /// A read of the keymap as it stands (`key_bindings.list`, `for_action`,
 /// `conflicts`), answered from `keys`; none for an action that changes it.
-pub fn read(keys: &KeyBindings, asked: &key_bindings::KeyAction) -> Option<serde_json::Value> {
+pub fn read(keys: &KeyBindings, mouse: &timeline_view_model::bindings::Bindings, asked: &key_bindings::KeyAction) -> Option<serde_json::Value> {
     use key_bindings::KeyAction;
     let row = |binding: &key_bindings::Binding| {
         serde_json::json!({
@@ -61,6 +61,13 @@ pub fn read(keys: &KeyBindings, asked: &key_bindings::KeyAction) -> Option<serde
         KeyAction::Conflicts { keys: asked, context } => serde_json::Value::Array(
             keys.bound().iter().filter(|binding| binding.context == *context && (binding.keys == *asked || binding.keys.starts(asked) || asked.starts(&binding.keys))).map(row).collect(),
         ),
+        KeyAction::ListMouse => serde_json::json!({
+            "bindings": mouse.rows(),
+            "places": timeline_view_model::bindings::Place::ALL.iter().map(|place| serde_json::json!({
+                "place": place.name(),
+                "offers": place.offers().into_iter().map(timeline_view_model::bindings::Does::name).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        }),
         _ => return None,
     })
 }
@@ -188,11 +195,14 @@ mod tests {
         assert_eq!(binding.run, Command::ToggleMixer.call(), "rebound");
         assert_eq!(keymap.lookup(&Context::Main, &Keys::parse("<D-,>").unwrap()), Lookup::Miss, "taken away");
 
-        let settings = read(&keymap, &KeyAction::ForAction { name: "command.open_audio_settings".into() }).expect("a read");
+        let settings = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &KeyAction::ForAction { name: "command.open_audio_settings".into() }).expect("a read");
         assert_eq!(settings, serde_json::json!(["<S-D-,>", "<C-S-,>"]), "as the keymap writes them");
-        let clash = read(&keymap, &KeyAction::Conflicts { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global }).expect("a read");
+        let clash = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &KeyAction::Conflicts { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global }).expect("a read");
         assert_eq!(clash[0]["run"]["action"], "command.toggle_mixer");
-        assert!(read(&keymap, &KeyAction::ResetAll).is_none(), "a change isn't a read");
+        assert!(read(&keymap, &timeline_view_model::bindings::Bindings::default(), &KeyAction::ResetAll).is_none(), "a change isn't a read");
+        let mouse = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &KeyAction::ListMouse).expect("a read");
+        assert!(mouse["bindings"].as_array().is_some_and(|rows| rows.iter().any(|row| row["place"] == "empty_lane" && row["does"] == "drag.marquee")));
+        assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| place["place"] == "fade_handle" && place["offers"].as_array().is_some_and(|offers| offers.contains(&serde_json::json!("drag.fade"))))));
     }
 
     #[test]

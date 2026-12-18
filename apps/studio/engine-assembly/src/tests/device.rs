@@ -61,6 +61,8 @@ fn sample(name: &str) -> Option<Value> {
         "key_bindings.bind" => json!({"binding": {"keys": keys, "run": {"action": "transport.play"}}}),
         "key_bindings.unbind" | "key_bindings.reset" => json!({"keys": keys}),
         "key_bindings.reset_all" => json!({}),
+        "key_bindings.bind_mouse" => json!({"binding": {"place": "item", "held": {"alt": true}, "does": "drag.slip"}}),
+        "key_bindings.unbind_mouse" | "key_bindings.reset_mouse" => json!({"place": "item", "held": {"alt": true}}),
         "transport_preferences.set_stop_behaviour" => json!({"behaviour": "stay"}),
         "render_ahead.set_render_ahead" => json!({"depth_ms": 400}),
         "audio_output.choose_output" => json!({"output_device": "Scarlett", "sample_rate": 48000}),
@@ -79,7 +81,7 @@ fn every_device_setting_name_is_served() {
         .filter(|e| e.effect != actions::Effect::Reads)
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 14, "{names:?}");
+    assert_eq!(names.len(), 17, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -89,6 +91,9 @@ fn every_device_setting_name_is_served() {
         }
         if name == "key_bindings.unbind_keys" {
             run(&engine, "key_bindings.bind_keys", sample("key_bindings.bind_keys").unwrap()).unwrap();
+        }
+        if name == "key_bindings.reset_mouse" {
+            run(&engine, "key_bindings.bind_mouse", sample("key_bindings.bind_mouse").unwrap()).unwrap();
         }
         if name == "key_bindings.reset" {
             run(&engine, "key_bindings.bind", sample("key_bindings.bind").unwrap()).unwrap();
@@ -134,6 +139,9 @@ fn a_key_you_rebind_is_kept_on_this_device() {
     let yours = next.device_settings().key_bindings.yours().cloned().expect("your changes");
     assert_eq!(yours.bindings.len(), 2);
     assert_eq!(yours.bindings[1].run.name, key_bindings::UNBOUND);
+    run(&next, "key_bindings.bind_mouse", json!({"binding": {"place": "empty_lane", "does": "drag.select_time"}})).unwrap();
+    let after = engine(dir.path());
+    assert_eq!(after.device_settings().key_bindings.mouse()[0].does, "drag.select_time", "a mouse change is kept too");
 }
 
 /// Seconds where the playhead is, once what was sent is applied.
