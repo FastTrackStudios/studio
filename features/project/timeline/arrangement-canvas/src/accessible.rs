@@ -2,17 +2,20 @@
 //! screen, and each item on it, where it is drawn, so a screen reader or an
 //! automation tool can read the arrangement and click an item by name.
 
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use blitz_dom::{AccessibleBounds, AccessibleChild};
 
 use crate::model::{Camera, LANE_MIN_PX, Lanes, Plan, Shown};
 
 /// The rows and items `camera` shows of `lanes`, in the widget's own CSS
-/// pixels (the track panel at its left, the ruler above). Each is cut to
-/// the lanes' box, so its middle is where a click reaches it.
+/// pixels (the track panel at its left, the ruler above), each item
+/// selected when its guid is in `selected`. Each is cut to the lanes' box,
+/// so its middle is where a click reaches it.
 #[must_use]
-pub fn accessible(lanes: &Lanes, camera: &Camera) -> Vec<AccessibleChild> {
+pub fn accessible(lanes: &Lanes, camera: &Camera, selected: &HashSet<Arc<str>>) -> Vec<AccessibleChild> {
     let plan = Plan::of(lanes, camera.rows);
     let view = Box2 {
         left: lanes.panel,
@@ -50,7 +53,7 @@ pub fn accessible(lanes: &Lanes, camera: &Camera) -> Vec<AccessibleChild> {
         shown.extend(
             lanes.items[lanes.items_on(index)]
                 .iter()
-                .filter_map(|item| item_child(item, &row, camera, view)),
+                .filter_map(|item| item_child(item, &row, (camera, view), selected)),
         );
     }
     shown
@@ -68,7 +71,7 @@ struct RowDrawn<'a> {
 }
 
 /// An item as a cell of its row's grid, when any of it is on screen.
-fn item_child(item: &Shown, row: &RowDrawn<'_>, camera: &Camera, view: Box2) -> Option<AccessibleChild> {
+fn item_child(item: &Shown, row: &RowDrawn<'_>, (camera, view): (&Camera, Box2), selected: &HashSet<Arc<str>>) -> Option<AccessibleChild> {
     if row.folded && !item.plays {
         return None;
     }
@@ -88,7 +91,7 @@ fn item_child(item: &Shown, row: &RowDrawn<'_>, camera: &Camera, view: Box2) -> 
         parent: Some(row_key(row.index)),
         role: "gridcell",
         label: item_label(item, row.track),
-        selected: Some(item.values.flag_of("item.selected")),
+        selected: (!item.id.is_empty()).then(|| selected.contains(&item.id)),
         name: Some(format!("{}@{:.3}", row.track, item.start)),
         bounds,
         ..AccessibleChild::default()

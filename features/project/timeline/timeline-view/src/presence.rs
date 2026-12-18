@@ -350,11 +350,25 @@ fn how_name(how: Reshape) -> &'static str {
 /// redraw this), and this person, `me`, with `mine`, the gesture this
 /// window is in the middle of (a leaf of its own: dragging redraws this,
 /// not the arrangement), handed to the canvas as its overlay's first part.
+/// The guids of the items `items` are, and of each shut folder's span all
+/// of whose items are among them: what the canvas says is selected.
+fn selected_guids(lanes: &Lanes, items: &[ItemId]) -> std::collections::HashSet<std::sync::Arc<str>> {
+    let picked: std::collections::HashSet<ItemId> = items.iter().copied().collect();
+    let mut numbered: HashMap<TrackId, usize> = HashMap::new();
+    let spans = lanes.spans.iter().filter_map(|span| {
+        let n = numbered.entry(span.folder).or_default();
+        *n += 1;
+        (!span.items.is_empty() && span.items.iter().all(|id| picked.contains(id))).then(|| timeline_view_model::folds::span_guid(span, *n))
+    });
+    items.iter().map(|id| timeline_view_model::item_guid(*id)).chain(spans.collect::<Vec<_>>()).map(std::sync::Arc::from).collect()
+}
+
 #[component]
-pub(crate) fn Selections(people: Memo<Vec<Someone>>, me: Someone, mine: Signal<Option<Gesture>>, lanes: Lanes, overlay: arrangement_canvas::Overlay) -> Element {
+pub(crate) fn Selections(people: Memo<Vec<Someone>>, me: Someone, mine: Signal<Option<Gesture>>, lanes: Lanes, overlay: arrangement_canvas::Overlay, selected: arrangement_canvas::Selected) -> Element {
     crate::Renders::count(|renders| &renders.selections);
     let look = use_look();
     let me = Someone { gesture: mine(), is_me: true, ..me };
+    selected.set(selected_guids(&lanes, people::selected_items(&me)));
     // Each person's drawn as last time unless they, the lanes or the look
     // changed: one person's selection moving draws only theirs again.
     let kept = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Kept::default())));
@@ -473,6 +487,17 @@ mod tests {
         let items = of(&all, "item");
         assert_eq!(items.len(), 1);
         assert_eq!((items[0].over.start, items[0].over.end, items[0].over.top, items[0].over.height), (0.0, Some(6.0), 1.0, 57.0), "over the span, on the folder's row");
+    }
+
+    #[test]
+    fn the_canvas_is_told_each_item_selected_and_each_span_all_of_whose_items_are() {
+        let mut lanes = lanes();
+        let span = |start, items: Vec<u64>| timeline_view_model::folds::Span { folder: DRUMS, start, end: start + 1.0, items: items.into_iter().map(ItemId).collect() };
+        lanes.spans = Shared::new(vec![span(0.0, vec![10, 12]), span(4.0, vec![13])]);
+        let guids = selected_guids(&lanes, &[ItemId(10), ItemId(12), ItemId(11)]);
+        let mut guids: Vec<&str> = guids.iter().map(|guid| &**guid).collect();
+        guids.sort_unstable();
+        assert_eq!(guids, ["10", "11", "12", "folded:1:1"], "the second span's item isn't selected");
     }
 
     #[test]

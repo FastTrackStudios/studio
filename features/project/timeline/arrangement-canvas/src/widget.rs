@@ -80,6 +80,8 @@ struct Widget {
     /// When the view last moved: frames are asked for at every refresh
     /// for [`KEEP_MOVING`] after.
     moved: Option<web_time::Instant>,
+    /// Which items are selected, for the accessibility tree.
+    selected: Option<crate::Selected>,
 }
 
 /// How long after the view last moved a frame is asked for at every
@@ -194,7 +196,8 @@ impl blitz_dom::Widget for Widget {
         if self.layer != Layer::Lanes {
             return Vec::new();
         }
-        self.wanted(self.size.get()).map_or_else(Vec::new, |(lanes, camera)| crate::accessible::accessible(&lanes, &camera))
+        let selected = self.selected.as_ref().map(crate::Selected::now).unwrap_or_default();
+        self.wanted(self.size.get()).map_or_else(Vec::new, |(lanes, camera)| crate::accessible::accessible(&lanes, &camera, &selected))
     }
 
     fn needs_redraw(&self) -> bool {
@@ -346,6 +349,10 @@ pub fn Canvas(
     /// Told of each frame, for whoever reports what the canvas costs.
     #[props(default)]
     meter: Option<crate::Meter>,
+    /// Which items are selected (fed by presence): what the accessibility
+    /// tree says of each.
+    #[props(default)]
+    selected: Option<crate::Selected>,
     #[props(default)] style: String,
 ) -> Element {
     let shared = use_hook(|| Rc::new(RefCell::new(None::<Rc<Lanes>>)));
@@ -411,6 +418,7 @@ pub fn Canvas(
     #[cfg(not(target_arch = "wasm32"))]
     let widget = use_hook({
         let (shared, aim, size, resized, meter, painter, instanced) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), meter.clone(), painter.clone(), instanced.clone());
+        let selected = selected.clone();
         // In a texture of its own: a scroll or a zoom (the aim moved, no
         // element changed) repaints this alone, over the page Blitz kept;
         // the items drawn into it instanced, after vello's drawing.
@@ -422,15 +430,15 @@ pub fn Canvas(
                 let instanced = instanced.clone();
                 Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))
             });
-            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Lanes, lanes: shared, aim, painter, kept: None, pending: false, size, resized, meter, moved: None }).with_post_pass(passes))
+            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Lanes, lanes: shared, aim, painter, kept: None, pending: false, size, resized, meter, moved: None, selected }).with_post_pass(passes))
         }
     });
     // In a browser, each layer in a canvas of its own (`web_canvas`), painted
     // on the CPU: no textures, the items drawn into the lanes' scene.
     #[cfg(target_arch = "wasm32")]
     let widget = use_hook({
-        let (shared, aim, size, resized, meter, painter) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), meter.clone(), painter.clone());
-        move || web_canvas::Hosted::new(Widget { layer: Layer::Lanes, lanes: shared, aim, painter, kept: None, pending: false, size, resized, meter, moved: None })
+        let (shared, aim, size, resized, meter, painter, selected) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), meter.clone(), painter.clone(), selected.clone());
+        move || web_canvas::Hosted::new(Widget { layer: Layer::Lanes, lanes: shared, aim, painter, kept: None, pending: false, size, resized, meter, moved: None, selected })
     });
     #[cfg(target_arch = "wasm32")]
     let _ = &instanced;
@@ -440,12 +448,12 @@ pub fn Canvas(
     let panel = use_hook({
         let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
         // Its size isn't the view's: nobody is told of it.
-        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Panel, lanes: shared, aim, painter, kept: None, pending: false, size: Rc::default(), resized: Rc::default(), meter: None, moved: None }))
+        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Panel, lanes: shared, aim, painter, kept: None, pending: false, size: Rc::default(), resized: Rc::default(), meter: None, moved: None, selected: None }))
     });
     #[cfg(target_arch = "wasm32")]
     let panel = use_hook({
         let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
-        move || web_canvas::Hosted::new(Widget { layer: Layer::Panel, lanes: shared, aim, painter, kept: None, pending: false, size: Rc::default(), resized: Rc::default(), meter: None, moved: None })
+        move || web_canvas::Hosted::new(Widget { layer: Layer::Panel, lanes: shared, aim, painter, kept: None, pending: false, size: Rc::default(), resized: Rc::default(), meter: None, moved: None, selected: None })
     });
     let panel_w = shared.borrow().as_ref().map_or(0.0, |lanes| lanes.panel);
     // What moves, in a texture of its own over the lanes': the song playing
@@ -504,7 +512,7 @@ mod tests {
     use blitz_dom::Widget as _;
 
     fn widget(lanes: &Rc<RefCell<Option<Rc<Lanes>>>>, aim: &Aim) -> Widget {
-        Widget { layer: Layer::Lanes, lanes: lanes.clone(), aim: aim.clone(), painter: Rc::new(RefCell::new(Painter::new())), kept: None, pending: false, size: Rc::default(), resized: Rc::default(), meter: None, moved: None }
+        Widget { layer: Layer::Lanes, lanes: lanes.clone(), aim: aim.clone(), painter: Rc::new(RefCell::new(Painter::new())), kept: None, pending: false, size: Rc::default(), resized: Rc::default(), meter: None, moved: None, selected: None }
     }
 
     /// A song opened after the window: the first, empty lanes painted and

@@ -103,7 +103,7 @@ pub(crate) fn lanes(
             for (lane, start, end) in areas.iter().copied() {
                 let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
                 let key = key_of((values.key(), start.to_bits(), end.to_bits()));
-                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((head + each * lane as f64, each)), wave: None, detail: None, run: None, plays: true, look: None, name: Arc::from("") });
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((head + each * lane as f64, each)), wave: None, detail: None, run: None, plays: true, look: None, name: Arc::from(""), id: Arc::from("") });
             }
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
@@ -362,6 +362,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             plays,
             look,
             name: name.clone(),
+            id: Arc::from(&*item.guid),
         };
         match in_lane {
             Some((n, head)) => {

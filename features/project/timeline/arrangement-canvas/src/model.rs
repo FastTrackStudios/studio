@@ -186,6 +186,10 @@ pub struct Shown {
     pub look: Option<u64>,
     /// Its name, the `item.name` its page shows.
     pub name: Arc<str>,
+    /// The item's guid (a shut folder's span's, `folded:<folder>:<n>`):
+    /// what [`crate::Selected`] holds. Empty for what isn't an item (a comp
+    /// area).
+    pub id: Arc<str>,
 }
 
 /// The thinnest a take lane is drawn with its items in it, pixels: thinner,
