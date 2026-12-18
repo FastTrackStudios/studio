@@ -326,12 +326,17 @@ impl Source {
     }
 }
 
-/// Runs `run` inside the one span an action run opens: `action.run`, with
-/// `plugin`, `action` and `source` (the wide event: what's learnt while it
-/// runs is recorded on it).
+/// The one span an action run opens: `action.run`, with `plugin`,
+/// `action` and `source` (the wide event: what's learnt while it runs is
+/// recorded on it). For a run that isn't one closure: enter it.
+#[must_use]
+pub fn span(plugin: &str, action: &str, source: Source) -> tracing::Span {
+    tracing::info_span!("action.run", plugin, action, source = source.name())
+}
+
+/// Runs `run` inside its [`span`].
 pub fn traced<T>(plugin: &str, action: &str, source: Source, run: impl FnOnce() -> T) -> T {
-    let span = tracing::info_span!("action.run", plugin, action, source = source.name());
-    span.in_scope(run)
+    span(plugin, action, source).in_scope(run)
 }
 
 /// A plug-in editor's bindings, shared by its screens and what changes

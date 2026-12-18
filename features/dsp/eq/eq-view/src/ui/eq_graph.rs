@@ -22,11 +22,29 @@ use dioxus_html::input_data::MouseButton;
 use crate::ui::widget::CustomWidgetAttr;
 use dioxus::prelude::*;
 
+use super::eq_bindings::EqMouse;
 use super::eq_graph_interaction::{
-    CreateMode, DotAction, DragMode, GraphMapper, Mods, WheelTarget, bands_in_rect, create_mode,
-    dot_action, drag_gain_for_shape, drag_mode, dyn_range_step, filter_type_for_position,
-    fine_scale, gain_step, nearest_band, wheel_band, wheel_target,
+    CreateMode, DotAction, DragMode, GraphMapper, Mods, WheelTarget, bands_in_rect,
+    drag_gain_for_shape, dyn_range_step, filter_type_for_position, gain_step, nearest_band,
+    wheel_band,
 };
+use plugin_input::{Named as _, SharedInput, Source};
+
+/// The EQ graph's mouse map as it stands: the plug-in's (`eq_bindings`),
+/// or the factory's where no editor provides one.
+fn mouse_of(input: Option<&SharedInput>) -> EqMouse {
+    input.map_or_else(EqMouse::default, |input| EqMouse::of(&input.read()))
+}
+
+/// The plug-in's name for a span.
+fn plugin_of(input: Option<&SharedInput>) -> String {
+    input.map_or_else(|| super::eq_bindings::PLUGIN.to_owned(), |input| input.read().plugin().to_owned())
+}
+
+/// The keys held, as the maps take them (Cmd is Ctrl).
+fn held_of(mods: Mods) -> key_bindings::Modifiers {
+    key_bindings::Modifiers { ctrl: mods.cmd, alt: mods.alt, shift: mods.shift, meta: false }
+}
 pub use super::eq_graph_model::{
     BAND_COLORS, EqBand, EqBandShape, EqGraphRenderState, GraphConfig, InteractionState, MAX_BANDS,
     StereoMode, get_band_color, get_band_fill_color, slope_db,
@@ -419,6 +437,9 @@ pub fn EqGraph(
     // means moving onto it, so in practice the latch is current; pressing Alt
     // without moving the mouse is the case it misses.
     let mut latched_mods: Signal<Mods> = use_signal(Mods::default);
+    // The plug-in's bindings: what a gesture with which keys held does here.
+    let input = try_use_context::<SharedInput>();
+    let (wheel_input, move_input, down_input) = (input.clone(), input.clone(), input.clone());
     // A modifier chord on a band dot that has not yet been decided.
     //
     // Alt+click toggles bypass and Alt+drag constrains the axis, and both open
@@ -743,19 +764,20 @@ pub fn EqGraph(
                 // Unmodified scroll means "width", and which control that is
                 // depends on the band — slope for a cut, Q for everything else.
                 let uses_slope = bands.read().get(band_idx).is_some_and(|b| b.shape.uses_slope());
-                let target = wheel_target(mods, uses_slope);
+                let Some((wheeled, target, fine)) = mouse_of(wheel_input.as_ref()).wheel(held_of(mods), uses_slope) else { return };
+                let _span = plugin_input::span(&plugin_of(wheel_input.as_ref()), wheeled.name(), Source::Wheel).entered();
 
                 // Dynamic range lives on the param tree, not the band model,
                 // so it is written straight through its handle.
                 if matches!(target, WheelTarget::DynRange | WheelTarget::GainAndRange)
                     && let Some(ds) = dyn_for_wheel.as_ref().and_then(|v: &Vec<crate::ui::dynamics::DynState>| v.get(band_idx))
                 {
-                    let step = dyn_range_step(delta, mods) as f32;
+                    let step = dyn_range_step(delta, fine) as f32;
                     ds.range.set_as_gesture((ds.range.normalized() + step).clamp(0.0, 1.0));
                 }
 
                 if matches!(target, WheelTarget::Gain | WheelTarget::GainAndRange) {
-                    let step = gain_step(delta, mods) as f32;
+                    let step = gain_step(delta, fine) as f32;
                     let updated = {
                         let mut bv = bands.write();
                         if band_idx < bv.len() {
@@ -768,7 +790,6 @@ pub fn EqGraph(
 
                 if matches!(target, WheelTarget::Q | WheelTarget::Slope) {
                     let slope_mode = target == WheelTarget::Slope;
-                    let fine = fine_scale(mods);
                     let updated = {
                         let mut bv = bands.write();
                         if band_idx < bv.len() {
@@ -899,18 +920,17 @@ pub fn EqGraph(
                         // the mouse is" was — the boost and the drag fighting
                         // at frame rate, with the drag winning.
                         let sweeping = sweep_band.and_then(|s| *s.read()) == Some(band_idx);
-                        let mode = if sweeping {
-                            DragMode::FreqOnly
-                        } else {
-                            drag_mode(mods, x - sx, y - sy)
-                        };
+                        // How the band moves with these keys held is the mouse
+                        // map's (`eq.band`); a drag bound to nothing doesn't.
+                        let Some((dragged, fine)) = mouse_of(move_input.as_ref()).drag(held_of(mods)) else { return };
+                        let mode = if sweeping { DragMode::FreqOnly } else { dragged };
 
                         // Cmd-drag: vertical travel is resonance, not gain.
                         // Scaled from the Q at press so the gesture is
                         // absolute — 60 px is one octave of Q, quartered
                         // under Shift.
                         if mode == DragMode::Resonance {
-                            let travel = (sy - y) * fine_scale(mods) / 60.0;
+                            let travel = (sy - y) * fine / 60.0;
                             let q = (f64::from(drag_start_q()) * travel.exp2()).clamp(0.1, 18.0) as f32;
                             let updated = {
                                 let mut bv = bands.write();
@@ -1201,13 +1221,20 @@ pub fn EqGraph(
                     return;
                 }
 
+                let pressed = {
+                    let m = evt.modifiers();
+                    Mods::new(m.alt(), m.shift(), m.ctrl() || m.meta())
+                };
+                let mouse = mouse_of(down_input.as_ref());
+                let plugin = plugin_of(down_input.as_ref());
                 if let Some(idx) = clicked {
                     let now = now_ms();
                     let is_double = { *last_click.read() }.is_some_and(|(t, lx, ly)| {
                         now - t < double_click_threshold_ms &&
                         (x - lx).hypot(y - ly) < double_click_distance
                     });
-                    if is_double {
+                    if is_double && mouse.names(held_of(pressed)) {
+                        let _span = plugin_input::span(&plugin, "double_click.name", Source::Mouse).entered();
                         // Double-click a node to NAME it. Resetting a control
                         // to its default by double-clicking belongs on knobs
                         // and the panel below — on the graph the node is the
@@ -1239,13 +1266,17 @@ pub fn EqGraph(
                     }
                     last_click.set(Some((now, x, y)));
 
-                    let m = evt.modifiers();
-                    let mods = Mods::new(m.alt(), m.shift(), m.ctrl() || m.meta());
+                    // What pressing a dot with these keys does is the mouse
+                    // map's (`eq.band.click`); bound to nothing, nothing.
+                    let Some((pressed_does, action)) = mouse.dot(held_of(pressed)) else {
+                        evt.stop_propagation();
+                        return;
+                    };
+                    let _span = plugin_input::span(&plugin, pressed_does.name(), Source::Mouse).entered();
 
                     // Arm the chords that act on the band rather than
                     // selecting it. They fire on release, and only if the
                     // pointer never moved — see `pending_chord`.
-                    let action = dot_action(mods);
                     pending_chord.set(
                         matches!(
                             action,
@@ -1255,7 +1286,7 @@ pub fn EqGraph(
                     );
 
                     let cur_sel = { selected_bands.read().clone() };
-                    let new_sel = match dot_action(mods) {
+                    let new_sel = match action {
                         DotAction::AddToSelection => {
                             let mut s = cur_sel;
                             if s.contains(&idx) { s.retain(|&i| i != idx); } else { s.push(idx); }
@@ -1301,7 +1332,11 @@ pub fn EqGraph(
                     (x - lx).hypot(y - ly) < double_click_distance
                 });
 
-                if is_double {
+                // Which band a double click adds is the mouse map's
+                // (`eq.graph.double_click`); bound to nothing, it's a press.
+                let created = if is_double { mouse.create(held_of(pressed)) } else { None };
+                if let Some((created_does, mode)) = created {
+                    let _span = plugin_input::span(&plugin, created_does.name(), Source::Mouse).entered();
                     last_click.set(None);
                     let new_idx = {
                         let bv = bands.read();
@@ -1321,11 +1356,6 @@ pub fn EqGraph(
                     // Applied after `on_band_add` so the editor has already
                     // marked the slot used — `set_mode` writes the range and
                     // spectral params for a band that now exists.
-                    let mode = create_mode(Mods::new(
-                        evt.modifiers().alt(),
-                        evt.modifiers().shift(),
-                        evt.modifiers().ctrl() || evt.modifiers().meta(),
-                    ));
                     if mode != CreateMode::Static
                         && let Some(ds) = dyn_for_create.as_ref().and_then(|v: &Vec<crate::ui::dynamics::DynState>| v.get(new_idx))
                     {
@@ -1341,7 +1371,10 @@ pub fn EqGraph(
                     evt.prevent_default();
                 } else {
                     last_click.set(Some((now, x, y)));
-                    if !evt.modifiers().shift() {
+                    // A marquee that keeps the selection, or clears it first
+                    // (`eq.graph`); bound to nothing, no marquee.
+                    let Some(keeps) = mouse.marquee(held_of(pressed)) else { return };
+                    if !keeps {
                         set_selected(Vec::new());
                         // A selected band's panel is sticky (see the focus
                         // logic in onmousemove); clicking empty graph is how the

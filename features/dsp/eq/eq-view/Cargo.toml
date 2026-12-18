@@ -18,7 +18,7 @@ default = ["eq-ui", "eq-graph-paint"]
 # Its faces in the `face` kit's registry (`registered::FACES`), drawn by the
 # kit's hardware from the contract's parameters.
 faces = ["dep:face", "dep:face-form", "dep:dioxus"]
-eq-ui = ["dep:dioxus", "dep:fts-audio-ui", "dep:blitz-dom", "blitz-dom/autofocus", "dep:parking_lot", "dep:web-time"]
+eq-ui = ["dep:dioxus", "dep:fts-audio-ui", "dep:blitz-dom", "blitz-dom/autofocus", "dep:parking_lot", "dep:web-time", "dep:plugin-input", "dep:key-bindings", "dep:action-call"]
 eq-graph-paint = []
 eq-graph = ["eq-graph-paint", "dep:components", "dep:atomic_float", "dep:blitz-traits", "dep:bytemuck", "bytemuck/derive", "dep:dioxus-native", "dep:futures-timer", "dep:fts-audio-ui", "fts-audio-ui/shader"]
 eq-panel = ["dep:components", "dep:plugin-core", "plugin-core/editor", "dep:fts-audio-ui", "dep:nice-plug-dioxus", "dep:dioxus"]
@@ -39,6 +39,10 @@ kurbo.workspace = true
 peniko.workspace = true
 dioxus = { workspace = true, optional = true }
 fts-audio-ui = { workspace = true, optional = true }
+# The EQ's own keymap and mouse map (the plug-in's, not Session's).
+plugin-input = { workspace = true, optional = true }
+key-bindings = { workspace = true, optional = true }
+action-call = { workspace = true, optional = true }
 components = { workspace = true, optional = true }
 theme = { workspace = true, optional = true }
 plugin-core = { workspace = true, optional = true }

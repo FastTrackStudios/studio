@@ -310,6 +310,27 @@ Each step ships on its own, behind tests, and leaves the app working.
    use_plugin_input` provides an editor's bindings to its controls;
    `PluginRoot` does it under the editor's title, so every editor built
    on the chrome has its file.
+   The EQ (`eq-view`'s `eq_bindings`) is the first editor with its own:
+   its keys are actions bound in its keymap (`eq.remove_bands` on Delete
+   and Backspace, `eq.place_mid`/`_side`/`_left`/`_right`/`_stereo` on
+   M/S/L/R/N, `eq.delta` on D, and held `eq.focus` on F, `eq.sweep` on B
+   and `eq.sweep_cut` on Shift+B, released by `eq.unfocus` and
+   `eq.sweep_end`); its graph's gestures are the mouse map's places
+   `eq.band.click` (`band.select`, `band.add_to_selection`,
+   `band.range_select`, `band.toggle_bypass`, `band.cycle_shape`,
+   `band.cycle_slope`), `eq.band` (`drag.move`, `drag.frequency`,
+   `drag.resonance`, `drag.resonance_fine`), `eq.band.double_click`
+   (`double_click.name`), `eq.band.wheel` (`wheel.width`, `wheel.gain`,
+   `wheel.range`, `wheel.gain_and_range`, each with `_fine`), `eq.graph`
+   (`drag.marquee`, `drag.marquee_add`) and `eq.graph.double_click`
+   (`double_click.add_band`, `_dynamic_band`, `_spectral_band`). The
+   factory's rows and keys are made by the EQ's old resolvers, every key
+   and combination of keys held (tests hold the two together). An editor
+   that embeds the graph without shipping its places (the saturator, the
+   reverb) gets the factory's. The graph's handlers stay (`eq_graph.rs`
+   and the band popup only route events and pump the drag), so their
+   input counts in `layout-baseline.txt` don't fall; what they decide is
+   the map's.
 
 A test guards each step from going back. **Done:** the layout gate
 (`scripts/layout-gate.py`, run by `just pr-merge`) counts, in each file of

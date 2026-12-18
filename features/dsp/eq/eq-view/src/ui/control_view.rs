@@ -17,7 +17,8 @@ use nice_plug::editor::dpi::LogicalSize;
 
 use crate::ui::dynamics::{BandDynamicsPanel, BandHandles, DynState, ModKnob};
 use crate::ui::eq_graph::{EqBand, EqBandShape, EqGraph, OverlayChoice};
-use crate::ui::eq_graph_interaction::{KeyAction, Mods, key_action};
+use crate::ui::eq_bindings::EqKey;
+use plugin_input::{KeyDown, Source};
 
 /// Editor size the plugin shell requests from the host on open.
 ///
@@ -154,6 +155,9 @@ fn AppShell() -> Element {
     let shared = use_context::<SharedState>();
     let ui = shared.get::<EqUiState>().expect("EqUiState missing");
     let ctx = use_param_context();
+    // The EQ's own bindings (its keymap and mouse map with the changes kept
+    // for it), for its keys, its graph and its controls.
+    let input = plugin_core::editor::input::use_plugin_input(crate::ui::eq_bindings::offered);
 
     // Which stack stage the editor is on (`fx.stack.focus`) — provided to
     // every component below (faces, presets, strip), restored from the
@@ -434,13 +438,18 @@ fn AppShell() -> Element {
     let key_ctx_up = ctx.clone();
     let key_params_up = params.clone();
     // Focus is momentary: what goes down on `f` has to come back up.
+    let key_input_up = input.clone();
     let on_key_up = use_callback(move |evt: KeyboardEvent| {
         let params = key_params_up.clone();
         let ctx = key_ctx_up.clone();
-        // Shift state is irrelevant on the way up: what matters is which key
-        // was let go, and `b` released with shift still down is still `b`.
-        match key_action(&evt.key().to_string(), Mods::new(false, false, false)) {
-            KeyAction::Focus => {
+        // What letting a held key go runs (its binding's `release`). Shift
+        // state is irrelevant on the way up: `b` released with shift still
+        // down is still `b`.
+        let plugin = key_input_up.read().plugin().to_owned();
+        for release in key_input_up.key_up(&evt.key().to_string()) {
+        let _span = plugin_input::span(&plugin, &release.name, Source::Key).entered();
+        match EqKey::named(&release.name) {
+            Some(EqKey::Unfocus) => {
                 for bp in params.bands.iter().take(NUM_BANDS) {
                     if bp.focus.value() > 0.5 {
                         ctx.begin_set_raw(bp.focus.as_ptr());
@@ -449,7 +458,7 @@ fn AppShell() -> Element {
                     }
                 }
             }
-            KeyAction::Sweep { .. } => {
+            Some(EqKey::SweepEnd) => {
                 // Frequency is deliberately *not* restored: where you landed
                 // is the answer the sweep was asked for.
                 if let Some((idx, gain, q, shape)) = sweep_band.take() {
@@ -469,20 +478,33 @@ fn AppShell() -> Element {
                     sweep_target.clone().set(None);
                 }
             }
-            _ => {}
+            Some(EqKey::RemoveBands | EqKey::Place(_) | EqKey::Focus | EqKey::Delta | EqKey::Sweep { .. }) | None => {}
+        }
         }
     });
 
+    let key_input = input.clone();
     let on_key = use_callback(move |evt: KeyboardEvent| {
         let params = key_params.clone();
         let ctx = key_ctx.clone();
 
+        // What the key runs is the EQ's keymap's (`eq_bindings`): a key
+        // nobody bound, or one with Ctrl or Cmd, is the host's.
         let m = evt.modifiers();
-        let mods = Mods::new(m.alt(), m.shift(), m.ctrl() || m.meta());
-        let action = key_action(&evt.key().to_string(), mods);
-        if action == KeyAction::Pass {
-            return;
-        }
+        let held = key_bindings::Modifiers { ctrl: m.ctrl(), alt: m.alt(), shift: m.shift(), meta: m.meta() };
+        let call = match key_input.key_down(&key_bindings::Context::Global, &evt.key().to_string(), held) {
+            KeyDown::Pass => return,
+            // A held key repeating: ours, and it already ran.
+            KeyDown::Repeat => {
+                evt.prevent_default();
+                evt.stop_propagation();
+                return;
+            }
+            KeyDown::Run(call) => call,
+        };
+        let Some(action) = EqKey::named(&call.name) else { return };
+        let plugin = key_input.read().plugin().to_owned();
+        let _span = plugin_input::span(&plugin, &call.name, Source::Key).entered();
         // The band in your hand first — if you are dragging one,
         // that is unambiguously the one you mean. Then the
         // selection, then whatever the pointer is merely over:
@@ -499,7 +521,7 @@ fn AppShell() -> Element {
         }
 
         match action {
-            KeyAction::DeleteSelected => {
+            EqKey::RemoveBands => {
                 for idx in targets.iter().filter(|i| **i < NUM_BANDS) {
                     let bp = &params.bands[*idx];
                     ctx.begin_set_raw(bp.enabled.as_ptr());
@@ -508,7 +530,7 @@ fn AppShell() -> Element {
                 }
                 selected_bands.set(Vec::new());
             }
-            KeyAction::Place(mode) => {
+            EqKey::Place(mode) => {
                 let place = match mode {
                     crate::ui::eq_graph_model::StereoMode::Left => 1,
                     crate::ui::eq_graph_model::StereoMode::Right => 2,
@@ -526,7 +548,7 @@ fn AppShell() -> Element {
                     ctx.end_set_raw(bp.placement.as_ptr());
                 }
             }
-            KeyAction::Focus => {
+            EqKey::Focus => {
                 // Held, not latched: the key-up below clears it.
                 // Only one band can be focused at a time — the
                 // engine listens to one region — so the first
@@ -540,14 +562,14 @@ fn AppShell() -> Element {
                     }
                 }
             }
-            KeyAction::Delta => {
+            EqKey::Delta => {
                 let now = params.delta.value();
                 let want = if now > 0.5 { 0.0 } else { 1.0 };
                 ctx.begin_set_raw(params.delta.as_ptr());
                 ctx.set_normalized_raw(params.delta.as_ptr(), want);
                 ctx.end_set_raw(params.delta.as_ptr());
             }
-            KeyAction::Sweep { cut } => {
+            EqKey::Sweep { cut } => {
                 // Takes the band you are on, not a new one: boost
                 // it hard and narrow, sweep for what is ringing,
                 // let go. The frequency you found stays; the
@@ -588,7 +610,8 @@ fn AppShell() -> Element {
                     ctx.end_set_raw(ptr);
                 }
             }
-            KeyAction::Pass => {}
+            // A release run as a key of its own: nothing.
+            EqKey::Unfocus | EqKey::SweepEnd => {}
         }
         evt.prevent_default();
         evt.stop_propagation();
@@ -602,7 +625,7 @@ fn AppShell() -> Element {
             style: format!("{root_style} overflow:hidden; outline:none;"),
             "data-frame": "{frame_counter}",
             // The editor's keyboard layer. What each key means is
-            // `eq_graph_interaction::key_action`, one table; this is the
+            // the EQ's keymap (`eq_bindings`, the plug-in's own); this is the
             // wiring, and it lives on the root because that is where Blitz
             // delivers a key when no text field has focus.
             tabindex: "0",

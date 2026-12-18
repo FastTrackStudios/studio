@@ -25,6 +25,8 @@ pub mod cheatsheet;
 /// plugin does. Keeping it native-only meant the wire-driven surfaces could
 /// draw a band's frequency and gain but never its dynamics.
 pub mod dynamics;
+/// The EQ's own keymap and mouse map: its actions, places and behaviours.
+pub mod eq_bindings;
 pub mod eq_graph_interaction;
 pub mod eq_graph_model;
 pub mod eq_graph_response;
