@@ -60,14 +60,35 @@ pub struct Offered {
     pub mouse: Vec<MouseBinding>,
 }
 
+/// Every editor's own action: show its bindings (the editor's action
+/// list), and hide them again. `?` by the factory's.
+pub const SHOW_BINDINGS: &str = "editor.show_bindings";
+
 impl Offered {
-    /// A plug-in's, with the value controls' actions, keys and places.
+    /// A plug-in's, with every editor's actions ([`SHOW_BINDINGS`]) and the
+    /// value controls' actions, keys and places.
     #[must_use]
     pub fn new(plugin: impl Into<String>) -> Offered {
+        let show = Binding {
+            keys: Keys(vec![Chord {
+                key: "?".into(),
+                modifiers: Modifiers::default(),
+            }]),
+            context: Context::Global,
+            run: Call::new(SHOW_BINDINGS),
+            description: None,
+            release: None,
+        };
         Offered {
             plugin: plugin.into(),
-            actions: controls::actions(),
-            keys: controls::factory_keys(),
+            actions: [Described {
+                name: SHOW_BINDINGS,
+                description: "Show the editor's keys and mouse bindings, or hide them",
+            }]
+            .into_iter()
+            .chain(controls::actions())
+            .collect(),
+            keys: [show].into_iter().chain(controls::factory_keys()).collect(),
             places: ControlMap::places(),
             mouse: controls::factory_map().rows(),
         }
@@ -213,6 +234,18 @@ impl PluginInput {
     #[must_use]
     pub fn controls(&self) -> &ControlMap {
         &self.controls
+    }
+
+    /// The context an action's keys are bound in: its factory bindings'
+    /// (a focused control's are `control`), else everywhere. Where keys a
+    /// person binds to it go.
+    #[must_use]
+    pub fn context_of(&self, name: &str) -> Context {
+        self.offered
+            .keys
+            .iter()
+            .find(|binding| binding.run.name == name)
+            .map_or(Context::Global, |binding| binding.context.clone())
     }
 
     /// The keys that run `name` (as it is, no arguments) in use.

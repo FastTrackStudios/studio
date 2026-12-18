@@ -11,7 +11,7 @@ kind = "ui"
 
 [features]
 default = []
-editor = ["gui", "dep:theme", "dep:dioxus", "dep:fts-audio-ui", "dep:nice-plug-dioxus", "dep:plugin-input", "dep:tracing"]
+editor = ["gui", "dep:theme", "dep:dioxus", "dep:fts-audio-ui", "dep:nice-plug-dioxus", "dep:plugin-input", "dep:tracing", "dep:action-list", "dep:key-bindings"]
 gui = ["dep:nice-plug-dioxus", "dep:parking_lot"]
 meters = ["dsp-core/meter", "dep:nice-plug-dioxus", "dep:parking_lot"]
 # The FX plugins: old Studio's `dsp` facade's modules are each their own
@@ -53,6 +53,10 @@ effect-stack = { workspace = true, optional = true }
 fts-audio-ui = { workspace = true, optional = true }
 # The editor's own keymap and mouse map, provided to its controls.
 plugin-input = { workspace = true, optional = true }
+# The editor's action list: the Action List's view, over the plug-in's own
+# bindings (the contract's types).
+action-list = { workspace = true, optional = true }
+key-bindings = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 nice-plug.workspace = true
 nice-plug-dioxus = { workspace = true, optional = true }
@@ -61,3 +65,7 @@ parking_lot = { workspace = true, optional = true }
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique.workspace = true
+
+[dev-dependencies]
+# The editor's action list, rendered to markup in its test.
+dioxus-ssr.workspace = true

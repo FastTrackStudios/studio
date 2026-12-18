@@ -16559,18 +16559,21 @@ dependencies = [
 name = "plugin-core"
 version = "26.12.3"
 dependencies = [
+ "action-list",
  "atomic_float",
  "comp",
  "crossbeam-channel",
  "delay",
  "delay-dsp",
  "dioxus",
+ "dioxus-ssr",
  "dsp-core",
  "effect-stack",
  "eq",
  "eq-dsp",
  "fontique 0.12.0",
  "fts-audio-ui",
+ "key-bindings",
  "mic-modeling",
  "modulation",
  "modulation-dsp",

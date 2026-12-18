@@ -158,6 +158,8 @@ fn AppShell() -> Element {
     // The EQ's own bindings (its keymap and mouse map with the changes kept
     // for it), for its keys, its graph and its controls.
     let input = plugin_core::editor::input::use_plugin_input(crate::ui::eq_bindings::offered);
+    // The editor's action list (`editor.show_bindings`, `?`), over the graph.
+    let mut show_bindings = use_signal(|| false);
 
     // Which stack stage the editor is on (`fx.stack.focus`) — provided to
     // every component below (faces, presets, strip), restored from the
@@ -502,9 +504,15 @@ fn AppShell() -> Element {
             }
             KeyDown::Run(call) => call,
         };
-        let Some(action) = EqKey::named(&call.name) else { return };
         let plugin = key_input.read().plugin().to_owned();
         let _span = plugin_input::span(&plugin, &call.name, Source::Key).entered();
+        if call.name == plugin_input::SHOW_BINDINGS {
+            show_bindings.toggle();
+            evt.prevent_default();
+            evt.stop_propagation();
+            return;
+        }
+        let Some(action) = EqKey::named(&call.name) else { return };
         // The band in your hand first — if you are dragging one,
         // that is unambiguously the one you mean. Then the
         // selection, then whatever the pointer is merely over:
@@ -622,7 +630,7 @@ fn AppShell() -> Element {
 
         DragProvider {
         div {
-            style: format!("{root_style} overflow:hidden; outline:none;"),
+            style: format!("{root_style} position:relative; overflow:hidden; outline:none;"),
             "data-frame": "{frame_counter}",
             // The editor's keyboard layer. What each key means is
             // the EQ's keymap (`eq_bindings`, the plug-in's own); this is the
@@ -645,6 +653,12 @@ fn AppShell() -> Element {
             autofocus: "{frame_counter > 0}",
             onkeydown: move |evt: KeyboardEvent| on_key.call(evt),
             onkeyup: move |evt: KeyboardEvent| on_key_up.call(evt),
+
+            // The editor's own action list: its keys and mouse bindings,
+            // rebound here and kept in its settings folder.
+            if show_bindings() {
+                plugin_core::editor::input::InputList { on_close: move |_| show_bindings.set(false) }
+            }
 
             PluginShell {
                 title: "FTS EQ".to_string(),

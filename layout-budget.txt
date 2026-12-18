@@ -8,7 +8,7 @@
    0 account-fake
    7 account-local
   80 action-call
-   4 action-list
+  30 action-list
   11 action-surface
   21 actions
    5 agent-socket
@@ -185,7 +185,7 @@
   74 key-bindings
   21 key-profiles
    4 key-sequence
-   6 keyboard-focus
+  32 keyboard-focus
   10 keyflow-annotate
   50 keyflow-lang
    0 keyflow-lsp
