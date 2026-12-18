@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FastTrackStudio · Design palette</title><style>
+__FONTS__
+__TOKENS__
+*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;font:16px/1.4 Archivo,system-ui;color:var(--fts-color-text);background:var(--fts-color-surface);padding:clamp(16px,4.5vw,42px);border-radius:16px}header,article,.labels,.state,footer{display:flex;align-items:center;gap:12px}header,article,.labels{justify-content:space-between}h1,h2,p{margin:0}h1{font-size:clamp(23px,4.4vw,40px);font-weight:620;line-height:1.1;letter-spacing:-.055em}h2{font-size:23px;letter-spacing:-.04em;font-weight:620}small,code{font:11px/1.5 "JetBrains Mono",monospace;color:var(--fts-color-text-dim)}small{text-transform:uppercase;letter-spacing:.09em}button{cursor:pointer;border:0;background:none;padding:0;font:inherit;color:inherit}button:focus-visible{outline:2px solid var(--fts-color-selected);outline-offset:4px}nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:24px 0}nav button{position:relative;display:grid;justify-items:center;gap:8px;padding:14px 0;border-radius:10px;border:1px solid transparent;font-size:15px;font-weight:550;transition:background var(--fts-motion-selection)}nav button:hover{background:var(--fts-color-surface-raised)}nav button[aria-pressed=true]{border-color:color-mix(in srgb,var(--fts-accent) 48%,transparent);background:color-mix(in srgb,var(--fts-accent) 9%,transparent)}nav img{width:62%;max-width:76px;aspect-ratio:1;border-radius:23%}nav code{color:var(--tone);text-transform:uppercase}.panel{background:var(--fts-color-surface-raised);border:1px solid var(--fts-color-border);padding:20px;border-radius:16px}.panel small{color:var(--fts-accent)}article code{font-size:12px}svg{width:100%;display:block;margin:16px 0;color:var(--fts-accent);background:var(--fts-color-surface-sunken);border-radius:6px}.choices{display:flex;gap:5px}.choices button{flex:1;min-height:44px;background:var(--fts-color-control);font-size:14px;border-radius:6px;font-weight:550;transition:background var(--fts-motion-selection)}.choices button:hover{background:var(--fts-color-control-hover)}.choices button[aria-pressed=true]{background:var(--fts-accent);color:var(--fts-color-on-accent)}.labels{margin:24px 0 10px}.swatches{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}.swatches div{font-size:13px}.swatches i{display:block;height:42px;border-radius:5px;margin-bottom:6px;box-shadow:inset 0 0 0 1px #ffffff16}.swatches code{display:block;text-transform:uppercase}footer{border-top:1px solid var(--fts-color-border);padding-top:18px;margin-top:22px;gap:20px;flex-wrap:wrap}.state{font-size:13px;gap:7px}.state i{width:9px;height:9px;background:var(--tone);border-radius:50%}footer small{margin-right:auto}
+@media(max-width:560px){nav{gap:2px;margin:16px -6px}nav button{font-size:11px;padding:9px 0;gap:5px}nav img{width:75%}nav code{font-size:8px}.panel{padding:12px}article code{font-size:10px}h2{font-size:18px}.choices button{font-size:11px}small{font-size:9px}.swatches{grid-template-columns:repeat(3,1fr);row-gap:12px}.swatches i{height:30px}footer{gap:12px}footer small{width:100%}.state{font-size:11px}svg{min-height:70px}header small{letter-spacing:0}}
+</style></head><body><main data-fts="session"><header><h1>FastTrackStudio</h1><small>Design palette&nbsp; / &nbsp;01</small></header>
+<nav aria-label="Choose a product">__APPS__</nav>
+<div class="panel"><article><div aria-live="polite"><small id="context"></small><h2 id="name"></h2></div><code id="time"></code></article>
+<svg viewBox="0 0 600 96" role="img" aria-label="Example arrangement waveform" preserveAspectRatio="none"></svg>
+<div class="choices" role="group" aria-label="Song section"></div></div>
+<div class="labels"><small>Shared surfaces and text</small></div><div class="swatches">__SWATCHES__</div>
+<footer><small>Fixed states</small>__STATUS__</footer></main>
+<script>
+const main=document.querySelector('main'),wave=document.querySelector('svg'),buttons=[...document.querySelectorAll('nav button')],controls=document.querySelector('.choices');
+const examples={studio:['Setlist','Opening set','Late shift','Northbound','Arc lights','Last train'],session:['Playback','Count in','First verse','Full band','Breakdown','Final chord'],signal:['Guitar tone','Clean','Shimmer','Drive','Tape delay','Clean'],ignition:['Lighting cue','Blue wash','Side light','Full stage','Spotlight','Fade out'],keyflow:['Chord chart','Cmaj7','Am7','Fmaj7','Gsus4','Cmaj7']};
+let step=2;
+for(const [i,label] of ['Intro','Verse','Chorus','Bridge','Outro'].entries()){let b=document.createElement('button');b.textContent=label;b.onclick=()=>{step=i;draw()};controls.append(b)}
+buttons.forEach(b=>b.onclick=()=>{main.dataset.fts=b.dataset.id;draw()});
+function draw(){
+const app=main.dataset.fts, e=examples[app];
+buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===app));
+[...controls.children].forEach((b,i)=>b.setAttribute('aria-pressed',step===i));
+document.querySelector('#context').textContent=app+' / '+e[0];
+document.querySelector('#name').textContent=e[step+1];
+document.querySelector('#time').textContent=['001','009','025','041','049'][step]+' · 120 BPM';
+let s='<rect x="'+step*120+'" width="120" height="96" fill="currentColor" opacity=".09"/>';
+for(let i=0;i<200;i++){let h=4+([.38,.66,1,.54,.42][Math.floor(i/40)])*(15+18*Math.abs(Math.sin(i*.32))+49*Math.abs(Math.cos(i*.755)*Math.sin(i*.93)));s+='<rect x="'+(i*3+.5)+'" y="'+(48-h/2)+'" width="2" height="'+h+'" fill="currentColor" opacity="'+(Math.floor(i/40)===step?1:.25)+'"/>'}
+wave.innerHTML=s+'<path d="M'+(step*120+1)+' 0v96" stroke="currentColor" stroke-width="2"/>';
+}
+draw()
+</script></body></html>

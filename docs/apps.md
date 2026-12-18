@@ -10,6 +10,8 @@ binaries) is the foundation, only the app boundaries change.
 
 ## The family
 
+The [shared design reference](../taste/fasttrackstudio/README.md) covers product marks, colors, typography and controls for studio and live use.
+
 | app | its domain | holds |
 |---|---|---|
 | **FastTrackStudio** | the organization; the hub | setlists and their planning, teams, shares, client reviews; opens the other three when they're needed (below) |
