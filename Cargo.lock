@@ -13780,8 +13780,10 @@ dependencies = [
  "theme-widget",
  "timeline",
  "tool",
+ "tool-host",
  "tracing",
  "track",
+ "value-drag",
 ]
 
 [[package]]
@@ -13789,6 +13791,7 @@ name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
  "effect-chains",
+ "key-bindings",
  "mixer",
  "plugin-host",
  "project",
@@ -13796,7 +13799,10 @@ dependencies = [
  "signal",
  "thiserror 2.0.21",
  "timeline",
+ "tool",
+ "tool-conformance",
  "track",
+ "value-drag",
 ]
 
 [[package]]

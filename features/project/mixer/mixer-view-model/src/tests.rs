@@ -11,6 +11,7 @@ use crate::gesture::{self, Feel};
 use crate::{Edit, fader, input};
 
 mod meters;
+mod pointer;
 
 const DRUMS: TrackId = TrackId(1);
 const KICK: TrackId = TrackId(2);
@@ -77,6 +78,11 @@ fn project() -> ProjectState {
         .into(),
     ];
     ProjectState::default().apply_all(&actions).expect("the project builds")
+}
+
+/// Every strip of [`project`], as the mixer shows them.
+fn project_strips() -> Vec<crate::Strip> {
+    crate::strips(&project(), None)
 }
 
 fn strip(guid: &str) -> crate::Strip {

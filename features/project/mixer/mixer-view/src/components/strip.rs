@@ -188,6 +188,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let feel = DragSensitivity::DEFAULT;
     let feel = Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
     let panel = try_use_context::<FaderHeld>().map(|_| ());
+    let value_map = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
     let release = move || {
         if let Some((guid, drag, ..)) = held.take() {
             commit(execute, drafts, &guid, Held::of(drag));
@@ -205,7 +206,11 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
             onmousemove: move |evt: MouseEvent| {
                 if let (Some((guid, drag, grab_y, grab)), true) = (held.peek().clone(), panel.is_none()) {
                     let y = evt.client_coordinates().y as f32;
-                    drafts.set(&guid, Held::of(drag), gesture::dragged(drag, grab, grab_y, y, evt.modifiers().shift(), feel));
+                    let modifiers = evt.modifiers();
+                    let keys = value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
+                    // Fine where the value controls' mouse map says (`mixer.fader`…).
+                    let fine = value_map.drag(mixer_view_model::pointer::place_of(drag), keys) == Some(value_drag::Does::AdjustFine);
+                    drafts.set(&guid, Held::of(drag), gesture::dragged(drag, grab, grab_y, y, fine, feel));
                 }
             },
             onmouseup: move |_| {
