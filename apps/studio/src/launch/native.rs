@@ -41,7 +41,7 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
     // place it as a normal window, not a session's full screen.
     let on_home = platforms.first().is_some_and(|platform| platform.screenset == crate::launcher::LAUNCHER);
     // The menu bar's shortcuts are the main window's keymap's.
-    let keys = crate::keys::bindings(platforms.first().and_then(|platform| platform.keymaps.as_deref()));
+    let keys = crate::keys::bindings(platforms.first().and_then(|platform| platform.keymaps.as_deref()), None);
     PLATFORMS.with(|all| *all.borrow_mut() = platforms);
     FIRST_FRAME.with(|first| *first.borrow_mut() = Some(first_frame));
     let first = if on_home { crate::hosted::LAUNCHER_TITLE.to_owned() } else { titles.first().cloned().unwrap_or_else(|| "Studio".into()) };

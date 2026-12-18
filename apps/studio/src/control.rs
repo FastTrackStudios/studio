@@ -127,10 +127,10 @@ impl Slot {
     pub fn serve(&self, screen: &Screen, platform: &Platform) {
         for job in self.inbox.take(self.window) {
             let answer = match job.ask {
-                Ask::Run(request) => Answer::Ran(screen.run_request(request.action)),
+                Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
                 Ask::Draw { size, density, picture, anchor, press } => Answer::Drawn(draw(platform, screen, Drawing { size, density }, picture, anchor.as_deref(), &press)),
-                Ask::Point(input) => Answer::Pointed(screen.agent_pointer.feed(input).map(|pointed| pointed_json(&pointed)).map_err(|why| why.to_string())),
+                Ask::Point(input) => Answer::Pointed(screen.from(crate::studio::Source::AgentPointer, || screen.agent_pointer.feed(input)).map(|pointed| pointed_json(&pointed)).map_err(|why| why.to_string())),
             };
             // The asker may have stopped waiting: nothing to do then.
             let _ = job.reply.send(answer);

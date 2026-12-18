@@ -201,7 +201,7 @@ pub fn use_menu_target(screen: &Screen) {
         let runtime = dioxus::dioxus_vdom::Runtime::current();
         let run: Target = Rc::new(move |id: &str| {
             let screen = screen.clone();
-            runtime.in_scope(ScopeId::ROOT, || screen.run_named(id));
+            runtime.in_scope(ScopeId::ROOT, || screen.from(crate::studio::Source::Menu, || screen.run_named(id)));
         });
         TARGET.with(|slot| *slot.borrow_mut() = Some(run));
     });
@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn new_and_open_are_in_file_and_every_pick_is_an_action() {
-        let bar = bar(&crate::keys::bindings(None));
+        let bar = bar(&crate::keys::bindings(None, None));
         let file = bar.menus.iter().find(|menu| menu.title == "File").expect("a File menu");
         assert_eq!(file.ids(), ["command.new_project", "command.open_project"]);
         for menu in &bar.menus {
@@ -275,7 +275,7 @@ mod tests {
     /// shows there too; a plain key or a sequence shows none.
     #[test]
     fn a_menu_items_shortcut_is_the_keymaps() {
-        let bar = bar(&crate::keys::bindings(None));
+        let bar = bar(&crate::keys::bindings(None, None));
         let shortcut = |id: &str| {
             bar.menus.iter().flat_map(|menu| menu.items.iter()).find_map(|item| match item {
                 MenuItem::Action { id: found, shortcut, .. } if found == id => Some(shortcut.clone()),

@@ -337,6 +337,28 @@ pub enum Next<'a> {
     Binding(&'a Binding),
 }
 
+/// The profile a person's own changes are kept in: bound over the
+/// keymap's files ([`over`]), on this device.
+pub const YOURS: &str = "yours";
+
+/// What an unbinding of yours runs: nothing. Over the keymap's files it
+/// takes the keys away ([`over`]).
+pub const UNBOUND: &str = "none";
+
+/// `base` (the keymap's files) with your changes (`yours`) over it: the
+/// same keys in the same context replaced by yours, or taken away by an
+/// unbinding of yours ([`UNBOUND`]).
+#[must_use]
+pub fn over(mut base: Profile, yours: Option<&Profile>) -> Profile {
+    for binding in yours.map(|yours| yours.bindings.as_slice()).unwrap_or_default() {
+        base.bindings.retain(|held| !(held.keys == binding.keys && held.context == binding.context));
+        if binding.run.name != UNBOUND {
+            base.bindings.push(binding.clone());
+        }
+    }
+    base
+}
+
 /// Every profile, and which is in use.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct KeyBindings {
@@ -354,6 +376,19 @@ impl KeyBindings {
     pub fn keys_for(&self, name: &str) -> Vec<&Keys> {
         let Some(profile) = self.active.as_deref().and_then(|active| self.profile(active)) else { return Vec::new() };
         profile.bindings.iter().filter(|binding| binding.run.name == name && binding.run.args.is_empty()).map(|binding| &binding.keys).collect()
+    }
+
+    /// Your own changes over the keymap's files ([`YOURS`]), if you've made any.
+    #[must_use]
+    pub fn yours(&self) -> Option<&Profile> {
+        self.profile(YOURS)
+    }
+
+    /// Every binding in the profile in use, in its order: the keymap as
+    /// it stands, for the Action List.
+    #[must_use]
+    pub fn bound(&self) -> &[Binding] {
+        self.active.as_deref().and_then(|name| self.profile(name)).map(|profile| profile.bindings.as_slice()).unwrap_or_default()
     }
 
     /// Profiles as their files hold them, and the one in use: what reading
@@ -492,6 +527,33 @@ impl KeyBindings {
                 }
                 next.profiles[at].bindings.push(binding.clone());
             }
+            KeyAction::Bind { binding } => {
+                if binding.keys.0.is_empty() {
+                    return Err(KeyError::NoKeys);
+                }
+                if !is_action(&binding.run.name) && Command::of_call(&binding.run).is_none() {
+                    return Err(KeyError::UnknownAction { name: binding.run.name.clone() });
+                }
+                next.put_yours(binding.clone());
+            }
+            KeyAction::Unbind { keys, context } => {
+                if keys.0.is_empty() {
+                    return Err(KeyError::NoKeys);
+                }
+                next.put_yours(Binding { keys: keys.clone(), context: context.clone(), run: Call::new(UNBOUND), description: None });
+            }
+            KeyAction::Reset { keys, context } => {
+                let yours = next.yours_mut();
+                let before = yours.bindings.len();
+                yours.bindings.retain(|binding| !(binding.keys == *keys && binding.context == *context));
+                if yours.bindings.len() == before {
+                    return Err(KeyError::NotBound { keys: keys.to_string() });
+                }
+            }
+            KeyAction::ResetAll => next.yours_mut().bindings.clear(),
+            // What's bound is read in the window, which holds the keymap as
+            // it stands: nothing changes here.
+            KeyAction::List { .. } | KeyAction::ForAction { .. } | KeyAction::Conflicts { .. } => {}
             KeyAction::UnbindKeys { profile, keys, context } => {
                 let at = index(profile)?;
                 let bindings = &mut next.profiles[at].bindings;
@@ -504,6 +566,41 @@ impl KeyBindings {
         }
         Ok(next)
     }
+
+    /// Your changes' profile, made when there's none yet.
+    fn yours_mut(&mut self) -> &mut Profile {
+        if self.yours().is_none() {
+            self.profiles.push(Profile { name: YOURS.into(), bindings: Vec::new(), labels: Vec::new() });
+        }
+        self.profiles.iter_mut().find(|profile| profile.name == YOURS).expect("made above")
+    }
+
+    /// `binding` as your change: in place of any of yours on its keys.
+    fn put_yours(&mut self, binding: Binding) {
+        let yours = self.yours_mut();
+        yours.bindings.retain(|held| !(held.keys == binding.keys && held.context == binding.context));
+        yours.bindings.push(binding);
+    }
+
+    /// The bindings in use that `asked` picks, in order.
+    #[must_use]
+    pub fn listed(&self, asked: &Listed) -> Vec<&Binding> {
+        self.bound()
+            .iter()
+            .filter(|binding| asked.context.as_ref().is_none_or(|context| binding.context == *context))
+            .filter(|binding| asked.action.as_deref().is_none_or(|name| binding.run.name == name))
+            .collect()
+    }
+}
+
+/// Which bindings [`KeyAction::List`] asks for: in a context, running an
+/// action (none: any).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Listed {
+    #[serde(default)]
+    pub context: Option<Context>,
+    #[serde(default)]
+    pub action: Option<String>,
 }
 
 /// Everything anyone can do to key bindings. As JSON
@@ -524,6 +621,39 @@ pub enum KeyAction {
     /// Take a binding out of a profile.
     UnbindKeys {
         profile: String,
+        keys: Keys,
+        #[serde(default)]
+        context: Context,
+    },
+    /// Keys bound to an action as your own change, over the keymap's
+    /// files: the same keys there are replaced.
+    Bind { binding: Binding },
+    /// Keys taken away, as your own change over the keymap's files.
+    Unbind {
+        keys: Keys,
+        #[serde(default)]
+        context: Context,
+    },
+    /// Your change to keys undone: the keymap's files' binding again.
+    Reset {
+        keys: Keys,
+        #[serde(default)]
+        context: Context,
+    },
+    /// Every change of yours undone.
+    ResetAll,
+    /// The keymap as it stands: every binding, or those in a context or
+    /// running an action (a read, answered by the window).
+    List {
+        #[serde(flatten)]
+        asked: Listed,
+    },
+    /// The keys that run an action (a read, answered by the window).
+    ForAction { name: String },
+    /// What `keys` in `context` would replace or clash with: the binding on
+    /// them, or one they start or that starts them (a read, answered by
+    /// the window).
+    Conflicts {
         keys: Keys,
         #[serde(default)]
         context: Context,

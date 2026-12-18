@@ -310,8 +310,13 @@ pub struct Screen {
     pub geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
     /// What the mixer last published of what it draws (its strips).
     pub mixer_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
-    /// The key profile in use, and the sequence being typed (`z` …).
-    keys: Rc<key_bindings::KeyBindings>,
+    /// The keymap in use (the factory's, your Keymaps folder's files, your
+    /// changes on this device over them), and the sequence being typed
+    /// (`z` …).
+    keys: Rc<RefCell<key_bindings::KeyBindings>>,
+    /// What the keymap was made from: your changes, and when your files last
+    /// changed. Made again when either moves (`follow_keymap`).
+    keys_from: Rc<RefCell<(Option<key_bindings::Profile>, Option<std::time::SystemTime>)>>,
     sequence: Rc<RefCell<key_sequence::Sequence>>,
     /// The context of the panel a key went down in, said by the panel as
     /// the key passes it on its way to the window (none: the window's own).
@@ -502,7 +507,8 @@ impl Screen {
             scroll: Signal::new((0.0, 0.0)),
             geometry: Rc::default(),
             mixer_geometry: Rc::default(),
-            keys: Rc::new(crate::keys::bindings(platform.keymaps.as_deref())),
+            keys: Rc::new(RefCell::new(crate::keys::bindings(platform.keymaps.as_deref(), None))),
+            keys_from: Rc::default(),
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
@@ -796,6 +802,15 @@ impl Screen {
         }
     }
 
+    /// `run` with what it runs said to come from `source` (each action's
+    /// `action.run` span); what it ran from before, after.
+    pub fn from<R>(&self, source: crate::studio::Source, run: impl FnOnce() -> R) -> R {
+        let was = self.platform.studio.borrow().source.replace(source);
+        let out = run();
+        self.platform.studio.borrow().source.set(was);
+        out
+    }
+
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
@@ -839,6 +854,12 @@ impl Screen {
         }
         if let Some(why) = self.not_shown_here(&action) {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+        }
+        // The keymap as it stands: this window's to answer.
+        if let Action::KeyBindings(asked) = &action
+            && let Some(answer) = crate::keys::read(&self.keys.borrow(), asked)
+        {
+            return Ok(Some(answer));
         }
         // A setlist's: the hub's, which loads the song in the engine and
         // has every window follow it.
@@ -1061,23 +1082,33 @@ impl Screen {
         if keyboard_focus::typing() || used {
             return false;
         }
-        let pressed = self.sequence.borrow_mut().press(chord, repeat, &self.keys, &context);
+        // What the keys do, taken out of the keymap before a binding runs
+        // (running it may change the keymap).
+        let took = {
+            let keys = self.keys.borrow();
+            match self.sequence.borrow_mut().press(chord, repeat, &keys, &context) {
+                key_sequence::Pressed::Run(binding) => Took::Run(binding.clone()),
+                key_sequence::Pressed::Ignored if repeat => Took::Repeated,
+                key_sequence::Pressed::Pending | key_sequence::Pressed::Cancelled | key_sequence::Pressed::Ignored => Took::Held,
+                key_sequence::Pressed::Unhandled => Took::Not,
+            }
+        };
         let mut line = self.key_line;
-        let taken = match pressed {
-            key_sequence::Pressed::Run(binding) => {
+        let taken = match took {
+            Took::Run(binding) => {
                 let description = binding.description.clone().unwrap_or_else(|| binding.run.name.clone());
                 line.set(Some(format!("{} → {description}", binding.keys)));
-                self.run_binding(binding.run.clone(), &description);
+                self.from(crate::studio::Source::Key, || self.run_binding(binding.run.clone(), &description));
                 true
             }
-            key_sequence::Pressed::Ignored if repeat => {
+            Took::Repeated => {
                 // A held key repeating, which changed nothing: which-key is
                 // as it was (a held `z` repeats 30 times a second).
                 *self.typed_in.borrow_mut() = context;
                 return true;
             }
-            key_sequence::Pressed::Pending | key_sequence::Pressed::Cancelled | key_sequence::Pressed::Ignored => true,
-            key_sequence::Pressed::Unhandled => false,
+            Took::Held => true,
+            Took::Not => false,
         };
         self.show_which_key(&context);
         *self.typed_in.borrow_mut() = context;
@@ -1162,7 +1193,7 @@ impl Screen {
     fn show_which_key(&self, context: &key_bindings::Context) {
         let _span = tracing::info_span!("ui.which_key").entered();
         let pending = self.sequence.borrow().pending();
-        let shown = which_key::WhichKey::of(&self.keys, context, &pending, crate::keys::served);
+        let shown = which_key::WhichKey::of(&self.keys.borrow(), context, &pending, crate::keys::served);
         let mut which = self.which_key;
         if *which.peek() != shown {
             which.set(shown);
@@ -1216,6 +1247,8 @@ impl Screen {
     /// other is resolved against what's here now and its actions run (one
     /// step where they're the document's).
     pub fn run_command(&self, command: key_bindings::Command) {
+        let source = self.platform.studio.borrow().source.get();
+        let _span = tracing::info_span!("action.run", action = command.name(), source = source.word()).entered();
         if self.run_window_command(command) {
             return;
         }
@@ -1790,6 +1823,7 @@ impl Screen {
         }
         if frame.is_multiple_of(PRESETS_EVERY_FRAMES) {
             self.follow_presets();
+            self.follow_keymap();
         }
         let report = if self.platform.presents {
             self.meter.borrow_mut().due(now * 1_000.0)
@@ -1850,6 +1884,21 @@ impl Screen {
         if *live.peek() != read {
             live.set(read);
         }
+    }
+
+    /// The keymap made again when what it's made from changed: your
+    /// changes on this device (`key_bindings.bind` and the rest, kept by the
+    /// engine), or a file in your Keymaps folder.
+    #[tracing::instrument(skip_all, name = "ui.follow_keymap")]
+    fn follow_keymap(&self) {
+        let changes = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().device_settings().key_bindings.yours().cloned());
+        let files = crate::keys::files_changed(self.platform.keymaps.as_deref());
+        let now = (changes, files);
+        if *self.keys_from.borrow() == now {
+            return;
+        }
+        *self.keys.borrow_mut() = crate::keys::bindings(self.platform.keymaps.as_deref(), now.0.as_ref());
+        *self.keys_from.borrow_mut() = now;
     }
 
     /// The engine's presets, set when they changed (a save here or in
@@ -2551,6 +2600,15 @@ fn NavigatorHere() -> Element {
             on_seek,
         }
     }
+}
+
+/// What a key pressed did with the keymap: a binding to run, a held key
+/// repeating, held for a sequence (or a sequence cancelled), or nothing.
+enum Took {
+    Run(key_bindings::Binding),
+    Repeated,
+    Held,
+    Not,
 }
 
 /// The panels this window offers, each its own component so its hooks
