@@ -1,0 +1,291 @@
+//! `session point` reaches whatever a mouse can use in the window: a window
+//! point off the arrangement's lanes and the mixer's strips, or an element
+//! named by its attributes (`[data-title-drag=tempo]`), is pressed, moved,
+//! let go and double-clicked through the window's own document, as the
+//! mouse's events, and answers with the actions the window ran. Drawn by
+//! Blitz, as the desktop window is.
+
+use std::{cell::RefCell, rc::Rc};
+
+use dioxus::prelude::*;
+use project::{Project as _, ProjectState};
+use serde_json::Value;
+use timeline_view::PointerInput;
+use timeline_view_model::pointing::Target;
+use tool::{Button, Held};
+use track::{Track, TrackId};
+
+use super::common::{Room, engine};
+use crate::screen::{Platform, Screen, WindowSize};
+use crate::studio::{Source, Studio};
+
+fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+    Box::pin(std::future::pending())
+}
+
+fn now_ms() -> f64 {
+    0.0
+}
+
+/// Cody, with a song of two tracks.
+fn person() -> (Room, Rc<RefCell<Studio>>) {
+    let engine = engine();
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")], []);
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    (room, cody)
+}
+
+/// The window as the desktop shells it: its title bar and window buttons.
+#[derive(Props, Clone)]
+struct ShelledProps {
+    platform: Platform,
+    size: (f64, f64),
+}
+
+impl PartialEq for ShelledProps {
+    fn eq(&self, other: &Self) -> bool {
+        self.size == other.size
+    }
+}
+
+#[allow(non_snake_case)]
+fn Shelled(props: ShelledProps) -> Element {
+    let size = props.size;
+    use_context_provider(|| app_shell::ui::ViewportSize(Signal::new(size)));
+    rsx! { crate::hosted::Hosted { platform: props.platform.clone(), title: "Session — Cody".to_owned() } }
+}
+
+/// Cody's window on `screenset`, drawn by Blitz in the shell, its document
+/// handed to its pointer as the desktop window hands over its own.
+fn drawn(studio: Rc<RefCell<Studio>>, screenset: &str) -> (headless_window::Headless, Screen) {
+    let size = (1600, 900);
+    let slot = Rc::new(RefCell::new(None));
+    let platform = Platform {
+        kind: "headless",
+        studio,
+        hub: None,
+        now_ms,
+        next_frame: never,
+        screen: slot.clone(),
+        screenset: screenset.into(),
+        presents: false,
+        themes: None,
+        keymaps: None,
+        control: None,
+        home: None,
+    };
+    let vdom = VirtualDom::new_with_props(
+        Shelled,
+        ShelledProps {
+            platform: platform.clone(),
+            size: (f64::from(size.0), f64::from(size.1)),
+        },
+    )
+    .with_root_context(platform)
+    .with_root_context(WindowSize(size.0, size.1));
+    let mut window = headless_window::Headless::new(vdom, size, 0.0);
+    window.settle(16.0);
+    window.settle_until_quiet(32.0, std::time::Duration::from_millis(50), std::time::Duration::from_millis(500));
+    // Painting tells each widget the size layout gave it (the arrangement's lanes).
+    let _ = window.pixels();
+    window.settle(48.0);
+    let screen = slot.borrow().clone().expect("the window made its screen");
+    screen.window_pointer.attach(window.document());
+    (window, screen)
+}
+
+/// A place as `session point` reads it.
+fn place(words: &str) -> Target {
+    crate::window_pointer::element_target(words).unwrap_or_else(|| Target::parse(words).expect("a place"))
+}
+
+fn press(at: &str, clicks: u8) -> PointerInput {
+    PointerInput::Press {
+        at: place(at),
+        held: Held::NONE,
+        button: Button::Left,
+        clicks,
+    }
+}
+
+fn move_to((x, y): (f64, f64)) -> PointerInput {
+    PointerInput::Move {
+        to: Target::Window { x, y },
+        held: Held::NONE,
+    }
+}
+
+fn release() -> PointerInput {
+    PointerInput::Release {
+        at: None,
+        held: Held::NONE,
+    }
+}
+
+/// One step of a pointing, as the window takes it in on a frame, the frame
+/// after drawn.
+fn step(window: &mut headless_window::Headless, screen: &Screen, input: PointerInput, at_ms: f64) -> Value {
+    let pointed = window.in_runtime(|| screen.from(Source::AgentPointer, || crate::control::point_in(screen, input)));
+    window.settle(at_ms);
+    pointed.unwrap_or_else(|why| panic!("the step was refused: {why}"))
+}
+
+/// A gesture's steps in turn: what each answered, and everything they ran.
+fn gesture(window: &mut headless_window::Headless, screen: &Screen, inputs: Vec<PointerInput>) -> (Vec<Value>, String) {
+    let steps: Vec<Value> = inputs
+        .into_iter()
+        .zip(1..)
+        .map(|(input, frame)| step(window, screen, input, 16.0 * f64::from(frame) + 100.0))
+        .collect();
+    let ran = steps
+        .iter()
+        .flat_map(|step| step["committed"].as_array().cloned().unwrap_or_default())
+        .map(|action| action.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    (steps, ran)
+}
+
+/// The middle of what `selector` finds.
+fn middle(window: &headless_window::Headless, selector: &str) -> (f64, f64) {
+    let (x, y) = window.middle(selector).unwrap_or_else(|| {
+        let mut drawn: Vec<String> = window
+            .tree()
+            .elements
+            .iter()
+            .flat_map(|element| element.attrs.iter().map(|(name, _)| name.clone()))
+            .collect();
+        drawn.sort();
+        drawn.dedup();
+        panic!("{selector} is drawn; what is: {drawn:?}")
+    });
+    (f64::from(x), f64::from(y))
+}
+
+#[test]
+fn the_title_bars_tempo_is_dragged_up_by_an_agents_pointer() {
+    let (_room, cody) = person();
+    let (mut window, screen) = drawn(cody, "Session");
+    let tempo = middle(&window, "[data-title-drag=tempo]");
+    let (steps, ran) = gesture(
+        &mut window,
+        &screen,
+        vec![
+            press("[data-title-drag=tempo]", 1),
+            move_to((tempo.0, tempo.1 - 15.0)),
+            move_to((tempo.0, tempo.1 - 30.0)),
+            release(),
+        ],
+    );
+    assert_eq!(steps[0]["on"], "window", "{steps:?}");
+    assert_eq!(steps[0]["under"]["data-title-drag"], "tempo", "pressed on the tempo: {steps:?}");
+    assert!(ran.contains("set_tempo"), "each step up set the tempo: {ran}");
+}
+
+#[test]
+fn a_dock_divider_dragged_by_an_agents_pointer_is_one_split_share() {
+    let (_room, cody) = person();
+    let (mut window, screen) = drawn(cody, "Edit");
+    let divider = middle(&window, "[data-dock-divider]");
+    let row = window.find("[data-dock-divider][data-axis=row]").is_some();
+    let by = |(x, y): (f64, f64), n: f64| if row { (x - n, y) } else { (x, y - n) };
+    let (steps, ran) = gesture(
+        &mut window,
+        &screen,
+        vec![
+            press("[data-dock-divider]", 1),
+            move_to(by(divider, 20.0)),
+            move_to(by(divider, 40.0)),
+            release(),
+        ],
+    );
+    assert_eq!(steps[0]["on"], "window", "{steps:?}");
+    assert!(
+        ran.contains("set_split_share"),
+        "the divider let go is the dock's action: {ran} {steps:#?}"
+    );
+}
+
+#[test]
+fn a_track_managers_mute_switch_is_clicked_by_an_agents_pointer() {
+    let (_room, cody) = person();
+    let (mut window, screen) = drawn(cody.clone(), "Session");
+    window.in_runtime(|| {
+        screen.run_action(
+            workspace::DockAction::TogglePanelKind {
+                kind: key_bindings::command::TRACK_MANAGER.to_owned(),
+            }
+            .into(),
+        )
+    });
+    window.settle(50.0);
+    assert!(window.find("[data-track-manager]").is_some(), "the Track Manager is open");
+    let (steps, ran) = gesture(&mut window, &screen, vec![press("[data-switch=mute]", 1), release()]);
+    assert_eq!(steps[0]["under"]["data-switch"], "mute", "{steps:?}");
+    assert!(!ran.is_empty(), "the switch ran an action: {steps:?}");
+    let muted = cody
+        .borrow()
+        .project()
+        .tracks
+        .all()
+        .iter()
+        .any(|track| cody.borrow().project().mixer.strip(track.id).muted);
+    assert!(muted, "a track is muted: {ran}");
+}
+
+#[test]
+fn a_template_dragged_from_the_browser_onto_the_lanes_is_inserted() {
+    thread_local! {
+        static EDITS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+    fn app() -> Element {
+        let play = use_signal(|| 0.0f32);
+        let song = ProjectState::from_parts([Track::new(TrackId(1), "Click")], []);
+        rsx! {
+            div { style: "position:absolute; left:0; top:0; width:1400px; height:700px; display:flex; flex-direction:column;",
+            timeline_view::ArrangementView {
+                project: song,
+                timeline: timeline::Timeline::default(),
+                play_position: play,
+                execute: Callback::new(|edit: timeline_view_model::Edit| {
+                    EDITS.with(|edits| edits.borrow_mut().push(format!("{edit:?}")));
+                    Ok(())
+                }),
+            }
+            }
+        }
+    }
+    let mut window = headless_window::Headless::new(VirtualDom::new(app), (1400, 700), 0.0);
+    window.settle(16.0);
+    let _ = window.pixels();
+    window.settle(32.0);
+    let pointer = crate::window_pointer::WindowPointer::default();
+    pointer.attach(window.document());
+    let lanes = middle(&window, "[data-pointer-capture=lanes]");
+    let inputs = [
+        press("[data-template=Bass]", 1),
+        move_to((lanes.0 - 40.0, lanes.1)),
+        move_to(lanes),
+        release(),
+    ];
+    for (input, frame) in inputs.into_iter().zip(1..) {
+        let delivered = window.in_runtime(|| pointer.feed(&input, Held::NONE)).expect("delivered");
+        if frame == 1 {
+            assert_eq!(
+                delivered.under,
+                [("data-template".to_owned(), "Bass".to_owned())],
+                "picked up from the browser"
+            );
+        }
+        window.settle(100.0 + 16.0 * f64::from(frame));
+    }
+    let edits = EDITS.with(|edits| edits.borrow().clone());
+    assert_eq!(
+        edits.len(),
+        1,
+        "let go over the lanes, the template is inserted as one step: {edits:?}"
+    );
+}

@@ -206,7 +206,7 @@ impl Host {
     fn point_step(&self, window: usize, step: PointStep, held: ::tool::Held) -> Result<Value, String> {
         use timeline_view::PointerInput;
         use timeline_view_model::pointing::{Target, path};
-        let target = |words: &str| Target::parse(words).map_err(|why| why.to_string());
+        let target = |words: &str| crate::window_pointer::element_target(words).map_or_else(|| Target::parse(words).map_err(|why| why.to_string()), Ok);
         let began = Instant::now();
         let mut done = match step {
             PointStep::Press { at, button, clicks } => {
@@ -264,24 +264,58 @@ impl Host {
     }
 }
 
-/// An agent's pointer input given to what it's aimed at: the mixer's
-/// (`mixer.fader[track=Bass]`, a strip's anchor, a window point over its
-/// strips, or a drag begun there), the MIDI editor's (`midi.note[pitch=60]`,
-/// a note's anchor, a point over it, or a drag begun there), else the
-/// arrangement's.
+/// An agent's pointer input given to what it's aimed at: the window's own
+/// document for an element named by selector (`[data-mode]`) or a drag
+/// begun there; the mixer's (`mixer.fader[track=Bass]`, a strip's anchor,
+/// a window point over its strips, or a drag begun there); the MIDI
+/// editor's (`midi.note[pitch=60]`, a note's anchor, a point over it, or a
+/// drag begun there); the window's own document again for any other window
+/// point off the arrangement's lanes (the title bar, the dock, a bay); else
+/// the arrangement's.
 pub(crate) fn point_in(screen: &Screen, input: timeline_view::PointerInput) -> Result<Value, String> {
     use crate::screen::PointerOn;
-    let (mixer, midi, was) = (&screen.mixer_remote, &screen.midi_remote, screen.pointer_on());
-    if let Some(input) = to_mixer(&input, |at| mixer.holds(at), was == PointerOn::Mixer) {
-        screen.point_on(PointerOn::Mixer);
-        return mixer.feed(input).map(|pointed| mixer_pointed_json(&pointed));
+    use crate::window_pointer::{held_here, point_here};
+    let (window, mixer, midi, was) = (&screen.window_pointer, &screen.mixer_remote, &screen.midi_remote, screen.pointer_on());
+    if held_here(&input, window.pressed(), window.last_here()) {
+        return point_window(screen, &input);
     }
-    if let Some(input) = to_midi(&input, |at| midi.holds(at), was == PointerOn::Midi) {
+    if let Some(aimed) = to_mixer(&input, |at| mixer.holds(at), was == PointerOn::Mixer) {
+        screen.point_on(PointerOn::Mixer);
+        window.went_elsewhere(&input);
+        return mixer.feed(aimed).map(|pointed| mixer_pointed_json(&pointed));
+    }
+    if let Some(aimed) = to_midi(&input, |at| midi.holds(at), was == PointerOn::Midi) {
         screen.point_on(PointerOn::Midi);
-        return midi.feed(input).map(|pointed| midi_pointed_json(&pointed));
+        window.went_elsewhere(&input);
+        return midi.feed(aimed).map(|pointed| midi_pointed_json(&pointed));
+    }
+    if point_here(&input, window.pressed(), |at| window.over_lanes(at)) {
+        return point_window(screen, &input);
     }
     screen.point_on(PointerOn::Arrangement);
+    window.went_elsewhere(&input);
     screen.agent_pointer.feed(input).map(|pointed| pointed_json(&pointed)).map_err(|why| why.to_string())
+}
+
+/// `input` given to the window's own document as the mouse's events: where
+/// it went, what's under it, and the actions the window's handlers ran.
+fn point_window(screen: &Screen, input: &timeline_view::PointerInput) -> Result<Value, String> {
+    screen.point_on(crate::screen::PointerOn::Window);
+    let held = match input {
+        timeline_view::PointerInput::Press { held, .. } | timeline_view::PointerInput::Move { held, .. } | timeline_view::PointerInput::Release { held, .. } | timeline_view::PointerInput::Wheel { held, .. } => *held,
+        timeline_view::PointerInput::Place { .. } => ::tool::Held::default(),
+    };
+    let (delivered, committed) = screen.hearing(|| screen.window_pointer.feed(input, held));
+    let delivered = delivered?;
+    let point = |(x, y): (f64, f64)| json!([(x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0]);
+    let under: serde_json::Map<String, Value> = delivered.under.into_iter().map(|(name, value)| (name, json!(value))).collect();
+    Ok(json!({
+        "on": "window",
+        "from": delivered.from.map(point),
+        "at": point(delivered.at),
+        "under": under,
+        "committed": committed,
+    }))
 }
 
 /// `input` as the MIDI editor's, when it's aimed at it: a target of the

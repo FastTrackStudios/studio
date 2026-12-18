@@ -130,12 +130,15 @@ Every level's output is actions, so a custom tool can't do anything a
 person or an agent couldn't do by name.
 
 ### One pointer path for agents
-`session point` reached only the arrangement (`AgentPointer`). Give
-every surface that takes a pointer (MIDI editor, mixer, title bar numbers,
-dock, browser drag-and-drop) the same `Raw` input entry, so `session point`
-and MCP `studio.point` drive any of them, by anchor (`midi.note[pitch=60]`,
-`mixer.fader[track=Bass]`) as well as by pixel. The arrangement, the mixer
-(#1451) and the MIDI editor are reached now.
+`session point` and MCP `studio.point` drive every surface a mouse can use,
+by anchor (`midi.note[pitch=60]`, `mixer.fader[track=Bass]`), by element
+(`[data-title-drag=tempo]`) and by pixel. The canvases that draw what isn't
+an element keep their own entry (the arrangement's `AgentPointer`, the
+mixer's `MixerRemote` (#1451), the MIDI editor's `MidiRemote` (#1455)),
+answering with what their tools committed; everything else gets the mouse's
+own DOM events in the live window (`crate::window_pointer`, through the
+vendored `dioxus_native_dom::handle_ui_event_in_runtime`), answering with
+the actions the window ran.
 
 ### The Action List window
 One window, two tabs, like REAPER's:
@@ -268,7 +271,26 @@ Each step ships on its own, behind tests, and leaves the app working.
    window point over it, or what follows a press there goes to its tool
    host (`fts.midi`, `midi_editor_view::MidiRemote`) as the mouse's does,
    held keys and all; its geometry publishes a `ticks` axis across the roll
-   and each note's `pitch`. Left: typed values over a control (#904). Held keys are momentary bindings: a
+   and each note's `pitch`. `session point` reaches the rest of the window
+   (2026-12-18): a window point off the arrangement's lanes, the mixer's
+   strips and the MIDI editor, or an element by its attributes
+   (`[data-title-drag=tempo]`, `[data-switch=mute]`, `[data-dock-divider]`,
+   `dom:<selector>`), is pressed, moved, let go, double-clicked and wheeled
+   as the mouse's own events in the live window's document (Blitz's event
+   driver run inside the window's runtime: hover, press, click, capture,
+   focus, then the handlers), a drag begun there staying the window's until
+   let go (a browser chip dropped on a lane), each step answering the
+   element under it and the actions the window ran. That covers the title
+   bar's drags and buttons, the zoom sliders, the progress scrub, the dock,
+   the track panel and toolbars, the bays, the browser, the inspector, the
+   notes, the Action List, Settings and the 3D stage's mouse camera (its
+   pane forwards the DOM's events to the viewer). Window tests: the tempo
+   dragged, a dock divider, a Track Manager switch, a template dropped on
+   the lanes (`apps/studio/src/tests/window_point.rs`). Left: typed values
+   over a control (#904), a pop-out window (only the main window's document
+   is handed over), and what isn't the window's document (the native menu
+   bar, which runs named actions anyway; the title strip's window drag;
+   files dragged in from the desktop). Held keys are momentary bindings: a
    binding with a `release` (`{keys "z", action "arrangement.arm_tool
    tool=fts.zoom", release "arrangement.arm_tool tool=fts.arrange", context
    @Main}`) runs its action as its key goes down and its release as it comes

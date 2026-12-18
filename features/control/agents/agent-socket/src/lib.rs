@@ -221,7 +221,7 @@ impl PointStep {
 pub const POINT_USAGE: &str = "point [--held shift,ctrl,alt,meta] \
 (--press T [--button left|middle|right] [--clicks 2] | --move T [--steps N] [--ms N] | --release [T] | \
 --drag FROM TO [--steps N] [--ms N] | --wheel LINES[,ACROSS] [--over T] | --wait MS)… [--window N]: \
-T is `x,y` (window pixels), `t=8.5,track=3` (`track=Bass`, `bar=5`, `ruler`, `down=0.9`), an anchor id (`item:110`) or `kind[field=value]` (`mixer.fader[track=Bass]` on the mixer, `midi.note[pitch=60,at=bar 3]` or `midi.empty[pitch=64,t=2.5]` in the MIDI editor)";
+T is `x,y` (window points: the lanes, the strips, the MIDI editor or anywhere else in the window), `t=8.5,track=3` (`track=Bass`, `bar=5`, `ruler`, `down=0.9`), an anchor id (`item:110`) or `kind[field=value]` (`mixer.fader[track=Bass]` on the mixer, `midi.note[pitch=60,at=bar 3]` or `midi.empty[pitch=64,t=2.5]` in the MIDI editor) or an element of the window by its attributes (`[data-title-drag=tempo]`, `[data-switch=mute]`, `dom:<selector>`)";
 
 impl Pointing {
     /// The steps a command line asks for ([`POINT_USAGE`]), in its order;
