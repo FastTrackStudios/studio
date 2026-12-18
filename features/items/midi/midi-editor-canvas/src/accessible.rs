@@ -84,7 +84,7 @@ fn pitch_name(pitch: u8) -> String {
 /// Where `ticks` is, by the ruler's bars: "bar 3 beat 2", or "beat 2.5"
 /// off the beat; by quarter notes when the ruler has no bars.
 fn place(sheet: &Sheet, ticks: f64) -> String {
-    let bar = sheet.marks.iter().filter(|mark| mark.bar && mark.ticks <= ticks).last();
+    let bar = sheet.marks.iter().rfind(|mark| mark.bar && mark.ticks <= ticks);
     let (label, from) = bar.map_or(("", 0.0), |mark| (mark.label.as_str(), mark.ticks));
     let beat = (ticks - from) / sheet.tpq.max(f64::EPSILON) + 1.0;
     let beat = if (beat - beat.round()).abs() < 1e-6 {
