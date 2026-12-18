@@ -1,0 +1,222 @@
+//! The mixer's pointer as a tool (`tool::Tool`, run by the tool host): a
+//! press on a strip's hit area ([`crate::hit::press`]), a fader, pan or
+//! knob held and dragged, let go as one edit, a double click, a folder's
+//! step. What a drag or a double click with which keys held does there is
+//! the value controls' mouse map's (`value_drag`: `mixer.fader`,
+//! `mixer.pan`, `mixer.knob`), so fine adjust and reset are rebindable
+//! with `key_bindings.bind_mouse`, and a press anywhere goes through the
+//! same function whoever makes it.
+//!
+//! The strips it reads are the view's, shared ([`SceneRef`]), as the
+//! arrangement's tools share their scene.
+
+use std::{cell::RefCell, rc::Rc};
+
+use tool::{Geometry, Held, Input, Mark, Out, Tool};
+use value_drag::{Does, Place, ValueBindings};
+
+use crate::gesture::{self, Feel};
+use crate::hit::{self, Control, Drag, Press};
+use crate::{Edit, Strip};
+
+/// The tool's id in a profile.
+pub const MIXER: &str = "fts.mixer";
+
+/// What the mixer's tool reads: the strips shown, and the value map.
+#[derive(Debug, Clone)]
+pub struct Scene {
+    pub strips: Vec<Strip>,
+    pub values: ValueBindings,
+    pub feel: Feel,
+}
+
+impl Default for Scene {
+    fn default() -> Scene {
+        Scene { strips: Vec::new(), values: ValueBindings::default(), feel: Feel::DEFAULT }
+    }
+}
+
+/// The scene shared by the view and its tool.
+pub type SceneRef = Rc<RefCell<Scene>>;
+
+/// What the tool asks the mixer to do.
+#[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "an act is made once per input and applied; boxing the edit would change every match on it (as `hit::Press`)")]
+pub enum Act {
+    /// One edit: a button, a reset, a folder shut or opened with the
+    /// timeline.
+    Edit(Edit),
+    /// A held control at `value`: drawn so while held (a preview), written
+    /// once let go (a commit).
+    Set { guid: String, drag: Drag, value: f64 },
+    /// A folder's own fold, for a mixer with no timeline to keep it.
+    Fold { guid: String },
+    /// A strip's input list, opened.
+    OpenInput { guid: String },
+}
+
+/// The place in the value map a held control is.
+#[must_use]
+pub fn place_of(drag: Drag) -> Place {
+    match drag {
+        Drag::Volume => Place::MixerFader,
+        Drag::Pan | Drag::Width => Place::MixerPan,
+        Drag::Trim => Place::MixerKnob,
+    }
+}
+
+/// The keys as the value map holds them (Cmd is Ctrl).
+#[must_use]
+pub fn keys(held: Held) -> value_drag::Held {
+    value_drag::Held { ctrl: held.ctrl || held.meta, shift: held.shift, alt: held.alt }
+}
+
+/// Where a press landed, by the anchors under it (topmost first): a
+/// strip's hit area (`strip:<guid>@<area>`), its folder step
+/// (`step:<guid>`), or the strip alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Spot {
+    Area { guid: String, control: Control },
+    Step { guid: String },
+    Strip { guid: String },
+}
+
+/// The spot the first anchor naming one is.
+#[must_use]
+pub fn spot(anchors: &[String]) -> Option<Spot> {
+    anchors.iter().find_map(|id| {
+        if let Some(guid) = id.strip_prefix("step:") {
+            return Some(Spot::Step { guid: guid.to_owned() });
+        }
+        let rest = id.strip_prefix("strip:")?;
+        Some(match rest.split_once('@') {
+            Some((guid, area)) => Spot::Area { guid: guid.to_owned(), control: Control::named(area)? },
+            None => Spot::Strip { guid: rest.to_owned() },
+        })
+    })
+}
+
+/// A held control: whose, which, where it was grabbed (its value, the
+/// pointer's y), and the last value it reached.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Grab {
+    pub guid: String,
+    pub drag: Drag,
+    pub from: f64,
+    pub from_y: f32,
+    pub value: f64,
+}
+
+/// What a press does on `strip` at `control`, `clicks` in a row with
+/// `held`: the grab it starts (a drag the map binds), and what it says.
+#[must_use]
+pub fn press(strip: &Strip, control: Control, at_y: f32, held: value_drag::Held, clicks: u8, values: &ValueBindings) -> (Option<Grab>, Out<Act>) {
+    let pressed = hit::press(control, strip);
+    if clicks >= 2 {
+        let Press::Hold(drag) = pressed else { return (None, Out::Nothing) };
+        let out = match values.double_click(place_of(drag), held) {
+            Some(Does::Reset) => gesture::reset(drag, strip).map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(edit)])),
+            // Typing a value over the control: its host lands with #904.
+            Some(Does::TypeValue | Does::Adjust | Does::AdjustFine) | None => Out::Nothing,
+        };
+        return (None, out);
+    }
+    match pressed {
+        Press::Edit(edit) => (None, Out::Commit(vec![Act::Edit(edit)])),
+        Press::Hold(drag) if values.drag(place_of(drag), held).is_some() => {
+            let from = gesture::grabbed(drag, strip);
+            let grab = Grab { guid: strip.guid.clone(), drag, from, from_y: at_y, value: from };
+            (Some(grab), Out::Cursor("ns-resize".into()))
+        }
+        Press::Fold => (None, Out::Commit(vec![Act::Fold { guid: strip.guid.clone() }])),
+        Press::Open(hit::Menu::Input) => (None, Out::Commit(vec![Act::OpenInput { guid: strip.guid.clone() }])),
+        // The other lists and typed entry: their hosts land with #856 and #904.
+        Press::Hold(_) | Press::Open(_) | Press::Type(_) | Press::Nothing => (None, Out::Nothing),
+    }
+}
+
+/// The value `grab` reaches with the pointer at `y` and `held` now: fine
+/// where the map says (a drag's keys may change while it's held; keys it
+/// binds to nothing keep a plain drag).
+#[must_use]
+pub fn dragged(grab: &Grab, y: f32, held: value_drag::Held, values: &ValueBindings, feel: Feel) -> f64 {
+    let fine = values.drag(place_of(grab.drag), held) == Some(Does::AdjustFine);
+    gesture::dragged(grab.drag, grab.from, grab.from_y, y, fine, feel)
+}
+
+/// The mixer's tool.
+pub struct MixerTool {
+    scene: SceneRef,
+    grab: Option<Grab>,
+}
+
+impl MixerTool {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> MixerTool {
+        MixerTool { scene, grab: None }
+    }
+
+    fn strip(&self, guid: &str) -> Option<Strip> {
+        self.scene.borrow().strips.iter().find(|strip| strip.guid == guid).cloned()
+    }
+}
+
+impl Tool for MixerTool {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        MIXER
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, _: &Geometry, input: &Input) -> Out<Act> {
+        match input {
+            Input::Press { at, anchors, held, clicks, .. } => {
+                self.grab = None;
+                let Some(spot) = spot(anchors) else { return Out::Nothing };
+                match spot {
+                    Spot::Step { guid } => match self.strip(&guid) {
+                        Some(strip) if strip.is_folder && *clicks < 2 => Out::Commit(vec![Act::Fold { guid }]),
+                        Some(_) | None => Out::Nothing,
+                    },
+                    Spot::Strip { .. } => Out::Nothing,
+                    Spot::Area { guid, control } => {
+                        let Some(strip) = self.strip(&guid) else { return Out::Nothing };
+                        let values = self.scene.borrow().values.clone();
+                        let (grab, out) = press(&strip, control, at.y as f32, keys(*held), *clicks, &values);
+                        self.grab = grab;
+                        out
+                    }
+                }
+            }
+            Input::Move { at, held } => {
+                let scene = self.scene.borrow();
+                let Some(grab) = &mut self.grab else { return Out::Nothing };
+                grab.value = dragged(grab, at.y as f32, keys(*held), &scene.values, scene.feel);
+                Out::Preview { actions: vec![Act::Set { guid: grab.guid.clone(), drag: grab.drag, value: grab.value }], readout: None }
+            }
+            Input::Release { at, held } => {
+                let scene = self.scene.borrow();
+                let Some(grab) = self.grab.take() else { return Out::Nothing };
+                let value = dragged(&grab, at.y as f32, keys(*held), &scene.values, scene.feel);
+                Out::Commit(vec![Act::Set { guid: grab.guid, drag: grab.drag, value }])
+            }
+            Input::Cancel => {
+                self.grab = None;
+                Out::Cancel
+            }
+            Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// The profile that gives the mixer's tool every left press on a strip or
+/// its step.
+#[must_use]
+pub fn profile() -> tool::Profile {
+    let pick = |over: &str| tool::Pick { over: over.into(), held: None, on: tool::Trigger::default(), tool: MIXER.into() };
+    tool::Profile { name: "mixer".into(), picks: vec![pick("step"), pick("strip")] }
+}

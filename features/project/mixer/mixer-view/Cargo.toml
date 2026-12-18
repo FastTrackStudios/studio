@@ -33,6 +33,9 @@ theme-widget.workspace = true
 mixer-canvas.workspace = true
 # What the mixer publishes of what it draws, for tools, tests and scripts.
 tool.workspace = true
+# The strips' pointer: the mixer's tool, run by the tool host; its drags are the value controls' mouse map's.
+tool-host.workspace = true
+value-drag.workspace = true
 kurbo.workspace = true
 dioxus.workspace = true
 tracing.workspace = true

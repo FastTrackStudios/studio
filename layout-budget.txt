@@ -7,7 +7,7 @@
    3 account-conformance
    0 account-fake
    7 account-local
-  57 action-call
+  60 action-call
    4 action-list
   11 action-surface
   21 actions
@@ -182,7 +182,7 @@
   28 jobs
    2 jobs-conformance
    2 jobs-fake
-  51 key-bindings
+  54 key-bindings
   13 key-profiles
    4 key-sequence
    6 keyboard-focus
@@ -495,8 +495,8 @@
    0 timeline-state
   19 timeline-view
   24 timeline-view-model
-  37 tool
-   5 tool-conformance
+  39 tool
+   6 tool-conformance
   24 tool-host
    4 tool-script
  197 track
@@ -518,7 +518,7 @@
   13 tuner-dsp
   37 unison
   10 unison-engine
-  19 value-drag
+  28 value-drag
    0 valverig-nam
   55 video
   30 video-decoder

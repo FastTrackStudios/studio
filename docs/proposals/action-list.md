@@ -210,6 +210,17 @@ Each step ships on its own, behind tests, and leaves the app working.
    MIDI editor (adopting the unused `MouseMap`'s contexts), the mixer, the
    title bar drags and zoom sliders, the dock, browser drag-and-drop. Then
    the MIDI editor, notation, stage and EQ key tables into their contexts.
+   Done (2026-12-18): the dock's dividers, edges and the title bar's
+   panel and progress buttons are `dock.*` / `workspace.*` actions served
+   by the window; the value controls (title bar tempo, position, rate, the
+   zoom sliders, the progress scrub, the mixer's faders, pans and knobs)
+   share `value-drag`'s places and behaviours (`drag.adjust`,
+   `drag.adjust_fine`, `double_click.reset`, `double_click.type_value`; a
+   double click is its own place, `mixer.fader.double_click`); the mixer's
+   pointer is a tool on the tool host. Left: `session point` reaching the
+   mixer, the mixer's wheel scroll as an action (no contract holds the
+   mixer's view yet), typed values over a control (#904), held keys as
+   momentary bindings.
 6. **Custom tools**: compose (level 1), then describe (level 2), then the
    scripted tool (level 3) once the language is chosen.
 

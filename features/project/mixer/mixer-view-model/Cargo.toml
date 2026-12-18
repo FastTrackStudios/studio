@@ -17,7 +17,12 @@ routing.workspace = true
 effect-chains.workspace = true
 timeline.workspace = true
 thiserror.workspace = true
+# The pointer is a tool the tool host runs; its gestures are the value controls' mouse map's.
+tool.workspace = true
+value-drag.workspace = true
 
 [dev-dependencies]
+key-bindings.workspace = true
+tool-conformance.workspace = true
 signal.workspace = true
 plugin-host.workspace = true

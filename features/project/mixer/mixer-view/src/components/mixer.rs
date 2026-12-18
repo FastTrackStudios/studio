@@ -4,7 +4,8 @@
 use crate::controls::{Execute, MeterFeed, run, use_strips, use_track_store};
 use crate::prelude::*;
 use mixer::{Levels, StripId};
-use mixer_view_model::hit::{self, Control, Press};
+use mixer_view_model::hit::Control;
+use mixer_view_model::pointer;
 use mixer_view_model::{Edit, Refusal, Strip as Track};
 use project::ProjectState;
 use timeline::Timeline;
@@ -71,26 +72,25 @@ pub fn MixerPanel(
     // A strip's input menu, open: whose, and where in the strips' box.
     let mut choosing_input = use_signal(|| None::<(Track, f64, f64)>);
 
-    // A fader held follows the pointer anywhere over the panel, and is let
-    // go anywhere: one edit.
-    let held = use_context_provider(|| super::strip::FaderHeld(Signal::new(None)));
+    // A lone strip's own hold (`super::strip`), none held in the panel:
+    // the panel's pointer is the mixer's tool, run by the tool host.
+    use_context_provider(|| super::strip::FaderHeld(Signal::new(None)));
     let store = use_track_store();
     let drafts = store.drafts();
     let feel = crate::core::sensitivity::DragSensitivity::DEFAULT;
     let feel = mixer_view_model::gesture::Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
-    let follow = move |y: f32, fine: bool| {
-        let mut drafts = drafts;
-        if let Some((guid, drag, grab_y, grab)) = held.0.peek().clone() {
-            drafts.set(&guid, crate::controls::Held::of(drag), mixer_view_model::gesture::dragged(drag, grab, grab_y, y, fine, feel));
-        }
-    };
-    let release = move |y: f32, fine: bool| {
-        follow(y, fine);
-        let mut held = held.0;
-        if let Some((guid, drag, ..)) = held.take() {
-            crate::controls::commit(execute, drafts, &guid, crate::controls::Held::of(drag));
-        }
-    };
+    // What the tool reads (the strips shown, the value controls' mouse
+    // map), the tool host that runs it, and the geometry it aims by.
+    let values = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
+    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(pointer::Scene::default())));
+    let tools = use_hook(|| {
+        let tool: Box<dyn tool::Tool<Action = pointer::Act>> = Box::new(pointer::MixerTool::new(scene.clone()));
+        std::rc::Rc::new(std::cell::RefCell::new(tool_host::host::Host::new(vec![tool], pointer::profile())))
+    });
+    let aimed = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(tool::Geometry::default())));
+    // The surface's top in the window, as a press found it: a move or a
+    // release anywhere over the panel is placed against it.
+    let surface_top = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
 
     // The strips as the canvas draws them (`mixer_canvas`): each from the
     // project's row, a held fader's draft over it, its folder step
@@ -146,9 +146,62 @@ pub fn MixerPanel(
     // The geometry: every strip, its folder step and its page's hit areas,
     // in the strips' own coordinates (`visible` the scroll), for tools,
     // tests and scripts to aim by.
-    if let Some(on_geometry) = on_geometry {
-        on_geometry.call(std::sync::Arc::new(geometry(&canvas_strips, &shown, (scroll.get(), view_w.get(), f64::from(strip_h)))));
+
+    {
+        let mut scene = scene.borrow_mut();
+        scene.strips = shown.iter().map(|(track, ..)| track.clone()).collect();
+        scene.values = values.0.borrow().1.clone();
+        scene.feel = feel;
     }
+    let geometry_now = std::sync::Arc::new(geometry(&canvas_strips, &shown, (scroll.get(), view_w.get(), f64::from(strip_h))));
+    *aimed.borrow_mut() = (*geometry_now).clone();
+    // What the tool says, done: a held control drawn at its value, then
+    // written once; an edit run; a folder folded; the input list opened.
+    let apply = {
+        let shown = shown.clone();
+        move |effects: tool_host::host::Effects<pointer::Act>, at: (f64, f64)| {
+            let mut drafts = drafts;
+            if let tool_host::host::Preview::Show { actions, .. } = &effects.preview {
+                for act in actions {
+                    if let pointer::Act::Set { guid, drag, value } = act {
+                        drafts.set(guid, crate::controls::Held::of(*drag), *value);
+                    }
+                }
+            }
+            for act in effects.commit {
+                let strip = |guid: &str| shown.iter().map(|(track, ..)| track).find(|track| track.guid == guid).cloned();
+                match act {
+                    pointer::Act::Edit(edit) => run(execute, "mixer", edit),
+                    pointer::Act::Set { guid, drag, value } => {
+                        drafts.set(&guid, crate::controls::Held::of(drag), value);
+                        crate::controls::commit(execute, drafts, &guid, crate::controls::Held::of(drag));
+                    }
+                    pointer::Act::Fold { guid } => {
+                        let Some(track) = strip(&guid) else { continue };
+                        match (&timeline, track.id) {
+                            // Shared with the arrangement: the timeline's fold.
+                            (Some(timeline), _) => run(execute, "fold", mixer_view_model::fold(&track, timeline).map(Edit::from)),
+                            (None, StripId::Track(id)) => {
+                                let mut folds = folders.write();
+                                match folds.iter().position(|folder| *folder == id) {
+                                    Some(at) => {
+                                        folds.remove(at);
+                                    }
+                                    None => folds.push(id),
+                                }
+                            }
+                            (None, StripId::Master(_)) => {}
+                        }
+                    }
+                    pointer::Act::OpenInput { guid } => {
+                        if let Some(track) = strip(&guid) {
+                            choosing_input.set(Some((track, at.0, super::input_menu::menu_top(at.1, f64::from(strip_h)))));
+                        }
+                    }
+                }
+            }
+        }
+    };
 
     // Who's under a point (strips' coordinates): the strip, and its step or
     // its page's hit area there.
@@ -171,11 +224,29 @@ pub fn MixerPanel(
         }
     };
 
+    if let Some(on_geometry) = on_geometry {
+        on_geometry.call(geometry_now);
+    }
+    // A move or a release anywhere over the panel: to the tool host, placed
+    // in the strips' coordinates against the surface found at the press.
+    let follow = {
+        let (tools, aimed, surface_top, scroll, mut apply) = (tools.clone(), aimed.clone(), surface_top.clone(), scroll.clone(), apply.clone());
+        move |evt: MouseEvent, up: bool| {
+            let client = evt.client_coordinates();
+            let at = tool::Point { x: client.x + scroll.get(), y: client.y - surface_top.get() };
+            let held = held_of(evt.modifiers());
+            let raw = if up { tool_host::host::Raw::Up { at, held } } else { tool_host::host::Raw::Move { at, held } };
+            let effects = tools.borrow_mut().input(&aimed.borrow(), &raw);
+            apply(effects, (at.x - scroll.get(), at.y));
+        }
+    };
+    let (mut follow_move, mut follow_up, mut follow_leave) = (follow.clone(), follow.clone(), follow);
+
     rsx! {
         div { "data-mixer": "", style: "height:100%; width:100%; display:flex; flex-direction:column; overflow:hidden; background:{look.mixer.strip.css()};",
-            onmousemove: move |evt: MouseEvent| follow(evt.client_coordinates().y as f32, evt.modifiers().shift()),
-            onmouseup: move |evt: MouseEvent| release(evt.client_coordinates().y as f32, evt.modifiers().shift()),
-            onmouseleave: move |evt: MouseEvent| release(evt.client_coordinates().y as f32, evt.modifiers().shift()),
+            onmousemove: move |evt: MouseEvent| follow_move(evt, false),
+            onmouseup: move |evt: MouseEvent| follow_up(evt, true),
+            onmouseleave: move |evt: MouseEvent| follow_leave(evt, true),
             // One meter feed for the whole mixer, and its readings copied to
             // the canvas (a leaf: a meter moving renders it alone).
             if let Some(levels) = levels {
@@ -249,48 +320,29 @@ pub fn MixerPanel(
                         hover.set(under(x, y).and_then(|(index, name, _)| Some((shown.get(index)?.0.guid.clone(), Control::named(name.as_deref()?)?.name()))));
                     }
                 },
+                // A press, and a double click (sent after its press and
+                // release, as the arrangement sends it): to the tool host.
                 onmousedown: {
-                    let (under, scroll, shown) = (under.clone(), scroll.clone(), shown.clone());
+                    let (tools, aimed, surface_top, scroll, mut apply) = (tools.clone(), aimed.clone(), surface_top.clone(), scroll.clone(), apply.clone());
                     move |evt: MouseEvent| {
-                        // Where on the surface (the canvas and the origin under it
-                        // take no pointer): the strips' coordinates, scrolled.
                         let on = evt.element_coordinates();
-                        let (x, y) = (on.x + scroll.get(), on.y);
-                        let Some((index, name, on_step)) = under(x, y) else { return };
-                        let Some((track, _, _)) = shown.get(index).cloned() else { return };
-                        let mut toggle_folder = || match (&timeline, track.id) {
-                            // Shared with the arrangement: the timeline's fold.
-                            (Some(timeline), _) => run(execute, "fold", mixer_view_model::fold(&track, timeline).map(Edit::from)),
-                            (None, StripId::Track(id)) => {
-                                let mut folds = folders.write();
-                                match folds.iter().position(|folder| *folder == id) {
-                                    Some(at) => { folds.remove(at); }
-                                    None => folds.push(id),
-                                }
-                            }
-                            (None, StripId::Master(_)) => {}
-                        };
-                        if on_step {
-                            if track.is_folder {
-                                toggle_folder();
-                            }
-                            return;
-                        }
-                        let Some(control) = name.as_deref().and_then(Control::named) else { return };
-                        match hit::press(control, &track) {
-                            Press::Edit(edit) => run(execute, control.name(), edit),
-                            Press::Hold(drag) => {
-                                let mut held = held.0;
-                                held.set(Some((track.guid.clone(), drag, evt.client_coordinates().y as f32, mixer_view_model::gesture::grabbed(drag, &track))));
-                            }
-                            Press::Fold => toggle_folder(),
-                            Press::Open(hit::Menu::Input) => {
-                                choosing_input.set(Some((track.clone(), on.x, super::input_menu::menu_top(on.y, f64::from(strip_h)))));
-                            }
-                            // The other lists and typed entry: their hosts
-                            // land with #856 and #904.
-                            Press::Open(_) | Press::Type(_) | Press::Nothing => {}
-                        }
+                        surface_top.set(evt.client_coordinates().y - on.y);
+                        let at = tool::Point { x: on.x + scroll.get(), y: on.y };
+                        let raw = tool_host::host::Raw::Down { at, held: held_of(evt.modifiers()), button: tool::Button::Left, clicks: 1 };
+                        let effects = tools.borrow_mut().input(&aimed.borrow(), &raw);
+                        apply(effects, (on.x, on.y));
+                    }
+                },
+                ondoubleclick: {
+                    let (tools, aimed, scroll, mut apply) = (tools.clone(), aimed.clone(), scroll.clone(), apply.clone());
+                    move |evt: MouseEvent| {
+                        let on = evt.element_coordinates();
+                        let at = tool::Point { x: on.x + scroll.get(), y: on.y };
+                        let held = held_of(evt.modifiers());
+                        let pressed = tools.borrow_mut().input(&aimed.borrow(), &tool_host::host::Raw::Down { at, held, button: tool::Button::Left, clicks: 2 });
+                        apply(pressed, (on.x, on.y));
+                        let released = tools.borrow_mut().input(&aimed.borrow(), &tool_host::host::Raw::Up { at, held });
+                        apply(released, (on.x, on.y));
                     }
                 },
                 mixer_canvas::Canvas {
@@ -321,6 +373,11 @@ pub fn MixerPanel(
             }
         }
     }
+}
+
+/// The keys held, as the tool host has them.
+fn held_of(modifiers: Modifiers) -> tool::Held {
+    tool::Held { shift: modifiers.shift(), ctrl: modifiers.ctrl(), alt: modifiers.alt(), meta: modifiers.meta() }
 }
 
 /// How far a wheel's line scrolls the strips, pixels.
