@@ -226,11 +226,34 @@ mod pane {
         let mut pointer = PanePointer::default();
         pointer.input(&down(50.0, 60.0, Button::Primary), now);
         assert_eq!(pointer.input(&down(51.0, 60.0, Button::Primary), now + Duration::from_millis(200)), [CameraInput::FocusAt { x: 51.0, y: 60.0 }]);
-        let key = |key: &str, modifiers: Vec<&'static str>| ViewInput::Key { key: key.into(), down: true, modifiers };
-        assert_eq!(pointer.input(&key("2", Vec::new()), now), [CameraInput::Preset { slot: 2 }]);
-        assert_eq!(pointer.input(&key("Escape", Vec::new()), now), [CameraInput::Back]);
-        assert_eq!(pointer.input(&key("s", vec!["Mod"]), now), [CameraInput::Save { slot: None }]);
-        assert_eq!(pointer.input(&key("4", vec!["Alt"]), now), [CameraInput::Save { slot: Some(4) }]);
+        // The window's keymap sends what it bound, by name; a key itself is the keymap's.
+        let key = |key: &str| ViewInput::Key { key: key.into(), down: true, modifiers: Vec::new() };
+        assert_eq!(pointer.input(&key(r#"{"action":"recall_camera","slot":2}"#), now), [CameraInput::Preset { slot: 2 }]);
+        assert_eq!(pointer.input(&key(r#"{"action":"camera_back"}"#), now), [CameraInput::Back]);
+        assert_eq!(pointer.input(&key(r#"{"action":"save_camera"}"#), now), [CameraInput::Save { slot: None }]);
+        assert_eq!(pointer.input(&key(r#"{"action":"save_camera","slot":4}"#), now), [CameraInput::Save { slot: Some(4) }]);
+        assert_eq!(pointer.input(&key(r#"{"action":"toggle_follow_cuts"}"#), now), [CameraInput::FollowCuts(None)]);
+        assert!(pointer.input(&key("2"), now).is_empty(), "a bare key is the window's keymap's");
+        assert!(pointer.input(&key(r#"{"action":"recall_camera","slot":12}"#), now).is_empty(), "no key for 12");
+    }
+
+    #[test]
+    fn the_viewers_own_window_reads_the_keymaps_stage_keys() {
+        use crate::controls::{Held, key_action};
+        use bevy::prelude::KeyCode;
+        use lights::StageCameraAction as A;
+        let none = Held::default();
+        let ctrl = Held { ctrl: true, ..none };
+        let alt = Held { alt: true, ..none };
+        let meta = Held { meta: true, ..none };
+        assert_eq!(key_action(KeyCode::Escape, none), Some(A::CameraBack));
+        assert_eq!(key_action(KeyCode::KeyS, ctrl), Some(A::SaveCamera { slot: None }));
+        assert_eq!(key_action(KeyCode::KeyS, meta), Some(A::SaveCamera { slot: None }));
+        assert_eq!(key_action(KeyCode::KeyF, none), Some(A::ToggleFollowCuts));
+        assert_eq!(key_action(KeyCode::Digit4, alt), Some(A::SaveCamera { slot: Some(4) }));
+        assert_eq!(key_action(KeyCode::Digit0, ctrl), Some(A::SaveCamera { slot: Some(0) }));
+        assert_eq!(key_action(KeyCode::Digit2, meta), None, "Cmd with a number is a window set");
+        assert_eq!(key_action(KeyCode::Digit2, none), None, "a plain number is camera_keys'");
     }
 
     #[test]

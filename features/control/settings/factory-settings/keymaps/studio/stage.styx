@@ -1,0 +1,39 @@
+/// The 3D stage's camera keys, in a 3D stage pane: each a `stage_camera`
+/// action, run on that pane's viewer. A number picks a preset; Alt or
+/// Ctrl with one saves the view there (Cmd with one is a window set).
+bindings (
+    {keys "<escape>", action "stage_camera.camera_back", context @Custom"stage", desc "Back to the preset"}
+    {keys "<C-s>", action "stage_camera.save_camera", context @Custom"stage", desc "Save the view"}
+    {keys "<D-s>", action "stage_camera.save_camera", context @Custom"stage", desc "Save the view"}
+    {keys "f", action "stage_camera.toggle_follow_cuts", context @Custom"stage", desc "Follow cuts"}
+    {keys "0", action "stage_camera.recall_camera slot=0", context @Custom"stage", desc "View 0"}
+    {keys "1", action "stage_camera.recall_camera slot=1", context @Custom"stage", desc "View 1"}
+    {keys "2", action "stage_camera.recall_camera slot=2", context @Custom"stage", desc "View 2"}
+    {keys "3", action "stage_camera.recall_camera slot=3", context @Custom"stage", desc "View 3"}
+    {keys "4", action "stage_camera.recall_camera slot=4", context @Custom"stage", desc "View 4"}
+    {keys "5", action "stage_camera.recall_camera slot=5", context @Custom"stage", desc "View 5"}
+    {keys "6", action "stage_camera.recall_camera slot=6", context @Custom"stage", desc "View 6"}
+    {keys "7", action "stage_camera.recall_camera slot=7", context @Custom"stage", desc "View 7"}
+    {keys "8", action "stage_camera.recall_camera slot=8", context @Custom"stage", desc "View 8"}
+    {keys "9", action "stage_camera.recall_camera slot=9", context @Custom"stage", desc "View 9"}
+    {keys "<A-0>", action "stage_camera.save_camera slot=0", context @Custom"stage", desc "Save the view as 0"}
+    {keys "<C-0>", action "stage_camera.save_camera slot=0", context @Custom"stage", desc "Save the view as 0"}
+    {keys "<A-1>", action "stage_camera.save_camera slot=1", context @Custom"stage", desc "Save the view as 1"}
+    {keys "<C-1>", action "stage_camera.save_camera slot=1", context @Custom"stage", desc "Save the view as 1"}
+    {keys "<A-2>", action "stage_camera.save_camera slot=2", context @Custom"stage", desc "Save the view as 2"}
+    {keys "<C-2>", action "stage_camera.save_camera slot=2", context @Custom"stage", desc "Save the view as 2"}
+    {keys "<A-3>", action "stage_camera.save_camera slot=3", context @Custom"stage", desc "Save the view as 3"}
+    {keys "<C-3>", action "stage_camera.save_camera slot=3", context @Custom"stage", desc "Save the view as 3"}
+    {keys "<A-4>", action "stage_camera.save_camera slot=4", context @Custom"stage", desc "Save the view as 4"}
+    {keys "<C-4>", action "stage_camera.save_camera slot=4", context @Custom"stage", desc "Save the view as 4"}
+    {keys "<A-5>", action "stage_camera.save_camera slot=5", context @Custom"stage", desc "Save the view as 5"}
+    {keys "<C-5>", action "stage_camera.save_camera slot=5", context @Custom"stage", desc "Save the view as 5"}
+    {keys "<A-6>", action "stage_camera.save_camera slot=6", context @Custom"stage", desc "Save the view as 6"}
+    {keys "<C-6>", action "stage_camera.save_camera slot=6", context @Custom"stage", desc "Save the view as 6"}
+    {keys "<A-7>", action "stage_camera.save_camera slot=7", context @Custom"stage", desc "Save the view as 7"}
+    {keys "<C-7>", action "stage_camera.save_camera slot=7", context @Custom"stage", desc "Save the view as 7"}
+    {keys "<A-8>", action "stage_camera.save_camera slot=8", context @Custom"stage", desc "Save the view as 8"}
+    {keys "<C-8>", action "stage_camera.save_camera slot=8", context @Custom"stage", desc "Save the view as 8"}
+    {keys "<A-9>", action "stage_camera.save_camera slot=9", context @Custom"stage", desc "Save the view as 9"}
+    {keys "<C-9>", action "stage_camera.save_camera slot=9", context @Custom"stage", desc "Save the view as 9"}
+)

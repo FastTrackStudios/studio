@@ -218,7 +218,7 @@
   20 lighting-lane
    7 lighting-lens
    7 lighting-pictures
-  22 lights
+  27 lights
   29 limiter
   10 limiter-engine
    7 live-tap

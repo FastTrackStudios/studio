@@ -1040,6 +1040,7 @@ impl Engine {
             | Action::Arrangement(_)
             | Action::MidiEditor(_)
             | Action::ChartView(_)
+            | Action::StageCamera(_)
             | Action::ProjectFile(_)
             | Action::ProjectFileRead(_) => self.run_session(&action, asked),
             Action::ProjectExport(_) => self.run_import_export(&action, asked),

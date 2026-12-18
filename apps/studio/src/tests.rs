@@ -25,6 +25,7 @@ mod recording_together;
 mod rerenders;
 mod seeing;
 mod setlist_show;
+mod stage_keys;
 #[cfg(feature = "showcase")]
 mod showcase;
 #[cfg(feature = "showcase")]

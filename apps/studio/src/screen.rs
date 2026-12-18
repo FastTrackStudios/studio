@@ -346,6 +346,9 @@ pub struct Screen {
     /// The chart shown, which runs `chart_view.*` (its keys, the keymap's
     /// `chart` context).
     pub chart_keys: notation_view::WindowKeys,
+    /// The 3D stage viewer keys were last pressed in, which runs
+    /// `stage_camera.*` (the keymap's `stage` context).
+    pub stage_keyed: Rc<Cell<&'static str>>,
     /// The views the zoom keys framed: `z u`, `z r` and the toggles walk them.
     zooms: Rc<RefCell<crate::keys::zoom::History>>,
     /// Each song's view of the arrangement as this window left it, for the
@@ -544,6 +547,7 @@ impl Screen {
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
             chart_keys: notation_view::WindowKeys::default(),
+            stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             zooms: Rc::default(),
             song_views: Rc::default(),
             key_line: Signal::new(None),
@@ -917,6 +921,12 @@ impl Screen {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
             return self.chart_keys.run(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+        }
+        // The 3D stage's camera: the viewer keys were last pressed in.
+        if let Action::StageCamera(asked) = &action {
+            let source = self.platform.studio.borrow().source.get();
+            let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            return crate::stage_pane::camera(self.stage_keyed.get(), *asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
         // A setlist's: the hub's, which loads the song in the engine and
         // has every window follow it.

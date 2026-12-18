@@ -351,6 +351,7 @@ impl Action {
             | Action::MidiItem(_)
             | Action::Chart(_)
             | Action::ChartView(_)
+            | Action::StageCamera(_)
             | Action::VideoItem(_)
             | Action::LightingItem(_)
             | Action::VideoCapture(_)
@@ -1486,6 +1487,14 @@ actions! {
         SetKey "set_key" Changes,
         SetLyric "set_lyric" Changes,
         SetChartText "set_chart_text" Changes,
+    }
+    // The 3D stage's camera (`lights::StageCameraAction`): what a key bound
+    // in the keymap's `stage` context asks of the stage shown. A window's own.
+    StageCamera("stage_camera", lights::StageCameraAction, lights::StageCameraAction) {
+        RecallCamera "recall_camera" Changes,
+        CameraBack "camera_back" Changes,
+        SaveCamera "save_camera" Changes,
+        ToggleFollowCuts "toggle_follow_cuts" Changes,
     }
     // The chart shown's own (`chart::ChartViewAction`): what a key bound in
     // the keymap's `chart` context asks of it. A window's own.
