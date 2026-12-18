@@ -47,6 +47,18 @@ RECOMPILES = re.compile(
     r"recompiles (\d+)( crates)?(, was \d+)?(, more than [\w-]+ \(\d+\))?(: [\w, -]+)?"
 )
 SOURCE_LINE = re.compile(r"(\.rs):\d+")
+# `handles 3 inputs itself`: the count of an input-gate problem.
+HANDLES = re.compile(r"handles (\d+) inputs? itself")
+# What reads a key or the pointer itself (the Action List: docs/proposals/
+# action-list.md): a key's identity compared, or a raw press, move or wheel
+# handler. Text fields' typing is counted too; their files are in the
+# baseline, and a new one says why in its message.
+KEY_READ = re.compile(
+    r"\.(?:code|key)\(\)\s*(?:==|!=)|\.(?:code|key)\(\)\.to_string\(\)\.eq|\bCode::(?:Key|Digit|Arrow|Escape|Enter|Delete|Backspace|Comma|Space|Tab)\w*|\bNamedKey::\w+"
+)
+POINTER_READ = re.compile(r"\bon(?:mouse|pointer)(?:down|up|move)\s*:|\bonwheel\s*:")
+# Where input is the code's whole job, or isn't the app's: not counted.
+INPUT_EXEMPT = re.compile(r"(^|/)(tests?|benches|examples|spikes|vendor|target)(/|\.rs$)|(^|/)tests\.rs$|^xtask/")
 # `<crate>/tests/<name>.rs` or `<crate>/tests/<name>/main.rs`, outside any `src/`.
 TEST_PROGRAM = re.compile(r"^(?!spikes/)((?:(?!/src/).)+)/tests/([\w-]+)(?:\.rs|/main\.rs)$")
 
@@ -61,6 +73,8 @@ def normalise(line: str) -> tuple[str, int]:
         return "recompiles"
 
     key = RECOMPILES.sub(take, line, count=1)
+    if key == line:
+        key = HANDLES.sub(lambda match: (take(match), "handles inputs itself")[1], line, count=1)
     return SOURCE_LINE.sub(r"\1", key), count
 
 
@@ -104,9 +118,9 @@ def compare(found: dict[str, list[int]], known: dict[str, list[int]]) -> tuple[l
             if i >= len(base):
                 worse.append(f"new: {key}" + (f" (recompiles {count})" if count else ""))
             elif count > base[i]:
-                worse.append(f"{key}: recompiles {count}, baseline {base[i]}")
+                worse.append(f"{key}: {count}, baseline {base[i]}")
             elif count < base[i]:
-                better.append(f"{key}: recompiles {count}, baseline {base[i]}")
+                better.append(f"{key}: {count}, baseline {base[i]}")
     for key, base in known.items():
         for _ in range(len(base) - len(found.get(key, []))):
             better.append(f"fixed: {key}")
@@ -121,6 +135,27 @@ def stray_test_programs(paths: list[str]) -> list[str]:
         for path in sorted(paths)
         if (match := TEST_PROGRAM.match(path)) and match.group(2) != "integration"
     ]
+
+
+def direct_inputs(path: str, text: str) -> int:
+    """How many places in `path`'s `text` read a key or the pointer themselves."""
+    if not path.endswith(".rs") or not path.startswith(("apps/", "features/")) or INPUT_EXEMPT.search(path):
+        return 0
+    return sum(len(KEY_READ.findall(line)) + len(POINTER_READ.findall(line)) for line in text.splitlines() if not line.lstrip().startswith("//"))
+
+
+def input_problems(sources: dict[str, str]) -> list[str]:
+    """A `layout:` line for each file that reads input itself, with how many places."""
+    return [
+        f"layout: {path}: handles {count} inputs itself (a key or the pointer read outside the "
+        "Action List: bind it in the keymap, or take it through the tool host)"
+        for path, count in sorted((path, direct_inputs(path, text)) for path, text in sources.items())
+        if count
+    ]
+
+
+def tracked_sources(paths: list[str]) -> dict[str, str]:
+    return {path: (ROOT / path).read_text(errors="replace") for path in paths if path.endswith(".rs") and (ROOT / path).is_file()}
 
 
 def tracked_files() -> list[str]:
@@ -144,7 +179,9 @@ def main(argv: list[str]) -> int:
         status = 0
     else:
         status, output = run_layout()
-        output += "\n" + "\n".join(stray_test_programs(tracked_files()))
+        files = tracked_files()
+        output += "\n" + "\n".join(stray_test_programs(files))
+        output += "\n" + "\n".join(input_problems(tracked_sources(files)))
     found = problems(output)
     if status != 0 and not found:
         # The tool didn't run (a build error, no workspace): not "no problems".
