@@ -30,9 +30,11 @@
 //! `timebase`, `spelling`) and the kit; never an engine or a store.
 
 pub mod model;
+pub mod remote;
 pub mod view;
 
 pub use model::pointer::{Edit, send_done};
+pub use remote::MidiRemote;
 pub use view::{MidiEditor, Other, Pointing};
 
 /// What can be pointed at in the MIDI editor, by name: `(phrase, find)`,

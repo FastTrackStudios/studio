@@ -191,6 +191,15 @@ impl Default for Shown {
     }
 }
 
+/// What an agent's pointer (`session point`) last went to in a window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PointerOn {
+    #[default]
+    Arrangement,
+    Mixer,
+    Midi,
+}
+
 /// The window's handles: what it draws, each a signal, and the Studio
 /// behind them.
 #[derive(Clone)]
@@ -355,9 +364,11 @@ pub struct Screen {
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
     pub mixer_remote: mixer_view::MixerRemote,
-    /// Whether the agent's pointer last went to the mixer (a drag begun
-    /// there stays its until it's let go).
-    pointing_mixer: Rc<Cell<bool>>,
+    /// The MIDI editor shown: an agent's pointer on it, where it is.
+    pub midi_remote: midi_editor_view::MidiRemote,
+    /// Where the agent's pointer last went (a drag begun on the mixer or
+    /// the MIDI editor stays theirs until it's let go).
+    pointer_on: Rc<Cell<PointerOn>>,
     /// The views the zoom keys framed: `z u`, `z r` and the toggles walk them.
     zooms: Rc<RefCell<crate::keys::zoom::History>>,
     /// Each song's view of the arrangement as this window left it, for the
@@ -559,7 +570,8 @@ impl Screen {
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             mixer_remote: mixer_view::MixerRemote::default(),
-            pointing_mixer: Rc::default(),
+            midi_remote: midi_editor_view::MidiRemote::default(),
+            pointer_on: Rc::default(),
             zooms: Rc::default(),
             song_views: Rc::default(),
             key_line: Signal::new(None),
@@ -1241,14 +1253,14 @@ impl Screen {
         taken
     }
 
-    /// Whether the agent's pointer last went to the mixer.
-    pub fn pointing_mixer(&self) -> bool {
-        self.pointing_mixer.get()
+    /// Where the agent's pointer last went.
+    pub fn pointer_on(&self) -> PointerOn {
+        self.pointer_on.get()
     }
 
-    /// Where the agent's pointer went last: the mixer, or not.
-    pub fn point_mixer(&self, mixer: bool) {
-        self.pointing_mixer.set(mixer);
+    /// Where the agent's pointer went last.
+    pub fn point_on(&self, on: PointerOn) {
+        self.pointer_on.set(on);
     }
 
     /// Whether a panel said the key going down is in it ([`Screen::key_in`]).
@@ -4418,6 +4430,7 @@ pub(crate) fn MidiEditorPanel() -> Element {
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
                 on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 meter: Some(screen.midi.clone()),
+                remote: Some(screen.midi_remote.clone()),
             }
         }
     }

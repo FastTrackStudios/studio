@@ -266,18 +266,100 @@ impl Host {
 
 /// An agent's pointer input given to what it's aimed at: the mixer's
 /// (`mixer.fader[track=Bass]`, a strip's anchor, a window point over its
-/// strips, or a drag begun there), else the arrangement's.
+/// strips, or a drag begun there), the MIDI editor's (`midi.note[pitch=60]`,
+/// a note's anchor, a point over it, or a drag begun there), else the
+/// arrangement's.
 pub(crate) fn point_in(screen: &Screen, input: timeline_view::PointerInput) -> Result<Value, String> {
-    let mixer = &screen.mixer_remote;
-    match to_mixer(&input, |at| mixer.holds(at), screen.pointing_mixer()) {
-        Some(input) => {
-            screen.point_mixer(true);
-            mixer.feed(input).map(|pointed| mixer_pointed_json(&pointed))
+    use crate::screen::PointerOn;
+    let (mixer, midi, was) = (&screen.mixer_remote, &screen.midi_remote, screen.pointer_on());
+    if let Some(input) = to_mixer(&input, |at| mixer.holds(at), was == PointerOn::Mixer) {
+        screen.point_on(PointerOn::Mixer);
+        return mixer.feed(input).map(|pointed| mixer_pointed_json(&pointed));
+    }
+    if let Some(input) = to_midi(&input, |at| midi.holds(at), was == PointerOn::Midi) {
+        screen.point_on(PointerOn::Midi);
+        return midi.feed(input).map(|pointed| midi_pointed_json(&pointed));
+    }
+    screen.point_on(PointerOn::Arrangement);
+    screen.agent_pointer.feed(input).map(|pointed| pointed_json(&pointed)).map_err(|why| why.to_string())
+}
+
+/// `input` as the MIDI editor's, when it's aimed at it: a target of the
+/// editor's (`midi.note[pitch=60]`, `note:7`), a window point `over_midi`,
+/// or (a move, a release, the wheel with no place of their own) the
+/// editor's because the last input was (`was_midi`). None: someone else's.
+pub(crate) fn to_midi(
+    input: &timeline_view::PointerInput,
+    over_midi: impl Fn((f64, f64)) -> bool,
+    was_midi: bool,
+) -> Option<midi_editor_view::remote::PointerInput> {
+    use midi_editor_view::remote::{Aim, PointerInput as Midi};
+    use timeline_view::PointerInput;
+    use timeline_view_model::pointing::Target;
+    let aim = |target: &Target| match target {
+        Target::Window { x, y } => Some(Aim::Window { x: *x, y: *y }),
+        Target::Anchor(id) => Some(Aim::Anchor(id.clone())),
+        // The words split at the first `=`: put back together, then read as the editor's.
+        Target::Find { kind, field, value } => Some(Aim::find(kind, &format!("{field}={value}"))),
+        Target::Timeline { .. } => None,
+    };
+    // A target's own: the editor's when it names the editor's, or is a
+    // point over it (or, for what follows a press, held there).
+    let mine = |aim: &Aim, following: bool| match aim {
+        Aim::Window { x, y } => over_midi((*x, *y)) || (following && was_midi),
+        _ => aim.is_the_editors(),
+    };
+    let aimed = |target: Option<&Target>, following: bool| -> Option<Option<Aim>> {
+        match target {
+            None => was_midi.then_some(None),
+            Some(target) => aim(target).filter(|aim| mine(aim, following)).map(Some),
         }
-        None => {
-            screen.point_mixer(false);
-            screen.agent_pointer.feed(input).map(|pointed| pointed_json(&pointed)).map_err(|why| why.to_string())
-        }
+    };
+    match input {
+        PointerInput::Press { at, held, clicks, .. } => Some(Midi::Press {
+            at: aimed(Some(at), false)??,
+            held: *held,
+            clicks: *clicks,
+        }),
+        // Where a move goes (the socket places its end first): it follows a press as the move does.
+        PointerInput::Place { at } => Some(Midi::Place {
+            at: aimed(Some(at), true)??,
+        }),
+        PointerInput::Move { to, held } => Some(Midi::Move {
+            to: aimed(Some(to), true)??,
+            held: *held,
+        }),
+        PointerInput::Release { at, held } => Some(Midi::Release {
+            at: aimed(at.as_ref(), true)?,
+            held: *held,
+        }),
+        PointerInput::Wheel { at, lines, held, .. } => Some(Midi::Wheel {
+            at: aimed(at.as_ref(), false)?,
+            lines: *lines,
+            held: *held,
+        }),
+    }
+}
+
+/// What a pointer input did in the MIDI editor, for the asker: each
+/// committed edit by its action's name.
+fn midi_pointed_json(pointed: &midi_editor_view::remote::Pointed) -> Value {
+    let point = |(x, y): (f64, f64)| json!([(x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0]);
+    json!({
+        "on": "midi",
+        "from": pointed.from.map(point),
+        "at": point(pointed.at),
+        "committed": pointed.committed.iter().map(|edit| midi_action(edit.clone()).name().to_string()).collect::<Vec<_>>(),
+        "dragging": pointed.dragging,
+    })
+}
+
+/// A MIDI editor's edit as the named action it is.
+pub(crate) fn midi_action(edit: midi_editor_view::Edit) -> actions::Action {
+    match edit {
+        midi_editor_view::Edit::Item(action) => actions::Action::MidiItem(action),
+        midi_editor_view::Edit::Select(action) => actions::Action::MidiSelection(action),
+        midi_editor_view::Edit::View(action) => actions::Action::MidiEditor(action),
     }
 }
 
@@ -309,7 +391,8 @@ pub(crate) fn to_mixer(input: &timeline_view::PointerInput, over_mixer: impl Fn(
     };
     match input {
         PointerInput::Press { at, held, clicks, .. } => Some(Mixer::Press { at: aimed(Some(at), false)??, held: *held, clicks: *clicks }),
-        PointerInput::Place { at } => Some(Mixer::Place { at: aimed(Some(at), false)?? }),
+        // Where a move goes (the socket places its end first): it follows a press as the move does.
+        PointerInput::Place { at } => Some(Mixer::Place { at: aimed(Some(at), true)?? }),
         PointerInput::Move { to, held } => Some(Mixer::Move { to: aimed(Some(to), true)??, held: *held }),
         PointerInput::Release { at, held } => Some(Mixer::Release { at: aimed(at.as_ref(), true)?, held: *held }),
         PointerInput::Wheel { at, lines, across, .. } => Some(Mixer::Wheel { at: aimed(at.as_ref(), false)?, lines: lines + across }),
@@ -496,7 +579,7 @@ impl agent_socket::Host for Host {
     }
 
     /// The steps done in turn by the pointer in the window's arrangement
-    /// or its mixer (`point_in`), on the window on screen (never a copy): each taken in on the
+    /// its mixer or its MIDI editor (`point_in`), on the window on screen (never a copy): each taken in on the
     /// window's next frame and given to what the mouse's events go
     /// through, a move spread over its time. Stops at the first step that
     /// can't be done, with what was done before it.
