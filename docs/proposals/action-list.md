@@ -19,6 +19,21 @@ modifier held). We keep that split and add two things REAPER doesn't have:
    named, and people can compose their own tools from them without a
    rebuild, and later write new ones.
 
+## Three levels (the owner, 2026-12-18)
+
+1. **The UI**: what's on screen, driven by the mouse map and the tools.
+2. **The Action List**: what a person binds to keys. The keymap's
+   commands, and actions that need nothing but their name (a binding can
+   give a command its arguments: `recall_screenset slot=1`), plus anything
+   already bound. Reads, and actions that need an id, a position or an
+   amount, aren't listed unless "Scripting actions too" is on.
+3. **`session do`, `session point` and MCP**: literally everything, for
+   scripts and agents: every catalog action, reads, the pointer's moves and
+   presses on any surface, selections.
+
+All three run the same actions, through the same dispatcher and spans:
+the levels only decide what a person is shown to bind.
+
 ## The rules
 
 1. **Every input resolves to an action.** A key resolves through the Keymap,

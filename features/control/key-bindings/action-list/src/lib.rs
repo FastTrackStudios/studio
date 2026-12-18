@@ -1,5 +1,6 @@
 //! The Action List (REAPER's Actions window and its Mouse Modifiers):
-//! every action there is, the keys bound to each, and what a drag does
+//! the actions a person binds to keys (and, asked, every action there is:
+//! the ones scripts and agents use through `session do`), the keys bound to each, and what a drag does
 //! from each place with each combination of keys held, seen and changed in
 //! one window. Every change is a `key_bindings.*` action the window runs
 //! ([`Ask`]), so the command line and an agent change the same keymap the
@@ -64,7 +65,7 @@ fn Actions(rows: Vec<ActionRow>, ask: EventHandler<Ask>) -> Element {
     let mut capturing = use_signal(|| Option::<String>::None);
     let shown = filtered(&rows, &showing.read());
     let total = shown.len();
-    let count = if total == rows.len() { format!("{total} actions") } else { format!("{total} of {} actions", rows.len()) };
+    let count = format!("{total} actions");
     rsx! {
         div { class: "fts-al-bar",
             input {
@@ -84,6 +85,15 @@ fn Actions(rows: Vec<ActionRow>, ask: EventHandler<Ask>) -> Element {
                     onchange: move |event| showing.write().bound_only = event.checked(),
                 }
                 "With keys only"
+            }
+            label { class: "fts-al-check", title: "Also the actions scripts and agents use (`session do`): reads, and ones that need more than a name",
+                input {
+                    r#type: "checkbox",
+                    "data-action-everything": "",
+                    checked: showing.read().everything,
+                    onchange: move |event| showing.write().everything = event.checked(),
+                }
+                "Scripting actions too"
             }
             span { class: "fts-al-count", "{count}" }
         }
