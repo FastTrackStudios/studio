@@ -185,6 +185,28 @@ fn the_title_bars_tempo_is_dragged_up_by_an_agents_pointer() {
     assert!(ran.contains("set_tempo"), "each step up set the tempo: {ran}");
 }
 
+/// The title bar's progress button (#1402): a press shows the progress
+/// bar and lights the button, a second hides it. The bar renders before
+/// the dock is built, and the button kept the dock it rendered with
+/// (none), so it did nothing and never lit.
+#[test]
+fn the_progress_bars_button_shows_and_hides_it() {
+    let lit = |window: &headless_window::Headless| window.find("[data-title-button=progress][data-lit=true]").is_some();
+    let (_room, cody) = person();
+    let (mut window, screen) = drawn(cody, "Session");
+    let top = |screen: &Screen| screen.dock().expect("the dock is built").space().edges.top.shown;
+    assert_ne!(window.in_runtime(|| top(&screen)), dock_model::dockspace::Shown::Open, "hidden to begin with");
+    let (steps, _) = gesture(&mut window, &screen, vec![press("[data-title-button=progress]", 1), release()]);
+    assert_eq!(steps[0]["under"]["data-title-button"], "progress", "{steps:?}");
+    window.settle(400.0);
+    assert_eq!(window.in_runtime(|| top(&screen)), dock_model::dockspace::Shown::Open, "the press shows it");
+    assert!(lit(&window), "and lights the button");
+    gesture(&mut window, &screen, vec![press("[data-title-button=progress]", 1), release()]);
+    window.settle(600.0);
+    assert_ne!(window.in_runtime(|| top(&screen)), dock_model::dockspace::Shown::Open, "a second press hides it");
+    assert!(!lit(&window));
+}
+
 #[test]
 fn a_dock_divider_dragged_by_an_agents_pointer_is_one_split_share() {
     let (_room, cody) = person();

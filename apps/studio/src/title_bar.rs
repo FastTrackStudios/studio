@@ -307,8 +307,9 @@ pub fn TitleRight(screen: ScreenHandle) -> Element {
 #[component]
 pub fn TitleLeft(screen: ScreenHandle) -> Element {
     let screen = screen.0;
-    let dock = screen.dock();
-    // Read so a panel opened or shut redraws its button.
+    // Drawn again once the dock is built (it may not be yet), and when a
+    // panel is opened or shut.
+    let dock = screen.shown_dock();
     let _ = dock.map(|dock| dock.sets.read().active);
     let shows = |kind: &str| dock.is_some_and(|dock| dock.shows(kind));
     // As X does: a panel of a group opens its group on it, or shuts it.
@@ -348,8 +349,9 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
 #[component]
 fn SongViews(screen: ScreenHandle) -> Element {
     let screen = screen.0;
-    let dock = screen.dock();
-    // Read so a panel opened or shut redraws its button.
+    // Drawn again once the dock is built (it may not be yet), and when a
+    // panel is opened or shut.
+    let dock = screen.shown_dock();
     let _ = dock.map(|dock| dock.sets.read().active);
     let shows = |kind: &str| dock.is_some_and(|dock| dock.shows(kind));
     let toggle = |kind: &'static str| {
@@ -361,8 +363,10 @@ fn SongViews(screen: ScreenHandle) -> Element {
     // The progress bar is the top edge's transport panel: shown or hidden.
     let progress = dock.is_some_and(|dock| dock.space().edges.top.shown == dock_model::dockspace::Shown::Open);
     let showing = screen.clone();
+    // The dock as it is when pressed: one kept from this render may not
+    // have been built yet, or be gone (#1402).
     let toggle_progress = EventHandler::new(move |()| {
-        if let Some(dock) = dock {
+        if let Some(dock) = showing.dock() {
             showing.run_action(crate::dock_actions::progress_toggled(dock.space().edges.top.shown).into());
         }
     });

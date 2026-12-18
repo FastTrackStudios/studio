@@ -392,6 +392,10 @@ pub struct Screen {
     /// The window's dock, once it's built: what a screenset recalled
     /// changes.
     dock: Rc<Cell<Option<Dock>>>,
+    /// How many docks this window has had: what draws from the dock and may
+    /// render before it's built (the title bar's song buttons) reads it, so
+    /// it draws again with the dock there ([`Screen::shown_dock`]).
+    docked: Signal<u64>,
     /// Panels hidden by their key (X: the mixer), each with the layout it
     /// was hidden from: what the next press puts back.
     hidden: Rc<RefCell<Vec<Hidden>>>,
@@ -589,6 +593,7 @@ impl Screen {
             key_line: Signal::new(None),
             which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
+            docked: Signal::new(0),
             hidden: Rc::default(),
             peaks: Signal::new(0),
             peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
@@ -632,6 +637,8 @@ impl Screen {
     /// shows the screenset it opens on.
     fn attach(&self, dock: Dock) {
         self.dock.set(Some(dock));
+        let mut docked = self.docked;
+        docked += 1;
         dock.set_arrangeable(false);
         let screen = self.clone();
         dock.set_router(Rc::new(move |intent| screen.dock_asks(intent)));
@@ -783,6 +790,16 @@ impl Screen {
 
     /// The window's dock, once it's built.
     pub fn dock(&self) -> Option<Dock> {
+        self.dock.get()
+    }
+
+    /// The window's dock for a render: [`Screen::dock`], the reader drawn
+    /// again when a dock is attached (one built after it first rendered,
+    /// or a new one after a remount). A handler asks [`Screen::dock`] when
+    /// it runs instead of keeping this one: a dock kept from an earlier
+    /// render may be gone (#1402).
+    pub fn shown_dock(&self) -> Option<Dock> {
+        let _ = (self.docked)();
         self.dock.get()
     }
 
