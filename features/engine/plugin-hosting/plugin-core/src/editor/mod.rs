@@ -44,6 +44,7 @@
 
 pub mod chrome;
 pub mod feed;
+pub mod input;
 pub mod param_adapter;
 pub mod skin;
 

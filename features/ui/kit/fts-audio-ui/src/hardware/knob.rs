@@ -13,6 +13,7 @@
 
 use crate::drag::DragState;
 use crate::gesture::{self, Press};
+use plugin_input::controls::Control;
 use crate::prelude::*;
 use dioxus::prelude::*;
 
@@ -1100,18 +1101,18 @@ pub fn HardwareKnob(
                 onmousedown: {
                     let handle = handle.clone();
                     move |evt: MouseEvent| {
-                        if gesture::press_vertical(&evt, &mut drag, &handle, SENSITIVITY) == Press::Menu {
+                        if gesture::press_vertical(&evt, &mut drag, &handle, Control::Knob, SENSITIVITY) == Press::Menu {
                             readout_open.set(true);
                         }
                     }
                 },
                 ondoubleclick: {
                     let handle = handle.clone();
-                    move |_| gesture::double_click(&mut drag, &handle)
+                    move |evt: MouseEvent| gesture::double_click(&evt, &mut drag, &handle, Control::Knob)
                 },
                 onwheel: {
                     let handle = handle.clone();
-                    move |evt: WheelEvent| gesture::wheel(&evt, &handle)
+                    move |evt: WheelEvent| gesture::wheel(&evt, &handle, Control::Knob)
                 },
                 onkeydown: {
                     let handle = handle.clone();
@@ -1145,21 +1146,21 @@ pub fn HardwareKnob(
                         let inner = inner.clone();
                         move |evt: MouseEvent| {
                             evt.stop_propagation();
-                            let _ = gesture::press_vertical(&evt, &mut drag, &inner, SENSITIVITY);
+                            let _ = gesture::press_vertical(&evt, &mut drag, &inner, Control::Knob, SENSITIVITY);
                         }
                     },
                     ondoubleclick: {
                         let inner = inner.clone();
                         move |evt: MouseEvent| {
                             evt.stop_propagation();
-                            gesture::double_click(&mut drag, &inner);
+                            gesture::double_click(&evt, &mut drag, &inner, Control::Knob);
                         }
                     },
                     onwheel: {
                         let inner = inner.clone();
                         move |evt: WheelEvent| {
                             evt.stop_propagation();
-                            gesture::wheel(&evt, &inner);
+                            gesture::wheel(&evt, &inner, Control::Knob);
                         }
                     },
                 }

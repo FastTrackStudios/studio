@@ -83,6 +83,7 @@ impl CoordMapper {
 #[cfg(feature = "eq-graph")]
 mod widget_host {
     use super::*;
+    use std::sync::Arc;
 
     /// Blitz custom widget that paints the EQ graph directly into blitz's scene.
     ///

@@ -12,6 +12,7 @@ use crate::param::ParamHandle;
 use crate::theme::*;
 use dioxus::prelude::*;
 use dioxus_html::input_data::MouseButton;
+use plugin_input::controls::Control;
 
 /// Plain-value variant — emits normalized `(x, y)` via callback.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,7 +96,7 @@ pub fn XYPad(
                 },
                 onwheel: {
                     let yh = y_handle.clone();
-                    move |evt: WheelEvent| if !disabled { gesture::wheel(&evt, &yh) }
+                    move |evt: WheelEvent| if !disabled { gesture::wheel(&evt, &yh, Control::Pad) }
                 },
 
                 div {

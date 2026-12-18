@@ -227,6 +227,7 @@ media-bay = { path = "features/project/media/media-bay" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }
 part-charts = { path = "features/setlists/sending/part-charts" }
 plugin-audio = { path = "features/engine/plugin-hosting/plugin-audio" }
+plugin-input = { path = "features/engine/plugin-hosting/plugin-input" }
 plugin-router = { path = "features/engine/plugin-hosting/plugin-router" }
 plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
 plugin-scan = { path = "features/engine/plugin-hosting/plugin-scan" }

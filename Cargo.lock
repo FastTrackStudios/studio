@@ -8890,8 +8890,10 @@ dependencies = [
  "dsp-core",
  "fontique 0.12.0",
  "gloo-timers 0.3.0",
+ "key-bindings",
  "kurbo 0.13.1",
  "peniko 0.6.1",
+ "plugin-input",
  "pollster",
  "theme",
  "tokio",
@@ -16572,11 +16574,13 @@ dependencies = [
  "nice-plug",
  "nice-plug-dioxus",
  "parking_lot",
+ "plugin-input",
  "reverb",
  "reverb-dsp",
  "saturation",
  "saturation-dsp",
  "theme",
+ "tracing",
 ]
 
 [[package]]
@@ -16643,6 +16647,17 @@ dependencies = [
  "processor",
  "processor-conformance",
  "time 26.12.3",
+]
+
+[[package]]
+name = "plugin-input"
+version = "26.12.3"
+dependencies = [
+ "action-call",
+ "key-bindings",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

@@ -277,6 +277,39 @@ Each step ships on its own, behind tests, and leaves the app working.
    panels was already gone (#1442).
 6. **Custom tools**: compose (level 1), then describe (level 2), then the
    scripted tool (level 3) once the language is chosen.
+7. **Plug-in editors have their own.** Decided 2026-12-18: a plug-in is
+   its own product (a CLAP or VST3 editor in any host), so its keys and
+   mouse gestures don't depend on Session's keymap. Every FTS plug-in
+   editor shares one layer, `plugin-input`
+   (`features/engine/plugin-hosting/plugin-input`, a library over the
+   key-bindings contract's `Keys`, `Binding` with `release`, `Context`,
+   `MouseBinding` and `KeyAction`): what a plug-in ships (`Offered`: its
+   named actions, factory key bindings, places with the behaviours each
+   offers, factory mouse rows), those with a person's changes over them
+   (`PluginInput`, changed by the contract's `bind`, `unbind`, `reset`,
+   `bind_mouse`… and refusing an action or a behaviour the plug-in
+   doesn't have), kept per plug-in in
+   `<config>/FastTrackStudio/Plugins/<plugin>/input.json` (in a browser,
+   in memory), typed mouse maps over them (`MouseMap<P: Place>`), and one
+   span per action run (`action.run {plugin, action, source}`). Cmd is
+   Ctrl in a plug-in's maps, as hosts read them.
+   Done: the value controls every editor has (`fts-audio-ui`'s knobs,
+   sliders, levers, ramps, range knobs, the XY pad, the hardware faces'
+   knobs) take their gestures from it: places `control.knob`,
+   `control.slider`, `control.pad`, each with `.click` (`click.grab`,
+   `click.reset`), a drag (`drag.adjust`, `drag.adjust_fine`,
+   `drag.adjust_finest`), `.double_click` (`double_click.reset`) and
+   `.wheel` (`wheel.step`, `wheel.step_fine`, `wheel.step_finest`); a
+   focused control's keys are actions in the `control` context
+   (`control.step_up`, `_fine`, `_finest`, `control.step_down…`,
+   `control.page_up`, `control.page_down`, `control.to_min`,
+   `control.to_max`, `control.reset`, `control.type_value`). The
+   factory's bindings are what the controls did (a test holds every
+   combination of keys to it); Page Up and Page Down became keys a binding
+   can name (`pageup`, `pagedown`). `plugin_core::editor::input::
+   use_plugin_input` provides an editor's bindings to its controls;
+   `PluginRoot` does it under the editor's title, so every editor built
+   on the chrome has its file.
 
 A test guards each step from going back. **Done:** the layout gate
 (`scripts/layout-gate.py`, run by `just pr-merge`) counts, in each file of

@@ -10,6 +10,7 @@ use crate::gesture::{self, SLIDER_SENSITIVITY};
 use crate::param::ParamHandle;
 use crate::theme::*;
 use dioxus::prelude::*;
+use plugin_input::controls::Control;
 
 const SENSITIVITY: f64 = SLIDER_SENSITIVITY;
 
@@ -83,16 +84,16 @@ pub fn ModRangeInput(
                         let h = base_handle.clone();
                         move |evt: MouseEvent| {
                             if disabled { return; }
-                            let _ = gesture::press(&evt, &mut drag, &h, DragAxis::Horizontal, SENSITIVITY);
+                            let _ = gesture::press(&evt, &mut drag, &h, Control::Slider, DragAxis::Horizontal, SENSITIVITY);
                         }
                     },
                     ondoubleclick: {
                         let h = base_handle.clone();
-                        move |_| if !disabled { gesture::double_click(&mut drag, &h) }
+                        move |evt: MouseEvent| if !disabled { gesture::double_click(&evt, &mut drag, &h, Control::Slider) }
                     },
                     onwheel: {
                         let h = base_handle.clone();
-                        move |evt: WheelEvent| if !disabled { gesture::wheel(&evt, &h) }
+                        move |evt: WheelEvent| if !disabled { gesture::wheel(&evt, &h, Control::Slider) }
                     },
                 }
 
@@ -107,7 +108,7 @@ pub fn ModRangeInput(
                         move |evt: MouseEvent| {
                             if disabled { return; }
                             evt.stop_propagation();
-                            let _ = gesture::press(&evt, &mut drag, &h, DragAxis::Horizontal, SENSITIVITY);
+                            let _ = gesture::press(&evt, &mut drag, &h, Control::Slider, DragAxis::Horizontal, SENSITIVITY);
                         }
                     },
                 }
@@ -123,7 +124,7 @@ pub fn ModRangeInput(
                         move |evt: MouseEvent| {
                             if disabled { return; }
                             evt.stop_propagation();
-                            let _ = gesture::press(&evt, &mut drag, &h, DragAxis::Horizontal, SENSITIVITY);
+                            let _ = gesture::press(&evt, &mut drag, &h, Control::Slider, DragAxis::Horizontal, SENSITIVITY);
                         }
                     },
                 }

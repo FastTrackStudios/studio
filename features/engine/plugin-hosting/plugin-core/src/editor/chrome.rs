@@ -113,6 +113,11 @@ pub fn PluginRoot(
     children: Element,
 ) -> Element {
     let _theme = use_init_theme();
+    // The plug-in's bindings, for its controls: the factory's (the value
+    // controls' own) with the changes kept under its name, unless its
+    // editor provided its own above.
+    let plugin = title.clone();
+    super::input::use_plugin_input(move || plugin_input::Offered::new(plugin));
 
     rsx! {
         document::Style { {BASE_CSS} }

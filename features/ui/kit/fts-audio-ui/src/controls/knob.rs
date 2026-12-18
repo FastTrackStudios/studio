@@ -18,6 +18,7 @@ use crate::paint::knob::KnobLook;
 use crate::param::ParamHandle;
 use crate::theme::*;
 use dioxus::prelude::*;
+use plugin_input::controls::Control;
 
 /// Display size.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -230,7 +231,7 @@ pub fn Knob(
                         onmousedown: {
                             let handle = handle.clone();
                             move |evt: MouseEvent| {
-                                if gesture::press_vertical(&evt, &mut drag, &handle, KNOB_SENSITIVITY)
+                                if gesture::press_vertical(&evt, &mut drag, &handle, Control::Knob, KNOB_SENSITIVITY)
                                     == Press::Menu
                                 {
                                     editing.set(true);
@@ -239,11 +240,11 @@ pub fn Knob(
                         },
                         ondoubleclick: {
                             let handle = handle.clone();
-                            move |_| gesture::double_click(&mut drag, &handle)
+                            move |evt: MouseEvent| gesture::double_click(&evt, &mut drag, &handle, Control::Knob)
                         },
                         onwheel: {
                             let handle = handle.clone();
-                            move |evt: WheelEvent| gesture::wheel(&evt, &handle)
+                            move |evt: WheelEvent| gesture::wheel(&evt, &handle, Control::Knob)
                         },
                         onkeydown: {
                             let handle = handle.clone();
