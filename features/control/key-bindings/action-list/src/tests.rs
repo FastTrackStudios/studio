@@ -17,7 +17,7 @@ fn binding(notation: &str, run: Call) -> Binding {
 fn catalog() -> Vec<Catalogued> {
     ["command.undo", "command.recall_screenset", "transport.play"]
         .into_iter()
-        .map(|name| Catalogued { name: name.into(), effect: "changes".into() })
+        .map(|name| Catalogued { name: name.into(), effect: "changes".into(), bindable: name != "transport.play" })
         .collect()
 }
 
@@ -49,6 +49,8 @@ fn the_filter_finds_by_name_and_by_keys_and_can_hide_the_unbound() {
     assert_eq!(names(Showing { query: "<c-1>".into(), ..Showing::default() }), ["command.recall_screenset"], "by keys");
     assert_eq!(names(Showing { query: "command screen".into(), ..Showing::default() }), ["command.recall_screenset"], "every word");
     assert_eq!(names(Showing { bound_only: true, ..Showing::default() }), ["command.undo", "command.recall_screenset"]);
+    assert!(!names(Showing::default()).contains(&"transport.play".to_owned()), "one for scripts isn't listed unless asked");
+    assert!(names(Showing { everything: true, ..Showing::default() }).contains(&"transport.play".to_owned()), "asked: every action");
 }
 
 #[test]

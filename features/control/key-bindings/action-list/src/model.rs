@@ -10,6 +10,10 @@ use key_bindings::{Binding, Chord, Context, Keys, Modifiers, MouseBinding};
 pub struct ActionRow {
     /// `contract.op`.
     pub name: String,
+    /// Whether it's one a person binds to keys: it needs nothing more
+    /// than its name (or a binding gives what it needs). The rest are for
+    /// scripts and agents (`session do`), listed only when asked.
+    pub bindable: bool,
     /// `reads`, `changes` or `destroys`.
     pub effect: String,
     pub shortcuts: Vec<Shortcut>,
@@ -30,6 +34,8 @@ pub struct Shortcut {
 pub struct Catalogued {
     pub name: String,
     pub effect: String,
+    /// One a person binds to keys ([`ActionRow::bindable`]).
+    pub bindable: bool,
 }
 
 /// Every action in `catalog`, in its order, with the bindings in `keymap`
@@ -40,6 +46,7 @@ pub fn rows(catalog: &[Catalogued], keymap: &[Binding], yours: &[Binding]) -> Ve
         .iter()
         .map(|entry| ActionRow {
             name: entry.name.clone(),
+            bindable: entry.bindable,
             effect: entry.effect.clone(),
             shortcuts: keymap.iter().filter(|binding| binding.run.name == entry.name).map(|binding| shortcut(binding, yours)).collect(),
         })
@@ -79,6 +86,9 @@ pub struct Showing {
     pub query: String,
     /// Only actions with keys bound.
     pub bound_only: bool,
+    /// Every action, the ones for scripts and agents too; else only the
+    /// bindable ones and those with keys.
+    pub everything: bool,
 }
 
 /// The rows `showing` asks for, in order: each typed word (any case) in
@@ -87,6 +97,7 @@ pub struct Showing {
 pub fn filtered<'a>(rows: &'a [ActionRow], showing: &Showing) -> Vec<&'a ActionRow> {
     let words: Vec<String> = showing.query.split_whitespace().map(str::to_lowercase).collect();
     rows.iter()
+        .filter(|row| showing.everything || row.bindable || !row.shortcuts.is_empty())
         .filter(|row| !showing.bound_only || !row.shortcuts.is_empty())
         .filter(|row| {
             let said = format!("{} {}", row.name, row.shortcuts.iter().map(|shortcut| shortcut.keys.to_string()).collect::<Vec<_>>().join(" ")).to_lowercase();

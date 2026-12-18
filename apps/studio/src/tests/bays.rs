@@ -79,3 +79,17 @@ fn the_track_managers_switch_mutes_the_track_as_the_windows_person() {
         "muted, in the session"
     );
 }
+
+/// The Action List's own level: what a person binds to keys. Reads and
+/// actions that need more than a name are for scripts and agents.
+#[test]
+fn the_action_list_lists_what_a_person_binds_and_keeps_the_rest_for_scripts() {
+    let bindable = |name: &str| crate::action_list::catalog().into_iter().find(|entry| entry.name == name).map(|entry| entry.bindable);
+    assert_eq!(bindable("command.undo"), Some(true));
+    assert_eq!(bindable("command.recall_screenset"), Some(true), "a command's arguments come from its binding");
+    assert_eq!(bindable("transport.play"), Some(true), "a name is all it needs");
+    assert_eq!(bindable("dock.set_split_share"), Some(false), "needs a divider and a share");
+    assert_eq!(bindable("key_bindings.list"), Some(false), "a read");
+    let listed = crate::action_list::catalog().into_iter().filter(|entry| entry.bindable).count();
+    assert!(listed > 100 && listed < actions::CATALOG.len() / 2, "{listed} of {}", actions::CATALOG.len());
+}

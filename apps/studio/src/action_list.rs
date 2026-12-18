@@ -18,7 +18,10 @@ pub(crate) fn ActionListHere() -> Element {
     // Drawn again when the keymap or the mouse map is made again.
     let _ = (screen.keys_version)();
     let yours = screen.your_changes();
-    let rows = rows(&screen.keymap(), &yours);
+    // The catalog as the list takes it, worked out once: whether each is
+    // bindable reads its schema.
+    let catalog = use_hook(|| std::rc::Rc::new(catalog()));
+    let rows = rows(&catalog, &screen.keymap(), &yours);
     let mouse = mouse(&screen.mouse_rows(), &yours, &screen.your_tool_ids.borrow());
     let running = screen.clone();
     let ask = move |asked: Ask| run(&running, asked);
@@ -28,8 +31,14 @@ pub(crate) fn ActionListHere() -> Element {
 }
 
 /// Every action in the catalog, with the keymap's keys for each.
-fn rows(keymap: &key_bindings::KeyBindings, yours: &key_bindings::KeyBindings) -> Vec<ActionRow> {
-    let catalog: Vec<Catalogued> = actions::CATALOG
+fn rows(catalog: &[Catalogued], keymap: &key_bindings::KeyBindings, yours: &key_bindings::KeyBindings) -> Vec<ActionRow> {
+    let mine = yours.yours().map(|profile| profile.bindings.as_slice()).unwrap_or_default();
+    action_list::rows(catalog, keymap.bound(), mine)
+}
+
+/// Every action in the catalog, each said bindable or not.
+pub(crate) fn catalog() -> Vec<Catalogued> {
+    actions::CATALOG
         .iter()
         .map(|entry| Catalogued {
             name: entry.name.to_string(),
@@ -39,10 +48,40 @@ fn rows(keymap: &key_bindings::KeyBindings, yours: &key_bindings::KeyBindings) -
                 actions::Effect::Destroys => "destroys",
             }
             .into(),
+            bindable: bindable(entry),
         })
-        .collect();
-    let mine = yours.yours().map(|profile| profile.bindings.as_slice()).unwrap_or_default();
-    action_list::rows(&catalog, keymap.bound(), mine)
+        .collect()
+}
+
+/// Whether a person binds `entry` to keys (the Action List's own level):
+/// it does something, and its name is all it needs (a keymap command's
+/// arguments come from its binding). A read, or one that needs more (an
+/// id, a position, an amount), is for scripts and agents (`session do`).
+pub(crate) fn bindable(entry: &actions::Entry) -> bool {
+    if entry.effect == actions::Effect::Reads {
+        return false;
+    }
+    if entry.name.contract == "command" {
+        return true;
+    }
+    let schema = serde_json::to_value((entry.schema)()).unwrap_or_default();
+    required(&schema, entry.name.action).is_some_and(|fields| fields.iter().all(|field| field == "action"))
+}
+
+/// The fields the variant `op` of a contract's schema requires.
+fn required(schema: &serde_json::Value, op: &str) -> Option<Vec<String>> {
+    match schema {
+        serde_json::Value::Object(fields) => {
+            let names = fields.get("properties").and_then(|p| p.get("action")).and_then(|a| a.get("const")).and_then(serde_json::Value::as_str);
+            if names == Some(op) {
+                let listed = fields.get("required").and_then(serde_json::Value::as_array).into_iter().flatten();
+                return Some(listed.filter_map(|field| field.as_str().map(str::to_owned)).collect());
+            }
+            fields.values().find_map(|value| required(value, op))
+        }
+        serde_json::Value::Array(values) => values.iter().find_map(|value| required(value, op)),
+        _ => None,
+    }
 }
 
 /// The mouse map by place (the arrangement's, your tools offered on each
