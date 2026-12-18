@@ -38,8 +38,15 @@ Three ways in, for three kinds of work:
     buttons, each labelled `"Bass mute"` with the author id
     `strip:<guid>@mute`, the id `session point` uses
     (`mixer-canvas/src/accessible.rs`).
+
   A wrapper widget (`fts_audio_ui::widget::Rasterized`, `Freshened`)
   forwards it; a new wrapper must too.
+- The chart (notation): each mark a press lands on (bars, beats, chords,
+  sections, cues, text…) is a button named for a person, `"Bar 5"`,
+  `"Bar 5 beat 2"`, `"Chord Em7, bar 5 beat 2"`, `"Section Verse"`. They
+  are the page's own anchor elements (`notation-view`'s `Anchors`, named
+  by `spoken`), not a canvas's list. A mark scrolled out of the chart's
+  box keeps its place outside it: check it's on screen before clicking.
 
 A click on any of them (AT-SPI `DoAction`) is a real press and release at
 its middle, through the same path as the mouse, so it is traced and reaches
@@ -67,6 +74,6 @@ second Session on the same machine needs its own show port
 
 ## Not yet
 
-- Notation and the plug-in editors' graphs say nothing of what they draw
-  yet (`accessible_children` is theirs to add).
+- The plug-in editors' graphs say nothing of what they draw yet
+  (`accessible_children` is theirs to add).
 - The web build has no AT-SPI; it would need a hidden DOM copy of the tree.
