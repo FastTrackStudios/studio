@@ -25,6 +25,10 @@ use dioxus_native_dom::CustomWidgetAttr;
 use kurbo::{Affine, Rect};
 use theme::pages::{Pages, Values};
 
+mod accessible;
+
+pub use self::accessible::accessible;
+
 /// A strip to draw: its page's fields (every one, the live ones too), a
 /// number for its other fields ([`Values::static_key`]), its strip's id
 /// (what its meter is found by), and the folder step over it, if any.
@@ -477,6 +481,12 @@ impl blitz_dom::Widget for Widget {
         scene
     }
 
+    fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+        let Some(strips) = self.strips.borrow().clone() else { return Vec::new() };
+        let (width, height) = self.size.get();
+        accessible(&strips, &Camera { width, height, ..self.aim.get().unwrap_or_default() })
+    }
+
     fn needs_redraw(&self) -> bool {
         let strips = self.strips.borrow().as_ref().map(|strips| Rc::as_ptr(strips) as usize);
         self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
@@ -571,5 +581,28 @@ mod tests {
         assert_eq!(still.live, 0, "nothing moved: every strip's live parts as last painted");
         let scrolled = painter.paint(&strips, &Camera { scroll: 43.0, ..camera }, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
         assert_eq!((scrolled.placed, scrolled.recorded), (11, 1), "half a strip along: one more on screen, recorded once");
+    }
+
+    #[test]
+    fn each_strip_on_screen_says_its_controls_where_they_are_drawn() {
+        let mut strips = strips(100);
+        strips.strips[1].values = strips.strips[1].values.clone().flag("track.mute", true).num("track.pan", -0.5).num("track.fader", 0.7).text("track.volume_label", "-3.0");
+        let camera = Camera { scroll: 43.0, width: 860.0, height: 600.0 };
+        let shown = accessible(&strips, &camera);
+        let groups: Vec<&str> = shown.iter().filter(|child| child.role == "group").map(|child| child.label.as_str()).collect();
+        assert_eq!(groups.len(), 11, "half a strip along: eleven on screen");
+        assert_eq!(groups[0], "Track 0 strip");
+        let first = &shown[0];
+        assert_eq!((first.bounds.x, first.bounds.width), (0.0, 43.0), "the first, half scrolled off, cut to the mixer's box");
+        let named = |name: &str| shown.iter().find(|child| child.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name} is shown"));
+        let mute = named("strip:1@mute");
+        assert_eq!((mute.role, mute.label.as_str(), mute.selected), ("switch", "Track 1 mute", Some(true)));
+        assert_eq!(mute.parent, Some(named("strip:1").key), "in its strip");
+        assert!(mute.bounds.x >= 43.0 && mute.bounds.x + mute.bounds.width <= 129.0, "inside Track 1's strip, 43 to 129");
+        let fader = named("strip:1@fader");
+        assert_eq!((fader.role, fader.value.as_deref()), ("slider", Some("-3.0 dB")));
+        assert_eq!(fader.range.map(|range| range.now), Some(0.7));
+        assert_eq!(named("strip:1@pan").value.as_deref(), Some("L 50"));
+        assert_eq!(named("strip:2@mute").selected, Some(false));
     }
 }

@@ -28,7 +28,14 @@ Three ways in, for three kinds of work:
     (`arrangement-canvas/src/accessible.rs`);
   - the MIDI editor: the tool bar's buttons, each note on screen as a cell
     named `"C4, bar 3 beat 2"` with its velocity as its value
-    (`midi-editor-canvas/src/accessible.rs`).
+    (`midi-editor-canvas/src/accessible.rs`);
+  - the mixer: each strip on screen as a group (`"Bass strip"`), and each
+    control its page places on it: the fader, pan, width and trim as
+    sliders with their reading (`"-3.0 dB"`, `"L 50"`), mute, solo, arm,
+    phase and solo safe as switches that are on or off, the rest as
+    buttons, each labelled `"Bass mute"` with the author id
+    `strip:<guid>@mute`, the id `session point` uses
+    (`mixer-canvas/src/accessible.rs`).
   A wrapper widget (`fts_audio_ui::widget::Rasterized`, `Freshened`)
   forwards it; a new wrapper must too.
 
@@ -43,11 +50,14 @@ MCP server may run without it. From a shell:
 
 ```sh
 export CUA_DRIVER_RS_ENABLE_WAYLAND=1
-cua-driver call list_windows '{"app":"session"}'
-cua-driver call get_window_state '{"pid":PID,"window_id":PID,"tree_format":"elements","include_screenshot":false}'
-# find an element by name and click it, then check it, in one call:
-cua-driver call run_steps '{"pid":PID,"steps":[{"click":{"pid":PID,"window_id":PID,"name":"Mixer"}}]}'
+cua-driver call list_windows '{"app":"session"}'      # gives PID and WINDOW
+cua-driver call get_window_state '{"pid":PID,"window_id":WINDOW,"tree_format":"elements","include_screenshot":false}'
+# find an element by name and click it, in one call:
+cua-driver call run_steps '{"pid":PID,"steps":[{"click":{"pid":PID,"window_id":WINDOW,"name":"Bass mute"}}]}'
 ```
+
+A shut folder's lane shows its children's items merged into spans
+(`"Keys 2"`): a click on one selects the items it was made from.
 
 The splash screen is its own process: wait for the main window's pid. A
 second Session on the same machine needs its own show port
@@ -55,6 +65,8 @@ second Session on the same machine needs its own show port
 
 ## Not yet
 
-- The mixer's strips, notation and the plug-in editors' graphs say nothing
-  of what they draw yet (`accessible_children` is theirs to add).
+- Notation and the plug-in editors' graphs say nothing of what they draw
+  yet (`accessible_children` is theirs to add).
+- An arrangement item's cell doesn't say it is selected: the selection is
+  drawn over the items (presence), not in what the canvas is given.
 - The web build has no AT-SPI; it would need a hidden DOM copy of the tree.
