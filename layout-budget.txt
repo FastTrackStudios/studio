@@ -7,7 +7,7 @@
    3 account-conformance
    0 account-fake
    7 account-local
-  56 action-call
+  57 action-call
    4 action-list
   11 action-surface
   21 actions
@@ -496,8 +496,9 @@
   19 timeline-view
   24 timeline-view-model
   37 tool
-   3 tool-conformance
+   5 tool-conformance
   24 tool-host
+   4 tool-script
  197 track
    9 track-colours
    2 track-conformance

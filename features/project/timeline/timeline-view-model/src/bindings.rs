@@ -90,7 +90,13 @@ pub struct Bindings {
     pub copy_while_dragging: Held,
     /// Held on a click on an item: it's added to the selection.
     pub add_to_selection: Held,
+    /// Drags a tool of yours takes (`ext.<name>`, `tool_script`): from a
+    /// place with exactly these keys held, in place of a behaviour.
+    pub yours: Vec<(Place, Held, String)>,
 }
+
+/// The prefix of a tool of yours: `ext.splitter`.
+pub const YOUR_TOOL: &str = "ext.";
 
 impl Default for Bindings {
     fn default() -> Bindings {
@@ -123,6 +129,7 @@ impl Default for Bindings {
             ],
             copy_while_dragging: Held::ALT,
             add_to_selection: Held::CTRL,
+            yours: Vec::new(),
         }
     }
 }
@@ -253,7 +260,12 @@ impl Bindings {
             };
             let held = Held::of(change.held);
             self.drags.retain(|binding| !(binding.place == place && binding.held == held));
+            self.yours.retain(|(at, keys, _)| !(*at == place && *keys == held));
             if change.does == key_bindings::UNBOUND {
+                continue;
+            }
+            if change.does.starts_with(YOUR_TOOL) {
+                self.yours.push((place, held, change.does.clone()));
                 continue;
             }
             match Does::named(&change.does) {
@@ -268,7 +280,9 @@ impl Bindings {
     /// The mouse map as the contract writes it, one row a binding.
     #[must_use]
     pub fn rows(&self) -> Vec<key_bindings::MouseBinding> {
-        self.drags.iter().map(|binding| key_bindings::MouseBinding { place: binding.place.name().into(), held: binding.held.modifiers(), does: binding.does.name().into() }).collect()
+        let drags = self.drags.iter().map(|binding| key_bindings::MouseBinding { place: binding.place.name().into(), held: binding.held.modifiers(), does: binding.does.name().into() });
+        let yours = self.yours.iter().map(|(place, held, tool)| key_bindings::MouseBinding { place: place.name().into(), held: held.modifiers(), does: tool.clone() });
+        drags.chain(yours).collect()
     }
 
     /// What a drag from `place` with `held` does, if anything.

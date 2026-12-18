@@ -57,13 +57,16 @@ pub enum Act {
         track: TrackId,
         field: tool::Rect,
     },
+    /// An action by name, as a tool of yours asks for it (`live`: a
+    /// preview's, applied as it comes; else part of a commit).
+    Call { call: action_call::Call, live: bool },
 }
 
 impl Act {
     /// Whether the view applies it from a preview, as it comes.
     #[must_use]
     pub fn is_live(&self) -> bool {
-        matches!(self, Act::View(_) | Act::RowsTo(_))
+        matches!(self, Act::View(_) | Act::RowsTo(_) | Act::Call { live: true, .. })
     }
 }
 
@@ -120,6 +123,21 @@ pub struct Zooming {
     pub rows: RowsCenter,
     pub drag: crate::edge::DragZoom,
 }
+
+/// What runs an action a tool of yours asks for by name ([`Act::Call`]):
+/// the window's (`live`: a preview's). A context the app provides; none:
+/// such calls go nowhere.
+#[derive(Clone)]
+pub struct Calls(pub std::rc::Rc<dyn Fn(action_call::Call, bool)>);
+
+/// Makes the tools of yours the arrangement adds to its own (fresh each
+/// time, `tool_script`), `.0` moving on when they change. A context the
+/// app provides; none: none of yours.
+#[derive(Clone)]
+pub struct YourTools(pub std::rc::Rc<std::cell::RefCell<(u64, MakeTools)>>);
+
+/// What makes a fresh set of tools of yours ([`YourTools`]).
+pub type MakeTools = std::rc::Rc<dyn Fn() -> Vec<Box<dyn Tool<Action = Act>>>>;
 
 /// The window's zooming, shared with whoever changes it (Settings): read at
 /// each turn of the wheel. A context the app provides; none is the default.
@@ -212,10 +230,15 @@ pub const DRAG: &str = "fts.drag";
 #[must_use]
 pub fn profile(bindings: &Bindings) -> Profile {
     let tool_held = |held: Held| tool::Held { ctrl: held.ctrl, shift: held.shift, alt: held.alt, meta: false };
+    let drag_from = |place: Place, held: Held, tool: String| kinds(place).iter().map(move |kind| Pick { over: (*kind).to_owned(), held: Some(tool_held(held)), on: tool::Trigger::press(tool::Button::Left, 1), tool: tool.clone() });
     let picks = PRIORITY
         .iter()
-        .flat_map(|place| bindings.drags.iter().filter(move |binding| binding.place == *place))
-        .flat_map(|binding| kinds(binding.place).iter().map(move |kind| Pick { over: (*kind).to_owned(), held: Some(tool_held(binding.held)), on: tool::Trigger::press(tool::Button::Left, 1), tool: DRAG.to_owned() }))
+        .flat_map(|place| {
+            // A tool of yours on a place's keys, then the drag's.
+            let yours = bindings.yours.iter().filter(move |(at, ..)| at == place).flat_map(move |(at, held, tool)| drag_from(*at, *held, tool.clone()));
+            let drags = bindings.drags.iter().filter(move |binding| binding.place == *place).flat_map(move |binding| drag_from(binding.place, binding.held, DRAG.to_owned()));
+            yours.chain(drags)
+        })
         // The ruler, an envelope lane's foot and the lane, whatever keys are held.
         .chain([
             Pick { over: "ruler".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: RULER.to_owned() },

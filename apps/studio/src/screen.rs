@@ -327,6 +327,11 @@ pub struct Screen {
     /// Moves on each time the keymap or the mouse map is made again: what
     /// the Action List renders by.
     pub keys_version: Signal<u64>,
+    /// Your tools (the Tools folder's), for the arrangement to add; their
+    /// ids, for the Action List; and when their files last changed.
+    pub your_tools: timeline_view_model::tools::YourTools,
+    pub your_tool_ids: Rc<RefCell<Vec<String>>>,
+    tools_changed: Rc<Cell<Option<std::time::SystemTime>>>,
     sequence: Rc<RefCell<key_sequence::Sequence>>,
     /// The context of the panel a key went down in, said by the panel as
     /// the key passes it on its way to the window (none: the window's own).
@@ -522,6 +527,9 @@ impl Screen {
             mouse: timeline_view_model::bindings::MouseMap::default(),
             values: value_drag::ValueMap::default(),
             keys_version: Signal::new(0),
+            your_tools: timeline_view_model::tools::YourTools(Rc::new(RefCell::new((0, Rc::new(Vec::new))))),
+            your_tool_ids: Rc::default(),
+            tools_changed: Rc::default(),
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
@@ -881,7 +889,7 @@ impl Screen {
         }
         // The keymap as it stands: this window's to answer.
         if let Action::KeyBindings(asked) = &action
-            && let Some(answer) = crate::keys::read(&self.keys.borrow(), &self.mouse.0.borrow().1, &self.values.0.borrow().1, asked)
+            && let Some(answer) = crate::keys::read(&self.keys.borrow(), &self.mouse.0.borrow().1, &self.values.0.borrow().1, &self.your_tool_ids.borrow(), asked)
         {
             return Ok(Some(answer));
         }
@@ -1952,6 +1960,40 @@ impl Screen {
         self.follow_keymap();
     }
 
+    /// Your tools read again when a file in the Tools folder changed.
+    fn follow_your_tools(&self) {
+        let Some(folder) = self.platform.keymaps.as_deref().map(crate::your_tools::folder) else { return };
+        let changed = crate::your_tools::changed(&folder);
+        if self.tools_changed.get() == changed {
+            return;
+        }
+        self.tools_changed.set(changed);
+        let files = crate::your_tools::read(&folder);
+        *self.your_tool_ids.borrow_mut() = crate::your_tools::ids(&files);
+        {
+            let mut held = self.your_tools.0.borrow_mut();
+            *held = (held.0 + 1, crate::your_tools::maker(files));
+        }
+        let mut version = self.keys_version;
+        version += 1;
+    }
+
+    /// An action a tool of yours asked for by name, run as this window's
+    /// person (`live`: a preview's, run only when it's a window's own);
+    /// what's refused said on the window's line.
+    pub fn run_call(&self, call: action_call::Call, live: bool) {
+        let refused = match actions::Action::from_call(call) {
+            Ok(action) => match crate::your_tools::refused(&action, live) {
+                None => return self.from(crate::studio::Source::YourTool, || self.run_action(action)),
+                Some(why) => why,
+            },
+            Err(why) => why.to_string(),
+        };
+        tracing::warn!(%refused, "tools: a call of a tool of yours refused");
+        let mut line = self.refused;
+        line.set(Some(refused));
+    }
+
     /// The keymap in use (the Action List lists it).
     pub fn keymap(&self) -> std::cell::Ref<'_, key_bindings::KeyBindings> {
         self.keys.borrow()
@@ -1968,6 +2010,7 @@ impl Screen {
     /// engine), or a file in your Keymaps folder.
     #[tracing::instrument(skip_all, name = "ui.follow_keymap")]
     fn follow_keymap(&self) {
+        self.follow_your_tools();
         let device = self.platform.hub.as_ref().map(|hub| hub.borrow().engine().device_settings().key_bindings).unwrap_or_default();
         let files = crate::keys::files_changed(self.platform.keymaps.as_deref());
         let now = (device.yours().cloned(), files, device.mouse().to_vec());
@@ -2259,6 +2302,11 @@ pub fn App() -> Element {
     use_context_provider(|| screen.zooming.clone());
     use_context_provider(|| screen.mouse.clone());
     use_context_provider(|| screen.values.clone());
+    use_context_provider(|| screen.your_tools.clone());
+    use_context_provider({
+        let screen = screen.clone();
+        move || timeline_view_model::tools::Calls(Rc::new(move |call, live| screen.run_call(call, live)))
+    });
     use_context_provider(|| browser::BrowseFocus(screen.browse_focus));
     // Every strip's meter signal, for every view in the window that shows
     // meters (the track panel's, the mixer's), fed below from the engine.
