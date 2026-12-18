@@ -12,4 +12,5 @@ sections (
     views.styx
     midi.styx
     chart.styx
+    stage.styx
 )

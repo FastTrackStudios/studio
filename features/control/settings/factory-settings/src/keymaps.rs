@@ -17,6 +17,7 @@ pub const STUDIO: &[(&str, &str)] = &[
     ("options.styx", include_str!("../keymaps/studio/options.styx")),
     ("profile.styx", include_str!("../keymaps/studio/profile.styx")),
     ("scrolling.styx", include_str!("../keymaps/studio/scrolling.styx")),
+    ("stage.styx", include_str!("../keymaps/studio/stage.styx")),
     ("transport.styx", include_str!("../keymaps/studio/transport.styx")),
     ("views.styx", include_str!("../keymaps/studio/views.styx")),
 ];
@@ -153,6 +154,21 @@ mod tests {
         assert_eq!(key_profiles::bridge::said(&step), "chart_view.step_chart by=-1");
         assert_eq!(bound(&profile, "b").as_deref(), Some("command.toggle_browser"), "b stays the browser outside the chart");
         assert!(profile.bindings.iter().filter(|binding| binding.context == chart).count() > 80);
+    }
+
+    #[test]
+    fn the_stages_camera_keys_are_its_own_context_s_named_actions() {
+        let profile = factory().profile(NAME);
+        let stage = Context::Custom("stage".into());
+        let in_stage = |keys: &str| {
+            let keys = Keys::parse(keys).expect("keys");
+            profile.bindings.iter().find(|binding| binding.keys == keys && binding.context == stage).map(|binding| key_profiles::bridge::said(&binding.run))
+        };
+        assert_eq!(in_stage("<escape>").as_deref(), Some("stage_camera.camera_back"));
+        assert_eq!(in_stage("3").as_deref(), Some("stage_camera.recall_camera slot=3"));
+        assert_eq!(in_stage("<A-4>").as_deref(), Some("stage_camera.save_camera slot=4"));
+        assert_eq!(in_stage("<D-s>").as_deref(), Some("stage_camera.save_camera"));
+        assert_eq!(in_stage("<D-2>"), None, "Cmd with a number stays a window set");
     }
 
     #[test]

@@ -7,13 +7,16 @@
 //! - **The wheel** dollies toward the focus point; so does a pinch, and a
 //!   Ctrl-scroll.
 //! - **Double-click** makes what's under the pointer the focus point.
-//! - **Esc** goes back exactly to the preset the view was on; a **number
-//!   key** picks a preset (`camera::camera_keys`).
-//! - **Cmd/Ctrl-S** saves the view as a preset of the venue's
-//!   (`cameras.json`), on the first free number key; **Alt or Ctrl with a
-//!   number** saves it on that key.
-//! - **F** turns "follow cuts" on and off: off (the default), a show's cut
-//!   leaves a view moved by hand where it is until a preset is picked.
+//! - The keys are named actions ([`lights::StageCameraAction`]): **Esc**
+//!   goes back exactly to the preset the view was on; a **number key**
+//!   picks a preset (`camera::camera_keys`); **Cmd/Ctrl-S** saves the view
+//!   as a preset of the venue's (`cameras.json`), on the first free number
+//!   key; **Alt or Ctrl with a number** saves it on that key; **F** turns
+//!   "follow cuts" on and off: off (the default), a show's cut leaves a
+//!   view moved by hand where it is until a preset is picked. In Studio's
+//!   pane the window's keymap decides them (its `stage` context) and sends
+//!   the action ([`action_of_key`]); the viewer's own window reads them
+//!   with [`key_action`].
 //!
 //! The window's input and the pane's (`process_view`) both become
 //! [`CameraInput`]s in one [`CameraInputs`] queue; one system applies them
@@ -29,6 +32,7 @@ use bevy::window::PrimaryWindow;
 
 use crate::camera::{ActiveCamera, CameraPreset, CameraTarget, MainCamera, ProgrammeView, programme_is_separate};
 use crate::orbit::Orbit;
+use lights::StageCameraAction;
 
 /// Two clicks this close together are a double-click.
 pub const DOUBLE_CLICK_SECS: f32 = 0.4;
@@ -61,6 +65,52 @@ pub enum CameraInput {
     Save { slot: Option<u8> },
     /// "Follow cuts" on, off, or turned over.
     FollowCuts(Option<bool>),
+}
+
+impl From<StageCameraAction> for CameraInput {
+    fn from(action: StageCameraAction) -> CameraInput {
+        match action {
+            StageCameraAction::RecallCamera { slot } => CameraInput::Preset { slot },
+            StageCameraAction::CameraBack => CameraInput::Back,
+            StageCameraAction::SaveCamera { slot } => CameraInput::Save { slot },
+            StageCameraAction::ToggleFollowCuts => CameraInput::FollowCuts(None),
+        }
+    }
+}
+
+/// The modifier keys held with a key in the viewer's own window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Held {
+    pub ctrl: bool,
+    pub alt: bool,
+    /// Cmd on a Mac, Super elsewhere.
+    pub meta: bool,
+}
+
+/// The camera action a key pressed in the viewer's own window runs with
+/// `held`: the factory keymap's `stage` context, read where there's no
+/// keymap. Plain number keys are `camera::camera_keys`' (Shift there
+/// dissolves), so not here; Cmd with a number is a window set's.
+#[must_use]
+pub fn key_action(key: KeyCode, held: Held) -> Option<StageCameraAction> {
+    let slot = crate::camera::DIGIT_SLOTS.iter().find(|(k, _)| *k == key).map(|(_, slot)| *slot);
+    let Held { ctrl, alt, meta } = held;
+    match key {
+        KeyCode::Escape if !(ctrl || alt || meta) => Some(StageCameraAction::CameraBack),
+        KeyCode::KeyS if (ctrl || meta) && !alt => Some(StageCameraAction::SaveCamera { slot: None }),
+        KeyCode::KeyF if !(ctrl || alt || meta) => Some(StageCameraAction::ToggleFollowCuts),
+        _ if (ctrl || alt) && !meta => slot.map(|slot| StageCameraAction::SaveCamera { slot: Some(slot) }),
+        _ => None,
+    }
+}
+
+/// The camera action a pane's key names: the window's keymap sends the
+/// action it bound as a key whose name is the action's JSON
+/// (`{"action":"recall_camera","slot":2}`), the process view's input
+/// having no other way. None for any other key (the keymap's, not ours).
+#[must_use]
+pub fn action_of_key(key: &str) -> Option<StageCameraAction> {
+    serde_json::from_str::<StageCameraAction>(key).ok().filter(|action| action.is_valid())
 }
 
 /// What the hand did since the last frame, applied in order.
@@ -102,7 +152,6 @@ pub fn window_camera_input(
         }
     }
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-    let command = ctrl || keys.any_pressed([KeyCode::SuperLeft, KeyCode::SuperRight]);
     let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     if scroll.delta != Vec2::ZERO {
         match scroll.unit {
@@ -128,22 +177,8 @@ pub fn window_camera_input(
             _ => pointer.last_press = Some((now, at)),
         }
     }
-    if keys.just_pressed(KeyCode::Escape) {
-        inputs.0.push(CameraInput::Back);
-    }
-    if command && keys.just_pressed(KeyCode::KeyS) {
-        inputs.0.push(CameraInput::Save { slot: None });
-    }
-    if keys.just_pressed(KeyCode::KeyF) && !command {
-        inputs.0.push(CameraInput::FollowCuts(None));
-    }
-    if alt || ctrl {
-        for (key, slot) in crate::camera::DIGIT_SLOTS {
-            if keys.just_pressed(key) {
-                inputs.0.push(CameraInput::Save { slot: Some(slot) });
-            }
-        }
-    }
+    let held = Held { ctrl, alt, meta: keys.any_pressed([KeyCode::SuperLeft, KeyCode::SuperRight]) };
+    inputs.0.extend(keys.get_just_pressed().filter_map(|key| key_action(*key, held)).map(CameraInput::from));
 }
 
 /// The queued inputs applied to the view on screen.

@@ -188,6 +188,8 @@ midi-item.workspace = true
 # named `chart` actions.
 chart.workspace = true
 notation-view.workspace = true
+# The 3D stage camera's actions (`stage_camera.*`).
+lights.workspace = true
 chart-editing.workspace = true
 # The lyrics panel, under the chart in Chart and Lyrics: the chart's words, lit
 # as they're sung.

@@ -15,6 +15,8 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+# The camera's actions by name (`StageCameraAction`), what the keymap binds.
+lights.workspace = true
 # What a byte of a fixture means (Attribute, ChannelMap, Curve).
 fixture.workspace = true
 # Where a fixture is on the wire and in the room (DmxAddress, Placement).

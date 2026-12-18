@@ -197,20 +197,9 @@ impl PanePointer {
                 let notch = *dx == 0.0 && dy.abs() >= 30.0 && dy.fract() == 0.0;
                 vec![if mods.contains(&"Ctrl") || notch { CameraInput::Dolly { dy: *dy } } else { CameraInput::Pan { dx: -dx, dy: -dy } }]
             }
-            ViewInput::Key { key, down: true, modifiers } => {
-                let command = modifiers.iter().any(|m| matches!(*m, "Mod" | "Ctrl" | "Alt"));
-                let digit = key.len() == 1 && key.chars().all(|c| c.is_ascii_digit());
-                match key.as_str() {
-                    "Escape" => vec![CameraInput::Back],
-                    "s" | "S" if command => vec![CameraInput::Save { slot: None }],
-                    "f" | "F" if !command => vec![CameraInput::FollowCuts(None)],
-                    _ if digit => {
-                        let slot = key.parse::<u8>().unwrap_or(0);
-                        vec![if command { CameraInput::Save { slot: Some(slot) } } else { CameraInput::Preset { slot } }]
-                    }
-                    _ => Vec::new(),
-                }
-            }
+            // A key the window's keymap bound to a camera action, named by
+            // it (`controls::action_of_key`); any other key isn't ours.
+            ViewInput::Key { key, down: true, .. } => crate::controls::action_of_key(key).map(CameraInput::from).into_iter().collect(),
             _ => Vec::new(),
         }
     }

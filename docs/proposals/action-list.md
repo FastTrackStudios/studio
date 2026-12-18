@@ -232,7 +232,13 @@ Each step ships on its own, behind tests, and leaves the app working.
    editing (an input mode, something selected); the view keeps only what's
    typed into a field, and a view with no keymap (Signal, the web) reads
    the same table (`notation_view::keys::action_for`, a test holds the two
-   together). Left: `session point` reaching the mixer and the MIDI editor
+   together). The 3D stage's camera keys are `stage_camera.*`
+   (`recall_camera`, `camera_back`, `save_camera`, `toggle_follow_cuts`;
+   `lights::StageCameraAction`), bound in `stage.styx` under the `stage`
+   context: the pane no longer sends its keys to the viewer (they reached
+   both it and the window before); the window sends the action it bound,
+   by name, and the viewer's own window reads the same table
+   (`stage_3d::controls::key_action`). Left: `session point` reaching the mixer and the MIDI editor
    (its target words are the arrangement's), the mixer's wheel scroll as an
    action (no contract holds the mixer's view yet), typed values over a
    control (#904), held keys as momentary bindings.

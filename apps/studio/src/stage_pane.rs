@@ -134,6 +134,38 @@ pub fn restart() -> Result<(), String> {
     Err("the phone's 3D stage runs in the app: there's no viewer to restart".to_owned())
 }
 
+/// The keymap's context of a 3D stage pane (`stage.styx`): its camera's keys.
+pub const STAGE: &str = "stage";
+
+/// A camera action run by the 3D stage the keys were last pressed in.
+///
+/// # Errors
+///
+/// Always: the phone's stage has no camera keys.
+#[cfg(target_os = "ios")]
+pub fn camera(_viewer: &str, _action: lights::StageCameraAction) -> Result<(), String> {
+    Err("the phone's 3D stage has no camera keys".to_owned())
+}
+
+#[cfg(not(target_os = "ios"))]
+/// A camera action run by viewer `viewer` (the wide stage's, [`KEY`], or
+/// the close-up's): sent to its program as a key named by the action's
+/// JSON (`stage_3d::controls::action_of_key` reads it), as its key bound
+/// in the `stage` context sends it.
+///
+/// # Errors
+///
+/// That viewer isn't running, or the slot is no number key's.
+pub fn camera(viewer: &str, action: lights::StageCameraAction) -> Result<(), String> {
+    if !action.is_valid() {
+        return Err(format!("slots are the number keys, 0 to {}", lights::camera::LAST_SLOT));
+    }
+    let session = host::find(viewer).ok_or_else(|| "no 3D stage is showing in this Studio: show the 3D stage first".to_owned())?;
+    let key = serde_json::to_string(&action).map_err(|why| why.to_string())?;
+    session.input(ViewInput::Key { key, down: true, modifiers: Vec::new() });
+    Ok(())
+}
+
 /// The fixture tester's viewer: one of its own, so the stage's wide pane
 /// and a close-up never restart each other.
 pub const CLOSE_KEY: &str = "stage 3d close-up";
@@ -333,7 +365,8 @@ fn ViewerStage(
     let stopped = matches!(snapshot.status, Status::Stopped(_));
     let input = session.clone();
     let send = move |what: ViewInput| input.input(what);
-    let (down, moved, up, wheel, keys) = (send.clone(), send.clone(), send.clone(), send.clone(), send);
+    let (down, moved, up, wheel) = (send.clone(), send.clone(), send.clone(), send);
+    let keyed = screen.clone();
     let restart = session.clone();
     rsx! {
         div {
@@ -357,8 +390,11 @@ fn ViewerStage(
                 let at = event.element_coordinates();
                 wheel(ViewInput::Wheel { dx: delta.x as f32, dy: delta.y as f32, x: at.x as f32, y: at.y as f32, mods: mods(&event.modifiers()) });
             },
-            onkeydown: move |event: KeyboardEvent| {
-                keys(ViewInput::Key { key: event.key().to_string(), down: true, modifiers: mods(&event.modifiers()) });
+            // A key on its way to the window: the stage's bindings first,
+            // run on this pane's viewer (`stage_camera.*`).
+            onkeydown: move |_| {
+                keyed.stage_keyed.set(key);
+                keyed.key_in(key_bindings::Context::Custom(STAGE.to_owned()));
             },
             object { "data": widget.clone(), style: "position:absolute; inset:0; width:100%; height:100%; display:block;" }
             if !showing {

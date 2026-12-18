@@ -12,10 +12,17 @@
 //! Both answer `null` when the project has no lighting. The one rule:
 //! a picture is 1 to [`MOST_PICTURE`] pixels each way
 //! ([`LightsReadError::PictureSize`], [`check`]).
+//!
+//! - [`camera`]: the 3D stage's camera by name ([`StageCameraAction`]),
+//!   what the keymap's `stage` context binds.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+
+pub mod camera;
+
+pub use self::camera::StageCameraAction;
 
 use alloc::{string::String, vec::Vec};
 
@@ -131,6 +138,17 @@ pub fn read_schema() -> schemars::Schema {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_camera_action_names_a_number_keys_slot_or_none() {
+        let recall: StageCameraAction = serde_json::from_str(r#"{"action":"recall_camera","slot":2}"#).expect("reads");
+        assert_eq!(recall, StageCameraAction::RecallCamera { slot: 2 });
+        let save: StageCameraAction = serde_json::from_str(r#"{"action":"save_camera"}"#).expect("a slot may be left out");
+        assert_eq!(save, StageCameraAction::SaveCamera { slot: None });
+        assert!(recall.is_valid() && save.is_valid() && StageCameraAction::CameraBack.is_valid());
+        assert!(!StageCameraAction::RecallCamera { slot: 10 }.is_valid(), "no key for 10");
+        assert!(!StageCameraAction::SaveCamera { slot: Some(12) }.is_valid());
+    }
 
     #[test]
     fn a_picture_with_no_pixels_or_too_many_is_refused() {
