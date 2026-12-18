@@ -45,13 +45,7 @@ pub fn files_changed(folder: Option<&std::path::Path>) -> Option<std::time::Syst
 
 /// A read of the keymap as it stands (`key_bindings.list`, `for_action`,
 /// `conflicts`), answered from `keys`; none for an action that changes it.
-pub fn read(
-    keys: &KeyBindings,
-    mouse: &timeline_view_model::bindings::Bindings,
-    values: &value_drag::ValueBindings,
-    tools: &[String],
-    asked: &key_bindings::KeyAction,
-) -> Option<serde_json::Value> {
+pub fn read(keys: &KeyBindings, mouse: &[key_bindings::MouseBinding], tools: &[String], asked: &key_bindings::KeyAction) -> Option<serde_json::Value> {
     use key_bindings::KeyAction;
     let row = |binding: &key_bindings::Binding| {
         serde_json::json!({
@@ -68,20 +62,28 @@ pub fn read(
             keys.bound().iter().filter(|binding| binding.context == *context && (binding.keys == *asked || binding.keys.starts(asked) || asked.starts(&binding.keys))).map(row).collect(),
         ),
         KeyAction::ListMouse => serde_json::json!({
-            "bindings": mouse.rows().into_iter().chain(values.rows()).collect::<Vec<_>>(),
+            "bindings": mouse,
             "places": mouse_places(tools).into_iter().map(|(place, offers)| serde_json::json!({ "place": place, "offers": offers })).collect::<Vec<_>>(),
         }),
         _ => return None,
     })
 }
 
-/// Every place the mouse map has, the arrangement's then the value
-/// controls', each with the behaviours it offers, by name.
+/// Every place the mouse map has, the arrangement's, then the value
+/// controls', then the MIDI editor's, each with the behaviours it offers,
+/// by name.
 #[must_use]
 pub fn mouse_places(tools: &[String]) -> Vec<(String, Vec<String>)> {
     use timeline_view_model::bindings::{Does, Place};
     let lanes = Place::ALL.iter().map(|place| (place.name().to_owned(), place.offers().into_iter().map(|does| Does::name(does).to_owned()).chain(tools.iter().cloned()).collect()));
-    lanes.chain(value_drag::ValueBindings::places()).collect()
+    lanes.chain(value_drag::ValueBindings::places()).chain(midi_editor_view::model::mouse::MidiBindings::places()).collect()
+}
+
+/// Every surface's mouse bindings as the contract writes them: the
+/// arrangement's, the value controls', the MIDI editor's.
+#[must_use]
+pub fn mouse_rows(lanes: &timeline_view_model::bindings::Bindings, values: &value_drag::ValueBindings, midi: &midi_editor_view::model::mouse::MidiBindings) -> Vec<key_bindings::MouseBinding> {
+    lanes.rows().into_iter().chain(values.rows()).chain(midi.rows()).collect()
 }
 
 /// A key as the window reports it, with the modifiers held, as the
@@ -207,12 +209,12 @@ mod tests {
         assert_eq!(binding.run, Command::ToggleMixer.call(), "rebound");
         assert_eq!(keymap.lookup(&Context::Main, &Keys::parse("<D-,>").unwrap()), Lookup::Miss, "taken away");
 
-        let settings = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &[], &KeyAction::ForAction { name: "command.open_audio_settings".into() }).expect("a read");
+        let settings = read(&keymap, &factory_rows(), &[], &KeyAction::ForAction { name: "command.open_audio_settings".into() }).expect("a read");
         assert_eq!(settings, serde_json::json!(["<S-D-,>", "<C-S-,>"]), "as the keymap writes them");
-        let clash = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &[], &KeyAction::Conflicts { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global }).expect("a read");
+        let clash = read(&keymap, &factory_rows(), &[], &KeyAction::Conflicts { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global }).expect("a read");
         assert_eq!(clash[0]["run"]["action"], "command.toggle_mixer");
-        assert!(read(&keymap, &timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &[], &KeyAction::ResetAll).is_none(), "a change isn't a read");
-        let mouse = read(&keymap, &timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &[], &KeyAction::ListMouse).expect("a read");
+        assert!(read(&keymap, &factory_rows(), &[], &KeyAction::ResetAll).is_none(), "a change isn't a read");
+        let mouse = read(&keymap, &factory_rows(), &[], &KeyAction::ListMouse).expect("a read");
         assert!(mouse["bindings"].as_array().is_some_and(|rows| rows.iter().any(|row| row["place"] == "empty_lane" && row["does"] == "drag.marquee")));
         assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| place["place"] == "fade_handle" && place["offers"].as_array().is_some_and(|offers| offers.contains(&serde_json::json!("drag.fade"))))));
         assert!(
@@ -220,6 +222,16 @@ mod tests {
             "the value controls' with the arrangement's"
         );
         assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| place["place"] == "title.tempo")));
+        assert!(
+            mouse["bindings"].as_array().is_some_and(|rows| rows.iter().any(|row| row["place"] == "midi.empty" && row["does"] == "midi.marquee")),
+            "and the MIDI editor's"
+        );
+        assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| place["place"] == "midi.note" && place["offers"].as_array().is_some_and(|offers| offers.contains(&serde_json::json!("midi.copy_note"))))));
+    }
+
+    /// Every surface's factory mouse bindings.
+    fn factory_rows() -> Vec<key_bindings::MouseBinding> {
+        mouse_rows(&timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &midi_editor_view::model::mouse::MidiBindings::default())
     }
 
     #[test]

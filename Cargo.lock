@@ -13489,6 +13489,8 @@ dependencies = [
  "timebase",
  "timeline-view-model",
  "tool",
+ "tool-conformance",
+ "tool-host",
  "track",
  "view-fixtures",
  "view-shell",
