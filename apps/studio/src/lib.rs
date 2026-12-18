@@ -110,6 +110,7 @@ pub mod toolbars;
 #[cfg(feature = "showcase")]
 pub mod trace;
 pub mod venue_read;
+pub mod window_pointer;
 
 #[cfg(test)]
 mod tests;

@@ -198,6 +198,9 @@ pub enum PointerOn {
     Arrangement,
     Mixer,
     Midi,
+    /// The window's own document (`crate::window_pointer`): the title bar,
+    /// the dock, a bay, anything else off the lanes and the strips.
+    Window,
 }
 
 /// The window's handles: what it draws, each a signal, and the Studio
@@ -237,6 +240,13 @@ pub struct Screen {
     /// The arrangement's pointer for an agent (`session point`): pressed,
     /// moved and let go through what the mouse's events go through.
     pub agent_pointer: timeline_view::AgentPointer,
+    /// The window's own pointer for an agent: the mouse's events given to
+    /// its live document, for everything that isn't the arrangement's or
+    /// the mixer's (`crate::window_pointer`).
+    pub window_pointer: crate::window_pointer::WindowPointer,
+    /// The actions run while an agent's pointer is heard
+    /// ([`Screen::hearing`]): what its step committed.
+    heard: Rc<RefCell<Option<Vec<serde_json::Value>>>>,
     /// The scripted run on this screen, when asked for (`STUDIO_BENCH`).
     pub bench: Rc<RefCell<Option<crate::benchrun::Run>>>,
     /// Made-up people moving about (`STUDIO_FAKE_PEOPLE=3`), drawn with
@@ -513,6 +523,8 @@ impl Screen {
             pointer: Signal::new(None),
             driver: timeline_view::Driver::new(),
             agent_pointer: timeline_view::AgentPointer::new(),
+            window_pointer: crate::window_pointer::WindowPointer::default(),
+            heard: Rc::default(),
             bench: Rc::new(RefCell::new(std::env::var_os("STUDIO_BENCH").map(|_| crate::benchrun::Run::new()))),
             fakes: crate::fakes::Fakes::from_env().map(|fakes| Rc::new(RefCell::new(fakes))),
             playhead: Signal::new(0.0),
@@ -931,6 +943,7 @@ impl Screen {
             self.run_command(command);
             return Ok(None);
         }
+        self.hear(|| serde_json::to_value(&action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
         if let Some(why) = self.not_shown_here(&action) {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
@@ -1193,6 +1206,9 @@ impl Screen {
             self.deferred.borrow_mut().extend(actions);
             return;
         }
+        for action in &actions {
+            self.hear(|| serde_json::to_value(action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
+        }
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
         let done = self.platform.studio.borrow_mut().execute_all(by, actions, now);
@@ -1257,6 +1273,23 @@ impl Screen {
         self.show_which_key(&context);
         *self.typed_in.borrow_mut() = context;
         taken
+    }
+
+    /// `run`, and the actions this window ran meanwhile (each as its call
+    /// reads, `{"contract": …, "action": …}`): what an agent's pointer
+    /// step committed through the window's own handlers.
+    pub fn hearing<R>(&self, run: impl FnOnce() -> R) -> (R, Vec<serde_json::Value>) {
+        let was = self.heard.replace(Some(Vec::new()));
+        let out = run();
+        let heard = std::mem::replace(&mut *self.heard.borrow_mut(), was).unwrap_or_default();
+        (out, heard)
+    }
+
+    /// One action run, noted while it's heard.
+    fn hear(&self, action: impl FnOnce() -> serde_json::Value) {
+        if let Some(heard) = self.heard.borrow_mut().as_mut() {
+            heard.push(action());
+        }
     }
 
     /// Where the agent's pointer last went.
@@ -1414,6 +1447,7 @@ impl Screen {
     /// other is resolved against what's here now and its actions run (one
     /// step where they're the document's).
     pub fn run_command(&self, command: key_bindings::Command) {
+        self.hear(|| serde_json::json!({ "contract": "command", "command": command.name() }));
         let source = self.platform.studio.borrow().source.get();
         let _span = tracing::info_span!("action.run", action = command.name(), source = source.word()).entered();
         if self.run_window_command(command) {
@@ -2489,6 +2523,13 @@ pub fn App() -> Element {
     let platform: Platform = use_context();
     let screen = use_hook(|| Screen::of(&platform));
     use_context_provider(|| screen.clone());
+    // The desktop's main window: its live document, for an agent's pointer.
+    #[cfg(feature = "window")]
+    use_hook(|| {
+        if let Some(live) = try_consume_context::<app_shell_native::shot::LiveDocument>() {
+            screen.window_pointer.attach(live.document());
+        }
+    });
     // Every view draws in the window's look.
     use_context_provider(|| theme::current::CurrentLook(screen.look));
     // The progress bar counts its own parts into the window's counts.

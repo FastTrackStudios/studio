@@ -128,6 +128,7 @@ what its target names:
 | The arrangement | `x,y` (window points), `t=8.5,track=3` (`track=Bass`, `bar=5`, `ruler`, `down=0.9`), an anchor id (`item:110`, `item:110@end`, `lane:3`), `item[name=Kick Intro]` | the tools' acts, what's held, the gesture under way |
 | The mixer | `mixer.fader[track=Bass]` (any control: `mixer.pan`, `mixer.mute`…, or `mixer.strip`), a strip's anchor id (`strip:<guid>@fader`), a point over its strips | `"on": "mixer"`, what its tool committed |
 | The MIDI editor | `midi.note[pitch=60]` (`pitch` a number or `C4`; with `at=bar 3`, `name`, `note=<id>`, `selected=true`), `midi.empty[pitch=64,t=2.5]` (`t` quarter notes into the item; or `ticks=`, `bar=3`, `beat=3.2`, `at=bar 3`; refused on a note), `midi.velocity[note=7]` (the stem near its top), `midi.key[pitch=60]`, `midi.grid[grid=1/8]`, `midi.control[control=snap]`, an anchor id (`note:7`, `note:7@end`, `stem:7`, `row:60`; `midi:<id>` for any), a point over the editor | `"on": "midi"`, each committed action by name (`midi_item.*`, `midi_selection.*`, `midi_editor.*`), whether a drag is under way |
+| Anything else in the window | an element by its attributes (`[data-title-drag=tempo]`, `[data-switch=mute]`, `[data-dock-divider]`, `dom:<selector>`), or a window point off the lanes, the strips and the editor | `"on": "window"`, the element `under` it, the actions the window ran (`committed`) |
 
 A move or a release with no place of its own, or a window point anywhere,
 stays with the surface its press went to, so a drag begun on the mixer or in
@@ -136,6 +137,31 @@ held is its mouse map's (`midi.empty` + alt draws a note): `session point
 --held alt --drag 'midi.empty[pitch=64,t=1]' 'midi.empty[pitch=64,t=2]'`
 draws an E4 a quarter note long. A target only finds what's drawn: scroll or
 zoom the editor (`midi_editor.set_midi_camera`) to reach a note off screen.
+
+The last row is everything a mouse uses that isn't a canvas: the title bar's
+tempo, position and rate drags and its buttons, the zoom sliders, the
+progress scrub, the dock's dividers, edges and floating windows, the track
+panel's buttons and the toolbars, the Track Manager, Media Bay and FX Bay,
+the browser, the inspector, the notes panel, the Action List, Settings, and
+the 3D stage's mouse camera (`[data-stage-3d=frames]`). Its steps are the
+mouse's own events given to the live window's document (hover, press,
+click, double click, capture, focus, then the handlers). A selector is the
+`look --press` kind (`[data-a=b] [data-c]`, attributes only); a step
+presses the first match that shows, at its middle, and `studio.look
+{elements: true}` lists what's there. A drag begun on an element stays the
+window's until it's let go, over the lanes too: a browser chip dropped on a
+lane is a press on the chip, moves to the lane and a release.
+
+```sh
+session point --press "[data-title-drag=tempo]" --move "1197,20" --release   # the tempo dragged up
+session point --press "[data-switch=mute]" --release                         # a Track Manager switch
+session point --press "[data-dock-divider]" --move "800,500" --release      # a divider
+session point --press "[data-title-drag=tempo]" --clicks 2                   # a double click: type the tempo
+```
+
+Only the main window's document is reachable (app-shell hands it over); a
+pop-out answers that it isn't. What a handler runs later (on a timer, or the
+frame after) isn't in that step's `committed`: read the state back.
 
 ## Notes on a song (shared)
 

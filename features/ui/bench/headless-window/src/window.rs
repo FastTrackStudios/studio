@@ -382,44 +382,15 @@ impl Headless {
     /// with its box: what a script points at, and what a structural
     /// snapshot is written from.
     pub fn tree(&self) -> Tree {
-        let doc = self.document.inner();
-        let mut elements = Vec::new();
-        let window = (0.0, 0.0, self.size.0 as f32, self.size.1 as f32);
-        walk(&doc, doc.root_node(), 0, window, None, &mut |node, depth, clip| {
-            let Some(element) = node.element_data() else { return };
-            if matches!(&*element.name.local, "style" | "script" | "head" | "title") {
-                return;
-            }
-            let attrs: Vec<(String, String)> = element
-                .attrs()
-                .iter()
-                .filter(|attr| attr.name.local.starts_with("data-") && &*attr.name.local != "data-dioxus-id")
-                .map(|attr| (attr.name.local.to_string(), attr.value.to_string()))
-                .collect();
-            let text: String = node
-                .children
-                .iter()
-                .filter_map(|child| doc.get_node(*child))
-                .filter_map(|child| child.text_data().map(|text| text.content.trim().to_owned()))
-                .filter(|text| !text.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if attrs.is_empty() && text.is_empty() {
-                return;
-            }
-            let at = node.absolute_position(0.0, 0.0);
-            let size = node.final_layout().size;
-            let rect = (at.x, at.y, size.width, size.height);
-            elements.push(Element {
-                tag: element.name.local.to_string(),
-                attrs,
-                text,
-                depth,
-                rect,
-                shown: intersect(rect, clip),
-            });
-        });
-        Tree { elements }
+        tree_of(&self.document.inner(), self.size)
+    }
+
+    /// The window's document itself, shared: what a host that drives the
+    /// same document from inside its runtime (an agent's pointer, as the
+    /// app's window takes it) is handed.
+    #[must_use]
+    pub fn document(&self) -> std::rc::Rc<std::cell::RefCell<BaseDocument>> {
+        std::rc::Rc::clone(&self.document.inner)
     }
 
     /// The box of the first element matching `selector` (attribute
@@ -556,6 +527,86 @@ impl Headless {
 fn device_size(size: (u32, u32), scale: f32) -> (u32, u32) {
     let device = |n: u32| (n as f32 * scale).round() as u32;
     (device(size.0), device(size.1))
+}
+
+/// Every element of `doc` that carries a `data-` attribute or text of its
+/// own, with its box, in a window `size` pixels: [`Headless::tree`], and
+/// the same for any document (the app's own window, driven live).
+pub fn tree_of(doc: &BaseDocument, size: (u32, u32)) -> Tree {
+    let mut elements = Vec::new();
+    let window = (0.0, 0.0, size.0 as f32, size.1 as f32);
+    walk(doc, doc.root_node(), 0, window, None, &mut |node, depth, clip| {
+        let Some(element) = node.element_data() else { return };
+        if matches!(&*element.name.local, "style" | "script" | "head" | "title") {
+            return;
+        }
+        let attrs: Vec<(String, String)> = element
+            .attrs()
+            .iter()
+            .filter(|attr| attr.name.local.starts_with("data-") && &*attr.name.local != "data-dioxus-id")
+            .map(|attr| (attr.name.local.to_string(), attr.value.to_string()))
+            .collect();
+        let text: String = node
+            .children
+            .iter()
+            .filter_map(|child| doc.get_node(*child))
+            .filter_map(|child| child.text_data().map(|text| text.content.trim().to_owned()))
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if attrs.is_empty() && text.is_empty() {
+            return;
+        }
+        let at = node.absolute_position(0.0, 0.0);
+        let size = node.final_layout().size;
+        let laid_out = (at.x, at.y, size.width, size.height);
+        // Where it's drawn (and hit): moved by its own and its ancestors'
+        // transforms, a centring `translateX(-50%)` among them. The clip is
+        // moved with it, so a box cut by a clip outside a transform is cut
+        // where it was laid out.
+        let drawn = |rect: Rect| transformed(doc, node, rect);
+        elements.push(Element {
+            tag: element.name.local.to_string(),
+            attrs,
+            text,
+            depth,
+            rect: drawn(laid_out),
+            shown: drawn(intersect(laid_out, clip)),
+        });
+    });
+    Tree { elements }
+}
+
+/// `rect` (window points, as laid out) where `node` is drawn: each corner
+/// moved by the transform of `node` and of every element it's inside, about
+/// that element's own corner, as Blitz paints and hit-tests them; the box
+/// around the corners. Unmoved with no transform.
+fn transformed(doc: &BaseDocument, node: &Node, rect: Rect) -> Rect {
+    let scale = f64::from(doc.viewport().scale());
+    let (x, y, w, h) = (f64::from(rect.0), f64::from(rect.1), f64::from(rect.2), f64::from(rect.3));
+    let mut corners = [(x, y), (x + w, y), (x, y + h), (x + w, y + h)];
+    let mut moved = false;
+    let mut at = Some(node);
+    while let Some(here) = at {
+        if let Some(transform) = here.transform().as_deref() {
+            // Kurbo's coefficients, device pixels about the element's corner.
+            let [a, b, c, d, e, f] = transform.as_coeffs();
+            let origin = here.absolute_position(0.0, 0.0);
+            let (ox, oy) = (f64::from(origin.x), f64::from(origin.y));
+            for corner in &mut corners {
+                let (px, py) = ((corner.0 - ox) * scale, (corner.1 - oy) * scale);
+                *corner = ((a * px + c * py + e) / scale + ox, (b * px + d * py + f) / scale + oy);
+            }
+            moved = true;
+        }
+        at = here.parent.and_then(|parent| doc.get_node(parent));
+    }
+    if !moved {
+        return rect;
+    }
+    let (left, right) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), corner| (lo.min(corner.0), hi.max(corner.0)));
+    let (top, bottom) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), corner| (lo.min(corner.1), hi.max(corner.1)));
+    (left as f32, top as f32, (right - left) as f32, (bottom - top) as f32)
 }
 
 /// Every character drawn as text in `tree` that the window's font has no

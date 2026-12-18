@@ -6692,7 +6692,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.8.0-alpha.3"
-source = "git+https://www.github.com/FastTrackStudios/vendor?rev=9f621fcf04343576231c82529023e9959399f6d4#9f621fcf04343576231c82529023e9959399f6d4"
+source = "git+https://www.github.com/FastTrackStudios/vendor?rev=eff750dccd9c04276fedb10a4b7711cb7d5b3f0c#eff750dccd9c04276fedb10a4b7711cb7d5b3f0c"
 dependencies = [
  "blitz-dom",
  "blitz-traits",

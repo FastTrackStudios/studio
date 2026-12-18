@@ -794,6 +794,10 @@ fn SplitView(id: SplitId, axis: Axis, share: Share, first: Node, second: Node) -
                 NodeView { node: first }
             }
             div {
+                // Named for an agent's pointer (`session point --press
+                // "[data-dock-divider]"`) and `look`'s elements.
+                "data-dock-divider": "{id}",
+                "data-axis": "{dir}",
                 style: "flex:0 0 auto; {bar} background:{tokens::RULE}; cursor:{cursor}; touch-action:none;",
                 onpointerdown: move |_| {
                     spawn(async move {

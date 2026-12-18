@@ -818,9 +818,11 @@ blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98e
 anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
 
 [patch."https://github.com/FastTrackStudios/vendor"]
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }
+# Branch `feat/live-input`: `handle_ui_event_in_runtime`, the mouse's events
+# given to the live window's document from inside its runtime (`session point`).
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "eff750dccd9c04276fedb10a4b7711cb7d5b3f0c" }
 
 [patch."https://github.com/DioxusLabs/dioxus"]
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "eff750dccd9c04276fedb10a4b7711cb7d5b3f0c" }
 dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }

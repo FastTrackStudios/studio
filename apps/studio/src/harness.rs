@@ -280,6 +280,8 @@ impl Harness {
         }
         let window = Headless::new(vdom, self.options.size, now_ms());
         let screen = slot.borrow().clone().ok_or("the window didn't build its screen")?;
+        // Its document, as the desktop window hands over its own: `session point`'s.
+        screen.window_pointer.attach(window.document());
         let renderer = self.options.gpu.then(|| (<anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(self.options.size.0, self.options.size.1), Vec::new()));
         self.people.push(Person { name: name.to_owned(), studio, window, screen, pointer: (0.0, 0.0), down: false, renderer });
         self.log.push(format!("{name} joined"));

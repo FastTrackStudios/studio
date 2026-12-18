@@ -38,6 +38,7 @@ mod threads;
 mod together;
 mod toolbars;
 mod two_studios;
+mod window_point;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.
 #[allow(dead_code, reason = "some of the tests that use it are behind features")]
