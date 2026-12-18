@@ -120,6 +120,10 @@ pub fn MidiEditor(
     /// What the editor costs, measured for whoever reports for the window.
     #[props(default)]
     meter: Option<midi_editor_canvas::Meter>,
+    /// A host's hold on the editor shown: an agent's pointer, and where
+    /// the editor is in the window ([`crate::MidiRemote`]).
+    #[props(default)]
+    remote: Option<crate::MidiRemote>,
 ) -> Element {
     // What draws it: the look's pages, and the canvas they're painted on.
     let look = ::theme::current::use_look();
@@ -148,6 +152,21 @@ pub fn MidiEditor(
     let aimed = use_hook(|| Rc::new(RefCell::new(tool::Geometry::default())));
     let corner = use_hook(|| Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     let refused: Signal<Option<String>> = use_signal(|| None);
+    // The editor's box in the window, found after each render: what an
+    // agent's window points are placed against.
+    let mut surface_box: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
+    // The agent's feed served last, taken back when the editor goes; where
+    // the agent's pointer last was, in the window.
+    let serving = use_hook(|| Rc::new(RefCell::new(None::<crate::remote::Feed>)));
+    let last_point = use_hook(|| Rc::new(std::cell::Cell::new(None::<(f64, f64)>)));
+    {
+        let (remote, serving) = (remote.clone(), serving.clone());
+        use_drop(move || {
+            if let (Some(remote), Some(feed)) = (&remote, serving.borrow().as_ref()) {
+                remote.leave(feed);
+            }
+        });
+    }
     // What the item's fields were read as, kept while they're shared (#899).
     let read_cache = use_hook(|| Rc::new(RefCell::new(None::<Read>)));
 
@@ -377,7 +396,7 @@ pub fn MidiEditor(
     };
     // One input to the tool host, at `at` in the editor.
     let feed = {
-        let (host, aimed) = (host.clone(), aimed.clone());
+        let (host, aimed, apply) = (host.clone(), aimed.clone(), apply.clone());
         move |raw: tool_host::host::Raw| -> Option<String> {
             let effects = host.borrow_mut().input(&aimed.borrow(), &raw);
             let holding = effects.holding.clone();
@@ -409,6 +428,29 @@ pub fn MidiEditor(
         }
     };
     let (pressed_once, pressed_twice) = (pressed.clone(), pressed);
+    // An agent's pointer: placed on the geometry, then given to the tool
+    // host as the mouse's events are.
+    if let Some(remote) = &remote {
+        let agent = Agent {
+            host: host.clone(),
+            aimed: aimed.clone(),
+            corner: corner.clone(),
+            last: last_point.clone(),
+        };
+        let apply = apply.clone();
+        let feed: crate::remote::Feed = Rc::new(move |input| agent.feed(input, &apply));
+        remote.serve(feed.clone());
+        *serving.borrow_mut() = Some(feed);
+        if let Some(mounted) = surface_box.peek().clone() {
+            let (remote, corner) = (remote.clone(), corner.clone());
+            spawn(async move {
+                if let Ok(rect) = mounted.get_client_rect().await {
+                    corner.set((rect.origin.x, rect.origin.y));
+                    remote.place_surface((rect.origin.x, rect.origin.y, rect.size.width, rect.size.height));
+                }
+            });
+        }
+    }
     // Anywhere over the editor: a gesture under way follows the pointer;
     // else where the pointer is, for presence.
     let moved = {
@@ -474,6 +516,7 @@ pub fn MidiEditor(
             div {
                 "data-geometry": "midi-editor",
                 style: "position:absolute; left:0; top:0; right:0; bottom:0;",
+                onmounted: move |evt: MountedEvent| surface_box.set(Some(evt.data())),
                 onmousedown: move |evt| pressed_once(evt, 1),
                 onmousemove: moved,
                 onmouseup: let_go,
@@ -481,6 +524,94 @@ pub fn MidiEditor(
                 onwheel: wheel,
             }
         }
+    }
+}
+
+/// What an agent's pointer reaches: the editor's tool host, the geometry
+/// it aims by, the editor's top left in the window, and where the agent's
+/// pointer last was there.
+struct Agent {
+    host: Rc<RefCell<tool_host::host::Host<Act>>>,
+    aimed: Rc<RefCell<tool::Geometry>>,
+    corner: Rc<std::cell::Cell<(f64, f64)>>,
+    last: Rc<std::cell::Cell<Option<(f64, f64)>>>,
+}
+
+impl Agent {
+    /// `input` placed on what the editor draws and given to its tool host
+    /// as the mouse's would be (a double click pressed and let go), each
+    /// effect done by `apply`.
+    fn feed(
+        &self,
+        input: crate::remote::PointerInput,
+        apply: &impl Fn(tool_host::host::Effects<Act>),
+    ) -> Result<crate::remote::Pointed, String> {
+        use crate::remote::{Pointed, PointerInput};
+        use tool_host::host::Raw;
+        let from = self.last.get();
+        let at = match &input {
+            PointerInput::Press { at, .. } | PointerInput::Place { at } => self.point(Some(at), from)?,
+            PointerInput::Move { to, .. } => self.point(Some(to), from)?,
+            PointerInput::Release { at, .. } | PointerInput::Wheel { at, .. } => self.point(at.as_ref(), from)?,
+        };
+        let raws = match input {
+            PointerInput::Press { held, clicks, .. } if clicks >= 2 => vec![
+                Raw::Down {
+                    at,
+                    held,
+                    button: tool::Button::Left,
+                    clicks,
+                },
+                Raw::Up { at, held },
+            ],
+            PointerInput::Press { held, .. } => vec![Raw::Down {
+                at,
+                held,
+                button: tool::Button::Left,
+                clicks: 1,
+            }],
+            PointerInput::Move { held, .. } => vec![Raw::Move { at, held }],
+            PointerInput::Release { held, .. } => vec![Raw::Up { at, held }],
+            PointerInput::Wheel { lines, held, .. } => vec![Raw::Wheel {
+                at,
+                lines,
+                across: 0.0,
+                held,
+            }],
+            PointerInput::Place { .. } => Vec::new(),
+        };
+        let (mut committed, mut dragging) = (Vec::new(), false);
+        for raw in raws {
+            let effects = self.host.borrow_mut().input(&self.aimed.borrow(), &raw);
+            committed.extend(effects.commit.iter().filter_map(|act| match act {
+                Act::Edit(edit) => Some(edit.clone()),
+                Act::Drag(_) => None,
+            }));
+            dragging = effects.holding.is_some();
+            apply(effects);
+        }
+        let now = crate::remote::in_window(at, self.corner.get());
+        self.last.set(Some(now));
+        Ok(Pointed {
+            from,
+            at: now,
+            committed,
+            dragging,
+        })
+    }
+
+    /// Where `aim` is in the editor (none: where the pointer last was).
+    fn point(&self, aim: Option<&crate::remote::Aim>, from: Option<(f64, f64)>) -> Result<tool::Point, String> {
+        let window;
+        let aim = match aim {
+            Some(aim) => aim,
+            None => {
+                let (x, y) = from.ok_or("the pointer isn't anywhere yet: say where")?;
+                window = crate::remote::Aim::Window { x, y };
+                &window
+            }
+        };
+        crate::remote::place(&self.aimed.borrow(), aim, self.corner.get())
     }
 }
 
@@ -717,6 +848,7 @@ fn geometry(
             Anchor::new(format!("note:{}", note.id.0), "note", rect(roll_x + note.x, roll_y + note.y, note.w, note.h))
                 .with("note", num(note.id.0 as f64))
                 .with("note_name", text(&note.name))
+                .with("pitch", num(f64::from(note.pitch)))
                 .with("note_bar", num(f64::from(note.bar)))
                 .with("selected", Value::Flag(note.selected))
                 .with("velocity", num(f64::from(note.velocity)))
@@ -766,5 +898,21 @@ fn geometry(
         anchors.push(Anchor::new(format!("pointer:{}", other.name), "pointer", rect(x, roll_y, 1.0, roll_h)).with("pointer", text(&other.name)).with("presence", text("pointer")).with("person", text(&other.name)));
     }
     let width = roll_x + roll_w;
-    tool::Geometry { view: "midi-editor".into(), revision: 0, size: (width, lane_y + at.lane), visible: rect(0.0, 0.0, width, lane_y + at.lane), anchors, axes: Vec::new() }
+    // Content ticks across the roll: what a time is placed by (`remote`).
+    let ticks = tool::Axis {
+        along: tool::Along::X,
+        unit: "ticks".into(),
+        points: vec![
+            (roll_x, cam.ticks_at(0.0)),
+            (roll_x + roll_w.max(1.0), cam.ticks_at(roll_w.max(1.0))),
+        ],
+    };
+    tool::Geometry {
+        view: "midi-editor".into(),
+        revision: 0,
+        size: (width, lane_y + at.lane),
+        visible: rect(0.0, 0.0, width, lane_y + at.lane),
+        anchors,
+        axes: vec![ticks],
+    }
 }

@@ -130,11 +130,12 @@ Every level's output is actions, so a custom tool can't do anything a
 person or an agent couldn't do by name.
 
 ### One pointer path for agents
-`session point` reaches only the arrangement today (`AgentPointer`). Give
+`session point` reached only the arrangement (`AgentPointer`). Give
 every surface that takes a pointer (MIDI editor, mixer, title bar numbers,
 dock, browser drag-and-drop) the same `Raw` input entry, so `session point`
 and MCP `studio.point` drive any of them, by anchor (`midi.note[pitch=60]`,
-`mixer.fader[track=Bass]`) as well as by pixel.
+`mixer.fader[track=Bass]`) as well as by pixel. The arrangement, the mixer
+(#1451) and the MIDI editor are reached now.
 
 ### The Action List window
 One window, two tabs, like REAPER's:
@@ -259,9 +260,15 @@ Each step ships on its own, behind tests, and leaves the app working.
    its strips, or what follows a press there goes to its tool host
    (`mixer_view::MixerRemote`), anything else to the arrangement. The
    mixer's wheel is `mixer_view.scroll_mixer` (and `scroll_mixer_to`;
-   `mixer::MixerViewAction`, a window's own). Left: `session point`
-   reaching the MIDI editor (its target words are the arrangement's), typed
-   values over a control (#904). Held keys are momentary bindings: a
+   `mixer::MixerViewAction`, a window's own). They reach the MIDI editor
+   too: a `midi.` target (`midi.note[pitch=60]`, `[pitch=60,at=bar 3]`,
+   `midi.empty[pitch=64,t=2.5]` with `t` in quarter notes into the item,
+   `midi.velocity[note=…]`, `midi.key[pitch=60]`…), one of its anchor ids
+   (`note:7`, `note:7@end`, `stem:7`, `row:60`; `midi:<id>` for any), a
+   window point over it, or what follows a press there goes to its tool
+   host (`fts.midi`, `midi_editor_view::MidiRemote`) as the mouse's does,
+   held keys and all; its geometry publishes a `ticks` axis across the roll
+   and each note's `pitch`. Left: typed values over a control (#904). Held keys are momentary bindings: a
    binding with a `release` (`{keys "z", action "arrangement.arm_tool
    tool=fts.zoom", release "arrangement.arm_tool tool=fts.arrange", context
    @Main}`) runs its action as its key goes down and its release as it comes

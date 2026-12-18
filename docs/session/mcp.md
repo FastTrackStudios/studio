@@ -114,6 +114,29 @@ The skill was written against old Studio's MCP; each name is a Session tool now
 | `SESSION_HISTORY_RESTORE` | `project_history_restore_history` |
 | `listen_ab` | not carried (`listen_render_mix` twice and `mix_read_compare_mixes`) |
 
+## Pointing in a window: `studio.point` and `session point`
+
+`studio.point` (the `window` set; `session point` on the command line) drives
+a window's pointer as the mouse does, on the window on screen, traced with
+source `agent_pointer`: each step (`press`, `move`, `release`, `wheel`,
+`wait`, with keys `held`) goes through the same tool host the mouse's events
+go through, and the answer says what each step committed. A step goes to
+what its target names:
+
+| Surface | Targets | Answer |
+|---|---|---|
+| The arrangement | `x,y` (window points), `t=8.5,track=3` (`track=Bass`, `bar=5`, `ruler`, `down=0.9`), an anchor id (`item:110`, `item:110@end`, `lane:3`), `item[name=Kick Intro]` | the tools' acts, what's held, the gesture under way |
+| The mixer | `mixer.fader[track=Bass]` (any control: `mixer.pan`, `mixer.mute`…, or `mixer.strip`), a strip's anchor id (`strip:<guid>@fader`), a point over its strips | `"on": "mixer"`, what its tool committed |
+| The MIDI editor | `midi.note[pitch=60]` (`pitch` a number or `C4`; with `at=bar 3`, `name`, `note=<id>`, `selected=true`), `midi.empty[pitch=64,t=2.5]` (`t` quarter notes into the item; or `ticks=`, `bar=3`, `beat=3.2`, `at=bar 3`; refused on a note), `midi.velocity[note=7]` (the stem near its top), `midi.key[pitch=60]`, `midi.grid[grid=1/8]`, `midi.control[control=snap]`, an anchor id (`note:7`, `note:7@end`, `stem:7`, `row:60`; `midi:<id>` for any), a point over the editor | `"on": "midi"`, each committed action by name (`midi_item.*`, `midi_selection.*`, `midi_editor.*`), whether a drag is under way |
+
+A move or a release with no place of its own, or a window point anywhere,
+stays with the surface its press went to, so a drag begun on the mixer or in
+the MIDI editor ends there. What the MIDI editor does with a press and keys
+held is its mouse map's (`midi.empty` + alt draws a note): `session point
+--held alt --drag 'midi.empty[pitch=64,t=1]' 'midi.empty[pitch=64,t=2]'`
+draws an E4 a quarter note long. A target only finds what's drawn: scroll or
+zoom the editor (`midi_editor.set_midi_camera`) to reach a note off screen.
+
 ## Notes on a song (shared)
 
 `song_notes_write` and `song_notes_read` are the same two tools in every app's
