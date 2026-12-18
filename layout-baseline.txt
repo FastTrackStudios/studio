@@ -108,6 +108,8 @@
 14	features/signal/performance/signal-live-view/src/tablet/switches.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 1	features/signal/performance/signal-live-view/src/tablet/topbar.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 3	features/signal/performance/signal-live-view/src/tablet/web_face.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
+3	features/ui/app-shell/app-frame/src/bar.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
+2	features/ui/app-shell/app-frame/src/tabs.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 4	features/ui/kit/audio-controls/src/widgets/hslider.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 2	features/ui/kit/audio-controls/src/widgets/knob.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 3	features/ui/kit/audio-controls/src/widgets/mixer.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)

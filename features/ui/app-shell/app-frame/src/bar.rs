@@ -81,25 +81,3 @@ pub fn Group(mark: &'static str, #[props(default)] joined: bool, children: Eleme
 pub fn Divider() -> Element {
     rsx! { div { style: "flex:none; width:1px; margin:7px 0; background:{RIM};" } }
 }
-
-/// A word button of a toolbar row (Keyflow's Text · Note · Duration, a
-/// note value): its label, lit in `lit`'s colour when chosen.
-#[component]
-pub fn WordButton(mark: String, label: String, title: String, lit: Option<&'static str>, onclick: EventHandler<()>) -> Element {
-    let (bg, ink) = match lit {
-        Some(colour) => (colour, "#ffffff"),
-        None => ("transparent", INK),
-    };
-    rsx! {
-        div {
-            "data-tool": "{mark}",
-            "data-lit": lit.is_some(),
-            title: "{title}",
-            style: "flex:none; min-width:26px; height:24px; box-sizing:border-box; padding:0 8px; display:flex; align-items:center; justify-content:center; \
-                    border-radius:999px; background:{bg}; color:{ink}; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap;",
-            onpointerdown: move |event| event.stop_propagation(),
-            onclick: move |_| onclick.call(()),
-            "{label}"
-        }
-    }
-}
