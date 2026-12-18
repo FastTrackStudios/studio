@@ -1,0 +1,339 @@
+//! Everything a person or an agent can do in Keyflow's window, as one
+//! list: each action has a name (`keyflow do <name>`), what its button
+//! says, and its key. The toolbar's and the palette's buttons send these;
+//! the `?` sheet lists them.
+//!
+//! What each one does is one of three: a chart view action (the engraved
+//! page's note input, the same as its keys), a change to the window's
+//! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
+
+use app_frame::slots::{Slot, SlotAction};
+use chart::ChartViewAction;
+use keyflow_lang::edit::Value;
+
+use crate::parts;
+
+/// How notes are entered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InputMode {
+    /// Keyflow's text typed at the cursor.
+    Text,
+    /// A duration, then a letter (MuseScore's note input).
+    Note,
+    /// The pitch, then the duration.
+    Duration,
+}
+
+impl InputMode {
+    pub const ALL: [InputMode; 3] = [InputMode::Text, InputMode::Note, InputMode::Duration];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            InputMode::Text => "Text",
+            InputMode::Note => "Note",
+            InputMode::Duration => "Duration",
+        }
+    }
+
+    /// The note input mode it is.
+    #[must_use]
+    pub fn mode(self) -> keyflow_lang::edit::Mode {
+        match self {
+            InputMode::Text => keyflow_lang::edit::Mode::Syntax,
+            InputMode::Note => keyflow_lang::edit::Mode::NoteName,
+            InputMode::Duration => keyflow_lang::edit::Mode::Duration,
+        }
+    }
+}
+
+/// The note values the toolbar offers, longest first.
+pub const NOTE_VALUES: [Value; 6] = [
+    Value::Whole,
+    Value::Half,
+    Value::Quarter,
+    Value::Eighth,
+    Value::Sixteenth,
+    Value::ThirtySecond,
+];
+
+/// What a note value is called, and the digit that picks it (MuseScore's:
+/// 7 a whole, 5 a quarter, 2 a 32nd).
+#[must_use]
+pub fn value_name(value: Value) -> (&'static str, u8) {
+    match value {
+        Value::Whole => ("Whole", 7),
+        Value::Half => ("Half", 6),
+        Value::Quarter => ("Quarter", 5),
+        Value::Eighth => ("Eighth", 4),
+        Value::Sixteenth => ("16th", 3),
+        Value::ThirtySecond => ("32nd", 2),
+        Value::SixtyFourth => ("64th", 1),
+    }
+}
+
+/// A Keyflow action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Action {
+    /// Go to Home or the chart.
+    Space(SpaceId),
+    /// Into an input mode (again: back to Normal).
+    Input(InputMode),
+    /// Out of input; nothing selected.
+    Leave,
+    /// The next note's value.
+    Note(Value),
+    Dot,
+    Tie,
+    Rest,
+    Triplet,
+    /// The next note flat (-1), natural (0) or sharp (1).
+    Accidental(i8),
+    /// The key's chord on degree 1 to 7, written on the selected beat.
+    Degree(u8),
+    /// The chord on the selected beat pushed an eighth early, or back.
+    Push,
+    /// A chord symbol typed on the selected beat.
+    TypeChord,
+    /// A key change typed from the selected bar.
+    KeyChange,
+    /// Words typed for the selected bar.
+    Words,
+    /// A bar added after the selected one.
+    AddBar,
+    /// The selected bar out.
+    RemoveBar,
+    /// The selected section's name typed.
+    RenameSection,
+    /// The palette shown or hidden.
+    Palette,
+    /// The right panel showing the text, or hidden.
+    TextPanel,
+    /// The right panel showing the inspector, or hidden.
+    Inspector,
+    /// The `?` sheet of every action and its key.
+    Help,
+    Play,
+    Stop,
+}
+
+/// Keyflow's spaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SpaceId {
+    Home,
+    Chart,
+}
+
+impl SpaceId {
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            SpaceId::Home => "home",
+            SpaceId::Chart => "chart",
+        }
+    }
+}
+
+/// What an action does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Does {
+    /// The engraved page's own action.
+    Page(ChartViewAction),
+    /// A change to the window's slots.
+    Slots(SlotAction),
+    /// Keyflow's own.
+    Own,
+}
+
+impl Action {
+    /// Every action, in the `?` sheet's order.
+    #[must_use]
+    pub fn all() -> Vec<Action> {
+        let mut all = vec![Action::Space(SpaceId::Home), Action::Space(SpaceId::Chart)];
+        all.extend(InputMode::ALL.map(Action::Input));
+        all.push(Action::Leave);
+        all.extend(NOTE_VALUES.map(Action::Note));
+        all.extend([Action::Dot, Action::Tie, Action::Rest, Action::Triplet]);
+        all.extend([-1, 0, 1].map(Action::Accidental));
+        all.extend((1..=7).map(Action::Degree));
+        all.extend([
+            Action::Push,
+            Action::TypeChord,
+            Action::KeyChange,
+            Action::Words,
+            Action::AddBar,
+            Action::RemoveBar,
+            Action::RenameSection,
+            Action::Palette,
+            Action::TextPanel,
+            Action::Inspector,
+            Action::Help,
+            Action::Play,
+            Action::Stop,
+        ]);
+        all
+    }
+
+    /// Its name: what `keyflow do` and the MCP call it by.
+    #[must_use]
+    pub fn id(self) -> String {
+        match self {
+            Action::Space(space) => format!("space.{}", space.id()),
+            Action::Input(mode) => format!("input.{}", mode.name().to_lowercase()),
+            Action::Leave => "input.leave".into(),
+            Action::Note(value) => format!("note.{}", value_name(value).0.to_lowercase()),
+            Action::Dot => "note.dot".into(),
+            Action::Tie => "note.tie".into(),
+            Action::Rest => "note.rest".into(),
+            Action::Triplet => "note.triplet".into(),
+            Action::Accidental(-1) => "note.flat".into(),
+            Action::Accidental(0) => "note.natural".into(),
+            Action::Accidental(_) => "note.sharp".into(),
+            Action::Degree(n) => format!("chord.degree-{n}"),
+            Action::Push => "chord.push".into(),
+            Action::TypeChord => "chord.type".into(),
+            Action::KeyChange => "chart.key-change".into(),
+            Action::Words => "chart.words".into(),
+            Action::AddBar => "chart.add-bar".into(),
+            Action::RemoveBar => "chart.remove-bar".into(),
+            Action::RenameSection => "chart.rename-section".into(),
+            Action::Palette => "panel.palette".into(),
+            Action::TextPanel => "panel.text".into(),
+            Action::Inspector => "panel.inspector".into(),
+            Action::Help => "window.help".into(),
+            Action::Play => "transport.play".into(),
+            Action::Stop => "transport.stop".into(),
+        }
+    }
+
+    /// The action named `id`.
+    #[must_use]
+    pub fn named(id: &str) -> Option<Action> {
+        Action::all().into_iter().find(|action| action.id() == id)
+    }
+
+    /// What its button and the `?` sheet say.
+    #[must_use]
+    pub fn label(self) -> String {
+        match self {
+            Action::Space(SpaceId::Home) => "Home".into(),
+            Action::Space(SpaceId::Chart) => "Chart".into(),
+            Action::Input(mode) => format!("{} input", mode.name()),
+            Action::Leave => "Leave input".into(),
+            Action::Note(value) => format!("{} note", value_name(value).0),
+            Action::Dot => "Dot".into(),
+            Action::Tie => "Tie".into(),
+            Action::Rest => "Rest".into(),
+            Action::Triplet => "Triplet".into(),
+            Action::Accidental(-1) => "Flat".into(),
+            Action::Accidental(0) => "Natural".into(),
+            Action::Accidental(_) => "Sharp".into(),
+            Action::Degree(n) => format!("Chord on degree {n}"),
+            Action::Push => "Push".into(),
+            Action::TypeChord => "Type a chord".into(),
+            Action::KeyChange => "Key change".into(),
+            Action::Words => "Words".into(),
+            Action::AddBar => "Add a bar".into(),
+            Action::RemoveBar => "Remove the bar".into(),
+            Action::RenameSection => "Rename the section".into(),
+            Action::Palette => "Palette".into(),
+            Action::TextPanel => "Text".into(),
+            Action::Inspector => "Inspector".into(),
+            Action::Help => "Keys".into(),
+            Action::Play => "Play".into(),
+            Action::Stop => "Stop".into(),
+        }
+    }
+
+    /// Its key, as the `?` sheet writes it. The page's own are the chart
+    /// view's (MuseScore's); the window's are Keyflow's.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Action::Space(SpaceId::Home) => "Ctrl+1",
+            Action::Space(SpaceId::Chart) => "Ctrl+2",
+            Action::Input(InputMode::Text) => "Ctrl+T",
+            Action::Input(InputMode::Note) => "N",
+            Action::Input(InputMode::Duration) => "Shift+N",
+            Action::Leave => "Escape",
+            Action::Note(value) => ["1", "2", "3", "4", "5", "6", "7"][usize::from(value_name(value).1 - 1)],
+            Action::Dot => ".",
+            Action::Tie => "T",
+            Action::Rest => "0",
+            Action::Triplet => "Ctrl+3",
+            Action::Accidental(-1) => "-",
+            Action::Accidental(0) => "=",
+            Action::Accidental(_) => "+",
+            Action::Degree(_) => "palette",
+            Action::Push => "'",
+            Action::TypeChord => "Ctrl+K",
+            Action::KeyChange => "K",
+            Action::Words => "Ctrl+L",
+            Action::AddBar => "Insert",
+            Action::RemoveBar => "Ctrl+Delete",
+            Action::RenameSection => "Enter",
+            Action::Palette => "Ctrl+B",
+            Action::TextPanel => "Ctrl+Alt+T",
+            Action::Inspector => "Ctrl+I",
+            Action::Help => "?",
+            Action::Play => "Space",
+            Action::Stop => "Shift+Space",
+        }
+    }
+
+    /// What it does.
+    #[must_use]
+    pub fn does(self) -> Does {
+        use ChartViewAction as V;
+        let page = Does::Page;
+        match self {
+            Action::Input(InputMode::Text) => page(V::NoteInputViaSyntax),
+            Action::Input(InputMode::Note) => page(V::NoteInputByName),
+            Action::Input(InputMode::Duration) => page(V::NoteInputByDuration),
+            Action::Leave => page(V::LeaveChartInput),
+            Action::Note(value) => page(V::ChartDigit {
+                digit: value_name(value).1,
+            }),
+            Action::Dot => page(V::ToggleDot),
+            Action::Tie => page(V::ToggleTie),
+            Action::Rest => page(V::EnterRest),
+            Action::Triplet => page(V::ToggleTriplet),
+            Action::Accidental(by) => page(V::SetAccidental { by }),
+            Action::Push => page(V::TogglePush),
+            Action::TypeChord => page(V::TypeChord),
+            Action::KeyChange => page(V::TypeKeyChange),
+            Action::Words => page(V::TypeWords),
+            Action::AddBar => page(V::InsertBar),
+            Action::RemoveBar => page(V::ChartRemoveBar),
+            Action::RenameSection => page(V::RenameSection),
+            Action::Palette => Does::Slots(SlotAction::Toggle { slot: Slot::Left }),
+            Action::TextPanel => Does::Slots(SlotAction::ShowPart {
+                slot: Slot::Right,
+                part: parts::TEXT,
+            }),
+            Action::Inspector => Does::Slots(SlotAction::ShowPart {
+                slot: Slot::Right,
+                part: parts::INSPECTOR,
+            }),
+            Action::Space(_) | Action::Degree(_) | Action::Help | Action::Play | Action::Stop => Does::Own,
+        }
+    }
+
+    /// The window's own keys: what Keyflow binds before the page's.
+    /// `key` as the window names it (`b`, `?`, ` `), Ctrl meaning ⌘ too.
+    #[must_use]
+    pub fn for_window_key(key: &str, ctrl: bool, alt: bool, shift: bool) -> Option<Action> {
+        let lower = key.to_lowercase();
+        match (lower.as_str(), ctrl, alt, shift) {
+            ("1", true, false, _) => Some(Action::Space(SpaceId::Home)),
+            ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
+            ("b", true, false, false) => Some(Action::Palette),
+            ("t", true, true, _) => Some(Action::TextPanel),
+            ("i", true, false, false) => Some(Action::Inspector),
+            ("?", false, false, _) => Some(Action::Help),
+            (" ", false, false, false) => Some(Action::Play),
+            (" ", false, false, true) => Some(Action::Stop),
+            _ => None,
+        }
+    }
+}

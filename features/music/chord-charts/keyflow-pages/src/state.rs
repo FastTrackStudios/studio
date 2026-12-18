@@ -1,0 +1,196 @@
+//! The window's state, in context for every part: the chart open, the
+//! spaces and their slots, where the page's editing is, and the library.
+//! Every button and key goes through [`Keyflow::run`].
+
+use app_frame::slots::Spaces;
+use dioxus::prelude::*;
+use notation_view::{PageState, WindowKeys};
+
+use crate::actions::{Action, Does, SpaceId};
+use crate::chart::OpenChart;
+use crate::parts;
+
+/// A chart the library offers on Home.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub title: String,
+    /// Where it came from (a file's path), as Home shows it.
+    pub from: String,
+    pub text: String,
+}
+
+/// What the window holds, for its parts.
+#[derive(Clone, Copy)]
+pub struct Keyflow {
+    pub chart: Signal<OpenChart>,
+    pub spaces: Signal<Spaces>,
+    /// Where the engraved page's editing is: what the toolbar lights.
+    pub page: Signal<PageState>,
+    /// The `?` sheet, open or not.
+    pub help: Signal<bool>,
+    /// What the last action couldn't do, for the status line.
+    pub said: Signal<Option<String>>,
+    pub library: Signal<Vec<Entry>>,
+    /// The page of the chart's text as it last read: what every part
+    /// shows while the text is mid-edit and doesn't read.
+    pub last_page: Signal<chart::ChartPage>,
+    /// The chart's text, told when it changes (to save it).
+    pub saved: Option<EventHandler<OpenChart>>,
+    keys: Signal<WindowKeys>,
+}
+
+impl Keyflow {
+    /// The window's state, made once in its root, over `library`, opening
+    /// `open` (or the library's first chart) on the chart space.
+    pub fn new(library: Vec<Entry>, open: Option<Entry>, saved: Option<EventHandler<OpenChart>>) -> Keyflow {
+        let first = open.or_else(|| library.first().cloned());
+        let chart = first.as_ref().map_or_else(
+            || OpenChart::new("Untitled", ""),
+            |entry| OpenChart::new(entry.title.clone(), entry.text.clone()),
+        );
+        let last_page = chart.page().unwrap_or_default();
+        let mut spaces = Spaces::of(parts::spaces());
+        if first.is_some() {
+            spaces.go(SpaceId::Chart.id());
+        }
+        Keyflow {
+            chart: Signal::new(chart),
+            spaces: Signal::new(spaces),
+            page: Signal::new(PageState::default()),
+            help: Signal::new(false),
+            said: Signal::new(None),
+            library: Signal::new(library),
+            last_page: Signal::new(last_page),
+            saved,
+            keys: Signal::new(WindowKeys::default()),
+        }
+    }
+
+    /// The keys handed to the engraved page: what the window runs its actions through.
+    #[must_use]
+    pub fn keys(&self) -> WindowKeys {
+        self.keys.peek().clone()
+    }
+
+    /// The space on show.
+    #[must_use]
+    pub fn space(&self) -> SpaceId {
+        if self.spaces.read().current().id == SpaceId::Home.id() {
+            SpaceId::Home
+        } else {
+            SpaceId::Chart
+        }
+    }
+
+    /// `action` done: the toolbar's, the palette's, a key's, an agent's.
+    pub fn run(mut self, action: Action) {
+        let said = match action.does() {
+            Does::Page(view) => {
+                self.go(SpaceId::Chart);
+                self.keys.peek().run(view).err()
+            }
+            Does::Slots(slots) => self
+                .spaces
+                .write()
+                .apply(slots, &parts::registry())
+                .err()
+                .map(|why| why.to_string()),
+            Does::Own => match action {
+                Action::Space(space) => {
+                    self.go(space);
+                    None
+                }
+                Action::Degree(degree) => self.write_degree(degree).err(),
+                Action::Help => {
+                    self.help.toggle();
+                    None
+                }
+                Action::Play | Action::Stop => Some("Playback comes with the piano (step 3)".to_owned()),
+                _ => None,
+            },
+        };
+        self.said.set(said);
+    }
+
+    /// The key's chord on `degree` written on the selected beat (the
+    /// palette's chords in the key).
+    fn write_degree(self, degree: u8) -> Result<(), String> {
+        let page = self.chart.peek().page()?;
+        let key = page
+            .key
+            .as_deref()
+            .and_then(crate::theory::Key::read)
+            .ok_or("the chart has no key")?;
+        let (chord, _) = key
+            .chords()
+            .get(usize::from(degree.max(1) - 1))
+            .cloned()
+            .ok_or("a degree is 1 to 7")?;
+        let (bar, beat) = match self.page.peek().selected {
+            notation_view::gesture::Selected::Beat { bar, beat } => (bar, beat),
+            notation_view::gesture::Selected::Bar(bar) => (bar, 1),
+            _ => return Err("Press a beat to put the chord there".to_owned()),
+        };
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChord { bar, beat, chord }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// A key pressed in the window, named as the window names it: Keyflow's
+    /// own first, then the chart's (MuseScore's, the page's keymap). True
+    /// when one ran.
+    pub fn press(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        if let Some(action) = Action::for_window_key(name, ctrl, alt, shift) {
+            self.run(action);
+            return true;
+        }
+        if self.space() != SpaceId::Chart {
+            return false;
+        }
+        let held = notation_view::keys::Held { shift, ctrl, alt };
+        match notation_view::keys::action_for(name, held) {
+            Some(view) => {
+                let said = self.keys.peek().run(view).err();
+                let mut told = self.said;
+                told.set(said);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn go(&mut self, space: SpaceId) {
+        if self.space() != space {
+            self.spaces.write().go(space.id());
+        }
+    }
+
+    /// The page read again from the chart's text; kept as it was when the
+    /// text doesn't read.
+    fn read_page(mut self) {
+        if let Ok(page) = self.chart.peek().page()
+            && *self.last_page.peek() != page
+        {
+            self.last_page.set(page);
+        }
+    }
+
+    /// `entry` opened on the chart space.
+    pub fn open(mut self, entry: &Entry) {
+        self.chart.set(OpenChart::new(entry.title.clone(), entry.text.clone()));
+        self.last_page.set(self.chart.peek().page().unwrap_or_default());
+        self.go(SpaceId::Chart);
+    }
+
+    /// The chart changed by `change`, and told to `saved`.
+    pub fn change(mut self, change: impl FnOnce(&mut OpenChart)) {
+        let before = self.chart.peek().revision;
+        change(&mut self.chart.write());
+        self.read_page();
+        if self.chart.peek().revision != before
+            && let Some(saved) = self.saved
+        {
+            saved.call(self.chart.peek().clone());
+        }
+    }
+}

@@ -1,0 +1,208 @@
+use std::collections::HashSet;
+
+use app_frame::slots::{Slot, SlotAction, Spaces};
+use chart::{ChartAction, ChartViewAction};
+
+use crate::actions::{Action, Does, InputMode, SpaceId};
+use crate::chart::OpenChart;
+use crate::parts;
+use crate::theory::{Key, shown};
+
+const CHART: &str = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG C Em D\n";
+
+fn names(key: &str) -> Vec<String> {
+    Key::read(key).expect("a key").chords().into_iter().map(|(name, _)| name).collect()
+}
+
+#[test]
+fn the_chords_in_a_major_key_are_spelt_by_letter() {
+    assert_eq!(names("G"), ["G", "Am", "Bm", "C", "D", "Em", "F#dim"]);
+    assert_eq!(names("F#"), ["F#", "G#m", "A#m", "B", "C#", "D#m", "E#dim"]);
+    assert_eq!(names("Bb"), ["Bb", "Cm", "Dm", "Eb", "F", "Gm", "Adim"]);
+}
+
+#[test]
+fn the_chords_in_a_minor_key_are_its_natural_minors() {
+    assert_eq!(names("Em"), ["Em", "F#dim", "G", "Am", "Bm", "C", "D"]);
+    assert_eq!(names("Ebm"), ["Ebm", "Fdim", "Gb", "Abm", "Bbm", "Cb", "Db"]);
+}
+
+#[test]
+fn a_key_that_isnt_one_reads_as_none() {
+    assert_eq!(Key::read("H"), None);
+    assert_eq!(Key::read("Gsus"), None);
+    assert_eq!(Key::read(""), None);
+}
+
+#[test]
+fn a_chord_is_shown_with_its_signs() {
+    assert_eq!(shown("F#m7"), "F♯m7");
+    assert_eq!(shown("Bb/Ab"), "B♭/A♭");
+    assert_eq!(shown("Gsus4"), "Gsus4");
+}
+
+#[test]
+fn every_action_has_a_name_of_its_own_and_is_found_by_it() {
+    let all = Action::all();
+    let ids: HashSet<String> = all.iter().map(|action| action.id()).collect();
+    assert_eq!(ids.len(), all.len(), "no two actions share a name");
+    for action in all {
+        assert_eq!(Action::named(&action.id()), Some(action), "{}", action.id());
+        assert!(!action.label().is_empty() && !action.key().is_empty());
+    }
+    assert_eq!(Action::named("note.whole"), Some(Action::Note(keyflow_lang::edit::Value::Whole)));
+    assert_eq!(Action::named("no.such"), None);
+}
+
+#[test]
+fn the_toolbars_buttons_are_the_pages_own_actions() {
+    assert_eq!(
+        Action::Input(InputMode::Text).does(),
+        Does::Page(ChartViewAction::NoteInputViaSyntax)
+    );
+    assert_eq!(Action::Input(InputMode::Note).does(), Does::Page(ChartViewAction::NoteInputByName));
+    assert_eq!(
+        Action::Note(keyflow_lang::edit::Value::Quarter).does(),
+        Does::Page(ChartViewAction::ChartDigit { digit: 5 })
+    );
+    assert_eq!(
+        Action::Note(keyflow_lang::edit::Value::ThirtySecond).does(),
+        Does::Page(ChartViewAction::ChartDigit { digit: 2 })
+    );
+    assert_eq!(Action::Accidental(-1).does(), Does::Page(ChartViewAction::SetAccidental { by: -1 }));
+    assert_eq!(Action::Push.does(), Does::Page(ChartViewAction::TogglePush));
+    assert_eq!(Action::Degree(4).does(), Does::Own, "the palette writes the key's chord itself");
+}
+
+#[test]
+fn the_panels_actions_swap_the_right_panel_through_the_slots_rule() {
+    let mut spaces = Spaces::of(parts::spaces());
+    assert!(spaces.go(SpaceId::Chart.id()));
+    let registry = parts::registry();
+    let Does::Slots(inspector) = Action::Inspector.does() else {
+        panic!("a slot action")
+    };
+    spaces.apply(inspector, &registry).expect("the inspector is a panel");
+    assert_eq!(spaces.current().layout.right.showing(), Some(parts::INSPECTOR));
+    let Does::Slots(text) = Action::TextPanel.does() else {
+        panic!("a slot action")
+    };
+    spaces.apply(text, &registry).expect("the text is a panel");
+    assert_eq!(spaces.current().layout.right.showing(), Some(parts::TEXT));
+    spaces.apply(text, &registry).expect("hidden");
+    assert_eq!(spaces.current().layout.right.showing(), None);
+    spaces
+        .apply(SlotAction::Toggle { slot: Slot::Left }, &registry)
+        .expect("the palette hides");
+    assert!(!spaces.current().layout.left.shown);
+}
+
+#[test]
+fn keyflows_spaces_start_as_the_owner_laid_them_out() {
+    let spaces = Spaces::of(parts::spaces());
+    let home = spaces.all()[0].layout;
+    assert_eq!(
+        (home.toolbar.showing(), home.left.showing(), home.right.showing()),
+        (None, None, None),
+        "Home is the centre alone"
+    );
+    let chart = spaces.all()[1].layout;
+    assert_eq!(chart.toolbar.showing(), Some(parts::TOOLBAR));
+    assert_eq!(chart.left.showing(), Some(parts::PALETTE));
+    assert_eq!(chart.right.showing(), Some(parts::TEXT));
+    assert_eq!(chart.status.showing(), Some(parts::STATUS));
+}
+
+#[test]
+fn the_window_keys_are_keyflows_and_the_rest_the_pages() {
+    assert_eq!(Action::for_window_key("b", true, false, false), Some(Action::Palette));
+    assert_eq!(Action::for_window_key("2", true, false, false), Some(Action::Space(SpaceId::Chart)));
+    assert_eq!(Action::for_window_key("?", false, false, true), Some(Action::Help));
+    assert_eq!(
+        Action::for_window_key("n", false, false, false),
+        None,
+        "N is the page's: note input"
+    );
+}
+
+#[test]
+fn an_open_chart_reads_as_its_page_and_takes_the_pages_edits() {
+    let mut chart = OpenChart::new("Steady", CHART);
+    let page = chart.page().expect("it reads");
+    assert_eq!(page.key.as_deref(), Some("G"));
+    assert_eq!(page.meter, (4, 4));
+    assert_eq!(page.sections[0].bars.len(), 4);
+    chart
+        .apply(&ChartAction::SetChord {
+            bar: 2,
+            beat: 1,
+            chord: "Am7".into(),
+        })
+        .expect("bar 2 has beat 1");
+    assert_eq!(chart.revision, 1);
+    assert!(chart.text.contains("Am7"), "{}", chart.text);
+    assert!(
+        chart
+            .apply(&ChartAction::SetChord {
+                bar: 9,
+                beat: 1,
+                chord: "C".into()
+            })
+            .is_err(),
+        "no bar 9"
+    );
+    assert_eq!(chart.revision, 1, "a refusal changes nothing");
+}
+
+#[test]
+fn typed_text_is_kept_and_what_doesnt_read_is_said_by_line() {
+    let mut chart = OpenChart::new("Steady", CHART);
+    assert!(chart.problems().iter().all(|problem| !problem.error), "{:?}", chart.problems());
+    chart.type_text(format!("{CHART}\nCH 2\nG (((\n"));
+    assert_eq!(chart.revision, 1);
+    let problems = chart.problems();
+    assert!(!problems.is_empty(), "the bad chord is said");
+    assert!(problems.iter().all(|problem| problem.line >= 1));
+}
+
+#[test]
+fn a_chart_alone_is_timed_on_its_own_tempo_and_meter() {
+    let chart = OpenChart::new("Steady", CHART);
+    let page = chart.page().expect("it reads");
+    assert_eq!(page.tempo, Some(92.0));
+    // Bar 2 starts a 4/4 bar at 92 later: 60 / 92 * 4 seconds.
+    let bar_two = page.sections[0].bars[1].plays[0].0 - page.sections[0].bars[0].plays[0].0;
+    assert!((bar_two - 240.0 / 92.0).abs() < 1e-6, "{bar_two}");
+}
+
+#[test]
+fn an_agents_line_reads_as_its_command() {
+    use crate::remote::Command;
+    assert_eq!(Command::read("do note.quarter"), Ok(Command::Do("note.quarter".into())));
+    assert_eq!(
+        Command::read("key ArrowRight shift"),
+        Ok(Command::Key {
+            name: "ArrowRight".into(),
+            ctrl: false,
+            alt: false,
+            shift: true
+        })
+    );
+    assert_eq!(Command::read("state"), Ok(Command::State));
+    assert!(Command::read("do").is_err());
+    assert!(Command::read("dance").is_err());
+    assert!(
+        crate::remote::listed()
+            .lines()
+            .any(|line| line.starts_with("panel.inspector\tCtrl+I"))
+    );
+}
+
+#[test]
+fn a_section_whose_bars_dont_match_its_header_is_an_error_at_its_header() {
+    let chart = OpenChart::new("Steady", format!("{CHART}\nG\n"));
+    assert!(chart.page().is_err(), "five bars under VS 4");
+    let problems = chart.problems();
+    let error = problems.iter().find(|problem| problem.error).expect("said");
+    assert_eq!(error.line, 4, "the VS 4 header: {problems:?}");
+}

@@ -285,6 +285,12 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
             let to = bar_from(page, bar, by.signum());
             moved(Selected::Bars { from: bar.min(to), to: bar.max(to) })
         }
+        // Nothing selected: → (or Ctrl+→) takes the first beat, ← the last
+        // bar's, as MuseScore's arrows start a selection.
+        (A::StepChart { by } | A::StepChartBar { by }, Selected::Nothing) => match (numbers(page).first(), numbers(page).last()) {
+            (Some(&first), Some(&last)) => moved(Selected::Beat { bar: if by >= 0 { first } else { last }, beat: 1 }),
+            _ => moved(Selected::Nothing),
+        },
         (A::StepChartBar { by }, Selected::Beat { bar, .. }) => moved(Selected::Beat { bar: bar_from(page, bar, by.signum()), beat: 1 }),
         (A::StepChart { by }, Selected::Beat { bar, beat }) => moved(beat_from(page, bar, beat, by.signum())),
         (A::StepChart { by } | A::StepChartBar { by }, Selected::Bar(bar) | Selected::Bars { from: bar, .. }) => moved(Selected::Bar(bar_from(page, bar, by.signum()))),

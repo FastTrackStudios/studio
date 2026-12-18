@@ -1,0 +1,406 @@
+//! Keyflow's configuration of the family's window: its spaces, and the
+//! parts that fill their slots (the note-value toolbar, the palette, the
+//! Text and Inspector panel, the status line).
+
+use app_frame::look::{DIM, FAINT, INK, PILL, RIM};
+use app_frame::slots::{Filled, Layout, Part, PartKind, Registry, Space};
+use chart::ChartPage;
+use dioxus::prelude::*;
+use notation_view::gesture::Selected;
+
+use crate::actions::{Action, InputMode, NOTE_VALUES, SpaceId, value_name};
+use crate::state::Keyflow;
+use crate::theory::{Key, shown};
+
+/// Keyflow's accent (docs/apps.md, "Keyflow"): magenta, with its hover.
+pub const ACCENT: &str = "#E8479A";
+pub const ACCENT_HOVER: &str = "#F06BAE";
+
+pub const TOOLBAR: &str = "notes";
+pub const PALETTE: &str = "palette";
+pub const TEXT: &str = "text";
+pub const INSPECTOR: &str = "inspector";
+pub const STATUS: &str = "status";
+
+/// Every part Keyflow offers.
+#[must_use]
+pub fn registry() -> Registry {
+    Registry::of([
+        Part {
+            id: TOOLBAR,
+            name: "Input and note values",
+            kind: PartKind::Toolbar,
+            draw: Toolbar,
+        },
+        Part {
+            id: PALETTE,
+            name: "Palette",
+            kind: PartKind::Panel,
+            draw: Palette,
+        },
+        Part {
+            id: TEXT,
+            name: "Text",
+            kind: PartKind::Panel,
+            draw: TextPanel,
+        },
+        Part {
+            id: INSPECTOR,
+            name: "Inspector",
+            kind: PartKind::Panel,
+            draw: Inspector,
+        },
+        Part {
+            id: STATUS,
+            name: "Status",
+            kind: PartKind::Status,
+            draw: Status,
+        },
+    ])
+}
+
+/// Home (join a session, then the library) and the chart.
+#[must_use]
+pub fn spaces() -> Vec<Space> {
+    vec![
+        Space {
+            id: SpaceId::Home.id(),
+            title: "Home",
+            layout: Layout {
+                status: Filled::with(STATUS),
+                ..Layout::CENTRE_ONLY
+            },
+        },
+        Space {
+            id: SpaceId::Chart.id(),
+            title: "Chart",
+            layout: Layout {
+                toolbar: Filled::with(TOOLBAR),
+                left: Filled {
+                    width: 220.0,
+                    ..Filled::with(PALETTE)
+                },
+                right: Filled {
+                    width: 360.0,
+                    ..Filled::with(TEXT)
+                },
+                status: Filled::with(STATUS),
+            },
+        },
+    ]
+}
+
+/// The page the chart draws: as its text last read.
+fn page_now(keyflow: Keyflow) -> ChartPage {
+    keyflow.last_page.read().clone()
+}
+
+// ── The toolbar ─────────────────────────────────────────────────────────
+
+/// A toolbar button that sends `action`, lit while `lit`.
+#[component]
+fn Tool(action: Action, label: String, lit: bool, #[props(default)] wide: bool) -> Element {
+    let keyflow: Keyflow = use_context();
+    let (bg, ink) = if lit { (ACCENT, "#ffffff") } else { ("transparent", INK) };
+    let width = if wide { "auto" } else { "26px" };
+    let title = format!("{} ({})", action.label(), action.key());
+    rsx! {
+        div {
+            "data-tool": "{action.id()}",
+            "data-lit": "{lit}",
+            title: "{title}",
+            style: "flex:none; min-width:{width}; height:24px; box-sizing:border-box; padding:0 8px; display:flex; align-items:center; justify-content:center; \
+                    border-radius:999px; background:{bg}; color:{ink}; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap;",
+            onclick: move |_| keyflow.run(action),
+            "{label}"
+        }
+    }
+}
+
+/// Buttons as one pill.
+#[component]
+fn ToolPill(children: Element) -> Element {
+    rsx! {
+        div { style: "flex:none; display:flex; align-items:center; gap:2px; padding:2px; border-radius:999px; background:{PILL}; border:1px solid {RIM};",
+            {children}
+        }
+    }
+}
+
+/// A note value drawn: Unicode's notes (the toolbar's font has them).
+fn note_glyph(value: keyflow_lang::edit::Value) -> &'static str {
+    use keyflow_lang::edit::Value;
+    match value {
+        Value::Whole => "𝅝",
+        Value::Half => "𝅗𝅥",
+        Value::Quarter => "♩",
+        Value::Eighth => "♪",
+        Value::Sixteenth => "𝅘𝅥𝅯",
+        Value::ThirtySecond | Value::SixtyFourth => "𝅘𝅥𝅰",
+    }
+}
+
+/// The input mode, the note values, dot, tie, rest, triplet, the
+/// accidentals, then the chart's key and meter.
+#[component]
+fn Toolbar() -> Element {
+    let keyflow: Keyflow = use_context();
+    let state = keyflow.page.read().input.clone();
+    let page = page_now(keyflow);
+    let mode = state.mode;
+    // The next note's choices light only while notes are being entered.
+    let input = mode.is_input();
+    let key = page.key.clone().unwrap_or_else(|| "–".into());
+    let (top, bottom) = page.meter;
+    rsx! {
+        div { "data-toolbar": "keyflow", style: "display:flex; align-items:center; gap:8px; width:100%; min-width:0; color:{INK};",
+            ToolPill {
+                for each in InputMode::ALL {
+                    Tool { key: "{each.name()}", action: Action::Input(each), label: each.name(), lit: mode == each.mode(), wide: true }
+                }
+            }
+            ToolPill {
+                for value in NOTE_VALUES {
+                    Tool { key: "{value_name(value).0}", action: Action::Note(value), label: note_glyph(value), lit: input && state.duration.value == value }
+                }
+            }
+            ToolPill {
+                Tool { action: Action::Dot, label: "·", lit: input && state.duration.dots > 0 }
+                Tool { action: Action::Tie, label: "‿", lit: false }
+                Tool { action: Action::Rest, label: "𝄽", lit: input && state.rest }
+                Tool { action: Action::Triplet, label: "3", lit: input && state.duration.triplet }
+            }
+            ToolPill {
+                Tool { action: Action::Accidental(-1), label: "♭", lit: input && state.accidental == Some(-1) }
+                Tool { action: Action::Accidental(0), label: "♮", lit: input && state.accidental == Some(0) }
+                Tool { action: Action::Accidental(1), label: "♯", lit: input && state.accidental == Some(1) }
+            }
+            div { style: "flex:1 1 0;" }
+            ToolPill {
+                Tool { action: Action::KeyChange, label: format!("Key {}", shown(&key)), lit: false, wide: true }
+                div { title: "The chart's meter", style: "padding:0 10px; font-size:13px; font-weight:600; color:{INK}; font-variant-numeric:tabular-nums;", "{top}/{bottom}" }
+            }
+            ToolPill {
+                Tool { action: Action::Palette, label: "Palette", lit: keyflow.spaces.read().current().layout.left.shown, wide: true }
+                Tool { action: Action::TextPanel, label: "Text", lit: keyflow.spaces.read().current().layout.right.showing() == Some(TEXT), wide: true }
+                Tool { action: Action::Inspector, label: "Inspector", lit: keyflow.spaces.read().current().layout.right.showing() == Some(INSPECTOR), wide: true }
+            }
+        }
+    }
+}
+
+// ── The palette ─────────────────────────────────────────────────────────
+
+/// A palette entry: what it says, under it a hint, and the action it sends.
+#[component]
+fn Entry(action: Action, label: String, #[props(default)] hint: String) -> Element {
+    let keyflow: Keyflow = use_context();
+    rsx! {
+        div {
+            "data-palette": "{action.id()}",
+            title: "{action.label()} ({action.key()})",
+            style: "display:flex; flex-direction:column; justify-content:center; min-height:30px; padding:4px 8px; border-radius:6px; border:1px solid {RIM}; background:{PILL}; cursor:pointer;",
+            onclick: move |_| keyflow.run(action),
+            span { style: "font-size:14px; font-weight:600; color:{INK};", "{label}" }
+            if !hint.is_empty() {
+                span { style: "font-size:10px; color:{FAINT};", "{hint}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn Heading(text: &'static str) -> Element {
+    rsx! { div { style: "margin:12px 0 6px; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "{text}" } }
+}
+
+/// What to put in the chart, at the selection: the chords in the key,
+/// rhythm, the structure, and words.
+#[component]
+fn Palette() -> Element {
+    let keyflow: Keyflow = use_context();
+    let page = page_now(keyflow);
+    let chords = page.key.as_deref().and_then(Key::read).map(Key::chords);
+    let selected = keyflow.page.read().selected;
+    let at = match selected {
+        Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
+        Selected::Bar(bar) => format!("Bar {bar}"),
+        Selected::Bars { from, to } => format!("Bars {from}–{to}"),
+        Selected::Section(n) => format!("Section {n}"),
+        Selected::Nothing => "Press a beat to insert there".into(),
+    };
+    rsx! {
+        div { "data-panel": "palette", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
+            div { style: "font-size:11px; color:{DIM};", "{at}" }
+            Heading { text: "Chords in the key" }
+            if let Some(chords) = chords {
+                div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
+                    for (n, (name, numeral)) in chords.into_iter().enumerate() {
+                        Entry { key: "{n}", action: Action::Degree(n as u8 + 1), label: shown(&name), hint: numeral }
+                    }
+                }
+            } else {
+                div { style: "font-size:12px; color:{FAINT};", "The chart has no key" }
+            }
+            div { style: "margin-top:4px; display:grid; grid-template-columns:1fr; gap:4px;",
+                Entry { action: Action::TypeChord, label: "Another chord…", hint: "typed on the beat" }
+            }
+            Heading { text: "Rhythm" }
+            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
+                Entry { action: Action::Push, label: "Push", hint: "an eighth early" }
+                Entry { action: Action::Rest, label: "Rest", hint: "on the beat" }
+                Entry { action: Action::Tie, label: "Tie", hint: "to the next" }
+                Entry { action: Action::Input(InputMode::Note), label: "Notes", hint: "rhythm by note" }
+            }
+            Heading { text: "Structure" }
+            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
+                Entry { action: Action::AddBar, label: "Add a bar", hint: "after it" }
+                Entry { action: Action::RemoveBar, label: "Remove", hint: "the bar" }
+                Entry { action: Action::RenameSection, label: "Section", hint: "name it" }
+                Entry { action: Action::KeyChange, label: "Key change", hint: "from the bar" }
+            }
+            Heading { text: "Text" }
+            div { style: "display:grid; grid-template-columns:1fr; gap:4px;",
+                Entry { action: Action::Words, label: "Words", hint: "for the bar" }
+            }
+        }
+    }
+}
+
+// ── The right panel ─────────────────────────────────────────────────────
+
+/// The chart as Keyflow text, typed in and engraved as it's typed, with
+/// what doesn't read listed by line under it.
+#[component]
+fn TextPanel() -> Element {
+    let keyflow: Keyflow = use_context();
+    let text = keyflow.chart.read().text.clone();
+    let problems = keyflow.chart.read().problems();
+    let count = problems.len();
+    rsx! {
+        div { "data-panel": "text", style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
+            div { style: "flex:none; padding:8px 10px; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Text" }
+            textarea {
+                "data-chart-text": "",
+                spellcheck: "false",
+                style: "flex:1 1 0; min-height:0; margin:0 8px; padding:8px; resize:none; box-sizing:border-box; border-radius:6px; border:1px solid {RIM}; \
+                        background:#0A0609; color:{INK}; font-family:ui-monospace, monospace; font-size:12px; line-height:1.5; white-space:pre; overflow:auto;",
+                value: "{text}",
+                // The text's own keys stay in it (Space is a space here).
+                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+                oninput: move |event: FormEvent| keyflow.change(|chart| chart.type_text(event.value())),
+                // Blitz fills a text area from its content, the DOM from `value`.
+                "{text}"
+            }
+            div { "data-text-problems": "{count}", style: "flex:none; max-height:30%; overflow:auto; padding:6px 10px 10px; font-size:12px;",
+                if count == 0 {
+                    span { style: "color:{FAINT};", "Reads" }
+                }
+                for (n, problem) in problems.into_iter().enumerate() {
+                    div { key: "{n}", style: "display:flex; gap:8px; padding:2px 0;",
+                        span { style: "flex:none; color:{FAINT}; font-variant-numeric:tabular-nums;", "Line {problem.line}" }
+                        span { style: if problem.error { "color:#FD7273;" } else { "color:#F4C352;" }, "{problem.message}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What's selected, as the page reads it.
+#[component]
+fn Inspector() -> Element {
+    let keyflow: Keyflow = use_context();
+    let page = page_now(keyflow);
+    let selected = keyflow.page.read().selected;
+    let bar_of = |n: u32| {
+        page.sections
+            .iter()
+            .flat_map(|section| section.bars.iter().map(move |bar| (section, bar)))
+            .find(|(_, bar)| bar.number == n)
+    };
+    let rows: Vec<(&'static str, String)> = match selected {
+        Selected::Nothing => vec![
+            ("Chart", page.title.clone()),
+            ("Key", page.key.clone().unwrap_or_default()),
+            ("Meter", format!("{}/{}", page.meter.0, page.meter.1)),
+            ("Sections", page.sections.len().to_string()),
+        ],
+        Selected::Bar(n) | Selected::Beat { bar: n, .. } | Selected::Bars { from: n, .. } => match bar_of(n) {
+            Some((section, bar)) => {
+                let mut rows = vec![("Bar", n.to_string()), ("Section", section.name.clone())];
+                let beat_ticks = bar.beat_ticks().max(1);
+                rows.extend(bar.slots.iter().filter_map(|slot| match &slot.kind {
+                    chart::SlotKind::Chord { symbol, pushed } => {
+                        let push = if *pushed { ", pushed" } else { "" };
+                        Some(("Chord", format!("{} on beat {}{push}", shown(symbol), slot.at / beat_ticks + 1)))
+                    }
+                    chart::SlotKind::Rest => Some(("Rest", format!("beat {}", slot.at / beat_ticks + 1))),
+                    chart::SlotKind::Hold => None,
+                }));
+                if let Some(words) = &bar.lyric {
+                    rows.push(("Words", words.clone()));
+                }
+                if let Selected::Beat { beat, .. } = selected {
+                    rows.insert(1, ("Beat", beat.to_string()));
+                }
+                rows
+            }
+            None => vec![("Bar", format!("{n}: not in the chart"))],
+        },
+        Selected::Section(n) => page.sections.get(n.saturating_sub(1) as usize).map_or_else(Vec::new, |section| {
+            vec![("Section", section.name.clone()), ("Bars", section.bars.len().to_string())]
+        }),
+    };
+    rsx! {
+        div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
+            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Inspector" }
+            for (n, (name, value)) in rows.into_iter().enumerate() {
+                div { key: "{n}", style: "display:flex; gap:10px; padding:4px 0; border-bottom:1px solid {RIM}; font-size:13px;",
+                    span { style: "flex:none; width:70px; color:{DIM};", "{name}" }
+                    span { style: "flex:1 1 0; min-width:0;", "{value}" }
+                }
+            }
+        }
+    }
+}
+
+// ── The status line ─────────────────────────────────────────────────────
+
+/// The mode, where the editing is, the key and what doesn't read.
+#[component]
+fn Status() -> Element {
+    let keyflow: Keyflow = use_context();
+    let state = keyflow.page.read().clone();
+    let page = page_now(keyflow);
+    let errors = keyflow.chart.read().problems().into_iter().filter(|problem| problem.error).count();
+    let said = keyflow.said.read().clone().unwrap_or(state.status);
+    let key = format!("Key {}", shown(&page.key.unwrap_or_default()));
+    let mode = mode_name(state.input.mode);
+    let errors = if errors == 1 {
+        "1 error".to_owned()
+    } else {
+        format!("{errors} errors")
+    };
+    let error_ink = if errors.starts_with('0') { "" } else { "color:#FD7273;" };
+    rsx! {
+        div { "data-keyflow-status": "", style: "display:flex; align-items:center; gap:14px; width:100%; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden;",
+            span { style: "color:{ACCENT}; font-weight:700;", "{mode}" }
+            span { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis;", "{said}" }
+            span { "{key}" }
+            span { "{page.meter.0}/{page.meter.1}" }
+            span { style: "{error_ink}", "{errors}" }
+            span { style: "color:{FAINT};", "? for keys" }
+        }
+    }
+}
+
+fn mode_name(mode: keyflow_lang::edit::Mode) -> &'static str {
+    use keyflow_lang::edit::Mode;
+    match mode {
+        Mode::Normal => "Normal",
+        Mode::NoteName => "Note input",
+        Mode::Duration => "Duration input",
+        Mode::Syntax => "Text input",
+    }
+}

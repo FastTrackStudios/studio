@@ -95,3 +95,17 @@ fn in_normal_mode_actions_move_the_selection_or_edit_the_bar() {
         "a chord symbol begun"
     );
 }
+
+#[test]
+fn with_nothing_selected_an_arrow_takes_the_first_beat_or_the_last_bar() {
+    let mut context = context();
+    assert_eq!(run(&mut context, A::StepChart { by: 1 }), None);
+    assert_eq!(context.editing.selected, Selected::Beat { bar: 1, beat: 1 });
+    context.editing = Editing::default();
+    assert_eq!(run(&mut context, A::StepChartBar { by: -1 }), None);
+    assert_eq!(context.editing.selected, Selected::Beat { bar: 4, beat: 1 });
+    context.page = ChartPage::default();
+    context.editing = Editing::default();
+    assert_eq!(run(&mut context, A::StepChart { by: 1 }), None);
+    assert_eq!(context.editing.selected, Selected::Nothing, "no bars: nothing to take");
+}
