@@ -109,7 +109,8 @@ pub fn hint(bindings: &KeyBindings, command: Command, mac: bool) -> String {
         .bindings
         .iter()
         .filter(|b| b.run.name == command.name())
-        .filter_map(|b| (b.keys.0.len() == 1).then(|| b.keys.0[0].clone()))
+        .filter(|b| b.keys.0.len() == 1)
+        .map(|b| b.keys.0[0].clone())
         .find(|chord| if mac { !chord.modifiers.ctrl } else { !chord.modifiers.meta })
         .map(|chord| spoken(&chord, mac))
         .unwrap_or_default()
