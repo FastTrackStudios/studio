@@ -287,6 +287,10 @@ mod widget_host {
             self.paint_frame(render_ctx, width, height, scale)
         }
 
+        fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+            accessible(&self.state.bands.read(), &self.state.config.read(), &self.state.interaction.read())
+        }
+
         fn handle_event(&mut self, _event: &UiEvent) {
             // Paint-only widget: pointer interaction is handled by the DOM container's
             // event handlers (now that blitz's `element_coordinates()` is fixed), so
@@ -322,6 +326,77 @@ mod widget_host {
 
 #[cfg(feature = "eq-graph")]
 pub use widget_host::EqGraphWidget;
+
+/// What the graph draws, as an accessibility client reads it: a summary,
+/// and each band's node as a slider where it is drawn (CSS pixels, from the
+/// box `cfg` was last painted at), named `"Band 3 Honk, bell, 1.2 kHz,
+/// +3.0 dB, Q 0.71"`, its gain its value, selected when it is.
+#[cfg(any(feature = "eq-ui", feature = "eq-graph"))]
+#[must_use]
+pub fn accessible(bands: &[EqBand], cfg: &GraphConfig, interaction: &super::eq_graph_model::InteractionState) -> Vec<blitz_dom::AccessibleChild> {
+    use blitz_dom::{AccessibleBounds, AccessibleChild, AccessibleRange};
+    let scale = cfg.scale.max(1.0);
+    let (w, h) = (cfg.rect_w / scale, cfg.rect_h / scale);
+    if w < 1.0 || h < 1.0 {
+        return Vec::new();
+    }
+    let cm = CoordMapper::new(cfg, 0.0);
+    let shown: Vec<&EqBand> = bands.iter().filter(|band| band.used && cfg.node_scale > 0.0).collect();
+    let whole = AccessibleChild {
+        key: 0,
+        role: "group",
+        label: format!("EQ graph, {} bands", shown.len()),
+        bounds: AccessibleBounds { x: 0.0, y: 0.0, width: w, height: h },
+        ..AccessibleChild::default()
+    };
+    // The node's reach: its drawn radius and a little, never under a
+    // finger's 16 px.
+    let reach = (9.0 * cfg.node_scale / scale).max(8.0);
+    let nodes = shown.into_iter().map(|band| {
+        let (x, y) = (cm.freq_to_x(f64::from(band.frequency)) / scale, cm.db_to_y(f64::from(band.gain)) / scale);
+        AccessibleChild {
+            key: band.index as u64 + 1,
+            parent: Some(0),
+            role: "slider",
+            label: band_words(band),
+            value: Some(format!("{:+.1} dB", band.gain)),
+            range: Some(AccessibleRange { now: f64::from(band.gain), min: -cfg.db_range, max: cfg.db_range }),
+            selected: Some(interaction.selected_bands.contains(&band.index)),
+            name: Some(format!("band:{}", band.index + 1)),
+            bounds: AccessibleBounds { x: (x - reach).max(0.0), y: (y - reach).max(0.0), width: reach * 2.0, height: reach * 2.0 },
+            ..AccessibleChild::default()
+        }
+    });
+    std::iter::once(whole).chain(nodes).collect()
+}
+
+/// A band as a person says it: `"Band 3 Honk, bell, 1.2 kHz, +3.0 dB, Q
+/// 0.71"`, `", off"` when bypassed.
+#[cfg(any(feature = "eq-ui", feature = "eq-graph"))]
+fn band_words(band: &EqBand) -> String {
+    let name = if band.name.is_empty() { String::new() } else { format!(" {}", band.name) };
+    let shape = {
+        let words = format!("{:?}", band.shape);
+        let mut spaced = String::new();
+        for (n, letter) in words.chars().enumerate() {
+            if n > 0 && letter.is_uppercase() {
+                spaced.push(' ');
+            }
+            spaced.push(letter.to_ascii_lowercase());
+        }
+        spaced
+    };
+    let freq = if band.frequency >= 1000.0 { format!("{} kHz", trimmed(band.frequency / 1000.0)) } else { format!("{:.0} Hz", band.frequency) };
+    let off = if band.enabled { "" } else { ", off" };
+    format!("Band {}{name}, {shape}, {freq}, {:+.1} dB, Q {:.2}{off}", band.index + 1, band.gain, band.q)
+}
+
+/// A number to two places, without trailing zeros: `1.2`, `10`.
+#[cfg(any(feature = "eq-ui", feature = "eq-graph"))]
+fn trimmed(n: f32) -> String {
+    let text = format!("{n:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
 
 /// Paint the EQ graph into the given anyrender scene.
 ///

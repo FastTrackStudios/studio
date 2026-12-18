@@ -37,7 +37,14 @@ Three ways in, for three kinds of work:
     phase and solo safe as switches that are on or off, the rest as
     buttons, each labelled `"Bass mute"` with the author id
     `strip:<guid>@mute`, the id `session point` uses
-    (`mixer-canvas/src/accessible.rs`).
+    (`mixer-canvas/src/accessible.rs`);
+  - the plug-in graphs (Signal's chain, the plug-in editors): the EQ's
+    bands as sliders on their nodes (`"Band 3 Honk, bell, 1.2 kHz,
+    +3.0 dB, Q 0.71"`, the author id `band:3`), the compressor's
+    threshold line as a slider and a summary of what it is doing, each
+    delay tap where it lands (`"Tap 1, 375 ms, -6.0 dB, L 30"`), and a
+    summary of what the reverb and modulation pictures show (each crate's
+    `accessible`, beside its painter).
 
   A wrapper widget (`fts_audio_ui::widget::Rasterized`, `Freshened`)
   forwards it; a new wrapper must too.
@@ -74,6 +81,4 @@ second Session on the same machine needs its own show port
 
 ## Not yet
 
-- The plug-in editors' graphs say nothing of what they draw yet
-  (`accessible_children` is theirs to add).
 - The web build has no AT-SPI; it would need a hidden DOM copy of the tree.

@@ -368,6 +368,45 @@ impl Widget for CompWidget {
     ) -> Scene {
         self.paint_frame(render_ctx, width, height, scale)
     }
+
+    fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+        let metrics = self.metrics.get();
+        let width = if metrics.scale > 0.0 { f64::from(metrics.width) / f64::from(metrics.scale) } else { 0.0 };
+        accessible(&self.view.borrow(), (width, metrics.css_height()))
+    }
+}
+
+/// What the compressor panel draws, as an accessibility client reads it,
+/// in a panel `size` CSS pixels: a summary of the curve and what it is
+/// doing now, and the threshold line, the one thing on it a drag moves, as
+/// a slider where it is drawn.
+#[must_use]
+pub fn accessible(view: &CompView, (w, h): (f64, f64)) -> Vec<blitz_dom::AccessibleChild> {
+    use blitz_dom::{AccessibleBounds, AccessibleChild, AccessibleRange};
+    if w < 1.0 || h < 1.0 {
+        return Vec::new();
+    }
+    let state = if view.on { "" } else { ", bypassed" };
+    let whole = AccessibleChild {
+        key: 0,
+        role: "group",
+        label: format!("Compressor, ratio {:.1}:1, knee {:.1} dB, gain reduction {:.1} dB{state}", view.ratio.max(1.0), view.knee, view.gr_db),
+        bounds: AccessibleBounds { x: 0.0, y: 0.0, width: w, height: h },
+        ..AccessibleChild::default()
+    };
+    let y = db_to_y(f64::from(view.threshold), h);
+    let top = (y - 4.0).clamp(0.0, (h - 8.0).max(0.0));
+    let threshold = AccessibleChild {
+        key: 1,
+        parent: Some(0),
+        role: "slider",
+        label: "Threshold".to_owned(),
+        value: Some(format!("{:.1} dB", view.threshold)),
+        range: Some(AccessibleRange { now: f64::from(view.threshold), min: -f64::from(RANGE_DB), max: 0.0 }),
+        bounds: AccessibleBounds { x: 0.0, y: top, width: w, height: 8.0_f64.min(h) },
+        ..AccessibleChild::default()
+    };
+    vec![whole, threshold]
 }
 
 /// The browser's canvas — vello on WebGPU, so the shader runs there too.

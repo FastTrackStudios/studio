@@ -4,3 +4,5 @@ mod faces;
 mod param_round_trip;
 #[cfg(feature = "reverb-native")]
 mod parameters;
+#[cfg(feature = "reverb-viz")]
+mod accessible;
