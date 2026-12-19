@@ -565,3 +565,28 @@ fn what_needs_a_look_is_said_short() {
     let note = crate::chart::short_note(["crosses the start of CH".to_string(), "crosses the start of CH".to_string(), "is locked".to_string()]);
     assert_eq!(note, ["crosses the start of CH (2 items)", "is locked"]);
 }
+
+#[test]
+fn the_header_line_takes_a_tempo_and_a_meter_as_typed() {
+    use crate::chart::with_header;
+    let chart = "Song - Band\nbDm 160bpm 4/4\n\nVS 2\nDm\nC\n";
+    assert_eq!(
+        with_header(chart, Some(96.0), None).as_deref(),
+        Some("Song - Band\nbDm 96bpm 4/4\n\nVS 2\nDm\nC\n")
+    );
+    assert_eq!(
+        with_header(chart, None, Some((6, 8))).as_deref(),
+        Some("Song - Band\nbDm 160bpm 6/8\n\nVS 2\nDm\nC\n")
+    );
+    assert_eq!(
+        with_header("Song\n\nVS 1\nG\n", Some(120.0), Some((3, 4))).as_deref(),
+        Some("Song\n120bpm 3/4\n\nVS 1\nG\n"),
+        "a chart with no header line gets one"
+    );
+    assert_eq!(
+        with_header("Song\nTranscribed By Me\n#D 92bpm 4/4\n\nVS 1\nG\n", Some(104.0), None).as_deref(),
+        Some("Song\nTranscribed By Me\n#D 104bpm 4/4\n\nVS 1\nG\n"),
+        "under a line between it and the title"
+    );
+    assert_eq!(with_header("", Some(120.0), None), None);
+}

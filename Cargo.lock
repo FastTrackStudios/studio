@@ -873,6 +873,7 @@ dependencies = [
  "app-shell",
  "dioxus",
  "dioxus-ssr",
+ "value-drag",
 ]
 
 [[package]]

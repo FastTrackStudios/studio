@@ -282,6 +282,34 @@ impl Keyflow {
     }
 
     /// The chart changed by `change`, and told to `saved`.
+    /// The chart's tempo or meter as the control bar's display asks: its
+    /// header line rewritten. A song's are its tempo map's, Session's.
+    pub fn set_header(self, tempo: Option<f64>, meter: Option<(u16, u16)>) {
+        let said = if self.chart.peek().song.is_some() {
+            Some("The song's tempo and meter are its tempo map's: change them in Session".to_owned())
+        } else {
+            // Read, then let go before the change writes.
+            let rewritten = crate::chart::with_header(&self.chart.peek().text, tempo, meter);
+            match rewritten {
+                Some(text) => {
+                    self.change(|chart| chart.type_text(text));
+                    None
+                }
+                None => Some("The chart has no title line to put a tempo under".to_owned()),
+            }
+        };
+        let mut told = self.said;
+        told.set(said);
+    }
+
+    /// The chart's key from its first bar, as typed in the display (`F#m`).
+    pub fn set_key(self, key: String) {
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetKey { bar: 1, key }).err());
+        let mut told = self.said;
+        told.set(refused.map(|why| why.to_string()));
+    }
+
     pub fn change(mut self, change: impl FnOnce(&mut OpenChart)) {
         let before = self.chart.peek().revision;
         change(&mut self.chart.write());

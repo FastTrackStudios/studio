@@ -18,7 +18,8 @@ use crate::screen::{Screen, ScreenHandle, Shown};
 // ── Look: the family's bars (app-frame) ─────────────────────────────
 
 use app_frame::bar::{Divider, Group, Pill, pill_button, pill_button_with};
-use app_frame::look::{DIM, FAINT, INK, PILL, PURPLE, RAISED, RIM, YELLOW};
+use app_frame::look::{DIM, FAINT, INK, PILL, PURPLE, RIM, YELLOW};
+use app_frame::song::{Asks, DragNumber, NoteValue, Song, SongDisplay};
 
 // ── What the display shows, kept per window ─────────────────────────────
 
@@ -48,57 +49,6 @@ impl TimeUnit {
             TimeUnit::Seconds => "Seconds",
             TimeUnit::Samples => "Samples",
             TimeUnit::Frames => "Hours:Minutes:Seconds:Frames",
-        }
-    }
-}
-
-/// The note a tempo is counted in: the BPM shows as so many of these a
-/// minute (the transport's tempo is in quarter notes).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoteValue {
-    Half,
-    Quarter,
-    DottedQuarter,
-    Eighth,
-}
-
-impl NoteValue {
-    pub const ALL: [NoteValue; 4] = [NoteValue::Half, NoteValue::Quarter, NoteValue::DottedQuarter, NoteValue::Eighth];
-
-    /// How many of this note a quarter note is.
-    fn per_quarter(self) -> f64 {
-        match self {
-            NoteValue::Half => 0.5,
-            NoteValue::Quarter => 1.0,
-            NoteValue::DottedQuarter => 2.0 / 3.0,
-            NoteValue::Eighth => 2.0,
-        }
-    }
-
-    /// The note drawn (the font has no music symbols): a head, a stem,
-    /// an eighth's flag, a dotted note's dot.
-    fn drawn(self, ink: &'static str) -> Element {
-        let hollow = self == NoteValue::Half;
-        rsx! {
-            svg { width: "14", height: "18", view_box: "0 0 14 18", style: "width:14px; height:18px;",
-                ellipse { cx: "5", cy: "14", rx: "3.4", ry: "2.5", fill: if hollow { "none" } else { ink }, stroke: ink, stroke_width: "1.3", transform: "rotate(-20 5 14)" }
-                path { d: "M8 13.5V2", stroke: ink, stroke_width: "1.3" }
-                if self == NoteValue::Eighth {
-                    path { d: "M8 2c0 3 4 3.5 4 7", fill: "none", stroke: ink, stroke_width: "1.3", stroke_linecap: "round" }
-                }
-                if self == NoteValue::DottedQuarter {
-                    circle { cx: "11.5", cy: "14", r: "1.2", fill: ink }
-                }
-            }
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            NoteValue::Half => "Half note",
-            NoteValue::Quarter => "Quarter note",
-            NoteValue::DottedQuarter => "Dotted quarter",
-            NoteValue::Eighth => "Eighth note",
         }
     }
 }
@@ -175,27 +125,6 @@ pub fn clock(unit: TimeUnit, seconds: f64, (bar, beat, fraction): (i32, i32, f64
             )
         }
     }
-}
-
-/// The tempo as `note` counts it, a quarter-note `bpm` said so.
-#[must_use]
-pub fn shown_bpm(bpm: f64, note: NoteValue) -> f64 {
-    bpm * note.per_quarter()
-}
-
-/// A tempo typed in `note`s back to quarter notes, if it's one.
-#[must_use]
-pub fn typed_bpm(text: &str, note: NoteValue) -> Option<f64> {
-    let bpm = text.trim().parse::<f64>().ok()? / note.per_quarter();
-    (20.0..=400.0).contains(&bpm).then_some(bpm)
-}
-
-/// A time signature typed as `7/8`, if it's one.
-#[must_use]
-pub fn typed_meter(text: &str) -> Option<(u16, u16)> {
-    let (top, bottom) = text.trim().split_once('/')?;
-    let (top, bottom) = (top.trim().parse::<u16>().ok()?, bottom.trim().parse::<u16>().ok()?);
-    ((1..=64).contains(&top) && [1, 2, 4, 8, 16, 32, 64].contains(&bottom)).then_some((top, bottom))
 }
 
 fn timebase_name(timebase: timebase::Timebase) -> &'static str {
@@ -403,7 +332,8 @@ fn Position(screen: ScreenHandle) -> Element {
 }
 
 /// The tempo (its note value's menu on a press of the note, the BPM
-/// typed) and the time signature (typed).
+/// dragged or typed), the time signature and the key (typed): the family's
+/// display (`app_frame::song`), told the song's and doing what it asks.
 #[component]
 fn TempoAndMeter(screen: ScreenHandle) -> Element {
     let screen = screen.0;
@@ -414,7 +344,7 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
         ..
     } = (screen.transport)();
     let prefs = (screen.title_prefs)();
-    let (setting, metering, keying) = (screen.clone(), screen.clone(), screen.clone());
+    let (noting, setting, metering, keying) = (screen.clone(), screen.clone(), screen.clone(), screen.clone());
     // The key where the playhead is (read as the transport redraws this,
     // not at every frame).
     let key = {
@@ -426,81 +356,21 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
     };
     let key_shown = key.as_ref().map_or_else(String::new, |(_, name)| name.clone());
     let key_from = key.as_ref().map_or(0.0, |(at, _)| *at);
-    // The tempo a drag started from.
-    let tempo_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(120.0f64)));
     rsx! {
-        // One display, as a score's head reads: the tempo as its metronome
-        // mark (the note it counts, "=", the beats a minute), then the
-        // meter stacked and the key in a chip (the owner, 2026-12-15).
-        Group { mark: "song",
-            div {
-                "data-title-note": "{prefs.note.name()}",
-                title: "The note the tempo counts: press to change it",
-                style: "display:flex; align-items:center; padding:0 3px 0 11px; cursor:pointer;",
-                onpointerdown: move |event| event.stop_propagation(),
-                onclick: {
-                    let screen = screen.clone();
-                    move |event: MouseEvent| {
-                        event.stop_propagation();
-                        toggle_menu(&screen, Menu::Note, event.client_coordinates().x);
-                    }
-                },
-                {prefs.note.drawn(INK)}
-            }
-            span { style: "flex:none; align-self:center; font-size:13px; color:{FAINT}; padding:0 1px;", "=" }
-            TypedFace {
-                mark: "tempo",
-                place: value_drag::Place::TitleTempo,
-                title: "Tempo: drag it up or down (Shift: finely), or a double press types it",
-                shown: format!("{:.0}", shown_bpm(bpm, prefs.note)),
-                width: 44,
-                px: 3.0,
-                ondrag: {
-                    let (dragging, from) = (screen.clone(), tempo_from.clone());
-                    move |steps: Option<i32>| match steps {
-                        // Pressed: from the tempo as it is.
-                        None => from.set(bpm),
-                        Some(steps) => {
-                            let bpm = (from.get() + f64::from(steps) / prefs.note.per_quarter()).clamp(10.0, 999.0);
-                            dragging.run_action(transport::TransportAction::SetTempo { bpm }.into());
-                        }
-                    }
-                },
-                ontake: move |text: String| {
-                    if let Some(bpm) = typed_bpm(&text, prefs.note) {
-                        setting.run_action(transport::TransportAction::SetTempo { bpm }.into());
-                    }
-                },
-                span { style: "font-size:17px; line-height:20px; font-weight:600; font-variant-numeric:tabular-nums; color:{INK};", "{shown_bpm(bpm, prefs.note):.0}" }
-            }
-            Divider {}
-            TypedFace {
-                mark: "meter",
-                title: "Time signature: type it (7/8), Enter",
-                shown: format!("{numerator}/{denominator}"),
-                width: 26,
-                ontake: move |text: String| {
-                    if let Some((numerator, denominator)) = typed_meter(&text) {
-                        metering.run_action(transport::TransportAction::SetMeter { numerator, denominator }.into());
-                    }
-                },
-                div { style: "display:flex; flex-direction:column; align-items:center; font-size:12px; line-height:12px; font-weight:800; font-variant-numeric:tabular-nums; color:{INK};",
-                    span { "{numerator}" }
-                    span { "{denominator}" }
-                }
-            }
-            TypedFace {
-                mark: "key",
-                title: "Key: type it (F#m), Enter",
-                shown: key_shown.clone(),
-                width: 50,
-                ontake: move |text: String| {
+        SongDisplay {
+            song: Song { bpm, numerator, denominator, key: key_shown, note: prefs.note },
+            asks: Asks {
+                note: Some(EventHandler::new(move |x: f64| toggle_menu(&noting, Menu::Note, x))),
+                tempo: EventHandler::new(move |bpm: f64| setting.run_action(transport::TransportAction::SetTempo { bpm }.into())),
+                meter: EventHandler::new(move |(numerator, denominator): (u16, u16)| {
+                    metering.run_action(transport::TransportAction::SetMeter { numerator, denominator }.into());
+                }),
+                key: EventHandler::new(move |text: String| {
                     if let Some(key) = timeline_view_model::song_lanes::parse_key(&text) {
                         keying.run(timeline_view_model::song_lanes::key_change(key_from, key));
                     }
-                },
-                {key_face(&key_shown)}
-            }
+                }),
+            },
         }
     }
 }
@@ -513,87 +383,6 @@ fn key_at(marks: &[timeline_view_model::song_lanes::KeyMark], seconds: f64) -> O
         .take_while(|mark| mark.at <= seconds + 1e-9)
         .last()
         .map(|mark| (mark.at, mark.name.clone()))
-}
-
-/// A key's face: a chip, its root and "maj" or "min" small after it; a
-/// dash with none.
-fn key_face(name: &str) -> Element {
-    let (root, quality) = match name.strip_suffix('m') {
-        Some(root) if !root.is_empty() => (root.to_owned(), "min"),
-        _ if name.is_empty() => ("–".to_owned(), ""),
-        _ => (name.to_owned(), "maj"),
-    };
-    rsx! {
-        div { style: "display:flex; align-items:baseline; gap:2px; padding:1px 7px; border-radius:6px; background:{RAISED};",
-            span { style: "font-size:14px; line-height:18px; font-weight:600; color:{INK};", "{root}" }
-            span { style: "font-size:9px; line-height:11px; font-weight:600; letter-spacing:0.04em; color:{DIM};", "{quality}" }
-        }
-    }
-}
-
-/// A number dragged up and down (Logic's): a press holds the pointer
-/// (the window keeps sending it a press it prevented), and each `px` it
-/// moves up is a step on, down a step back, counted from the press: told
-/// `None` as it's pressed, then the steps each time they change. What a
-/// drag or a double click with which keys held does at its `place` is the
-/// value controls' mouse map's (`value_drag`): a plain drag adjusts, Shift
-/// fine-adjusts ten times slower, a double click resets or types the value,
-/// each rebindable with `key_bindings.bind_mouse`.
-#[component]
-fn DragNumber(
-    mark: &'static str,
-    place: value_drag::Place,
-    px: f64,
-    ondrag: EventHandler<Option<i32>>,
-    #[props(default)] onreset: Option<EventHandler<()>>,
-    #[props(default)] ontype: Option<EventHandler<()>>,
-    children: Element,
-) -> Element {
-    let values = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
-    let mut from = use_signal(|| None::<(f64, i32, value_drag::Does)>);
-    let held = |modifiers: Modifiers| value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
-    let (pressing, double) = (values.clone(), values);
-    rsx! {
-        div {
-            "data-title-drag": "{mark}",
-            "data-mouse-place": "{place.name()}",
-            // Held and locked (Blitz's, as `requestPointerLock`): its moves
-            // come wherever the pointer goes, the cursor hidden and kept
-            // still, so a drag goes on past the window's and the screen's
-            // edges (Logic's).
-            "data-pointer-capture": "",
-            "data-pointer-lock": "",
-            style: "display:flex; align-items:center; cursor:ns-resize;",
-            onpointerdown: move |event| {
-                event.prevent_default();
-                event.stop_propagation();
-                let Some(does) = pressing.drag(place, held(event.modifiers())) else { return };
-                from.set(Some((event.client_coordinates().y, 0, does)));
-                ondrag.call(None);
-            },
-            onpointermove: move |event| {
-                let Some((y, last, does)) = *from.peek() else { return };
-                let steps = value_drag::steps(y - event.client_coordinates().y, px, does);
-                if steps != last {
-                    from.set(Some((y, steps, does)));
-                    ondrag.call(Some(steps));
-                }
-            },
-            onpointerup: move |_| from.set(None),
-            ondoubleclick: move |event| {
-                event.stop_propagation();
-                let asked = match double.double_click(place, held(event.modifiers())) {
-                    Some(value_drag::Does::Reset) => onreset,
-                    Some(value_drag::Does::TypeValue) => ontype,
-                    Some(value_drag::Does::Adjust | value_drag::Does::AdjustFine) | None => None,
-                };
-                if let Some(asked) = asked {
-                    asked.call(());
-                }
-            },
-            {children}
-        }
-    }
 }
 
 /// The position as bar, beat and hundredths, each dragged (Logic's): the
@@ -624,84 +413,6 @@ fn BarsDragged(screen: ScreenHandle, at: f64, bar: (i32, i32, f64)) -> Element {
             DragNumber { mark: "beat", place: value_drag::Place::TitlePosition, px: 4.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Beat), span { "{beat}" } }
             span { style: "color:{DIM};", "." }
             DragNumber { mark: "sub", place: value_drag::Place::TitlePosition, px: 2.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Sub), span { "{hundredths:02}" } }
-        }
-    }
-}
-
-/// A cell of the display drawn its own way, typed in where it's pressed:
-/// a field over the face takes the press (it has the focus at once), the
-/// face hidden while typing; Enter or leaving it takes what's typed.
-#[component]
-fn TypedFace(
-    mark: &'static str,
-    title: &'static str,
-    shown: String,
-    width: u32,
-    ontake: EventHandler<String>,
-    // Dragged (Logic's): a press holds the pointer, each `px` up a step on
-    // (None as it's pressed); then a double press types it.
-    #[props(default)] ondrag: Option<EventHandler<Option<i32>>>,
-    /// Where it is in the value controls' mouse map, when it's dragged.
-    #[props(default)] place: Option<value_drag::Place>,
-    #[props(default = 3.0)] px: f64,
-    children: Element,
-) -> Element {
-    let mut typed = use_signal(|| None::<String>);
-    let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
-    let mut take = move || {
-        if let Some(text) = typed.peek().clone() {
-            ontake.call(text);
-        }
-        typed.set(None);
-    };
-    let typing = typed().is_some();
-    let value = typed().unwrap_or_else(|| shown.clone());
-    let (face, ink) = if typing { ("hidden", INK) } else { ("visible", "transparent") };
-    // Dragged, the field takes no press until a double press asks to type.
-    let field_presses = if ondrag.is_some() && !typing { "none" } else { "auto" };
-    let start_typing = {
-        let shown = shown.clone();
-        move || {
-            typed.set(Some(shown.clone()));
-            if let Some(field) = field.peek().clone() {
-                spawn(async move {
-                    let _ = field.set_focus(true).await;
-                });
-            }
-        }
-    };
-    rsx! {
-        div { "data-title-typed": "{mark}", title: "{title}", style: "position:relative; flex:none; width:{width}px; display:flex; align-items:center; justify-content:center; padding:0 8px;",
-            onpointerdown: move |event| event.stop_propagation(),
-            if let (Some(ondrag), Some(place)) = (ondrag, place) {
-                DragNumber { mark, place, px, ondrag, ontype: EventHandler::new({
-                    let mut start_typing = start_typing.clone();
-                    move |()| start_typing()
-                }),
-                    div { style: "visibility:{face}; display:flex; align-items:center; justify-content:center;", {children} }
-                }
-            } else {
-                div { style: "visibility:{face}; display:flex; align-items:center; justify-content:center; pointer-events:none;", {children} }
-            }
-            input {
-                onmounted: move |event| field.set(Some(event.data())),
-                r#type: "text",
-                value: "{value}",
-                style: "position:absolute; inset:0; width:100%; height:100%; padding:0; border:none; background:transparent; color:{ink}; caret-color:{INK}; \
-                        font-size:15px; font-weight:600; text-align:center; font-variant-numeric:tabular-nums; cursor:text; pointer-events:{field_presses};",
-                onfocus: move |_| {
-                    if typed.peek().is_none() {
-                        typed.set(Some(shown.clone()));
-                    }
-                },
-                oninput: move |event| typed.set(Some(event.value())),
-                onkeydown: move |event| {
-                    if event.key().to_string() == "Enter" {
-                        take();
-                    }
-                },
-                onblur: move |_| take(),
-            }
         }
     }
 }
@@ -1091,22 +802,5 @@ mod tests {
         assert_eq!(rate_angle(1.0), 0.0);
         assert_eq!(rate_angle(4.0), 135.0);
         assert_eq!(rate_angle(0.25), -135.0);
-    }
-
-    #[test]
-    fn a_tempo_is_shown_and_typed_in_its_note() {
-        assert_eq!(shown_bpm(120.0, NoteValue::Eighth), 240.0);
-        assert_eq!(typed_bpm("240", NoteValue::Eighth), Some(120.0));
-        assert_eq!(typed_bpm("90", NoteValue::DottedQuarter), Some(135.0));
-        assert_eq!(typed_bpm("fast", NoteValue::Quarter), None);
-        assert_eq!(typed_bpm("900", NoteValue::Quarter), None);
-    }
-
-    #[test]
-    fn a_time_signature_is_typed_as_top_over_bottom() {
-        assert_eq!(typed_meter("7/8"), Some((7, 8)));
-        assert_eq!(typed_meter(" 4 / 4 "), Some((4, 4)));
-        assert_eq!(typed_meter("4/3"), None);
-        assert_eq!(typed_meter("four"), None);
     }
 }

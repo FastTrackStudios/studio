@@ -18,6 +18,8 @@ window = []
 dioxus.workspace = true
 # The window's shell: its title strip and its slots.
 app-shell.workspace = true
+# The tempo's drag: what a drag or a double press does there (rebindable).
+value-drag.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true

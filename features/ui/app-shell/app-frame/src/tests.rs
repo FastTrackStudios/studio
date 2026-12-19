@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use crate::frame::Frame;
 use crate::slots::{Filled, Layout, Part, PartKind, Registry, SIDEBAR_RANGE, Slot, SlotAction, SlotRefusal, Space, Spaces};
+use crate::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
 use crate::transport::record_title;
 
 fn notes() -> Element {
@@ -360,3 +361,21 @@ fn the_centre_alone_is_drawn_with_no_slots() {
     assert!(html.contains("the engraved chart"));
     assert!(!html.contains("data-slot"), "no slot drawn: {html}");
 }
+
+#[test]
+fn a_tempo_is_shown_and_typed_in_its_note() {
+    assert_eq!(shown_bpm(120.0, NoteValue::Eighth), 240.0);
+    assert_eq!(typed_bpm("240", NoteValue::Eighth), Some(120.0));
+    assert_eq!(typed_bpm("90", NoteValue::DottedQuarter), Some(135.0));
+    assert_eq!(typed_bpm("fast", NoteValue::Quarter), None);
+    assert_eq!(typed_bpm("900", NoteValue::Quarter), None);
+}
+
+#[test]
+fn a_time_signature_is_typed_as_top_over_bottom() {
+    assert_eq!(typed_meter("7/8"), Some((7, 8)));
+    assert_eq!(typed_meter(" 4 / 4 "), Some((4, 4)));
+    assert_eq!(typed_meter("4/3"), None);
+    assert_eq!(typed_meter("four"), None);
+}
+

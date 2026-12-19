@@ -3,9 +3,10 @@
 //! transport and the chart's tempo, meter and key; the centre Home or the
 //! engraved chart.
 
-use app_frame::bar::{Divider, Group};
+use app_frame::bar::{Pill, pill_button};
 use app_frame::frame::{Frame, use_strip};
 use app_frame::look::{DIM, FAINT, Grounds, INK, RIM};
+use app_frame::song::{Asks, NoteValue, Song, SongDisplay};
 use app_frame::tabs::TabFace;
 use app_frame::title::{TitleDrag, TitleSpace};
 use app_frame::transport::{Presses, Shown, TransportPill};
@@ -109,37 +110,59 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     }
 }
 
-/// The transport, then the chart's tempo, meter and key.
+/// The control bar, as Session's: the palette's switch at the left, the
+/// transport and the chart's tempo, meter and key (the family's display,
+/// `app_frame::song`) in the middle, the Text and Inspector switches at
+/// the right.
 #[component]
 fn ControlBar() -> Element {
     let keyflow: Keyflow = use_context();
     let page = keyflow.last_page.read().clone();
-    let tempo = page.tempo.map_or_else(|| "–".to_owned(), |bpm| format!("{bpm:.0}"));
-    let key = page.key.clone().unwrap_or_else(|| "–".into());
     let run = move |action: Action| EventHandler::new(move |()| keyflow.run(action));
+    let song = Song {
+        bpm: page.tempo.unwrap_or(120.0),
+        numerator: page.meter.0.into(),
+        denominator: page.meter.1.into(),
+        key: page.key.as_deref().map(shown).unwrap_or_default(),
+        note: NoteValue::Quarter,
+    };
+    let layout = keyflow.spaces.read().current().layout;
+    let (palette, text, inspector) = (
+        layout.left.shown,
+        layout.right.showing() == Some(parts::TEXT),
+        layout.right.showing() == Some(parts::INSPECTOR),
+    );
+    let ink = |on: bool| if on { "#ffffff" } else { INK };
+    let palette_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(palette), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(palette), stroke_width: "1.4" } };
+    let text_glyph = rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
+    let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
+    let titled = |action: Action| format!("{} ({})", action.label(), action.key());
     rsx! {
-        TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center; gap:6px; min-width:0;",
+        TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:6px; padding:0 8px; box-sizing:border-box; min-width:0;",
+            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start; min-width:0;",
+                Pill {
+                    {pill_button("palette", titled(Action::Palette), palette.then_some(ACCENT), palette_glyph, run(Action::Palette))}
+                }
+            }
             TransportPill {
                 shown: Shown::default(),
                 presses: Presses { back: run(Action::Stop), play: run(Action::Play), stop: run(Action::Stop), record: None, forward: run(Action::Stop) },
             }
-            Group { mark: "song",
-                Cell { name: "BPM", value: tempo }
-                Divider {}
-                Cell { name: "METER", value: format!("{}/{}", page.meter.0, page.meter.1) }
-                Divider {}
-                Cell { name: "KEY", value: shown(&key) }
+            SongDisplay {
+                song,
+                asks: Asks {
+                    note: None,
+                    tempo: EventHandler::new(move |bpm: f64| keyflow.set_header(Some(bpm), None)),
+                    meter: EventHandler::new(move |meter: (u16, u16)| keyflow.set_header(None, Some(meter))),
+                    key: EventHandler::new(move |key: String| keyflow.set_key(key)),
+                },
             }
-        }
-    }
-}
-
-#[component]
-fn Cell(name: &'static str, value: String) -> Element {
-    rsx! {
-        div { style: "display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; padding:0 12px;",
-            span { style: "font-size:15px; line-height:16px; font-weight:600; font-variant-numeric:tabular-nums; color:{INK};", "{value}" }
-            span { style: "font-size:9px; line-height:10px; letter-spacing:0.08em; color:{FAINT};", "{name}" }
+            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; min-width:0;",
+                Pill {
+                    {pill_button("text", titled(Action::TextPanel), text.then_some(ACCENT), text_glyph, run(Action::TextPanel))}
+                    {pill_button("inspector", titled(Action::Inspector), inspector.then_some(ACCENT), inspector_glyph, run(Action::Inspector))}
+                }
+            }
         }
     }
 }

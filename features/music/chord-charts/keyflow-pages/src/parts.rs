@@ -194,12 +194,9 @@ impl Glyph {
 fn Toolbar() -> Element {
     let keyflow: Keyflow = use_context();
     let state = keyflow.page.read().input.clone();
-    let page = page_now(keyflow);
     let mode = state.mode;
     // The next note's choices light only while notes are being entered.
     let input = mode.is_input();
-    let key = page.key.clone().unwrap_or_else(|| "–".into());
-    let (top, bottom) = page.meter;
     rsx! {
         div { "data-toolbar": "keyflow", style: "display:flex; align-items:center; gap:8px; width:100%; min-width:0; color:{INK};",
             ToolPill {
@@ -222,16 +219,6 @@ fn Toolbar() -> Element {
                 Tool { action: Action::Accidental(-1), label: "♭", lit: input && state.accidental == Some(-1) }
                 Tool { action: Action::Accidental(0), label: "♮", lit: input && state.accidental == Some(0) }
                 Tool { action: Action::Accidental(1), label: "♯", lit: input && state.accidental == Some(1) }
-            }
-            div { style: "flex:1 1 0;" }
-            ToolPill {
-                Tool { action: Action::KeyChange, label: format!("Key {}", shown(&key)), lit: false, wide: true }
-                div { title: "The chart's meter", style: "padding:0 10px; font-size:13px; font-weight:600; color:{INK}; font-variant-numeric:tabular-nums;", "{top}/{bottom}" }
-            }
-            ToolPill {
-                Tool { action: Action::Palette, label: "Palette", lit: keyflow.spaces.read().current().layout.left.shown, wide: true }
-                Tool { action: Action::TextPanel, label: "Text", lit: keyflow.spaces.read().current().layout.right.showing() == Some(TEXT), wide: true }
-                Tool { action: Action::Inspector, label: "Inspector", lit: keyflow.spaces.read().current().layout.right.showing() == Some(INSPECTOR), wide: true }
             }
         }
     }
@@ -569,10 +556,8 @@ fn Inspector() -> Element {
 fn Status() -> Element {
     let keyflow: Keyflow = use_context();
     let state = keyflow.page.read().clone();
-    let page = page_now(keyflow);
     let errors = keyflow.chart.read().problems().into_iter().filter(|problem| problem.error).count();
     let said = keyflow.said.read().clone().unwrap_or(state.status);
-    let key = format!("Key {}", shown(&page.key.unwrap_or_default()));
     let mode = mode_name(state.input.mode);
     let errors = if errors == 1 {
         "1 error".to_owned()
@@ -584,8 +569,6 @@ fn Status() -> Element {
         div { "data-keyflow-status": "", style: "display:flex; align-items:center; gap:14px; width:100%; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden;",
             span { style: "color:{ACCENT}; font-weight:700;", "{mode}" }
             span { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis;", "{said}" }
-            span { "{key}" }
-            span { "{page.meter.0}/{page.meter.1}" }
             span { style: "{error_ink}", "{errors}" }
             span { style: "color:{FAINT};", "? for keys" }
         }

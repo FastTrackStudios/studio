@@ -329,3 +329,52 @@ pub(crate) fn short_note(whys: impl IntoIterator<Item = String>) -> Vec<String> 
     }
     counted.into_iter().map(|(why, count)| if count == 1 { why } else { format!("{why} ({count} items)") }).collect()
 }
+
+/// `text` with its header line (`bDm 160bpm 4/4`, under the title) saying
+/// `tempo` and `meter` where given, the rest of it as written. None: the
+/// chart has no title line to put one under.
+#[must_use]
+pub fn with_header(text: &str, tempo: Option<f64>, meter: Option<(u16, u16)>) -> Option<String> {
+    let is_tempo = |word: &str| word.strip_suffix("bpm").is_some_and(|n| n.parse::<f64>().is_ok());
+    let is_meter = |word: &str| word.split_once('/').is_some_and(|(a, b)| a.parse::<u16>().is_ok() && b.parse::<u16>().is_ok());
+    let is_key = |word: &str| {
+        let mut chars = word.chars();
+        matches!(chars.next(), Some('#' | 'b')) && chars.next().is_some_and(|c| c.is_ascii_uppercase())
+    };
+    let head = |line: &str| {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        !words.is_empty() && words.iter().all(|w| is_tempo(w) || is_meter(w) || is_key(w))
+    };
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let title = lines.iter().position(|line| !line.trim().is_empty())?;
+    // The header is among the lines under the title, before the first
+    // blank one (a `Transcribed By …` line can come first).
+    let found = lines
+        .iter()
+        .enumerate()
+        .skip(title + 1)
+        .take_while(|(_, line)| !line.trim().is_empty())
+        .find(|(_, line)| head(line))
+        .map(|(n, _)| n);
+    let at = found.unwrap_or_else(|| {
+        lines.insert(title + 1, String::new());
+        title + 1
+    });
+    let mut words: Vec<String> = lines[at].split_whitespace().map(str::to_owned).collect();
+    let mut put = |new: String, was: &dyn Fn(&str) -> bool| match words.iter().position(|w| was(w)) {
+        Some(i) => words[i] = new,
+        None => words.push(new),
+    };
+    if let Some(bpm) = tempo {
+        put(format!("{}bpm", bpm.round()), &is_tempo);
+    }
+    if let Some((top, bottom)) = meter {
+        put(format!("{top}/{bottom}"), &is_meter);
+    }
+    lines[at] = words.join(" ");
+    let mut out = lines.join("\n");
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    Some(out)
+}
