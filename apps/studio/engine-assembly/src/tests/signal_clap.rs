@@ -430,3 +430,60 @@ fn a_program_change_on_the_timeline_switches_signals_patch_from_its_frame() {
     println!("Session, rig: a render from after the switch differs by {worst:e}");
     assert_eq!(worst, 0.0, "a start after the switch plays the patch switched to");
 }
+
+/// Effect tails at a start, through Session's engine: Signal with a delay
+/// and a plate after the sampler. Offline, a render that starts inside
+/// their tails (0.2 s after the last note) is the render from the top over
+/// the overlap, sample for sample, while the setting is on (the rig is
+/// replayed from the song's start); with `effect_tails off` nothing is
+/// replayed (the rig rings on with whatever it held before the seek), and
+/// the tails aren't the play-through's.
+#[test]
+fn a_start_inside_the_rigs_delay_and_reverb_hears_their_tails() {
+    let render_with = |tails: &str| {
+        let patch = patch();
+        let folder = patch.spec.parent().expect("the patch's folder").to_path_buf();
+        let chain = signal::Chain::serial(
+            "ambience",
+            vec![
+                signal::Block::signal("delay", "delay").algorithm("clean").param("time", 375.0).param("mix", 0.5),
+                signal::Block::signal("reverb", "reverb").algorithm("plate").param("mix", 0.3),
+            ],
+        );
+        let rig = signal::Patches { patches: vec![("ambience".into(), chain)], playing: "ambience".into() };
+        std::fs::write(folder.join("rig.json"), serde_json::to_string(&rig).unwrap()).unwrap();
+        let file = folder.join("patch.styx");
+        std::fs::write(
+            &file,
+            format!("spec \"{}\"\nrig \"{}\"\neffect_tails {tails}\n", patch.spec.display(), folder.join("rig.json").display()),
+        )
+        .unwrap();
+        let engine = engine();
+        phrase_track(&engine);
+        signal_on(&engine, 1, &Patch { _folder: tempfile::tempdir().unwrap(), spec: file });
+        engine.report();
+        let length = 12 * QN;
+        let mut top = Vec::new();
+        for _ in 0..50 {
+            top = render_from(&engine, 0, length);
+            if !legato::arrivals(&top).is_empty() {
+                top = render_from(&engine, 0, length);
+                break;
+            }
+        }
+        // The phrase ends at QN 8 (4 s): 0.2 s on, only the tails ring.
+        let start = 4 * RATE as usize + RATE as usize / 5;
+        let middle = render_from(&engine, start, length - start);
+        let after = &top[start * 2..];
+        let worst = after.iter().zip(&middle).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        let level = |x: &[f32]| x.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+        (worst, level(after), level(&middle))
+    };
+    let (worst, tails, heard) = render_with("on");
+    println!("Session, effect tails on: from inside the tails, largest difference {worst:e} (tails peak {tails:.4}, heard {heard:.4})");
+    assert!(tails > 0.0, "the tails ring there");
+    assert_eq!(worst, 0.0, "the tails, sample for sample");
+    let (worst, tails, heard) = render_with("off");
+    println!("Session, effect tails off: largest difference {worst:e} (tails peak {tails:.4}, heard {heard:.4})");
+    assert!(worst > tails * 0.5, "off: no replay, the tails aren't the play-through's ({worst} against {tails})");
+}

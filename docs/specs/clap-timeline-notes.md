@@ -442,6 +442,7 @@ workarounds this replaces.
 | version 2's typed articulations and keyswitch notes, as the patch selects them | built |
 | Signal's rig after the sampler (`signal::Patches` in a patch file's `rig`): its patches built off the audio thread; a program change on the timeline switches patch on its frame with Signal's 8 ms fade, a live one at once; a seek plays the patch switched to by then (the opening one before the first switch) | built |
 | an editor: Signal on the family's frame (`app-frame`), the rig's patches (a click plays one), the timeline (the version the host offered, revision, notes, the claim), the playback version's schedule | built, and opens in Session (its 720×420 window, from the sandbox); on Linux it draws nothing yet: nice-plug-dioxus's window presents black (the fork's baseview path, never exercised at runtime before) |
+| effect tails at a start (a setting, on by default): at a seek the rig is rebuilt as a play-through would have it, its delays and reverbs ringing; offline replayed from the song's start (exact), live over Signal's tail length on a worker, crossfaded in 150 ms ahead | built |
 | decoding what's played, not the whole patch | built: the timeline's notes (each with the articulation in force) when it's read; the keyboard for live playing when live input first comes; a soloed mic's zones only. Cinematic Studio Strings 1st Violins: 4.1 GB a track before, 1.4 GB played back now (3.3 GB more once played live) |
 | the full Signal screen (`SignalLive`: macros, switches, the routing grid) in the editor | not yet: it needs the rig as a `LiveRig` and a `Profile` |
 
@@ -554,6 +555,32 @@ cargo test -p sampler-bank two_inputs -- --nocapture
 cargo test -p studio-engine --lib signal_clap -- --nocapture --test-threads 1
 ```
 
+## Effect tails at a start
+
+(Owner, 2026-12-19: "delays and verbs would be nice so that they start inside
+of that"; configurable, and can be turned off.) The sampler's voices are
+rebuilt exactly at a seek; Signal's rig after it is too, when this is on:
+
+- **How.** A replay worker (`apps/signal/clap/src/replay.rs`) holds a bank
+  of the patch (sharing the samples) and a scheduler. Asked for the rig at a
+  frame, it builds the rig fresh and plays the sampler's output through it
+  up to that frame (the timeline's patch switches in place), its sound
+  discarded, in the plug-in's own blocks and through the plug-in's own step
+  (`Rig::play`).
+- **Offline** (a bounce): replayed from the song's start, and waited for.
+  A render that starts inside a delay's and a reverb's tails is the render
+  from the top, sample for sample (through Session's engine:
+  `a_start_inside_the_rigs_delay_and_reverb_hears_their_tails`).
+- **Live:** replayed over Signal's tail length (`signal::TAIL_SECONDS`, 4 s)
+  to a frame 150 ms ahead, then crossfaded in over 5 ms there; the audio
+  thread only posts the request. A block that keeps time (a plate's
+  modulation) then rings at another phase: the same tail at the same level
+  (+0.01 dB over its first second), not the same samples.
+- **The setting:** a patch file's `effect_tails on|off` (default on),
+  overridden per instance by the plug-in's saved setting, which the editor's
+  "Delays and reverbs ring on at a start" toggle writes. Off: nothing is
+  replayed, as before (the rig rings on with whatever it held).
+
 ## Answered (owner, 2026-12-19)
 
 1. **The id** is a draft: `com.fasttrackstudio.timeline-notes.draft/N`, to be
@@ -571,9 +598,10 @@ cargo test -p studio-engine --lib signal_clap -- --nocapture --test-threads 1
 1. **The loop's latency.** The loop reaches the timeline on the engine's
    report (every few seconds). Should a loop change tell the plug-in at once
    (from the transport's action)?
-2. **The rig's memory at a seek.** Signal's rig blocks with memory (a delay,
-   a reverb) start empty at a seek; the sampler's voices are rebuilt
-   exactly. Replay the rig over the sampler's reconstruction too, for an
-   exact start inside a tail?
+2. **Live effect tails, exact.** Live, the rig is replayed over Signal's
+   tail length only, so a block that keeps time (a plate's modulation) rings
+   at another phase: the same level (+0.01 dB), not the same samples.
+   Replaying from the song's start live too would make it exact, at the cost
+   of the whole song's render on the worker at every seek.
 3. **UACC.** Typed articulations select through CC58 today; a patch whose
    selector is UACC (CC32) should get its code instead.

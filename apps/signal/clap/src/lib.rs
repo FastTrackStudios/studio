@@ -15,6 +15,9 @@
 //!   program changes on the timeline (on their frame) or played live.
 //! - [`editor`]: its editor, Signal on the family's window: the rig's
 //!   patches, the timeline, the playback version's schedule.
+//! - [`replay`]: effect tails at a start: at a seek the rig is rebuilt as
+//!   a play-through would have it, its delays and reverbs ringing (a
+//!   setting, on by default).
 //! - [`patch`]: which patch it plays.
 //!
 //! The contract is `docs/specs/clap-timeline-notes.md`.
@@ -23,6 +26,7 @@ pub mod articulation;
 pub mod editor;
 pub mod patch;
 pub mod plugin;
+pub mod replay;
 pub mod rig;
 pub mod timeline;
 

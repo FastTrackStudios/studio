@@ -43,6 +43,9 @@ pub struct Status {
     pub playing: AtomicUsize,
     /// A patch the editor asked for: -1 none.
     pub asked: AtomicI64,
+    /// The saved effect-tails setting (`on`, `off`, empty: the patch's),
+    /// the plug-in's own persisted field, handed over when the editor opens.
+    pub effect_tails: Mutex<Option<Arc<std::sync::RwLock<String>>>>,
 }
 
 impl Status {
@@ -131,12 +134,44 @@ pub fn App() -> Element {
                     {row("notes read", status.notes.load(Ordering::Relaxed).to_string())}
                     {row("playback", claimed.to_owned())}
                 })}
+                {section("Effects at a start", tails_toggle(&status))}
                 {section("Playback version", rsx! {
                     {row("legato transitions", status.legato.load(Ordering::Relaxed).to_string())}
                     {row("shorts", status.shorts.load(Ordering::Relaxed).to_string())}
                     {row("earliest start", format!("{} ms before its note", status.prefire_ms.load(Ordering::Relaxed)))}
                 })}
             }
+        }
+    }
+}
+
+/// The effect-tails setting: on, the rig's delays and reverbs start
+/// ringing at a start inside their tails; off, they start empty. A click
+/// flips it; it's saved with the plug-in's state.
+fn tails_toggle(status: &Arc<Status>) -> Element {
+    let saved = status.effect_tails.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let word = saved
+        .as_ref()
+        .map(|s| s.read().unwrap_or_else(PoisonError::into_inner).clone())
+        .unwrap_or_default();
+    let on = crate::replay::EffectTails::parse(&word) != Some(crate::replay::EffectTails::Off);
+    let label = if on {
+        "Delays and reverbs ring on at a start: on"
+    } else {
+        "Delays and reverbs ring on at a start: off"
+    };
+    let style = format!(
+        "display:inline-block; padding:6px 12px; border-radius:14px; cursor:pointer; font-size:13px; background:{}; color:{};",
+        if on { "#ff9f40" } else { "#1d1e22" },
+        if on { "#141518" } else { "#e6e7ea" },
+    );
+    rsx! {
+        div { style, onclick: move |_| {
+                if let Some(saved) = &saved {
+                    *saved.write().unwrap_or_else(PoisonError::into_inner) = if on { "off" } else { "on" }.to_owned();
+                }
+            },
+            "{label}"
         }
     }
 }
