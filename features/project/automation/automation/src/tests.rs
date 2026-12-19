@@ -80,7 +80,8 @@ fn a_bezier_bends_by_its_tension() {
     };
     assert!(close(Some(bent(0.0)), 0.5));
     assert!(bent(-1.0) > 0.5 && bent(1.0) < 0.5);
-    assert!(close(Some(bent(1.0)), 0.0625), "f^4 at a half");
+    // REAPER 7's bezier at a tension of 0.5, half way: 0.15621 (curve::bezier).
+    assert!((bent(0.5) - 0.15621).abs() < 2e-5, "REAPER's bezier at a half");
 }
 
 // ── actions ─────────────────────────────────────────────────────────────

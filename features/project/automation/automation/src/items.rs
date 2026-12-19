@@ -57,6 +57,25 @@ pub struct Pool {
     pub points: Vec<Point>,
 }
 
+impl Pool {
+    /// Its points as an item plays them: looping, the curve goes round,
+    /// its first point again a loop later, so after its last point it
+    /// moves on to its first's value with the last point's shape, as
+    /// REAPER 7 plays a looping item; not looping, as they are.
+    #[must_use]
+    pub fn round(&self, loops: bool) -> Vec<Point> {
+        let mut points = self.points.clone();
+        // Only a curve that ends before its loop does goes round: one whose
+        // last point is at its length already arrives there.
+        if let (true, Some(first), Some(last)) = (loops && self.length > 0.0, self.points.first(), self.points.last())
+            && first.at + self.length > last.at
+        {
+            points.push(Point { at: first.at + self.length, ..*first });
+        }
+        points
+    }
+}
+
 /// An item of a pool on an envelope: from `at` for `length` seconds,
 /// starting `offset` seconds into its pool's curve.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -87,6 +106,13 @@ pub struct AutomationItem {
     /// Plays nothing: the envelope shows through.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub muted: bool,
+    /// Seconds over which it's crossed into from the envelope at its start,
+    /// and out of at its end (REAPER's automation item transition, 12 ms
+    /// by default): a straight line from the envelope's value at its start
+    /// to its own a transition in, and from its own a transition before its
+    /// end to the envelope's there. 0: a jump at each edge.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub transition: f64,
 }
 
 /// How an automation item meets the envelope it's on.
@@ -143,6 +169,7 @@ impl AutomationItem {
             amplitude: 1.0,
             combine: Combine::Replace,
             muted: false,
+            transition: 0.0,
         }
     }
 
@@ -270,9 +297,25 @@ impl AutomationItems {
         };
         let pool = self.pool(item.pool)?;
         let range = range(&envelope.target);
-        let value = item.levelled(value_at(&pool.points, item.into_pool(at, pool.length))?, range);
+        let curve = pool.round(item.loops);
+        let own = |at: f64| value_at(&curve, item.into_pool(at, pool.length)).map(|value| item.levelled(value, range));
+        let value = own(at)?;
         match item.combine {
-            Combine::Replace => Some(value),
+            Combine::Replace => {
+                // Crossed into and out of over its transition.
+                let (start, end) = (item.at, item.at + item.length);
+                let t = item.transition.min(item.length / 2.0).max(0.0);
+                if t > 0.0 && at < start + t {
+                    let (from, to) = (envelope.value_at(start)?, own(start + t)?);
+                    return Some(from + (to - from) * (at - start) / t);
+                }
+                if t > 0.0 && at > end - t {
+                    let to = envelope.value_at(end).unwrap_or(value);
+                    let from = value_at(&curve, item.into_pool_before(end - t, pool.length)).map(|v| item.levelled(v, range))?;
+                    return Some(from + (to - from) * (at - (end - t)) / t);
+                }
+                Some(value)
+            }
             Combine::Add => {
                 let under = envelope.value_at(at).unwrap_or_else(|| crate::neutral(&envelope.target));
                 Some(added(under, value, range))
@@ -509,15 +552,31 @@ pub fn flatten(envelope: &Envelope, items: &AutomationItems) -> Vec<Point> {
 /// A replacing item's points from `start` to `end`: its pool laid down loop
 /// by loop at its rate, levelled, starting and ending on its value there.
 fn replaced(out: &mut Vec<Point>, item: &AutomationItem, pool: &Pool, start: f64, end: f64, range: (f64, f64)) {
-    let value = |at: f64| value_at(&pool.points, item.into_pool(at, pool.length)).map(|value| item.levelled(value, range));
-    let before = |at: f64| value_at(&pool.points, item.into_pool_before(at, pool.length)).map(|value| item.levelled(value, range));
+    // A looping item's curve goes round: after its last point it moves on
+    // to its first point's value a loop later, with the last point's shape,
+    // as REAPER 7 plays it (a pool ending at 0.8 with a bezier rises to its
+    // first point's +6 dB by the loop's end, not held at 0.8).
+    let round = pool.round(item.loops);
+    let value = |at: f64| value_at(&round, item.into_pool(at, pool.length)).map(|value| item.levelled(value, range));
+    let before = |at: f64| value_at(&round, item.into_pool_before(at, pool.length)).map(|value| item.levelled(value, range));
     let Some(first) = value(start) else { return };
     let shape_at = |at: f64| {
         let into = item.into_pool(at, pool.length);
         pool.points.iter().rev().find(|point| point.at <= into).map_or((curve::Shape::Linear, 0.0), |point| (point.shape, point.tension))
     };
-    let (shape, tension) = shape_at(start);
-    out.push(Point { shape, tension, ..Point::new(start, first) });
+    // Its transition: in from the envelope's value at the start (already
+    // laid down) to its own `t` later; out from its own `t` before the end.
+    let t = item.transition.min((end - start) / 2.0).max(0.0);
+    let (lo, hi) = (start + t, end - t);
+    if t > 0.0 {
+        if let Some(at_lo) = value(lo) {
+            let (shape, tension) = shape_at(lo);
+            out.push(Point { shape, tension, ..Point::new(lo, at_lo) });
+        }
+    } else {
+        let (shape, tension) = shape_at(start);
+        out.push(Point { shape, tension, ..Point::new(start, first) });
+    }
     if item.rate <= 0.0 || pool.length <= 0.0 {
         return;
     }
@@ -527,16 +586,17 @@ fn replaced(out: &mut Vec<Point>, item: &AutomationItem, pool: &Pool, start: f64
     while base < end && out.len() < MOST_POINTS {
         for point in &pool.points {
             let at = base + point.at / item.rate;
-            if at > start && at < end {
+            if at > lo && at < hi {
                 out.push(Point { at, value: item.levelled(point.value, range), ..*point });
             }
         }
-        // The loop's wrap: the curve's end, then a jump back to its start.
+        // The loop's wrap: the curve's end (which a looping curve's round
+        // trip makes its start's value), then its start again.
         let wrap = base + loop_seconds;
-        if item.loops && wrap > start && wrap < end
+        if item.loops && wrap > lo && wrap < hi
             && let Some(again) = value(wrap)
         {
-            if let Some(ending) = before(wrap) {
+            if let Some(ending) = before(wrap).filter(|ending| *ending != again) {
                 out.push(Point::new(wrap, ending));
             }
             let (shape, tension) = shape_at(wrap);
@@ -547,9 +607,9 @@ fn replaced(out: &mut Vec<Point>, item: &AutomationItem, pool: &Pool, start: f64
         }
         base = wrap;
     }
-    // Up to the end: the curve as it arrives there.
-    if let Some(last) = before(end) {
-        out.push(Point::new(end, last));
+    // Up to the end (or the transition out): the curve as it arrives there.
+    if let Some(last) = before(hi) {
+        out.push(Point::new(hi, last));
     }
 }
 

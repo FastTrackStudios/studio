@@ -778,6 +778,7 @@ fn extra_actions() -> Vec<ProjectAction> {
                 amplitude: 1.0,
                 combine: automation::Combine::Replace,
                 muted: false,
+                transition: 0.0,
             },
         }
         .into(),

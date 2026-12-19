@@ -771,17 +771,19 @@ fn a_track_recording_nothing_in_reaper_is_monitor_only_here() {
 // ── old data: envelopes REAPER keeps (automation 15, #1127) ──────────────
 
 /// Written by hand from REAPER's file format, `POOLEDENVINST`'s fields in
-/// the order `rpp` reads them (pool first); not yet checked against a file
-/// REAPER saved: a pool; track 1 in latch with a trim envelope and a pooled
-/// item on its volume; track 2 receiving track 1 with the send's volume
-/// enveloped.
+/// the order `rpp` reads them (pool first): a pool, in quarter notes and
+/// `PPT` points as REAPER 7 saves one (checked against a file it saved: a
+/// 2 s pool at 120 bpm is `SRCLEN 4`); track 1 in latch with a trim
+/// envelope and a pooled item on its volume; track 2 receiving track 1
+/// with the send's volume enveloped.
 const KEPT: &str = "<REAPER_PROJECT 0.1 \"7.0\" 0
+  TEMPO 120 4 4 0
   <POOLEDENV
     ID 3
     NAME \"Swell\"
-    SRCLEN 2
-    PT 0 0.25 0
-    PT 2 0.75 0
+    SRCLEN 4
+    PPT 0 0.25 0 0 0
+    PPT 4 0.75 0 0 0
   >
   <TRACK
     NAME \"Vox\"

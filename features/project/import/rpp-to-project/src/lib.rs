@@ -302,7 +302,8 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     parts.sends = sends;
     // Automation items, on the pools the project holds (an item whose pool
     // isn't there is left out, and noted).
-    let pools = carry::pools(file);
+    let mut pools = carry::pools(file, carry::tempo(file).bpm);
+    carry::pools_as_amplitudes(&mut pools, &items, &parts.envelopes);
     let kept = automation::AutomationItems::from_parts(pools, items.iter().copied());
     let lost = items.len() - kept.items().len();
     if lost > 0 {
