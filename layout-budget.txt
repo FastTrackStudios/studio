@@ -239,7 +239,7 @@
    9 lyrics-view
    8 mackie-control
   24 macro-modulation
- 125 marker
+ 127 marker
   76 media
    4 media-bay
    3 media-conformance
@@ -349,12 +349,14 @@
    7 recorder
   97 recording
   13 reference-lane
-  99 render
+ 101 render
   99 render-ahead
    7 render-ahead-player
    3 render-conformance
    7 render-engine
    0 render-fake
+   9 render-page
+   4 render-view
   57 reverb
   42 reverb-dsp
   10 reverb-engine
@@ -509,7 +511,7 @@
    7 tool-conformance
   24 tool-host
    4 tool-script
- 206 track
+ 208 track
    9 track-colours
    2 track-conformance
    7 track-fader

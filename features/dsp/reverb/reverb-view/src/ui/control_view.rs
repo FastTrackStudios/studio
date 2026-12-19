@@ -299,6 +299,8 @@ pub fn App() -> Element {
     let accent_for_presets = accent.clone();
 
     rsx! {
+        // `?` shows the plug-in's own action list, as in every FTS editor.
+        plugin_core::editor::input::PluginKeys { plugin: "FTS Reverb".to_owned(),
         // The embedded EQ surface's DOM parts (band popup, menus) style
         // themselves with eq-ui's compiled utilities — without these the
         // popup's layout classes are undefined and collapse
@@ -471,6 +473,7 @@ pub fn App() -> Element {
             }
             }
         }
+    }
     }
 }
 

@@ -21,6 +21,8 @@ bindings (
     {keys "<C-,>", action "command.open_settings", desc "Settings"}
     {keys "<D-S-,>", action "command.open_audio_settings", desc "Audio settings"}
     {keys "<C-S-,>", action "command.open_audio_settings", desc "Audio settings"}
+    {keys "<D-A-r>", action "command.open_render", desc "Render…"}
+    {keys "<C-A-r>", action "command.open_render", desc "Render…"}
     {keys "?", action "command.toggle_action_list", desc "The Action List: every action, its keys, the mouse map"}
     {keys "<D-n>", action "command.new_project", desc "New project"}
     {keys "<D-o>", action "command.open_project", desc "Open a project"}

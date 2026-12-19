@@ -16,7 +16,7 @@ use tool::{Geometry, Held, Input, Mark, Out, Tool};
 use value_drag::{Does, Place, ValueBindings};
 
 use crate::gesture::{self, Feel};
-use crate::hit::{self, Control, Drag, Press};
+use crate::hit::{self, Control, Drag, Entry, Press};
 use crate::{Edit, Strip};
 
 /// The tool's id in a profile.
@@ -53,6 +53,32 @@ pub enum Act {
     Fold { guid: String },
     /// A strip's input list, opened.
     OpenInput { guid: String },
+    /// A value typed over a strip's control: the host opens a field there,
+    /// and what's typed is [`crate::entry::typed`]'s.
+    Type { guid: String, entry: Entry },
+}
+
+/// What typing over a held control's value is: its fader's level, its
+/// pan, its trim (a width has no typed entry).
+#[must_use]
+pub fn entry_of(drag: Drag) -> Option<Entry> {
+    match drag {
+        Drag::Volume => Some(Entry::Volume),
+        Drag::Pan => Some(Entry::Pan),
+        Drag::Trim => Some(Entry::Trim),
+        Drag::Width => None,
+    }
+}
+
+/// What Enter over `control` on `strip` types into, if anything: a held
+/// control's value, or what a press there types (its readout, name, notes).
+#[must_use]
+pub fn entered(strip: &Strip, control: Control) -> Option<Entry> {
+    match hit::press(control, strip) {
+        Press::Hold(drag) => entry_of(drag),
+        Press::Type(entry) => Some(entry),
+        Press::Edit(_) | Press::Fold | Press::Open(_) | Press::Nothing => None,
+    }
 }
 
 /// The place in the value map a held control is.
@@ -116,8 +142,8 @@ pub fn press(strip: &Strip, control: Control, at_y: f32, held: value_drag::Held,
         let Press::Hold(drag) = pressed else { return (None, Out::Nothing) };
         let out = match values.double_click(place_of(drag), held) {
             Some(Does::Reset) => gesture::reset(drag, strip).map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(edit)])),
-            // Typing a value over the control: its host lands with #904.
-            Some(Does::TypeValue | Does::Adjust | Does::AdjustFine) | None => Out::Nothing,
+            Some(Does::TypeValue) => entry_of(drag).map_or(Out::Nothing, |entry| Out::Commit(vec![Act::Type { guid: strip.guid.clone(), entry }])),
+            Some(Does::Adjust | Does::AdjustFine) | None => Out::Nothing,
         };
         return (None, out);
     }
@@ -130,8 +156,10 @@ pub fn press(strip: &Strip, control: Control, at_y: f32, held: value_drag::Held,
         }
         Press::Fold => (None, Out::Commit(vec![Act::Fold { guid: strip.guid.clone() }])),
         Press::Open(hit::Menu::Input) => (None, Out::Commit(vec![Act::OpenInput { guid: strip.guid.clone() }])),
-        // The other lists and typed entry: their hosts land with #856 and #904.
-        Press::Hold(_) | Press::Open(_) | Press::Type(_) | Press::Nothing => (None, Out::Nothing),
+        // Its readout, its name, its notes: typed over.
+        Press::Type(entry) => (None, Out::Commit(vec![Act::Type { guid: strip.guid.clone(), entry }])),
+        // The other lists: their hosts land with #856.
+        Press::Hold(_) | Press::Open(_) | Press::Nothing => (None, Out::Nothing),
     }
 }
 
@@ -144,16 +172,19 @@ pub fn dragged(grab: &Grab, y: f32, held: value_drag::Held, values: &ValueBindin
     gesture::dragged(grab.drag, grab.from, grab.from_y, y, fine, feel)
 }
 
-/// The mixer's tool.
+/// The mixer's tool. Armed (the mixer's only tool), it hears the keys:
+/// Enter over a control types its value.
 pub struct MixerTool {
     scene: SceneRef,
     grab: Option<Grab>,
+    /// The strip and control the pointer is over, as the last hover found.
+    over: Option<(String, Control)>,
 }
 
 impl MixerTool {
     #[must_use]
     pub fn new(scene: SceneRef) -> MixerTool {
-        MixerTool { scene, grab: None }
+        MixerTool { scene, grab: None, over: None }
     }
 
     fn strip(&self, guid: &str) -> Option<Strip> {
@@ -208,7 +239,19 @@ impl Tool for MixerTool {
                 self.grab = None;
                 Out::Cancel
             }
-            Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+            Input::Hover { anchors, .. } => {
+                self.over = match spot(anchors) {
+                    Some(Spot::Area { guid, control }) => Some((guid, control)),
+                    Some(Spot::Step { .. } | Spot::Strip { .. }) | None => None,
+                };
+                Out::Nothing
+            }
+            Input::Key { name, .. } if name == "Enter" => {
+                let Some((guid, control)) = self.over.clone() else { return Out::Pass };
+                let Some(strip) = self.strip(&guid) else { return Out::Pass };
+                entered(&strip, control).map_or(Out::Pass, |entry| Out::Commit(vec![Act::Type { guid, entry }]))
+            }
+            Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
         }
     }
 }

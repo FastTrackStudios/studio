@@ -121,6 +121,8 @@ pub fn PluginRoot(
 
     rsx! {
         document::Style { {BASE_CSS} }
+        // `?` shows the plug-in's own action list, as in every FTS editor.
+        super::input::PluginKeys { plugin: title.clone(),
         DragProvider {
             div {
                 style: "{ROOT_STYLE}",
@@ -148,6 +150,7 @@ pub fn PluginRoot(
 
                 {children}
             }
+        }
         }
     }
 }

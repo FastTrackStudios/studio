@@ -116,6 +116,8 @@ pub fn resize_hint() -> ResizeHint {
 pub fn App() -> Element {
     let theme_state = use_signal(|| ThemeState::new(default_theme_preset(), ThemeMode::Dark));
     rsx! {
+        // `?` shows the plug-in's own action list, as in every FTS editor.
+        plugin_core::editor::input::PluginKeys { plugin: "FTS Comp".to_owned(),
         document::Style { {nice_plug_dioxus::TAILWIND_CSS} }
         // comp-ui's own compiled utilities + theme tokens — the framework CSS
         // above only covers nice-plug-dioxus's widgets, so without this every
@@ -123,6 +125,7 @@ pub fn App() -> Element {
         // layout collapses in DAW hosts. `just tailwind-comp`.
         document::Style { {include_str!("../../assets/tailwind.css")} }
         ThemeProvider { state: theme_state, AppShell {} }
+    }
     }
 }
 

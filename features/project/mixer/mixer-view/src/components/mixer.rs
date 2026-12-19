@@ -94,8 +94,15 @@ pub fn MixerPanel(
     let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(pointer::Scene::default())));
     let tools = use_hook(|| {
         let tool: Box<dyn tool::Tool<Action = pointer::Act>> = Box::new(pointer::MixerTool::new(scene.clone()));
-        std::rc::Rc::new(std::cell::RefCell::new(tool_host::host::Host::new(vec![tool], pointer::profile())))
+        let mut host = tool_host::host::Host::new(vec![tool], pointer::profile());
+        // Armed, the mixer's tool hears the keys: Enter over a control types it.
+        host.arm(pointer::MIXER);
+        std::rc::Rc::new(std::cell::RefCell::new(host))
     });
+    // A value being typed over a strip's control: whose, which, and the
+    // box it's typed in (the strips' coordinates), what's typed so far, and
+    // why the last try was refused.
+    let mut typing = use_signal(|| None::<Typing>);
     let aimed = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(tool::Geometry::default())));
     // The surface's top in the window, as a press found it: a move or a
     // release anywhere over the panel is placed against it.
@@ -216,6 +223,7 @@ pub fn MixerPanel(
     // written once; an edit run; a folder folded; the input list opened.
     let apply = {
         let shown = shown.clone();
+        let aimed_now = aimed.clone();
         move |effects: tool_host::host::Effects<pointer::Act>, at: (f64, f64)| {
             let mut drafts = drafts;
             if let tool_host::host::Preview::Show { actions, .. } = &effects.preview {
@@ -253,6 +261,11 @@ pub fn MixerPanel(
                     pointer::Act::OpenInput { guid } => {
                         if let Some(track) = strip(&guid) {
                             choosing_input.set(Some((track, at.0, super::input_menu::menu_top(at.1, f64::from(strip_h)))));
+                        }
+                    }
+                    pointer::Act::Type { guid, entry } => {
+                        if let Some(track) = strip(&guid) {
+                            typing.set(Some(Typing::over(&track, entry, &aimed_now.borrow())));
                         }
                     }
                 }
@@ -423,12 +436,36 @@ pub fn MixerPanel(
                 },
                 onmousemove: {
                     let (under, scroll, shown, hover) = (under.clone(), scroll.clone(), shown.clone(), hover.clone());
+                    let (tools, aimed) = (tools.clone(), aimed.clone());
                     move |evt: MouseEvent| {
                         // Where on the surface (the canvas and the origin under it
                         // take no pointer): the strips' coordinates, scrolled.
                         let on = evt.element_coordinates();
                         let (x, y) = (on.x + scroll.get(), on.y);
                         hover.set(under(x, y).and_then(|(index, name, _)| Some((shown.get(index)?.0.guid.clone(), Control::named(name.as_deref()?)?.name()))));
+                        // The tool hears where the pointer is (no button
+                        // held: a drag's moves are its own): Enter types there.
+                        if evt.held_buttons().is_empty() {
+                            let at = tool::Point { x, y };
+                            let _hover = tools.borrow_mut().input(&aimed.borrow(), &tool_host::host::Raw::Move { at, held: held_of(evt.modifiers()) });
+                        }
+                    }
+                },
+                // Keys to the tool host: Enter over a control types its value.
+                tabindex: "0",
+                onkeydown: {
+                    let (tools, aimed, mut apply) = (tools.clone(), aimed.clone(), apply.clone());
+                    move |evt: KeyboardEvent| {
+                        if typing.peek().is_some() {
+                            return;
+                        }
+                        let name = evt.key().to_string();
+                        let effects = tools.borrow_mut().input(&aimed.borrow(), &tool_host::host::Raw::Key { name, held: held_of(evt.modifiers()) });
+                        if !effects.commit.is_empty() {
+                            evt.prevent_default();
+                            evt.stop_propagation();
+                        }
+                        apply(effects, (0.0, 0.0));
                     }
                 },
                 // A press, and a double click (sent after its press and
@@ -483,8 +520,104 @@ pub fn MixerPanel(
                 if let Some((track, left, top)) = choosing_input() {
                     super::input_menu::StripInputMenu { track, left, top, onchosen: move |()| choosing_input.set(None) }
                 }
+                // A value typed over a control: Enter sets it (a refusal
+                // keeps the field open and says why), Escape leaves it.
+                if let Some(now) = typing() {
+                    {
+                        let left = now.rect.0 - scroll.get();
+                        let (top, w, h) = (now.rect.1, now.rect.2.max(64.0), now.rect.3.max(22.0));
+                        let refused = now.refused.clone();
+                        let border = if refused.is_some() { "#e5484d" } else { "#3b82f6" };
+                        let shown = shown.clone();
+                        rsx! {
+                            input {
+                                "data-strip-entry": "{now.entry:?}",
+                                "data-refused": "{refused.clone().unwrap_or_default()}",
+                                r#type: "text",
+                                value: "{now.text}",
+                                placeholder: "{now.now}",
+                                title: "{refused.clone().unwrap_or_default()}",
+                                style: "position:absolute; z-index:5; left:{left}px; top:{top}px; width:{w}px; height:{h}px; box-sizing:border-box; padding:0 4px; font-size:12px; font-variant-numeric:tabular-nums; background:#0b0b0d; color:#f4f4f5; border:1px solid {border}; border-radius:4px; outline:none;",
+                                onmounted: move |evt: MountedEvent| async move {
+                                    let _ = evt.set_focus(true).await;
+                                },
+                                // Its own presses: never the strips' under it.
+                                onmousedown: move |evt: MouseEvent| evt.stop_propagation(),
+                                ondoubleclick: move |evt: MouseEvent| evt.stop_propagation(),
+                                oninput: move |evt: FormEvent| {
+                                    let mut now = typing.write();
+                                    if let Some(now) = now.as_mut() {
+                                        now.text = evt.value();
+                                        now.refused = None;
+                                    }
+                                },
+                                onkeydown: move |evt: KeyboardEvent| {
+                                    evt.stop_propagation();
+                                    match evt.key().to_string().as_str() {
+                                        "Escape" => typing.set(None),
+                                        "Enter" => {
+                                            let Some(now) = typing.peek().clone() else { return };
+                                            // Nothing typed: it stays as it is.
+                                            if now.text.trim().is_empty() {
+                                                typing.set(None);
+                                                return;
+                                            }
+                                            let Some(track) = shown.iter().map(|(track, ..)| track).find(|track| track.guid == now.guid) else {
+                                                typing.set(None);
+                                                return;
+                                            };
+                                            match mixer_view_model::entry::typed(now.entry, track, &now.text) {
+                                                Ok(edit) => {
+                                                    run(execute, "mixer", edit);
+                                                    typing.set(None);
+                                                }
+                                                Err(why) => typing.set(Some(Typing { refused: Some(why.to_string()), ..now })),
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                },
+                                onblur: move |_| typing.set(None),
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+/// A value being typed over a strip's control.
+#[derive(Debug, Clone, PartialEq)]
+struct Typing {
+    guid: String,
+    entry: mixer_view_model::hit::Entry,
+    /// Where the field goes, the strips' coordinates: `(x, y, w, h)`.
+    rect: (f64, f64, f64, f64),
+    /// What it holds now, shown in the empty field (what's typed replaces it).
+    now: String,
+    text: String,
+    refused: Option<String>,
+}
+
+impl Typing {
+    /// Typing over `entry` on `track`, its field on the control's own box
+    /// (its readout's, for a fader), what it holds now written in it.
+    fn over(track: &Track, entry: mixer_view_model::hit::Entry, geometry: &tool::Geometry) -> Typing {
+        use mixer_view_model::hit::Entry;
+        let areas: &[&str] = match entry {
+            Entry::Volume => &["readout", "fader"],
+            Entry::Pan => &["pan"],
+            Entry::Trim => &["trim"],
+            Entry::Name => &["name"],
+            Entry::Notes => &["notes"],
+        };
+        let rect = areas
+            .iter()
+            .find_map(|area| geometry.anchors.iter().find(|anchor| anchor.id.as_ref() == format!("strip:{}@{area}", track.guid)))
+            .or_else(|| geometry.anchors.iter().find(|anchor| anchor.id.as_ref() == format!("strip:{}", track.guid)))
+            .map_or((0.0, 0.0, 64.0, 22.0), |anchor| (anchor.rect.x, anchor.rect.y, anchor.rect.w, anchor.rect.h.min(28.0)));
+        Typing { guid: track.guid.clone(), entry, rect, now: mixer_view_model::entry::shown(entry, track), text: String::new(), refused: None }
     }
 }
 

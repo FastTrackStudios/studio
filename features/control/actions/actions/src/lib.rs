@@ -1046,6 +1046,7 @@ actions! {
         ToggleTrackManager "toggle_track_manager" Changes,
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
+        OpenRender "open_render" Changes,
         NewProject "new_project" Changes,
         OpenProject "open_project" Changes,
         ToggleLightsManual "toggle_lights_manual" Changes,
@@ -2054,6 +2055,12 @@ actions! {
         ReadTrackPeaks "read_track_peaks" Reads,
         AnalyzeSong "analyze_song" Reads,
         AnalyzeSetlist "analyze_setlist" Reads,
+        StartRender "start_render" Reads,
+        ReadRender "read_render" Reads,
+        CancelRender "cancel_render" Reads,
+        ListRenders "list_renders" Reads,
+        OpenRender "open_render" Reads,
+        ExportRenderPage "export_render_page" Reads,
     }
     Streaming("streaming", media_streaming::StreamingAction, media_streaming::StreamingAction) {
         ReadStreams "read_streams" Reads,

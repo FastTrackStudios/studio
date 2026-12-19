@@ -174,7 +174,7 @@ impl BuiltIns for StudioEffects {
             actions: None,
         });
         plugin_instance::hosted::install_loader(host.loader());
-        Some(routed(&host, vst3_folders(), scan_cache(), rendering))
+        Some(routed(&host, vst3_folders(), scan_cache(), rendering, true))
     }
 }
 
@@ -187,7 +187,12 @@ impl BuiltIns for StudioEffects {
 /// (`plugin-scan`, remembered in `cache` between runs: a bundle unchanged
 /// since is not read again), CLAP ones by `clap-scan`, Audio Units through
 /// AudioToolbox's list (which reads no plug-in's code).
-pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Option<PathBuf>, rendering: effect_making::Rendering) -> Hosting {
+///
+/// With `background`, the VST3 scan starts now on a thread of its own and
+/// what it finds is usable as it's found (the hosting's
+/// [`catalog`](Hosting::catalog)); without, the first look-up of a VST3
+/// waits for the whole scan.
+pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Option<PathBuf>, rendering: effect_making::Rendering, background: bool) -> Hosting {
     use plugin_host::Format;
     use plugin_router::{Backend, PluginRouter, Sandbox};
     let program = helper("sandboxed-plugin");
@@ -197,12 +202,20 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         cache,
         timeout: std::time::Duration::from_secs(30),
     }));
+    let finding = scan.clone();
     let vst3 = vst3_host::Vst3Host::new(vst3_host::Setup {
         folders: vst3_folders,
         editors: true,
         windows: Some(Arc::new(plugin_window::OnDemand::default())),
-        find: Some(Arc::new(move || scan.scan(Format::Vst3))),
+        find: Some(Arc::new(move || finding.scan(Format::Vst3))),
         main_loop: None,
+    });
+    let scanning = background.then(|| {
+        let wanting = scan.clone();
+        vst3.scan_in_background(
+            Box::new(move |each| scan.scan_each(Format::Vst3, each)),
+            Box::new(move |name| wanting.want(name)),
+        ) as Arc<dyn plugin_host::PluginCatalog>
     });
     #[allow(unused_mut)]
     let mut in_the_engine = vec![
@@ -276,6 +289,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         sound: Box::new(move |instance, rate| plugin_audio::PluginSound::sound(&sound, instance, rate)),
         reloading: Some(Arc::new(architect::Traced(router.clone()))),
         feed: Some(Arc::new(architect::Traced(router))),
+        catalog: scanning,
     }
 }
 
@@ -318,6 +332,7 @@ pub fn clap(host: &clap_host::ClapHost) -> Hosting {
         sound: Box::new(move |instance, _rate| sound.processor(instance)),
         reloading: Some(Arc::new(architect::Traced(host.clone()))),
         feed: Some(Arc::new(host.clone())),
+        catalog: None,
     }
 }
 

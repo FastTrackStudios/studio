@@ -514,6 +514,9 @@ pub enum PluginError {
     NotAPluginId { text: String },
     #[error("there's no plug-in {id}")]
     NoSuchPlugin { id: String },
+    /// Not found yet, while the plug-ins are being scanned: it may still be.
+    #[error("{id} isn't found yet: the plug-ins are still being scanned")]
+    Scanning { id: String },
     #[error("{id} is blocked: {why}")]
     Blocked { id: String, why: String },
     #[error("{id} didn't load: {why}")]
@@ -542,6 +545,24 @@ pub enum PluginError {
     NoEditor,
     #[error("its editor isn't open")]
     EditorClosed,
+}
+
+/// A host's plug-ins being found while the engine runs (a scan in the
+/// background). The engine makes every slot it can at once; a slot whose
+/// plug-in isn't found yet ([`PluginError::Scanning`]) passes its sound
+/// through, asks for its plug-in first ([`want`](PluginCatalog::want)),
+/// and is made again as the scan finds more. A render waits for the scan.
+pub trait PluginCatalog: Send + Sync {
+    /// How much has been found so far: it grows as the scan goes, and once
+    /// more when it ends.
+    fn generation(&self) -> u64;
+    /// Whether a scan is going.
+    fn scanning(&self) -> bool;
+    /// Wait, at most `timeout`, until more than `generation` is found or
+    /// no scan is going: the generation then.
+    fn wait(&self, generation: u64, timeout: core::time::Duration) -> u64;
+    /// A plug-in wanted now, by its name as a slot names it: found first.
+    fn want(&self, name: &str);
 }
 
 /// Finding plug-ins and running them, built-in or hosted alike. The

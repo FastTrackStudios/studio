@@ -99,6 +99,46 @@ impl Engine {
             }
         }
         mix.follow(&self.project.state());
+        drop(mix);
+        self.watch_catalog();
+    }
+
+    /// While the host's plug-ins are still being found: each slot waiting
+    /// on one made as soon as the scan has it, on a thread of its own that
+    /// ends with the scan. Nothing when they're all known.
+    pub(crate) fn watch_catalog(&self) {
+        let catalog = self.mix.lock().unwrap_or_else(PoisonError::into_inner).hosting.as_ref().and_then(|hosting| hosting.catalog.clone());
+        let Some(catalog) = catalog.filter(|catalog| catalog.scanning()) else { return };
+        let (mix, project) = (Arc::clone(&self.mix), self.project.clone());
+        let watching = std::thread::Builder::new().name("plug-in catalog".into()).spawn(move || remake_as_found(catalog.as_ref(), &mix, &project));
+        if let Err(why) = watching {
+            tracing::warn!(%why, "no thread to watch the plug-in scan: slots waiting on it are made at the next render");
+        }
+    }
+
+    /// Before a render: wait (at most `timeout`) for the plug-ins still
+    /// being found, then make every slot that waited on one. A render
+    /// never goes out with a plug-in passed through only because it
+    /// wasn't found yet: still scanning at `timeout`, it's refused, naming
+    /// the slots.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::PluginsLoading`] with the slots still waiting.
+    pub fn wait_for_plugins(&self, timeout: std::time::Duration) -> Result<(), RenderError> {
+        let catalog = self.mix.lock().unwrap_or_else(PoisonError::into_inner).hosting.as_ref().and_then(|hosting| hosting.catalog.clone());
+        if let Some(catalog) = &catalog {
+            let began = std::time::Instant::now();
+            while catalog.scanning() && began.elapsed() < timeout {
+                catalog.wait(catalog.generation(), timeout.saturating_sub(began.elapsed()));
+            }
+        }
+        remake_scanning(&self.mix, &self.project);
+        let waiting = waiting_slots(&self.mix.lock().unwrap_or_else(PoisonError::into_inner));
+        match waiting.is_empty() {
+            true => Ok(()),
+            false => Err(RenderError::PluginsLoading { slots: waiting }),
+        }
     }
 
     /// Register the app's built-in effects (`fts:reverb`, `fts:sampler`, …)
@@ -381,4 +421,56 @@ pub struct EffectReport {
 pub(crate) struct Hosted {
     pub(crate) host: surface_host::SurfaceHost,
     pub(crate) heard: BTreeMap<String, std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
+}
+
+/// How long a render waits for the plug-ins still being found: a scan of
+/// every bundle on a machine with hundreds, read the first time.
+pub(crate) const PLUGINS_WAIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// Between two remakes of the slots waiting on the scan, at least this:
+/// the scan reads several bundles a second, a remake goes through every slot.
+const REMAKE_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Until the scan ends: each time it has found more, the slots waiting on
+/// it made again (those it has now play; the rest keep waiting).
+fn remake_as_found(catalog: &dyn plugin_host::PluginCatalog, mix: &Mutex<Mix>, project: &ProjectRef) {
+    let mut seen = 0;
+    loop {
+        let scanning = catalog.scanning();
+        let now = catalog.wait(seen, std::time::Duration::from_secs(1));
+        if now > seen || !scanning {
+            seen = now;
+            remake_scanning(mix, project);
+        }
+        if !scanning {
+            return;
+        }
+        std::thread::sleep(REMAKE_EVERY);
+    }
+}
+
+/// Make again every slot unmade only because its plug-in wasn't found yet.
+fn remake_scanning(mix: &Mutex<Mix>, project: &ProjectRef) {
+    let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut any = false;
+    for node in mix.effects.values_mut() {
+        if let EffectStatus::Unavailable { why } = &node.status
+            && why.is_scanning()
+        {
+            node.made.kind = signal::BlockKind::Signal(String::new());
+            any = true;
+        }
+    }
+    if any {
+        mix.follow(&project.state());
+    }
+}
+
+/// The slots still waiting on the scan, by the name each shows.
+fn waiting_slots(mix: &Mix) -> Vec<String> {
+    mix.effects
+        .values()
+        .filter(|node| matches!(&node.status, EffectStatus::Unavailable { why } if why.is_scanning()))
+        .map(|node| if node.made.name.is_empty() { node.made.kind.processor().to_string() } else { node.made.name.clone() })
+        .collect()
 }

@@ -8,7 +8,7 @@ use tool::{Held, Input, Out, Point, Tool};
 use track::TrackId;
 
 use crate::Edit;
-use crate::hit::{Control, Drag};
+use crate::hit::{Control, Drag, Entry};
 use crate::pointer::{Act, MixerTool, Scene, Spot, spot};
 
 fn scene() -> Rc<RefCell<Scene>> {
@@ -86,6 +86,29 @@ fn a_double_click_resets_and_the_mouse_map_decides_it() {
     let values = scene.borrow().values.clone().with(&[fine_on_ctrl]).0;
     scene.borrow_mut().values = values;
     assert_eq!(press(&mut tool, "fader", 100.0, SHIFT, 1), Out::Nothing, "Shift-drag on the fader binds nothing now");
+}
+
+/// A value typed over a control: Alt-double-click on the fader (the
+/// factory map's), a press on its readout, or Enter with the pointer over
+/// it. A plain double click still resets.
+#[test]
+fn a_value_is_typed_by_alt_double_click_the_readout_or_enter() {
+    let typed = |entry| Out::Commit(vec![Act::Type { guid: "1".into(), entry }]);
+    let mut tool = MixerTool::new(scene());
+    let alt = Held { alt: true, ..Held::NONE };
+    assert_eq!(press(&mut tool, "fader", 50.0, alt, 2), typed(Entry::Volume));
+    assert_eq!(press(&mut tool, "pan", 10.0, alt, 2), typed(Entry::Pan));
+    assert_eq!(press(&mut tool, "readout", 10.0, Held::NONE, 1), typed(Entry::Volume));
+    assert!(matches!(press(&mut tool, "fader", 50.0, Held::NONE, 2), Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Edit(_)])), "a plain double click resets");
+    let enter = |tool: &mut MixerTool| tool.input(&tool::Geometry::default(), &Input::Key { name: "Enter".into(), held: Held::NONE });
+    assert_eq!(enter(&mut tool), Out::Pass, "over nothing: not the mixer's key");
+    let over = |tool: &mut MixerTool, area: &str| {
+        tool.input(&tool::Geometry::default(), &Input::Hover { at: Point { x: 10.0, y: 10.0 }, mark: None, anchors: vec![format!("strip:1@{area}"), "strip:1".into()] })
+    };
+    over(&mut tool, "pan");
+    assert_eq!(enter(&mut tool), typed(Entry::Pan));
+    over(&mut tool, "mute");
+    assert_eq!(enter(&mut tool), Out::Pass, "a button has no value to type");
 }
 
 #[test]

@@ -1,0 +1,19 @@
+[package]
+name = "render-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Render window: its setup, then the render as it goes and after (progress, meter, waveform, every file's numbers and charts)"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+render.workspace = true
+render-page.workspace = true
+track.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
