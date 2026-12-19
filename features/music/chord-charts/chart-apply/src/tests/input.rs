@@ -36,7 +36,9 @@ enum Became {
 /// A reason with its particulars (numbers, quoted text) dropped, to count
 /// alike reasons together and keep chart text out.
 fn kind(why: &str) -> String {
-    let cut = why.find(|c: char| c == '`' || c == '"' || c == ':' || c.is_ascii_digit()).unwrap_or(why.len());
+    let cut = why
+        .find(|c: char| c == '`' || c == '"' || c == ':' || c.is_ascii_digit())
+        .unwrap_or(why.len());
     why[..cut].trim().trim_end_matches([',', '(']).to_owned()
 }
 
@@ -70,7 +72,9 @@ fn bar(text: &str, chart: &chord_chart::Chart, index: usize) -> Became {
             return Became::Refused(kind(&why));
         }
     };
-    let Ok((after, _)) = parse_document(&again) else { return Became::Refused("doesn't read".into()) };
+    let Ok((after, _)) = parse_document(&again) else {
+        return Became::Refused("doesn't read".into());
+    };
     let differences = shape(chart).differences(&shape(&after));
     if std::env::var_os("INPUT_PROBE").is_some() && !differences.is_empty() {
         let span = measure.source_span.as_ref().map(|s| &text[s.start..s.start + s.len]).unwrap_or("");
@@ -117,7 +121,11 @@ fn every_bar_of_the_owners_charts_is_entered_again_as_it_was() {
         let [s, l, c, r, ch] = counts;
         writeln!(table, "| {song} | {count} | {s} | {l} | {c} | {r} | {ch} |").expect("a String");
     }
-    writeln!(table, "\n**{same} of {all} bars** come back the same.\n\n## Why not\n\n| What | Why | Bars | First few |\n|---|---|---|---|").expect("a String");
+    writeln!(
+        table,
+        "\n**{same} of {all} bars** come back the same.\n\n## Why not\n\n| What | Why | Bars | First few |\n|---|---|---|---|"
+    )
+    .expect("a String");
     for (became, bars) in &reasons {
         let (what, why) = match became {
             Became::Same => continue,

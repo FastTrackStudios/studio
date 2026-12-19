@@ -48,7 +48,11 @@ const PIANO: &str = "piano";
 #[must_use]
 pub fn piano_pack() -> PathBuf {
     std::env::var_os("KEYFLOW_PIANO").map_or_else(
-        || dirs::data_dir().unwrap_or_default().join("FastTrackStudio/content/Salamander Grand.signalpack"),
+        || {
+            dirs::data_dir()
+                .unwrap_or_default()
+                .join("FastTrackStudio/content/Salamander Grand.signalpack")
+        },
         PathBuf::from,
     )
 }
@@ -82,7 +86,13 @@ pub fn piano(pack: &Path) -> Piano {
     let (references, references_processor) = AudioItemPlayer::pair();
     let mix = Arc::new(Mix::default());
     let silent = Arc::new(Mutex::new(Some("The piano is loading".to_owned())));
-    let chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, mix.clone());
+    let chain = Chain::new(
+        transport_processor,
+        items_processor,
+        sampler_processor,
+        references_processor,
+        mix.clone(),
+    );
     let (card, chain) = match open(chain, rate) {
         Ok(card) => (Some(card), None),
         Err((why, chain)) => {
@@ -93,10 +103,20 @@ pub fn piano(pack: &Path) -> Piano {
     // No device: the chain kept running at the device's pace, its sound
     // dropped, so the chart still plays and the page follows.
     if let Some(chain) = chain {
-        unheard(chain, rate);
+        unheard(*chain, rate);
     }
     load(pack.to_owned(), sampler, silent.clone());
-    Piano { transport, items, references, mix, decoded: Arc::default(), followed: Mutex::default(), rate, silent, _card: card }
+    Piano {
+        transport,
+        items,
+        references,
+        mix,
+        decoded: Arc::default(),
+        followed: Mutex::default(),
+        rate,
+        silent,
+        _card: card,
+    }
 }
 
 /// The pack loaded and decoded, then handed to the sampler; what went
@@ -112,7 +132,9 @@ fn load(pack: PathBuf, sampler: SamplerController, silent: Arc<Mutex<Option<Stri
         // Every MIDI channel plays it (a pack loaded isn't the default by itself).
         bank.set_default_instrument(PIANO);
         match loaded {
-            Ok(stats) => tracing::info!(keyflow.piano = %pack.display(), loaded = stats.loaded, bytes = stats.bytes, "keyflow: the piano is in"),
+            Ok(stats) => {
+                tracing::info!(keyflow.piano = %pack.display(), loaded = stats.loaded, bytes = stats.bytes, "keyflow: the piano is in")
+            }
             Err(why) => return said(Some(format!("The piano didn't load: {why}"))),
         }
         // The sampler takes it at its next block; busy only while banks are
@@ -145,7 +167,10 @@ pub struct Mix {
 
 impl Default for Mix {
     fn default() -> Mix {
-        Mix { piano: AtomicU32::new(1.0_f32.to_bits()), reference: AtomicU32::new(1.0_f32.to_bits()) }
+        Mix {
+            piano: AtomicU32::new(1.0_f32.to_bits()),
+            reference: AtomicU32::new(1.0_f32.to_bits()),
+        }
     }
 }
 
@@ -165,7 +190,10 @@ impl Mix {
     }
 
     fn read(&self) -> (f32, f32) {
-        (f32::from_bits(self.piano.load(Ordering::Relaxed)), f32::from_bits(self.reference.load(Ordering::Relaxed)))
+        (
+            f32::from_bits(self.piano.load(Ordering::Relaxed)),
+            f32::from_bits(self.reference.load(Ordering::Relaxed)),
+        )
     }
 }
 
@@ -196,7 +224,11 @@ impl Chain {
         references: audio_item_player::AudioItemPlayerProcessor,
         mix: Arc<Mix>,
     ) -> Chain {
-        let format = Format { max_frames: MAX_FRAMES, channels: 2, events: 512 };
+        let format = Format {
+            max_frames: MAX_FRAMES,
+            channels: 2,
+            events: 512,
+        };
         let buffers = |processor: &dyn Processor, input: bool| -> Vec<PortBuffer> {
             processor
                 .ports()
@@ -224,27 +256,38 @@ impl Chain {
     /// the chain's own, made before.
     fn process(&mut self, block: &Block, left: &mut [f32], right: &mut [f32]) {
         let frames = block.frames;
-        let buffers = self.timeline.iter_mut().chain(&mut self.items_in).chain(&mut self.midi).chain(&mut self.audio);
+        let buffers = self
+            .timeline
+            .iter_mut()
+            .chain(&mut self.items_in)
+            .chain(&mut self.midi)
+            .chain(&mut self.audio);
         for buffer in buffers.chain(&mut self.references_in).chain(&mut self.recorded) {
             buffer.clear(frames);
         }
-        self.transport.process(block, &Inputs::new(&[]), &mut Outputs::new(&mut self.timeline));
+        self.transport
+            .process(block, &Inputs::new(&[]), &mut Outputs::new(&mut self.timeline));
         if let Some(from) = self.timeline.first() {
             for into in self.items_in.first_mut().into_iter().chain(self.references_in.first_mut()) {
                 into.merge_from(from, frames);
             }
         }
-        self.items.process(block, &Inputs::new(&self.items_in), &mut Outputs::new(&mut self.midi));
-        self.sampler.process(block, &Inputs::new(&self.midi), &mut Outputs::new(&mut self.audio));
-        self.references.process(block, &Inputs::new(&self.references_in), &mut Outputs::new(&mut self.recorded));
+        self.items
+            .process(block, &Inputs::new(&self.items_in), &mut Outputs::new(&mut self.midi));
+        self.sampler
+            .process(block, &Inputs::new(&self.midi), &mut Outputs::new(&mut self.audio));
+        self.references
+            .process(block, &Inputs::new(&self.references_in), &mut Outputs::new(&mut self.recorded));
         let frames = (frames as usize).min(left.len());
         let (to_piano, to_reference) = self.mix.read();
         for (side, out) in [&mut *left, &mut *right].into_iter().enumerate() {
             out[..frames].fill(0.0);
             for (buffer, gain) in [(&self.audio, to_piano), (&self.recorded, to_reference)] {
-                let Some(heard) = buffer.first().and_then(PortBuffer::get::<Audio>) else { continue };
+                let Some(heard) = buffer.first().and_then(PortBuffer::get::<Audio>) else {
+                    continue;
+                };
                 // A mono recording is heard on both sides.
-                let channel = heard.channel(side.min(usize::from(heard.channels()).saturating_sub(1)));
+                let channel = heard.channel(side.min(heard.channels().saturating_sub(1)));
                 for (sample, from) in out[..frames].iter_mut().zip(channel) {
                     *sample += from * gain;
                 }
@@ -255,7 +298,12 @@ impl Chain {
 
 /// `references` decoded (each file once) on a thread of their own, then
 /// played.
-fn decode(references: Vec<Reference>, player: AudioItemPlayerController, decoded: Arc<Mutex<HashMap<PathBuf, Arc<Decoded>>>>, rate: SampleRate) {
+fn decode(
+    references: Vec<Reference>,
+    player: AudioItemPlayerController,
+    decoded: Arc<Mutex<HashMap<PathBuf, Arc<Decoded>>>>,
+    rate: SampleRate,
+) {
     let spawned = std::thread::Builder::new()
         .name("keyflow-reference".into())
         .spawn(move || player.play(clips(references, &decoded, rate)));
@@ -297,9 +345,14 @@ fn clips(references: Vec<Reference>, decoded: &Mutex<HashMap<PathBuf, Arc<Decode
 
 /// The default sound card, running `chain`; the chain back with why, when
 /// none opens.
-fn open(chain: Chain, rate: SampleRate) -> Result<SoundCard, (String, Chain)> {
+fn open(chain: Chain, rate: SampleRate) -> Result<SoundCard, (String, Box<Chain>)> {
     let mut card = SoundCard::new();
-    let config = Config { rate, block_frames: BLOCK, channels: 2, inputs: 0 };
+    let config = Config {
+        rate,
+        block_frames: BLOCK,
+        channels: 2,
+        inputs: 0,
+    };
     // The callback holds the chain, and gives it back when it's dropped: a
     // device that didn't open drops it at once.
     let (back, returned) = std::sync::mpsc::channel();
@@ -309,7 +362,9 @@ fn open(chain: Chain, rate: SampleRate) -> Result<SoundCard, (String, Chain)> {
         Box::new(move |block: &Block, _late: u64, _input: &AudioBuffer, out: &mut AudioBuffer| {
             let frames = block.frames as usize;
             let mut channels = out.channels_mut();
-            let (Some(left), Some(right), Some(chain)) = (channels.next(), channels.next(), held.chain.as_mut()) else { return };
+            let (Some(left), Some(right), Some(chain)) = (channels.next(), channels.next(), held.chain.as_mut()) else {
+                return;
+            };
             chain.process(block, &mut left[..frames], &mut right[..frames]);
         }),
     );
@@ -318,7 +373,7 @@ fn open(chain: Chain, rate: SampleRate) -> Result<SoundCard, (String, Chain)> {
         Err(why) => {
             drop(card);
             let chain = returned.recv().expect("the callback, dropped, gives the chain back");
-            Err((why.to_string(), chain))
+            Err((why.to_string(), Box::new(chain)))
         }
     }
 }
@@ -363,7 +418,11 @@ fn unheard(mut chain: Chain, rate: SampleRate) {
 impl Playback for Piano {
     fn follow(&self, heard: &Heard) {
         let timebases = Timebases::default();
-        self.items.play(midi_item_player::schedule(&[&heard.item], &Song::new(&heard.tempo, &timebases), self.rate));
+        self.items.play(midi_item_player::schedule(
+            &[&heard.item],
+            &Song::new(&heard.tempo, &timebases),
+            self.rate,
+        ));
         let mut followed = self.followed.lock().unwrap_or_else(PoisonError::into_inner);
         if *followed != heard.references {
             *followed = heard.references.clone();

@@ -475,9 +475,18 @@ a section, the audio moved whole, what crosses a boundary listed and
 counted), linked sections (Again links; a chord written in a linked
 section is its override, `bar N:` in the text, and keeps to its bar when
 the content gains or loses one; Unlink copies), only the touched lines
-rewritten. Not yet: atomic tokens (no element without a text form exists
-yet), Session's own duplicate and delete gestures (`session_chart::structure::edit`
-is the API).
+rewritten. Also on the branch: the palette's bar marks (dynamics, repeats
+and endings, road signs, tempo and meter changes: `chart::BarMark`,
+written as Keyflow writes them); the Text panel coloured mark by mark;
+snippets (`<name>.snippet.kf` in the library, engraved their own size,
+kept from selected bars and dropped in from the palette: `chart::WriteBars`);
+the chart heard (`keyflow-desktop-assembly`: the transport, the chart's
+MIDI voiced for the piano by `chart_midi::piano`, the Salamander Grand
+pack, a reference recording, mixed); rhythm input that writes a bar back
+as it was written (1521 of the owner's 1608 bars, `features/music/INPUT.md`).
+Not yet: atomic tokens (no element without a text form exists yet),
+Session's own duplicate and delete gestures (`session_chart::structure::edit`
+is the API), playback on the web, tuplets in note input.
 
 **Crates** (the style guide's crate layout; nothing in Signal or Ignition
 changes):

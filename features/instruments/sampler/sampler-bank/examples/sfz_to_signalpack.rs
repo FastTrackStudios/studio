@@ -24,7 +24,9 @@ const SR: u32 = 48_000;
 fn main() -> eyre::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let usage = "sfz_to_signalpack <in.sfz> <samples root> <out.signalpack> [--ogg <quality>] [--name <name>] [--vendor <vendor>]";
-    let [sfz, root, out, ..] = args.as_slice() else { eyre::bail!(usage) };
+    let [sfz, root, out, ..] = args.as_slice() else {
+        eyre::bail!(usage)
+    };
     let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|at| args.get(at + 1)).cloned();
     let codec = match flag("--ogg") {
         Some(quality) => PackCodec::OggVorbis { quality: quality.parse()? },
@@ -47,8 +49,23 @@ fn main() -> eyre::Result<()> {
     }
     let styx = spec_styx(&spec);
     let out = Path::new(out);
-    let stats = create_signal_pack_with(out, PackSpecSource::Text { text: &styx, format: "styx" }, root, samples.iter().map(PathBuf::as_path), codec)?;
-    println!("{} zones, {} samples -> {} ({:.1} MB) {stats:?}", spec.zones.len(), samples.len(), out.display(), std::fs::metadata(out)?.len() as f64 / 1e6);
+    let stats = create_signal_pack_with(
+        out,
+        PackSpecSource::Text {
+            text: &styx,
+            format: "styx",
+        },
+        root,
+        samples.iter().map(PathBuf::as_path),
+        codec,
+    )?;
+    println!(
+        "{} zones, {} samples -> {} ({:.1} MB) {stats:?}",
+        spec.zones.len(),
+        samples.len(),
+        out.display(),
+        std::fs::metadata(out)?.len() as f64 / 1e6
+    );
 
     // Played back: middle C at a middle velocity, a tenth of a second.
     let mut bank = sampler_bank::SamplerBank::new(SR);
@@ -87,5 +104,10 @@ fn spec_styx(spec: &LibrarySpec) -> String {
             )
         })
         .collect();
-    format!("name {}\nvendor {}\n\nzones (\n{}\n)\n", quote(&spec.name), quote(&spec.vendor), zones.join("\n"))
+    format!(
+        "name {}\nvendor {}\n\nzones (\n{}\n)\n",
+        quote(&spec.name),
+        quote(&spec.vendor),
+        zones.join("\n")
+    )
 }

@@ -91,7 +91,14 @@ pub fn heard(chart: &OpenChart) -> Result<Heard, String> {
         Some(song) => song_references(song, folder),
         None => media_reference(chart, folder).into_iter().collect(),
     };
-    Ok(Heard { item: Item { data: voiced.write_into(&item.data), ..item.clone() }, tempo: project.tempo.clone(), references })
+    Ok(Heard {
+        item: Item {
+            data: voiced.write_into(&item.data),
+            ..item.clone()
+        },
+        tempo: project.tempo.clone(),
+        references,
+    })
 }
 
 /// `path` as a file: itself when absolute, else under `folder`.
@@ -110,7 +117,10 @@ fn song_references(song: &ProjectState, folder: &Path) -> Vec<Reference> {
         .filter(|item| !item.muted)
         .filter_map(|item| {
             let audio = audio_item::AudioItem::from_data(&item.data)?;
-            Some(Reference { item: item.clone(), file: resolved(&audio.source.0, folder) })
+            Some(Reference {
+                item: item.clone(),
+                file: resolved(&audio.source.0, folder),
+            })
         })
         .collect()
 }
@@ -127,5 +137,8 @@ fn media_reference(chart: &OpenChart, folder: &Path) -> Option<Reference> {
     let audio = audio_item::AudioItem::new(media.clone());
     let mut item = audio.item(item::ItemId(u64::MAX - 1), track::TrackId(u64::MAX - 1), start.max(0.0), 3_600.0);
     item.offset = (-start).max(0.0);
-    Some(Reference { item, file: resolved(&media, folder) })
+    Some(Reference {
+        item,
+        file: resolved(&media, folder),
+    })
 }

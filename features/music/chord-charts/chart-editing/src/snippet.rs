@@ -34,7 +34,11 @@ pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, 
     let chart = parse_chart(text).map_err(ChartRefusal::does_not_read)?;
     let bars = drawn_bars(&chart);
     let (from, to) = (from.min(to), from.max(to));
-    let at = |bar: u32| bars.get(bar.wrapping_sub(1) as usize).copied().ok_or(ChartRefusal::NoSuchBar { bar });
+    let at = |bar: u32| {
+        bars.get(bar.wrapping_sub(1) as usize)
+            .copied()
+            .ok_or(ChartRefusal::NoSuchBar { bar })
+    };
     at(from)?;
     at(to)?;
     let mut lines = Vec::new();
@@ -57,7 +61,12 @@ pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, 
     let first = at(from)?;
     let kind = section_kind(text, &chart, first).unwrap_or_else(|| "VS".to_owned());
     let name = name.trim().replace('\n', " ");
-    Ok(format!("{name} - Snippet\n{}\n\n{kind} {}\n{}\n", head(text), lines.len(), lines.join("\n")))
+    Ok(format!(
+        "{name} - Snippet\n{}\n\n{kind} {}\n{}\n",
+        head(text),
+        lines.len(),
+        lines.join("\n")
+    ))
 }
 
 /// A snippet's (or a chart's) bars as bar cells: each bar's own text,
@@ -96,7 +105,9 @@ fn head(text: &str) -> String {
 /// a meter (`4/4`), a clef.
 fn is_head_word(word: &str) -> bool {
     let key = matches!(word.chars().next(), Some('#' | 'b')) && chart::is_key(&word[1..]);
-    let tempo = word.strip_suffix("bpm").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let tempo = word
+        .strip_suffix("bpm")
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.'));
     let meter = word
         .split_once('/')
         .is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()));
@@ -106,7 +117,10 @@ fn is_head_word(word: &str) -> bool {
 /// How the section holding `measure` is headed, without its bar count: its
 /// kind (`CH`), or its name in brackets (`[Tag]`).
 fn section_kind(text: &str, chart: &chord_chart::Chart, measure: &chord_chart::Measure) -> Option<String> {
-    let section = chart.sections.iter().find(|section| section.measures().iter().any(|m| std::ptr::eq(m, measure)))?;
+    let section = chart
+        .sections
+        .iter()
+        .find(|section| section.measures().iter().any(|m| std::ptr::eq(m, measure)))?;
     let span = section.source_span.as_ref()?;
     let header = text.get(span.start..span.start + span.len)?.trim();
     if header.starts_with('[') {

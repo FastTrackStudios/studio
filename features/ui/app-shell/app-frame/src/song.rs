@@ -35,7 +35,6 @@ impl NoteValue {
 
     /// The note drawn (the font has no music symbols): a head, a stem,
     /// an eighth's flag, a dotted note's dot.
-    #[must_use]
     pub fn drawn(self, ink: &'static str) -> Element {
         let hollow = self == NoteValue::Half;
         rsx! {
@@ -86,7 +85,6 @@ pub fn typed_meter(text: &str) -> Option<(u16, u16)> {
 
 /// A key's face: a chip, its root and "maj" or "min" small after it; a
 /// dash with none.
-#[must_use]
 pub fn key_face(name: &str) -> Element {
     let (root, quality) = match name.strip_suffix('m') {
         Some(root) if !root.is_empty() => (root.to_owned(), "min"),
@@ -246,7 +244,7 @@ pub fn TypedFace(
             onpointerdown: move |event| event.stop_propagation(),
             if let (Some(ondrag), Some(place)) = (ondrag, place) {
                 DragNumber { mark, place, px, ondrag, ontype: EventHandler::new({
-                    let mut start_typing = start_typing.clone();
+                    let mut start_typing = start_typing;
                     move |()| start_typing()
                 }),
                     div { style: "visibility:{face}; display:flex; align-items:center; justify-content:center;", {children} }

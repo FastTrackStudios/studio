@@ -34,7 +34,10 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
     };
     let after = parse_chart(&edited).map_err(ChartRefusal::does_not_read)?;
     if drawn_bars(&after).len() != bars.len() {
-        return Err(ChartRefusal::CannotEdit { bar, why: "written there, it would change how the bars are counted".to_owned() });
+        return Err(ChartRefusal::CannotEdit {
+            bar,
+            why: "written there, it would change how the bars are counted".to_owned(),
+        });
     }
     Ok(edited)
 }
@@ -44,7 +47,9 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
 #[must_use]
 pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
     let Ok(chart) = parse_chart(text) else { return Vec::new() };
-    let Ok((start, end)) = span(text, &chart, bar) else { return Vec::new() };
+    let Ok((start, end)) = span(text, &chart, bar) else {
+        return Vec::new();
+    };
     let mut marks: Vec<BarMark> = dynamic_lines(text, start)
         .into_iter()
         .map(|(_, level)| BarMark::Dynamic { level })
@@ -90,7 +95,9 @@ fn dynamic_lines(text: &str, start: usize) -> Vec<((usize, usize), String)> {
     let mut end = line;
     while end > 0 {
         let begin = line_start(text, end - 1);
-        let Some(level) = text[begin..end].trim().strip_prefix("dyn ") else { break };
+        let Some(level) = text[begin..end].trim().strip_prefix("dyn ") else {
+            break;
+        };
         found.push(((begin, end), level.trim().to_owned()));
         end = begin;
     }
@@ -132,7 +139,10 @@ fn dynamic(text: &str, start: usize, level: Option<&str>) -> Option<String> {
 /// Whether a line ends with `x2` (`x3`…): its bars played again.
 fn played_again(line: &str) -> bool {
     let last = line.split_whitespace().next_back().unwrap_or_default();
-    !last.starts_with(":|") && last.strip_prefix('x').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    !last.starts_with(":|")
+        && last
+            .strip_prefix('x')
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Where a `|:` right before bar text `start` is (its byte range, with the
@@ -260,7 +270,11 @@ fn read_prefix(token: &str) -> Option<BarMark> {
     let once = token.starts_with("!T");
     let meter = token.strip_prefix('!').unwrap_or(token).strip_prefix('T')?;
     let (numerator, denominator) = meter.split_once('/')?;
-    Some(BarMark::Meter { numerator: numerator.parse().ok()?, denominator: denominator.parse().ok()?, once })
+    Some(BarMark::Meter {
+        numerator: numerator.parse().ok()?,
+        denominator: denominator.parse().ok()?,
+        once,
+    })
 }
 
 /// How `mark` is written in a bar's text.
@@ -269,7 +283,11 @@ fn token(mark: &BarMark) -> String {
         BarMark::Ending { number } => format!("[{number}]"),
         BarMark::Navigation { sign } => format!("^\"{}\"", sign.words()),
         BarMark::Tempo { bpm } => format!("->{bpm}"),
-        BarMark::Meter { numerator, denominator, once } => format!("{}T{numerator}/{denominator}", if *once { "!" } else { "" }),
+        BarMark::Meter {
+            numerator,
+            denominator,
+            once,
+        } => format!("{}T{numerator}/{denominator}", if *once { "!" } else { "" }),
         BarMark::Dynamic { .. } | BarMark::RepeatStart | BarMark::RepeatEnd { .. } => unreachable!("written around the bar, not in it"),
     }
 }

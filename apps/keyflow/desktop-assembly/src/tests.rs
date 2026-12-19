@@ -37,7 +37,13 @@ fn the_chart_playing_sends_its_voiced_chords_to_the_piano_on_their_beats() {
     let (_sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
     let mix = std::sync::Arc::new(crate::Mix::default());
-    let mut chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, mix.clone());
+    let mut chain = Chain::new(
+        transport_processor,
+        items_processor,
+        sampler_processor,
+        references_processor,
+        mix.clone(),
+    );
     let chart = OpenChart::new("Two Bars", "Two Bars - Test\n#C 120bpm 4/4\n\nVS 2\nC\nF\n");
     let heard = heard(&chart).expect("the chart is heard");
     let piano = crate::Piano {
@@ -60,7 +66,10 @@ fn the_chart_playing_sends_its_voiced_chords_to_the_piano_on_their_beats() {
     assert_eq!(chords.len(), 2, "two chords: {chords:?}");
     let [(first, c), (second, f)] = [chords[0].clone(), chords[1].clone()];
     assert!(c.len() >= 4 && f.len() >= 4, "a bass and a voicing each: {c:?} {f:?}");
-    assert!(c.iter().any(|pitch| pitch % 12 == 0) && f.iter().any(|pitch| pitch % 12 == 5), "C then F: {c:?} {f:?}");
+    assert!(
+        c.iter().any(|pitch| pitch % 12 == 0) && f.iter().any(|pitch| pitch % 12 == 5),
+        "C then F: {c:?} {f:?}"
+    );
     // The second bar two seconds after the first: 375 blocks on.
     assert!((second - first).abs_diff(375) <= 1, "a bar apart: blocks {first} and {second}");
     assert!(piano.position().is_some(), "the playhead moves while it plays");
@@ -89,7 +98,13 @@ fn the_piano_plays_the_chart_out_loud() {
     sampler.play(bank).expect("the sampler takes it");
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
     let mix = std::sync::Arc::new(crate::Mix::default());
-    let mut chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, mix.clone());
+    let mut chain = Chain::new(
+        transport_processor,
+        items_processor,
+        sampler_processor,
+        references_processor,
+        mix.clone(),
+    );
     let chart = OpenChart::new("Out Loud", "Out Loud - Test\n#G 120bpm 4/4\n\nVS 4\nG\nEm7\nC // D //\nG\n");
     let piano = crate::Piano {
         transport: transport.clone(),
@@ -122,11 +137,18 @@ fn the_piano_plays_the_chart_out_loud() {
     };
     for bar in 0..4 {
         let start = f64::from(bar) * 2.0;
-        assert!(rms(start, start + 0.5) > 0.01, "bar {} sounds: rms {}", bar + 1, rms(start, start + 0.5));
+        assert!(
+            rms(start, start + 0.5) > 0.01,
+            "bar {} sounds: rms {}",
+            bar + 1,
+            rms(start, start + 0.5)
+        );
     }
     assert!(heard_out.iter().all(|s| s.is_finite() && s.abs() < 4.0), "no blow-ups");
     if let Some(path) = std::env::var_os("KEYFLOW_WAV") {
-        let sides: Vec<Vec<f32>> = (0..2).map(|side| heard_out.iter().skip(side).step_by(2).copied().collect()).collect();
+        let sides: Vec<Vec<f32>> = (0..2)
+            .map(|side| heard_out.iter().skip(side).step_by(2).copied().collect())
+            .collect();
         sample_stream::write_wav_f32(std::path::Path::new(&path), RATE, &sides).expect("the WAV is written");
     }
 }
@@ -148,9 +170,14 @@ fn a_charts_recording_plays_along_and_the_mix_chooses_what_is_heard() {
     let rate = SampleRate::new(RATE).expect("a rate");
     let folder = tempfile::tempdir().expect("a folder");
     // Three seconds of a quiet tone: the recording.
-    let tone: Vec<f32> = (0..3 * RATE).map(|n| 0.25 * (f64::from(n) * 440.0 * std::f64::consts::TAU / f64::from(RATE)).sin() as f32).collect();
+    let tone: Vec<f32> = (0..3 * RATE)
+        .map(|n| 0.25 * (f64::from(n) * 440.0 * std::f64::consts::TAU / f64::from(RATE)).sin() as f32)
+        .collect();
     sample_stream::write_wav_f32(&folder.path().join("take.wav"), RATE, &[tone.clone(), tone]).expect("the recording is written");
-    let mut chart = OpenChart::new("Along", "Along - Test\n#C 120bpm 4/4\n\\media = \"take.wav\"\n\\downbeat = 0.5\n\nVS 1\nC\n");
+    let mut chart = OpenChart::new(
+        "Along",
+        "Along - Test\n#C 120bpm 4/4\n\\media = \"take.wav\"\n\\downbeat = 0.5\n\nVS 1\nC\n",
+    );
     chart.from = folder.path().join("along.kf").display().to_string();
     let heard = heard(&chart).expect("heard");
     assert_eq!(heard.references.len(), 1, "the chart's recording");
@@ -160,7 +187,13 @@ fn a_charts_recording_plays_along_and_the_mix_chooses_what_is_heard() {
     let (_sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
     let mix = std::sync::Arc::new(crate::Mix::default());
-    let mut chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, mix.clone());
+    let mut chain = Chain::new(
+        transport_processor,
+        items_processor,
+        sampler_processor,
+        references_processor,
+        mix.clone(),
+    );
     let decoded = std::sync::Mutex::default();
     references.play(crate::clips(heard.references.clone(), &decoded, rate));
     transport.execute(TransportAction::Play).expect("it plays");

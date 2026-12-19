@@ -45,7 +45,10 @@ pub fn piano(item: &MidiItem) -> MidiItem {
         .events
         .values()
         .filter_map(|event| match &event.body {
-            Body::Text { kind: TextKind::Text, text } => Some((event.at, text.as_str())),
+            Body::Text {
+                kind: TextKind::Text,
+                text,
+            } => Some((event.at, text.as_str())),
             _ => None,
         })
         .collect();
@@ -84,17 +87,21 @@ fn slash_bass(symbol: &str) -> Option<u8> {
         'B' => 11,
         _ => return None,
     };
-    let shift: i8 = chars.map(|c| match c {
-        '#' | '♯' => 1,
-        'b' | '♭' => -1,
-        _ => 0,
-    }).sum();
+    let shift: i8 = chars
+        .map(|c| match c {
+            '#' | '♯' => 1,
+            'b' | '♭' => -1,
+            _ => 0,
+        })
+        .sum();
     Some((natural + shift).rem_euclid(12) as u8)
 }
 
 /// Pitch class `class` in `range` (its first octave there).
 fn in_range(class: u8, range: &std::ops::RangeInclusive<u8>) -> u8 {
-    (*range.start()..=*range.end()).find(|pitch| pitch % 12 == class).unwrap_or(*range.start())
+    (*range.start()..=*range.end())
+        .find(|pitch| pitch % 12 == class)
+        .unwrap_or(*range.start())
 }
 
 fn scale(velocity: u8, by: f64) -> u8 {
@@ -127,7 +134,11 @@ fn voice(classes: &[u8], last: Option<&[u8]>) -> Vec<u8> {
         match last {
             Some(last) if !last.is_empty() => voicing
                 .iter()
-                .map(|pitch| last.iter().map(|was| (f64::from(*pitch) - f64::from(*was)).abs()).fold(f64::INFINITY, f64::min))
+                .map(|pitch| {
+                    last.iter()
+                        .map(|was| (f64::from(*pitch) - f64::from(*was)).abs())
+                        .fold(f64::INFINITY, f64::min)
+                })
                 .sum(),
             _ => (voicing.iter().map(|pitch| f64::from(*pitch)).sum::<f64>() / voicing.len() as f64 - CENTRE).abs(),
         }
