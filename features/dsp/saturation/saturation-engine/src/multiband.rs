@@ -1,0 +1,138 @@
+//! Decode the appended slot parameters on the controller. The latest-value
+//! buffer owns the prepared filters until the controller recycles its slot.
+use super::Values;
+use dsp_core::modulation::TransportInfo;
+use midi::{Midi, MidiEvent};
+use processor::Inputs;
+use saturation::{LEGACY_PARAMETER_COUNT, ModTarget, multiband::*};
+use saturation_dsp::multiband::*;
+use transport::{Follow, Timeline};
+
+impl Values {
+    pub fn multiband(&self) -> bool {
+        self.0[LEGACY_PARAMETER_COUNT] >= 0.5
+    }
+
+    pub fn config(&self) -> MultibandConfig {
+        let v = &self.0[LEGACY_PARAMETER_COUNT..];
+        let sources = MB_GLOBAL_PARAMETERS + saturation::MAX_BANDS * MB_BAND_PARAMETERS;
+        let slots = sources + saturation::MAX_MOD_SOURCES * MOD_SOURCE_PARAMETERS;
+        MultibandConfig {
+            band_count: (v[1].round() as usize + 1).min(saturation::MAX_BANDS),
+            crossover_mode: CrossoverMode::from_index(v[2] as usize),
+            crossover_slope: CrossoverSlope::from_index(v[3] as usize),
+            oversampling: OversamplingFactor::from_index(v[4] as usize),
+            offline_oversampling: OfflineOversampling::from_index(v[5] as usize),
+            input_db: v[6],
+            output_db: v[7],
+            global_mix: v[8],
+            global_auto_gain: v[9] >= 0.5,
+            crossovers_hz: core::array::from_fn(|i| v[10 + i]),
+            bands: core::array::from_fn(|i| {
+                let b = &v[MB_GLOBAL_PARAMETERS + i * MB_BAND_PARAMETERS..];
+                BandConfig {
+                    style_index: b[0] as usize,
+                    drive: b[1],
+                    dynamics: b[2],
+                    tone: b[3],
+                    feedback: b[4],
+                    fb_freq_hz: b[5],
+                    mix: b[6],
+                    level_db: b[7],
+                    auto_gain: b[8] >= 0.5,
+                    solo: b[9] >= 0.5,
+                    mute: b[10] >= 0.5,
+                    bypass: b[11] >= 0.5,
+                }
+            }),
+            mod_sources: core::array::from_fn(|i| {
+                let s = &v[sources + i * MOD_SOURCE_PARAMETERS..];
+                ModSourceConfig {
+                    kind: ModSourceKind::from_index(s[0] as usize),
+                    sync: s[1] >= 0.5,
+                    note_index: s[2] as usize,
+                    rate_hz: s[3],
+                    mode: s[4] as usize,
+                    attack: s[5],
+                    release: s[6],
+                }
+            }),
+            mod_slots: core::array::from_fn(|i| {
+                let r = &v[slots + i * MOD_SLOT_PARAMETERS..];
+                ModSlotConfig {
+                    source: r[0] as usize,
+                    target: ModTarget::from_index(r[1] as usize),
+                    depth: r[2],
+                }
+            }),
+        }
+    }
+}
+
+fn message([status, a, b]: [u8; 3]) -> Option<MidiModEvent> {
+    use MidiModEvent::*;
+    let unit = |v: u8| f32::from(v) / 127.0;
+    match status & 0xf0 {
+        0x90 if b > 0 => Some(NoteOn {
+            note: a,
+            velocity: unit(b),
+        }),
+        0x80 | 0x90 => Some(NoteOff { note: a }),
+        0xb0 if a == 1 => Some(ModWheel(unit(b))),
+        0xd0 => Some(Aftertouch(unit(a))),
+        0xa0 => Some(Aftertouch(unit(b))),
+        0xe0 => Some(PitchBend((f32::from(b) * 128.0 + f32::from(a) - 8192.0) / 8192.0)),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+pub struct Clock {
+    follow: Follow,
+    next: Option<i64>,
+    beats: f64,
+}
+
+impl Clock {
+    pub fn play(&mut self, dsp: &mut MultibandProcessor, inputs: &Inputs<'_>, rate: f64, left: &mut [f32], right: &mut [f32]) {
+        let mut events = inputs.get::<Midi>(2).map_or(&[][..], |m| m.as_slice());
+        let frames = left.len();
+        let mut cursor = 0;
+        if let Some(timeline) = inputs.get::<Timeline>(1) {
+            self.follow.block(timeline, frames as u32, |run| {
+                let end = ((run.offset + run.frames) as usize).min(frames);
+                if self.next != Some(run.position.0) {
+                    self.beats = run.position.0 as f64 * run.bpm / (60.0 * rate);
+                }
+                dsp.set_transport(TransportInfo {
+                    position_qn: self.beats,
+                    tempo_bpm: run.bpm,
+                    playing: run.playing,
+                });
+                render(dsp, &mut events, left, right, &mut cursor, end);
+                let elapsed = if run.playing { run.frames } else { 0 };
+                self.beats += f64::from(elapsed) * run.bpm / (60.0 * rate);
+                self.next = Some(run.position.0 + i64::from(elapsed));
+            });
+        }
+        render(dsp, &mut events, left, right, &mut cursor, frames);
+    }
+}
+
+fn render(dsp: &mut MultibandProcessor, events: &mut &[MidiEvent], left: &mut [f32], right: &mut [f32], cursor: &mut usize, end: usize) {
+    while *cursor < end {
+        while let Some((e, rest)) = events.split_first() {
+            if e.offset as usize > *cursor {
+                break;
+            }
+            if let Some(event) = message(e.bytes) {
+                dsp.push_midi(event);
+            }
+            *events = rest;
+        }
+        let until = events.first().map_or(end, |e| end.min(e.offset as usize));
+        dsp.process_stereo_f32(&mut left[*cursor..until], &mut right[*cursor..until])
+            .expect("equal stereo slices");
+        *cursor = until;
+    }
+}

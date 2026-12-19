@@ -13,12 +13,12 @@ use std::{
     thread,
 };
 
+use crate::{Saturation, SaturationError, Values};
 use audio::Audio;
 use parameters::{Normalized, ParameterId};
 use processor::{Format, Processor, Rig};
 use saturation::id;
 use saturation::profiles::{Engine, PROFILES};
-use crate::{Saturation, SaturationError, Values};
 use time::{Block, SampleRate};
 
 architect::rt::count_allocations!();
@@ -54,7 +54,9 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a saturation parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a saturation parameter");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("a sound in");
@@ -106,8 +108,15 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
                 played
             } else {
                 let (left, right) = (f64::from(stage.emphasis[0].pre(dry[0])), f64::from(stage.emphasis[1].pre(dry[1])));
-                let (left, right) = if stage.engine == Engine::Deluxe { stage.deluxe.process(left, right) } else { stage.bluebox.process(left, right) };
-                [stage.emphasis[0].post(left as f32) * stage.output, stage.emphasis[1].post(right as f32) * stage.output]
+                let (left, right) = if stage.engine == Engine::Deluxe {
+                    stage.deluxe.process(left, right)
+                } else {
+                    stage.bluebox.process(left, right)
+                };
+                [
+                    stage.emphasis[0].post(left as f32) * stage.output,
+                    stage.emphasis[1].post(right as f32) * stage.output,
+                ]
             };
             for channel in 0..2 {
                 out[channel].push(played[channel]);
@@ -148,8 +157,15 @@ fn it_plays_what_saturation_dsp_plays_called_directly_through_parameter_and_prof
     let direct = by_hand(60, &changes);
     assert!(engine[0].iter().any(|s| s.abs() > 1e-3), "it played");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -179,9 +195,17 @@ fn its_declared_latency_is_what_an_impulse_measures_on_every_profile() {
             heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
             block = block.next();
         }
-        let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+        let peak = heard
+            .iter()
+            .enumerate()
+            .fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
         let measured = peak.0 as u32 - (FRAMES + 100);
-        assert_eq!(measured, saturation.latency(), "{}: the impulse lands {measured} frames late", profile.id);
+        assert_eq!(
+            measured,
+            saturation.latency(),
+            "{}: the impulse lands {measured} frames late",
+            profile.id
+        );
         match profile.engine {
             Engine::Bluebox { .. } => assert_eq!(*bluebox.get_or_insert(measured), measured, "every Bluebox as late"),
             _ => assert_eq!(measured, 0, "{} plays at once", profile.id),
@@ -193,17 +217,33 @@ fn its_declared_latency_is_what_an_impulse_measures_on_every_profile() {
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Saturation::new(RATE, FRAMES);
-    assert!(matches!(controller.set(&ParameterId::name("decay"), Normalized::new(0.5)), Err(SaturationError::NoSuchParameter { .. })));
-    assert!(controller.set_index(saturation::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
-    controller.set_index(saturation::position(id::MIX).unwrap() as u32, Normalized::new(0.25)).unwrap();
+    assert!(matches!(
+        controller.set(&ParameterId::name("decay"), Normalized::new(0.5)),
+        Err(SaturationError::NoSuchParameter { .. })
+    ));
+    assert!(
+        controller
+            .set_index(saturation::PARAMETER_COUNT as u32, Normalized::new(0.5))
+            .is_err()
+    );
+    controller
+        .set_index(saturation::position(id::MIX).unwrap() as u32, Normalized::new(0.25))
+        .unwrap();
     assert_eq!(controller.values().get(id::MIX), 0.25);
 }
 
 #[test]
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Saturation::new(RATE, FRAMES);
-    let (mix, drive) = (saturation::position(id::MIX).unwrap() as u32, saturation::position(id::DRIVE).unwrap() as u32);
-    controller.set_all([(mix, Normalized::new(0.5)), (drive, Normalized::new(0.9)), (9_999, Normalized::new(0.1))]);
+    let (mix, drive) = (
+        saturation::position(id::MIX).unwrap() as u32,
+        saturation::position(id::DRIVE).unwrap() as u32,
+    );
+    controller.set_all([
+        (mix, Normalized::new(0.5)),
+        (drive, Normalized::new(0.9)),
+        (9_999, Normalized::new(0.1)),
+    ]);
     assert_eq!((controller.values().get(id::MIX), controller.values().get(id::DRIVE)), (0.5, 0.9));
     controller.set_all([(drive, Normalized::new(0.9))]);
     assert_eq!(controller.values().get(id::MIX), 1.0, "the contract's default mix");
@@ -220,7 +260,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
             while !done.load(Ordering::Relaxed) {
                 let value = Normalized::new(f64::from(n % 100) / 100.0);
                 // Every parameter, the profile among them.
-                controller.set_index(n % saturation::PARAMETER_COUNT as u32, value).expect("a saturation parameter");
+                controller
+                    .set_index(n % saturation::PARAMETER_COUNT as u32, value)
+                    .expect("a saturation parameter");
                 n += 1;
             }
             n
@@ -238,7 +280,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
                 }
             }
             rig.run(&mut saturation, &block);
-            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            peak = rig
+                .output::<Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
             block = block.next();
         }
         peak
@@ -279,8 +323,56 @@ fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
                     allocated.push(format!("{} {:?} = {value}: {calls}", profile.id, parameters[index as usize].id));
                 }
             }
-            controller.set_index(index, parameters[index as usize].default_position()).expect("a saturation parameter");
+            controller
+                .set_index(index, parameters[index as usize].default_position())
+                .expect("a saturation parameter");
         }
     }
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
+}
+
+#[test]
+fn multiband_waits_for_compensation_and_reads_midi_without_allocating() {
+    use midi::{Midi, MidiEvent};
+    use saturation::multiband::*;
+    use transport::{Timeline, TimelineEvent};
+    let base = saturation::LEGACY_PARAMETER_COUNT;
+    let (controller, mut processor) = Saturation::new(RATE, FRAMES);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    processor.compensate(0);
+    let mut values = controller.values();
+    values.0[base] = 1.0;
+    values.0[base + 1] = 2.0;
+    values.0[base + 2] = 1.0;
+    values.0[base + 5] = 3.0;
+    let src = base + MB_GLOBAL_PARAMETERS + MAX_BANDS * MB_BAND_PARAMETERS;
+    values.0[src] = ModSourceKind::Midi as u8 as f64;
+    let route = src + MAX_MOD_SOURCES * MOD_SOURCE_PARAMETERS;
+    values.0[route + 1] = 9.0;
+    values.0[route + 2] = 0.5;
+    controller.apply(values);
+    let block = Block::new(0, FRAMES, RATE);
+    rig.run(&mut processor, &block);
+    assert_eq!(processor.latency(), 0);
+    assert_eq!(controller.latency(), 1280 + 73);
+    rig.clear_inputs(FRAMES);
+    rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
+        playing: true,
+        bpm: 96.0,
+        ..Default::default()
+    });
+    rig.input::<Midi>(2).unwrap().push(MidiEvent::note_on(48, 0, 60, 127));
+    let latency = controller.latency();
+    architect::rt::assert_no_alloc(|| {
+        processor.compensate(latency);
+        rig.run(&mut processor, &block);
+    });
+    assert_eq!(processor.latency(), latency);
+    let expected = 1.0 - (-208.0_f32 / (0.005 * 48_000.0)).exp();
+    assert!((processor.bands.meters().mod_sources[0] - expected).abs() < 1e-6);
+    let (offline, mut export) = Saturation::offline(RATE, FRAMES);
+    offline.apply(values);
+    export.compensate(offline.latency());
+    assert_eq!(export.latency(), 1280 + 151);
+    assert!(offline.most_latency() >= export.latency());
 }

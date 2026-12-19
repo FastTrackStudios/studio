@@ -14,7 +14,7 @@ fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
         rate: time::SampleRate::constant(48_000),
         max_frames: 512,
     };
-    let effects = StudioEffects;
+    let effects = StudioEffects::<false>;
     for name in ENGINES {
         let block = signal::Block::signal("1", *name);
         // One that needs files it hasn't (a capture, a model) says so: nothing to look at.
@@ -37,7 +37,7 @@ fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
 /// Every built-in named is made or says why, and none is the engine's own.
 #[test]
 fn every_name_is_one_this_makes() {
-    let effects = StudioEffects;
+    let effects = StudioEffects::<false>;
     for name in effects.names() {
         assert!(effects.takes(name).is_some(), "{name}");
         assert!(effects.parameters(name).is_some(), "{name}");

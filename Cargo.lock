@@ -19433,6 +19433,7 @@ dependencies = [
  "architect",
  "audio",
  "dsp-core",
+ "midi",
  "parameters",
  "processor",
  "processor-conformance",
@@ -19440,6 +19441,7 @@ dependencies = [
  "saturation-dsp",
  "thiserror 2.0.21",
  "time 26.12.3",
+ "transport",
 ]
 
 [[package]]

@@ -141,6 +141,11 @@ pub fn slot_values(values: &Values) -> impl Iterator<Item = (u32, Normalized)> +
 /// `fts:reverb`). The signal chain (`fts:signal`) and the signal blocks
 /// that stand alone are the engine's own, never asked here.
 pub trait BuiltIns: Send + Sync {
+    /// A separate factory for exports when built-ins offer offline quality.
+    fn offline(&self) -> Option<BuiltInsRef> {
+        None
+    }
+
     /// Every built-in this makes.
     fn names(&self) -> Vec<&'static str>;
 

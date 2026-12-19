@@ -749,7 +749,11 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),
         hosting,
-        built_ins,
+        built_ins: if matches!(config.output, Output::Offline) {
+            built_ins.offline().unwrap_or(built_ins)
+        } else {
+            built_ins
+        },
         video_making: None,
         max_frames: format.max_frames,
         channels: config.channels,

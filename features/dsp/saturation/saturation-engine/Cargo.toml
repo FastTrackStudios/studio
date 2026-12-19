@@ -15,6 +15,9 @@ saturation-dsp.workspace = true
 parameters.workspace = true
 processor.workspace = true
 audio.workspace = true
+midi.workspace = true
+transport.workspace = true
+dsp-core = { workspace = true, features = ["modulation"] }
 time.workspace = true
 architect = { workspace = true, features = ["rt"] }
 thiserror = { workspace = true, features = ["std"] }
