@@ -419,6 +419,60 @@ that is playing, and read along.
 - **Rehearsal charts** (`docs/onboarding/rehearsal-charts.md`) start
   here: a musician's part link opens their part in Keyflow.
 
+### The chart, its text and the song's structure (owner, 2026-12-18)
+
+**The chart and Session never drift.** A section *is* a region of the song
+(a `marker::Region`, its id stable); the chart's sections and bars are
+those regions on the song's tempo map and nothing else. The typed chart
+(`chart-document`, in the `.session` as `chart-header` and
+`chart-sections`, in the shared document a record a section, bar and
+chord) names each section's region by id and never copies its name or
+span. Any change to the structure, in Keyflow or in Session, is one edit
+to the shared document that both apply.
+
+**Structure changes move the song, never splice it** (`song-structure`):
+inserting, removing, growing, shrinking or moving a section is planned as
+one batch of the song's own actions, one undo step:
+
+- items move whole, never cut: an item belongs to the region it starts in;
+  when a section grows or one is inserted, everything starting at or after
+  that point shifts by the length inserted (and back when one shrinks or
+  goes);
+- automation points, the tempo map's segments and the markers move the
+  same way;
+- an item that crosses the changed boundary isn't cut and doesn't move: it
+  is listed in the edit's **needs a look** note, for the owner to act on;
+- moving a section (the Chorus dragged before the Verse) reorders the
+  regions, each taking its items, automation, markers and tempo segment.
+
+**The text is an input method over the typed chart.** The typed chart is
+the truth: every section, bar, chord, push, hit and melody note has a
+stable id and its own fields. The text is generated from it; an edit on
+the chart rewrites only the lines it touches. Typed text is read back by
+re-reading only what changed, matched to what was there by id and span,
+and applied as edits to those elements, so an element keeps what the text
+can't say while its text is still there. What has no text form is shown
+as one atomic token (`⟨melody: Lead, 4 bars⟩`): moved or deleted whole,
+never damaged by typing around it; deleting it deletes the element
+(undoable).
+
+**Linked sections, like pooled items.** A section's bars are a *content*
+of the chart; a new chorus is linked to the existing one by default (both
+sections name the same content), and editing either edits both. Each
+linked section may override parts of it: a bar of its own, an extra hit,
+a push only this time, its own lyrics. **Unlink** makes it a copy of its
+own. In Session, duplicating a region makes a linked section; deleting a
+region removes that occurrence and keeps the content (undoable). In the
+text a linked section is its header, one line naming what it is
+(`CH 2 = CH 1`) and its overrides.
+
+Built so far: sections bound to regions by id (`session-chart`), regions
+kept in place when a chart is laid again (`chart-apply`), the typed chart
+in the `.session` and the shared document (two people's edits to one chord
+both land), the Text panel and the chart selecting each other. Being built
+on `keyflow/chart-document`: `song-structure`, linked sections, the
+incremental text.
+
 **Crates** (the style guide's crate layout; nothing in Signal or Ignition
 changes):
 
