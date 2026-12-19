@@ -44,8 +44,9 @@ pub fn stage(values: &Values, rate: SampleRate, max_frames: u32) -> Stage {
     eq_dsp::stage::stage(values, rate, max_frames)
 }
 
-/// Where the model and phase-mode parameters are among the values.
+/// Where the model, character, and phase-mode parameters are among the values.
 const MODEL: usize = 0;
+const CHARACTER: usize = 6;
 const AUTO_RANGE: usize = STAGE_PARAMETERS + BANDS * BAND_PARAMETERS;
 const PHASE_MODE: usize = AUTO_RANGE + 1;
 const LINEAR_PHASE_RES: usize = AUTO_RANGE + 2;
@@ -61,6 +62,7 @@ fn index(value: f64) -> usize {
 
 /// The latency `values` ask for at `rate`, given the spectral engine's:
 /// phase mode latency (Zero = 0, Natural = 37, Linear = resolution's latency)
+/// plus nonlinear character oversampling (37 for Subtle/Warm)
 /// plus the STFT's when any band is on, spectral and with a range, else none.
 #[must_use]
 pub fn latency_of(values: &Values, spectral: u32, rate: f64) -> u32 {
@@ -74,17 +76,25 @@ pub fn latency_of(values: &Values, spectral: u32, rate: f64) -> u32 {
         eq_dsp::PhaseMode::NaturalPhase => eq_dsp::runtime::oversampler::LATENCY_4X as u32,
         eq_dsp::PhaseMode::LinearPhase(res) => res.latency_samples(rate) as u32,
     };
+    let character = if index(v[CHARACTER]) > 0 {
+        eq_dsp::runtime::oversampler::LATENCY_4X as u32
+    } else {
+        0
+    };
     let band = |b: usize, field: usize| v[STAGE_PARAMETERS + b * BAND_PARAMETERS + field];
     let in_path = (0..BANDS).any(|b| on(band(b, 0)) && on(band(b, 12)) && band(b, 7).abs() > 1.0e-3);
-    phase.saturating_add(if in_path { spectral } else { 0 })
+    phase
+        .saturating_add(character)
+        .saturating_add(if in_path { spectral } else { 0 })
 }
 
-/// `taken` with what decides the latency (the model, phase mode, linear-phase
-/// resolution, and each band's on, range and spectral switch) as `playing`
-/// has it: what plays while a graph hasn't compensated `taken`'s latency.
+/// `taken` with what decides the latency (the model, character, phase mode,
+/// linear-phase resolution, and each band's on, range and spectral switch)
+/// as `playing` has it: what plays while a graph hasn't compensated `taken`'s latency.
 fn held_back(taken: &Values, playing: &Values) -> Values {
     let mut next = *taken;
     next.0[MODEL] = playing.0[MODEL];
+    next.0[CHARACTER] = playing.0[CHARACTER];
     next.0[PHASE_MODE] = playing.0[PHASE_MODE];
     next.0[LINEAR_PHASE_RES] = playing.0[LINEAR_PHASE_RES];
     for b in 0..BANDS {
@@ -273,12 +283,14 @@ impl EqController {
         latency_of(&self.held.lock().0, spectral, rate)
     }
 
-    /// The most latency it can have: Linear Phase Maximum + spectral engine's.
+    /// The most latency it can have: Linear Phase Maximum + Character 4× OS + spectral engine's.
     #[must_use]
     pub fn most_latency(&self) -> u32 {
         let (spectral, rate) = *self.control_latency_info.lock();
         let lp_max = eq_dsp::LinearPhaseResolution::Maximum.latency_samples(rate) as u32;
-        lp_max.saturating_add(spectral)
+        lp_max
+            .saturating_add(eq_dsp::runtime::oversampler::LATENCY_4X as u32)
+            .saturating_add(spectral)
     }
 
     fn apply(&self, values: Values) {

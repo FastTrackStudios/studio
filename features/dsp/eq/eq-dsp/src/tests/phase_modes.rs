@@ -500,3 +500,91 @@ fn natural_and_linear_phase_process_without_allocating() {
     }
 }
 
+#[test]
+fn character_modes_are_4x_oversampled_alias_free_and_zero_alloc() {
+    use crate::runtime::oversampler::LATENCY_4X;
+    use crate::Character;
+
+    let spec = ProcessSpec::new(SR, 512).unwrap();
+
+    // Exact latency: Clean = 0, Subtle = 37, Warm = 37.
+    for (character, expected_latency) in [
+        (Character::Clean, 0),
+        (Character::Subtle, LATENCY_4X),
+        (Character::Warm, LATENCY_4X),
+    ] {
+        let mut cfg = EqConfig::new();
+        cfg.output.character = character;
+        let prep = cfg.prepare(spec).unwrap();
+        assert_eq!(prep.latency_samples(), expected_latency, "{character:?} prepared latency");
+        let mut proc = EqProcessor::new(&prep).unwrap();
+        assert_eq!(proc.latency_samples(), expected_latency, "{character:?} processor latency");
+
+        let mut l = vec![0.25_f64; 512];
+        let mut r = vec![-0.25_f64; 512];
+        dsp_core::golden::assert_no_alloc(|| {
+            proc.process_stereo(&mut l, &mut r).unwrap();
+            proc.reset();
+        });
+    }
+
+    // Measure DFT bin magnitude (in dBFS) of a steady-state sine through Warm & Subtle.
+    let tone_bin_db = |character: Character, drive_hz: f64, probe_hz: f64| -> f64 {
+        let mut cfg = EqConfig::new();
+        cfg.output.character = character;
+        let prep = cfg.prepare(spec).unwrap();
+        let mut proc = EqProcessor::new(&prep).unwrap();
+
+        let n_settle = 4096usize;
+        let n_win = 4096usize;
+        let total = n_settle + n_win;
+        let mut l = vec![0.0_f64; total];
+        let mut r = vec![0.0_f64; total];
+        for (i, (sl, sr)) in l.iter_mut().zip(&mut r).enumerate() {
+            let s = 0.5 * (core::f64::consts::TAU * drive_hz * i as f64 / SR).sin();
+            *sl = s;
+            *sr = s;
+        }
+        for (cl, cr) in l.chunks_mut(512).zip(r.chunks_mut(512)) {
+            proc.process_stereo(cl, cr).unwrap();
+        }
+        // Hann-windowed DFT at probe_hz on steady tail.
+        let tail = &l[n_settle..];
+        let mut re = 0.0_f64;
+        let mut im = 0.0_f64;
+        let mut win_sum = 0.0_f64;
+        for (k, &x) in tail.iter().enumerate() {
+            let w = 0.5 * (1.0 - (core::f64::consts::TAU * k as f64 / n_win as f64).cos());
+            let ph = core::f64::consts::TAU * probe_hz * k as f64 / SR;
+            re += x * w * ph.cos();
+            im -= x * w * ph.sin();
+            win_sum += w;
+        }
+        let amp = 2.0 * re.hypot(im) / win_sum;
+        20.0 * amp.max(1e-12).log10()
+    };
+
+    // 1. In-band 1 kHz sine produces a genuine 2nd harmonic at 2 kHz in Warm & Subtle, none in Clean.
+    let clean_h2 = tone_bin_db(Character::Clean, 1_000.0, 2_000.0);
+    let subtle_h2 = tone_bin_db(Character::Subtle, 1_000.0, 2_000.0);
+    let warm_h2 = tone_bin_db(Character::Warm, 1_000.0, 2_000.0);
+    assert!(clean_h2 < -110.0, "Clean should not create 2nd harmonic: {clean_h2:.2} dB");
+    assert!(subtle_h2 > -70.0 && subtle_h2 < warm_h2, "Subtle 2nd harmonic {subtle_h2:.2} dB vs Warm {warm_h2:.2} dB");
+    assert!(warm_h2 > -45.0, "Warm 2nd harmonic too weak: {warm_h2:.2} dB");
+
+    // 2. Anti-aliasing: 18 kHz sine @ 48 kHz would fold 2nd harmonic (36 kHz) to 12 kHz without oversampling
+    //    (at ~ -45 dBFS). With 4× oversampling, 36 kHz is cleanly filtered out before decimation.
+    let warm_alias_12k = tone_bin_db(Character::Warm, 18_000.0, 12_000.0);
+    let subtle_alias_12k = tone_bin_db(Character::Subtle, 18_000.0, 12_000.0);
+    let subtle_alias_6k = tone_bin_db(Character::Subtle, 18_000.0, 6_000.0);
+    assert!(
+        warm_alias_12k < -100.0,
+        "Warm 4× OS must suppress 18 kHz -> 12 kHz aliased 2nd harmonic: got {warm_alias_12k:.2} dB"
+    );
+    assert!(
+        subtle_alias_12k < -100.0 && subtle_alias_6k < -100.0,
+        "Subtle 4× OS must suppress 2nd/3rd foldback spurs: 12k={subtle_alias_12k:.2} dB, 6k={subtle_alias_6k:.2} dB"
+    );
+}
+
+

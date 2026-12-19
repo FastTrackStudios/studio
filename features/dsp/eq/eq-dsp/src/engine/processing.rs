@@ -32,6 +32,7 @@ impl FtsEq {
         // deterministic latency even when flat, so impulses always land at latency()).
         let any_dyn = self.bands.iter().any(|slot| slot.dyn_active || slot.dyn_modulated);
         if self.phase_mode == crate::PhaseMode::ZeroLatency
+            && self.character == 0
             && self.listen.is_none()
             && !self.transient_mode
             && !any_dyn
@@ -73,6 +74,7 @@ impl FtsEq {
         let slots = &mut self.bands;
         let character = self.character;
         let character_shaper = &mut self.character_shaper;
+        let character_os = &mut self.character_os;
         let pan = self.output_pan;
         let pan_mid_side = self.output_pan_mid_side;
         let phase_invert = self.phase_invert;
@@ -267,11 +269,13 @@ impl FtsEq {
                 // the EQ would then shape its harmonics, it measures worse on
                 // programme material: "Production Ready Vocals" 1.49 dB to
                 // 1.81, "Kick - IN 01" 1.65 to 1.82.
-                if character == 2 {
+                if character > 0 {
+                    let [os_l, os_r] = character_os;
                     let [shaper_l, shaper_r] = character_shaper;
+                    let warm = character == 2;
                     for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                        *l = shaper_l.tick(*l);
-                        *r = shaper_r.tick(*r);
+                        *l = os_l.process(*l, |x| shaper_l.tick(x, warm));
+                        *r = os_r.process(*r, |x| shaper_r.tick(x, warm));
                     }
                 }
                 if (out_gain - 1.0).abs() > 1.0e-9 {

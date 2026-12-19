@@ -188,11 +188,22 @@ impl FtsEq {
 
     /// Pro-Q's Character mode: 0 Clean, 1 Subtle, 2 Warm.
     ///
-    /// Only its **gain** is modelled — see [`character_gain_db`].
+    /// Subtle and Warm run 4× linear-phase oversampled nonlinear shaping
+    /// (37 samples latency) to prevent harmonic foldback aliasing.
     pub fn set_character(&mut self, mode: u32) {
-        self.character = mode.min(2);
+        let mode = mode.min(2);
+        if self.character == mode {
+            return;
+        }
+        let was_off = self.character == 0;
+        self.character = mode;
         for sh in &mut self.character_shaper {
-            sh.update(self.sample_rate);
+            sh.update(self.sample_rate * 4.0);
+        }
+        if was_off || mode == 0 {
+            for os in &mut self.character_os {
+                os.reset();
+            }
         }
     }
 }

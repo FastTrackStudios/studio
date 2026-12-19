@@ -200,6 +200,7 @@ pub struct FtsEq {
     /// Pro-Q's Character: 0 Clean, 1 Subtle, 2 Warm.
     character: u32,
     character_shaper: [CharacterShaper; 2],
+    character_os: [crate::runtime::oversampler::Oversampler; 2],
     /// Output Pan, -1..1, and whether it balances mid against side rather
     /// than left against right.
     output_pan: f64,
@@ -330,6 +331,10 @@ struct CharacterShaper {
     dc_r: f64,
 }
 
+/// Subtle's gentle analog harmonics (2nd + 3rd order, oversampled).
+const CHARACTER_SUBTLE_EVEN: f64 = 0.010;
+const CHARACTER_SUBTLE_ODD: f64 = 0.005;
+
 impl CharacterShaper {
     fn update(&mut self, sample_rate: f64) {
         self.lp_coeff = 1.0 - (-core::f64::consts::TAU * CHARACTER_DRIVE_HZ / sample_rate).exp();
@@ -341,12 +346,17 @@ impl CharacterShaper {
     }
 
     #[inline]
-    fn tick(&mut self, x: f64) -> f64 {
+    fn tick(&mut self, x: f64, warm: bool) -> f64 {
         self.lp += (x - self.lp) * self.lp_coeff;
         let drive = self.lift.mul_add(self.lp, x);
-        let second = CHARACTER_SQUARE * drive * drive;
-        let blocked = self.dc_r.mul_add(self.dc_y1, second - self.dc_x1);
-        self.dc_x1 = second;
+        let nl = if warm {
+            CHARACTER_SQUARE * drive * drive
+        } else {
+            let d2 = drive * drive;
+            CHARACTER_SUBTLE_EVEN * d2 - CHARACTER_SUBTLE_ODD * d2 * drive
+        };
+        let blocked = self.dc_r.mul_add(self.dc_y1, nl - self.dc_x1);
+        self.dc_x1 = nl;
         self.dc_y1 = blocked;
         x + blocked
     }
@@ -436,6 +446,10 @@ impl FtsEq {
             output_gain_db: 0.0,
             character: 0,
             character_shaper: [CharacterShaper::default(); 2],
+            character_os: [
+                crate::runtime::oversampler::Oversampler::new(4),
+                crate::runtime::oversampler::Oversampler::new(4),
+            ],
             output_pan: 0.0,
             output_pan_mid_side: false,
             phase_invert: false,
@@ -561,7 +575,8 @@ impl FtsEq {
         u32::try_from(self.spectral.latency()).unwrap_or(u32::MAX)
     }
 
-    /// Added latency in samples for the active phase mode and spectral bands.
+    /// Added latency in samples for the active phase mode, spectral bands,
+    /// and nonlinear character oversampling.
     #[must_use]
     pub fn latency(&self) -> u32 {
         let phase_latency = match self.phase_mode {
@@ -570,13 +585,26 @@ impl FtsEq {
             crate::PhaseMode::LinearPhase(res) => res.latency_samples(self.sample_rate),
         };
         let spectral_latency = if self.spectral.has_regions() { self.spectral.latency() } else { 0 };
-        u32::try_from(phase_latency.saturating_add(spectral_latency)).unwrap_or(u32::MAX)
+        let character_latency = if self.character > 0 {
+            crate::runtime::oversampler::LATENCY_4X
+        } else {
+            0
+        };
+        u32::try_from(
+            phase_latency
+                .saturating_add(spectral_latency)
+                .saturating_add(character_latency),
+        )
+        .unwrap_or(u32::MAX)
     }
     pub fn prepare(&mut self, sample_rate: f64, block_size: u32) {
         self.sample_rate = sample_rate.max(1.0);
         self.auto_grid_hz.clear();
         for sh in &mut self.character_shaper {
-            sh.update(self.sample_rate);
+            sh.update(self.sample_rate * 4.0);
+        }
+        for os in &mut self.character_os {
+            os.reset();
         }
         self.eq.set_sample_rate(self.sample_rate);
         self.eq.reset();
@@ -615,11 +643,12 @@ impl FtsEq {
         // below the resolution it is measured at. The cost is latency, which
         // a spectral band already has and which `latency()` reports.
         self.spectral = crate::dynamics::spectral::SpectralEngine::with_capacity(self.sample_rate, 4096, self.bands.len());
-        // Room for the worst-case latency (Linear Phase Maximum + Spectral)
+        // Room for the worst-case latency (Linear Phase Maximum + Spectral + Character OS)
         // plus one block so a write and a read never collide inside one buffer.
         let max_latency = crate::LinearPhaseResolution::Maximum
             .latency_samples(self.sample_rate)
-            .saturating_add(self.spectral.latency());
+            .saturating_add(self.spectral.latency())
+            .saturating_add(crate::runtime::oversampler::LATENCY_4X);
         let ring = max_latency.saturating_add(block).next_power_of_two();
         self.dry_ring = [vec![0.0; ring], vec![0.0; ring]];
         self.dry_pos = 0;
@@ -897,6 +926,9 @@ impl FtsEq {
             sh.lp = 0.0;
             sh.dc_x1 = 0.0;
             sh.dc_y1 = 0.0;
+        }
+        for os in &mut self.character_os {
+            os.reset();
         }
         self.side_ref.fill(0.0);
         self.key_ref.fill(0.0);

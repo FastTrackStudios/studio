@@ -205,7 +205,14 @@ impl PreparedEq {
         } else {
             0
         };
-        phase_latency.saturating_add(spectral_latency)
+        let character_latency = if self.config.output.character != crate::Character::Clean {
+            crate::runtime::oversampler::LATENCY_4X
+        } else {
+            0
+        };
+        phase_latency
+            .saturating_add(spectral_latency)
+            .saturating_add(character_latency)
     }
 }
 
