@@ -79,6 +79,12 @@ pub struct Shared {
     retired_switches: Mutex<Vec<Arc<Switches>>>,
     /// What the editor shows.
     pub(crate) status: Arc<crate::editor::Status>,
+    /// A bank of the patch that plays nothing: it decodes samples into the
+    /// shared cache, note by note, articulation by articulation.
+    warmer: Mutex<Option<sampler_bank::SamplerBank>>,
+    /// Live input came: warm the keyboard (the audio thread's word).
+    live_asked: AtomicBool,
+    live_warmed: AtomicBool,
 }
 
 /// What the annotator makes a schedule of: the document, its notes' typed
@@ -111,6 +117,9 @@ impl Shared {
             switches: Mutex::new(Arc::new(Switches::new())),
             retired_switches: Mutex::new(Vec::new()),
             status: Arc::new(crate::editor::Status::new()),
+            warmer: Mutex::new(None),
+            live_asked: AtomicBool::new(false),
+            live_warmed: AtomicBool::new(false),
         })
     }
 
@@ -163,6 +172,7 @@ impl Shared {
         let rate = self.rate.load(Ordering::Acquire);
         // Keyswitch notes and typed articulations, as the patch selects them.
         let document = crate::articulation::resolve(&document, &typed, &spec);
+        self.warm(&document);
         let schedule = annotate(&document, &spec, rate);
         if document.version < self.published.load(Ordering::Acquire) {
             return; // a newer one was published meanwhile
@@ -193,6 +203,51 @@ impl Shared {
         self.publish(Some(Arc::new(schedule)));
     }
 
+    /// Decode what `document` plays: each note with the articulation in
+    /// force on its channel when it starts (CC58), on the warmer. A sample
+    /// not decoded would play silence.
+    fn warm(&self, document: &TrackDocument) {
+        let Some(warmer) = lock(&self.warmer).take() else { return };
+        let mut warmer = warmer;
+        let mut warmed = (0usize, std::collections::BTreeSet::new());
+        for note in &document.notes {
+            let articulation = document
+                .ccs
+                .iter()
+                .filter(|cc| cc.cc == 58 && cc.chan == note.chan && cc.qn <= note.start_qn)
+                .last()
+                .map(|cc| cc.val);
+            if !warmed.1.insert((articulation, note.pitch)) {
+                continue;
+            }
+            if let Some(val) = articulation {
+                warmer.cc(INSTRUMENT, 58, val);
+            }
+            warmed.0 += warmer.warm_note(INSTRUMENT, note.pitch).bytes;
+        }
+        tracing::info!(notes = warmed.1.len(), mib = warmed.0 / (1 << 20), "the timeline's notes warmed");
+        *lock(&self.warmer) = Some(warmer);
+    }
+
+    /// Decode the opening articulation on every key, for live playing, once
+    /// (on a thread of its own, asked by the audio thread when live input
+    /// first comes). Until it's done, a live note not decoded yet is silent.
+    fn warm_live(self: &Arc<Self>) {
+        if self.live_warmed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let me = Arc::clone(self);
+        let spawned = std::thread::Builder::new().name("signal-clap-warm-live".into()).spawn(move || {
+            let Some(warmer) = lock(&me.warmer).take() else { return };
+            let bytes = (0..=127u8).map(|note| warmer.warm_note(INSTRUMENT, note).bytes).sum::<usize>();
+            tracing::info!(mib = bytes / (1 << 20), "live input: the opening articulation warmed, every key");
+            *lock(&me.warmer) = Some(warmer);
+        });
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "no thread to warm live playing");
+        }
+    }
+
     fn publish(&self, schedule: Option<Arc<Schedule>>) {
         let old = std::mem::replace(&mut *lock(&self.schedule), schedule);
         let mut retired = lock(&self.retired);
@@ -217,12 +272,36 @@ impl Shared {
                 return;
             }
         };
-        let mut document = file.bank(patch.clone(), rate);
-        if let Err(e) = document.preload_instrument(INSTRUMENT) {
-            tracing::warn!(error = %e, "preload failed: it streams cold");
-        }
-        // The other two read the document bank's samples.
+        let document = file.bank(patch.clone(), rate);
+        // The other banks read the document bank's samples. Nothing is
+        // preloaded whole (a library's patch is gigabytes, most of it
+        // articulations a part never plays): the warmer decodes what live
+        // playing starts on now, and what the timeline plays when it's read.
         patch.shared_cache = document.cache_handle_for(INSTRUMENT);
+        // Live playing's keyboard is warmed when live input first comes
+        // ([`Shared::warm_live`]): a track only played back never pays for
+        // it (Cinematic Studio Strings' 1st Violins: 3.4 GB).
+        *lock(&self.warmer) = Some(file.bank(patch.clone(), rate));
+        self.live_warmed.store(false, Ordering::Release);
+        if let Some(me) = self.myself() {
+            // Waits for the audio thread's word that live input came (a
+            // flag it sets; it never calls out itself).
+            let spawned = std::thread::Builder::new().name("signal-clap-live-watch".into()).spawn(move || {
+                let weak = Arc::downgrade(&me);
+                drop(me);
+                while let Some(me) = weak.upgrade() {
+                    if me.live_asked.load(Ordering::Acquire) {
+                        me.warm_live();
+                        return;
+                    }
+                    drop(me);
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            });
+            if let Err(e) = spawned {
+                tracing::warn!(error = %e, "no thread to watch for live input");
+            }
+        }
         let live = file.bank(patch.clone(), rate);
         let shadow = file.bank(patch, rate);
         let spec = document.instrument_spec(INSTRUMENT);
@@ -399,6 +478,10 @@ impl Plugin for SignalClap {
             return ProcessStatus::Normal;
         }
         self.live_program = collect_events(context, &mut self.events, frames);
+        // Live input came: the keyboard is warmed off this thread.
+        if !self.events.is_empty() && (self.shared.claimed() || !t_playing(context)) {
+            self.shared.live_asked.store(true, Ordering::Release);
+        }
         if !self.shared.loaded.load(Ordering::Acquire) {
             silence(output, frames);
             return ProcessStatus::Normal;
@@ -491,6 +574,11 @@ impl SignalClap {
         }
         rig.process(&mut left[from..frames], &mut right[from..frames]);
     }
+}
+
+/// Whether the host's transport plays.
+fn t_playing(context: &mut impl ProcessContext<SignalClap>) -> bool {
+    context.transport().playing
 }
 
 /// The block's notes and CCs as the player takes them, in order; the last
