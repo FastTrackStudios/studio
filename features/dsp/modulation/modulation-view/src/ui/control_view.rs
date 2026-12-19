@@ -188,6 +188,8 @@ pub fn App() -> Element {
     let accent_for_form = accent.clone();
 
     rsx! {
+        // `?` shows the plug-in's own action list, as in every FTS editor.
+        plugin_core::editor::input::PluginKeys { plugin: "FTS Modulation".to_owned(),
         ThemeProvider { state: theme,
             // Knobs capture the pointer through the shared drag provider —
             // without it a knob panics the moment it is drawn.
@@ -240,6 +242,7 @@ pub fn App() -> Element {
             }
             }
         }
+    }
     }
 }
 

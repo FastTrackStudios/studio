@@ -207,6 +207,36 @@ fn the_progress_bars_button_shows_and_hides_it() {
     assert!(!lit(&window));
 }
 
+/// A value typed over a fader (#878, #853): Alt-double-click opens a field
+/// over its readout, its level shown in it; `-6` and Enter set it, one
+/// edit; what isn't a level is refused and the field stays.
+#[test]
+fn a_faders_level_is_typed_over_it() {
+    let (_room, cody) = person();
+    let (mut window, screen) = drawn(cody.clone(), "Edit");
+    let alt = Held { alt: true, ..Held::NONE };
+    let double = PointerInput::Press { at: place("mixer.fader[track=Drums]"), held: alt, button: Button::Left, clicks: 2 };
+    let (steps, ran) = gesture(&mut window, &screen, vec![double]);
+    assert!(ran.contains("type_volume") || window.find("[data-strip-entry]").is_some(), "the field opened: {steps:?}");
+    window.settle(200.0);
+    assert!(window.find("[data-strip-entry=Volume]").is_some(), "a field over the fader");
+    let gain = |cody: &Rc<RefCell<Studio>>| cody.borrow().project().mixer.strip(TrackId(1)).gain;
+    // Empty, its level shown in it (0.0 dB): what's typed replaces it.
+    for key in ["l", "o", "u", "d", "Enter"] {
+        window.key(key, 300.0);
+    }
+    window.settle(400.0);
+    assert_eq!(gain(&cody), 1.0, "`loud` isn't a level");
+    assert!(window.find("[data-strip-entry=Volume]").is_some(), "the field stays, refused");
+    for key in ["Backspace", "Backspace", "Backspace", "Backspace", "-", "6", "Enter"] {
+        window.key(key, 500.0);
+    }
+    window.settle(600.0);
+    let db = 20.0 * gain(&cody).log10();
+    assert!((db + 6.0).abs() < 0.01, "set to -6 dB: {db}");
+    assert!(window.find("[data-strip-entry]").is_none(), "and the field gone");
+}
+
 #[test]
 fn a_dock_divider_dragged_by_an_agents_pointer_is_one_split_share() {
     let (_room, cody) = person();

@@ -125,7 +125,7 @@ impl Place for ControlPlace {
         match self.trigger {
             Trigger::Click => &[Grab, ClickReset],
             Trigger::Drag => &[Adjust, AdjustFine, AdjustFinest],
-            Trigger::DoubleClick => &[DoubleClickReset],
+            Trigger::DoubleClick => &[DoubleClickReset, DoubleClickType],
             Trigger::Wheel => &[Step, StepFine, StepFinest],
         }
     }
@@ -146,6 +146,8 @@ pub enum ControlDoes {
     AdjustFinest,
     /// Double-clicked: back to its default.
     DoubleClickReset,
+    /// Double-clicked: its value typed (the readout opens as a field).
+    DoubleClickType,
     /// A wheel notch, one coarse step.
     Step,
     /// A wheel notch, [`FINE`] times finer.
@@ -154,7 +156,7 @@ pub enum ControlDoes {
     StepFinest,
 }
 
-const DOES: [ControlDoes; 9] = {
+const DOES: [ControlDoes; 10] = {
     use ControlDoes::*;
     [
         Grab,
@@ -163,6 +165,7 @@ const DOES: [ControlDoes; 9] = {
         AdjustFine,
         AdjustFinest,
         DoubleClickReset,
+        DoubleClickType,
         Step,
         StepFine,
         StepFinest,
@@ -183,6 +186,7 @@ impl Named for ControlDoes {
             AdjustFine => "drag.adjust_fine",
             AdjustFinest => "drag.adjust_finest",
             DoubleClickReset => "double_click.reset",
+            DoubleClickType => "double_click.type_value",
             Step => "wheel.step",
             StepFine => "wheel.step_fine",
             StepFinest => "wheel.step_finest",
@@ -199,7 +203,7 @@ impl ControlDoes {
         match self {
             AdjustFine | StepFine => FINE,
             AdjustFinest | StepFinest => ULTRA_FINE,
-            Grab | ClickReset | Adjust | DoubleClickReset | Step => 1.0,
+            Grab | ClickReset | Adjust | DoubleClickReset | DoubleClickType | Step => 1.0,
         }
     }
 }
@@ -226,6 +230,8 @@ pub fn factory_does(place: ControlPlace, held: Held) -> Option<ControlDoes> {
         Trigger::Click if held.alt => ClickReset,
         Trigger::Click => Grab,
         Trigger::Drag => by_fineness(Adjust, AdjustFine, AdjustFinest),
+        // Alt-double-click types a value, as on the mixer's strips.
+        Trigger::DoubleClick if held.alt => DoubleClickType,
         Trigger::DoubleClick => DoubleClickReset,
         Trigger::Wheel => by_fineness(Step, StepFine, StepFinest),
     })

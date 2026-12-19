@@ -268,7 +268,7 @@ mod tests {
     fn new_and_open_are_in_file_and_every_pick_is_an_action() {
         let bar = bar(&crate::keys::bindings(None, None));
         let file = bar.menus.iter().find(|menu| menu.title == "File").expect("a File menu");
-        assert_eq!(file.ids(), ["command.new_project", "command.open_project", "project_file.save_session"]);
+        assert_eq!(file.ids(), ["command.new_project", "command.open_project", "project_file.save_session", "command.open_render"], "New, Open, Save, then Render…");
         for menu in &bar.menus {
             for id in menu.ids() {
                 assert!(actions::is_action(id), "{id} is an action in the catalog");

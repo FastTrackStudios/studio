@@ -92,6 +92,31 @@ pub fn trim(text: &str, db: f64) -> Result<f64, Typed> {
     Ok(db)
 }
 
+/// What `entry` on `strip` holds now, as it's typed: what a field over it
+/// starts with (`-6.0`, `-inf`, `C`, `30L`, `+1.5`, the name, the notes),
+/// read back by [`typed`] as the same value.
+#[must_use]
+pub fn shown(entry: Entry, strip: &Strip) -> String {
+    match entry {
+        Entry::Volume if strip.volume <= 0.0 => "-inf".to_owned(),
+        Entry::Volume => format!("{:.1}", 20.0 * strip.volume.log10()),
+        Entry::Pan => {
+            let percent = (strip.pan.clamp(-1.0, 1.0) * 100.0).round();
+            if percent == 0.0 {
+                "C".to_owned()
+            } else if percent < 0.0 {
+                format!("{}L", -percent)
+            } else {
+                format!("{percent}R")
+            }
+        }
+        // A leading `+` moves a trim: a positive one is written without it.
+        Entry::Trim => format!("{:.1}", strip.trim),
+        Entry::Name => strip.name.clone(),
+        Entry::Notes => strip.notes.clone().unwrap_or_default(),
+    }
+}
+
 /// What typing `text` over `entry` on `strip` asks for.
 pub fn typed(entry: Entry, strip: &Strip, text: &str) -> Result<Edit, Typed> {
     let track = || match strip.id {

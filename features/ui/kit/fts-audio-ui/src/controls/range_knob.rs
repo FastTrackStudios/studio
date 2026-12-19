@@ -88,7 +88,10 @@ pub fn RangeKnob(
                     },
                     ondoubleclick: {
                         let h = min_handle.clone();
-                        move |evt: MouseEvent| gesture::double_click(&evt, &mut drag, &h, Control::Knob)
+                        move |evt: MouseEvent| {
+                            // No readout of its own: a double click that would type does nothing.
+                            let _ = gesture::double_click(&evt, &mut drag, &h, Control::Knob);
+                        }
                     },
                     onwheel: {
                         let h = min_handle.clone();
@@ -105,7 +108,10 @@ pub fn RangeKnob(
                     },
                     ondoubleclick: {
                         let h = max_handle.clone();
-                        move |evt: MouseEvent| gesture::double_click(&evt, &mut drag, &h, Control::Knob)
+                        move |evt: MouseEvent| {
+                            // No readout of its own: a double click that would type does nothing.
+                            let _ = gesture::double_click(&evt, &mut drag, &h, Control::Knob);
+                        }
                     },
                     onwheel: {
                         let h = max_handle.clone();

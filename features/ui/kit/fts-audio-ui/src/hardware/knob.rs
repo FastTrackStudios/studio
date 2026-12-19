@@ -1108,7 +1108,11 @@ pub fn HardwareKnob(
                 },
                 ondoubleclick: {
                     let handle = handle.clone();
-                    move |evt: MouseEvent| gesture::double_click(&evt, &mut drag, &handle, Control::Knob)
+                    move |evt: MouseEvent| {
+                        if gesture::double_click(&evt, &mut drag, &handle, Control::Knob) == gesture::KeyOutcome::OpenTextEntry {
+                            readout_open.set(true);
+                        }
+                    }
                 },
                 onwheel: {
                     let handle = handle.clone();
@@ -1153,7 +1157,9 @@ pub fn HardwareKnob(
                         let inner = inner.clone();
                         move |evt: MouseEvent| {
                             evt.stop_propagation();
-                            gesture::double_click(&evt, &mut drag, &inner, Control::Knob);
+                            if gesture::double_click(&evt, &mut drag, &inner, Control::Knob) == gesture::KeyOutcome::OpenTextEntry {
+                                readout_open.set(true);
+                            }
                         }
                     },
                     onwheel: {

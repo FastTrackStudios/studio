@@ -78,7 +78,11 @@ pub fn VSlider(
                     },
                     ondoubleclick: {
                         let handle = handle.clone();
-                        move |evt: MouseEvent| if !disabled { gesture::double_click(&evt, &mut drag, &handle, Control::Slider) }
+                        move |evt: MouseEvent| {
+                        if !disabled && gesture::double_click(&evt, &mut drag, &handle, Control::Slider) == gesture::KeyOutcome::OpenTextEntry {
+                            readout_open.set(true);
+                        }
+                    }
                     },
                     onwheel: {
                         let handle = handle.clone();

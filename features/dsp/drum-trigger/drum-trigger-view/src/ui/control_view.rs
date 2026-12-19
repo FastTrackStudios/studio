@@ -25,6 +25,8 @@ use crate::ui::params::TriggerUiState;
 pub fn App() -> Element {
     let theme_state = use_signal(|| ThemeState::new(default_theme_preset(), ThemeMode::Dark));
     rsx! {
+        // `?` shows the plug-in's own action list, as in every FTS editor.
+        plugin_core::editor::input::PluginKeys { plugin: "FTS Trigger".to_owned(),
         document::Style { {nice_plug_dioxus::TAILWIND_CSS} }
         // trigger-ui's own compiled utilities + theme tokens — the framework
         // CSS above only covers nice-plug-dioxus's widgets, so without this
@@ -32,6 +34,7 @@ pub fn App() -> Element {
         // the layout collapses in DAW hosts. `just tailwind-trigger`.
         document::Style { {include_str!("../../assets/tailwind.css")} }
         ThemeProvider { state: theme_state, AppShell {} }
+    }
     }
 }
 
