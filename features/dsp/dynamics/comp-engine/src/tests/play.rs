@@ -144,7 +144,8 @@ fn its_declared_latency_is_what_an_impulse_measures() {
         let mut rig = Rig::new(&comp, &FORMAT);
         let mut heard = Vec::new();
         let mut block = Block::new(0, FRAMES, RATE);
-        for n in 0..4 {
+        // Enough blocks to span up to 20 ms lookahead (960 frames at 48 kHz).
+        for n in 0..8 {
             rig.clear_inputs(FRAMES);
             if n == 1 {
                 for channel in 0..2 {
@@ -158,10 +159,130 @@ fn its_declared_latency_is_what_an_impulse_measures() {
         let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
         assert_eq!(peak.0 as u32 - (FRAMES + 100), comp.latency(), "lookahead {lookahead}: the impulse lands at {}", peak.0);
     }
-    // The longest lookahead the engine holds: 10 ms, 480 frames.
+    // The longest lookahead the engine holds: 20 ms, 960 frames at 48 kHz.
     let mut values = Values::default();
     values.0[comp::position(id::LOOKAHEAD).unwrap()] = 20.0;
-    assert_eq!(Comp::with_values(values, RATE, FRAMES).1.latency(), 480);
+    assert_eq!(Comp::with_values(values, RATE, FRAMES).1.latency(), 960);
+}
+
+#[test]
+fn external_key_port_drives_ducking_and_publishes_live_meters() {
+    let mut values = Values::default();
+    values.0[comp::position(id::THRESHOLD).unwrap()] = -20.0;
+    values.0[comp::position(id::RATIO).unwrap()] = 8.0;
+    values.0[comp::position(id::KNEE).unwrap()] = 0.0;
+    values.0[comp::position(id::ATTACK).unwrap()] = 0.5;
+    values.0[comp::position(id::RELEASE).unwrap()] = 20.0;
+    values.0[comp::position(id::DUCKING).unwrap()] = 1.0;
+
+    let (controller, mut comp) = Comp::with_values(values, RATE, FRAMES);
+    let meters = controller.meters();
+    let mut rig = Rig::new(&comp, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+
+    // Silent key -> main signal passes untouched.
+    for _ in 0..8 {
+        rig.clear_inputs(FRAMES);
+        for ch in 0..2 {
+            rig.input::<Audio>(0).unwrap().channel_mut(ch).fill(0.5);
+            rig.input::<Audio>(1).unwrap().channel_mut(ch).fill(0.0);
+        }
+        rig.run(&mut comp, &block);
+        block = block.next();
+    }
+    let untouched = rig.output::<Audio>(0).unwrap().channel(0)[FRAMES as usize - 1];
+    assert!((untouched - 0.5).abs() < 1e-3, "silent key should not duck main: {untouched}");
+
+    // Loud key -> main signal ducks strongly and meter history records GR.
+    for _ in 0..8 {
+        rig.clear_inputs(FRAMES);
+        for ch in 0..2 {
+            rig.input::<Audio>(0).unwrap().channel_mut(ch).fill(0.5);
+            rig.input::<Audio>(1).unwrap().channel_mut(ch).fill(1.0);
+        }
+        rig.run(&mut comp, &block);
+        block = block.next();
+    }
+    let ducked = rig.output::<Audio>(0).unwrap().channel(0)[FRAMES as usize - 1];
+    assert!(ducked < 0.15, "loud key must duck main: {ducked}");
+    let snap = meters.snapshot();
+    assert!(snap.reduction_db[0] > 14.0, "meter snapshot should report GR: {snap:?}");
+    let hist = meters.history();
+    assert!(hist[crate::METER_HISTORY_LEN - 1].reduction_db > 14.0);
+}
+
+#[test]
+fn oversampling_latency_is_reported_and_matches_controller() {
+    for (os_id, expected_os_lat) in [(0.0, 0_u32), (1.0, 11), (2.0, 17), (3.0, 20)] {
+        let mut values = Values::default();
+        values.0[comp::position(id::LOOKAHEAD).unwrap()] = 5.0; // 240 frames at 48 kHz
+        values.0[comp::position(id::OVERSAMPLING).unwrap()] = os_id;
+        let (controller, comp) = Comp::with_values(values, RATE, FRAMES);
+        assert_eq!(comp.latency(), 240 + expected_os_lat);
+        assert_eq!(controller.latency(), 240 + expected_os_lat);
+    }
+}
+
+#[test]
+fn timeline_bpm_drives_musical_note_synced_release() {
+    use time::Samples;
+    use transport::{Timeline, TimelineEvent};
+
+    let run_at_bpm = |bpm: f64| -> f32 {
+        let mut values = Values::default();
+        values.0[comp::position(id::THRESHOLD).unwrap()] = -20.0;
+        values.0[comp::position(id::RATIO).unwrap()] = 8.0;
+        values.0[comp::position(id::KNEE).unwrap()] = 0.0;
+        values.0[comp::position(id::ATTACK).unwrap()] = 0.5;
+        values.0[comp::position(id::RELEASE_SYNC).unwrap()] = 1.0;
+        // Quarter note (index 9 in MusicalTime::ALL = Quarter): 250 ms @ 240 BPM vs 1000 ms @ 60 BPM.
+        values.0[comp::position(id::RELEASE_NOTE).unwrap()] = 9.0;
+
+        let (controller, mut comp) = Comp::with_values(values, RATE, FRAMES);
+        let mut rig = Rig::new(&comp, &FORMAT);
+        let mut block = Block::new(0, FRAMES, RATE);
+        let make_event = |pos: i64| TimelineEvent {
+            offset: 0,
+            position: Samples(pos),
+            playing: true,
+            bpm,
+            metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
+            looping: Default::default(),
+            meter: Default::default(),
+        };
+
+        // Hit with full scale for 8 blocks to build deep GR.
+        for n in 0..8 {
+            rig.clear_inputs(FRAMES);
+            for ch in 0..2 {
+                rig.input::<Audio>(0).unwrap().channel_mut(ch).fill(1.0);
+            }
+            if let Some(tl) = rig.input::<Timeline>(2) {
+                tl.push(make_event(n * i64::from(FRAMES)));
+            }
+            rig.run(&mut comp, &block);
+            block = block.next();
+        }
+        // Release in silence for 20 blocks (~107 ms).
+        for n in 8..28 {
+            rig.clear_inputs(FRAMES);
+            if let Some(tl) = rig.input::<Timeline>(2) {
+                tl.push(make_event(n * i64::from(FRAMES)));
+            }
+            rig.run(&mut comp, &block);
+            block = block.next();
+        }
+        controller.meters().snapshot().reduction_db[0] as f32
+    };
+
+    let gr_fast_bpm = run_at_bpm(240.0);
+    let gr_slow_bpm = run_at_bpm(60.0);
+    assert!(
+        gr_fast_bpm < gr_slow_bpm - 2.0,
+        "synced quarter-note release should recover faster at 240 BPM ({gr_fast_bpm:.2} dB) than 60 BPM ({gr_slow_bpm:.2} dB)"
+    );
 }
 
 #[test]

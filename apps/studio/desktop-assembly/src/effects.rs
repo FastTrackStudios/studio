@@ -62,8 +62,8 @@ pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
 
 /// The built-ins that follow the transport: each has a `timeline` input of
 /// its own (a synced reverb decay or pre-delay, a synced delay time, a
-/// synced tremolo or wah).
-pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation"];
+/// synced tremolo or wah, a synced compressor attack/release/hold).
+pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation", "comp"];
 
 /// The built-ins that put out MIDI: each has a `midi` output, part of its
 /// track's MIDI (and so sent on by the track's MIDI sends).
@@ -71,7 +71,7 @@ pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
 
 /// The built-ins with a `key` input (a sidechain): a send into their
 /// track's channels 3 and up goes there.
-pub const TAKE_A_KEY: &[&str] = &["gate", "eq"];
+pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp"];
 
 /// Studio's built-in effects and instruments, and CLAP hosting.
 #[derive(Debug, Default, Clone, Copy)]

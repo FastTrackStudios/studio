@@ -126,6 +126,12 @@ impl CompChain {
         self.pro_c_config
     }
 
+    /// Maximum block size prepared on this chain.
+    #[must_use]
+    pub const fn max_block_size(&self) -> usize {
+        self.spec.max_block_size()
+    }
+
     /// Read the active Pro-C controls.
     #[must_use]
     pub const fn controls(&self) -> ProCControls {
@@ -368,8 +374,16 @@ impl CompChain {
             }
             return;
         }
+        let use_external = match self.pro_c_config.model {
+            Model::ProC(c) => c.ducking || c.sc_source == crate::comp::SidechainSource::External,
+            Model::Generic(_) | Model::La2aGray(_) => false,
+        };
         for i in 0..left.len().min(right.len()) {
-            let (kl, kr) = key.map_or((left[i], right[i]), |(kl, kr)| (kl[i], kr[i]));
+            let (kl, kr) = if use_external {
+                key.map_or((0.0, 0.0), |(kl, kr)| (kl[i], kr[i]))
+            } else {
+                (left[i], right[i])
+            };
             self.process_sample_with_sidechain(&mut left[i], &mut right[i], kl, kr);
         }
     }

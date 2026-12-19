@@ -30,8 +30,12 @@ fn the_full_chains_reference_holds_through_the_engine() {
     let bed = program(LEN);
     let other = signal::widen(&signal::noise(LEN, 0x00C0_FFEE));
     let mut chain = CompChain::new();
-    chain.comp.set_threshold(-15.0);
-    chain.comp.set_ratio(4.0);
+    let mut cfg = chain.pro_c_config();
+    if let dynamics_dsp::comp::Model::ProC(ref mut c) = cfg.model {
+        c.threshold_db = -15.0;
+        c.ratio = 4.0;
+    }
+    chain.apply_pro_c(cfg);
     chain.set_sidechain_freq(120.0);
     chain.set_lookahead(2.0);
 

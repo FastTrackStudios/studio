@@ -1,32 +1,159 @@
-//! The compressor on the engine: one stage of the FTS Comp plug-in,
-//! `dynamics-dsp`'s [`CompChain`] (the extended core, or the measured
-//! LA-2A model on the LA-2A profile, with its side-chain filters and
-//! lookahead) as a [`processor::Processor`], ports `in` and `out` (stereo
-//! sound), latency its lookahead.
+//! The compressor on the engine: `dynamics-dsp`'s unified [`CompChain`]
+//! (`Model::ProC` with all 12 styles, 4 modes, oversampling, M/S, sidechain EQ,
+//! ducking, and lookahead; or the measured `Model::La2aGray` on the LA-2A
+//! profile) as a [`processor::Processor`].
 //!
-//! A controller/processor pair. Its parameters are the `comp` contract's
-//! (`comp::parameters()`: their ids, ranges and defaults; a parameter's place
-//! there is its number on an effect slot). They're set through the
-//! **controller**, which keeps them as one value ([`Values`]) and publishes
-//! it; the **processor** takes the newest at the start of a block and
-//! writes it into the stage ([`Stage::sync`], the plug-in's `CompStage::sync`
-//! at `6985ad98f`). Nothing it does on a change allocates: the lookahead's
-//! storage is reserved when the stage is made, and a model is a value.
+//! Ports:
+//! - `in`: stereo main audio input
+//! - `key`: optional stereo external sidechain audio input
+//! - `timeline`: optional transport timeline for musical-note-synced attack,
+//!   release, and hold
+//! - `out`: stereo audio output
 //!
-//! The stack (stages 2 to 8, lanes, the sum) is not here: this is stage 1.
-//! There's no tempo on a block yet, so a synced attack or release plays its
-//! free time. A lookahead change moves its latency, which a graph reads
-//! once, when the node is added.
+//! Latency: lookahead (0–20 ms) plus oversampling linear-phase filter latency
+//! (`0 / 11 / 17 / 20` base-rate samples for `Off / 2x / 4x / 8x`).
+//!
+//! Zero allocations occur in `process()` or on parameter/profile/oversampling
+//! changes: all lookahead, oversampling, and scratch buffers are pre-allocated
+//! when the stage is constructed.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 use audio::Audio;
-use comp::{PARAMETER_COUNT, SC_EQ_BANDS, id};
+use comp::{CompressionStyle, PARAMETER_COUNT, SC_EQ_BANDS, id};
 use dsp_core::audio::AudioConfig;
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
-use dynamics_dsp::comp::chain::SidechainBand;
-use dynamics_dsp::comp::{CompChain, CompressorConfig, La2aControls, Model, ProcessSpec};
+use dynamics_dsp::comp::{
+    CharacterMode, CompChain, CompressorConfig, DynamicsMode, La2aControls, MeterSnapshot, Model, OversampleFactor, ProCControls,
+    ProcessSpec, SidechainBand, SidechainSource, StereoLinkMode,
+};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
+use transport::{Follow, Run, Timeline};
+
+/// Number of historical frames retained for rolling GR / I/O trace displays.
+pub const METER_HISTORY_LEN: usize = 128;
+
+/// One point in the rolling meter history (all in dB).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeterHistoryPoint {
+    pub input_db: f32,
+    pub output_db: f32,
+    /// Positive = attenuation, negative = upward boost.
+    pub reduction_db: f32,
+}
+
+impl Default for MeterHistoryPoint {
+    fn default() -> Self {
+        Self {
+            input_db: -96.0,
+            output_db: -96.0,
+            reduction_db: 0.0,
+        }
+    }
+}
+
+/// Lock-free, wait-free metering bridge published on every audio block.
+pub struct CompMeters {
+    input_l: AtomicU32,
+    input_r: AtomicU32,
+    output_l: AtomicU32,
+    output_r: AtomicU32,
+    gr_l: AtomicU32,
+    gr_r: AtomicU32,
+    history_in: [AtomicU32; METER_HISTORY_LEN],
+    history_out: [AtomicU32; METER_HISTORY_LEN],
+    history_gr: [AtomicU32; METER_HISTORY_LEN],
+    write_pos: AtomicUsize,
+}
+
+impl Default for CompMeters {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CompMeters {
+    #[must_use]
+    pub fn new() -> Self {
+        let floor = (-120.0_f32).to_bits();
+        let zero = 0.0_f32.to_bits();
+        Self {
+            input_l: AtomicU32::new(floor),
+            input_r: AtomicU32::new(floor),
+            output_l: AtomicU32::new(floor),
+            output_r: AtomicU32::new(floor),
+            gr_l: AtomicU32::new(zero),
+            gr_r: AtomicU32::new(zero),
+            history_in: core::array::from_fn(|_| AtomicU32::new((-96.0_f32).to_bits())),
+            history_out: core::array::from_fn(|_| AtomicU32::new((-96.0_f32).to_bits())),
+            history_gr: core::array::from_fn(|_| AtomicU32::new(zero)),
+            write_pos: AtomicUsize::new(0),
+        }
+    }
+
+    /// Publish one block's metering snapshot from the audio thread (wait-free).
+    pub fn publish(&self, snap: MeterSnapshot) {
+        let in_l = snap.input_db[0] as f32;
+        let in_r = snap.input_db[1] as f32;
+        let out_l = snap.output_db[0] as f32;
+        let out_r = snap.output_db[1] as f32;
+        let gr_l = snap.reduction_db[0] as f32;
+        let gr_r = snap.reduction_db[1] as f32;
+
+        self.input_l.store(in_l.to_bits(), Ordering::Relaxed);
+        self.input_r.store(in_r.to_bits(), Ordering::Relaxed);
+        self.output_l.store(out_l.to_bits(), Ordering::Relaxed);
+        self.output_r.store(out_r.to_bits(), Ordering::Relaxed);
+        self.gr_l.store(gr_l.to_bits(), Ordering::Relaxed);
+        self.gr_r.store(gr_r.to_bits(), Ordering::Relaxed);
+
+        let idx = self.write_pos.load(Ordering::Relaxed) % METER_HISTORY_LEN;
+        let in_max = in_l.max(in_r);
+        let out_max = out_l.max(out_r);
+        let gr_ext = if gr_l.abs() >= gr_r.abs() { gr_l } else { gr_r };
+        self.history_in[idx].store(in_max.to_bits(), Ordering::Relaxed);
+        self.history_out[idx].store(out_max.to_bits(), Ordering::Relaxed);
+        self.history_gr[idx].store(gr_ext.to_bits(), Ordering::Relaxed);
+        self.write_pos.store(self.write_pos.load(Ordering::Relaxed).wrapping_add(1), Ordering::Release);
+    }
+
+    /// Read the most recent instantaneous meter snapshot.
+    #[must_use]
+    pub fn snapshot(&self) -> MeterSnapshot {
+        MeterSnapshot {
+            input_db: [
+                f64::from(f32::from_bits(self.input_l.load(Ordering::Relaxed))),
+                f64::from(f32::from_bits(self.input_r.load(Ordering::Relaxed))),
+            ],
+            output_db: [
+                f64::from(f32::from_bits(self.output_l.load(Ordering::Relaxed))),
+                f64::from(f32::from_bits(self.output_r.load(Ordering::Relaxed))),
+            ],
+            reduction_db: [
+                f64::from(f32::from_bits(self.gr_l.load(Ordering::Relaxed))),
+                f64::from(f32::from_bits(self.gr_r.load(Ordering::Relaxed))),
+            ],
+        }
+    }
+
+    /// Copy the rolling history in chronological order (oldest -> newest).
+    #[must_use]
+    pub fn history(&self) -> [MeterHistoryPoint; METER_HISTORY_LEN] {
+        let pos = self.write_pos.load(Ordering::Acquire);
+        let start = pos % METER_HISTORY_LEN;
+        core::array::from_fn(|i| {
+            let idx = (start + i) % METER_HISTORY_LEN;
+            MeterHistoryPoint {
+                input_db: f32::from_bits(self.history_in[idx].load(Ordering::Relaxed)),
+                output_db: f32::from_bits(self.history_out[idx].load(Ordering::Relaxed)),
+                reduction_db: f32::from_bits(self.history_gr[idx].load(Ordering::Relaxed)),
+            }
+        })
+    }
+}
 
 /// Every parameter's plain value, in the contract's order.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,6 +225,16 @@ const LA2A_PEAK_REDUCTION: usize = 31;
 const LA2A_GAIN: usize = 32;
 const PROFILE: usize = 33;
 const SIDECHAIN_EQ: usize = 36;
+const MODE: usize = 60;
+const AUTO_RELEASE: usize = 61;
+const LINK_MODE: usize = 62;
+const MS_MODE: usize = 63;
+const SC_SOURCE: usize = 64;
+const SC_AUDITION: usize = 65;
+const OVERSAMPLING: usize = 66;
+const DUCKING: usize = 67;
+const HOLD_SYNC: usize = 68;
+const HOLD_NOTE: usize = 69;
 
 /// The places above, with the contract's ids (checked by a test).
 #[must_use]
@@ -137,6 +274,16 @@ pub fn places() -> Vec<(usize, String)> {
         (LA2A_PEAK_REDUCTION, id::LA2A_PEAK_REDUCTION),
         (LA2A_GAIN, id::LA2A_GAIN),
         (PROFILE, id::PROFILE),
+        (MODE, id::MODE),
+        (AUTO_RELEASE, id::AUTO_RELEASE),
+        (LINK_MODE, id::LINK_MODE),
+        (MS_MODE, id::MS_MODE),
+        (SC_SOURCE, id::SC_SOURCE),
+        (SC_AUDITION, id::SC_AUDITION),
+        (OVERSAMPLING, id::OVERSAMPLING),
+        (DUCKING, id::DUCKING),
+        (HOLD_SYNC, id::HOLD_SYNC),
+        (HOLD_NOTE, id::HOLD_NOTE),
     ]
     .into_iter()
     .map(|(at, id)| (at, id.to_owned()))
@@ -149,37 +296,127 @@ pub fn places() -> Vec<(usize, String)> {
     places
 }
 
-/// One compressor stage: the chain, and the LA-2A model's controls as last
-/// installed (a new model only when they move).
+/// The frames a lookahead of `ms` is at `rate`: what the chain rounds it to.
+#[must_use]
+pub fn lookahead_frames(ms: f64, rate: f64) -> u32 {
+    u32::try_from(dsp_core::num::f64_to_index((ms.clamp(0.0, comp::MAX_LOOKAHEAD_MS) / 1000.0 * rate).round())).unwrap_or(u32::MAX)
+}
+
+/// Oversampling factor requested by `values` (off when running the measured LA-2A model).
+#[must_use]
+pub fn oversampling_of(values: &Values) -> OversampleFactor {
+    if values.is_la2a() {
+        OversampleFactor::Off
+    } else {
+        OversampleFactor::from_id(values.0[OVERSAMPLING].round() as i32)
+    }
+}
+
+/// Exact total latency in frames requested by `values` at `rate`
+/// (lookahead + linear-phase oversampling filter group delay).
+#[must_use]
+pub fn latency_of(values: &Values, rate: f64) -> u32 {
+    let la = lookahead_frames(values.0[LOOKAHEAD], rate);
+    let os = u32::try_from(oversampling_of(values).latency_samples()).unwrap_or(0);
+    la.saturating_add(os)
+}
+
+/// Build a [`CompressorConfig`] (`Model::ProC`) from [`Values`] and an optional transport tempo (BPM).
+#[must_use]
+pub fn pro_c_config(values: &Values, tempo: Option<f64>, lookahead_ms: f64, oversampling: OversampleFactor) -> CompressorConfig {
+    let v = &values.0;
+    let ratio = if comp::is_infinite_ratio(v[RATIO]) { f64::INFINITY } else { v[RATIO] };
+    let attack_ms = synced(v[ATTACK_SYNC], v[ATTACK], v[ATTACK_NOTE]).resolve_ms_clamped(tempo, comp::MIN_ATTACK_MS, comp::MAX_ATTACK_MS);
+    let release_ms =
+        synced(v[RELEASE_SYNC], v[RELEASE], v[RELEASE_NOTE]).resolve_ms_clamped(tempo, comp::MIN_RELEASE_MS, comp::MAX_RELEASE_MS);
+    let hold_ms = synced(v[HOLD_SYNC], v[HOLD], v[HOLD_NOTE]).resolve_ms_clamped(tempo, 0.0, 500.0);
+
+    let sc_eq = core::array::from_fn(|band| {
+        let at = SIDECHAIN_EQ + 4 * band;
+        SidechainBand {
+            shape: v[at].round().max(0.0) as u32,
+            freq_hz: v[at + 1],
+            gain_db: v[at + 2],
+            q: v[at + 3],
+        }
+    });
+
+    let ducking = v[DUCKING] >= 0.5;
+    let sc_source = if ducking {
+        SidechainSource::External
+    } else {
+        SidechainSource::from_id(v[SC_SOURCE].round() as i32)
+    };
+
+    let controls = ProCControls {
+        style: CompressionStyle::from_id(v[STYLE].round() as i32),
+        mode: DynamicsMode::from_id(v[MODE].round() as i32),
+        threshold_db: v[THRESHOLD],
+        ratio,
+        knee_db: v[KNEE],
+        range_db: v[RANGE],
+        attack_ms,
+        release_ms,
+        hold_ms,
+        auto_release: v[AUTO_RELEASE] >= 0.5,
+        inertia: v[INERTIA],
+        inertia_decay: v[INERTIA_DECAY],
+        input_gain_db: v[INPUT],
+        output_gain_db: v[MAKEUP],
+        auto_makeup: v[AUTO_MAKEUP] >= 0.5,
+        rms_mix: v[RMS_MIX],
+        feedback: v[FEEDBACK],
+        drive: v[DRIVE],
+        character_mode: CharacterMode::from_id(v[CHARACTER].round() as i32),
+        ceiling: v[CEILING],
+        lookahead_ms: lookahead_ms.clamp(0.0, comp::MAX_LOOKAHEAD_MS),
+        stereo_link_mode: StereoLinkMode::from_id(v[LINK_MODE].round() as i32),
+        ms_mode: v[MS_MODE] >= 0.5,
+        sc_source,
+        sc_audition: v[SC_AUDITION] >= 0.5,
+        sidechain_hp_hz: v[SIDECHAIN_HIGH_PASS],
+        sidechain_lp_hz: v[SIDECHAIN_LOW_PASS],
+        sc_eq,
+        oversampling,
+        ducking,
+        aux_expander_threshold_db: v[EXPANDER_THRESHOLD],
+        aux_expander_ratio: v[EXPANDER_RATIO],
+        aux_upward_threshold_db: v[UPWARD_THRESHOLD],
+        aux_upward_ratio: v[UPWARD_RATIO],
+    };
+
+    let mut cfg = CompressorConfig::new(Model::ProC(controls));
+    cfg.mix = v[MIX];
+    cfg.stereo_link = v[LINK];
+    cfg
+}
+
+/// One compressor stage: the unified [`CompChain`] plus graph latency coordination.
 pub struct Stage {
     pub chain: CompChain,
     model: Option<CompressorConfig>,
     rate: f64,
-    /// In a graph: the lookahead the graph compensates, in frames
-    /// ([`Processor::compensate`]). The lookahead moves only to that, so the
-    /// compressor and the paths around it move on the same block. `None`
-    /// run by hand: the lookahead follows its value at once.
+    last_values: Values,
+    last_tempo: Option<f64>,
+    /// In a graph: total latency the graph compensates, in frames
+    /// ([`Processor::compensate`]). Lookahead and oversampling move to match
+    /// `granted` so the compressor and parallel paths stay sample-aligned.
     granted: Option<u32>,
-    /// The lookahead its value asks for, ms.
     wanted_ms: f64,
-}
-
-/// The frames a lookahead of `ms` is at `rate`: what the chain rounds it to.
-#[must_use]
-pub fn lookahead_frames(ms: f64, rate: f64) -> u32 {
-    u32::try_from(dsp_core::num::f64_to_index((ms.min(comp::MAX_LOOKAHEAD_MS) / 1000.0 * rate).round())).unwrap_or(u32::MAX)
+    wanted_os: OversampleFactor,
+    playing_os: OversampleFactor,
+    synced: bool,
 }
 
 impl Stage {
     /// A stage playing `values` at `rate`, for blocks of up to `max_frames`:
-    /// the lookahead's longest storage reserved, on its model from the
-    /// first sample.
+    /// lookahead and oversampling buffers reserved up front, zero allocs afterward.
     #[must_use]
     pub fn new(values: &Values, rate: SampleRate, max_frames: u32) -> Stage {
         let mut chain = CompChain::new();
         chain.update(AudioConfig {
             sample_rate: f64::from(rate.hz()),
-            max_buffer_size: max_frames as usize,
+            max_buffer_size: max_frames.max(1) as usize,
         });
         let mut stage = Stage::with_chain(chain, rate);
         stage.sync(values);
@@ -187,29 +424,40 @@ impl Stage {
         stage
     }
 
-    /// A stage playing `chain` as it's set up (`chain.update` already called
-    /// at `rate`): how `dynamics-dsp`'s reference renders run through the
-    /// engine.
+    /// A stage playing `chain` as it's set up (`chain.update` already called at `rate`).
     #[must_use]
     pub fn with_chain(mut chain: CompChain, rate: SampleRate) -> Stage {
         chain.reserve_lookahead(comp::MAX_LOOKAHEAD_MS);
-        let wanted_ms = chain.lookahead_samples as f64 * 1000.0 / f64::from(rate.hz());
+        let hz = f64::from(rate.hz());
+        let wanted_ms = chain.lookahead_samples as f64 * 1000.0 / hz;
+        let playing_os = chain.controls().oversampling;
         Stage {
             chain,
             model: None,
-            rate: f64::from(rate.hz()),
+            rate: hz,
+            last_values: Values::default(),
+            last_tempo: None,
             granted: None,
             wanted_ms,
+            wanted_os: playing_os,
+            playing_os,
+            synced: false,
         }
     }
 
-    /// Write `values` into the chain. Allocation-free: every setter
-    /// re-tunes, the lookahead stays inside its reserved storage, and the
-    /// LA-2A model is a value.
+    /// Write `values` into the chain with no transport tempo. Allocation-free.
     pub fn sync(&mut self, values: &Values) {
+        self.sync_at(values, None);
+    }
+
+    /// Write `values` into the chain, resolving synced attack/release/hold at `tempo` (BPM).
+    /// Allocation-free.
+    pub fn sync_at(&mut self, values: &Values, tempo: Option<f64>) {
+        self.last_values = *values;
+        self.last_tempo = tempo;
+        self.synced = true;
+
         let v = &values.0;
-        // The LA-2A profile selects the measured model, with its native dial
-        // positions; every other profile plays the extended core.
         if values.is_la2a() {
             let mut controls = CompressorConfig::new(Model::La2aGray(La2aControls {
                 peak_reduction: v[LA2A_PEAK_REDUCTION],
@@ -228,73 +476,59 @@ impl Stage {
             self.chain.clear_model();
             self.model = None;
         }
-        let c = &mut self.chain.comp;
-        c.set_threshold(v[THRESHOLD]);
-        c.set_ratio(v[RATIO]);
-        c.set_attack_ms(synced(v[ATTACK_SYNC], v[ATTACK], v[ATTACK_NOTE]).resolve_ms_clamped(None, comp::MIN_ATTACK_MS, comp::MAX_ATTACK_MS));
-        c.set_release_ms(synced(v[RELEASE_SYNC], v[RELEASE], v[RELEASE_NOTE]).resolve_ms_clamped(None, comp::MIN_RELEASE_MS, comp::MAX_RELEASE_MS));
-        c.set_knee(v[KNEE]);
-        c.set_fold(v[MIX]);
-        c.output_gain_db = v[MAKEUP];
-        c.channel_link = v[LINK];
-        c.set_style(v[STYLE].round() as i32);
-        c.set_range_db(v[RANGE]);
-        c.character_mode = v[CHARACTER].round() as i32;
-        c.drive = v[DRIVE];
-        c.input_gain_db = v[INPUT];
-        c.auto_makeup = v[AUTO_MAKEUP] >= 0.5;
-        c.detector_rms_mix = v[RMS_MIX];
-        c.feedback = v[FEEDBACK];
-        c.hold_ms = v[HOLD];
-        c.inertia = v[INERTIA];
-        c.inertia_decay = v[INERTIA_DECAY];
-        c.expander_threshold_db = v[EXPANDER_THRESHOLD];
-        c.expander_ratio = v[EXPANDER_RATIO];
-        c.upward_threshold_db = v[UPWARD_THRESHOLD];
-        c.upward_ratio = v[UPWARD_RATIO];
-        c.ceiling = v[CEILING];
-        c.update(self.rate);
-        self.chain.set_sidechain_eq(core::array::from_fn(|band| {
-            let at = SIDECHAIN_EQ + 4 * band;
-            SidechainBand {
-                shape: v[at].round().max(0.0) as u32,
-                freq_hz: v[at + 1],
-                gain_db: v[at + 2],
-                q: v[at + 3],
-            }
-        }));
-        self.chain.set_sidechain_freq(v[SIDECHAIN_HIGH_PASS]);
-        self.chain.set_sidechain_lowpass_freq(v[SIDECHAIN_LOW_PASS]);
-        self.wanted_ms = v[LOOKAHEAD].min(comp::MAX_LOOKAHEAD_MS);
-        self.follow_lookahead();
+
+        self.wanted_ms = v[LOOKAHEAD].clamp(0.0, comp::MAX_LOOKAHEAD_MS);
+        self.wanted_os = oversampling_of(values);
+        let (eff_ms, eff_os) = self.resolve_latency_targets();
+        self.playing_os = eff_os;
+
+        let cfg = pro_c_config(values, tempo, eff_ms, eff_os);
+        self.chain.apply_pro_c(cfg);
     }
 
-    /// The graph compensates `frames` of lookahead from now on.
+    /// The graph compensates `frames` of total latency from now on.
     pub fn compensate(&mut self, frames: u32) {
         self.granted = Some(frames);
-        self.follow_lookahead();
-    }
-
-    /// The lookahead its value asks for, unless a graph has granted another:
-    /// then the granted one (the value's own, once the graph has caught up).
-    fn follow_lookahead(&mut self) {
-        match self.granted {
-            Some(frames) if lookahead_frames(self.wanted_ms, self.rate) != frames => {
-                self.chain.set_lookahead(f64::from(frames) * 1000.0 / self.rate);
-            }
-            Some(_) | None => self.chain.set_lookahead(self.wanted_ms),
+        if self.synced {
+            let values = self.last_values;
+            let tempo = self.last_tempo;
+            self.sync_at(&values, tempo);
+        } else {
+            let (eff_ms, _) = self.resolve_latency_targets();
+            self.chain.set_lookahead(eff_ms);
         }
     }
 
-    /// The frames its output is late by: its lookahead.
+    /// Choose `(lookahead_ms, oversampling)` whose combined latency matches
+    /// `self.granted` when inside a graph, or the requested values directly
+    /// when run standalone.
+    fn resolve_latency_targets(&self) -> (f64, OversampleFactor) {
+        let Some(granted) = self.granted else {
+            return (self.wanted_ms, self.wanted_os);
+        };
+        let wanted_os_lat = u32::try_from(self.wanted_os.latency_samples()).unwrap_or(0);
+        if lookahead_frames(self.wanted_ms, self.rate).saturating_add(wanted_os_lat) == granted {
+            return (self.wanted_ms, self.wanted_os);
+        }
+        let playing_os_lat = u32::try_from(self.playing_os.latency_samples()).unwrap_or(0);
+        if granted >= playing_os_lat {
+            let la_frames = granted - playing_os_lat;
+            let la_ms = (f64::from(la_frames) * 1000.0 / self.rate).clamp(0.0, comp::MAX_LOOKAHEAD_MS);
+            (la_ms, self.playing_os)
+        } else {
+            let la_ms = (f64::from(granted) * 1000.0 / self.rate).clamp(0.0, comp::MAX_LOOKAHEAD_MS);
+            (la_ms, OversampleFactor::Off)
+        }
+    }
+
+    /// Exact total latency in frames (lookahead + oversampling).
     #[must_use]
     pub fn latency(&self) -> u32 {
-        u32::try_from(self.chain.lookahead_samples).unwrap_or(u32::MAX)
+        u32::try_from(self.chain.latency_samples()).unwrap_or(u32::MAX)
     }
 }
 
-/// A time in ms: `free_ms`, or (synced) note value `note` at the tempo,
-/// which a block doesn't carry yet: the free time.
+/// Resolve a free-or-synced time parameter.
 fn synced(sync: f64, free_ms: f64, note: f64) -> SyncedTime {
     SyncedTime {
         mode: if sync >= 0.5 { TimeMode::Synced } else { TimeMode::Free },
@@ -310,7 +544,7 @@ pub enum CompError {
     NoSuchParameter { id: ParameterId },
 }
 
-/// The compressor.
+/// The compressor processor + controller pair.
 #[architect::processor(name = "comp")]
 pub struct Comp {
     /// Its parameters: set on the control side, taken at a block's start.
@@ -320,17 +554,34 @@ pub struct Comp {
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
-    /// The rate, to say the lookahead in frames.
+    /// The rate, to say latency in frames.
     #[control]
     rate: f64,
+    /// Lock-free meter bridge readable on the control/UI side.
+    #[control]
+    control_meters: Arc<CompMeters>,
+    meters: Arc<CompMeters>,
     stage: Box<Stage>,
+    playing: Values,
+    tempo: Option<f64>,
+    follow: Follow,
+    runs: Vec<Run>,
+    left: Vec<f64>,
+    right: Vec<f64>,
+    key_left: Vec<f64>,
+    key_right: Vec<f64>,
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Audio>("key"),
+    Port::input::<Timeline>("timeline"),
+    Port::output::<Audio>("out"),
+];
 
 impl Comp {
     /// A compressor at `rate`, for blocks of up to `max_frames`, its
-    /// parameters at their defaults (the contract's: the Control profile).
+    /// parameters at their defaults.
     #[must_use]
     #[expect(
         clippy::new_ret_no_self,
@@ -343,17 +594,47 @@ impl Comp {
     /// A compressor with `values` set from the start.
     #[must_use]
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (CompController, CompProcessor) {
+        let cap = max_frames.max(1) as usize;
         let stage = Stage::new(&values, rate, max_frames);
-        Comp::pair((values, comp::parameters()), f64::from(rate.hz()), Box::new(stage))
+        let meters = Arc::new(CompMeters::new());
+        Comp::pair(
+            (values, comp::parameters()),
+            f64::from(rate.hz()),
+            Arc::clone(&meters),
+            meters,
+            Box::new(stage),
+            values,
+            None,
+            Follow::default(),
+            Vec::with_capacity(16),
+            vec![0.0; cap],
+            vec![0.0; cap],
+            vec![0.0; cap],
+            vec![0.0; cap],
+        )
     }
 
-    /// A compressor playing `stage` as it's set up: how `dynamics-dsp`'s
-    /// reference renders run through the engine. Its controller holds the
-    /// defaults; the first value set through it writes them all in.
+    /// A compressor playing `stage` as it's set up.
     #[must_use]
     pub fn with_stage(stage: Stage) -> (CompController, CompProcessor) {
         let rate = stage.rate;
-        Comp::pair((Values::default(), comp::parameters()), rate, Box::new(stage))
+        let cap = stage.chain.max_block_size().max(512);
+        let meters = Arc::new(CompMeters::new());
+        Comp::pair(
+            (Values::default(), comp::parameters()),
+            rate,
+            Arc::clone(&meters),
+            meters,
+            Box::new(stage),
+            Values::default(),
+            None,
+            Follow::default(),
+            Vec::with_capacity(16),
+            vec![0.0; cap],
+            vec![0.0; cap],
+            vec![0.0; cap],
+            vec![0.0; cap],
+        )
     }
 }
 
@@ -374,8 +655,7 @@ impl CompController {
         Ok(())
     }
 
-    /// Set parameter number `index` (its place in the contract's list: an
-    /// effect slot's numbering).
+    /// Set parameter number `index` (its place in the contract's list).
     ///
     /// # Errors
     ///
@@ -385,10 +665,7 @@ impl CompController {
         self.set(&id.ok_or(CompError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
     }
 
-    /// Set exactly `values` (number, normalized), every other parameter at
-    /// its default: what a slot's list of values means, so a value taken
-    /// off the slot goes back to the contract's default. Numbers it doesn't
-    /// have are ignored, as a plug-in ignores a parameter it doesn't have.
+    /// Set exactly `values` (number, normalized), every other parameter at its default.
     pub fn set_all(&self, values: impl IntoIterator<Item = (u32, Normalized)>) {
         let mut all = Values::default();
         let mut held = self.held.lock();
@@ -411,17 +688,23 @@ impl CompController {
         self.held.lock().0
     }
 
-    /// The latency the values as last set ask for: their lookahead, in
-    /// frames. A graph compensates it (`graph_engine::GraphController::set_latency`).
+    /// Lock-free metering snapshot and rolling history shared with the audio thread.
     #[must_use]
-    pub fn latency(&self) -> u32 {
-        lookahead_frames(self.held.lock().0.0[LOOKAHEAD], *self.rate.lock())
+    pub fn meters(&self) -> Arc<CompMeters> {
+        Arc::clone(&self.control_meters.lock())
     }
 
-    /// The most latency it can have: its longest lookahead.
+    /// Total latency requested by the current values (lookahead + oversampling), in frames.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        latency_of(&self.held.lock().0, *self.rate.lock())
+    }
+
+    /// Maximum possible latency (20 ms lookahead + 8x oversampling), in frames.
     #[must_use]
     pub fn most_latency(&self) -> u32 {
         lookahead_frames(comp::MAX_LOOKAHEAD_MS, *self.rate.lock())
+            .saturating_add(u32::try_from(OversampleFactor::X8.latency_samples()).unwrap_or(0))
     }
 }
 
@@ -442,25 +725,94 @@ impl Processor for CompProcessor {
         self.stage.compensate(frames);
     }
 
-    /// One block. Real-time safe.
+    /// Process one audio block. Real-time safe (zero allocations, zero locks).
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() {
             let values = *self.values.read();
-            self.stage.sync(&values);
+            self.playing = values;
+            self.stage.sync_at(&values, self.tempo);
         }
+
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
-        let frames = (block.frames as usize).min(out.frames()).min(input.frames());
-        let last = input.channels().saturating_sub(1);
-        let right_out = out.channels() > 1;
-        for k in 0..frames {
-            let mut left = f64::from(input.channel(0)[k]);
-            let mut right = f64::from(input.channel(1.min(last))[k]);
-            self.stage.chain.process_sample(&mut left, &mut right);
-            out.channel_mut(0)[k] = left as f32;
-            if right_out {
-                out.channel_mut(1)[k] = right as f32;
+        let frames = (block.frames as usize).min(out.frames()).min(input.frames()).min(self.left.len());
+        if frames == 0 {
+            return;
+        }
+
+        let in_last = input.channels().saturating_sub(1);
+        for (dst, ch) in [(&mut self.left, 0), (&mut self.right, 1)] {
+            for (into, from) in dst[..frames].iter_mut().zip(input.channel(ch.min(in_last))) {
+                *into = f64::from(*from);
             }
         }
+
+        let wants_external = self.playing.0[DUCKING] >= 0.5
+            || SidechainSource::from_id(self.playing.0[SC_SOURCE].round() as i32) == SidechainSource::External;
+        let has_key = if wants_external
+            && let Some(key) = inputs.get::<Audio>(1)
+            && key.channels() > 0
+        {
+            let key_last = key.channels().saturating_sub(1);
+            let key_frames = key.frames().min(frames);
+            for (dst, ch) in [(&mut self.key_left, 0), (&mut self.key_right, 1)] {
+                let src = key.channel(ch.min(key_last));
+                for (into, from) in dst[..key_frames].iter_mut().zip(src) {
+                    *into = f64::from(*from);
+                }
+                for into in &mut dst[key_frames..frames] {
+                    *into = 0.0;
+                }
+            }
+            true
+        } else {
+            false
+        };
+
+        // Track transport tempo changes for synced attack, release, and hold.
+        self.runs.clear();
+        if let Some(timeline) = inputs.get::<Timeline>(2) {
+            let runs = &mut self.runs;
+            self.follow.block(timeline, frames as u32, |run| {
+                if runs.len() < runs.capacity() {
+                    runs.push(run);
+                }
+            });
+        }
+
+        let mut at = 0;
+        for k in 0..self.runs.len() {
+            let run = self.runs[k];
+            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            if self.tempo != Some(run.bpm) {
+                self.tempo = Some(run.bpm);
+                self.stage.sync_at(&self.playing, self.tempo);
+            }
+            let from = (run.offset as usize).max(at).min(frames);
+            let end = end.max(from).min(frames);
+            if from > at {
+                let key_slice = has_key.then_some((&self.key_left[at..from], &self.key_right[at..from]));
+                self.stage.chain.process_block(&mut self.left[at..from], &mut self.right[at..from], key_slice);
+            }
+            if end > from {
+                let key_slice = has_key.then_some((&self.key_left[from..end], &self.key_right[from..end]));
+                self.stage.chain.process_block(&mut self.left[from..end], &mut self.right[from..end], key_slice);
+            }
+            at = end;
+        }
+        if at < frames {
+            let key_slice = has_key.then_some((&self.key_left[at..frames], &self.key_right[at..frames]));
+            self.stage.chain.process_block(&mut self.left[at..frames], &mut self.right[at..frames], key_slice);
+        }
+
+        for (ch, buf) in [(0, &self.left), (1, &self.right)] {
+            if ch < out.channels() {
+                for (into, from) in out.channel_mut(ch)[..frames].iter_mut().zip(&buf[..frames]) {
+                    *into = *from as f32;
+                }
+            }
+        }
+
+        self.meters.publish(self.stage.chain.meter());
     }
 }
 
