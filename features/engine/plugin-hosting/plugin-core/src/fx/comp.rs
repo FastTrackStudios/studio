@@ -99,9 +99,8 @@ impl CompUiState {
     }
 }
 
-/// Compression style — the detector/ballistics model. Mirrors
-/// `comp::CompressionStyle` ids 0..=3 (`Reserved` is not exposed).
-pub const STYLE_LABELS: &[&str] = &["Clean", "FET", "VCA", "Opto"];
+/// Detector and envelope styles in the shared compressor contract's order.
+pub const STYLE_LABELS: &[&str] = ::comp::STYLE_LABELS;
 
 /// Character (drive) waveshaper, mirroring `ProC3Compressor::drive_transfer`'s
 /// `character_mode` dispatch: 0 tanh, 1 atan, 2 x/(1+|x|), 3 HF-only,
@@ -304,6 +303,27 @@ pub struct CompStageParams {
     /// 2+).
     #[nested(array, group = "Sidechain EQ")]
     pub sc_eq: [ScBandParams; SC_EQ_BANDS],
+
+    #[id = "mode"]
+    pub mode: IntParam,
+    #[id = "autorel"]
+    pub auto_release: BoolParam,
+    #[id = "linkmode"]
+    pub link_mode: IntParam,
+    #[id = "msmode"]
+    pub ms_mode: BoolParam,
+    #[id = "scsrc"]
+    pub sc_source: IntParam,
+    #[id = "scaudit"]
+    pub sc_audition: BoolParam,
+    #[id = "oversample"]
+    pub oversampling: IntParam,
+    #[id = "ducking"]
+    pub ducking: BoolParam,
+    #[id = "hold_sync"]
+    pub hold_sync: BoolParam,
+    #[id = "hold_div"]
+    pub hold_div: IntParam,
 
     // ── Stack placement (appended — `fx.stack.params`) ────────────────────
     /// Whether this stage is part of the stack at all. Stage 1 defaults on
@@ -660,6 +680,11 @@ impl Default for CompParams {
 /// Sum-law labels, in `sum_mode` value order.
 pub const SUM_MODE_LABELS: &[&str] = &["1/N", "Power", "Raw"];
 
+fn compressor_choice(name: &'static str, labels: &'static [&'static str]) -> IntParam {
+    IntParam::new(name, 0, IntRange::Linear { min: 0, max: labels.len() as i32 - 1 })
+        .with_value_to_string(label_formatter(labels))
+}
+
 impl Default for CompStageParams {
     fn default() -> Self {
         Self::new(true)
@@ -778,8 +803,17 @@ impl CompStageParams {
             .with_string_to_value(formatters::s2v_f32_percentage()),
 
             // ── Extended surface ────────────────────────────────────────
-            style: IntParam::new("Style", 0, IntRange::Linear { min: 0, max: 3 })
-                .with_value_to_string(label_formatter(STYLE_LABELS)),
+            mode: compressor_choice("Mode", ::comp::MODE_LABELS),
+            auto_release: BoolParam::new("Auto Release", false),
+            link_mode: compressor_choice("Link Mode", ::comp::LINK_MODE_LABELS),
+            ms_mode: BoolParam::new("Mid / Side", false),
+            sc_source: compressor_choice("SC Source", ::comp::SC_SOURCE_LABELS),
+            sc_audition: BoolParam::new("SC Audition", false),
+            oversampling: compressor_choice("Oversampling", ::comp::OVERSAMPLING_LABELS),
+            ducking: BoolParam::new("Ducking", false),
+            hold_sync: BoolParam::new("Hold Sync", false),
+            hold_div: crate::time_params::division_param("Hold Div", dsp_core::time::MusicalTime::from_index(::comp::HOLD_DEFAULT_NOTE as usize)),
+            style: compressor_choice("Style", STYLE_LABELS),
             character_mode: IntParam::new("Character", 0, IntRange::Linear { min: 0, max: 6 })
                 .with_value_to_string(label_formatter(CHARACTER_LABELS)),
             drive: FloatParam::new("Drive", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
@@ -797,7 +831,7 @@ impl CompStageParams {
             )
             .with_unit(" dB")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
-            auto_makeup: BoolParam::new("Auto Makeup", false),
+            auto_makeup: BoolParam::new("Auto Gain", false),
             detector_rms_mix: FloatParam::new(
                 "Peak / RMS",
                 0.0,
