@@ -60,6 +60,7 @@ pub struct Meters(pub ReadSignal<Vec<(String, f32)>>);
 /// high), what's playing in and its latency, or why there's nothing.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Live {
+    pub compressors: Vec<(String, comp::MeterReadings)>,
     pub levels: Vec<f32>,
     pub spectrum: Vec<f32>,
     pub status: String,
@@ -456,6 +457,14 @@ fn Block(whose: ChainOwner, layer: String, block: BlockView, registry: Registry,
 /// id, and is remembered as the last touched (for a macro's "assign").
 #[component]
 fn BlockFace(whose: ChainOwner, layer: String, block: BlockView, registry: Registry, form: FormFactor, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+    let taps = try_use_context::<LiveTaps>();
+    let selected = (form == FormFactor::Panel && block.processor == "fts:comp").then(|| block.id.clone());
+    let meters = use_memo(use_reactive!(|selected| {
+        let id = selected.as_ref()?;
+        let live = taps?;
+        live.0.read().compressors.iter().find(|(slot, _)| slot == id).map(|(_, data)| data.clone())
+    }));
+    use_context_provider(|| dynamics_view::pro_c_panel::LiveMeters(meters.into()));
     let (change_layer, change_id, bypass_layer, bypass_id) = (layer.clone(), block.id.clone(), layer.clone(), block.id.clone());
     let parameters = block.parameters.clone();
     let on_change = use_callback(move |(parameter, value): (ParameterId, f64)| {

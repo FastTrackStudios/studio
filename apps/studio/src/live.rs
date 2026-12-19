@@ -71,7 +71,12 @@ impl Taps {
         let levels = readings.iter().map(|figures| figures.as_ref().map_or(-120.0, |figures| figures.rms_dbfs.max(-120.0) as f32)).collect();
         let spectrum = readings.last().cloned().flatten().map(|figures| figures.bands_db.iter().map(|db| (*db).max(-120.0) as f32).collect()).unwrap_or_default();
         let (status, note) = heard(engine, project, shown.track);
-        Some(signal_view::Live { levels, spectrum, status, note })
+        let compressors = project.effects.chain(effect_chains::Owner::Track(shown.track))
+            .into_iter().flat_map(|chain| &chain.lanes).flat_map(|lane| &lane.blocks)
+            .filter(|block| block.kind.processor().to_string() == "fts:comp")
+            .filter_map(|block| Some((block.id.clone(), engine.compressor_meters(block.id.parse().ok()?)?)))
+            .collect();
+        Some(signal_view::Live { levels, spectrum, status, note, compressors })
     }
 }
 

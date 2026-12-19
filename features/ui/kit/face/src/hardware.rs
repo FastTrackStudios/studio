@@ -71,7 +71,7 @@ pub fn draw(props: FaceProps, design: &'static Design) -> Element {
 
 /// A parameter of the face's, by its contract's id, with its plain value.
 pub fn value_of(face: &FaceProps, id: &str) -> Option<(Parameter, f64)> {
-    let at = face.parameters.iter().position(|parameter| parameter.id == ParameterId::name(id))?;
+    let at = face.parameters.iter().position(|parameter| matches!(&parameter.id, ParameterId::Name(name) if name == id))?;
     let parameter = face.parameters[at].clone();
     let plain = face.values.get(at).copied().unwrap_or(parameter.default);
     Some((parameter, plain))
@@ -79,7 +79,10 @@ pub fn value_of(face: &FaceProps, id: &str) -> Option<(Parameter, f64)> {
 
 /// A parameter's plain value, or `fallback` when the face hasn't it.
 pub fn plain_of(face: &FaceProps, id: &str, fallback: f64) -> f64 {
-    value_of(face, id).map_or(fallback, |(_, plain)| plain)
+    let Some(at) = face.parameters.iter().position(|parameter| matches!(&parameter.id, ParameterId::Name(name) if name == id)) else {
+        return fallback;
+    };
+    face.values.get(at).copied().unwrap_or(face.parameters[at].default)
 }
 
 /// The plain value of `parameter` dragged `up` pixels (down is negative)

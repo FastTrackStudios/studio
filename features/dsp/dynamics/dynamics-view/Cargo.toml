@@ -17,7 +17,7 @@ kind = "ui"
 default = ["comp-ui", "comp-viz"]
 # Its faces in the `face` kit's registry (`registered::FACES`), drawn by the
 # kit's hardware from the contract's parameters.
-faces = ["dep:face", "dep:face-form", "dep:dioxus"]
+faces = ["dep:face", "dep:face-form", "dep:dioxus", "dep:parameters"]
 comp-profiles = ["dep:eq-view", "eq-view/eq-ui"]
 comp-ui = ["comp-profiles", "dep:dioxus", "dep:fts-audio-ui", "dep:web-time"]
 comp-viz = ["dep:blitz-dom", "blitz-dom/custom-widget", "dep:bytemuck", "bytemuck/derive", "dep:dioxus-native-dom", "dep:vello", "dep:fts-audio-ui", "fts-audio-ui/shader"]
@@ -26,6 +26,7 @@ comp-native = ["comp-ui", "dep:plugin-core", "plugin-core/fx-comp", "plugin-core
 [dependencies]
 face = { workspace = true, optional = true }
 face-form = { workspace = true, optional = true }
+parameters = { workspace = true, optional = true }
 # The compressor's profile names, families and parameters: its contract.
 comp.workspace = true
 # Kept: what each profile's controls do (`all_profiles`, `profile_by_id`,
@@ -59,6 +60,8 @@ fontique.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
+headless-window.workspace = true
+blitz-traits.workspace = true
 limiter.workspace = true
 parameters.workspace = true
 nice-plug.workspace = true
