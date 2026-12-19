@@ -5,11 +5,7 @@
 //! integrated loudness and its range), and the format line
 //! ([`format_line`]). Values only: the engine measures them.
 
-use alloc::{
-    format,
-    string::{String, ToString},
-    vec::Vec,
-};
+use alloc::{format, string::String, vec::Vec};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -237,5 +233,5 @@ pub fn format_line(format: Format) -> String {
         Channels::Stereo => 2,
     };
     let kbps = u64::from(format.sample_rate) * bits * channels / 1000;
-    format!("{kind}: {bits}bit {sample}, {}Hz, {channels}ch, {kbps}kbps", format.sample_rate.to_string())
+    format!("{kind}: {bits}bit {sample}, {}Hz, {channels}ch, {kbps}kbps", format.sample_rate)
 }

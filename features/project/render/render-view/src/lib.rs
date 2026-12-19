@@ -82,22 +82,9 @@ pub fn RenderWindow(
     back_when_done: bool,
     on: EventHandler<Ask>,
 ) -> Element {
-    // Up and down step through the files of a finished render.
-    let stepping = report.as_ref().filter(|report| page == Page::Status && !report.phase.running()).map(|report| report.files.len());
     rsx! {
         div {
             "data-render-window": "",
-            tabindex: "0",
-            onkeydown: move |event: KeyboardEvent| {
-                let Some(count) = stepping else { return };
-                let by = match event.key().to_string().as_str() {
-                    "ArrowDown" => 1,
-                    "ArrowUp" => -1,
-                    _ => return,
-                };
-                event.prevent_default();
-                on.call(Ask::Select(step(selected, count, by)));
-            },
             style: "display:flex; flex-direction:column; gap:10px; width:100%; height:100%; padding:14px 16px; box-sizing:border-box; background:{GROUND}; color:{INK}; font-size:13px; font-family:system-ui, sans-serif; overflow:hidden;",
             match (page, report) {
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },

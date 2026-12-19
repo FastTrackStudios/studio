@@ -33,7 +33,7 @@ the Render window over the window.
 - **After:**
   - `Finished in 1:15 (8.2x realtime)`;
   - a table of every file: File, Length, Peak, Clips, max LUFS-M, max
-    LUFS-S, LUFS-I, LRA. A press on a row (or ‹ ›, or ↑ ↓) shows that file.
+    LUFS-S, LUFS-I, LRA. A press on a row (or ‹ ›) shows that file.
   - **Stats/Charts:** the file's peaks, momentary and short-term loudness
     over time, the integrated loudness and its range, its regions and
     markers (each shown or hidden), and a readout of time and values under

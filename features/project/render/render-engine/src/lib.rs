@@ -902,7 +902,7 @@ fn kept_beside(folder: &std::path::Path) -> Vec<String> {
     };
     let inside: Vec<std::path::PathBuf> = std::fs::read_dir(folder).map(|entries| entries.filter_map(Result::ok).map(|entry| entry.path()).filter(|path| path.is_dir()).collect()).unwrap_or_default();
     let mut found: Vec<(std::time::SystemTime, std::path::PathBuf)> = reports_in(folder).into_iter().chain(inside.iter().flat_map(|dir| reports_in(dir))).collect();
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|(when, _)| std::cmp::Reverse(*when));
     found.into_iter().filter_map(|(_, path)| path.strip_prefix(folder).ok().map(|path| path.to_string_lossy().into_owned())).collect()
 }
 

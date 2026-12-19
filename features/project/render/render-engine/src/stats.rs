@@ -163,7 +163,7 @@ pub fn file_stats(samples: &[f32], channels: usize, rate: u32) -> (Series, FileS
         let next_slice = (at / per_slice + 1) * per_slice;
         let to = next_read.min(next_slice).min(frames);
         meter.process_f32(&left[at..to], &right[at..to]);
-        if to % per_read == 0 || to == frames {
+        if to.is_multiple_of(per_read) || to == frames {
             // A window not yet full reads as what it holds: not counted
             // toward the loudest until it's full.
             if to as f64 >= 0.4 * f64::from(rate) {
@@ -174,7 +174,7 @@ pub fn file_stats(samples: &[f32], channels: usize, rate: u32) -> (Series, FileS
                 short_terms.push(floored(meter.short_term()));
             }
         }
-        if to % per_slice == 0 || to == frames {
+        if to.is_multiple_of(per_slice) || to == frames {
             series.momentary.push(floored(meter.momentary()) as f32);
             series.short_term.push(floored(meter.short_term()) as f32);
         }
