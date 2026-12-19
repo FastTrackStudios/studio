@@ -550,11 +550,13 @@ impl Mix {
         let takes = |block: &signal::Block| Some(effects::takes(block, built_ins, hosting));
         let midi_out = |block: &signal::Block| effects::midi_out(block, built_ins);
         let key_in = |block: &signal::Block| effects::key_in(block, built_ins, hosting);
+        let live_in = |block: &signal::Block| effects::live_in(block, built_ins, hosting);
         let makes = Makes {
             players: &plays,
             effect: &takes,
             midi_out: &midi_out,
             key_in: &key_in,
+            live_in: &live_in,
         };
         let mut next = tracing::info_span!("mix.describe").in_scope(|| project_graph::describe(project, &makes));
         // The open live taps, by edges off the strips' nodes.

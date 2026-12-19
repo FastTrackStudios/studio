@@ -325,29 +325,32 @@ impl Region {
         })
     }
 
-    /// The block's notes, at most [`NOTES`]; how many were written.
-    pub fn write_notes<'a>(&self, notes: impl IntoIterator<Item = &'a MidiEvent>) -> usize {
+    /// The block's notes, at most [`NOTES`], each with whether it's live
+    /// (the fourth byte of its word); how many were written.
+    pub fn write_notes<'a>(&self, notes: impl IntoIterator<Item = (&'a MidiEvent, bool)>) -> usize {
         let mut count = 0;
-        for note in notes.into_iter().take(NOTES) {
+        for (note, live) in notes.into_iter().take(NOTES) {
             let [status, key, velocity] = note.bytes;
             let at = word::NOTES + 2 * count;
             self.store(at, note.offset);
-            self.store(at + 1, u32::from_le_bytes([status, key, velocity, 0]));
+            self.store(at + 1, u32::from_le_bytes([status, key, velocity, u8::from(live)]));
             count += 1;
         }
         self.store(word::NOTE_COUNT, count as u32);
         count
     }
 
-    pub fn notes(&self) -> impl Iterator<Item = MidiEvent> + '_ {
+    /// The block's notes, each with whether it's live.
+    pub fn notes(&self) -> impl Iterator<Item = (MidiEvent, bool)> + '_ {
         let count = (self.load(word::NOTE_COUNT) as usize).min(NOTES);
         (0..count).map(|n| {
             let at = word::NOTES + 2 * n;
-            let [status, key, velocity, _] = self.load(at + 1).to_le_bytes();
-            MidiEvent {
+            let [status, key, velocity, live] = self.load(at + 1).to_le_bytes();
+            let note = MidiEvent {
                 offset: self.load(at),
                 bytes: [status, key, velocity],
-            }
+            };
+            (note, live != 0)
         })
     }
 
@@ -474,7 +477,7 @@ mod tests {
             start: 1 << 40,
         };
         made.write_header(&header);
-        made.write_notes(&[MidiEvent::note_on(3, 1, 60, 100)]);
+        made.write_notes([(&MidiEvent::note_on(3, 1, 60, 100), false), (&MidiEvent::note_on(9, 0, 64, 90), true)]);
         // A loop wrap on frame 5: two runs.
         let wrap = [run(0, 9_000, true), run(5, 1_000, true)];
         wrap.iter().enumerate().for_each(|(n, event)| made.write_run(n, event));
@@ -484,7 +487,11 @@ mod tests {
         made.post(1);
         assert_eq!(opened.posted(), 1);
         assert_eq!(opened.header(), header);
-        assert_eq!(opened.notes().collect::<Vec<_>>(), [MidiEvent::note_on(3, 1, 60, 100)]);
+        assert_eq!(
+            opened.notes().collect::<Vec<_>>(),
+            [(MidiEvent::note_on(3, 1, 60, 100), false), (MidiEvent::note_on(9, 0, 64, 90), true)],
+            "each note keeps whether it's live"
+        );
         assert_eq!(opened.runs().collect::<Vec<_>>(), wrap);
         assert_eq!(opened.values().collect::<Vec<_>>(), [Value { at: 7, index: 2, value: 0.25 }]);
         let mut read = [0.0; 8];

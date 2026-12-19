@@ -71,6 +71,8 @@ pub(crate) struct Wiring {
     pub sound: Option<usize>,
     pub key: Option<usize>,
     pub notes: Option<usize>,
+    /// Live notes, on a plug-in that tells them from the track's.
+    pub live: Option<usize>,
     pub timeline: Option<usize>,
 }
 
@@ -86,6 +88,7 @@ impl Wiring {
             sound: input(plugin_audio::SOUND_IN),
             key: input(plugin_audio::KEY),
             notes: input(plugin_audio::NOTES),
+            live: input(plugin_audio::LIVE),
             timeline: input(plugin_audio::TIMELINE),
         }
     }
@@ -196,8 +199,18 @@ impl SandboxedProcessor {
         if let Some(port) = self.wiring.key {
             self.write_lane(Lane::Key, inputs.get::<Audio>(port), frames as usize);
         }
+        // The track's notes and the live ones, merged in time order, each
+        // carrying whether it's live.
         let notes = self.wiring.notes.and_then(|port| inputs.get::<Midi>(port));
-        self.region.write_notes(notes.into_iter().flat_map(|notes| notes.iter()));
+        let live = self.wiring.live.and_then(|port| inputs.get::<Midi>(port));
+        let mut track = notes.into_iter().flat_map(|notes| notes.iter()).map(|note| (note, false)).peekable();
+        let mut played = live.into_iter().flat_map(|notes| notes.iter()).map(|note| (note, true)).peekable();
+        let merged = std::iter::from_fn(move || match (track.peek(), played.peek()) {
+            (Some((a, _)), Some((b, _))) if b.offset < a.offset => played.next(),
+            (Some(_), _) => track.next(),
+            (None, _) => played.next(),
+        });
+        self.region.write_notes(merged);
         self.region.write_values(&self.values);
         self.values.clear();
         self.number = self.number.wrapping_add(1);

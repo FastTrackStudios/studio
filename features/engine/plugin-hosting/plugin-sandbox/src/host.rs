@@ -466,7 +466,12 @@ impl PluginSound for SandboxHost {
         };
         Ok(Box::new(SandboxedProcessor::new(
             region,
-            plugin_audio::ports_for(ports),
+            // A CLAP tells live notes from the track's: its live port too.
+            if child.plugin.id.format == plugin_host::Format::Clap {
+                plugin_audio::ports_with_live(ports)
+            } else {
+                plugin_audio::ports_for(ports)
+            },
             latency,
             deadline,
             Arc::clone(&child.watch),
