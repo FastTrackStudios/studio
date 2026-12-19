@@ -235,6 +235,7 @@ plugin-scan = { path = "features/engine/plugin-hosting/plugin-scan" }
 plugin-window = { path = "features/engine/plugin-hosting/plugin-window" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 sampler-pack-builder = { path = "features/instruments/sampler/sampler-pack-builder" }
+session-chart = { path = "features/music/chord-charts/session-chart" }
 setlist-planner = { path = "features/setlists/planning/setlist-planner" }
 setlist-send = { path = "features/setlists/sending/setlist-send" }
 show-follow = { path = "features/session/transport-link/show-follow" }

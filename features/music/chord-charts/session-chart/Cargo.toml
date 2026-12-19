@@ -1,0 +1,26 @@
+[package]
+name = "session-chart"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's chart as typed data, opened from its session and edited there: its sections the song's regions, each edit the song's own actions"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+project.workspace = true
+marker.workspace = true
+chart.workspace = true
+song-chart.workspace = true
+chart-document.workspace = true
+# Keyflow text read into the typed chart and written back.
+chart-document-text.workspace = true
+# The chart's page, and an edit laid over the song (its regions kept).
+chart-editing.workspace = true
+chart-apply.workspace = true
+
+[dev-dependencies]
+# A whole session, opened and saved as text.
+session-text.workspace = true

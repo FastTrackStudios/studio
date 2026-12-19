@@ -19713,6 +19713,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-chart"
+version = "26.12.3"
+dependencies = [
+ "chart",
+ "chart-apply",
+ "chart-document",
+ "chart-document-text",
+ "chart-editing",
+ "marker",
+ "project",
+ "session-text",
+ "song-chart",
+]
+
+[[package]]
 name = "session-conformance"
 version = "26.12.3"
 dependencies = [
