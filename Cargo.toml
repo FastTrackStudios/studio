@@ -87,6 +87,8 @@ carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
 carrier-fake = { path = "features/session/carriers/carrier-fake" }
 changes = { path = "features/control/changes/changes" }
+chart-document = { path = "features/music/chord-charts/chart-document" }
+chart-document-text = { path = "features/music/chord-charts/chart-document-text" }
 factory-settings = { path = "features/control/settings/factory-settings" }
 changes-conformance = { path = "features/control/changes/changes-conformance" }
 changes-fake = { path = "features/control/changes/changes-fake" }

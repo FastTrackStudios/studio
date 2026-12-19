@@ -4584,6 +4584,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-document"
+version = "26.12.3"
+dependencies = [
+ "marker",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "chart-document-text"
+version = "26.12.3"
+
+[[package]]
 name = "chart-editing"
 version = "26.12.3"
 dependencies = [
