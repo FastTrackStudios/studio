@@ -33,6 +33,7 @@ fn notes(count: usize) -> TrackTimeline {
                 key: 60 + n as u8,
                 velocity: 100,
                 release_velocity: 64,
+                ..TimelineNote::default()
             })
             .collect(),
         controls: Vec::new(),
@@ -44,6 +45,7 @@ fn notes(count: usize) -> TrackTimeline {
             denominator: 4,
             ramp: false,
         }],
+        ..TrackTimeline::default()
     }
 }
 

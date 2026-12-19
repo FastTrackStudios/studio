@@ -9,7 +9,7 @@
 //! frame read as project quarter notes through the tempo map.
 
 use item::{Item, Song};
-use plugin_host::{Control, TempoPoint, TimelineControl, TimelineNote, TrackTimeline};
+use plugin_host::{Control, ExpressionKind, TempoPoint, TimelineControl, TimelineExpression, TimelineNote, TrackTimeline};
 use tempo_map::{TempoMap, TempoShape};
 use time::{SampleRate, Seconds};
 
@@ -22,6 +22,15 @@ const RATE: u32 = 1_000_000;
 pub fn timeline(items: &[&Item], song: &Song<'_>) -> Option<TrackTimeline> {
     let schedule = crate::schedule(items, song, SampleRate::constant(RATE));
     let qn = |frame: i64| song.tempo.beats_at(Seconds(frame as f64 / f64::from(RATE))).0;
+    // The articulations the notes name, each once, in the order first named.
+    let mut articulations: Vec<String> = Vec::new();
+    let mut named = |name: &str| -> u16 {
+        let at = articulations.iter().position(|known| known == name).unwrap_or_else(|| {
+            articulations.push(name.to_owned());
+            articulations.len() - 1
+        });
+        u16::try_from(at).unwrap_or(u16::MAX)
+    };
     let notes: Vec<TimelineNote> = schedule
         .notes
         .iter()
@@ -32,6 +41,22 @@ pub fn timeline(items: &[&Item], song: &Song<'_>) -> Option<TrackTimeline> {
             key: span.pitch,
             velocity: span.velocity.max(1),
             release_velocity: 64,
+            id: Some(note_id(span.source)),
+            articulation: schedule.articulations.get(&(span.source.item, span.source.note)).map(|name| named(name)),
+        })
+        .collect();
+    let index: std::collections::HashMap<crate::NoteSource, u32> =
+        schedule.notes.iter().enumerate().map(|(i, span)| (span.source, u32::try_from(i).unwrap_or(u32::MAX))).collect();
+    let expressions: Vec<TimelineExpression> = schedule
+        .expressions
+        .iter()
+        .filter_map(|expression| {
+            Some(TimelineExpression {
+                qn: qn(expression.frame),
+                note: *index.get(&expression.source)?,
+                kind: kind_of(expression.dimension),
+                value: expression.value,
+            })
         })
         .collect();
     let controls: Vec<TimelineControl> = schedule
@@ -65,7 +90,37 @@ pub fn timeline(items: &[&Item], song: &Song<'_>) -> Option<TrackTimeline> {
         notes,
         controls,
         tempo: tempo_points(song.tempo),
+        expressions,
+        articulations,
+        loop_qn: None,
+        regions: Vec::new(),
     })
+}
+
+/// A note's id on the timeline: the same note (its item, its id in the
+/// item, its lap) always has the same, a non-negative `i32` as CLAP takes.
+#[must_use]
+pub fn note_id(source: crate::NoteSource) -> i32 {
+    // FNV-1a over the three numbers: stable across runs and platforms.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in source.item.to_le_bytes().into_iter().chain(source.note.to_le_bytes()).chain(source.lap.to_le_bytes()) {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    (hash as u32 & 0x7fff_ffff) as i32
+}
+
+/// A note expression's kind on the timeline: CLAP's, in the same order.
+fn kind_of(dimension: midi_item::Dimension) -> ExpressionKind {
+    use midi_item::Dimension;
+    match dimension {
+        Dimension::Volume => ExpressionKind::Volume,
+        Dimension::Pan => ExpressionKind::Pan,
+        Dimension::Tuning => ExpressionKind::Tuning,
+        Dimension::Vibrato => ExpressionKind::Vibrato,
+        Dimension::Expression => ExpressionKind::Expression,
+        Dimension::Brightness => ExpressionKind::Brightness,
+        Dimension::Pressure => ExpressionKind::Pressure,
+    }
 }
 
 /// The tempo map's points, each with its quarter note and its meter (the

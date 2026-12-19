@@ -58,7 +58,7 @@ pub struct Shared {
     /// here, later, never on the audio thread.
     retired: Mutex<Vec<Arc<Schedule>>>,
     /// The document last annotated, and its version.
-    document: Mutex<Option<TrackDocument>>,
+    document: Mutex<Option<(TrackDocument, Vec<crate::articulation::Typed>)>>,
     published: AtomicU64,
     /// The loaded patch's spec (for annotation), once loaded.
     spec: Mutex<Option<LibrarySpec>>,
@@ -118,8 +118,8 @@ impl Shared {
     /// The track's document: annotated against the loaded patch and
     /// published (any thread but the audio thread). Kept, so a patch that
     /// loads later, or a new sample rate, annotates it then.
-    pub fn set_document(&self, document: TrackDocument) {
-        *lock(&self.document) = Some(document);
+    pub fn set_document(&self, document: TrackDocument, typed: Vec<crate::articulation::Typed>) {
+        *lock(&self.document) = Some((document, typed));
         self.annotate();
     }
 
@@ -130,12 +130,14 @@ impl Shared {
     }
 
     fn annotate(&self) {
-        let Some(document) = lock(&self.document).clone() else { return };
+        let Some((document, typed)) = lock(&self.document).clone() else { return };
         if !self.loaded.load(Ordering::Acquire) {
             return; // the loader annotates it when the patch is in
         }
         let Some(spec) = lock(&self.spec).clone() else { return };
         let rate = self.rate.load(Ordering::Acquire);
+        // Keyswitch notes and typed articulations, as the patch selects them.
+        let document = crate::articulation::resolve(&document, &typed, &spec);
         let schedule = annotate(&document, &spec, rate);
         if document.version < self.published.load(Ordering::Acquire) {
             return; // a newer one was published meanwhile

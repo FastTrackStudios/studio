@@ -60,3 +60,41 @@ fn a_muted_item_or_one_with_nothing_in_it_is_no_timeline() {
     let read = timeline(&[&cut], &song).unwrap();
     assert!(close(read.notes[0].end_qn, 0.5), "cut at its item's end");
 }
+
+/// Each note has an id that survives an edit of the note, a looped
+/// item's laps have their own, a note's articulation (its notation) is
+/// named once in the timeline's table, and its expressions point at it.
+#[test]
+fn notes_keep_their_ids_articulations_and_expressions() {
+    use midi_item::{Body, Dimension, Event, EventId, Notation, NotationKind};
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let timebases = Timebases::default();
+    let song = Song::new(&tempo, &timebases);
+    let build = |pitch: u8, looped: bool| {
+        let mut content = MidiItem::new();
+        content.length = 2 * Q;
+        content.notes.insert(NoteId(5), Note::new(0, Q, pitch, 100));
+        content.notes.insert(NoteId(6), Note::new(Q, Q, 64, 100));
+        content.notation.insert(NoteId(6), vec![Notation::new(NotationKind::Articulation, "staccato")]);
+        content.events.insert(EventId(1), Event { at: Q / 2, body: Body::Expression { note: NoteId(5), dimension: Dimension::Tuning, value: -0.5 } });
+        let mut item = content.item(ItemId(9), TrackId(1), 0.0, if looped { 2.0 } else { 1.0 });
+        item.loop_source = looped;
+        item
+    };
+    let read = timeline(&[&build(60, false)], &song).expect("notes");
+    let edited = timeline(&[&build(62, false)], &song).expect("notes");
+    assert_eq!(read.notes[0].id, edited.notes[0].id, "the same note, its pitch edited, keeps its id");
+    assert_ne!(read.notes[0].id, read.notes[1].id);
+    assert_eq!(read.articulations, ["staccato"]);
+    assert_eq!((read.notes[0].articulation, read.notes[1].articulation), (None, Some(0)));
+    assert_eq!(read.expressions.len(), 1);
+    let expression = read.expressions[0];
+    assert_eq!((expression.note, expression.kind, expression.value), (0, plugin_host::ExpressionKind::Tuning, -0.5));
+    assert!(close(expression.qn, 0.5));
+
+    let looped = timeline(&[&build(60, true)], &song).expect("notes");
+    assert_eq!(looped.notes.len(), 4, "two laps");
+    assert_ne!(looped.notes[0].id, looped.notes[2].id, "each lap its own id");
+    assert_eq!(looped.notes[3].articulation, Some(0), "the second lap's note keeps its articulation");
+    assert_eq!(looped.expressions.len(), 2, "each lap's expression");
+}

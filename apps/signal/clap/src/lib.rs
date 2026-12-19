@@ -9,10 +9,13 @@
 //! - [`timeline`]: `com.fasttrackstudio.timeline-notes.draft/1`, the plug-in's
 //!   half. It reads the timeline on the main thread when the host says it
 //!   changed, makes the sampler's document of it, and claims its playback.
+//! - [`articulation`]: keyswitch notes and typed articulations, turned into
+//!   what the patch selects articulations by.
 //! - [`patch`]: which patch it plays.
 //!
 //! The contract is `docs/specs/clap-timeline-notes.md`.
 
+pub mod articulation;
 pub mod patch;
 pub mod plugin;
 pub mod timeline;

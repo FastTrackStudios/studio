@@ -133,6 +133,9 @@ pub(crate) struct Mix {
     pub(crate) claimed: std::collections::BTreeSet<TrackId>,
     /// The hosted effects that claimed it.
     pub(crate) claimed_by: std::collections::BTreeSet<Effect>,
+    /// The loop the transport plays round, while it does (seconds): what a
+    /// hosted plug-in's timeline says of it (`timeline-notes.draft/1`).
+    pub(crate) looping: Option<(f64, f64)>,
     /// The built-in effects the app gave the engine (`register_effects`):
     /// none until it does. Shared with the mixdown too.
     pub(crate) built_ins: crate::effects::BuiltInsRef,
@@ -780,9 +783,30 @@ impl Mix {
                 let items = followed(project, track, midi_item::KIND, plays, &self.kinds, checked);
                 midi_item_player::timeline(&items.iter().collect::<Vec<_>>(), song)
             });
+            // The song's: its regions, and the loop while it plays round.
+            let qn = |seconds: f64| song.tempo.beats_at(time::Seconds(seconds)).0;
+            let timeline = timeline.map(|timeline| plugin_host::TrackTimeline {
+                loop_qn: self.looping.map(|(start, end)| (qn(start), qn(end))),
+                regions: project
+                    .marks
+                    .regions()
+                    .iter()
+                    .map(|region| plugin_host::TimelineRegion { start_qn: qn(region.start), end_qn: qn(region.end) })
+                    .collect(),
+                ..timeline
+            });
             // A host that can't take it now is given it again on the next follow.
             let _ = feed.set_timeline(instance, timeline);
         }
+    }
+
+    /// The transport's loop now (seconds; `None` while it doesn't loop):
+    /// whether that changed (the timelines are given again on the next
+    /// follow).
+    pub(crate) fn set_looping(&mut self, looping: Option<(f64, f64)>) -> bool {
+        let changed = self.looping != looping;
+        self.looping = looping;
+        changed
     }
 
     /// Which tracks' hosted plug-ins have claimed their timeline's playback

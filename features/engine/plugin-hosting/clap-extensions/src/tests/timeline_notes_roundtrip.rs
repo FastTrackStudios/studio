@@ -15,7 +15,7 @@ use clap_sys::version::CLAP_VERSION;
 
 use crate::timeline::{Control, Tempo, TempoShape};
 use crate::timeline_notes::{
-    FTS_EXT_TIMELINE_NOTES, HostTimelineNotes, HostTimelineNotesClient, HostTimelineNotesLookup, HostTimelineNotesVtable, NotesTimeline,
+    FTS_EXT_TIMELINE_NOTES, FTS_EXT_TIMELINE_NOTES_2, HostTimelineNotes, HostTimelineNotes2Vtable, HostTimelineNotesClient, HostTimelineNotesLookup, HostTimelineNotesVtable, NotesTimeline,
     PluginTimelineNotes, PluginTimelineNotesClient, PluginTimelineNotesLookup, PluginTimelineNotesVtable, ReadRange, Region, TimelineCtrl,
     TimelineExpression, TimelineNote, qn_at, seconds_at,
 };
@@ -64,7 +64,19 @@ fn note(start_qn: f64, end_qn: f64, channel: u8, key: u8, velocity: u8) -> Timel
         key,
         velocity,
         release_velocity: 64,
+        // The slow note's typed articulation (version 2).
+        articulation: (key == 62).then_some(0),
     }
+}
+
+/// [`song`] as version 1 carries it: no typed articulations.
+fn song_v1() -> NotesTimeline {
+    let mut song = song();
+    song.articulations.clear();
+    for note in &mut song.notes {
+        note.articulation = None;
+    }
+    song
 }
 
 fn cc(qn: f64, channel: u8, controller: u8, value: u8) -> TimelineCtrl {
@@ -87,6 +99,7 @@ fn song() -> NotesTimeline {
         end_qn: 12.0,
         loop_qn: Some((4.0, 8.0)),
         processed: true,
+        articulations: vec!["legato".into()],
         notes: vec![
             note(0.0, 2.1, 0, 60, 90),
             note(1.0, 3.1, 1, 48, 80),
@@ -126,7 +139,7 @@ fn song() -> NotesTimeline {
 
 #[test]
 fn the_stream_round_trips_and_a_longer_element_from_a_later_minor_version_still_reads() {
-    let s = song();
+    let s = song_v1();
     assert_eq!(NotesTimeline::decode(&s.encode()).unwrap(), s);
 
     // A later minor version appends 8 bytes to every note: a reader steps
@@ -249,6 +262,18 @@ impl HostTimelineNotesLookup for ByHostData {
 }
 
 unsafe extern "C" fn host_extension(_host: *const clap_host, id: *const c_char) -> *const c_void {
+    let id = unsafe { CStr::from_ptr(id) };
+    if id == FTS_EXT_TIMELINE_NOTES_2 {
+        HostTimelineNotes2Vtable::<ByHostData>::as_ptr()
+    } else if id == FTS_EXT_TIMELINE_NOTES {
+        HostTimelineNotesVtable::<ByHostData>::as_ptr()
+    } else {
+        std::ptr::null()
+    }
+}
+
+/// A host that offers version 1 only.
+unsafe extern "C" fn host_extension_v1(_host: *const clap_host, id: *const c_char) -> *const c_void {
     if unsafe { CStr::from_ptr(id) } == FTS_EXT_TIMELINE_NOTES {
         HostTimelineNotesVtable::<ByHostData>::as_ptr()
     } else {
@@ -342,4 +367,53 @@ fn the_host_tells_the_plug_in_which_range_changed() {
     client.changed(8, 2.0, 4.1);
     client.changed(9, 4.0, f64::INFINITY);
     assert_eq!(*told.0.lock().unwrap(), [(8, 2.0, 4.1), (9, 4.0, f64::INFINITY)]);
+}
+
+
+#[test]
+fn version_2_carries_each_notes_articulation_and_version_1_readers_step_over_it() {
+    let s = song();
+    let two = s.encode_version(2);
+    assert_eq!(NotesTimeline::decode(&two).unwrap(), s, "version 2 round-trips its articulations");
+    // A version 1 reader: the same bytes read as version 1 (its magic) step
+    // over the longer header and notes and stop before the names.
+    let mut as_one = two.clone();
+    as_one[..4].copy_from_slice(&0x314E_5446u32.to_ne_bytes());
+    assert_eq!(NotesTimeline::decode(&as_one).unwrap(), song_v1());
+    // A name past the record's 63 bytes is cut at a character's edge.
+    let mut long = song();
+    long.articulations = vec!["é".repeat(40)];
+    let read = NotesTimeline::decode(&long.encode_version(2)).unwrap();
+    assert_eq!(read.articulations[0], "é".repeat(31));
+}
+
+#[test]
+fn a_plug_in_takes_version_2_when_offered_and_version_1_otherwise() {
+    let track = Arc::new(Track {
+        revision: AtomicU64::new(7),
+        timeline: Mutex::new(Some(song())),
+        claimed: AtomicBool::new(false),
+    });
+    let mut shared: Arc<dyn HostTimelineNotes> = track.clone();
+    let make = |get: unsafe extern "C" fn(*const clap_host, *const c_char) -> *const c_void, data: *mut c_void| clap_host {
+        clap_version: CLAP_VERSION,
+        host_data: data,
+        name: c"test".as_ptr(),
+        vendor: c"test".as_ptr(),
+        url: c"".as_ptr(),
+        version: c"0".as_ptr(),
+        get_extension: Some(get),
+        request_restart: Some(noop),
+        request_process: Some(noop),
+        request_callback: Some(noop),
+    };
+    let data = std::ptr::from_mut(&mut shared).cast();
+    let both = make(host_extension, data);
+    let client = unsafe { HostTimelineNotesClient::query(&both) }.unwrap();
+    assert_eq!(client.version(), 2);
+    assert_eq!(client.read(ReadRange::Qn(f64::NEG_INFINITY, f64::INFINITY)).unwrap(), song());
+    let older = make(host_extension_v1, data);
+    let client = unsafe { HostTimelineNotesClient::query(&older) }.unwrap();
+    assert_eq!(client.version(), 1);
+    assert_eq!(client.read(ReadRange::Qn(f64::NEG_INFINITY, f64::INFINITY)).unwrap(), song_v1());
 }

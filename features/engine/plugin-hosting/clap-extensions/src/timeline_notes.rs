@@ -29,10 +29,20 @@ use crate::timeline::{Control, Tempo, TempoShape, count, put, section, take};
 
 // ── The C header's types ─────────────────────────────────────────────────
 
-/// `FTS_EXT_TIMELINE_NOTES`: the id of both sides.
+/// `FTS_EXT_TIMELINE_NOTES`: version 1's id, of both sides.
 pub const FTS_EXT_TIMELINE_NOTES: &CStr = c"com.fasttrackstudio.timeline-notes.draft/1";
+/// `FTS_EXT_TIMELINE_NOTES_2`: version 2's id: version 1, and each note's
+/// typed articulation.
+pub const FTS_EXT_TIMELINE_NOTES_2: &CStr = c"com.fasttrackstudio.timeline-notes.draft/2";
 /// `FTS_TIMELINE_NOTES_MAGIC`: "FTN1", little-endian.
 pub const FTS_TIMELINE_NOTES_MAGIC: u32 = 0x314E_5446;
+/// `FTS_TIMELINE_NOTES_MAGIC_2`: "FTN2", little-endian: a version 2 stream.
+pub const FTS_TIMELINE_NOTES_MAGIC_2: u32 = 0x324E_5446;
+/// `FTS_TIMELINE_NOTES_NO_ARTICULATION`: a note with no typed articulation.
+pub const FTS_TIMELINE_NOTES_NO_ARTICULATION: u16 = u16::MAX;
+/// `FTS_TIMELINE_NOTES_ARTICULATION_NAME_SIZE`: an articulation's name, UTF-8,
+/// NUL-terminated (a longer name is cut at a character's edge).
+pub const FTS_TIMELINE_NOTES_ARTICULATION_NAME_SIZE: usize = 64;
 pub const FTS_TIMELINE_NOTES_PROCESSED: u32 = 1 << 0;
 pub const FTS_TIMELINE_NOTES_LOOP_ACTIVE: u32 = 1 << 1;
 pub const FTS_TIMELINE_NOTES_RANGE_SECONDS: u32 = 1 << 0;
@@ -59,6 +69,32 @@ pub struct fts_timeline_notes_note {
     pub velocity: u8,
     pub release_velocity: u8,
     pub reserved: [u8; 6],
+}
+
+/// `fts_timeline_notes_note2_t`: version 2's note, version 1's and its
+/// typed articulation (an index into the stream's articulations, or
+/// [`FTS_TIMELINE_NOTES_NO_ARTICULATION`]).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[allow(non_camel_case_types)]
+pub struct fts_timeline_notes_note2 {
+    pub note: fts_timeline_notes_note,
+    pub articulation: u16,
+    pub reserved: [u16; 3],
+}
+
+/// `fts_timeline_notes_articulation_t`: one articulation's name.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(non_camel_case_types)]
+pub struct fts_timeline_notes_articulation {
+    pub name: [u8; FTS_TIMELINE_NOTES_ARTICULATION_NAME_SIZE],
+}
+
+impl Default for fts_timeline_notes_articulation {
+    fn default() -> Self {
+        Self { name: [0; FTS_TIMELINE_NOTES_ARTICULATION_NAME_SIZE] }
+    }
 }
 
 /// `fts_timeline_notes_ctrl_t`.
@@ -140,6 +176,17 @@ pub struct fts_timeline_notes_header {
     pub reserved: u32,
 }
 
+/// `fts_timeline_notes_header2_t`: version 2's header, version 1's and the
+/// articulations' count and size (their array follows the regions).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[allow(non_camel_case_types)]
+pub struct fts_timeline_notes_header2 {
+    pub header: fts_timeline_notes_header,
+    pub articulation_count: u32,
+    pub articulation_size: u32,
+}
+
 /// `fts_host_timeline_notes_t`: the host's side, which the plug-in calls.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -166,6 +213,9 @@ const _: () = assert!(size_of::<fts_timeline_notes_expression>() == 32);
 const _: () = assert!(size_of::<fts_timeline_notes_tempo>() == 32);
 const _: () = assert!(size_of::<fts_timeline_notes_region>() == 32);
 const _: () = assert!(size_of::<fts_timeline_notes_header>() == 104);
+const _: () = assert!(size_of::<fts_timeline_notes_note2>() == 56);
+const _: () = assert!(size_of::<fts_timeline_notes_header2>() == 112);
+const _: () = assert!(size_of::<fts_timeline_notes_articulation>() == 64);
 
 // ── The data ─────────────────────────────────────────────────────────────
 
@@ -186,6 +236,9 @@ pub struct TimelineNote {
     pub velocity: u8,
     /// 0..127; 64 when the source has none.
     pub release_velocity: u8,
+    /// Its typed articulation (version 2): an index into
+    /// [`NotesTimeline::articulations`]. Version 1 has none.
+    pub articulation: Option<u16>,
 }
 
 /// A channel controller, in both time bases.
@@ -243,6 +296,8 @@ pub struct NotesTimeline {
     /// The whole map, sorted; the first point at QN 0 (empty: 120 bpm 4/4).
     pub tempo: Vec<Tempo>,
     pub regions: Vec<Region>,
+    /// The articulations notes name (version 2), by index.
+    pub articulations: Vec<String>,
 }
 
 /// Seconds at `qn` on `tempo` (the points' own `seconds` are the anchors;
@@ -361,6 +416,7 @@ impl NotesTimeline {
             expressions,
             tempo: self.tempo.clone(),
             regions,
+            articulations: self.articulations.clone(),
         }
     }
 
@@ -380,7 +436,11 @@ impl NotesTimeline {
             );
             return Some((from, f64::INFINITY));
         }
-        if self.expressions != other.expressions || self.regions != other.regions || self.loop_qn != other.loop_qn {
+        if self.expressions != other.expressions
+            || self.regions != other.regions
+            || self.loop_qn != other.loop_qn
+            || self.articulations != other.articulations
+        {
             return Some((f64::NEG_INFINITY, f64::INFINITY));
         }
         let mut lo = f64::INFINITY;
@@ -407,13 +467,22 @@ impl NotesTimeline {
         (lo <= hi).then_some((lo, hi))
     }
 
-    /// The stream `read` writes: the header, then each array.
+    /// The stream version 1's `read` writes: the header, then each array.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_version(1)
+    }
+
+    /// The stream version `version`'s `read` writes (1 or 2): version 2's
+    /// header and notes are version 1's with their articulations after,
+    /// and the articulations' names follow the regions.
+    #[must_use]
+    pub fn encode_version(&self, version: u32) -> Vec<u8> {
+        let two = version >= 2;
         let (loop_start_qn, loop_end_qn) = self.loop_qn.unwrap_or((0.0, 0.0));
         let header = fts_timeline_notes_header {
-            magic: FTS_TIMELINE_NOTES_MAGIC,
-            header_size: count(size_of::<fts_timeline_notes_header>()),
+            magic: if two { FTS_TIMELINE_NOTES_MAGIC_2 } else { FTS_TIMELINE_NOTES_MAGIC },
+            header_size: count(if two { size_of::<fts_timeline_notes_header2>() } else { size_of::<fts_timeline_notes_header>() }),
             revision: self.revision,
             from_qn: self.from_qn,
             to_qn: self.to_qn,
@@ -431,7 +500,7 @@ impl NotesTimeline {
             expression_count: count(self.expressions.len()),
             tempo_count: count(self.tempo.len()),
             region_count: count(self.regions.len()),
-            note_size: count(size_of::<fts_timeline_notes_note>()),
+            note_size: count(if two { size_of::<fts_timeline_notes_note2>() } else { size_of::<fts_timeline_notes_note>() }),
             ctrl_size: count(size_of::<fts_timeline_notes_ctrl>()),
             expression_size: count(size_of::<fts_timeline_notes_expression>()),
             tempo_size: count(size_of::<fts_timeline_notes_tempo>()),
@@ -444,11 +513,20 @@ impl NotesTimeline {
                 + self.ctrls.len() * size_of::<fts_timeline_notes_ctrl>()
                 + (self.expressions.len() + self.tempo.len() + self.regions.len()) * 32,
         );
-        put(&mut out, &header);
-        for n in &self.notes {
+        if two {
             put(
                 &mut out,
-                &fts_timeline_notes_note {
+                &fts_timeline_notes_header2 {
+                    header,
+                    articulation_count: count(self.articulations.len()),
+                    articulation_size: count(size_of::<fts_timeline_notes_articulation>()),
+                },
+            );
+        } else {
+            put(&mut out, &header);
+        }
+        for n in &self.notes {
+            let note = fts_timeline_notes_note {
                     start_qn: n.start_qn,
                     end_qn: n.end_qn,
                     start_seconds: n.start_seconds,
@@ -460,8 +538,19 @@ impl NotesTimeline {
                     velocity: n.velocity,
                     release_velocity: n.release_velocity,
                     reserved: [0; 6],
-                },
-            );
+            };
+            if two {
+                put(
+                    &mut out,
+                    &fts_timeline_notes_note2 {
+                        note,
+                        articulation: n.articulation.unwrap_or(FTS_TIMELINE_NOTES_NO_ARTICULATION),
+                        reserved: [0; 3],
+                    },
+                );
+            } else {
+                put(&mut out, &note);
+            }
         }
         for c in &self.ctrls {
             let (_, _, kind, number) = ctrl_slot(c);
@@ -524,6 +613,18 @@ impl NotesTimeline {
                 },
             );
         }
+        if two {
+            for name in &self.articulations {
+                let mut record = fts_timeline_notes_articulation::default();
+                // Cut at a character's edge, leaving the NUL.
+                let mut end = name.len().min(FTS_TIMELINE_NOTES_ARTICULATION_NAME_SIZE - 1);
+                while !name.is_char_boundary(end) {
+                    end -= 1;
+                }
+                record.name[..end].copy_from_slice(&name.as_bytes()[..end]);
+                put(&mut out, &record);
+            }
+        }
         out
     }
 
@@ -535,8 +636,10 @@ impl NotesTimeline {
     ///
     /// When the stream isn't one (wrong magic) or is cut short.
     pub fn decode(bytes: &[u8]) -> Result<Self, ExtError> {
-        let header: fts_timeline_notes_header = take(bytes);
-        if bytes.len() < 8 || header.magic != FTS_TIMELINE_NOTES_MAGIC {
+        let header2: fts_timeline_notes_header2 = take(bytes);
+        let header = header2.header;
+        let two = header.magic == FTS_TIMELINE_NOTES_MAGIC_2;
+        if bytes.len() < 8 || !(two || header.magic == FTS_TIMELINE_NOTES_MAGIC) {
             return Err(ExtError::Failed("timeline-notes: not a timeline-notes stream".into()));
         }
         let mut at = header.header_size as usize;
@@ -545,7 +648,10 @@ impl NotesTimeline {
         }
         let notes = section(bytes, &mut at, header.note_count, header.note_size)?
             .map(|b| {
-                let r: fts_timeline_notes_note = take(b);
+                let r2: fts_timeline_notes_note2 = take(b);
+                let r = r2.note;
+                let articulation = (two && b.len() >= size_of::<fts_timeline_notes_note2>() && r2.articulation != FTS_TIMELINE_NOTES_NO_ARTICULATION)
+                    .then_some(r2.articulation);
                 TimelineNote {
                     start_qn: r.start_qn,
                     end_qn: r.end_qn,
@@ -557,6 +663,7 @@ impl NotesTimeline {
                     key: r.key & 0x7f,
                     velocity: r.velocity.clamp(1, 127),
                     release_velocity: r.release_velocity & 0x7f,
+                    articulation,
                 }
             })
             .collect();
@@ -627,6 +734,26 @@ impl NotesTimeline {
                 }
             })
             .collect();
+        let articulations = if two {
+            section(bytes, &mut at, header2.articulation_count, header2.articulation_size)?
+                .map(|b| {
+                    let r: fts_timeline_notes_articulation = take(b);
+                    let end = r.name.iter().position(|byte| *byte == 0).unwrap_or(r.name.len());
+                    String::from_utf8_lossy(&r.name[..end]).into_owned()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let notes: Vec<TimelineNote> = notes;
+        // An index past the table names nothing.
+        let notes = notes
+            .into_iter()
+            .map(|note| TimelineNote {
+                articulation: note.articulation.filter(|index| usize::from(*index) < articulations.len()),
+                ..note
+            })
+            .collect();
         Ok(Self {
             revision: header.revision,
             from_qn: header.from_qn,
@@ -639,6 +766,7 @@ impl NotesTimeline {
             expressions,
             tempo,
             regions,
+            articulations,
         })
     }
 }
@@ -675,6 +803,30 @@ pub trait HostTimelineNotesLookup: 'static {
 /// The host's `timeline-notes.draft/1` vtable, as a `'static`.
 pub struct HostTimelineNotesVtable<L>(PhantomData<L>);
 
+/// The host's `timeline-notes.draft/2` vtable: the same calls, its `read`
+/// writing the version 2 stream.
+pub struct HostTimelineNotes2Vtable<L>(PhantomData<L>);
+
+impl<L: HostTimelineNotesLookup> HostTimelineNotes2Vtable<L> {
+    pub const VTABLE: fts_host_timeline_notes = fts_host_timeline_notes {
+        revision: Some(HostTimelineNotesVtable::<L>::revision),
+        read: Some(Self::read),
+        set_playback_claimed: Some(HostTimelineNotesVtable::<L>::set_playback_claimed),
+    };
+
+    /// What `get_extension` returns for [`FTS_EXT_TIMELINE_NOTES_2`].
+    #[must_use]
+    pub fn as_ptr() -> *const c_void {
+        let v: &'static fts_host_timeline_notes = &Self::VTABLE;
+        std::ptr::from_ref(v).cast()
+    }
+
+    unsafe extern "C" fn read(host: *const clap_host, from: f64, to: f64, flags: u32, out: *const clap_ostream) -> bool {
+        // SAFETY: the plug-in's call, its host and stream.
+        unsafe { HostTimelineNotesVtable::<L>::read_version(host, from, to, flags, out, 2) }
+    }
+}
+
 impl<L: HostTimelineNotesLookup> HostTimelineNotesVtable<L> {
     pub const VTABLE: fts_host_timeline_notes = fts_host_timeline_notes {
         revision: Some(Self::revision),
@@ -695,6 +847,16 @@ impl<L: HostTimelineNotesLookup> HostTimelineNotesVtable<L> {
     }
 
     unsafe extern "C" fn read(host: *const clap_host, from: f64, to: f64, flags: u32, out: *const clap_ostream) -> bool {
+        // SAFETY: the plug-in's call, its host and stream.
+        unsafe { Self::read_version(host, from, to, flags, out, 1) }
+    }
+
+    /// `read`, writing version `version`'s stream.
+    ///
+    /// # Safety
+    ///
+    /// `host` is the plug-in's host; `out` its stream.
+    unsafe fn read_version(host: *const clap_host, from: f64, to: f64, flags: u32, out: *const clap_ostream, version: u32) -> bool {
         let range = if flags & FTS_TIMELINE_NOTES_RANGE_SECONDS != 0 {
             ReadRange::Seconds(from, to)
         } else {
@@ -705,7 +867,7 @@ impl<L: HostTimelineNotesLookup> HostTimelineNotesVtable<L> {
             return false;
         };
         // SAFETY: the plug-in's stream.
-        unsafe { write_all(out, &timeline.encode()) }
+        unsafe { write_all(out, &timeline.encode_version(version)) }
     }
 
     unsafe extern "C" fn set_playback_claimed(host: *const clap_host, claimed: bool) -> bool {
@@ -741,9 +903,12 @@ impl PluginTimelineNotesClient {
         }
         // SAFETY: the caller's contract.
         let get = unsafe { (*plugin).get_extension }?;
-        // SAFETY: as above; the id is NUL-terminated.
-        let ext = unsafe { get(plugin, FTS_EXT_TIMELINE_NOTES.as_ptr()) }.cast::<fts_plugin_timeline_notes>();
-        (!ext.is_null()).then_some(Self { plugin, ext })
+        // Version 2's half is version 1's: either id.
+        [FTS_EXT_TIMELINE_NOTES_2, FTS_EXT_TIMELINE_NOTES].into_iter().find_map(|id| {
+            // SAFETY: as above; the id is NUL-terminated.
+            let ext = unsafe { get(plugin, id.as_ptr()) }.cast::<fts_plugin_timeline_notes>();
+            (!ext.is_null()).then_some(Self { plugin, ext })
+        })
     }
 
     /// Tell the plug-in `from_qn..to_qn` changed, now at `revision`.
@@ -803,6 +968,7 @@ impl<L: PluginTimelineNotesLookup> PluginTimelineNotesVtable<L> {
 pub struct HostTimelineNotesClient {
     host: *const clap_host,
     ext: *const fts_host_timeline_notes,
+    version: u32,
 }
 
 // SAFETY: `revision` is [thread-safe] by contract; the rest is called only
@@ -812,7 +978,8 @@ unsafe impl Send for HostTimelineNotesClient {}
 unsafe impl Sync for HostTimelineNotesClient {}
 
 impl HostTimelineNotesClient {
-    /// Ask `host` for `timeline-notes.draft/1`. `None` from a host without it.
+    /// Ask `host` for `timeline-notes.draft`: the newest version it
+    /// offers (2, then 1). `None` from a host without it.
     ///
     /// # Safety
     ///
@@ -824,9 +991,18 @@ impl HostTimelineNotesClient {
         }
         // SAFETY: the caller's contract.
         let get = unsafe { (*host).get_extension }?;
-        // SAFETY: as above; the id is NUL-terminated.
-        let ext = unsafe { get(host, FTS_EXT_TIMELINE_NOTES.as_ptr()) }.cast::<fts_host_timeline_notes>();
-        (!ext.is_null()).then_some(Self { host, ext })
+        [(FTS_EXT_TIMELINE_NOTES_2, 2), (FTS_EXT_TIMELINE_NOTES, 1)].into_iter().find_map(|(id, version)| {
+            // SAFETY: as above; the id is NUL-terminated.
+            let ext = unsafe { get(host, id.as_ptr()) }.cast::<fts_host_timeline_notes>();
+            (!ext.is_null()).then_some(Self { host, ext, version })
+        })
+    }
+
+    /// The version the host offered: 2 carries each note's typed
+    /// articulation, 1 none.
+    #[must_use]
+    pub fn version(&self) -> u32 {
+        self.version
     }
 
     fn ext(&self) -> &fts_host_timeline_notes {
