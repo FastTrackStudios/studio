@@ -773,6 +773,27 @@ fn pro_c_process_apply_lookahead_and_oversampling_switches_allocate_nothing() {
 }
 
 #[test]
+fn oversampled_dry_nulls_across_irregular_blocks_and_single_frames() {
+    for oversampling in [OversampleFactor::Off, OversampleFactor::X2, OversampleFactor::X4, OversampleFactor::X8] {
+        let controls = ProCControls { oversampling, lookahead_ms: 7.5, ..ProCControls::default() };
+        let mut processor = make_processor(controls, 0.0, 1.0, 173);
+        let delay = 360 + oversampling.latency_samples();
+        let input: Vec<_> = (0..1200).map(|n| (n as f64 * 2.7).sin()).collect();
+        let mut left = input.clone();
+        let mut right: Vec<_> = input.iter().map(|x| -x).collect();
+        for (l, r) in left.chunks_mut(173).zip(right.chunks_mut(173)) {
+            [l[0], r[0]] = processor.process_frame([l[0], r[0]]);
+            processor.process_stereo(&mut l[1..], &mut r[1..]).unwrap();
+        }
+        for i in 0..left.len() {
+            let sample = i.checked_sub(delay).map_or(0.0, |j| input[j]);
+            assert_eq!([left[i], right[i]], [sample, -sample], "{oversampling:?} at {i}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "manual CPU benchmark"]
 fn bench_pro_c_cpu_cost() {
     use std::time::Instant;
 

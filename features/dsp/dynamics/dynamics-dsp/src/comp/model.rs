@@ -962,6 +962,7 @@ pub struct CompressorProcessor {
     config: CompressorConfig,
     spec: ProcessSpec,
     lookahead: LookaheadRing,
+    dry_alignment: LookaheadRing,
     oversampler: StereoOversampler,
     sc_filters: SidechainFilterBank,
     smooth: Option<ProCSmoothState>,
@@ -997,6 +998,11 @@ impl CompressorProcessor {
             config: prepared.config,
             spec: prepared.spec,
             lookahead,
+            dry_alignment: if smooth.is_some() {
+                LookaheadRing::with_capacity(OversampleFactor::X8.latency_samples(), prepared.oversampling_latency_samples())
+            } else {
+                LookaheadRing::default()
+            },
             oversampler,
             sc_filters: prepared.sc_filters.clone(),
             smooth,
@@ -1038,6 +1044,7 @@ impl CompressorProcessor {
                 let spec = style_spec(c.style);
                 let curve = c.effective_curve();
                 self.oversampler.set_factor(prepared.oversample_factor);
+                self.dry_alignment.set_delay(prepared.oversampling_latency_samples());
                 self.lookahead.set_delay(prepared.lookahead_samples);
                 self.sc_filters.update_from_controls(&c, effective_sr, false);
                 if let Some(sm) = &mut self.smooth {
@@ -1097,6 +1104,7 @@ impl CompressorProcessor {
             channel.reset();
         }
         self.lookahead.clear();
+        self.dry_alignment.clear();
         self.oversampler.reset();
         self.sc_filters.reset();
         self.feedback = [0.0; 2];
@@ -1129,23 +1137,18 @@ impl CompressorProcessor {
 
     /// Process one stereo frame using internal sidechain.
     pub fn process_frame(&mut self, input: [f64; 2]) -> [f64; 2] {
-        self.process_frame_with_sidechain(input, input)
+        let [mut left, mut right] = input;
+        self.process_stereo_internal(core::slice::from_mut(&mut left), core::slice::from_mut(&mut right), None);
+        [left, right]
     }
 
-    /// Process one stereo frame with an explicit sidechain key frame.
-    ///
-    /// Note: when oversampling is `2x`/`4x`/`8x`, prefer [`Self::process_stereo`]
-    /// or [`Self::process_stereo_with_sidechain`] so blocks are oversampled cleanly.
+    /// Process one frame through the same delay, filters and detectors as a block.
     pub fn process_frame_with_sidechain(&mut self, input: [f64; 2], sidechain: [f64; 2]) -> [f64; 2] {
-        match self.config.model {
-            Model::Generic(_) | Model::La2aGray(_) => self.process_simple_frame(input, sidechain),
-            Model::ProC(c) => {
-                let delayed = self.lookahead.exchange(input);
-                let use_external = c.ducking || c.sc_source == SidechainSource::External;
-                let key = if use_external { sidechain } else { input };
-                self.process_proc_core_frame(delayed, key, &c, use_external)
-            }
-        }
+        let [mut left, mut right] = input;
+        let [key_l, key_r] = sidechain;
+        self.process_stereo_internal(core::slice::from_mut(&mut left), core::slice::from_mut(&mut right),
+            Some((core::slice::from_ref(&key_l), core::slice::from_ref(&key_r))));
+        [left, right]
     }
 
     fn process_simple_frame(&mut self, input: [f64; 2], sidechain: [f64; 2]) -> [f64; 2] {
@@ -1210,6 +1213,7 @@ impl CompressorProcessor {
             };
             self.meter.input_db = [amp_to_db(dry_lr[0].abs()), amp_to_db(dry_lr[1].abs())];
             self.meter.output_db = [amp_to_db(audited[0].abs()), amp_to_db(audited[1].abs())];
+            self.meter.reduction_db = [0.0; 2];
             return audited;
         }
 
@@ -1273,6 +1277,9 @@ impl CompressorProcessor {
             wet_proc
         };
 
+        // At higher rates the dry signal stays outside the FIR filters.
+        // Blend after decimation so that 0% wet nulls with delayed dry.
+        let mix = if c.oversampling == OversampleFactor::Off { mix } else { 1.0 };
         let output = [
             mix.mul_add(wet_lr[0] - dry_lr[0], dry_lr[0]),
             mix.mul_add(wet_lr[1] - dry_lr[1], dry_lr[1]),
@@ -1368,27 +1375,11 @@ impl CompressorProcessor {
                     // Temporarily swap out oversampler via `core::mem::replace` (zero alloc) so
                     // the closure can mutably borrow `self`.
                     let mut os = core::mem::replace(&mut self.oversampler, StereoOversampler::empty());
-                    // Use the tail of `os`'s pre-allocated `key8` buffers? Even cleaner:
-                    // delay main audio into `left`/`right`, saving undelayed internal key into
-                    // `key_tmp` only if `lookahead > 0 && !use_external`.
-                    // Actually `StereoOversampler` doesn't expose raw buffers; let's handle
-                    // lookahead + internal key cleanly by passing `ext_key` when external, or
-                    // keeping a tiny pre-allocated `undelayed_key`? Wait: if lookahead == 0,
-                    // `left`/`right` IS the undelayed key! If lookahead > 0 && !use_external,
-                    // we can run lookahead inside the oversampler? No, lookahead is at base rate.
-                    // Better: give `CompressorProcessor` a pair of pre-allocated `key_scratch`
-                    // only for `Model::ProC`, or split `process_block`!
-                    // Let's keep `left`/`right` undelayed if `lookahead == 0`, and if `lookahead > 0`
-                    // delay `left`/`right` while saving undelayed audio!
-                    // Wait: we don't have `key_scratch` field yet — let's check! If we only delay
-                    // `left`/`right` when `self.lookahead.delay > 0`:
-                    // For external key: `ext_key` is already separate, just delay `left`/`right`!
-                    // For internal key with `lookahead == 0`: `key` is `None` (closure uses `[os_l[i], os_r[i]]`)!
-                    // For internal key with `lookahead > 0`: we need undelayed `left`/`right` preserved.
-                    // Let's delay `left`/`right` right before calling `os.process_block`, and store
-                    // undelayed internal key in a stack-chunked loop of 128 frames so ZERO heap
-                    // allocation is ever needed!
+                    // Bound stack space independently of the host block size.
                     const CHUNK: usize = 128;
+                    let mut dry = [[0.0; 2]; CHUNK];
+                    let mut blend = [1.0; CHUNK];
+                    let factor = os.factor().ratio();
                     let mut undelayed_l = [0.0f64; CHUNK];
                     let mut undelayed_r = [0.0f64; CHUNK];
                     let mut in_peak = [0.0f64; 2];
@@ -1412,6 +1403,7 @@ impl CompressorProcessor {
                             }
                         }
                         for i in 0..len {
+                            dry[i] = self.dry_alignment.exchange([l_chunk[i], r_chunk[i]]);
                             in_peak[0] = in_peak[0].max(l_chunk[i].abs());
                             in_peak[1] = in_peak[1].max(r_chunk[i].abs());
                         }
@@ -1432,6 +1424,12 @@ impl CompressorProcessor {
                                     (false, None) => audio,
                                 };
                                 let out = self.process_proc_core_frame(audio, key, &c, use_external);
+                                if i % factor == factor - 1 && !c.sc_audition && let Some(sm) = self.smooth {
+                                    blend[i / factor] = sm.mix;
+                                    let gain = self.cached_in_gain(sm.input_gain_db);
+                                    dry[i / factor][0] *= gain;
+                                    dry[i / factor][1] *= gain;
+                                }
                                 os_l[i] = out[0];
                                 os_r[i] = out[1];
                                 for (ext, &red) in gr_extreme.iter_mut().zip(&self.meter.reduction_db) {
@@ -1442,6 +1440,10 @@ impl CompressorProcessor {
                             }
                         });
                         for i in 0..len {
+                            if blend[i] < 1.0 {
+                                l_chunk[i] = blend[i].mul_add(l_chunk[i] - dry[i][0], dry[i][0]);
+                                r_chunk[i] = blend[i].mul_add(r_chunk[i] - dry[i][1], dry[i][1]);
+                            }
                             out_peak[0] = out_peak[0].max(l_chunk[i].abs());
                             out_peak[1] = out_peak[1].max(r_chunk[i].abs());
                         }
