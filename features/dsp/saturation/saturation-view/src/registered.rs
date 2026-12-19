@@ -7,6 +7,7 @@ use face::hardware::{self, Design};
 use face::{FaceProps, ProcessorFaces};
 use face_form::FormFactor;
 use saturation::id;
+mod panel;
 
 /// The drive's processor id.
 pub const PROCESSOR: &str = "fts:saturation";
@@ -35,7 +36,7 @@ pub static FACES: ProcessorFaces = ProcessorFaces {
         (FormFactor::Lane, drive),
         (FormFactor::LaneTall, drive),
         (FormFactor::Block, drive),
-        (FormFactor::Panel, drive),
+        (FormFactor::Panel, panel::draw),
     ],
     named: &[],
 };

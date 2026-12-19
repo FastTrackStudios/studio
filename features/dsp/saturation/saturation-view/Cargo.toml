@@ -22,6 +22,7 @@ saturate-viz = []
 saturate-native = ["saturate-ui", "dep:plugin-core", "plugin-core/fx-saturate", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-saturate", "dep:theme", "dep:atomic_float", "dep:eq-view", "eq-view/eq-ui", "eq-view/eq-native", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot"]
 
 [dependencies]
+parameters.workspace = true
 face = { workspace = true, optional = true }
 face-form = { workspace = true, optional = true }
 # The saturator's profiles, rail and band count: the contract, not the DSP.
@@ -55,7 +56,6 @@ fontique.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
-parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true
 
