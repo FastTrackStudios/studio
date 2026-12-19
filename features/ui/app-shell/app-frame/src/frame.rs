@@ -54,6 +54,10 @@ pub fn Frame(
     children: Element,
 ) -> Element {
     let top_bar = phone.then(|| rsx! {});
+    // The window's width, where the platform measures it: the sidebars give
+    // the centre its room ([`Layout::fitted`]).
+    let viewport: Option<app_shell::ui::ViewportSize> = try_use_context();
+    let layout = viewport.map_or(layout, |app_shell::ui::ViewportSize(size)| layout.fitted(size().0));
     let shown = |slot: Slot| layout.slot(slot).showing().and_then(|id| registry.get(id).copied());
     let (toolbar, left, right, status) = (shown(Slot::Toolbar), shown(Slot::Left), shown(Slot::Right), shown(Slot::Status));
     let sides = left.is_some() || right.is_some();
@@ -72,7 +76,7 @@ pub fn Frame(
                     }
                 }
                 if let Some(part) = toolbar {
-                    div { "data-slot": "toolbar", "data-part": part.id, style: "flex:none; height:{TOOLBAR_H}px; display:flex; align-items:center; gap:6px; padding:0 8px; background:{grounds.bar}; border-bottom:1px solid {grounds.seam};",
+                    div { "data-slot": "toolbar", "data-part": part.id, style: "flex:none; height:{TOOLBAR_H}px; display:flex; align-items:center; gap:6px; padding:0 8px; overflow-x:auto; overflow-y:hidden; background:{grounds.bar}; border-bottom:1px solid {grounds.seam};",
                         PartHere { key: "{part.id}", part }
                     }
                 }

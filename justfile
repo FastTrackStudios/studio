@@ -697,7 +697,11 @@ signal-dev *args="":
 # Keyflow's window under `dx serve`, hot-patched, on a chart or a folder of
 # charts: `just keyflow-dev features/music/keyflow/keyflow-lang/fixtures/charts`.
 keyflow-dev *args="":
-    just serve keyflow --args "{{args}}"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The charts as the app reads them under dx (KEYFLOW_CHARTS, ':' between).
+    charts=""; for path in {{args}}; do charts="${charts:+$charts:}$(realpath "$path")"; done
+    KEYFLOW_CHARTS="$charts" just serve keyflow
 
 # Session's desktop window under `dx serve`, hot-patched (`just serve session`).
 session-dev *args="":

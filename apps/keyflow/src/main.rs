@@ -6,7 +6,8 @@
 //!
 //! Each argument is a chart, or a folder whose `.kf` charts Home lists; the
 //! first chart named opens. Edits are written back to the chart's file as
-//! they're made. `KEYFLOW_CONTROL` names the window's control socket
+//! they're made. With none named, `KEYFLOW_CHARTS` (paths, `:` between, as
+//! `just keyflow-dev` gives them under dx). `KEYFLOW_CONTROL` names the window's control socket
 //! (`shot <path.png>`) and its command socket, else `keyflow-<pid>`.
 //!
 //! ```text
@@ -39,7 +40,12 @@ fn main() -> ExitCode {
     if words.first().is_some_and(|first| first == "do") {
         return remote::send(&words[1..]);
     }
-    let asked: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let mut asked: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if asked.is_empty()
+        && let Some(charts) = std::env::var_os("KEYFLOW_CHARTS")
+    {
+        asked = std::env::split_paths(&charts).collect();
+    }
     let (library, open) = library(&asked);
     let control = std::env::var("KEYFLOW_CONTROL").unwrap_or_else(|_| format!("keyflow-{}", std::process::id()));
     LAUNCH.with(|launch| *launch.borrow_mut() = Some((library, open, control.clone())));

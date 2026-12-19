@@ -301,6 +301,22 @@ fn each_space_keeps_its_own_slots() {
 }
 
 #[test]
+fn a_narrow_window_lets_the_right_panel_go_then_the_left() {
+    let mut both = chart();
+    both.right.shown = true;
+    assert_eq!(both.fitted(1440.0), both, "room for all three");
+    let narrow = both.fitted(900.0);
+    assert_eq!(
+        (narrow.left.showing(), narrow.right.showing()),
+        (Some("palette"), None),
+        "the right goes first"
+    );
+    let phone = both.fitted(500.0);
+    assert_eq!((phone.left.showing(), phone.right.showing()), (None, None), "then the left");
+    assert_eq!(phone.toolbar, both.toolbar, "the rows stay");
+}
+
+#[test]
 fn the_record_button_says_what_it_will_do() {
     assert_eq!(record_title(true, 3), "Stop recording");
     assert_eq!(record_title(false, 0), "Record (arm a track first)");
