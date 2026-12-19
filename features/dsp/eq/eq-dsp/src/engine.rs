@@ -577,9 +577,13 @@ impl FtsEq {
     }
     #[must_use]
     pub fn live_dyn_gain_db(&self, band: usize) -> Option<f64> {
-        self.bands
-            .get(band)
-            .is_some_and(|slot| slot.dyn_active || slot.dyn_modulated)
+        let slot = self.bands.get(band)?;
+        let active = |slot: &BandSlot| slot.used && slot.enabled && slot.spectral.on && slot.dynamics.range_db.abs() > 1.0e-3;
+        if active(slot) {
+            let region = self.bands.iter().take(band).filter(|b| active(b)).count();
+            return Some(-self.spectral.region_reduction_db(region));
+        }
+        (slot.dyn_active || slot.dyn_modulated)
             .then(|| self.dyn_bands.get(band).map(crate::dynamics::DynBand::live_gain_db))
             .flatten()
     }

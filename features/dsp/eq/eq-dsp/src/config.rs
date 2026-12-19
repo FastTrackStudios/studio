@@ -303,6 +303,8 @@ pub struct Dynamics {
     pub threshold: Threshold,
     pub ballistics: Ballistics,
     pub detector: DetectorSource,
+    /// Use the host key when one is connected.
+    pub external_key: bool,
     pub relative: bool,
     /// Spectral selectivity, 0..=1.
     pub density: f64,
@@ -316,6 +318,7 @@ impl Default for Dynamics {
             threshold: Threshold::Auto,
             ballistics: Ballistics::default(),
             detector: DetectorSource::Band,
+            external_key: false,
             relative: false,
             density: 0.5,
             spectral_tilt: false,

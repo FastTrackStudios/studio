@@ -21,6 +21,7 @@ pub type InstanceId = u64;
 #[derive(Default)]
 pub struct SharedSpectrum {
     inner: Mutex<SharedInner>,
+    pub(super) analyzer: Mutex<std::sync::Weak<super::Analyzer>>,
 }
 
 #[derive(Default, Clone)]
@@ -87,6 +88,12 @@ pub fn unregister(id: InstanceId) {
 /// Fetch another instance's slot for reading, if it exists.
 pub fn get(id: InstanceId) -> Option<Arc<SharedSpectrum>> {
     REGISTRY.lock().get(&id).cloned()
+}
+
+/// A display may drive a source whose own editor is closed. The registry
+/// holds only a weak reference so closing the instance retires the slot.
+pub fn analyzer(id: InstanceId) -> Option<Arc<super::Analyzer>> {
+    get(id)?.analyzer.lock().upgrade()
 }
 
 /// List `(id, label)` of all instances other than `exclude`, for the source picker.

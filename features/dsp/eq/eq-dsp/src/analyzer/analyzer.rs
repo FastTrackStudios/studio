@@ -246,6 +246,7 @@ impl Analyzer {
             label: RwLock::new(String::new()),
         });
 
+        *analyzer.shared.analyzer.lock() = Arc::downgrade(&analyzer);
         let feed = AudioFeed {
             pre: pre_tx,
             post: post_tx,
@@ -272,7 +273,11 @@ impl Analyzer {
 
     /// Choose which other instance to show in the external slot (`None` = off).
     pub fn set_external_source(&self, source: Option<InstanceId>) {
-        self.state.lock().external_source = source;
+        let mut state = self.state.lock();
+        if state.external_source != source {
+            state.external_source = source;
+            state.collision = SpectrumCollision::new(state.freq_hz.len());
+        }
     }
 
     /// This instance's id.
@@ -295,6 +300,19 @@ impl Analyzer {
 
     /// Run one analysis tick. `refresh_hz` is the UI redraw rate.
     pub fn tick(&self, refresh_hz: f32) {
+        // Never hold the reader lock while ticking another instance. Only
+        // pull one level, even when two editors compare against each other.
+        let source = self.state.lock().external_source;
+        if let Some(peer) = source.and_then(sharing::analyzer) {
+            let pending = peer.state.lock().post.consumer.available();
+            if pending > 0 {
+                peer.analyze(refresh_hz);
+            }
+        }
+        self.analyze(refresh_hz);
+    }
+
+    fn analyze(&self, refresh_hz: f32) {
         let settings = *self.settings.read();
         let mut guard = self.state.lock();
         // Reborrow the guard once to a plain `&mut` so disjoint field borrows
@@ -474,7 +492,7 @@ mod masking_tests {
         local.tick(60.0);
         assert!(local.snapshot().collision.iter().all(|v| *v == 0.0));
         peer_feed.push_post(&tone(44_100.0));
-        peer.tick(60.0);
+        // The peer has no open editor to tick it.
         local.set_external_source(Some(peer.id()));
         local.tick(60.0);
         let snap = local.snapshot();

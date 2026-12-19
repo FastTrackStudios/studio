@@ -181,9 +181,7 @@ pub fn encode_band(band: crate::BandConfig) -> Result<(CanonicalBandConfig, Cano
             side_filtered,
             side_lo_hz,
             side_hi_hz,
-            // A preset model has no aux bus to name: keying is the host's
-            // routing, not part of a curve.
-            external_key: false,
+            external_key: band.dynamics.external_key,
         },
     ))
 }

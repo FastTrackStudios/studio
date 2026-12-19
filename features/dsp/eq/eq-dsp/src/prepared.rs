@@ -303,6 +303,20 @@ impl EqProcessor {
         self.engine.process(left, right);
         Ok(())
     }
+    /// Run the configured bands against a synchronous external key.
+    ///
+    /// # Errors
+    /// All four channels must have the same length within the prepared block size.
+    pub fn process_keyed(&mut self, left: &mut [f64], right: &mut [f64], key: (&[f64], &[f64])) -> Result<(), Error> {
+        self.spec.check(left.len(), right.len())?;
+        self.spec.check(left.len(), key.0.len())?;
+        self.spec.check(left.len(), key.1.len())?;
+        if !left.is_empty() {
+            self.engine.process_keyed(left, right, Some(key));
+        }
+        Ok(())
+    }
+
     /// Mono is processed as a centered signal (L = R); the returned sample is
     /// the average of the stereo output, so Mid/Side and pan remain defined.
     ///
