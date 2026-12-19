@@ -194,6 +194,75 @@ pub fn rect_of(geometry: &Geometry, selected: Selected) -> Option<tool::Rect> {
     }
 }
 
+/// The drawn elements `selected` takes in (their anchors' ids): a bar's
+/// chord symbols, slashes and notes, rests, ties, cues and marks; a beat's
+/// chord symbol and what's drawn in its slot; a section's label and its
+/// bars. What a selection draws again in its colour. The bars, beat slots
+/// and pages themselves aren't elements; nor is a bar's number.
+#[must_use]
+pub fn elements_of(geometry: &Geometry, selected: Selected) -> Vec<String> {
+    const NOT_ELEMENTS: [&str; 4] = ["page", "bar", "beat", "measure-number"];
+    let elements = || geometry.anchors.iter().filter(|anchor| !NOT_ELEMENTS.contains(&anchor.kind.as_ref()));
+    // A line's opening clef, key and meter are the line's, drawn before its
+    // first bar: a key or meter that changes inside a bar is the bar's.
+    let drawn_in = |anchor: &tool::Anchor, bar: u32| {
+        if !["clef", "key", "time"].contains(&anchor.kind.as_ref()) {
+            return true;
+        }
+        let middle = anchor.rect.x + anchor.rect.w / 2.0;
+        geometry.of_kind("bar").find(|b| b.num("number") as u32 == bar).is_some_and(|b| middle >= b.rect.x && middle <= b.rect.x + b.rect.w)
+    };
+    let in_bars = |bars: &[u32]| -> Vec<String> {
+        elements()
+            .filter(|anchor| {
+                let bar = anchor.num("bar") as u32;
+                anchor.kind.as_ref() != "section" && bars.contains(&bar) && drawn_in(anchor, bar)
+            })
+            .map(|anchor| anchor.id.to_string())
+            .collect()
+    };
+    match selected {
+        Selected::Nothing => Vec::new(),
+        Selected::Bar(_) | Selected::Bars { .. } => in_bars(&selected.bars()),
+        Selected::Beat { bar, beat } => {
+            let on_beat = |anchor: &tool::Anchor| anchor.num("bar") as u32 == bar && (anchor.num("beat").floor() as u32).max(1) == beat;
+            // The beat's slot, across: what's drawn in it is the beat's.
+            let slot = geometry.of_kind("beat").find(|anchor| on_beat(anchor)).map(|anchor| anchor.rect);
+            elements()
+                .filter(|anchor| anchor.num("bar") as u32 == bar && anchor.kind.as_ref() != "section")
+                .filter(|anchor| {
+                    if anchor.kind.as_ref() == "chord" {
+                        return on_beat(anchor);
+                    }
+                    let middle = anchor.rect.x + anchor.rect.w / 2.0;
+                    slot.is_some_and(|slot| middle >= slot.x && middle < slot.x + slot.w.max(1.0))
+                })
+                .map(|anchor| anchor.id.to_string())
+                .collect()
+        }
+        Selected::Section(n) => {
+            let bars: Vec<u32> = geometry.of_kind("bar").filter(|anchor| anchor.num("section") as u32 == n).map(|anchor| anchor.num("number") as u32).collect();
+            let label = geometry.of_kind("section").filter(|anchor| anchor.num("section") as u32 == n).map(|anchor| anchor.id.to_string());
+            label.chain(in_bars(&bars)).collect()
+        }
+    }
+}
+
+/// Where `at` (view pixels) is in the chart's units: the bar it's nearest
+/// and how far across and down that bar's box (0 to 1 inside it). None on
+/// a page with no bars.
+#[must_use]
+pub fn pointer_at(geometry: &Geometry, at: tool::Point) -> Option<(u32, f64, f64)> {
+    let distance = |rect: &tool::Rect| {
+        let dx = (rect.x - at.x).max(at.x - (rect.x + rect.w)).max(0.0);
+        let dy = (rect.y - at.y).max(at.y - (rect.y + rect.h)).max(0.0);
+        dx * dx + dy * dy
+    };
+    let nearest = geometry.of_kind("bar").min_by(|a, b| distance(&a.rect).total_cmp(&distance(&b.rect)))?;
+    let rect = nearest.rect;
+    Some((nearest.num("number") as u32, (at.x - rect.x) / rect.w.max(1.0), (at.y - rect.y) / rect.h.max(1.0)))
+}
+
 /// A press on the anchors `under` (topmost first, as
 /// [`Geometry::at`] gives them).
 pub fn press(geometry: &Geometry, editing: &Editing, under: &[&str], held: Held) -> Editing {

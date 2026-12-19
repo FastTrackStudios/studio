@@ -140,6 +140,11 @@ pub struct Engraved {
     /// uses (#1139). Shared: the pages are painted from it off the window's
     /// thread ([`crate::pictures`]).
     pub painted: Option<std::sync::Arc<anyrender::Scene>>,
+    /// The laid-out scene, and each named element's place in it (an
+    /// anchor's id to its node path): what a selection draws again,
+    /// recoloured ([`highlight`]).
+    pub scene: std::sync::Arc<engraver::scene::SceneNode>,
+    pub paths: std::sync::Arc<std::collections::HashMap<String, Vec<usize>>>,
     /// How long the layout and export took, milliseconds.
     pub millis: f64,
 }
@@ -227,18 +232,48 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         top += height + PAGE_GAP;
     }
     let size = (pages.iter().map(|p| p.width).fold(0.0, f64::max), (top - PAGE_GAP).max(0.0));
+    let mut paths = std::collections::HashMap::new();
     let geometry = Geometry {
         view: "keyflow".into(),
         revision,
         size,
         visible: Rect { x: 0.0, y: 0.0, w: size.0, h: size.1 },
-        anchors: anchors(&layout, room, &pages, text, &chord_lines(&chart), &sections_of(&chart), scale),
+        anchors: anchors(&layout, room, &pages, text, &chord_lines(&chart), &sections_of(&chart), scale, &mut paths),
         axes: Vec::new(),
     };
     // The same layout, painted by the paint tier (a page a theme draws holds
     // it in its slot). Without the fonts it isn't painted; the SVG still is.
     let painted = engraving_canvas::record(&layout.scene, None).ok().map(std::sync::Arc::new);
-    Ok(Engraved { pages, geometry, painted, millis: started.elapsed().as_secs_f64() * 1_000.0 })
+    Ok(Engraved {
+        pages,
+        geometry,
+        painted,
+        scene: std::sync::Arc::new(layout.scene),
+        paths: std::sync::Arc::new(paths),
+        millis: started.elapsed().as_secs_f64() * 1_000.0,
+    })
+}
+
+/// The elements `ids` names (anchors with a place in the scene, as
+/// [`Engraved::paths`] has them) drawn again as themselves, every ink in
+/// `color`: a selection laid over the pages (MuseScore's selected chord
+/// symbol and note heads), in scene points as [`Engraved::painted`] is.
+/// None when none of them is drawn, or the fonts didn't load.
+#[must_use]
+pub fn highlight(engraved: &Engraved, ids: &[&str], color: peniko::Color) -> Option<anyrender::Scene> {
+    let mut root = engraver::scene::SceneNode::new();
+    for id in ids {
+        let Some(path) = engraved.paths.get(*id) else { continue };
+        if let Some((node, parent)) = node_at(&engraved.scene, path) {
+            let mut placed = engraver::scene::SceneNode::new().with_transform(parent);
+            placed.children.push(node.clone());
+            root.children.push(placed);
+        }
+    }
+    if root.children.is_empty() {
+        return None;
+    }
+    engraving_canvas::record(&root, Some(engraver::renderer::theme::InkMap::solid(color))).ok()
 }
 
 /// A sheet of the layout: where it sits in the scene and its size, points.
@@ -320,7 +355,17 @@ impl Placing<'_> {
 /// it (`chord:5.240`), so re-engraving after an edit elsewhere keeps them.
 /// Other marks are numbered in reading order (`cue:3`), which an edit that
 /// adds one before them renumbers (#945 gives them notation ids).
-fn anchors(layout: &ChartLayoutResult, room: Room, pages: &[Page], text: &str, lines: &[ChordBar], sections: &[u32], scale: f64) -> Vec<Anchor> {
+#[expect(clippy::too_many_arguments, reason = "the layout and what it's read against; `paths` is filled beside the anchors")]
+fn anchors(
+    layout: &ChartLayoutResult,
+    room: Room,
+    pages: &[Page],
+    text: &str,
+    lines: &[ChordBar],
+    sections: &[u32],
+    scale: f64,
+    paths: &mut std::collections::HashMap<String, Vec<usize>>,
+) -> Vec<Anchor> {
     let placing = Placing { sheets: sheets(layout, room), pages, scale };
     let mut out: Vec<Anchor> = pages
         .iter()
@@ -445,6 +490,9 @@ fn anchors(layout: &ChartLayoutResult, room: Room, pages: &[Page], text: &str, l
             fields.push(("written".into(), Value::Text(written.into())));
         }
         let parent = fields.iter().find(|(name, _)| name == "bar").and_then(|(_, v)| if let Value::Num(n) = v { Some(*n as usize) } else { None }).or(bar);
+        if let Some(path) = &element.node {
+            paths.insert(id.clone(), path.clone());
+        }
         out.push(Anchor { id: id.into(), kind: kind.into(), rect, parent: parent.map(|bar| format!("bar:{bar}").into()), fields });
     }
     out
@@ -524,15 +572,24 @@ fn beat_of(tick: i32, unit: u8) -> f64 {
 /// the same system (a chord symbol sits above its staff).
 fn bar_under(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    let gap = |r: &Rect| if cy < r.y { r.y - cy } else if cy > r.y + r.h { cy - r.y - r.h } else { 0.0 };
     anchors
         .iter()
         .filter(|a| a.kind == "bar" && cx >= a.rect.x && cx < a.rect.x + a.rect.w)
-        .min_by(|a, b| {
-            let gap = |r: &Rect| if cy < r.y { r.y - cy } else if cy > r.y + r.h { cy - r.y - r.h } else { 0.0 };
-            gap(&a.rect).total_cmp(&gap(&b.rect))
-        })
+        // Its own line's bar: not one a system away (the next line's bar
+        // under a line's opening meter), nor any for the count-in above
+        // the first line.
+        .filter(|a| gap(&a.rect) <= LINE_REACH)
+        .min_by(|a, b| gap(&a.rect).total_cmp(&gap(&b.rect)))
         .map(|a| a.num("number") as usize)
+        // Left of its line's first bar (the line's clef, key and meter):
+        // that bar's.
+        .or_else(|| first_bar_right_of(anchors, rect))
 }
+
+/// How far above or below its bar's staff a mark of the bar is drawn,
+/// points at most: chord symbols and marks above, cues and lyrics below.
+const LINE_REACH: f64 = 56.0;
 
 /// The tick of bar `bar`'s last beat slot starting at or before `x` (a
 /// symbol starts at its beat), else its first.

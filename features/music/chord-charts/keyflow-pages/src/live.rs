@@ -131,6 +131,13 @@ impl Other {
     pub fn selected(&self) -> Selected {
         selected_of(self.chart.selected)
     }
+
+    /// Their pointer, as the page places one: the bar and how far across
+    /// and down it, 0 to 1.
+    #[must_use]
+    pub fn pointer(&self) -> Option<(u32, f64, f64)> {
+        self.chart.pointer.map(|at| (at.bar, f64::from(at.across) / 1000.0, f64::from(at.down) / 1000.0))
+    }
 }
 
 /// The page's selection, as presence says it.

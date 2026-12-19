@@ -13,7 +13,8 @@ kind = "ui"
 # What an edit is, and the chart as the chart view reads it.
 chart.workspace = true
 # The engraver lays the music out; the language reads the text.
-engraver = { workspace = true, default-features = false, features = ["svg"] }
+# Its paint tier too: a selection draws the selected elements again, recoloured.
+engraver = { workspace = true, default-features = false, features = ["svg", "paint"] }
 keyflow-lang.workspace = true
 # The engraving painted into a Frame page's slot: the one engraver (#1139).
 engraving-canvas.workspace = true

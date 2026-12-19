@@ -75,6 +75,10 @@ pub struct Keyflow {
     pub text_hover: Signal<Option<usize>>,
     /// The Text panel's buffer: the chart's text, its caret and selection.
     pub editor: Signal<chord_chart_view::view::editor_state::EditorState>,
+    /// Whether the Text panel has the keyboard (its editor writes it; a
+    /// press on the page clears it): then only the window's Ctrl and Alt
+    /// keys are Keyflow's, every other key is the text's.
+    pub text_focused: Signal<bool>,
     /// The page of the chart's text as it last read: what every part
     /// shows while the text is mid-edit and doesn't read.
     pub last_page: Signal<chart::ChartPage>,
@@ -92,6 +96,9 @@ pub struct Keyflow {
     pub typing: Signal<Option<web_time::Instant>>,
     /// Everyone else on the chart, as last heard.
     pub others: Signal<Vec<crate::live::Other>>,
+    /// Our pointer over the page, and what of it was last said.
+    pub pointer: Signal<Option<session::chart_presence::ChartPointer>>,
+    pub pointed: Signal<Option<session::chart_presence::ChartPointer>>,
     keys: Signal<WindowKeys>,
 }
 
@@ -149,6 +156,8 @@ impl Keyflow {
             has_reference: Signal::new(false),
             tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
             editor: Signal::new(buffer),
+            // Until the text is pressed: the page's keys work from the start.
+            text_focused: Signal::new(false),
             text_hover: Signal::new(None),
             library: Signal::new(library),
             last_page: Signal::new(last_page),
@@ -158,6 +167,8 @@ impl Keyflow {
             opener: Signal::new(opener),
             typing: Signal::new(None),
             others: Signal::new(Vec::new()),
+            pointer: Signal::new(None),
+            pointed: Signal::new(None),
             keys: Signal::new(WindowKeys::default()),
         }
     }
@@ -535,6 +546,17 @@ impl Keyflow {
         }
     }
 
+    /// A key pressed on the keyboard ([`Keyflow::press`]), unless it's
+    /// the Text panel's: while it has the keyboard, Enter, a space or a
+    /// letter is text, never the page's or the transport's; only Ctrl and
+    /// Alt keys are the window's.
+    pub fn key_down(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        if *self.text_focused.peek() && !ctrl && !alt {
+            return false;
+        }
+        self.press(name, ctrl, alt, shift)
+    }
+
     fn go(&mut self, space: SpaceId) {
         if self.space() != space {
             self.spaces.write().go(space.id());
@@ -544,10 +566,28 @@ impl Keyflow {
     /// The page read again from the chart's text; kept as it was when the
     /// text doesn't read.
     fn read_page(mut self) {
-        if let Ok(page) = self.chart.peek().page()
+        // Read, and let go, before the title is written.
+        let read = self.chart.peek().page();
+        if let Ok(page) = read
             && *self.last_page.peek() != page
         {
+            self.retitle(&page.title);
             self.last_page.set(page);
+        }
+    }
+
+    /// The chart called what its text calls it (a new chart, its title
+    /// typed): the status line and Home's row say so.
+    fn retitle(mut self, title: &str) {
+        let title = title.trim();
+        if title.is_empty() || self.chart.peek().title == title {
+            return;
+        }
+        let from = self.chart.peek().from.clone();
+        self.chart.write().title = title.to_owned();
+        let mut library = self.library;
+        if let Some(entry) = library.write().iter_mut().find(|entry| !from.is_empty() && entry.from == from) {
+            entry.title = title.to_owned();
         }
     }
 
@@ -734,14 +774,42 @@ impl Keyflow {
 
     /// Where we are in the chart (the page's selection, the text's
     /// caret), said to everyone else on it.
-    pub fn say_where(self, caret: Option<(usize, usize)>) {
+    pub fn say_where(mut self) {
         let Some(live) = self.live.peek().clone() else { return };
         let selected = crate::live::selection_of(self.page.peek().selected);
-        let caret = caret.map(|(from, to)| session::chart_presence::TextRange {
-            from: u32::try_from(from).unwrap_or(u32::MAX),
-            to: u32::try_from(to).unwrap_or(u32::MAX),
+        let caret = {
+            let range = self.editor.peek().selection.primary();
+            Some(session::chart_presence::TextRange {
+                from: u32::try_from(range.from()).unwrap_or(u32::MAX),
+                to: u32::try_from(range.to()).unwrap_or(u32::MAX),
+            })
+        };
+        let pointer = *self.pointer.peek();
+        self.pointed.set(pointer);
+        live.say(session::chart_presence::ChartPresence { selected, caret, pointer });
+    }
+
+    /// Our pointer over the page (the bar it's nearest, how far across and
+    /// down it), or off it: kept, and said with the next presence
+    /// ([`Keyflow::say_pointer`]).
+    pub fn point(self, at: Option<(u32, f64, f64)>) {
+        let at = at.map(|(bar, across, down)| session::chart_presence::ChartPointer {
+            bar,
+            across: (across * 1000.0).round() as i32,
+            down: (down * 1000.0).round() as i32,
         });
-        live.say(session::chart_presence::ChartPresence { selected, caret });
+        let mut pointer = self.pointer;
+        if *pointer.peek() != at {
+            pointer.set(at);
+        }
+    }
+
+    /// Our pointer said, when it moved since it was last said: at the
+    /// window's pace, never a frame each mouse move.
+    pub fn say_pointer(self) {
+        if *self.pointer.peek() != *self.pointed.peek() {
+            self.say_where();
+        }
     }
 
     /// Who else is on the chart, heard again; set when it changed.

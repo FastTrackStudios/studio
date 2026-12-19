@@ -1,8 +1,8 @@
 //! The Keyflow editor pane.
 //!
 //! The real editor, with Keyflow wired in as a *language*: syntax
-//! decorations, IDE diagnostics, and hover; a Vim toggle and the command
-//! palette. The resolved-chord overlays are off — they annotate every
+//! decorations, IDE diagnostics, and hover; a Vim toggle. No command
+//! palette: `/` is a beat in a chart. The resolved-chord overlays are off — they annotate every
 //! chord at once, which is a lot of text laid across text someone is
 //! trying to write.
 //!
@@ -20,7 +20,6 @@ use dioxus::prelude::*;
 use editor_view::editor_state::{
     Changes, EditorState, HoverSource, Keymap, Selection, TransactionSpec, commands,
 };
-use editor_view::palette::{CommandPalette, PaletteState};
 use editor_view::{DecorationSource, EDITOR_CSS, Editor, TransactionEvent, dispatch_spec};
 use futures_util::StreamExt;
 
@@ -108,6 +107,13 @@ pub fn KeyflowEditor(
     /// absent. A host wraps it to know where the pointer is in the text.
     #[props(default)]
     hover: Option<Hover>,
+    /// Whether the text has the keyboard, for a host that routes keys of
+    /// its own (a key the editor's keymap takes still reaches the host).
+    /// The editor writes it; a host may clear it when focus moves to
+    /// something else of its own. Starts as the editor does: `true` on
+    /// native, where it takes focus as it mounts.
+    #[props(default)]
+    focused: Option<Signal<bool>>,
 ) -> Element {
     let own = use_signal(|| EditorState::new(initial));
     let state = state.unwrap_or(own);
@@ -152,7 +158,8 @@ pub fn KeyflowEditor(
     // What the control API reads and asks for. The editor writes `focused`,
     // and bumping `focus_req` asks it to take focus. They are the host's to
     // hold, so they live here and not inside the editor.
-    let focused = use_signal(|| cfg!(feature = "native"));
+    let own_focus = use_signal(|| cfg!(feature = "native"));
+    let focused = focused.unwrap_or(own_focus);
     let mut focus_req = use_signal(|| 0u64);
 
     // Registered for as long as the editor is mounted, when it has an id. The
@@ -211,7 +218,6 @@ pub fn KeyflowEditor(
     // `None` is what actually disables it — the `Editor` takes an
     // `Option<Signal<VimState>>` and plain editing is the absent case.
     let vim_signal = vim_on.then_some(vim_state);
-    let palette = use_signal(|| None::<PaletteState>);
 
     // Mirror the text out. `use_effect` and not the transaction sink,
     // because the caller wants the resulting *text*, and a host-owned
@@ -230,6 +236,15 @@ pub fn KeyflowEditor(
         style { dangerous_inner_html: "{css}" }
 
         div { class: "kf-code-editor",
+            // A plain key typed here is the text's, whether the editor or
+            // its keymap took it (Enter, a push's quote): it never goes on
+            // to the host's own keys. Ctrl, Alt and Cmd keys do.
+            onkeydown: move |event: KeyboardEvent| {
+                let held = event.modifiers();
+                if !(held.ctrl() || held.alt() || held.meta()) {
+                    event.stop_propagation();
+                }
+            },
             div { class: "kf-code-editor-pane",
                 div { class: "kf-code-editor-frame",
                     Editor {
@@ -238,12 +253,10 @@ pub fn KeyflowEditor(
                         decorations: decorations.clone(),
                         hover: hover.map_or(keyflow_hover as HoverSource, |hover| hover.0),
                         vim: vim_signal,
-                        palette: Some(palette),
                         on_transaction,
                         focused: Some(focused),
                         focus_request: Some(focus_req),
                     }
-                    CommandPalette { state, palette }
                 }
             }
             div { class: "kf-pane-foot",
@@ -276,33 +289,19 @@ pub fn KeyflowEditor(
     }
 }
 
-/// The bindings a chart buffer gets: the editor's standard markdown
-/// keymap (`editor::standard_markdown_keymap`), restated here because
-/// that lives in the umbrella crate this one does not take.
+/// The bindings a chart buffer gets: select all, and Enter, Backspace and
+/// Delete as plain text does them. A chart isn't Markdown: no bold, list,
+/// heading or link keys (a host's own Ctrl keys, the palette's, the
+/// chart's, reach it), Enter after a line starting `>` (an accent) is a
+/// new line, not a quote carried on, and `'` (a push) comes alone.
 fn chart_keymap() -> Keymap {
     Keymap::new()
         .with("Mod-a", |s: &_| commands::select_all(s))
-        .with("Mod-b", |s: &_| commands::toggle_bold(s))
-        .with("Mod-i", |s: &_| commands::toggle_italic(s))
-        .with("Mod-k", |s: &_| commands::toggle_link(s))
-        .with("Mod-Shift-k", |s: &_| {
-            commands::add_block_id(s).map(|(t, _)| t)
-        })
-        .with("Mod-l", |s: &_| commands::cycle_list(s))
-        .with("Mod-t", |s: &_| commands::toggle_task(s))
-        .with("Mod-1", |s: &_| commands::set_heading(s, 1))
-        .with("Mod-2", |s: &_| commands::set_heading(s, 2))
-        .with("Mod-3", |s: &_| commands::set_heading(s, 3))
-        .with("Mod-4", |s: &_| commands::set_heading(s, 4))
-        .with("Mod-5", |s: &_| commands::set_heading(s, 5))
-        .with("Mod-6", |s: &_| commands::set_heading(s, 6))
-        .with("Mod-0", |s: &_| commands::set_heading(s, 0))
-        .with("Mod-e", |s: &_| commands::toggle_reading_mode(s))
-        .with("Tab", |s: &_| {
-            commands::tab_list_indent(s, false).or_else(|| commands::indent_more(s))
-        })
-        .with("Shift-Tab", |s: &_| {
-            commands::tab_list_indent(s, true).or_else(|| commands::indent_less(s))
+        .with("Enter", |s: &_| commands::insert_newline(s))
+        // A push (`'G`), never a quote: no closing one put after it.
+        .with("'", |s: &EditorState| {
+            let p = s.selection.primary();
+            Some(TransactionSpec::new().changes(Changes::replace(p.from()..p.to(), "'")))
         })
         .with("Backspace", |s: &_| commands::delete_backward(s))
         .with("Delete", |s: &_| commands::delete_forward(s))

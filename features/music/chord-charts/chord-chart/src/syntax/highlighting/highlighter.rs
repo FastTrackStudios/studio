@@ -1163,6 +1163,21 @@ mod tests {
     }
 
     #[test]
+    fn a_tied_lines_note_values_are_marked_whole() {
+        let line = "G_4. A_8 ~ A_2 Asus4";
+        let spans = Highlighter::highlight_line(line);
+        // Every character of a chord and its value is in some span: none is
+        // left unmarked between them (what the editor drew as a gap).
+        for word in ["G_4.", "A_8", "A_2"] {
+            let at = line.find(word).expect("the word");
+            for (i, c) in word.char_indices() {
+                let byte = at + i;
+                assert!(spans.iter().any(|s| s.span.start <= byte && byte < s.span.start + s.span.len), "{c:?} of {word} unmarked: {:?}", read(line));
+            }
+        }
+    }
+
+    #[test]
     fn a_bars_marks_are_their_own_kinds_and_its_chords_stay_chords() {
         let line = "|: Em | [1] D :|x3 [2] C | T3/4 ->132 G %";
         assert!(has(line, "|:", HighlightKind::Repeat), "{:?}", read(line));

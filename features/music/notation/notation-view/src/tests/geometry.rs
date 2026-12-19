@@ -224,3 +224,35 @@ fn a_snippet_is_one_sheet_its_musics_size_with_its_bars_on_it() {
         assert!(top > sheet.top + 20.0, "bar {} sits under its chord symbols: {top}", bar.num("number"));
     }
 }
+
+#[test]
+fn a_bars_selection_takes_in_only_what_is_drawn_in_that_bar() {
+    use crate::gesture::{Selected, elements_of};
+    let mut strays = Vec::new();
+    for (name, text) in fixtures() {
+        let engraved = engrave(&text, 1, Room::FULL).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let geometry = &engraved.geometry;
+        for bar in geometry.of_kind("bar") {
+            let number = bar.num("number") as u32;
+            let rect = bar.rect;
+            let taken = elements_of(geometry, Selected::Bar(number));
+            for id in &taken {
+                let element = geometry.get(id).expect("an anchor");
+                let middle = (element.rect.x + element.rect.w / 2.0, element.rect.y + element.rect.h / 2.0);
+                // A chord pushed over the barline is drawn in the bar before:
+                // its bar is the chart's (counted below).
+                if element.kind.as_ref() == "chord" {
+                    continue;
+                }
+                let inside = middle.0 >= rect.x - 2.0 && middle.0 <= rect.x + rect.w + 2.0 && (middle.1 - (rect.y + rect.h / 2.0)).abs() < 80.0;
+                if !inside {
+                    strays.push(format!("{name}: bar {number} takes {id} ({}) drawn at {middle:?}, outside {rect:?}", element.kind));
+                }
+            }
+            let chords = geometry.of_kind("chord").filter(|c| c.num("bar") as u32 == number).count();
+            let taken_chords = taken.iter().filter(|id| id.starts_with("chord:")).count();
+            assert_eq!(taken_chords, chords, "{name}: bar {number}'s chord symbols");
+        }
+    }
+    assert!(strays.is_empty(), "{}", strays.join("\n"));
+}

@@ -144,6 +144,32 @@ fn picture(look: &Look, sheet: &engraving::Page, painted: Option<&Scene>) -> Pic
     picture
 }
 
+/// `marked` (a highlight in scene points, [`engraving::highlight`]) on
+/// `sheet`, placed exactly as [`picture`] places the page's music: the look's
+/// paper page is asked where its slot is and nothing of the paper is kept.
+/// What's laid over a page to show a selection.
+#[must_use]
+pub fn overlay(look: &Look, sheet: &engraving::Page, marked: &Scene) -> Picture {
+    let (x, y, w, h) = sheet.area;
+    let area = Rect::new(x, y, x + w, y + h);
+    let music = on(marked, area);
+    // Where the paper puts its music, found by painting it somewhere thrown away.
+    let mut placed = None;
+    let mut scratch = Scene::new();
+    look.pages.paint("notation.paper", (sheet.width, sheet.height), &Values::new(), &mut AnyRender(&mut scratch), Affine::IDENTITY, paint_of(look.chrome.text), &mut |_, slot| {
+        if slot.name == "engraving" {
+            placed = Some((slot.rect, slot.at));
+        }
+    });
+    let (slot, at) = placed.unwrap_or((Rect::new(0.0, 0.0, sheet.width, sheet.height), Affine::IDENTITY));
+    let mut scene = Scene::new();
+    engraving_canvas::paint_in(&music, area, &mut AnyRender(&mut scene), slot, at);
+    let picture = Arc::new(scene.flattened());
+    #[cfg(not(target_arch = "wasm32"))]
+    anyrender_vello::encode_shared(&picture);
+    picture
+}
+
 /// The commands of `scene` that draw on `area` (scene points): the layers
 /// kept whole, anything drawn wholly outside it dropped.
 fn on(scene: &Scene, area: Rect) -> Scene {

@@ -52,14 +52,15 @@ pub fn KeyflowWindow(
             keyflow.follow_arrived();
             keyflow.hear_others();
             keyflow.pause_typing();
+            keyflow.say_pointer();
         }
     });
     // Where we are (the page's selection, the text's caret), said to
     // everyone else on the chart as it changes.
     use_effect(move || {
         let _selected = keyflow.page.read().selected;
-        let caret = keyflow.editor.read().selection.primary();
-        keyflow.say_where(Some((caret.from(), caret.to())));
+        let _caret = keyflow.editor.read().selection.primary();
+        keyflow.say_where();
     });
     // The player hears the chart as it is, edit by edit.
     use_effect(move || {
@@ -134,7 +135,7 @@ pub fn KeyflowWindow(
 /// A key pressed in the window ([`Keyflow::press`]). True when one ran.
 fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     let held = event.modifiers();
-    keyflow.press(&event.key().to_string(), held.ctrl() || held.meta(), held.alt(), held.shift())
+    keyflow.key_down(&event.key().to_string(), held.ctrl() || held.meta(), held.alt(), held.shift())
 }
 
 /// The spaces as the strip's tabs, right of the traffic lights.
@@ -291,6 +292,7 @@ fn ChartCentre() -> Element {
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
                 hint,
+                onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 others: keyflow
                     .others
                     .read()
@@ -298,10 +300,20 @@ fn ChartCentre() -> Element {
                     .map(|other| notation_view::Someone {
                         name: other.name.clone(),
                         colour: other.colour(0.95),
+                        hue: other.hue,
                         selected: other.selected(),
+                        pointer: other.pointer(),
                     })
                     .collect::<Vec<_>>(),
                 onstate: move |state: PageState| {
+                    // Something selected on the page: the keyboard is the
+                    // page's again (the text lets go as it loses focus too).
+                    if told.peek().selected != state.selected {
+                        let mut typing = keyflow.text_focused;
+                        if *typing.peek() {
+                            typing.set(false);
+                        }
+                    }
                     if *told.peek() != state {
                         told.set(state);
                     }

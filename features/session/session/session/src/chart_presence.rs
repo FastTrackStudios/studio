@@ -41,6 +41,20 @@ pub struct ChartPresence {
     /// caret, no selection); none while they aren't in the text.
     #[serde(default)]
     pub caret: Option<TextRange>,
+    /// Their pointer over the page; none while it's elsewhere.
+    #[serde(default)]
+    pub pointer: Option<ChartPointer>,
+}
+
+/// Where someone's pointer is over a chart's page, in the chart's units:
+/// the bar it's nearest and how far across and down that bar, in
+/// thousandths (0 to 1000 inside it; beyond, between systems). The same
+/// place on every screen, at any zoom or width.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct ChartPointer {
+    pub bar: u32,
+    pub across: i32,
+    pub down: i32,
 }
 
 /// A stretch of the chart's text, in bytes.

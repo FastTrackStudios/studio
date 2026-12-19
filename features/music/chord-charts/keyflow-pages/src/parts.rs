@@ -526,6 +526,7 @@ fn TextPanel() -> Element {
                     extra_decorations: Some(marked.clone()),
                     highlight_theme: Some(text_theme()),
                     hover: Some(chord_chart_view::view::Hover(text_hover)),
+                    focused: Some(keyflow.text_focused),
                     // Whether the text reads, in the editor's foot beside Vim.
                     note: if count == 0 { "Reads".to_owned() } else if count == 1 { "1 problem".to_owned() } else { format!("{count} problems") },
                 }
