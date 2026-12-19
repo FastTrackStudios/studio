@@ -30,13 +30,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
-use clap_extensions::timeline_notes::{FTS_EXT_TIMELINE_NOTES, HostTimelineNotesClient, PluginTimelineNotesVtable};
+use clap_extensions::timeline_notes::{FTS_EXT_TIMELINE_NOTES, FTS_EXT_TIMELINE_NOTES_2, HostTimelineNotesClient, PluginTimelineNotesVtable};
 use nice_plug::prelude::*;
 use nice_plug::wrapper::clap::{clap_host, clap_plugin};
 use sampler_bank::{BlockTransport, DocumentPlayer, Input, LiveEvent, Schedule, SeekPolicy, TrackDocument, annotate};
 use sampler_dsp::spec::LibrarySpec;
 
 use crate::patch::{INSTRUMENT, PATCH_ENV, PatchFile};
+use crate::rig::{Rig, Switches};
 
 /// The most notes one block keeps (more are dropped).
 const MAX_EVENTS: usize = 2048;
@@ -58,7 +59,7 @@ pub struct Shared {
     /// here, later, never on the audio thread.
     retired: Mutex<Vec<Arc<Schedule>>>,
     /// The document last annotated, and its version.
-    document: Mutex<Option<(TrackDocument, Vec<crate::articulation::Typed>)>>,
+    document: Mutex<Option<Read>>,
     published: AtomicU64,
     /// The loaded patch's spec (for annotation), once loaded.
     spec: Mutex<Option<LibrarySpec>>,
@@ -68,6 +69,23 @@ pub struct Shared {
     client: Mutex<Option<HostTimelineNotesClient>>,
     read_revision: AtomicU64,
     claimed: AtomicBool,
+    /// A rig the loader built, for the audio thread to take.
+    rig: Mutex<Option<Rig>>,
+    /// The rig the audio thread let go of, freed here, never there.
+    retired_rig: Mutex<Option<Rig>>,
+    /// Where the timeline switches patch, at frames: swapped whole by the
+    /// annotator, an `Arc` taken by the audio thread.
+    switches: Mutex<Arc<Switches>>,
+    retired_switches: Mutex<Vec<Arc<Switches>>>,
+}
+
+/// What the annotator makes a schedule of: the document, its notes' typed
+/// articulations, and the timeline's program changes `(qn, program)`.
+#[derive(Clone)]
+pub(crate) struct Read {
+    pub document: TrackDocument,
+    pub typed: Vec<crate::articulation::Typed>,
+    pub programs: Vec<(f64, u8)>,
 }
 
 impl Shared {
@@ -86,6 +104,10 @@ impl Shared {
             client: Mutex::new(None),
             read_revision: AtomicU64::new(0),
             claimed: AtomicBool::new(false),
+            rig: Mutex::new(None),
+            retired_rig: Mutex::new(None),
+            switches: Mutex::new(Arc::new(Switches::new())),
+            retired_switches: Mutex::new(Vec::new()),
         })
     }
 
@@ -118,8 +140,8 @@ impl Shared {
     /// The track's document: annotated against the loaded patch and
     /// published (any thread but the audio thread). Kept, so a patch that
     /// loads later, or a new sample rate, annotates it then.
-    pub fn set_document(&self, document: TrackDocument, typed: Vec<crate::articulation::Typed>) {
-        *lock(&self.document) = Some((document, typed));
+    pub(crate) fn set_document(&self, read: Read) {
+        *lock(&self.document) = Some(read);
         self.annotate();
     }
 
@@ -130,7 +152,7 @@ impl Shared {
     }
 
     fn annotate(&self) {
-        let Some((document, typed)) = lock(&self.document).clone() else { return };
+        let Some(Read { document, typed, programs }) = lock(&self.document).clone() else { return };
         if !self.loaded.load(Ordering::Acquire) {
             return; // the loader annotates it when the patch is in
         }
@@ -151,6 +173,17 @@ impl Shared {
             max_prefire_ms = schedule.max_prefire_lead * 1000 / u64::from(rate.max(1)),
             "schedule published"
         );
+        // The timeline's patch switches, on the document's frames.
+        let mut switches: Switches = programs
+            .iter()
+            .map(|(qn, program)| (sampler_bank::document::qn_to_frame(&document.tempo, *qn, rate), *program))
+            .collect();
+        switches.sort_by_key(|(frame, _)| *frame);
+        let old = std::mem::replace(&mut *lock(&self.switches), Arc::new(switches));
+        let mut retired = lock(&self.retired_switches);
+        retired.push(old);
+        retired.retain(|s| Arc::strong_count(s) > 1);
+        drop(retired);
         self.publish(Some(Arc::new(schedule)));
     }
 
@@ -197,6 +230,18 @@ impl Shared {
         let old = lock(&self.player).replace(player);
         drop(old);
         *lock(&self.spec) = spec;
+        // Signal's rig after the sampler, when the patch names one.
+        if let Some(rig) = file.rig.as_ref() {
+            match Rig::open(std::path::Path::new(rig), rate as f32, max_block) {
+                Ok(rig) => {
+                    tracing::info!(patches = rig.len(), "rig ready");
+                    *lock(&self.rig) = Some(rig);
+                }
+                Err(e) => tracing::error!(rig = %rig, error = %e, "the rig doesn't build"),
+            }
+        }
+        // A rig the audio thread let go of, freed here.
+        drop(lock(&self.retired_rig).take());
         self.rate.store(rate, Ordering::Release);
         self.loaded.store(true, Ordering::Release);
         tracing::info!(patch = %path.display(), rate, "patch ready");
@@ -223,6 +268,15 @@ pub struct SignalClap {
     current: Option<Arc<Schedule>>,
     /// What the patch was last loaded for: its file, rate and render mode.
     loaded: Option<(PathBuf, u32, bool)>,
+    /// Signal's rig after the sampler, once built.
+    rig: Option<Rig>,
+    /// The timeline's patch switches it plays by.
+    switches: Arc<Switches>,
+    /// Where the last block ended while playing: a block that starts
+    /// elsewhere is a seek.
+    next_pos: Option<i64>,
+    /// A program change played live this block.
+    live_program: Option<u8>,
 }
 
 impl Default for SignalClap {
@@ -236,6 +290,10 @@ impl Default for SignalClap {
             events: Vec::with_capacity(MAX_EVENTS),
             current: None,
             loaded: None,
+            rig: None,
+            switches: Arc::new(Switches::new()),
+            next_pos: None,
+            live_program: None,
         }
     }
 }
@@ -325,12 +383,14 @@ impl Plugin for SignalClap {
         if frames == 0 || output.len() < 2 {
             return ProcessStatus::Normal;
         }
-        collect_events(context, &mut self.events, frames);
+        self.live_program = collect_events(context, &mut self.events, frames);
         if !self.shared.loaded.load(Ordering::Acquire) {
             silence(output, frames);
             return ProcessStatus::Normal;
         }
-        let Ok(mut player) = self.shared.player.try_lock() else {
+        // Its own handle: the player's lock is held while `self` plays the rig.
+        let shared = Arc::clone(&self.shared);
+        let Ok(mut player) = shared.player.try_lock() else {
             silence(output, frames);
             return ProcessStatus::Normal;
         };
@@ -359,13 +419,61 @@ impl Plugin for SignalClap {
             output[0][i] = *left;
             output[1][i] = *right;
         }
+        self.play_rig(output, frames, &t);
         ProcessStatus::Normal
     }
 }
 
-/// The block's notes and CCs as the player takes them, in order.
-fn collect_events(context: &mut impl ProcessContext<SignalClap>, out: &mut Vec<(u32, LiveEvent)>, frames: usize) {
+impl SignalClap {
+    /// The sampler's output through the rig: the patch the timeline had
+    /// switched to at a seek, each switch on its frame as it plays, a live
+    /// program change at once.
+    fn play_rig(&mut self, output: &mut [&mut [f32]], frames: usize, t: &BlockTransport) {
+        // A new rig from the loader: the old one goes back to be freed there.
+        if let Ok(mut fresh) = self.shared.rig.try_lock()
+            && let Some(rig) = fresh.take()
+            && let Ok(mut retired) = self.shared.retired_rig.try_lock()
+        {
+            *retired = self.rig.replace(rig);
+        }
+        if let Ok(published) = self.shared.switches.try_lock()
+            && !Arc::ptr_eq(&published, &self.switches)
+        {
+            // An `Arc` taken; the old list is freed by the annotator.
+            self.switches = Arc::clone(&published);
+        }
+        let jumped = self.next_pos != Some(t.pos_frame);
+        self.next_pos = t.playing.then_some(t.pos_frame + frames as i64);
+        let Some(rig) = self.rig.as_mut() else { return };
+        let [left, right, ..] = output else { return };
+        if let Some(program) = self.live_program {
+            rig.switch(rig.patch_of_program(program));
+        }
+        if !t.playing || self.switches.is_empty() {
+            rig.process(&mut left[..frames], &mut right[..frames]);
+            return;
+        }
+        if jumped && let Some(program) = crate::rig::program_at(&self.switches, t.pos_frame) {
+            rig.jump_to(rig.patch_of_program(program));
+        }
+        let mut from = 0usize;
+        let end = t.pos_frame + frames as i64;
+        let first = self.switches.partition_point(|(at, _)| *at <= t.pos_frame);
+        for &(at, program) in self.switches[first..].iter().take_while(|(at, _)| *at < end) {
+            let to = (at - t.pos_frame) as usize;
+            rig.process(&mut left[from..to], &mut right[from..to]);
+            rig.switch(rig.patch_of_program(program));
+            from = to;
+        }
+        rig.process(&mut left[from..frames], &mut right[from..frames]);
+    }
+}
+
+/// The block's notes and CCs as the player takes them, in order; the last
+/// program change played live, if one was.
+fn collect_events(context: &mut impl ProcessContext<SignalClap>, out: &mut Vec<(u32, LiveEvent)>, frames: usize) -> Option<u8> {
     out.clear();
+    let mut program = None;
     let last = frames.saturating_sub(1) as u32;
     while let Some(event) = context.next_event() {
         let at = event.timing().min(last);
@@ -380,6 +488,10 @@ fn collect_events(context: &mut impl ProcessContext<SignalClap>, out: &mut Vec<(
                 cc,
                 value: (value * 127.0).round().clamp(0.0, 127.0) as u8,
             }),
+            NoteEvent::MidiProgramChange { program: p, .. } => {
+                program = Some(p);
+                None
+            }
             _ => None,
         };
         if let Some(live) = live
@@ -388,6 +500,7 @@ fn collect_events(context: &mut impl ProcessContext<SignalClap>, out: &mut Vec<(
             out.push((at, live));
         }
     }
+    program
 }
 
 fn init_logging() {
@@ -421,7 +534,8 @@ impl ClapPlugin for SignalClap {
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::Instrument, ClapFeature::Sampler, ClapFeature::Stereo];
 
     fn clap_extension(id: &std::ffi::CStr) -> Option<*const std::ffi::c_void> {
-        (id == FTS_EXT_TIMELINE_NOTES).then(PluginTimelineNotesVtable::<crate::timeline::Lookup>::as_ptr)
+        // Version 2's half is version 1's: the same vtable for either id.
+        (id == FTS_EXT_TIMELINE_NOTES || id == FTS_EXT_TIMELINE_NOTES_2).then(PluginTimelineNotesVtable::<crate::timeline::Lookup>::as_ptr)
     }
 
     fn extension_state(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {

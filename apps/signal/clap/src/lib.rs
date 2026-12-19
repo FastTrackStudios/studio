@@ -11,6 +11,8 @@
 //!   changed, makes the sampler's document of it, and claims its playback.
 //! - [`articulation`]: keyswitch notes and typed articulations, turned into
 //!   what the patch selects articulations by.
+//! - [`rig`]: Signal's rig after the sampler: its patches, switched by
+//!   program changes on the timeline (on their frame) or played live.
 //! - [`patch`]: which patch it plays.
 //!
 //! The contract is `docs/specs/clap-timeline-notes.md`.
@@ -18,6 +20,7 @@
 pub mod articulation;
 pub mod patch;
 pub mod plugin;
+pub mod rig;
 pub mod timeline;
 
 #[cfg(test)]

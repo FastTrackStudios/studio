@@ -20485,6 +20485,9 @@ dependencies = [
  "nice-plug",
  "sampler-bank",
  "sampler-dsp",
+ "serde_json",
+ "signal",
+ "signal-dsp",
  "tracing",
  "tracing-subscriber",
 ]

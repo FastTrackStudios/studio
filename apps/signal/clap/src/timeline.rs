@@ -61,6 +61,20 @@ fn steps_of(tempo: &[Tempo]) -> Vec<TempoPoint> {
     out
 }
 
+/// The timeline's program changes, `(qn, program)` on any channel: where
+/// the rig switches patch.
+#[must_use]
+pub fn programs_of(timeline: &NotesTimeline) -> Vec<(f64, u8)> {
+    timeline
+        .ctrls
+        .iter()
+        .filter_map(|c| match c.control {
+            Control::Program(program) => Some((c.qn, program)),
+            Control::Cc { .. } | Control::PitchBend(_) | Control::ChannelPressure(_) | Control::PolyPressure { .. } => None,
+        })
+        .collect()
+}
+
 /// The typed articulations of a timeline read's notes (version 2), by the
 /// document's note index (the same order as the read's).
 #[must_use]
@@ -156,10 +170,11 @@ impl Shared {
         let notes = read.notes.len();
         let document = document_of(&read, SEED);
         let typed = typed_of(&read);
+        let programs = programs_of(&read);
         let to = Arc::clone(self);
         let spawned = std::thread::Builder::new()
             .name("signal-clap-annotate".into())
-            .spawn(move || to.set_document(document, typed));
+            .spawn(move || to.set_document(crate::plugin::Read { document, typed, programs }));
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "no annotator thread");
         }

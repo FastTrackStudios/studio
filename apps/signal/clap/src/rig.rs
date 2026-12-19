@@ -1,0 +1,175 @@
+//! Signal's rig in the plug-in: the patches it plays the sampler through
+//! (`signal::Patches`, each a chain of Signal's blocks), every one built
+//! off the audio thread, one playing.
+//!
+//! - **Switching.** A program change selects patch N (the timeline's, at
+//!   its frame; a live one at once). The patch left fades out under the new
+//!   one over [`signal::FADE_MS`], both running, so nothing clicks.
+//! - **Seeks.** At a discontinuity the patch is the one the timeline had
+//!   switched to by then, with no fade ([`Rig::jump_to`]): from any start,
+//!   the same patch on the same frame. A block with memory (a delay, a
+//!   reverb) starts empty there, so a start inside its tail differs from a
+//!   play-through until its memory has passed (an open item of the
+//!   determinism contract: the sampler's own voices are rebuilt exactly).
+//! - **Real time.** [`Rig::process`] works in place on the plug-in's two
+//!   channels; it allocates nothing (its fade buffers are made with it).
+
+use std::path::Path;
+
+use signal::{Chain, Patches};
+use signal_dsp::graph::{self, BuildOptions};
+use signal_dsp::host::{HostError, SignalHost};
+use signal_dsp::{BlockFactory, BuiltinFactory, Processor};
+
+/// Reads a block's files (a NAM capture, a cabinet IR) from the disk.
+struct Files;
+
+impl SignalHost for Files {
+    fn load_file(&self, asset: &signal::AssetRef) -> Result<Vec<u8>, HostError> {
+        std::fs::read(&asset.path).map_err(|e| HostError::NotFound(format!("{}: {e}", asset.path)))
+    }
+}
+
+/// The patches, one playing, and the one fading out under it.
+pub struct Rig {
+    patches: Vec<(String, Processor)>,
+    playing: usize,
+    /// `(patch, frames of its fade left)`.
+    leaving: Option<(usize, usize)>,
+    fade: usize,
+    /// The leaving patch's own copy of the input, each channel.
+    held: [Vec<f32>; 2],
+}
+
+/// What a rig file holds: patches, or one chain.
+fn patches_of(text: &str) -> Result<Patches, String> {
+    if let Ok(patches) = serde_json::from_str::<Patches>(text) {
+        return Ok(patches);
+    }
+    let chain: Chain = serde_json::from_str(text).map_err(|e| format!("neither patches nor a chain: {e}"))?;
+    let name = chain.name.clone();
+    Ok(Patches { patches: vec![(name.clone(), chain)], playing: name })
+}
+
+impl Rig {
+    /// The rig in the file at `path` (`signal::Patches` or one
+    /// `signal::Chain`, JSON), built at `rate` for blocks of at most
+    /// `max_block`.
+    ///
+    /// # Errors
+    ///
+    /// When the file doesn't read, or a block can't run here.
+    pub fn open(path: &Path, rate: f32, max_block: usize) -> Result<Rig, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Rig::build(&patches_of(&text)?, rate, max_block)
+    }
+
+    /// `patches`, built.
+    ///
+    /// # Errors
+    ///
+    /// When a block can't run here (every block must).
+    pub fn build(patches: &Patches, rate: f32, max_block: usize) -> Result<Rig, String> {
+        let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
+        let options = BuildOptions { sample_rate: rate, max_block: max_block.min(signal_dsp::MAX_BLOCK), port: None, factories: &factories, host: &Files };
+        let mut built = Vec::with_capacity(patches.patches.len());
+        for (name, chain) in &patches.patches {
+            let (graph, report) = graph::build(chain, &options);
+            if !report.all_active() {
+                return Err(format!("patch {name}: a block can't run here: {:?}", report.blocks));
+            }
+            let mut processor = Processor::new();
+            // A new processor has no graph to give back.
+            let _ = processor.install(graph);
+            built.push((name.clone(), processor));
+        }
+        if built.is_empty() {
+            return Err("a rig with no patches".into());
+        }
+        let fade = ((signal::FADE_MS * f64::from(rate) / 1000.0).round() as usize).max(1);
+        Ok(Rig {
+            playing: patches.place(&patches.playing).unwrap_or(0),
+            patches: built,
+            leaving: None,
+            fade,
+            held: [vec![0.0; max_block.max(1)], vec![0.0; max_block.max(1)]],
+        })
+    }
+
+    /// How many patches.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.patches.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.patches.is_empty()
+    }
+
+    /// Which patch plays.
+    #[must_use]
+    pub fn playing(&self) -> usize {
+        self.playing
+    }
+
+    /// The patch a program change selects: program N is patch N, the last
+    /// one past the end.
+    #[must_use]
+    pub fn patch_of_program(&self, program: u8) -> usize {
+        usize::from(program).min(self.patches.len().saturating_sub(1))
+    }
+
+    /// Switch to `patch` with a fade (a program change as it plays).
+    pub fn switch(&mut self, patch: usize) {
+        let patch = patch.min(self.patches.len() - 1);
+        if patch != self.playing {
+            self.leaving = Some((self.playing, self.fade));
+            self.playing = patch;
+        }
+    }
+
+    /// Switch to `patch` at once, no fade (a seek: where a play-through
+    /// would be).
+    pub fn jump_to(&mut self, patch: usize) {
+        self.playing = patch.min(self.patches.len() - 1);
+        self.leaving = None;
+    }
+
+    /// Run the rig over `left` and `right` in place (one stretch of at most
+    /// the rig's longest block).
+    pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let frames = left.len().min(right.len());
+        let Some((leaving, left_frames)) = self.leaving else {
+            let processor = &mut self.patches[self.playing].1;
+            processor.process(&mut [&mut left[..frames], &mut right[..frames]], 2, frames, &[], &[]);
+            return;
+        };
+        // The leaving patch runs on its own copy of the input, and fades
+        // out linearly under the new one over the fade.
+        let [held_left, held_right] = &mut self.held;
+        let frames = frames.min(held_left.len());
+        held_left[..frames].copy_from_slice(&left[..frames]);
+        held_right[..frames].copy_from_slice(&right[..frames]);
+        self.patches[leaving].1.process(&mut [&mut held_left[..frames], &mut held_right[..frames]], 2, frames, &[], &[]);
+        self.patches[self.playing].1.process(&mut [&mut left[..frames], &mut right[..frames]], 2, frames, &[], &[]);
+        for i in 0..frames {
+            let out = ((left_frames as f32 - i as f32) / self.fade as f32).clamp(0.0, 1.0);
+            let into = 1.0 - out;
+            left[i] = left[i] * into + held_left[i] * out;
+            right[i] = right[i] * into + held_right[i] * out;
+        }
+        self.leaving = left_frames.checked_sub(frames).filter(|left| *left > 0).map(|left| (leaving, left));
+    }
+}
+
+/// Where the timeline switches patch: `(frame, program)`, by frame.
+pub type Switches = Vec<(i64, u8)>;
+
+/// The program the timeline had selected by `frame`: the last switch at or
+/// before it.
+#[must_use]
+pub fn program_at(switches: &[(i64, u8)], frame: i64) -> Option<u8> {
+    let i = switches.partition_point(|(at, _)| *at <= frame);
+    i.checked_sub(1).map(|i| switches[i].1)
+}

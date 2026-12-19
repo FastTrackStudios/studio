@@ -2,3 +2,4 @@
 
 mod articulation;
 mod document;
+mod rig;

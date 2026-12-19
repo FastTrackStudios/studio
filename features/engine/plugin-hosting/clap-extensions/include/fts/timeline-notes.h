@@ -1,5 +1,8 @@
 /*
- * com.fasttrackstudio.timeline-notes.draft/1 (draft)
+ * com.fasttrackstudio.timeline-notes.draft/1 and .draft/2 (drafts)
+ *
+ * A draft: FastTrackStudio means to propose it to the CLAP project once it
+ * has settled. Until then its ids carry `.draft`, as CLAP's own drafts do.
  *
  * A plug-in that plays notes sees the notes that WILL reach it: every note,
  * controller and note expression the host's timeline holds for this
@@ -65,7 +68,7 @@
  * LATENCY. A plug-in playing from the timeline reports no latency for it.
  * Its look-ahead comes from reading ahead, not from delaying the track.
  *
- * VERSIONS. The id carries the major version. A plug-in asks for the
+ * VERSIONS. The id carries the major version (`.draft/1`, `.draft/2`). A plug-in asks for the
  * newest id it knows first, then older ones. Within a major version a
  * struct may only grow at its end: every stream element has its size in
  * the header, and readers step by that size. fts_host_timeline_notes_t
@@ -76,8 +79,17 @@
 
 static CLAP_CONSTEXPR const char FTS_EXT_TIMELINE_NOTES[] = "com.fasttrackstudio.timeline-notes.draft/1";
 
-/* "FTN1", little-endian. */
+/* Version 2: version 1, and each note's typed articulation (`staccato`,
+ * `legato`…, what the score names) beside the MIDI that selects it. Same
+ * calls; its read writes the version 2 stream (below). A host offering 2
+ * offers 1 too; a plug-in asks for 2 first. A version 2 stream is a version
+ * 1 stream with a longer header and longer notes: a version 1 reader that
+ * steps by the sizes reads it whole but the articulations. */
+static CLAP_CONSTEXPR const char FTS_EXT_TIMELINE_NOTES_2[] = "com.fasttrackstudio.timeline-notes.draft/2";
+
+/* "FTN1", little-endian; "FTN2" for a version 2 stream. */
 #define FTS_TIMELINE_NOTES_MAGIC 0x314E5446u
+#define FTS_TIMELINE_NOTES_MAGIC_2 0x324E5446u
 
 /* fts_timeline_notes_header_t.flags */
 enum {
@@ -198,6 +210,34 @@ typedef struct fts_timeline_notes_header {
    uint32_t region_size;
    uint32_t reserved;     // 0
 } fts_timeline_notes_header_t; // 104 bytes
+
+/* Version 2's note: version 1's, then its typed articulation, an index
+ * into the stream's articulations, or FTS_TIMELINE_NOTES_NO_ARTICULATION. */
+#define FTS_TIMELINE_NOTES_NO_ARTICULATION 0xFFFFu
+typedef struct fts_timeline_notes_note2 {
+   fts_timeline_notes_note_t note;
+   uint16_t articulation;
+   uint16_t reserved[3];       // 0
+} fts_timeline_notes_note2_t;  // 56 bytes
+
+/* One articulation's name: UTF-8, NUL-terminated (a longer one is cut at a
+ * character's edge). Names are what the score says, lower case by
+ * convention: staccato, spiccato, legato, marcato, tenuto, pizzicato,
+ * tremolo, trill, harmonic, col-legno. A plug-in maps each to what its
+ * patch selects it by, and leaves one it doesn't know. */
+#define FTS_TIMELINE_NOTES_ARTICULATION_NAME_SIZE 64
+typedef struct fts_timeline_notes_articulation {
+   char name[FTS_TIMELINE_NOTES_ARTICULATION_NAME_SIZE];
+} fts_timeline_notes_articulation_t; // 64 bytes
+
+/* Version 2's header: version 1's, then the articulations' count and
+ * element size. Their array follows the regions. note_size is
+ * sizeof(fts_timeline_notes_note2_t). */
+typedef struct fts_timeline_notes_header2 {
+   fts_timeline_notes_header_t header; // magic FTS_TIMELINE_NOTES_MAGIC_2
+   uint32_t articulation_count;
+   uint32_t articulation_size;
+} fts_timeline_notes_header2_t; // 112 bytes
 
 typedef struct fts_host_timeline_notes {
    // The revision of the timeline. 0: there is none for this instance
