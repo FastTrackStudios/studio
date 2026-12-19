@@ -10,8 +10,7 @@ use core::f64::consts::TAU;
 use dsp_core::modulation::TransportInfo;
 use dsp_core::time::MusicalTime;
 use saturation::{
-    BandModParam, MAX_BANDS, MAX_CROSSOVERS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, MidiSourceKind, ModSourceKind, ModTarget,
-    XlfoWave,
+    BandModParam, MAX_BANDS, MAX_CROSSOVERS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, MidiSourceKind, ModSourceKind, ModTarget, XlfoWave,
 };
 
 use super::shaper::one_pole_coeff;
@@ -91,6 +90,10 @@ impl Default for ModSlotConfig {
 /// Accumulated per-block/per-step modulation offsets across all destinations.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ModOffsets {
+    pub rate_octaves: [f64; MAX_MOD_SOURCES],
+    pub attack: [f64; MAX_MOD_SOURCES],
+    pub release: [f64; MAX_MOD_SOURCES],
+    pub depth: [f64; MAX_MOD_SLOTS],
     pub global_mix: f64,
     pub global_input_db: f64,
     pub global_output_db: f64,
@@ -203,6 +206,7 @@ pub struct ModulationEngine {
     slots_cfg: [ModSlotConfig; MAX_MOD_SLOTS],
     states: [SourceState; MAX_MOD_SOURCES],
     values: [f64; MAX_MOD_SOURCES],
+    previous: ModOffsets,
     midi: MidiState,
     transport: TransportInfo,
 }
@@ -216,6 +220,7 @@ impl ModulationEngine {
             slots_cfg: [ModSlotConfig::default(); MAX_MOD_SLOTS],
             states: core::array::from_fn(|i| SourceState::new((i + 1) as u64)),
             values: [0.0; MAX_MOD_SOURCES],
+            previous: ModOffsets::default(),
             midi: MidiState::default(),
             transport: TransportInfo {
                 position_qn: 0.0,
@@ -225,11 +230,7 @@ impl ModulationEngine {
         }
     }
 
-    pub fn configure(
-        &mut self,
-        sources: &[ModSourceConfig; MAX_MOD_SOURCES],
-        slots: &[ModSlotConfig; MAX_MOD_SLOTS],
-    ) {
+    pub fn configure(&mut self, sources: &[ModSourceConfig; MAX_MOD_SOURCES], slots: &[ModSlotConfig; MAX_MOD_SLOTS]) {
         self.sources_cfg = *sources;
         self.slots_cfg = *slots;
     }
@@ -293,6 +294,7 @@ impl ModulationEngine {
             *st = SourceState::new((i + 1) as u64);
         }
         self.values = [0.0; MAX_MOD_SOURCES];
+        self.previous = ModOffsets::default();
         self.midi = MidiState::default();
     }
 
@@ -325,7 +327,11 @@ impl ModulationEngine {
         let beats_step = bpm * dt_samples / (60.0 * self.sample_rate);
 
         for i in 0..MAX_MOD_SOURCES {
-            let cfg = self.sources_cfg[i];
+            // Delay feedback by one control tick, independent of route order.
+            let mut cfg = self.sources_cfg[i];
+            cfg.attack = (cfg.attack + self.previous.attack[i]).clamp(0.0, 1.0);
+            cfg.release = (cfg.release + self.previous.release[i]).clamp(0.0, 1.0);
+            cfg.rate_hz *= self.previous.rate_octaves[i].clamp(-8.0, 8.0).exp2();
             let st = &mut self.states[i];
             let val = match cfg.kind {
                 ModSourceKind::Xlfo => {
@@ -470,14 +476,19 @@ impl ModulationEngine {
 
         // Evaluate 16-slot routing matrix.
         let mut offsets = ModOffsets::default();
-        for slot in &self.slots_cfg {
-            if slot.target == ModTarget::None || slot.depth.abs() < 1e-6 {
+        for (index, slot) in self.slots_cfg.iter().enumerate() {
+            let depth = (slot.depth + self.previous.depth[index]).clamp(-1.0, 1.0);
+            if slot.target == ModTarget::None || depth.abs() < 1e-6 {
                 continue;
             }
             let src_val = self.values[slot.source.min(MAX_MOD_SOURCES - 1)];
-            let delta = src_val * slot.depth.clamp(-1.0, 1.0);
+            let delta = src_val * depth;
             match slot.target {
                 ModTarget::None => {}
+                ModTarget::SourceRate(i) if i < MAX_MOD_SOURCES => offsets.rate_octaves[i] += delta * 4.0,
+                ModTarget::SourceAttack(i) if i < MAX_MOD_SOURCES => offsets.attack[i] += delta,
+                ModTarget::SourceRelease(i) if i < MAX_MOD_SOURCES => offsets.release[i] += delta,
+                ModTarget::RouteDepth(i) if i < MAX_MOD_SLOTS => offsets.depth[i] += delta,
                 ModTarget::GlobalMix => offsets.global_mix += delta,
                 ModTarget::GlobalInput => offsets.global_input_db += delta * 24.0,
                 ModTarget::GlobalOutput => offsets.global_output_db += delta * 24.0,
@@ -496,6 +507,7 @@ impl ModulationEngine {
                 _ => {}
             }
         }
+        self.previous = offsets;
         offsets
     }
 }

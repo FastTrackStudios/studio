@@ -39,13 +39,8 @@ pub const DEFAULT_NOTE_INDEX: usize = 6;
 /// Musical note value labels in `dsp_core::time::MusicalTime::ALL` order.
 /// Tempo-synced modulation rates always use these musical values, never ms.
 pub const NOTE_VALUE_LABELS: [&str; NOTE_VALUE_COUNT] = [
-    "1/1", "1/1D", "1/1T",
-    "1/2", "1/2D", "1/2T",
-    "1/4", "1/4D", "1/4T",
-    "1/8", "1/8D", "1/8T",
-    "1/16", "1/16D", "1/16T",
-    "1/32", "1/32D", "1/32T",
-    "1/64", "1/64D", "1/64T",
+    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T", "1/32", "1/32D",
+    "1/32T", "1/64", "1/64D", "1/64T",
 ];
 
 /// Band count choice labels (`1` through `6`).
@@ -279,15 +274,7 @@ pub enum XlfoWave {
 }
 
 impl XlfoWave {
-    pub const LABELS: &'static [&'static str] = &[
-        "Sine",
-        "Triangle",
-        "Saw Up",
-        "Saw Down",
-        "Square",
-        "Random S&H",
-        "16-Step",
-    ];
+    pub const LABELS: &'static [&'static str] = &["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random S&H", "16-Step"];
 
     #[must_use]
     pub const fn from_index(index: usize) -> Self {
@@ -390,6 +377,10 @@ pub enum ModTarget {
     GlobalInput,
     GlobalOutput,
     CrossoverFreq(usize),
+    SourceRate(usize),
+    SourceAttack(usize),
+    SourceRelease(usize),
+    RouteDepth(usize),
     Band {
         band: usize,
         param: BandModParam,
@@ -398,7 +389,9 @@ pub enum ModTarget {
 
 impl ModTarget {
     /// Total number of selectable modulation targets.
-    pub const COUNT: usize = 1 + 3 + MAX_CROSSOVERS + MAX_BANDS * BandModParam::COUNT;
+    const SOURCES: usize = 1 + 3 + MAX_CROSSOVERS + MAX_BANDS * BandModParam::COUNT;
+    const DEPTHS: usize = Self::SOURCES + 3 * MAX_MOD_SOURCES;
+    pub const COUNT: usize = Self::DEPTHS + MAX_MOD_SLOTS;
 
     /// Convert a flat target index (`0..ModTarget::COUNT`) into a [`ModTarget`].
     #[must_use]
@@ -409,12 +402,21 @@ impl ModTarget {
             2 => Self::GlobalInput,
             3 => Self::GlobalOutput,
             4..=8 => Self::CrossoverFreq(index - 4),
-            i if i < Self::COUNT => {
+            i if i < Self::SOURCES => {
                 let rel = i - 9;
                 let band = rel / BandModParam::COUNT;
                 let param = BandModParam::ALL[rel % BandModParam::COUNT];
                 Self::Band { band, param }
             }
+            i if i < Self::DEPTHS => {
+                let n = (i - Self::SOURCES) / 3;
+                match (i - Self::SOURCES) % 3 {
+                    0 => Self::SourceRate(n),
+                    1 => Self::SourceAttack(n),
+                    _ => Self::SourceRelease(n),
+                }
+            }
+            i if i < Self::COUNT => Self::RouteDepth(i - Self::DEPTHS),
             _ => Self::None,
         }
     }
@@ -428,6 +430,10 @@ impl ModTarget {
             Self::GlobalInput => 2,
             Self::GlobalOutput => 3,
             Self::CrossoverFreq(c) => 4 + c,
+            Self::SourceRate(i) => Self::SOURCES + 3 * i,
+            Self::SourceAttack(i) => Self::SOURCES + 3 * i + 1,
+            Self::SourceRelease(i) => Self::SOURCES + 3 * i + 2,
+            Self::RouteDepth(i) => Self::DEPTHS + i,
             Self::Band { band, param } => 9 + band * BandModParam::COUNT + param as usize,
         }
     }
@@ -438,6 +444,10 @@ impl ModTarget {
         match self {
             Self::None => String::from("Off"),
             Self::GlobalMix => String::from("Global Mix"),
+            Self::SourceRate(i) => format!("Source {} Free Rate", i + 1),
+            Self::SourceAttack(i) => format!("Source {} Attack / Phase", i + 1),
+            Self::SourceRelease(i) => format!("Source {} Release / Glide", i + 1),
+            Self::RouteDepth(i) => format!("Slot {} Depth", i + 1),
             Self::GlobalInput => String::from("Global Input"),
             Self::GlobalOutput => String::from("Global Output"),
             Self::CrossoverFreq(c) => format!("Crossover {} Freq", c + 1),
@@ -530,9 +540,7 @@ pub fn multiband_parameters() -> Vec<Parameter> {
     let source_labels: [&str; MAX_MOD_SOURCES] = [
         "Source 1", "Source 2", "Source 3", "Source 4", "Source 5", "Source 6", "Source 7", "Source 8",
     ];
-    let mode_labels: [&str; 7] = XlfoWave::LABELS
-        .try_into()
-        .expect("7 XLFO waveform labels");
+    let mode_labels: [&str; 7] = XlfoWave::LABELS.try_into().expect("7 XLFO waveform labels");
 
     let mut out = Vec::with_capacity(MULTIBAND_PARAMETER_COUNT);
 

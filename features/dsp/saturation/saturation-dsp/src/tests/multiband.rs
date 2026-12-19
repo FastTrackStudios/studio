@@ -907,3 +907,28 @@ fn parallel_clean_bands_do_not_comb_filter() {
     };
     assert_eq!(play(0.5), play(1.0));
 }
+
+#[test]
+fn one_slot_controls_another_slots_depth_on_the_next_tick() {
+    let mut config = MultibandConfig::new();
+    config.mod_sources[0].kind = ModSourceKind::Midi;
+    config.mod_sources[0].mode = MidiSourceKind::Velocity as usize;
+    config.mod_slots[0] = ModSlotConfig {
+        source: 0,
+        target: ModTarget::GlobalMix,
+        depth: 0.0,
+    };
+    config.mod_slots[1] = ModSlotConfig {
+        source: 0,
+        target: ModTarget::RouteDepth(0),
+        depth: -0.5,
+    };
+    let mut matrix = crate::multiband::ModulationEngine::new(SR);
+    matrix.configure(&config.mod_sources, &config.mod_slots);
+    matrix.push_midi(MidiModEvent::NoteOn { note: 60, velocity: 1.0 });
+    let first = matrix.advance(16, 0.0, &[0.0; MAX_BANDS]);
+    assert_eq!(first.global_mix, 0.0);
+    assert!(first.depth[0] < 0.0);
+    let second = matrix.advance(16, 0.0, &[0.0; MAX_BANDS]);
+    assert_eq!(second.global_mix, first.depth[0] * matrix.source_values()[0]);
+}
