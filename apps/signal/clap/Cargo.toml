@@ -39,6 +39,10 @@ facet-styx = "5.0.0-rc.7"
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 
+[dev-dependencies]
+# The proof legato patch (tests/replay.rs).
+test-plugins.workspace = true
+
 # Linux: CPU rendering (wgpu surfaces fail in plug-in windows under
 # XWayland; nice-plug-dioxus's note).
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -9,6 +9,7 @@
 //! section "1st Violins"
 //! mic     "Mix"
 //! rig     "/…/strings-rig.json"               # Signal's patches after it (optional)
+//! effect_tails on                             # delays and reverbs ring on at a start (default on)
 //! ```
 //!
 //! A library spec (`.styx` with zones) may also be named directly: its
@@ -45,6 +46,11 @@ pub struct PatchFile {
     /// (or one `signal::Chain`). A program change switches patch.
     #[facet(default)]
     pub rig: Option<String>,
+    /// Whether the rig's delays and reverbs start ringing at a start inside
+    /// their tails (`on`, the default) or start empty (`off`). The plug-in's
+    /// saved setting overrides it.
+    #[facet(default)]
+    pub effect_tails: Option<String>,
 }
 
 impl PatchFile {
@@ -66,6 +72,7 @@ impl PatchFile {
             section: None,
             mic: None,
             rig: None,
+            effect_tails: None,
         })
     }
 

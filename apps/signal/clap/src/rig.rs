@@ -43,6 +43,16 @@ pub struct Rig {
     held: [Vec<f32>; 2],
 }
 
+/// The patches in the rig file at `path`.
+///
+/// # Errors
+///
+/// When the file doesn't read or holds neither patches nor a chain.
+pub fn patches_in(path: &Path) -> Result<Patches, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    patches_of(&text)
+}
+
 /// What a rig file holds: patches, or one chain.
 fn patches_of(text: &str) -> Result<Patches, String> {
     if let Ok(patches) = serde_json::from_str::<Patches>(text) {
@@ -65,8 +75,7 @@ impl Rig {
     ///
     /// When the file doesn't read, or a block can't run here.
     pub fn open(path: &Path, rate: f32, max_block: usize) -> Result<Rig, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Rig::build(&patches_of(&text)?, rate, max_block)
+        Rig::build(&patches_in(path)?, rate, max_block)
     }
 
     /// `patches`, built.
@@ -189,6 +198,33 @@ impl Rig {
             right[i] = right[i] * into + held_right[i] * out;
         }
         self.leaving = left_frames.checked_sub(frames).filter(|left| *left > 0).map(|left| (leaving, left));
+    }
+}
+
+impl Rig {
+    /// Where a play-through from the top would be at `pos`: the patch the
+    /// timeline had switched to by then, else the one it opens on; no fade.
+    pub fn place_at(&mut self, pos: i64, switches: &[(i64, u8)]) {
+        let patch = program_at(switches, pos).map_or(self.opening, |program| self.patch_of_program(program));
+        self.jump_to(patch);
+    }
+
+    /// Play the stretch of the timeline from `pos` over `left` and `right`,
+    /// each of the timeline's switches inside it on its frame. The plug-in
+    /// plays through this and so does a replay ([`crate::replay`]): the same
+    /// arithmetic, so the same samples.
+    pub fn play(&mut self, left: &mut [f32], right: &mut [f32], pos: i64, switches: &[(i64, u8)]) {
+        let frames = left.len().min(right.len());
+        let end = pos + frames as i64;
+        let first = switches.partition_point(|(at, _)| *at <= pos);
+        let mut from = 0usize;
+        for &(at, program) in switches[first..].iter().take_while(|(at, _)| *at < end) {
+            let to = (at - pos) as usize;
+            self.process(&mut left[from..to], &mut right[from..to]);
+            self.switch(self.patch_of_program(program));
+            from = to;
+        }
+        self.process(&mut left[from..frames], &mut right[from..frames]);
     }
 }
 

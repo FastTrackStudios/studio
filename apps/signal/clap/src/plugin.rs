@@ -84,6 +84,10 @@ pub struct Shared {
     /// A bank of the patch that plays nothing: it decodes samples into the
     /// shared cache, note by note, articulation by articulation.
     warmer: Mutex<Option<sampler_bank::SamplerBank>>,
+    /// The rig's replay thread (effect tails at a start), once built.
+    replay: Mutex<Option<Arc<crate::replay::Worker>>>,
+    /// What the patch file says of effect tails.
+    patch_tails: Mutex<crate::replay::EffectTails>,
     /// Live input came: warm the keyboard (the audio thread's word).
     live_asked: AtomicBool,
     live_warmed: AtomicBool,
@@ -120,6 +124,8 @@ impl Shared {
             retired_switches: Mutex::new(Vec::new()),
             status: Arc::new(crate::editor::Status::new()),
             warmer: Mutex::new(None),
+            replay: Mutex::new(None),
+            patch_tails: Mutex::new(crate::replay::EffectTails::On),
             live_asked: AtomicBool::new(false),
             live_warmed: AtomicBool::new(false),
         })
@@ -310,7 +316,7 @@ impl Shared {
             }
         }
         let live = file.bank(patch.clone(), rate);
-        let shadow = file.bank(patch, rate);
+        let shadow = file.bank(patch.clone(), rate);
         let spec = document.instrument_spec(INSTRUMENT);
         let player = match DocumentPlayer::new(INSTRUMENT, document, Some(live), max_block).with_worker(shadow, policy) {
             Ok(player) => player,
@@ -322,11 +328,26 @@ impl Shared {
         let old = lock(&self.player).replace(player);
         drop(old);
         *lock(&self.spec) = spec;
+        let tails = file
+            .effect_tails
+            .as_deref()
+            .and_then(crate::replay::EffectTails::parse)
+            .unwrap_or_default();
+        *lock(&self.patch_tails) = tails;
         // Signal's rig after the sampler, when the patch names one.
         if let Some(rig) = file.rig.as_ref() {
             match Rig::open(std::path::Path::new(rig), rate as f32, max_block) {
                 Ok(rig) => {
                     tracing::info!(patches = rig.len(), "rig ready");
+                    // Effect tails at a start: a replay of its own, on a bank
+                    // sharing the samples.
+                    let worker = crate::rig::patches_in(std::path::Path::new(file.rig.as_deref().unwrap_or_default()))
+                        .map(|patches| crate::replay::Replayer::new(patches, INSTRUMENT, file.bank(patch.clone(), rate), rate, max_block))
+                        .and_then(|replayer| crate::replay::Worker::start(replayer).map_err(|e| e.to_string()));
+                    match worker {
+                        Ok(worker) => *lock(&self.replay) = Some(Arc::new(worker)),
+                        Err(e) => tracing::warn!(error = %e, "no effect tails at a start"),
+                    }
                     *self.status.patches.lock().unwrap_or_else(PoisonError::into_inner) = rig.names();
                     *lock(&self.rig) = Some(rig);
                 }
@@ -348,6 +369,9 @@ impl Shared {
 pub struct SignalParams {
     #[persist = "patch"]
     pub patch: RwLock<String>,
+    /// Effect tails at a start: `on`, `off`, or empty for the patch's word.
+    #[persist = "effect-tails"]
+    pub effect_tails: Arc<RwLock<String>>,
     #[persist = "editor-state"]
     pub editor_state: Arc<nice_plug_dioxus::DioxusState>,
 }
@@ -373,6 +397,18 @@ pub struct SignalClap {
     next_pos: Option<i64>,
     /// A program change played live this block.
     live_program: Option<u8>,
+    /// The engine renders offline (CLAP's `render`): a seek waits for its
+    /// replay.
+    offline: bool,
+    /// The replay thread, taken from the loader.
+    replay: Option<Arc<crate::replay::Worker>>,
+    /// A replayed rig asked for, to come in at this frame (live).
+    awaited: Option<i64>,
+    /// The rig left at a replay's arrival, fading out under the new one:
+    /// `(rig, frames of its fade left)`.
+    leaving: Option<(Rig, usize)>,
+    /// The leaving rig's copy of the block's input.
+    held: [Vec<f32>; 2],
 }
 
 impl Default for SignalClap {
@@ -381,6 +417,7 @@ impl Default for SignalClap {
             params: Arc::new(SignalParams {
                 patch: RwLock::new(String::new()),
                 editor_state: crate::editor::window(),
+                effect_tails: Arc::new(RwLock::new(String::new())),
             }),
             shared: Shared::new(),
             scratch: Vec::new(),
@@ -388,6 +425,11 @@ impl Default for SignalClap {
             current: None,
             loaded: None,
             rig: None,
+            offline: false,
+            replay: None,
+            awaited: None,
+            leaving: None,
+            held: [Vec::new(), Vec::new()],
             switches: Arc::new(Switches::new()),
             next_pos: None,
             live_program: None,
@@ -444,6 +486,8 @@ impl Plugin for SignalClap {
     }
 
     fn editor(&mut self, _executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
+        // The editor writes the saved effect-tails setting itself.
+        *self.shared.status.effect_tails.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&self.params.effect_tails));
         nice_plug_dioxus::create_dioxus_editor_with_state(
             self.params.editor_state.clone(),
             Arc::clone(&self.shared.status),
@@ -460,11 +504,13 @@ impl Plugin for SignalClap {
         // deadline, so every start is rebuilt in its block, exactly. Live:
         // a long rebuild goes to the worker behind a short fade.
         let offline = buffer.process_mode == ProcessMode::Offline;
+        self.offline = offline;
         let policy = if offline { SeekPolicy::EXACT } else { SeekPolicy::live(rate) };
         if let Some(path) = self.patch_path()
             && self.loaded.as_ref() != Some(&(path.clone(), rate, offline))
         {
             self.loaded = Some((path.clone(), rate, offline));
+            self.held = [vec![0.0; max_block], vec![0.0; max_block]];
             self.shared.loaded.store(false, Ordering::Release);
             let shared = Arc::clone(&self.shared);
             let spawned = std::thread::Builder::new()
@@ -533,7 +579,58 @@ impl Plugin for SignalClap {
     }
 }
 
+/// How long a replayed rig fades in over the one it replaces (live).
+const REPLAY_FADE_MS: u64 = 5;
+/// How far ahead of the playhead a live replay is built.
+const REPLAY_LEAD_MS: u64 = 150;
+
 impl SignalClap {
+    /// Effect tails at a seek to `pos`: the rig as a play-through would
+    /// have it. Offline, replayed from the song's start and waited for
+    /// (exact); live, replayed over the rig's tail to a frame a little
+    /// ahead, coming in there.
+    fn replay_at(&mut self, pos: i64, block: usize) -> bool {
+        self.awaited = None;
+        let saved = self
+            .params
+            .effect_tails
+            .try_read()
+            .ok()
+            .and_then(|word| crate::replay::EffectTails::parse(&word));
+        let tails = saved.unwrap_or_else(|| self.shared.patch_tails.try_lock().map_or(crate::replay::EffectTails::On, |t| *t));
+        let (Some(worker), Some(schedule)) = (self.replay.as_ref(), self.current.as_ref()) else {
+            return false;
+        };
+        if tails == crate::replay::EffectTails::Off || self.rig.is_none() {
+            return false;
+        }
+        let rate = i64::from(self.shared.rate.load(Ordering::Relaxed));
+        if self.offline {
+            // No deadline offline: wait for the exact rig.
+            if worker.ask(schedule, &self.switches, 0, pos, block) {
+                let rig = loop {
+                    if let Some(rig) = worker.take(pos) {
+                        break rig;
+                    }
+                    std::thread::sleep(std::time::Duration::from_micros(200));
+                };
+                if let Some(old) = self.rig.replace(rig)
+                    && let Ok(mut retired) = self.shared.retired_rig.try_lock()
+                {
+                    *retired = Some(old);
+                }
+                return true;
+            }
+            return false;
+        }
+        let at = pos + rate * REPLAY_LEAD_MS as i64 / 1000;
+        let from = at - (signal::TAIL_SECONDS * rate as f64) as i64;
+        if worker.ask(schedule, &self.switches, from, at, block) {
+            self.awaited = Some(at);
+        }
+        false
+    }
+
     /// The sampler's output through the rig: the patch the timeline had
     /// switched to at a seek, each switch on its frame as it plays, a live
     /// program change at once.
@@ -553,6 +650,17 @@ impl SignalClap {
         }
         let jumped = self.next_pos != Some(t.pos_frame);
         self.next_pos = t.playing.then_some(t.pos_frame + frames as i64);
+        if self.replay.is_none()
+            && let Ok(mut slot) = self.shared.replay.try_lock()
+        {
+            // An `Arc` taken; the worker stays the loader's to free.
+            self.replay = slot.as_ref().map(Arc::clone);
+            let _ = &mut slot;
+        }
+        let [left, right, ..] = output else { return };
+        let (left, right) = (&mut left[..frames], &mut right[..frames]);
+        // Replayed exactly (offline): the rig is where a play-through is.
+        let replayed = jumped && t.playing && self.replay_at(t.pos_frame, frames);
         let Some(rig) = self.rig.as_mut() else { return };
         // The editor's word, then the playing patch back to it.
         let status = &self.shared.status;
@@ -560,30 +668,68 @@ impl SignalClap {
             rig.switch(asked);
         }
         status.playing.store(rig.playing(), Ordering::Relaxed);
-        let [left, right, ..] = output else { return };
         if let Some(program) = self.live_program {
             rig.switch(rig.patch_of_program(program));
         }
-        if !t.playing || self.switches.is_empty() {
-            rig.process(&mut left[..frames], &mut right[..frames]);
+        if !t.playing {
+            rig.process(left, right);
             return;
         }
-        if jumped {
-            // Where a play-through from the top would be: the last switch
-            // by now, else the patch it opens on.
-            let patch = crate::rig::program_at(&self.switches, t.pos_frame).map_or(rig.opening(), |program| rig.patch_of_program(program));
-            rig.jump_to(patch);
+        if jumped && !replayed {
+            rig.place_at(t.pos_frame, &self.switches);
         }
-        let mut from = 0usize;
-        let end = t.pos_frame + frames as i64;
-        let first = self.switches.partition_point(|(at, _)| *at <= t.pos_frame);
-        for &(at, program) in self.switches[first..].iter().take_while(|(at, _)| *at < end) {
-            let to = (at - t.pos_frame) as usize;
-            rig.process(&mut left[from..to], &mut right[from..to]);
-            rig.switch(rig.patch_of_program(program));
-            from = to;
+        // A replayed rig due in this block: the stretch before it on the
+        // rig playing, the rest on the new one, the old fading out under it.
+        let due = self.awaited.filter(|at| (t.pos_frame..t.pos_frame + frames as i64).contains(at));
+        let split = due.map_or(frames, |at| (at - t.pos_frame) as usize);
+        rig.play(&mut left[..split], &mut right[..split], t.pos_frame, &self.switches);
+        if let Some(at) = due {
+            self.awaited = None;
+            if let Some(new) = self.replay.as_ref().and_then(|worker| worker.take(at)) {
+                let fade = (u64::from(self.shared.rate.load(Ordering::Relaxed)) * REPLAY_FADE_MS / 1000) as usize;
+                if let Some(old) = self.rig.replace(new) {
+                    self.leaving = Some((old, fade.max(1)));
+                }
+            }
         }
-        rig.process(&mut left[from..frames], &mut right[from..frames]);
+        let rest = (split..frames, t.pos_frame + split as i64);
+        if rest.0.is_empty() {
+            return;
+        }
+        let Some(rig) = self.rig.as_mut() else { return };
+        let (from, pos) = rest;
+        if let Some((old, left_frames)) = self.leaving.as_mut() {
+            // The leaving rig on its own copy of the input, fading out.
+            let n = frames - from.start;
+            let [held_left, held_right] = &mut self.held;
+            let n = n.min(held_left.len());
+            held_left[..n].copy_from_slice(&left[from.start..from.start + n]);
+            held_right[..n].copy_from_slice(&right[from.start..from.start + n]);
+            old.play(&mut held_left[..n], &mut held_right[..n], pos, &self.switches);
+            rig.play(
+                &mut left[from.start..from.start + n],
+                &mut right[from.start..from.start + n],
+                pos,
+                &self.switches,
+            );
+            let fade = *left_frames;
+            let total = (u64::from(self.shared.rate.load(Ordering::Relaxed)) * REPLAY_FADE_MS / 1000).max(1) as f32;
+            for i in 0..n {
+                let out = ((fade as f32 - i as f32) / total).clamp(0.0, 1.0);
+                left[from.start + i] = left[from.start + i] * (1.0 - out) + held_left[i] * out;
+                right[from.start + i] = right[from.start + i] * (1.0 - out) + held_right[i] * out;
+            }
+            *left_frames = fade.saturating_sub(n);
+            if *left_frames == 0
+                && let Some((old, _)) = self.leaving.take()
+                && let Ok(mut retired) = self.shared.retired_rig.try_lock()
+            {
+                // Freed by the loader, not here.
+                *retired = Some(old);
+            }
+        } else {
+            rig.play(&mut left[from.clone()], &mut right[from], pos, &self.switches);
+        }
     }
 }
 

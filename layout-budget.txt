@@ -490,7 +490,7 @@
   32 telemetry
    0 tempo-detect
  192 tempo-map
-   7 test-plugins
+   8 test-plugins
   57 theme
   21 theme-widget
  266 time
