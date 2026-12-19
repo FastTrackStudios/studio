@@ -4948,7 +4948,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.3",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -7046,7 +7046,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -7115,7 +7115,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.8.9",
+ "libloading 0.7.4",
 ]
 
 [[package]]
@@ -10190,7 +10190,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.58.0",
 ]
 
 [[package]]
@@ -10832,7 +10832,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.58.0",
 ]
 
 [[package]]
@@ -14521,7 +14521,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "nice-log"
 version = "0.3.1"
-source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#c399a13021850fcd8523818cf8aa6d8de64dbbc4"
+source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#495e540a4a7fb226d99d76e3d6e6ff5d966ce53d"
 dependencies = [
  "tracing-appender",
  "windows 0.62.2",
@@ -14530,7 +14530,7 @@ dependencies = [
 [[package]]
 name = "nice-plug"
 version = "0.4.2"
-source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#c399a13021850fcd8523818cf8aa6d8de64dbbc4"
+source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#495e540a4a7fb226d99d76e3d6e6ff5d966ce53d"
 dependencies = [
  "anyhow",
  "anymap3",
@@ -14580,7 +14580,7 @@ dependencies = [
 [[package]]
 name = "nice-plug-core"
 version = "0.4.2"
-source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#c399a13021850fcd8523818cf8aa6d8de64dbbc4"
+source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#495e540a4a7fb226d99d76e3d6e6ff5d966ce53d"
 dependencies = [
  "atomic_float",
  "atomic_refcell",
@@ -14610,7 +14610,7 @@ dependencies = [
 [[package]]
 name = "nice-plug-derive"
 version = "0.1.2"
-source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#c399a13021850fcd8523818cf8aa6d8de64dbbc4"
+source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#495e540a4a7fb226d99d76e3d6e6ff5d966ce53d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -14620,11 +14620,10 @@ dependencies = [
 [[package]]
 name = "nice-plug-dioxus"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#c399a13021850fcd8523818cf8aa6d8de64dbbc4"
+source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#495e540a4a7fb226d99d76e3d6e6ff5d966ce53d"
 dependencies = [
  "anyrender",
  "anyrender_vello",
- "anyrender_vello_cpu",
  "baseview",
  "blitz-dom",
  "blitz-paint",
@@ -14945,7 +14944,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 3.5.0",
+ "proc-macro-crate 1.3.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -17617,7 +17616,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a56d757972c98b346a9b766e3f02746cde6dd1cd1d1d563472929fdd74bec4d"
 dependencies = [
  "anyhow",
- "itertools 0.14.0",
+ "itertools 0.10.5",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -22943,7 +22942,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa 0.44.0",
+ "skrifa 0.42.1",
  "yazi",
  "zeno",
 ]
