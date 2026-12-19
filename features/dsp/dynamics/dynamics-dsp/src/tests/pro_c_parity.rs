@@ -806,6 +806,12 @@ fn oversampled_dry_nulls_across_irregular_blocks_and_single_frames() {
     }
 }
 
+// Linux reports time scheduled on a CPU separately from time waiting to run.
+// Read only at the benchmark boundaries, outside the measured audio loop.
+fn thread_cpu_ns() -> Option<u64> {
+    std::fs::read_to_string("/proc/thread-self/schedstat").ok()?.split_whitespace().next()?.parse().ok()
+}
+
 #[test]
 #[ignore = "manual CPU benchmark"]
 fn bench_pro_c_cpu_cost() {
@@ -855,6 +861,7 @@ fn bench_pro_c_cpu_cost() {
             proc.process_stereo(&mut l, &mut r).unwrap();
         }
 
+        let cpu_start = thread_cpu_ns();
         let start = Instant::now();
         let mut sink = 0.0_f64;
         for _ in 0..blocks {
@@ -864,12 +871,18 @@ fn bench_pro_c_cpu_cost() {
             sink += l[0] + r[block_size - 1];
         }
         let elapsed = start.elapsed();
-        let secs = elapsed.as_secs_f64();
+        let wall_us = elapsed.as_secs_f64() * 1e6 / blocks as f64;
+        let cpu = cpu_start.zip(thread_cpu_ns()).and_then(|(start, end)| end.checked_sub(start));
+        let Some(ns) = cpu else {
+            println!("{factor:?}: {wall_us:.2} us/block elapsed, thread CPU clock unavailable");
+            continue;
+        };
+        let secs = ns as f64 * 1e-9;
         let us_per_block = (secs * 1e6) / blocks as f64;
         let ns_per_frame = (secs * 1e9) / (blocks * block_size) as f64;
         let cpu_pct = (secs / audio_seconds) * 100.0;
         println!(
-            "Pro-C CPU ({factor:?}, 48kHz, 128f): {us_per_block:.2} us/block | {ns_per_frame:.1} ns/frame | {cpu_pct:.3}% of 1 core (sink={sink:.2})"
+            "Pro-C CPU ({factor:?}, 48kHz, 128f): {us_per_block:.2} us/block CPU | {wall_us:.2} us/block elapsed | {ns_per_frame:.1} ns/frame | {cpu_pct:.3}% of 1 core (sink={sink:.2})"
         );
         assert!(sink.is_finite());
     }
