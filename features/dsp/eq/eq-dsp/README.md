@@ -24,7 +24,7 @@ let update = config.prepare(spec)?;
 processor.apply(&update)?;
 ```
 
-Runnable version: `cargo run -p eq-dsp --example equalize`.
+The crate-level doctest runs a complete example with input buffers.
 
 ## Ownership and real-time contract
 
@@ -60,6 +60,30 @@ redesign and 0.1 dB redesign threshold; their behavior depends on block partitio
 Their supported design scratch fits inline storage. A failed live cascade design
 keeps the previous stable coefficients; inspect `last_design_error()` for diagnosis.
 
+## Phase and latency
+
+Set `EqConfig::phase_mode` before preparation. At 48 kHz the base delays are
+
+| Mode | Samples |
+| --- | ---: |
+| Zero latency | 0 |
+| Natural (4× IIR) | 37 |
+| Linear Low | 3072 |
+| Linear Medium | 5120 |
+| Linear High | 9216 |
+| Linear Very High | 17408 |
+| Linear Maximum | 66560 |
+
+The phase mode applies to the static filter bank. The time-varying detector
+and waveshaper do not have a fixed phase response. Subtle and Warm add
+37 samples for 4× processing. One or more active spectral regions add
+4095 samples total. Use the reported latency at the actual session rate.
+
+Initial linear kernels are built during processor construction. Live edits
+rebuild the kernel at a partition boundary and crossfade for one partition.
+Large resolutions can make that callback expensive even when steady-state
+CPU use is low.
+
 ## Filters and dynamics
 
 `Filter` has shape-specific fields. `CutSlope` supports continuous 0..=36 dB/oct,
@@ -72,10 +96,20 @@ below Nyquist. The single-filter API validates its design directly.
 `Threshold` distinguishes fixed dB from automatic learning. `DetectorSource`
 selects the band's own region or a custom frequency range. `Ballistics` offers
 milliseconds for dynamic bands and explicitly named Pro-Q percentage behavior.
-Spectral attack/release retain the spectral engine's own constants; the band's
-ballistics control applies to whole-band dynamics. Density is normalized 0..=1.
+Spectral regions have independent attack, release, threshold, density (0..=1),
+tilt and placement. A positive range boosts triggered bins and a negative
+range cuts them. The 50% spectral timing settings correspond to 3 ms attack
+and 80 ms release. Each update happens on a 1024-sample hop.
 
-The validated full-engine API rejects spectral placement other than Stereo.
+Use `Dynamics::external_key` with `EqProcessor::process_keyed` for a stereo
+reference. Both input channels and both key channels must have equal length.
+Without a key, the detector follows the programme. In the engine, opt into
+the second input with `EqProcessor::with_sidechain` before building the graph.
+`EqController::instances` lists peers. Call `analyzer().tick(refresh_hz)` on
+the display thread to consume audio, publish a spectrum and compare sources.
+The collision overlay compares post-EQ energy to a sidechain or peer, with
+frequency interpolation for different sample rates and FFT sizes.
+
 In transient mode, dynamics currently support Bell/LowShelf/HighShelf on Both
 streams (applied after recombination); static bands can select either stream.
 Unsupported routing returns an error instead of silently ignoring a request.
@@ -156,14 +190,9 @@ New application code should use typed `EqConfig` or a model's own controls.
 
 ## Verification
 
-- `cargo nextest run -p eq-dsp`
-- `cargo test -p eq-dsp --doc`
-- `cargo clippy -p eq-dsp --lib`
-- `cargo nextest run -p trigger-dsp`
-- `cargo nextest run -p eq-ui --lib`
-- `cargo run -p eq-dsp --example callback_cost`
+- `cargo test -p eq-dsp -p eq-engine -p eq` checks the processor, latency, analytic responses and allocation counters.
+- `cargo test -p eq-view --features faces --lib` checks the panel and gesture helpers.
+- `cargo run --release -p eq-dsp --example phase_cost` times four static bells at 48 kHz, 256 stereo frames per block.
 
-The callback benchmark reports observed median/max times for its machine and
-load. It is not a scheduling or worst-case deadline guarantee. The existing
-std/realfft dependency stack remains; this API refactor does not claim no_std
-support for the full spectral engine.
+The benchmark reports median batch time per block after warm-up. It excludes
+filter edits and initialization. It cannot bound worst-case callback time.
