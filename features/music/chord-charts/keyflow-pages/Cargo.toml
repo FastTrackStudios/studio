@@ -34,6 +34,18 @@ session-chart.workspace = true
 chord-chart-view = { workspace = true, default-features = false, features = ["view"] }
 # The chart's text placed: what the chart and the Text panel select each other by.
 chart-document-text.workspace = true
+# Hearing the chart: laid out as a song, its MIDI voiced for the piano.
+chart-apply.workspace = true
+chart-midi.workspace = true
+item.workspace = true
+midi-item.workspace = true
+# The reference recordings played along: a song's reference tracks' audio items.
+song-base.workspace = true
+audio-item.workspace = true
+track.workspace = true
+# The playhead read at the screen's pace while the chart plays.
+futures-timer.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true

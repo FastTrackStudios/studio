@@ -209,6 +209,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::TextPanel
         | Action::Inspector
         | Action::Hints
+        | Action::Mix(_)
         | Action::Help
         | Action::Play
         | Action::Stop => false,

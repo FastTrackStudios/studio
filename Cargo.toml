@@ -209,6 +209,7 @@ ignition-engine = { path = "features/lighting/ignition/ignition-engine" }
 ignition-library = { path = "features/lighting/ignition/ignition-library" }
 ignition-link = { path = "features/lighting/ignition/ignition-link" }
 input-select = { path = "features/ui/kit/input-select" }
+keyflow-desktop-assembly = { path = "apps/keyflow/desktop-assembly" }
 keyflow-pages = { path = "features/music/chord-charts/keyflow-pages" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
 launcher-home = { path = "features/places/launcher/launcher-home" }

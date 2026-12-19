@@ -24,6 +24,7 @@ use std::process::ExitCode;
 
 use dioxus::prelude::*;
 use keyflow_pages::chart::OpenChart;
+use keyflow_pages::playback::Player;
 use keyflow_pages::state::Entry;
 use keyflow_pages::window::KeyflowWindow;
 
@@ -214,8 +215,13 @@ fn window() -> Element {
             }
         });
     });
+    // The piano on the sound card: opened once, with the window.
+    let player = use_hook(|| {
+        let pack = keyflow_desktop_assembly::piano_pack();
+        Player(std::rc::Rc::new(keyflow_desktop_assembly::piano(&pack)))
+    });
     rsx! {
-        KeyflowWindow { title: "Keyflow", library, open, saved, ready: move |keyflow| state.set(Some(keyflow)) }
+        KeyflowWindow { title: "Keyflow", library, open, saved, player, ready: move |keyflow| state.set(Some(keyflow)) }
     }
 }
 

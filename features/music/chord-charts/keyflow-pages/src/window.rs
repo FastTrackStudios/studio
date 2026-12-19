@@ -25,18 +25,56 @@ use crate::theory::shown;
 /// - `library`: the charts Home offers.
 /// - `open`: the chart to open on (else the library's first; none: Home).
 /// - `saved`: told the chart each time it changes (the app writes it).
+/// - `player`: what plays the chart (the app's piano); none: silent.
 #[component]
 pub fn KeyflowWindow(
     title: String,
     library: Vec<Entry>,
     open: Option<Entry>,
     saved: Option<EventHandler<OpenChart>>,
+    #[props(default)] player: Option<crate::playback::Player>,
     #[props(default)] phone: bool,
     /// Told the window's state once, as it opens: what an agent's commands
     /// run on ([`Keyflow::command`]).
     ready: Option<EventHandler<Keyflow>>,
 ) -> Element {
-    let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved));
+    let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone()));
+    // The player hears the chart as it is, edit by edit.
+    use_effect(move || {
+        let chart = keyflow.chart.read().clone();
+        if let Some(player) = keyflow.player.peek().clone() {
+            match crate::playback::heard(&chart) {
+                Ok(heard) => {
+                    let mut has_reference = keyflow.has_reference;
+                    if *has_reference.peek() != !heard.references.is_empty() {
+                        has_reference.set(!heard.references.is_empty());
+                    }
+                    player.0.follow(&heard);
+                }
+                Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
+            }
+        }
+    });
+    // The playhead, read at the screen's pace while playing.
+    use_future(move || async move {
+        loop {
+            futures_timer::Delay::new(std::time::Duration::from_millis(33)).await;
+            let Some(player) = keyflow.player.peek().clone() else { continue };
+            let mut playhead = keyflow.playhead;
+            if *playhead.peek() < 0.0 {
+                continue;
+            }
+            match player.0.position() {
+                Some(at) => playhead.set(at),
+                // Stopped by itself (the end): where it stopped is kept.
+                None => {
+                    let mut resume = keyflow.resume;
+                    resume.set(*playhead.peek());
+                    playhead.set(-1.0);
+                }
+            }
+        }
+    });
     use_context_provider(|| keyflow);
     use_hook(move || {
         if let Some(ready) = ready {
@@ -145,7 +183,7 @@ fn ControlBar() -> Element {
                 }
             }
             TransportPill {
-                shown: Shown::default(),
+                shown: Shown { playing: (keyflow.playhead)() >= 0.0, ..Shown::default() },
                 presses: Presses { back: run(Action::Stop), play: run(Action::Play), stop: run(Action::Stop), record: None, forward: run(Action::Stop) },
             }
             SongDisplay {
@@ -157,6 +195,7 @@ fn ControlBar() -> Element {
                     key: EventHandler::new(move |key: String| keyflow.set_key(key)),
                 },
             }
+            MixPill {}
             div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; min-width:0;",
                 Pill {
                     {pill_button("text", titled(Action::TextPanel), text.then_some(ACCENT), text_glyph, run(Action::TextPanel))}
@@ -197,6 +236,8 @@ fn ChartCentre() -> Element {
                 execute,
                 revision: chart.revision,
                 song: chart.title.clone(),
+                playhead: (keyflow.playhead)(),
+                onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
                 hint,
@@ -206,6 +247,40 @@ fn ChartCentre() -> Element {
                     }
                 },
             }
+        }
+    }
+}
+
+/// The mix between the piano and the reference recording: a track with
+/// the piano at its left and the reference at its right, pressed where it
+/// should sit (the keys `[` and `]` step it).
+#[component]
+fn MixPill() -> Element {
+    const TRACK: f64 = 64.0;
+    let keyflow: Keyflow = use_context();
+    let mix = f64::from((keyflow.mix)());
+    let has = (keyflow.has_reference)();
+    let knob = (1.0 - mix) * TRACK;
+    let title = if has {
+        format!("Mix: piano {:.0}%, reference {:.0}% (press where it sits; [ and ] step it)", mix * 100.0, (1.0 - mix) * 100.0)
+    } else {
+        "No reference recording to mix with: a session's reference track, or the chart's \\media".to_owned()
+    };
+    let opacity = if has { "1" } else { "0.45" };
+    rsx! {
+        div { "data-mix": "{mix:.2}", title: "{title}", style: "flex:none; display:flex; align-items:center; gap:6px; height:30px; padding:0 10px; border-radius:15px; border:1px solid {app_frame::look::RIM}; background:{app_frame::look::PILL}; opacity:{opacity}; font-size:10px; font-weight:700; letter-spacing:0.06em; color:{app_frame::look::DIM};",
+            span { "PIANO" }
+            div {
+                style: "position:relative; width:{TRACK}px; height:14px; cursor:pointer;",
+                onclick: move |event: MouseEvent| {
+                    let at = event.element_coordinates().x;
+                    keyflow.set_mix((1.0 - at / TRACK) as f32);
+                },
+                div { style: "position:absolute; left:0; right:0; top:6px; height:2px; border-radius:1px; background:{app_frame::look::RIM};" }
+                div { style: "position:absolute; left:{TRACK / 2.0 - 0.5}px; top:3px; width:1px; height:8px; background:{app_frame::look::FAINT};" }
+                div { style: "position:absolute; left:{knob - 5.0}px; top:2px; width:10px; height:10px; border-radius:5px; background:{ACCENT};" }
+            }
+            span { "REF" }
         }
     }
 }

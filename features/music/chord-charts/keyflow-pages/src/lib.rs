@@ -17,6 +17,7 @@ pub mod actions;
 pub mod chart;
 pub mod link;
 pub mod palette;
+pub mod playback;
 pub mod parts;
 pub mod remote;
 pub mod state;

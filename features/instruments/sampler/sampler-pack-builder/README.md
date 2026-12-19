@@ -14,6 +14,7 @@ at `eca659b2`), which had them from Studio before Signal moved out (#512,
 | `orchestra/specs/` | the library specs (`cinematic-*.styx`, `mojo2-horns.styx`, `pacific-*.styx`) and the pack groupings (`*-packs.styx`) |
 | `orchestra/strings-behaviour.md` | the strings' behaviour spec |
 | `fretted/generators/`, `fretted/specs/` | Shreddage |
+| `salamander/` | Keyflow's piano: the Salamander Grand (CC-BY 3.0, see `THIRD_PARTY.md`) trimmed to 30 keys, five layers and six seconds (`trim.py`), then packed by `sampler-bank`'s `sfz_to_signalpack` example |
 
 `sampler-dsp`'s test `pack_builder_specs` loads every library spec here
 through the engine's `LibrarySpec` (it reads them by path, so this crate

@@ -31,6 +31,8 @@ app-shell-native = { workspace = true, features = ["hot-reload"] }
 dioxus-native.workspace = true
 # The command socket's lines, read on the window's thread.
 futures-util.workspace = true
+# The chart heard: the piano on the sound card.
+keyflow-desktop-assembly.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Blitz's fonts find fontconfig at run time (the root manifest says why).

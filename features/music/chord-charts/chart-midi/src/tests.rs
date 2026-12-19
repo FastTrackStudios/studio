@@ -108,3 +108,39 @@ fn written_symbols_drop_marks_pushes_and_lengths() {
     assert_eq!(written_length(1.5).as_deref(), Some("4."));
     assert_eq!(written_length(0.3), None);
 }
+
+/// The chart's MIDI as a pianist plays it: each chord a bass note low and
+/// a close voicing in the middle, the voices moving as little as they can,
+/// the melody as written.
+#[test]
+fn a_chart_is_voiced_for_the_piano_bass_low_and_the_voices_close() {
+    let chart = parse("Voiced - Test\n#C 120bpm 4/4\n\nVS 3\nC\nF\nG/B\n");
+    let notation = write(&chart, &written_bars(&chart));
+    let heard = piano::piano(&notation);
+    let mut chords: std::collections::BTreeMap<i64, Vec<u8>> = std::collections::BTreeMap::new();
+    for note in heard.notes.values() {
+        chords.entry(note.start).or_default().push(note.pitch);
+    }
+    let chords: Vec<Vec<u8>> = chords.into_values().map(|mut pitches| {
+        pitches.sort_unstable();
+        pitches
+    }).collect();
+    assert_eq!(chords.len(), 3, "{chords:?}");
+    for chord in &chords {
+        assert!((38..=49).contains(&chord[0]), "the bass low: {chords:?}");
+        assert!(chord[1..].iter().all(|pitch| (52..=76).contains(pitch)), "the voicing in the middle: {chords:?}");
+        assert!(chord[1] - chord[0] >= 5, "the bass apart from the voicing: {chords:?}");
+    }
+    assert_eq!(chords[0][0] % 12, 0, "C's bass is C");
+    assert_eq!(chords[2][0] % 12, 11, "G/B's bass is B");
+    let classes = |chord: &[u8]| {
+        let mut classes: Vec<u8> = chord[1..].iter().map(|pitch| pitch % 12).collect();
+        classes.sort_unstable();
+        classes
+    };
+    assert_eq!(classes(&chords[0]), [0, 4, 7], "C's tones");
+    assert_eq!(classes(&chords[1]), [0, 5, 9], "F's tones");
+    // C to F: the common tone stays, the others move a step or two.
+    let moved: u32 = chords[0][1..].iter().zip(&chords[1][1..]).map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
+    assert!(moved <= 4, "the voices lead: {:?} to {:?}", &chords[0][1..], &chords[1][1..]);
+}

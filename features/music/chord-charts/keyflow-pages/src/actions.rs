@@ -118,6 +118,8 @@ pub enum Action {
     UnlinkSection,
     /// A mark put on the selected bar, or taken off it when it's there.
     Mark(Mark),
+    /// The mix a step toward the piano (+1) or the reference (-1).
+    Mix(i8),
     /// The selected bars kept as a snippet.
     SaveSnippet,
     /// The library's snippet `n` (from 1) written from the selected bar.
@@ -296,6 +298,7 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
+        all.extend([Action::Mix(1), Action::Mix(-1)]);
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
@@ -339,6 +342,8 @@ impl Action {
             Action::SectionLater => "section.later".into(),
             Action::UnlinkSection => "section.unlink".into(),
             Action::Mark(mark) => format!("mark.{}", mark.id()),
+            Action::Mix(step) if step > 0 => "mix.piano".into(),
+            Action::Mix(_) => "mix.reference".into(),
             Action::SaveSnippet => "snippet.save".into(),
             Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::Palette => "panel.palette".into(),
@@ -387,6 +392,8 @@ impl Action {
             Action::SectionLater => "Move the section later".into(),
             Action::UnlinkSection => "Unlink the section".into(),
             Action::Mark(mark) => mark.label(),
+            Action::Mix(step) if step > 0 => "More piano, less reference".into(),
+            Action::Mix(_) => "More reference, less piano".into(),
             Action::SaveSnippet => "Keep the bars as a snippet".into(),
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::Palette => "Palette".into(),
@@ -420,6 +427,8 @@ impl Action {
             Action::Accidental(_) => "+",
             Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
+            Action::Mix(step) if step > 0 => "[",
+            Action::Mix(_) => "]",
             Action::Push => "'",
             Action::TypeChord => "Ctrl+K",
             Action::KeyChange => "K",
@@ -489,7 +498,8 @@ impl Action {
             | Action::UnlinkSection
             | Action::Mark(_)
             | Action::SaveSnippet
-            | Action::InsertSnippet(_) => Does::Own,
+            | Action::InsertSnippet(_)
+            | Action::Mix(_) => Does::Own,
         }
     }
 
@@ -503,6 +513,8 @@ impl Action {
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
             ("b", true, false, false) => Some(Action::Palette),
             ("s", true, false, true) => Some(Action::SaveSnippet),
+            ("[", false, false, _) => Some(Action::Mix(1)),
+            ("]", false, false, _) => Some(Action::Mix(-1)),
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
             ("h", true, true, _) => Some(Action::Hints),

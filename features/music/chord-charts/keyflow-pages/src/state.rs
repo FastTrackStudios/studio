@@ -50,6 +50,17 @@ pub struct Keyflow {
     pub help: Signal<bool>,
     /// The Text panel's hints on (off at first: they get in the way).
     pub hints: Signal<bool>,
+    /// What plays the chart (the app's piano); none: silent.
+    pub player: Signal<Option<crate::playback::Player>>,
+    /// Where the playhead is, seconds, while playing; -1 stopped.
+    pub playhead: Signal<f64>,
+    /// Where playing starts again, seconds: where it last stopped, or a
+    /// bar pressed while stopped.
+    pub resume: Signal<f64>,
+    /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
+    pub mix: Signal<f32>,
+    /// Whether the chart has a reference recording to mix with.
+    pub has_reference: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
     pub tempo_mark: Signal<u32>,
     /// What the last action couldn't do, for the status line.
@@ -74,7 +85,7 @@ pub struct Keyflow {
 impl Keyflow {
     /// The window's state, made once in its root, over `library`, opening
     /// `open` (or the library's first chart) on the chart space.
-    pub fn new(library: Vec<Entry>, open: Option<Entry>, saved: Option<EventHandler<OpenChart>>) -> Keyflow {
+    pub fn new(library: Vec<Entry>, open: Option<Entry>, saved: Option<EventHandler<OpenChart>>, player: Option<crate::playback::Player>) -> Keyflow {
         let first = open.or_else(|| library.first().cloned());
         let chart = first.as_ref().map_or_else(|| OpenChart::new("Untitled", ""), Entry::opened);
         let last_page = chart.page().unwrap_or_default();
@@ -94,6 +105,11 @@ impl Keyflow {
             hints: Signal::new(false),
             said: Signal::new(None),
             note: Signal::new(None),
+            player: Signal::new(player),
+            playhead: Signal::new(-1.0),
+            resume: Signal::new(0.0),
+            mix: Signal::new(0.5),
+            has_reference: Signal::new(false),
             tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
             editor: Signal::new(buffer),
             text_hover: Signal::new(None),
@@ -167,7 +183,14 @@ impl Keyflow {
                     editor.write();
                     None
                 }
-                Action::Play | Action::Stop => Some("Playback comes with the piano (step 3)".to_owned()),
+                Action::Mix(step) => {
+                    // Read, and let go, before it's set.
+                    let now = *self.mix.peek();
+                    self.set_mix(now + 0.1 * f32::from(step));
+                    None
+                }
+                Action::Play => self.play(),
+                Action::Stop => self.stop(),
                 _ => None,
             },
         };
@@ -285,6 +308,63 @@ impl Keyflow {
         let mut refused = None;
         self.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
         refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// Play from the selected bar, else from where it last stopped; while
+    /// playing, stop (the playhead stays). Why it can't be heard (no sound
+    /// card, the piano still loading) is a note: it plays all the same.
+    fn play(self) -> Option<String> {
+        let Some(player) = self.player.peek().clone() else {
+            return Some("No sound here: Keyflow's piano plays in the desktop app".to_owned());
+        };
+        if *self.playhead.peek() >= 0.0 {
+            return self.stop();
+        }
+        let from = self
+            .selected_bars()
+            .and_then(|(bar, _)| self.last_page.peek().bar(bar).and_then(|bar| bar.plays.first().map(|(start, _)| *start)))
+            .unwrap_or(*self.resume.peek());
+        player.0.play(from);
+        let (mut playhead, mut note) = (self.playhead, self.note);
+        playhead.set(from);
+        // Playing all the same (the page follows): news, not a refusal.
+        note.set(player.0.silent());
+        None
+    }
+
+    /// Stop; the playhead stays where it stopped, to play on from there.
+    fn stop(self) -> Option<String> {
+        let player = self.player.peek().clone()?;
+        player.0.stop();
+        let (mut playhead, mut resume) = (self.playhead, self.resume);
+        let at = *playhead.peek();
+        if at >= 0.0 {
+            resume.set(at);
+        }
+        playhead.set(-1.0);
+        None
+    }
+
+    /// The mix set (held to 0..=1) and heard from the next block.
+    pub fn set_mix(self, piano: f32) {
+        let piano = (piano.clamp(0.0, 1.0) * 100.0).round() / 100.0;
+        let mut mix = self.mix;
+        mix.set(piano);
+        if let Some(player) = self.player.peek().clone() {
+            player.0.mix(piano);
+        }
+    }
+
+    /// A bar pressed on the page, `seconds` the time it plays: played from
+    /// there while playing, else played from there next.
+    pub fn seek(self, seconds: f64) {
+        let mut resume = self.resume;
+        resume.set(seconds);
+        if *self.playhead.peek() >= 0.0
+            && let Some(player) = self.player.peek().clone()
+        {
+            player.0.play(seconds);
+        }
     }
 
     /// The library's snippets, in its order: what the palette offers,

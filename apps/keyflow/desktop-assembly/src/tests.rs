@@ -1,0 +1,181 @@
+//! The chain by hand, with no device: the transport plays, the chart's
+//! notes reach the piano on their blocks.
+
+use keyflow_pages::chart::OpenChart;
+use keyflow_pages::playback::heard;
+use midi::Midi;
+use time::{Block, SampleRate};
+use transport::{TransportAction, TransportState};
+
+use crate::{BLOCK, Chain, RATE};
+
+/// The notes (pitch) sent to the piano in each of `blocks` blocks.
+fn played(chain: &mut Chain, blocks: usize) -> Vec<Vec<u8>> {
+    let rate = SampleRate::new(RATE).expect("a rate");
+    let mut block = Block::new(0, BLOCK, rate);
+    let (mut left, mut right) = (vec![0.0; BLOCK as usize], vec![0.0; BLOCK as usize]);
+    (0..blocks)
+        .map(|_| {
+            chain.process(&block, &mut left, &mut right);
+            block = block.next();
+            chain.midi[0]
+                .get::<Midi>()
+                .expect("MIDI out")
+                .iter()
+                .filter(|event| event.bytes[0] & 0xf0 == 0x90 && event.bytes[2] > 0)
+                .map(|event| event.bytes[1])
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn the_chart_playing_sends_its_voiced_chords_to_the_piano_on_their_beats() {
+    let rate = SampleRate::new(RATE).expect("a rate");
+    let (transport, transport_processor) = transport_engine::transport(TransportState::new(rate, 120.0));
+    let (items, items_processor) = midi_item_player::MidiItemPlayer::pair();
+    let (_sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
+    let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
+    let mix = std::sync::Arc::new(crate::Mix::default());
+    let mut chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, mix.clone());
+    let chart = OpenChart::new("Two Bars", "Two Bars - Test\n#C 120bpm 4/4\n\nVS 2\nC\nF\n");
+    let heard = heard(&chart).expect("the chart is heard");
+    let piano = crate::Piano {
+        transport: transport.clone(),
+        items,
+        references,
+        mix,
+        decoded: std::sync::Arc::default(),
+        followed: std::sync::Mutex::default(),
+        rate,
+        silent: std::sync::Arc::default(),
+        _card: None,
+    };
+    keyflow_pages::playback::Playback::follow(&piano, &heard);
+    assert!(played(&mut chain, 4).iter().all(Vec::is_empty), "stopped: nothing");
+    transport.execute(TransportAction::Play).expect("it plays");
+    // Two bars at 120 bpm: four seconds; at 256 frames a block, 750 blocks.
+    let blocks = played(&mut chain, 760);
+    let chords: Vec<(usize, Vec<u8>)> = blocks.into_iter().enumerate().filter(|(_, notes)| !notes.is_empty()).collect();
+    assert_eq!(chords.len(), 2, "two chords: {chords:?}");
+    let [(first, c), (second, f)] = [chords[0].clone(), chords[1].clone()];
+    assert!(c.len() >= 4 && f.len() >= 4, "a bass and a voicing each: {c:?} {f:?}");
+    assert!(c.iter().any(|pitch| pitch % 12 == 0) && f.iter().any(|pitch| pitch % 12 == 5), "C then F: {c:?} {f:?}");
+    // The second bar two seconds after the first: 375 blocks on.
+    assert!((second - first).abs_diff(375) <= 1, "a bar apart: blocks {first} and {second}");
+    assert!(piano.position().is_some(), "the playhead moves while it plays");
+}
+
+use keyflow_pages::playback::Playback as _;
+
+/// The chart out loud, through the real piano (`piano_pack()`; skipped
+/// where it isn't installed): its chords sound, and between the bars they
+/// ring on. `KEYFLOW_WAV=<path>` writes what was heard, to listen to.
+#[test]
+fn the_piano_plays_the_chart_out_loud() {
+    let pack = crate::piano_pack();
+    if !pack.is_file() {
+        eprintln!("skipped: no piano at {}", pack.display());
+        return;
+    }
+    let rate = SampleRate::new(RATE).expect("a rate");
+    let (transport, transport_processor) = transport_engine::transport(TransportState::new(rate, 120.0));
+    let (items, items_processor) = midi_item_player::MidiItemPlayer::pair();
+    let (sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
+    let mut bank = sampler_bank::SamplerBank::new(RATE);
+    bank.load_pack(crate::PIANO, &pack).expect("the pack loads");
+    bank.preload_instrument(crate::PIANO).expect("its samples decode");
+    bank.set_default_instrument(crate::PIANO);
+    sampler.play(bank).expect("the sampler takes it");
+    let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
+    let mix = std::sync::Arc::new(crate::Mix::default());
+    let mut chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, mix.clone());
+    let chart = OpenChart::new("Out Loud", "Out Loud - Test\n#G 120bpm 4/4\n\nVS 4\nG\nEm7\nC // D //\nG\n");
+    let piano = crate::Piano {
+        transport: transport.clone(),
+        items,
+        references,
+        mix,
+        decoded: std::sync::Arc::default(),
+        followed: std::sync::Mutex::default(),
+        rate,
+        silent: std::sync::Arc::default(),
+        _card: None,
+    };
+    piano.follow(&heard(&chart).expect("the chart is heard"));
+    transport.execute(TransportAction::Play).expect("it plays");
+    let mut block = Block::new(0, BLOCK, rate);
+    let (mut left, mut right) = (vec![0.0; BLOCK as usize], vec![0.0; BLOCK as usize]);
+    let mut heard_out: Vec<f32> = Vec::new();
+    // Four bars at 120 bpm and a second to ring: nine seconds.
+    for _ in 0..(9 * RATE / BLOCK) {
+        chain.process(&block, &mut left, &mut right);
+        block = block.next();
+        for (l, r) in left.iter().zip(&right) {
+            heard_out.extend([*l, *r]);
+        }
+    }
+    let rms = |from: f64, to: f64| {
+        let (a, b) = ((from * f64::from(RATE)) as usize * 2, (to * f64::from(RATE)) as usize * 2);
+        let part = &heard_out[a..b.min(heard_out.len())];
+        (part.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / part.len().max(1) as f64).sqrt()
+    };
+    for bar in 0..4 {
+        let start = f64::from(bar) * 2.0;
+        assert!(rms(start, start + 0.5) > 0.01, "bar {} sounds: rms {}", bar + 1, rms(start, start + 0.5));
+    }
+    assert!(heard_out.iter().all(|s| s.is_finite() && s.abs() < 4.0), "no blow-ups");
+    if let Some(path) = std::env::var_os("KEYFLOW_WAV") {
+        let sides: Vec<Vec<f32>> = (0..2).map(|side| heard_out.iter().skip(side).step_by(2).copied().collect()).collect();
+        sample_stream::write_wav_f32(std::path::Path::new(&path), RATE, &sides).expect("the WAV is written");
+    }
+}
+
+#[test]
+fn the_mix_is_both_full_in_the_middle_and_one_alone_at_an_end() {
+    assert_eq!(crate::Mix::gains(0.5), (1.0, 1.0));
+    assert_eq!(crate::Mix::gains(1.0), (1.0, 0.0), "the piano alone");
+    assert_eq!(crate::Mix::gains(0.0), (0.0, 1.0), "the reference alone");
+    assert_eq!(crate::Mix::gains(0.75), (1.0, 0.5));
+    assert_eq!(crate::Mix::gains(7.0), (1.0, 0.0), "held to the ends");
+}
+
+/// A chart's own recording (`\media`, `\downbeat`) plays along with the
+/// piano, mixed: at the reference's end only the recording is heard, at the
+/// piano's end it's gone.
+#[test]
+fn a_charts_recording_plays_along_and_the_mix_chooses_what_is_heard() {
+    let rate = SampleRate::new(RATE).expect("a rate");
+    let folder = tempfile::tempdir().expect("a folder");
+    // Three seconds of a quiet tone: the recording.
+    let tone: Vec<f32> = (0..3 * RATE).map(|n| 0.25 * (f64::from(n) * 440.0 * std::f64::consts::TAU / f64::from(RATE)).sin() as f32).collect();
+    sample_stream::write_wav_f32(&folder.path().join("take.wav"), RATE, &[tone.clone(), tone]).expect("the recording is written");
+    let mut chart = OpenChart::new("Along", "Along - Test\n#C 120bpm 4/4\n\\media = \"take.wav\"\n\\downbeat = 0.5\n\nVS 1\nC\n");
+    chart.from = folder.path().join("along.kf").display().to_string();
+    let heard = heard(&chart).expect("heard");
+    assert_eq!(heard.references.len(), 1, "the chart's recording");
+    assert_eq!(heard.references[0].file, folder.path().join("take.wav"));
+    let (transport, transport_processor) = transport_engine::transport(TransportState::new(rate, 120.0));
+    let (_items, items_processor) = midi_item_player::MidiItemPlayer::pair();
+    let (_sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
+    let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
+    let mix = std::sync::Arc::new(crate::Mix::default());
+    let mut chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, mix.clone());
+    let decoded = std::sync::Mutex::default();
+    references.play(crate::clips(heard.references.clone(), &decoded, rate));
+    transport.execute(TransportAction::Play).expect("it plays");
+    let mut block = Block::new(0, BLOCK, rate);
+    let (mut left, mut right) = (vec![0.0; BLOCK as usize], vec![0.0; BLOCK as usize]);
+    let mut loudness = |piano: f32, blocks: usize| {
+        mix.set(piano);
+        let mut sum = 0.0;
+        for _ in 0..blocks {
+            chain.process(&block, &mut left, &mut right);
+            block = block.next();
+            sum += left.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>();
+        }
+        (sum / (blocks * BLOCK as usize) as f64).sqrt()
+    };
+    assert!(loudness(0.0, 40) > 0.1, "the reference alone: its tone");
+    assert!(loudness(1.0, 40) < 1e-6, "the piano alone (no piano loaded): silence");
+}

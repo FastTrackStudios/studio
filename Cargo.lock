@@ -11760,11 +11760,39 @@ dependencies = [
  "dioxus-native",
  "fontique 0.12.0",
  "futures-util",
+ "keyflow-desktop-assembly",
  "keyflow-pages",
  "session-chart",
  "session-text",
  "telemetry",
  "tracing",
+]
+
+[[package]]
+name = "keyflow-desktop-assembly"
+version = "26.12.3"
+dependencies = [
+ "audio",
+ "audio-device",
+ "audio-files",
+ "audio-item-player",
+ "dirs",
+ "item",
+ "keyflow-pages",
+ "media",
+ "midi",
+ "midi-item-player",
+ "processor",
+ "sample-stream",
+ "sampler-bank",
+ "sampler-engine",
+ "sound-card",
+ "tempfile",
+ "time 26.12.3",
+ "timebase",
+ "tracing",
+ "transport",
+ "transport-engine",
 ]
 
 [[package]]
@@ -11801,21 +11829,29 @@ version = "26.12.3"
 dependencies = [
  "app-frame",
  "app-shell",
+ "audio-item",
  "chart",
  "chart-apply",
  "chart-document-text",
  "chart-editing",
+ "chart-midi",
  "chord-chart",
  "chord-chart-view",
  "dioxus",
  "dioxus-ssr",
+ "futures-timer",
  "headless-window",
+ "item",
  "keyflow-lang",
  "marker",
+ "midi-item",
  "notation-view",
  "project",
  "session-chart",
+ "song-base",
  "tempo-map",
+ "tracing",
+ "track",
 ]
 
 [[package]]
