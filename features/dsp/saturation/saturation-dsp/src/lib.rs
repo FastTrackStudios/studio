@@ -22,6 +22,8 @@
 extern crate alloc;
 
 #[cfg(feature = "std")]
+pub mod multiband;
+#[cfg(feature = "std")]
 pub mod profiles;
 use dsp_core::num;
 /// The curves are the `saturation` contract's; what each does is [`Saturator::process`].
@@ -255,6 +257,7 @@ mod tests {
     mod deluxe;
     mod gain_comp;
     mod golden;
+    mod multiband;
     mod shaper_contract;
 
     use super::*;

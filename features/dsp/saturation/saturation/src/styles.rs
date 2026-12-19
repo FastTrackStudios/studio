@@ -570,9 +570,9 @@ pub static STYLES: &[StyleProfile; STYLE_COUNT] = &[
         positive: SideShaper::Diode,
         negative: SideShaper::Diode,
         drive_gain_min: 1.0,
-        drive_gain_max: 8.0,
-        headroom: 1.2,
-        rectify_amount: 0.90,
+        drive_gain_max: 4.5,
+        headroom: 1.8,
+        rectify_amount: 0.92,
         rectify_full: 0.0,
         ..StyleProfile::neutral()
     },

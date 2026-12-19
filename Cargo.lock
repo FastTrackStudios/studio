@@ -19420,7 +19420,9 @@ version = "26.12.3"
 dependencies = [
  "dsp-core",
  "effect-stack",
+ "eq-dsp",
  "libm",
+ "realfft",
  "saturation",
 ]
 
