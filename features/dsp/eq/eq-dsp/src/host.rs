@@ -209,3 +209,45 @@ pub(crate) fn resolve_slope(shape: crate::design::slope::FilterShape, raw: f64) 
 
 /// Persisted shape and slope mapping shared by importers and host adapters.
 pub use crate::design::slope::{FilterShape, Slope};
+
+/// Evaluate a host curve using the same slope ladder, gain scale, Q and
+/// channel placement as the stage. Intended for the display thread.
+pub fn response_db(
+    bands: &[CanonicalBandConfig],
+    rate: f64,
+    mode: crate::PhaseMode,
+    interaction: crate::ProportionalQ,
+    scale: f64,
+    hz: &[f64],
+) -> Vec<f64> {
+    let design_rate = if mode == crate::PhaseMode::NaturalPhase { rate * 4. } else { rate };
+    let filters = bands
+        .iter()
+        .filter(|b| b.used && b.enabled)
+        .filter_map(|b| {
+            let shape = FilterShape::from_canonical_index(b.shape);
+            let slope = resolve_slope(shape, b.slope);
+            let kind = shape.to_filter_type();
+            let gain = b.gain_db * scale;
+            let q = interaction.effective_q(b.q, gain, kind);
+            let filter = crate::PreparedFilter::design(kind, b.freq_hz, gain, q, slope.order, slope.fraction, design_rate).ok()?;
+            Some((filter, b.placement))
+        })
+        .collect::<Vec<_>>();
+    hz.iter()
+        .map(|&frequency| {
+            let mut h = crate::StereoResponse::IDENTITY;
+            for (filter, placement) in &filters {
+                if let Ok(mut response) = filter.response(frequency) {
+                    if matches!(mode, crate::PhaseMode::LinearPhase(_)) {
+                        response = crate::Complex::new(response.mag(), 0.);
+                    }
+                    h = h.then(crate::StereoResponse::band(response, *placement));
+                }
+            }
+            10. * ((h.ll.mag_sq() + h.lr.mag_sq() + h.rl.mag_sq() + h.rr.mag_sq()) * 0.5)
+                .max(1e-30)
+                .log10()
+        })
+        .collect()
+}

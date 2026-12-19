@@ -14,7 +14,7 @@ pub struct StereoResponse {
 }
 #[expect(clippy::arithmetic_side_effects, reason = "complex arithmetic operates on f64 and cannot panic")]
 impl StereoResponse {
-    const IDENTITY: Self = Self {
+    pub(crate) const IDENTITY: Self = Self {
         ll: Complex::ONE,
         lr: Complex::ZERO,
         rl: Complex::ZERO,
@@ -24,7 +24,7 @@ impl StereoResponse {
         clippy::suspicious_operation_groupings,
         reason = "standard row-by-column complex matrix multiplication"
     )]
-    fn then(self, next: Self) -> Self {
+    pub(crate) fn then(self, next: Self) -> Self {
         Self {
             ll: next.ll * self.ll + next.lr * self.rl,
             lr: next.ll * self.lr + next.lr * self.rr,
@@ -32,7 +32,7 @@ impl StereoResponse {
             rr: next.rl * self.lr + next.rr * self.rr,
         }
     }
-    fn band(h: Complex, placement: Placement) -> Self {
+    pub(crate) fn band(h: Complex, placement: Placement) -> Self {
         let sum = (Complex::ONE + h) * 0.5;
         let diff = (h - Complex::ONE) * 0.5;
         match placement {
