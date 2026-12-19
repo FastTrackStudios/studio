@@ -30,7 +30,11 @@ pub struct Hosting {
     /// Giving each instance its track's timeline, and reading its claim of
     /// their playback, when the host can (`host-timeline/1`).
     pub feed: Option<plugin_host::TimelineFeedRef>,
+    /// How its plug-ins are being found, when that goes on in the
+    /// background (a VST3 scan): `None`, they're all known from the start.
+    pub catalog: Option<Arc<dyn plugin_host::PluginCatalog>>,
 }
+
 
 /// How the engine renders: to a device, against its clock, or offline (an
 /// export, a test), as fast as it can. A plug-in in a sandbox is waited for
@@ -62,6 +66,14 @@ pub enum Unmade {
     /// the graph passing its sound through, and the engine carries on.
     #[error("{id} panicked while it was made: {why}")]
     Panicked { id: String, why: String },
+}
+
+impl Unmade {
+    /// Unmade only because its plug-in isn't found yet: the scan may still
+    /// find it.
+    pub fn is_scanning(&self) -> bool {
+        matches!(self, Unmade::Host { error: PluginError::Scanning { .. } } | Unmade::NotAnEffectId { error: PluginError::Scanning { .. } })
+    }
 }
 
 /// What a slot's effect is in the graph.

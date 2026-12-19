@@ -32,6 +32,7 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
             sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
             reloading: None,
             feed: None,
+            catalog: None,
         }
     });
     let config = Config {

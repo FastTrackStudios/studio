@@ -14,21 +14,36 @@
 //!   read. Only lines starting with [`PREFIX`] are the helper's: whatever a
 //!   plug-in prints is skipped.
 //! - **Cached** ([`Setup::cache`]): a bundle whose size and modification
-//!   time haven't changed isn't read again.
+//!   time haven't changed isn't read again. The cache is written as the
+//!   scan goes (at most every [`SAVE_EVERY`], and at its end), so a scan
+//!   cut short keeps what it read.
+//! - **In parallel.** [`HELPERS`] helpers read bundles at once; the
+//!   bundles named by [`ScanCatalog::want`] are read first.
+//! - **Watched.** [`ScanCatalog::watch`] says whether a scan is going and
+//!   how many bundles it has read ([`Watch::generation`]), and
+//!   [`ScanCatalog::wait`] waits for that to change: what lets a host
+//!   use plug-ins as they're found rather than after the whole scan.
 
 pub mod helper;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Mutex, MutexGuard, PoisonError, mpsc},
-    time::{Duration, SystemTime},
+    sync::{Condvar, Mutex, MutexGuard, PoisonError, mpsc},
+    time::{Duration, Instant, SystemTime},
 };
 
 use plugin_host::{Format, ScanFailure, ScanReport};
 use serde::{Deserialize, Serialize};
+
+/// How many helpers read bundles at once: each is its own process, mostly
+/// waiting on the disk and on the plug-in's own start-up, so more than the
+/// cores pays.
+pub const HELPERS: usize = 8;
+/// While a scan goes on, the cache is written at most this often.
+pub const SAVE_EVERY: Duration = Duration::from_secs(2);
 
 /// What starts every line the helper writes for the scan.
 pub const PREFIX: &str = "FTS-SCAN/1 ";
@@ -213,6 +228,20 @@ pub fn read_bundle(program: &Path, format: Format, bundle: &Path, timeout: Durat
 pub struct ScanCatalog {
     setup: Setup,
     kept: Mutex<BTreeMap<PathBuf, Kept>>,
+    /// Names of plug-ins wanted now (a project's): their bundles go first.
+    wanted: Mutex<Vec<Wanted>>,
+    progress: Mutex<Watch>,
+    changed: Condvar,
+}
+
+/// How the catalog's scans are going.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Watch {
+    /// Bundles read (or taken from the cache) since the catalog was made,
+    /// over every scan: it grows by one as each is known.
+    pub generation: u64,
+    /// How many scans are going now.
+    pub scanning: usize,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -225,6 +254,9 @@ impl ScanCatalog {
         ScanCatalog {
             setup,
             kept: Mutex::new(kept),
+            wanted: Mutex::new(Vec::new()),
+            progress: Mutex::new(Watch::default()),
+            changed: Condvar::new(),
         }
     }
 
@@ -237,17 +269,83 @@ impl ScanCatalog {
     /// or hung the helper is a failure, and isn't read again until it
     /// changes.
     pub fn scan(&self, format: Format) -> ScanReport {
+        self.scan_each(format, &|_| {})
+    }
+
+    /// [`scan`](Self::scan), giving `each` every bundle's report as soon
+    /// as it's known (from the helpers' threads, in no set order), before
+    /// [`watch`](Self::watch) counts it. The whole report comes back in
+    /// the bundles' order, as `scan`'s does.
+    pub fn scan_each(&self, format: Format, each: &(dyn Fn(&ScanReport) + Sync)) -> ScanReport {
+        let queue = Mutex::new(bundles_in(format, self.folders(format)).into_iter().enumerate().collect::<VecDeque<_>>());
+        let read = Mutex::new(Vec::new());
+        let saved = Mutex::new(Instant::now());
+        self.note(|watch| watch.scanning += 1);
+        let helpers = HELPERS.min(lock(&queue).len()).max(1);
+        std::thread::scope(|scope| {
+            for _ in 0..helpers {
+                scope.spawn(|| {
+                    while let Some((place, bundle)) = self.next(&queue) {
+                        let kept = self.read(format, &bundle);
+                        each(&kept.report);
+                        self.note(|watch| watch.generation += 1);
+                        self.save_if_due(&saved);
+                        lock(&read).push((place, kept.report));
+                    }
+                });
+            }
+        });
+        self.save();
+        self.note(|watch| watch.scanning -= 1);
+        let mut read = read.into_inner().unwrap_or_else(PoisonError::into_inner);
+        read.sort_by_key(|(place, _)| *place);
         let mut report = ScanReport::default();
-        for bundle in bundles_in(format, self.folders(format)) {
-            let read = self.read(format, &bundle);
-            report.found.extend(read.report.found);
-            report.failed.extend(read.report.failed);
-        }
-        if let Some(cache) = &self.setup.cache {
-            // A cache that can't be written only costs a read next time.
-            let _ = save_cache(cache, &lock(&self.kept));
+        for (_, read) in read {
+            report.found.extend(read.found);
+            report.failed.extend(read.failed);
         }
         report
+    }
+
+    /// A plug-in wanted now, by its name as a project names it ("Pro-Q 4",
+    /// "VST3: Pro-Q 4 (FabFilter)"): a scan going on reads the bundles
+    /// whose file has that name before the rest.
+    pub fn want(&self, name: &str) {
+        let name = plain_name(name);
+        let mut wanted = lock(&self.wanted);
+        if !name.name.is_empty() && !wanted.contains(&name) {
+            wanted.push(name);
+        }
+    }
+
+    /// How the scans are going now.
+    pub fn watch(&self) -> Watch {
+        *lock(&self.progress)
+    }
+
+    /// Wait (at most `timeout`) until the catalog has read more than
+    /// `generation` bundles or no scan is going, and say how it is then.
+    pub fn wait(&self, generation: u64, timeout: Duration) -> Watch {
+        let progress = lock(&self.progress);
+        let (progress, _) = self
+            .changed
+            .wait_timeout_while(progress, timeout, |watch| watch.generation <= generation && watch.scanning > 0)
+            .unwrap_or_else(PoisonError::into_inner);
+        *progress
+    }
+
+    fn note(&self, change: impl FnOnce(&mut Watch)) {
+        change(&mut lock(&self.progress));
+        self.changed.notify_all();
+    }
+
+    /// The next bundle to read: the first a wanted name names, else the
+    /// first in order.
+    fn next(&self, queue: &Mutex<VecDeque<(usize, PathBuf)>>) -> Option<(usize, PathBuf)> {
+        let wanted = lock(&self.wanted).clone();
+        let mut queue = lock(queue);
+        let first = queue.iter().position(|(_, bundle)| names_one_of(bundle, &wanted)).unwrap_or(0);
+        queue.remove(first)
     }
 
     /// What `bundle` holds: kept, if it hasn't changed; else read.
@@ -272,17 +370,75 @@ impl ScanCatalog {
         lock(&self.kept).insert(bundle.to_path_buf(), kept.clone());
         kept
     }
+
+    /// Write the cache if [`SAVE_EVERY`] has gone by since it last was.
+    fn save_if_due(&self, saved: &Mutex<Instant>) {
+        let mut saved = lock(saved);
+        if saved.elapsed() >= SAVE_EVERY {
+            *saved = Instant::now();
+            drop(saved);
+            self.save();
+        }
+    }
+
+    fn save(&self) {
+        if let Some(cache) = &self.setup.cache {
+            let kept = lock(&self.kept).clone();
+            // A cache that can't be written only costs a read next time.
+            let _ = save_cache(cache, &kept);
+        }
+    }
+}
+
+/// A plug-in's name as a project names it (`VST3: Pro-Q 4 (FabFilter)`,
+/// `Pro-C 3`): in lower case, without REAPER's format before it, its
+/// maker (in brackets after it) kept apart. A slot renamed in brackets
+/// (`Pro-Q 4 (stem master)`) gives a "maker" no bundle has, which matches
+/// nothing more than the name alone does.
+fn plain_name(name: &str) -> Wanted {
+    let name = name.split_once(": ").map_or(name, |(_, rest)| rest);
+    let (name, maker) = match name.rfind(" (") {
+        Some(at) if name.ends_with(')') => (&name[..at], Some(name[at + 2..name.len() - 1].trim().to_lowercase())),
+        _ => (name, None),
+    };
+    Wanted {
+        name: name.trim().to_lowercase(),
+        maker,
+    }
+}
+
+/// A plug-in asked for by name, before the scan has found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Wanted {
+    name: String,
+    maker: Option<String>,
+}
+
+/// Whether `bundle`'s file is named for one of `wanted`: its name alone,
+/// or after its maker or anything else (`FabFilter Pro-Q 4.vst3`).
+fn names_one_of(bundle: &Path, wanted: &[Wanted]) -> bool {
+    let Some(stem) = bundle.file_stem().and_then(|stem| stem.to_str()) else { return false };
+    let stem = stem.to_lowercase();
+    wanted.iter().any(|wanted| {
+        stem == wanted.name || stem.ends_with(&format!(" {}", wanted.name)) || wanted.maker.as_ref().is_some_and(|maker| stem == format!("{maker} {}", wanted.name))
+    })
 }
 
 fn load_cache(path: &Path) -> Option<BTreeMap<PathBuf, Kept>> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
+/// Written beside itself and moved into place, so a reader (another
+/// Session) never sees half a file.
 fn save_cache(path: &Path, kept: &BTreeMap<PathBuf, Kept>) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    std::fs::write(path, serde_json::to_vec(kept).map_err(std::io::Error::other)?)
+    let mut writing = path.as_os_str().to_owned();
+    writing.push(format!(".{}.tmp", std::process::id()));
+    let writing = PathBuf::from(writing);
+    std::fs::write(&writing, serde_json::to_vec(kept).map_err(std::io::Error::other)?)?;
+    std::fs::rename(&writing, path)
 }
 
 #[cfg(all(test, unix))]
@@ -351,6 +507,107 @@ mod tests {
             timeout: Duration::from_secs(5),
         });
         assert!(again.scan(Format::Clap).failed.is_empty(), "the cache carried over: the failing helper never ran");
+    }
+
+    /// `count` bundles `B0.clap`… in a fresh folder named for `name`.
+    fn bundles(name: &str, count: usize) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("plugin-scan-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        for n in 0..count {
+            std::fs::create_dir_all(folder.join(format!("B{n}.clap"))).unwrap();
+        }
+        folder
+    }
+
+    fn catalog(program: PathBuf, folder: &Path, cache: Option<PathBuf>) -> ScanCatalog {
+        ScanCatalog::new(Setup {
+            program,
+            folders: vec![(Format::Clap, vec![folder.to_path_buf()])],
+            cache,
+            timeout: Duration::from_secs(10),
+        })
+    }
+
+    #[test]
+    fn helpers_read_bundles_at_once() {
+        // Each read takes 0.4 s: one after another, 16 would take 6.4 s.
+        let folder = bundles("parallel", 16);
+        let program = helper("slow", &format!("sleep 0.4\necho '{PREFIX}{EMPTY}'"));
+        let started = Instant::now();
+        let report = catalog(program, &folder, None).scan(Format::Clap);
+        assert!(report.failed.is_empty(), "{report:?}");
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}: not read {HELPERS} at a time", started.elapsed());
+    }
+
+    #[test]
+    fn the_report_keeps_the_bundles_order_however_they_were_read() {
+        let folder = bundles("order", 12);
+        // Each says it failed, with its bundle's path: the order is seen.
+        let program = helper("names", &format!("echo '{PREFIX}{{\"found\":[],\"failed\":[{{\"path\":\"'\"$3\"'\",\"why\":\"x\"}}],\"blocked\":[]}}'"));
+        let report = catalog(program, &folder, None).scan(Format::Clap);
+        let paths: Vec<String> = report.failed.iter().map(|failure| failure.path.clone()).collect();
+        let expected: Vec<String> = bundles_in(Format::Clap, std::slice::from_ref(&folder)).iter().map(|bundle| bundle.display().to_string()).collect();
+        assert_eq!(paths, expected);
+    }
+
+    #[test]
+    fn a_wanted_plug_ins_bundle_is_read_first() {
+        let folder = bundles("wanted", 30);
+        let order = folder.join("order");
+        let program = helper("ordering", &format!("echo \"$3\" >> '{}'\necho '{PREFIX}{EMPTY}'", order.display()));
+        let catalog = catalog(program, &folder, None);
+        catalog.want("CLAP: B27 (Someone)");
+        assert_eq!(lock(&catalog.wanted).len(), 1);
+        catalog.scan(Format::Clap);
+        // It's the first one taken: among the first helpers to start (they
+        // start together, so not necessarily the first to say so).
+        let read = std::fs::read_to_string(&order).unwrap();
+        let wanted = folder.join("B27.clap").display().to_string();
+        assert!(read.lines().take(HELPERS).any(|line| line == wanted), "{read}");
+    }
+
+    #[test]
+    fn a_scan_cut_short_keeps_what_it_read() {
+        // Bundle 0 is quick, every other one waits: the cache is written
+        // once SAVE_EVERY has gone by, not only at the end.
+        let folder = bundles("cut-short", HELPERS + 1);
+        let cache = folder.join("cache.json");
+        let program = helper("cut", &format!("case \"$3\" in *B0.clap) ;; *) sleep {} ;; esac\necho '{PREFIX}{EMPTY}'", SAVE_EVERY.as_secs() + 1));
+        let scanning = catalog(program, &folder, Some(cache.clone()));
+        std::thread::scope(|scope| {
+            scope.spawn(|| scanning.scan(Format::Clap));
+            let began = Instant::now();
+            while !cache.exists() && began.elapsed() < SAVE_EVERY * 3 {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(cache.exists(), "nothing written while the scan went on");
+            assert!(scanning.watch().scanning == 1, "written before the scan ended");
+        });
+    }
+
+    #[test]
+    fn a_watch_counts_each_bundle_and_says_when_the_scan_ends() {
+        let folder = bundles("watch", 5);
+        let catalog = catalog(helper("watching", &format!("echo '{PREFIX}{EMPTY}'")), &folder, None);
+        assert_eq!(catalog.watch(), Watch { generation: 0, scanning: 0 });
+        let seen = Mutex::new(0);
+        catalog.scan_each(Format::Clap, &|_| *lock(&seen) += 1);
+        assert_eq!(*lock(&seen), 5);
+        assert_eq!(catalog.watch(), Watch { generation: 5, scanning: 0 });
+        assert_eq!(catalog.wait(5, Duration::from_secs(5)), Watch { generation: 5, scanning: 0 }, "no scan going: no wait");
+    }
+
+    #[test]
+    fn a_wanted_name_finds_its_bundle_with_or_without_its_maker() {
+        let wanted = |names: &[&str]| names.iter().map(|name| plain_name(name)).collect::<Vec<_>>();
+        let pro_q = wanted(&["VST3: Pro-Q 4 (FabFilter)"]);
+        assert!(names_one_of(Path::new("/v/FabFilter Pro-Q 4.vst3"), &pro_q), "maker first");
+        assert!(names_one_of(Path::new("/v/Pro-Q 4.vst3"), &pro_q), "the name alone");
+        assert!(!names_one_of(Path::new("/v/FabFilter Pro-Q 3.vst3"), &pro_q));
+        assert!(!names_one_of(Path::new("/v/Pro-Q 44.vst3"), &pro_q));
+        assert!(names_one_of(Path::new("/v/FabFilter Pro-Q 4.vst3"), &wanted(&["Pro-Q 4 (stem master)"])), "a renamed slot");
+        assert!(names_one_of(Path::new("/u/FTS EQ.vst3"), &wanted(&["VST3: FTS EQ (FastTrackStudio)"])));
+        assert!(names_one_of(Path::new("/v/Twin 3.vst3"), &wanted(&["VST3i: Twin 3 (FabFilter)"])));
     }
 
     #[test]

@@ -44,8 +44,15 @@ impl Engine {
                 Ok(Some(answer))
             }
             Action::Listen(render::ListenAction::AnalyzeSetlist { setlist }) => self.analyze_setlist(setlist.as_deref()).map(Some),
-            // Renders and listens: worked out offline on a copy of the song.
-            Action::Listen(listen) => self.listen(listen.clone()).map(Some).map_err(Refusal::Listen),
+            // Renders and listens: worked out offline on a copy of the
+            // song, once every plug-in it uses is found.
+            Action::Listen(listen) => {
+                if renders_the_mix(listen) {
+                    self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)
+                        .map_err(|why| Refusal::Listen(render::ListenError::NotYet { why: why.to_string() }))?;
+                }
+                self.listen(listen.clone()).map(Some).map_err(Refusal::Listen)
+            }
             _ => unreachable!("routed here by `run`"),
         }
     }
@@ -181,6 +188,7 @@ impl Engine {
     /// through the render service on a copy of the song, so playback isn't
     /// touched. Gives the file and how many frames it holds.
     pub fn render_song_wav(&self) -> Result<(Vec<u8>, u64), RenderError> {
+        self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)?;
         // The render service's whole-song master, through a copy of the
         // song: playback isn't touched.
         let renders = render_engine::RenderEngine::new(self.mixdown.clone()).with_jobs(self.jobs.clone());
@@ -218,6 +226,7 @@ impl Engine {
     /// [`RenderError::Stopped`] when `wanted` said no; otherwise as
     /// [`render_wav`](Self::render_wav).
     pub fn render_wav_while(&self, frames: u64, mut wanted: impl FnMut() -> bool) -> Result<Vec<u8>, RenderError> {
+        self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)?;
         self.commit()?;
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::Offline(offline) = &mut *device else {
@@ -245,6 +254,16 @@ impl Engine {
     }
 }
 
+/// Whether `listen` renders the song through its effects (so waits for the
+/// plug-ins being found): a tap, the cache, a track's own samples or peaks don't.
+fn renders_the_mix(listen: &render::ListenAction) -> bool {
+    use render::ListenAction as L;
+    !matches!(
+        listen,
+        L::OpenLiveTap { .. } | L::CloseLiveTap { .. } | L::ReadLiveTaps(_) | L::ReadListenCache | L::SetListenCacheLimit { .. } | L::ForgetListenCache | L::ReadTrackSamples(_) | L::ReadTrackPeaks(_)
+    )
+}
+
 /// Why rendering didn't happen.
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
@@ -264,6 +283,8 @@ pub enum RenderError {
     Set(setlist::PerformError),
     #[error("the render: {0}")]
     Render(render::ListenError),
+    #[error("plug-ins are still being found for {}: try again when the scan is done", slots.join(", "))]
+    PluginsLoading { slots: Vec<String> },
 }
 
 /// `action` answered by `listening`: the open song's render engine, or a
