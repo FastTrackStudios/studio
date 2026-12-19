@@ -48,7 +48,10 @@ pub struct Status {
 impl Status {
     #[must_use]
     pub fn new() -> Status {
-        Status { asked: AtomicI64::new(-1), ..Status::default() }
+        Status {
+            asked: AtomicI64::new(-1),
+            ..Status::default()
+        }
     }
 }
 
@@ -94,7 +97,11 @@ pub fn App() -> Element {
         0 => "none: everything plays live".to_owned(),
         v => format!("timeline-notes.draft/{v}"),
     };
-    let claimed = if status.claimed.load(Ordering::Relaxed) { "claimed: live input apart" } else { "not claimed" };
+    let claimed = if status.claimed.load(Ordering::Relaxed) {
+        "claimed: live input apart"
+    } else {
+        "not claimed"
+    };
     let pills = patches.iter().enumerate().map(|(i, name)| {
         let lit = i == playing;
         let style = format!(

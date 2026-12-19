@@ -30,7 +30,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
-use clap_extensions::timeline_notes::{FTS_EXT_TIMELINE_NOTES, FTS_EXT_TIMELINE_NOTES_2, HostTimelineNotesClient, PluginTimelineNotesVtable};
+use clap_extensions::timeline_notes::{
+    FTS_EXT_TIMELINE_NOTES, FTS_EXT_TIMELINE_NOTES_2, HostTimelineNotesClient, PluginTimelineNotesVtable,
+};
 use nice_plug::prelude::*;
 use nice_plug::wrapper::clap::{clap_host, clap_plugin};
 use sampler_bank::{BlockTransport, DocumentPlayer, Input, LiveEvent, Schedule, SeekPolicy, TrackDocument, annotate};
@@ -164,7 +166,9 @@ impl Shared {
     }
 
     fn annotate(&self) {
-        let Some(Read { document, typed, programs }) = lock(&self.document).clone() else { return };
+        let Some(Read { document, typed, programs }) = lock(&self.document).clone() else {
+            return;
+        };
         if !self.loaded.load(Ordering::Acquire) {
             return; // the loader annotates it when the patch is in
         }
@@ -180,7 +184,10 @@ impl Shared {
         self.published.store(document.version, Ordering::Release);
         self.status.legato.store(schedule.legato_count as u32, Ordering::Relaxed);
         self.status.shorts.store(schedule.short_count as u32, Ordering::Relaxed);
-        self.status.prefire_ms.store((schedule.max_prefire_lead * 1000 / u64::from(rate.max(1))) as u32, Ordering::Relaxed);
+        self.status.prefire_ms.store(
+            (schedule.max_prefire_lead * 1000 / u64::from(rate.max(1))) as u32,
+            Ordering::Relaxed,
+        );
         tracing::info!(
             document.version = document.version,
             notes = schedule.note_count,
@@ -437,7 +444,11 @@ impl Plugin for SignalClap {
     }
 
     fn editor(&mut self, _executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        nice_plug_dioxus::create_dioxus_editor_with_state(self.params.editor_state.clone(), Arc::clone(&self.shared.status), crate::editor::App)
+        nice_plug_dioxus::create_dioxus_editor_with_state(
+            self.params.editor_state.clone(),
+            Arc::clone(&self.shared.status),
+            crate::editor::App,
+        )
     }
 
     fn activate(&mut self, _layout: &AudioIOLayout, buffer: &BufferConfig, _context: &mut impl ActivateContext<Self>) -> bool {

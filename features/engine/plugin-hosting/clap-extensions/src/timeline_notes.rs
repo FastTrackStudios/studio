@@ -93,7 +93,9 @@ pub struct fts_timeline_notes_articulation {
 
 impl Default for fts_timeline_notes_articulation {
     fn default() -> Self {
-        Self { name: [0; FTS_TIMELINE_NOTES_ARTICULATION_NAME_SIZE] }
+        Self {
+            name: [0; FTS_TIMELINE_NOTES_ARTICULATION_NAME_SIZE],
+        }
     }
 }
 
@@ -481,8 +483,16 @@ impl NotesTimeline {
         let two = version >= 2;
         let (loop_start_qn, loop_end_qn) = self.loop_qn.unwrap_or((0.0, 0.0));
         let header = fts_timeline_notes_header {
-            magic: if two { FTS_TIMELINE_NOTES_MAGIC_2 } else { FTS_TIMELINE_NOTES_MAGIC },
-            header_size: count(if two { size_of::<fts_timeline_notes_header2>() } else { size_of::<fts_timeline_notes_header>() }),
+            magic: if two {
+                FTS_TIMELINE_NOTES_MAGIC_2
+            } else {
+                FTS_TIMELINE_NOTES_MAGIC
+            },
+            header_size: count(if two {
+                size_of::<fts_timeline_notes_header2>()
+            } else {
+                size_of::<fts_timeline_notes_header>()
+            }),
             revision: self.revision,
             from_qn: self.from_qn,
             to_qn: self.to_qn,
@@ -500,7 +510,11 @@ impl NotesTimeline {
             expression_count: count(self.expressions.len()),
             tempo_count: count(self.tempo.len()),
             region_count: count(self.regions.len()),
-            note_size: count(if two { size_of::<fts_timeline_notes_note2>() } else { size_of::<fts_timeline_notes_note>() }),
+            note_size: count(if two {
+                size_of::<fts_timeline_notes_note2>()
+            } else {
+                size_of::<fts_timeline_notes_note>()
+            }),
             ctrl_size: count(size_of::<fts_timeline_notes_ctrl>()),
             expression_size: count(size_of::<fts_timeline_notes_expression>()),
             tempo_size: count(size_of::<fts_timeline_notes_tempo>()),
@@ -527,17 +541,17 @@ impl NotesTimeline {
         }
         for n in &self.notes {
             let note = fts_timeline_notes_note {
-                    start_qn: n.start_qn,
-                    end_qn: n.end_qn,
-                    start_seconds: n.start_seconds,
-                    end_seconds: n.end_seconds,
-                    note_id: n.note_id,
-                    port: n.port,
-                    channel: n.channel,
-                    key: n.key,
-                    velocity: n.velocity,
-                    release_velocity: n.release_velocity,
-                    reserved: [0; 6],
+                start_qn: n.start_qn,
+                end_qn: n.end_qn,
+                start_seconds: n.start_seconds,
+                end_seconds: n.end_seconds,
+                note_id: n.note_id,
+                port: n.port,
+                channel: n.channel,
+                key: n.key,
+                velocity: n.velocity,
+                release_velocity: n.release_velocity,
+                reserved: [0; 6],
             };
             if two {
                 put(
@@ -650,8 +664,9 @@ impl NotesTimeline {
             .map(|b| {
                 let r2: fts_timeline_notes_note2 = take(b);
                 let r = r2.note;
-                let articulation = (two && b.len() >= size_of::<fts_timeline_notes_note2>() && r2.articulation != FTS_TIMELINE_NOTES_NO_ARTICULATION)
-                    .then_some(r2.articulation);
+                let articulation =
+                    (two && b.len() >= size_of::<fts_timeline_notes_note2>() && r2.articulation != FTS_TIMELINE_NOTES_NO_ARTICULATION)
+                        .then_some(r2.articulation);
                 TimelineNote {
                     start_qn: r.start_qn,
                     end_qn: r.end_qn,
@@ -991,11 +1006,13 @@ impl HostTimelineNotesClient {
         }
         // SAFETY: the caller's contract.
         let get = unsafe { (*host).get_extension }?;
-        [(FTS_EXT_TIMELINE_NOTES_2, 2), (FTS_EXT_TIMELINE_NOTES, 1)].into_iter().find_map(|(id, version)| {
-            // SAFETY: as above; the id is NUL-terminated.
-            let ext = unsafe { get(host, id.as_ptr()) }.cast::<fts_host_timeline_notes>();
-            (!ext.is_null()).then_some(Self { host, ext, version })
-        })
+        [(FTS_EXT_TIMELINE_NOTES_2, 2), (FTS_EXT_TIMELINE_NOTES, 1)]
+            .into_iter()
+            .find_map(|(id, version)| {
+                // SAFETY: as above; the id is NUL-terminated.
+                let ext = unsafe { get(host, id.as_ptr()) }.cast::<fts_host_timeline_notes>();
+                (!ext.is_null()).then_some(Self { host, ext, version })
+            })
     }
 
     /// The version the host offered: 2 carries each note's typed

@@ -441,7 +441,8 @@ workarounds this replaces.
 | the sampler from the timeline, live input on the live version | built |
 | version 2's typed articulations and keyswitch notes, as the patch selects them | built |
 | Signal's rig after the sampler (`signal::Patches` in a patch file's `rig`): its patches built off the audio thread; a program change on the timeline switches patch on its frame with Signal's 8 ms fade, a live one at once; a seek plays the patch switched to by then (the opening one before the first switch) | built |
-| an editor: Signal on the family's frame (`app-frame`), the rig's patches (a click plays one), the timeline (the version the host offered, revision, notes, the claim), the playback version's schedule | built |
+| an editor: Signal on the family's frame (`app-frame`), the rig's patches (a click plays one), the timeline (the version the host offered, revision, notes, the claim), the playback version's schedule | built, and opens in Session (its 720×420 window, from the sandbox); on Linux it draws nothing yet: nice-plug-dioxus's window presents black (the fork's baseview path, never exercised at runtime before) |
+| decoding what's played, not the whole patch | built: the timeline's notes (each with the articulation in force) when it's read; the keyboard for live playing when live input first comes; a soloed mic's zones only. Cinematic Studio Strings 1st Violins: 4.1 GB a track before, 1.4 GB played back now (3.3 GB more once played live) |
 | the full Signal screen (`SignalLive`: macros, switches, the routing grid) in the editor | not yet: it needs the rig as a `LiveRig` and a `Profile` |
 
 **What a plug-in needs to implement it:**
@@ -506,6 +507,39 @@ dynamic. Made by
 and opened in Session.
 
 ![Session: the phrase on Signal, its timeline render and its live render](img/clap-timeline-notes-session.png)
+
+**A real library, a whole phrase** (Cinematic Studio Strings 1st Violins,
+its recorded legato transitions; 14 notes, 12 s, slow and fast legato,
+steps and leaps; `timeline_notes_demo`). With real samples the arrival is
+read by pitch: the first 5 ms step where the pitch is within 40 cents of
+the note's and stays there 30 ms (a 40 ms autocorrelation window, so a few
+tens of ms of the figures are the tracker's own spread; the engine aligns
+the library's measured arrival marker):
+
+| note | grid | timeline: pitch arrives | live (keyboard): pitch arrives |
+|---|---|---|---|
+| E5 | 1.00 s | −30 ms | +260 ms |
+| F♯5 | 1.50 s | +40 ms | +235 ms |
+| G5 | 2.00 s | −30 ms | +215 ms |
+| A5 | 3.00 s | +30 ms | +245 ms |
+| B5 | 4.00 s | +40 ms | +250 ms |
+| A5 | 4.50 s | +10 ms | (the same pitch already sounding) |
+| F♯5 | 5.00 s | +55 ms | +350 ms |
+| D5 | 6.00 s | −5 ms | +75 ms |
+| E5 | 7.00 s | −35 ms | +205 ms |
+| F♯5 | 7.50 s | +25 ms | +190 ms |
+| E5 | 8.00 s | +25 ms | +145 ms |
+| C♯5 | 9.00 s | +30 ms | +350 ms |
+| D5 | 10.00 s | +20 ms | +170 ms |
+
+From the timeline every pitch arrives within −35 to +55 ms of its line;
+played live, 75 to 350 ms after the key (a leap wider than the live gate is
+a fresh attack, whose sustain swells in). Listen:
+`/run/media/Development/signal-timeline-proof/session-3/Media/timeline.wav`
+and `…/live.wav` (each normalized to a 0.9 peak); the session itself opens
+in Session.
+
+![Session: the whole phrase on Signal, its timeline render and its live render](img/clap-timeline-notes-css-phrase.png)
 
 The same measurements at the sampler's level, with no host
 (`features/instruments/sampler/sampler-bank/src/tests/two_inputs.rs`), and

@@ -15,9 +15,10 @@ use clap_sys::version::CLAP_VERSION;
 
 use crate::timeline::{Control, Tempo, TempoShape};
 use crate::timeline_notes::{
-    FTS_EXT_TIMELINE_NOTES, FTS_EXT_TIMELINE_NOTES_2, HostTimelineNotes, HostTimelineNotes2Vtable, HostTimelineNotesClient, HostTimelineNotesLookup, HostTimelineNotesVtable, NotesTimeline,
-    PluginTimelineNotes, PluginTimelineNotesClient, PluginTimelineNotesLookup, PluginTimelineNotesVtable, ReadRange, Region, TimelineCtrl,
-    TimelineExpression, TimelineNote, qn_at, seconds_at,
+    FTS_EXT_TIMELINE_NOTES, FTS_EXT_TIMELINE_NOTES_2, HostTimelineNotes, HostTimelineNotes2Vtable, HostTimelineNotesClient,
+    HostTimelineNotesLookup, HostTimelineNotesVtable, NotesTimeline, PluginTimelineNotes, PluginTimelineNotesClient,
+    PluginTimelineNotesLookup, PluginTimelineNotesVtable, ReadRange, Region, TimelineCtrl, TimelineExpression, TimelineNote, qn_at,
+    seconds_at,
 };
 
 fn tempo() -> Vec<Tempo> {
@@ -368,7 +369,6 @@ fn the_host_tells_the_plug_in_which_range_changed() {
     client.changed(9, 4.0, f64::INFINITY);
     assert_eq!(*told.0.lock().unwrap(), [(8, 2.0, 4.1), (9, 4.0, f64::INFINITY)]);
 }
-
 
 #[test]
 fn version_2_carries_each_notes_articulation_and_version_1_readers_step_over_it() {

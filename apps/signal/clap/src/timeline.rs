@@ -170,7 +170,9 @@ impl Shared {
         };
         self.set_read_revision(read.revision);
         self.status.revision.store(read.revision, Ordering::Relaxed);
-        self.status.notes.store(u32::try_from(read.notes.len()).unwrap_or(u32::MAX), Ordering::Relaxed);
+        self.status
+            .notes
+            .store(u32::try_from(read.notes.len()).unwrap_or(u32::MAX), Ordering::Relaxed);
         let notes = read.notes.len();
         let document = document_of(&read, SEED);
         let typed = typed_of(&read);

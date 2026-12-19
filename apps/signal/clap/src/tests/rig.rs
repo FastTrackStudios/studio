@@ -12,11 +12,17 @@ const BLOCK: usize = 256;
 
 /// A patch that is one gain block at `db`.
 fn gain(name: &str, db: f32) -> (String, Chain) {
-    (name.into(), Chain::serial(name, vec![Block::signal("gain", "gain").param("gain", db)]))
+    (
+        name.into(),
+        Chain::serial(name, vec![Block::signal("gain", "gain").param("gain", db)]),
+    )
 }
 
 fn rig() -> Rig {
-    let patches = Patches { patches: vec![gain("clean", 0.0), gain("quiet", -20.0)], playing: "clean".into() };
+    let patches = Patches {
+        patches: vec![gain("clean", 0.0), gain("quiet", -20.0)],
+        playing: "clean".into(),
+    };
     Rig::build(&patches, RATE, BLOCK).expect("gain blocks run anywhere")
 }
 

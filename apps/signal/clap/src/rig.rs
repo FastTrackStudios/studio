@@ -50,7 +50,10 @@ fn patches_of(text: &str) -> Result<Patches, String> {
     }
     let chain: Chain = serde_json::from_str(text).map_err(|e| format!("neither patches nor a chain: {e}"))?;
     let name = chain.name.clone();
-    Ok(Patches { patches: vec![(name.clone(), chain)], playing: name })
+    Ok(Patches {
+        patches: vec![(name.clone(), chain)],
+        playing: name,
+    })
 }
 
 impl Rig {
@@ -73,7 +76,13 @@ impl Rig {
     /// When a block can't run here (every block must).
     pub fn build(patches: &Patches, rate: f32, max_block: usize) -> Result<Rig, String> {
         let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
-        let options = BuildOptions { sample_rate: rate, max_block: max_block.min(signal_dsp::MAX_BLOCK), port: None, factories: &factories, host: &Files };
+        let options = BuildOptions {
+            sample_rate: rate,
+            max_block: max_block.min(signal_dsp::MAX_BLOCK),
+            port: None,
+            factories: &factories,
+            host: &Files,
+        };
         let mut built = Vec::with_capacity(patches.patches.len());
         for (name, chain) in &patches.patches {
             let (graph, report) = graph::build(chain, &options);
@@ -167,8 +176,12 @@ impl Rig {
         let frames = frames.min(held_left.len());
         held_left[..frames].copy_from_slice(&left[..frames]);
         held_right[..frames].copy_from_slice(&right[..frames]);
-        self.patches[leaving].1.process(&mut [&mut held_left[..frames], &mut held_right[..frames]], 2, frames, &[], &[]);
-        self.patches[self.playing].1.process(&mut [&mut left[..frames], &mut right[..frames]], 2, frames, &[], &[]);
+        self.patches[leaving]
+            .1
+            .process(&mut [&mut held_left[..frames], &mut held_right[..frames]], 2, frames, &[], &[]);
+        self.patches[self.playing]
+            .1
+            .process(&mut [&mut left[..frames], &mut right[..frames]], 2, frames, &[], &[]);
         for i in 0..frames {
             let out = ((left_frames as f32 - i as f32) / self.fade as f32).clamp(0.0, 1.0);
             let into = 1.0 - out;
