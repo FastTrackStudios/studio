@@ -453,8 +453,11 @@ impl SignalClap {
             rig.process(&mut left[..frames], &mut right[..frames]);
             return;
         }
-        if jumped && let Some(program) = crate::rig::program_at(&self.switches, t.pos_frame) {
-            rig.jump_to(rig.patch_of_program(program));
+        if jumped {
+            // Where a play-through from the top would be: the last switch
+            // by now, else the patch it opens on.
+            let patch = crate::rig::program_at(&self.switches, t.pos_frame).map_or(rig.opening(), |program| rig.patch_of_program(program));
+            rig.jump_to(patch);
         }
         let mut from = 0usize;
         let end = t.pos_frame + frames as i64;

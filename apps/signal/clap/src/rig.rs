@@ -33,6 +33,8 @@ impl SignalHost for Files {
 /// The patches, one playing, and the one fading out under it.
 pub struct Rig {
     patches: Vec<(String, Processor)>,
+    /// The patch it opens on: what plays before the timeline's first switch.
+    opening: usize,
     playing: usize,
     /// `(patch, frames of its fade left)`.
     leaving: Option<(usize, usize)>,
@@ -87,8 +89,10 @@ impl Rig {
             return Err("a rig with no patches".into());
         }
         let fade = ((signal::FADE_MS * f64::from(rate) / 1000.0).round() as usize).max(1);
+        let opening = patches.place(&patches.playing).unwrap_or(0);
         Ok(Rig {
-            playing: patches.place(&patches.playing).unwrap_or(0),
+            opening,
+            playing: opening,
             patches: built,
             leaving: None,
             fade,
@@ -127,6 +131,12 @@ impl Rig {
             self.leaving = Some((self.playing, self.fade));
             self.playing = patch;
         }
+    }
+
+    /// The patch it opens on: before the timeline's first switch.
+    #[must_use]
+    pub fn opening(&self) -> usize {
+        self.opening
     }
 
     /// Switch to `patch` at once, no fade (a seek: where a play-through
