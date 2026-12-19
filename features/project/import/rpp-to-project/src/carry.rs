@@ -122,21 +122,25 @@ pub(crate) fn master(file: &ReaperProject, notes: &mut Notes) -> Strip {
 
 /// The mixer's settings: the project's pan mode (`PANMODE`) and law
 /// (`PANLAW`, which the reader keeps whole: only 1, 0 dB, is carried), and
-/// the master's hardware output (`MASTERHWOUT`: its first output, as a
-/// pair, and its mute; its level the reader keeps whole, so unity).
+/// the master's hardware outputs (`MASTERHWOUT`, each line one: its first
+/// channel, as a pair, and its mute; its level the reader keeps whole, so
+/// unity). None that names a channel: the default, outputs 1 and 2.
 pub(crate) fn mixing(file: &ReaperProject) -> Settings {
     let properties = &file.properties;
-    let master_outputs = match properties.master_hw_out {
-        Some((output, _, _, _, mute, ..)) if output >= 0 => vec![MasterOutput {
+    let master_outputs: Vec<MasterOutput> = properties
+        .master_hw_out
+        .iter()
+        .filter(|&&(output, ..)| output >= 0)
+        .map(|&(output, _, _, _, mute, ..)| MasterOutput {
             outputs: Channels {
                 start: (output & 1023) as u32,
                 count: 2,
             },
             muted: mute != 0,
             ..MasterOutput::default()
-        }],
-        Some(_) | None => Settings::default().master_outputs,
-    };
+        })
+        .collect();
+    let master_outputs = if master_outputs.is_empty() { Settings::default().master_outputs } else { master_outputs };
     Settings {
         pan_mode: properties.pan_mode.and_then(PanMode::from_reaper).unwrap_or_default(),
         pan_law: properties
