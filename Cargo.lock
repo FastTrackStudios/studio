@@ -874,6 +874,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "value-drag",
+ "web-time",
 ]
 
 [[package]]

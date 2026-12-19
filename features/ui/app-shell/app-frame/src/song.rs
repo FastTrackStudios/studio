@@ -121,8 +121,10 @@ pub fn DragNumber(
 ) -> Element {
     let values = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
     let mut from = use_signal(|| None::<(f64, i32, value_drag::Does)>);
+    // The last press, to tell a double press: Blitz sends no `dblclick` for
+    // a press it was told to prevent, and a browser's would come late.
+    let mut last = use_signal(|| None::<Press>);
     let held = |modifiers: Modifiers| value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
-    let (pressing, double) = (values.clone(), values);
     rsx! {
         div {
             "data-title-drag": "{mark}",
@@ -137,38 +139,70 @@ pub fn DragNumber(
             onpointerdown: move |event| {
                 event.prevent_default();
                 event.stop_propagation();
-                let Some(does) = pressing.drag(place, held(event.modifiers())) else { return };
-                from.set(Some((event.client_coordinates().y, 0, does)));
+                let at = event.client_coordinates();
+                let press = Press { at: (at.x, at.y), when: web_time::Instant::now(), dragged: false };
+                let keys = held(event.modifiers());
+                if double_press(*last.peek(), press) {
+                    last.set(None);
+                    let asked = match values.double_click(place, keys) {
+                        Some(value_drag::Does::Reset) => onreset,
+                        Some(value_drag::Does::TypeValue) => ontype,
+                        Some(value_drag::Does::Adjust | value_drag::Does::AdjustFine) | None => None,
+                    };
+                    if let Some(asked) = asked {
+                        asked.call(());
+                        return;
+                    }
+                }
+                last.set(Some(press));
+                let Some(does) = values.drag(place, keys) else { return };
+                from.set(Some((at.y, 0, does)));
                 ondrag.call(None);
             },
             onpointermove: move |event| {
-                let Some((y, last, does)) = *from.peek() else { return };
+                let Some((y, steps_before, does)) = *from.peek() else { return };
                 let steps = value_drag::steps(y - event.client_coordinates().y, px, does);
-                if steps != last {
+                if steps != steps_before {
                     from.set(Some((y, steps, does)));
+                    if let Some(press) = last.write().as_mut() {
+                        press.dragged = true;
+                    }
                     ondrag.call(Some(steps));
                 }
             },
             onpointerup: move |_| from.set(None),
-            ondoubleclick: move |event| {
-                event.stop_propagation();
-                let asked = match double.double_click(place, held(event.modifiers())) {
-                    Some(value_drag::Does::Reset) => onreset,
-                    Some(value_drag::Does::TypeValue) => ontype,
-                    Some(value_drag::Does::Adjust | value_drag::Does::AdjustFine) | None => None,
-                };
-                if let Some(asked) = asked {
-                    asked.call(());
-                }
-            },
             {children}
         }
     }
 }
 
+/// A press on a dragged number: where, when, and whether it went on to drag.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Press {
+    pub at: (f64, f64),
+    pub when: web_time::Instant,
+    pub dragged: bool,
+}
+
+/// How soon, and how near, a second press makes a double press.
+const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
+const DOUBLE_PRESS_PX: f64 = 4.0;
+
+/// Whether `press` is the second of a double press after `last`: soon
+/// enough, near enough, and the first press didn't drag the value.
+pub fn double_press(last: Option<Press>, press: Press) -> bool {
+    let Some(last) = last else { return false };
+    let near = (press.at.0 - last.at.0).abs() <= DOUBLE_PRESS_PX && (press.at.1 - last.at.1).abs() <= DOUBLE_PRESS_PX;
+    let soon = press.when.checked_duration_since(last.when).is_some_and(|gap| gap <= DOUBLE_PRESS);
+    near && soon && !last.dragged
+}
+
 /// A cell of the display drawn its own way, typed in where it's pressed:
 /// a field over the face takes the press (it has the focus at once), the
-/// face hidden while typing; Enter or leaving it takes what's typed.
+/// face hidden while typing. The field opens empty with the value as its
+/// placeholder, so what's typed replaces it (Logic's); Enter or leaving it
+/// takes what's typed, Escape leaves it as it was, and either lets go of the
+/// keyboard. Nothing typed changes nothing.
 #[component]
 pub fn TypedFace(
     mark: &'static str,
@@ -187,7 +221,7 @@ pub fn TypedFace(
     let mut typed = use_signal(|| None::<String>);
     let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut take = move || {
-        if let Some(text) = typed.peek().clone() {
+        if let Some(text) = typed.peek().clone().filter(|text| !text.trim().is_empty()) {
             ontake.call(text);
         }
         typed.set(None);
@@ -198,9 +232,8 @@ pub fn TypedFace(
     // Dragged, the field takes no press until a double press asks to type.
     let field_presses = if ondrag.is_some() && !typing { "none" } else { "auto" };
     let start_typing = {
-        let shown = shown.clone();
         move || {
-            typed.set(Some(shown.clone()));
+            typed.set(Some(String::new()));
             if let Some(field) = field.peek().clone() {
                 spawn(async move {
                     let _ = field.set_focus(true).await;
@@ -225,11 +258,12 @@ pub fn TypedFace(
                 onmounted: move |event| field.set(Some(event.data())),
                 r#type: "text",
                 value: "{value}",
-                style: "position:absolute; inset:0; width:100%; height:100%; padding:0; border:none; background:transparent; color:{ink}; caret-color:{INK}; \
+                placeholder: if typing { "{shown}" } else { "" },
+                style: "position:absolute; inset:0; width:100%; height:100%; padding:0; border:none; background:transparent; outline:none; color:{ink}; caret-color:{INK}; \
                         font-size:15px; font-weight:600; text-align:center; font-variant-numeric:tabular-nums; cursor:text; pointer-events:{field_presses};",
                 onfocus: move |_| {
                     if typed.peek().is_none() {
-                        typed.set(Some(shown.clone()));
+                        typed.set(Some(String::new()));
                     }
                 },
                 oninput: move |event| typed.set(Some(event.value())),
@@ -237,8 +271,19 @@ pub fn TypedFace(
                 // (a `6` typed is a six, not a half note).
                 onkeydown: move |event| {
                     event.stop_propagation();
-                    if event.key().to_string() == "Enter" {
+                    let key = event.key().to_string();
+                    if key == "Escape" {
+                        typed.set(None);
+                    } else if key == "Enter" {
                         take();
+                    } else {
+                        return;
+                    }
+                    if let Some(field) = field.peek().clone() {
+                        spawn(async move {
+                            // Losing the focus only ends the typing, already ended.
+                            let _ = field.set_focus(false).await;
+                        });
                     }
                 },
                 onblur: move |_| take(),

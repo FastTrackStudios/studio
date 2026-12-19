@@ -20,6 +20,8 @@ dioxus.workspace = true
 app-shell.workspace = true
 # The tempo's drag: what a drag or a double press does there (rebindable).
 value-drag.workspace = true
+# The time between two presses of a double press, on desktop and web.
+web-time.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
