@@ -123,13 +123,13 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
     assert_eq!(
         said,
         [
-            format!("{place}: take pan 0.5: played centred"),
             format!("{place}: gain 8: held at 4"),
             format!("{place}: channel mode ReverseStereo: played as normal"),
         ]
     );
     assert_eq!((item.pitch, item.preserve_pitch, item.loop_source), (3.0, true, true));
     assert_eq!(item.fade_in.shape, item::FadeShape::FastStart, "REAPER's item fade shape 1");
+    assert_eq!(audio_item::AudioItem::from_data(&item.data).map(|audio| audio.pan), Some(0.5), "the take's pan, carried");
 }
 
 #[test]

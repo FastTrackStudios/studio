@@ -147,10 +147,7 @@ fn stem_of(state: &ProjectState, track: &track::Track, store: &media_store::File
         let warp = Warp::of(piece, fps);
         let start = (piece.position * fps).round() as i64;
         let frames = (piece.length * fps).round() as i64;
-        let shaped = |fade: &item::Fade| item::FadeFrames {
-            frames: (fade.seconds * fps) as i64,
-            shape: fade.shape,
-        };
+        let shaped = |fade: &item::Fade| item::FadeFrames::of(fade, (fade.seconds * fps) as i64);
         let (fade_in, fade_out) = (shaped(&piece.fade_in), shaped(&piece.fade_out));
         let scale = *content_rate / fps;
         let gain = audio.gain as f32;

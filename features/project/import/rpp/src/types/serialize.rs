@@ -506,7 +506,7 @@ impl RppSerialize for Item {
                 fi.auto_time,
                 fi.unknown_field_4,
                 fi.unknown_field_5,
-                fi.unknown_field_6,
+                fi.curve,
                 fi.unknown_field_7
             ));
         }
@@ -519,7 +519,7 @@ impl RppSerialize for Item {
                 fo.auto_time,
                 fo.unknown_field_4,
                 fo.unknown_field_5,
-                fo.unknown_field_6,
+                fo.curve,
                 fo.unknown_field_7
             ));
         }

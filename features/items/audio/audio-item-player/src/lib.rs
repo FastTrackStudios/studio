@@ -153,9 +153,10 @@ impl Curves {
     }
 
     /// The gain on each side at clip frame `k`: volume × take volume,
-    /// nothing while muted, through the pan's balance. Each envelope read
-    /// through its cursor: exactly what `curve::value_at` gives.
-    pub fn gains(&self, k: i64) -> (f64, f64) {
+    /// nothing while muted, through the balance of `pan` (the item's own)
+    /// plus its pan envelope's. Each envelope read through its cursor:
+    /// exactly what `curve::value_at` gives.
+    pub fn gains(&self, k: i64, pan: f64) -> (f64, f64) {
         let at = self.shift + k as f64 * self.per_frame;
         let value = |n: usize, points: &[curve::Point], rest: f64| self.walk.value(n, points, at).unwrap_or(rest);
         if value(2, &self.mute, 0.0) > 0.5 {
@@ -163,7 +164,7 @@ impl Curves {
         }
         let gain = |n: usize, points: &[curve::Point], scaling: curve::Scaling| self.walk.value(n, points, at).map_or(1.0, |value| scaling.gain(value));
         let gain = gain(0, &self.volume, self.volume_scaling) * gain(1, &self.take, self.take_scaling);
-        let (left, right) = mixer::balance(value(3, &self.pan, 0.0));
+        let (left, right) = mixer::balance(pan + value(3, &self.pan, 0.0));
         (gain * left, gain * right)
     }
 }
@@ -189,6 +190,8 @@ pub struct Clip {
     pub fade_in: FadeFrames,
     pub fade_out: FadeFrames,
     pub gain: f64,
+    /// Its own pan ([`AudioItem::pan`]), through the mixer's balance.
+    pub pan: f64,
     pub channels: ChannelMode,
     pub media: Source,
     pub how: How,
@@ -486,13 +489,11 @@ impl Clip {
     /// envelopes', worked out in `f64`, applied as `f32`.
     fn levels(&self, k: i64) -> (f32, f32) {
         let level = self.gain * fade_level(k, self.length, self.fade_in, self.fade_out);
-        match &self.curves {
-            None => (level as f32, level as f32),
-            Some(curves) => {
-                let (left, right) = curves.gains(k);
-                ((level * left) as f32, (level * right) as f32)
-            }
-        }
+        let (left, right) = match &self.curves {
+            None => mixer::balance(self.pan),
+            Some(curves) => curves.gains(k, self.pan),
+        };
+        ((level * left) as f32, (level * right) as f32)
     }
 
 }
@@ -644,6 +645,7 @@ pub fn clip_with<M: Into<Source>>(
         fade_in: fade_frames(&item.fade_in, frames),
         fade_out: fade_frames(&item.fade_out, frames),
         gain: audio.gain,
+        pan: audio.pan,
         channels: audio.channels,
         media: media(&audio)?.into(),
         how,
@@ -655,12 +657,9 @@ pub fn clip_with<M: Into<Source>>(
 /// How `item` is read at `per_second` frames a second (see [`How`]).
 /// (`pitch`: a pitch envelope's points, and where the clip's frame 0 is in
 /// it, seconds.)
-/// A fade as frames at the engine's rate, its shape kept.
+/// A fade as frames at the engine's rate, its shape and curve kept.
 fn fade_frames(fade: &Fade, frames: impl Fn(f64) -> i64) -> FadeFrames {
-    FadeFrames {
-        frames: frames(fade.seconds),
-        shape: fade.shape,
-    }
+    FadeFrames::of(fade, frames(fade.seconds))
 }
 
 fn how(item: &Item, per_second: f64, voice: Option<&Arc<Voice>>, pitch: Option<(Vec<curve::Point>, f64)>) -> How {

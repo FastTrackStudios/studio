@@ -292,6 +292,7 @@ fn a_fade_out_is_its_shape_read_from_the_end() {
     let out = FadeFrames {
         frames: 100,
         shape: FadeShape::FastStart,
+        curve: 0.0,
     };
     let levels = [10, 25, 50, 75, 90].map(|into| fade_level(100 + into, 200, FadeFrames::linear(0), out));
     for (level, reaper) in levels.into_iter().zip([0.99, 0.9375, 0.75, 0.4375, 0.19]) {
@@ -916,4 +917,26 @@ fn placing_an_item_moves_it_and_crossfades_it_with_what_it_overlaps() {
     assert_eq!(copied.get(ItemId(1)).map(|item| item.position), Some(2.0));
     // Refused as a move is: nothing to place.
     assert_eq!(items.apply(&ItemAction::PlaceItem { id: ItemId(9), track, position: 0.0, copy: None }), Err(ItemError::NoSuchItem { id: ItemId(9) }));
+}
+
+#[test]
+fn a_fades_curve_bends_it_as_reaper_does() {
+    // REAPER 7's renders of a constant signal, a 1 s fade in at 48 kHz, at
+    // x = 0.1, 0.25, 0.5, 0.75 and 0.9 of the way (fades/renders).
+    let measured: [(FadeShape, f64, [f64; 5]); 6] = [
+        (FadeShape::Linear, 0.5, [0.05005, 0.12695, 0.28125, 0.53320, 0.77805]),
+        (FadeShape::Linear, -1.0, [0.34390, 0.68359, 0.93750, 0.99609, 0.99990]),
+        (FadeShape::FastEnd, 0.25, [0.07750, 0.20312, 0.43750, 0.70312, 0.87750]),
+        (FadeShape::FastEnd, -0.5, [0.14500, 0.34375, 0.62500, 0.84375, 0.94500]),
+        (FadeShape::FastStartSteep, -0.25, [0.16097, 0.35840, 0.60938, 0.81152, 0.92497]),
+        (FadeShape::FastStart, 0.5, [0.09505, 0.22070, 0.40625, 0.62695, 0.82305]),
+    ];
+    for (shape, curve, levels) in measured {
+        for (x, reaper) in [0.1, 0.25, 0.5, 0.75, 0.9].into_iter().zip(levels) {
+            let level = shape.bent(x, curve);
+            assert!((level - reaper).abs() < 1e-5, "{shape:?} at curve {curve}, {x}: {level} against REAPER's {reaper}");
+        }
+    }
+    assert_eq!(FadeShape::SlowStartEnd.bent(0.5, 0.5), FadeShape::SlowStartEnd.level(0.5), "not measured: played at curve 0");
+    assert!(!FadeShape::FastStart.bends(-0.5) && FadeShape::FastStart.bends(0.5));
 }
