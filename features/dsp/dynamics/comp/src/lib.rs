@@ -43,25 +43,70 @@ pub const MIN_ATTACK_MS: f64 = 0.005;
 pub const MAX_ATTACK_MS: f64 = 300.0;
 pub const MIN_RELEASE_MS: f64 = 10.0;
 pub const MAX_RELEASE_MS: f64 = 3000.0;
-/// The longest lookahead the engine reserves, ms (the parameter reaches 20:
-/// the plug-in clamps to this).
-pub const MAX_LOOKAHEAD_MS: f64 = 10.0;
+/// The longest lookahead the engine reserves, ms (Pro-C 3 parity: 0–20 ms).
+pub const MAX_LOOKAHEAD_MS: f64 = 20.0;
+/// Top of the `ratio` parameter range, representing brickwall ∞:1 limiting.
+pub const RATIO_INFINITY_SENTINEL: f64 = 100.0;
 /// How many note values a synced time picks from (`dsp_core::time::MusicalTime::COUNT`;
 /// `comp-engine`'s tests hold them equal).
 pub const NOTE_VALUES: u32 = 21;
-/// The note values the attack and the release lock to until someone picks
+/// The note values attack, release, and hold lock to until someone picks
 /// another, as indices into `dsp_core::time::MusicalTime::ALL`: a 1/32, an
-/// eighth.
+/// eighth, a 1/16.
 pub const ATTACK_DEFAULT_NOTE: u32 = 15;
 pub const RELEASE_DEFAULT_NOTE: u32 = 9;
+pub const HOLD_DEFAULT_NOTE: u32 = 12;
 
-/// Detector models, in the `style` parameter's order ([`CompressionStyle`]'s
-/// ids 0 to 3; `Reserved` is not offered).
-pub const STYLE_LABELS: &[&str] = &["Clean", "FET", "VCA", "Opto"];
+/// Musical note value labels, in `dsp_core::time::MusicalTime::ALL` order.
+/// Synced timing controls always display musical note values, never ms.
+pub const NOTE_LABELS: &[&str] = &[
+    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T", "1/32", "1/32D", "1/32T", "1/64",
+    "1/64D", "1/64T",
+];
+
+/// Compression styles, in the `style` parameter's order (12 Pro-C 3 parity styles).
+pub const STYLE_LABELS: &[&str] = &[
+    "Clean",
+    "Classic",
+    "Opto",
+    "Vocal",
+    "Mastering",
+    "Bus",
+    "Punch",
+    "Pumping",
+    "Versatile",
+    "Smash",
+    "Upward",
+    "TTM",
+];
+/// Dynamics transfer modes, in `mode`'s order.
+pub const MODE_LABELS: &[&str] = &["Down Comp", "Up Comp", "Down Exp", "Up Exp"];
+/// Stereo link modes, in `linkmode`'s order.
+pub const LINK_MODE_LABELS: &[&str] = &["Stereo", "Mid Only", "Side Only"];
+/// Sidechain input sources, in `scsrc`'s order.
+pub const SC_SOURCE_LABELS: &[&str] = &["Internal", "External"];
+/// Oversampling rates, in `oversample`'s order.
+pub const OVERSAMPLING_LABELS: &[&str] = &["Off", "2x", "4x", "8x"];
 /// The drive stage's waveshapers, in `charmode`'s order.
 pub const CHARACTER_LABELS: &[&str] = &["Tape", "Tube", "Trans", "Bright", "Cubic", "Clip", "Asym"];
 /// A side-chain band's shapes, in `scshape`'s order.
 pub const SC_SHAPE_LABELS: &[&str] = &["Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut"];
+
+/// Whether a plain `ratio` parameter value represents ∞:1 limiting.
+#[must_use]
+pub fn is_infinite_ratio(plain: f64) -> bool {
+    plain.is_infinite() || plain >= RATIO_INFINITY_SENTINEL - 0.05
+}
+
+/// Format a ratio plain value for display (`∞:1` at the top end).
+#[must_use]
+pub fn format_ratio(plain: f64) -> String {
+    if is_infinite_ratio(plain) {
+        String::from("∞:1")
+    } else {
+        format!("{plain:.1}:1")
+    }
+}
 
 /// The parameters' ids, as the plug-in has them (persisted: never change).
 pub mod id {
@@ -109,6 +154,17 @@ pub mod id {
     pub const SC_FREQ: &str = "scfreq";
     pub const SC_GAIN: &str = "scgain";
     pub const SC_Q: &str = "scq";
+    // Pro-C 3 parity surface, appended after the existing 60 parameters.
+    pub const MODE: &str = "mode";
+    pub const AUTO_RELEASE: &str = "autorel";
+    pub const LINK_MODE: &str = "linkmode";
+    pub const MS_MODE: &str = "msmode";
+    pub const SC_SOURCE: &str = "scsrc";
+    pub const SC_AUDITION: &str = "scaudit";
+    pub const OVERSAMPLING: &str = "oversample";
+    pub const DUCKING: &str = "ducking";
+    pub const HOLD_SYNC: &str = "hold_sync";
+    pub const HOLD_NOTE: &str = "hold_div";
 }
 
 /// Stage `stage`'s (0 is the first) id for parameter `id`: the first's are
@@ -149,7 +205,7 @@ fn choice(id: &str, name: &str, names: &[&str], default: usize) -> Parameter {
 }
 
 fn note(id: &str, name: &str, default: u32) -> Parameter {
-    Parameter::new(id, name, Unit::Number { decimals: 0 }, 0.0, f64::from(NOTE_VALUES - 1), f64::from(default)).with_steps(NOTE_VALUES)
+    choice(id, name, NOTE_LABELS, default as usize)
 }
 
 fn band(id_base: &str, band: usize, parameter: Parameter) -> Parameter {
@@ -160,7 +216,7 @@ fn band(id_base: &str, band: usize, parameter: Parameter) -> Parameter {
 }
 
 /// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = 36 + 4 * SC_EQ_BANDS;
+pub const PARAMETER_COUNT: usize = 36 + 4 * SC_EQ_BANDS + 10;
 
 /// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
 #[must_use]
@@ -176,8 +232,8 @@ pub fn parameters() -> Vec<Parameter> {
     let mut all = alloc::vec![
         // The classic eight: their ids and order are the pre-stack plug-in's.
         decibels(id::THRESHOLD, "Threshold", -60.0, 0.0, -20.0),
-        // Pro-C 3 reaches 100:1, which is how it limits.
-        ratio(id::RATIO, "Ratio", 100.0, 4.0),
+        // Reaches ∞:1 at the top detent (`RATIO_INFINITY_SENTINEL`).
+        ratio(id::RATIO, "Ratio", RATIO_INFINITY_SENTINEL, 4.0),
         Parameter::new(id::ATTACK, "Attack", Unit::Milliseconds, MIN_ATTACK_MS, MAX_ATTACK_MS, 3.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         Parameter::new(id::RELEASE, "Release", Unit::Milliseconds, MIN_RELEASE_MS, MAX_RELEASE_MS, 100.0)
             .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
@@ -194,11 +250,11 @@ pub fn parameters() -> Vec<Parameter> {
         choice(id::CHARACTER, "Character", CHARACTER_LABELS, 0),
         percent(id::DRIVE, "Drive", 0.0),
         decibels(id::INPUT, "Input", -36.0, 36.0, 0.0),
-        Parameter::toggle(id::AUTO_MAKEUP, "Auto Makeup", false),
+        Parameter::toggle(id::AUTO_MAKEUP, "Auto Gain", false),
         percent(id::RMS_MIX, "Peak / RMS", 0.0),
         percent(id::FEEDBACK, "Feedback", 0.0),
         Parameter::new(id::HOLD, "Hold", Unit::Milliseconds, 0.0, 500.0, 0.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
-        Parameter::new(id::LOOKAHEAD, "Lookahead", Unit::Milliseconds, 0.0, 20.0, 0.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
+        Parameter::new(id::LOOKAHEAD, "Lookahead", Unit::Milliseconds, 0.0, MAX_LOOKAHEAD_MS, 0.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
         percent(id::INERTIA, "Inertia", 0.0),
         Parameter::new(id::INERTIA_DECAY, "Inertia Decay", Unit::Percent, 0.0, 0.999, 0.0),
         // 20 Hz is the engine's bypass floor for both, so the defaults sit on "off".
@@ -222,6 +278,17 @@ pub fn parameters() -> Vec<Parameter> {
         all.push(band(id::SC_GAIN, i, decibels(id::SC_GAIN, "SC Gain", -24.0, 24.0, 0.0)));
         all.push(band(id::SC_Q, i, Parameter::new(id::SC_Q, "SC Q", Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 })));
     }
+    // Pro-C 3 parity controls, appended in order (indices 60..70).
+    all.push(choice(id::MODE, "Mode", MODE_LABELS, 0));
+    all.push(Parameter::toggle(id::AUTO_RELEASE, "Auto Release", false));
+    all.push(choice(id::LINK_MODE, "Link Mode", LINK_MODE_LABELS, 0));
+    all.push(Parameter::toggle(id::MS_MODE, "Mid / Side", false));
+    all.push(choice(id::SC_SOURCE, "SC Source", SC_SOURCE_LABELS, 0));
+    all.push(Parameter::toggle(id::SC_AUDITION, "SC Audition", false));
+    all.push(choice(id::OVERSAMPLING, "Oversampling", OVERSAMPLING_LABELS, 0));
+    all.push(Parameter::toggle(id::DUCKING, "Ducking", false));
+    all.push(Parameter::toggle(id::HOLD_SYNC, "Hold Sync", false));
+    all.push(note(id::HOLD_NOTE, "Hold Div", HOLD_DEFAULT_NOTE));
     all
 }
 

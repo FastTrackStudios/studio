@@ -53,7 +53,7 @@ const MIX_BUS_VCA: &[PresetParam] = &[
     p("channel_link", 1.0),
     p("detector_rms_mix", 0.35),
     p("range_db", 4.0),
-    p("style", 2.0),
+    p("style", 5.0),
 ];
 
 const PARALLEL_SMASH: &[PresetParam] = &[
