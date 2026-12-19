@@ -62,7 +62,7 @@ impl ChartLayoutEngine {
         let (text_metrics, harmony_style) = self.measured_fonts();
         let spatium = self.config.spatium;
         let staff_height = spatium * 4.0;
-        let time_signature = chart.time_signature.map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8));
+        let time_signature = chart.initial_time_signature.or(chart.time_signature).map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8));
         let mut root = SceneNode::group(SemanticId::new(ElementType::Page, 0));
         let (Some(first), Some(last)) = (bars.first(), bars.last()) else {
             return ChartAlong { scene: root, prefix_width: 0.0 };

@@ -2,6 +2,20 @@
 
 use super::tokens::tokenize_with_spans;
 use crate::text::chart::parser::ChartParser;
+use crate::text::key::Key;
+
+/// A token in a bar that takes no beats: a tempo (`->120`), a meter
+/// (`T3/4`, `!T3/4`), an ending (`[1]`, `[1,2]`), a key (`#A`, `bEb`). Given
+/// a share of the bar it stole beats from the chords, and with a length
+/// (`->120_2`) it stopped reading as what it was and was lost.
+fn takes_no_beats(token: &str) -> bool {
+    let meter = token.strip_prefix('!').unwrap_or(token).strip_prefix('T').is_some_and(|rest| {
+        rest.split_once('/').is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()))
+    });
+    let ending = token.starts_with('[') && token.ends_with(']');
+    let key = token.len() <= 3 && (token.starts_with('#') || token.starts_with('b')) && Key::parse(token).is_ok();
+    token.starts_with("->") || meter || ending || key
+}
 
 impl<'a> ChartParser<'a> {
     /// Apply automatic durations to chords between measure separators
@@ -123,7 +137,7 @@ impl<'a> ChartParser<'a> {
                 .enumerate()
                 .filter(|(i, t)| {
                     // Skip tokens inside melody blocks or annotation sequences
-                    if melody_mask[*i] || annotation_mask[*i] {
+                    if melody_mask[*i] || annotation_mask[*i] || takes_no_beats(t) {
                         return false;
                     }
                     // Count as chord if it's not a command, cue, or other special token.
@@ -156,7 +170,7 @@ impl<'a> ChartParser<'a> {
                     .enumerate()
                     .filter(|(i, t)| {
                         // Skip tokens inside melody blocks or annotation sequences
-                        if melody_mask[*i] || annotation_mask[*i] {
+                        if melody_mask[*i] || annotation_mask[*i] || takes_no_beats(t) {
                             return false;
                         }
                         !t.starts_with('\\')
@@ -217,7 +231,7 @@ impl<'a> ChartParser<'a> {
                 }
 
                 // Keep melody-block and annotation tokens as-is (no duration mangling)
-                if melody_mask[tok_idx] || annotation_mask[tok_idx] {
+                if melody_mask[tok_idx] || annotation_mask[tok_idx] || takes_no_beats(token) {
                     segment_result.push_str(token);
                     continue;
                 }

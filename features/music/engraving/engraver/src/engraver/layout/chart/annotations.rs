@@ -2,7 +2,7 @@
 //! figures, hairpins and cues each bar hangs above or below its line.
 
 use super::{ChartLayoutEngine, notation_renderer};
-use crate::chart::Measure;
+use crate::chart::{Chart, Measure};
 use crate::engraver::layout::text_metrics::TextFontMetrics;
 use crate::engraver::scene::node::SceneNode;
 use kurbo::{Affine, Rect};
@@ -25,6 +25,19 @@ pub(super) struct BarNotations<'a> {
     /// The bar's right edge, and the line's.
     pub(super) bar_end: f64,
     pub(super) line_end: f64,
+    /// The tempo the bar changes to (`->120` on it), if it does.
+    pub(super) tempo: Option<u32>,
+}
+
+/// The tempo bar `measure_idx` of `section` changes to, if one is written
+/// on it: a change counts its bar within its section.
+pub(super) fn tempo_change_at(chart: &Chart, section: &crate::chart::types::ChartSection, measure_idx: usize) -> Option<u32> {
+    let section_idx = chart.sections.iter().position(|each| core::ptr::eq(each, section))?;
+    chart
+        .tempo_changes
+        .iter()
+        .rfind(|change| change.section_index == section_idx && usize::try_from(change.position.total_duration.measure).ok() == Some(measure_idx))
+        .map(|change| change.to_tempo.bpm.round() as u32)
 }
 
 /// A notation waiting for the system's skyline: the node, whether it sits
@@ -53,9 +66,17 @@ impl ChartLayoutEngine {
             cue_nodes,
             bar_end,
             line_end,
+            tempo,
         } = bar;
         let autoplace_gap = self.config.spatium * 0.1;
         let mut pending_notation: Vec<PendingNotation> = Vec::new();
+        if let Some(bpm) = tempo {
+            let mut node = notation_renderer::render_tempo_mark(bpm, notation_frame, id_counter);
+            node.set_page(page_number);
+            node.set_system(global_system_index as u32);
+            node.set_measure(measure_idx as u32);
+            pending_notation.push((node, true, false));
+        }
         // The bar's below-staff texts — its dynamic, text cues
         // and instrument cues — are laid out together, in
         // rows, so none lands on another.
@@ -150,12 +171,19 @@ impl ChartLayoutEngine {
             cue_nodes,
             bar_end,
             line_end,
+            tempo,
         } = bar;
         let autoplace_gap = self.config.spatium * 0.1;
         let text_shrink_displacement = self.config.spatium * 4.0;
         // Collect (node, is_above) then drain into root after
         // skyline runs so closures don't fight over &mut root.
         let mut placed: Vec<SceneNode> = Vec::new();
+        if let Some(bpm) = tempo {
+            let node = notation_renderer::render_tempo_mark(bpm, notation_frame, id_counter);
+            if let Some(n) = notation_renderer::autoplace_node(system_skyline, node, true, autoplace_gap) {
+                placed.push(n);
+            }
+        }
         // Below-staff texts are stacked in rows together.
         let mut below_stack: Vec<SceneNode> = Vec::new();
         for (item, node) in measure.classical_dynamics.iter().zip(notation_renderer::render_dynamics(

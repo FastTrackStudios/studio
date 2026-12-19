@@ -12,7 +12,9 @@ use dioxus::prelude::*;
 use keyflow_lang::edit::InputState;
 use notation_view::gesture::Selected;
 
-use crate::actions::{Action, InputMode, NOTE_VALUES};
+use chart::{BarMark, Navigation};
+
+use crate::actions::{Action, InputMode, Mark, NOTE_VALUES};
 use crate::parts::{ACCENT, Glyph};
 use crate::state::Keyflow;
 use crate::theory::{Key, shown};
@@ -53,9 +55,16 @@ fn text(action: Action, words: &str) -> Cell {
     cell(action, Face::Text(words.to_owned()))
 }
 
-/// The palettes for a chart in `key` (none: no chords-in-the-key cells).
+fn marks(marks: impl IntoIterator<Item = Mark>, tempo: u32) -> Vec<Cell> {
+    marks.into_iter().map(|mark| text(Action::Mark(mark), &mark.face(tempo))).collect()
+}
+
+/// The palettes for a chart in `key` (none: no chords-in-the-key cells),
+/// its tempo change at `tempo`.
 #[must_use]
-pub fn sections(key: Option<Key>) -> Vec<Section> {
+pub fn sections(key: Option<Key>, tempo: u32) -> Vec<Section> {
+    let all = Mark::all();
+    let of = |keep: fn(&Mark) -> bool| marks(all.iter().copied().filter(keep), tempo);
     let mut chords: Vec<Cell> = key
         .map(Key::chords)
         .into_iter()
@@ -109,6 +118,18 @@ pub fn sections(key: Option<Key>) -> Vec<Section> {
                 text(Action::RemoveSection, "Take out"),
             ],
         },
+        Section { id: "dynamics", title: "Dynamics", width: 34, cells: of(|m| matches!(m, Mark::Dynamic(_))) },
+        Section { id: "repeats", title: "Repeats and jumps", width: 52, cells: of(|m| matches!(m, Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
+        Section {
+            id: "signs",
+            title: "Road signs",
+            width: 84,
+            cells: of(|m| matches!(m, Mark::Sign(Navigation::Segno | Navigation::Coda | Navigation::ToCoda | Navigation::Fine)))
+                .into_iter()
+                .chain(of(|m| matches!(m, Mark::Sign(sign) if !matches!(sign, Navigation::Segno | Navigation::Coda | Navigation::ToCoda | Navigation::Fine))))
+                .collect(),
+        },
+        Section { id: "tempo", title: "Tempo and meter", width: 44, cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
         Section { id: "text", title: "Text", width: 84, cells: vec![text(Action::Words, "Words")] },
     ]
 }
@@ -157,7 +178,8 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::RemoveSection
         | Action::SectionEarlier
         | Action::SectionLater
-        | Action::UnlinkSection => true,
+        | Action::UnlinkSection
+        | Action::Mark(_) => true,
         Action::Space(_)
         | Action::Input(_)
         | Action::Leave
@@ -176,11 +198,13 @@ pub fn needs_selection(action: Action) -> bool {
 }
 
 /// Whether `action`'s cell is lit: the next note's choices while notes are
-/// being entered, as the toolbar lights them.
+/// being entered, as the toolbar lights them; a mark the selected bar has
+/// (`marks`).
 #[must_use]
-pub fn lit(action: Action, input: &InputState) -> bool {
+pub fn lit(action: Action, input: &InputState, marks: &[BarMark]) -> bool {
     let entering = input.mode.is_input();
     match action {
+        Action::Mark(mark) => mark.on(marks),
         Action::Input(mode) => input.mode == mode.mode(),
         Action::Note(value) => entering && input.duration.value == value,
         Action::Dot => entering && input.duration.dots > 0,
@@ -211,8 +235,14 @@ pub fn Palette() -> Element {
     let mut shut = use_signal(Vec::<&'static str>::new);
     let key = page.key.as_deref().and_then(Key::read);
     let searching = !query().trim().is_empty();
-    let shown_sections = matching(sections(key), &query());
+    let mut tempo = keyflow.tempo_mark;
+    let shown_sections = matching(sections(key, tempo()), &query());
     let nothing = matches!(state.selected, Selected::Nothing);
+    // The selected bar's marks, lit: the first bar of a range.
+    let marked = match state.selected {
+        Selected::Beat { bar, .. } | Selected::Bar(bar) | Selected::Bars { from: bar, .. } => chart_editing::bar_marks(&keyflow.chart.read().text, bar),
+        Selected::Section(_) | Selected::Nothing => Vec::new(),
+    };
     let at = match state.selected {
         Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
         Selected::Bar(bar) => format!("Bar {bar}"),
@@ -263,10 +293,33 @@ pub fn Palette() -> Element {
                                 }
                                 "{section.title}"
                             }
+                            if open && id == "tempo" {
+                                div { style: "display:flex; align-items:center; gap:6px; margin:0 2px 4px; font-size:12px; color:{DIM};",
+                                    "Tempo change at ♩ ="
+                                    input {
+                                        "data-palette-tempo": "",
+                                        r#type: "text",
+                                        value: "{tempo}",
+                                        style: "width:52px; height:24px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:{PILL}; color:{INK}; font-size:12px;",
+                                        oninput: move |event| {
+                                            if let Ok(bpm) = event.value().trim().parse::<u32>() {
+                                                tempo.set(bpm.clamp(10, 999));
+                                            }
+                                        },
+                                        // Its keys are its own; Enter marks the bar.
+                                        onkeydown: move |event| {
+                                            event.stop_propagation();
+                                            if event.key().to_string() == "Enter" {
+                                                keyflow.run(Action::Mark(Mark::Tempo));
+                                            }
+                                        },
+                                    }
+                                }
+                            }
                             if open {
                                 div { style: "display:grid; grid-template-columns:repeat(auto-fill, minmax({section.width}px, 1fr)); gap:3px;",
                                     for each in section.cells {
-                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state.input), dimmed: nothing && needs_selection(each.action), cell: each }
+                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state.input, &marked), dimmed: nothing && needs_selection(each.action), cell: each }
                                     }
                                 }
                             }

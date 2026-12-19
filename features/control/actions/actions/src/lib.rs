@@ -1487,6 +1487,7 @@ actions! {
         MoveSection "move_section" Changes,
         SetKey "set_key" Changes,
         SetLyric "set_lyric" Changes,
+        SetBarMark "set_bar_mark" Changes,
         SetChartText "set_chart_text" Changes,
     }
     // What the mixer shows (`mixer::MixerViewAction`): where its strips are

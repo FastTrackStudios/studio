@@ -124,7 +124,8 @@ fn in_a_linked_section(
         ChartAction::SetChord { bar, .. }
         | ChartAction::SetRest { bar, .. }
         | ChartAction::SetPush { bar, .. }
-        | ChartAction::SetLyric { bar, .. } => *bar,
+        | ChartAction::SetLyric { bar, .. }
+        | ChartAction::SetBarMark { bar, .. } => *bar,
         ChartAction::AddBar { .. }
         | ChartAction::RemoveBar { .. }
         | ChartAction::NameSection { .. }

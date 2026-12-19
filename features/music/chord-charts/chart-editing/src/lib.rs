@@ -17,9 +17,11 @@
 //! The chord band in the arrangement, the chart view and a named action
 //! all come here, so an edit is the same edit wherever it's made.
 
+mod marks;
 mod page;
 mod text;
 
+pub use marks::bar_marks;
 pub use page::page_of;
 pub use text::{edit_text, reads};
 
@@ -153,7 +155,7 @@ impl Relays {
             ChartAction::SetKey { .. } => Relays { sections: false, key: true },
             // A whole new text may change anything its bars and keys say.
             ChartAction::SetChartText { .. } => Relays { sections: true, key: true },
-            ChartAction::SetChord { .. } | ChartAction::SetRest { .. } | ChartAction::SetPush { .. } | ChartAction::SetLyric { .. } => Relays::default(),
+            ChartAction::SetChord { .. } | ChartAction::SetRest { .. } | ChartAction::SetPush { .. } | ChartAction::SetLyric { .. } | ChartAction::SetBarMark { .. } => Relays::default(),
         }
     }
 }

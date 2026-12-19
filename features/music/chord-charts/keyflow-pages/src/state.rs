@@ -47,6 +47,8 @@ pub struct Keyflow {
     pub help: Signal<bool>,
     /// The Text panel's hints on (off at first: they get in the way).
     pub hints: Signal<bool>,
+    /// The tempo the palette's tempo change writes, beats a minute.
+    pub tempo_mark: Signal<u32>,
     /// What the last action couldn't do, for the status line.
     pub said: Signal<Option<String>>,
     pub library: Signal<Vec<Entry>>,
@@ -85,6 +87,7 @@ impl Keyflow {
             help: Signal::new(false),
             hints: Signal::new(false),
             said: Signal::new(None),
+            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
             editor: Signal::new(buffer),
             text_hover: Signal::new(None),
             library: Signal::new(library),
@@ -129,6 +132,7 @@ impl Keyflow {
                     None
                 }
                 Action::Degree(degree) => self.write_degree(degree).err(),
+                Action::Mark(mark) => self.mark(mark).err(),
                 Action::SectionAgain | Action::RemoveSection | Action::SectionEarlier | Action::SectionLater | Action::UnlinkSection => {
                     self.change_structure(action)
                 }
@@ -232,6 +236,32 @@ impl Keyflow {
         };
         let mut refused = None;
         self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChord { bar, beat, chord }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// `mark` on the selected bar, or off it when it's there. A range of
+    /// bars repeated: its start and its end.
+    fn mark(self, mark: crate::actions::Mark) -> Result<(), String> {
+        use chart::{BarMark, ChartAction};
+        use notation_view::gesture::Selected;
+        let (from, to) = match self.page.peek().selected {
+            Selected::Beat { bar, .. } | Selected::Bar(bar) => (bar, bar),
+            Selected::Bars { from, to } => (from.min(to), from.max(to)),
+            Selected::Section(_) | Selected::Nothing => return Err("Select a bar to mark".to_owned()),
+        };
+        let written = mark.bar_mark(*self.tempo_mark.peek());
+        let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
+        let on = !mark.on(&chart_editing::bar_marks(&self.chart.peek().text, bar));
+        let mut actions = vec![ChartAction::SetBarMark { bar, mark: written.clone(), on }];
+        if on && from != to {
+            match written {
+                BarMark::RepeatStart => actions.push(ChartAction::SetBarMark { bar: to, mark: BarMark::RepeatEnd { times: 2 }, on }),
+                BarMark::RepeatEnd { .. } => actions.push(ChartAction::SetBarMark { bar: from, mark: BarMark::RepeatStart, on }),
+                BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } => {}
+            }
+        }
+        let mut refused = None;
+        self.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 

@@ -2664,3 +2664,38 @@ fn endings_close_on_a_repeat_and_carry_over_a_system_break() {
     // Past the end of every ending, nothing.
     assert!(volta_at(measures, 0, true).is_none());
 }
+
+/// A chart opens in its header's meter, not its last change's: the parser
+/// leaves `time_signature` at the last `T3/4`, and the first line used to
+/// open in 3/4 with a red 4/4 on its first bar.
+#[test]
+fn a_chart_opens_in_its_first_meter_and_only_its_change_is_red() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let red = Color::from_rgba8(0xCC, 0x00, 0x00, 0xFF);
+    let chart = keyflow_lang::text::chart::parse_chart("Meters - Test\n#G 100bpm 4/4\n\nVS 4\nG\nC\nT3/4 D\nG\n").expect("it reads");
+    assert_eq!(chart.time_signature.map(|ts| ts.numerator), Some(3), "the parser's: the last meter");
+    let colors = time_sig_glyph_colors(&engine.layout_chart(&chart, &LayoutMode::default()).scene);
+    assert_eq!(colors.len(), 4, "the opening 4/4 and the 3/4: {colors:?}");
+    assert_eq!(colors.iter().filter(|c| **c == red).count(), 2, "only the change is red");
+}
+
+/// A tempo change is drawn over the bar it's written on, once, in both
+/// layouts (it used to be read and never drawn).
+#[test]
+fn a_tempo_change_is_drawn_over_its_bar() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let chart = keyflow_lang::text::chart::parse_chart("Tempo - Test\n#G 100bpm 4/4\n\nVS 2\nG\nC\n\nCH 4\nG | ->132 C | D\nG\n").expect("it reads");
+    for mode in [LayoutMode::default(), LayoutMode::ContinuousScroll { width: 2000.0 }] {
+        let scene = engine.layout_chart(&chart, &mode).scene;
+        let marks: Vec<&SceneNode> = scene.iter_with_transforms().map(|(node, _)| node).filter(|node| node.get_element_type() == Some("tempo_change")).collect();
+        assert_eq!(marks.len(), 1, "{mode:?}: one change, one mark");
+        let says: Vec<String> = marks[0].commands.iter().filter_map(|cmd| match cmd {
+            PaintCommand::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        }).collect();
+        assert_eq!(says, ["= 132"], "{mode:?}");
+        if !matches!(mode, LayoutMode::ContinuousScroll { .. }) {
+            assert_eq!(marks[0].get_measure(), Some(1), "the chorus's second bar");
+        }
+    }
+}

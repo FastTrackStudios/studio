@@ -305,3 +305,73 @@ fn a_song_with_only_regions_and_markers_has_a_structure_chart() {
     assert_eq!(page.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Intro", "Verse", "Breakdown - Dropped"]);
     assert_eq!(page.bars().count(), 16, "4 + 8 + 4 bars");
 }
+
+/// A made-up chart with bars alone on their lines and bars sharing one.
+const MARKED: &str = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 6\nG\nC\nEm | D | C | G\n";
+
+fn marked(text: &str, bar: u32, mark: chart::BarMark, on: bool) -> String {
+    edit_text(text, &ChartAction::SetBarMark { bar, mark: mark.clone(), on }).unwrap_or_else(|why| panic!("{mark:?} on bar {bar}: {why}\n{text}"))
+}
+
+#[test]
+fn a_mark_in_a_bars_text_is_written_before_its_chords_and_replaced_or_taken_off() {
+    use chart::{BarMark, Navigation};
+    let tempo = marked(MARKED, 2, BarMark::Tempo { bpm: 132 }, true);
+    assert!(tempo.contains("\n->132 C\n"), "{tempo}");
+    assert_eq!(crate::bar_marks(&tempo, 2), [BarMark::Tempo { bpm: 132 }]);
+    let again = marked(&tempo, 2, BarMark::Tempo { bpm: 90 }, true);
+    assert!(again.contains("\n->90 C\n") && !again.contains("132"), "one tempo a bar: {again}");
+    let meter = marked(&again, 2, BarMark::Meter { numerator: 3, denominator: 4, once: true }, true);
+    assert!(meter.contains("\n!T3/4 ->90 C\n"), "{meter}");
+    let sign = marked(&meter, 4, BarMark::Navigation { sign: Navigation::DalSegnoAlCoda }, true);
+    assert!(sign.contains("| ^\"D.S. al Coda\" D |"), "a bar sharing its line: {sign}");
+    assert_eq!(crate::bar_marks(&sign, 4), [BarMark::Navigation { sign: Navigation::DalSegnoAlCoda }]);
+    let off = marked(&sign, 2, BarMark::Tempo { bpm: 0 }, false);
+    assert!(off.contains("\n!T3/4 C\n"), "off is off whatever the number: {off}");
+    let off = marked(&off, 2, BarMark::Meter { numerator: 3, denominator: 4, once: true }, false);
+    let off = marked(&off, 4, BarMark::Navigation { sign: Navigation::Segno }, false);
+    assert_eq!(off, MARKED, "every mark taken off: the text as it was");
+}
+
+#[test]
+fn a_repeat_is_its_signs_around_the_bars_and_an_ending_is_in_its_bar() {
+    use chart::BarMark;
+    let open = marked(MARKED, 3, BarMark::RepeatStart, true);
+    let closed = marked(&open, 4, BarMark::RepeatEnd { times: 3 }, true);
+    let ending = marked(&closed, 4, BarMark::Ending { number: 1 }, true);
+    let second = marked(&ending, 5, BarMark::Ending { number: 2 }, true);
+    assert!(second.contains("\n|: Em | [1] D :|x3 [2] C | G\n"), "{second}");
+    let page = page_of(&second, &tempo(), "Lantern Marks").expect("it reads");
+    assert_eq!(page.bars().count(), 6, "the signs are barlines, not bars");
+    assert_eq!(crate::bar_marks(&second, 3), [BarMark::RepeatStart]);
+    assert_eq!(crate::bar_marks(&second, 4), [BarMark::Ending { number: 1 }, BarMark::RepeatEnd { times: 3 }]);
+    let twice = marked(&second, 4, BarMark::RepeatEnd { times: 2 }, true);
+    assert!(twice.contains("[1] D :| [2] C"), "played twice is the bare sign: {twice}");
+    let none = marked(&marked(&twice, 4, BarMark::RepeatEnd { times: 2 }, false), 3, BarMark::RepeatStart, false);
+    assert!(none.contains("\nEm | [1] D | [2] C | G\n"), "the plain barlines back: {none}");
+}
+
+#[test]
+fn a_dynamic_is_a_line_before_its_bar_which_gets_a_line_of_its_own() {
+    use chart::BarMark;
+    let loud = |level: &str| BarMark::Dynamic { level: level.to_owned() };
+    let first = marked(MARKED, 2, loud("mf"), true);
+    assert!(first.contains("G\ndyn mf\nC\n"), "{first}");
+    let replaced = marked(&first, 2, loud("ff"), true);
+    assert!(replaced.contains("G\ndyn ff\nC\n") && !replaced.contains("mf"), "one dynamic a bar: {replaced}");
+    let shared = marked(&replaced, 5, loud("p"), true);
+    assert!(shared.contains("Em | D\ndyn p\nC | G\n"), "a bar sharing its line gets one of its own: {shared}");
+    assert_eq!(crate::bar_marks(&shared, 5), [loud("p")]);
+    let page = page_of(&shared, &tempo(), "Lantern Marks").expect("it reads");
+    assert_eq!(page.bars().count(), 6, "the bars are the bars they were");
+    let off = marked(&shared, 2, loud("ff"), false);
+    assert!(off.contains("G\nC\n"), "{off}");
+}
+
+#[test]
+fn a_mark_the_chart_cant_hold_there_is_refused_and_nothing_is_written() {
+    use chart::BarMark;
+    let repeated = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 4\nG | C x2\n";
+    let refused = edit_text(repeated, &ChartAction::SetBarMark { bar: 2, mark: BarMark::Dynamic { level: "f".into() }, on: true });
+    assert!(matches!(refused, Err(ChartRefusal::CannotEdit { bar: 2, .. })), "a line played twice can't be split: {refused:?}");
+}

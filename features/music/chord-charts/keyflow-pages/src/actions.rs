@@ -8,7 +8,7 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::ChartViewAction;
+use chart::{BarMark, ChartViewAction, Navigation};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
@@ -116,6 +116,8 @@ pub enum Action {
     SectionLater,
     /// The selected section made a copy of its own.
     UnlinkSection,
+    /// A mark put on the selected bar, or taken off it when it's there.
+    Mark(Mark),
     /// The palette shown or hidden.
     Palette,
     /// The right panel showing the text, or hidden.
@@ -129,6 +131,111 @@ pub enum Action {
     Help,
     Play,
     Stop,
+}
+
+/// A mark the palette puts on the selected bar (a range: a repeat around
+/// it). Pressed again on a bar that has it, it comes off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Mark {
+    /// A dynamic, by its place in [`chart::DYNAMICS`].
+    Dynamic(u8),
+    /// A tempo change, at the palette's tempo.
+    Tempo,
+    /// The meter from the bar on.
+    Meter(u8, u8),
+    RepeatStart,
+    /// A repeat's end, played this many times in all.
+    RepeatEnd(u8),
+    Ending(u8),
+    Sign(Navigation),
+}
+
+/// The meters the palette offers, as MuseScore's does.
+pub const METERS: [(u8, u8); 8] = [(2, 4), (3, 4), (4, 4), (5, 4), (6, 8), (7, 8), (9, 8), (12, 8)];
+
+impl Mark {
+    /// Every mark, in the palette's order.
+    #[must_use]
+    pub fn all() -> Vec<Mark> {
+        let mut all: Vec<Mark> = (0..chart::DYNAMICS.len()).map(|n| Mark::Dynamic(n as u8)).collect();
+        all.push(Mark::Tempo);
+        all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
+        all.extend([Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
+        all.extend(Navigation::ALL.map(Mark::Sign));
+        all
+    }
+
+    fn dynamic(n: u8) -> &'static str {
+        chart::DYNAMICS.get(usize::from(n)).copied().unwrap_or("mf")
+    }
+
+    /// Its name after `mark.` (`dynamic.mf`, `meter.6-8`, `sign.ds-al-coda`).
+    #[must_use]
+    pub fn id(self) -> String {
+        match self {
+            Mark::Dynamic(n) => format!("dynamic.{}", Mark::dynamic(n)),
+            Mark::Tempo => "tempo".into(),
+            Mark::Meter(n, d) => format!("meter.{n}-{d}"),
+            Mark::RepeatStart => "repeat.start".into(),
+            Mark::RepeatEnd(2) => "repeat.end".into(),
+            Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
+            Mark::Ending(n) => format!("ending.{n}"),
+            Mark::Sign(sign) => format!("sign.{}", sign.words().to_lowercase().replace('.', "").replace(' ', "-")),
+        }
+    }
+
+    /// What the `?` sheet and its tooltip call it.
+    #[must_use]
+    pub fn label(self) -> String {
+        match self {
+            Mark::Dynamic(n) => format!("Dynamic {}", Mark::dynamic(n)),
+            Mark::Tempo => "Tempo change".into(),
+            Mark::Meter(n, d) => format!("Meter {n}/{d}"),
+            Mark::RepeatStart => "Start repeat".into(),
+            Mark::RepeatEnd(2) => "End repeat".into(),
+            Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
+            Mark::Ending(n) => format!("Ending {n}"),
+            Mark::Sign(sign) => sign.words().into(),
+        }
+    }
+
+    /// What its cell shows.
+    #[must_use]
+    pub fn face(self, tempo: u32) -> String {
+        match self {
+            Mark::Dynamic(n) => Mark::dynamic(n).into(),
+            Mark::Tempo => format!("♩ = {tempo}"),
+            Mark::Meter(n, d) => format!("{n}/{d}"),
+            Mark::RepeatStart => "|:".into(),
+            Mark::RepeatEnd(2) => ":|".into(),
+            Mark::RepeatEnd(times) => format!(":| ×{times}"),
+            Mark::Ending(n) => format!("{n}."),
+            Mark::Sign(sign) => sign.words().into(),
+        }
+    }
+
+    /// The chart's mark it writes, a tempo at `tempo`.
+    #[must_use]
+    pub fn bar_mark(self, tempo: u32) -> BarMark {
+        match self {
+            Mark::Dynamic(n) => BarMark::Dynamic { level: Mark::dynamic(n).into() },
+            Mark::Tempo => BarMark::Tempo { bpm: tempo },
+            Mark::Meter(numerator, denominator) => BarMark::Meter { numerator, denominator, once: false },
+            Mark::RepeatStart => BarMark::RepeatStart,
+            Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
+            Mark::Ending(number) => BarMark::Ending { number },
+            Mark::Sign(sign) => BarMark::Navigation { sign },
+        }
+    }
+
+    /// Whether a bar with `marks` has this one (a tempo: any tempo).
+    #[must_use]
+    pub fn on(self, marks: &[BarMark]) -> bool {
+        marks.iter().any(|had| match (self, had) {
+            (Mark::Tempo, BarMark::Tempo { .. }) => true,
+            (mark, had) => mark.bar_mark(0) == *had,
+        })
+    }
 }
 
 /// Keyflow's spaces.
@@ -183,6 +290,9 @@ impl Action {
             Action::SectionEarlier,
             Action::SectionLater,
             Action::UnlinkSection,
+        ]);
+        all.extend(Mark::all().into_iter().map(Action::Mark));
+        all.extend([
             Action::Palette,
             Action::TextPanel,
             Action::Inspector,
@@ -222,6 +332,7 @@ impl Action {
             Action::SectionEarlier => "section.earlier".into(),
             Action::SectionLater => "section.later".into(),
             Action::UnlinkSection => "section.unlink".into(),
+            Action::Mark(mark) => format!("mark.{}", mark.id()),
             Action::Palette => "panel.palette".into(),
             Action::TextPanel => "panel.text".into(),
             Action::Inspector => "panel.inspector".into(),
@@ -267,6 +378,7 @@ impl Action {
             Action::SectionEarlier => "Move the section earlier".into(),
             Action::SectionLater => "Move the section later".into(),
             Action::UnlinkSection => "Unlink the section".into(),
+            Action::Mark(mark) => mark.label(),
             Action::Palette => "Palette".into(),
             Action::TextPanel => "Text".into(),
             Action::Inspector => "Inspector".into(),
@@ -296,7 +408,7 @@ impl Action {
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
-            Action::Degree(_) => "palette",
+            Action::Degree(_) | Action::Mark(_) => "palette",
             Action::Push => "'",
             Action::TypeChord => "Ctrl+K",
             Action::KeyChange => "K",
@@ -363,7 +475,8 @@ impl Action {
             | Action::RemoveSection
             | Action::SectionEarlier
             | Action::SectionLater
-            | Action::UnlinkSection => Does::Own,
+            | Action::UnlinkSection
+            | Action::Mark(_) => Does::Own,
         }
     }
 

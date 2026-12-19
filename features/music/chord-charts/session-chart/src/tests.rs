@@ -441,3 +441,29 @@ mod structure {
         assert!(text.contains("CH 8 = CH\nbar 6: Am"), "the link and its override: {text}");
     }
 }
+
+#[test]
+fn a_songs_bars_keep_their_marks_through_the_typed_chart() {
+    use chart::{BarMark, Navigation};
+    let mut song = song();
+    let marks = [
+        (1, BarMark::Dynamic { level: "mf".into() }),
+        (2, BarMark::RepeatStart),
+        (3, BarMark::Ending { number: 1 }),
+        (3, BarMark::RepeatEnd { times: 2 }),
+        (4, BarMark::Ending { number: 2 }),
+        (4, BarMark::Tempo { bpm: 120 }),
+        (5, BarMark::Meter { numerator: 3, denominator: 4, once: true }),
+        (6, BarMark::Navigation { sign: Navigation::DalSegnoAlCoda }),
+    ];
+    for (bar, mark) in &marks {
+        let actions = edit(&song, &ChartAction::SetBarMark { bar: *bar, mark: mark.clone(), on: true }).unwrap_or_else(|why| panic!("{mark:?}: {why}"));
+        song = song.apply_all(&actions).expect("the actions run");
+    }
+    let document = song.chart.document.clone().expect("typed");
+    let text = text_of(&song, &document);
+    for (bar, mark) in &marks {
+        assert!(chart_editing::bar_marks(&text, *bar).contains(mark), "bar {bar} lost {mark:?}:\n{text}");
+    }
+    assert_eq!(document.chords().count(), 7, "the chords are the chords they were");
+}

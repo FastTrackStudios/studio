@@ -168,6 +168,7 @@ impl OpenChart {
             | ChartAction::MoveSection { .. }
             | ChartAction::SetKey { .. }
             | ChartAction::SetLyric { .. }
+            | ChartAction::SetBarMark { .. }
             | ChartAction::SetChartText { .. } => None,
         }
     }

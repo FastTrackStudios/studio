@@ -156,6 +156,10 @@ pub enum ChartAction {
     SetKey { bar: u32, key: String },
     /// `words` sung from bar `bar` (blank: none).
     SetLyric { bar: u32, words: String },
+    /// A mark on bar `bar` (a dynamic, a tempo or meter change, a repeat
+    /// sign, an ending, a D.S.), or taken off it (`on` false). A mark of the
+    /// same kind already there is replaced: a bar has one dynamic, one tempo.
+    SetBarMark { bar: u32, mark: BarMark, on: bool },
     /// The whole chart as `text`, in Keyflow (`.kf`): what the text mode
     /// sends when what was typed reads. The chart item's MIDI is written
     /// from it, one step; a song with no chart gets one. Whether the text
@@ -164,6 +168,83 @@ pub enum ChartAction {
     /// [`ChartRefusal::DoesNotRead`] at its line and column.
     SetChartText { text: String },
 }
+
+/// What a bar is marked with, as a palette offers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mark", rename_all = "snake_case")]
+pub enum BarMark {
+    /// How loud from here (`ppp` to `fff`, `sf`, `sfz`, `fp`).
+    Dynamic { level: String },
+    /// The tempo from this bar, in beats a minute.
+    Tempo { bpm: u32 },
+    /// The meter from this bar on, or this bar only (`once`).
+    Meter { numerator: u8, denominator: u8, once: bool },
+    /// A repeat starts at this bar.
+    RepeatStart,
+    /// A repeat ends with this bar, played `times` in all.
+    RepeatEnd { times: u8 },
+    /// This bar is ending `number` (1st, 2nd…) of a repeat.
+    Ending { number: u8 },
+    /// A road sign over the bar.
+    Navigation { sign: Navigation },
+}
+
+/// The road signs of a chart: where the band jumps, and where it lands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Navigation {
+    Segno,
+    Coda,
+    ToCoda,
+    DalSegno,
+    DalSegnoAlCoda,
+    DalSegnoAlFine,
+    DaCapo,
+    DaCapoAlCoda,
+    DaCapoAlFine,
+    Fine,
+}
+
+impl Navigation {
+    pub const ALL: [Navigation; 10] = [
+        Navigation::Segno,
+        Navigation::Coda,
+        Navigation::ToCoda,
+        Navigation::DalSegno,
+        Navigation::DalSegnoAlCoda,
+        Navigation::DalSegnoAlFine,
+        Navigation::DaCapo,
+        Navigation::DaCapoAlCoda,
+        Navigation::DaCapoAlFine,
+        Navigation::Fine,
+    ];
+
+    /// As it's printed over the bar.
+    #[must_use]
+    pub fn words(self) -> &'static str {
+        match self {
+            Navigation::Segno => "Segno",
+            Navigation::Coda => "Coda",
+            Navigation::ToCoda => "To Coda",
+            Navigation::DalSegno => "D.S.",
+            Navigation::DalSegnoAlCoda => "D.S. al Coda",
+            Navigation::DalSegnoAlFine => "D.S. al Fine",
+            Navigation::DaCapo => "D.C.",
+            Navigation::DaCapoAlCoda => "D.C. al Coda",
+            Navigation::DaCapoAlFine => "D.C. al Fine",
+            Navigation::Fine => "Fine",
+        }
+    }
+
+    /// The sign printed as `words`, if it's one.
+    #[must_use]
+    pub fn from_words(words: &str) -> Option<Navigation> {
+        Navigation::ALL.into_iter().find(|sign| sign.words() == words)
+    }
+}
+
+/// The dynamics a bar can be marked with, softest first.
+pub const DYNAMICS: [&str; 11] = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sf", "sfz", "fp"];
 
 /// Why a chart edit was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
@@ -183,6 +264,8 @@ pub enum ChartRefusal {
     NotAChord { chord: String },
     #[error("`{key}` isn't a key: a letter A to G, a sharp or flat, m for minor")]
     NotAKey { key: String },
+    #[error("that mark can't be written: {why}")]
+    NotAMark { why: String },
     #[error("a section needs a name")]
     NoName,
     #[error("bar {bar} is its section's only bar")]
@@ -321,8 +404,39 @@ impl ChartPage {
                 Ok(())
             }
             ChartAction::SetLyric { bar: number, .. } => bar(*number).map(|_| ()),
+            ChartAction::SetBarMark { bar: number, mark, .. } => {
+                bar(*number)?;
+                check_mark(mark)
+            }
             ChartAction::SetChartText { .. } => unreachable!("passed above"),
         }
+    }
+}
+
+/// Whether `mark` can be written: a dynamic the chart knows, a tempo of 10
+/// to 999, a meter of 1 to 32 beats of a whole to a 64th, a repeat played
+/// 2 to 9 times, an ending 1 to 9.
+///
+/// # Errors
+///
+/// [`ChartRefusal::NotAMark`], saying why.
+pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
+    let refuse = |why: &str| Err(ChartRefusal::NotAMark { why: String::from(why) });
+    match mark {
+        BarMark::Dynamic { level } if !DYNAMICS.contains(&level.as_str()) => refuse("a dynamic is ppp to fff, sf, sfz or fp"),
+        BarMark::Tempo { bpm } if !(10..=999).contains(bpm) => refuse("a tempo is 10 to 999 beats a minute"),
+        BarMark::Meter { numerator, denominator, .. } if !(1..=32).contains(numerator) || !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64) => {
+            refuse("a meter is 1 to 32 beats of a whole, half, quarter… to a 64th")
+        }
+        BarMark::RepeatEnd { times } if !(2..=9).contains(times) => refuse("a repeat is played 2 to 9 times"),
+        BarMark::Ending { number } if !(1..=9).contains(number) => refuse("an ending is numbered 1 to 9"),
+        BarMark::Dynamic { .. }
+        | BarMark::Tempo { .. }
+        | BarMark::Meter { .. }
+        | BarMark::RepeatStart
+        | BarMark::RepeatEnd { .. }
+        | BarMark::Ending { .. }
+        | BarMark::Navigation { .. } => Ok(()),
     }
 }
 

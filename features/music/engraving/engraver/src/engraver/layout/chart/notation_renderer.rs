@@ -256,6 +256,38 @@ pub fn render_staff_text(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
+// Tempo changes
+// ────────────────────────────────────────────────────────────────────────────
+
+/// A tempo change over the bar it lands on: the beat's note and `= 120`,
+/// above the staff at the bar's start, as the header writes the opening
+/// tempo (MuseScore's tempo text).
+pub fn render_tempo_mark(bpm: u32, frame: &MeasureFrame<'_>, id_counter: &mut u64) -> SceneNode {
+    let text_size = frame.spatium * 1.8;
+    let glyph_size = 3.0;
+    let baseline = frame.staff_top() - frame.spatium * 2.8;
+    let x = frame.measure_x + frame.spatium * 0.4;
+    let note_width = glyph_size * frame.spatium * 0.45;
+    let paints = vec![
+        PaintCommand::glyph('\u{eca5}', Point::new(x, baseline), glyph_size, Color::BLACK), // metNoteQuarterUp
+        PaintCommand::Text {
+            text: format!("= {bpm}"),
+            font_family: "FreeSans".to_string(),
+            font_size: text_size,
+            position: Point::new(x + note_width + frame.spatium * 0.4, baseline),
+            color: Color::BLACK,
+            anchor: crate::engraver::scene::paint::TextAnchor::Start,
+            weight: crate::engraver::scene::paint::FontWeight::Bold,
+            style: crate::engraver::scene::paint::FontStyle::Normal,
+        },
+    ];
+    let mut node = SceneNode::leaf(SemanticId::new(ElementType::Tempo, *id_counter), paints);
+    node.set_element_type("tempo_change");
+    *id_counter += 1;
+    node
+}
+
+// ────────────────────────────────────────────────────────────────────────────
 // Figured bass
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -486,9 +518,11 @@ pub fn render_volta_span(
     };
     if !label.is_empty() {
         let label_size = frame.spatium * 1.8;
+        // In the chart's text face: Leland Text isn't loaded where a chart
+        // is drawn in a window, and the label went missing there.
         paints.push(PaintCommand::text(
             label,
-            "Leland Text",
+            "FreeSans",
             label_size,
             Point::new(x_start + frame.spatium * 0.4, bracket_y + label_size * 0.9),
             Color::BLACK,
