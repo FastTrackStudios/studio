@@ -50,7 +50,8 @@ impl FtsEq {
 
         let freq = slot.freq_hz.clamp(10.0, 30000.0);
         let gain = slot.gain_db.clamp(-30.0, 30.0) * self.gain_scale;
-        let q = slot.q.clamp(0.025, 40.0);
+        let filter_type = eq_shape_to_filter(slot.shape);
+        let q = self.proportional_q.effective_q(slot.q.clamp(0.025, 40.0), gain, filter_type);
 
         // Stream routing (transient mode): 0 Both, 1 Transient (chain
         // A), 2 Steady (chain B). Outside transient mode chain A takes
@@ -67,7 +68,7 @@ impl FtsEq {
                 b.freq_hz = freq;
                 b.gain_db = gain;
                 b.q = q;
-                b.filter_type = eq_shape_to_filter(slot.shape);
+                b.filter_type = filter_type;
                 let order = slot.slope.order;
                 let fraction = slot.slope.fraction;
                 b.order = order;

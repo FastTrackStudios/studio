@@ -69,8 +69,9 @@ pub use filter::{BiquadCoefficients, FilterProcessor, PreparedFilter};
 mod config;
 pub(crate) mod inline;
 pub use config::{
-    Ballistics, BandConfig, BandId, Character, CutSlope, DetectorSource, Dynamics, DynamicsMode, EqConfig, Filter, Listen, Output, Pan,
-    ProcessSpec, Steepness, Stream, Threshold, Transient,
+    Ballistics, BandConfig, BandId, Character, CutSlope, DetectorSource, Dynamics, DynamicsMode, EqConfig, Filter,
+    LinearPhaseResolution, Listen, Output, Pan, PhaseMode, ProcessSpec, ProportionalQ, Steepness, Stream, Threshold,
+    Transient,
 };
 pub use runtime::band::Placement;
 pub(crate) mod prepared;

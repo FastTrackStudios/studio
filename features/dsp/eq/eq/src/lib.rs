@@ -41,7 +41,7 @@ pub const BAND_PARAMETERS: usize = 21;
 /// Parameters of a stage before its bands.
 pub const STAGE_PARAMETERS: usize = 53;
 /// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 1;
+pub const PARAMETER_COUNT: usize = STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 5;
 
 /// A band's shapes, by the engine's canonical index (`eq-dsp`'s
 /// `FilterShape::from_canonical_index`, which its tests hold equal; moved
@@ -67,6 +67,12 @@ pub const SHAPES: &[&str] = &[
 pub const PLACEMENTS: &[&str] = &["Stereo", "Left", "Right", "Mid", "Side"];
 /// Pro-Q's output Character: a squarer, not a trim.
 pub const CHARACTERS: &[&str] = &["Clean", "Subtle", "Warm"];
+/// Phase processing modes (Pro-Q 4).
+pub const PHASE_MODES: &[&str] = &["Zero Latency", "Natural Phase", "Linear Phase"];
+/// Linear-phase FIR resolutions (Pro-Q 4).
+pub const LINEAR_PHASE_RESOLUTIONS: &[&str] = &["Low", "Medium", "High", "Very High", "Maximum"];
+/// Gain-dependent Q interaction modes.
+pub const PROPORTIONAL_Q_MODES: &[&str] = &["Off", "Gain-Q", "Classic"];
 /// The graph's dB range (display only).
 pub const DB_RANGES: &[&str] = &["3 dB", "6 dB", "12 dB", "18 dB", "24 dB", "30 dB"];
 /// The slope's top: Pro-Q's steps, continuous to 6 (36 dB/oct), then 48,
@@ -152,6 +158,10 @@ pub mod id {
     pub const BAND_DYN_KEY: &str = "dynkey";
     /// After the bands (appended in the plug-in: hosts persist by index).
     pub const AUTO_RANGE: &str = "auto_range";
+    pub const PHASE_MODE: &str = "phase_mode";
+    pub const LINEAR_PHASE_RES: &str = "linear_phase_res";
+    pub const PROPORTIONAL_Q: &str = "proportional_q";
+    pub const PHASE_INVERT: &str = "phase_invert";
 }
 
 /// A band's parameters' ids, in their order within the band.
@@ -382,6 +392,10 @@ pub fn parameters() -> Vec<Parameter> {
         all.extend(band(b));
     }
     all.push(Parameter::toggle(id::AUTO_RANGE, "Auto Range", true));
+    all.push(choice(id::PHASE_MODE, "Phase Mode", PHASE_MODES, 0));
+    all.push(choice(id::LINEAR_PHASE_RES, "Linear Phase Resolution", LINEAR_PHASE_RESOLUTIONS, 1));
+    all.push(choice(id::PROPORTIONAL_Q, "Proportional Q", PROPORTIONAL_Q_MODES, 0));
+    all.push(Parameter::toggle(id::PHASE_INVERT, "Phase Invert", false));
     all
 }
 

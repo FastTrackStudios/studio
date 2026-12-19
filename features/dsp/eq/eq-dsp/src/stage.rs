@@ -70,6 +70,11 @@ const NEVE: usize = 10;
 const PULTEC: usize = 20;
 const API: usize = 31;
 const SSL: usize = 40;
+const AUTO_RANGE: usize = STAGE_PARAMETERS + BANDS * BAND_PARAMETERS;
+const PHASE_MODE: usize = AUTO_RANGE + 1;
+const LINEAR_PHASE_RES: usize = AUTO_RANGE + 2;
+const PROPORTIONAL_Q: usize = AUTO_RANGE + 3;
+const PHASE_INVERT: usize = AUTO_RANGE + 4;
 
 /// The places above (each model's first), checked against the contract's
 /// ids by a test.
@@ -93,6 +98,11 @@ pub fn places() -> Vec<(usize, &'static str)> {
         (SSL, id::SSL_EQ_IN),
         (SSL + 12, id::SSL_TRIM),
         (STAGE_PARAMETERS, "on_1"),
+        (AUTO_RANGE, id::AUTO_RANGE),
+        (PHASE_MODE, id::PHASE_MODE),
+        (LINEAR_PHASE_RES, id::LINEAR_PHASE_RES),
+        (PROPORTIONAL_Q, id::PROPORTIONAL_Q),
+        (PHASE_INVERT, id::PHASE_INVERT),
     ]
 }
 
@@ -266,6 +276,8 @@ fn parametric(eq: &mut CanonicalEq, v: &[f64; PARAMETER_COUNT]) {
     eq.set_auto_gain(on(v[AUTO_GAIN]));
     eq.set_character(index(v[CHARACTER]) as u32);
     eq.set_output_pan(v[OUTPUT_PAN], on(v[OUTPUT_PAN_MID_SIDE]));
+    eq.set_proportional_q(crate::ProportionalQ::from_index(index(v[PROPORTIONAL_Q])));
+    eq.set_phase_invert(on(v[PHASE_INVERT]));
 }
 
 fn neve(v: &[f64; PARAMETER_COUNT]) -> Neve1073Settings {

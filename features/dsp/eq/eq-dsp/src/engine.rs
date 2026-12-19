@@ -194,6 +194,10 @@ pub struct FtsEq {
     /// than left against right.
     output_pan: f64,
     output_pan_mid_side: bool,
+    /// Output polarity invert.
+    phase_invert: bool,
+    /// Proportional Q mode applied to Bell bands.
+    proportional_q: crate::ProportionalQ,
     /// Pro-Q's Auto Gain: hold the broadband level steady against the curve.
     auto_gain: bool,
     /// The compensation [`Self::auto_gain`] currently asks for, in dB.
@@ -403,6 +407,8 @@ impl FtsEq {
             character_shaper: [CharacterShaper::default(); 2],
             output_pan: 0.0,
             output_pan_mid_side: false,
+            phase_invert: false,
+            proportional_q: crate::ProportionalQ::Off,
             auto_gain: false,
             auto_gain_db: 0.0,
             auto_grid_hz: Vec::new(),
@@ -822,10 +828,41 @@ mod processing;
 mod routing;
 
 impl FtsEq {
+    /// Set proportional Q mode (Gain-Q interaction) for Bell bands.
+    pub fn set_proportional_q(&mut self, mode: crate::ProportionalQ) {
+        if self.proportional_q == mode {
+            return;
+        }
+        self.proportional_q = mode;
+        for b in 0..self.bands.len() {
+            self.sync_band(b);
+        }
+    }
+
+    pub(crate) const fn set_proportional_q_raw(&mut self, mode: crate::ProportionalQ) {
+        self.proportional_q = mode;
+    }
+
+    #[must_use]
+    pub const fn proportional_q(&self) -> crate::ProportionalQ {
+        self.proportional_q
+    }
+
+    /// Invert output polarity (180° phase flip).
+    pub const fn set_phase_invert(&mut self, invert: bool) {
+        self.phase_invert = invert;
+    }
+
+    #[must_use]
+    pub const fn phase_invert(&self) -> bool {
+        self.phase_invert
+    }
+
     pub(crate) fn configure_globals(&mut self, output: crate::Output, transient: crate::Transient) {
         self.output_gain_db = output.gain_db;
         self.gain_scale = output.gain_scale;
         self.auto_gain = output.auto_gain;
+        self.phase_invert = output.phase_invert;
         self.set_character(match output.character {
             crate::Character::Clean => 0,
             crate::Character::Subtle => 1,

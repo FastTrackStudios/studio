@@ -790,6 +790,23 @@ pub struct EqStageParams {
     /// own `on_1`…`on_24` do not collide with the stage's `on`.
     #[nested]
     pub place: StagePlacement,
+
+    // ── Pro-Q 4 parity additions (appended after stack placement) ─────────
+    /// Phase processing mode: 0 = Zero Latency, 1 = Natural Phase, 2 = Linear Phase.
+    #[id = "phase_mode"]
+    pub phase_mode: IntParam,
+
+    /// Linear-phase FIR resolution: 0 = Low, 1 = Medium, 2 = High, 3 = Very High, 4 = Maximum.
+    #[id = "linear_phase_res"]
+    pub linear_phase_res: IntParam,
+
+    /// Proportional / Gain-Q interaction: 0 = Off, 1 = Gain-Q, 2 = Classic.
+    #[id = "proportional_q"]
+    pub proportional_q: IntParam,
+
+    /// Output polarity invert.
+    #[id = "phase_invert"]
+    pub phase_invert: FloatParam,
 }
 
 impl Default for EqStageParams {
@@ -1077,6 +1094,41 @@ impl EqStageParams {
             .with_string_to_value(on_off_value("On", "Off")),
 
             place: StagePlacement::new(first, MAX_STAGES),
+
+            phase_mode: IntParam::new("Phase Mode", 0, IntRange::Linear { min: 0, max: 2 })
+                .with_value_to_string(Arc::new(|v| match v {
+                    1 => "Natural Phase".to_string(),
+                    2 => "Linear Phase".to_string(),
+                    _ => "Zero Latency".to_string(),
+                })),
+
+            linear_phase_res: IntParam::new(
+                "Linear Phase Resolution",
+                1,
+                IntRange::Linear { min: 0, max: 4 },
+            )
+            .with_value_to_string(Arc::new(|v| match v {
+                0 => "Low".to_string(),
+                2 => "High".to_string(),
+                3 => "Very High".to_string(),
+                4 => "Maximum".to_string(),
+                _ => "Medium".to_string(),
+            })),
+
+            proportional_q: IntParam::new("Proportional Q", 0, IntRange::Linear { min: 0, max: 2 })
+                .with_value_to_string(Arc::new(|v| match v {
+                    1 => "Gain-Q".to_string(),
+                    2 => "Classic".to_string(),
+                    _ => "Off".to_string(),
+                })),
+
+            phase_invert: FloatParam::new(
+                "Phase Invert",
+                0.0,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            )
+            .with_value_to_string(on_off_string("Invert", "Normal"))
+            .with_string_to_value(on_off_value("Invert", "Normal")),
         }
     }
 }

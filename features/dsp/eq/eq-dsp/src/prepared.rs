@@ -133,7 +133,7 @@ impl PreparedEq {
                 let q = if shape == crate::FilterType::FlatTilt {
                     q.min(1.884_955_592_153_876)
                 } else {
-                    q
+                    config.proportional_q.effective_q(q, gain * output.gain_scale, shape)
                 };
                 PreparedFilter::design(shape, hz, gain * output.gain_scale, q, order, fraction, spec.sample_rate())
             })
@@ -247,6 +247,7 @@ impl EqProcessor {
             return Err(Error::IncompatiblePreparation);
         }
         let config = &prepared.config;
+        self.engine.set_proportional_q_raw(config.proportional_q);
         self.engine.configure_globals(config.output, config.transient);
         for (i, ((id, band), filter)) in config.bands.iter().zip(&prepared.filters).enumerate() {
             if self.ids.get(i) != Some(id) {

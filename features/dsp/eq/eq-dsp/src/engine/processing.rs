@@ -38,6 +38,7 @@ impl FtsEq {
             && !self.eq.has_active_bands()
             && (self.output_gain_db + self.auto_gain_db + character_gain_db(self.character)).abs() < 1.0e-9
             && self.output_pan.abs() < 1.0e-9
+            && !self.phase_invert
         {
             return;
         }
@@ -56,6 +57,7 @@ impl FtsEq {
         let character_shaper = &mut self.character_shaper;
         let pan = self.output_pan;
         let pan_mid_side = self.output_pan_mid_side;
+        let phase_invert = self.phase_invert;
         let transient_mode = self.transient_mode;
         let split_solo = self.split_solo;
         let tg = dsp_core::audio::db::db_to_linear(self.transient_gain_db);
@@ -210,6 +212,12 @@ impl FtsEq {
                             *l *= pan_neg;
                             *r *= pan_pos;
                         }
+                    }
+                }
+                if phase_invert {
+                    for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                        *l = -*l;
+                        *r = -*r;
                     }
                 }
                 // ── Listen: solo the band's region, or hear only the
