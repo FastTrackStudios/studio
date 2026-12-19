@@ -107,7 +107,7 @@ pub fn parse(text: &str) -> Option<LastSet> {
 /// and no session or project named.
 #[must_use]
 pub fn bare(given: &[String]) -> bool {
-    !given.iter().any(|arg| arg == "--setlist" || arg.ends_with(".rpp") || arg.ends_with(".session") || Path::new(arg).is_dir())
+    !given.iter().any(|arg| arg == "--setlist" || super::is_project_file(Path::new(arg)) || Path::new(arg).is_dir())
 }
 
 /// The launch arguments with the remembered set opened, when `given` is a
@@ -203,6 +203,14 @@ mod tests {
         let given = strings(&["--setlist", "other"]);
         assert_eq!(opened(given.clone(), &given, Some(recital())), (given, None));
         assert_eq!(opened(Vec::new(), &[], None), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_project_named_in_any_case_or_format_is_not_a_plain_start() {
+        for named in ["Song.rpp", "coco x ibm multi.RPP", "Live Set.als", "Mix.ptx", "Song.dawproject", "Take.SESSION"] {
+            assert!(!bare(&strings(&[named])), "{named}");
+        }
+        assert!(bare(&strings(&["--offline"])));
     }
 
     #[test]

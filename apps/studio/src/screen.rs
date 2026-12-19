@@ -963,6 +963,15 @@ impl Screen {
             self.run_command(command);
             return Ok(None);
         }
+        // A render over the time selection: this window's (a selection is
+        // the person's, and the engine rendering never holds one).
+        let action = match action {
+            Action::Listen(listen) => {
+                let selection = self.platform.studio.borrow().timeline().presence.time_selection;
+                Action::Listen(listen.with_time_selection(selection.map(|range| (range.start, range.end))))
+            }
+            other => other,
+        };
         self.hear(|| serde_json::to_value(&action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
         if let Some(why) = self.not_shown_here(&action) {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));

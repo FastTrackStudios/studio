@@ -151,3 +151,11 @@ fn stepping_goes_round_the_files() {
     use crate::step;
     assert_eq!((step(0, 18, 1), step(17, 18, 1), step(0, 18, -1), step(4, 18, -1), step(0, 0, 1)), (1, 0, 17, 3, 0));
 }
+
+#[test]
+fn escape_closes_the_window_and_no_other_key_asks_anything() {
+    assert_eq!(crate::key_ask(&Key::Named(NamedKey::Escape)), Some(Ask::Close));
+    for other in [Key::Character("d".into()), Key::Character(" ".into()), Key::Named(NamedKey::Enter), Key::Named(NamedKey::Backspace)] {
+        assert_eq!(crate::key_ask(&other), None, "{other:?}");
+    }
+}

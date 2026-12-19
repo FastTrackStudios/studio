@@ -1110,6 +1110,27 @@ pub enum ListenAction {
 }
 
 impl ListenAction {
+    /// A render over "the time selection" made one over the span
+    /// `selection` is (start, end seconds). A time selection is a person's
+    /// own (presence), never the engine's, so whoever sends the render
+    /// fills it in. None selected, or nothing between its ends: as asked
+    /// (refused, there being no selection); any other action as it was.
+    #[must_use]
+    pub fn with_time_selection(self, selection: Option<(f64, f64)>) -> Self {
+        let Some((from, to)) = selection.filter(|(from, to)| to > from) else { return self };
+        let over = |mut mix: RenderMix| {
+            if mix.request.range == crate::Range::TimeSelection {
+                mix.request.range = crate::Range::Span { from, to };
+            }
+            mix
+        };
+        match self {
+            ListenAction::StartRender(mix) => ListenAction::StartRender(over(mix)),
+            ListenAction::RenderMix(mix) => ListenAction::RenderMix(over(mix)),
+            other => other,
+        }
+    }
+
     /// Why it would be refused before anything is rendered, if it would.
     pub fn check(&self) -> Result<(), ListenError> {
         match self {
