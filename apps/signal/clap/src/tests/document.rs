@@ -12,8 +12,22 @@ fn ramped() -> Vec<Tempo> {
     let k = (60.0 - 120.0) / 4.0;
     let ramp = 60.0 / k * (60.0f64 / 120.0).ln();
     vec![
-        Tempo { qn: 0.0, seconds: 0.0, bpm: 120.0, numerator: 4, denominator: 4, shape: TempoShape::Ramp },
-        Tempo { qn: 4.0, seconds: ramp, bpm: 60.0, numerator: 4, denominator: 4, shape: TempoShape::Step },
+        Tempo {
+            qn: 0.0,
+            seconds: 0.0,
+            bpm: 120.0,
+            numerator: 4,
+            denominator: 4,
+            shape: TempoShape::Ramp,
+        },
+        Tempo {
+            qn: 4.0,
+            seconds: ramp,
+            bpm: 60.0,
+            numerator: 4,
+            denominator: 4,
+            shape: TempoShape::Step,
+        },
     ]
 }
 
@@ -38,8 +52,20 @@ fn read() -> NotesTimeline {
         end_qn: 8.0,
         notes: vec![note(0.0, 2.1, 0, 60), note(2.0, 4.0, 0, 62), note(1.0, 3.0, 1, 48)],
         ctrls: vec![
-            TimelineCtrl { qn: 0.0, seconds: 0.0, port: 0, channel: 0, control: Control::Cc { controller: 58, value: 2 } },
-            TimelineCtrl { qn: 1.0, seconds: 0.5, port: 0, channel: 1, control: Control::PitchBend(9000) },
+            TimelineCtrl {
+                qn: 0.0,
+                seconds: 0.0,
+                port: 0,
+                channel: 0,
+                control: Control::Cc { controller: 58, value: 2 },
+            },
+            TimelineCtrl {
+                qn: 1.0,
+                seconds: 0.5,
+                port: 0,
+                channel: 1,
+                control: Control::PitchBend(9000),
+            },
         ],
         tempo,
         processed: true,

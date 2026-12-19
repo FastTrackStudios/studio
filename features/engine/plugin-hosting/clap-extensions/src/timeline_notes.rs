@@ -146,9 +146,7 @@ pub struct fts_timeline_notes_header {
 #[allow(non_camel_case_types)]
 pub struct fts_host_timeline_notes {
     pub revision: Option<unsafe extern "C" fn(host: *const clap_host) -> u64>,
-    pub read: Option<
-        unsafe extern "C" fn(host: *const clap_host, from: f64, to: f64, flags: u32, out: *const clap_ostream) -> bool,
-    >,
+    pub read: Option<unsafe extern "C" fn(host: *const clap_host, from: f64, to: f64, flags: u32, out: *const clap_ostream) -> bool>,
     pub set_playback_claimed: Option<unsafe extern "C" fn(host: *const clap_host, claimed: bool) -> bool>,
 }
 
@@ -339,10 +337,18 @@ impl NotesTimeline {
             .iter()
             .filter_map(|e| {
                 let at = kept.binary_search(&(e.note_index as usize)).ok()?;
-                Some(TimelineExpression { note_index: count(at), ..*e })
+                Some(TimelineExpression {
+                    note_index: count(at),
+                    ..*e
+                })
             })
             .collect();
-        let regions = self.regions.iter().filter(|r| r.start_qn < to_qn && r.end_qn > from_qn).copied().collect();
+        let regions = self
+            .regions
+            .iter()
+            .filter(|r| r.start_qn < to_qn && r.end_qn > from_qn)
+            .copied()
+            .collect();
         Self {
             revision: self.revision,
             from_qn,
@@ -415,7 +421,11 @@ impl NotesTimeline {
             loop_start_qn,
             loop_end_qn,
             flags: if self.processed { FTS_TIMELINE_NOTES_PROCESSED } else { 0 }
-                | if self.loop_qn.is_some() { FTS_TIMELINE_NOTES_LOOP_ACTIVE } else { 0 },
+                | if self.loop_qn.is_some() {
+                    FTS_TIMELINE_NOTES_LOOP_ACTIVE
+                } else {
+                    0
+                },
             note_count: count(self.notes.len()),
             ctrl_count: count(self.ctrls.len()),
             expression_count: count(self.expressions.len()),
@@ -456,9 +466,7 @@ impl NotesTimeline {
         for c in &self.ctrls {
             let (_, _, kind, number) = ctrl_slot(c);
             let value = match c.control {
-                Control::Cc { value, .. } | Control::ChannelPressure(value) | Control::PolyPressure { value, .. } => {
-                    u16::from(value)
-                }
+                Control::Cc { value, .. } | Control::ChannelPressure(value) | Control::PolyPressure { value, .. } => u16::from(value),
                 Control::PitchBend(v) => v,
                 Control::Program(p) => u16::from(p),
             };
@@ -557,14 +565,26 @@ impl NotesTimeline {
                 let r: fts_timeline_notes_ctrl = take(b);
                 let seven = r.value.min(127) as u8;
                 let control = match r.kind {
-                    FTS_TIMELINE_NOTES_CC => Control::Cc { controller: r.number & 0x7f, value: seven },
+                    FTS_TIMELINE_NOTES_CC => Control::Cc {
+                        controller: r.number & 0x7f,
+                        value: seven,
+                    },
                     FTS_TIMELINE_NOTES_PITCH_BEND => Control::PitchBend(r.value.min(16_383)),
                     FTS_TIMELINE_NOTES_CHANNEL_PRESSURE => Control::ChannelPressure(seven),
-                    FTS_TIMELINE_NOTES_POLY_PRESSURE => Control::PolyPressure { key: r.number & 0x7f, value: seven },
+                    FTS_TIMELINE_NOTES_POLY_PRESSURE => Control::PolyPressure {
+                        key: r.number & 0x7f,
+                        value: seven,
+                    },
                     FTS_TIMELINE_NOTES_PROGRAM => Control::Program(seven),
                     _ => return None,
                 };
-                Some(TimelineCtrl { qn: r.qn, seconds: r.seconds, port: r.port, channel: r.channel & 0x0f, control })
+                Some(TimelineCtrl {
+                    qn: r.qn,
+                    seconds: r.seconds,
+                    port: r.port,
+                    channel: r.channel & 0x0f,
+                    control,
+                })
             })
             .collect();
         let expressions = section(bytes, &mut at, header.expression_count, header.expression_size)?
@@ -588,14 +608,23 @@ impl NotesTimeline {
                     bpm: r.bpm,
                     numerator: r.numerator,
                     denominator: r.denominator,
-                    shape: if r.flags & FTS_TIMELINE_NOTES_TEMPO_RAMP != 0 { TempoShape::Ramp } else { TempoShape::Step },
+                    shape: if r.flags & FTS_TIMELINE_NOTES_TEMPO_RAMP != 0 {
+                        TempoShape::Ramp
+                    } else {
+                        TempoShape::Step
+                    },
                 }
             })
             .collect();
         let regions = section(bytes, &mut at, header.region_count, header.region_size)?
             .map(|b| {
                 let r: fts_timeline_notes_region = take(b);
-                Region { start_qn: r.start_qn, end_qn: r.end_qn, start_seconds: r.start_seconds, end_seconds: r.end_seconds }
+                Region {
+                    start_qn: r.start_qn,
+                    end_qn: r.end_qn,
+                    start_seconds: r.start_seconds,
+                    end_seconds: r.end_seconds,
+                }
             })
             .collect();
         Ok(Self {
@@ -603,8 +632,7 @@ impl NotesTimeline {
             from_qn: header.from_qn,
             to_qn: header.to_qn,
             end_qn: header.end_qn,
-            loop_qn: (header.flags & FTS_TIMELINE_NOTES_LOOP_ACTIVE != 0)
-                .then_some((header.loop_start_qn, header.loop_end_qn)),
+            loop_qn: (header.flags & FTS_TIMELINE_NOTES_LOOP_ACTIVE != 0).then_some((header.loop_start_qn, header.loop_end_qn)),
             processed: header.flags & FTS_TIMELINE_NOTES_PROCESSED != 0,
             notes,
             ctrls,
@@ -749,7 +777,9 @@ pub trait PluginTimelineNotesLookup: 'static {
 pub struct PluginTimelineNotesVtable<L>(PhantomData<L>);
 
 impl<L: PluginTimelineNotesLookup> PluginTimelineNotesVtable<L> {
-    pub const VTABLE: fts_plugin_timeline_notes = fts_plugin_timeline_notes { changed: Some(Self::changed) };
+    pub const VTABLE: fts_plugin_timeline_notes = fts_plugin_timeline_notes {
+        changed: Some(Self::changed),
+    };
 
     /// What the plug-in's `get_extension` returns for the id.
     #[must_use]

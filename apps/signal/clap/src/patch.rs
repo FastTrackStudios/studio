@@ -54,11 +54,20 @@ impl PatchFile {
             return Ok(file);
         }
         // A library spec: its samples beside it.
-        Ok(PatchFile { spec: path.display().to_string(), config: None, root: None, section: None, mic: None })
+        Ok(PatchFile {
+            spec: path.display().to_string(),
+            config: None,
+            root: None,
+            section: None,
+            mic: None,
+        })
     }
 
     fn root(&self) -> PathBuf {
-        self.root.as_ref().map_or_else(|| Path::new(&self.spec).parent().unwrap_or(Path::new(".")).to_path_buf(), PathBuf::from)
+        self.root.as_ref().map_or_else(
+            || Path::new(&self.spec).parent().unwrap_or(Path::new(".")).to_path_buf(),
+            PathBuf::from,
+        )
     }
 
     /// The patch, loaded.

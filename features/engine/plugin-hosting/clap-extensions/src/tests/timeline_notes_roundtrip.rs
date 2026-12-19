@@ -15,9 +15,8 @@ use clap_sys::version::CLAP_VERSION;
 
 use crate::timeline::{Control, Tempo, TempoShape};
 use crate::timeline_notes::{
-    FTS_EXT_TIMELINE_NOTES, HostTimelineNotes, HostTimelineNotesClient, HostTimelineNotesLookup,
-    HostTimelineNotesVtable, NotesTimeline, PluginTimelineNotes, PluginTimelineNotesClient,
-    PluginTimelineNotesLookup, PluginTimelineNotesVtable, ReadRange, Region, TimelineCtrl,
+    FTS_EXT_TIMELINE_NOTES, HostTimelineNotes, HostTimelineNotesClient, HostTimelineNotesLookup, HostTimelineNotesVtable, NotesTimeline,
+    PluginTimelineNotes, PluginTimelineNotesClient, PluginTimelineNotesLookup, PluginTimelineNotesVtable, ReadRange, Region, TimelineCtrl,
     TimelineExpression, TimelineNote, qn_at, seconds_at,
 };
 
@@ -25,9 +24,30 @@ fn tempo() -> Vec<Tempo> {
     // 120 bpm for 4 QN (2 s), then a ramp 120 → 60 over 4 QN, then 60.
     let ramp_seconds = 60.0 / -7.5 * (60.0f64 / 120.0).ln(); // 60/k · ln(b1/b0), k = −7.5
     vec![
-        Tempo { qn: 0.0, seconds: 0.0, bpm: 120.0, numerator: 4, denominator: 4, shape: TempoShape::Step },
-        Tempo { qn: 4.0, seconds: 2.0, bpm: 120.0, numerator: 4, denominator: 4, shape: TempoShape::Ramp },
-        Tempo { qn: 8.0, seconds: 2.0 + ramp_seconds, bpm: 60.0, numerator: 3, denominator: 4, shape: TempoShape::Step },
+        Tempo {
+            qn: 0.0,
+            seconds: 0.0,
+            bpm: 120.0,
+            numerator: 4,
+            denominator: 4,
+            shape: TempoShape::Step,
+        },
+        Tempo {
+            qn: 4.0,
+            seconds: 2.0,
+            bpm: 120.0,
+            numerator: 4,
+            denominator: 4,
+            shape: TempoShape::Ramp,
+        },
+        Tempo {
+            qn: 8.0,
+            seconds: 2.0 + ramp_seconds,
+            bpm: 60.0,
+            numerator: 3,
+            denominator: 4,
+            shape: TempoShape::Step,
+        },
     ]
 }
 
@@ -48,7 +68,13 @@ fn note(start_qn: f64, end_qn: f64, channel: u8, key: u8, velocity: u8) -> Timel
 }
 
 fn cc(qn: f64, channel: u8, controller: u8, value: u8) -> TimelineCtrl {
-    TimelineCtrl { qn, seconds: seconds_at(&tempo(), qn), port: 0, channel, control: Control::Cc { controller, value } }
+    TimelineCtrl {
+        qn,
+        seconds: seconds_at(&tempo(), qn),
+        port: 0,
+        channel,
+        control: Control::Cc { controller, value },
+    }
 }
 
 /// Two legato lines, an articulation CC before the range reads, a bend, an
@@ -72,12 +98,29 @@ fn song() -> NotesTimeline {
             cc(0.0, 0, 58, 2),
             cc(0.5, 0, 1, 80),
             cc(1.5, 0, 1, 96),
-            TimelineCtrl { qn: 3.0, seconds: 1.5, port: 0, channel: 1, control: Control::PitchBend(8_704) },
+            TimelineCtrl {
+                qn: 3.0,
+                seconds: 1.5,
+                port: 0,
+                channel: 1,
+                control: Control::PitchBend(8_704),
+            },
             cc(5.0, 0, 1, 40),
         ],
-        expressions: vec![TimelineExpression { qn: 4.5, seconds: seconds_at(&tempo(), 4.5), note_index: 3, expression_id: 3, value: 0.25 }],
+        expressions: vec![TimelineExpression {
+            qn: 4.5,
+            seconds: seconds_at(&tempo(), 4.5),
+            note_index: 3,
+            expression_id: 3,
+            value: 0.25,
+        }],
         tempo: tempo(),
-        regions: vec![Region { start_qn: 0.0, end_qn: 12.0, start_seconds: 0.0, end_seconds: seconds_at(&tempo(), 12.0) }],
+        regions: vec![Region {
+            start_qn: 0.0,
+            end_qn: 12.0,
+            start_seconds: 0.0,
+            end_seconds: seconds_at(&tempo(), 12.0),
+        }],
     }
 }
 
@@ -139,7 +182,10 @@ fn seconds_follow_the_tempo_map_through_a_ramp_and_back() {
     let mid = seconds_at(&t, 6.0) - seconds_at(&t, 4.0);
     let end = seconds_at(&t, 8.0) - seconds_at(&t, 6.0);
     assert!(end > mid && mid > 1.0, "{mid} {end}");
-    assert!((seconds_at(&t, 8.0) - t[2].seconds).abs() < 1e-12, "the ramp lands on the next anchor");
+    assert!(
+        (seconds_at(&t, 8.0) - t[2].seconds).abs() < 1e-12,
+        "the ramp lands on the next anchor"
+    );
     assert_eq!(seconds_at(&t, 10.0), t[2].seconds + 2.0, "60 bpm after");
     for qn in [0.0, 1.25, 4.0, 5.5, 7.999, 8.0, 11.0] {
         assert!((qn_at(&t, seconds_at(&t, qn)) - qn).abs() < 1e-9, "{qn}");
@@ -214,7 +260,11 @@ unsafe extern "C" fn noop(_host: *const clap_host) {}
 
 #[test]
 fn a_plug_in_reads_ranges_in_either_time_base_and_claims_playback() {
-    let track = Arc::new(Track { revision: AtomicU64::new(7), timeline: Mutex::new(Some(song())), claimed: AtomicBool::new(false) });
+    let track = Arc::new(Track {
+        revision: AtomicU64::new(7),
+        timeline: Mutex::new(Some(song())),
+        claimed: AtomicBool::new(false),
+    });
     let mut shared: Arc<dyn HostTimelineNotes> = track.clone();
     let host = clap_host {
         clap_version: CLAP_VERSION,

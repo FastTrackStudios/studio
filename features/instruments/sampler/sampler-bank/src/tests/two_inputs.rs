@@ -42,12 +42,16 @@ impl Patch {
     fn new(tag: &str) -> Patch {
         let folder = std::env::temp_dir().join(format!("signal-two-inputs-{tag}-{}", std::process::id()));
         let written = legato::write(&folder).expect("the proof patch writes");
-        Patch { folder, spec: written.spec }
+        Patch {
+            folder,
+            spec: written.spec,
+        }
     }
 
     fn bank(&self, live_version: bool) -> SamplerBank {
         let mut bank = SamplerBank::new(RATE);
-        bank.load_instrument(ID, &self.spec, Some(&self.folder), "", "").expect("the proof patch loads");
+        bank.load_instrument(ID, &self.spec, Some(&self.folder), "", "")
+            .expect("the proof patch loads");
         bank.preload_instrument(ID).expect("preload");
         bank.set_live_profile(ID, live_version);
         bank
@@ -65,31 +69,65 @@ impl Drop for Patch {
 /// fast. Steps of two semitones at most: live auto-divisi plays a wider
 /// leap as a fresh attack (`live_legato_interval_max`, 2 by default).
 fn phrase() -> TrackDocument {
-    let note = |start_qn: f64, end_qn: f64, pitch: u8, vel: u8| DocNote { start_qn, end_qn, chan: 0, pitch, vel };
+    let note = |start_qn: f64, end_qn: f64, pitch: u8, vel: u8| DocNote {
+        start_qn,
+        end_qn,
+        chan: 0,
+        pitch,
+        vel,
+    };
     TrackDocument {
         seed: 7,
-        notes: vec![note(0.0, 2.05, 60, 90), note(2.0, 4.05, 62, 30), note(4.0, 6.05, 64, 110), note(6.0, 8.0, 65, 100)],
-        ccs: vec![DocCc { qn: 0.0, chan: 0, cc: 1, val: CC1 }],
+        notes: vec![
+            note(0.0, 2.05, 60, 90),
+            note(2.0, 4.05, 62, 30),
+            note(4.0, 6.05, 64, 110),
+            note(6.0, 8.0, 65, 100),
+        ],
+        ccs: vec![DocCc {
+            qn: 0.0,
+            chan: 0,
+            cc: 1,
+            val: CC1,
+        }],
         ..TrackDocument::default()
     }
 }
 
 /// The legato notes' grid frames (every note after the first).
 fn grid() -> Vec<i64> {
-    phrase().notes.iter().skip(1).map(|n| (n.start_qn * QN as f64).round() as i64).collect()
+    phrase()
+        .notes
+        .iter()
+        .skip(1)
+        .map(|n| (n.start_qn * QN as f64).round() as i64)
+        .collect()
 }
 
 /// `frames` of the player from frame 0, playing (`playing`) or stopped,
 /// `live` events at their frames.
-fn run(player: &mut DocumentPlayer, schedule: Option<&Arc<crate::Schedule>>, playing: bool, live: &[(i64, LiveEvent)], frames: usize) -> Vec<f32> {
+fn run(
+    player: &mut DocumentPlayer,
+    schedule: Option<&Arc<crate::Schedule>>,
+    playing: bool,
+    live: &[(i64, LiveEvent)],
+    frames: usize,
+) -> Vec<f32> {
     let mut audio = Vec::with_capacity(frames * 2);
     let mut buf = vec![0.0f32; BLOCK * 2];
     let mut pos = 0i64;
     while (pos as usize) < frames {
         let n = BLOCK.min(frames - pos as usize);
-        let events: Vec<(u32, LiveEvent)> =
-            live.iter().filter(|(at, _)| *at >= pos && *at < pos + n as i64).map(|(at, e)| ((at - pos) as u32, *e)).collect();
-        let t = BlockTransport { playing, pos_frame: pos, tempo_bpm: Some(120.0) };
+        let events: Vec<(u32, LiveEvent)> = live
+            .iter()
+            .filter(|(at, _)| *at >= pos && *at < pos + n as i64)
+            .map(|(at, e)| ((at - pos) as u32, *e))
+            .collect();
+        let t = BlockTransport {
+            playing,
+            pos_frame: pos,
+            tempo_bpm: Some(120.0),
+        };
         player.process(schedule, &t, Input::Live, &events, &mut buf[..n * 2]);
         audio.extend_from_slice(&buf[..n * 2]);
         pos += n as i64;
@@ -102,7 +140,13 @@ fn run(player: &mut DocumentPlayer, schedule: Option<&Arc<crate::Schedule>>, pla
 fn played_live() -> Vec<(i64, LiveEvent)> {
     let mut events: Vec<(i64, LiveEvent)> = vec![(0, LiveEvent::Cc { cc: 1, value: CC1 })];
     for n in phrase().notes {
-        events.push(((n.start_qn * QN as f64).round() as i64, LiveEvent::NoteOn { note: n.pitch, velocity: n.vel }));
+        events.push((
+            (n.start_qn * QN as f64).round() as i64,
+            LiveEvent::NoteOn {
+                note: n.pitch,
+                velocity: n.vel,
+            },
+        ));
         events.push(((n.end_qn * QN as f64).round() as i64, LiveEvent::NoteOff { note: n.pitch }));
     }
     events.sort_by_key(|(at, _)| *at);
@@ -116,7 +160,10 @@ struct Heard {
 
 fn heard(audio: &[f32]) -> Heard {
     let to = |v: Vec<usize>| v.into_iter().map(|f| f as i64).collect();
-    Heard { starts: to(legato::transition_starts(audio)), arrivals: to(legato::arrivals(audio)) }
+    Heard {
+        starts: to(legato::transition_starts(audio)),
+        arrivals: to(legato::arrivals(audio)),
+    }
 }
 
 fn report(what: &str, h: &Heard) {
@@ -160,7 +207,10 @@ fn live_input_on_the_live_version_starts_at_the_key_and_arrives_its_live_length_
     let live = i64::from(LIVE_TRANSITION_MS) * i64::from(RATE) / 1000;
     assert_eq!(h.arrivals.len(), 3, "{:?}", h.arrivals);
     for ((key, start), arrival) in grid().iter().zip(&h.starts).zip(&h.arrivals) {
-        assert!((0..=DECLICK).contains(&(start - key)), "the transition starts at the key: {start} for {key}");
+        assert!(
+            (0..=DECLICK).contains(&(start - key)),
+            "the transition starts at the key: {start} for {key}"
+        );
         assert!((arrival - key - live).abs() <= 1, "arrives {} ms after the key", ms(arrival - key));
     }
 }

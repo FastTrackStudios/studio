@@ -45,11 +45,17 @@ fn steps_of(tempo: &[Tempo]) -> Vec<TempoPoint> {
                 while qn < next.qn - 1e-12 {
                     let to = (qn + RAMP_STEP_QN).min(next.qn);
                     let seconds = seconds_at(tempo, to) - seconds_at(tempo, qn);
-                    out.push(TempoPoint { qn, bpm: 60.0 * (to - qn) / seconds });
+                    out.push(TempoPoint {
+                        qn,
+                        bpm: 60.0 * (to - qn) / seconds,
+                    });
                     qn = to;
                 }
             }
-            _ => out.push(TempoPoint { qn: point.qn, bpm: point.bpm }),
+            _ => out.push(TempoPoint {
+                qn: point.qn,
+                bpm: point.bpm,
+            }),
         }
     }
     out
@@ -67,13 +73,24 @@ pub fn document_of(timeline: &NotesTimeline, seed: u64) -> TrackDocument {
         notes: timeline
             .notes
             .iter()
-            .map(|n| DocNote { start_qn: n.start_qn, end_qn: n.end_qn, chan: n.channel, pitch: n.key, vel: n.velocity })
+            .map(|n| DocNote {
+                start_qn: n.start_qn,
+                end_qn: n.end_qn,
+                chan: n.channel,
+                pitch: n.key,
+                vel: n.velocity,
+            })
             .collect(),
         ccs: timeline
             .ctrls
             .iter()
             .filter_map(|c| match c.control {
-                Control::Cc { controller, value } => Some(DocCc { qn: c.qn, chan: c.channel, cc: controller, val: value }),
+                Control::Cc { controller, value } => Some(DocCc {
+                    qn: c.qn,
+                    chan: c.channel,
+                    cc: controller,
+                    val: value,
+                }),
                 Control::PitchBend(_) | Control::ChannelPressure(_) | Control::PolyPressure { .. } | Control::Program(_) => None,
             })
             .collect(),
@@ -93,7 +110,11 @@ impl Shared {
             tracing::info!(timeline.offered = false, "no timeline-notes/1: everything plays live");
             return;
         };
-        tracing::info!(timeline.offered = true, timeline.revision = client.revision(), "timeline-notes/1 offered");
+        tracing::info!(
+            timeline.offered = true,
+            timeline.revision = client.revision(),
+            "timeline-notes/1 offered"
+        );
         self.read_timeline();
     }
 
@@ -120,14 +141,21 @@ impl Shared {
         let notes = read.notes.len();
         let document = document_of(&read, SEED);
         let to = Arc::clone(self);
-        let spawned = std::thread::Builder::new().name("signal-clap-annotate".into()).spawn(move || to.set_document(document));
+        let spawned = std::thread::Builder::new()
+            .name("signal-clap-annotate".into())
+            .spawn(move || to.set_document(document));
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "no annotator thread");
         }
         if !self.claimed() {
             self.set_claimed(client.set_playback_claimed(true));
         }
-        tracing::info!(timeline.revision = read.revision, timeline.notes = notes, timeline.claimed = self.claimed(), "timeline read");
+        tracing::info!(
+            timeline.revision = read.revision,
+            timeline.notes = notes,
+            timeline.claimed = self.claimed(),
+            "timeline read"
+        );
     }
 
     /// Give the playback back (deactivation). Main thread.

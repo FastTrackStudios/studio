@@ -226,7 +226,9 @@ pub struct SignalClap {
 impl Default for SignalClap {
     fn default() -> Self {
         Self {
-            params: Arc::new(SignalParams { patch: RwLock::new(String::new()) }),
+            params: Arc::new(SignalParams {
+                patch: RwLock::new(String::new()),
+            }),
             shared: Shared::new(),
             scratch: Vec::new(),
             events: Vec::with_capacity(MAX_EVENTS),
@@ -240,7 +242,11 @@ impl SignalClap {
     /// The patch to play: the saved one, else `SIGNAL_CLAP_PATCH`.
     fn patch_path(&self) -> Option<PathBuf> {
         let saved = self.params.patch.read().unwrap_or_else(PoisonError::into_inner).clone();
-        let path = if saved.is_empty() { std::env::var(PATCH_ENV).unwrap_or_default() } else { saved };
+        let path = if saved.is_empty() {
+            std::env::var(PATCH_ENV).unwrap_or_default()
+        } else {
+            saved
+        };
         (!path.is_empty()).then(|| PathBuf::from(path))
     }
 }
@@ -331,7 +337,11 @@ impl Plugin for SignalClap {
             return ProcessStatus::Normal;
         };
         let transport = context.transport();
-        let t = BlockTransport { playing: transport.playing, pos_frame: transport.pos_samples().unwrap_or(0), tempo_bpm: transport.tempo };
+        let t = BlockTransport {
+            playing: transport.playing,
+            pos_frame: transport.pos_samples().unwrap_or(0),
+            tempo_bpm: transport.tempo,
+        };
         // Claimed: the host sends only live input.
         let input = if self.shared.claimed() { Input::Live } else { Input::Track };
         if let Ok(published) = self.shared.schedule.try_lock() {
@@ -359,11 +369,15 @@ fn collect_events(context: &mut impl ProcessContext<SignalClap>, out: &mut Vec<(
         let at = event.timing().min(last);
         let live = match event {
             // A wildcard key (CLAP allows one) names no single note: skipped.
-            NoteEvent::NoteOn { key, velocity, .. } => key
-                .number()
-                .map(|note| LiveEvent::NoteOn { note, velocity: (velocity * 127.0).round().clamp(1.0, 127.0) as u8 }),
+            NoteEvent::NoteOn { key, velocity, .. } => key.number().map(|note| LiveEvent::NoteOn {
+                note,
+                velocity: (velocity * 127.0).round().clamp(1.0, 127.0) as u8,
+            }),
             NoteEvent::NoteOff { key, .. } => key.number().map(|note| LiveEvent::NoteOff { note }),
-            NoteEvent::MidiCC { cc, value, .. } => Some(LiveEvent::Cc { cc, value: (value * 127.0).round().clamp(0.0, 127.0) as u8 }),
+            NoteEvent::MidiCC { cc, value, .. } => Some(LiveEvent::Cc {
+                cc,
+                value: (value * 127.0).round().clamp(0.0, 127.0) as u8,
+            }),
             _ => None,
         };
         if let Some(live) = live
@@ -378,12 +392,21 @@ fn init_logging() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         // Hosts swallow stderr: a file beside the temp folder's.
-        let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("signal-clap.log")) else {
+        let Ok(file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::env::temp_dir().join("signal-clap.log"))
+        else {
             return;
         };
-        let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("signal_clap=info,warn"));
+        let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+            .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("signal_clap=info,warn"));
         // A host that set a subscriber already keeps its own.
-        let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(Mutex::new(file)).with_ansi(false).try_init();
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(Mutex::new(file))
+            .with_ansi(false)
+            .try_init();
     });
 }
 

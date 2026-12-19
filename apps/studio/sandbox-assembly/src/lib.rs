@@ -22,6 +22,7 @@ use vst3_host::Vst3Host;
 ///
 /// A pipe broke.
 pub fn serve(offline: bool) -> io::Result<()> {
+    // One serve per process: a second would find it set, the same.
     let _ = OFFLINE.set(offline);
     if cfg!(target_os = "macos") {
         // A plug-in's editor lives on the process's main thread there: the

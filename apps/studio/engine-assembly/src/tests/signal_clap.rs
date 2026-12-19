@@ -38,7 +38,11 @@ const PHRASE: [(u8, f64, f64, u8); 4] = [(60, 0.0, 2.05, 90), (62, 2.0, 2.05, 30
 
 /// The legato notes' grid frames.
 fn grid() -> Vec<usize> {
-    PHRASE.iter().skip(1).map(|(_, start, _, _)| (start * QN as f64).round() as usize).collect()
+    PHRASE
+        .iter()
+        .skip(1)
+        .map(|(_, start, _, _)| (start * QN as f64).round() as usize)
+        .collect()
 }
 
 fn ms(frames: i64) -> f64 {
@@ -54,7 +58,10 @@ struct Patch {
 fn patch() -> Patch {
     let folder = tempfile::tempdir().expect("a temp folder");
     let written = legato::write(folder.path()).expect("the proof patch writes");
-    Patch { _folder: folder, spec: written.spec }
+    Patch {
+        _folder: folder,
+        spec: written.spec,
+    }
 }
 
 /// An offline engine with Signal's folder hosted (the scan's helper and
@@ -62,8 +69,16 @@ fn patch() -> Patch {
 fn engine() -> Engine {
     test_plugins::binary("clap-host", "clap-scan");
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
-    let config = Config { output: Output::Offline, block_frames: BLOCK, ..Config::default() };
-    let engine = studio_parts::start(Config { transport: super::already_playing(&config), ..config }).expect("the offline output always opens");
+    let config = Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    };
+    let engine = studio_parts::start(Config {
+        transport: super::already_playing(&config),
+        ..config
+    })
+    .expect("the offline output always opens");
     engine.host_plugins(vec![test_plugins::signal().to_path_buf()]);
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine
@@ -74,12 +89,22 @@ fn engine() -> Engine {
 fn signal_on(engine: &Engine, track: u64, patch: &Patch) {
     use base64::Engine as _;
     let processor = plugin_host::PluginId::parse(&format!("clap:{}", test_plugins::SIGNAL)).expect("format:id");
-    let mut block = signal::Block::new((track * 10).to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+    let mut block = signal::Block::new(
+        (track * 10).to_string(),
+        signal::BlockKind::from_processor(&processor, String::new()),
+    );
     block.state = Some(base64::engine::general_purpose::STANDARD.encode(test_plugins::signal_state(&patch.spec)));
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     engine
         .project
-        .execute(ProjectAction::Effects(effect_chains::EffectsAction { owner: effect_chains::Owner::Track(TrackId(track)), action }))
+        .execute(ProjectAction::Effects(effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Track(TrackId(track)),
+            action,
+        }))
         .unwrap();
 }
 
@@ -88,16 +113,31 @@ fn phrase_track(engine: &Engine) {
     let mut content = MidiItem::new();
     let tick = |qn: f64| (qn * Q as f64).round() as i64;
     for (i, (pitch, start, length, velocity)) in PHRASE.iter().enumerate() {
-        content.notes.insert(NoteId(i as u64), Note::new(tick(*start), tick(*length), *pitch, *velocity));
+        content
+            .notes
+            .insert(NoteId(i as u64), Note::new(tick(*start), tick(*length), *pitch, *velocity));
     }
     content.events.insert(
         EventId(1),
-        Event { at: 0, body: Body::Channel { channel: 0, message: Message::Controller { controller: 1, value: 100 }, shape: CurveShape::default() } },
+        Event {
+            at: 0,
+            body: Body::Channel {
+                channel: 0,
+                message: Message::Controller { controller: 1, value: 100 },
+                shape: CurveShape::default(),
+            },
+        },
     );
     let item = content.item(ItemId(1), TrackId(1), 0.0, 4.5);
     engine
         .project
-        .execute_all(vec![TrackAction::AddTrack { track: Track::new(TrackId(1), "Strings") }.into(), ItemAction::AddItem { item }.into()])
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Strings"),
+            }
+            .into(),
+            ItemAction::AddItem { item }.into(),
+        ])
         .unwrap();
 }
 
@@ -105,7 +145,12 @@ fn phrase_track(engine: &Engine) {
 /// played: one block, nothing faded in).
 fn render_from(engine: &Engine, from: usize, frames: usize) -> Vec<f32> {
     let _ = engine.transport.execute(TransportAction::Stop);
-    engine.transport.execute(TransportAction::Seek { seconds: from as f64 / f64::from(RATE) }).unwrap();
+    engine
+        .transport
+        .execute(TransportAction::Seek {
+            seconds: from as f64 / f64::from(RATE),
+        })
+        .unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
     let wav = engine.render_wav(frames as u64).unwrap();
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
@@ -168,9 +213,15 @@ fn a_render_from_the_middle_is_the_render_from_the_top_sample_for_sample() {
         let middle = render_from(&engine, from, length - from);
         let overlap = &top[from * 2..];
         let worst = overlap.iter().zip(&middle).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
-        println!("Session, null from {:>6.1} ms ({what}): largest difference {worst:e}", ms(from as i64));
+        println!(
+            "Session, null from {:>6.1} ms ({what}): largest difference {worst:e}",
+            ms(from as i64)
+        );
         assert_eq!(worst, 0.0, "from {from} ({what})");
-        assert!(middle[..200].iter().any(|s| *s != 0.0) || overlap[..200].iter().all(|s| *s == 0.0), "{what}: sounding from its first frame");
+        assert!(
+            middle[..200].iter().any(|s| *s != 0.0) || overlap[..200].iter().all(|s| *s == 0.0),
+            "{what}: sounding from its first frame"
+        );
     }
 }
 
@@ -181,7 +232,13 @@ fn a_loop_wrap_plays_the_loop_as_a_start_there_would() {
     // Loop QN 3 to 5: through the fast transition into QN 4.
     let (start, end) = (3 * QN, 5 * QN);
     let seconds = |frames: usize| frames as f64 / f64::from(RATE);
-    engine.transport.execute(TransportAction::SetLoopRange { start: seconds(start), end: seconds(end) }).unwrap();
+    engine
+        .transport
+        .execute(TransportAction::SetLoopRange {
+            start: seconds(start),
+            end: seconds(end),
+        })
+        .unwrap();
     engine.transport.execute(TransportAction::SetLooping { on: true }).unwrap();
     let length = end - start;
     let looped = render_from(&engine, start, 3 * length);
@@ -201,7 +258,12 @@ fn key(engine: &Engine, note: u8, velocity: u8, on: bool) {
         "action": "midi_device.virtual_note", "note": note, "velocity": velocity, "channel": 1, "on": on,
     }))
     .unwrap();
-    engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect("played");
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::from_value(body).unwrap(),
+        })
+        .expect("played");
 }
 
 #[test]
@@ -212,14 +274,34 @@ fn the_same_phrase_played_live_on_the_keyboard_plays_the_live_version() {
     let clock = Clock::manual(0);
     let ports = Arc::new(MidiPorts::new("signal clap tests", clock.clone()).expect("the MIDI driver answers"));
     engine.open_midi(ports);
-    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(2), "Keys") }.into()).unwrap();
+    engine
+        .project
+        .execute(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(2), "Keys"),
+            }
+            .into(),
+        )
+        .unwrap();
     signal_on(&engine, 2, &patch);
     engine
         .project
         .execute_all(vec![
-            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(2), input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: None }) }),
-            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring: Monitoring::Auto }),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed: true }),
+            ProjectAction::Mixer(MixerAction::SetInput {
+                id: TrackId(2),
+                input: Some(Input::Midi {
+                    device: Some(mixer::VIRTUAL_KEYBOARD),
+                    channel: None,
+                }),
+            }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(2),
+                monitoring: Monitoring::Auto,
+            }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(2),
+                armed: true,
+            }),
         ])
         .unwrap();
     // The patch loads on its own thread: blocks until it sounds.
@@ -288,6 +370,9 @@ fn the_same_phrase_played_live_on_the_keyboard_plays_the_live_version() {
             ms(*arrival as i64 - *key as i64)
         );
         assert!(start.abs_diff(*key) <= 48, "the transition starts at the key: {start} for {key}");
-        assert!(arrival.abs_diff(key + live) <= 1, "arrives its live length after the key: {arrival} for {key}");
+        assert!(
+            arrival.abs_diff(key + live) <= 1,
+            "arrives its live length after the key: {arrival} for {key}"
+        );
     }
 }

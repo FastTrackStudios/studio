@@ -42,7 +42,12 @@ fn frames(ms: u32) -> usize {
 }
 
 fn wav(path: &Path, samples: &[f32]) -> Result<(), String> {
-    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(path, spec).map_err(|e| format!("{}: {e}", path.display()))?;
     for sample in samples {
         writer.write_sample(*sample).map_err(|e| e.to_string())?;
@@ -109,7 +114,10 @@ zones (
     );
     let path = folder.join("library.styx");
     std::fs::write(&path, spec).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(LegatoPatch { folder: folder.to_path_buf(), spec: path })
+    Ok(LegatoPatch {
+        folder: folder.to_path_buf(),
+        spec: path,
+    })
 }
 
 /// The level of the arrival spikes in `left`: its most negative sample
