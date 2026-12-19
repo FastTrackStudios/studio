@@ -230,8 +230,8 @@ pub struct FxContainer {
 impl FxChain {
     /// Parse an FX chain directly from a parsed RPP block.
     pub fn from_block(block: &RppBlock) -> Result<Self, String> {
-        if block.name != "FXCHAIN" && block.name != "FXCHAIN_REC" {
-            return Err(format!("Expected FXCHAIN/FXCHAIN_REC block, got {}", block.name));
+        if !matches!(block.name.as_str(), "FXCHAIN" | "FXCHAIN_REC" | "MASTERFXLIST") {
+            return Err(format!("Expected FXCHAIN/FXCHAIN_REC/MASTERFXLIST block, got {}", block.name));
         }
         let mut inner_owned: Vec<Cow<'_, str>> = Vec::new();
         for child in &block.children {

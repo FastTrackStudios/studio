@@ -289,7 +289,7 @@ fn a_containers_effects_play_in_its_place_and_bypassing_it_bypasses_them() {
 }
 
 #[test]
-fn a_tracks_and_the_masters_effects_switched_off_as_one_are_their_chains_bypass() {
+fn a_tracks_and_the_masters_effects_switched_off_as_one_are_their_chains_bypass_and_kept() {
     let chain = |fx: u32| format!("    FX {fx}\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <JS utility/volume \"\"\n        0 - -\n      >\n      FXID {{1}}\n    >");
     let file = format!(
         "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTER_FX 0\n  <MASTERFXLIST\n    SHOW 0\n    LASTSEL 0\n    DOCKED 0\n    BYPASS 0 0 0\n    <JS utility/volume \"\"\n      0 - -\n    >\n    FXID {{9}}\n  >\n  <TRACK\n    NAME Off\n{}\n  >\n  <TRACK\n    NAME On\n{}\n  >\n>\n",
@@ -302,6 +302,10 @@ fn a_tracks_and_the_masters_effects_switched_off_as_one_are_their_chains_bypass(
         [bypassed(Chain::Track(TrackId(1))), bypassed(Chain::Track(TrackId(2))), bypassed(Chain::Master)],
         [Some(true), Some(false), Some(true)]
     );
+    // The master's `<MASTERFXLIST>` is its chain, kept (it used to be read as nothing).
+    let master = state.effects.chain(Chain::Master).expect("the master's chain");
+    let kinds: Vec<String> = master.lanes.iter().flat_map(|layer| &layer.blocks).map(|block| block.kind.processor().to_string()).collect();
+    assert_eq!(kinds, ["js:utility/volume"]);
 }
 
 #[test]
