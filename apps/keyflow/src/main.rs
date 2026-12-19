@@ -48,7 +48,7 @@ fn main() -> ExitCode {
     }
     let (library, open) = library(&asked);
     let control = std::env::var("KEYFLOW_CONTROL").unwrap_or_else(|_| format!("keyflow-{}", std::process::id()));
-    LAUNCH.with(|launch| *launch.borrow_mut() = Some((library, open, control.clone())));
+    *LAUNCH.lock().expect("main sets it before the window opens") = Some((library, open, control.clone()));
     tracing::info!(keyflow.control = %app_shell_native::shot::socket_path(&control).display(), "keyflow: window");
     let config = app_shell_native::Config {
         title: "Keyflow".into(),
@@ -71,10 +71,12 @@ fn app_frame_strip() -> f64 {
 /// What the window opens with: the library, the chart to open, its control name.
 type Launch = (Vec<Entry>, Option<Entry>, String);
 
-thread_local! {
-    // layout:allow(static) the library and the chart to open, handed from `main` to the window app-shell builds (its root takes no arguments)
-    static LAUNCH: std::cell::RefCell<Option<Launch>> = const { std::cell::RefCell::new(None) };
-}
+/// What `main` hands the window app-shell builds (its root takes no
+/// arguments). A plain static, not a thread-local: dx's hot-patches link
+/// this binary's code as a shared object, where a thread-local can't be
+/// reached (`R_X86_64_TPOFF32`).
+// layout:allow(static) the library and the chart to open, handed from `main` to the window, taken once
+static LAUNCH: std::sync::Mutex<Option<Launch>> = std::sync::Mutex::new(None);
 
 /// The charts `asked` names: each file, and each folder's `.kf` files in
 /// name order. The first file named is the one to open.
@@ -128,7 +130,7 @@ fn title_of(text: &str) -> Option<String> {
 
 /// The main window: Keyflow's, saving each edit to the chart's file.
 fn window() -> Element {
-    let (library, open, control) = use_hook(|| LAUNCH.with(|launch| launch.borrow_mut().take()).unwrap_or_default());
+    let (library, open, control) = use_hook(|| LAUNCH.lock().expect("no one holds it while the window opens").take().unwrap_or_default());
     // An agent's commands, run on the window's state once it's there.
     let mut state = use_signal(|| None::<keyflow_pages::state::Keyflow>);
     let commands = use_coroutine(move |mut asked: UnboundedReceiver<remote::Asked>| async move {
