@@ -42,6 +42,14 @@ fn a_chord_is_shown_with_its_signs() {
 }
 
 #[test]
+fn each_shorter_note_value_carries_one_more_flag() {
+    use keyflow_lang::edit::Value;
+    let flags: Vec<usize> = crate::actions::NOTE_VALUES.into_iter().map(parts::Glyph::flags).collect();
+    assert_eq!(flags, [0, 0, 0, 1, 2, 3], "whole, half, quarter, eighth, 16th, 32nd");
+    assert_eq!(parts::Glyph::flags(Value::SixtyFourth), 4);
+}
+
+#[test]
 fn every_action_has_a_name_of_its_own_and_is_found_by_it() {
     let all = Action::all();
     let ids: HashSet<String> = all.iter().map(|action| action.id()).collect();

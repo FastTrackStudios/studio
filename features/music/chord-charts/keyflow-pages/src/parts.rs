@@ -99,7 +99,7 @@ fn page_now(keyflow: Keyflow) -> ChartPage {
 
 /// A toolbar button that sends `action`, lit while `lit`.
 #[component]
-fn Tool(action: Action, label: String, lit: bool, #[props(default)] wide: bool) -> Element {
+fn Tool(action: Action, label: String, lit: bool, #[props(default)] wide: bool, #[props(default)] glyph: Option<Glyph>) -> Element {
     let keyflow: Keyflow = use_context();
     let (bg, ink) = if lit { (ACCENT, "#ffffff") } else { ("transparent", INK) };
     let width = if wide { "auto" } else { "26px" };
@@ -112,7 +112,11 @@ fn Tool(action: Action, label: String, lit: bool, #[props(default)] wide: bool) 
             style: "flex:none; min-width:{width}; height:24px; box-sizing:border-box; padding:0 8px; display:flex; align-items:center; justify-content:center; \
                     border-radius:999px; background:{bg}; color:{ink}; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap;",
             onclick: move |_| keyflow.run(action),
-            "{label}"
+            if let Some(glyph) = glyph {
+                {glyph.drawn(ink)}
+            } else {
+                "{label}"
+            }
         }
     }
 }
@@ -127,16 +131,60 @@ fn ToolPill(children: Element) -> Element {
     }
 }
 
-/// A note value drawn: Unicode's notes (the toolbar's font has them).
-fn note_glyph(value: keyflow_lang::edit::Value) -> &'static str {
-    use keyflow_lang::edit::Value;
-    match value {
-        Value::Whole => "𝅝",
-        Value::Half => "𝅗𝅥",
-        Value::Quarter => "♩",
-        Value::Eighth => "♪",
-        Value::Sixteenth => "𝅘𝅥𝅯",
-        Value::ThirtySecond | Value::SixtyFourth => "𝅘𝅥𝅰",
+/// What a toolbar button draws instead of words: a note value, the dot,
+/// the tie, the rest. Drawn as SVG: the text font has no music glyphs
+/// that read at this size, and the engraver's SMuFL font paints only into
+/// its own canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Glyph {
+    Note(keyflow_lang::edit::Value),
+    Dot,
+    Tie,
+    Rest,
+}
+
+impl Glyph {
+    /// How many flags a note value's stem carries.
+    #[must_use]
+    pub fn flags(value: keyflow_lang::edit::Value) -> usize {
+        use keyflow_lang::edit::Value;
+        match value {
+            Value::Whole | Value::Half | Value::Quarter => 0,
+            Value::Eighth => 1,
+            Value::Sixteenth => 2,
+            Value::ThirtySecond => 3,
+            Value::SixtyFourth => 4,
+        }
+    }
+
+    fn drawn(self, ink: &'static str) -> Element {
+        use keyflow_lang::edit::Value;
+        let body = match self {
+            Glyph::Note(Value::Whole) => rsx! {
+                ellipse { cx: "9", cy: "11", rx: "4.6", ry: "3", fill: "none", stroke: ink, stroke_width: "1.8" }
+            },
+            Glyph::Note(value) => {
+                let hollow = value == Value::Half;
+                let flags = Glyph::flags(value);
+                rsx! {
+                    ellipse { cx: "7", cy: "14", rx: "3.6", ry: "2.6", transform: "rotate(-20 7 14)", fill: if hollow { "none" } else { ink }, stroke: ink, stroke_width: "1.4" }
+                    path { d: "M10.2 13.4V2.2", stroke: ink, stroke_width: "1.3" }
+                    for n in 0..flags {
+                        path { key: "{n}", d: "M10.2 {2.2 + n as f64 * 3.0}c0 2.4 3.8 2.8 3.8 6", fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round" }
+                    }
+                }
+            }
+            Glyph::Dot => rsx! { circle { cx: "9", cy: "9", r: "2.2", fill: ink } },
+            Glyph::Tie => {
+                rsx! { path { d: "M2.5 8.5q6.5 6 13 0", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linecap: "round" } }
+            }
+            Glyph::Rest => rsx! {
+                path { d: "M7.5 1.8l3.4 4.2-3 3.4 3.4 4.2c-2.4-1.2-4.6-.4-2.6 2.8", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linejoin: "round", stroke_linecap: "round" }
+            },
+        };
+        rsx! {
+            svg { width: "18", height: "18", view_box: "0 0 18 18", style: "flex:none; width:18px; height:18px;", {body} }
+        }
     }
 }
 
@@ -161,13 +209,13 @@ fn Toolbar() -> Element {
             }
             ToolPill {
                 for value in NOTE_VALUES {
-                    Tool { key: "{value_name(value).0}", action: Action::Note(value), label: note_glyph(value), lit: input && state.duration.value == value }
+                    Tool { key: "{value_name(value).0}", action: Action::Note(value), label: value_name(value).0, glyph: Glyph::Note(value), lit: input && state.duration.value == value }
                 }
             }
             ToolPill {
-                Tool { action: Action::Dot, label: "·", lit: input && state.duration.dots > 0 }
-                Tool { action: Action::Tie, label: "‿", lit: false }
-                Tool { action: Action::Rest, label: "𝄽", lit: input && state.rest }
+                Tool { action: Action::Dot, label: "Dot", glyph: Glyph::Dot, lit: input && state.duration.dots > 0 }
+                Tool { action: Action::Tie, label: "Tie", glyph: Glyph::Tie, lit: false }
+                Tool { action: Action::Rest, label: "Rest", glyph: Glyph::Rest, lit: input && state.rest }
                 Tool { action: Action::Triplet, label: "3", lit: input && state.duration.triplet }
             }
             ToolPill {
