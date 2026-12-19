@@ -95,20 +95,29 @@ fn a_wav_project_with_a_resampled_file_renders_as_it_did() {
     assert_eq!(fnv(&render(true)), PINNED_RESAMPLED, "a resampled WAV's render moved");
 }
 
-/// Offline, nothing streams, however long the file: a render reads every
-/// file whole, so it is the same however fast it runs.
+/// Offline, a long file streams through a window that waits for its
+/// frames (#1478): the engine holds a second or so of it, not all of it
+/// (decoding every file whole took a long session to 24 GB), and a render
+/// is the same however fast it runs, nothing missed.
 #[test]
-fn an_offline_engine_reads_a_long_file_whole() {
+fn an_offline_engine_streams_a_long_file_through_a_window_that_waits() {
     use media::MediaStore as _;
     let folder = tempfile::tempdir().unwrap();
-    write(&folder.path().join("long.wav"), 48_000, 1, 48_000 * 40, 16);
+    let frames = 48_000 * 40;
+    write(&folder.path().join("long.wav"), 48_000, 1, frames, 16);
     let engine = studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })
     .unwrap();
     engine.new_session(folder.path()).unwrap();
-    assert!(engine.media.stream("long.wav".into(), 0, media::Way::FORWARD).is_none());
+    let window = engine.media.stream("long.wav".into(), 0, media::Way::FORWARD).expect("streamed");
+    assert!(window.waits(), "offline, a read waits for its frames");
+    let whole_bytes = frames as usize * std::mem::size_of::<f32>();
+    assert!(window.bytes() * 20 < whole_bytes, "{} bytes held of a {whole_bytes}-byte file", window.bytes());
+    for at in [30 * 48_000_u64, 0, 12 * 48_000] {
+        assert!(window.read_waiting(at, at + 512).is_some(), "frame {at}, waited for");
+    }
     assert_eq!(engine.media_underruns(), 0);
 }
 
