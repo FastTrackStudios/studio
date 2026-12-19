@@ -1,28 +1,10 @@
-//! The saturator on the engine: one stage of `saturation-dsp` (the
-//! class-A preamp, the quantiser, the emphasis pair and the two measured
-//! models, [`Stage`]) as a [`processor::Processor`], ports `in` and `out`
-//! (stereo sound).
+//! Studio’s saturation effect. Existing slots start on the original hardware
+//! stage. Multiband slots use a bank prepared on the controller and delivered
+//! with the parameter values through a latest-value buffer. Its reader only
+//! borrows the plan, so retired FFT storage is freed on the controller.
 //!
-//! A controller/processor pair. Its parameters are the `saturation`
-//! contract's (`saturation::parameters()`: their ids, ranges and defaults;
-//! a parameter's place there is its number on an effect slot). They're set
-//! through the **controller**, which keeps them as one value ([`Values`])
-//! and publishes it; the **processor** takes the newest at the start of a
-//! block and writes it into the stage ([`sync`], the plug-in's
-//! `SatStage::sync` at `6985ad98f`).
-//!
-//! Nothing a parameter does allocates: switching profile re-voices the
-//! preamp and re-targets the measured models, all of which are built
-//! once, with the pair (the Bluebox's curve tables, ≈160 KB, among them).
-//! So there's no hand-over by command here, unlike the reverb.
-//!
-//! **Latency.** The Bluebox oversamples its tubes, which delays its sound
-//! (and its dry, to match) by [`Stage::latency`]; the other engines are
-//! immediate. It declares the latency of the profile it's on, as the old
-//! plug-in told its host ([`latency_of`]). In a graph a profile whose
-//! latency isn't the one compensated waits (the last profile plays on)
-//! until the graph has compensated it (`Processor::compensate`), so the
-//! track and everything around it move on the same block.
+//! The graph grants the requested latency before a new topology starts.
+//! The timeline and MIDI inputs drive musical modulation in multiband mode.
 
 mod multiband;
 use audio::Audio;
@@ -360,6 +342,8 @@ impl Saturation {
         Saturation::assemble(Values::default(), playing, stage, max_frames, false)
     }
 
+    /// Build the same slot for an offline export, honoring its HQ selection.
+    #[must_use]
     pub fn offline(rate: SampleRate, max_frames: u32) -> (SaturationController, SaturationProcessor) {
         let values = Values::default();
         Self::assemble(values, values, stage(&values, rate), max_frames, true)
@@ -448,7 +432,7 @@ impl SaturationController {
         self.held.lock().0
     }
 
-    /// The latency the values as last set ask for: their profile's.
+    /// Requested latency for the current rendering mode.
     #[must_use]
     pub fn latency(&self) -> u32 {
         let values = self.held.lock().0;
@@ -461,7 +445,7 @@ impl SaturationController {
         latency_of(&values, *self.bluebox_latency.lock())
     }
 
-    /// The most latency it can have: the Bluebox's.
+    /// Storage bound for linear phase plus the longest offline oversampler.
     #[must_use]
     pub fn most_latency(&self) -> u32 {
         (LINEAR_PHASE_LATENCY + MAX_OVERSAMPLER_LATENCY) as u32

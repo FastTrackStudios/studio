@@ -158,6 +158,9 @@ pub fn sanitize_cutoffs(raw: [f64; MAX_CROSSOVERS], band_count: usize, sample_ra
             active[i] = min_next;
         }
     }
+    for i in (1..split_count).rev() {
+        out[i - 1] = out[i - 1].min(out[i] / 1.05);
+    }
     out
 }
 
@@ -267,84 +270,74 @@ fn design_min_phase_split(fc: f64, slope: CrossoverSlope, sample_rate: f64) -> R
     })
 }
 
-/// Design partitioned FFT spectra for the first `split_count` linear-phase bands.
-/// The final band is computed in the time domain as `delayed_input - sum(bands)`.
-fn design_linear_phase_spectra(
-    cutoffs_hz: &[f64],
-    slope: CrossoverSlope,
-    sample_rate: f64,
-    r2c_part: &dyn RealToComplex<f64>,
-) -> Vec<Vec<Complex64>> {
-    let split_count = cutoffs_hz.len();
-    let order = f64::from(slope.order() as u32);
-    let mut design_planner = RealFftPlanner::<f64>::new();
-    let c2r_design = design_planner.plan_fft_inverse(DESIGN_FFT_SIZE);
-    let design_bins = DESIGN_FFT_SIZE / 2 + 1;
+/// A symmetric low-pass at each split. Subtract adjacent outputs to form
+/// bands, so moving one split only changes one convolution kernel.
+fn design_linear_phase_spectra(cutoffs: &[f64], slope: CrossoverSlope, rate: f64, fft: &dyn RealToComplex<f64>) -> Vec<Vec<Complex64>> {
+    let mut designer = KernelDesigner::new(fft);
+    cutoffs
+        .iter()
+        .map(|&hz| {
+            let mut kernel = vec![Complex64::default(); LP_PARTITIONS * LP_BINS];
+            designer.write(hz, slope, rate, fft, &mut kernel);
+            kernel
+        })
+        .collect()
+}
 
-    let mut design_spec = vec![Complex64::new(0.0, 0.0); design_bins];
-    let mut design_time = vec![0.0_f64; DESIGN_FFT_SIZE];
-    let mut design_scratch = c2r_design.make_scratch_vec();
+/// Plans, window and all scratch space are acquired before playback. Only
+/// modulated splits need a new response, at most once per convolution hop.
+struct KernelDesigner {
+    inverse: Arc<dyn ComplexToReal<f64>>,
+    spectrum: Vec<Complex64>,
+    time: Vec<f64>,
+    scratch: Vec<Complex64>,
+    window: Vec<f64>,
+    part: Vec<f64>,
+    forward_scratch: Vec<Complex64>,
+}
 
-    let mut part_time = vec![0.0_f64; LP_FFT_SIZE];
-    let mut part_spec = vec![Complex64::new(0.0, 0.0); LP_BINS];
-    let mut part_scratch = r2c_part.make_scratch_vec();
-
-    let mut kernel = vec![0.0_f64; LP_KERNEL_LEN];
-    let mut all_band_spectra = Vec::with_capacity(split_count);
-
-    // Precompute Blackman-Harris window for high sidelobe rejection (~-92 dB).
-    let mut window = vec![0.0_f64; LP_KERNEL_LEN];
-    let denom = (LP_KERNEL_LEN - 1) as f64;
-    for (n, w) in window.iter_mut().enumerate() {
-        let phase = 2.0 * PI * (n as f64) / denom;
-        *w = 0.35875 - 0.48829 * libm::cos(phase) + 0.14128 * libm::cos(2.0 * phase) - 0.01168 * libm::cos(3.0 * phase);
+impl KernelDesigner {
+    fn new(fft: &dyn RealToComplex<f64>) -> Self {
+        let inverse = RealFftPlanner::new().plan_fft_inverse(DESIGN_FFT_SIZE);
+        let window = (0..LP_KERNEL_LEN)
+            .map(|n| {
+                let x = 2.0 * PI * n as f64 / (LP_KERNEL_LEN - 1) as f64;
+                (0.35875 - 0.48829 * x.cos() + 0.14128 * (2.0 * x).cos() - 0.01168 * (3.0 * x).cos()) / DESIGN_FFT_SIZE as f64
+            })
+            .collect();
+        Self {
+            spectrum: inverse.make_input_vec(),
+            time: inverse.make_output_vec(),
+            scratch: inverse.make_scratch_vec(),
+            inverse,
+            window,
+            part: fft.make_input_vec(),
+            forward_scratch: fft.make_scratch_vec(),
+        }
     }
 
-    let lr_lp = |freq: f64, fc: f64| -> f64 {
-        if freq <= 0.0 {
-            1.0
-        } else {
-            let ratio = freq / fc.max(1.0);
-            1.0 / (1.0 + libm::pow(ratio, order))
+    fn write(&mut self, hz: f64, slope: CrossoverSlope, rate: f64, fft: &dyn RealToComplex<f64>, dest: &mut [Complex64]) {
+        let scale = rate / (DESIGN_FFT_SIZE as f64 * hz);
+        for (i, x) in self.spectrum.iter_mut().enumerate() {
+            let ratio = i as f64 * scale;
+            *x = Complex64::new(1.0 / (1.0 + ratio.powi(slope.order() as i32)), 0.0);
         }
-    };
-
-    for band in 0..split_count {
-        for (bin, c) in design_spec.iter_mut().enumerate() {
-            let freq = (bin as f64) * sample_rate / (DESIGN_FFT_SIZE as f64);
-            let gain = if band == 0 {
-                lr_lp(freq, cutoffs_hz[0])
-            } else {
-                (lr_lp(freq, cutoffs_hz[band]) - lr_lp(freq, cutoffs_hz[band - 1])).max(0.0)
-            };
-            *c = Complex64::new(gain, 0.0);
-        }
-        // Nyquist & DC must be purely real (already are).
-        let _ = c2r_design.process_with_scratch(&mut design_spec, &mut design_time, &mut design_scratch);
-
-        // Circular shift by LP_HALF_KERNEL to produce causal symmetric FIR and apply window.
-        let norm = 1.0 / (DESIGN_FFT_SIZE as f64);
-        for (n, k) in kernel.iter_mut().enumerate() {
-            let idx = (n + DESIGN_FFT_SIZE - LP_HALF_KERNEL) % DESIGN_FFT_SIZE;
-            *k = design_time[idx] * norm * window[n];
-        }
-
-        // Partition into LP_PARTITIONS uniform 256-tap FFT spectra.
-        let mut band_spec = vec![Complex64::new(0.0, 0.0); LP_PARTITIONS * LP_BINS];
-        for p in 0..LP_PARTITIONS {
-            part_time.fill(0.0);
-            let start = p * LP_HOP;
-            let end = (start + LP_HOP).min(LP_KERNEL_LEN);
-            if start < end {
-                part_time[..(end - start)].copy_from_slice(&kernel[start..end]);
+        self.inverse
+            .process_with_scratch(&mut self.spectrum, &mut self.time, &mut self.scratch)
+            .expect("prepared inverse FFT dimensions");
+        for (p, bins) in dest.chunks_exact_mut(LP_BINS).enumerate() {
+            self.part.fill(0.0);
+            for (i, x) in self.part[..LP_HOP].iter_mut().enumerate() {
+                let n = p * LP_HOP + i;
+                if n >= LP_KERNEL_LEN {
+                    break;
+                }
+                *x = self.time[(n + DESIGN_FFT_SIZE - LP_HALF_KERNEL) % DESIGN_FFT_SIZE] * self.window[n];
             }
-            let _ = r2c_part.process_with_scratch(&mut part_time, &mut part_spec, &mut part_scratch);
-            band_spec[p * LP_BINS..(p + 1) * LP_BINS].copy_from_slice(&part_spec);
+            fft.process_with_scratch(&mut self.part, bins, &mut self.forward_scratch)
+                .expect("prepared partition dimensions");
         }
-        all_band_spectra.push(band_spec);
     }
-
-    all_band_spectra
 }
 
 /// Total allpass phase-alignment filters needed for up to 6 bands (1+2+3+4 = 10).
@@ -376,6 +369,7 @@ impl MinPhaseBank {
 }
 
 struct LinearPhaseState {
+    designer: KernelDesigner,
     r2c: Arc<dyn RealToComplex<f64>>,
     c2r: Arc<dyn ComplexToReal<f64>>,
     /// Active partition spectra `[band][partition * LP_BINS + bin]` for `0..MAX_CROSSOVERS`.
@@ -404,6 +398,7 @@ impl LinearPhaseState {
         let r2c_scratch = r2c.make_scratch_vec();
         let c2r_scratch = c2r.make_scratch_vec();
         alloc::boxed::Box::new(Self {
+            designer: KernelDesigner::new(&*r2c),
             r2c,
             c2r,
             lp_spectra: vec![vec![Complex64::new(0.0, 0.0); LP_PARTITIONS * LP_BINS]; MAX_CROSSOVERS],
@@ -483,6 +478,8 @@ impl LinearPhaseState {
 /// Real-time 1–6 band crossover processor. Zero allocation in `apply` and
 /// `process_frame`.
 pub struct CrossoverProcessor {
+    current: [f64; MAX_CROSSOVERS],
+    target: [f64; MAX_CROSSOVERS],
     band_count: usize,
     mode: CrossoverMode,
     slope: CrossoverSlope,
@@ -497,6 +494,8 @@ impl CrossoverProcessor {
     #[must_use]
     pub fn new(design: &CrossoverDesign) -> Self {
         let mut proc = Self {
+            current: design.cutoffs_hz,
+            target: design.cutoffs_hz,
             band_count: design.band_count,
             mode: design.mode,
             slope: design.slope,
@@ -518,6 +517,8 @@ impl CrossoverProcessor {
         self.slope = design.slope;
         self.sample_rate = design.sample_rate;
         self.cutoffs_hz = design.cutoffs_hz;
+        self.current = design.cutoffs_hz;
+        self.target = design.cutoffs_hz;
 
         let split_count = design.band_count.saturating_sub(1);
         for (i, split) in design.min_splits.iter().enumerate().take(MAX_CROSSOVERS) {
@@ -546,26 +547,26 @@ impl CrossoverProcessor {
         }
     }
 
-    /// Update minimum-phase crossover cutoffs in real time (e.g., from modulation)
-    /// without allocating. Linear-phase cutoffs update via [`Self::apply`].
-    pub fn modulate_min_phase_cutoffs(&mut self, mod_octaves: &[f64; MAX_CROSSOVERS]) {
-        if self.mode != CrossoverMode::MinimumPhase || self.band_count <= 1 {
+    /// Bipolar octave offsets, relative to the unmodulated cutoffs.
+    pub fn modulate_cutoffs(&mut self, offsets: &[f64; MAX_CROSSOVERS]) {
+        if self.band_count <= 1 {
             return;
         }
-        let split_count = self.band_count.saturating_sub(1);
-        let mut modulated = self.cutoffs_hz;
-        let mut any_nonzero = false;
-        for i in 0..split_count {
-            if mod_octaves[i].abs() > 1e-4 {
-                any_nonzero = true;
-                modulated[i] *= libm::pow(2.0, mod_octaves[i].clamp(-2.0, 2.0));
+        let mut hz = self.cutoffs_hz;
+        for (f, d) in hz.iter_mut().zip(offsets).take(self.band_count - 1) {
+            if d.abs() > 1e-4 {
+                *f *= d.clamp(-2.0, 2.0).exp2();
             }
         }
-        if !any_nonzero {
+        self.target = sanitize_cutoffs(hz, self.band_count, self.sample_rate);
+        if self.mode == CrossoverMode::LinearPhase {
             return;
         }
-        let clean = sanitize_cutoffs(modulated, self.band_count, self.sample_rate);
-        for (i, &fc) in clean.iter().enumerate().take(split_count) {
+        for (i, &fc) in self.target.iter().enumerate().take(self.band_count - 1) {
+            if fc == self.current[i] {
+                continue;
+            }
+            self.current[i] = fc;
             if let Ok(split) = design_min_phase_split(fc, self.slope, self.sample_rate) {
                 self.min.lp[i].install(&split.lp);
                 self.min.hp[i].install(&split.hp);
@@ -652,9 +653,8 @@ impl CrossoverProcessor {
         let mut sum = [0.0_f64; 2];
         for (b, slot) in out.iter_mut().enumerate().take(split_count) {
             let frame = [lin.out_hop[b][0][lin.hop_pos], lin.out_hop[b][1][lin.hop_pos]];
-            *slot = frame;
-            sum[0] += frame[0];
-            sum[1] += frame[1];
+            *slot = [frame[0] - sum[0], frame[1] - sum[1]];
+            sum = frame;
         }
         out[split_count] = [delayed[0] - sum[0], delayed[1] - sum[1]];
 
@@ -664,6 +664,13 @@ impl CrossoverProcessor {
 
         if lin.hop_pos >= LP_HOP {
             lin.hop_pos = 0;
+            for i in 0..split_count {
+                if self.current[i] != self.target[i] {
+                    self.current[i] = self.target[i];
+                    lin.designer
+                        .write(self.current[i], self.slope, self.sample_rate, &*lin.r2c, &mut lin.lp_spectra[i]);
+                }
+            }
             lin.convolve_hop(split_count);
         }
     }

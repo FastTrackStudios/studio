@@ -16,14 +16,13 @@ use std::time::Instant;
 use dsp_core::modulation::TransportInfo;
 use realfft::RealFftPlanner;
 use saturation::{
-    BandModParam, CrossoverMode, CrossoverSlope, MAX_BANDS, MidiSourceKind, ModSourceKind, ModTarget,
-    OfflineOversampling, OversamplingFactor, STYLES, XlfoWave, styles::style_index,
+    BandModParam, CrossoverMode, CrossoverSlope, MAX_BANDS, MidiSourceKind, ModSourceKind, ModTarget, OfflineOversampling,
+    OversamplingFactor, STYLES, XlfoWave, styles::style_index,
 };
 
 use super::bluebox_no_alloc::allocation_count;
 use crate::multiband::{
-    BandConfig, MidiModEvent, ModSlotConfig, ModSourceConfig, MultibandConfig, MultibandProcessor, ProcessSpec,
-    evaluate_style_transfer,
+    BandConfig, MidiModEvent, ModSlotConfig, ModSourceConfig, MultibandConfig, MultibandProcessor, ProcessSpec, evaluate_style_transfer,
 };
 
 const SR: f64 = 48_000.0;
@@ -76,14 +75,13 @@ fn measure_aliasing_db(style_idx: usize, freq_hz: f64, drive: f64, os: Oversampl
     let prepared = cfg.prepare(spec).unwrap();
     let mut proc = MultibandProcessor::new(&prepared).unwrap();
 
-    let mut left: Vec<f64> = (0..total)
-        .map(|n| 0.85 * (TAU * exact_hz * (n as f64) / SR).sin())
-        .collect();
+    let mut left: Vec<f64> = (0..total).map(|n| 0.85 * (TAU * exact_hz * (n as f64) / SR).sin()).collect();
     let mut right = left.clone();
     proc.process_stereo(&mut left, &mut right).unwrap();
 
     let mags = bh_spectrum(&left[settle..settle + fft_len]);
-    let fund_mag = mags[bin].max(1e-12);
+    // Compare equal windowed powers, including the fundamental's main lobe.
+    let fund_mag = mags[bin - 4..=bin + 4].iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
 
     // Sum energy of all bins in the audible passband (20 Hz..20 kHz) that are
     // NOT DC (0..8) and NOT true harmonics (k * bin < fft_len / 2). At 48 kHz,
@@ -150,10 +148,16 @@ fn aliasing_sine_sweep_at_high_drive_is_heavily_suppressed_by_oversampling() {
         let x16_mean = avg_by_mode[4].1;
         let hq_mean = avg_by_mode[5].1;
 
-        assert!(x4_mean < off_mean - 14.0, "{name}: 4x ({x4_mean:.1}) must beat 1x ({off_mean:.1}) by >14 dB");
+        assert!(
+            x4_mean < off_mean - 14.0,
+            "{name}: 4x ({x4_mean:.1}) must beat 1x ({off_mean:.1}) by >14 dB"
+        );
         assert!(x8_mean < x4_mean - 4.0, "{name}: 8x ({x8_mean:.1}) must beat 4x ({x4_mean:.1})");
         assert!(x16_mean < -55.0, "{name}: 16x aliasing too high: {x16_mean:.1} dB");
-        assert!(hq_mean <= x16_mean + 0.5, "{name}: 16x HQ ({hq_mean:.1}) must be at least as clean as 16x ({x16_mean:.1})");
+        assert!(
+            hq_mean <= x16_mean + 0.5,
+            "{name}: 16x HQ ({hq_mean:.1}) must be at least as clean as 16x ({x16_mean:.1})"
+        );
     }
 }
 
@@ -190,9 +194,7 @@ fn every_style_has_measured_transfer_curve_and_distinct_harmonics() {
         let prepared = cfg.prepare(ProcessSpec::new(SR, 512).unwrap()).unwrap();
         let mut proc = MultibandProcessor::new(&prepared).unwrap();
 
-        let mut left: Vec<f64> = (0..total)
-            .map(|n| 0.55 * (TAU * exact_hz * (n as f64) / SR).sin())
-            .collect();
+        let mut left: Vec<f64> = (0..total).map(|n| 0.55 * (TAU * exact_hz * (n as f64) / SR).sin()).collect();
         let mut right = left.clone();
         proc.process_stereo(&mut left, &mut right).unwrap();
 
@@ -260,17 +262,15 @@ fn every_style_has_measured_transfer_curve_and_distinct_harmonics() {
     let mut r = l.clone();
     proc.process_stereo(&mut l, &mut r).unwrap();
     let tail_energy: f64 = l[8..64].iter().map(|v| v * v).sum();
-    assert!(tail_energy > 0.01, "smudge should smear impulse energy into a dispersive tail: {tail_energy}");
+    assert!(
+        tail_energy > 0.01,
+        "smudge should smear impulse energy into a dispersive tail: {tail_energy}"
+    );
 
     // Ensure no two styles share an identical signature.
     for i in 0..signatures.len() {
         for j in (i + 1)..signatures.len() {
-            let diff: f64 = signatures[i]
-                .1
-                .iter()
-                .zip(&signatures[j].1)
-                .map(|(a, b)| (a - b).abs())
-                .sum();
+            let diff: f64 = signatures[i].1.iter().zip(&signatures[j].1).map(|(a, b)| (a - b).abs()).sum();
             assert!(
                 diff > 1e-4,
                 "styles {} and {} have indistinguishable signatures",
@@ -438,9 +438,12 @@ fn latency_is_exact_across_all_modes_and_block_sizes() {
                         let peak_idx = l
                             .iter()
                             .enumerate()
-                            .fold((0_usize, 0.0_f64), |(bi, bv), (i, &v)| {
-                                if v.abs() > bv { (i, v.abs()) } else { (bi, bv) }
-                            })
+                            .fold(
+                                (0_usize, 0.0_f64),
+                                |(bi, bv), (i, &v)| {
+                                    if v.abs() > bv { (i, v.abs()) } else { (bi, bv) }
+                                },
+                            )
                             .0;
                         assert_eq!(
                             peak_idx, reported,
@@ -462,7 +465,9 @@ fn latency_is_exact_across_all_modes_and_block_sizes() {
     let prepared = cfg.prepare(ProcessSpec::new(SR, 1024).unwrap()).unwrap();
 
     let n = 4096_usize;
-    let src_l: Vec<f64> = (0..n).map(|i| 0.4 * (i as f64 * 0.07).sin() + 0.2 * (i as f64 * 0.31).cos()).collect();
+    let src_l: Vec<f64> = (0..n)
+        .map(|i| 0.4 * (i as f64 * 0.07).sin() + 0.2 * (i as f64 * 0.31).cos())
+        .collect();
     let src_r: Vec<f64> = (0..n).map(|i| 0.35 * (i as f64 * 0.11).sin()).collect();
 
     let mut ref_proc = MultibandProcessor::new(&prepared).unwrap();
@@ -480,11 +485,7 @@ fn latency_is_exact_across_all_modes_and_block_sizes() {
             p.process_stereo(&mut l[pos..end], &mut r[pos..end]).unwrap();
             pos = end;
         }
-        let max_diff = ref_l
-            .iter()
-            .zip(&l)
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0_f64, f64::max);
+        let max_diff = ref_l.iter().zip(&l).map(|(a, b)| (a - b).abs()).fold(0.0_f64, f64::max);
         assert!(max_diff < 1e-12, "block size {chunk} differed from reference by {max_diff}");
     }
 }
@@ -509,7 +510,10 @@ fn dynamics_tone_feedback_auto_gain_and_global_mix_work_as_designed() {
     let down_loud = run_drive_meter(-1.0, 0.7);
     let down_quiet = run_drive_meter(-1.0, 0.03);
     assert!(up_loud > up_quiet + 0.25, "upward dynamics failed: loud={up_loud} quiet={up_quiet}");
-    assert!(down_loud < down_quiet - 0.25, "downward dynamics failed: loud={down_loud} quiet={down_quiet}");
+    assert!(
+        down_loud < down_quiet - 0.25,
+        "downward dynamics failed: loud={down_loud} quiet={down_quiet}"
+    );
 
     // 2. Tone: +1.0 tilts brighter than -1.0.
     let run_tone = |tone: f64, hz: f64| -> f64 {
@@ -526,7 +530,10 @@ fn dynamics_tone_feedback_auto_gain_and_global_mix_work_as_designed() {
         (tail.iter().map(|v| v * v).sum::<f64>() / tail.len() as f64).sqrt()
     };
     assert!(run_tone(1.0, 6_000.0) > run_tone(-1.0, 6_000.0) * 1.8, "tone should boost highs");
-    assert!(run_tone(-1.0, 120.0) > run_tone(1.0, 120.0) * 1.8, "negative tone should boost lows");
+    assert!(
+        run_tone(-1.0, 120.0) > run_tone(1.0, 120.0) * 1.8,
+        "negative tone should boost lows"
+    );
 
     // 3. Feedback + Frequency: builds resonance around fb_freq and remains bounded at feedback=1.0.
     let run_fb = |fb_freq: f64| -> Vec<f64> {
@@ -548,8 +555,14 @@ fn dynamics_tone_feedback_auto_gain_and_global_mix_work_as_designed() {
     let spec_hi_fb = run_fb(3_600.0);
     let bin_600 = (600.0 * 4096.0 / SR).round() as usize;
     let bin_3600 = (3_600.0 * 4096.0 / SR).round() as usize;
-    assert!(spec_low_fb[bin_600] > spec_low_fb[bin_3600] * 2.0, "600 Hz feedback resonance missing");
-    assert!(spec_hi_fb[bin_3600] > spec_hi_fb[bin_600] * 2.0, "3600 Hz feedback resonance missing");
+    assert!(
+        spec_low_fb[bin_600] > spec_low_fb[bin_3600] * 2.0,
+        "600 Hz feedback resonance missing"
+    );
+    assert!(
+        spec_hi_fb[bin_3600] > spec_hi_fb[bin_600] * 2.0,
+        "3600 Hz feedback resonance missing"
+    );
 
     // 4. Auto-Gain: loudness stays closely matched to input RMS across heavy drive.
     let mut cfg = MultibandConfig::new();
@@ -699,9 +712,21 @@ fn modulation_xlfo_musical_sync_eg_ef_and_midi() {
     p.process_stereo(&mut l, &mut r).unwrap();
 
     let meters = p.meters();
-    assert!(meters.mod_sources[2] > 0.7, "MIDI EG did not rise on NoteOn: {}", meters.mod_sources[2]);
-    assert!(meters.mod_sources[3] > 0.4, "EF did not follow audio input: {}", meters.mod_sources[3]);
-    assert!(meters.mod_sources[4] > 0.7, "MIDI ModWheel did not track: {}", meters.mod_sources[4]);
+    assert!(
+        meters.mod_sources[2] > 0.7,
+        "MIDI EG did not rise on NoteOn: {}",
+        meters.mod_sources[2]
+    );
+    assert!(
+        meters.mod_sources[3] > 0.4,
+        "EF did not follow audio input: {}",
+        meters.mod_sources[3]
+    );
+    assert!(
+        meters.mod_sources[4] > 0.7,
+        "MIDI ModWheel did not track: {}",
+        meters.mod_sources[4]
+    );
 
     // Release note and let EG decay.
     p.push_midi(MidiModEvent::NoteOff { note: 64 });
@@ -780,15 +805,12 @@ fn multiband_process_and_apply_never_allocate() {
             proc.process_stereo_f32(&mut lf, &mut rf).unwrap();
         }
         let after = allocation_count();
-        assert_eq!(
-            after, before,
-            "{mode:?}: audio path allocated {} times",
-            after - before
-        );
+        assert_eq!(after, before, "{mode:?}: audio path allocated {} times", after - before);
     }
 }
 
 #[test]
+#[ignore = "release measurement, run alone with --ignored --nocapture"]
 fn bench_cpu_cost_per_band() {
     let block_size = 256_usize;
     let blocks = 200_usize; // ~1.07s of 48 kHz audio
@@ -809,8 +831,14 @@ fn bench_cpu_cost_per_band() {
                 }
                 let prep = cfg.prepare(ProcessSpec::new(SR, block_size).unwrap()).unwrap();
                 let mut proc = MultibandProcessor::new(&prep).unwrap();
-                let mut l = vec![0.25_f64; block_size];
-                let mut r = vec![-0.25_f64; block_size];
+                let signal: Vec<_> = (0..block_size)
+                    .map(|i| {
+                        let phase = TAU * i as f64 / block_size as f64;
+                        0.25 * phase.sin() + 0.17 * (phase * 9.0).sin() + 0.09 * (phase * 57.0).sin()
+                    })
+                    .collect();
+                let mut l = signal.clone();
+                let mut r = signal.clone();
 
                 // Warmup
                 for _ in 0..8 {
@@ -819,16 +847,63 @@ fn bench_cpu_cost_per_band() {
 
                 let t0 = Instant::now();
                 for _ in 0..blocks {
+                    l.copy_from_slice(&signal);
+                    r.copy_from_slice(&signal);
                     proc.process_stereo(&mut l, &mut r).unwrap();
                 }
                 let elapsed_us = t0.elapsed().as_secs_f64() * 1_000_000.0;
                 let us_per_block = elapsed_us / (blocks as f64);
                 let pct = 100.0 * us_per_block / budget_us;
-                eprintln!(
-                    "[cpu] {mode:?} {os:?} {band_count} band(s): {us_per_block:7.1} us/256-blk ({pct:5.2}% of 48kHz budget)"
-                );
+                eprintln!("[cpu] {mode:?} {os:?} {band_count} band(s): {us_per_block:7.1} us/256-blk ({pct:5.2}% of 48kHz budget)");
                 assert!(l[0].is_finite());
             }
         }
     }
+}
+
+#[test]
+fn moving_a_split_and_returning_to_zero_restores_the_low_band() {
+    use crate::multiband::{CrossoverDesign, CrossoverProcessor};
+    for mode in [CrossoverMode::MinimumPhase, CrossoverMode::LinearPhase] {
+        let design = CrossoverDesign::prepare(SR, 2, mode, CrossoverSlope::Db24, [500.0; 5]).unwrap();
+        let mut bank = CrossoverProcessor::new(&design);
+        let before = allocation_count();
+        let mut measure = |octaves| {
+            bank.modulate_cutoffs(&[octaves, 0.0, 0.0, 0.0, 0.0]);
+            let mut bands = [[0.0; 2]; MAX_BANDS];
+            let mut power = 0.0;
+            for i in 0..8192 {
+                let x = (TAU * 1000.0 * i as f64 / SR).sin();
+                bank.process_frame([x, x], &mut bands);
+                if i >= 4096 {
+                    power += bands[0][0].powi(2);
+                }
+            }
+            power
+        };
+        let initial = measure(0.0);
+        let opened = measure(2.0);
+        let restored = measure(0.0);
+        assert_eq!(before, allocation_count());
+        assert!(opened > initial * 50.0, "{mode:?}");
+        assert!((restored - initial).abs() < initial * 1e-6, "{mode:?}");
+    }
+}
+
+#[test]
+fn parallel_clean_bands_do_not_comb_filter() {
+    let spec = ProcessSpec::new(SR, 256).unwrap();
+    let mut config = MultibandConfig::new().with_band_count(6);
+    config.bands.fill(BandConfig::clean());
+    let play = |mix| {
+        let mut settings = config.clone();
+        settings.global_mix = mix;
+        let mut dsp = MultibandProcessor::new(&settings.prepare(spec).unwrap()).unwrap();
+        let mut l = vec![0.0; 4096];
+        l[0] = 1.0;
+        let mut r = l.clone();
+        dsp.process_stereo(&mut l, &mut r).unwrap();
+        l
+    };
+    assert_eq!(play(0.5), play(1.0));
 }

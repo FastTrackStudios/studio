@@ -10,9 +10,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use dsp_core::modulation::TransportInfo;
-use saturation::{
-    MAX_BANDS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, OversamplingFactor, styles::style_at,
-};
+use saturation::{MAX_BANDS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, OversamplingFactor, styles::style_at};
 
 use super::config::{BandConfig, MultibandError, ProcessSpec};
 use super::crossover::{CrossoverDesign, CrossoverProcessor, LINEAR_PHASE_LATENCY};
@@ -185,11 +183,7 @@ impl MultibandProcessor {
         let old_lat = self.latency();
         self.band_count = prepared.band_count;
         self.crossover.apply(&prepared.crossover);
-        self.band_centers_hz = compute_band_centers(
-            prepared.band_count,
-            prepared.crossover.active_cutoffs(),
-            self.sample_rate,
-        );
+        self.band_centers_hz = compute_band_centers(prepared.band_count, prepared.crossover.active_cutoffs(), self.sample_rate);
 
         if self.effective_os != prepared.effective_os || self.high_quality != prepared.high_quality {
             self.effective_os = prepared.effective_os;
@@ -312,7 +306,7 @@ impl MultibandProcessor {
                 *p *= 0.5;
             }
             self.push_targets_with_modulation();
-            self.crossover.modulate_min_phase_cutoffs(&self.mod_offsets.crossover_octaves);
+            self.crossover.modulate_cutoffs(&self.mod_offsets.crossover_octaves);
             self.mod_countdown = MOD_STRIDE;
         }
         self.mod_countdown -= 1;
@@ -329,25 +323,32 @@ impl MultibandProcessor {
         }
         self.in_peak_meter = (self.in_peak_meter * 0.996).max(in_abs as f32);
 
+        // Split into 1..=6 frequency bands.
+        let mut band_frames = [[0.0_f64; 2]; MAX_BANDS];
+        self.crossover.process_frame(inp, &mut band_frames);
+
+        // The minimum-phase sum contains allpass rotation. The dry tap
+        // must share that phase or intermediate mix positions comb-filter.
+        let mut reference = [0.0; 2];
+        for frame in &band_frames[..self.band_count] {
+            reference[0] += frame[0];
+            reference[1] += frame[1];
+        }
         // Latency-aligned global dry path for phase-coherent global mix.
-        let total_lat = self.latency();
+        let total_lat = oversampler_latency(self.effective_os, self.high_quality);
         let dry_aligned = if total_lat == 0 {
-            inp
+            reference
         } else {
             let read_idx = (self.dry_pos + MAX_TOTAL_LATENCY - total_lat) % MAX_TOTAL_LATENCY;
             let d = [self.dry_delay[0][read_idx], self.dry_delay[1][read_idx]];
-            self.dry_delay[0][self.dry_pos] = inp[0];
-            self.dry_delay[1][self.dry_pos] = inp[1];
+            self.dry_delay[0][self.dry_pos] = reference[0];
+            self.dry_delay[1][self.dry_pos] = reference[1];
             self.dry_pos += 1;
             if self.dry_pos >= MAX_TOTAL_LATENCY {
                 self.dry_pos = 0;
             }
             d
         };
-
-        // Split into 1..=6 frequency bands.
-        let mut band_frames = [[0.0_f64; 2]; MAX_BANDS];
-        self.crossover.process_frame(inp, &mut band_frames);
 
         // Process each active band and sum.
         let mut wet_sum = [0.0_f64; 2];
@@ -417,8 +418,7 @@ impl MultibandProcessor {
         self.output_gain_s
             .set_target(db_to_lin((self.output_db + m.global_output_db).clamp(-36.0, 36.0)));
         self.global_mix_s.set_target((self.global_mix + m.global_mix).clamp(0.0, 1.0));
-        self.global_ag_blend_s
-            .set_target(if self.global_auto_gain { 1.0 } else { 0.0 });
+        self.global_ag_blend_s.set_target(if self.global_auto_gain { 1.0 } else { 0.0 });
 
         let any_solo = (0..self.band_count).any(|b| self.band_configs[b].solo);
         for b in 0..self.band_count {

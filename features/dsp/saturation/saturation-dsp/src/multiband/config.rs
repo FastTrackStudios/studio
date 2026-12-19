@@ -4,8 +4,8 @@
 use core::fmt;
 
 use saturation::{
-    CrossoverMode, CrossoverSlope, DEFAULT_CROSSOVER_HZ, DEFAULT_STYLE_INDEX, MAX_BANDS, MAX_CROSSOVERS,
-    MAX_MOD_SLOTS, MAX_MOD_SOURCES, OfflineOversampling, OversamplingFactor, STYLE_COUNT,
+    CrossoverMode, CrossoverSlope, DEFAULT_CROSSOVER_HZ, DEFAULT_STYLE_INDEX, MAX_BANDS, MAX_CROSSOVERS, MAX_MOD_SLOTS, MAX_MOD_SOURCES,
+    OfflineOversampling, OversamplingFactor, STYLE_COUNT,
 };
 
 use super::crossover::CrossoverDesign;
@@ -215,6 +215,15 @@ impl MultibandConfig {
     /// Validate all fields and build an immutable [`PreparedMultiband`] ready
     /// to hand to the audio thread. All expensive filter/FFT design happens here.
     pub fn prepare(&self, spec: ProcessSpec) -> Result<PreparedMultiband, MultibandError> {
+        ProcessSpec::new(spec.sample_rate, spec.max_block_size)?;
+        if self
+            .mod_sources
+            .iter()
+            .any(|s| !s.rate_hz.is_finite() || !s.attack.is_finite() || !s.release.is_finite())
+            || self.mod_slots.iter().any(|s| !s.depth.is_finite())
+        {
+            return Err(MultibandError::InvalidParameter);
+        }
         if !(1..=MAX_BANDS).contains(&self.band_count) {
             return Err(MultibandError::InvalidBandCount);
         }
