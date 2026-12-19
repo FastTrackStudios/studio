@@ -129,7 +129,10 @@ impl Child {
             Ok(answer) => answer.map(|value| serde_json::from_value(value).expect("the child answers what was asked")),
             Err(RecvTimeoutError::Timeout) => {
                 lock(&self.process).kill();
-                Err(self.lost(&format!("it didn't answer within {} ms", within.as_millis())))
+                // Killed here, for not answering: that is why it's gone, not
+                // how the kill ended it (a loaded machine may already see
+                // it ended, by the signal this sent).
+                Err(self.gone_because(format!("it didn't answer within {} ms", within.as_millis())))
             }
             Err(RecvTimeoutError::Disconnected) => Err(self.lost("its process ended")),
         }
@@ -138,10 +141,15 @@ impl Child {
     /// It's gone (the watcher records why and the crash): its blocks pass
     /// dry from now on.
     fn lost(&self, why: &str) -> PluginError {
+        // A process that has ended on its own says how (a signal, an exit code).
+        let why = lock(&self.process).ended().unwrap_or_else(|| why.into());
+        self.gone_because(why)
+    }
+
+    /// It's gone, for `why`.
+    fn gone_because(&self, why: String) -> PluginError {
         self.gone.store(true, Ordering::Release);
         self.watch.die();
-        // A process that has ended says how (a signal, an exit code).
-        let why = lock(&self.process).ended().unwrap_or_else(|| why.into());
         PluginError::Crashed { why }
     }
 }

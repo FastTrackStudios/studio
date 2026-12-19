@@ -178,13 +178,17 @@ fn a_late_child_leaves_blocks_dry_and_gets_no_new_one_until_it_catches_up() {
     while pair.ran.load(Ordering::Acquire) < ran + 1 {
         std::hint::spin_loop();
     }
+    // A dry block doesn't wait, so a count of them can pass before the
+    // child has even marked itself free: given time, not a number of tries.
     let mut n = n + 4;
+    let started = std::time::Instant::now();
     let out = loop {
         let out = block(&mut rig, &mut pair.processor, n, 0.6);
         n += 1;
-        if out != 0.6 || n > 1_000 {
+        if out != 0.6 || started.elapsed() > Duration::from_secs(5) {
             break out;
         }
+        std::thread::yield_now();
     };
     assert_eq!(out, 0.3, "processed again once caught up");
     assert!(pair.watch.late() >= late + 3, "every dry block counted: {}", pair.watch.late());
