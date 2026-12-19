@@ -11777,6 +11777,7 @@ dependencies = [
  "chart-editing",
  "dioxus",
  "dioxus-ssr",
+ "headless-window",
  "keyflow-lang",
  "notation-view",
  "tempo-map",

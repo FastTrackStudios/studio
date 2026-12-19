@@ -128,7 +128,7 @@ old-session-fixtures old out="features/project/import/old-session/fixtures":
 # Rust edits reach the running window in a second or two (docs/dev/hot-patch.md); extra args go to dx.
 # kache is off for this build only (dx's hot-patch link fails with it; every other build keeps it).
 # `DX=<path>` picks the dx: the workspace's dioxus rev (`dx --version`: 0.8.0-alpha.3 (430cfb5)).
-# An app's window under `dx serve`, hot-patched: `just serve session|signal|ignition|studio`
+# An app's window under `dx serve`, hot-patched: `just serve session|signal|ignition|keyflow|studio`
 serve app *args="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -137,9 +137,11 @@ serve app *args="":
       # Linux the webview crates then fail for want of dbus-1).
       session) package=session-app bin=session renderer="--renderer native" ;;
       signal) package=signal-app bin=signal renderer="--renderer native" ;;
+      # dx's dev server on :8083, beside Signal's :8081 and Ignition's :8082.
+      keyflow) package=keyflow-app bin=keyflow renderer="--renderer native --port 8083" ;;
       ignition) package=ignition bin=ignition ;;
       studio) package=studio bin=studio ;;
-      *) echo "just serve session|signal|ignition|studio" >&2; exit 2 ;;
+      *) echo "just serve session|signal|ignition|keyflow|studio" >&2; exit 2 ;;
     esac
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
     # The libraries the window loads at run time (Linux: Wayland, X11, Vulkan;
@@ -691,6 +693,11 @@ web-app-signal:
 # "Signal"): `just serve signal`. Its web build live: `just signal-serve`.
 signal-dev *args="":
     just serve signal {{args}}
+
+# Keyflow's window under `dx serve`, hot-patched, on a chart or a folder of
+# charts: `just keyflow-dev features/music/keyflow/keyflow-lang/fixtures/charts`.
+keyflow-dev *args="":
+    just serve keyflow --args "{{args}}"
 
 # Session's desktop window under `dx serve`, hot-patched (`just serve session`).
 session-dev *args="":

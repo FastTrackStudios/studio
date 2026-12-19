@@ -206,3 +206,82 @@ fn a_section_whose_bars_dont_match_its_header_is_an_error_at_its_header() {
     let error = problems.iter().find(|problem| problem.error).expect("said");
     assert_eq!(error.line, 4, "the VS 4 header: {problems:?}");
 }
+
+mod window {
+    use dioxus::prelude::*;
+    use headless_window::Headless;
+
+    use crate::state::Entry;
+    use crate::window::KeyflowWindow;
+
+    const SIZE: (u32, u32) = (1440, 900);
+
+    #[component]
+    fn Root() -> Element {
+        let entry = Entry {
+            title: "Steady".into(),
+            from: "steady.kf".into(),
+            text: super::CHART.into(),
+        };
+        rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry) } }
+    }
+
+    fn window() -> Headless {
+        Headless::new(VirtualDom::new(Root), SIZE, 0.0)
+    }
+
+    fn click(window: &mut Headless, selector: &str, at: &mut f64) {
+        let spot = window.middle(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+        *at += 50.0;
+        window.down(spot, *at);
+        *at += 30.0;
+        window.up(spot, *at);
+        *at += 30.0;
+        window.settle(*at);
+    }
+
+    fn says(window: &Headless, selector: &str, attr: &str) -> Option<String> {
+        let tree = window.tree();
+        headless_window::find_in(&tree, selector, SIZE).and_then(|found| found.attr(attr).map(str::to_owned))
+    }
+
+    #[test]
+    fn a_tab_press_goes_to_its_space() {
+        let mut window = window();
+        let mut at = 0.0;
+        assert_eq!(
+            says(&window, "[data-keyflow-window]", "data-keyflow-window").as_deref(),
+            Some("chart")
+        );
+        click(&mut window, "[data-tab=Home]", &mut at);
+        assert_eq!(
+            says(&window, "[data-keyflow-window]", "data-keyflow-window").as_deref(),
+            Some("home")
+        );
+    }
+
+    #[test]
+    fn a_toolbar_press_lights_its_mode() {
+        let mut window = window();
+        let mut at = 0.0;
+        click(&mut window, "[data-tool=input.note]", &mut at);
+        assert_eq!(says(&window, "[data-tool=input.note]", "data-lit").as_deref(), Some("true"));
+    }
+
+    #[test]
+    fn a_palette_chord_goes_on_the_beat_selected() {
+        let mut window = window();
+        let mut at = 0.0;
+        // → takes the first beat, → → on to beat 3.
+        for _ in 0..3 {
+            at += 50.0;
+            window.press("ArrowRight", at);
+        }
+        click(&mut window, "[data-palette=chord.degree-7]", &mut at);
+        let shown = window.tree().snapshot();
+        assert!(
+            shown.contains("G_2 F#dim_2"),
+            "the vii chord on bar 1, beat 3, in the text:\n{shown}"
+        );
+    }
+}

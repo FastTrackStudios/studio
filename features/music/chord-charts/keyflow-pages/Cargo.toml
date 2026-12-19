@@ -27,3 +27,5 @@ tempo-map.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
+# The window laid out by Blitz with no screen, pressed and read back: every gesture tested.
+headless-window.workspace = true
