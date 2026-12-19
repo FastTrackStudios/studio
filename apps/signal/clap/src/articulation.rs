@@ -87,8 +87,8 @@ fn cc58_for_name(spec: &LibrarySpec, keyswitch: &KeyswitchSpec, name: &str) -> O
 /// before it).
 fn in_force(ccs: &[DocCc], channel: u8, qn: f64) -> Option<u8> {
     ccs.iter()
-        .filter(|cc| cc.chan == channel && cc.cc == ARTICULATION_CC && cc.qn <= qn)
-        .last()
+        .rev()
+        .find(|cc| cc.chan == channel && cc.cc == ARTICULATION_CC && cc.qn <= qn)
         .map(|cc| cc.val)
 }
 

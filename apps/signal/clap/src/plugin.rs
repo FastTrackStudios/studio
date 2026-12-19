@@ -221,8 +221,8 @@ impl Shared {
             let articulation = document
                 .ccs
                 .iter()
-                .filter(|cc| cc.cc == 58 && cc.chan == note.chan && cc.qn <= note.start_qn)
-                .last()
+                .rev()
+                .find(|cc| cc.cc == 58 && cc.chan == note.chan && cc.qn <= note.start_qn)
                 .map(|cc| cc.val);
             if !warmed.1.insert((articulation, note.pitch)) {
                 continue;
