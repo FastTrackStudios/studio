@@ -16,10 +16,17 @@ fn every_parameter_keeps_its_rule_and_has_a_unique_id() {
     ids.dedup();
     assert_eq!(ids.len(), count, "an id is repeated");
     assert_eq!(count, PARAMETER_COUNT);
+    // Legacy indices 0..33 must stay bit-exact for existing sessions.
     assert_eq!(position(id::PROFILE), Some(0));
     assert_eq!(position(id::CHARACTER_B), Some(8));
     assert_eq!(position(&band_id(id::EMPHASIS_SHAPE, 0)), Some(9));
-    assert_eq!(position(&band_id(id::EMPHASIS_Q, EMPHASIS_BANDS - 1)), Some(PARAMETER_COUNT - 1));
+    assert_eq!(position(&band_id(id::EMPHASIS_Q, EMPHASIS_BANDS - 1)), Some(LEGACY_PARAMETER_COUNT - 1));
+    // Multiband begins immediately after legacy stage.
+    assert_eq!(position(multiband::id::MB_ENABLED), Some(LEGACY_PARAMETER_COUNT));
+    assert_eq!(
+        position(&multiband::indexed_id(multiband::id::MOD_DEPTH, MAX_MOD_SLOTS - 1)),
+        Some(PARAMETER_COUNT - 1)
+    );
     assert_eq!(position("nope"), None);
 }
 
@@ -67,6 +74,69 @@ fn a_shaper_is_found_by_its_number_and_anything_past_the_last_is_a_wire() {
         assert_eq!(SideShaper::from_index(shaper as u32), shaper);
     }
     assert_eq!(SideShaper::from_index(6), SideShaper::Clean);
+}
+
+#[test]
+fn styles_cover_all_28_entries_and_12_families_with_unique_ids() {
+    assert_eq!(STYLES.len(), STYLE_COUNT);
+    assert_eq!(STYLE_COUNT, 28);
+    assert_eq!(STYLE_FAMILIES.len(), 12);
+    assert_eq!(styles::style_index(DEFAULT_STYLE_ID), Some(DEFAULT_STYLE_INDEX));
+
+    let mut ids: Vec<&str> = STYLES.iter().map(|s| s.id).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), STYLE_COUNT, "duplicate style id");
+
+    for style in STYLES {
+        assert!(styles::family_by_id(style.family).is_some(), "unknown family {}", style.family);
+        assert!(style.drive_gain_max >= style.drive_gain_min && style.drive_gain_min >= 0.5);
+        assert!(style.headroom > 0.0 && style.stages >= 1 && style.stages <= 3);
+        assert!(!style.name.is_empty() && !style.description.is_empty());
+    }
+
+    // Every family has at least one style.
+    for family in STYLE_FAMILIES {
+        assert!(STYLES.iter().any(|s| s.family == family.id), "empty family {}", family.id);
+    }
+}
+
+#[test]
+fn mod_targets_round_trip_and_note_values_match_musical_time() {
+    for i in 0..ModTarget::COUNT {
+        let target = ModTarget::from_index(i);
+        assert_eq!(target.to_index(), i);
+        assert!(!target.label().is_empty());
+    }
+    assert_eq!(ModTarget::from_index(ModTarget::COUNT + 5), ModTarget::None);
+    assert_eq!(NOTE_VALUE_LABELS.len(), NOTE_VALUE_COUNT);
+    assert_eq!(NOTE_VALUE_LABELS[DEFAULT_NOTE_INDEX], "1/4");
+    assert_eq!(NOTE_VALUE_LABELS[0], "1/1");
+    assert_eq!(NOTE_VALUE_LABELS[NOTE_VALUE_COUNT - 1], "1/64T");
+}
+
+#[test]
+fn offline_oversampling_resolves_realtime_and_hq_modes() {
+    assert_eq!(
+        OfflineOversampling::MatchRealtime.resolve(OversamplingFactor::X2, true),
+        (OversamplingFactor::X2, false)
+    );
+    assert_eq!(
+        OfflineOversampling::X8Hq.resolve(OversamplingFactor::X2, false),
+        (OversamplingFactor::X2, false)
+    );
+    assert_eq!(
+        OfflineOversampling::X8Hq.resolve(OversamplingFactor::X2, true),
+        (OversamplingFactor::X8, true)
+    );
+    assert_eq!(
+        OfflineOversampling::X4Hq.resolve(OversamplingFactor::X16, true),
+        (OversamplingFactor::X16, true)
+    );
+    assert_eq!(
+        OfflineOversampling::X16Hq.resolve(OversamplingFactor::Off, true),
+        (OversamplingFactor::X16, true)
+    );
 }
 
 fn pow(base: f64, exponent: f64) -> f64 {
