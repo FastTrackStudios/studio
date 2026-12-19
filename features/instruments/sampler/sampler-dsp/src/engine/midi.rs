@@ -2050,7 +2050,7 @@ impl SampleEngine {
         // The live version may name its own transition set.
         if !retrigger
             && let Some(id) = self.live_policy(&self.articulation).and_then(|p| p.transition_articulation)
-            && let Some(a) = self.patch.spec.articulation(&id)
+            && let Some(a) = self.patch.spec.articulation(id)
         {
             return if a.is_vibrato() { (None, Some(name(&a.id))) } else { (Some(name(&a.id)), None) };
         }
@@ -2721,7 +2721,7 @@ impl SampleEngine {
             | VoiceKind::Short
             | VoiceKind::Zoned => {
                 let artic = self.patch.spec.zones.get(idx).map_or("", |z| z.articulation.as_str());
-                self.live_policy(artic).map_or(0, |p| ms_to_frames(p.attack_trim_ms, self.sample_rate) as usize)
+                self.live_policy(artic).map_or(0, |p| ms_to_frames(p.attack_trim_ms, self.sample_rate))
             }
         };
         self.spawn_zone_voice_at(idx, note, kind, gain_scale, dyn_layer, pitch_offset, trim)

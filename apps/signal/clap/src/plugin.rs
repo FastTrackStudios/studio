@@ -353,9 +353,9 @@ impl Plugin for SignalClap {
         }
         let scratch = &mut self.scratch[..frames * 2];
         player.process(self.current.as_ref(), &t, input, &self.events, scratch);
-        for (i, frame) in scratch.chunks_exact(2).enumerate() {
-            output[0][i] = frame[0];
-            output[1][i] = frame[1];
+        for (i, [left, right]) in scratch.as_chunks::<2>().0.iter().enumerate() {
+            output[0][i] = *left;
+            output[1][i] = *right;
         }
         ProcessStatus::Normal
     }
