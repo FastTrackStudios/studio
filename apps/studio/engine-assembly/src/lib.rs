@@ -691,6 +691,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         graph,
         claimed: Default::default(),
         claimed_by: Default::default(),
+        looping: None,
         live: Live {
             control: midi_in_control,
             ports: None,

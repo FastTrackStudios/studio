@@ -1,8 +1,12 @@
-# `com.fasttrackstudio.timeline-notes/1`: a CLAP extension for instruments that see the timeline
+# `com.fasttrackstudio.timeline-notes.draft/2`: a CLAP extension for instruments that see the timeline
 
-**Status:** draft, 2026-12-19. The extension is implemented on both sides:
+**Status:** draft, 2026-12-19. Its ids carry `.draft`, as CLAP's own drafts
+do (owner, 2026-12-19); it is meant to be proposed to the CLAP project once
+it has settled. Two versions: `.draft/1` and `.draft/2` (each note's typed
+articulation). Both are implemented on both sides:
 - **Host:** Session's CLAP host (`features/engine/plugin-hosting/clap-host`).
-- **Plug-in:** Signal's CLAP (`apps/signal/clap`), playing Signal's sampler.
+- **Plug-in:** Signal's CLAP (`apps/signal/clap`): Signal's sampler, its rig
+  after it, and an editor.
 
 **Proof:** the tests in [Proof](#proof).
 
@@ -149,8 +153,27 @@ have been sent.
   brightness…) travel with their note, by index.
 - **MPE** is channels: per-note pitch bend and pressure are channel
   controllers on the note's channel.
-- Version 1 has no articulation event of its own, a typed "this note is
-  staccato" independent of MIDI. See [Open questions](#open-questions).
+- **Typed articulations (version 2, owner, 2026-12-19).** Each note may
+  carry its articulation as a name (`staccato`, `legato`, `marcato`…, what
+  the score says), beside the MIDI that selects it: an index into a table of
+  names the stream carries once (64-byte UTF-8 records after the regions).
+  Session gives the note's notation (an articulation mark on it). The MIDI
+  still comes; a plug-in picks what it trusts.
+
+**How Signal selects them** (`apps/signal/clap/src/articulation.rs`, before
+it annotates): document mode reads the articulation controller (CC58, or a
+patch's UACC selector) per channel, so:
+- a **keyswitch note** (the patch's `keyswitch.notes`) becomes the CC58
+  value that selects the same articulation, at its place, and leaves the
+  notes: a keyswitch never joins a legato line;
+- a **typed articulation** becomes the CC58 value the patch maps to that
+  articulation (by id, label or alias) at the note's start, and the value in
+  force before comes back before the line's next note (which may start before
+  this one ends, legato). A name the patch can't select is left alone.
+
+Proved: a keyswitch under a legato line leaves the line and selects
+staccato at its place; a note typed staccato plays as a short and breaks the
+legato line around it (`apps/signal/clap/src/tests/articulation.rs`).
 
 ## Threads
 
@@ -283,21 +306,23 @@ the default:
 
 | field | default | what |
 |---|---|---|
-| `transition_ms` | 40 | key → arrival of a live legato transition. The transition sample is entered this long before its measured arrival; the rest of its lead-in is skipped. |
+| `transition_ms` | the patch's fastest low-latency zone (`legato_engine.low_latency`), else 40 | key → arrival of a live legato transition. The transition sample is entered this long before its measured arrival; the rest of its lead-in is skipped. |
+| `legato_interval_max` | the patch's `live_legato_interval_max`, 2 | how far (semitones) a live note may be from its line's note and still join it legato; wider is a fresh attack |
 | `transition_articulation` | the playback's | which legato set plays live (a library's fast or low-latency transitions) |
 | `attack_trim_ms` | 0 | skipped off the front of a fresh attack, live |
-| `latency_ms` | 0 | the latency live mode reports. **Reserved:** read, and otherwise 0 in this version (see [Open questions](#open-questions)) |
+| `latency_ms` | 0 | **read and kept, unused**: live latency is zero for now (owner, 2026-12-19) |
 | `outgoing_fade_ms` | the playback's | the outgoing note's fade under a live transition |
 | `destination_fade_ms` | the playback's | the destination's crossfade in under a live transition |
 
-A patch that only defines playback gets the defaults: transitions that
-start at the key and speak 40 ms later, nothing delayed.
+A patch that only defines playback gets the defaults (owner, 2026-12-19):
+transitions that start at the key and speak as soon as the patch's fastest
+low-latency transition does (40 ms with none), nothing delayed.
 
-The live version keeps one existing rule: a live note joins the line
-legato only within `live_legato_interval_max` semitones (2 by default).
-A wider leap is a fresh attack, because short live transitions only sound
-right on small intervals. The timeline has no such gate. Its leaps play
-their full transitions.
+A live note joins its line legato only within `legato_interval_max`
+semitones: short live transitions only sound right on small intervals, so a
+wider leap is a fresh attack. It's set per patch and per articulation (a
+solo violin's may be wider than a section's). The timeline has no such
+gate: its leaps play their full transitions.
 
 In Signal's engine the live version is the `live_profile` of
 `SampleEngine`. With it off, live input plays the historical reactive path:
@@ -306,24 +331,27 @@ transition, arriving 133 ms after the key on the proof patch.
 
 ## Versions
 
-- The id carries the major version: `com.fasttrackstudio.timeline-notes/1`.
-  A plug-in asks for the newest id it knows first, then older ones; a host
-  answers each id it implements. That is CLAP's own negotiation; CLAP's
-  drafts do the same with `*_COMPAT` ids.
-- Within `/1` the two function tables never change. A stream element may
-  only grow at its end: every element's size is in the header, and a
-  reader steps by it and reads the fields it knows (tested:
-  `the_stream_round_trips_and_a_longer_element_from_a_later_minor_version_still_reads`).
-  A controller kind a reader doesn't know is skipped.
-- While this is a draft, a breaking change is `/2` and `/1` is kept for a
-  release. CLAP's convention for drafts would be
-  `com.fasttrackstudio.timeline-notes.draft/1`; see
-  [Open questions](#open-questions).
+- The id carries the major version: `com.fasttrackstudio.timeline-notes.draft/1`
+  and `.draft/2`. A plug-in asks for the newest id it knows first, then older
+  ones; a host answers each id it implements (CLAP's own negotiation; its
+  drafts do the same with `*_COMPAT` ids). `HostTimelineNotesClient::query`
+  does it and says which it got (`version()`).
+- **Version 2** keeps version 1's two function tables; its `read` writes the
+  version 2 stream: magic `FTN2`, a header 8 bytes longer (the
+  articulations' count and size), notes 8 bytes longer (an articulation index,
+  `0xFFFF` for none), and the articulations' names after the regions. A
+  version 1 reader that steps by the sizes reads a version 2 stream whole but
+  the articulations (tested:
+  `version_2_carries_each_notes_articulation_and_version_1_readers_step_over_it`).
+- Within a version the function tables never change. A stream element may
+  only grow at its end: every element's size is in the header, and a reader
+  steps by it and reads the fields it knows. A controller kind a reader
+  doesn't know is skipped.
 
 **`host-timeline/1`** (the earlier extension, `docs/host-timeline.md` in
 `clap-extensions`) is the same idea without ranges, seconds, expressions,
 regions, the plug-in's `changed` or the live rule. Session still offers it,
-so an older plug-in keeps working. Signal asks only for `timeline-notes/1`.
+so an older plug-in keeps working. Signal asks for `.draft/2`, then `.draft/1`.
 
 ## What a host without it gets
 
@@ -397,12 +425,25 @@ workarounds this replaces.
 | range reads, both time bases, tempo with ramps | built (`clap-host` `fts.rs`, from the engine's `TrackTimeline`) |
 | `changed` with the edited range | built |
 | claim | built: the engine stops sending the track's notes to a claiming plug-in (`Mix::follow`) |
-| `CLAP_EVENT_IS_LIVE` | built while claimed (every note then is live). Unclaimed, live and timeline notes reach the plug-in on one port and aren't told apart yet |
+| `CLAP_EVENT_IS_LIVE` | built, claimed or not: a hosted CLAP that takes notes gets live input on an input of its own (`plugin_audio::LIVE`, wired by `project-graph` when `Makes::live_in` says so), marked live; the sandbox carries the mark to its child. Claimed, every note is live |
 | a process call per transport run (wrap, locate, start, tempo change) | built (`clap-host` `audio.rs`; before this, one call per block straddled a wrap) |
 | `clap.render` offline | built, in the engine and in the sandbox |
-| the loop and regions in the stream | **not yet**: Studio's `TrackTimeline` doesn't carry them; they read empty |
-| note IDs, note expressions | **not yet**: −1 and none |
+| the loop and regions in the stream | built: the transport's loop while it loops (handed over on the engine's report, every few seconds) and the song's regions (its marks) |
+| note IDs | built: stable across an edit of the note (its item, its id in the item, the lap of a looped item, hashed) |
+| note expressions | built: the item's per-note expressions, as CLAP's (volume, pan, tuning, vibrato, expression, brightness, pressure) |
+| typed articulations (version 2) | built: the note's notation (its articulation mark) |
 | timeline only after MIDI processing that can't be read ahead | Studio has no MIDI-effect plug-ins before an instrument yet; when it does, it must offer revision 0 there |
+
+**Signal's CLAP (2026-12-19)** (`apps/signal/clap`):
+
+| | status |
+|---|---|
+| the sampler from the timeline, live input on the live version | built |
+| version 2's typed articulations and keyswitch notes, as the patch selects them | built |
+| Signal's rig after the sampler (`signal::Patches` in a patch file's `rig`): its patches built off the audio thread; a program change on the timeline switches patch on its frame with Signal's 8 ms fade, a live one at once; a seek plays the patch switched to by then (the opening one before the first switch) | built |
+| an editor: Signal on the family's frame (`app-frame`), the rig's patches (a click plays one), the timeline (the version the host offered, revision, notes, the claim), the playback version's schedule | built, and opens in Session (its 720×420 window, from the sandbox); on Linux it draws nothing yet: nice-plug-dioxus's window presents black (the fork's baseview path, never exercised at runtime before) |
+| decoding what's played, not the whole patch | built: the timeline's notes (each with the articulation in force) when it's read; the keyboard for live playing when live input first comes; a soloed mic's zones only. Cinematic Studio Strings 1st Violins: 4.1 GB a track before, 1.4 GB played back now (3.3 GB more once played live) |
+| the full Signal screen (`SignalLive`: macros, switches, the routing grid) in the editor | not yet: it needs the rig as a `LiveRig` and a `Profile` |
 
 **What a plug-in needs to implement it:**
 1. Answer `fts_plugin_timeline_notes_t`.
@@ -467,6 +508,39 @@ and opened in Session.
 
 ![Session: the phrase on Signal, its timeline render and its live render](img/clap-timeline-notes-session.png)
 
+**A real library, a whole phrase** (Cinematic Studio Strings 1st Violins,
+its recorded legato transitions; 14 notes, 12 s, slow and fast legato,
+steps and leaps; `timeline_notes_demo`). With real samples the arrival is
+read by pitch: the first 5 ms step where the pitch is within 40 cents of
+the note's and stays there 30 ms (a 40 ms autocorrelation window, so a few
+tens of ms of the figures are the tracker's own spread; the engine aligns
+the library's measured arrival marker):
+
+| note | grid | timeline: pitch arrives | live (keyboard): pitch arrives |
+|---|---|---|---|
+| E5 | 1.00 s | −30 ms | +260 ms |
+| F♯5 | 1.50 s | +40 ms | +235 ms |
+| G5 | 2.00 s | −30 ms | +215 ms |
+| A5 | 3.00 s | +30 ms | +245 ms |
+| B5 | 4.00 s | +40 ms | +250 ms |
+| A5 | 4.50 s | +10 ms | (the same pitch already sounding) |
+| F♯5 | 5.00 s | +55 ms | +350 ms |
+| D5 | 6.00 s | −5 ms | +75 ms |
+| E5 | 7.00 s | −35 ms | +205 ms |
+| F♯5 | 7.50 s | +25 ms | +190 ms |
+| E5 | 8.00 s | +25 ms | +145 ms |
+| C♯5 | 9.00 s | +30 ms | +350 ms |
+| D5 | 10.00 s | +20 ms | +170 ms |
+
+From the timeline every pitch arrives within −35 to +55 ms of its line;
+played live, 75 to 350 ms after the key (a leap wider than the live gate is
+a fresh attack, whose sustain swells in). Listen:
+`/run/media/Development/signal-timeline-proof/session-3/Media/timeline.wav`
+and `…/live.wav` (each normalized to a 0.9 peak); the session itself opens
+in Session.
+
+![Session: the whole phrase on Signal, its timeline render and its live render](img/clap-timeline-notes-css-phrase.png)
+
 The same measurements at the sampler's level, with no host
 (`features/instruments/sampler/sampler-bank/src/tests/two_inputs.rs`), and
 the extension across a real C ABI in both directions
@@ -480,23 +554,26 @@ cargo test -p sampler-bank two_inputs -- --nocapture
 cargo test -p studio-engine --lib signal_clap -- --nocapture --test-threads 1
 ```
 
+## Answered (owner, 2026-12-19)
+
+1. **The id** is a draft: `com.fasttrackstudio.timeline-notes.draft/N`, to be
+   proposed to the CLAP project later.
+2. **Live latency** is zero for now: `latency_ms` is read and kept, unused.
+3. **Version 2** carries a typed articulation per note beside its MIDI:
+   designed and built (above).
+4. **The live transition** defaults to the patch's fastest low-latency zone,
+   40 ms without one.
+5. **Live legato leaps**: `legato_interval_max` is a live-version setting,
+   per patch and per articulation, 2 semitones by default.
+
 ## Open questions
 
-1. **The id.** Keep `com.fasttrackstudio.timeline-notes/1`, or follow
-   CLAP's draft convention (`….draft/1`) until it is proposed upstream, and
-   to whom (the CLAP repo's draft process, or Bitwig and u-he first)?
-2. **Live latency.** Is `latency_ms` worth building? It makes live legato
-   exact at the cost of delaying the whole mix while monitoring. The owner's
-   default is zero.
-3. **Typed articulations.** Should version 2 carry an articulation event
-   (an id per note) beside the MIDI that selects it, so a host's
-   articulation lane reaches the plug-in without a keyswitch convention?
-4. **Unclaimed live marking in Session.** Telling live and timeline notes
-   apart without a claim needs the engine's MIDI port to carry a source.
-   Until then, a plug-in without the extension gets everything unmarked, as
-   CLAP hosts do today.
-5. **Loop and regions from Session.** They're in the stream but empty.
-   Should they come from the transport (the loop) and the setlist (each
-   song's region)?
-6. **The live default.** Is 40 ms right for a live transition, or should a
-   patch with a `low_latency` legato mode default to its fastest zone?
+1. **The loop's latency.** The loop reaches the timeline on the engine's
+   report (every few seconds). Should a loop change tell the plug-in at once
+   (from the transport's action)?
+2. **The rig's memory at a seek.** Signal's rig blocks with memory (a delay,
+   a reverb) start empty at a seek; the sampler's voices are rebuilt
+   exactly. Replay the rig over the sampler's reconstruction too, for an
+   exact start inside a tail?
+3. **UACC.** Typed articulations select through CC58 today; a patch whose
+   selector is UACC (CC32) should get its code instead.

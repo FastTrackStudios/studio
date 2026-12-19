@@ -6,15 +6,24 @@
 //!   the transport (each legato transition and short started early by its
 //!   own lead, so the note lands on the grid, with no latency), and live
 //!   input on the patch's live version beside it.
-//! - [`timeline`]: `com.fasttrackstudio.timeline-notes/1`, the plug-in's
+//! - [`timeline`]: `com.fasttrackstudio.timeline-notes.draft/1`, the plug-in's
 //!   half. It reads the timeline on the main thread when the host says it
 //!   changed, makes the sampler's document of it, and claims its playback.
+//! - [`articulation`]: keyswitch notes and typed articulations, turned into
+//!   what the patch selects articulations by.
+//! - [`rig`]: Signal's rig after the sampler: its patches, switched by
+//!   program changes on the timeline (on their frame) or played live.
+//! - [`editor`]: its editor, Signal on the family's window: the rig's
+//!   patches, the timeline, the playback version's schedule.
 //! - [`patch`]: which patch it plays.
 //!
 //! The contract is `docs/specs/clap-timeline-notes.md`.
 
+pub mod articulation;
+pub mod editor;
 pub mod patch;
 pub mod plugin;
+pub mod rig;
 pub mod timeline;
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # `com.fasttrackstudio.host-timeline/1`
 
-> **Superseded** by `com.fasttrackstudio.timeline-notes/1`
+> **Superseded** by `com.fasttrackstudio.timeline-notes.draft/1`
 > (`docs/specs/clap-timeline-notes.md` in the studio repository): range
 > reads in QN and seconds, note expressions, the loop and regions, the
 > plug-in told which range changed, live events marked, CLAP's offline

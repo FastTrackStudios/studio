@@ -69,7 +69,7 @@ around Session's `progress_view::ProgressBar` and the chart pane,
 **Signal in Session is a CLAP plug-in (owner, 2026-12-19).** Signal keeps
 its own app, but Session doesn't compile it in: Session loads the Signal
 CLAP (`apps/signal/clap`) on a track, as any host could. It sees its track's
-timeline through `com.fasttrackstudio.timeline-notes/1`, a CLAP extension
+timeline through `com.fasttrackstudio.timeline-notes.draft/1`, a CLAP extension
 Session implements on the host side and other hosts can too
 ([`docs/specs/clap-timeline-notes.md`](specs/clap-timeline-notes.md)). It
 plays the timeline ahead of the transport (each legato transition started

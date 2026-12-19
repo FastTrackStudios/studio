@@ -315,6 +315,8 @@ fn a_track_timeline_reads_as_json_and_the_fake_feed_answers_what_a_test_tells_it
             key: 60,
             velocity: 100,
             release_velocity: 64,
+            id: Some(7),
+            articulation: Some(0),
         }],
         controls: alloc::vec![TimelineControl {
             qn: 0.5,
@@ -329,8 +331,16 @@ fn a_track_timeline_reads_as_json_and_the_fake_feed_answers_what_a_test_tells_it
             denominator: 4,
             ramp: false,
         }],
+        expressions: alloc::vec![crate::TimelineExpression { qn: 0.5, note: 0, kind: crate::ExpressionKind::Tuning, value: -0.5 }],
+        articulations: alloc::vec!["staccato".into()],
+        loop_qn: Some((0.0, 4.0)),
+        regions: alloc::vec![crate::TimelineRegion { start_qn: 0.0, end_qn: 8.0 }],
     };
     let json = serde_json::to_string(&timeline).unwrap();
+    // An older writer's timeline (none of the later fields) still reads.
+    let old = r#"{"end_qn":1.0,"notes":[{"start_qn":0.0,"end_qn":1.0,"channel":0,"key":60,"velocity":100,"release_velocity":64}],"controls":[],"tempo":[]}"#;
+    let read: TrackTimeline = serde_json::from_str(old).unwrap();
+    assert_eq!((read.notes[0].id, read.notes[0].articulation, read.loop_qn), (None, None, None));
     assert_eq!(serde_json::from_str::<TrackTimeline>(&json).unwrap(), timeline);
     let feed = FakeTimelineFeed::new();
     feed.on_playback_claimed(|_| Ok(true));

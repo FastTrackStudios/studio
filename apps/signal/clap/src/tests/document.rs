@@ -44,6 +44,7 @@ fn read() -> NotesTimeline {
         key,
         velocity: 90,
         release_velocity: 64,
+        articulation: None,
     };
     NotesTimeline {
         revision: 3,

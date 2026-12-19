@@ -68,6 +68,7 @@ fn notes(count: usize) -> TrackTimeline {
                 key: 60,
                 velocity: 100,
                 release_velocity: 64,
+                ..TimelineNote::default()
             })
             .collect(),
         ..TrackTimeline::default()

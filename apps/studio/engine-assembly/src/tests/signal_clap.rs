@@ -1,6 +1,6 @@
 //! Signal as a CLAP on a track, the way Session plays it: Studio's engine
 //! (the one Session runs), Signal's bundle (`apps/signal/clap`) sandboxed
-//! as every CLAP is, `timeline-notes/1` between them
+//! as every CLAP is, `timeline-notes.draft/1` between them
 //! (`docs/specs/clap-timeline-notes.md`), the proof legato patch
 //! (`test_plugins::legato`) whose transitions spike where they arrive.
 //!
@@ -110,6 +110,11 @@ fn signal_on(engine: &Engine, track: u64, patch: &Patch) {
 
 /// Track 1 holding the phrase as one MIDI item from 0.
 fn phrase_track(engine: &Engine) {
+    phrase_track_with(engine, &[]);
+}
+
+/// [`phrase_track`], with program changes `(qn, program)` in the item.
+fn phrase_track_with(engine: &Engine, programs: &[(f64, u8)]) {
     let mut content = MidiItem::new();
     let tick = |qn: f64| (qn * Q as f64).round() as i64;
     for (i, (pitch, start, length, velocity)) in PHRASE.iter().enumerate() {
@@ -128,6 +133,12 @@ fn phrase_track(engine: &Engine) {
             },
         },
     );
+    for (n, (qn, program)) in programs.iter().enumerate() {
+        content.events.insert(
+            EventId(10 + n as u64),
+            Event { at: tick(*qn), body: Body::Channel { channel: 0, message: Message::Program { program: *program }, shape: CurveShape::default() } },
+        );
+    }
     let item = content.item(ItemId(1), TrackId(1), 0.0, 4.5);
     engine
         .project
@@ -375,4 +386,47 @@ fn the_same_phrase_played_live_on_the_keyboard_plays_the_live_version() {
             "arrives its live length after the key: {arrival} for {key}"
         );
     }
+}
+
+/// Signal's rig after the sampler: a program change on the track switches
+/// patch from its frame on (the slow transition before it at full level,
+/// the fast ones after it 20 dB down), and a render that starts after it
+/// plays the new patch from its first frame.
+#[test]
+fn a_program_change_on_the_timeline_switches_signals_patch_from_its_frame() {
+    let patch = patch();
+    let folder = patch.spec.parent().expect("the patch's folder").to_path_buf();
+    let quiet = |name: &str, db: f32| (name.to_owned(), signal::Chain::serial(name, vec![signal::Block::signal("gain", "gain").param("gain", db)]));
+    let rig = signal::Patches { patches: vec![quiet("clean", 0.0), quiet("quiet", -20.0)], playing: "clean".into() };
+    std::fs::write(folder.join("rig.json"), serde_json::to_string(&rig).unwrap()).unwrap();
+    let file = folder.join("patch.styx");
+    std::fs::write(&file, format!("spec \"{}\"\nrig \"{}\"\n", patch.spec.display(), folder.join("rig.json").display())).unwrap();
+    let engine = engine();
+    phrase_track_with(&engine, &[(3.0, 1)]);
+    signal_on(&engine, 1, &Patch { _folder: tempfile::tempdir().unwrap(), spec: file });
+    engine.report();
+    // Each transition's spike, read at its own grid frame (the switch takes
+    // the later ones 20 dB down, below the detector's relative threshold).
+    let level = |audio: &[f32], grid: usize| (grid.saturating_sub(4)..grid + 4).map(|frame| -audio[frame * 2]).fold(0.0f32, f32::max);
+    let mut heard = Vec::new();
+    for _ in 0..50 {
+        heard = render_from(&engine, 0, 9 * QN);
+        if !legato::arrivals(&heard).is_empty() {
+            heard = render_from(&engine, 0, 9 * QN);
+            break;
+        }
+    }
+    let levels: Vec<f32> = grid().iter().map(|g| level(&heard, *g)).collect();
+    println!("Session, rig: each transition's arrival {levels:?} (the switch to -20 dB at QN 3)");
+    let (before, after) = (levels[0], levels[1]);
+    assert!(before > 0.0 && after > 0.0, "every transition heard: {levels:?}");
+    // The spikes' levels differ by velocity layer: the patch's 20 dB, within that.
+    assert!(after < before * 0.2, "quieter after the switch: {levels:?}");
+    // From after the switch: the new patch from the first frame.
+    let from = 7 * QN / 2;
+    let late = render_from(&engine, from, 9 * QN - from);
+    let overlap = &heard[from * 2..];
+    let worst = overlap.iter().zip(&late).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    println!("Session, rig: a render from after the switch differs by {worst:e}");
+    assert_eq!(worst, 0.0, "a start after the switch plays the patch switched to");
 }

@@ -103,6 +103,8 @@ pub struct LibrarySpec {
     /// line. Small by default (2 = major 2nd) because low-latency sampled
     /// transitions only sound right on small intervals; the document path
     /// has no such gate. See `docs/plan/document-mode.md`, "Auto-divisi".
+    /// The live version's `legato_interval_max` (patch-wide or per
+    /// articulation) overrides it; this is its default.
     #[facet(default = 2)]
     pub live_legato_interval_max: u8,
 
@@ -3916,16 +3918,23 @@ pub struct ShortNoteTimingSpec {
 pub struct LiveSpec {
     /// Key → arrival of a live legato transition (ms). The transition
     /// sample is entered this long before its measured arrival and the rest
-    /// of its lead-in skipped. Default [`LiveSpec::DEFAULT_TRANSITION_MS`].
+    /// of its lead-in skipped. Default: the patch's fastest low-latency
+    /// transition zone (`legato_engine.low_latency`), else
+    /// [`LiveSpec::DEFAULT_TRANSITION_MS`] (owner, 2026-12-19).
     pub transition_ms: Option<u32>,
+    /// How far (semitones) a live note may be from its line's sounding
+    /// note and still join it legato; wider is a fresh attack. Short live
+    /// transitions only sound right on small intervals; the timeline has no
+    /// such gate. Default: the patch's `live_legato_interval_max` (2).
+    pub legato_interval_max: Option<u8>,
     /// The legato articulation whose transitions play live (a library's
     /// fast or low-latency set). Default: the playback's.
     pub transition_articulation: Option<String>,
     /// Skipped off the front of a fresh attack live (ms). Default 0.
     pub attack_trim_ms: Option<u32>,
-    /// The latency the plug-in reports while it plays live (ms). Default 0:
-    /// live plays instantly. Reserved: a non-zero value is read and
-    /// reported, and is otherwise the same as 0 in this version.
+    /// The latency the plug-in would report while it plays live (ms).
+    /// Default 0: live plays instantly. Read and kept, unused: live latency
+    /// is zero for now (owner, 2026-12-19).
     pub latency_ms: Option<u32>,
     /// The outgoing note's fade under a live transition (ms). Default: the
     /// playback's.
@@ -3936,8 +3945,9 @@ pub struct LiveSpec {
 }
 
 impl LiveSpec {
-    /// A live transition's key → arrival when nothing sets it: a quick bow
-    /// change, heard as the key.
+    /// A live transition's key → arrival when nothing sets it and the
+    /// patch has no low-latency legato zones: a quick bow change, heard as
+    /// the key.
     pub const DEFAULT_TRANSITION_MS: u32 = 40;
 }
 
@@ -3947,6 +3957,7 @@ impl LiveSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LivePolicy<'a> {
     pub transition_ms: u32,
+    pub legato_interval_max: u8,
     pub transition_articulation: Option<&'a str>,
     pub attack_trim_ms: u32,
     pub latency_ms: u32,
@@ -3963,7 +3974,11 @@ impl LibrarySpec {
         let own = artic.and_then(|id| self.articulation(id)).and_then(|a| a.live.as_ref());
         let pick = |f: fn(&LiveSpec) -> Option<u32>| own.and_then(f).or_else(|| patch.and_then(f));
         LivePolicy {
-            transition_ms: pick(|l| l.transition_ms).unwrap_or(LiveSpec::DEFAULT_TRANSITION_MS),
+            transition_ms: pick(|l| l.transition_ms).unwrap_or_else(|| self.fastest_low_latency_ms().unwrap_or(LiveSpec::DEFAULT_TRANSITION_MS)),
+            legato_interval_max: own
+                .and_then(|l| l.legato_interval_max)
+                .or_else(|| patch.and_then(|l| l.legato_interval_max))
+                .unwrap_or(self.live_legato_interval_max),
             transition_articulation: own
                 .and_then(|l| l.transition_articulation.as_deref())
                 .or_else(|| patch.and_then(|l| l.transition_articulation.as_deref())),
@@ -3972,6 +3987,13 @@ impl LibrarySpec {
             outgoing_fade_ms: pick(|l| l.outgoing_fade_ms),
             destination_fade_ms: pick(|l| l.destination_fade_ms),
         }
+    }
+
+    /// The patch's fastest low-latency legato transition (ms): the
+    /// shortest delay of `legato_engine.low_latency`'s zones.
+    #[must_use]
+    pub fn fastest_low_latency_ms(&self) -> Option<u32> {
+        self.legato_engine.as_ref()?.low_latency.as_ref()?.zones.iter().map(|z| z.delay_ms).min()
     }
 
     /// The latency the live version reports: the largest any articulation
@@ -5334,4 +5356,34 @@ mod tests {
             assert!(cur.cc1_expression_gain(c + 1) >= cur.cc1_expression_gain(c));
         }
     }
+
+    /// The live version (owner, 2026-12-19): its transition defaults to the
+    /// patch's fastest low-latency zone, else 40 ms; its legato gate to the
+    /// patch's `live_legato_interval_max`; an articulation's own wins field
+    /// by field; `latency_ms` is read and kept.
+    #[test]
+    fn the_live_version_resolves_per_articulation_with_its_defaults() {
+        let bare = LibrarySpec::from_styx("name Bare\narticulations ( { id Leg, label Legato, kind @Legato, rr 1 } )\n").unwrap();
+        let p = bare.live_policy(Some("Leg"));
+        assert_eq!((p.transition_ms, p.legato_interval_max, p.latency_ms), (LiveSpec::DEFAULT_TRANSITION_MS, 2, 0));
+
+        let styx = "name Full\n\
+            live_legato_interval_max 3\n\
+            articulations (\n\
+              { id Leg, label Legato, kind @Legato, rr 1, live { transition_ms 25, legato_interval_max 5 } }\n\
+              { id Sus, label Sustain, kind @Sustain, rr 1 }\n\
+            )\n\
+            legato_engine { low_latency { zones ( {vel_range (0 64), label slow, delay_ms 150} {vel_range (65 127), label fast, delay_ms 100} ) } }\n\
+            live { attack_trim_ms 10, latency_ms 30 }\n";
+        let full = LibrarySpec::from_styx(styx).unwrap();
+        let sus = full.live_policy(Some("Sus"));
+        assert_eq!(sus.transition_ms, 100, "the fastest low-latency zone");
+        assert_eq!(sus.legato_interval_max, 3, "the patch's gate");
+        assert_eq!((sus.attack_trim_ms, sus.latency_ms), (10, 30), "the patch's live block");
+        let leg = full.live_policy(Some("Leg"));
+        assert_eq!((leg.transition_ms, leg.legato_interval_max), (25, 5), "the articulation's own");
+        assert_eq!(leg.attack_trim_ms, 10, "the rest from the patch");
+        assert_eq!(full.live_latency_ms(), 30);
+    }
+
 }

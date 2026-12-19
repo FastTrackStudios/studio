@@ -65,6 +65,27 @@ pub struct Span {
     pub pitch: u8,
     /// Its note-on's velocity, for starting it partway through (chasing).
     pub velocity: u8,
+    /// Which note of which item, on which lap: what a timeline names it by.
+    pub source: NoteSource,
+}
+
+/// Where a scheduled note comes from: its item, its id in the item, and the
+/// lap of a looped item (0 otherwise). The same note, edited, keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct NoteSource {
+    pub item: u64,
+    pub note: u64,
+    pub lap: i64,
+}
+
+/// One note's expression on the schedule: at `frame`, on the note `source`
+/// names.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScheduledExpression {
+    pub frame: i64,
+    pub source: NoteSource,
+    pub dimension: midi_item::Dimension,
+    pub value: f64,
 }
 
 /// What the processor plays: every message in the order it's sent (by
@@ -75,6 +96,12 @@ pub struct Span {
 pub struct Schedule {
     pub events: Vec<Timed>,
     pub notes: Vec<Span>,
+    /// The notes' expressions, by frame (a hosted plug-in's timeline reads
+    /// them; the player sends MIDI 1.0 and has no place for them).
+    pub expressions: Vec<ScheduledExpression>,
+    /// Each note's articulation, as its notation names it (`staccato`…):
+    /// what a timeline gives as its typed articulation.
+    pub articulations: std::collections::BTreeMap<(u64, u64), String>,
 }
 
 impl Schedule {
@@ -140,6 +167,7 @@ fn schedule_with(items: &[&Item], song: &Song<'_>, rate: SampleRate, mut content
     }
     schedule.events.sort_by_key(|event| (event.frame, rank(event.bytes)));
     schedule.notes.sort_by_key(|span| span.start);
+    schedule.expressions.sort_by_key(|expression| expression.frame);
     schedule
 }
 
@@ -176,9 +204,10 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
         0..1
     };
     let lapping = item.loop_source && lap > 0;
+    let laps_from = laps.start;
     for n in laps {
         let base = (n * lap) as f64;
-        for note in content.notes.values().filter(|note| !note.muted) {
+        for (id, note) in content.notes.iter().filter(|(_, note)| !note.muted) {
             if lapping && note.start >= lap {
                 continue;
             }
@@ -201,7 +230,31 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                 channel: channel & 0x0f,
                 pitch: pitch & 0x7f,
                 velocity: note.velocity & 0x7f,
+                source: NoteSource { item: item.id.0, note: id.0, lap: n },
             });
+            if n == laps_from
+                && let Some(articulation) = content
+                    .notation
+                    .get(id)
+                    .and_then(|marks| marks.iter().find(|mark| mark.kind == midi_item::NotationKind::Articulation))
+            {
+                schedule.articulations.insert((item.id.0, id.0), articulation.name.clone());
+            }
+        }
+        // The notes' expressions, each on its note's lap.
+        for event in content.events.values() {
+            let Body::Expression { note, dimension, value } = event.body else { continue };
+            if lapping && event.at >= lap {
+                continue;
+            }
+            if let Some(frame) = at(base + event.at as f64).filter(|frame| (first..end).contains(frame)) {
+                schedule.expressions.push(ScheduledExpression {
+                    frame,
+                    source: NoteSource { item: item.id.0, note: note.0, lap: n },
+                    dimension,
+                    value,
+                });
+            }
         }
         for event in content.events.values() {
             let Body::Channel { channel, message, .. } = event.body else { continue };

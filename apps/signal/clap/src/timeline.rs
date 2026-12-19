@@ -1,4 +1,4 @@
-//! `com.fasttrackstudio.timeline-notes/1`, the plug-in's half
+//! `com.fasttrackstudio.timeline-notes.draft/1`, the plug-in's half
 //! (`docs/specs/clap-timeline-notes.md`).
 //!
 //! - **`init`** (main thread): the host, kept.
@@ -14,6 +14,7 @@
 //! live version.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use clap_extensions::timeline::{Control, Tempo, TempoShape};
 use clap_extensions::timeline_notes::{
@@ -61,6 +62,35 @@ fn steps_of(tempo: &[Tempo]) -> Vec<TempoPoint> {
     out
 }
 
+/// The timeline's program changes, `(qn, program)` on any channel: where
+/// the rig switches patch.
+#[must_use]
+pub fn programs_of(timeline: &NotesTimeline) -> Vec<(f64, u8)> {
+    timeline
+        .ctrls
+        .iter()
+        .filter_map(|c| match c.control {
+            Control::Program(program) => Some((c.qn, program)),
+            Control::Cc { .. } | Control::PitchBend(_) | Control::ChannelPressure(_) | Control::PolyPressure { .. } => None,
+        })
+        .collect()
+}
+
+/// The typed articulations of a timeline read's notes (version 2), by the
+/// document's note index (the same order as the read's).
+#[must_use]
+pub fn typed_of(timeline: &NotesTimeline) -> Vec<crate::articulation::Typed> {
+    timeline
+        .notes
+        .iter()
+        .enumerate()
+        .filter_map(|(note, n)| {
+            let name = timeline.articulations.get(usize::from(n.articulation?))?;
+            Some(crate::articulation::Typed { note, name: name.clone() })
+        })
+        .collect()
+}
+
 /// The sampler's document of a timeline read: its notes (channel = line),
 /// its CCs (articulation switches among them: CC58, UACC), the tempo map
 /// as steps. Pitch bend, pressure, programs and note expressions aren't
@@ -106,14 +136,15 @@ impl Shared {
         // SAFETY: the host's own pointer, on its main thread (activate).
         let client = (!host.is_null()).then(|| unsafe { HostTimelineNotesClient::query(host) }).flatten();
         self.set_client(client);
+        self.status.version.store(client.map_or(0, |c| c.version()), Ordering::Relaxed);
         let Some(client) = client else {
-            tracing::info!(timeline.offered = false, "no timeline-notes/1: everything plays live");
+            tracing::info!(timeline.offered = false, "no timeline-notes.draft/1: everything plays live");
             return;
         };
         tracing::info!(
             timeline.offered = true,
             timeline.revision = client.revision(),
-            "timeline-notes/1 offered"
+            "timeline-notes.draft/1 offered"
         );
         self.read_timeline();
     }
@@ -133,23 +164,30 @@ impl Shared {
         let read = match client.read(ReadRange::Qn(f64::NEG_INFINITY, f64::INFINITY)) {
             Ok(read) => read,
             Err(e) => {
-                tracing::warn!(timeline.revision = revision, error = %e, "timeline-notes/1: no read");
+                tracing::warn!(timeline.revision = revision, error = %e, "timeline-notes.draft/1: no read");
                 return;
             }
         };
         self.set_read_revision(read.revision);
+        self.status.revision.store(read.revision, Ordering::Relaxed);
+        self.status
+            .notes
+            .store(u32::try_from(read.notes.len()).unwrap_or(u32::MAX), Ordering::Relaxed);
         let notes = read.notes.len();
         let document = document_of(&read, SEED);
+        let typed = typed_of(&read);
+        let programs = programs_of(&read);
         let to = Arc::clone(self);
         let spawned = std::thread::Builder::new()
             .name("signal-clap-annotate".into())
-            .spawn(move || to.set_document(document));
+            .spawn(move || to.set_document(crate::plugin::Read { document, typed, programs }));
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "no annotator thread");
         }
         if !self.claimed() {
             self.set_claimed(client.set_playback_claimed(true));
         }
+        self.status.claimed.store(self.claimed(), Ordering::Relaxed);
         tracing::info!(
             timeline.revision = read.revision,
             timeline.notes = notes,

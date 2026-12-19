@@ -1658,8 +1658,25 @@ impl SampleEngine {
             let paths = self.patch.sample_paths_playable(60);
             self.cache.preload(paths.iter().take(WASM_EAGER_ZONES).map(|p| p.as_path()))
         };
+        // A soloed mic plays its own zones only: the others' samples are
+        // never heard, so they aren't decoded (Cinematic Studio Strings'
+        // five mics were 4 GB a patch, four of them silent).
         #[cfg(not(target_arch = "wasm32"))]
-        let stats = self.cache.preload(self.patch.sample_paths().map(std::path::PathBuf::as_path));
+        let stats = match self.solo_mic.as_deref().filter(|_| self.patch.is_zoned()) {
+            Some(solo) => {
+                let zones = &self.patch.spec.zones;
+                let heard = self
+                    .patch
+                    .zone_paths
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| zones.get(*i).is_none_or(|z| z.mic.is_empty() || z.mic.eq_ignore_ascii_case(solo)))
+                    .map(|(_, path)| path.as_path());
+                let rest = self.patch.groove_paths.iter().chain(self.patch.wavetable_paths.iter()).map(std::path::PathBuf::as_path);
+                self.cache.preload(heard.chain(rest))
+            }
+            None => self.cache.preload(self.patch.sample_paths().map(std::path::PathBuf::as_path)),
+        };
         // Time Machine II zones get their pitch marks with their samples.
         #[cfg(not(target_arch = "wasm32"))]
         for i in 0..self.patch.spec.zones.len() {

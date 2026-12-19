@@ -17,7 +17,7 @@
 //! locate, playback starting or a tempo change): each run is a process
 //! call of its own, with its own transport, so a call's first frame is
 //! always exactly its song position and no call straddles a
-//! discontinuity (`timeline-notes/1`'s rule). While the plug-in has
+//! discontinuity (`timeline-notes.draft/1`'s rule). While the plug-in has
 //! claimed its timeline's playback, every note that still arrives is live
 //! and goes in with `CLAP_EVENT_IS_LIVE`.
 //!
@@ -134,8 +134,10 @@ pub struct HostedProcessor {
     swap_out: rtrb::Producer<PluginAudioProcessor<Host>>,
     link: Arc<Link>,
     ports: &'static [Port],
-    /// The graph's port numbers: (sound in, notes in, key in), and the timeline's.
+    /// The graph's port numbers: (sound in, notes in, key in), the live
+    /// notes', and the timeline's.
     inputs: (Option<usize>, Option<usize>, Option<usize>),
+    live: Option<usize>,
     timeline: Option<usize>,
     /// The block's runs of the timeline: a process call, and CLAP's
     /// transport, each.
@@ -203,7 +205,7 @@ impl HostedProcessor {
     pub(crate) fn new(making: Making) -> HostedProcessor {
         let parameters = making.link.numbered();
         let frames = making.max_frames as usize;
-        let ports = plugin_audio::ports_for(&making.ports);
+        let ports = plugin_audio::ports_with_live(&making.ports);
         let ins = Buffers {
             key: making.ports.key_input(),
             ..Buffers::new(&making.ports.audio_in, frames)
@@ -216,6 +218,7 @@ impl HostedProcessor {
                 .position(|port| port.name == name)
         };
         let inputs = (input(plugin_audio::SOUND_IN), input(plugin_audio::NOTES), input(plugin_audio::KEY));
+        let live = input(plugin_audio::LIVE);
         let timeline = input(plugin_audio::TIMELINE);
         HostedProcessor {
             instance: making.instance,
@@ -226,6 +229,7 @@ impl HostedProcessor {
             link: making.link,
             ports,
             inputs,
+            live,
             timeline,
             follow: Follow::default(),
             runs: Vec::with_capacity(RUNS),
@@ -298,25 +302,33 @@ impl HostedProcessor {
     /// first on a shared frame. At most [`EVENTS`]: values past that wait
     /// for the next call (on its first frame), notes past it are dropped
     /// and counted. (A sender that fell behind can hand one block
-    /// thousands of values whose time has passed.) `live` marks every note
-    /// `CLAP_EVENT_IS_LIVE`.
+    /// thousands of values whose time has passed.) Notes on the live port
+    /// are marked `CLAP_EVENT_IS_LIVE`, and so is every note when `live`
+    /// (the plug-in claimed its timeline: the track's own aren't sent).
     fn fill_events(&mut self, block: &Block, from: u32, frames: u32, inputs: &Inputs<'_>, live: bool) {
         self.events_in.clear();
         let start = block.start + u64::from(from);
         let end = start + u64::from(frames);
         let due = self.waiting.partition_point(|value| value.at < end);
-        let notes = self.inputs.1.and_then(|port| inputs.get::<Midi>(port));
+        // The track's notes and the live ones, merged in time order (the
+        // track's first on a shared frame); a live note is marked so.
         let last_frame = block.frames.saturating_sub(1);
-        let mut notes = notes
-            .into_iter()
-            .flat_map(|notes| notes.iter())
-            .filter(|note| (from..from + frames).contains(&note.offset.min(last_frame)))
-            .peekable();
+        let in_call = |note: &&midi::MidiEvent| (from..from + frames).contains(&note.offset.min(last_frame));
+        let track = self.inputs.1.and_then(|port| inputs.get::<Midi>(port)).into_iter().flat_map(|notes| notes.iter()).filter(in_call);
+        let played = self.live.and_then(|port| inputs.get::<Midi>(port)).into_iter().flat_map(|notes| notes.iter()).filter(in_call);
+        let mut track = track.map(|note| (note, live)).peekable();
+        let mut played = played.map(|note| (note, true)).peekable();
+        let mut notes = std::iter::from_fn(move || match (track.peek(), played.peek()) {
+            (Some((a, _)), Some((b, _))) if b.offset < a.offset => played.next(),
+            (Some(_), _) => track.next(),
+            (None, _) => played.next(),
+        })
+        .peekable();
         let last = frames.saturating_sub(1);
         let mut taken = 0;
         loop {
             let value_at = self.waiting[..due].get(taken).map(|value| (value.at.saturating_sub(start) as u32).min(last));
-            let note_at = notes.peek().map(|note| (note.offset.min(last_frame) - from).min(last));
+            let note_at = notes.peek().map(|(note, _)| (note.offset.min(last_frame) - from).min(last));
             let value_first = match (value_at, note_at) {
                 (None, None) => break,
                 (Some(value), Some(note)) => value <= note,
@@ -335,7 +347,7 @@ impl HostedProcessor {
                     taken += 1;
                 }
                 (_, Some(at)) => {
-                    if let Some(note) = notes.next() {
+                    if let Some((note, live)) = notes.next() {
                         push_note(&mut self.events_in, self.clap_notes, at, note.bytes, live);
                     }
                 }

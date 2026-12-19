@@ -8,6 +8,7 @@
 //! root    "/…/Cinematic Studio Strings"       # the samples (default: the spec's folder)
 //! section "1st Violins"
 //! mic     "Mix"
+//! rig     "/…/strings-rig.json"               # Signal's patches after it (optional)
 //! ```
 //!
 //! A library spec (`.styx` with zones) may also be named directly: its
@@ -40,6 +41,10 @@ pub struct PatchFile {
     pub section: Option<String>,
     #[facet(default)]
     pub mic: Option<String>,
+    /// Signal's rig after the sampler: a JSON file of `signal::Patches`
+    /// (or one `signal::Chain`). A program change switches patch.
+    #[facet(default)]
+    pub rig: Option<String>,
 }
 
 impl PatchFile {
@@ -60,6 +65,7 @@ impl PatchFile {
             root: None,
             section: None,
             mic: None,
+            rig: None,
         })
     }
 
