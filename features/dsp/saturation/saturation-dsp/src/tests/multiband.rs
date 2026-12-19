@@ -125,6 +125,7 @@ fn aliasing_sine_sweep_at_high_drive_is_heavily_suppressed_by_oversampling() {
         ("8x", OversamplingFactor::X8, false),
         ("16x", OversamplingFactor::X16, false),
         ("16x HQ", OversamplingFactor::X16, true),
+        ("32x HQ", OversamplingFactor::X32, true),
     ];
 
     for (name, style) in [("Warm Tube", warm_tube), ("Heavy Amp", heavy_amp), ("Hard Clip", hard_clip)] {
@@ -147,6 +148,7 @@ fn aliasing_sine_sweep_at_high_drive_is_heavily_suppressed_by_oversampling() {
         let x8_mean = avg_by_mode[3].1;
         let x16_mean = avg_by_mode[4].1;
         let hq_mean = avg_by_mode[5].1;
+        assert!(avg_by_mode[6].1 < -60.0);
 
         assert!(
             x4_mean < off_mean - 14.0,
@@ -400,6 +402,7 @@ fn latency_is_exact_across_all_modes_and_block_sizes() {
         OversamplingFactor::X4,
         OversamplingFactor::X8,
         OversamplingFactor::X16,
+        OversamplingFactor::X32,
     ];
 
     for mode in modes {

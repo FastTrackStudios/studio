@@ -132,10 +132,11 @@ pub enum OversamplingFactor {
     X4 = 2,
     X8 = 3,
     X16 = 4,
+    X32 = 5,
 }
 
 impl OversamplingFactor {
-    pub const LABELS: &'static [&'static str] = &["Off (1x)", "2x", "4x", "8x", "16x"];
+    pub const LABELS: &'static [&'static str] = &["Off (1x)", "2x", "4x", "8x", "16x", "32x"];
 
     #[must_use]
     pub const fn from_index(index: usize) -> Self {
@@ -144,11 +145,12 @@ impl OversamplingFactor {
             1 => Self::X2,
             3 => Self::X8,
             4 => Self::X16,
+            5 => Self::X32,
             _ => Self::X4,
         }
     }
 
-    /// Integer oversampling multiplier (1, 2, 4, 8, or 16).
+    /// Integer oversampling multiplier (1, 2, 4, 8, 16, or 32).
     #[must_use]
     pub const fn factor(self) -> usize {
         match self {
@@ -157,10 +159,11 @@ impl OversamplingFactor {
             Self::X4 => 4,
             Self::X8 => 8,
             Self::X16 => 16,
+            Self::X32 => 32,
         }
     }
 
-    /// Number of cascaded 2× halfband stages (0..=4).
+    /// Number of cascaded 2× halfband stages (0..=5).
     #[must_use]
     pub const fn stages(self) -> usize {
         match self {
@@ -169,6 +172,7 @@ impl OversamplingFactor {
             Self::X4 => 2,
             Self::X8 => 3,
             Self::X16 => 4,
+            Self::X32 => 5,
         }
     }
 }
@@ -187,10 +191,11 @@ pub enum OfflineOversampling {
     X8Hq = 2,
     /// 16× oversampling with high-rejection steep FIR halfband filters.
     X16Hq = 3,
+    X32Hq = 4,
 }
 
 impl OfflineOversampling {
-    pub const LABELS: &'static [&'static str] = &["Match Realtime", "4x HQ", "8x HQ", "16x HQ"];
+    pub const LABELS: &'static [&'static str] = &["Match Realtime", "4x HQ", "8x HQ", "16x HQ", "32x HQ"];
 
     #[must_use]
     pub const fn from_index(index: usize) -> Self {
@@ -198,6 +203,7 @@ impl OfflineOversampling {
             1 => Self::X4Hq,
             2 => Self::X8Hq,
             3 => Self::X16Hq,
+            4 => Self::X32Hq,
             _ => Self::MatchRealtime,
         }
     }
@@ -218,7 +224,15 @@ impl OfflineOversampling {
                 let f = if realtime.factor() > 8 { realtime } else { OversamplingFactor::X8 };
                 (f, true)
             }
-            Self::X16Hq => (OversamplingFactor::X16, true),
+            Self::X16Hq => (
+                if realtime.factor() > 16 {
+                    realtime
+                } else {
+                    OversamplingFactor::X16
+                },
+                true,
+            ),
+            Self::X32Hq => (OversamplingFactor::X32, true),
         }
     }
 }

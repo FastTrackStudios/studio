@@ -1,8 +1,8 @@
-//! Linear-phase polyphase halfband FIR oversampler: 1×, 2×, 4×, 8×, and 16×
+//! Linear-phase polyphase halfband FIR oversampler: 1×, 2×, 4×, 8×, 16× and 32×
 //! in both realtime and high-quality offline render modes.
 //!
 //! Built on the same Kaiser-windowed symmetric halfband architecture as
-//! [`crate::halfband`], extended to 4 cascaded 2× stages with exact integer
+//! [`crate::halfband`], extended to 5 cascaded 2× stages with exact integer
 //! base-rate latency so dry/wet mixing stays phase-coherent to the sample.
 
 use core::f64::consts::PI;
@@ -12,7 +12,7 @@ use saturation::OversamplingFactor;
 /// Maximum half-length `K` across all stages (Offline HQ outer stage = 64 → 255 taps).
 const MAX_K: usize = 64;
 
-/// Maximum possible base-rate latency across all modes (16× Offline HQ = 151 samples).
+/// Maximum possible base-rate latency across all modes (32× Offline HQ = 153 samples).
 pub const MAX_OVERSAMPLER_LATENCY: usize = 160;
 
 /// Stage `(K, beta)` tables for realtime and offline HQ modes.
@@ -21,14 +21,15 @@ pub const MAX_OVERSAMPLER_LATENCY: usize = 160;
 /// Stage 1 adds `K1` base samples.
 /// Stage 2 adds `K2 / 2` base samples (`K2` must be even).
 /// Stage 3 adds `K3 / 4` base samples (`K3` must be divisible by 4).
-const RT_SPEC: [(usize, f64); 4] = [(32, 9.5), (10, 9.0), (6, 8.5), (4, 8.0)];
-const HQ_SPEC: [(usize, f64); 4] = [(64, 12.0), (16, 11.0), (12, 10.5), (8, 10.0)];
+const RT_SPEC: [(usize, f64); 5] = [(32, 9.5), (10, 9.0), (6, 8.5), (4, 8.0), (8, 8.0)];
+const HQ_SPEC: [(usize, f64); 5] = [(64, 12.0), (16, 11.0), (12, 10.5), (8, 10.0), (16, 10.0)];
 
 /// Exact round-trip base-rate sample latency for a given factor and quality mode.
 #[must_use]
 pub const fn oversampler_latency(factor: OversamplingFactor, high_quality: bool) -> usize {
     let spec = if high_quality { HQ_SPEC } else { RT_SPEC };
     match factor {
+        OversamplingFactor::X32 => oversampler_latency(OversamplingFactor::X16, high_quality) + spec[4].0 / 8,
         OversamplingFactor::Off => 0,
         OversamplingFactor::X2 => 2 * spec[0].0 - 1,
         OversamplingFactor::X4 => 2 * spec[0].0 - 1 + spec[1].0,
@@ -197,7 +198,7 @@ impl HalfbandStage {
 pub struct MonoOversampler {
     factor: OversamplingFactor,
     high_quality: bool,
-    stages: [HalfbandStage; 4],
+    stages: [HalfbandStage; 5],
 }
 
 impl MonoOversampler {
@@ -212,6 +213,7 @@ impl MonoOversampler {
                 HalfbandStage::new(spec[1].0, spec[1].1, false),
                 HalfbandStage::new(spec[2].0, spec[2].1, false),
                 HalfbandStage::new(spec[3].0, spec[3].1, false),
+                HalfbandStage::new(spec[4].0, spec[4].1, false),
             ],
         }
     }
@@ -280,7 +282,7 @@ impl MonoOversampler {
                 }
                 self.stages[0].down(d0)
             }
-            OversamplingFactor::X16 => {
+            OversamplingFactor::X16 | OversamplingFactor::X32 => {
                 let s0 = self.stages[0].up(sample);
                 let mut d0 = [0.0; 2];
                 for i in 0..2 {
@@ -291,7 +293,15 @@ impl MonoOversampler {
                         let mut d2 = [0.0; 2];
                         for k in 0..2 {
                             let s3 = self.stages[3].up(s2[k]);
-                            d2[k] = self.stages[3].down([run(s3[0]), run(s3[1])]);
+                            let pair = s3.map(|v| {
+                                if self.factor == OversamplingFactor::X32 {
+                                    let up = self.stages[4].up(v);
+                                    self.stages[4].down(up.map(&mut run))
+                                } else {
+                                    run(v)
+                                }
+                            });
+                            d2[k] = self.stages[3].down(pair);
                         }
                         d1[j] = self.stages[2].down(d2);
                     }
@@ -388,7 +398,7 @@ impl StereoOversampler {
                 }
                 [self.left.stages[0].down(dl0), self.right.stages[0].down(dr0)]
             }
-            OversamplingFactor::X16 => {
+            OversamplingFactor::X16 | OversamplingFactor::X32 => {
                 let ul0 = self.left.stages[0].up(l);
                 let ur0 = self.right.stages[0].up(r);
                 let mut dl0 = [0.0; 2];
@@ -406,8 +416,15 @@ impl StereoOversampler {
                         for k in 0..2 {
                             let ul3 = self.left.stages[3].up(ul2[k]);
                             let ur3 = self.right.stages[3].up(ur2[k]);
-                            let y0 = run([ul3[0], ur3[0]]);
-                            let y1 = run([ul3[1], ur3[1]]);
+                            let [y0, y1] = [0, 1].map(|n| {
+                                if self.left.factor != OversamplingFactor::X32 {
+                                    return run([ul3[n], ur3[n]]);
+                                }
+                                let a = self.left.stages[4].up(ul3[n]);
+                                let b = self.right.stages[4].up(ur3[n]);
+                                let [x, y] = [0, 1].map(|j| run([a[j], b[j]]));
+                                [self.left.stages[4].down([x[0], y[0]]), self.right.stages[4].down([x[1], y[1]])]
+                            });
                             dl2[k] = self.left.stages[3].down([y0[0], y1[0]]);
                             dr2[k] = self.right.stages[3].down([y0[1], y1[1]]);
                         }
@@ -435,6 +452,7 @@ mod tests {
             OversamplingFactor::X4,
             OversamplingFactor::X8,
             OversamplingFactor::X16,
+            OversamplingFactor::X32,
         ];
         for hq in [false, true] {
             for factor in factors {
@@ -444,10 +462,10 @@ mod tests {
                 for (i, out) in h.iter_mut().enumerate() {
                     *out = os.process(if i == 0 { 1.0 } else { 0.0 }, |v| v);
                 }
-                let peak = h
-                    .iter()
-                    .enumerate()
-                    .fold((0_usize, 0.0_f64), |(bi, bv), (i, &v)| if v.abs() > bv { (i, v.abs()) } else { (bi, bv) });
+                let peak = h.iter().enumerate().fold(
+                    (0_usize, 0.0_f64),
+                    |(bi, bv), (i, &v)| if v.abs() > bv { (i, v.abs()) } else { (bi, bv) },
+                );
                 assert_eq!(peak.0, lat, "factor={factor:?} hq={hq} peak={} lat={lat}", peak.0);
                 for d in 1..lat {
                     let (a, b) = (h[lat - d], h[lat + d]);
