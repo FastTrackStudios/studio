@@ -32,6 +32,10 @@ pub struct Streaming {
     pub shape: Shape,
     /// How long the reader sleeps when nothing needed reading.
     pub rest: Duration,
+    /// Whether a render waits for frames the reader hasn't read yet
+    /// ([`media::Window::waiting`]) rather than missing them: rendering
+    /// offline ([`Streaming::offline`]).
+    pub waits: bool,
 }
 
 impl Streaming {
@@ -43,8 +47,28 @@ impl Streaming {
             longer_than: 30 * hz as u64,
             shape: Shape::seconds(hz),
             rest: Duration::from_millis(2),
+            waits: false,
         }
     }
+
+    /// [`Streaming::at`] for an engine rendering offline: every WAV file at
+    /// the engine's rate 30 seconds long or longer is read as it's
+    /// rendered, the render waiting for what isn't read yet, so it holds a
+    /// few seconds of each file, not the whole song (the Coco mix's 2,900
+    /// items over a hundred 15-minute files came to 24 GB decoded whole),
+    /// and comes out the same however fast the disk is.
+    pub const fn offline(rate: SampleRate) -> Streaming {
+        Streaming {
+            shape: Shape::offline(rate.hz()),
+            waits: true,
+            ..Streaming::at(rate)
+        }
+    }
+}
+
+/// How a waiting window's reader rests between looks: 100 µs.
+fn rest_a_moment() {
+    std::thread::sleep(Duration::from_micros(100));
 }
 
 /// The store: media files, loaded once each, kept by the file they are
@@ -177,7 +201,8 @@ impl FileStore {
             channels: u16::try_from(source.channels()).unwrap_or(u16::MAX),
             frames: source.frames(),
         };
-        let window = Arc::new(Window::open_way(info, &mut source, from, streaming.shape, way));
+        let window = Window::open_way(info, &mut source, from, streaming.shape, way);
+        let window = Arc::new(if streaming.waits { window.waiting(rest_a_moment) } else { window });
         let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         if reader.is_none() {
             *reader = Some(stream::Reader::start(streaming.rest).ok()?);

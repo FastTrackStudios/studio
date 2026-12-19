@@ -662,13 +662,14 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         graph.workers().settled(std::time::Duration::from_secs(2));
     }
 
-    // Playing through a sound card, a long WAV file is read while it plays
-    // (`media::Window`); rendering offline, every file is decoded whole, so
-    // a render is the same however fast it runs.
+    // A long WAV file is read while it plays (`media::Window`); rendering
+    // offline, the render waits for what isn't read yet, so it's the same
+    // however fast it runs. (Offline used to decode every file whole: the
+    // Coco mix's hundred 15-minute files came to 24 GB.)
     let store = media_store::FileStore::new(config.rate);
     let store = match config.output {
         Output::SoundCard | Output::Null => store.streaming(media_store::Streaming::at(config.rate)),
-        Output::Offline => store,
+        Output::Offline => store.streaming(media_store::Streaming::offline(config.rate)),
     };
     let store = Arc::new(Traced(store));
     let streamed = store.clone();

@@ -22,7 +22,7 @@ fn write(path: &Path, rate: u32, frames: u32, bits: u16) {
     };
     let mut writer = hound::WavWriter::create(path, spec).unwrap();
     for n in 0..frames {
-        let x = ((n * 7_919) % 65_535) as i32 - 32_767;
+        let x = (n.wrapping_mul(7_919) % 65_535) as i32 - 32_767;
         writer.write_sample(x << (bits - 16)).unwrap();
         writer.write_sample(-x << (bits - 16)).unwrap();
     }
@@ -35,6 +35,19 @@ fn store(folder: &Path) -> FileStore {
         longer_than: 2 * u64::from(HZ),
         shape: Shape { head: 4_800, ring: 24_000, behind: 4_800 },
         rest: Duration::from_millis(1),
+        waits: false,
+    });
+    store.set_folder(folder.display().to_string());
+    store
+}
+
+/// [`store`] as an engine rendering offline has it: its windows wait.
+fn offline_store(folder: &Path) -> FileStore {
+    let store = FileStore::new(SampleRate::constant(HZ)).streaming(Streaming {
+        longer_than: 2 * u64::from(HZ),
+        shape: Shape { head: 4_800, ring: 24_000, behind: 4_800 },
+        rest: Duration::from_millis(1),
+        waits: true,
     });
     store.set_folder(folder.display().to_string());
     store
@@ -127,5 +140,72 @@ fn the_reader_fills_a_reversed_and_a_looped_window_the_way_they_play() {
     walk(&reversed, &[139_000, 120_000, 90_000, 50_000]);
     let looped = store.stream("long.wav".into(), 140_000, media::Way { reversed: false, looped: true }).unwrap();
     walk(&looped, &[143_000, 146_000, 150_000, 200_000]);
+    assert_eq!(store.underruns(), 0);
+}
+
+#[test]
+fn rendering_offline_a_read_waits_for_its_frames_and_gets_what_decoding_whole_gives() {
+    let folder = tempfile::tempdir().unwrap();
+    write(&folder.path().join("long.wav"), HZ, 3 * HZ, 24);
+    let whole = {
+        let store = FileStore::new(SampleRate::constant(HZ));
+        store.set_folder(folder.path().display().to_string());
+        store.load("long.wav".into()).unwrap();
+        store.audio("long.wav".into()).unwrap()
+    };
+    let streaming_store = store;
+    let store = offline_store(folder.path());
+    let window = store.stream("long.wav".into(), 0, media::Way::FORWARD).unwrap();
+    assert!(window.waits());
+    // Jumping about as a render of several spans would, wanting nothing
+    // first: every read waits until its frames are there.
+    for at in [100_000_u64, 0, 70_000, 4_000, 130_000, 50_000] {
+        let reading = window.read_waiting(at, at + 1_024).expect("waited for");
+        for f in at..at + 1_024 {
+            for channel in 0..2 {
+                assert_eq!(reading.sample(f, channel).to_bits(), whole.channel(channel)[f as usize].to_bits(), "frame {f}");
+            }
+        }
+        assert!(reading.kept());
+    }
+    assert_eq!(store.underruns(), 0, "nothing missed");
+    // Playing, a store's windows never wait.
+    let playing = streaming_store(folder.path()).stream("long.wav".into(), 0, media::Way::FORWARD).unwrap();
+    assert!(!playing.waits());
+    let (offline, at) = (crate::Streaming::offline(SampleRate::constant(HZ)), crate::Streaming::at(SampleRate::constant(HZ)));
+    assert!(offline.waits && !at.waits);
+    assert_eq!(offline.shape, Shape::offline(HZ), "a small window: offline, a read waits for the reader");
+    // A locate offline needs no landing: the read after it waits.
+    let mut source = crate::stream::WavFrames::open(&folder.path().join("long.wav")).unwrap();
+    window.land(&mut source, 120_000);
+    let reading = window.read_waiting(120_000, 121_024).expect("waited for");
+    assert_eq!(reading.sample(120_500, 1).to_bits(), whole.channel(1)[120_500].to_bits());
+}
+
+/// The engine rendering offline decoded every file whole: the Coco mix
+/// (2,900 items over a hundred 15-minute files) came to 24 GB and ran a
+/// 32 GB Mac out of memory. Rendered again and again, a long file is held
+/// a window's worth at a time, never whole.
+#[test]
+fn rendering_offline_again_and_again_holds_a_window_of_a_long_file_never_all_of_it() {
+    const SECONDS: u32 = 60;
+    let folder = tempfile::tempdir().unwrap();
+    write(&folder.path().join("long.wav"), HZ, SECONDS * HZ, 24);
+    let store = offline_store(folder.path());
+    let whole_bytes = (SECONDS * HZ) as usize * 2 * size_of::<f32>();
+    let shape = Shape { head: 4_800, ring: 24_000, behind: 4_800 };
+    // A waiting window holds its head and its ring (no landing), each
+    // frame's samples.
+    let window_bytes = (shape.head + shape.ring) as usize * 2 * size_of::<f32>();
+    for render in 0..5 {
+        let window = store.stream("long.wav".into(), 0, media::Way::FORWARD).unwrap();
+        for at in (0..u64::from(SECONDS * HZ)).step_by(512) {
+            assert!(window.read_waiting(at, at + 512).is_some(), "render {render}, frame {at}");
+        }
+        assert!(window.bytes() <= window_bytes, "render {render}: {} bytes held, a window is {window_bytes}", window.bytes());
+        assert!(window.bytes() * 10 < whole_bytes, "a window is a small part of the file");
+        assert!(store.audio("long.wav".into()).is_none(), "render {render}: never decoded whole");
+        drop(window);
+    }
     assert_eq!(store.underruns(), 0);
 }
