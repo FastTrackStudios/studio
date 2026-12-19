@@ -21865,6 +21865,7 @@ dependencies = [
  "recording",
  "render",
  "render-ahead",
+ "render-view",
  "rmcp",
  "rpp",
  "screen-surface",
