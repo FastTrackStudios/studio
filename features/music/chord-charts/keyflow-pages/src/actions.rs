@@ -122,6 +122,9 @@ pub enum Action {
     TextPanel,
     /// The right panel showing the inspector, or hidden.
     Inspector,
+    /// The Text panel's hints (`VS` → `Verse 1a`, `5` → `G`) shown or
+    /// hidden; hidden at first.
+    Hints,
     /// The `?` sheet of every action and its key.
     Help,
     Play,
@@ -183,6 +186,7 @@ impl Action {
             Action::Palette,
             Action::TextPanel,
             Action::Inspector,
+            Action::Hints,
             Action::Help,
             Action::Play,
             Action::Stop,
@@ -221,6 +225,7 @@ impl Action {
             Action::Palette => "panel.palette".into(),
             Action::TextPanel => "panel.text".into(),
             Action::Inspector => "panel.inspector".into(),
+            Action::Hints => "text.hints".into(),
             Action::Help => "window.help".into(),
             Action::Play => "transport.play".into(),
             Action::Stop => "transport.stop".into(),
@@ -265,6 +270,7 @@ impl Action {
             Action::Palette => "Palette".into(),
             Action::TextPanel => "Text".into(),
             Action::Inspector => "Inspector".into(),
+            Action::Hints => "Hints in the text".into(),
             Action::Help => "Keys".into(),
             Action::Play => "Play".into(),
             Action::Stop => "Stop".into(),
@@ -306,6 +312,7 @@ impl Action {
             Action::Palette => "Ctrl+B",
             Action::TextPanel => "Ctrl+Alt+T",
             Action::Inspector => "Ctrl+I",
+            Action::Hints => "Ctrl+Alt+H",
             Action::Help => "?",
             Action::Play => "Space",
             Action::Stop => "Shift+Space",
@@ -349,6 +356,7 @@ impl Action {
             Action::Space(_)
             | Action::Degree(_)
             | Action::Help
+            | Action::Hints
             | Action::Play
             | Action::Stop
             | Action::SectionAgain
@@ -370,6 +378,7 @@ impl Action {
             ("b", true, false, false) => Some(Action::Palette),
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
+            ("h", true, true, _) => Some(Action::Hints),
             ("d", true, false, false) => Some(Action::SectionAgain),
             ("u", true, false, false) => Some(Action::UnlinkSection),
             ("delete", true, false, true) => Some(Action::RemoveSection),

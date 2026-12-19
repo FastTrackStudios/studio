@@ -52,7 +52,7 @@ pub fn keyflow_decorations(state: &EditorState) -> Vec<DecoratedRange> {
     // `parse_chart`. Editing busts the key (text changed); the debounced
     // `Full` pass recomputes once, then caret motion rides the cache.
     let full = matches!(editor_state::deco_phase(), editor_state::DecoPhase::Full);
-    let overlays = overlays_enabled();
+    let overlays = (overlays_enabled(), section_hints_enabled());
     if let Some(cached) = DECO_MEMO.with_borrow(|m| {
         m.as_ref()
             .filter(|c| c.full == full && c.overlays == overlays && c.text == text)
@@ -138,7 +138,7 @@ pub fn keyflow_decorations(state: &EditorState) -> Vec<DecoratedRange> {
 /// decorations. Split out of [`keyflow_decorations`] so the `Full` pass
 /// can compute-and-cache it while the `Structural` pass replays the
 /// cached set mapped through edits.
-fn analyze_decorations(text: &str, len: usize, overlays: bool) -> Vec<DecoratedRange> {
+fn analyze_decorations(text: &str, len: usize, (overlays, section_hints): (bool, bool)) -> Vec<DecoratedRange> {
     let analysis = ide::analyze(text);
     let mut out = Vec::new();
 
@@ -173,7 +173,7 @@ fn analyze_decorations(text: &str, len: usize, overlays: bool) -> Vec<DecoratedR
     // While the text doesn't read, the analysis recovers line by line and
     // its sections' spans are the recovered fragments', not the text's: a
     // badge placed from them lands on the title. None until it reads again.
-    let spans_hold = !analysis.has_errors();
+    let spans_hold = !analysis.has_errors() && section_hints;
     for section in analysis.chart.sections.iter().filter(|_| spans_hold) {
         // The written header is a terse, dynamic marker whose resolved
         // name carries the chart-wide numbering. Implicit sections (no
@@ -252,7 +252,7 @@ fn diff_to_changes(old: &str, new: &str) -> editor_state::Changes {
 struct DecoMemo {
     text: String,
     full: bool,
-    overlays: bool,
+    overlays: (bool, bool),
     out: Vec<DecoratedRange>,
 }
 
@@ -277,6 +277,26 @@ thread_local! {
 /// [`set_overlays_enabled`].
 static SHOW_OVERLAYS: AtomicBool = AtomicBool::new(false);
 
+/// Process-global toggle for the section badges (`VS` → `Verse 1a`).
+/// Default ON: they're one a section, and say what nothing else does. An
+/// app that finds them in the way (Keyflow) turns them off with
+/// [`set_section_hints_enabled`].
+static SHOW_SECTION_HINTS: AtomicBool = AtomicBool::new(true);
+
+/// Whether the section badges are shown.
+#[must_use]
+pub fn section_hints_enabled() -> bool {
+    SHOW_SECTION_HINTS.load(Ordering::Relaxed)
+}
+
+/// Turn the section badges on or off; as [`set_overlays_enabled`], bump a
+/// signal after so the editor recomputes decorations.
+pub fn set_section_hints_enabled(on: bool) {
+    SHOW_SECTION_HINTS.store(on, Ordering::Relaxed);
+    // The last analysis was made with the old setting: not to be replayed.
+    ANALYZE_CACHE.with_borrow_mut(|cache| *cache = None);
+}
+
 /// Whether resolved-chord type overlays are currently shown.
 #[must_use]
 pub fn overlays_enabled() -> bool {
@@ -287,6 +307,8 @@ pub fn overlays_enabled() -> bool {
 /// after calling this so the editor recomputes decorations.
 pub fn set_overlays_enabled(on: bool) {
     SHOW_OVERLAYS.store(on, Ordering::Relaxed);
+    // The last analysis was made with the old setting: not to be replayed.
+    ANALYZE_CACHE.with_borrow_mut(|cache| *cache = None);
 }
 
 /// Flip the resolved-chord overlay toggle, returning the new state.

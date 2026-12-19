@@ -45,6 +45,8 @@ pub struct Keyflow {
     pub page: Signal<PageState>,
     /// The `?` sheet, open or not.
     pub help: Signal<bool>,
+    /// The Text panel's hints on (off at first: they get in the way).
+    pub hints: Signal<bool>,
     /// What the last action couldn't do, for the status line.
     pub said: Signal<Option<String>>,
     pub library: Signal<Vec<Entry>>,
@@ -73,11 +75,15 @@ impl Keyflow {
             spaces.go(SpaceId::Chart.id());
         }
         let buffer = chord_chart_view::view::editor_state::EditorState::new(chart.text.clone());
+        // The text's hints off until asked for (`text.hints`).
+        chord_chart_view::lang::set_section_hints_enabled(false);
+        chord_chart_view::lang::set_overlays_enabled(false);
         Keyflow {
             chart: Signal::new(chart),
             spaces: Signal::new(spaces),
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
+            hints: Signal::new(false),
             said: Signal::new(None),
             editor: Signal::new(buffer),
             text_hover: Signal::new(None),
@@ -128,6 +134,17 @@ impl Keyflow {
                 }
                 Action::Help => {
                     self.help.toggle();
+                    None
+                }
+                Action::Hints => {
+                    let on = !*self.hints.peek();
+                    chord_chart_view::lang::set_section_hints_enabled(on);
+                    chord_chart_view::lang::set_overlays_enabled(on);
+                    let mut hints = self.hints;
+                    hints.set(on);
+                    // The editor redrawn: its decorations read the switches.
+                    let mut editor = self.editor;
+                    editor.write();
                     None
                 }
                 Action::Play | Action::Stop => Some("Playback comes with the piano (step 3)".to_owned()),
