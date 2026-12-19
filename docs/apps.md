@@ -163,10 +163,27 @@ app's).
   choosing their part and transpose.
 
 The first-run journeys for both are `docs/onboarding/rehearsal-charts.md`
-and `docs/onboarding/band-member.md`. Not built yet: the crate, its web
-build (keyflow.fasttrackstudio.app serves the keyflow repository's site
-today: a landing and a one-chart editor), and Session's Chart tab as
-Keyflow.
+and `docs/onboarding/band-member.md`.
+
+**Built (2026-12-18, the owner's layout):** `apps/keyflow` (`keyflow-app`,
+bin `keyflow`) in the family's window, `features/ui/app-shell/app-frame`:
+the same shell as Session (title strip, spaces as tabs, the transport bar),
+with slots an app or a space fills from parts it registers (a toolbar row,
+left and right panels, a status line), swapped, shown and hidden by one
+rule. Session is one configuration (its bars, its dock in the centre),
+Keyflow another (`keyflow-pages`): spaces Home and Chart; the toolbar (input
+mode Text · Note · Duration, note values, dot, tie, rest, triplet,
+accidentals, key and meter); the palette on the left (the chords in the
+key, rhythm, structure, words, inserting at the selection); the engraved
+chart (`notation_view::EngravedPage`) in the centre; Text (`.kf`, engraved
+as it's typed, what doesn't read said by line) or the Inspector on the
+right; the status line. Every button and key is one action list
+(`keyflow_pages::actions`, `?` lists it); `keyflow do <action>` · `key` ·
+`state` · `text` drive the running window over its command socket. Run it:
+`keyflow <chart.kf | folder>…`, or `just keyflow-dev <folder>` hot-patched
+(dx's server on :8083). Not yet: the Styx chart document and the library
+shared with Session, joining a session, playback, the web build, and
+Session's Chart tab as Keyflow's editor.
 
 ## One shared session (owner, 2026-12-10)
 
@@ -191,6 +208,7 @@ session:
 | Session | Session | audio and MIDI items, tracks, buses, sends, routing: everything else a track has; the guide's tracks |
 | Ignition | Ignition (shown in Session) | the song's lighting: its show, today `<song>/Ignition/<show>.ignition` or embedded in the session |
 | Signal | Session drives it, Signal plays it | patch changes and automation of Signal's parameters, and the chains' state (see Signal and DSP below) |
+| Keyflow | Keyflow and Session, both editing it | the song's chart: a Styx document with typed fields (a chord's push its own field, so two people editing one chord merge field by field), often embedded in the session; its sections are the base's regions, never a copy, and its bars follow the base's tempo map and meters. `.kf` text is only the Text entry method |
 
 An app holds the base and the layers it uses: Session holds all of them,
 since it is where a song is put together; Ignition holds the base and the

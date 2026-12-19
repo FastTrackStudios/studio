@@ -150,6 +150,9 @@ pub const SIDEBAR_W: f64 = 260.0;
 /// The narrowest and widest a sidebar is dragged to, points.
 pub const SIDEBAR_RANGE: (f64, f64) = (160.0, 640.0);
 
+/// The narrowest the centre is let be, points, before a sidebar gives way.
+pub const CENTRE_LEAST: f64 = 480.0;
+
 /// What a space (or an app with one space) shows in each slot.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
@@ -185,6 +188,28 @@ impl Layout {
             Slot::Right => &mut self.right,
             Slot::Status => &mut self.status,
         }
+    }
+
+    /// As shown in a window `width` points wide: the centre keeps at least
+    /// [`CENTRE_LEAST`], so the right panel goes first, then the left. What
+    /// the person chose isn't changed: a wider window shows them again.
+    #[must_use]
+    pub fn fitted(self, width: f64) -> Layout {
+        let mut shown = self;
+        let room = |layout: &Layout| {
+            width
+                - [layout.left, layout.right]
+                    .iter()
+                    .filter(|side| side.showing().is_some())
+                    .map(|side| side.width)
+                    .sum::<f64>()
+        };
+        for side in [Slot::Right, Slot::Left] {
+            if room(&shown) < CENTRE_LEAST {
+                shown.slot_mut(side).shown = false;
+            }
+        }
+        shown
     }
 
     /// The layout after `action`, or why it can't be done: the rule for

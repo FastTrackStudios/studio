@@ -16,10 +16,7 @@ members = [
   "xtask",
 ]
 # Third-party crates patched for a reason their FTS-PATCH.md gives.
-# apps/keyflow holds only its integration-test skeleton until the Keyflow
-# app is a crate (docs/onboarding/README.md): drop it from here with the
-# manifest that makes it one.
-exclude = ["vendor/printpdf", "apps/keyflow"]
+exclude = ["vendor/printpdf"]
 
 [workspace.package]
 version = "26.12.3"
@@ -210,6 +207,7 @@ ignition-engine = { path = "features/lighting/ignition/ignition-engine" }
 ignition-library = { path = "features/lighting/ignition/ignition-library" }
 ignition-link = { path = "features/lighting/ignition/ignition-link" }
 input-select = { path = "features/ui/kit/input-select" }
+keyflow-pages = { path = "features/music/chord-charts/keyflow-pages" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
 launcher-home = { path = "features/places/launcher/launcher-home" }
 launcher-model = { path = "features/places/launcher/launcher-model" }

@@ -1,0 +1,17 @@
+# Keyflow's app build: `dx serve --platform desktop --renderer native` from
+# this folder (hot-patched: `just serve keyflow`, on port 8083), later
+# `dx bundle` for macOS, iOS and the web (keyflow.fasttrackstudio.app).
+# The version is the workspace's (CalVer, `[workspace.package] version`).
+
+[application]
+name = "Keyflow"
+
+[bundle]
+identifier = "app.fasttrackstudio.keyflow.mac"
+publisher = "FastTrackStudios"
+category = "Music"
+copyright = "© FastTrackStudios"
+short_description = "Keyflow: Master Rhythm Charts, engraved and edited"
+
+[web.app]
+title = "Keyflow"

@@ -141,6 +141,18 @@ impl WindowKeys {
     }
 }
 
+/// Where the page's editing is: what [`EngravedPage`]'s `onstate` is told.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PageState {
+    /// The note input's state: its mode, the next duration, the accidental
+    /// and rest armed, the cursor.
+    pub input: keyflow_lang::edit::InputState,
+    /// Normal mode's selection.
+    pub selected: gesture::Selected,
+    /// What the status line says.
+    pub status: String,
+}
+
 /// The chart view's tools and what they work over, made once.
 #[derive(Clone)]
 struct Tools {
@@ -220,6 +232,11 @@ pub fn EngravedPage(
     /// page's own.
     #[props(default)]
     keys: Option<WindowKeys>,
+    /// Told where the editing is whenever it changes (the input mode, the
+    /// next note's duration, the selection, the status line's words): an
+    /// app's own bars light what's chosen and insert where it is.
+    #[props(default)]
+    onstate: Option<EventHandler<PageState>>,
 ) -> Element {
     let look = ::theme::current::use_look();
     let tools = use_hook(Tools::new);
@@ -313,6 +330,16 @@ pub fn EngravedPage(
         (context.input.mode(), context.editing.selected)
     };
     let mode = input.name();
+    let state = PageState {
+        input: tools.context.borrow().input.state.clone(),
+        selected,
+        status: status.clone(),
+    };
+    use_effect(use_reactive!(|state| {
+        if let Some(told) = onstate {
+            told.call(state);
+        }
+    }));
     // The input sidebar, in the width the page leaves (a stand's, editing).
     let editing = input.is_input() || selected != gesture::Selected::Nothing;
     let sidebar = match pane() {

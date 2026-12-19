@@ -11724,6 +11724,22 @@ name = "keyflow-annotate"
 version = "26.12.3"
 
 [[package]]
+name = "keyflow-app"
+version = "26.12.3"
+dependencies = [
+ "app-shell",
+ "app-shell-native",
+ "deterministic",
+ "dioxus",
+ "dioxus-native",
+ "fontique 0.12.0",
+ "futures-util",
+ "keyflow-pages",
+ "telemetry",
+ "tracing",
+]
+
+[[package]]
 name = "keyflow-lang"
 version = "26.12.3"
 dependencies = [
@@ -11749,6 +11765,22 @@ dependencies = [
  "telemetry",
  "tokio",
  "tower-lsp",
+]
+
+[[package]]
+name = "keyflow-pages"
+version = "26.12.3"
+dependencies = [
+ "app-frame",
+ "app-shell",
+ "chart",
+ "chart-editing",
+ "dioxus",
+ "dioxus-ssr",
+ "headless-window",
+ "keyflow-lang",
+ "notation-view",
+ "tempo-map",
 ]
 
 [[package]]

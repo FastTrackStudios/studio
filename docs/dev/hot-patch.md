@@ -8,6 +8,7 @@ window in a second or two, with no rebuild or relaunch.
 ```bash
 just serve session          # or signal, ignition, studio
 DX=/Volumes/dev-drive/tools/dx-430cfb5/bin/dx just serve session   # voyager
+DX=/run/media/Development/tools/dx-430cfb5/bin/dx just keyflow-dev <charts>   # battleship
 ```
 
 That is, from the app's folder:
@@ -72,6 +73,15 @@ dx rebuilds and relaunches by itself for these, or press `r`:
   you only see it after a relaunch.
 - **`Cargo.toml` changes**: dependencies, features, a new crate.
 - **statics and thread-locals that already hold a value.**
+
+## A thread-local in the binary breaks the patch
+
+A patch links the binary's own code as a shared object, where a
+`thread_local!` declared in the binary crate can't be reached: the patch
+fails with mold's `relocation R_X86_64_TPOFF32 against … can not be used
+when making a shared object` (Keyflow's launch hand-off, 2026-12-18). Hand
+`main`'s values to the window through a plain `static` (a `Mutex` or
+`OnceLock`) instead; a thread-local in a library crate is fine.
 
 ## When the fat link fails
 
