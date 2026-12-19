@@ -105,6 +105,17 @@ pub enum Action {
     RemoveBar,
     /// The selected section's name typed.
     RenameSection,
+    /// The selected section again, linked to it (a chorus again): the song
+    /// grows by it, its audio moved on whole.
+    SectionAgain,
+    /// The selected section's occurrence taken out; the song closes up.
+    RemoveSection,
+    /// The selected section moved one earlier, its audio with it.
+    SectionEarlier,
+    /// The selected section moved one later.
+    SectionLater,
+    /// The selected section made a copy of its own.
+    UnlinkSection,
     /// The palette shown or hidden.
     Palette,
     /// The right panel showing the text, or hidden.
@@ -164,6 +175,11 @@ impl Action {
             Action::AddBar,
             Action::RemoveBar,
             Action::RenameSection,
+            Action::SectionAgain,
+            Action::RemoveSection,
+            Action::SectionEarlier,
+            Action::SectionLater,
+            Action::UnlinkSection,
             Action::Palette,
             Action::TextPanel,
             Action::Inspector,
@@ -197,6 +213,11 @@ impl Action {
             Action::AddBar => "chart.add-bar".into(),
             Action::RemoveBar => "chart.remove-bar".into(),
             Action::RenameSection => "chart.rename-section".into(),
+            Action::SectionAgain => "section.again".into(),
+            Action::RemoveSection => "section.remove".into(),
+            Action::SectionEarlier => "section.earlier".into(),
+            Action::SectionLater => "section.later".into(),
+            Action::UnlinkSection => "section.unlink".into(),
             Action::Palette => "panel.palette".into(),
             Action::TextPanel => "panel.text".into(),
             Action::Inspector => "panel.inspector".into(),
@@ -236,6 +257,11 @@ impl Action {
             Action::AddBar => "Add a bar".into(),
             Action::RemoveBar => "Remove the bar".into(),
             Action::RenameSection => "Rename the section".into(),
+            Action::SectionAgain => "The section again (linked)".into(),
+            Action::RemoveSection => "Take the section out".into(),
+            Action::SectionEarlier => "Move the section earlier".into(),
+            Action::SectionLater => "Move the section later".into(),
+            Action::UnlinkSection => "Unlink the section".into(),
             Action::Palette => "Palette".into(),
             Action::TextPanel => "Text".into(),
             Action::Inspector => "Inspector".into(),
@@ -272,6 +298,11 @@ impl Action {
             Action::AddBar => "Insert",
             Action::RemoveBar => "Ctrl+Delete",
             Action::RenameSection => "Enter",
+            Action::SectionAgain => "Ctrl+D",
+            Action::RemoveSection => "Ctrl+Shift+Delete",
+            Action::SectionEarlier => "Ctrl+Alt+↑",
+            Action::SectionLater => "Ctrl+Alt+↓",
+            Action::UnlinkSection => "Ctrl+U",
             Action::Palette => "Ctrl+B",
             Action::TextPanel => "Ctrl+Alt+T",
             Action::Inspector => "Ctrl+I",
@@ -315,7 +346,16 @@ impl Action {
                 slot: Slot::Right,
                 part: parts::INSPECTOR,
             }),
-            Action::Space(_) | Action::Degree(_) | Action::Help | Action::Play | Action::Stop => Does::Own,
+            Action::Space(_)
+            | Action::Degree(_)
+            | Action::Help
+            | Action::Play
+            | Action::Stop
+            | Action::SectionAgain
+            | Action::RemoveSection
+            | Action::SectionEarlier
+            | Action::SectionLater
+            | Action::UnlinkSection => Does::Own,
         }
     }
 
@@ -330,6 +370,11 @@ impl Action {
             ("b", true, false, false) => Some(Action::Palette),
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
+            ("d", true, false, false) => Some(Action::SectionAgain),
+            ("u", true, false, false) => Some(Action::UnlinkSection),
+            ("delete", true, false, true) => Some(Action::RemoveSection),
+            ("arrowup", true, true, _) => Some(Action::SectionEarlier),
+            ("arrowdown", true, true, _) => Some(Action::SectionLater),
             ("?", false, false, _) => Some(Action::Help),
             (" ", false, false, false) => Some(Action::Play),
             (" ", false, false, true) => Some(Action::Stop),

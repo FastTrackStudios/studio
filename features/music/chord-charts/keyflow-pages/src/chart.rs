@@ -98,6 +98,11 @@ impl OpenChart {
     ///
     /// The rule refused it (no such bar, not a chord…); nothing changed.
     pub fn apply(&mut self, action: &ChartAction) -> Result<(), ChartRefusal> {
+        // A bar added or taken out of a song's chart changes its structure:
+        // the song moves with it (items whole, never spliced).
+        if let (Some(_), Some(edit)) = (&self.song, self.as_structure(action)) {
+            return self.structure(&edit).map(drop).map_err(ChartRefusal::does_not_read);
+        }
         if let Some(song) = &self.song {
             let actions = session_chart::edit(song, action)?;
             let after = song
@@ -117,6 +122,73 @@ impl OpenChart {
             self.revision += 1;
         }
         Ok(())
+    }
+
+    /// Where page bar `bar` (from 1) is: its section's region and its
+    /// place in the section (from 0), on the song's typed chart.
+    #[must_use]
+    pub fn place_of(&self, bar: u32) -> Option<(marker::MarkId, u32)> {
+        let song = self.song.as_ref()?;
+        let chart = session_chart::open(song)?;
+        let mut first = 1;
+        for section in &chart.sections {
+            let count = u32::try_from(chart.bars_of(section).len()).unwrap_or(u32::MAX);
+            if bar < first + count {
+                return Some((section.region, bar - first));
+            }
+            first += count;
+        }
+        None
+    }
+
+    /// The region of page section `section` (from 1).
+    #[must_use]
+    pub fn region_of(&self, section: u32) -> Option<marker::MarkId> {
+        let song = self.song.as_ref()?;
+        session_chart::open(song)?
+            .sections
+            .get(section.checked_sub(1)? as usize)
+            .map(|s| s.region)
+    }
+
+    /// `action` as a change to the song's structure, when it is one.
+    fn as_structure(&self, action: &ChartAction) -> Option<session_chart::structure::SongEdit> {
+        use session_chart::structure::SongEdit;
+        match action {
+            ChartAction::AddBar { after } => self.place_of(*after).map(|(region, at)| SongEdit::Resize {
+                region,
+                at: at + 1,
+                bars: 1,
+            }),
+            ChartAction::RemoveBar { bar } => self.place_of(*bar).map(|(region, at)| SongEdit::Resize { region, at, bars: -1 }),
+            ChartAction::SetChord { .. }
+            | ChartAction::SetRest { .. }
+            | ChartAction::SetPush { .. }
+            | ChartAction::NameSection { .. }
+            | ChartAction::MoveSection { .. }
+            | ChartAction::SetKey { .. }
+            | ChartAction::SetLyric { .. }
+            | ChartAction::SetChartText { .. } => None,
+        }
+    }
+
+    /// `edit` done to the song: its structure, its items and its typed
+    /// chart, one step. What needs a look (an item across a changed
+    /// boundary), said back.
+    ///
+    /// # Errors
+    ///
+    /// A chart alone (no song), or the edit's refusal, in words.
+    pub fn structure(&mut self, edit: &session_chart::structure::SongEdit) -> Result<Vec<String>, String> {
+        let song = self.song.as_ref().ok_or("a chart alone has no song to change: open its session")?;
+        let done = session_chart::structure::edit(song, edit).map_err(|why| why.to_string())?;
+        let after = song.apply_all(&done.actions).map_err(|why| why.to_string())?;
+        self.text = session_chart::open(&after)
+            .map(|document| session_chart::text_of(&after, &document))
+            .unwrap_or_default();
+        self.song = Some(Box::new(after));
+        self.revision += 1;
+        Ok(done.needs_a_look.into_iter().map(|look| look.why).collect())
     }
 
     /// The Text panel's typing: kept as typed, read or not.

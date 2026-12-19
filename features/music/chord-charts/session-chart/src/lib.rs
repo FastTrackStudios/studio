@@ -19,6 +19,8 @@ use marker::{MarkId, Marks, Region};
 use project::{ProjectAction, ProjectState};
 use song_chart::SongChartAction;
 
+pub mod structure;
+
 #[cfg(test)]
 mod tests;
 

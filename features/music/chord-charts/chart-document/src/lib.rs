@@ -316,6 +316,12 @@ pub enum ChartDocumentAction {
         chord: ChordId,
         cue: Option<String>,
     },
+    /// The section moved to before `before` (none: to the end): the song's
+    /// order, as its regions are reordered.
+    MoveSection {
+        section: SectionId,
+        before: Option<SectionId>,
+    },
     /// `section` linked to `to`'s bars: one content from now on (`content`
     /// names it when `to` isn't linked yet). `section`'s own bars go.
     LinkSection {
@@ -648,6 +654,25 @@ impl ChartDocument {
             ChartDocumentAction::SetPush { chord, push } => out.chord_mut(*chord)?.push = push.clone(),
             ChartDocumentAction::SetMarks { chord, marks } => out.chord_mut(*chord)?.marks = *marks,
             ChartDocumentAction::SetCue { chord, cue } => out.chord_mut(*chord)?.cue = cue.clone(),
+            ChartDocumentAction::MoveSection { section, before } => {
+                if *before == Some(*section) {
+                    return Err(ChartDocumentError::LinkedToItself { section: *section });
+                }
+                let at = self
+                    .sections
+                    .iter()
+                    .position(|s| s.id == *section)
+                    .ok_or(ChartDocumentError::NoSuchSection { section: *section })?;
+                if let Some(before) = before {
+                    self.section(*before)
+                        .ok_or(ChartDocumentError::NoSuchSection { section: *before })?;
+                }
+                let moved = out.sections.remove(at);
+                let to = before
+                    .and_then(|before| out.sections.iter().position(|s| s.id == before))
+                    .unwrap_or(out.sections.len());
+                out.sections.insert(to, moved);
+            }
             ChartDocumentAction::LinkSection { section, to, content } => {
                 if section == to {
                     return Err(ChartDocumentError::LinkedToItself { section: *section });

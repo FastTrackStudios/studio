@@ -307,6 +307,14 @@ fn Palette() -> Element {
                 Entry { action: Action::RenameSection, label: "Section", hint: "name it" }
                 Entry { action: Action::KeyChange, label: "Key change", hint: "from the bar" }
             }
+            Heading { text: "Song structure" }
+            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
+                Entry { action: Action::SectionAgain, label: "Again", hint: "linked copy after it" }
+                Entry { action: Action::UnlinkSection, label: "Unlink", hint: "a copy of its own" }
+                Entry { action: Action::SectionEarlier, label: "Earlier", hint: "audio moves with it" }
+                Entry { action: Action::SectionLater, label: "Later", hint: "audio moves with it" }
+                Entry { action: Action::RemoveSection, label: "Take out", hint: "the song closes up" }
+            }
             Heading { text: "Text" }
             div { style: "display:grid; grid-template-columns:1fr; gap:4px;",
                 Entry { action: Action::Words, label: "Words", hint: "for the bar" }
@@ -391,14 +399,21 @@ fn TextPanel() -> Element {
             let buffer = editor.peek();
             (buffer.doc.len(), buffer.doc.to_string())
         };
-        if had != text {
-            let caret = editor.peek().selection.primary().head.min(text.len());
+        // Only the lines that changed: the caret and the rest stay.
+        if let Some((range, lines)) = crate::link::changed_lines(&had, &text) {
+            let caret = editor.peek().selection.primary().head;
+            let shifted = if caret >= range.end {
+                caret + lines.len() - (range.end - range.start)
+            } else {
+                caret.min(range.start + lines.len())
+            };
             let spec = TransactionSpec::new()
-                .changes(Changes::replace(0..len, text.as_str()))
-                .selection(Selection::caret(caret))
+                .changes(Changes::replace(range, lines.as_str()))
+                .selection(Selection::caret(shifted.min(text.len())))
                 .user_event("remote");
             dispatch_spec(editor, spec, None);
         }
+        debug_assert_eq!(len, had.len(), "the buffer's length is its text's");
     });
     // Chart → text: what's selected on the chart, selected in the text.
     use_effect(move || {

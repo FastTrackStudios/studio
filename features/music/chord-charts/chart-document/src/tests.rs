@@ -608,3 +608,36 @@ fn removing_every_linked_section_drops_their_content() {
         "the linked section's own bars went; the content's are counted"
     );
 }
+
+#[test]
+fn a_section_moves_before_another_or_to_the_end() {
+    let three = linked();
+    let order = |chart: &ChartDocument| chart.sections.iter().map(|s| s.id.0).collect::<Vec<_>>();
+    let moved = three
+        .apply(&A::MoveSection {
+            section: SectionId(2),
+            before: Some(SectionId(1)),
+        })
+        .expect("the chorus first");
+    assert_eq!(order(&moved), [2, 1, 3]);
+    let last = moved
+        .apply(&A::MoveSection {
+            section: SectionId(2),
+            before: None,
+        })
+        .expect("to the end");
+    assert_eq!(order(&last), [1, 3, 2]);
+    assert_eq!(
+        last.home_of(crate::ContentId(50)),
+        Some(SectionId(3)),
+        "the first linked section now comes first: it's the content"
+    );
+    assert!(
+        three
+            .apply(&A::MoveSection {
+                section: SectionId(9),
+                before: None
+            })
+            .is_err()
+    );
+}

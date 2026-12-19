@@ -76,3 +76,26 @@ pub fn selected_at(places: &[Place], page: &ChartPage, at: usize) -> Selected {
         None => Selected::Nothing,
     }
 }
+
+/// The lines that changed between `old` and `new`: the byte range of
+/// `old` they were, and the text they are now. Lines alike at either end
+/// are kept as they are (an edit on the chart rewrites only the lines it
+/// touches). None: the same text.
+#[must_use]
+pub fn changed_lines(old: &str, new: &str) -> Option<(std::ops::Range<usize>, String)> {
+    if old == new {
+        return None;
+    }
+    let (a, b): (Vec<&str>, Vec<&str>) = (old.split_inclusive('\n').collect(), new.split_inclusive('\n').collect());
+    let front = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let back = a[front..]
+        .iter()
+        .rev()
+        .zip(b[front..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let start: usize = a[..front].iter().map(|line| line.len()).sum();
+    let end = old.len() - a[a.len() - back..].iter().map(|line| line.len()).sum::<usize>();
+    let replacement = b[front..b.len() - back].concat();
+    Some((start..end, replacement))
+}

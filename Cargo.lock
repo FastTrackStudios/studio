@@ -19730,12 +19730,14 @@ dependencies = [
  "chart-document",
  "chart-document-text",
  "chart-editing",
+ "item",
  "marker",
  "project",
  "session-text",
  "song-chart",
  "song-structure",
  "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]

@@ -198,23 +198,207 @@ fn a_section_keeps_its_name_note_and_key() {
 }
 
 #[test]
-fn recalls_and_x2_become_bars() {
+fn a_recall_is_a_link_and_x2_becomes_bars() {
     let steady = bound(&chart(CHARTS[2]));
-    // `VS 16` with no body and `INST 4 = VS`: the first verse's bars again.
-    let verse = &steady.document.sections[0];
-    let again = &steady.document.sections[2];
-    let inst = &steady.document.sections[3];
-    assert_eq!(again.bars.len(), 16);
-    assert_eq!(inst.bars.len(), 4);
+    let document = &steady.document;
     let events = |bars: &[chart_document::Bar]| bars.iter().map(crate::bar_line).collect::<Vec<_>>();
-    assert_eq!(events(&again.bars), events(&verse.bars));
-    assert_eq!(events(&inst.bars), events(&verse.bars[..4]));
+    // `VS 16` with no body: linked to the first verse, which is the content.
+    let verse = &document.sections[0];
+    let again = &document.sections[2];
+    let content = verse.link.as_ref().expect("the verse is its content's home").content;
+    assert_eq!(document.home_of(content), Some(verse.id));
+    assert!(verse.bars.is_empty() && again.bars.is_empty());
+    assert_eq!(again.link.as_ref().map(|link| link.content), Some(content));
+    assert_eq!(document.bars_of(again).len(), 16);
+    // `INST 4 = VS` plays four of the verse's sixteen: its own copies.
+    let inst = &document.sections[3];
+    assert!(inst.link.is_none());
+    assert_eq!(events(&inst.bars), events(&document.bars_of(verse)[..4]));
     // The chorus's last line `… A7 x2`: 16 bars, the last four its copy.
     let chorus = &bound(&chart(CHARTS[0])).document.sections[3];
     assert_eq!(chorus.bars.len(), 16);
     assert_eq!(events(&chorus.bars[12..]), events(&chorus.bars[8..12]));
-    let ids: std::collections::BTreeSet<u64> = chords(&steady.document).iter().map(|chord| chord.id.0).collect();
-    assert_eq!(ids.len(), chords(&steady.document).len(), "a copied chord has an id of its own");
+    let ids: std::collections::BTreeSet<u64> = chords(document).iter().map(|chord| chord.id.0).collect();
+    assert_eq!(ids.len(), chords(document).len(), "a copied chord has an id of its own");
+}
+
+/// A chorus, a verse, a bare recall and a numbered one with an override.
+const LINKED: &str = "Linked - Band\n#C 100bpm 4/4\n\nCH 2\nA\nB\n\nVS 1\nC\n\nCH 2\nD\nE\n\nCH 2\n\nCH 2 = CH 1\nbar 2: F\n";
+
+/// The document with every id taken out: what a round trip keeps.
+fn without_ids(document: &ChartDocument) -> ChartDocument {
+    let mut out = document.clone();
+    let bar = |bar: &mut chart_document::Bar| {
+        bar.id = chart_document::BarId(0);
+        for event in &mut bar.events {
+            if let Event::Chord(chord) = event {
+                chord.id = chart_document::ChordId(0);
+            }
+        }
+    };
+    let homes: Vec<chart_document::ContentId> = out.contents.iter().map(|content| content.id).collect();
+    let plain = |id: chart_document::ContentId| chart_document::ContentId(homes.iter().position(|h| *h == id).unwrap_or(usize::MAX) as u64);
+    for section in &mut out.sections {
+        section.id = chart_document::SectionId(0);
+        section.bars.iter_mut().for_each(bar);
+        if let Some(link) = &mut section.link {
+            link.content = plain(link.content);
+            link.overrides.iter_mut().for_each(|over| bar(&mut over.with));
+        }
+    }
+    for content in &mut out.contents {
+        content.id = plain(content.id);
+        content.bars.iter_mut().for_each(bar);
+    }
+    out
+}
+
+#[test]
+fn a_linked_chart_round_trips_as_links() {
+    let first = bound(LINKED);
+    let document = &first.document;
+    let symbols = |bars: &[chart_document::Bar]| bars.iter().map(crate::bar_line).collect::<Vec<_>>();
+    // `CH 2` bare recalls the latest chorus written, `= CH 1` the first.
+    let (first_chorus, second, bare, numbered) = (
+        &document.sections[0],
+        &document.sections[2],
+        &document.sections[3],
+        &document.sections[4],
+    );
+    assert!(first_chorus.link.is_some() && second.link.is_some() && bare.link.is_some() && numbered.link.is_some());
+    assert_eq!(document.contents.len(), 2, "both written choruses are recalled");
+    assert_eq!(document.home_of(bare.link.as_ref().expect("linked").content), Some(second.id));
+    assert_eq!(
+        document.home_of(numbered.link.as_ref().expect("linked").content),
+        Some(first_chorus.id)
+    );
+    assert_eq!(symbols(&document.bars_of(bare)), ["D", "E"]);
+    let overrides = &numbered.link.as_ref().expect("linked").overrides;
+    assert_eq!(overrides.len(), 1);
+    assert_eq!((overrides[0].bar, crate::bar_line(&overrides[0].with)), (1, String::from("F")));
+    assert_eq!(symbols(&document.bars_of(numbered)), ["A", "F"]);
+
+    let out = written(&first);
+    assert!(out.contains("\nCH 2 = CH\n"), "{out}");
+    assert!(out.contains("\nCH 2 = CH 1\nbar 2: F\n"), "{out}");
+    let again = bound(&out);
+    assert_eq!(without_ids(&again.document), without_ids(document), "{out}");
+    assert_eq!(page(&out), page(LINKED), "{out}");
+    assert_eq!(written(&again), out, "a fixed point");
+}
+
+#[test]
+fn one_chorus_recalled_twice_is_one_content() {
+    let text = "Song\n4/4\n\nCH 2\nA\nB\n\nVS 1\nC\n\nCH 2\n\nCH 2 = CH 1\nbar 2: F\n";
+    let first = bound(text);
+    let document = &first.document;
+    assert_eq!(document.contents.len(), 1);
+    let content = document.contents[0].id;
+    let linked: Vec<usize> = (0..document.sections.len())
+        .filter(|&i| document.sections[i].link.as_ref().is_some_and(|link| link.content == content))
+        .collect();
+    assert_eq!(linked, [0, 2, 3], "the chorus is its content, both recalls linked to it");
+    let overrides: usize = document
+        .sections
+        .iter()
+        .filter_map(|s| s.link.as_ref())
+        .map(|link| link.overrides.len())
+        .sum();
+    assert_eq!(overrides, 1);
+    // The one chorus is the latest written: `= CH`, both times.
+    let out = written(&first);
+    assert!(out.contains("\nCH 2 = CH\n\nCH 2 = CH\nbar 2: F\n"), "{out}");
+    assert_eq!(without_ids(&bound(&out).document), without_ids(document), "{out}");
+    assert_eq!(page(&out), page(text), "{out}");
+}
+
+#[test]
+fn rereading_a_linked_chart_keeps_content_and_override_ids() {
+    let first = read(LINKED, &mut counter()).expect("reads").document;
+    let changed = LINKED.replace("bar 2: F", "bar 2: F7");
+    let mut fresh = {
+        let mut next = 10_000;
+        move || {
+            next += 1;
+            next
+        }
+    };
+    let again = reread(&changed, &first, &mut fresh).expect("reads").document;
+    assert_eq!(again.largest_id(), first.largest_id(), "no new id");
+    let contents = |document: &ChartDocument| document.contents.iter().map(|content| content.id).collect::<Vec<_>>();
+    assert_eq!(contents(&again), contents(&first));
+    let bars = |document: &ChartDocument| document.bars().map(|(section, bar)| (section.id, bar.id)).collect::<Vec<_>>();
+    assert_eq!(bars(&again), bars(&first));
+    let over = |document: &ChartDocument| document.sections[4].link.clone().expect("linked").overrides[0].clone();
+    assert_eq!(over(&again).with.id, over(&first).with.id);
+    assert_eq!(crate::bar_line(&over(&again).with), "F7");
+}
+
+#[test]
+fn editing_a_contents_chord_changes_every_linked_section() {
+    use chart_document::ChartDocumentAction;
+    let read = bound(LINKED);
+    let content = read.document.sections[0].link.as_ref().expect("linked").content;
+    let a = read
+        .document
+        .content(content)
+        .and_then(|content| content.bars[0].events.first())
+        .and_then(|event| match event {
+            Event::Chord(chord) => Some(chord.id),
+            Event::Rest { .. } | Event::Raw { .. } => None,
+        })
+        .expect("the first chorus's first chord");
+    let document = read
+        .document
+        .apply(&ChartDocumentAction::SetChordSymbol {
+            chord: a,
+            symbol: String::from("Am"),
+        })
+        .expect("applies");
+    let out = written(&Read {
+        document,
+        names: read.names.clone(),
+    });
+    let shown = page(&out);
+    let first_chord = |section: usize| match &shown.sections[section].bars[0].slots[0].kind {
+        chart::SlotKind::Chord { symbol, .. } => symbol.clone(),
+        other => format!("{other:?}"),
+    };
+    assert_eq!((first_chord(0), first_chord(4)), (String::from("Am"), String::from("Am")), "{out}");
+    assert!(out.contains("\nCH 2 = CH 1\nbar 2: F\n"), "still linked:\n{out}");
+}
+
+#[test]
+fn an_unlinked_section_is_written_as_its_own_bars() {
+    use chart_document::ChartDocumentAction;
+    let read = bound(LINKED);
+    let numbered = read.document.sections[4].id;
+    let document = read
+        .document
+        .apply(&ChartDocumentAction::Unlink {
+            section: numbered,
+            first_id: 1_000,
+        })
+        .expect("applies");
+    let out = written(&Read {
+        document,
+        names: read.names.clone(),
+    });
+    assert!(out.ends_with("\nCH 2\nA\nF\n"), "{out}");
+    assert_eq!(page(&out), page(LINKED), "{out}");
+}
+
+#[test]
+fn a_linked_sections_bars_are_placed_only_where_it_overrides() {
+    use crate::{Placed, places};
+    let placed = places(LINKED).expect("reads");
+    let at = |what: Placed| placed.iter().find(|p| p.what == what).map(|p| &LINKED[p.start..p.end]);
+    assert_eq!(at(Placed::Section { section: 4 }), Some("CH 2"));
+    assert_eq!(at(Placed::Section { section: 5 }), Some("CH 2 = CH 1"));
+    assert_eq!(at(Placed::Bar { bar: 6 }), None, "a bare recall's bars are the content's");
+    assert_eq!(at(Placed::Bar { bar: 8 }), None, "the content's bar, not overridden");
+    assert_eq!(at(Placed::Bar { bar: 9 }), Some("bar 2: F"), "an override is its line");
+    assert_eq!(at(Placed::Chord { bar: 9, chord: 0 }), Some("F"));
 }
 
 #[test]

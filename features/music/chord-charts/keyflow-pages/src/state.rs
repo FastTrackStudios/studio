@@ -123,6 +123,9 @@ impl Keyflow {
                     None
                 }
                 Action::Degree(degree) => self.write_degree(degree).err(),
+                Action::SectionAgain | Action::RemoveSection | Action::SectionEarlier | Action::SectionLater | Action::UnlinkSection => {
+                    self.change_structure(action)
+                }
                 Action::Help => {
                     self.help.toggle();
                     None
@@ -132,6 +135,63 @@ impl Keyflow {
             },
         };
         self.said.set(said);
+    }
+
+    /// The selected section's page number (from 1): a section label
+    /// selected, else the section of the selected bar or beat.
+    fn selected_section(self) -> Option<u32> {
+        use notation_view::gesture::Selected;
+        let page = self.last_page.peek().clone();
+        match self.page.peek().selected {
+            Selected::Section(n) => Some(n),
+            Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. } => page
+                .sections
+                .iter()
+                .position(|s| s.bars.iter().any(|b| b.number == bar))
+                .map(|at| u32::try_from(at + 1).unwrap_or(u32::MAX)),
+            Selected::Nothing => None,
+        }
+    }
+
+    /// A section action done to the song (its structure, its audio moved
+    /// whole); what it couldn't do, or what needs a look, said back.
+    fn change_structure(self, action: Action) -> Option<String> {
+        use session_chart::structure::SongEdit;
+        let Some(section) = self.selected_section() else {
+            return Some("Select a section, or a bar in it".to_owned());
+        };
+        let (region, before, after) = {
+            let chart = self.chart.peek();
+            let region = |n: u32| chart.region_of(n);
+            (region(section), region(section.saturating_sub(1)), region(section + 2))
+        };
+        let Some(region) = region else {
+            return Some("This chart isn't a song's: open its session to change its structure".to_owned());
+        };
+        let edit = match action {
+            Action::SectionAgain => SongEdit::Duplicate { region },
+            Action::RemoveSection => SongEdit::Remove { region },
+            Action::SectionEarlier => match before {
+                Some(before) => SongEdit::Move {
+                    region,
+                    before: Some(before),
+                },
+                None => return Some("It's the first section already".to_owned()),
+            },
+            Action::SectionLater => SongEdit::Move { region, before: after },
+            _ => SongEdit::Unlink { region },
+        };
+        let mut said = None;
+        let before_revision = self.chart.peek().revision;
+        self.change(|chart| {
+            said = match chart.structure(&edit) {
+                Ok(looks) if looks.is_empty() => None,
+                Ok(looks) => Some(format!("Needs a look: {}", looks.join("; "))),
+                Err(why) => Some(why),
+            };
+        });
+        let _ = before_revision; // the change saves itself when it changed the chart
+        said
     }
 
     /// The key's chord on `degree` written on the selected beat (the

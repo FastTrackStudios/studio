@@ -20,7 +20,13 @@ chart-document-text.workspace = true
 # The chart's page, and an edit laid over the song (its regions kept).
 chart-editing.workspace = true
 chart-apply.workspace = true
+# The song moved, never spliced, when its structure changes.
+song-structure.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
+# Songs with items and tracks, for the structure tests.
+item.workspace = true
+track.workspace = true
 # A whole session, opened and saved as text.
 session-text.workspace = true

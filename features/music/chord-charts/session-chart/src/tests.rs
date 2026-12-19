@@ -213,3 +213,153 @@ fn the_golden_sessions_chart_opens_with_its_sections_its_regions() {
             .all(|event| !matches!(event, Event::Chord(c) if c.symbol.is_empty()))
     }));
 }
+
+mod structure {
+    use item::{Item, ItemId};
+    use marker::MarkId;
+    use project::{ProjectAction, ProjectState};
+    use track::{Track, TrackId};
+
+    use crate::structure::{SongEdit, edit};
+    use crate::{open, section_regions};
+
+    const CHART: &str = "Steady - Keyflow\n#G 120bpm 4/4\n\nVS 2\nG\nC\n\nCH 2\nD\nEm\n";
+
+    /// The song laid from its chart, a guitar track with an item starting
+    /// in each section and one across the verse's end.
+    fn song() -> (ProjectState, [MarkId; 2]) {
+        let mut next = 100;
+        let applied = chart_apply::apply(CHART, "Steady", &ProjectState::default(), &mut || {
+            next += 1;
+            next
+        })
+        .expect("the chart lays out");
+        let laid = ProjectState::default().apply_all(&applied.actions).expect("the song");
+        let regions: Vec<_> = section_regions(&laid.marks).into_iter().cloned().collect();
+        let (verse, chorus) = (&regions[0], &regions[1]);
+        let guitar = TrackId(900);
+        let items = [
+            Item::new(ItemId(901), guitar, "audio", verse.start + 0.5, 1.0),
+            Item::new(ItemId(902), guitar, "audio", chorus.start + 0.5, 1.0),
+            Item::new(ItemId(903), guitar, "audio", verse.end - 0.5, 1.0),
+        ];
+        let mut actions = vec![ProjectAction::Track(track::TrackAction::AddTrack {
+            track: Track::new(guitar, "Guitar"),
+        })];
+        actions.extend(items.map(|item| ProjectAction::Item(item::ItemAction::AddItem { item })));
+        let song = laid.apply_all(&actions).expect("the items");
+        (song, [verse.id, chorus.id])
+    }
+
+    fn at(song: &ProjectState, id: u64) -> f64 {
+        song.items.get(ItemId(id)).expect("the item").position
+    }
+
+    fn done(song: &ProjectState, change: &SongEdit) -> (ProjectState, Vec<String>) {
+        let done = edit(song, change).expect("it can be done");
+        (
+            song.apply_all(&done.actions).expect("one batch"),
+            done.needs_a_look.into_iter().map(|look| look.why).collect(),
+        )
+    }
+
+    #[test]
+    fn the_chorus_again_is_a_linked_section_after_it_and_the_song_grows_by_it() {
+        let (song, [_, chorus]) = song();
+        let (after, looks) = done(&song, &SongEdit::Duplicate { region: chorus });
+        let chart = open(&after).expect("typed");
+        assert_eq!(chart.sections.len(), 3);
+        let (first, again) = (&chart.sections[1], &chart.sections[2]);
+        assert_eq!(
+            first.link.as_ref().map(|l| l.content),
+            again.link.as_ref().map(|l| l.content),
+            "linked: one content"
+        );
+        assert_eq!(chart.bars_of(again).len(), 2);
+        let regions = section_regions(&after.marks);
+        assert_eq!(regions.len(), 3);
+        assert_eq!(again.region, regions[2].id, "its own new region, after the chorus");
+        assert_eq!(
+            (at(&after, 901), at(&after, 902)),
+            (at(&song, 901), at(&song, 902)),
+            "items before the new section stay"
+        );
+        assert!(looks.is_empty(), "nothing crosses the chorus's end: {looks:?}");
+    }
+
+    #[test]
+    fn a_bar_more_in_a_linked_chorus_grows_every_occurrence_and_moves_the_audio_after() {
+        let (song, [_, chorus]) = song();
+        let (twice, _) = done(&song, &SongEdit::Duplicate { region: chorus });
+        let (grown, _) = done(
+            &twice,
+            &SongEdit::Resize {
+                region: chorus,
+                at: 1,
+                bars: 1,
+            },
+        );
+        let chart = open(&grown).expect("typed");
+        assert!(
+            chart.sections[1..].iter().all(|s| chart.bars_of(s).len() == 3),
+            "both choruses three bars"
+        );
+        let length = |song: &ProjectState, n: usize| section_regions(&song.marks).get(n).map(|r| r.end - r.start).expect("a region");
+        assert!(
+            (length(&grown, 1) - length(&twice, 1) - 2.0).abs() < 1e-6,
+            "a 4/4 bar at 120 is 2 s"
+        );
+        assert!((length(&grown, 2) - length(&twice, 2) - 2.0).abs() < 1e-6, "the linked one too");
+        assert!(
+            (at(&grown, 902) - at(&twice, 902)).abs() < 1e-9,
+            "the chorus item starts before the new bar: it stays"
+        );
+    }
+
+    #[test]
+    fn the_chorus_moved_before_the_verse_takes_its_audio_and_an_item_across_is_listed() {
+        let (song, [verse, chorus]) = song();
+        let (moved, looks) = done(
+            &song,
+            &SongEdit::Move {
+                region: chorus,
+                before: Some(verse),
+            },
+        );
+        let chart = open(&moved).expect("typed");
+        assert_eq!(
+            chart.sections.iter().map(|s| s.region).collect::<Vec<_>>(),
+            [chorus, verse],
+            "the chart's order is the song's"
+        );
+        let regions = section_regions(&moved.marks);
+        assert_eq!(
+            regions.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [chorus, verse],
+            "the regions reordered, ids kept"
+        );
+        assert!(
+            (at(&moved, 902) - (regions[0].start + 0.5)).abs() < 1e-6,
+            "the chorus item went with it"
+        );
+        assert!(
+            (at(&moved, 901) - (regions[1].start + 0.5)).abs() < 1e-6,
+            "the verse item with the verse"
+        );
+        assert!(!looks.is_empty(), "the item across the verse's end needs a look");
+        assert!((at(&moved, 903) - at(&song, 903)).abs() < 1e-9, "and isn't moved or cut");
+    }
+
+    #[test]
+    fn the_verse_taken_out_closes_the_song_up_and_unlink_makes_a_copy() {
+        let (song, [verse, chorus]) = song();
+        let (out, _) = done(&song, &SongEdit::Remove { region: verse });
+        assert_eq!(open(&out).expect("typed").sections.len(), 1);
+        assert!(!section_regions(&out.marks).iter().any(|r| r.id == verse));
+        let (twice, _) = done(&song, &SongEdit::Duplicate { region: chorus });
+        let again = open(&twice).expect("typed").sections[2].region;
+        let (apart, _) = done(&twice, &SongEdit::Unlink { region: again });
+        assert!(open(&apart).expect("typed").sections[2].link.is_none());
+        assert!(edit(&song, &SongEdit::Unlink { region: verse }).is_err(), "the verse isn't linked");
+    }
+}

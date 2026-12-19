@@ -28,6 +28,7 @@ tempo-map.workspace = true
 chord-chart.workspace = true
 # A song's chart: opened from its session as typed data, edited there.
 project.workspace = true
+marker.workspace = true
 session-chart.workspace = true
 # The Text panel: the editor with Keyflow's colours, squiggles and hover.
 chord-chart-view = { workspace = true, default-features = false, features = ["view"] }

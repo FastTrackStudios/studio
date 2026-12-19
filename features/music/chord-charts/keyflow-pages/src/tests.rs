@@ -522,3 +522,22 @@ fn the_chart_and_its_text_select_each_other() {
         assert_eq!(range_of(&places, &page, selected), Some((place.start, place.end)), "{selected:?}");
     }
 }
+
+#[test]
+fn an_edit_on_the_chart_rewrites_only_the_lines_it_touches() {
+    use crate::link::changed_lines;
+    let old = "T - A\n#G 92bpm 4/4\n\nVS 3\nG\nC\nD\n";
+    let new = old.replace("\nC\n", "\nCmaj7\n");
+    let (range, lines) = changed_lines(old, &new).expect("one line changed");
+    assert_eq!((&old[range.clone()], lines.as_str()), ("C\n", "Cmaj7\n"), "that line alone");
+    let mut patched = old.to_string();
+    patched.replace_range(range, &lines);
+    assert_eq!(patched, new);
+    let added = format!("{old}E\n");
+    assert_eq!(
+        changed_lines(old, &added).map(|(r, l)| (r.start, l)),
+        Some((old.len(), "E\n".to_string())),
+        "a bar added: a line inserted"
+    );
+    assert_eq!(changed_lines(old, old), None);
+}
