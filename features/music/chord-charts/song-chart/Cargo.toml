@@ -10,6 +10,8 @@ description = "The song's chart as document state: its Keyflow text, what a read
 kind = "contract"
 
 [dependencies]
+# The chart as typed data: what the song's chart is once it's typed.
+chart-document.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

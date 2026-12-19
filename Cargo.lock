@@ -4597,6 +4597,15 @@ dependencies = [
 [[package]]
 name = "chart-document-text"
 version = "26.12.3"
+dependencies = [
+ "chart",
+ "chart-document",
+ "chart-editing",
+ "chord-chart",
+ "keyflow-lang",
+ "marker",
+ "tempo-map",
+]
 
 [[package]]
 name = "chart-editing"
@@ -12986,6 +12995,7 @@ name = "loro-project"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "chart-document",
  "comping",
  "curve",
  "editing",
@@ -13007,6 +13017,7 @@ dependencies = [
  "serde_json",
  "show",
  "signal",
+ "song-chart",
  "tempo-map",
  "timebase",
  "tracing",
@@ -19794,6 +19805,7 @@ name = "session-text"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "chart-document",
  "comping",
  "curve",
  "editing",
@@ -21197,6 +21209,7 @@ dependencies = [
 name = "song-chart"
 version = "26.12.3"
 dependencies = [
+ "chart-document",
  "schemars",
  "serde",
  "serde_json",

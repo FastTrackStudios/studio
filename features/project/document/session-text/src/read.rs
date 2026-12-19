@@ -1463,7 +1463,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 45] = [
+const SECTIONS: [&str; 47] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1503,6 +1503,8 @@ const SECTIONS: [&str; 45] = [
     "comp-holds",
     "key-changes",
     "chart",
+    "chart-header",
+    "chart-sections",
     "light-safety",
     "lighting-declared",
     "levelers",
@@ -1737,6 +1739,21 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     if let Some(chart) = root.take("chart") {
         out.lighting.insert("chart".into(), reader.place(chart.span));
         out.parts.chart.text = Some(reader.text(chart)?.to_owned());
+    }
+    if let Some(line) = root.take("chart-header") {
+        let (header, _) = reader.mirrored::<chart_document::Header>(line, "chart header", &[])?;
+        out.lighting.insert("chart header".into(), reader.place(line.span));
+        let mut sections: Vec<chart_document::Section> = Vec::new();
+        for line in list(reader, root, "chart-sections")? {
+            let (section, _) = reader.mirrored::<chart_document::Section>(&line, "chart section", &[])?;
+            if sections.iter().any(|had| had.id == section.id) {
+                return Err(reader.error(line.span, Problem::NotKept { what: "chart section", why: "another section has its id" }));
+            }
+            sections.push(section);
+        }
+        out.parts.chart.document = Some(chart_document::ChartDocument { header, sections });
+    } else if root.take("chart-sections").is_some() {
+        return Err(reader.error(Default::default(), Problem::NotKept { what: "chart sections", why: "they need a chart-header before them" }));
     }
     if let Some(line) = root.take("light-safety") {
         out.parts.safety = reader.mirrored::<light_safety::SafetyRules>(line, "light safety", &[])?.0;

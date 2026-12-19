@@ -3006,3 +3006,103 @@ fn a_stereo_input_is_written_as_its_left_channel_and_read_back() {
 
 mod conformance;
 mod old_session_sync;
+
+/// A song whose chart is typed: a verse that is region 4, two bars, the
+/// second's chord pushed and accented.
+fn typed_chart() -> chart_document::ChartDocument {
+    use chart_document::{Bar, BarId, Chord, ChordId, Event, Header, Length, Marks, Push, Section, SectionId};
+    let chord = |id, symbol: &str, push: Option<Push>, accent| {
+        Event::Chord(Chord {
+            id: ChordId(id),
+            symbol: symbol.into(),
+            length: Length::default(),
+            push,
+            marks: Marks {
+                accent,
+                ..Marks::default()
+            },
+            cue: None,
+        })
+    };
+    chart_document::ChartDocument {
+        header: Header {
+            title: "Steady".into(),
+            key: Some("G".into()),
+            tempo: Some(92.0),
+            meter: (4, 4),
+            count_in: 1,
+            settings: vec![("repeat_chord_symbols".into(), "clusters".into())],
+            ..Header::default()
+        },
+        sections: vec![Section {
+            id: SectionId(1),
+            region: MarkId(4),
+            note: Some("keys only".into()),
+            key: None,
+            bars: vec![
+                Bar {
+                    id: BarId(10),
+                    events: vec![chord(100, "G", None, false)],
+                    meter: None,
+                    before: vec!["dyn mp".into()],
+                },
+                Bar {
+                    id: BarId(11),
+                    events: vec![
+                        chord(101, "C", Some(Push::eighth()), true),
+                        Event::Rest {
+                            length: Length("_2".into()),
+                        },
+                    ],
+                    meter: None,
+                    before: vec![],
+                },
+            ],
+            after: vec![],
+        }],
+    }
+}
+
+#[test]
+fn a_typed_chart_is_written_field_by_field_and_reads_back() {
+    let mut song = ProjectState::default();
+    song.chart.document = Some(typed_chart());
+    let text = to_text(&song);
+    assert!(text.contains("chart-header {"), "{text}");
+    assert!(text.contains("chart-sections (\n    {id 1, bars ("), "a section a line:\n{text}");
+    assert!(text.contains("region 4}\n)"), "its region by id:\n{text}");
+    assert!(text.contains("push {amount \"'\", early true}"), "the push its own field:\n{text}");
+    assert!(text.contains("marks {accent true,"), "the accent its own field:\n{text}");
+    assert_eq!(from_text(&text).expect("reads back").chart, song.chart);
+    assert_eq!(import(&text, &song), Ok(vec![]), "its own text changes nothing");
+}
+
+#[test]
+fn a_typed_chart_changed_in_the_text_is_imported_as_its_action() {
+    let mut song = ProjectState::default();
+    song.chart.document = Some(typed_chart());
+    let text = to_text(&song);
+    let changed = text.replacen("symbol \"C\"", "symbol \"Cmaj7\"", 1);
+    assert_ne!(changed, text, "the chord is written as `symbol \"C\"`:\n{text}");
+    let actions = import(&changed, &song).expect("imports");
+    let mut want = typed_chart();
+    want.sections[0].bars[1].events[0] = match &want.sections[0].bars[1].events[0] {
+        chart_document::Event::Chord(chord) => chart_document::Event::Chord(chart_document::Chord {
+            symbol: "Cmaj7".into(),
+            ..chord.clone()
+        }),
+        other => other.clone(),
+    };
+    assert_eq!(
+        actions,
+        vec![ProjectAction::SongChart(song_chart::SongChartAction::SetDocument {
+            document: want
+        })]
+    );
+    let cleared = text
+        .lines()
+        .filter(|line| !line.starts_with("chart-header"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(from_text(&cleared).is_err(), "sections with no header before them are refused");
+}

@@ -106,6 +106,14 @@ const VARIANTS_ACTIVE: &str = "mix-variants-active";
 const COMP_HOLDS: &str = "comp-holds";
 const KEY: &str = "key";
 const CHART: &str = "chart";
+/// The typed chart (`chart-document`): its header a song value, its
+/// sections in order, and a record a section, bar and chord, one field a
+/// fact: two people changing one chord's push and its marks both land.
+const CHART_HEADER: &str = "chart-header";
+const CHART_SECTION_ORDER: &str = "chart-section-order";
+const CHART_SECTIONS: &str = "chart-sections";
+const CHART_BARS: &str = "chart-bars";
+const CHART_CHORDS: &str = "chart-chords";
 const SAFETY: &str = "light-safety";
 /// The lighting check's declared findings (`lighting_declared.*`), one value.
 const DECLARED: &str = "lighting-declared";
@@ -848,7 +856,10 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
             .filter_map(|(key, holds)| Some((TrackId(key.parse().ok()?), holds)))
             .collect(),
         key: song_value(doc, KEY).unwrap_or_default(),
-        chart: song_value(doc, CHART).unwrap_or_default(),
+        chart: song_chart::SongChart {
+            document: read_chart_document(doc),
+            ..song_value(doc, CHART).unwrap_or_default()
+        },
         safety: song_value(doc, SAFETY).unwrap_or_default(),
         levelers: {
             let levelers: serde_json::Map<String, serde_json::Value> = read_records::<serde_json::Value>(doc, LEVELERS).into_iter().collect();
@@ -994,6 +1005,189 @@ fn track_mark_records(project: &ProjectState, regions: bool) -> BTreeMap<String,
         .collect()
 }
 
+/// A chart section as stored; its bars' order is a list of its own
+/// ([`bar_order`]), so two people adding bars to it both land.
+#[derive(Serialize, Deserialize)]
+struct SectionRecord {
+    region: marker::MarkId,
+    note: Option<String>,
+    key: Option<String>,
+    after: Vec<String>,
+}
+
+/// The list of section `id`'s bars, in order.
+fn bar_order(id: u64) -> String {
+    format!("{CHART_BARS}-of-{id}")
+}
+
+/// A chart bar as stored: a chord in it named by its id.
+#[derive(Serialize, Deserialize)]
+struct BarRecord {
+    meter: Option<chart_document::Meter>,
+    before: Vec<String>,
+    events: Vec<EventRecord>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum EventRecord {
+    Chord { id: u64 },
+    Rest { length: chart_document::Length },
+    Raw { text: String },
+}
+
+/// A chord as stored: each fact a field.
+#[derive(Serialize, Deserialize)]
+struct ChordRecord {
+    symbol: String,
+    length: chart_document::Length,
+    push: Option<chart_document::Push>,
+    marks: chart_document::Marks,
+    cue: Option<String>,
+}
+
+/// The typed chart's records, keyed by id: sections, bars, chords.
+type ChartRecords = (BTreeMap<String, Fields>, BTreeMap<String, Fields>, BTreeMap<String, Fields>);
+
+fn chart_records(document: Option<&chart_document::ChartDocument>) -> ChartRecords {
+    let (mut sections, mut bars, mut chords) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    for section in document.into_iter().flat_map(|d| d.sections.iter()) {
+        let record = SectionRecord {
+            region: section.region,
+            note: section.note.clone(),
+            key: section.key.clone(),
+            after: section.after.clone(),
+        };
+        sections.insert(section.id.0.to_string(), fields_of(&record));
+        for bar in &section.bars {
+            let events = bar
+                .events
+                .iter()
+                .map(|event| match event {
+                    chart_document::Event::Chord(chord) => {
+                        let record = ChordRecord {
+                            symbol: chord.symbol.clone(),
+                            length: chord.length.clone(),
+                            push: chord.push.clone(),
+                            marks: chord.marks,
+                            cue: chord.cue.clone(),
+                        };
+                        chords.insert(chord.id.0.to_string(), fields_of(&record));
+                        EventRecord::Chord { id: chord.id.0 }
+                    }
+                    chart_document::Event::Rest { length } => EventRecord::Rest { length: length.clone() },
+                    chart_document::Event::Raw { text } => EventRecord::Raw { text: text.clone() },
+                })
+                .collect();
+            let record = BarRecord {
+                meter: bar.meter,
+                before: bar.before.clone(),
+                events,
+            };
+            bars.insert(bar.id.0.to_string(), fields_of(&record));
+        }
+    }
+    (sections, bars, chords)
+}
+
+/// Store the typed chart's difference: the header, the sections' order,
+/// and each section, bar and chord field by field.
+fn write_chart_document(
+    doc: &LoroDoc,
+    before: Option<&chart_document::ChartDocument>,
+    after: Option<&chart_document::ChartDocument>,
+) -> LoroResult<()> {
+    if before == after {
+        return Ok(());
+    }
+    let header = |d: Option<&chart_document::ChartDocument>| d.map(|d| d.header.clone());
+    write_song_value(doc, CHART_HEADER, &header(before), &header(after))?;
+    let (sections_was, bars_was, chords_was) = chart_records(before);
+    let (sections, bars, chords) = chart_records(after);
+    write_records(&doc.get_map(CHART_SECTIONS), &sections_was, &sections)?;
+    write_records(&doc.get_map(CHART_BARS), &bars_was, &bars)?;
+    write_records(&doc.get_map(CHART_CHORDS), &chords_was, &chords)?;
+    let order: Vec<String> = after
+        .into_iter()
+        .flat_map(|d| d.sections.iter().map(|s| s.id.0.to_string()))
+        .collect();
+    write_order(&doc.get_movable_list(CHART_SECTION_ORDER), &order)?;
+    // Each section's bars, where they changed; a section gone, emptied.
+    let bars_of = |d: Option<&chart_document::ChartDocument>, id: chart_document::SectionId| {
+        d.and_then(|d| d.section(id))
+            .map(|s| s.bars.iter().map(|bar| bar.id.0.to_string()).collect::<Vec<_>>())
+    };
+    let ids: std::collections::BTreeSet<chart_document::SectionId> = before
+        .into_iter()
+        .chain(after)
+        .flat_map(|d| d.sections.iter().map(|s| s.id))
+        .collect();
+    for id in ids {
+        let (was, now) = (bars_of(before, id), bars_of(after, id));
+        if was != now {
+            write_order(&doc.get_movable_list(bar_order(id.0)), &now.unwrap_or_default())?;
+        }
+    }
+    Ok(())
+}
+
+/// The typed chart from its records, when it has a header; what a merge
+/// left unreadable (a bar naming a chord that's gone) is left out.
+fn read_chart_document(doc: &LoroDoc) -> Option<chart_document::ChartDocument> {
+    let header: chart_document::Header = song_value::<Option<chart_document::Header>>(doc, CHART_HEADER).flatten()?;
+    let sections: BTreeMap<String, SectionRecord> = read_records(doc, CHART_SECTIONS).into_iter().collect();
+    let bars: BTreeMap<String, BarRecord> = read_records(doc, CHART_BARS).into_iter().collect();
+    let chords: BTreeMap<String, ChordRecord> = read_records(doc, CHART_CHORDS).into_iter().collect();
+    let chord = |id: u64| {
+        let record = chords.get(&id.to_string())?;
+        Some(chart_document::Event::Chord(chart_document::Chord {
+            id: chart_document::ChordId(id),
+            symbol: record.symbol.clone(),
+            length: record.length.clone(),
+            push: record.push.clone(),
+            marks: record.marks,
+            cue: record.cue.clone(),
+        }))
+    };
+    let bar = |id: u64| {
+        let record = bars.get(&id.to_string())?;
+        let events = record
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                EventRecord::Chord { id } => chord(*id),
+                EventRecord::Rest { length } => Some(chart_document::Event::Rest { length: length.clone() }),
+                EventRecord::Raw { text } => Some(chart_document::Event::Raw { text: text.clone() }),
+            })
+            .collect();
+        Some(chart_document::Bar {
+            id: chart_document::BarId(id),
+            events,
+            meter: record.meter,
+            before: record.before.clone(),
+        })
+    };
+    let sections = read_list(doc, CHART_SECTION_ORDER)
+        .into_iter()
+        .filter_map(|key| {
+            let record = sections.get(&key)?;
+            let id: u64 = key.parse().ok()?;
+            Some(chart_document::Section {
+                id: chart_document::SectionId(id),
+                region: record.region,
+                note: record.note.clone(),
+                key: record.key.clone(),
+                bars: read_list(doc, &bar_order(id))
+                    .iter()
+                    .filter_map(|bar_id| bar(bar_id.parse().ok()?))
+                    .collect(),
+                after: record.after.clone(),
+            })
+        })
+        .collect();
+    Some(chart_document::ChartDocument { header, sections })
+}
+
 /// Write a song value when it changed (or isn't there yet and isn't the default).
 fn write_song_value<T: Serialize + PartialEq + Default>(doc: &LoroDoc, name: &str, before: &T, after: &T) -> LoroResult<()> {
     let song = doc.get_map(SONG);
@@ -1026,7 +1220,10 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     let holds = |project: &ProjectState| keyed(project.comp_holds.iter().map(|(track, holds)| (track.0, holds)));
     write_records(&doc.get_map(COMP_HOLDS), &holds(before), &holds(after))?;
     write_song_value(doc, KEY, &before.key, &after.key)?;
-    write_song_value(doc, CHART, &before.chart, &after.chart)?;
+    // The text as one value; the typed chart as records of its own.
+    let text_only = |chart: &song_chart::SongChart| song_chart::SongChart { text: chart.text.clone(), document: None };
+    write_song_value(doc, CHART, &text_only(&before.chart), &text_only(&after.chart))?;
+    write_chart_document(doc, before.chart.document.as_ref(), after.chart.document.as_ref())?;
     write_song_value(doc, SAFETY, &before.safety, &after.safety)?;
     write_palettes(doc, &before.show.palettes, &after.show.palettes)?;
     write_desk(doc, &before.show.desk, &after.show.desk)?;

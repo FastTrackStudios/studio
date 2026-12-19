@@ -1827,6 +1827,8 @@ actions! {
     }
     SongChart("song_chart", song_chart::SongChartAction, song_chart::SongChartAction) {
         SetChart "set_chart" Changes,
+        SetDocument "set_chart_document" Changes,
+        EditDocument "edit_chart_document" Changes,
         ClearChart "clear_chart" Destroys,
     }
     LightSafety("light_safety", light_safety::SafetyAction, light_safety::SafetyAction) {

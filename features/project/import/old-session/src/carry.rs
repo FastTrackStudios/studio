@@ -53,6 +53,7 @@ pub(crate) fn open(found: &Found, source: &ModelSource, media: &Path) -> Opened 
         },
         chart: song_chart::SongChart {
             text: (!model.chart.trim().is_empty()).then(|| model.chart.clone()),
+            document: None,
         },
         ..Parts::default()
     };
