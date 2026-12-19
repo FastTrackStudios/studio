@@ -513,6 +513,20 @@ impl ChartDocument {
         }
     }
 
+    /// Every override of a section linked to `content` renumbered by `to`
+    /// (None: dropped).
+    fn shift_overrides(&mut self, content: ContentId, to: impl Fn(usize) -> Option<usize>) {
+        for link in self.sections.iter_mut().filter_map(|s| s.link.as_mut()).filter(|link| link.content == content) {
+            link.overrides = core::mem::take(&mut link.overrides)
+                .into_iter()
+                .filter_map(|mut over| {
+                    over.bar = to(over.bar)?;
+                    Some(over)
+                })
+                .collect();
+        }
+    }
+
     /// A content no section links to any more is gone.
     fn drop_unlinked(&mut self) {
         let linked: Vec<ContentId> = self
@@ -585,8 +599,17 @@ impl ChartDocument {
                     }
                 };
                 target.insert(at, bar.clone());
+                // Each linked section's own bars keep to the bars they replace.
+                if let Some(content) = out.section(*section).and_then(|s| s.link.as_ref()).map(|link| link.content) {
+                    out.shift_overrides(content, |over| Some(if over >= at { over + 1 } else { over }));
+                }
             }
             ChartDocumentAction::RemoveBar { bar } => {
+                // A content's bar: where it was, so the overrides keep to theirs.
+                let in_content = out
+                    .contents
+                    .iter()
+                    .find_map(|c| c.bars.iter().position(|b| b.id == *bar).map(|at| (c.id, at)));
                 let holder = out
                     .sections
                     .iter_mut()
@@ -598,6 +621,14 @@ impl ChartDocument {
                     return Err(ChartDocumentError::LastBar { bar: *bar });
                 }
                 holder.retain(|b| b.id != *bar);
+                // Its overrides go with it; the later ones keep to their bars.
+                if let Some((content, at)) = in_content {
+                    out.shift_overrides(content, |over| match over.cmp(&at) {
+                        core::cmp::Ordering::Less => Some(over),
+                        core::cmp::Ordering::Equal => None,
+                        core::cmp::Ordering::Greater => Some(over - 1),
+                    });
+                }
             }
             ChartDocumentAction::SetBarMeter { bar, meter } => out.bar_mut(*bar)?.meter = *meter,
             ChartDocumentAction::SetBarBefore { bar, before } => out.bar_mut(*bar)?.before = before.clone(),

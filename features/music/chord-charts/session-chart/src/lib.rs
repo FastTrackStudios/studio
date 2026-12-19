@@ -83,9 +83,11 @@ pub fn text_of(project: &ProjectState, document: &ChartDocument) -> String {
             let region = regions.iter().find(|region| region.id == section.region && section.region.0 != 0);
             let own = written.get(n).cloned();
             // The region's name, unless the chart names it alike (its
-            // spelling kept); none, the chart's own.
+            // spelling kept); none, the chart's own. A built-in kind is
+            // headed bare (`CH`, not `CH 1B`): Keyflow numbers and letters
+            // those itself, and a numbered header can't recall (`= CH`).
             let name = match (region, &own) {
-                (Some(region), Some(own)) if plain(&region.name) == plain(own) || kind(&region.name) == kind(own) => Some(own.clone()),
+                (Some(region), Some(own)) if plain(&region.name) == plain(own) || kind(&region.name) == kind(own) => Some(heading(own)),
                 (Some(region), _) => Some(heading(&region.name)),
                 (None, own) => own.clone(),
             };
@@ -107,6 +109,68 @@ pub fn text_of(project: &ProjectState, document: &ChartDocument) -> String {
 }
 
 /// A number past every id the song and its chart have.
+/// `action` on a bar of a linked section (not its content's home) as that
+/// occurrence's override: the edit made on a copy where the section's bars
+/// are its own, and the bar it gives set over the content's. None when the
+/// action isn't on such a bar.
+fn in_a_linked_section(
+    project: &ProjectState,
+    document: &ChartDocument,
+    action: &ChartAction,
+    fresh: &mut dyn FnMut() -> u64,
+) -> Option<Result<ChartDocument, ChartRefusal>> {
+    use chart_document::ChartDocumentAction as Typed;
+    let page_bar = match action {
+        ChartAction::SetChord { bar, .. }
+        | ChartAction::SetRest { bar, .. }
+        | ChartAction::SetPush { bar, .. }
+        | ChartAction::SetLyric { bar, .. } => *bar,
+        ChartAction::AddBar { .. }
+        | ChartAction::RemoveBar { .. }
+        | ChartAction::NameSection { .. }
+        | ChartAction::MoveSection { .. }
+        | ChartAction::SetKey { .. }
+        | ChartAction::SetChartText { .. } => return None,
+    };
+    let (index, at) = place(document, page_bar)?;
+    let section = &document.sections[index];
+    let link = section.link.as_ref()?;
+    if document.home_of(link.content) == Some(section.id) {
+        return None;
+    }
+    let refused = |why: String| ChartRefusal::CannotEdit { bar: page_bar, why };
+    Some((|| {
+        let apart = document
+            .apply(&Typed::Unlink { section: section.id, first_id: document.largest_id() + 1 })
+            .map_err(|why| refused(why.to_string()))?;
+        let edited = chart_editing::edit_text(&text_of(project, &apart), action)?;
+        let read = chart_document_text::reread(&edited, &apart, fresh).map_err(ChartRefusal::does_not_read)?;
+        let bar = read
+            .document
+            .sections
+            .get(index)
+            .and_then(|own| read.document.bars_of(own).get(at).cloned())
+            .ok_or_else(|| refused("the edit changed the section's bars".to_owned()))?;
+        document
+            .apply(&Typed::SetOverride { section: section.id, bar: at, with: Some(bar) })
+            .map_err(|why| refused(why.to_string()))
+    })())
+}
+
+/// Page bar `bar` (from 1) as its section's index and its place in it
+/// (from 0).
+fn place(document: &ChartDocument, bar: u32) -> Option<(usize, usize)> {
+    let mut left = usize::try_from(bar.checked_sub(1)?).ok()?;
+    for (index, section) in document.sections.iter().enumerate() {
+        let count = document.bars_of(section).len();
+        if left < count {
+            return Some((index, left));
+        }
+        left -= count;
+    }
+    None
+}
+
 fn next_id(project: &ProjectState) -> impl FnMut() -> u64 {
     let tracks = project.tracks.all().iter().map(|track| track.id.0);
     let items = project.items.all().iter().map(|item| item.id.0);
@@ -193,12 +257,40 @@ pub fn open(project: &ProjectState) -> Option<ChartDocument> {
 pub fn edit(project: &ProjectState, action: &ChartAction) -> Result<Vec<ProjectAction>, ChartRefusal> {
     let title = title(project);
     let mut fresh = next_id(project);
-    let mut actions = chart_editing::edit(project, &title, action, &mut fresh)?;
+    let previous = open(project);
+    // A typed chart is the truth: the edit is made on its text (a structure
+    // change moves the chart's item whole, so the item's own text can be
+    // behind it), and that text laid over the song.
+    let typed = previous.as_ref().map(|document| text_of(project, document));
+    if let Some(document) = &previous
+        && let Some(overridden) = in_a_linked_section(project, document, action, &mut fresh)
+    {
+        let document = overridden?;
+        let text = text_of(project, &document);
+        let mut actions = chart_editing::edit(project, &title, &ChartAction::SetChartText { text }, &mut fresh)?;
+        actions.push(ProjectAction::SongChart(SongChartAction::SetDocument { document }));
+        return Ok(actions);
+    }
+    // The text the typed chart is read again from: the one edited (its
+    // links and overrides as written), never the item's, which plays every
+    // linked section out.
+    let (mut actions, text) = match (typed, action) {
+        (Some(text), edit) if !matches!(edit, ChartAction::SetChartText { .. }) => {
+            let edited = chart_editing::edit_text(&text, action)?;
+            let actions = chart_editing::edit(project, &title, &ChartAction::SetChartText { text: edited.clone() }, &mut fresh)?;
+            (actions, Some(edited))
+        }
+        (_, ChartAction::SetChartText { text }) => (chart_editing::edit(project, &title, action, &mut fresh)?, Some(text.clone())),
+        _ => (chart_editing::edit(project, &title, action, &mut fresh)?, None),
+    };
     let after = project
         .apply_all(&actions)
         .map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
-    let text = chart_editing::chart_text(&after, &title).ok_or(ChartRefusal::NoChart)?;
-    let previous = open(project).unwrap_or_default();
+    let text = match text {
+        Some(text) => text,
+        None => chart_editing::chart_text(&after, &title).ok_or(ChartRefusal::NoChart)?,
+    };
+    let previous = previous.unwrap_or_default();
     let read = chart_document_text::reread(&text, &previous, &mut fresh).map_err(ChartRefusal::does_not_read)?;
     let document = bound(read.document, &read.names, &after.marks);
     if after.chart.document.as_ref() != Some(&document) {

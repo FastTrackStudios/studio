@@ -6,6 +6,7 @@
 //! key <name> [ctrl] [alt] [shift]
 //!                          a key, as the window takes it (`ArrowRight`, `n`, `?`)
 //! actions                  every action: name, key, label
+//! select <bar> [<beat>]    a bar (or a beat of it) selected on the chart
 //! state                    the space, the input mode, the selection, the status
 //! text                     the chart's text
 //! ```
@@ -21,6 +22,7 @@ pub enum Command {
     Do(String),
     Key { name: String, ctrl: bool, alt: bool, shift: bool },
     Actions,
+    Select { bar: u32, beat: Option<u32> },
     State,
     Text,
 }
@@ -49,9 +51,13 @@ impl Command {
                 })
             }
             Some("actions") => Ok(Command::Actions),
+            Some("select") => {
+                let bar = words.next().and_then(|w| w.parse().ok()).ok_or("select which bar?")?;
+                Ok(Command::Select { bar, beat: words.next().and_then(|w| w.parse().ok()) })
+            }
             Some("state") => Ok(Command::State),
             Some("text") => Ok(Command::Text),
-            Some(other) => Err(format!("no command {other}: do, key, actions, state, text")),
+            Some(other) => Err(format!("no command {other}: do, key, select, actions, state, text")),
             None => Err("an empty line".to_owned()),
         }
     }
@@ -84,6 +90,11 @@ impl Keyflow {
                 }
             }
             Command::Actions => Ok(listed()),
+            Command::Select { bar, beat } => {
+                use notation_view::gesture::Selected;
+                let selected = beat.map_or(Selected::Bar(bar), |beat| Selected::Beat { bar, beat });
+                self.keys().select(selected).map(|()| "ok".to_owned())
+            }
             Command::State => {
                 let page = self.page.peek().clone();
                 Ok(format!(

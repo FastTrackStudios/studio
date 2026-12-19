@@ -257,8 +257,10 @@ mod structure {
 
     fn done(song: &ProjectState, change: &SongEdit) -> (ProjectState, Vec<String>) {
         let done = edit(song, change).expect("it can be done");
+        let applied = song.apply_all(&done.actions).expect("one batch");
+        assert!(applied == done.song, "the song it gives is its actions applied");
         (
-            song.apply_all(&done.actions).expect("one batch"),
+            applied,
             done.needs_a_look.into_iter().map(|look| look.why).collect(),
         )
     }
@@ -304,6 +306,8 @@ mod structure {
             chart.sections[1..].iter().all(|s| chart.bars_of(s).len() == 3),
             "both choruses three bars"
         );
+        let text = crate::text_of(&grown, &chart);
+        assert!(text.contains("CH 3\nD\nr\nEm\n"), "the new bar a rest, in its place: {text}");
         let length = |song: &ProjectState, n: usize| section_regions(&song.marks).get(n).map(|r| r.end - r.start).expect("a region");
         assert!(
             (length(&grown, 1) - length(&twice, 1) - 2.0).abs() < 1e-6,
@@ -361,5 +365,79 @@ mod structure {
         let (apart, _) = done(&twice, &SongEdit::Unlink { region: again });
         assert!(open(&apart).expect("typed").sections[2].link.is_none());
         assert!(edit(&song, &SongEdit::Unlink { region: verse }).is_err(), "the verse isn't linked");
+    }
+
+    #[test]
+    fn a_chord_written_in_a_linked_chorus_is_its_override_and_it_stays_linked() {
+        let (song, [_, chorus]) = song();
+        let (twice, _) = done(&song, &SongEdit::Duplicate { region: chorus });
+        // Page bars: verse 1-2, chorus 3-4, its linked copy 5-6.
+        let actions = crate::edit(
+            &twice,
+            &chart::ChartAction::SetChord {
+                bar: 6,
+                beat: 1,
+                chord: "Am".to_owned(),
+            },
+        )
+        .expect("it can be written");
+        let written = twice.apply_all(&actions).expect("one batch");
+        let chart = open(&written).expect("typed");
+        assert_eq!(chart.sections.len(), 3, "no section lost: {}", crate::text_of(&written, &chart));
+        let again = &chart.sections[2];
+        assert!(again.link.is_some(), "still linked: {}", crate::text_of(&written, &chart));
+        let text = crate::text_of(&written, &chart);
+        assert!(text.contains("= CH"), "{text}");
+        assert!(text.contains("bar 2: Am"), "the override, as written: {text}");
+        let symbols = |n: usize| chart.bars_of(&chart.sections[n]).iter().flat_map(|bar| bar.events.iter().filter_map(|event| match event { chart_document::Event::Chord(chord) => Some(chord.symbol.clone()), _ => None }).collect::<Vec<_>>()).collect::<Vec<_>>();
+        assert_eq!(symbols(1), ["D", "Em"], "the first chorus is the content, untouched");
+        assert_eq!(symbols(2), ["D", "Am"], "this time its own second bar");
+    }
+
+    #[test]
+    fn a_chord_written_in_the_first_chorus_is_every_linked_chorus_and_they_stay_linked() {
+        let (song, [_, chorus]) = song();
+        let (twice, _) = done(&song, &SongEdit::Duplicate { region: chorus });
+        let actions = crate::edit(
+            &twice,
+            &chart::ChartAction::SetChord {
+                bar: 4,
+                beat: 1,
+                chord: "Am".to_owned(),
+            },
+        )
+        .expect("it can be written");
+        let written = twice.apply_all(&actions).expect("one batch");
+        let chart = open(&written).expect("typed");
+        let text = crate::text_of(&written, &chart);
+        assert!(chart.sections[2].link.is_some(), "still linked: {text}");
+        assert!(text.contains("CH 2 = CH"), "{text}");
+        assert_eq!(chart.bars().count(), 4, "the chorus's bars once, not copied: {text}");
+    }
+
+    #[test]
+    fn the_golden_songs_chorus_again_with_its_own_bar_reads_as_a_link_and_an_override() {
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../ui/bench/golden-session/fixture/unbreakable.session"
+        ))
+        .expect("the fixture");
+        let song = session_text::from_text(&text).expect("the golden session reads");
+        // Its first chorus is region 9, page bars 49 to 56: again, 57 to 64.
+        let (twice, _) = done(&song, &SongEdit::Duplicate { region: MarkId(9) });
+        let actions = crate::edit(
+            &twice,
+            &chart::ChartAction::SetChord {
+                bar: 62,
+                beat: 1,
+                chord: "Am".to_owned(),
+            },
+        )
+        .expect("written");
+        let written = twice.apply_all(&actions).expect("one batch");
+        let chart = open(&written).expect("typed");
+        let text = crate::text_of(&written, &chart);
+        assert!(text.contains("CH 8\n"), "the first chorus headed bare: {text}");
+        assert!(text.contains("CH 8 = CH\nbar 6: Am"), "the link and its override: {text}");
     }
 }

@@ -463,3 +463,22 @@ fn every_bar_chord_and_section_is_placed_where_it_is_written() {
     assert_eq!(at(Placed::Chord { bar: 4, chord: 1 }), Some("D_2"));
     assert_eq!(at(Placed::Bar { bar: 5 }), None, "no bar 5");
 }
+
+#[test]
+fn a_bar_of_rest_is_written_in_its_place() {
+    let mut read = bound("Song\n#G 120bpm 3/4\n\nVS 2\nG\nC\n");
+    let bars = &mut read.document.sections[0].bars;
+    let mut empty = bars[0].clone();
+    empty.id = chart_document::BarId(99);
+    // A bar added to a song's structure: a rest the length of the bar.
+    empty.events = vec![Event::Rest { length: Length::default() }];
+    bars.insert(1, empty);
+    let text = written(&read);
+    assert!(text.contains("VS 3\n"), "{text}");
+    let page = page(&text);
+    let first: Vec<chart::SlotKind> = page.sections[0].bars.iter().map(|bar| bar.slots[0].kind.clone()).collect();
+    assert_eq!(page.sections[0].bars.len(), 3, "{text}");
+    assert!(matches!(&first[0], chart::SlotKind::Chord { symbol, .. } if symbol == "G"), "{first:?}");
+    assert_eq!(first[1], chart::SlotKind::Rest, "the empty bar in its place: {text}");
+    assert!(matches!(&first[2], chart::SlotKind::Chord { symbol, .. } if symbol == "C"), "{first:?}");
+}

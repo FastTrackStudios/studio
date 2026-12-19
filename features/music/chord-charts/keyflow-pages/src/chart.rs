@@ -182,13 +182,13 @@ impl OpenChart {
     pub fn structure(&mut self, edit: &session_chart::structure::SongEdit) -> Result<Vec<String>, String> {
         let song = self.song.as_ref().ok_or("a chart alone has no song to change: open its session")?;
         let done = session_chart::structure::edit(song, edit).map_err(|why| why.to_string())?;
-        let after = song.apply_all(&done.actions).map_err(|why| why.to_string())?;
+        let after = done.song;
         self.text = session_chart::open(&after)
             .map(|document| session_chart::text_of(&after, &document))
             .unwrap_or_default();
         self.song = Some(Box::new(after));
         self.revision += 1;
-        Ok(done.needs_a_look.into_iter().map(|look| look.why).collect())
+        Ok(short_note(done.needs_a_look.into_iter().map(|look| look.why)))
     }
 
     /// The Text panel's typing: kept as typed, read or not.
@@ -198,14 +198,59 @@ impl OpenChart {
             // read again, its ids kept); what's typed stays as typed.
             if let Some(song) = &self.song
                 && chart_editing::page_of(&text, &song.tempo, &self.title).is_ok()
-                && let Ok(actions) = session_chart::edit(song, &ChartAction::SetChartText { text: text.clone() })
-                && let Ok(after) = song.apply_all(&actions)
             {
-                self.song = Some(Box::new(after));
+                // Bars typed in or out of a section change the song's
+                // structure first: its audio moves with it, never spliced.
+                let resized = Self::resized_by_text(song, &text);
+                if let Some(resized) = resized
+                    && let Ok(actions) = session_chart::edit(&resized, &ChartAction::SetChartText { text: text.clone() })
+                    && let Ok(after) = resized.apply_all(&actions)
+                {
+                    self.song = Some(Box::new(after));
+                }
             }
             self.text = text;
             self.revision += 1;
         }
+    }
+
+    /// `song` with each section whose bar count `text` changes resized at
+    /// its end (once a content: its linked sections follow it), by the
+    /// structure's rules. None: a resize the song refuses.
+    fn resized_by_text(song: &project::ProjectState, text: &str) -> Option<project::ProjectState> {
+        use session_chart::structure::SongEdit;
+        let Some(had) = session_chart::open(song) else { return Some(song.clone()) };
+        let mut next = had.largest_id();
+        let Ok(read) = chart_document_text::reread(text, &had, &mut || {
+            next += 1;
+            next
+        }) else {
+            return Some(song.clone());
+        };
+        // Sections added or taken out by a header typed: the text's own
+        // laying for now; only bars within a section move the song here.
+        if read.document.sections.len() != had.sections.len() {
+            return Some(song.clone());
+        }
+        let mut resized = song.clone();
+        let mut done_contents = Vec::new();
+        for (was, now) in had.sections.iter().zip(&read.document.sections) {
+            if let Some(link) = &was.link {
+                if done_contents.contains(&link.content) {
+                    continue;
+                }
+                done_contents.push(link.content);
+            }
+            let (old, new) = (had.bars_of(was).len(), read.document.bars_of(now).len());
+            if old == new {
+                continue;
+            }
+            let bars = i32::try_from(new).ok()? - i32::try_from(old).ok()?;
+            let at = u32::try_from(if bars > 0 { old } else { new }).ok()?;
+            let done = session_chart::structure::edit(&resized, &SongEdit::Resize { region: was.region, at, bars }).ok()?;
+            resized = resized.apply_all(&done.actions).ok()?;
+        }
+        Some(resized)
     }
 
     /// What doesn't read in the text, by line, errors first.
@@ -270,4 +315,17 @@ fn section_line(text: &str, why: &str) -> u32 {
             !named.is_empty() && (first == short || first == named || line.to_lowercase().starts_with(&format!("[{named}")))
         })
         .map_or(1, |n| u32::try_from(n + 1).unwrap_or(u32::MAX))
+}
+
+/// What needs a look, short: each reason once, with how many items it is
+/// ("crosses the start of POST-CH (3 items)").
+pub(crate) fn short_note(whys: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut counted: Vec<(String, usize)> = Vec::new();
+    for why in whys {
+        match counted.iter_mut().find(|(had, _)| *had == why) {
+            Some((_, count)) => *count += 1,
+            None => counted.push((why, 1)),
+        }
+    }
+    counted.into_iter().map(|(why, count)| if count == 1 { why } else { format!("{why} ({count} items)") }).collect()
 }

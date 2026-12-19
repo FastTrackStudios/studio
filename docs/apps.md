@@ -469,9 +469,15 @@ text a linked section is its header, one line naming what it is
 Built so far: sections bound to regions by id (`session-chart`), regions
 kept in place when a chart is laid again (`chart-apply`), the typed chart
 in the `.session` and the shared document (two people's edits to one chord
-both land), the Text panel and the chart selecting each other. Being built
-on `keyflow/chart-document`: `song-structure`, linked sections, the
-incremental text.
+both land), the Text panel and the chart selecting each other. On
+`keyflow/chart-document`: `song-structure` (insert, remove, resize and move
+a section, the audio moved whole, what crosses a boundary listed and
+counted), linked sections (Again links; a chord written in a linked
+section is its override, `bar N:` in the text, and keeps to its bar when
+the content gains or loses one; Unlink copies), only the touched lines
+rewritten. Not yet: atomic tokens (no element without a text form exists
+yet), Session's own duplicate and delete gestures (`session_chart::structure::edit`
+is the API).
 
 **Crates** (the style guide's crate layout; nothing in Signal or Ignition
 changes):

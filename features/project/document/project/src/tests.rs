@@ -1321,6 +1321,10 @@ mod the_rest {
         assert!(gone.track_marks.is_empty() && gone.levelers.tracks().count() == 0 && gone.live_tracks.tracks().count() == 0);
         let unleveled = song().apply(&ItemAction::RemoveItem { id: ItemId(2) }.into()).unwrap();
         assert!(unleveled.levelers.leveler(TrackId(2)).unwrap().items.is_empty(), "a removed item leaves its leveler");
+        let along = song().apply_all(&[ItemAction::MoveItem { id: ItemId(2), track: TrackId(2), position: 5.0 }.into()]).unwrap();
+        assert!(!along.levelers.leveler(TrackId(2)).unwrap().items.is_empty(), "moved along its track, still leveled");
+        let across = song().apply_all(&[ItemAction::MoveItem { id: ItemId(2), track: TrackId(1), position: 5.0 }.into()]).unwrap();
+        assert!(across.levelers.leveler(TrackId(2)).unwrap().items.is_empty(), "moved to another track, it leaves its leveler");
         assert_eq!(
             song().apply(&LiveTrackAction::SetTrackRenderLive { track: TrackId(9), live: true }.into()),
             Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))

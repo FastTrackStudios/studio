@@ -641,3 +641,28 @@ fn a_section_moves_before_another_or_to_the_end() {
             .is_err()
     );
 }
+
+#[test]
+fn an_override_keeps_to_its_bar_when_the_content_gains_or_loses_one() {
+    let overridden = linked()
+        .apply(&A::SetOverride {
+            section: SectionId(3),
+            bar: 0,
+            with: Some(bar(40, &[(400, "G")])),
+        })
+        .expect("its own bar 1");
+    let earlier = overridden
+        .apply(&A::AddBar {
+            section: SectionId(2),
+            after: None,
+            bar: bar(31, &[(301, "C")]),
+        })
+        .expect("a bar before it");
+    let overrides = |chart: &ChartDocument| -> Vec<usize> {
+        chart.section(SectionId(3)).and_then(|s| s.link.as_ref()).map(|l| l.overrides.iter().map(|o| o.bar).collect()).unwrap_or_default()
+    };
+    assert_eq!(overrides(&earlier), [1], "the overridden bar is now the second");
+    assert_eq!((chord_at(&earlier, 3, 0), chord_at(&earlier, 3, 1)), ("C".to_string(), "G".to_string()));
+    let gone = earlier.apply(&A::RemoveBar { bar: BarId(12) }).expect("the bar it overrides out");
+    assert!(overrides(&gone).is_empty(), "its override went with it");
+}

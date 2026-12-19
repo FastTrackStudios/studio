@@ -541,3 +541,27 @@ fn an_edit_on_the_chart_rewrites_only_the_lines_it_touches() {
     );
     assert_eq!(changed_lines(old, old), None);
 }
+
+#[test]
+fn a_bar_typed_into_a_songs_section_moves_the_song_after_it() {
+    let song = song();
+    let regions = |song: &project::ProjectState| {
+        let mut r: Vec<_> = song.marks.regions().iter().filter(|r| r.lane == Some(1)).map(|r| (r.id, r.start, r.end)).collect();
+        r.sort_by(|a, b| a.1.total_cmp(&b.1));
+        r
+    };
+    let before = regions(&song);
+    let mut chart = OpenChart::of_song("Steady", song);
+    let typed = chart.text.replacen("\nEm\n", "\nEm\nEm\n", 1).replacen("VS 4", "VS 5", 1);
+    chart.type_text(typed);
+    let after = regions(chart.song.as_ref().expect("the song"));
+    assert_eq!(after.iter().map(|r| r.0).collect::<Vec<_>>(), before.iter().map(|r| r.0).collect::<Vec<_>>(), "the same regions");
+    assert!(after[0].2 > before[0].2, "the verse a bar longer");
+    assert!((after[1].1 - before[1].1 - (after[0].2 - before[0].2)).abs() < 1e-6, "the chorus moved on by that bar");
+}
+
+#[test]
+fn what_needs_a_look_is_said_short() {
+    let note = crate::chart::short_note(["crosses the start of CH".to_string(), "crosses the start of CH".to_string(), "is locked".to_string()]);
+    assert_eq!(note, ["crosses the start of CH (2 items)", "is locked"]);
+}

@@ -28,11 +28,14 @@ pub enum SongEdit {
     Unlink { region: MarkId },
 }
 
-/// What an edit came to: the song's actions (one step) and what needs a look.
+/// What an edit came to: the song's actions (one step), what needs a look,
+/// and the song with them applied (made on the way: a long song's edit is
+/// thousands of moves, not to be applied twice).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Done {
     pub actions: Vec<ProjectAction>,
     pub needs_a_look: Vec<NeedsALook>,
+    pub song: ProjectState,
 }
 
 /// Why an edit can't be made.
@@ -201,9 +204,12 @@ pub fn edit(project: &ProjectState, edit: &SongEdit) -> Result<Done, SongEditErr
                 // Each new bar after the one before it: in order at `at`.
                 let mut after = after;
                 for _ in 0..*bars {
+                    // Empty until a chord is written on it: a bar of rest.
                     let bar = Bar {
                         id: BarId(fresh()),
-                        events: vec![],
+                        events: vec![chart_document::Event::Rest {
+                            length: chart_document::Length::default(),
+                        }],
                         meter: None,
                         before: vec![],
                     };
@@ -236,6 +242,8 @@ pub fn edit(project: &ProjectState, edit: &SongEdit) -> Result<Done, SongEditErr
             )?
         }
     };
-    actions.push(ProjectAction::SongChart(SongChartAction::SetDocument { document: typed }));
-    Ok(Done { actions, needs_a_look })
+    let set = ProjectAction::SongChart(SongChartAction::SetDocument { document: typed });
+    let song = song.apply(&set).map_err(|why| SongEditError::Structure(why.to_string()))?;
+    actions.push(set);
+    Ok(Done { actions, needs_a_look, song })
 }
