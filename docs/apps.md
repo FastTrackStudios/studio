@@ -412,7 +412,8 @@ that is playing, and read along.
 - **Where:** phone, iPad, desktop, and the web at
   `keyflow.fasttrackstudio.app`. Sign-in is fts-auth; setlists and songs
   come from the account (the VPS vault).
-- **Opens into:** Home (Join a session, then the setlists) and Charts; no
+- **Opens into:** Home (editing together, then the library and its
+  snippets, New chart) and Charts; no
   launcher. Its own look from one set of product tokens: **magenta**
   `#E8479A` (hover `#F06BAE`, pressed `#CF2F84`) on near-black tinted
   toward it (desk `#0A0609`, surface `#171016`, rule `#33282F`).
@@ -484,6 +485,15 @@ the chart heard (`keyflow-desktop-assembly`: the transport, the chart's
 MIDI voiced for the piano by `chart_midi::piano`, the Salamander Grand
 pack, a reference recording, mixed); rhythm input that writes a bar back
 as it was written (1521 of the owner's 1608 bars, `features/music/INPUT.md`).
+Every chart open in Keyflow is a copy of a Loro document
+(`keyflow-desktop-assembly::live`: `project-document`, `session-host` on
+`socket-carrier`, the folder's lock saying who hosts it): a song's is its
+song's, joined when Session or another Keyflow has the folder open; a
+chart alone has one of its own (its text a Loro text, `chart-text`, so two
+people typing merge character by character). Every edit is the
+document's action, so Ctrl+Z is the document's undo, each person's own;
+who else is on the chart (`session::Presence::chart`) is drawn in their
+colour on the page and in the text, with a row of who's here.
 Not yet: atomic tokens (no element without a text form exists yet),
 Session's own duplicate and delete gestures (`session_chart::structure::edit`
 is the API), playback on the web, tuplets in note input.

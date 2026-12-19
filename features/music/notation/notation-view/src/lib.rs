@@ -265,6 +265,10 @@ pub fn EngravedPage(
     /// in its Text panel): outlined on the page.
     #[props(default)]
     hint: Option<gesture::Selected>,
+    /// Everyone else on the chart: what each has selected, outlined in
+    /// their colour with their name.
+    #[props(default)]
+    others: Vec<Someone>,
 ) -> Element {
     let look = ::theme::current::use_look();
     let tools = use_hook(Tools::new);
@@ -430,6 +434,19 @@ pub fn EngravedPage(
     let hovering = (tools.clone(), geometry.clone());
     let leaving_page = (tools.clone(), ());
     let hinted = hint.and_then(|hint| gesture::rect_of(&geometry, hint));
+    // Each other person's selection: a box a bar (or beat, or section).
+    let theirs: Vec<(Rect, Someone, bool)> = others
+        .iter()
+        .flat_map(|someone| {
+            let rects: Vec<Rect> = match someone.selected {
+                gesture::Selected::Bars { from, to } => (from.min(to)..=from.max(to))
+                    .filter_map(|bar| gesture::rect_of(&geometry, gesture::Selected::Bar(bar)))
+                    .collect(),
+                selected => gesture::rect_of(&geometry, selected).into_iter().collect(),
+            };
+            rects.into_iter().enumerate().map(move |(n, rect)| (rect, someone.clone(), n == 0))
+        })
+        .collect();
     let releasing = (tools.clone(), geometry.clone());
     let doubling = (tools.clone(), geometry.clone());
     // The bar playing and the beat sounding in it, lit in the playback
@@ -540,6 +557,9 @@ pub fn EngravedPage(
                     }
                     if let Some(rect) = hinted {
                         Hint { rect }
+                    }
+                    for (n, (rect, someone, named)) in theirs.into_iter().enumerate() {
+                        Theirs { key: "{n}", rect, someone, named }
                     }
                     if let Some(now) = now {
                         Lit { rect: now.bar_rect }
@@ -859,6 +879,37 @@ impl blitz_dom::Widget for Page {
 
 /// The bar playing, lit (`notation.playing`): drawn again only when the
 /// bar does.
+/// Someone else on the chart: what they've selected and their colour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Someone {
+    pub name: String,
+    /// Their colour as CSS (`hsl(…)`).
+    pub colour: String,
+    pub selected: gesture::Selected,
+}
+
+/// Someone else's selection, outlined in their colour; the first box of
+/// it carries their name.
+#[component]
+fn Theirs(rect: Rect, someone: Someone, named: bool) -> Element {
+    let colour = &someone.colour;
+    rsx! {
+        div {
+            "data-overlay": "notation-someone",
+            "data-someone": "{someone.name}",
+            style: "position:absolute; left:{rect.x - 3.0}px; top:{rect.y - 3.0}px; width:{rect.w + 6.0}px; height:{rect.h + 6.0}px; \
+                    border:2px solid {colour}; border-radius:4px; pointer-events:none;",
+            if named {
+                div {
+                    style: "position:absolute; left:-2px; top:-18px; padding:1px 5px; border-radius:3px 3px 3px 0; \
+                            background:{colour}; color:#0B0B0F; font:600 11px system-ui, sans-serif; white-space:nowrap;",
+                    "{someone.name}"
+                }
+            }
+        }
+    }
+}
+
 /// What an app's own panel points at, outlined.
 #[component]
 fn Hint(rect: Rect) -> Element {

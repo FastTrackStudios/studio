@@ -14,6 +14,11 @@
 //!   a thread of their own, the two mixed by [`Mix`].
 //!
 //! [`piano`] makes it; it's Keyflow's [`Playback`].
+//!
+//! And each chart's shared document ([`live`]): its copy and session host
+//! on the user's own carrier, hosted or joined.
+
+pub mod live;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

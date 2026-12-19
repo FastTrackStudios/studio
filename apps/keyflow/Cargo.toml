@@ -20,6 +20,9 @@ telemetry = { workspace = true, features = ["setup"] }
 tracing.workspace = true
 # A song's session, read and written as text; its chart as typed data.
 session-text.workspace = true
+# A chart alone's document is its text.
+song-chart.workspace = true
+project.workspace = true
 session-chart.workspace = true
 # The screens, in a window on screen.
 keyflow-pages = { workspace = true, features = ["window"] }

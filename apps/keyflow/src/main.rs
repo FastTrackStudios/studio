@@ -220,8 +220,37 @@ fn window() -> Element {
         let pack = keyflow_desktop_assembly::piano_pack();
         Player(std::rc::Rc::new(keyflow_desktop_assembly::piano(&pack)))
     });
+    // Each chart's shared document, as it's opened: hosted here, or joined
+    // when Session or another Keyflow has it open.
+    let opener = use_hook(|| {
+        let person = keyflow_desktop_assembly::live::Person::here();
+        keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry| live(entry, &person)))
+    });
     rsx! {
-        KeyflowWindow { title: "Keyflow", library, open, saved, player, ready: move |keyflow| state.set(Some(keyflow)) }
+        KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, ready: move |keyflow| state.set(Some(keyflow)) }
+    }
+}
+
+/// `entry`'s shared document: a song's its song's, a chart alone's its
+/// own, made from what was read from its file. None: it couldn't be had
+/// (edited here alone, said in the log).
+fn live(entry: &Entry, person: &keyflow_desktop_assembly::live::Person) -> Option<keyflow_pages::live::Live> {
+    if entry.from.is_empty() {
+        return None;
+    }
+    let path = Path::new(&entry.from);
+    let folder = keyflow_desktop_assembly::live::host_folder(path, entry.song.is_some());
+    let seed = || match &entry.song {
+        Some(song) => session_text::import(&session_text::to_text(song), &project::ProjectState::default()).unwrap_or_default(),
+        None if entry.text.trim().is_empty() => Vec::new(),
+        None => vec![project::ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text: entry.text.clone() })],
+    };
+    match keyflow_desktop_assembly::live::live(path, &folder, seed, person) {
+        Ok(live) => Some(live),
+        Err(why) => {
+            tracing::warn!(keyflow.path = %entry.from, %why, "keyflow: the chart has no shared document");
+            None
+        }
     }
 }
 

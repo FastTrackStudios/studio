@@ -59,7 +59,7 @@ pub fn registry() -> Registry {
     ])
 }
 
-/// Home (join a session, then the library) and the chart.
+/// Home (editing together, then the library) and the chart.
 #[must_use]
 pub fn spaces() -> Vec<Space> {
     vec![
@@ -260,11 +260,19 @@ fn text_theme() -> chord_chart_view::lang::HighlightTheme {
     theme
 }
 
+/// Someone's colour as a class: their hue to the nearest ten degrees. The
+/// text's marks take a class only (the window's editor draws no style a
+/// mark carries), and the window reads only a sheet written in the source
+/// (one made as it runs is never read): 36 classes, in [`TEXT_CSS`].
+fn hue_class(hue: u16) -> u16 {
+    (hue + 5) / 10 % 36 * 10
+}
+
 /// Keyflow's look over the editor's own sheet: its ground, its rule, its
 /// caret and selection, the chart's selection marked in the text.
 const TEXT_CSS: &str = "
 .kf-code-editor { background: #120C11; color: #E5E7EB; height: 100%; display: flex; flex-direction: column; }
-.kf-code-editor .kf-pane-head { background: #120C11; border-bottom: 1px solid #33282F; }
+.kf-code-editor .kf-pane-foot { background: #120C11; border-top: 1px solid #33282F; }
 .kf-code-editor-pane, .kf-code-editor-frame { background: #0A0609; flex: 1 1 0; min-height: 0; }
 /* The editor keeps 60px at the left for line numbers it draws with a CSS
    counter, which the window doesn't paint: an empty margin. The text
@@ -275,6 +283,80 @@ const TEXT_CSS: &str = "
 .kf-code-editor .editor-root .cm-line::before { display: none; }
 .kf-chart-picked { background: rgba(232, 71, 154, 0.28); border-radius: 2px; outline: 1px solid #E8479A; }
 .kf-chart-hovered { background: rgba(232, 71, 154, 0.14); border-radius: 2px; text-decoration: underline dashed #E8479A; }
+/* Everyone else's caret and selection, by their hue to ten degrees (`hue_class`):
+   underlined in their colour (the window paints no background on a word). */
+.kf-peer-0 { text-decoration: underline solid hsl(0, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-0, .kf-peer-caret-end-0 { text-decoration: underline overline solid hsl(0, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-10 { text-decoration: underline solid hsl(10, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-10, .kf-peer-caret-end-10 { text-decoration: underline overline solid hsl(10, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-20 { text-decoration: underline solid hsl(20, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-20, .kf-peer-caret-end-20 { text-decoration: underline overline solid hsl(20, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-30 { text-decoration: underline solid hsl(30, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-30, .kf-peer-caret-end-30 { text-decoration: underline overline solid hsl(30, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-40 { text-decoration: underline solid hsl(40, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-40, .kf-peer-caret-end-40 { text-decoration: underline overline solid hsl(40, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-50 { text-decoration: underline solid hsl(50, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-50, .kf-peer-caret-end-50 { text-decoration: underline overline solid hsl(50, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-60 { text-decoration: underline solid hsl(60, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-60, .kf-peer-caret-end-60 { text-decoration: underline overline solid hsl(60, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-70 { text-decoration: underline solid hsl(70, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-70, .kf-peer-caret-end-70 { text-decoration: underline overline solid hsl(70, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-80 { text-decoration: underline solid hsl(80, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-80, .kf-peer-caret-end-80 { text-decoration: underline overline solid hsl(80, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-90 { text-decoration: underline solid hsl(90, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-90, .kf-peer-caret-end-90 { text-decoration: underline overline solid hsl(90, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-100 { text-decoration: underline solid hsl(100, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-100, .kf-peer-caret-end-100 { text-decoration: underline overline solid hsl(100, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-110 { text-decoration: underline solid hsl(110, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-110, .kf-peer-caret-end-110 { text-decoration: underline overline solid hsl(110, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-120 { text-decoration: underline solid hsl(120, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-120, .kf-peer-caret-end-120 { text-decoration: underline overline solid hsl(120, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-130 { text-decoration: underline solid hsl(130, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-130, .kf-peer-caret-end-130 { text-decoration: underline overline solid hsl(130, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-140 { text-decoration: underline solid hsl(140, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-140, .kf-peer-caret-end-140 { text-decoration: underline overline solid hsl(140, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-150 { text-decoration: underline solid hsl(150, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-150, .kf-peer-caret-end-150 { text-decoration: underline overline solid hsl(150, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-160 { text-decoration: underline solid hsl(160, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-160, .kf-peer-caret-end-160 { text-decoration: underline overline solid hsl(160, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-170 { text-decoration: underline solid hsl(170, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-170, .kf-peer-caret-end-170 { text-decoration: underline overline solid hsl(170, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-180 { text-decoration: underline solid hsl(180, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-180, .kf-peer-caret-end-180 { text-decoration: underline overline solid hsl(180, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-190 { text-decoration: underline solid hsl(190, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-190, .kf-peer-caret-end-190 { text-decoration: underline overline solid hsl(190, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-200 { text-decoration: underline solid hsl(200, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-200, .kf-peer-caret-end-200 { text-decoration: underline overline solid hsl(200, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-210 { text-decoration: underline solid hsl(210, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-210, .kf-peer-caret-end-210 { text-decoration: underline overline solid hsl(210, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-220 { text-decoration: underline solid hsl(220, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-220, .kf-peer-caret-end-220 { text-decoration: underline overline solid hsl(220, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-230 { text-decoration: underline solid hsl(230, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-230, .kf-peer-caret-end-230 { text-decoration: underline overline solid hsl(230, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-240 { text-decoration: underline solid hsl(240, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-240, .kf-peer-caret-end-240 { text-decoration: underline overline solid hsl(240, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-250 { text-decoration: underline solid hsl(250, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-250, .kf-peer-caret-end-250 { text-decoration: underline overline solid hsl(250, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-260 { text-decoration: underline solid hsl(260, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-260, .kf-peer-caret-end-260 { text-decoration: underline overline solid hsl(260, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-270 { text-decoration: underline solid hsl(270, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-270, .kf-peer-caret-end-270 { text-decoration: underline overline solid hsl(270, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-280 { text-decoration: underline solid hsl(280, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-280, .kf-peer-caret-end-280 { text-decoration: underline overline solid hsl(280, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-290 { text-decoration: underline solid hsl(290, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-290, .kf-peer-caret-end-290 { text-decoration: underline overline solid hsl(290, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-300 { text-decoration: underline solid hsl(300, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-300, .kf-peer-caret-end-300 { text-decoration: underline overline solid hsl(300, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-310 { text-decoration: underline solid hsl(310, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-310, .kf-peer-caret-end-310 { text-decoration: underline overline solid hsl(310, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-320 { text-decoration: underline solid hsl(320, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-320, .kf-peer-caret-end-320 { text-decoration: underline overline solid hsl(320, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-330 { text-decoration: underline solid hsl(330, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-330, .kf-peer-caret-end-330 { text-decoration: underline overline solid hsl(330, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-340 { text-decoration: underline solid hsl(340, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-340, .kf-peer-caret-end-340 { text-decoration: underline overline solid hsl(340, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-350 { text-decoration: underline solid hsl(350, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-350, .kf-peer-caret-end-350 { text-decoration: underline overline solid hsl(350, 80%, 62%); text-decoration-thickness: 2px; }
 ";
 
 thread_local! {
@@ -376,6 +458,13 @@ fn TextPanel() -> Element {
             let _ = keyflow.keys().select(selected);
         }
     });
+    // Someone else moved: the text's marks made again (the editor makes
+    // them only when its buffer changes).
+    use_effect(move || {
+        let _others = keyflow.others.read();
+        let mut buffer = editor;
+        buffer.write();
+    });
     // The chart's selection marked in the text, whatever the caret does.
     let marked = use_hook(move || {
         DecorationSource::new(move |state| {
@@ -393,13 +482,39 @@ fn TextPanel() -> Element {
                     .filter(|(_, end)| *end <= text.len())
                     .map(|(start, end)| chord_chart_view::view::editor_state::DecoratedRange::mark(start..end, class))
             };
+            // Everyone else's caret and selection in the text, in their colour.
+            let others = keyflow.others.read().clone();
+            let theirs = others.iter().flat_map(|other| {
+                let Some(caret) = other.chart.caret else { return Vec::new() };
+                let (from, to) = (caret.from as usize, caret.to as usize);
+                let (from, to) = (from.min(to).min(text.len()), from.max(to).min(text.len()));
+                let hue = hue_class(other.hue);
+                let marked = |range: std::ops::Range<usize>, class: String| chord_chart_view::view::editor_state::DecoratedRange::mark(range, class);
+                if from == to {
+                    // A caret: the character after it, its left edge drawn;
+                    // at a line's end, the one before it, its right edge.
+                    let (range, class) = match text[from..].chars().next() {
+                        Some(next) if next != '\n' => (from..from + next.len_utf8(), format!("kf-peer-caret-{hue}")),
+                        _ => {
+                            let before = text[..from].chars().next_back().filter(|c| *c != '\n').map_or(0, char::len_utf8);
+                            (from - before..from, format!("kf-peer-caret-end-{hue}"))
+                        }
+                    };
+                    return if range.is_empty() { Vec::new() } else { vec![marked(range, class)] };
+                }
+                vec![marked(from..to, format!("kf-peer-{hue}"))]
+            });
             // What's hovered on the chart, then what's selected over it.
+            let theirs: Vec<_> = theirs.collect();
             mark(hovered, "kf-chart-hovered")
                 .into_iter()
+                .chain(theirs)
                 .chain(mark(selected, "kf-chart-picked"))
                 .collect()
         })
     });
+    // One sheet (the window reads a sheet once, as it's put in): Keyflow's
+    // look and everyone's colours.
     rsx! {
         style { dangerous_inner_html: TEXT_CSS }
         div { "data-panel": "text", style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
@@ -407,16 +522,15 @@ fn TextPanel() -> Element {
                 chord_chart_view::view::KeyflowEditor {
                     initial,
                     state: Some(editor),
-                    on_change: move |text: String| keyflow.change(|chart| chart.type_text(text)),
+                    on_change: move |text: String| keyflow.type_in(text),
                     extra_decorations: Some(marked.clone()),
                     highlight_theme: Some(text_theme()),
                     hover: Some(chord_chart_view::view::Hover(text_hover)),
+                    // Whether the text reads, in the editor's foot beside Vim.
+                    note: if count == 0 { "Reads".to_owned() } else if count == 1 { "1 problem".to_owned() } else { format!("{count} problems") },
                 }
             }
-            div { "data-text-problems": "{count}", style: "flex:none; max-height:30%; overflow:auto; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};",
-                if count == 0 {
-                    span { style: "color:{FAINT};", "Reads" }
-                }
+            div { "data-text-problems": "{count}", style: if count == 0 { "display:none;" } else { "flex:none; max-height:30%; overflow:auto; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};" },
                 for (n, problem) in problems.into_iter().enumerate() {
                     div { key: "{n}", style: "display:flex; gap:8px; padding:2px 0;",
                         span { style: "flex:none; color:{FAINT}; font-variant-numeric:tabular-nums;", "Line {problem.line}" }
@@ -506,6 +620,9 @@ fn Status() -> Element {
         div { "data-keyflow-status": "", style: "display:flex; align-items:center; gap:14px; width:100%; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden;",
             span { style: "color:{ACCENT}; font-weight:700;", "{mode}" }
             span { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis;", "{said}" }
+            if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.joined.clone()) {
+                span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
+            }
             span { style: "{error_ink}", "{errors}" }
             span { style: "color:{FAINT};", "? for keys" }
         }

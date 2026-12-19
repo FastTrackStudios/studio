@@ -690,3 +690,49 @@ fn a_snippets_file_is_its_name_in_words_numbered_when_taken() {
     assert_eq!(crate::state::snippet_file("Harbor Lights bars 3–6", 2), "harbor-lights-bars-3-6-2.snippet.kf");
     assert_eq!(crate::state::snippet_file("…", 1), "snippet.snippet.kf");
 }
+
+mod live {
+    use crate::live::rebase;
+
+    #[test]
+    fn my_typing_is_made_again_after_their_edit_earlier_in_the_text() {
+        let base = "VS 2\nG\nC\n";
+        let theirs = "VS 2\nG D\nC\n";
+        let mine = "VS 2\nG\nC Em\n";
+        assert_eq!(rebase(base, mine, theirs), "VS 2\nG D\nC Em\n");
+    }
+
+    #[test]
+    fn my_typing_before_their_edit_keeps_both() {
+        let base = "VS 2\nG\nC\n";
+        let theirs = "VS 2\nG\nC Em\n";
+        let mine = "VS 2\nG D\nC\n";
+        assert_eq!(rebase(base, mine, theirs), "VS 2\nG D\nC Em\n");
+    }
+
+    #[test]
+    fn nothing_arrived_is_mine_and_nothing_typed_is_theirs() {
+        assert_eq!(rebase("a", "ab", "a"), "ab");
+        assert_eq!(rebase("a", "a", "ac"), "ac");
+    }
+
+    #[test]
+    fn two_people_typing_at_one_place_keep_both_mine_after() {
+        assert_eq!(rebase("VS G C", "VS Gm C", "VS G7 C"), "VS G7m C");
+    }
+
+    #[test]
+    fn two_changes_to_one_stretch_keep_mine_as_typed() {
+        assert_eq!(rebase("VS G C", "VS Am C", "VS Bb C"), "VS Am C");
+    }
+
+    #[test]
+    fn a_deletion_of_theirs_moves_my_typing_back() {
+        assert_eq!(rebase("A B C D", "A B C D E", "A D"), "A D E");
+    }
+
+    #[test]
+    fn characters_beyond_ascii_split_on_their_boundaries() {
+        assert_eq!(rebase("F♯ G", "F♯ G A", "F♯m G"), "F♯m G A");
+    }
+}

@@ -46,7 +46,7 @@
    1 benchmark-scenarios
   13 block-faces
    4 browser
-  53 carrier
+  56 carrier
    5 carrier-conformance
   11 carrier-fake
   24 changes
@@ -232,7 +232,7 @@
    4 loading-view
    3 logic
    7 loopback-carrier
-  14 loro-project
+  16 loro-project
   32 luau-web
    1 lyric-alignment
   42 lyrics
@@ -265,7 +265,7 @@
    7 midi-item-document
    9 midi-item-player
    8 midi-ports
-  46 midi-selection
+  49 midi-selection
   10 midi-sync
   97 mix-snapshot
   96 mix-variants
@@ -336,7 +336,7 @@
   23 progress-view-model
   95 project
    3 project-conformance
-   7 project-document
+   9 project-document
   22 project-export
   25 project-file
    2 project-file-conformance
@@ -382,14 +382,14 @@
   26 score-items
    5 screen-surface
    4 screen-surface-view
-  35 session
+  38 session
    0 session-app
    3 session-chart
    2 session-conformance
    0 session-fake
    7 session-history
-   7 session-host
-   9 session-link
+   9 session-host
+  11 session-link
    5 session-people
   32 session-text
    8 set-performance
@@ -441,7 +441,7 @@
   13 signal-widgets
    8 slicing-dsp
    8 slip-dsp
-   7 socket-carrier
+   9 socket-carrier
   50 song
   11 song-arrangement
   36 song-base
@@ -482,7 +482,7 @@
    6 studio-web-assembly
    0 studio-web-engine
    7 surface-host
-  41 sync
+  44 sync
    3 sync-conformance
    3 sync-fake
   25 synth
@@ -501,7 +501,7 @@
    3 time-conformance
  184 timebase
   11 timecode
-  59 timeline
+  62 timeline
   31 timeline-editing
   26 timeline-lanes
    0 timeline-state

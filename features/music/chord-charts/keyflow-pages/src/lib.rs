@@ -16,6 +16,7 @@
 pub mod actions;
 pub mod chart;
 pub mod link;
+pub mod live;
 pub mod palette;
 pub mod playback;
 pub mod parts;

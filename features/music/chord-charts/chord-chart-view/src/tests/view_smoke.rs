@@ -33,7 +33,7 @@ fn the_pane_mounts_with_its_header_and_styles() {
     for needle in [
         "kf-code-editor",
         "kf-code-editor-frame",
-        "Source",
+        "kf-pane-foot",
         "Opened from a link",
         "host-action",
         "Vim",

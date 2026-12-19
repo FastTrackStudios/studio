@@ -30,6 +30,11 @@ chord-chart.workspace = true
 project.workspace = true
 marker.workspace = true
 session-chart.workspace = true
+# The chart's shared document (a song's, or a chart's own) and who else is
+# on it: every edit the document's action, undo each person's own.
+song-chart.workspace = true
+session.workspace = true
+web-time.workspace = true
 # The Text panel: the editor with Keyflow's colours, squiggles and hover.
 chord-chart-view = { workspace = true, default-features = false, features = ["view"] }
 # The chart's text placed: what the chart and the Text panel select each other by.

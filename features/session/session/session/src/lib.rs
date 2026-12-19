@@ -45,6 +45,8 @@
 
 extern crate alloc;
 
+pub mod chart_presence;
+
 use alloc::{string::String, vec::Vec};
 
 use schemars::JsonSchema;
@@ -255,6 +257,10 @@ pub struct Presence {
     /// in their colour on everyone else's editor, never saved.
     #[serde(default)]
     pub midi: midi_selection::MidiSelection,
+    /// Where they are in the song's chart (Keyflow's page and text): drawn
+    /// in their colour on everyone else's chart, never saved.
+    #[serde(default)]
+    pub chart: chart_presence::ChartPresence,
 }
 
 /// One person on one device.

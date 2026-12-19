@@ -212,3 +212,54 @@ fn a_charts_recording_plays_along_and_the_mix_chooses_what_is_heard() {
     assert!(loudness(0.0, 40) > 0.1, "the reference alone: its tone");
     assert!(loudness(1.0, 40) < 1e-6, "the piano alone (no piano loaded): silence");
 }
+
+mod live {
+    //! A chart's shared document: the first to open a chart hosts it, the
+    //! next joins, and what each does reaches the other.
+
+    use std::time::{Duration, Instant};
+
+    use project::{HistoryAction, Project as _, ProjectAction};
+    use song_chart::SongChartAction;
+
+    use crate::live::{Person, live};
+
+    fn set(text: &str) -> ProjectAction {
+        ProjectAction::SongChart(SongChartAction::SetChart { text: text.into() })
+    }
+
+    /// The chart's text as `copy` has it, once `until` holds (a bounded wait:
+    /// the copies talk over a socket).
+    fn text_once(copy: &keyflow_pages::live::Live, until: impl Fn(&str) -> bool) -> String {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let text = copy.project.latest().project.chart.text.unwrap_or_default();
+            if until(&text) || Instant::now() > deadline {
+                return text;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_second_to_open_a_chart_joins_the_first_and_each_undoes_their_own() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let chart = dir.path().join("song.kf");
+        let folder = dir.path().join("host");
+        let ann = live(&chart, &folder, || vec![set("VS 2\nG\nC\n")], &Person { name: "Ann".into() }).expect("Ann hosts");
+        let bob = live(&chart, &folder, Vec::new, &Person { name: "Bob".into() }).expect("Bob joins");
+        assert!(ann.joined.is_none() && ann.saves, "the first hosts and saves");
+        assert!(bob.joined.is_some() && !bob.saves, "the second joins: {:?}", bob.joined);
+
+        assert_eq!(text_once(&bob, |text| text == "VS 2\nG\nC\n"), "VS 2\nG\nC\n", "the chart reaches Bob");
+        bob.project.execute(set("VS 2\nG\nC Em\n")).expect("Bob types");
+        ann.project.execute(set("VS 2\nG D\nC\n")).expect("Ann types");
+        let both = "VS 2\nG D\nC Em\n";
+        assert_eq!(text_once(&ann, |text| text == both), both, "Bob's edit reaches Ann, hers kept");
+        assert_eq!(text_once(&bob, |text| text == both), both, "Ann's edit reaches Bob, his kept");
+
+        bob.project.execute(ProjectAction::History(HistoryAction::Undo)).expect("Bob's own step");
+        let undone = "VS 2\nG D\nC\n";
+        assert_eq!(text_once(&ann, |text| text == undone), undone, "Bob's undo takes back his edit only");
+    }
+}

@@ -31,11 +31,22 @@ processor.workspace = true
 time.workspace = true
 item.workspace = true
 timebase.workspace = true
+# The chart's shared document: its copy, its session host on the user's
+# own carrier between processes, who hosts a chart and who joins.
+architect = { workspace = true, features = ["tracing"] }
+project.workspace = true
+project-document.workspace = true
+session.workspace = true
+session-host.workspace = true
+carrier.workspace = true
+socket-carrier.workspace = true
 dirs = "7"
 tracing.workspace = true
 
 [dev-dependencies]
 midi.workspace = true
+# A chart alone's document is its text.
+song-chart.workspace = true
 # The chart out loud, written for a listen (`KEYFLOW_WAV`).
 sample-stream = { workspace = true, features = ["write"] }
 tempfile = "3.8"

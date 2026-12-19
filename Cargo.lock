@@ -11762,8 +11762,10 @@ dependencies = [
  "futures-util",
  "keyflow-desktop-assembly",
  "keyflow-pages",
+ "project",
  "session-chart",
  "session-text",
+ "song-chart",
  "telemetry",
  "tracing",
 ]
@@ -11772,10 +11774,12 @@ dependencies = [
 name = "keyflow-desktop-assembly"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "audio",
  "audio-device",
  "audio-files",
  "audio-item-player",
+ "carrier",
  "dirs",
  "item",
  "keyflow-pages",
@@ -11783,9 +11787,15 @@ dependencies = [
  "midi",
  "midi-item-player",
  "processor",
+ "project",
+ "project-document",
  "sample-stream",
  "sampler-bank",
  "sampler-engine",
+ "session",
+ "session-host",
+ "socket-carrier",
+ "song-chart",
  "sound-card",
  "tempfile",
  "time 26.12.3",
@@ -11847,11 +11857,14 @@ dependencies = [
  "midi-item",
  "notation-view",
  "project",
+ "session",
  "session-chart",
  "song-base",
+ "song-chart",
  "tempo-map",
  "tracing",
  "track",
+ "web-time",
 ]
 
 [[package]]

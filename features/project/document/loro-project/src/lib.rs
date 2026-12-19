@@ -106,6 +106,12 @@ const VARIANTS_ACTIVE: &str = "mix-variants-active";
 const COMP_HOLDS: &str = "comp-holds";
 const KEY: &str = "key";
 const CHART: &str = "chart";
+/// The chart's text as Loro text: two people typing in it at once merge
+/// character by character, and each undoes their own typing. Whether the
+/// chart has text at all is the song value `chart-text-on`; a document
+/// from before kept the text in `chart`'s value, read until its first write.
+const CHART_TEXT: &str = "chart-text";
+const CHART_TEXT_ON: &str = "chart-text-on";
 /// The typed chart (`chart-document`): its header a song value, its
 /// sections in order, and a record a section, bar and chord, one field a
 /// fact: two people changing one chord's push and its marks both land.
@@ -859,8 +865,8 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
             .collect(),
         key: song_value(doc, KEY).unwrap_or_default(),
         chart: song_chart::SongChart {
+            text: read_chart_text(doc),
             document: read_chart_document(doc),
-            ..song_value(doc, CHART).unwrap_or_default()
         },
         safety: song_value(doc, SAFETY).unwrap_or_default(),
         levelers: {
@@ -1240,6 +1246,35 @@ fn read_chart_document(doc: &LoroDoc) -> Option<chart_document::ChartDocument> {
     Some(chart_document::ChartDocument { header, sections, contents })
 }
 
+/// The chart's text written as Loro text when it changed, as the
+/// difference from what was there (`LoroText::update`): the characters
+/// typed, not the whole text again.
+fn write_chart_text(doc: &LoroDoc, before: Option<&str>, after: Option<&str>) -> LoroResult<()> {
+    if before == after {
+        return Ok(());
+    }
+    let text = doc.get_text(CHART_TEXT);
+    text.update(after.unwrap_or(""), loro::UpdateOptions::default()).map_err(|why| match why {
+        loro::UpdateTimeoutError::Loro(why) => why,
+        loro::UpdateTimeoutError::Timeout => unreachable!("no timeout is asked for"),
+    })?;
+    let song = doc.get_map(SONG);
+    if song.get(CHART_TEXT_ON).is_none() || before.is_some() != after.is_some() {
+        song.insert(CHART_TEXT_ON, after.is_some())?;
+    }
+    Ok(())
+}
+
+/// The chart's text: its Loro text, or, in a document from before, the
+/// text kept in `chart`'s value.
+fn read_chart_text(doc: &LoroDoc) -> Option<String> {
+    match doc.get_map(SONG).get(CHART_TEXT_ON).and_then(|on| on.into_value().ok()) {
+        Some(LoroValue::Bool(true)) => Some(doc.get_text(CHART_TEXT).to_string()),
+        Some(_) => None,
+        None => song_value::<song_chart::SongChart>(doc, CHART).unwrap_or_default().text,
+    }
+}
+
 /// Write a song value when it changed (or isn't there yet and isn't the default).
 fn write_song_value<T: Serialize + PartialEq + Default>(doc: &LoroDoc, name: &str, before: &T, after: &T) -> LoroResult<()> {
     let song = doc.get_map(SONG);
@@ -1272,9 +1307,8 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     let holds = |project: &ProjectState| keyed(project.comp_holds.iter().map(|(track, holds)| (track.0, holds)));
     write_records(&doc.get_map(COMP_HOLDS), &holds(before), &holds(after))?;
     write_song_value(doc, KEY, &before.key, &after.key)?;
-    // The text as one value; the typed chart as records of its own.
-    let text_only = |chart: &song_chart::SongChart| song_chart::SongChart { text: chart.text.clone(), document: None };
-    write_song_value(doc, CHART, &text_only(&before.chart), &text_only(&after.chart))?;
+    // The text as Loro text; the typed chart as records of its own.
+    write_chart_text(doc, before.chart.text.as_deref(), after.chart.text.as_deref())?;
     write_chart_document(doc, before.chart.document.as_ref(), after.chart.document.as_ref())?;
     write_song_value(doc, SAFETY, &before.safety, &after.safety)?;
     write_palettes(doc, &before.show.palettes, &after.show.palettes)?;

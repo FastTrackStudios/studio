@@ -206,6 +206,9 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Triplet
         | Action::Accidental(_)
         | Action::Palette
+        | Action::NewChart
+        | Action::Undo
+        | Action::Redo
         | Action::TextPanel
         | Action::Inspector
         | Action::Hints

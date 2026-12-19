@@ -204,3 +204,52 @@ fn a_linked_chorus_and_its_own_bar_both_land_with_an_edit_to_the_content() {
     let bars = merged.bars_of(second);
     assert!(bars[1].events.iter().any(|e| matches!(e, Event::Chord(c) if c.symbol == "Cadd9")), "the content's edit reaches the linked one");
 }
+
+fn text(text: &str) -> ProjectAction {
+    ProjectAction::SongChart(SongChartAction::SetChart { text: text.into() })
+}
+
+fn text_of(copy: &LoroProject) -> Option<String> {
+    copy.state().chart.text
+}
+
+#[test]
+fn two_people_typing_in_the_charts_text_at_once_both_land() {
+    let mut ours = LoroProject::new(1);
+    ours.execute_all(&[text("Song\n#G 90bpm 4/4\n\nVS 2\nG\nC\n")]).expect("the chart");
+    let mut theirs = LoroProject::new(2);
+    theirs.import_all(&[ours.snapshot()]).expect("the song");
+    let mine = ours.execute_all(&[text("Song\n#G 90bpm 4/4\n\nVS 2\nG // D //\nC\n")]).expect("our bar");
+    let yours = theirs.execute_all(&[text("Song\n#G 90bpm 4/4\n\nVS 2\nG\nC // Em //\n")]).expect("their bar");
+    ours.import_all(&[yours]).expect("theirs");
+    theirs.import_all(&[mine]).expect("ours");
+    let both = "Song\n#G 90bpm 4/4\n\nVS 2\nG // D //\nC // Em //\n";
+    assert_eq!(text_of(&ours).as_deref(), Some(both));
+    assert_eq!(text_of(&theirs).as_deref(), Some(both));
+}
+
+#[test]
+fn undo_takes_back_your_own_typing_and_leaves_theirs() {
+    let mut ours = LoroProject::new(1);
+    ours.execute_all(&[text("VS 2\nG\nC\n")]).expect("the chart");
+    let mut theirs = LoroProject::new(2);
+    theirs.import_all(&[ours.snapshot()]).expect("the song");
+    let mine = ours.execute_all(&[text("VS 2\nG D\nC\n")]).expect("ours");
+    let yours = theirs.execute_all(&[text("VS 2\nG\nC Em\n")]).expect("theirs");
+    ours.import_all(&[yours]).expect("theirs");
+    theirs.import_all(&[mine]).expect("ours");
+    ours.execute_all(&[ProjectAction::History(project::HistoryAction::Undo)]).expect("our step");
+    assert_eq!(text_of(&ours).as_deref(), Some("VS 2\nG\nC Em\n"));
+    ours.execute_all(&[ProjectAction::History(project::HistoryAction::Redo)]).expect("back");
+    assert_eq!(text_of(&ours).as_deref(), Some("VS 2\nG D\nC Em\n"));
+}
+
+#[test]
+fn a_chart_with_no_text_reads_as_none_and_cleared_text_goes() {
+    let mut copy = LoroProject::new(1);
+    assert_eq!(text_of(&copy), None);
+    copy.execute_all(&[text("VS 1\nG\n")]).expect("the chart");
+    assert_eq!(text_of(&copy).as_deref(), Some("VS 1\nG\n"));
+    copy.execute_all(&[ProjectAction::SongChart(SongChartAction::ClearChart)]).expect("cleared");
+    assert_eq!(text_of(&copy), None);
+}

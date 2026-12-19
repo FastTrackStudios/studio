@@ -138,6 +138,10 @@ pub fn KeyflowEditor(
             let mut out = keyflow_decorations(st);
             if let Some(more) = extra.borrow().as_ref() {
                 out.extend(more.run(st));
+                // At one start, the longer first: it's the outer mark, and
+                // a host's mark over several words (a selection) isn't
+                // lost to the word it starts on.
+                out.sort_by_key(|d| (d.from, std::cmp::Reverse(d.to)));
             }
             out
         })
@@ -226,32 +230,6 @@ pub fn KeyflowEditor(
         style { dangerous_inner_html: "{css}" }
 
         div { class: "kf-code-editor",
-            div { class: "kf-pane-head",
-                span { class: "kf-pane-name", "Source" }
-                if let Some(n) = note {
-                    span { class: "kf-note", "{n}" }
-                }
-                span { class: "kf-pane-spacer" }
-                if let Some(actions) = actions {
-                    {actions}
-                }
-                button {
-                    class: if vim_on { "kf-button kf-button-on" } else { "kf-button" },
-                    // The control says what it toggles, and its state
-                    // says whether it is on — a button labelled "Vim: off"
-                    // reads as a button that turns vim off.
-                    "aria-pressed": if vim_on { "true" } else { "false" },
-                    title: "Modal editing. Esc for Normal mode, i to insert.",
-                    onclick: move |_| {
-                        let next = !vim_on;
-                        match on_vim {
-                            Some(on_vim) => on_vim.call(next),
-                            None => own_vim.set(next),
-                        }
-                    },
-                    "Vim"
-                }
-            }
             div { class: "kf-code-editor-pane",
                 div { class: "kf-code-editor-frame",
                     Editor {
@@ -266,6 +244,32 @@ pub fn KeyflowEditor(
                         focus_request: Some(focus_req),
                     }
                     CommandPalette { state, palette }
+                }
+            }
+            div { class: "kf-pane-foot",
+                if let Some(n) = note {
+                    span { class: "kf-note", "{n}" }
+                }
+                span { class: "kf-pane-spacer" }
+                if let Some(actions) = actions {
+                    {actions}
+                }
+                button {
+                    class: if vim_on { "kf-button kf-button-on" } else { "kf-button" },
+                    // The foot: small indicators under the text, out of its way.
+                    // The control says what it toggles, and its state
+                    // says whether it is on — a button labelled "Vim: off"
+                    // reads as a button that turns vim off.
+                    "aria-pressed": if vim_on { "true" } else { "false" },
+                    title: "Modal editing. Esc for Normal mode, i to insert.",
+                    onclick: move |_| {
+                        let next = !vim_on;
+                        match on_vim {
+                            Some(on_vim) => on_vim.call(next),
+                            None => own_vim.set(next),
+                        }
+                    },
+                    "Vim"
                 }
             }
         }

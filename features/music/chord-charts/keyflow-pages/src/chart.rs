@@ -28,6 +28,10 @@ pub struct OpenChart {
     /// A snippet (a few bars kept to drop into charts), engraved
     /// content-sized, not on a page.
     pub snippet: bool,
+    /// A song's chart: the song's actions its edits since the last
+    /// [`OpenChart::take_actions`] made, for the shared document (each
+    /// edit is done here too, so the chart reads at once).
+    pub actions: Vec<project::ProjectAction>,
 }
 
 /// Something in the text that doesn't read, or should be looked at.
@@ -50,6 +54,7 @@ impl OpenChart {
             song: None,
             from: String::new(),
             snippet: false,
+            actions: Vec::new(),
         }
     }
 
@@ -66,6 +71,7 @@ impl OpenChart {
             song: Some(Box::new(song)),
             from: String::new(),
             snippet: false,
+            actions: Vec::new(),
         }
     }
 
@@ -110,6 +116,7 @@ impl OpenChart {
         }
         if let Some(song) = &self.song {
             let actions = session_chart::edit(song, action)?;
+            self.actions.extend(actions.iter().cloned());
             let after = song
                 .apply_all(&actions)
                 .map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
@@ -189,6 +196,7 @@ impl OpenChart {
     pub fn structure(&mut self, edit: &session_chart::structure::SongEdit) -> Result<Vec<String>, String> {
         let song = self.song.as_ref().ok_or("a chart alone has no song to change: open its session")?;
         let done = session_chart::structure::edit(song, edit).map_err(|why| why.to_string())?;
+        self.actions.extend(done.actions);
         let after = done.song;
         self.text = session_chart::open(&after)
             .map(|document| session_chart::text_of(&after, &document))
@@ -196,6 +204,30 @@ impl OpenChart {
         self.song = Some(Box::new(after));
         self.revision += 1;
         Ok(short_note(done.needs_a_look.into_iter().map(|look| look.why)))
+    }
+
+    /// The song's actions the edits since the last take made: what goes
+    /// to the shared document. A chart alone's edits are its text.
+    pub fn take_actions(&mut self) -> Vec<project::ProjectAction> {
+        std::mem::take(&mut self.actions)
+    }
+
+    /// The chart as the shared document `state` has it: a song's chart its
+    /// typed chart's text, a chart alone its text.
+    pub fn follow(&mut self, state: &project::ProjectState) {
+        let text = if self.song.is_some() {
+            session_chart::open(state).map(|document| session_chart::text_of(state, &document)).unwrap_or_default()
+        } else {
+            state.chart.text.clone().unwrap_or_default()
+        };
+        if self.song.is_some() && self.song.as_deref() != Some(state) {
+            self.song = Some(Box::new(state.clone()));
+            self.revision += 1;
+        }
+        if text != self.text {
+            self.text = text;
+            self.revision += 1;
+        }
     }
 
     /// The Text panel's typing: kept as typed, read or not.
@@ -209,10 +241,12 @@ impl OpenChart {
                 // Bars typed in or out of a section change the song's
                 // structure first: its audio moves with it, never spliced.
                 let resized = Self::resized_by_text(song, &text);
-                if let Some(resized) = resized
-                    && let Ok(actions) = session_chart::edit(&resized, &ChartAction::SetChartText { text: text.clone() })
-                    && let Ok(after) = resized.apply_all(&actions)
+                if let Some((resized, mut actions)) = resized
+                    && let Ok(edit) = session_chart::edit(&resized, &ChartAction::SetChartText { text: text.clone() })
+                    && let Ok(after) = resized.apply_all(&edit)
                 {
+                    actions.extend(edit);
+                    self.actions.extend(actions);
                     self.song = Some(Box::new(after));
                 }
             }
@@ -223,23 +257,25 @@ impl OpenChart {
 
     /// `song` with each section whose bar count `text` changes resized at
     /// its end (once a content: its linked sections follow it), by the
-    /// structure's rules. None: a resize the song refuses.
-    fn resized_by_text(song: &project::ProjectState, text: &str) -> Option<project::ProjectState> {
+    /// structure's rules, and the actions that resized it. None: a resize
+    /// the song refuses.
+    fn resized_by_text(song: &project::ProjectState, text: &str) -> Option<(project::ProjectState, Vec<project::ProjectAction>)> {
         use session_chart::structure::SongEdit;
-        let Some(had) = session_chart::open(song) else { return Some(song.clone()) };
+        let Some(had) = session_chart::open(song) else { return Some((song.clone(), Vec::new())) };
         let mut next = had.largest_id();
         let Ok(read) = chart_document_text::reread(text, &had, &mut || {
             next += 1;
             next
         }) else {
-            return Some(song.clone());
+            return Some((song.clone(), Vec::new()));
         };
         // Sections added or taken out by a header typed: the text's own
         // laying for now; only bars within a section move the song here.
         if read.document.sections.len() != had.sections.len() {
-            return Some(song.clone());
+            return Some((song.clone(), Vec::new()));
         }
         let mut resized = song.clone();
+        let mut actions = Vec::new();
         let mut done_contents = Vec::new();
         for (was, now) in had.sections.iter().zip(&read.document.sections) {
             if let Some(link) = &was.link {
@@ -256,8 +292,9 @@ impl OpenChart {
             let at = u32::try_from(if bars > 0 { old } else { new }).ok()?;
             let done = session_chart::structure::edit(&resized, &SongEdit::Resize { region: was.region, at, bars }).ok()?;
             resized = resized.apply_all(&done.actions).ok()?;
+            actions.extend(done.actions);
         }
-        Some(resized)
+        Some((resized, actions))
     }
 
     /// What doesn't read in the text, by line, errors first.

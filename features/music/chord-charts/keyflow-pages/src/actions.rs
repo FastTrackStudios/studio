@@ -124,6 +124,13 @@ pub enum Action {
     SaveSnippet,
     /// The library's snippet `n` (from 1) written from the selected bar.
     InsertSnippet(u8),
+    /// A new chart in the library, opened: a title, a key, a tempo and a
+    /// meter, and one section of empty bars to write in.
+    NewChart,
+    /// Our last step taken back (each person's own: someone else's edits stay).
+    Undo,
+    /// The last step taken back done again.
+    Redo,
     /// The palette shown or hidden.
     Palette,
     /// The right panel showing the text, or hidden.
@@ -302,6 +309,9 @@ impl Action {
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
+            Action::NewChart,
+            Action::Undo,
+            Action::Redo,
             Action::Palette,
             Action::TextPanel,
             Action::Inspector,
@@ -346,6 +356,9 @@ impl Action {
             Action::Mix(_) => "mix.reference".into(),
             Action::SaveSnippet => "snippet.save".into(),
             Action::InsertSnippet(n) => format!("snippet.{n}"),
+            Action::NewChart => "chart.new".into(),
+            Action::Undo => "edit.undo".into(),
+            Action::Redo => "edit.redo".into(),
             Action::Palette => "panel.palette".into(),
             Action::TextPanel => "panel.text".into(),
             Action::Inspector => "panel.inspector".into(),
@@ -396,6 +409,9 @@ impl Action {
             Action::Mix(_) => "More reference, less piano".into(),
             Action::SaveSnippet => "Keep the bars as a snippet".into(),
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
+            Action::NewChart => "New chart".into(),
+            Action::Undo => "Undo".into(),
+            Action::Redo => "Redo".into(),
             Action::Palette => "Palette".into(),
             Action::TextPanel => "Text".into(),
             Action::Inspector => "Inspector".into(),
@@ -441,6 +457,9 @@ impl Action {
             Action::SectionEarlier => "Ctrl+Alt+↑",
             Action::SectionLater => "Ctrl+Alt+↓",
             Action::UnlinkSection => "Ctrl+U",
+            Action::NewChart => "Ctrl+N",
+            Action::Undo => "Ctrl+Z",
+            Action::Redo => "Ctrl+Shift+Z",
             Action::Palette => "Ctrl+B",
             Action::TextPanel => "Ctrl+Alt+T",
             Action::Inspector => "Ctrl+I",
@@ -499,6 +518,9 @@ impl Action {
             | Action::Mark(_)
             | Action::SaveSnippet
             | Action::InsertSnippet(_)
+            | Action::NewChart
+            | Action::Undo
+            | Action::Redo
             | Action::Mix(_) => Does::Own,
         }
     }
@@ -512,6 +534,9 @@ impl Action {
             ("1", true, false, _) => Some(Action::Space(SpaceId::Home)),
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
             ("b", true, false, false) => Some(Action::Palette),
+            ("n", true, false, false) => Some(Action::NewChart),
+            ("z", true, false, false) => Some(Action::Undo),
+            ("z", true, false, true) | ("y", true, false, false) => Some(Action::Redo),
             ("s", true, false, true) => Some(Action::SaveSnippet),
             ("[", false, false, _) => Some(Action::Mix(1)),
             ("]", false, false, _) => Some(Action::Mix(-1)),

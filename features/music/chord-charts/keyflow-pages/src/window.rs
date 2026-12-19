@@ -33,12 +33,34 @@ pub fn KeyflowWindow(
     open: Option<Entry>,
     saved: Option<EventHandler<OpenChart>>,
     #[props(default)] player: Option<crate::playback::Player>,
+    /// Makes each chart's shared document as it's opened; none: charts
+    /// edited here alone, with no undo.
+    #[props(default)]
+    opener: Option<crate::state::Opener>,
     #[props(default)] phone: bool,
     /// Told the window's state once, as it opens: what an agent's commands
     /// run on ([`Keyflow::command`]).
     ready: Option<EventHandler<Keyflow>>,
 ) -> Element {
-    let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone()));
+    let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone(), opener.clone()));
+    // The shared document, read at the screen's pace: someone else's edit
+    // (or the song arriving) followed, who's here heard, a typing burst
+    // ended by a pause.
+    use_future(move || async move {
+        loop {
+            futures_timer::Delay::new(std::time::Duration::from_millis(50)).await;
+            keyflow.follow_arrived();
+            keyflow.hear_others();
+            keyflow.pause_typing();
+        }
+    });
+    // Where we are (the page's selection, the text's caret), said to
+    // everyone else on the chart as it changes.
+    use_effect(move || {
+        let _selected = keyflow.page.read().selected;
+        let caret = keyflow.editor.read().selection.primary();
+        keyflow.say_where(Some((caret.from(), caret.to())));
+    });
     // The player hears the chart as it is, edit by edit.
     use_effect(move || {
         let chart = keyflow.chart.read().clone();
@@ -196,10 +218,38 @@ fn ControlBar() -> Element {
                 },
             }
             MixPill {}
-            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; min-width:0;",
+            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0;",
+                People {}
                 Pill {
                     {pill_button("text", titled(Action::TextPanel), text.then_some(ACCENT), text_glyph, run(Action::TextPanel))}
                     {pill_button("inspector", titled(Action::Inspector), inspector.then_some(ACCENT), inspector_glyph, run(Action::Inspector))}
+                }
+            }
+        }
+    }
+}
+
+/// Who's on the chart: everyone else, a coloured circle with their
+/// initials each (their name on hover). What it's joined to is said in
+/// the status line.
+#[component]
+fn People() -> Element {
+    let keyflow: Keyflow = use_context();
+    let others = keyflow.others.read().clone();
+    if others.is_empty() {
+        return rsx! {};
+    }
+    let count = others.len();
+    rsx! {
+        div { "data-people": "{count}", style: "display:flex; align-items:center; gap:4px;",
+            for other in others {
+                div {
+                    key: "{other.author.person.0}-{other.author.device.0}",
+                    "data-someone": "{other.name}",
+                    title: "{other.name}",
+                    style: "width:24px; height:24px; border-radius:12px; display:flex; align-items:center; justify-content:center; \
+                            background:{other.colour(1.0)}; color:#0B0B0F; font:700 10px system-ui, sans-serif;",
+                    "{other.initials()}"
                 }
             }
         }
@@ -241,6 +291,16 @@ fn ChartCentre() -> Element {
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
                 hint,
+                others: keyflow
+                    .others
+                    .read()
+                    .iter()
+                    .map(|other| notation_view::Someone {
+                        name: other.name.clone(),
+                        colour: other.colour(0.95),
+                        selected: other.selected(),
+                    })
+                    .collect::<Vec<_>>(),
                 onstate: move |state: PageState| {
                     if *told.peek() != state {
                         told.set(state);
@@ -294,11 +354,21 @@ fn Home() -> Element {
         div { "data-home": "", style: "position:absolute; inset:0; overflow:auto; padding:32px 40px; background:#0A0609; color:{INK};",
             div { style: "max-width:720px; display:flex; flex-direction:column; gap:24px;",
                 div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#171016;",
-                    div { style: "font-size:16px; font-weight:700;", "Join a session" }
-                    div { style: "margin-top:4px; color:{DIM};", "Follow the chart Session is playing, or edit it together. Coming with the shared session." }
+                    div { style: "font-size:16px; font-weight:700;", "Edit together" }
+                    div { style: "margin-top:4px; color:{DIM};",
+                        "Open a song Session has open, or a chart open in another Keyflow: you edit the same chart, each with your own undo, and see where everyone is."
+                    }
                 }
                 div {
-                    div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Library" }
+                    div { style: "display:flex; align-items:center; margin-bottom:8px;",
+                        div { style: "flex:1; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Library" }
+                        button {
+                            "data-action": "chart.new",
+                            style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px; cursor:pointer;",
+                            onclick: move |_| keyflow.run(Action::NewChart),
+                            "New chart"
+                        }
+                    }
                     if library.is_empty() {
                         div { style: "color:{DIM};", "No charts yet" }
                     }

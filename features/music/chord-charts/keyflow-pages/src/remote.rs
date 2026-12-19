@@ -118,8 +118,15 @@ impl Keyflow {
                 .map(|()| "ok".to_owned()),
             Command::State => {
                 let page = self.page.peek().clone();
+                // Everyone else on the chart: where each is.
+                let others: String = self
+                    .others
+                    .peek()
+                    .iter()
+                    .map(|other| format!("\nsomeone {}: {:?}, caret {:?}", other.name, other.chart.selected, other.chart.caret))
+                    .collect();
                 Ok(format!(
-                    "space {}\nmode {:?}\nselected {:?}\nhovered {:?}\nstatus {}\nrevision {}",
+                    "space {}\nmode {:?}\nselected {:?}\nhovered {:?}\nstatus {}\nrevision {}{others}",
                     self.space().id(),
                     page.input.mode,
                     page.selected,
