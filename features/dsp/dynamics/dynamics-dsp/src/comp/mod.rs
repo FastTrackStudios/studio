@@ -1,8 +1,10 @@
 //! Model-specific compressor controls and reusable DSP components.
 //!
-//! [`CompressorConfig`] prepares a [`Model`] for bounded stereo processing.
-//! [`components`] exposes replaceable detector, gain-law, envelope and coloration
-//! stages. [`la2a`] composes the measured Gray gain law and [`opto::OptoCell`].
+//! [`CompressorConfig`] prepares a [`Model`] (`Generic`, `La2aGray`, or `ProC`)
+//! for bounded stereo processing. [`components`] exposes replaceable detector,
+//! gain-law, envelope, and coloration stages. [`styles`] supplies data-driven
+//! parameters for all 12 Pro-C 3 styles on those shared components. [`la2a`]
+//! composes the measured Gray gain law and [`opto::OptoCell`].
 //!
 //! ```
 //! use dynamics_dsp::comp::{CompressorConfig, La2aControls, Model, ProcessSpec};
@@ -21,32 +23,30 @@
 // even though they are allowed workspace-wide off the audio thread.
 #![deny(clippy::disallowed_methods)]
 
-pub mod profiles;
-
-pub mod components;
-pub mod model;
-pub use model::{CompressorConfig, CompressorProcessor, Error, GenericControls, La2aControls, Model, PreparedCompressor, ProcessSpec};
+/// Number of stereo channels processed by the compressor.
+pub const CHANNELS: usize = 2;
 
 pub mod biquad;
 pub mod chain;
-pub mod detector;
-pub mod gain_curve;
-pub mod hermite;
+pub mod components;
 pub mod la2a;
+pub mod model;
 pub mod multiband;
 pub mod opto;
-pub mod smoother;
+pub mod oversample;
+pub mod profiles;
 pub mod styles;
 
-pub use self::multiband::{CompressionBand, MultiBandCompressor};
-pub(crate) use biquad::Biquad;
 pub use biquad::{design_highpass_biquad, design_lowpass_biquad};
 pub use chain::CompChain;
-pub use detector::Detector;
-pub use gain_curve::GainCurve;
-pub use hermite::{HermiteCubicSmoother, StateFuncHypothesis};
-pub use smoother::GainReductionSmoother;
-pub use styles::StyleCoefficients;
-
-pub mod pro_c;
-pub use pro_c::{CHANNELS, ProC3Compressor};
+pub use components::{
+    AdaptiveEnvelope, AttackRelease, CharacterMode, CharacterStage, Coloration, Compressor, DynamicsCurve, DynamicsMode, Envelope,
+    GainComputer, HardKnee, LevelDetector, PeakDetector, PeakRmsDetector, Transparent,
+};
+pub use model::{
+    CompressorConfig, CompressorProcessor, Error, GenericControls, La2aControls, MeterSnapshot, Model, PreparedCompressor, ProCControls,
+    ProcessSpec, SidechainBand, SidechainSource, StereoLinkMode, biquad_magnitude_db,
+};
+pub use multiband::{CompressionBand, MultiBandCompressor};
+pub use oversample::{OversampleFactor, StereoOversampler};
+pub use styles::{STYLE_SPECS, StyleCurveBehavior, StyleSpec, style_spec};

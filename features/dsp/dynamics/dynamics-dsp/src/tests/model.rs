@@ -1,19 +1,16 @@
-use dsp_core::Channel;
-use crate::comp::components::{Compressor, Envelope, HardKnee, PeakDetector, Transparent};
-use crate::comp::{CompressorConfig, Error, GenericControls, La2aControls, Model, ProcessSpec};
-use crate::comp::{HermiteCubicSmoother, StateFuncHypothesis};
+use crate::comp::components::{AdaptiveEnvelope, Compressor, Envelope, HardKnee, PeakDetector, Transparent};
+use crate::comp::{CompressorConfig, Error, GenericControls, La2aControls, Model, ProCControls, ProcessSpec};
 // The counting allocator is installed once for the crate's tests, in `src/tests.rs`.
 
 #[test]
-fn smoother_settles_to_requested_amplitude_gain() {
-    for db in [-1.0, -6.0, -12.0, -24.0, -40.0] {
-        let mut smoother = HermiteCubicSmoother::new(StateFuncHypothesis::Identity);
-        let gain = 10.0f64.powf(db / 20.0);
-        let mut actual = 1.0;
+fn envelope_settles_to_requested_reduction_db() {
+    for db in [1.0, 6.0, 12.0, 24.0, 40.0] {
+        let mut env = AdaptiveEnvelope::new(48_000.0, 1.0, 20.0);
+        let mut actual = 0.0;
         for _ in 0..8192 {
-            actual = smoother.process(gain, 0.5, 0.5, Channel::LEFT);
+            actual = env.reduction_db(db);
         }
-        assert!((20.0 * actual.log10() - db).abs() < 0.01);
+        assert!((actual - db).abs() < 0.01, "expected {db} dB, got {actual}");
     }
 }
 
@@ -147,7 +144,8 @@ fn prepared_updates_preserve_history_and_reject_topology_changes_without_allocat
         }
         let different = match model {
             Model::Generic(_) => Model::La2aGray(La2aControls::default()),
-            Model::La2aGray(_) => Model::Generic(GenericControls::default()),
+            Model::La2aGray(_) => Model::ProC(ProCControls::default()),
+            Model::ProC(_) => Model::Generic(GenericControls::default()),
         };
         let next = CompressorConfig::new(different).prepare(spec).unwrap();
         assert_eq!(updated.apply(&next), Err(Error::IncompatiblePreparation));

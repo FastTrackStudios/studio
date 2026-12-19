@@ -1,110 +1,276 @@
-//! Compression style models informed by Pro-C 3 reference analysis.
+//! Data-driven Pro-C 3 style parameters for the shared compressor components.
 //!
-//! Three main style families are modeled here:
-//! 1. FET (Field Effect Transistor) - `atan_approx()` nonlinearity for warmth
-//! 2. VCA (Voltage Controlled Amplifier) - Pure quadratic pole solving, clean
-//! 3. Optical - Heavy `atan_approx()` with frequency-dependent shaping, vintage tube character
-//!
-//! The ids are local DSP style ids, not a full reproduction of Pro-C style ids.
-//! The selector itself, [`CompressionStyle`], is the `comp` contract's.
+//! Every one of the 12 styles (`Clean`, `Classic`, `Opto`, `Vocal`,
+//! `Mastering`, `Bus`, `Punch`, `Pumping`, `Versatile`, `Smash`, `Upward`,
+//! `TTM`) is purely a [`StyleSpec`] parameter set driving the shared
+//! [`crate::comp::components`] (`PeakRmsDetector`, `DynamicsCurve`,
+//! `AdaptiveEnvelope`, `CharacterStage`). There is no separate per-style DSP
+//! engine.
 
 use ::comp::CompressionStyle;
 
-/// Style-specific parameters computed by dispatcher
-#[derive(Debug, Clone)]
-pub struct StyleCoefficients {
-    /// Attack coefficient (1.0 = no attack, 0.0 = instant)
-    pub attack_coeff: f64,
-    /// Release coefficient
-    pub release_coeff: f64,
-    /// Style-specific coefficient 3
-    pub coeff_3: f64,
-    /// Style-specific coefficient 4
-    pub coeff_4: f64,
+use crate::comp::components::CharacterMode;
+
+/// How a style shapes the transfer curve when the mode selector is on its
+/// default downward compression setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StyleCurveBehavior {
+    /// Follow the user-selected [`crate::comp::components::DynamicsMode`] directly.
+    #[default]
+    Standard,
+    /// Upward style: operates as upward compression when the mode is default
+    /// downward compression, lifting quiet signals below threshold.
+    Upward,
+    /// TTM ("To The Max"): simultaneous downward compression above threshold
+    /// and upward compression below threshold when in default compression mode.
+    DualTtm,
 }
 
-impl Default for StyleCoefficients {
-    fn default() -> Self {
-        Self {
-            attack_coeff: 0.0,
-            release_coeff: 0.0,
-            coeff_3: 0.0,
-            coeff_4: 0.0,
-        }
-    }
+/// Complete data-driven parameter table for one compression style.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StyleSpec {
+    pub style: CompressionStyle,
+    /// Baseline RMS detector blend added onto user `rms_mix` (clamped 0..=1).
+    pub detector_rms_bias: f64,
+    /// RMS averaging window in milliseconds.
+    pub rms_window_ms: f64,
+    /// Peak follower decay in milliseconds (`0.0` = instantaneous sample peak).
+    pub peak_decay_ms: f64,
+    /// Attack time multiplier applied to user `attack_ms`.
+    pub attack_scale: f64,
+    /// Release time multiplier applied to user `release_ms`.
+    pub release_scale: f64,
+    /// Additional soft-knee width (dB) contributed by the style.
+    pub knee_offset_db: f64,
+    /// Release multiplier on sharp transients when auto-release is active.
+    pub auto_release_transient_mult: f64,
+    /// Release multiplier on sustained material when auto-release is active.
+    pub auto_release_sustained_mult: f64,
+    /// Optical dual-stage release tail blend (`0.0` = single-pole, `1.0` = deep
+    /// program-dependent two-stage tail).
+    pub opto_release_blend: f64,
+    /// Depth-dependent release acceleration (deeper GR releases faster initially).
+    pub depth_release_scale: f64,
+    /// Internal feedback topology bias added onto user `feedback` (clamped 0..=1).
+    pub feedback_bias: f64,
+    /// Curve behavior (`Standard`, `Upward`, `DualTtm`).
+    pub curve_behavior: StyleCurveBehavior,
+    /// Default harmonic character mode suggested by this style.
+    pub default_character: CharacterMode,
 }
 
-/// Fast atan-like approximation used by the modeled FET and Optical styles.
-/// Provides smooth nonlinear mapping characteristic of vintage analog compressors.
+/// Data-driven style specifications, indexed by [`CompressionStyle::id`].
+pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
+    // 0: Clean — transparent, accurate modern compression.
+    StyleSpec {
+        style: CompressionStyle::Clean,
+        detector_rms_bias: 0.0,
+        rms_window_ms: 10.0,
+        peak_decay_ms: 0.0,
+        attack_scale: 1.0,
+        release_scale: 1.0,
+        knee_offset_db: 0.0,
+        auto_release_transient_mult: 0.65,
+        auto_release_sustained_mult: 1.45,
+        opto_release_blend: 0.0,
+        depth_release_scale: 0.0,
+        feedback_bias: 0.0,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Tape,
+    },
+    // 1: Classic — vintage analog feedback compression with gentle knee.
+    StyleSpec {
+        style: CompressionStyle::Classic,
+        detector_rms_bias: 0.25,
+        rms_window_ms: 15.0,
+        peak_decay_ms: 1.5,
+        attack_scale: 0.9,
+        release_scale: 1.1,
+        knee_offset_db: 6.0,
+        auto_release_transient_mult: 0.55,
+        auto_release_sustained_mult: 1.65,
+        opto_release_blend: 0.15,
+        depth_release_scale: 0.12,
+        feedback_bias: 0.35,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Tube,
+    },
+    // 2: Opto — optical cell ballistics with smooth knee and two-stage tail.
+    StyleSpec {
+        style: CompressionStyle::Opto,
+        detector_rms_bias: 0.6,
+        rms_window_ms: 30.0,
+        peak_decay_ms: 4.0,
+        attack_scale: 1.35,
+        release_scale: 1.25,
+        knee_offset_db: 12.0,
+        auto_release_transient_mult: 0.75,
+        auto_release_sustained_mult: 2.1,
+        opto_release_blend: 0.85,
+        depth_release_scale: 0.35,
+        feedback_bias: 0.2,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Tube,
+    },
+    // 3: Vocal — smooth lead vocal leveling with soft knee and musical release.
+    StyleSpec {
+        style: CompressionStyle::Vocal,
+        detector_rms_bias: 0.45,
+        rms_window_ms: 20.0,
+        peak_decay_ms: 2.0,
+        attack_scale: 0.85,
+        release_scale: 0.95,
+        knee_offset_db: 9.0,
+        auto_release_transient_mult: 0.5,
+        auto_release_sustained_mult: 1.55,
+        opto_release_blend: 0.35,
+        depth_release_scale: 0.2,
+        feedback_bias: 0.15,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Tape,
+    },
+    // 4: Mastering — ultra-transparent RMS-weighted compression.
+    StyleSpec {
+        style: CompressionStyle::Mastering,
+        detector_rms_bias: 0.5,
+        rms_window_ms: 35.0,
+        peak_decay_ms: 3.0,
+        attack_scale: 1.2,
+        release_scale: 1.3,
+        knee_offset_db: 4.0,
+        auto_release_transient_mult: 0.7,
+        auto_release_sustained_mult: 1.75,
+        opto_release_blend: 0.1,
+        depth_release_scale: 0.08,
+        feedback_bias: 0.0,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Tape,
+    },
+    // 5: Bus — mix and drum bus glue with controlled punch and musical release.
+    StyleSpec {
+        style: CompressionStyle::Bus,
+        detector_rms_bias: 0.3,
+        rms_window_ms: 12.0,
+        peak_decay_ms: 1.0,
+        attack_scale: 1.15,
+        release_scale: 1.0,
+        knee_offset_db: 3.0,
+        auto_release_transient_mult: 0.5,
+        auto_release_sustained_mult: 1.6,
+        opto_release_blend: 0.1,
+        depth_release_scale: 0.18,
+        feedback_bias: 0.1,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Trans,
+    },
+    // 6: Punch — transient-forward analog punch.
+    StyleSpec {
+        style: CompressionStyle::Punch,
+        detector_rms_bias: 0.0,
+        rms_window_ms: 6.0,
+        peak_decay_ms: 0.5,
+        attack_scale: 1.25,
+        release_scale: 0.8,
+        knee_offset_db: 2.0,
+        auto_release_transient_mult: 0.45,
+        auto_release_sustained_mult: 1.3,
+        opto_release_blend: 0.0,
+        depth_release_scale: 0.25,
+        feedback_bias: 0.15,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Trans,
+    },
+    // 7: Pumping — aggressive rhythmic pumping.
+    StyleSpec {
+        style: CompressionStyle::Pumping,
+        detector_rms_bias: 0.1,
+        rms_window_ms: 8.0,
+        peak_decay_ms: 0.0,
+        attack_scale: 0.65,
+        release_scale: 0.75,
+        knee_offset_db: 0.0,
+        auto_release_transient_mult: 0.4,
+        auto_release_sustained_mult: 1.2,
+        opto_release_blend: 0.0,
+        depth_release_scale: 0.45,
+        feedback_bias: 0.25,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Tape,
+    },
+    // 8: Versatile — flexible all-rounder with adaptive ballistics.
+    StyleSpec {
+        style: CompressionStyle::Versatile,
+        detector_rms_bias: 0.2,
+        rms_window_ms: 14.0,
+        peak_decay_ms: 1.0,
+        attack_scale: 1.0,
+        release_scale: 1.0,
+        knee_offset_db: 4.0,
+        auto_release_transient_mult: 0.55,
+        auto_release_sustained_mult: 1.5,
+        opto_release_blend: 0.2,
+        depth_release_scale: 0.15,
+        feedback_bias: 0.05,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Tape,
+    },
+    // 9: Smash — fast-attack FET all-buttons-in crush.
+    StyleSpec {
+        style: CompressionStyle::Smash,
+        detector_rms_bias: 0.0,
+        rms_window_ms: 5.0,
+        peak_decay_ms: 0.0,
+        attack_scale: 0.45,
+        release_scale: 0.65,
+        knee_offset_db: 0.0,
+        auto_release_transient_mult: 0.35,
+        auto_release_sustained_mult: 1.15,
+        opto_release_blend: 0.0,
+        depth_release_scale: 0.3,
+        feedback_bias: 0.4,
+        curve_behavior: StyleCurveBehavior::Standard,
+        default_character: CharacterMode::Asym,
+    },
+    // 10: Upward — clean upward compression lifting quiet detail below threshold.
+    StyleSpec {
+        style: CompressionStyle::Upward,
+        detector_rms_bias: 0.4,
+        rms_window_ms: 20.0,
+        peak_decay_ms: 2.0,
+        attack_scale: 1.0,
+        release_scale: 1.15,
+        knee_offset_db: 6.0,
+        auto_release_transient_mult: 0.6,
+        auto_release_sustained_mult: 1.5,
+        opto_release_blend: 0.15,
+        depth_release_scale: 0.1,
+        feedback_bias: 0.0,
+        curve_behavior: StyleCurveBehavior::Upward,
+        default_character: CharacterMode::Tape,
+    },
+    // 11: TTM (To The Max) — simultaneous downward and upward compression.
+    StyleSpec {
+        style: CompressionStyle::Ttm,
+        detector_rms_bias: 0.2,
+        rms_window_ms: 10.0,
+        peak_decay_ms: 0.5,
+        attack_scale: 0.7,
+        release_scale: 0.85,
+        knee_offset_db: 4.0,
+        auto_release_transient_mult: 0.45,
+        auto_release_sustained_mult: 1.35,
+        opto_release_blend: 0.0,
+        depth_release_scale: 0.2,
+        feedback_bias: 0.0,
+        curve_behavior: StyleCurveBehavior::DualTtm,
+        default_character: CharacterMode::Cubic,
+    },
+];
+
+/// Look up the data-driven specification for `style`.
 #[must_use]
-pub fn atan_approx(x: f64) -> f64 {
-    // Simple fast approximation: 2 * x / (π + π*x²)
-    // This matches the nonlinear response observed in FET and Optical styles
-    const PI: f64 = std::f64::consts::PI;
-    let x2 = x * x;
-    2.0 * x / PI.mul_add(x2, PI)
-}
-
-/// Dispatcher for compression style functions.
-/// Routes to style-specific coefficient computation based on style ID.
-/// The dispatcher is intentionally small and maps local style ids to coefficients.
-#[must_use]
-pub fn compute_style_dispatcher(style: CompressionStyle, _sample_rate: f64) -> StyleCoefficients {
-    match style {
-        CompressionStyle::Fet => compute_style_fet_coefficients(),
-        CompressionStyle::Vca => compute_style_vca_coefficients(),
-        CompressionStyle::Optical => compute_style_optical_coefficients(),
-        _ => StyleCoefficients::default(),
-    }
-}
-
-/// FET (Field Effect Transistor) style coefficient computation.
-/// Characteristics:
-/// - Uses `atan_approx()` for nonlinear response
-/// - Gate detection triggers mode switching
-/// - π-based time constants
-/// - Sqrt-based gain scaling
-/// - Three operational modes
-const fn compute_style_fet_coefficients() -> StyleCoefficients {
-    StyleCoefficients {
-        attack_coeff: 0.9,   // FET-style fast attack
-        release_coeff: 0.95, // Slower release typical of FET
-        coeff_3: 0.5,
-        coeff_4: 1.0,
-    }
-}
-
-/// VCA (Voltage Controlled Amplifier) style coefficient computation.
-/// Characteristics:
-/// - Pure mathematical pole solving via quadratic formula
-/// - No nonlinear coloration (approximations)
-/// - Clean, transparent compression
-/// - Direct filter pole computation from matrix coefficients
-const fn compute_style_vca_coefficients() -> StyleCoefficients {
-    StyleCoefficients {
-        attack_coeff: 0.95,  // Standard attack
-        release_coeff: 0.98, // Typical release
-        coeff_3: 0.5,
-        coeff_4: 1.0,
-    }
-}
-
-/// Optical compression style coefficient computation.
-/// Binary location: 0x18010aaf0
-///
-/// Characteristics:
-/// - Heavy `atan_approx()` nonlinearity
-/// - Frequency-dependent gain scaling (`magic_const` / `input_freq`)
-/// - 4+ adaptive detection modes with state tracking
-/// - Sqrt blending and smooth interpolation
-/// - Authentic vintage optical tube response
-const fn compute_style_optical_coefficients() -> StyleCoefficients {
-    StyleCoefficients {
-        attack_coeff: 0.85,  // Optical styles have slower attack
-        release_coeff: 0.93, // Moderate release
-        coeff_3: 0.5,
-        coeff_4: 1.0,
-    }
+pub const fn style_spec(style: CompressionStyle) -> &'static StyleSpec {
+    &STYLE_SPECS[style.id() as usize]
 }
 
 #[cfg(test)]
@@ -112,19 +278,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_dispatcher() {
-        let coeffs = compute_style_dispatcher(CompressionStyle::Fet, 48000.0);
-        assert!(coeffs.attack_coeff > 0.0);
-        assert!(coeffs.release_coeff > 0.0);
-    }
-
-    #[test]
-    fn test_atan_approx() {
-        let val = atan_approx(0.5);
-        assert!(val > 0.0);
-        assert!(val < 1.0);
-
-        // atan_approx should be odd function: f(-x) = -f(x)
-        assert!((atan_approx(-0.5) + val).abs() < 0.001);
+    fn every_style_table_entry_matches_its_index_and_stays_in_safe_bounds() {
+        for (idx, style) in CompressionStyle::ALL.iter().enumerate() {
+            let spec = style_spec(*style);
+            assert_eq!(spec.style, *style);
+            assert_eq!(spec.style.id() as usize, idx);
+            assert!((0.0..=1.0).contains(&spec.detector_rms_bias));
+            assert!(spec.rms_window_ms >= 1.0);
+            assert!(spec.attack_scale > 0.0 && spec.release_scale > 0.0);
+            assert!(spec.knee_offset_db >= 0.0);
+            assert!((0.0..=1.0).contains(&spec.opto_release_blend));
+            assert!((0.0..=1.0).contains(&spec.feedback_bias));
+        }
     }
 }

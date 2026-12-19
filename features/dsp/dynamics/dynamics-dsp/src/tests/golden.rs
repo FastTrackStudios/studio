@@ -1,44 +1,18 @@
-//! Bit-exact reference vectors for the compressor cores.
-//!
-//! A compressor is almost entirely state: a detector envelope, a gain-reduction
-//! smoother with separate attack and release, a hold counter, crest-factor
-//! tracking, and a dozen parameter smoothers that only settle over hundreds of
-//! samples. Almost none of that is observable one sample at a time, which is
-//! why the existing unit tests can pass while the compression itself has
-//! changed character.
-//!
-//! So these pin whole signals. Transient bursts are the important excitation —
-//! that is what a compressor is *for*, and an attack coefficient that moved by
-//! a ULP shows up on the leading edge of a hit long before it shows up on a
-//! sine.
-//!
-//! Everything here runs in `f64`, matching the cores. Pinning at `f32` would
-//! discard exactly the low bits a refactor is most likely to disturb.
+//! Reference vectors and stability invariants for the unified compressor core.
 
+use comp::CompressionStyle;
 use dsp_core::golden;
 use dsp_core::golden::{Golden, signal};
-use crate::comp::chain::CompChain;
-use crate::comp::multiband::MultiBandCompressor;
-use comp::CompressionStyle;
-use crate::comp::{ProC3Compressor, gain_curve::GainCurve};
 
-// The counting allocator is installed once for the crate's tests, in `src/tests.rs`.
+use crate::comp::chain::CompChain;
+use crate::comp::components::{DynamicsMode, GainComputer};
+use crate::comp::multiband::MultiBandCompressor;
+use crate::comp::{CompressorConfig, CompressorProcessor, Model, ProCControls, ProcessSpec};
 
 const SAMPLE_RATE: f64 = 48_000.0;
-/// The same rate for the generators, which work in `f32`. Spelled out rather
-/// than narrowed from the constant above so no conversion appears in a fixture.
 const GENERATOR_RATE: f32 = 48_000.0;
 const LEN: usize = 8192;
 
-/// All host styles must produce finite output.
-const STYLES: [(&str, i32); 5] = [("clean", 0), ("fet", 1), ("vca", 2), ("optical", 3), ("reserved", 4)];
-
-/// Every style reachable through `set_style`, including the broken one.
-const ALL_STYLE_IDS: [i32; 5] = [0, 1, 2, 3, 4];
-
-/// Transient bursts over a steady bed — a compressor's actual diet. The bed
-/// keeps the detector out of its idle corner so release behaviour is exercised
-/// between hits rather than only after them.
 fn program(len: usize) -> Vec<f64> {
     let hits = signal::transients(len, GENERATOR_RATE);
     let bed = signal::sine(len, 110.0, GENERATOR_RATE);
@@ -49,81 +23,92 @@ fn program(len: usize) -> Vec<f64> {
         .collect()
 }
 
-fn compressor(style: i32) -> ProC3Compressor {
-    let mut comp = ProC3Compressor::new(SAMPLE_RATE);
-    comp.set_style(style);
-    comp.set_threshold(-18.0);
-    comp.set_ratio(4.0);
-    comp.set_knee(6.0);
-    comp.set_attack_ms(5.0);
-    comp.set_release_ms(80.0);
-    comp.update(SAMPLE_RATE);
-    comp
+fn compressor(style: CompressionStyle) -> CompressorProcessor {
+    let controls = ProCControls {
+        style,
+        threshold_db: -18.0,
+        ratio: 4.0,
+        knee_db: 6.0,
+        attack_ms: 5.0,
+        release_ms: 80.0,
+        ..ProCControls::default()
+    };
+    CompressorConfig::new(Model::ProC(controls))
+        .prepare(ProcessSpec::new(SAMPLE_RATE, 1024).unwrap())
+        .unwrap()
+        .processor()
 }
 
 #[test]
 fn every_style_holds_its_reference_on_program_material() {
     let g: Golden = golden!();
     let input = program(LEN);
-    for (name, style) in STYLES {
+    for style in CompressionStyle::ALL {
         let mut comp = compressor(style);
-        let out: Vec<f64> = input.iter().enumerate().map(|(n, x)| comp.process(*x, n % 2)).collect();
+        let out: Vec<f64> = input.iter().map(|&x| comp.process_frame([x, x])[0]).collect();
+        let name = style.label().to_lowercase();
         dsp_core::assert_golden!(g, &format!("style_{name}"), &out);
     }
 }
 
 #[test]
 fn the_gain_reduction_trajectory_is_pinned_not_just_the_output() {
-    // The output alone can hide a changed envelope: a detector that attacks
-    // differently but settles to the same steady state looks identical on a
-    // sustained note and wrong on every transient. This records the reduction
-    // curve itself, which is the thing a listener actually hears move.
     let g: Golden = golden!();
     let input = program(LEN);
-    let mut comp = compressor(1);
+    let mut comp = compressor(CompressionStyle::Classic);
     let mut trajectory = Vec::with_capacity(LEN);
-    for (n, x) in input.iter().enumerate() {
-        let _ = comp.process(*x, n % 2);
-        trajectory.push(comp.gain_reduction_db());
+    for &x in &input {
+        let _ = comp.process_frame([x, x]);
+        trajectory.push(comp.gain_reduction_db()[0]);
     }
     dsp_core::assert_golden!(g, "gain_reduction_trajectory", &trajectory);
 }
 
 #[test]
 fn the_static_gain_curve_is_pinned_per_style() {
-    // The curve alone, sampled across the whole input range: knee shape,
-    // threshold placement and ratio, with no state in the way.
     let g: Golden = golden!();
-    for (name, style) in STYLES {
-        let mut curve = GainCurve::new(SAMPLE_RATE);
-        curve.set_style(CompressionStyle::from_id(style));
-        curve.set_threshold(-18.0);
-        curve.set_ratio(4.0);
-        curve.set_knee(9.0);
-        curve.update_coefficients();
+    for style in CompressionStyle::ALL {
+        let controls = ProCControls {
+            style,
+            mode: DynamicsMode::DownwardComp,
+            threshold_db: -18.0,
+            ratio: 4.0,
+            knee_db: 9.0,
+            range_db: 60.0,
+            ..ProCControls::default()
+        };
+        let curve = controls.effective_curve();
         let out: Vec<f64> = (0..1024)
-            .map(|n| curve.compute_gr(f64::from(n).mul_add(72.0 / 1024.0, -60.0)))
+            .map(|n| curve.reduction_db(f64::from(n).mul_add(72.0 / 1024.0, -60.0)))
             .collect();
+        let name = style.label().to_lowercase();
         dsp_core::assert_golden!(g, &format!("curve_{name}"), &out);
     }
 }
 
 #[test]
 fn extreme_settings_hold_their_references() {
-    // Limiting, expansion and a wide knee all take different branches through
-    // the curve, and the branches are where a rewrite goes wrong.
     let g: Golden = golden!();
     let input = program(LEN);
     for (name, threshold, ratio, knee) in [
-        ("limit", -30.0_f64, 60.0_f64, 0.0_f64),
+        ("limit", -30.0_f64, f64::INFINITY, 0.0_f64),
         ("gentle", -6.0, 1.5, 24.0),
         ("hard_knee", -18.0, 8.0, 0.0),
     ] {
-        let mut comp = compressor(0);
-        comp.set_threshold(threshold);
-        comp.set_ratio(ratio);
-        comp.set_knee(knee);
-        let out: Vec<f64> = input.iter().enumerate().map(|(n, x)| comp.process(*x, n % 2)).collect();
+        let controls = ProCControls {
+            style: CompressionStyle::Clean,
+            threshold_db: threshold,
+            ratio,
+            knee_db: knee,
+            attack_ms: 5.0,
+            release_ms: 80.0,
+            ..ProCControls::default()
+        };
+        let mut comp = CompressorConfig::new(Model::ProC(controls))
+            .prepare(ProcessSpec::new(SAMPLE_RATE, 1024).unwrap())
+            .unwrap()
+            .processor();
+        let out: Vec<f64> = input.iter().map(|&x| comp.process_frame([x, x])[0]).collect();
         dsp_core::assert_golden!(g, &format!("extreme_{name}"), &out);
     }
 }
@@ -148,8 +133,12 @@ fn the_full_chain_holds_its_reference_in_stereo() {
     let bed = program(LEN);
     let other = signal::widen(&signal::noise(LEN, 0x00C0_FFEE));
     let mut chain = CompChain::new();
-    chain.comp.set_threshold(-15.0);
-    chain.comp.set_ratio(4.0);
+    let mut cfg = chain.pro_c_config();
+    if let Model::ProC(ref mut c) = cfg.model {
+        c.threshold_db = -15.0;
+        c.ratio = 4.0;
+    }
+    chain.apply_pro_c(cfg);
     chain.set_sidechain_freq(120.0);
     chain.set_lookahead(2.0);
 
@@ -165,54 +154,50 @@ fn the_full_chain_holds_its_reference_in_stereo() {
 
 #[test]
 fn no_style_diverges() {
-    // Every exposed style must keep its envelope bounded.
     let input = program(4096);
-    for (name, style) in STYLES {
+    for style in CompressionStyle::ALL {
         let mut comp = compressor(style);
-        for (n, x) in input.iter().enumerate() {
-            let y = comp.process(*x, n % 2);
-            assert!(y.is_finite(), "{name} produced {y} at sample {n}");
+        for (n, &x) in input.iter().enumerate() {
+            let [l, r] = comp.process_frame([x, -x * 0.5]);
+            assert!(l.is_finite() && r.is_finite(), "{style:?} produced ({l}, {r}) at sample {n}");
         }
     }
 }
 
 #[test]
 fn silence_stays_silent_through_every_style() {
-    // An invariant, not a reference: a compressor that emits anything on
-    // silence is either self-oscillating or leaking denormals, and no recorded
-    // vector should make that acceptable.
-    // Every style, including the broken one: silence in must give silence out
-    // even where the smoother is unstable, because nothing excites it.
-    for style in ALL_STYLE_IDS {
+    for style in CompressionStyle::ALL {
         let mut comp = compressor(style);
         let mut worst = 0.0_f64;
-        for n in 0..4096 {
-            worst = worst.max(comp.process(0.0, n % 2).abs());
+        for _ in 0..4096 {
+            let [l, r] = comp.process_frame([0.0, 0.0]);
+            worst = worst.max(l.abs()).max(r.abs());
         }
-        assert!(worst < 1e-12, "style {style} emitted {worst} on silence");
+        assert!(worst < 1e-12, "style {style:?} emitted {worst} on silence");
     }
 }
 
 #[test]
 fn processing_allocates_nothing() {
     let input = program(1024);
-    let mut comp = compressor(1);
+    let mut comp = compressor(CompressionStyle::Classic);
     let mut multi = MultiBandCompressor::new(SAMPLE_RATE);
     multi.update(SAMPLE_RATE);
     let mut chain = CompChain::new();
-    chain.set_lookahead(3.0); // sizes the delay lines up front
+    chain.set_lookahead(3.0);
 
     let mut sink = 0.0_f64;
     let mut run = |sink: &mut f64| {
-        for (n, x) in input.iter().enumerate() {
+        for (n, &x) in input.iter().enumerate() {
             let ch = n % 2;
-            *sink += comp.process(*x, ch) + multi.process(*x, ch);
-            let (mut left, mut right) = (*x, *x);
-            chain.process_sample(&mut left, &mut right);
-            *sink += left + right;
+            let [l, r] = comp.process_frame([x, x]);
+            *sink += l + r + multi.process(x, ch);
+            let (mut cl, mut cr) = (x, x);
+            chain.process_sample(&mut cl, &mut cr);
+            *sink += cl + cr;
         }
     };
-    run(&mut sink); // warm up outside the guard
+    run(&mut sink);
     dsp_core::golden::assert_no_alloc(|| run(&mut sink));
     assert!(sink.is_finite());
 }
