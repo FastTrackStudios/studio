@@ -155,14 +155,22 @@ fn a_step_lands_on_its_frame_at_every_block_size() {
 }
 
 #[test]
-fn a_mute_envelope_mutes_from_its_frame() {
+fn a_mute_envelope_mutes_from_its_frame_over_a_4_ms_raised_cosine_and_back() {
     let lanes = Lanes {
-        mute: lane(&[(0.0, 0.0, Shape::Square), (0.25, 1.0, Shape::Linear)]),
+        mute: lane(&[(0.0, 0.0, Shape::Square), (0.25, 1.0, Shape::Square), (0.375, 0.0, Shape::Square)]),
         ..Lanes::default()
     };
     let [left, _] = play(unity(), lanes, 333, 24_000, None);
-    assert!(left[..12_000].iter().all(|s| *s == LEVEL));
-    assert!(left[12_000..].iter().all(|s| *s == 0.0));
+    let share = |k: usize| (1.0 - (std::f64::consts::PI * k as f64 / 192.0).cos()) / 2.0;
+    assert!(left[..12_000].iter().all(|s| *s == LEVEL), "full until the mute's point");
+    for k in 0..192 {
+        let want = (f64::from(LEVEL) * (1.0 - share(k))) as f32;
+        assert!((left[12_000 + k] - want).abs() < 1e-6, "into the mute, frame {k}: {} against {want}", left[12_000 + k]);
+        let want = (f64::from(LEVEL) * share(k)) as f32;
+        assert!((left[18_000 + k] - want).abs() < 1e-6, "out of it, frame {k}: {} against {want}", left[18_000 + k]);
+    }
+    assert!(left[12_192..18_000].iter().all(|s| *s == 0.0), "silent once the ramp is down");
+    assert!(left[18_192..].iter().all(|s| *s == LEVEL), "full once it's back");
 }
 
 #[test]

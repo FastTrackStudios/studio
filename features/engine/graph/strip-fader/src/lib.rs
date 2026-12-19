@@ -10,7 +10,8 @@
 //! replaces the fader), times the trim envelope's (REAPER's trim volume,
 //! `VOLENV3`, which multiplies whatever the mode); the pan is the knob plus the pan
 //! envelopes, clamped (the knob is left out where the envelope replaces it);
-//! a mute envelope over 0.5 mutes; polarity turns the gain over; the width is
+//! a mute envelope over 0.5 mutes, each step a 4 ms raised cosine from its
+//! point ([`MUTE_RAMP_SECONDS`]); polarity turns the gain over; the width is
 //! the knob times the width envelope (or the envelope alone where it replaces
 //! the knob); the pan, width, pan mode and law make the strip's 2×2 matrix
 //! (`mixer::Panning::matrix`, REAPER's), worked out in `f64` and applied in
@@ -29,8 +30,8 @@
 //!
 //! **An edit while playing** never steps: new envelopes take over over
 //! [`CROSSFADE_SECONDS`], each side's gain going from the old envelopes'
-//! to the new ones' in a straight line; where a mute changes, the new one
-//! lands on its frame (a mute is a step, not a level).
+//! to the new ones' in a straight line; where an edit mutes or unmutes, the
+//! new one lands on its frame.
 //!
 //! **The declick** (the master's: its `declick` input is the transport's):
 //! on an event there, a locate while playing has started, and the playhead
@@ -252,8 +253,10 @@ impl Lanes {
     pub fn gains(&self, settings: &Settings, seconds: f64, block: f64) -> Gains {
         let envelope = |lane: &Option<Lane>| lane.as_ref().and_then(|lane| lane.value(seconds, block));
         let mut values = [&self.volume, &self.trim, &self.pan, &self.pan_pre_fx, &self.mute, &self.width].map(envelope);
-        // A mute isn't a level: it lands on its frame, never ramped.
-        values[4] = self.mute.as_ref().and_then(|lane| lane.value(seconds, 0.0));
+        values[4] = self.mute.as_ref().map(|lane| {
+            let after = lane.points.partition_point(|point| point.at <= seconds);
+            mute_level(lane, after, seconds)
+        });
         self.mixed(settings, values).0
     }
 
@@ -275,18 +278,21 @@ impl Lanes {
             at(&self.trim, &mut cursors.trim),
             at(&self.pan, &mut cursors.pan),
             at(&self.pan_pre_fx, &mut cursors.pan_pre_fx),
-            // A mute isn't a level: it lands on its frame, never ramped.
-            self.mute.as_ref().and_then(|lane| cursors.mute.value(&lane.points, seconds).map(|value| lane.scaling.gain(value))),
+            self.mute.as_ref().map(|lane| {
+                let _ = cursors.mute.value(&lane.points, seconds);
+                mute_level(lane, cursors.mute.segment(), seconds)
+            }),
             at(&self.width, &mut cursors.width),
         ]
     }
 
     /// The matrix from the envelopes' values (volume, trim, pan, pre-FX
-    /// pan, mute, width; `None` where there's no envelope), and whether the
-    /// mute envelope mutes.
+    /// pan, the mute's level ([`mute_level`]), width; `None` where there's
+    /// no envelope), and whether the mute envelope mutes.
     fn mixed(&self, settings: &Settings, [volume, trim, pan, pan_pre_fx, mute, width]: [Option<f64>; 6]) -> (Gains, bool) {
-        let muted_by_envelope = mute.is_some_and(|v| v > 0.5);
-        if settings.silent || muted_by_envelope {
+        let level = mute.unwrap_or(0.0);
+        let muted_by_envelope = level >= 0.5;
+        if settings.silent || level >= 1.0 {
             return (Gains::SILENT, muted_by_envelope);
         }
         let fader = if self.volume_replaces && self.volume.is_some() {
@@ -294,7 +300,7 @@ impl Lanes {
         } else {
             settings.gain
         };
-        let volume = fader * volume.unwrap_or(1.0) * trim.unwrap_or(1.0);
+        let volume = fader * volume.unwrap_or(1.0) * trim.unwrap_or(1.0) * (1.0 - level);
         let knob = if self.pan_replaces && self.pan.is_some() {
             0.0
         } else {
@@ -305,6 +311,33 @@ impl Lanes {
         let width = (knob_width * width.unwrap_or(1.0)).clamp(-1.0, 1.0);
         (Gains::of(settings.matrix_at(volume, pan, width)), false)
     }
+}
+
+/// How long a mute envelope's step takes, from its point on.
+pub const MUTE_RAMP_SECONDS: f64 = 0.004;
+
+/// How muted a mute envelope has the strip at `seconds` (0 playing, 1
+/// silent), `after` the index of its first point past `seconds`: a point
+/// over 0.5 mutes, and a step into or out of a mute is a raised cosine over
+/// [`MUTE_RAMP_SECONDS`] from the point that makes it. REAPER 7's: measured
+/// on the null test's Pad, which goes from playing to muted and back.
+/// REAPER's ramp over the 192 frames at 48 kHz, as a share of the unmuted
+/// sound, is 0.015, 0.10, 0.25, 0.43, 0.62, 0.80, 0.93 and 0.995 at frames
+/// 16, 40, 64, 88, 112, 136, 160 and 184; (1 − cos πx) / 2 gives 0.017,
+/// 0.10, 0.25, 0.43, 0.63, 0.80, 0.93 and 0.996.
+fn mute_level(lane: &Lane, after: usize, seconds: f64) -> f64 {
+    let muted = |n: usize| -> f64 { if lane.scaling.gain(lane.points[n].value) > 0.5 { 1.0 } else { 0.0 } };
+    let Some(at) = after.checked_sub(1) else {
+        return lane.points.first().map_or(0.0, |_| muted(0));
+    };
+    let now = muted(at);
+    let Some(before) = at.checked_sub(1) else { return now };
+    let was = muted(before);
+    let into = (seconds - lane.points[at].at) / MUTE_RAMP_SECONDS;
+    if was == now || !(0.0..1.0).contains(&into) {
+        return now;
+    }
+    was + (now - was) * (1.0 - (core::f64::consts::PI * into).cos()) / 2.0
 }
 
 /// How many envelope sets may be on their way at once.
