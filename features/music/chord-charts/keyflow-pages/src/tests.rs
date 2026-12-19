@@ -590,3 +590,50 @@ fn the_header_line_takes_a_tempo_and_a_meter_as_typed() {
     );
     assert_eq!(with_header("", Some(120.0), None), None);
 }
+
+mod palette {
+    use crate::actions::Action;
+    use crate::palette::{matching, needs_selection, sections, tooltip};
+    use crate::theory::Key;
+
+    #[test]
+    fn every_cell_is_an_action_of_the_list() {
+        let all = Action::all();
+        for section in sections(Key::read("D")) {
+            for cell in &section.cells {
+                assert!(all.contains(&cell.action), "{} in {}", cell.action.id(), section.id);
+            }
+        }
+    }
+
+    #[test]
+    fn the_chords_are_the_keys_and_another_typed() {
+        let chords = &sections(Key::read("D"))[0];
+        let names: Vec<&str> = chords.cells.iter().map(|cell| cell.name.as_str()).collect();
+        assert_eq!(names.len(), 8, "seven degrees and one typed: {names:?}");
+        assert!(names[0].starts_with('D') && names[2].starts_with("F♯m"), "{names:?}");
+        assert_eq!(sections(None)[0].cells.len(), 1, "no key: only a chord typed");
+    }
+
+    #[test]
+    fn a_search_keeps_the_cells_it_finds_and_the_palettes_they_are_in() {
+        let found = matching(sections(Key::read("D")), "PUSH");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "rhythm");
+        assert_eq!(found[0].cells.iter().map(|cell| cell.action).collect::<Vec<_>>(), [Action::Push]);
+        assert!(matching(sections(None), "zzz").is_empty());
+        assert_eq!(matching(sections(None), "  ").len(), sections(None).len(), "an empty search finds everything");
+        assert!(!matching(sections(None), "ctrl+d").is_empty(), "found by its key");
+    }
+
+    #[test]
+    fn what_writes_at_the_selection_needs_one_and_the_tooltip_says_the_key() {
+        assert!(needs_selection(Action::Degree(1)) && needs_selection(Action::SectionAgain));
+        assert!(!needs_selection(Action::Dot) && !needs_selection(Action::Accidental(1)));
+        let rhythm = &sections(None)[1];
+        let dot = rhythm.cells.iter().find(|cell| cell.action == Action::Dot).expect("the dot");
+        assert_eq!(tooltip(dot), format!("{} (.)", Action::Dot.label()));
+        let chord = &sections(Key::read("C"))[0].cells[0];
+        assert!(!tooltip(chord).contains("palette"), "a cell with no key names none: {}", tooltip(chord));
+    }
+}

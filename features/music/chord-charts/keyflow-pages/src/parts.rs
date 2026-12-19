@@ -10,7 +10,7 @@ use notation_view::gesture::Selected;
 
 use crate::actions::{Action, InputMode, NOTE_VALUES, SpaceId, value_name};
 use crate::state::Keyflow;
-use crate::theory::{Key, shown};
+use crate::theory::shown;
 
 /// Keyflow's accent (docs/apps.md, "Keyflow"): magenta, with its hover.
 pub const ACCENT: &str = "#E8479A";
@@ -36,7 +36,7 @@ pub fn registry() -> Registry {
             id: PALETTE,
             name: "Palette",
             kind: PartKind::Panel,
-            draw: Palette,
+            draw: crate::palette::Palette,
         },
         Part {
             id: TEXT,
@@ -157,7 +157,7 @@ impl Glyph {
         }
     }
 
-    fn drawn(self, ink: &'static str) -> Element {
+    pub(crate) fn drawn(self, ink: &'static str) -> Element {
         use keyflow_lang::edit::Value;
         let body = match self {
             Glyph::Note(Value::Whole) => rsx! {
@@ -225,90 +225,6 @@ fn Toolbar() -> Element {
 }
 
 // ── The palette ─────────────────────────────────────────────────────────
-
-/// A palette entry: what it says, under it a hint, and the action it sends.
-#[component]
-fn Entry(action: Action, label: String, #[props(default)] hint: String) -> Element {
-    let keyflow: Keyflow = use_context();
-    rsx! {
-        div {
-            "data-palette": "{action.id()}",
-            title: "{action.label()} ({action.key()})",
-            style: "display:flex; flex-direction:column; justify-content:center; min-height:30px; padding:4px 8px; border-radius:6px; border:1px solid {RIM}; background:{PILL}; cursor:pointer;",
-            onclick: move |_| keyflow.run(action),
-            span { style: "font-size:14px; font-weight:600; color:{INK};", "{label}" }
-            if !hint.is_empty() {
-                span { style: "font-size:10px; color:{FAINT};", "{hint}" }
-            }
-        }
-    }
-}
-
-#[component]
-fn Heading(text: &'static str) -> Element {
-    rsx! { div { style: "margin:12px 0 6px; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "{text}" } }
-}
-
-/// What to put in the chart, at the selection: the chords in the key,
-/// rhythm, the structure, and words.
-#[component]
-fn Palette() -> Element {
-    let keyflow: Keyflow = use_context();
-    let page = page_now(keyflow);
-    let chords = page.key.as_deref().and_then(Key::read).map(Key::chords);
-    let selected = keyflow.page.read().selected;
-    let at = match selected {
-        Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
-        Selected::Bar(bar) => format!("Bar {bar}"),
-        Selected::Bars { from, to } => format!("Bars {from}–{to}"),
-        Selected::Section(n) => format!("Section {n}"),
-        Selected::Nothing => "Press a beat to insert there".into(),
-    };
-    rsx! {
-        div { "data-panel": "palette", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
-            div { style: "font-size:11px; color:{DIM};", "{at}" }
-            Heading { text: "Chords in the key" }
-            if let Some(chords) = chords {
-                div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
-                    for (n, (name, numeral)) in chords.into_iter().enumerate() {
-                        Entry { key: "{n}", action: Action::Degree(n as u8 + 1), label: shown(&name), hint: numeral }
-                    }
-                }
-            } else {
-                div { style: "font-size:12px; color:{FAINT};", "The chart has no key" }
-            }
-            div { style: "margin-top:4px; display:grid; grid-template-columns:1fr; gap:4px;",
-                Entry { action: Action::TypeChord, label: "Another chord…", hint: "typed on the beat" }
-            }
-            Heading { text: "Rhythm" }
-            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
-                Entry { action: Action::Push, label: "Push", hint: "an eighth early" }
-                Entry { action: Action::Rest, label: "Rest", hint: "on the beat" }
-                Entry { action: Action::Tie, label: "Tie", hint: "to the next" }
-                Entry { action: Action::Input(InputMode::Note), label: "Notes", hint: "rhythm by note" }
-            }
-            Heading { text: "Structure" }
-            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
-                Entry { action: Action::AddBar, label: "Add a bar", hint: "after it" }
-                Entry { action: Action::RemoveBar, label: "Remove", hint: "the bar" }
-                Entry { action: Action::RenameSection, label: "Section", hint: "name it" }
-                Entry { action: Action::KeyChange, label: "Key change", hint: "from the bar" }
-            }
-            Heading { text: "Song structure" }
-            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
-                Entry { action: Action::SectionAgain, label: "Again", hint: "linked copy after it" }
-                Entry { action: Action::UnlinkSection, label: "Unlink", hint: "a copy of its own" }
-                Entry { action: Action::SectionEarlier, label: "Earlier", hint: "audio moves with it" }
-                Entry { action: Action::SectionLater, label: "Later", hint: "audio moves with it" }
-                Entry { action: Action::RemoveSection, label: "Take out", hint: "the song closes up" }
-            }
-            Heading { text: "Text" }
-            div { style: "display:grid; grid-template-columns:1fr; gap:4px;",
-                Entry { action: Action::Words, label: "Words", hint: "for the bar" }
-            }
-        }
-    }
-}
 
 // ── The right panel ─────────────────────────────────────────────────────
 
