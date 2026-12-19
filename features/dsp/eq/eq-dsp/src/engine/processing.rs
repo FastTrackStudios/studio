@@ -260,8 +260,10 @@ impl FtsEq {
                 // Per-band spectral dynamics (engaged only while at
                 // least one band has its spectral toggle on).
                 if spectral.has_regions() {
-                    for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                        (*l, *r) = spectral.tick(*l, *r);
+                    let key = key.filter(|_| keyed);
+                    for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+                        let frame = key.map(|(kl, kr)| (kl[i], kr[i]));
+                        (*l, *r) = spectral.tick_keyed(*l, *r, frame);
                     }
                 }
                 // Character's waveshaper sits at the OUTPUT — its own makeup

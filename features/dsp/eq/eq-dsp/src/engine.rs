@@ -104,6 +104,7 @@ struct SideChain {
 /// Per-band spectral-mode settings.
 #[derive(Debug, Clone, Copy)]
 struct SpectralSettings {
+    times_ms: Option<(f64, f64)>,
     on: bool,
     density: f64,
     tilt: bool,
@@ -141,6 +142,7 @@ impl BandSlot {
             key: false,
         },
         spectral: SpectralSettings {
+            times_ms: None,
             on: false,
             density: 50.0,
             tilt: false,
@@ -500,6 +502,11 @@ impl FtsEq {
             let freq = slot.freq_hz.clamp(10.0, 30000.0);
             let q = slot.q.clamp(0.025, 40.0);
             let shape = slot.shape;
+            let scale = |percent: f64| 8.0_f64.powf((percent.clamp(0.0, 100.0) - 50.0) / 50.0);
+            let (attack_ms, release_ms) = slot.spectral.times_ms.unwrap_or_else(|| (
+                3.0 * scale(slot.dynamics.attack_pct),
+                80.0 * scale(slot.dynamics.release_pct),
+            ));
             self.spectral_regions.push(crate::dynamics::spectral::SpectralRegion {
                 freq_hz: freq,
                 q,
@@ -515,6 +522,15 @@ impl FtsEq {
                 // The band's range is the ceiling on how far a bin may be
                 // pulled down, not a scale factor against some other maximum.
                 max_depth_db: range.abs(),
+                expand: range > 0.0,
+                relative: slot.dynamics.relative,
+                placement: slot.placement,
+                attack_ms,
+                release_ms,
+                external_key: slot.side.key,
+                side_filtered: slot.side.filtered,
+                side_lo_hz: slot.side.lo_hz,
+                side_hi_hz: slot.side.hi_hz,
                 // An ABSOLUTE per-bin threshold in dBFS, not a prominence.
                 // The manual knob's own range is -80..0 dB.
                 threshold_db: thr,
@@ -739,6 +755,7 @@ impl FtsEq {
             auto: dynamics.auto,
             relative: dynamics.relative,
         };
+        slot.spectral.times_ms = None;
         slot.spectral.on = dynamics.spectral;
         slot.spectral.density = dynamics.spectral_density;
         slot.spectral.tilt = dynamics.spectral_tilt;
@@ -866,6 +883,9 @@ impl FtsEq {
     }
 
     pub(crate) fn set_ballistics_ms(&mut self, index: usize, attack: f64, release: f64) {
+        if let Some(slot) = self.bands.get_mut(index) {
+            slot.spectral.times_ms = Some((attack, release));
+        }
         if let Some(band) = self.dyn_bands.get_mut(index) {
             band.detector.params.attack_ms = attack;
             band.detector.params.release_ms = release;

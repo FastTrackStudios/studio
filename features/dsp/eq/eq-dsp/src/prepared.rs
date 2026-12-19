@@ -103,9 +103,6 @@ impl PreparedEq {
             .bands()
             .map(|(_, band)| {
                 band.dynamics.validate(spec.sample_rate())?;
-                if band.dynamics.mode == DynamicsMode::Spectral && band.placement != Placement::Stereo {
-                    return Err(Error::UnsupportedRouting);
-                }
                 if config.transient.enabled
                     && band.dynamics.mode != DynamicsMode::Static
                     && (band.stream != Stream::Both
