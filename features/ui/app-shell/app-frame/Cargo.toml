@@ -1,0 +1,23 @@
+[package]
+name = "app-frame"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The window every app of the family opens in: the title strip with its tabs, the control bar under it, the body, and the bar's pills, buttons and transport"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+# A window on screen: the title bar's empty parts move it (app-shell's
+# `DragArea`). Without it (headless, the harness) they are plain rows.
+window = []
+
+[dependencies]
+dioxus.workspace = true
+# The window's shell: its title strip and its slots.
+app-shell.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true

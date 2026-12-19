@@ -15,21 +15,10 @@ use dioxus::prelude::*;
 use crate::presses::Press;
 use crate::screen::{Screen, ScreenHandle, Shown};
 
-// ── Look ────────────────────────────────────────────────────────────────
+// ── Look: the family's bars (app-frame) ─────────────────────────────
 
-const PILL: &str = "#1b1c20";
-const RIM: &str = "#2e3036";
-const INK: &str = "#e5e7eb";
-const DIM: &str = "#8b9099";
-const FAINT: &str = "#5d6169";
-const RAISED: &str = "#26292f";
-const LCD: &str = "#0e0f11";
-/// Logic's colours: playing green, recording red, looping yellow, the click
-/// and count-in purple.
-const GREEN: &str = "#22a559";
-const RED: &str = "#e5484d";
-const YELLOW: &str = "#f5c542";
-const PURPLE: &str = "#8b5cf6";
+use app_frame::bar::{Divider, Group, Pill, pill_button, pill_button_with};
+use app_frame::look::{DIM, FAINT, INK, PILL, PURPLE, RAISED, RIM, YELLOW};
 
 // ── What the display shows, kept per window ─────────────────────────────
 
@@ -220,61 +209,6 @@ fn timebase_name(timebase: timebase::Timebase) -> &'static str {
 
 // ── The bar's parts ─────────────────────────────────────────────────────
 
-/// A button of a pill: its glyph, lit in `lit`'s colour.
-fn pill_button(mark: &'static str, title: String, lit: Option<&'static str>, glyph: Element, onclick: EventHandler<()>) -> Element {
-    pill_button_with(mark, title, lit, glyph, onclick, None)
-}
-
-/// [`pill_button`] with a menu on a right press (`menu`).
-fn pill_button_with(
-    mark: &'static str,
-    title: String,
-    lit: Option<&'static str>,
-    glyph: Element,
-    onclick: EventHandler<()>,
-    menu: Option<EventHandler<f64>>,
-) -> Element {
-    let bg = lit.unwrap_or("transparent");
-    rsx! {
-        div {
-            key: "{mark}",
-            "data-title-button": "{mark}",
-            "data-lit": lit.is_some(),
-            title: "{title}",
-            style: "flex:none; width:36px; height:26px; display:flex; align-items:center; justify-content:center; border-radius:999px; background:{bg}; cursor:pointer;",
-            onpointerdown: move |event| event.stop_propagation(),
-            ondoubleclick: move |event| event.stop_propagation(),
-            // A right press opens its menu (a secondary press: Blitz may not
-            // send `contextmenu`).
-            onmousedown: move |event| {
-                if event.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary)
-                    && let Some(menu) = menu
-                {
-                    event.prevent_default();
-                    event.stop_propagation();
-                    menu.call(event.client_coordinates().x);
-                }
-            },
-            onclick: move |event| {
-                if event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Secondary) {
-                    onclick.call(());
-                }
-            },
-            svg { width: "16", height: "16", view_box: "0 0 16 16", style: "width:16px; height:16px;", {glyph} }
-        }
-    }
-}
-
-/// A pill: its buttons as one unit.
-#[component]
-fn Pill(children: Element) -> Element {
-    rsx! {
-        div { style: "flex:none; display:flex; align-items:center; gap:2px; padding:3px; border-radius:999px; background:{PILL}; border:1px solid {RIM};",
-            {children}
-        }
-    }
-}
-
 /// The bar's middle, centred whatever is either side: the transport,
 /// then the display's groups (the position with its loop, the tempo and
 /// time signature, the timebase), then the click and count-in.
@@ -406,45 +340,16 @@ fn Transport(screen: ScreenHandle) -> Element {
         let running = screen.clone();
         EventHandler::new(move |()| running.run_action(action.clone().into()))
     };
-    let back =
-        rsx! { path { d: "M3.5 3.5v9M12.5 3.5 6 8l6.5 4.5z", fill: INK, stroke: INK, stroke_width: "1.4", stroke_linejoin: "round" } };
-    let on =
-        rsx! { path { d: "M12.5 3.5v9M3.5 3.5 10 8l-6.5 4.5z", fill: INK, stroke: INK, stroke_width: "1.4", stroke_linejoin: "round" } };
-    let play_ink = if playing { "#ffffff" } else { INK };
-    let play = rsx! { path { d: "M5 3.2v9.6L12.8 8z", fill: play_ink } };
-    let stop = rsx! { rect { x: "4", y: "4", width: "8", height: "8", rx: "1.2", fill: INK } };
-    let record_ink = if recording { "#ffffff" } else { RED };
-    let record = rsx! { circle { cx: "8", cy: "8", r: if armed > 0 || recording { "4.8" } else { "4.2" }, fill: record_ink } };
-    let record_title = match (recording, armed) {
-        (true, _) => "Stop recording".to_owned(),
-        (false, 0) => "Record (arm a track first)".to_owned(),
-        (false, n) => format!("Record ({n} armed)"),
-    };
     rsx! {
-        div { "data-title-transport": if recording { "recording" } else if playing { "playing" } else { "stopped" }, style: "display:flex;",
-            Pill {
-                {pill_button("back", "Back a section (again at its start: the one before)".to_owned(), None, back, press(Press::Back))}
-                {pill_button("play", (if playing { "Play again from where it started" } else { "Play" }).to_owned(), playing.then_some(GREEN), play, press(Press::Play))}
-                {pill_button("stop", "Stop (the playhead stays where it stopped)".to_owned(), None, stop, run(transport::TransportAction::Stop))}
-                {pill_button("record", record_title, recording.then_some(RED), record, press(Press::Record))}
-                {pill_button("forward", "On to the next section".to_owned(), None, on, press(Press::Forward))}
-            }
-        }
-    }
-}
-
-/// A group of the display: a dark well, its parts side by side.
-#[component]
-fn Group(mark: &'static str, #[props(default)] joined: bool, children: Element) -> Element {
-    // Joined: something sits against its left edge (the loop's half pill).
-    let radius = if joined { "0 9px 9px 0" } else { "9px" };
-    rsx! {
-        div {
-            "data-title-group": "{mark}",
-            style: "flex:none; height:34px; box-sizing:border-box; display:flex; align-items:stretch; border-radius:{radius}; background:{LCD}; border:1px solid {RIM}; color:{INK}; overflow:hidden;",
-            onpointerdown: move |event| event.stop_propagation(),
-            ondoubleclick: move |event| event.stop_propagation(),
-            {children}
+        app_frame::transport::TransportPill {
+            shown: app_frame::transport::Shown { playing, recording, armed },
+            presses: app_frame::transport::Presses {
+                back: press(Press::Back),
+                play: press(Press::Play),
+                stop: run(transport::TransportAction::Stop),
+                record: Some(press(Press::Record)),
+                forward: press(Press::Forward),
+            },
         }
     }
 }
@@ -877,11 +782,6 @@ fn RateAndTimebase(screen: ScreenHandle) -> Element {
             }
         }
     }
-}
-
-#[component]
-fn Divider() -> Element {
-    rsx! { div { style: "flex:none; width:1px; margin:7px 0; background:{RIM};" } }
 }
 
 /// A cell of the display that's typed in: what it shows until pressed, a

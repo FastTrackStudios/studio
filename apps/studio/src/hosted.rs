@@ -3,7 +3,7 @@
 //! harness mounts it with `Options::shell`: the screen, and the setlist
 //! handed to the shell's title bar from inside the shell.
 
-use app_shell::{WindowId, ui::AppShell};
+use app_shell::WindowId;
 use dioxus::prelude::*;
 
 use crate::screen::{App, Platform};
@@ -35,14 +35,9 @@ pub fn Hosted(props: HostedProps) -> Element {
     // A phone-sized window draws no title bar: a phone has none, and every
     // pixel of height is the page's.
     let phone = viewport.is_some_and(|app_shell::ui::ViewportSize(size)| size().0 <= launcher_view::PHONE_WIDTH);
-    let top_bar = phone.then(|| rsx! {});
     // The shell's top bar is a Mac's own title strip, 28 pt (Logic's): the
-    // traffic lights and the tabs. The controls are a bar of their own under it.
-    // No line under it: the strip runs on into the control bar (Logic's).
-    let theme = app_shell::Theme::dark()
-        .set("--as-topbar-h", format!("{}px", crate::tab_strip::STRIP_H))
-        .set("--as-topbar-border", "none")
-        .set("--as-topbar-bg", crate::tab_strip::STRIP_GROUND);
+    // traffic lights and the tabs. The controls are a bar of their own under
+    // it, on one ground with it (app-frame's `Frame`, Session's grounds).
     // The setlist in the window's own title bar, to the right of the
     // window's buttons (the bar's centre, as old Studio's `SetBar` had it:
     // the whole middle beside the tab tools panicked dioxus' placement).
@@ -82,23 +77,21 @@ pub fn Hosted(props: HostedProps) -> Element {
                 crate::screen::key_down(&keyed, &e);
             },
             onkeyup: move |e: KeyboardEvent| crate::screen::key_up(&released, &e),
-            AppShell { title: props.title.clone(), window: props.window.clone(), top_bar, theme,
-                WindowFit { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone(), starts: props.platform.screenset.clone() }
-                TabsInTitleBar { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone() }
-                div { style: "position:relative; flex:1; width:100%; height:100%; display:flex; flex-direction:column;",
-                    // The window's controls under the strip (Logic's): its
-                    // commands, transport, clock, the set's progress, status.
-                    if !phone {
-                        div { "data-control-bar": "", style: "flex:none; height:{crate::tab_strip::CONTROL_BAR_H}px; display:flex; background:{crate::tab_strip::BAR_GROUND}; border-bottom:2px solid {crate::tab_strip::SEAM};",
-                            crate::screen::SetlistTitleHere { screen: crate::screen::ScreenHandle(screen.clone()), songs: shows_songs }
-                        }
-                    }
-                    div { style: "position:relative; flex:1 1 0; min-height:0; width:100%;", App {} }
-                }
-            }
-            // The menus dropped from the top row, over everything.
-            if !phone {
-                crate::tab_strip::TopMenus { screen: crate::screen::ScreenHandle(screen.clone()) }
+            app_frame::frame::Frame { title: props.title.clone(), window: props.window.clone(), phone,
+                inside: rsx! {
+                    WindowFit { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone(), starts: props.platform.screenset.clone() }
+                    TabsInTitleBar { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone() }
+                },
+                // The window's controls under the strip (Logic's): its
+                // commands, transport, clock, the set's progress, status.
+                control_bar: rsx! {
+                    crate::screen::SetlistTitleHere { screen: crate::screen::ScreenHandle(screen.clone()), songs: shows_songs }
+                },
+                // The menus dropped from the top row, over everything.
+                over: rsx! {
+                    crate::tab_strip::TopMenus { screen: crate::screen::ScreenHandle(screen.clone()) }
+                },
+                App {}
             }
         }
     }
@@ -142,7 +135,7 @@ fn WindowFit(screen: crate::screen::ScreenHandle, title: String, starts: String)
 #[component]
 fn TabsInTitleBar(screen: crate::screen::ScreenHandle, title: String) -> Element {
     // The strip's whole middle, right of the traffic lights.
-    app_shell::ui::use_top_bar_span("studio/tabs", app_shell::ui::BarSpan::Middle, move || {
+    app_frame::frame::use_strip("studio/tabs", move || {
         rsx! { crate::tab_strip::TabStrip { screen: screen.clone(), title: title.clone() } }
     });
     rsx! {}

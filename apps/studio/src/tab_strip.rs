@@ -9,24 +9,17 @@ use dioxus::prelude::*;
 use crate::screen::ScreenHandle;
 
 /// The strip's height, points: a Mac's own title bar (Logic's).
-pub const STRIP_H: f64 = 28.0;
+pub const STRIP_H: f64 = app_frame::look::STRIP_H;
 /// How far in the first traffic light sits, points: where macOS puts it.
-pub const LIGHTS_LEFT: f64 = 7.0;
-/// The control bar under the strip, points (Logic's: its pills about 31
-/// tall in a row about 46).
-pub const CONTROL_BAR_H: f64 = 46.0;
+pub const LIGHTS_LEFT: f64 = app_frame::look::LIGHTS_LEFT;
+/// The control bar under the strip, points.
+pub const CONTROL_BAR_H: f64 = app_frame::look::CONTROL_BAR_H;
 /// The strip and the control bar under it, one ground: the window's top
 /// reads as one bar (the owner, 2026-12-15).
-pub const STRIP_GROUND: &str = BAR_GROUND;
-pub const BAR_GROUND: &str = "#1d1e22";
-/// The dark seam under the window's top bar, between it and the toolbars
-/// over the arrangement (Logic's).
-pub const SEAM: &str = "#0d0e10";
-/// The open tab: a selection a shade lighter.
-const TAB_OPEN: &str = "#2c2d33";
-/// A tab's height, centred in the strip as the traffic lights are: its
-/// title on their middle line (Logic's).
-const TAB_H: f64 = 22.0;
+pub const STRIP_GROUND: &str = app_frame::look::Grounds::SESSION.strip;
+pub const BAR_GROUND: &str = app_frame::look::Grounds::SESSION.bar;
+/// The dark seam under the window's top bar (Logic's).
+pub const SEAM: &str = app_frame::look::Grounds::SESSION.seam;
 
 /// A tab: what it says, its colour (`0xRRGGBB`), and the set's entry it
 /// goes to (none: the window's own project, with no set).
@@ -88,18 +81,12 @@ fn TabStripBody(screen: ScreenHandle, title: String) -> Element {
             for (n, tab) in shown.into_iter().enumerate() {
                 TabFace { key: "{n}", tab, screen: ScreenHandle(screen.clone()) }
             }
-            div {
-                "data-tab-new": "",
+            app_frame::tabs::NewTab {
                 title: "Open another song or project",
-                style: "flex:none; width:22px; height:16px; display:flex; align-items:center; justify-content:center; border-radius:4px; color:#8b9099; cursor:pointer;",
-                onpointerdown: move |event| event.stop_propagation(),
-                onclick: move |event| {
-                    menu_at.set(event.client_coordinates().x);
+                onpress: move |x: f64| {
+                    menu_at.set(x);
                     listing.toggle();
                 },
-                svg { width: "12", height: "12", view_box: "0 0 16 16", style: "width:12px; height:12px;",
-                    path { d: "M8 3v10M3 8h10", fill: "none", stroke: "#8b9099", stroke_width: "1.8", stroke_linecap: "round" }
-                }
             }
             // The rest of the strip moves the window, as a title bar does.
             crate::screen::TitleSpace {}
@@ -117,37 +104,21 @@ fn TabStripBody(screen: ScreenHandle, title: String) -> Element {
     }
 }
 
-/// One tab: a document's glyph in its colour and its title, lit when open;
-/// a press goes to its song.
+/// One tab: a press goes to its song.
 #[component]
 fn TabFace(tab: Tab, screen: ScreenHandle) -> Element {
     let going = screen.0.clone();
-    let (bg, ink, weight) = if tab.open {
-        (TAB_OPEN, "#e8e9ec", 600)
-    } else {
-        ("transparent", "#8b9099", 500)
-    };
-    let glyph = tab.colour.map_or_else(|| "#8b9099".to_owned(), |c| format!("#{c:06x}"));
     let entry = tab.entry.clone();
     rsx! {
-        div {
-            "data-tab": "{tab.title}",
-            "data-tab-open": "{tab.open}",
-            title: "{tab.title}",
-            style: "flex:0 1 auto; min-width:60px; max-width:220px; height:{TAB_H}px; box-sizing:border-box; display:flex; align-items:center; gap:6px; padding:0 10px; \
-                    border-radius:6px; background:{bg}; color:{ink}; font-size:13px; line-height:16px; font-weight:{weight}; cursor:default; overflow:hidden;",
-            onpointerdown: move |event| event.stop_propagation(),
-            onclick: move |_| {
-                if let Some(entry) = entry.clone()
-                    && !tab.open
-                {
+        app_frame::tabs::TabFace {
+            title: tab.title.clone(),
+            colour: tab.colour,
+            open: tab.open,
+            onpress: move |()| {
+                if let Some(entry) = entry.clone() {
                     going.perform(setlist::PerformAction::GoToSong { entry });
                 }
             },
-            svg { width: "10", height: "12", view_box: "0 0 10 12", style: "flex:none; width:10px; height:12px;",
-                path { d: "M1 1h5l3 3v7H1z", fill: "{glyph}", fill_opacity: "0.85" }
-            }
-            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{tab.title}" }
         }
     }
 }

@@ -867,6 +867,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-frame"
+version = "26.12.3"
+dependencies = [
+ "app-shell",
+ "dioxus",
+ "dioxus-ssr",
+]
+
+[[package]]
 name = "app-shell"
 version = "0.1.0"
 source = "git+https://github.com/FastTrackStudios/app-shell?rev=0328f2975a0f3d5cf7ffe10883bed7035b003796#0328f2975a0f3d5cf7ffe10883bed7035b003796"
@@ -21687,6 +21696,7 @@ dependencies = [
  "agent-socket",
  "anyrender",
  "anyrender_vello",
+ "app-frame",
  "app-shell",
  "app-shell-native",
  "architect-luau",

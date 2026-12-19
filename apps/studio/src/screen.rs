@@ -2947,26 +2947,8 @@ pub(crate) fn key_up(screen: &Screen,e: & KeyboardEvent) {
                     }
                 }
 
-/// The title bar's free middle: a press moves the window, a double press
-/// zooms it (app-shell's `DragArea`). Headless, only the room.
-#[component]
-pub(crate) fn TitleSpace(#[props(default)] children: Element) -> Element {
-    rsx! { TitleDrag { style: "flex:1 1 0; min-width:0; height:100%; position:relative;", {children} } }
-}
-
-/// A row of the title bar whose every empty part moves the window (a
-/// double press zooms it), as a Mac's title bar does: what's in it that
-/// takes a press stops it (`stop_propagation` on `onpointerdown`).
-/// Headless, only the row.
-#[component]
-pub(crate) fn TitleDrag(style: &'static str, #[props(default)] children: Element) -> Element {
-    #[cfg(feature = "window")]
-    return rsx! { app_shell::ui::DragArea { style: style.to_owned(), {children} } };
-    #[cfg(not(feature = "window"))]
-    rsx! {
-        div { style, {children} }
-    }
-}
+// The title bar's drag rows are the family's (app-frame).
+pub(crate) use app_frame::title::{TitleDrag, TitleSpace};
 
 /// The setlist as a row across the window's top, where there's no title
 /// bar of the shell's to put it in (a headless window, the harness): the
