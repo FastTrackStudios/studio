@@ -115,3 +115,20 @@ fn a_bezier_segment_is_reapers() {
     }
     assert_eq!((crate::bezier(0.0, 0.7), crate::bezier(1.0, -0.7)), (0.0, 1.0), "it starts and ends where the segment does");
 }
+
+/// A strip's fader ramps into a square segment's step over the 4 ms before
+/// it, in a straight line, as REAPER does (shapes/renders-steps); exactly,
+/// with no blocks, it steps.
+#[test]
+fn a_square_step_is_ramped_into_over_four_milliseconds() {
+    let points = [
+        Point { at: 0.0, value: 0.5, shape: Shape::Square, tension: 0.0 },
+        Point::new(0.512, 1.0),
+    ];
+    let block = 512.0 / 48_000.0;
+    let at = |frames: f64| crate::value_at_in_blocks(&points, frames / 48_000.0, block).unwrap();
+    assert_eq!(at(24_576.0 - 192.0), 0.5);
+    assert!((at(24_576.0 - 96.0) - 0.75).abs() < 1e-12);
+    assert_eq!(at(24_576.0), 1.0);
+    assert_eq!(crate::value_at(&points, 0.511), Some(0.5), "exactly: held to the step");
+}

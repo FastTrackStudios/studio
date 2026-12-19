@@ -139,7 +139,8 @@ fn a_volume_ramp_to_minus_12_db_over_a_second_is_the_curve_sample_for_sample_at_
 
 #[test]
 fn a_step_lands_on_its_frame_at_every_block_size() {
-    // Full until 0.5 s, then a quarter: frame 24,000.
+    // Full until 0.5 s, then a quarter from frame 24,000: ramped into over
+    // the 192 frames before it, as REAPER plays a square's step.
     let lanes = Lanes {
         volume: lane(&[(0.0, 1.0, Shape::Square), (0.5, 0.25, Shape::Linear)]),
         volume_replaces: true,
@@ -147,9 +148,9 @@ fn a_step_lands_on_its_frame_at_every_block_size() {
     };
     for size in BLOCKS {
         let [left, _] = play(unity(), lanes.clone(), size, 30_000, None);
-        assert_eq!(left[23_999], LEVEL, "blocks of {size}: still full the frame before");
-        assert_eq!(left[24_000], LEVEL * 0.25, "blocks of {size}: a quarter on the frame");
-        assert!(left[..24_000].iter().all(|s| *s == LEVEL) && left[24_000..].iter().all(|s| *s == LEVEL * 0.25));
+        assert!(left[..=23_808].iter().all(|s| *s == LEVEL), "blocks of {size}: full until the ramp");
+        assert!(left[23_809..24_000].windows(2).all(|w| w[1] < w[0]), "blocks of {size}: down through the ramp");
+        assert!(left[24_000..].iter().all(|s| *s == LEVEL * 0.25), "blocks of {size}: a quarter from the frame on");
     }
 }
 

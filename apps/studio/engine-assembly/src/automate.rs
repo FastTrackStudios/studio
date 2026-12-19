@@ -109,9 +109,12 @@ fn lanes(
     width: Option<Target>,
 ) -> Lanes {
     let get = |target: Option<Target>| target.and_then(|target| lane(project, target));
-    let (volume, pan, width) = (get(volume), get(pan), get(width));
+    let (volume, pan, width) = (get(volume).map(|(lane, _)| (lane, false)), get(pan), get(width));
     Lanes {
-        volume_replaces: volume.as_ref().is_some_and(|(_, replaces)| *replaces),
+        // REAPER 7 plays a track's fader times its volume envelope in every
+        // mode, read included (a render of a track at 0.7 under a read-mode
+        // envelope is 0.7 times it): the envelope never replaces the fader.
+        volume_replaces: false,
         pan_replaces: pan.as_ref().is_some_and(|(_, replaces)| *replaces),
         width_replaces: width.as_ref().is_some_and(|(_, replaces)| *replaces),
         volume: volume.map(|(lane, _)| lane),

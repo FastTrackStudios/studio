@@ -251,7 +251,9 @@ impl Lanes {
     #[must_use]
     pub fn gains(&self, settings: &Settings, seconds: f64, block: f64) -> Gains {
         let envelope = |lane: &Option<Lane>| lane.as_ref().and_then(|lane| lane.value(seconds, block));
-        let values = [&self.volume, &self.trim, &self.pan, &self.pan_pre_fx, &self.mute, &self.width].map(envelope);
+        let mut values = [&self.volume, &self.trim, &self.pan, &self.pan_pre_fx, &self.mute, &self.width].map(envelope);
+        // A mute isn't a level: it lands on its frame, never ramped.
+        values[4] = self.mute.as_ref().and_then(|lane| lane.value(seconds, 0.0));
         self.mixed(settings, values).0
     }
 
@@ -273,7 +275,8 @@ impl Lanes {
             at(&self.trim, &mut cursors.trim),
             at(&self.pan, &mut cursors.pan),
             at(&self.pan_pre_fx, &mut cursors.pan_pre_fx),
-            at(&self.mute, &mut cursors.mute),
+            // A mute isn't a level: it lands on its frame, never ramped.
+            self.mute.as_ref().and_then(|lane| cursors.mute.value(&lane.points, seconds).map(|value| lane.scaling.gain(value))),
             at(&self.width, &mut cursors.width),
         ]
     }

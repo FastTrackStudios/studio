@@ -10,6 +10,9 @@ use std::path::Path;
 use audio_item::AudioItem;
 use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
 use curve::{Point, Shape};
+
+/// A strip's fader's automation block, seconds (`strip_fader::BLOCK_FRAMES`).
+const FADER_BLOCK: f64 = strip_fader::BLOCK_FRAMES as f64 / RATE as f64;
 use item::{ItemAction, ItemId};
 use project::{Project, ProjectAction};
 use crate::{Config, Engine, EngineAction, Output};
@@ -96,8 +99,11 @@ fn a_volume_ramp_to_minus_12_db_over_a_second_is_the_curve_sample_for_sample_at_
     }
 }
 
+/// A square's step is REAPER's: a straight line over the 192 frames
+/// (`curve::STEP_RAMP_SECONDS`) before its point, at its new value from the
+/// point's frame on, at every block size.
 #[test]
-fn a_step_lands_on_its_frame() {
+fn a_step_ramps_over_the_4_ms_before_it_and_lands_on_its_frame() {
     let dir = tempfile::tempdir().expect("a folder");
     let points = [
         Point {
@@ -108,7 +114,12 @@ fn a_step_lands_on_its_frame() {
     ];
     for block in [64, 333, 1024] {
         let heard = render(dir.path(), block, &points, 30_000);
-        assert_eq!((heard[23_999], heard[24_000]), (LEVEL, LEVEL * 0.25), "blocks of {block}");
+        assert_eq!(heard[24_000 - 193], LEVEL, "blocks of {block}: full until the ramp");
+        for k in 1..192 {
+            let want = LEVEL * (1.0 - 0.75 * k as f32 / 192.0);
+            assert!((heard[24_000 - 192 + k] - want).abs() < 1e-6, "blocks of {block}, ramp frame {k}: {} against {want}", heard[24_000 - 192 + k]);
+        }
+        assert_eq!(heard[24_000], LEVEL * 0.25, "blocks of {block}: on its frame");
     }
 }
 
@@ -241,8 +252,10 @@ fn sine_through(dir: &Path, block: u32, points: &[Point]) -> (Vec<f32>, Vec<f32>
 }
 
 /// What is drawn is what is heard: a ramp of every shape over a 1 kHz sine,
-/// rendered through the engine, minus what the curve says (`value_at`, in
-/// the test) leaves a residual under −140 dBFS at every block size.
+/// rendered through the engine, minus what the curve says as a strip's
+/// fader draws it (`value_at_in_blocks` on REAPER's 512-frame grid: a
+/// square ramped into its step, a slow or fast shape straight through each
+/// block) leaves a residual under −140 dBFS at every block size.
 #[test]
 fn every_shape_over_a_sine_nulls_against_the_curve_at_every_block_size() {
     let dir = tempfile::tempdir().expect("a folder");
@@ -265,7 +278,7 @@ fn every_shape_over_a_sine_nulls_against_the_curve_at_every_block_size() {
                 .zip(&sine)
                 .enumerate()
                 .map(|(n, (heard, dry))| {
-                    let gain = curve::value_at(points, n as f64 / f64::from(RATE)).expect("points") as f32;
+                    let gain = curve::value_at_in_blocks(points, n as f64 / f64::from(RATE), FADER_BLOCK).expect("points") as f32;
                     (heard - dry * gain).abs()
                 })
                 .fold(0.0, f32::max);
@@ -383,8 +396,9 @@ fn super_run(engine: &Engine, action: ProjectAction) {
 }
 
 /// Heard where drawn (automation 13, rule 8): looping 0.5 to 1.0 s with a
-/// step on the volume at 0.75 s (0.25 before, 1 after), the value jumps
-/// back to the loop start's on the wrap frame itself, with no glide.
+/// step on the volume at 0.75 s (0.25 before, 1 after, ramped over the
+/// 4 ms before it as REAPER's is), the value jumps back to the loop start's
+/// on the wrap frame itself, with no glide.
 #[test]
 fn a_loop_wrap_jumps_on_the_frame() {
     let dir = tempfile::tempdir().expect("a folder");
@@ -413,9 +427,9 @@ fn a_loop_wrap_jumps_on_the_frame() {
         let heard: Vec<f32> = reader.samples::<f32>().step_by(2).map(|s| s.expect("a sample")).collect();
         let (low, high) = (LEVEL * 0.25, LEVEL);
         // 0.75 s is frame 36,000; the wrap from 1.0 back to 0.5 is frame 48,000.
-        assert_eq!((heard[35_999], heard[36_000]), (low, high), "at {block}: the step on its frame");
+        assert_eq!((heard[36_000 - 192], heard[36_000]), (low, high), "at {block}: the step ramped into, on its frame");
         assert_eq!((heard[47_999], heard[48_000]), (high, low), "at {block}: the wrap jumps on its frame");
-        assert_eq!(heard[48_000 + 11_999], low, "at {block}: 0.5 to 0.75 again");
+        assert_eq!(heard[48_000 + 12_000 - 192], low, "at {block}: 0.5 to 0.75 again");
         assert_eq!(heard[48_000 + 12_000], high, "at {block}: and the step again");
     }
 }

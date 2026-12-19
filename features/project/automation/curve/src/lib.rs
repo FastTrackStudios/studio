@@ -108,8 +108,16 @@ fn on_segment(a: &Point, b: &Point, at: f64) -> f64 {
     a.value + (b.value - a.value) * a.shape.ease((at - a.at) / span, a.tension)
 }
 
+/// How long before a square segment's end a strip's fader ramps to the next
+/// point's value, seconds: REAPER 7 draws the step as a straight line over
+/// the 192 frames before it at 48 kHz (volume and pan, on the 512-frame grid,
+/// to 4e-8). A step between two frames is ramped to its exact time here;
+/// REAPER's lands within a frame of it (3.8e-4 apart inside the ramp).
+pub const STEP_RAMP_SECONDS: f64 = 0.004;
+
 /// The segment from `a` to `b` at `at`, as a strip's fader plays it with
-/// blocks `block` seconds long: a shape [`drawn_in_blocks`](Shape::drawn_in_blocks)
+/// blocks `block` seconds long (0: exactly, and no ramp into a square's
+/// step): a shape [`drawn_in_blocks`](Shape::drawn_in_blocks)
 /// is a straight line through each block, from its value where the block
 /// (or the segment) starts to its value where the block (or the segment)
 /// ends, blocks counted from time 0. REAPER 7 plays a track's envelopes so:
@@ -117,6 +125,15 @@ fn on_segment(a: &Point, b: &Point, at: f64) -> f64 {
 /// a slow start/end, a fast start and a fast end over 1 s, 3 s, and from
 /// 0.3 s). Every other shape, and `block` 0, exactly.
 fn on_segment_in_blocks(a: &Point, b: &Point, at: f64, block: f64) -> f64 {
+    // A square's step, ramped into over the frames before it.
+    if block > 0.0 && a.shape == Shape::Square && b.at > a.at {
+        let ramp = STEP_RAMP_SECONDS.min(b.at - a.at);
+        let from = b.at - ramp;
+        if at > from {
+            return a.value + (b.value - a.value) * (at - from) / ramp;
+        }
+        return a.value;
+    }
     if block <= 0.0 || !a.shape.drawn_in_blocks() || b.at <= a.at {
         return on_segment(a, b, at);
     }
