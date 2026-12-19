@@ -248,6 +248,7 @@ impl EqProcessor {
         };
         result.apply(prepared)?;
         result.reset();
+        result.engine.prepare_linear_filters();
         Ok(result)
     }
     /// Apply a validated configuration at a block boundary, retaining history

@@ -200,6 +200,7 @@ pub fn stage(values: &Values, rate: impl Into<u32>, max_frames: u32) -> Stage {
     let mut stage = Stage::new(rate, max_frames);
     sync(&mut stage, values);
     stage.parametric.reset();
+    stage.parametric.prepare_linear_filters();
     stage
 }
 

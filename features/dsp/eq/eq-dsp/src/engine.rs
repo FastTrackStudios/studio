@@ -296,8 +296,7 @@ fn band_envelope(shape: crate::design::slope::FilterShape, f0: f64, q: f64, hz: 
 /// ```
 ///
 /// A second harmonic proportional to the square of the input, with nothing
-/// above it, is a squarer and nothing else. (Subtle generates no harmonics at
-/// all — it is a hundredth of a decibel of gain and no more.)
+/// above it, is a squarer. Subtle uses a separate low-drive polynomial.
 const CHARACTER_SQUARE: f64 = 0.0739;
 
 /// The low shelf the squarer's input is driven through: gain at DC, and the
@@ -844,6 +843,9 @@ impl FtsEq {
     /// Listen to one band in isolation: `Some((band, 1))` solos what it
     /// touches, `Some((band, 2))` plays the difference it is making.
     pub fn set_listen(&mut self, listen: Option<(usize, u32)>) {
+        if self.listen != listen {
+            self.solo_filter.reset();
+        }
         self.listen = listen;
         self.sync_listen();
     }
@@ -915,6 +917,20 @@ impl FtsEq {
         }
     }
 
+    /// Build the initial kernel on the construction thread. A live edit
+    /// still crossfades at the next partition boundary.
+    pub(crate) fn prepare_linear_filters(&mut self) {
+        if !matches!(self.phase_mode, crate::PhaseMode::LinearPhase(_)) {
+            return;
+        }
+        if let Some(lp) = &mut self.linear_phase {
+            lp.rebuild_from_chain(&self.eq);
+        }
+        if self.transient_mode && let Some(lp) = &mut self.linear_phase_b {
+            lp.rebuild_from_chain(&self.eq_b);
+        }
+    }
+
     /// Clear audio history without coefficient design or allocation.
     pub fn reset(&mut self) {
         self.eq.reset();
@@ -972,57 +988,39 @@ impl FtsEq {
         if self.phase_mode == mode {
             return;
         }
-        self.phase_mode = mode;
-        match mode {
-            crate::PhaseMode::ZeroLatency => {}
-            crate::PhaseMode::NaturalPhase => {
-                for os in &mut self.natural_os {
-                    os.reset();
-                }
-                for os in &mut self.natural_os_b {
-                    os.reset();
-                }
-                if self.natural_dirty {
-                    self.sync_natural_chains();
-                }
-            }
-            crate::PhaseMode::LinearPhase(res) => {
-                if let Some(lp) = &mut self.linear_phase {
-                    lp.set_resolution(res);
-                    lp.mark_dirty();
-                }
-                if let Some(lp) = &mut self.linear_phase_b {
-                    lp.set_resolution(res);
-                    lp.mark_dirty();
-                }
-            }
+        let rebuild = self.natural_dirty;
+        self.set_phase_mode_raw(mode);
+        if mode == crate::PhaseMode::NaturalPhase && rebuild {
+            self.sync_natural_chains();
         }
         self.refresh_auto_gain();
     }
 
+    /// Clear the newly selected path so returning to it cannot replay audio
+    /// left in a partition or filter before the last switch.
     pub(crate) fn set_phase_mode_raw(&mut self, mode: crate::PhaseMode) {
-        if self.phase_mode != mode {
-            self.phase_mode = mode;
-            match mode {
-                crate::PhaseMode::ZeroLatency => {}
-                crate::PhaseMode::NaturalPhase => {
-                    for os in &mut self.natural_os {
-                        os.reset();
-                    }
-                    for os in &mut self.natural_os_b {
-                        os.reset();
-                    }
-                    self.natural_dirty = false;
+        if self.phase_mode == mode {
+            return;
+        }
+        self.phase_mode = mode;
+        match mode {
+            crate::PhaseMode::ZeroLatency => {
+                self.eq.reset();
+                self.eq_b.reset();
+            }
+            crate::PhaseMode::NaturalPhase => {
+                self.eq_os.reset();
+                self.eq_os_b.reset();
+                for os in self.natural_os.iter_mut().chain(&mut self.natural_os_b) {
+                    os.reset();
                 }
-                crate::PhaseMode::LinearPhase(res) => {
-                    if let Some(lp) = &mut self.linear_phase {
-                        lp.set_resolution(res);
-                        lp.mark_dirty();
-                    }
-                    if let Some(lp) = &mut self.linear_phase_b {
-                        lp.set_resolution(res);
-                        lp.mark_dirty();
-                    }
+                self.natural_dirty = false;
+            }
+            crate::PhaseMode::LinearPhase(res) => {
+                for lp in [&mut self.linear_phase, &mut self.linear_phase_b].into_iter().flatten() {
+                    lp.set_resolution(res);
+                    lp.reset();
+                    lp.mark_dirty();
                 }
             }
         }

@@ -314,11 +314,19 @@ impl FtsEq {
                 // stream solo already happened upstream), so
                 // "transients of the soloed band" is stream solo +
                 // band solo together.
-                if let Some((_, mode)) = listen {
+                if let Some((band, mode)) = listen {
                     if mode == 1 {
+                        let placement = slots.get(band).map_or(crate::Placement::Stereo, |s| s.placement);
                         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                            *l = solo_filter.tick(0, *l);
-                            *r = solo_filter.tick(1, *r);
+                            let a = solo_filter.tick(0, *l);
+                            let b = solo_filter.tick(1, *r);
+                            (*l, *r) = match placement {
+                                crate::Placement::Stereo => (a, b),
+                                crate::Placement::Left => (a, 0.0),
+                                crate::Placement::Right => (0.0, b),
+                                crate::Placement::Mid => (0.5 * (a + b), 0.5 * (a + b)),
+                                crate::Placement::Side => (0.5 * (a - b), 0.5 * (b - a)),
+                            };
                         }
                     } else {
                         let [ring_l, ring_r] = dry_ring;
