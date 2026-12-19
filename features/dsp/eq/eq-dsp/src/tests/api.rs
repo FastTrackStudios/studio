@@ -362,3 +362,29 @@ fn matrix_response_matches_stereo_audio_routing() {
     assert!((ll - expected.ll).mag() < 1e-8);
     assert!((rl - expected.rl).mag() < 1e-8);
 }
+
+#[test]
+fn keyed_spectral_meter_tracks_the_band_and_rejects_short_keys_before_processing() {
+    let mut config = EqConfig::new();
+    let id = config.add_band(BandConfig::bell(1500., 0., 1.).placement(Placement::Mid).dynamics(Dynamics {
+        mode: DynamicsMode::Spectral,
+        external_key: true,
+        threshold: Threshold::FixedDb(-32.),
+        range_db: -9.,
+        ..Dynamics::default()
+    })).unwrap();
+    let mut processor = EqProcessor::new(&config.prepare(spec()).unwrap()).unwrap();
+    let key: [f64; 512] = std::array::from_fn(|i| (core::f64::consts::TAU * i as f64 / 32.).sin());
+    let (mut l, mut r) = (key, key);
+    assert_eq!(processor.process_keyed(&mut l, &mut r, (&key, &key[..4])), Err(Error::ChannelLengthMismatch));
+    assert_eq!(l, key);
+    allocator::assert_realtime(|| {
+        for _ in 0..24 {
+            l = key;
+            r = key;
+            processor.process_keyed(&mut l, &mut r, (&key, &key)).unwrap();
+        }
+    });
+    assert!(processor.live_gain_db(id).unwrap().unwrap() < 0.);
+    assert!(l.iter().all(|v| v.abs() < 0.5));
+}

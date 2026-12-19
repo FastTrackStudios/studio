@@ -588,3 +588,18 @@ fn character_modes_are_4x_oversampled_alias_free_and_zero_alloc() {
 }
 
 
+
+#[test]
+fn zero_latency_impulse_matches_the_complex_analog_bell_in_the_midrange() {
+    let mut config = EqConfig::new();
+    config.add_band(BandConfig::bell(1000., 6., 1.)).unwrap();
+    let mut processor = EqProcessor::new(&config.prepare(ProcessSpec::new(SR, 128).unwrap()).unwrap()).unwrap();
+    assert_eq!(processor.latency_samples(), 0);
+    let (ir, _) = capture_impulse(&mut processor, 128, 4096, 1., 1.);
+    for hz in [250., 500., 1000., 2000., 4000.] {
+        let measured = ir_response_delay_compensated(&ir, hz, SR, 0);
+        let reference = analog_bell_response(hz, 1000., 6., 1.);
+        assert!((mag_db(measured) - mag_db(reference)).abs() < 0.1);
+        assert!(wrap_phase(measured.arg() - reference.arg()).to_degrees().abs() < 1.0);
+    }
+}
