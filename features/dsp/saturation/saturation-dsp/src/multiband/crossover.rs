@@ -547,6 +547,11 @@ impl CrossoverProcessor {
         }
     }
 
+    pub(super) fn set_cutoffs(&mut self, hz: [f64; MAX_CROSSOVERS]) -> [f64; MAX_CROSSOVERS] {
+        self.cutoffs_hz = sanitize_cutoffs(hz, self.band_count, self.sample_rate);
+        self.cutoffs_hz
+    }
+
     /// Bipolar octave offsets, relative to the unmodulated cutoffs.
     pub fn modulate_cutoffs(&mut self, offsets: &[f64; MAX_CROSSOVERS]) {
         if self.band_count <= 1 {

@@ -288,6 +288,8 @@ pub struct Saturation {
     spec: ProcessSpec,
     bands: Box<MultibandProcessor>,
     clock: multiband::Clock,
+    automation: Vec<Parameter>,
+    automated: bool,
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
@@ -367,6 +369,8 @@ impl Saturation {
             spec,
             Box::new(bands),
             multiband::Clock::default(),
+            saturation::multiband::multiband_parameters(),
+            false,
             (values, saturation::parameters()),
             bluebox,
             Box::new(stage),
@@ -495,10 +499,32 @@ impl Processor for SaturationProcessor {
         self.follow();
     }
 
+    // The slot supplies the current block's normalized lane values in order.
+    // Coalesce them before updating the smoothers. The first six controls
+    // describe the prepared topology and require graph latency negotiation.
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        if self.values.updated() {
+            self.follow();
+        }
+        let Some(i) = (index as usize).checked_sub(saturation::LEGACY_PARAMETER_COUNT) else {
+            return;
+        };
+        if self.playing.multiband()
+            && i >= 6
+            && let Some(param) = self.automation.get(i)
+        {
+            self.playing.0[index as usize] = param.plain(Normalized::new(value));
+            self.automated = true;
+        }
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() {
             self.follow();
+        }
+        if core::mem::take(&mut self.automated) && self.playing.multiband() {
+            self.bands.automate(&self.playing.config());
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;

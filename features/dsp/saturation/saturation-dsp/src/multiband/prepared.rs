@@ -1,6 +1,6 @@
 //! Immutable [`PreparedMultiband`] and real-time safe [`MultibandProcessor`].
 //!
-//! All allocation happens in [`MultibandConfig::prepare`] and
+//! All allocation happens in [`super::MultibandConfig::prepare`] and
 //! [`MultibandProcessor::new`]. On the audio thread, [`MultibandProcessor::apply`],
 //! [`MultibandProcessor::process_stereo`], and
 //! [`MultibandProcessor::process_stereo_f32`] perform zero heap allocations,
@@ -13,13 +13,10 @@ use dsp_core::modulation::TransportInfo;
 use saturation::{MAX_BANDS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, OversamplingFactor, styles::style_at};
 
 use super::config::{BandConfig, MultibandError, ProcessSpec};
-use super::crossover::{CrossoverDesign, CrossoverProcessor, LINEAR_PHASE_LATENCY};
+use super::crossover::{CrossoverDesign, CrossoverProcessor};
 use super::modulation::{MidiModEvent, ModOffsets, ModSlotConfig, ModSourceConfig, ModulationEngine};
 use super::oversampler::{MAX_OVERSAMPLER_LATENCY, oversampler_latency};
 use super::shaper::{BandMeter, BandRuntimeParams, BandShaper, Smooth, db_to_lin, lin_to_db, one_pole_coeff};
-
-/// Maximum possible total delay across crossover + oversampling (1280 + 96 = 1376).
-const MAX_TOTAL_LATENCY: usize = LINEAR_PHASE_LATENCY + MAX_OVERSAMPLER_LATENCY;
 
 /// Modulation update stride in samples (~0.33 ms at 48 kHz).
 const MOD_STRIDE: usize = 16;
@@ -162,7 +159,7 @@ impl MultibandProcessor {
             ag_out_sq: 1e-4,
             ag_gain: 1.0,
             ag_coeff: one_pole_coeff(120.0, sr),
-            dry_delay: [vec![0.0; MAX_TOTAL_LATENCY], vec![0.0; MAX_TOTAL_LATENCY]],
+            dry_delay: [vec![0.0; MAX_OVERSAMPLER_LATENCY], vec![0.0; MAX_OVERSAMPLER_LATENCY]],
             dry_pos: 0,
             modulation: ModulationEngine::new(sr),
             mod_offsets: ModOffsets::default(),
@@ -207,6 +204,21 @@ impl MultibandProcessor {
             self.dry_delay[1].fill(0.0);
             self.dry_pos = 0;
         }
+    }
+
+    /// Apply slot automation within the current topology. Phase, slope,
+    /// count and quality changes still require a controller-prepared plan.
+    pub fn automate(&mut self, config: &super::MultibandConfig) {
+        self.input_db = config.input_db;
+        self.output_db = config.output_db;
+        self.global_mix = config.global_mix;
+        self.global_auto_gain = config.global_auto_gain;
+        self.band_configs = config.bands;
+        let hz = self.crossover.set_cutoffs(config.crossovers_hz);
+        self.band_centers_hz = compute_band_centers(self.band_count, &hz[..self.band_count - 1], self.sample_rate);
+        self.crossover.modulate_cutoffs(&self.mod_offsets.crossover_octaves);
+        self.modulation.configure(&config.mod_sources, &config.mod_slots);
+        self.push_targets_with_modulation();
     }
 
     /// Update DAW transport BPM and beat position for musical-time XLFO sync.
@@ -339,12 +351,12 @@ impl MultibandProcessor {
         let dry_aligned = if total_lat == 0 {
             reference
         } else {
-            let read_idx = (self.dry_pos + MAX_TOTAL_LATENCY - total_lat) % MAX_TOTAL_LATENCY;
+            let read_idx = (self.dry_pos + MAX_OVERSAMPLER_LATENCY - total_lat) % MAX_OVERSAMPLER_LATENCY;
             let d = [self.dry_delay[0][read_idx], self.dry_delay[1][read_idx]];
             self.dry_delay[0][self.dry_pos] = reference[0];
             self.dry_delay[1][self.dry_pos] = reference[1];
             self.dry_pos += 1;
-            if self.dry_pos >= MAX_TOTAL_LATENCY {
+            if self.dry_pos >= MAX_OVERSAMPLER_LATENCY {
                 self.dry_pos = 0;
             }
             d

@@ -14,7 +14,8 @@ pub(super) fn draw(props: FaceProps) -> Element {
 }
 
 fn plain(face: &FaceProps, i: usize) -> f64 {
-    face.values.get(BASE + i).copied().unwrap_or(face.parameters[BASE + i].default)
+    let p = &face.parameters[BASE + i];
+    p.clamp(face.values.get(BASE + i).copied().filter(|v| v.is_finite()).unwrap_or(p.default))
 }
 
 fn field(face: &FaceProps, i: usize, label: &str) -> Element {
@@ -30,6 +31,20 @@ fn control(face: &FaceProps, i: usize, label: &str, choices: Option<Vec<String>>
     rsx! { Field { key:"{i}", param, value, label:label.to_owned(), change:face.on_change } }
 }
 
+#[derive(Debug, PartialEq)]
+enum DoubleClick {
+    Reset(f64),
+    Type(String),
+}
+
+fn double_click(param: &Parameter, value: f64, alt: bool) -> DoubleClick {
+    if alt {
+        DoubleClick::Type(param.text(value))
+    } else {
+        DoubleClick::Reset(param.default)
+    }
+}
+
 #[component]
 fn Field(param: Parameter, value: f64, label: String, change: EventHandler<(ParameterId, f64)>) -> Element {
     let mut entry = use_signal(|| None::<String>);
@@ -38,13 +53,15 @@ fn Field(param: Parameter, value: f64, label: String, change: EventHandler<(Para
     let reset = send.clone();
     let edit = send.clone();
     let display = param.text(value);
-    let text = display.clone();
-    let default = param.default;
+    let gesture = param.clone();
     let scale = param.clone();
     let fill = param.normalize(value).get() * 100.0;
     rsx! {
         div { class:"sat-field", title:"Double-click to reset · Alt + double-click to type",
-            ondoubleclick:move |e| if e.modifiers().alt(){entry.set(Some(text.clone()));}else{reset(default);},
+            ondoubleclick:move |e| match double_click(&gesture,value,e.modifiers().alt()){
+                DoubleClick::Type(text)=>entry.set(Some(text)),
+                DoubleClick::Reset(value)=>reset(value),
+            },
             span { "{label}" }
             if let Some(draft)=entry() {
                 input { r#type:"text", autofocus:true, value:draft,
@@ -199,6 +216,17 @@ fn source_fields(face: &FaceProps, s: usize) -> Element {
 mod tests {
     use super::*;
     use face_form::FormFactor;
+
+    #[test]
+    fn double_click_restores_the_default_and_alt_opens_the_displayed_unit() {
+        let params = multiband_parameters();
+        let split = &params[10];
+        assert_eq!(double_click(split, 2200.0, false), DoubleClick::Reset(120.0));
+        assert_eq!(double_click(split, 2200.0, true), DoubleClick::Type("2.20 kHz".into()));
+        assert_eq!(split.parse("3.5 kHz").unwrap(), 3500.0);
+        assert_eq!(params[MB_BAND_PARAMETERS + MB_GLOBAL_PARAMETERS + 1].parse("54%").unwrap(), 0.54);
+        assert!(split.parse("NaN").is_err());
+    }
 
     fn fixture<const N: usize>() -> Element {
         let parameters = saturation::parameters();

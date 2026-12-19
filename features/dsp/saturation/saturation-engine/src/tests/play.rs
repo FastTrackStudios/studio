@@ -376,3 +376,20 @@ fn multiband_waits_for_compensation_and_reads_midi_without_allocating() {
     assert_eq!(export.latency(), 1280 + 151);
     assert!(offline.most_latency() >= export.latency());
 }
+
+#[test]
+fn automated_band_drive_reaches_the_shaper_without_allocating() {
+    let mut values = Values::default();
+    let base = saturation::LEGACY_PARAMETER_COUNT;
+    values.0[base] = 1.0;
+    let (_, mut processor) = Saturation::with_values(values, RATE, FRAMES);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let drive = base + saturation::multiband::MB_GLOBAL_PARAMETERS + 1;
+    architect::rt::assert_no_alloc(|| {
+        processor.automate(0, drive as u32, 0.9);
+        for i in 0..32 {
+            rig.run(&mut processor, &Block::new(i * 256, FRAMES, RATE));
+        }
+    });
+    assert!((processor.bands.meters().bands[0].effective_drive - 0.9).abs() < 1e-4);
+}
