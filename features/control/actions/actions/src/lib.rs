@@ -1349,7 +1349,7 @@ actions! {
         SetLabel "set_label" Changes,
         SetGel "set_gel" Changes,
         SetCell "set_cell" Changes,
-        SetTags "set_song_tags" Changes,
+        SetTags "set_tags" Changes,
         SetPlacement "set_placement" Changes,
         AddFixtureGroup "add_fixture_group" Changes,
         SetFixtureGroup "set_fixture_group" Changes,
@@ -1764,7 +1764,7 @@ actions! {
         PutSong "put_song" Changes,
         RemoveSong "remove_song" Destroys,
         SetArtist "set_artist" Changes,
-        SetTags "set_tags" Changes,
+        SetTags "set_song_tags" Changes,
         SetStage "set_song_stage" Changes,
     }
     Perform("perform", setlist::PerformAction, setlist::PerformAction) {
@@ -2003,7 +2003,7 @@ actions! {
         ModulePresetDelete "module_preset_delete" Destroys,
         ChooseRig "choose_rig" Changes,
         GetMacros "get_macros" Reads,
-        SetMacro "set_macro" Changes,
+        SetMacro "set_live_macro" Changes,
         ProfileSimplify "profile_simplify" Changes,
         ProfileSetLevel "profile_set_level" Changes,
         ProfileCheck "profile_check" Reads,
@@ -2084,7 +2084,7 @@ actions! {
         RecallScreenset "recall_screenset" Changes,
         SaveScreenset "save_screenset" Changes,
         SaveScreensetAs "save_screenset_as" Changes,
-        RestartStage3d "restart_stage_3d" Changes,
+        RestartStage3d "restart_stage3d" Changes,
         ToggleSettings "toggle_settings" Changes,
     }
     Dock("dock", workspace::DockAction, workspace::DockAction) {

@@ -579,12 +579,16 @@ pub enum LibraryAction {
         artist: Option<String>,
     },
     /// Song `id`'s tags, all of them (each kept lowercase, once).
+    /// `set_song_tags`: a bare `set_tags` is the lighting patch's (a
+    /// fixture's tags).
+    #[serde(rename = "set_song_tags")]
     SetTags {
         id: SongId,
         #[serde(default)]
         tags: Vec<String>,
     },
     /// How far along song `id` is as studio work; none for not studio work.
+    #[serde(rename = "set_song_stage")]
     SetStage {
         id: SongId,
         #[serde(default)]

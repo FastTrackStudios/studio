@@ -129,7 +129,7 @@ pub const SETS: &[Set] = &[
             "library.put_song",
             "library.remove_song",
             "library.set_artist",
-            "library.set_tags",
+            "library.set_song_tags",
             "setlist.create_setlist",
             "setlist.rename_setlist",
             "setlist.delete_setlist",
@@ -156,7 +156,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "ignition",
-        about: "What every lighting task starts and ends with: the setlist's songs and which are lit (lighting.setlist), pointing calls at a song open or not (studio.use_song), the project and session read, playing, stopping and seeking, undo and redo, and saving",
+        about: "What every lighting task starts and ends with: the setlist's songs and which are lit (lighting.setlist), pointing calls at a song (studio.use_song), reading the project and session, the transport, undo and saving",
         ops: &[
             "engine",
             "lighting.setlist",
@@ -293,8 +293,8 @@ pub const SETS: &[Set] = &[
     Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_selection", "midi_device"] },
     Set { name: "comp", about: "Takes, lanes and comping", ops: &["comping", "takes", "comp_holds", "comp_analysis", "recording", "recorder", "live_tracks"] },
     Set { name: "chart", about: "The song's chart and key", ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"] },
-    Set { name: "lighting", about: "Programming a light show: the song, rig, palettes and what's programmed in one read each (lighting.*), placing looks and effects over sections, the offline check and the stage picture; palettes and schemes, the desk and its looks, lighting items, what was sent, and the effect library (effect_library.*: Luau effects and MAtricks presets)", ops: &["lighting", "palette", "desk", "playback", "playback_read", "lighting_item", "lighting_item_read", "setlist_lighting", "lighting_declared", "lights_read", "effect_library"] },
-    Set { name: "lighting_rig", about: "The rig and the show by hand, beyond programming a song: fixtures and the patch, venues imported, fixture types, safety rules, DMX outputs, the cue list by hand and the programmer (big schemas: asked for apart from `lighting`)", ops: &["patch", "patch_import", "show_import", "desk_convert", "fixture", "show", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
+    Set { name: "lighting", about: "Programming a light show: the song, rig, palettes and what's programmed in one read each (lighting.*), placing looks and effects over sections, the offline check and the stage picture; palettes, the desk, lighting items, what was sent, and the effect library (effect_library.*: Luau effects and MAtricks presets)", ops: &["lighting", "palette", "desk", "playback", "playback_read", "lighting_item", "lighting_item_read", "setlist_lighting", "lighting_declared", "lights_read", "effect_library"] },
+    Set { name: "lighting_rig", about: "The rig and the show by hand: fixtures, the patch, imported venues, fixture types, safety rules, DMX outputs, the cue list and the programmer (big schemas, so apart from `lighting`)", ops: &["patch", "patch_import", "show_import", "desk_convert", "fixture", "show", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
     Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "song_notes", "perform", "set_playback", "read.get_setlists", "read.get_event_report", "read.get_setlist_changes", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
     Set { name: "listen", about: "Rendering and measuring sound, jobs", ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"] },
     Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "room", "account"] },

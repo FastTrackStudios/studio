@@ -181,7 +181,7 @@ pub const KEY: &str = "stage 3d";
 
 #[cfg(not(target_os = "ios"))]
 /// Start the 3D stage's viewer again, as the pane's Restart button does
-/// (`workspace.restart_stage_3d`).
+/// (`workspace.restart_stage3d`).
 ///
 /// # Errors
 ///
