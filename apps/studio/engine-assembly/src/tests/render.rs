@@ -301,6 +301,24 @@ impl render::Listening for Listens {
     fn render_mix(&self, request: render::RenderMix) -> Result<Vec<render::RenderedFile>, render::ListenError> {
         self.0.listening.render_mix(request)
     }
+    fn start_render(&self, request: render::RenderMix) -> Result<render::RenderReport, render::ListenError> {
+        self.0.listening.start_render(request)
+    }
+    fn read_render(&self, id: Option<render::RenderId>, series: bool, file: Option<usize>) -> Result<render::RenderReport, render::ListenError> {
+        self.0.listening.read_render(id, series, file)
+    }
+    fn cancel_render(&self, id: render::RenderId) -> bool {
+        self.0.listening.cancel_render(id)
+    }
+    fn list_renders(&self) -> Vec<render::RenderReport> {
+        self.0.listening.list_renders()
+    }
+    fn open_render(&self, path: String) -> Result<render::RenderReport, render::ListenError> {
+        self.0.listening.open_render(path)
+    }
+    fn export_render_page(&self, id: Option<render::RenderId>, path: Option<String>) -> Result<String, render::ListenError> {
+        self.0.listening.export_render_page(id, path)
+    }
     fn open_live_tap(&self, point: render::Point, keep_s: Option<f64>) -> Result<render::TapState, render::ListenError> {
         self.0.listening.open_live_tap(point, keep_s)
     }

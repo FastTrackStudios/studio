@@ -1072,6 +1072,41 @@ pub enum ListenAction {
         #[serde(default)]
         setlist: Option<String>,
     },
+    /// A render started in the background (what the Render window starts):
+    /// its report straight away, then [`ListenAction::ReadRender`] as it
+    /// goes. One at a time.
+    StartRender(RenderMix),
+    /// A render's report: the latest (`id` none) or that one. Each file's
+    /// audio over time (its series) only when `series` is asked for, and
+    /// then only file `file`'s when one is named (what a window showing
+    /// one file draws).
+    ReadRender {
+        #[serde(default)]
+        id: Option<crate::RenderId>,
+        #[serde(default)]
+        series: bool,
+        #[serde(default)]
+        file: Option<usize>,
+    },
+    /// Stop a render between blocks: the file being written is left
+    /// unwritten. False when it isn't running.
+    CancelRender { id: crate::RenderId },
+    /// The renders this engine has made, newest first, then those kept
+    /// beside the song's files from before (each with where it's kept,
+    /// `saved`, to open it by), all without series.
+    ListRenders,
+    /// A render's report as it was kept beside its files (`saved`, from the
+    /// song's folder): a render from before, opened again.
+    OpenRender { path: String },
+    /// A render's statistics as a page, written beside its files (from the
+    /// song's folder): the latest render's, that one's, or a kept one's.
+    /// Answers where the page is.
+    ExportRenderPage {
+        #[serde(default)]
+        id: Option<crate::RenderId>,
+        #[serde(default)]
+        path: Option<String>,
+    },
 }
 
 impl ListenAction {
@@ -1090,6 +1125,7 @@ impl ListenAction {
                 render.span.check()
             }
             ListenAction::RenderMix(mix) => crate::check(&mix.request).map_err(ListenError::Render),
+            ListenAction::StartRender(mix) => crate::check(&mix.request).map_err(ListenError::Render),
             ListenAction::OpenLiveTap { point, keep_s } => LiveTaps::default().open(point.clone(), *keep_s).map(drop),
             ListenAction::ReadTrackSamples(samples) => samples.check(),
             ListenAction::ReadTrackPeaks(peaks) => peaks.span.check(),
@@ -1100,7 +1136,12 @@ impl ListenAction {
             | ListenAction::ReadLiveTaps(_)
             | ListenAction::ReadListenCache
             | ListenAction::SetListenCacheLimit { .. }
-            | ListenAction::ForgetListenCache => Ok(()),
+            | ListenAction::ForgetListenCache
+            | ListenAction::ReadRender { .. }
+            | ListenAction::CancelRender { .. }
+            | ListenAction::ListRenders
+            | ListenAction::OpenRender { .. }
+            | ListenAction::ExportRenderPage { .. } => Ok(()),
         }
     }
 }
@@ -1147,6 +1188,10 @@ pub enum ListenError {
     Failed { why: String },
     #[error("stopped part way: no file was left half written")]
     Cancelled,
+    #[error("there's no render {id}: none has been made with that number")]
+    NoSuchRender { id: crate::RenderId },
+    #[error("a render is already running: one at a time")]
+    RenderRunning,
     /// What this engine can't do yet, and what it waits on.
     #[error("not yet: {why}")]
     NotYet { why: String },
@@ -1194,6 +1239,18 @@ pub trait Listening {
     fn track_peaks(&self, request: TrackPeaks) -> Result<Peaks, ListenError>;
 
     fn analyze_song(&self, request: crate::AnalyzeSong) -> Result<crate::SongAnalysis, ListenError>;
+    /// [`ListenAction::StartRender`]: the report, without series.
+    fn start_render(&self, request: RenderMix) -> Result<crate::RenderReport, ListenError>;
+    /// [`ListenAction::ReadRender`].
+    fn read_render(&self, id: Option<crate::RenderId>, series: bool, file: Option<usize>) -> Result<crate::RenderReport, ListenError>;
+    /// [`ListenAction::CancelRender`].
+    fn cancel_render(&self, id: crate::RenderId) -> bool;
+    /// [`ListenAction::ListRenders`].
+    fn list_renders(&self) -> Vec<crate::RenderReport>;
+    /// [`ListenAction::OpenRender`].
+    fn open_render(&self, path: String) -> Result<crate::RenderReport, ListenError>;
+    /// [`ListenAction::ExportRenderPage`]: the page's path, from the song's folder.
+    fn export_render_page(&self, id: Option<crate::RenderId>, path: Option<String>) -> Result<String, ListenError>;
 }
 
 /// The JSON Schema of [`ListenAction`], for the command line's and MCP's lists.

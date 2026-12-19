@@ -27,7 +27,9 @@
 pub mod analyze;
 pub mod files;
 pub mod hits;
+pub mod live;
 pub mod measure;
+pub mod stats;
 
 use std::{
     collections::BTreeMap,
@@ -68,6 +70,19 @@ pub struct Work<'a> {
     id: Option<JobId>,
     total: u64,
     done: u64,
+    /// Told what's rendered as it's rendered (the Render window's render).
+    watch: Option<&'a mut dyn Watch>,
+    /// Set to stop it between blocks (as a job's cancel does).
+    stop: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
+
+/// What follows a render as it goes: each file begun, every block heard
+/// (interleaved stereo at the mix's rate, before it's resampled or
+/// normalised), and each file as written.
+pub trait Watch {
+    fn file_started(&mut self, index: usize);
+    fn heard(&mut self, block: &[f32]);
+    fn file_written(&mut self, index: usize, written: &[f32], channels: usize, rate: u32);
 }
 
 impl<'a> Work<'a> {
@@ -77,6 +92,36 @@ impl<'a> Work<'a> {
             jobs,
             total: 0,
             done: 0,
+            watch: None,
+            stop: None,
+        }
+    }
+
+    /// And told what's rendered, and stopped when `stop` is set.
+    fn watched(mut self, watch: &'a mut dyn Watch, stop: Arc<std::sync::atomic::AtomicBool>) -> Work<'a> {
+        self.watch = Some(watch);
+        self.stop = Some(stop);
+        self
+    }
+
+    /// A block heard, for whoever watches.
+    pub fn heard(&mut self, block: &[f32]) {
+        if let Some(watch) = self.watch.as_deref_mut() {
+            watch.heard(block);
+        }
+    }
+
+    /// File `index` begun, for whoever watches.
+    pub fn file_started(&mut self, index: usize) {
+        if let Some(watch) = self.watch.as_deref_mut() {
+            watch.file_started(index);
+        }
+    }
+
+    /// File `index` written as `written`, for whoever watches.
+    pub fn file_written(&mut self, index: usize, written: &[f32], channels: usize, rate: u32) {
+        if let Some(watch) = self.watch.as_deref_mut() {
+            watch.file_written(index, written, channels, rate);
         }
     }
 
@@ -91,7 +136,13 @@ impl<'a> Work<'a> {
     ///
     /// [`ListenError::Cancelled`].
     pub fn advance(&mut self, frames: u64) -> Result<(), ListenError> {
-        let (Some(jobs), Some(id)) = (self.jobs, self.id) else { return Ok(()) };
+        if self.stop.as_ref().is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Relaxed)) {
+            return Err(ListenError::Cancelled);
+        }
+        let (Some(jobs), Some(id)) = (self.jobs, self.id) else {
+            self.done += frames;
+            return Ok(());
+        };
         if jobs.is_cancelled(id) {
             return Err(ListenError::Cancelled);
         }
@@ -160,6 +211,8 @@ pub struct RenderEngine {
     /// What feeds live taps; none: they open and close by the rule and hear nothing.
     live: Option<Arc<dyn LiveTapping>>,
     inner: Mutex<Inner>,
+    /// The renders started in the background, as they go and as they went.
+    renders: Arc<Mutex<live::Renders>>,
 }
 
 impl RenderEngine {
@@ -177,6 +230,66 @@ impl RenderEngine {
                 taps: LiveTaps::default(),
                 analysed: None,
             }),
+            renders: Arc::default(),
+        }
+    }
+
+    fn renders(&self) -> MutexGuard<'_, live::Renders> {
+        self.renders.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A kept report read from beside its files (`path`, from the song's
+    /// folder).
+    fn kept_report(&self, path: &str) -> Result<render::RenderReport, ListenError> {
+        let on_disk = files::on_disk(&self.mix.song().folder, path);
+        let text = std::fs::read_to_string(&on_disk).map_err(|why| ListenError::Failed { why: format!("{}: {why}", on_disk.display()) })?;
+        serde_json::from_str(&text).map_err(|why| ListenError::Failed { why: format!("{}: {why}", on_disk.display()) })
+    }
+
+    /// The render on its own thread, its report told as it goes; kept
+    /// beside its files once finished.
+    fn run_render(&self, id: render::RenderId, request: render::RenderMix, stop: Arc<std::sync::atomic::AtomicBool>, total: u64) {
+        let (mix, jobs, renders) = (self.mix.clone(), self.jobs.clone(), self.renders.clone());
+        let started = std::thread::Builder::new().name(format!("render-{id}")).spawn(move || {
+            let mut watcher = live::Watcher::new(renders.clone(), id, mix.rate(), total);
+            let done = {
+                let mut work = Work::start(jobs.as_ref(), "Rendering".into()).watched(&mut watcher, stop);
+                files::render(&*mix, &request.request, &mut work)
+            };
+            let (elapsed_s, rendered_s) = (watcher.elapsed_s(), watcher.rendered_s());
+            let mut renders = renders.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(kept) = renders.get_mut(Some(id)) else { return };
+            let report = &mut kept.report;
+            report.elapsed_s = elapsed_s;
+            report.rendered_s = rendered_s;
+            report.phase = match done {
+                Ok(_) => render::Phase::Finished,
+                Err(ListenError::Cancelled) => render::Phase::Cancelled,
+                Err(why) => render::Phase::Failed { why: why.to_string() },
+            };
+            if report.phase == render::Phase::Finished {
+                report.progress = 1.0;
+                report.saved = keep_beside(report);
+            }
+        });
+        let mut renders = self.renders();
+        if let Some(kept) = renders.get_mut(Some(id)) {
+            match started {
+                Ok(thread) => kept.thread = Some(thread),
+                Err(why) => kept.report.phase = render::Phase::Failed { why: format!("no thread to render on: {why}") },
+            }
+        }
+    }
+
+    /// Wait for render `id` to stop (finished, failed or cancelled): for
+    /// whatever must have its files before going on (a test, the command
+    /// line).
+    pub fn wait_render(&self, id: render::RenderId) {
+        let thread = self.renders().get_mut(Some(id)).and_then(|kept| kept.thread.take());
+        if let Some(thread) = thread {
+            // A render's thread that panicked has left its report as it was:
+            // nothing more to wait for.
+            let _ = thread.join();
         }
     }
 
@@ -559,6 +672,75 @@ impl Listening for RenderEngine {
         Ok(answer)
     }
 
+    fn start_render(&self, request: render::RenderMix) -> Result<render::RenderReport, ListenError> {
+        render::ListenAction::StartRender(request.clone()).check()?;
+        if request.bypass_signal {
+            return Err(ListenError::NotYet { why: "a render with Signal bypassed waits on signal chains in the project".into() });
+        }
+        let song = self.mix.song();
+        let files = render::plan(&request.request, song.song()).map_err(ListenError::Render)?;
+        let total = files.iter().map(|file| file.frames(self.mix.rate())).sum();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let report = {
+            let mut renders = self.renders();
+            if renders.running() {
+                return Err(ListenError::RenderRunning);
+            }
+            let id = renders.next_id();
+            let report = live::report_for(id, request.clone(), &song, &files);
+            renders.keep(report.clone(), stop.clone());
+            report
+        };
+        self.run_render(report.id, request, stop, total);
+        Ok(report.without_series())
+    }
+
+    fn read_render(&self, id: Option<render::RenderId>, series: bool, file: Option<usize>) -> Result<render::RenderReport, ListenError> {
+        let mut renders = self.renders();
+        let kept = renders.get_mut(id).ok_or(ListenError::NoSuchRender { id: id.unwrap_or(0) })?;
+        let report = kept.report.clone();
+        Ok(match (series, file) {
+            (false, _) => report.without_series(),
+            (true, None) => report,
+            (true, Some(file)) => report.with_series_of(Some(file)),
+        })
+    }
+
+    fn cancel_render(&self, id: render::RenderId) -> bool {
+        let mut renders = self.renders();
+        match renders.get_mut(Some(id)) {
+            Some(kept) if kept.report.phase.running() => {
+                kept.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                true
+            }
+            Some(_) | None => false,
+        }
+    }
+
+    fn list_renders(&self) -> Vec<render::RenderReport> {
+        let made: Vec<render::RenderReport> = self.renders().kept.iter().rev().map(|kept| kept.report.clone().without_series()).collect();
+        let folder = self.mix.song().folder;
+        let before = kept_beside(std::path::Path::new(&folder)).into_iter().filter(|path| !made.iter().any(|report| report.saved.as_deref() == Some(path.as_str())));
+        let before: Vec<render::RenderReport> = before.filter_map(|path| self.kept_report(&path).ok()).map(render::RenderReport::without_series).collect();
+        made.into_iter().chain(before).collect()
+    }
+
+    fn open_render(&self, path: String) -> Result<render::RenderReport, ListenError> {
+        self.kept_report(&path)
+    }
+
+    fn export_render_page(&self, id: Option<render::RenderId>, path: Option<String>) -> Result<String, ListenError> {
+        let report = match path {
+            Some(path) => self.kept_report(&path)?,
+            None => self.read_render(id, true, None)?,
+        };
+        let page_path = live::saved_path(&report, "html").ok_or(ListenError::NoSuchRender { id: report.id })?;
+        let on_disk = files::on_disk(&report.folder, &page_path);
+        let song = std::path::Path::new(&report.folder).file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        std::fs::write(&on_disk, render_page::page(&report, &song)).map_err(|why| ListenError::Failed { why: format!("{}: {why}", on_disk.display()) })?;
+        Ok(page_path)
+    }
+
     fn render_points(&self, request: RenderPoints) -> Result<Vec<PointFile>, ListenError> {
         render::ListenAction::RenderPoints(request.clone()).check()?;
         for point in &request.points {
@@ -701,6 +883,39 @@ impl Listening for RenderEngine {
             peaks,
         })
     }
+}
+
+/// The reports kept beside a song's files (`*.render.json` in its folder
+/// and the folders in it, one deep), from the song's folder, newest first.
+fn kept_beside(folder: &std::path::Path) -> Vec<String> {
+    let reports_in = |dir: &std::path::Path| -> Vec<(std::time::SystemTime, std::path::PathBuf)> {
+        std::fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| path.to_string_lossy().ends_with(".render.json"))
+                    .map(|path| (std::fs::metadata(&path).and_then(|meta| meta.modified()).unwrap_or(std::time::UNIX_EPOCH), path))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let inside: Vec<std::path::PathBuf> = std::fs::read_dir(folder).map(|entries| entries.filter_map(Result::ok).map(|entry| entry.path()).filter(|path| path.is_dir()).collect()).unwrap_or_default();
+    let mut found: Vec<(std::time::SystemTime, std::path::PathBuf)> = reports_in(folder).into_iter().chain(inside.iter().flat_map(|dir| reports_in(dir))).collect();
+    found.sort_by_key(|(when, _)| std::cmp::Reverse(*when));
+    found.into_iter().filter_map(|(_, path)| path.strip_prefix(folder).ok().map(|path| path.to_string_lossy().into_owned())).collect()
+}
+
+/// A finished render's report written beside its files, with its series
+/// (what opening it again draws): where, from the song's folder. None when
+/// it couldn't be written: the render is no less done, and the report's
+/// `saved` says it wasn't kept.
+fn keep_beside(report: &render::RenderReport) -> Option<String> {
+    let path = live::saved_path(report, "json")?;
+    let on_disk = files::on_disk(&report.folder, &path);
+    let kept = render::RenderReport { saved: Some(path.clone()), ..report.clone() };
+    let text = serde_json::to_string(&kept).expect("our own values serialize");
+    std::fs::write(&on_disk, text).ok().map(|()| path)
 }
 
 #[cfg(test)]

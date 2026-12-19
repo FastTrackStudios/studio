@@ -143,3 +143,4 @@
 6	features/ui/kit/signal-widgets/src/sound_browser.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 3	features/ui/kit/signal-widgets/src/switches.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 2	features/ui/kit/signal-widgets/src/touch.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
+1	features/project/render/render-view/src/lib.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)

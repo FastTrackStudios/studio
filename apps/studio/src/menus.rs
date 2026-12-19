@@ -30,6 +30,8 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.open_project", "Open Session…"),
                     MenuItem::Separator,
                     action("project_file.save_session", "Save"),
+                    MenuItem::Separator,
+                    action("command.open_render", "Render…"),
                 ],
             ),
             Menu::new(

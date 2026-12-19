@@ -166,6 +166,8 @@ pub enum Command {
     OpenSettings,
     /// Settings on its Audio page (⌘⇧,; REAPER's audio device settings).
     OpenAudioSettings,
+    /// The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015).
+    OpenRender,
     /// A new empty project, in a window with Home (⌘N; 40023).
     NewProject,
     /// The list of projects to open (⌘O; 40025).
@@ -382,6 +384,7 @@ impl Command {
             Command::ToggleTrackManager => "command.toggle_track_manager",
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
+            Command::OpenRender => "command.open_render",
             Command::NewProject => "command.new_project",
             Command::OpenProject => "command.open_project",
             Command::ToggleLightsManual => "command.toggle_lights_manual",
@@ -461,6 +464,7 @@ impl Command {
             | Command::ToggleTrackManager
             | Command::OpenSettings
             | Command::OpenAudioSettings
+            | Command::OpenRender
             | Command::NewProject
             | Command::OpenProject
             | Command::ToggleLightsManual

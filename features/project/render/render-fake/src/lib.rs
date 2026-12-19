@@ -151,6 +151,31 @@ impl Listening for FakeListening {
         Err(ListenError::Failed { why: "the fake writes no files".into() })
     }
 
+    fn start_render(&self, request: RenderMix) -> Result<render::RenderReport, ListenError> {
+        self.check(ListenAction::StartRender(request), [])?;
+        Err(ListenError::Failed { why: "the fake writes no files".into() })
+    }
+
+    fn read_render(&self, id: Option<render::RenderId>, _series: bool, _file: Option<usize>) -> Result<render::RenderReport, ListenError> {
+        Err(ListenError::NoSuchRender { id: id.unwrap_or(0) })
+    }
+
+    fn cancel_render(&self, _id: render::RenderId) -> bool {
+        false
+    }
+
+    fn list_renders(&self) -> Vec<render::RenderReport> {
+        Vec::new()
+    }
+
+    fn open_render(&self, path: String) -> Result<render::RenderReport, ListenError> {
+        Err(ListenError::Failed { why: format!("the fake keeps no renders: {path}") })
+    }
+
+    fn export_render_page(&self, id: Option<render::RenderId>, _path: Option<String>) -> Result<String, ListenError> {
+        Err(ListenError::NoSuchRender { id: id.unwrap_or(0) })
+    }
+
     fn open_live_tap(&self, point: Point, keep_s: Option<f64>) -> Result<TapState, ListenError> {
         self.has(point.track)?;
         let mut inner = self.lock();

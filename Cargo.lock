@@ -18320,6 +18320,7 @@ dependencies = [
  "marker",
  "render",
  "render-conformance",
+ "render-page",
  "rubato",
  "serde",
  "serde_json",
@@ -18333,6 +18334,25 @@ version = "26.12.3"
 dependencies = [
  "render",
  "render-conformance",
+ "track",
+]
+
+[[package]]
+name = "render-page"
+version = "26.12.3"
+dependencies = [
+ "render",
+ "serde_json",
+]
+
+[[package]]
+name = "render-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "render",
+ "render-page",
  "track",
 ]
 
@@ -21845,6 +21865,7 @@ dependencies = [
  "recording",
  "render",
  "render-ahead",
+ "render-view",
  "rmcp",
  "rpp",
  "screen-surface",

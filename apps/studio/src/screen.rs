@@ -274,6 +274,8 @@ pub struct Screen {
     /// Settings open in the window, where it's a drawer (a phone; a window
     /// with no OS windows of its own to open).
     pub settings_drawer: Signal<Option<crate::settings::Section>>,
+    /// The Render window over this window (⌘⌥R).
+    pub render_sheet: Signal<crate::render_window::RenderSheet>,
     /// The title bar's open menu, and what its display shows.
     pub title_menu: Signal<Option<crate::title_bar::Menu>>,
     /// Where across the window the open title menu was asked for, px: it
@@ -542,6 +544,7 @@ impl Screen {
             sessions_menu: Signal::new(false),
             status_menu: Signal::new(None),
             settings_drawer: Signal::new(None),
+            render_sheet: Signal::new(crate::render_window::RenderSheet::default()),
             title_menu: Signal::new(None),
             title_menu_at: Signal::new(0.0),
             played_from: Rc::new(Cell::new(0.0)),
@@ -1567,6 +1570,11 @@ impl Screen {
                 if let Some(open) = self.open_settings.get() {
                     open.call(section);
                 }
+            }
+            Command::OpenRender => {
+                let mut sheet = self.render_sheet;
+                let opened = sheet.peek().opened();
+                sheet.set(opened);
             }
             Command::NewProject if self.platform.home.is_some() => crate::launcher::press_new(self),
             Command::OpenProject => {
@@ -2658,6 +2666,8 @@ pub fn App() -> Element {
             crate::lights_link::Menu { chip: screen.lights_chip, open: screen.lights_menu }
             // The status icons' panel (Audio's settings, MIDI, Sync).
             StatusPanelHere {}
+            // The Render window, over everything while it's open.
+            crate::render_window::RenderHere {}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).
             crate::title_bar::TitleMenuHere {}

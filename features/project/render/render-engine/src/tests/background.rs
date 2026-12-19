@@ -1,0 +1,125 @@
+//! A render in the background, as the Render window and agents follow it:
+//! its report from the start, each file measured as written, finished
+//! (how long, how fast), kept beside its files, opened again, and its page.
+
+use super::support;
+
+use std::sync::Arc;
+
+use marker::{MarkId, MarkerAction, Marks, Region};
+use render::{Listening, Naming, Phase, Range, RenderMix, RenderRequest, Source};
+use support::{Tones, tone};
+use track::{Track, TrackId};
+
+use crate::RenderEngine;
+
+/// Two tones in a song of 3 s with a Verse region (0.5–1.5 s), the bass
+/// loud enough to clip where the keys come in.
+fn song(dir: &std::path::Path) -> Arc<Tones> {
+    let marks = Marks::default().apply(&MarkerAction::AddRegion { region: Region::new(MarkId(1), 0.5, 1.5, "Verse") }).unwrap();
+    Tones::new(
+        vec![(Track::new(TrackId(1), "Bass"), tone(220.0, 0.9, 0.0, 3.0, 3.0)), (Track::new(TrackId(2), "Keys"), tone(330.0, 0.4, 1.0, 1.5, 3.0))],
+        marks,
+        &dir.display().to_string(),
+    )
+}
+
+fn mix(request: RenderRequest) -> RenderMix {
+    RenderMix { request, bypass_signal: false, exact: true, full: false }
+}
+
+#[test]
+fn a_render_in_the_background_reports_its_files_as_they_go_and_is_kept_beside_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = RenderEngine::new(song(dir.path()));
+    let stems = RenderRequest {
+        source: Source::Stems { tracks: [TrackId(1), TrackId(2)].into() },
+        range: Range::WholeSong,
+        naming: Naming { folder: "Renders".into(), pattern: "$track".into() },
+        ..RenderRequest::default()
+    };
+    let started = engine.start_render(mix(stems.clone())).unwrap();
+    assert!(started.phase.running(), "{:?}", started.phase);
+    assert_eq!(started.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["Renders/Bass.wav", "Renders/Keys.wav"]);
+    assert_eq!(started.format, "WAV: 32bit FP, 48000Hz, 2ch, 3072kbps");
+    assert!(started.files.iter().all(|file| file.marks.len() == 1 && file.marks[0].name == "Verse"), "each file says the Verse is over it");
+    // One at a time: a second is refused while the first runs (it may
+    // already have finished on a fast machine: then the second runs).
+    match engine.start_render(mix(stems)) {
+        Err(render::ListenError::RenderRunning) => {}
+        Ok(second) => engine.wait_render(second.id),
+        Err(other) => panic!("{other}"),
+    }
+    engine.wait_render(started.id);
+
+    let done = engine.read_render(Some(started.id), true, None).unwrap();
+    assert_eq!(done.phase, Phase::Finished);
+    assert_eq!(done.progress, 1.0);
+    assert!((done.rendered_s - 6.0).abs() < 0.01, "two files of 3 s: {}", done.rendered_s);
+    assert!(done.realtime().is_some_and(|times| times > 1.0), "faster than playing it");
+    assert!(done.status().starts_with("Finished in 0:0"), "{}", done.status());
+    for file in &done.files {
+        let stats = file.stats.as_ref().unwrap_or_else(|| panic!("{} is measured", file.path));
+        assert!(stats.integrated_lufs > -40.0 && stats.integrated_lufs < 0.0, "{}: {}", file.path, stats.integrated_lufs);
+        assert_eq!(file.series.peaks.len(), 300, "{}: 3 s in slices of 10 ms, the shortest", file.path);
+        assert_eq!(file.series.momentary.len(), 300);
+    }
+    let bass = done.files[0].stats.as_ref().unwrap();
+    assert!((bass.peak_dbfs - 20.0 * 0.9_f64.log10()).abs() < 0.05, "the bass peaks at 0.9: {}", bass.peak_dbfs);
+    assert_eq!(bass.clips, 0);
+
+    // Kept beside the files, and opened again as it was.
+    let saved = done.saved.clone().expect("kept beside its files");
+    assert_eq!(saved, "Renders/Bass.render.json");
+    let opened = engine.open_render(saved).unwrap();
+    // Opened again as it was: every series exactly, the numbers to the
+    // last digit or so (JSON's floats may differ in their last bit).
+    assert_eq!(opened.files.len(), done.files.len());
+    for (opened, done) in opened.files.iter().zip(&done.files) {
+        assert_eq!((&opened.path, &opened.series, &opened.marks), (&done.path, &done.series, &done.marks));
+        let (a, b) = (opened.stats.as_ref().unwrap(), done.stats.as_ref().unwrap());
+        let close = |x: f64, y: f64| (x - y).abs() < 1e-9;
+        assert!(close(a.peak_dbfs, b.peak_dbfs) && close(a.integrated_lufs, b.integrated_lufs) && close(a.true_peak_dbtp, b.true_peak_dbtp) && a.clips == b.clips, "{a:?} {b:?}");
+    }
+    // Without series, an agent's poll is small.
+    let polled = serde_json::to_string(&engine.read_render(None, false, None).unwrap()).unwrap();
+    assert!(polled.len() < 4_000, "{} bytes", polled.len());
+
+    // A window showing one file reads that one's series alone.
+    let one = engine.read_render(None, true, Some(1)).unwrap();
+    assert!(one.files[0].series.peaks.is_empty() && one.files[1].series.peaks.len() == 300);
+
+    // Listed by an engine that didn't make it (the app opened again): kept
+    // beside the song's files, by where.
+    let later = RenderEngine::new(song(dir.path()));
+    let listed = later.list_renders();
+    assert_eq!(listed.iter().map(|report| report.saved.as_deref()).collect::<Vec<_>>(), [Some("Renders/Bass.render.json")]);
+    assert!(listed[0].files.iter().all(|file| file.series.peaks.is_empty() && file.stats.is_some()), "without series, with its numbers");
+    assert_eq!(engine.list_renders().len(), 1, "the engine that made it lists it once");
+
+    // The page, written beside them.
+    let page = engine.export_render_page(None, None).unwrap();
+    assert_eq!(page, "Renders/Bass.render.html");
+    let html = std::fs::read_to_string(dir.path().join(&page)).unwrap();
+    assert!(html.contains("<td>Bass.wav</td>") && html.contains("<td>Keys.wav</td>"));
+}
+
+#[test]
+fn a_render_cancelled_stops_and_writes_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = RenderEngine::new(song(dir.path()));
+    let started = engine.start_render(mix(RenderRequest::default())).unwrap();
+    // Asked to stop before its thread renders a block, or while it does.
+    let asked = engine.cancel_render(started.id);
+    engine.wait_render(started.id);
+    let after = engine.read_render(None, false, None).unwrap();
+    if asked {
+        assert_eq!(after.phase, Phase::Cancelled);
+        assert!(!dir.path().join("Renders/Song.wav").exists(), "no file left half written");
+        assert!(after.status().starts_with("Cancelled after"));
+    } else {
+        assert_eq!(after.phase, Phase::Finished, "it finished before it was asked");
+    }
+    assert!(!engine.cancel_render(started.id), "a render that has stopped can't be stopped");
+    assert!(engine.read_render(Some(99), false, None).is_err(), "no render 99");
+}
