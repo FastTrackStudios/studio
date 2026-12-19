@@ -11809,6 +11809,7 @@ dependencies = [
  "dioxus-ssr",
  "headless-window",
  "keyflow-lang",
+ "marker",
  "notation-view",
  "project",
  "session-chart",
@@ -19733,6 +19734,8 @@ dependencies = [
  "project",
  "session-text",
  "song-chart",
+ "song-structure",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -21280,6 +21283,23 @@ dependencies = [
  "serde_json",
  "tempo-map",
  "time 26.12.3",
+]
+
+[[package]]
+name = "song-structure"
+version = "26.12.3"
+dependencies = [
+ "automation",
+ "curve",
+ "item",
+ "marker",
+ "parameters",
+ "project",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+ "timebase",
+ "track",
 ]
 
 [[package]]

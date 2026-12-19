@@ -248,6 +248,7 @@ signal-pages = { path = "features/signal/app/signal-pages" }
 song-arrangement = { path = "features/project/timeline/song-arrangement" }
 song-base = { path = "features/session/song-base/song-base" }
 song-base-project = { path = "features/session/song-base/song-base-project" }
+song-structure = { path = "features/project/structure/song-structure" }
 song-template = { path = "features/project/track-templates/song-template" }
 stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }

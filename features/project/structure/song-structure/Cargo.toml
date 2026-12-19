@@ -1,0 +1,27 @@
+[package]
+name = "song-structure"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The song's structure changed by moving the song, never splicing it: a section inserted, removed, resized or moved, planned as one batch of the project's own actions"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The song, and the one batch of its actions a structure edit is.
+project.workspace = true
+# Its sections (regions), markers, items, tempo map and automation.
+marker.workspace = true
+item.workspace = true
+tempo-map.workspace = true
+timebase.workspace = true
+automation.workspace = true
+curve.workspace = true
+parameters.workspace = true
+time.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+track.workspace = true
