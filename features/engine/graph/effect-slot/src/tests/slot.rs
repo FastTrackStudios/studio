@@ -282,6 +282,12 @@ mod automation {
 
     /// `blocks` blocks played from 0 with `lanes`: what the effect was told.
     fn told(lanes: Lanes, blocks: usize) -> Vec<(u64, u32, f64)> {
+        told_after_stopped(lanes, 0, blocks)
+    }
+
+    /// `stopped` blocks stopped at 0, then `blocks` played from 0, with
+    /// `lanes`: what the effect was told.
+    fn told_after_stopped(lanes: Lanes, stopped: usize, blocks: usize) -> Vec<(u64, u32, f64)> {
         let heard: Told = Arc::default();
         let (controller, mut slot) = EffectSlot::new(Box::new(Listening(heard.clone())), RATE, 2, true, 1.0);
         controller.play(lanes).expect("room");
@@ -293,12 +299,14 @@ mod automation {
             .position(|port| port.name == "timeline")
             .expect("a timeline");
         let mut block = Block::new(0, FORMAT.max_frames, RATE);
-        for _ in 0..blocks {
+        let mut played = 0_i64;
+        for n in 0..stopped + blocks {
+            let playing = n >= stopped;
             rig.clear_inputs(block.frames);
             rig.input::<Timeline>(timeline).unwrap().push(TimelineEvent {
                 offset: 0,
-                position: Samples(block.start as i64),
-                playing: true,
+                position: Samples(played),
+                playing,
                 bpm: 120.0,
                 metronome: false,
                 rate: 1.0,
@@ -307,6 +315,9 @@ mod automation {
                 meter: Default::default(),
             });
             rig.run(&mut slot, &block);
+            if playing {
+                played += i64::from(block.frames);
+            }
             block = block.next();
         }
         heard.lock().unwrap().clone()
@@ -328,25 +339,35 @@ mod automation {
     }
 
     #[test]
-    fn a_ramp_sends_at_most_one_event_per_step_and_none_when_flat() {
+    fn stepped_a_ramp_is_told_once_per_step_on_the_grid_valued_on_that_frame() {
         let told = told(Lanes::new([(3, ramp())]).stepped(HOSTED_STEP), 40);
-        // 4,800 frames of ramp in steps of 32: 150 events, and its end.
-        assert!(told.len() <= 4_800 / HOSTED_STEP as usize + 2, "{} events", told.len());
-        assert!(told.windows(2).all(|pair| pair[1].0 >= pair[0].0 + u64::from(HOSTED_STEP) || pair[1].0 >= 4_800), "a step apart");
-        assert!(told.iter().all(|(frame, _, _)| *frame <= 4_800), "nothing on the flat stretch");
-        // Each told value is the step's middle: within half a step's travel of the curve on its frame.
-        let travel = f64::from(HOSTED_STEP) / 4_800.0;
+        // 4,800 frames of ramp, a step every 512 frames: frames 0, 512, … 4,608, then 5,120
+        // (the first step past the ramp's end), then nothing on the flat stretch.
+        let frames: Vec<u64> = told.iter().map(|(frame, _, _)| *frame).collect();
+        let expected: Vec<u64> = (0..=10).map(|k| k * u64::from(HOSTED_STEP)).collect();
+        assert_eq!(frames, expected);
         for (frame, _, value) in &told {
-            let exact = curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap();
-            assert!((value - exact).abs() <= travel / 2.0 + 1e-12, "frame {frame}: {value} against {exact}");
+            assert_eq!(*value, curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap(), "frame {frame}: the envelope's value on the step's frame");
         }
         assert_eq!(told.last().map(|(_, _, value)| *value), Some(1.0), "it ends on the last point's value");
     }
 
     #[test]
-    fn a_jump_lands_on_its_frame_when_stepped() {
+    fn stepped_a_jump_waits_for_the_next_step() {
         let step = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.2) }, Point::new(0.01, 0.9)];
         let told = told(Lanes::new([(1, step)]).stepped(HOSTED_STEP), 4);
-        assert_eq!(told, [(0, 1, 0.2), (480, 1, 0.9)], "the first value, then the jump on frame 480");
+        assert_eq!(told, [(0, 1, 0.2), (512, 1, 0.9)], "the first value, then the jump (frame 480) on the next step");
+    }
+
+    /// A value told while stopped may never reach what the plug-in plays
+    /// (its processing starts with playback): playing starts by telling it
+    /// again, on the first frame played, whatever the step.
+    #[test]
+    fn stepped_playing_starts_by_telling_the_value_again() {
+        let block = u64::from(FORMAT.max_frames);
+        let told = told_after_stopped(Lanes::new([(3, ramp())]).stepped(HOSTED_STEP), 3, 2);
+        let first_played = 3 * block;
+        assert_eq!(told.first().map(|(frame, _, value)| (*frame, *value)), Some((0, 0.0)), "told while stopped: {told:?}");
+        assert!(told.iter().any(|(frame, _, value)| *frame == first_played && *value == 0.0), "told again on the first frame played ({first_played}): {told:?}");
     }
 }
