@@ -70,6 +70,7 @@ fn parse_track_block_lenient(block: &RppBlock) -> RppTrack {
         peak_color: None,
         beat: None,
         automation_mode: crate::types::track::AutomationMode::TrimRead,
+        pan_mode: None,
         volpan: None,
         mutesolo: None,
         invert_phase: false,
@@ -156,9 +157,13 @@ fn parse_track_block_lenient(block: &RppBlock) -> RppTrack {
                     track.peak_color = Some(pc);
                 }
             }
+            "PANMODE" => {
+                track.pan_mode = get_i32(1);
+            }
             "VOLPAN" => {
                 if let (Some(vol), Some(pan), Some(pan_law)) = (get_num(1), get_num(2), get_num(3)) {
-                    track.volpan = Some(VolPanSettings { volume: vol, pan, pan_law });
+                    let (dual_left, dual_right) = (get_num(4).unwrap_or(-1.0), get_num(5).unwrap_or(1.0));
+                    track.volpan = Some(VolPanSettings { volume: vol, pan, pan_law, dual_left, dual_right });
                 }
             }
             "MUTESOLO" => {

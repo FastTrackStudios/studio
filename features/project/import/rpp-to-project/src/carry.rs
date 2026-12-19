@@ -208,6 +208,13 @@ pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Stri
         },
         input: record.and_then(|record| input(record.input)),
         solo_safe: from.mutesolo.as_ref().is_some_and(|mutesolo| mutesolo.solo_defeat),
+        // `PANMODE`: its own; -1 or none, the project's.
+        pan_mode: from.pan_mode.and_then(PanMode::from_reaper),
+        // `VOLPAN`'s fourth and fifth fields.
+        dual: from.volpan.as_ref().map_or_else(mixer::DualPan::default, |volpan| mixer::DualPan {
+            left: volpan.dual_left.clamp(-1.0, 1.0),
+            right: volpan.dual_right.clamp(-1.0, 1.0),
+        }),
         // `VOLPAN`'s third field; -1 is the project's.
         pan_law: from
             .volpan
@@ -540,7 +547,16 @@ pub(crate) fn chain(
             // A parameter's envelope runs 0 to its range's top (`range_max`).
             let scale = if from.range_max > 0.0 { from.range_max } else { 1.0 };
             envelopes.push(Envelope {
-                points: from.points.iter().map(|point| Point::new(point.time, point.value / scale)).collect(),
+                // `PT time value shape [time signature] [selected] [unknown] [tension]`.
+                points: from
+                    .points
+                    .iter()
+                    .map(|point| Point {
+                        shape: Shape::from_reaper(point.flags.first().map_or(0, |shape| *shape as i32)),
+                        tension: point.flags.get(4).copied().unwrap_or(0.0),
+                        ..Point::new(point.time, point.value / scale)
+                    })
+                    .collect(),
                 // REAPER's envelope mode is the track's in Studio: the
                 // most frequent of a track's becomes its mode.
                 saved_mode: Some(mode(from.mode)),

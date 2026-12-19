@@ -243,6 +243,20 @@ pub struct VolPanSettings {
     pub volume: f64,  // field 1 - track volume
     pub pan: f64,     // field 2 - track pan
     pub pan_law: f64, // field 3 - track pan law
+    /// Fields 4 and 5: dual pan's left and right (REAPER 7 writes `-1 1`
+    /// for the default; a track set to -0.6 and 0.2 writes `-0.6 0.2`).
+    #[serde(default = "dual_left")]
+    pub dual_left: f64,
+    #[serde(default = "dual_right")]
+    pub dual_right: f64,
+}
+
+fn dual_left() -> f64 {
+    -1.0
+}
+
+fn dual_right() -> f64 {
+    1.0
 }
 
 /// Mute and solo settings for tracks
@@ -617,6 +631,10 @@ pub struct Track {
     pub peak_color: Option<i32>,         // PEAKCOL - Peak colour
     pub beat: Option<i32>,               // BEAT - Track timebase (-1 = project default)
     pub automation_mode: AutomationMode, // AUTOMODE - Automation mode
+    /// PANMODE: its own pan mode (REAPER's `I_PANMODE`: 0 classic, 3
+    /// balance, 5 stereo pan, 6 dual pan; -1 or none, the project's).
+    #[serde(default)]
+    pub pan_mode: Option<i32>,
 
     // Volume and pan
     pub volpan: Option<VolPanSettings>, // VOLPAN - Volume/Pan settings
@@ -804,6 +822,7 @@ impl Default for Track {
             peak_color: None,
             beat: None,
             automation_mode: AutomationMode::TrimRead,
+            pan_mode: None,
             volpan: None,
             mutesolo: None,
             invert_phase: false,
@@ -934,6 +953,7 @@ impl Track {
                 | "PEAKCOL"
                 | "BEAT"
                 | "AUTOMODE"
+                | "PANMODE"
                 | "VOLPAN"
                 | "MUTESOLO"
                 | "IPHASE"
@@ -1053,6 +1073,9 @@ impl Track {
             "BEAT" if tokens.len() > 1 => {
                 track.beat = Some(Self::parse_int(&tokens[1])?);
             }
+            "PANMODE" if tokens.len() > 1 => {
+                track.pan_mode = Some(Self::parse_int(&tokens[1])?);
+            }
             "AUTOMODE" if tokens.len() > 1 => {
                 track.automation_mode = AutomationMode::from(Self::parse_int(&tokens[1])?);
             }
@@ -1061,6 +1084,8 @@ impl Track {
                     volume: Self::parse_float(&tokens[1])?,
                     pan: Self::parse_float(&tokens[2])?,
                     pan_law: Self::parse_float(&tokens[3])?,
+                    dual_left: if tokens.len() > 4 { Self::parse_float(&tokens[4])? } else { -1.0 },
+                    dual_right: if tokens.len() > 5 { Self::parse_float(&tokens[5])? } else { 1.0 },
                 });
             }
             "MUTESOLO" if tokens.len() >= 4 => {
@@ -1292,6 +1317,7 @@ impl Track {
             peak_color: None,
             beat: None,
             automation_mode: AutomationMode::TrimRead,
+            pan_mode: None,
             volpan: None,
             mutesolo: None,
             invert_phase: false,
@@ -1410,6 +1436,7 @@ impl Track {
             peak_color: None,
             beat: None,
             automation_mode: AutomationMode::TrimRead,
+            pan_mode: None,
             volpan: None,
             mutesolo: None,
             invert_phase: false,

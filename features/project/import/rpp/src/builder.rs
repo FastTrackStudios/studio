@@ -1270,6 +1270,8 @@ impl TrackBuilder {
             volume: 1.0,
             pan: 0.0,
             pan_law: -1.0,
+            dual_left: -1.0,
+            dual_right: 1.0,
         })
     }
 
