@@ -390,7 +390,7 @@ fn Status() -> Element {
             span { "{key}" }
             span { "{page.meter.0}/{page.meter.1}" }
             span { style: "{error_ink}", "{errors}" }
-            span { style: "color:{FAINT};", "? for keys · patched live" }
+            span { style: "color:{FAINT};", "? for keys" }
         }
     }
 }
