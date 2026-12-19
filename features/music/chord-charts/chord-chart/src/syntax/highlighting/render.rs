@@ -317,6 +317,7 @@ impl Renderer {
             HighlightKind::Bass,
             HighlightKind::BassSlash,
             HighlightKind::Duration,
+            HighlightKind::Tie,
             HighlightKind::SlashRhythm,
             HighlightKind::Rest,
             HighlightKind::Space,

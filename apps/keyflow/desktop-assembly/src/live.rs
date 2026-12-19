@@ -14,7 +14,7 @@ use std::time::Duration;
 use architect::Traced;
 use carrier::{CarrierRef, ConnectionAction, Invite};
 use keyflow_pages::live::Live;
-use project::{Project as _, ProjectAction};
+use project::ProjectAction;
 use project_document::ProjectDocument;
 use session::SessionHost as _;
 use socket_carrier::lock::Claim;
@@ -102,9 +102,11 @@ pub fn live(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction
         let socket = network.ready_to_share().map_err(|why| format!("the chart's relay: {why}"))?;
         match socket_carrier::lock::claim(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
             Claim::Host(lock) => {
-                document
-                    .execute_all(seed())
-                    .map_err(|why| format!("{} doesn't read as a song: {why}", path.display()))?;
+                // What the file says, made on a copy of its own and taken in:
+                // the chart as it opened is no one's step to undo.
+                let opened = ProjectDocument::new(me.peer() ^ 0x5EED);
+                let change = opened.execute_all(&seed()).map_err(|why| format!("{} doesn't read as a song: {why}", path.display()))?;
+                document.0.import_all(&[change]);
                 let id = hash(folder.as_os_str().as_encoded_bytes());
                 host.set_document(Some(id));
                 host.connect(ConnectionAction::Share)

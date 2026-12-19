@@ -125,7 +125,10 @@ fn in_a_linked_section(
         | ChartAction::SetRest { bar, .. }
         | ChartAction::SetPush { bar, .. }
         | ChartAction::SetLyric { bar, .. }
-        | ChartAction::SetBarMark { bar, .. } => *bar,
+        | ChartAction::SetBarMark { bar, .. }
+        | ChartAction::SetCue { bar, .. }
+        | ChartAction::SetArticulation { bar, .. } => *bar,
+        ChartAction::AddSection { .. } | ChartAction::SetHeader { .. } => return None,
         ChartAction::AddBar { .. }
         | ChartAction::RemoveBar { .. }
         | ChartAction::NameSection { .. }

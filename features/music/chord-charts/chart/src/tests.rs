@@ -153,3 +153,13 @@ fn bars_are_written_from_a_bar_that_is_there() {
     assert_eq!(page.check(&ChartAction::WriteBars { bar: 9, bars: "C".into() }), Err(ChartRefusal::NoSuchBar { bar: 9 }));
     assert_eq!(page.check(&ChartAction::WriteBars { bar: 1, bars: "  ".into() }), Err(ChartRefusal::NothingToWrite));
 }
+
+#[test]
+fn a_chord_may_be_typed_with_its_marks() {
+    for chord in ["'G", ">C/D", ">.Gb", "''F#m7"] {
+        assert!(crate::is_chord(chord), "{chord}");
+    }
+    for not in ["'", ">", ">.'", "'H"] {
+        assert!(!crate::is_chord(not), "{not}");
+    }
+}

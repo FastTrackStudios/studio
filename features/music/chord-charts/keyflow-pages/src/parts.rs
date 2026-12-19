@@ -543,6 +543,89 @@ fn TextPanel() -> Element {
     }
 }
 
+/// The chart's title line, who wrote it down and its count-in's bars, as
+/// its header writes them (blank when it has none).
+fn header_lines(text: &str) -> (String, String, String) {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with(';')).collect();
+    let title = lines.first().copied().unwrap_or_default().to_owned();
+    let credit = lines
+        .iter()
+        .find(|line| line.to_lowercase().starts_with("transcribed by"))
+        .map(|line| line["transcribed by".len()..].trim().to_owned())
+        .unwrap_or_default();
+    let count = lines.iter().find_map(|line| line.strip_prefix("Count ")).map(|n| n.trim().to_owned()).unwrap_or_default();
+    (title, credit, count)
+}
+
+/// One header line, typed: Enter writes it to the chart, Escape leaves it.
+#[component]
+fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hint: &'static str) -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut typed = use_signal(|| None::<String>);
+    let shown = typed().unwrap_or_else(|| value.clone());
+    rsx! {
+        div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
+            span { style: "flex:none; width:70px; color:{DIM};", "{label}" }
+            input {
+                "data-header": "{label}",
+                r#type: "text",
+                value: "{shown}",
+                placeholder: "{hint}",
+                style: "flex:1 1 0; min-width:0; height:24px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px;",
+                oninput: move |event| typed.set(Some(event.value())),
+                // Its keys are its own; Enter writes the line.
+                onkeydown: move |event| {
+                    event.stop_propagation();
+                    match event.key().to_string().as_str() {
+                        "Enter" => {
+                            if let Some(text) = typed.peek().clone() {
+                                keyflow.set_header_line(field, text);
+                            }
+                            typed.set(None);
+                        }
+                        "Escape" => typed.set(None),
+                        _ => {}
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// The selected section's bar count, typed: Enter makes it that many bars
+/// (added at its end, or taken from it), one step.
+#[component]
+fn SectionBars(section: u32, bars: u32) -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut typed = use_signal(|| None::<String>);
+    let shown = typed().unwrap_or_else(|| bars.to_string());
+    rsx! {
+        div { style: "display:flex; align-items:center; gap:10px; padding:3px 0 6px; font-size:13px;",
+            span { style: "flex:none; width:70px; color:{DIM};", "Its bars" }
+            input {
+                "data-section-bars": "{section}",
+                r#type: "text",
+                value: "{shown}",
+                style: "width:56px; height:24px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px;",
+                oninput: move |event| typed.set(Some(event.value())),
+                onkeydown: move |event| {
+                    event.stop_propagation();
+                    match event.key().to_string().as_str() {
+                        "Enter" => {
+                            if let Some(count) = typed.peek().as_deref().and_then(|t| t.trim().parse::<u32>().ok()) {
+                                keyflow.resize_section(section, count);
+                            }
+                            typed.set(None);
+                        }
+                        "Escape" => typed.set(None),
+                        _ => {}
+                    }
+                },
+            }
+        }
+    }
+}
+
 /// What's selected, as the page reads it.
 #[component]
 fn Inspector() -> Element {
@@ -588,9 +671,19 @@ fn Inspector() -> Element {
             vec![("Section", section.name.clone()), ("Bars", section.bars.len().to_string())]
         }),
     };
+    let (title, credit, count) = header_lines(&keyflow.chart.read().text);
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
-            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Inspector" }
+            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Chart" }
+            HeaderInput { field: chart::HeaderField::Title, label: "Title", value: title, hint: "Title (Subtitle) - Artist" }
+            HeaderInput { field: chart::HeaderField::Credit, label: "Written by", value: credit, hint: "Transcribed By …" }
+            HeaderInput { field: chart::HeaderField::CountIn, label: "Count-in", value: count, hint: "bars (0: none)" }
+            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Inspector" }
+            if let Selected::Section(n) = selected
+                && let Some(section) = page.sections.get(n.saturating_sub(1) as usize)
+            {
+                SectionBars { section: n, bars: section.bars.len() as u32 }
+            }
             for (n, (name, value)) in rows.into_iter().enumerate() {
                 div { key: "{n}", style: "display:flex; gap:10px; padding:4px 0; border-bottom:1px solid {RIM}; font-size:13px;",
                     span { style: "flex:none; width:70px; color:{DIM};", "{name}" }

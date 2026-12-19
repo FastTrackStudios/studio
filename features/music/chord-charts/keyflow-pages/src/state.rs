@@ -64,6 +64,10 @@ pub struct Keyflow {
     pub has_reference: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
     pub tempo_mark: Signal<u32>,
+    /// How many bars a section the palette adds has.
+    pub section_bars: Signal<u32>,
+    /// Bars copied (Keyflow's syntax, `C | Am | F G`), to paste.
+    pub clipboard: Signal<Option<String>>,
     /// What the last action couldn't do, for the status line.
     pub said: Signal<Option<String>>,
     /// What the last action did that's worth saying (a snippet kept, an
@@ -154,6 +158,8 @@ impl Keyflow {
             resume: Signal::new(0.0),
             mix: Signal::new(0.5),
             has_reference: Signal::new(false),
+            section_bars: Signal::new(8),
+            clipboard: Signal::new(None),
             tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
             editor: Signal::new(buffer),
             // Until the text is pressed: the page's keys work from the start.
@@ -210,6 +216,16 @@ impl Keyflow {
                 }
                 Action::Degree(degree) => self.write_degree(degree).err(),
                 Action::Mark(mark) => self.mark(mark).err(),
+                Action::Articulate(articulation) => self.articulate(articulation).err(),
+                Action::AddSection(kind) => self.add_section(kind).err(),
+                Action::CopyBars => match self.copy_bars() {
+                    Ok(kept) => {
+                        self.note.set(Some(kept));
+                        None
+                    }
+                    Err(why) => Some(why),
+                },
+                Action::PasteBars => self.paste_bars().err(),
                 Action::SaveSnippet => match self.save_snippet() {
                     Ok(kept) => {
                         self.note.set(Some(kept));
@@ -343,6 +359,56 @@ impl Keyflow {
         };
         let mut refused = None;
         self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChord { bar, beat, chord }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// The selected beat's chord given `articulation`, or (it has it) its
+    /// articulation taken off.
+    fn articulate(self, articulation: chart::Articulation) -> Result<(), String> {
+        use notation_view::gesture::Selected;
+        let (bar, beat) = match self.page.peek().selected {
+            Selected::Beat { bar, beat } => (bar, beat),
+            Selected::Bar(bar) => (bar, 1),
+            _ => return Err("Press the beat of the chord to mark".to_owned()),
+        };
+        let on = !chart_editing::articulations_at(&self.chart.peek().text, bar, beat).contains(&articulation);
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetArticulation { bar, beat, articulation, on }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// A section of `kind` after the selected one (the last with none
+    /// selected), of the palette's bar count, and selected: Enter names it.
+    fn add_section(self, kind: crate::actions::SectionKind) -> Result<(), String> {
+        let after = self.selected_section().unwrap_or_else(|| u32::try_from(self.last_page.peek().sections.len()).unwrap_or(0));
+        let bars = *self.section_bars.peek();
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::AddSection { after, name: kind.name().to_owned(), bars }).err());
+        if let Some(why) = refused {
+            return Err(why.to_string());
+        }
+        // The new section selected, to name it or fill its bars.
+        let _ = self.keys().select(notation_view::gesture::Selected::Section(after + 1));
+        Ok(())
+    }
+
+    /// The selected bars kept, to paste: what's kept, said back.
+    fn copy_bars(self) -> Result<String, String> {
+        let (from, to) = self.selected_bars().ok_or("Select the bars to copy")?;
+        let text = self.chart.peek().text.clone();
+        let snippet = chart_editing::snippet_of(&text, from, to, "Copied").map_err(|why| why.to_string())?;
+        let bars = chart_editing::bars_text(&snippet).map_err(|why| why.to_string())?;
+        let mut clipboard = self.clipboard;
+        clipboard.set(Some(bars));
+        Ok(if from == to { format!("Copied bar {from}") } else { format!("Copied bars {from}–{to}") })
+    }
+
+    /// The bars kept written over the bars from the selected one.
+    fn paste_bars(self) -> Result<(), String> {
+        let bars = self.clipboard.peek().clone().ok_or("Copy some bars first (Ctrl+C)")?;
+        let (bar, _) = self.selected_bars().ok_or("Select the bar to paste at")?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::WriteBars { bar, bars }).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
@@ -622,6 +688,42 @@ impl Keyflow {
         };
         let mut told = self.said;
         told.set(said);
+    }
+
+    /// Section `section` (from 1) made `bars` bars long: bars added at its
+    /// end or taken from it, as one step.
+    pub fn resize_section(self, section: u32, bars: u32) {
+        let numbers: Vec<u32> = self.last_page.peek().sections.get(section.saturating_sub(1) as usize).map(|s| s.bars.iter().map(|b| b.number).collect()).unwrap_or_default();
+        let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else { return };
+        let have = numbers.len() as u32;
+        let bars = bars.clamp(1, 64);
+        let mut refused = None;
+        self.change(|chart| {
+            let mut apply = |action: chart::ChartAction| {
+                if refused.is_none() {
+                    refused = chart.apply(&action).err();
+                }
+            };
+            if bars > have {
+                for n in 0..bars - have {
+                    apply(chart::ChartAction::AddBar { after: last + n });
+                }
+            } else {
+                for n in (bars..have).rev() {
+                    apply(chart::ChartAction::RemoveBar { bar: first + n });
+                }
+            }
+        });
+        let mut told = self.said;
+        told.set(refused.map(|why| why.to_string()));
+    }
+
+    /// A header line written (the Inspector's title, credit, count-in).
+    pub fn set_header_line(self, field: chart::HeaderField, value: String) {
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetHeader { field, value }).err());
+        let mut told = self.said;
+        told.set(refused.map(|why| why.to_string()));
     }
 
     /// The chart's key from its first bar, as typed in the display (`F#m`).

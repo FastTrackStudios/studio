@@ -112,6 +112,9 @@ pub enum ChartViewAction {
     TypeKeyChange,
     /// Words typed for the selected bar (Ctrl+L).
     TypeWords,
+    /// A cue typed for the selected bar (Ctrl+E): words for the band, or
+    /// `@drums Fill` an instrument's.
+    TypeCue,
     /// The chord on the selected beat pushed an eighth early, or back (').
     TogglePush,
     /// A bar added after the selected one (Insert).

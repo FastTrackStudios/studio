@@ -12,9 +12,9 @@ use dioxus::prelude::*;
 use keyflow_lang::edit::InputState;
 use notation_view::gesture::Selected;
 
-use chart::{BarMark, Navigation};
+use chart::{Articulation, BarMark, Navigation};
 
-use crate::actions::{Action, InputMode, Mark, NOTE_VALUES};
+use crate::actions::{Action, InputMode, Mark, NOTE_VALUES, SectionKind};
 use crate::parts::{ACCENT, Glyph};
 use crate::state::Keyflow;
 use crate::theory::{Key, shown};
@@ -84,6 +84,8 @@ pub fn sections(key: Option<Key>, tempo: u32, snippets: &[String]) -> Vec<Sectio
         cell(Action::Rest, Face::Glyph(Glyph::Rest)),
         text(Action::Triplet, "3"),
         text(Action::Push, "'"),
+        text(Action::Articulate(Articulation::Accent), ">"),
+        text(Action::Articulate(Articulation::Staccato), "·"),
         text(Action::Input(InputMode::Note), "Notes"),
     ]);
     vec![
@@ -95,6 +97,7 @@ pub fn sections(key: Option<Key>, tempo: u32, snippets: &[String]) -> Vec<Sectio
             width: 34,
             cells: vec![text(Action::Accidental(-1), "♭"), text(Action::Accidental(0), "♮"), text(Action::Accidental(1), "♯")],
         },
+        Section { id: "sections", title: "Sections", width: 44, cells: SectionKind::ALL.iter().map(|kind| text(Action::AddSection(*kind), kind.face())).collect() },
         Section {
             id: "bars",
             title: "Bars and sections",
@@ -104,6 +107,8 @@ pub fn sections(key: Option<Key>, tempo: u32, snippets: &[String]) -> Vec<Sectio
                 text(Action::RemoveBar, "Remove bar"),
                 text(Action::RenameSection, "Name section"),
                 text(Action::KeyChange, "Key change"),
+                text(Action::CopyBars, "Copy bars"),
+                text(Action::PasteBars, "Paste bars"),
             ],
         },
         Section {
@@ -130,7 +135,7 @@ pub fn sections(key: Option<Key>, tempo: u32, snippets: &[String]) -> Vec<Sectio
                 .collect(),
         },
         Section { id: "tempo", title: "Tempo and meter", width: 44, cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
-        Section { id: "text", title: "Text", width: 84, cells: vec![text(Action::Words, "Words")] },
+        Section { id: "text", title: "Text", width: 84, cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
         Section {
             id: "snippets",
             title: "Snippets",
@@ -187,6 +192,10 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Rest
         | Action::KeyChange
         | Action::Words
+        | Action::Cue
+        | Action::Articulate(_)
+        | Action::CopyBars
+        | Action::PasteBars
         | Action::AddBar
         | Action::RemoveBar
         | Action::RenameSection
@@ -207,6 +216,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Accidental(_)
         | Action::Palette
         | Action::NewChart
+        | Action::AddSection(_)
         | Action::Undo
         | Action::Redo
         | Action::TextPanel
@@ -258,6 +268,7 @@ pub fn Palette() -> Element {
     let key = page.key.as_deref().and_then(Key::read);
     let searching = !query().trim().is_empty();
     let mut tempo = keyflow.tempo_mark;
+    let mut section_bars = keyflow.section_bars;
     let snippets: Vec<String> = keyflow.snippets().into_iter().map(|entry| entry.title).collect();
     let shown_sections = matching(sections(key, tempo(), &snippets), &query());
     let nothing = matches!(state.selected, Selected::Nothing);
@@ -337,6 +348,25 @@ pub fn Palette() -> Element {
                                             }
                                         },
                                     }
+                                }
+                            }
+                            if open && id == "sections" {
+                                div { style: "display:flex; align-items:center; gap:6px; margin:0 2px 4px; font-size:12px; color:{DIM};",
+                                    "A new section of"
+                                    input {
+                                        "data-palette-section-bars": "",
+                                        r#type: "text",
+                                        value: "{section_bars}",
+                                        style: "width:40px; height:24px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:{PILL}; color:{INK}; font-size:12px;",
+                                        oninput: move |event| {
+                                            if let Ok(bars) = event.value().trim().parse::<u32>() {
+                                                section_bars.set(bars.clamp(1, 64));
+                                            }
+                                        },
+                                        // Its keys are its own.
+                                        onkeydown: move |event| event.stop_propagation(),
+                                    }
+                                    "bars"
                                 }
                             }
                             if open {

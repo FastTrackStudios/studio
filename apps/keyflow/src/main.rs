@@ -196,6 +196,11 @@ fn window() -> Element {
         if chart.from.is_empty() {
             return;
         }
+        // A chart alone left with no text is never written over its file.
+        if chart.song.is_none() && chart.text.trim().is_empty() {
+            tracing::warn!(keyflow.path = %chart.from, "keyflow: an empty chart isn't saved");
+            return;
+        }
         std::thread::spawn(move || {
             // One write at a time, and never an older revision over a newer.
             let mut last = SAVED.lock().expect("a save that panicked holds no lock");

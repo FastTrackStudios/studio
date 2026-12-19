@@ -238,10 +238,13 @@ pub fn KeyflowEditor(
         div { class: "kf-code-editor",
             // A plain key typed here is the text's, whether the editor or
             // its keymap took it (Enter, a push's quote): it never goes on
-            // to the host's own keys. Ctrl, Alt and Cmd keys do.
+            // to the host's own keys; nor do the text's clipboard keys
+            // (select all, copy, cut, paste). Other Ctrl, Alt and Cmd keys do.
             onkeydown: move |event: KeyboardEvent| {
                 let held = event.modifiers();
-                if !(held.ctrl() || held.alt() || held.meta()) {
+                let command = held.ctrl() || held.meta();
+                let clipboard = command && !held.alt() && matches!(event.key().to_string().to_lowercase().as_str(), "a" | "c" | "v" | "x");
+                if clipboard || !(command || held.alt()) {
                     event.stop_propagation();
                 }
             },

@@ -8,7 +8,7 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{BarMark, ChartViewAction, Navigation};
+use chart::{Articulation, BarMark, ChartViewAction, Navigation};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
@@ -99,6 +99,18 @@ pub enum Action {
     KeyChange,
     /// Words typed for the selected bar.
     Words,
+    /// A cue typed for the selected bar: words for the band, or an
+    /// instrument's (`@drums Fill`).
+    Cue,
+    /// The selected beat's chord accented, or short, or not.
+    Articulate(Articulation),
+    /// A new section of this kind after the selected one (at the end with
+    /// none selected), of the palette's bar count, selected to be named.
+    AddSection(SectionKind),
+    /// The selected bars kept to be pasted.
+    CopyBars,
+    /// The bars kept written from the selected bar on.
+    PasteBars,
     /// A bar added after the selected one.
     AddBar,
     /// The selected bar out.
@@ -144,6 +156,67 @@ pub enum Action {
     Help,
     Play,
     Stop,
+}
+
+/// The sections the palette adds, by what a person calls them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SectionKind {
+    Intro,
+    Verse,
+    PreChorus,
+    Chorus,
+    Bridge,
+    Instrumental,
+    Solo,
+    Outro,
+    /// One of the chart's own, named after (Break, Tag, End).
+    Other,
+}
+
+impl SectionKind {
+    pub const ALL: [SectionKind; 9] = [
+        SectionKind::Intro,
+        SectionKind::Verse,
+        SectionKind::PreChorus,
+        SectionKind::Chorus,
+        SectionKind::Bridge,
+        SectionKind::Instrumental,
+        SectionKind::Solo,
+        SectionKind::Outro,
+        SectionKind::Other,
+    ];
+
+    /// What it's called (and what the chart writes it as).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            SectionKind::Intro => "Intro",
+            SectionKind::Verse => "Verse",
+            SectionKind::PreChorus => "Pre-Chorus",
+            SectionKind::Chorus => "Chorus",
+            SectionKind::Bridge => "Bridge",
+            SectionKind::Instrumental => "Instrumental",
+            SectionKind::Solo => "Solo",
+            SectionKind::Outro => "Outro",
+            SectionKind::Other => "Section",
+        }
+    }
+
+    /// Its cell's face (the chart's own word for it).
+    #[must_use]
+    pub fn face(self) -> &'static str {
+        match self {
+            SectionKind::Intro => "IN",
+            SectionKind::Verse => "VS",
+            SectionKind::PreChorus => "PRE",
+            SectionKind::Chorus => "CH",
+            SectionKind::Bridge => "BR",
+            SectionKind::Instrumental => "INST",
+            SectionKind::Solo => "SOLO",
+            SectionKind::Outro => "OUT",
+            SectionKind::Other => "Other…",
+        }
+    }
 }
 
 /// A mark the palette puts on the selected bar (a range: a repeat around
@@ -295,6 +368,9 @@ impl Action {
             Action::TypeChord,
             Action::KeyChange,
             Action::Words,
+            Action::Cue,
+            Action::Articulate(Articulation::Accent),
+            Action::Articulate(Articulation::Staccato),
             Action::AddBar,
             Action::RemoveBar,
             Action::RenameSection,
@@ -304,6 +380,8 @@ impl Action {
             Action::SectionLater,
             Action::UnlinkSection,
         ]);
+        all.extend(SectionKind::ALL.map(Action::AddSection));
+        all.extend([Action::CopyBars, Action::PasteBars]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
         all.extend([Action::Mix(1), Action::Mix(-1)]);
         all.push(Action::SaveSnippet);
@@ -343,6 +421,12 @@ impl Action {
             Action::TypeChord => "chord.type".into(),
             Action::KeyChange => "chart.key-change".into(),
             Action::Words => "chart.words".into(),
+            Action::Cue => "chart.cue".into(),
+            Action::Articulate(Articulation::Accent) => "chord.accent".into(),
+            Action::Articulate(Articulation::Staccato) => "chord.staccato".into(),
+            Action::AddSection(kind) => format!("section.add-{}", kind.face().trim_end_matches('…').to_lowercase()),
+            Action::CopyBars => "bars.copy".into(),
+            Action::PasteBars => "bars.paste".into(),
             Action::AddBar => "chart.add-bar".into(),
             Action::RemoveBar => "chart.remove-bar".into(),
             Action::RenameSection => "chart.rename-section".into(),
@@ -396,6 +480,13 @@ impl Action {
             Action::TypeChord => "Type a chord".into(),
             Action::KeyChange => "Key change".into(),
             Action::Words => "Words".into(),
+            Action::Cue => "Cue".into(),
+            Action::Articulate(Articulation::Accent) => "Accent".into(),
+            Action::Articulate(Articulation::Staccato) => "Staccato".into(),
+            Action::AddSection(SectionKind::Other) => "A section of your own (name it)".into(),
+            Action::AddSection(kind) => format!("Add a {}", kind.name().to_lowercase()),
+            Action::CopyBars => "Copy the bars".into(),
+            Action::PasteBars => "Paste the bars".into(),
             Action::AddBar => "Add a bar".into(),
             Action::RemoveBar => "Remove the bar".into(),
             Action::RenameSection => "Rename the section".into(),
@@ -449,6 +540,12 @@ impl Action {
             Action::TypeChord => "Ctrl+K",
             Action::KeyChange => "K",
             Action::Words => "Ctrl+L",
+            Action::Cue => "Ctrl+E",
+            Action::Articulate(Articulation::Accent) => "Shift+V",
+            Action::Articulate(Articulation::Staccato) => "Shift+S",
+            Action::AddSection(_) => "palette",
+            Action::CopyBars => "Ctrl+C",
+            Action::PasteBars => "Ctrl+V",
             Action::AddBar => "Insert",
             Action::RemoveBar => "Ctrl+Delete",
             Action::RenameSection => "Enter",
@@ -492,6 +589,7 @@ impl Action {
             Action::TypeChord => page(V::TypeChord),
             Action::KeyChange => page(V::TypeKeyChange),
             Action::Words => page(V::TypeWords),
+            Action::Cue => page(V::TypeCue),
             Action::AddBar => page(V::InsertBar),
             Action::RemoveBar => page(V::ChartRemoveBar),
             Action::RenameSection => page(V::RenameSection),
@@ -519,6 +617,10 @@ impl Action {
             | Action::SaveSnippet
             | Action::InsertSnippet(_)
             | Action::NewChart
+            | Action::Articulate(_)
+            | Action::AddSection(_)
+            | Action::CopyBars
+            | Action::PasteBars
             | Action::Undo
             | Action::Redo
             | Action::Mix(_) => Does::Own,
@@ -535,6 +637,10 @@ impl Action {
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
             ("b", true, false, false) => Some(Action::Palette),
             ("n", true, false, false) => Some(Action::NewChart),
+            ("c", true, false, false) => Some(Action::CopyBars),
+            ("v", true, false, false) => Some(Action::PasteBars),
+            ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),
+            ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),
             ("z", true, false, false) => Some(Action::Undo),
             ("z", true, false, true) | ("y", true, false, false) => Some(Action::Redo),
             ("s", true, false, true) => Some(Action::SaveSnippet),

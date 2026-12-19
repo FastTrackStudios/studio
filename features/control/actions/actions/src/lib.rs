@@ -1491,6 +1491,10 @@ actions! {
         SetBarMark "set_bar_mark" Changes,
         WriteBars "write_bars" Changes,
         SetChartText "set_chart_text" Changes,
+        SetCue "set_cue" Changes,
+        SetArticulation "set_articulation" Changes,
+        AddSection "add_section" Changes,
+        SetHeader "set_header" Changes,
     }
     // What the mixer shows (`mixer::MixerViewAction`): where its strips are
     // scrolled. A window's own.
@@ -1542,6 +1546,7 @@ actions! {
         TypeChord "type_chord" Changes,
         TypeKeyChange "type_key_change" Changes,
         TypeWords "type_words" Changes,
+        TypeCue "type_cue" Changes,
         TogglePush "toggle_push" Changes,
         InsertBar "insert_bar" Changes,
         RenameSection "rename_section" Changes,

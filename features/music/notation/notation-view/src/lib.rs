@@ -455,6 +455,15 @@ pub fn EngravedPage(
             gesture::rect_of(&geometry, first).map(|rect| (Rect { y: rect.y - lift, ..rect }, someone.clone()))
         })
         .collect();
+    // A selected section's label, ours and everyone else's, ringed in the
+    // selecter's colour.
+    let rings: Vec<(Rect, String)> = std::iter::once((selected, None))
+        .chain(others.iter().map(|someone| (someone.selected, Some(someone.colour.clone()))))
+        .filter_map(|(selection, colour)| match selection {
+            gesture::Selected::Section(_) => gesture::rect_of(&geometry, selection).map(|rect| (rect, colour.unwrap_or_else(|| "rgb(0, 120, 215)".to_owned()))),
+            _ => None,
+        })
+        .collect();
     // What's selected, ours and everyone else's, drawn again as itself in
     // the selecter's colour: a page's overlay each, made again only when a
     // selection, a colour or the engraving changes.
@@ -532,8 +541,17 @@ pub fn EngravedPage(
             },
             // Only while it says something: editing (an input mode, something
             // selected), or why an edit was refused or the chart doesn't read.
-            if !reading && !quiet && (editing || refused.read().is_some() || problem.is_some()) {
-                StatusLine { text: if song.is_empty() { status.clone() } else { format!("{song} · {status}") } }
+            // Always there on an editing page, said or not: a line that came
+            // and went with a selection moved the page under the pointer
+            // (the next press landed a line higher).
+            if !reading && !quiet {
+                StatusLine {
+                    text: if editing || refused.read().is_some() || problem.is_some() {
+                        if song.is_empty() { status.clone() } else { format!("{song} · {status}") }
+                    } else {
+                        song.clone()
+                    },
+                }
             }
             div {
                 style: "flex:1 1 0; min-height:0; display:flex; flex-direction:row;",
@@ -604,6 +622,9 @@ pub fn EngravedPage(
                     }
                     if let Some(rect) = hinted {
                         Hint { rect }
+                    }
+                    for (n, (rect, colour)) in rings.into_iter().enumerate() {
+                        Ring { key: "ring-{n}", rect, colour }
                     }
                     for (n, (rect, someone)) in theirs.into_iter().enumerate() {
                         Theirs { key: "{n}", rect, someone }
@@ -1042,6 +1063,18 @@ fn person_ink(hue: u16) -> peniko::Color {
     let m = l - c / 2.0;
     let byte = |v: f64| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
     peniko::Color::from_rgb8(byte(r), byte(g), byte(b))
+}
+
+/// A selected section's label, ringed in the selecter's colour.
+#[component]
+fn Ring(rect: Rect, colour: String) -> Element {
+    rsx! {
+        div {
+            "data-overlay": "notation-ring",
+            style: "position:absolute; left:{rect.x - 3.0}px; top:{rect.y - 3.0}px; width:{rect.w + 6.0}px; height:{rect.h + 6.0}px; \
+                    border:2px solid {colour}; border-radius:7px; pointer-events:none;",
+        }
+    }
 }
 
 /// What an app's own panel points at, outlined.

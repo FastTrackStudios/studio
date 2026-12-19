@@ -802,9 +802,9 @@ impl Highlighter {
                     spans.push(HighlightSpan::from_range(token.pos, 1, HighlightKind::Dot));
                 }
 
-                // Tilde (memory recall)
+                // Tilde: a tie (the chord held on into the next)
                 TokenType::Tilde => {
-                    spans.push(HighlightSpan::from_range(token.pos, 1, HighlightKind::MemoryRecall));
+                    spans.push(HighlightSpan::from_range(token.pos, 1, HighlightKind::Tie));
                 }
 
                 // Asterisk (repeat marker or multiplication)
@@ -1160,6 +1160,12 @@ mod tests {
 
     fn has(line: &str, text: &str, kind: HighlightKind) -> bool {
         read(line).iter().any(|(t, k)| t == text && *k == kind)
+    }
+
+    #[test]
+    fn a_tie_is_a_tie_not_a_recall() {
+        assert!(has("G_4. A_8 ~ A_2", "~", HighlightKind::Tie), "{:?}", read("G_4. A_8 ~ A_2"));
+        assert!(has("D % G %", "%", HighlightKind::Repeat) || has("D % G %", "%", HighlightKind::MemoryRecall));
     }
 
     #[test]

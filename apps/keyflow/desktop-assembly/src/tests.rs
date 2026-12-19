@@ -258,6 +258,13 @@ mod live {
         assert_eq!(text_once(&ann, |text| text == both), both, "Bob's edit reaches Ann, hers kept");
         assert_eq!(text_once(&bob, |text| text == both), both, "Ann's edit reaches Bob, his kept");
 
+        assert!(ann.project.execute(ProjectAction::History(HistoryAction::Undo)).is_ok(), "Ann's own step");
+        ann.project.execute(ProjectAction::History(HistoryAction::Redo)).expect("Ann's step back");
+        assert!(
+            ann.project.execute(ProjectAction::History(HistoryAction::Undo)).is_ok() && ann.project.execute(ProjectAction::History(HistoryAction::Undo)).is_err(),
+            "the chart as it opened is no one's to undo"
+        );
+        ann.project.execute(ProjectAction::History(HistoryAction::Redo)).expect("Ann's step back");
         bob.project.execute(ProjectAction::History(HistoryAction::Undo)).expect("Bob's own step");
         let undone = "VS 2\nG D\nC\n";
         assert_eq!(text_once(&ann, |text| text == undone), undone, "Bob's undo takes back his edit only");

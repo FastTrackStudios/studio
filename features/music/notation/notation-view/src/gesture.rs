@@ -67,6 +67,8 @@ pub enum Entry {
     Words,
     /// The selected section's name.
     SectionName,
+    /// A cue over the selected bar.
+    Cue,
 }
 
 impl Entry {
@@ -76,6 +78,7 @@ impl Entry {
             Entry::Key => "key",
             Entry::Words => "words",
             Entry::SectionName => "section name",
+            Entry::Cue => "cue",
         }
     }
 }
@@ -196,8 +199,7 @@ pub fn rect_of(geometry: &Geometry, selected: Selected) -> Option<tool::Rect> {
 
 /// The drawn elements `selected` takes in (their anchors' ids): a bar's
 /// chord symbols, slashes and notes, rests, ties, cues and marks; a beat's
-/// chord symbol and what's drawn in its slot; a section's label and its
-/// bars. What a selection draws again in its colour. The bars, beat slots
+/// chord symbol and what's drawn in its slot; a section's bars. What a selection draws again in its colour. The bars, beat slots
 /// and pages themselves aren't elements; nor is a bar's number.
 #[must_use]
 pub fn elements_of(geometry: &Geometry, selected: Selected) -> Vec<String> {
@@ -242,8 +244,9 @@ pub fn elements_of(geometry: &Geometry, selected: Selected) -> Vec<String> {
         }
         Selected::Section(n) => {
             let bars: Vec<u32> = geometry.of_kind("bar").filter(|anchor| anchor.num("section") as u32 == n).map(|anchor| anchor.num("number") as u32).collect();
-            let label = geometry.of_kind("section").filter(|anchor| anchor.num("section") as u32 == n).map(|anchor| anchor.id.to_string());
-            label.chain(in_bars(&bars)).collect()
+            // Its bars' contents: its label (a filled badge) is ringed, not
+            // recoloured (one colour would fill the badge and its words alike).
+            in_bars(&bars)
         }
     }
 }
@@ -398,6 +401,7 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
             start(Selected::Bar(bar), Entry::Words, &words)
         }
         (A::TypeKeyChange, Selected::Bar(bar) | Selected::Beat { bar, .. }) => start(Selected::Bar(bar), Entry::Key, ""),
+        (A::TypeCue, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. }) => start(Selected::Bar(bar), Entry::Cue, ""),
         (A::RenameSection, Selected::Section(n)) => start(selected, Entry::SectionName, page.sections.get(n as usize - 1).map_or("", |s| s.name.as_str())),
         // A letter or a degree on a beat: a chord symbol begun with it.
         (A::ChartLetter { letter } | A::AddToChord { letter }, Selected::Beat { .. }) if ('A'..='G').contains(&letter.to_ascii_uppercase()) => {
@@ -434,6 +438,8 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
             (Entry::Key, _) => bar.filter(|_| !text.is_empty()).map(|bar| ChartAction::SetKey { bar, key: text.clone() }),
             // Blank words take the words away.
             (Entry::Words, _) => bar.map(|bar| ChartAction::SetLyric { bar, words: text.clone() }),
+            // Blank takes the cue away.
+            (Entry::Cue, _) => bar.map(|bar| ChartAction::SetCue { bar, cue: text.clone() }),
             (Entry::SectionName, Selected::Section(section)) => (!text.is_empty()).then(|| ChartAction::NameSection { section, name: text.clone() }),
             _ => None,
         }

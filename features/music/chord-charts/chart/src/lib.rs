@@ -171,6 +171,54 @@ pub enum ChartAction {
     /// rule passes it and `chart-editing` refuses it with
     /// [`ChartRefusal::DoesNotRead`] at its line and column.
     SetChartText { text: String },
+    /// A cue over bar `bar` (blank: none): words for the band (`Tracks
+    /// only`), or an instrument's (`@drums Fill`: the instrument, then its
+    /// words).
+    SetCue { bar: u32, cue: String },
+    /// The chord written on `beat` of `bar` accented, short or held, or not
+    /// (`on` false).
+    SetArticulation { bar: u32, beat: u32, articulation: Articulation, on: bool },
+    /// A new section called `name` (`Chorus`, `Break`, `Chorus (down)`: a
+    /// note in brackets after it), of `bars` empty bars, after section
+    /// `after` (0: before the first).
+    AddSection { after: u32, name: String, bars: u32 },
+    /// One of the chart's header lines written (blank: taken off).
+    SetHeader { field: HeaderField, value: String },
+}
+
+/// What a chord is played with: a mark over or under it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Articulation {
+    /// `>`: played harder.
+    Accent,
+    /// `.`: cut short.
+    Staccato,
+}
+
+impl Articulation {
+    pub const ALL: [Articulation; 2] = [Articulation::Accent, Articulation::Staccato];
+
+    /// How a chart writes it, before the chord (`>C`, `.C`).
+    #[must_use]
+    pub fn sign(self) -> char {
+        match self {
+            Articulation::Accent => '>',
+            Articulation::Staccato => '.',
+        }
+    }
+}
+
+/// A line of a chart's header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderField {
+    /// The title line: `Title (Subtitle) - Artist`.
+    Title,
+    /// Who wrote the chart down: `Transcribed By …`.
+    Credit,
+    /// The count-in's bars before the first (0: none).
+    CountIn,
 }
 
 /// What a bar is marked with, as a palette offers it.
@@ -422,6 +470,43 @@ impl ChartPage {
                 Ok(())
             }
             ChartAction::SetChartText { .. } => unreachable!("passed above"),
+            ChartAction::SetCue { bar: number, cue } => {
+                bar(*number)?;
+                if cue.contains(['\n', '"', ';']) {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a cue is one line, with no quote or ;") });
+                }
+                Ok(())
+            }
+            ChartAction::SetArticulation { bar, beat: on, .. } => {
+                let found = beat(*bar, *on)?;
+                let at = (on - 1) * found.beat_ticks();
+                if found.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. })) {
+                    Ok(())
+                } else {
+                    Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on })
+                }
+            }
+            ChartAction::AddSection { after, name, bars } => {
+                if *after > 0 {
+                    section(*after)?;
+                }
+                if name.trim().is_empty() || name.contains(['[', ']', '\n']) {
+                    return Err(ChartRefusal::NoName);
+                }
+                if !(1..=64).contains(bars) {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a section is 1 to 64 bars") });
+                }
+                Ok(())
+            }
+            ChartAction::SetHeader { field, value } => {
+                if value.contains('\n') {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a header line is one line") });
+                }
+                if *field == HeaderField::CountIn && !value.trim().is_empty() && !value.trim().parse::<u8>().is_ok_and(|bars| bars <= 8) {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a count-in is 0 to 8 bars") });
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -457,7 +542,9 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
 /// a sharp or flat) or a degree 1 to 7, what follows it letters, digits
 /// and the marks a chord symbol uses, a bass after one slash.
 pub fn is_chord(chord: &str) -> bool {
-    let chord = chord.trim();
+    // Its marks before it, as a chart writes them: an accent, a staccato,
+    // a push (`>'G`).
+    let chord = chord.trim().trim_start_matches(['>', '.', '\'']);
     let mut chars = chord.chars();
     let root = matches!(chars.next(), Some('A'..='G' | '1'..='7'));
     let rest_ok = chord.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));

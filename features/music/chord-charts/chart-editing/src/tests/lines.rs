@@ -1,0 +1,75 @@
+//! The edits that write lines of their own: cues, a new section, the
+//! header; and a chord's accent and staccato.
+
+use chart::{Articulation, ChartAction, HeaderField};
+
+use crate::edit_text;
+
+const CHART: &str = "Song\n#C 120bpm 4/4\n\nVS 2\nC\nF\n\nCH 2\nG\nC // 'G / F /\n";
+
+fn edited(text: &str, action: ChartAction) -> String {
+    edit_text(text, &action).unwrap_or_else(|why| panic!("{action:?}: {why}"))
+}
+
+#[test]
+fn a_text_cue_goes_before_the_bars_chords_and_an_instruments_on_the_line_above() {
+    let cued = edited(CHART, ChartAction::SetCue { bar: 1, cue: "Tracks only".into() });
+    assert!(cued.contains("\nVS 2\n\"Tracks only\" C\n"), "{cued}");
+    let drums = edited(CHART, ChartAction::SetCue { bar: 3, cue: "@drums Fill".into() });
+    assert!(drums.contains("\nCH 2\n@drums \"Fill\"\nG\n"), "{drums}");
+    // Again: the cue replaced, never stacked; blank: gone.
+    let again = edited(&drums, ChartAction::SetCue { bar: 3, cue: "@drums Build".into() });
+    assert!(again.contains("@drums \"Build\"\nG\n") && !again.contains("Fill"), "{again}");
+    assert_eq!(edited(&again, ChartAction::SetCue { bar: 3, cue: String::new() }), CHART);
+    assert_eq!(edited(&cued, ChartAction::SetCue { bar: 1, cue: String::new() }), CHART);
+}
+
+#[test]
+fn an_accent_and_a_staccato_go_on_and_come_off_a_chord_its_push_kept() {
+    let accented = edited(CHART, ChartAction::SetArticulation { bar: 4, beat: 3, articulation: Articulation::Accent, on: true });
+    assert!(accented.contains(">'G"), "{accented}");
+    let both = edited(&accented, ChartAction::SetArticulation { bar: 4, beat: 3, articulation: Articulation::Staccato, on: true });
+    assert!(both.contains(">.'G"), "{both}");
+    let back = edited(&both, ChartAction::SetArticulation { bar: 4, beat: 3, articulation: Articulation::Accent, on: false });
+    let back = edited(&back, ChartAction::SetArticulation { bar: 4, beat: 3, articulation: Articulation::Staccato, on: false });
+    assert_eq!(back, CHART);
+}
+
+#[test]
+fn a_new_section_is_its_header_and_empty_bars_where_asked() {
+    let added = edited(CHART, ChartAction::AddSection { after: 1, name: "Chorus (down)".into(), bars: 3 });
+    let page = crate::page_of(&added, &tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
+    assert_eq!(page.sections.len(), 3, "{added}");
+    assert!(added.contains("\n\nCH 3 (down)\n"), "{added}");
+    assert_eq!(page.bars().count(), 7);
+    let custom = edited(CHART, ChartAction::AddSection { after: 2, name: "Break".into(), bars: 2 });
+    assert!(custom.contains("\n\n[Break] 2\n"), "{custom}");
+    let first = edited(CHART, ChartAction::AddSection { after: 0, name: "Intro".into(), bars: 1 });
+    assert!(first.contains("4/4\n\nIN 1\n"), "{first}");
+}
+
+#[test]
+fn the_header_lines_are_written_replaced_and_taken_off() {
+    let titled = edited(CHART, ChartAction::SetHeader { field: HeaderField::Title, value: "Drive To LA".into() });
+    assert!(titled.starts_with("Drive To LA\n#C"), "{titled}");
+    let credited = edited(&titled, ChartAction::SetHeader { field: HeaderField::Credit, value: "Cody Wright".into() });
+    assert!(credited.starts_with("Drive To LA\nTranscribed By Cody Wright\n#C"), "{credited}");
+    let counted = edited(&credited, ChartAction::SetHeader { field: HeaderField::CountIn, value: "2".into() });
+    assert!(counted.contains("4/4\n\nCount 2\n\nVS 2"), "{counted}");
+    let recounted = edited(&counted, ChartAction::SetHeader { field: HeaderField::CountIn, value: "1".into() });
+    assert!(recounted.contains("Count 1\n") && !recounted.contains("Count 2"), "{recounted}");
+    let uncounted = edited(&recounted, ChartAction::SetHeader { field: HeaderField::CountIn, value: "0".into() });
+    assert_eq!(uncounted, credited);
+    let uncredited = edited(&credited, ChartAction::SetHeader { field: HeaderField::Credit, value: String::new() });
+    assert_eq!(uncredited, titled);
+}
+
+#[test]
+fn a_section_renamed_with_a_note_keeps_its_kind_and_count() {
+    let noted = edited(CHART, ChartAction::NameSection { section: 2, name: "Chorus (band in)".into() });
+    assert!(noted.contains("\nCH 2 (band in)\n"), "{noted}");
+    let again = edited(&noted, ChartAction::NameSection { section: 2, name: "Chorus (down)".into() });
+    assert!(again.contains("\nCH 2 (down)\n"), "{again}");
+    let renamed = edited(&again, ChartAction::NameSection { section: 2, name: "Tag".into() });
+    assert!(renamed.contains("\n[Tag] 2 (down)\n"), "{renamed}");
+}

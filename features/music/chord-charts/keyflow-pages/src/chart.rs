@@ -181,6 +181,10 @@ impl OpenChart {
             | ChartAction::SetKey { .. }
             | ChartAction::SetLyric { .. }
             | ChartAction::SetBarMark { .. }
+            | ChartAction::SetCue { .. }
+            | ChartAction::SetArticulation { .. }
+            | ChartAction::AddSection { .. }
+            | ChartAction::SetHeader { .. }
             | ChartAction::WriteBars { .. }
             | ChartAction::SetChartText { .. } => None,
         }
