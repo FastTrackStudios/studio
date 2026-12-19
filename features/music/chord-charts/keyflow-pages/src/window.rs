@@ -197,6 +197,7 @@ fn ChartCentre() -> Element {
                 execute,
                 revision: chart.revision,
                 song: chart.title.clone(),
+                snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
                 hint,
                 onstate: move |state: PageState| {
@@ -213,7 +214,7 @@ fn ChartCentre() -> Element {
 #[component]
 fn Home() -> Element {
     let keyflow: Keyflow = use_context();
-    let library = keyflow.library.read().clone();
+    let (snippets, library): (Vec<Entry>, Vec<Entry>) = keyflow.library.read().iter().cloned().partition(|entry| entry.snippet);
     rsx! {
         div { "data-home": "", style: "position:absolute; inset:0; overflow:auto; padding:32px 40px; background:#0A0609; color:{INK};",
             div { style: "max-width:720px; display:flex; flex-direction:column; gap:24px;",
@@ -227,17 +228,36 @@ fn Home() -> Element {
                         div { style: "color:{DIM};", "No charts yet" }
                     }
                     for (n, entry) in library.into_iter().enumerate() {
-                        div {
-                            key: "{n}",
-                            "data-library-chart": "{entry.title}",
-                            style: "display:flex; align-items:baseline; gap:12px; padding:10px 12px; border-radius:8px; cursor:pointer; border-bottom:1px solid {RIM};",
-                            onclick: move |_| keyflow.open(&entry),
-                            span { style: "font-size:14px; font-weight:600;", "{entry.title}" }
-                            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{entry.from}" }
-                        }
+                        LibraryRow { key: "{n}", entry }
+                    }
+                }
+                div {
+                    div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Snippets" }
+                    if snippets.is_empty() {
+                        div { style: "color:{DIM};", "None yet: select bars in a chart and press Ctrl+Shift+S to keep them" }
+                    }
+                    for (n, entry) in snippets.into_iter().enumerate() {
+                        LibraryRow { key: "{n}", entry }
                     }
                 }
             }
+        }
+    }
+}
+
+/// One chart or snippet of the library, opened when pressed.
+#[component]
+fn LibraryRow(entry: Entry) -> Element {
+    let keyflow: Keyflow = use_context();
+    let kind = if entry.snippet { "snippet" } else { "chart" };
+    rsx! {
+        div {
+            "data-library-chart": "{entry.title}",
+            "data-library-kind": "{kind}",
+            style: "display:flex; align-items:baseline; gap:12px; padding:10px 12px; border-radius:8px; cursor:pointer; border-bottom:1px solid {RIM};",
+            onclick: move |_| keyflow.open(&entry),
+            span { style: "font-size:14px; font-weight:600;", "{entry.title}" }
+            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{entry.from}" }
         }
     }
 }
@@ -257,7 +277,8 @@ fn HelpSheet() -> Element {
             onclick: move |_| help.set(false),
             div { style: "width:640px; max-height:80%; overflow:auto; padding:18px; border-radius:12px; background:#171016; border:1px solid {RIM}; color:{INK}; \
                           display:grid; grid-template-columns:1fr 1fr; column-gap:24px; row-gap:2px;",
-                for action in Action::all() {
+                // The snippets' numbers are one line: `snippet.1` to `.9`.
+                for action in Action::all().into_iter().filter(|action| !matches!(action, Action::InsertSnippet(n) if *n > 1)) {
                     div { key: "{action.id()}", style: "display:flex; justify-content:space-between; gap:8px; padding:3px 0; font-size:12px; border-bottom:1px solid {RIM};",
                         span { "{action.label()}" }
                         span { style: "color:{ACCENT}; font-family:ui-monospace, monospace;", "{action.key()}" }

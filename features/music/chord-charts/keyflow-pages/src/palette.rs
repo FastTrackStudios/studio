@@ -60,9 +60,9 @@ fn marks(marks: impl IntoIterator<Item = Mark>, tempo: u32) -> Vec<Cell> {
 }
 
 /// The palettes for a chart in `key` (none: no chords-in-the-key cells),
-/// its tempo change at `tempo`.
+/// its tempo change at `tempo`, the library's `snippets` by name.
 #[must_use]
-pub fn sections(key: Option<Key>, tempo: u32) -> Vec<Section> {
+pub fn sections(key: Option<Key>, tempo: u32, snippets: &[String]) -> Vec<Section> {
     let all = Mark::all();
     let of = |keep: fn(&Mark) -> bool| marks(all.iter().copied().filter(keep), tempo);
     let mut chords: Vec<Cell> = key
@@ -131,6 +131,22 @@ pub fn sections(key: Option<Key>, tempo: u32) -> Vec<Section> {
         },
         Section { id: "tempo", title: "Tempo and meter", width: 44, cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
         Section { id: "text", title: "Text", width: 84, cells: vec![text(Action::Words, "Words")] },
+        Section {
+            id: "snippets",
+            title: "Snippets",
+            width: 120,
+            cells: snippets
+                .iter()
+                .take(9)
+                .enumerate()
+                .map(|(n, name)| Cell {
+                    action: Action::InsertSnippet(u8::try_from(n + 1).expect("nine at most")),
+                    face: Face::Text(name.clone()),
+                    name: format!("{name}, at the selection"),
+                })
+                .chain([text(Action::SaveSnippet, "Keep bars…")])
+                .collect(),
+        },
     ]
 }
 
@@ -179,7 +195,9 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::SectionEarlier
         | Action::SectionLater
         | Action::UnlinkSection
-        | Action::Mark(_) => true,
+        | Action::Mark(_)
+        | Action::SaveSnippet
+        | Action::InsertSnippet(_) => true,
         Action::Space(_)
         | Action::Input(_)
         | Action::Leave
@@ -236,7 +254,8 @@ pub fn Palette() -> Element {
     let key = page.key.as_deref().and_then(Key::read);
     let searching = !query().trim().is_empty();
     let mut tempo = keyflow.tempo_mark;
-    let shown_sections = matching(sections(key, tempo()), &query());
+    let snippets: Vec<String> = keyflow.snippets().into_iter().map(|entry| entry.title).collect();
+    let shown_sections = matching(sections(key, tempo(), &snippets), &query());
     let nothing = matches!(state.selected, Selected::Nothing);
     // The selected bar's marks, lit: the first bar of a range.
     let marked = match state.selected {

@@ -248,6 +248,10 @@ pub fn EngravedPage(
     /// as wide as the screen).
     #[props(default)]
     bleed: bool,
+    /// A snippet, not a chart: engraved content-sized across `width`, no
+    /// page and no title ([`engraving::Room::Snippet`]).
+    #[props(default)]
+    snippet: bool,
     /// The keys decided by the window's keymap ([`WindowKeys`]); none: the
     /// page's own.
     #[props(default)]
@@ -302,6 +306,9 @@ pub fn EngravedPage(
         (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: MARGIN }),
         // A stand waits to be measured (a page engraved for no room is thrown away).
         (true, None) => None,
+        (false, _) if snippet => Some(Fit::Room(engraving::Room::Snippet {
+            width: width.map_or(engraving::A4_WIDTH, |width| ((f64::from(width) - 2.0 * MARGIN) / engraving::SCALE).max(engraving::READING_WIDTH)),
+        })),
         (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| if bleed {
             // The printed page, never reflowed: a phone shows the page's own
             // four bars a line, the page shrunk to the screen's width.

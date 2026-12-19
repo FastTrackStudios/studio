@@ -198,6 +198,9 @@ fn an_agents_line_reads_as_its_command() {
     );
     assert_eq!(Command::read("state"), Ok(Command::State));
     assert!(Command::read("do").is_err());
+    assert_eq!(Command::read("select 9-12"), Ok(Command::SelectBars { from: 9, to: 12 }));
+    assert_eq!(Command::read("select 3 2"), Ok(Command::Select { bar: 3, beat: Some(2) }));
+    assert!(Command::read("select 9-x").is_err());
     assert!(Command::read("dance").is_err());
     assert!(
         crate::remote::listed()
@@ -242,6 +245,7 @@ mod window {
             from: "steady.kf".into(),
             text: super::CHART.into(),
             song: None,
+            snippet: false,
         };
         rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
     }
@@ -473,6 +477,7 @@ fn a_session_entry_opens_as_its_songs_chart_saved_where_it_came_from() {
         from: "/songs/Steady/Steady.session".into(),
         text: String::new(),
         song: Some(Box::new(song())),
+        snippet: false,
     };
     let opened = entry.opened();
     assert_eq!(opened.from, "/songs/Steady/Steady.session");
@@ -602,7 +607,7 @@ mod palette {
     #[test]
     fn every_cell_is_an_action_of_the_list() {
         let all = Action::all();
-        for section in sections(Key::read("D"), 120) {
+        for section in sections(Key::read("D"), 120, &[]) {
             for cell in &section.cells {
                 assert!(all.contains(&cell.action), "{} in {}", cell.action.id(), section.id);
             }
@@ -611,47 +616,47 @@ mod palette {
 
     #[test]
     fn the_chords_are_the_keys_and_another_typed() {
-        let chords = &sections(Key::read("D"), 120)[0];
+        let chords = &sections(Key::read("D"), 120, &[])[0];
         let names: Vec<&str> = chords.cells.iter().map(|cell| cell.name.as_str()).collect();
         assert_eq!(names.len(), 8, "seven degrees and one typed: {names:?}");
         assert!(names[0].starts_with('D') && names[2].starts_with("F♯m"), "{names:?}");
-        assert_eq!(sections(None, 120)[0].cells.len(), 1, "no key: only a chord typed");
+        assert_eq!(sections(None, 120, &[])[0].cells.len(), 1, "no key: only a chord typed");
     }
 
     #[test]
     fn a_search_keeps_the_cells_it_finds_and_the_palettes_they_are_in() {
-        let found = matching(sections(Key::read("D"), 120), "PUSH");
+        let found = matching(sections(Key::read("D"), 120, &[]), "PUSH");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, "rhythm");
         assert_eq!(found[0].cells.iter().map(|cell| cell.action).collect::<Vec<_>>(), [Action::Push]);
-        assert!(matching(sections(None, 120), "zzz").is_empty());
-        assert_eq!(matching(sections(None, 120), "  ").len(), sections(None, 120).len(), "an empty search finds everything");
-        assert!(!matching(sections(None, 120), "ctrl+d").is_empty(), "found by its key");
+        assert!(matching(sections(None, 120, &[]), "zzz").is_empty());
+        assert_eq!(matching(sections(None, 120, &[]), "  ").len(), sections(None, 120, &[]).len(), "an empty search finds everything");
+        assert!(!matching(sections(None, 120, &[]), "ctrl+d").is_empty(), "found by its key");
     }
 
     #[test]
     fn what_writes_at_the_selection_needs_one_and_the_tooltip_says_the_key() {
         assert!(needs_selection(Action::Degree(1)) && needs_selection(Action::SectionAgain));
         assert!(!needs_selection(Action::Dot) && !needs_selection(Action::Accidental(1)));
-        let rhythm = &sections(None, 120)[1];
+        let rhythm = &sections(None, 120, &[])[1];
         let dot = rhythm.cells.iter().find(|cell| cell.action == Action::Dot).expect("the dot");
         assert_eq!(tooltip(dot), format!("{} (.)", Action::Dot.label()));
-        let chord = &sections(Key::read("C"), 120)[0].cells[0];
+        let chord = &sections(Key::read("C"), 120, &[])[0].cells[0];
         assert!(!tooltip(chord).contains("palette"), "a cell with no key names none: {}", tooltip(chord));
     }
 
     #[test]
     fn every_mark_has_a_cell_and_a_name_of_its_own() {
-        let cells: Vec<Action> = sections(None, 120).into_iter().flat_map(|section| section.cells).map(|cell| cell.action).collect();
+        let cells: Vec<Action> = sections(None, 120, &[]).into_iter().flat_map(|section| section.cells).map(|cell| cell.action).collect();
         for mark in Mark::all() {
             assert!(cells.contains(&Action::Mark(mark)), "{} has no cell", mark.id());
             assert!(needs_selection(Action::Mark(mark)), "a mark goes on a bar");
         }
         assert_eq!(Action::Mark(Mark::Sign(Navigation::DalSegnoAlCoda)).id(), "mark.sign.ds-al-coda");
         assert_eq!(Action::named("mark.meter.6-8"), Some(Action::Mark(Mark::Meter(6, 8))));
-        let tempo = sections(None, 132).into_iter().find(|section| section.id == "tempo").expect("a tempo palette");
+        let tempo = sections(None, 132, &[]).into_iter().find(|section| section.id == "tempo").expect("a tempo palette");
         assert!(tempo.cells.iter().any(|cell| cell.face == crate::palette::Face::Text("♩ = 132".into())), "the tempo it writes, shown");
-        assert_eq!(matching(sections(None, 120), "al coda").iter().map(|s| s.id).collect::<Vec<_>>(), ["signs"]);
+        assert_eq!(matching(sections(None, 120, &[]), "al coda").iter().map(|s| s.id).collect::<Vec<_>>(), ["signs"]);
     }
 
     #[test]
@@ -665,4 +670,23 @@ mod palette {
         assert!(lit(Action::Mark(Mark::RepeatEnd(3)), &input, &marks) && !lit(Action::Mark(Mark::RepeatEnd(2)), &input, &marks));
         assert!(!lit(Action::Mark(Mark::RepeatStart), &input, &[]));
     }
+
+    #[test]
+    fn the_librarys_snippets_are_cells_that_drop_them_in_and_bars_are_kept_from_one() {
+        let names = vec!["Turn".to_owned(), "Tag lick".to_owned()];
+        let snippets = sections(None, 120, &names).into_iter().find(|section| section.id == "snippets").expect("a snippets palette");
+        let actions: Vec<Action> = snippets.cells.iter().map(|cell| cell.action).collect();
+        assert_eq!(actions, [Action::InsertSnippet(1), Action::InsertSnippet(2), Action::SaveSnippet]);
+        assert_eq!(snippets.cells[1].face, crate::palette::Face::Text("Tag lick".into()));
+        assert!(needs_selection(Action::InsertSnippet(1)) && needs_selection(Action::SaveSnippet));
+        assert_eq!(Action::named("snippet.2"), Some(Action::InsertSnippet(2)));
+        assert_eq!(Action::for_window_key("S", true, false, true), Some(Action::SaveSnippet));
+    }
+}
+
+#[test]
+fn a_snippets_file_is_its_name_in_words_numbered_when_taken() {
+    assert_eq!(crate::state::snippet_file("Harbor Lights bars 3–6", 1), "harbor-lights-bars-3-6.snippet.kf");
+    assert_eq!(crate::state::snippet_file("Harbor Lights bars 3–6", 2), "harbor-lights-bars-3-6-2.snippet.kf");
+    assert_eq!(crate::state::snippet_file("…", 1), "snippet.snippet.kf");
 }

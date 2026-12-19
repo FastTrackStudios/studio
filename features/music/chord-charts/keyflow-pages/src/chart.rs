@@ -25,6 +25,9 @@ pub struct OpenChart {
     pub song: Option<Box<project::ProjectState>>,
     /// Where it came from (a file's path), where it's saved.
     pub from: String,
+    /// A snippet (a few bars kept to drop into charts), engraved
+    /// content-sized, not on a page.
+    pub snippet: bool,
 }
 
 /// Something in the text that doesn't read, or should be looked at.
@@ -46,6 +49,7 @@ impl OpenChart {
             revision: 0,
             song: None,
             from: String::new(),
+            snippet: false,
         }
     }
 
@@ -61,6 +65,7 @@ impl OpenChart {
             revision: 0,
             song: Some(Box::new(song)),
             from: String::new(),
+            snippet: false,
         }
     }
 
@@ -169,6 +174,7 @@ impl OpenChart {
             | ChartAction::SetKey { .. }
             | ChartAction::SetLyric { .. }
             | ChartAction::SetBarMark { .. }
+            | ChartAction::WriteBars { .. }
             | ChartAction::SetChartText { .. } => None,
         }
     }

@@ -51,6 +51,9 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
         ChartAction::SetLyric { bar, words } => set_lyric(text, &chart, *bar, words)?,
         ChartAction::SetBarMark { bar, mark, on } => crate::marks::set_bar_mark(text, &chart, *bar, mark, *on)?,
+        ChartAction::WriteBars { bar, bars } => splice_syntax(text, &chart, bar.saturating_sub(1) as usize, bars)
+            .map(|(text, _)| text)
+            .map_err(|why| ChartRefusal::CannotEdit { bar: *bar, why })?,
         ChartAction::SetChartText { text } => {
             reads(text)?;
             text.clone()

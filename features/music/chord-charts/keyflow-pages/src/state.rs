@@ -19,6 +19,8 @@ pub struct Entry {
     pub text: String,
     /// The song, when it's a session's chart.
     pub song: Option<Box<project::ProjectState>>,
+    /// A snippet: a few bars kept to drop into charts (a `.snippet.kf`).
+    pub snippet: bool,
 }
 
 impl Entry {
@@ -31,6 +33,7 @@ impl Entry {
         };
         OpenChart {
             from: self.from.clone(),
+            snippet: self.snippet,
             ..chart
         }
     }
@@ -51,6 +54,9 @@ pub struct Keyflow {
     pub tempo_mark: Signal<u32>,
     /// What the last action couldn't do, for the status line.
     pub said: Signal<Option<String>>,
+    /// What the last action did that's worth saying (a snippet kept, an
+    /// edit that needs a look): news, not a refusal.
+    pub note: Signal<Option<String>>,
     pub library: Signal<Vec<Entry>>,
     /// Where the pointer rests in the Text panel's text (a byte), as its
     /// hover last said: what the chart outlines.
@@ -87,6 +93,7 @@ impl Keyflow {
             help: Signal::new(false),
             hints: Signal::new(false),
             said: Signal::new(None),
+            note: Signal::new(None),
             tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
             editor: Signal::new(buffer),
             text_hover: Signal::new(None),
@@ -115,6 +122,7 @@ impl Keyflow {
 
     /// `action` done: the toolbar's, the palette's, a key's, an agent's.
     pub fn run(mut self, action: Action) {
+        self.note.set(None);
         let said = match action.does() {
             Does::Page(view) => {
                 self.go(SpaceId::Chart);
@@ -133,6 +141,14 @@ impl Keyflow {
                 }
                 Action::Degree(degree) => self.write_degree(degree).err(),
                 Action::Mark(mark) => self.mark(mark).err(),
+                Action::SaveSnippet => match self.save_snippet() {
+                    Ok(kept) => {
+                        self.note.set(Some(kept));
+                        None
+                    }
+                    Err(why) => Some(why),
+                },
+                Action::InsertSnippet(n) => self.insert_snippet(n).err(),
                 Action::SectionAgain | Action::RemoveSection | Action::SectionEarlier | Action::SectionLater | Action::UnlinkSection => {
                     self.change_structure(action)
                 }
@@ -204,13 +220,19 @@ impl Keyflow {
         };
         let mut said = None;
         let before_revision = self.chart.peek().revision;
+        let mut note = None;
         self.change(|chart| {
             said = match chart.structure(&edit) {
                 Ok(looks) if looks.is_empty() => None,
-                Ok(looks) => Some(format!("Needs a look: {}", looks.join("; "))),
+                Ok(looks) => {
+                    note = Some(format!("Needs a look: {}", looks.join("; ")));
+                    None
+                }
                 Err(why) => Some(why),
             };
         });
+        let mut told = self.note;
+        told.set(note);
         let _ = before_revision; // the change saves itself when it changed the chart
         said
     }
@@ -262,6 +284,63 @@ impl Keyflow {
         }
         let mut refused = None;
         self.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// The library's snippets, in its order: what the palette offers,
+    /// numbered from 1.
+    #[must_use]
+    pub fn snippets(&self) -> Vec<Entry> {
+        self.library.read().iter().filter(|entry| entry.snippet).cloned().collect()
+    }
+
+    /// The selected bars, first to last.
+    fn selected_bars(self) -> Option<(u32, u32)> {
+        use notation_view::gesture::Selected;
+        match self.page.peek().selected {
+            Selected::Beat { bar, .. } | Selected::Bar(bar) => Some((bar, bar)),
+            Selected::Bars { from, to } => Some((from.min(to), from.max(to))),
+            Selected::Section(_) | Selected::Nothing => None,
+        }
+    }
+
+    /// The selected bars kept as a snippet, saved next to the chart and
+    /// offered in the palette from now on. What it was called, said back.
+    fn save_snippet(self) -> Result<String, String> {
+        let (from, to) = self.selected_bars().ok_or("Select the bars to keep as a snippet")?;
+        let chart = self.chart.peek().clone();
+        if chart.snippet {
+            return Err("This is a snippet already".to_owned());
+        }
+        let folder = std::path::Path::new(&chart.from)
+            .parent()
+            .filter(|folder| !chart.from.is_empty() && !folder.as_os_str().is_empty())
+            .map(std::path::Path::to_path_buf)
+            .ok_or("Open a chart from a file: its snippets are kept next to it")?;
+        let bars = if from == to { format!("bar {from}") } else { format!("bars {from}–{to}") };
+        let name = format!("{} {bars}", chart.title);
+        let text = chart_editing::snippet_of(&chart.text, from, to, &name).map_err(|why| why.to_string())?;
+        let taken: Vec<String> = self.library.peek().iter().map(|entry| entry.from.clone()).collect();
+        let path = (1..)
+            .map(|n| folder.join(snippet_file(&name, n)))
+            .find(|path| !taken.contains(&path.display().to_string()) && !path.exists())
+            .expect("a name not taken yet");
+        let entry = Entry { title: name.clone(), from: path.display().to_string(), text, song: None, snippet: true };
+        if let Some(saved) = self.saved {
+            saved.call(OpenChart { revision: 1, ..entry.opened() });
+        }
+        let mut library = self.library;
+        library.write().push(entry);
+        Ok(format!("Kept as a snippet: {name}"))
+    }
+
+    /// Snippet `n` (from 1) written over the bars from the selected one.
+    fn insert_snippet(self, n: u8) -> Result<(), String> {
+        let snippet = self.snippets().into_iter().nth(usize::from(n.max(1) - 1)).ok_or_else(|| format!("There's no snippet {n}"))?;
+        let (bar, _) = self.selected_bars().ok_or("Select the bar to drop the snippet at")?;
+        let bars = chart_editing::bars_text(&snippet.text).map_err(|why| why.to_string())?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::WriteBars { bar, bars }).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
@@ -350,4 +429,17 @@ impl Keyflow {
             saved.call(self.chart.peek().clone());
         }
     }
+}
+
+/// A snippet's file name: its name in lower case, words joined by `-`
+/// (`harbor-lights-bars-3-6.snippet.kf`), numbered when taken.
+#[must_use]
+pub fn snippet_file(name: &str, n: u32) -> String {
+    let slug: Vec<String> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let slug = if slug.is_empty() { "snippet".to_owned() } else { slug.join("-") };
+    if n <= 1 { format!("{slug}.snippet.kf") } else { format!("{slug}-{n}.snippet.kf") }
 }

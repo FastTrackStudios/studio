@@ -201,3 +201,26 @@ fn what_the_pointer_is_over_is_picked_and_outlined_where_it_is_drawn() {
     assert_eq!(picked(geometry, &[]), Selected::Nothing);
     assert_eq!(rect_of(geometry, Selected::Bar(9999)), None, "a bar not on the page");
 }
+
+/// A snippet is engraved its own size: one sheet as tall as its music,
+/// no title over it, and each bar's box on its staff (the bars were a
+/// scratch page's height off, and the boxes over the chord symbols).
+#[test]
+fn a_snippet_is_one_sheet_its_musics_size_with_its_bars_on_it() {
+    let text = "Turn - Snippet\n#D 92bpm 4/4\n\nVS 4\nBm7 // A //\nG // 'D //\nEm7\nA7sus\n";
+    let engraved = engrave(text, 1, Room::Snippet { width: 595.0 }).expect("engraves");
+    assert_eq!(engraved.pages.len(), 1, "one sheet");
+    let sheet = &engraved.pages[0];
+    assert!(sheet.height < 250.0, "as tall as its music, not a scratch page: {}", sheet.height);
+    assert!(!sheet.svg.contains("Turn"), "no title over it");
+    let bars: Vec<_> = engraved.geometry.of_kind("bar").collect();
+    assert_eq!(bars.len(), 4);
+    for bar in bars {
+        let (top, bottom) = (bar.rect.y, bar.rect.y + bar.rect.h);
+        assert!(top >= sheet.top && bottom <= sheet.top + sheet.height, "bar {} at {top}..{bottom}, the sheet {}..{}", bar.num("number"), sheet.top, sheet.top + sheet.height);
+        // Its staff, not its chord symbols: the staff's lines are drawn
+        // across its box (the music sits in the sheet's lower part, under
+        // the symbols).
+        assert!(top > sheet.top + 20.0, "bar {} sits under its chord symbols: {top}", bar.num("number"));
+    }
+}

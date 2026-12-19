@@ -23,6 +23,8 @@ pub enum Command {
     Key { name: String, ctrl: bool, alt: bool, shift: bool },
     Actions,
     Select { bar: u32, beat: Option<u32> },
+    /// Bars `from` to `to` (`select 9-12`).
+    SelectBars { from: u32, to: u32 },
     State,
     Text,
 }
@@ -52,7 +54,12 @@ impl Command {
             }
             Some("actions") => Ok(Command::Actions),
             Some("select") => {
-                let bar = words.next().and_then(|w| w.parse().ok()).ok_or("select which bar?")?;
+                let first = words.next().ok_or("select which bar?")?;
+                if let Some((from, to)) = first.split_once('-') {
+                    let bar = |w: &str| w.parse().map_err(|_| format!("`{w}` isn't a bar"));
+                    return Ok(Command::SelectBars { from: bar(from)?, to: bar(to)? });
+                }
+                let bar = first.parse().map_err(|_| "select which bar?")?;
                 Ok(Command::Select { bar, beat: words.next().and_then(|w| w.parse().ok()) })
             }
             Some("state") => Ok(Command::State),
@@ -74,17 +81,27 @@ pub fn listed() -> String {
 }
 
 impl Keyflow {
+    /// What the last action came to: refused (what it said), or done
+    /// (`ok`, and what's worth saying about it).
+    fn reply(self) -> Result<String, String> {
+        match (self.said.peek().clone(), self.note.peek().clone()) {
+            (Some(refused), _) => Err(refused),
+            (None, Some(note)) => Ok(format!("ok: {note}")),
+            (None, None) => Ok("ok".to_owned()),
+        }
+    }
+
     /// `line` run on the window; the reply.
     pub fn command(self, line: &str) -> Result<String, String> {
         match Command::read(line)? {
             Command::Do(name) => {
                 let action = Action::named(&name).ok_or_else(|| format!("no action {name} (`actions` lists them)"))?;
                 self.run(action);
-                self.said.peek().clone().map_or(Ok("ok".to_owned()), Err)
+                self.reply()
             }
             Command::Key { name, ctrl, alt, shift } => {
                 if self.press(&name, ctrl, alt, shift) {
-                    self.said.peek().clone().map_or(Ok("ok".to_owned()), Err)
+                    self.reply()
                 } else {
                     Err(format!("{name} does nothing here"))
                 }
@@ -95,6 +112,10 @@ impl Keyflow {
                 let selected = beat.map_or(Selected::Bar(bar), |beat| Selected::Beat { bar, beat });
                 self.keys().select(selected).map(|()| "ok".to_owned())
             }
+            Command::SelectBars { from, to } => self
+                .keys()
+                .select(notation_view::gesture::Selected::Bars { from, to })
+                .map(|()| "ok".to_owned()),
             Command::State => {
                 let page = self.page.peek().clone();
                 Ok(format!(

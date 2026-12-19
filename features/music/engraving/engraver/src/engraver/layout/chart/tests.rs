@@ -2699,3 +2699,39 @@ fn a_tempo_change_is_drawn_over_its_bar() {
         }
     }
 }
+
+/// A snippet's music, shifted down to clear what's drawn above its first
+/// line, takes its published beats with it: a page's selection and cursor
+/// sat a chord symbol's height above the bars they marked.
+#[test]
+fn a_snippets_beats_are_where_its_staff_is_drawn() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let chart = keyflow_lang::text::chart::parse_chart("Turn - Snippet\n#D 4/4\n\nVS 2\nBm7 // A //\nG // 'D //\n").expect("it reads");
+    let result = engine.layout_chart_with_config(&chart, &LayoutMode::snippet(600.0), &crate::engraver::layout::chart::ChartLayoutConfig::snippet());
+    let staff_tops: Vec<f64> = result
+        .scene
+        .iter_with_transforms()
+        // A staff: a leaf of five level lines; its top line's height.
+        .filter_map(|(node, transform)| {
+            let lines: Vec<f64> = node
+                .commands
+                .iter()
+                .filter_map(|cmd| match cmd {
+                    PaintCommand::Line { start, end, .. } if (start.y - end.y).abs() < 0.01 => Some((transform * *start).y),
+                    _ => None,
+                })
+                .collect();
+            (lines.len() == 5 && lines.len() == node.commands.len()).then(|| lines.iter().copied().fold(f64::INFINITY, f64::min))
+        })
+        .collect();
+    assert!(!staff_tops.is_empty(), "the staff is drawn");
+    for beat in result.beat_positions.iter().filter(|beat| beat.absolute_tick >= 0) {
+        assert!(
+            staff_tops.iter().any(|top| (top - beat.staff_y).abs() < 1.5),
+            "beat {} of bar {} says its staff is at {}, drawn at {staff_tops:?}",
+            beat.beat,
+            beat.measure,
+            beat.staff_y
+        );
+    }
+}

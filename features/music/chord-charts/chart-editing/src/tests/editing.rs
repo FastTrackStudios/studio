@@ -375,3 +375,28 @@ fn a_mark_the_chart_cant_hold_there_is_refused_and_nothing_is_written() {
     let refused = edit_text(repeated, &ChartAction::SetBarMark { bar: 2, mark: BarMark::Dynamic { level: "f".into() }, on: true });
     assert!(matches!(refused, Err(ChartRefusal::CannotEdit { bar: 2, .. })), "a line played twice can't be split: {refused:?}");
 }
+
+#[test]
+fn a_snippet_is_bars_of_a_chart_with_its_key_and_kind_and_reads_alone() {
+    let chart = "Lantern - Studio\n#G 100bpm 4/4\n\nVS 2\nG\nC\n\nCH 4\nEm | 'D // C //\nAm7\nD_2 r2\n";
+    let snippet = crate::snippet_of(chart, 3, 5, "Chorus turn").expect("bars 3 to 5 are written");
+    assert_eq!(snippet, "Chorus turn - Snippet\n#G 100bpm 4/4\n\nCH 3\nEm\n'D // C //\nAm7\n");
+    assert!(page_of(&snippet, &tempo(), "Chorus turn").is_ok(), "a snippet reads as a chart");
+    assert_eq!(crate::bars_text(&snippet).expect("its bars"), "Em | 'D // C // | Am7");
+    assert!(matches!(crate::snippet_of(chart, 4, 9, "x"), Err(ChartRefusal::NoSuchBar { bar: 9 })));
+    let repeated = "Lantern - Studio\n#G 4/4\n\nVS 4\nG | C x2\n";
+    assert!(matches!(crate::snippet_of(repeated, 1, 4, "x"), Err(ChartRefusal::CannotEdit { .. })), "a line played twice is written out first");
+}
+
+#[test]
+fn a_snippets_bars_are_written_over_the_bars_from_the_selection_and_past_the_end() {
+    let snippet = "Turn - Snippet\n#G 4/4\n\nVS 2\nAm7\nD7\n";
+    let bars = crate::bars_text(snippet).expect("its bars");
+    let written = edit_text(MARKED, &ChartAction::WriteBars { bar: 2, bars: bars.clone() }).expect("bar 2 is there");
+    let page = page_of(&written, &tempo(), "Lantern Marks").expect("it reads");
+    assert_eq!(page.bars().count(), 6, "written over, not added");
+    assert_eq!((line(&page, 2), line(&page, 3)), ("Am7@1".to_owned(), "D7@1".to_owned()));
+    let past = edit_text(MARKED, &ChartAction::WriteBars { bar: 6, bars }).expect("from the last bar");
+    assert_eq!(page_of(&past, &tempo(), "Lantern Marks").expect("it reads").bars().count(), 7, "one bar past the end is added");
+}
+

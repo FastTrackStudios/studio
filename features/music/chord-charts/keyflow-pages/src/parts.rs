@@ -494,7 +494,7 @@ fn Status() -> Element {
     let keyflow: Keyflow = use_context();
     let state = keyflow.page.read().clone();
     let errors = keyflow.chart.read().problems().into_iter().filter(|problem| problem.error).count();
-    let said = keyflow.said.read().clone().unwrap_or(state.status);
+    let said = keyflow.said.read().clone().or_else(|| keyflow.note.read().clone()).unwrap_or(state.status);
     let mode = mode_name(state.input.mode);
     let errors = if errors == 1 {
         "1 error".to_owned()

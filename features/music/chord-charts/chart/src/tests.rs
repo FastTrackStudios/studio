@@ -145,3 +145,11 @@ fn a_road_sign_is_read_back_from_its_words() {
     }
     assert_eq!(Navigation::from_words("Let ring"), None);
 }
+
+#[test]
+fn bars_are_written_from_a_bar_that_is_there() {
+    let page = page();
+    assert_eq!(page.check(&ChartAction::WriteBars { bar: 2, bars: "C | Am".into() }), Ok(()));
+    assert_eq!(page.check(&ChartAction::WriteBars { bar: 9, bars: "C".into() }), Err(ChartRefusal::NoSuchBar { bar: 9 }));
+    assert_eq!(page.check(&ChartAction::WriteBars { bar: 1, bars: "  ".into() }), Err(ChartRefusal::NothingToWrite));
+}

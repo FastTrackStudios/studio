@@ -19,9 +19,11 @@
 
 mod marks;
 mod page;
+mod snippet;
 mod text;
 
 pub use marks::bar_marks;
+pub use snippet::{bars_text, snippet_of};
 pub use page::page_of;
 pub use text::{edit_text, reads};
 
@@ -155,6 +157,8 @@ impl Relays {
             ChartAction::SetKey { .. } => Relays { sections: false, key: true },
             // A whole new text may change anything its bars and keys say.
             ChartAction::SetChartText { .. } => Relays { sections: true, key: true },
+            // Bars written past the end are new bars.
+            ChartAction::WriteBars { .. } => Relays { sections: true, key: true },
             ChartAction::SetChord { .. } | ChartAction::SetRest { .. } | ChartAction::SetPush { .. } | ChartAction::SetLyric { .. } | ChartAction::SetBarMark { .. } => Relays::default(),
         }
     }

@@ -118,6 +118,10 @@ pub enum Action {
     UnlinkSection,
     /// A mark put on the selected bar, or taken off it when it's there.
     Mark(Mark),
+    /// The selected bars kept as a snippet.
+    SaveSnippet,
+    /// The library's snippet `n` (from 1) written from the selected bar.
+    InsertSnippet(u8),
     /// The palette shown or hidden.
     Palette,
     /// The right panel showing the text, or hidden.
@@ -292,6 +296,8 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
+        all.push(Action::SaveSnippet);
+        all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
             Action::Palette,
             Action::TextPanel,
@@ -333,6 +339,8 @@ impl Action {
             Action::SectionLater => "section.later".into(),
             Action::UnlinkSection => "section.unlink".into(),
             Action::Mark(mark) => format!("mark.{}", mark.id()),
+            Action::SaveSnippet => "snippet.save".into(),
+            Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::Palette => "panel.palette".into(),
             Action::TextPanel => "panel.text".into(),
             Action::Inspector => "panel.inspector".into(),
@@ -379,6 +387,8 @@ impl Action {
             Action::SectionLater => "Move the section later".into(),
             Action::UnlinkSection => "Unlink the section".into(),
             Action::Mark(mark) => mark.label(),
+            Action::SaveSnippet => "Keep the bars as a snippet".into(),
+            Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::Palette => "Palette".into(),
             Action::TextPanel => "Text".into(),
             Action::Inspector => "Inspector".into(),
@@ -408,7 +418,8 @@ impl Action {
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
-            Action::Degree(_) | Action::Mark(_) => "palette",
+            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) => "palette",
+            Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Push => "'",
             Action::TypeChord => "Ctrl+K",
             Action::KeyChange => "K",
@@ -476,7 +487,9 @@ impl Action {
             | Action::SectionEarlier
             | Action::SectionLater
             | Action::UnlinkSection
-            | Action::Mark(_) => Does::Own,
+            | Action::Mark(_)
+            | Action::SaveSnippet
+            | Action::InsertSnippet(_) => Does::Own,
         }
     }
 
@@ -489,6 +502,7 @@ impl Action {
             ("1", true, false, _) => Some(Action::Space(SpaceId::Home)),
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
             ("b", true, false, false) => Some(Action::Palette),
+            ("s", true, false, true) => Some(Action::SaveSnippet),
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
             ("h", true, true, _) => Some(Action::Hints),

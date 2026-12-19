@@ -60,6 +60,9 @@ pub enum Room {
     /// room, so a phone reads the same chart as the page, its print sizes
     /// shrunk only as far as the width needs.
     Reflow { width: f64 },
+    /// A snippet (a few bars, a figure, a lick): engraved content-sized,
+    /// no page and no title, `width` points wide, its height its music's.
+    Snippet { width: f64 },
 }
 
 impl Room {
@@ -187,20 +190,30 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
             // Placed below, fitted to the room's width.
             (LayoutMode::ContinuousScroll { width: laid }, config, 0.0)
         }
+        Room::Snippet { width } => (LayoutMode::snippet(width.max(LayoutMode::MIN_DIMENSION_PT)), ChartLayoutConfig::snippet().with_page_offsets(true), SCALE),
     };
     let started = Instant::now();
-    let (chart, _) = keyflow_lang::text::chart::parse_document(text).map_err(|why| why.to_string())?;
+    let (mut chart, _) = keyflow_lang::text::chart::parse_document(text).map_err(|why| why.to_string())?;
+    if let Room::Snippet { .. } = room {
+        // A snippet is its music: its name (written, so the text reads) isn't
+        // engraved over it.
+        chart.metadata.title = None;
+        chart.metadata.subtitle = None;
+        chart.metadata.artist = None;
+        // Its tempo is the chart's it came from, not a mark to engrave.
+        chart.tempo = None;
+    }
     let layout = engine()?.layout_chart_with_config(&chart, &mode, &config);
     let mut pages = Vec::new();
     let mut top = 0.0;
     let fonts = ChartFontBundle::shared()?;
-    let sheets = sheets(&layout);
+    let sheets = sheets(&layout, room);
     // A column fitted to the room (as the keyflow site shows it: its sizes
     // are for a screen, and a bar too dense for the width shrinks the
     // column rather than running off it).
     let scale = match room {
         Room::Reflow { width } => sheets.first().map_or(SCALE, |sheet| SCALE * width / sheet.width.max(width)),
-        Room::Page { .. } => scale,
+        Room::Page { .. } | Room::Snippet { .. } => scale,
     };
     for sheet in sheets {
         // Music glyphs as outlines: the window has no music fonts.
@@ -219,7 +232,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         revision,
         size,
         visible: Rect { x: 0.0, y: 0.0, w: size.0, h: size.1 },
-        anchors: anchors(&layout, &pages, text, &chord_lines(&chart), &sections_of(&chart), scale),
+        anchors: anchors(&layout, room, &pages, text, &chord_lines(&chart), &sections_of(&chart), scale),
         axes: Vec::new(),
     };
     // The same layout, painted by the paint tier (a page a theme draws holds
@@ -239,7 +252,12 @@ struct Sheet {
 
 /// The layout's pages, or for a continuous layout (no pages) one sheet as
 /// tall as the music.
-fn sheets(layout: &ChartLayoutResult) -> Vec<Sheet> {
+fn sheets(layout: &ChartLayoutResult, room: Room) -> Vec<Sheet> {
+    if let Room::Snippet { .. } = room {
+        // Laid out on a tall scratch page and cropped to its music: the
+        // result's own size, not the scratch page's.
+        return vec![Sheet { x_offset: 0.0, y_offset: 0.0, width: layout.total_width, height: layout.total_height }];
+    }
     if layout.pages.is_empty() {
         // As wide as the music really is: a dense bar the engraver can't
         // squeeze to a phone's width (#956) is wider than the column, and
@@ -302,8 +320,8 @@ impl Placing<'_> {
 /// it (`chord:5.240`), so re-engraving after an edit elsewhere keeps them.
 /// Other marks are numbered in reading order (`cue:3`), which an edit that
 /// adds one before them renumbers (#945 gives them notation ids).
-fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[ChordBar], sections: &[u32], scale: f64) -> Vec<Anchor> {
-    let placing = Placing { sheets: sheets(layout), pages, scale };
+fn anchors(layout: &ChartLayoutResult, room: Room, pages: &[Page], text: &str, lines: &[ChordBar], sections: &[u32], scale: f64) -> Vec<Anchor> {
+    let placing = Placing { sheets: sheets(layout, room), pages, scale };
     let mut out: Vec<Anchor> = pages
         .iter()
         .enumerate()

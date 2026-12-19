@@ -129,6 +129,7 @@ fn entry(path: &Path) -> Option<Entry> {
                     from: path.display().to_string(),
                     text: session_chart::text_of(&song, &document),
                     song: Some(Box::new(song)),
+                    snippet: false,
                 })
             }
             Err(why) => {
@@ -141,6 +142,8 @@ fn entry(path: &Path) -> Option<Entry> {
             from: path.display().to_string(),
             text,
             song: None,
+            // `<name>.snippet.kf`: a few bars kept to drop into charts.
+            snippet: path.file_name().is_some_and(|name| name.to_string_lossy().ends_with(".snippet.kf")),
         }),
         Err(why) => {
             tracing::warn!(keyflow.path = %path.display(), %why, "keyflow: a chart that doesn't read");

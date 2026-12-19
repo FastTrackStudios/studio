@@ -513,6 +513,12 @@ impl ChartLayoutEngine {
                 )]);
                 result.scene.children[0] = new_background;
             }
+            // The beats published for a page's cursor and its selection
+            // moved with the music they mark.
+            for beat in &mut result.beat_positions {
+                beat.staff_y += content_above_page;
+                beat.glyph_y += content_above_page;
+            }
             // Update total dimensions with shifted content
             result.total_width = final_width + page_offset;
             result.total_height = final_height + content_above_page + page_offset;

@@ -160,6 +160,10 @@ pub enum ChartAction {
     /// sign, an ending, a D.S.), or taken off it (`on` false). A mark of the
     /// same kind already there is replaced: a bar has one dynamic, one tempo.
     SetBarMark { bar: u32, mark: BarMark, on: bool },
+    /// `bars` (Keyflow's syntax, bars between `|`: `C | Am | F G`) written
+    /// over the chart's bars from bar `bar` on, as a paste does; bars past
+    /// the chart's end are added after it. A snippet dropped in.
+    WriteBars { bar: u32, bars: String },
     /// The whole chart as `text`, in Keyflow (`.kf`): what the text mode
     /// sends when what was typed reads. The chart item's MIDI is written
     /// from it, one step; a song with no chart gets one. Whether the text
@@ -266,6 +270,8 @@ pub enum ChartRefusal {
     NotAKey { key: String },
     #[error("that mark can't be written: {why}")]
     NotAMark { why: String },
+    #[error("there are no bars to write")]
+    NothingToWrite,
     #[error("a section needs a name")]
     NoName,
     #[error("bar {bar} is its section's only bar")]
@@ -407,6 +413,13 @@ impl ChartPage {
             ChartAction::SetBarMark { bar: number, mark, .. } => {
                 bar(*number)?;
                 check_mark(mark)
+            }
+            ChartAction::WriteBars { bar: number, bars } => {
+                bar(*number)?;
+                if bars.trim().is_empty() {
+                    return Err(ChartRefusal::NothingToWrite);
+                }
+                Ok(())
             }
             ChartAction::SetChartText { .. } => unreachable!("passed above"),
         }
