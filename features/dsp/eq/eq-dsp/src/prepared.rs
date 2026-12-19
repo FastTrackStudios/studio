@@ -135,7 +135,12 @@ impl PreparedEq {
                 } else {
                     config.proportional_q.effective_q(q, gain * output.gain_scale, shape)
                 };
-                PreparedFilter::design(shape, hz, gain * output.gain_scale, q, order, fraction, spec.sample_rate())
+                let design_rate = if config.phase_mode == crate::PhaseMode::NaturalPhase {
+                    spec.sample_rate() * 4.0
+                } else {
+                    spec.sample_rate()
+                };
+                PreparedFilter::design(shape, hz, gain * output.gain_scale, q, order, fraction, design_rate)
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
@@ -173,17 +178,25 @@ impl PreparedEq {
         if !hz.is_finite() || !(0.0..=self.spec.sample_rate() * 0.5).contains(&hz) {
             return Err(Error::InvalidFrequency);
         }
+        let zero_phase = matches!(self.config.phase_mode, crate::PhaseMode::LinearPhase(_));
         let mut result = StereoResponse::IDENTITY;
         for ((_, band), filter) in self.config.bands.iter().zip(&self.filters) {
             if band.enabled {
-                result = result.then(StereoResponse::band(filter.response(hz)?, band.placement));
+                let h = filter.response(hz)?;
+                let h = if zero_phase { Complex::new(h.mag(), 0.0) } else { h };
+                result = result.then(StereoResponse::band(h, band.placement));
             }
         }
         Ok(result)
     }
     #[must_use]
     pub fn latency_samples(&self) -> usize {
-        if self
+        let phase_latency = match self.config.phase_mode {
+            crate::PhaseMode::ZeroLatency => 0,
+            crate::PhaseMode::NaturalPhase => crate::runtime::oversampler::LATENCY_4X,
+            crate::PhaseMode::LinearPhase(res) => res.latency_samples(self.spec.sample_rate()),
+        };
+        let spectral_latency = if self
             .config
             .bands()
             .any(|(_, b)| b.enabled && b.dynamics.mode == DynamicsMode::Spectral && b.dynamics.range_db.abs() > 1e-3)
@@ -191,7 +204,8 @@ impl PreparedEq {
             4095
         } else {
             0
-        }
+        };
+        phase_latency.saturating_add(spectral_latency)
     }
 }
 
@@ -247,6 +261,7 @@ impl EqProcessor {
             return Err(Error::IncompatiblePreparation);
         }
         let config = &prepared.config;
+        self.engine.set_phase_mode_raw(config.phase_mode);
         self.engine.set_proportional_q_raw(config.proportional_q);
         self.engine.configure_globals(config.output, config.transient);
         for (i, ((id, band), filter)) in config.bands.iter().zip(&prepared.filters).enumerate() {

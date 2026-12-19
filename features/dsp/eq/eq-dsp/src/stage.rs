@@ -276,6 +276,7 @@ fn parametric(eq: &mut CanonicalEq, v: &[f64; PARAMETER_COUNT]) {
     eq.set_auto_gain(on(v[AUTO_GAIN]));
     eq.set_character(index(v[CHARACTER]) as u32);
     eq.set_output_pan(v[OUTPUT_PAN], on(v[OUTPUT_PAN_MID_SIDE]));
+    eq.set_phase_mode(crate::PhaseMode::from_params(index(v[PHASE_MODE]), index(v[LINEAR_PHASE_RES])));
     eq.set_proportional_q(crate::ProportionalQ::from_index(index(v[PROPORTIONAL_Q])));
     eq.set_phase_invert(on(v[PHASE_INVERT]));
 }

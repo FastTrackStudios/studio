@@ -65,6 +65,12 @@ impl EqChain {
         self.bands.len()
     }
 
+    /// Borrow all bands in the chain.
+    #[must_use]
+    pub fn bands(&self) -> &[Band] {
+        &self.bands
+    }
+
     /// Recalculate coefficients for a single band.
     pub fn update_band(&mut self, index: usize) {
         if let Some(band) = self.bands.get_mut(index) {

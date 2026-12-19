@@ -160,6 +160,21 @@ pub struct FtsEq {
     /// Steady-stream chain (transient mode only; mirrors band configs
     /// per `b{i}_stream` — separate instance = separate filter state).
     eq_b: crate::runtime::chain::EqChain,
+    /// Active phase processing mode (Zero Latency, Natural Phase, or Linear Phase).
+    phase_mode: crate::PhaseMode,
+    /// 4× oversampled filter chains for `PhaseMode::NaturalPhase` (analog magnitude + phase).
+    eq_os: crate::runtime::chain::EqChain,
+    eq_os_b: crate::runtime::chain::EqChain,
+    natural_dirty: bool,
+    natural_os: [crate::runtime::oversampler::Oversampler; 2],
+    natural_os_b: [crate::runtime::oversampler::Oversampler; 2],
+    os_l: Vec<f64>,
+    os_r: Vec<f64>,
+    os_sl: Vec<f64>,
+    os_sr: Vec<f64>,
+    /// Partitioned linear-phase engines (allocated in `prepare`, zero RT allocs).
+    linear_phase: Option<Box<crate::runtime::linear_phase::LinearPhaseEngine>>,
+    linear_phase_b: Option<Box<crate::runtime::linear_phase::LinearPhaseEngine>>,
     splitter: crate::dynamics::transient::PeakSteadySplitter,
     spectral: crate::dynamics::spectral::SpectralEngine,
     spectral_regions: Vec<crate::dynamics::spectral::SpectralRegion>,
@@ -176,16 +191,11 @@ pub struct FtsEq {
     /// Active listen: (band, mode 1 solo / 2 delta).
     listen: Option<(usize, u32)>,
     solo_filter: crate::dynamics::Svf,
-    /// Dry ring for delta listening, latency-aligned with the spectral
-    /// engine.
-    ///
-    /// It has to be longer than the spectral engine's latency, because the
-    /// read index walks back by exactly that much. Sized in `prepare`, where
-    /// the analysis length is known — a fixed 2048 was enough for a
-    /// 1024-point analysis and silently underflowed the read index when that
-    /// became 4096.
+    /// Dry ring for delta listening, latency-aligned with the active path
+    /// (Linear Phase, Natural Phase, and/or Spectral engine).
     dry_ring: [Vec<f64>; 2],
     dry_pos: usize,
+    dry_touched: bool,
     output_gain_db: f64,
     /// Pro-Q's Character: 0 Clean, 1 Subtle, 2 Warm.
     character: u32,
@@ -359,9 +369,9 @@ impl FtsEq {
 
     pub(crate) fn with_capacity(sample_rate: f64, capacity: usize) -> Self {
         let sample_rate = sample_rate.max(1.0);
-        let mk_chain = || {
+        let mk_chain = |rate: f64| {
             let mut chain = crate::runtime::chain::EqChain::with_capacity(capacity);
-            chain.set_sample_rate(sample_rate);
+            chain.set_sample_rate(rate);
             for _ in 0..capacity {
                 let Ok(idx) = chain.add_band() else {
                     break;
@@ -376,11 +386,31 @@ impl FtsEq {
             }
             chain
         };
-        let chain = mk_chain();
-        let chain_b = mk_chain();
+        let chain = mk_chain(sample_rate);
+        let chain_b = mk_chain(sample_rate);
+        let chain_os = mk_chain(sample_rate * 4.0);
+        let chain_os_b = mk_chain(sample_rate * 4.0);
         Self {
             eq: chain,
             eq_b: chain_b,
+            phase_mode: crate::PhaseMode::ZeroLatency,
+            eq_os: chain_os,
+            eq_os_b: chain_os_b,
+            natural_dirty: false,
+            natural_os: [
+                crate::runtime::oversampler::Oversampler::new(4),
+                crate::runtime::oversampler::Oversampler::new(4),
+            ],
+            natural_os_b: [
+                crate::runtime::oversampler::Oversampler::new(4),
+                crate::runtime::oversampler::Oversampler::new(4),
+            ],
+            os_l: Vec::new(),
+            os_r: Vec::new(),
+            os_sl: Vec::new(),
+            os_sr: Vec::new(),
+            linear_phase: None,
+            linear_phase_b: None,
             splitter: crate::dynamics::transient::PeakSteadySplitter::new(sample_rate),
             spectral: crate::dynamics::spectral::SpectralEngine::with_capacity(sample_rate, 1024, capacity),
             spectral_regions: Vec::with_capacity(capacity),
@@ -402,6 +432,7 @@ impl FtsEq {
             solo_filter: crate::dynamics::Svf::new(sample_rate),
             dry_ring: [vec![0.0; 2048], vec![0.0; 2048]],
             dry_pos: 0,
+            dry_touched: false,
             output_gain_db: 0.0,
             character: 0,
             character_shaper: [CharacterShaper::default(); 2],
@@ -427,7 +458,11 @@ impl FtsEq {
     /// The static chain's magnitude at `hz`, in dB.
     #[must_use]
     pub fn static_magnitude_db(&self, hz: f64) -> f64 {
-        self.eq.magnitude_db(hz, self.sample_rate)
+        if self.phase_mode == crate::PhaseMode::NaturalPhase {
+            self.eq_os.magnitude_db(hz, self.sample_rate * 4.0)
+        } else {
+            self.eq.magnitude_db(hz, self.sample_rate)
+        }
     }
 
     /// Rebuild the shared spectral engine's band-region set from every
@@ -519,23 +554,23 @@ impl FtsEq {
             .flatten()
     }
 
-    /// Added latency in samples — non-zero only while a spectral band puts
-    /// the STFT in the path.
-    #[must_use]
     /// The spectral engine's latency, whether or not it's in the path now:
-    /// what [`latency`](Self::latency) becomes once a band is spectral.
+    /// what [`latency`](Self::latency) adds once a band is spectral.
+    #[must_use]
     pub fn spectral_latency(&self) -> u32 {
         u32::try_from(self.spectral.latency()).unwrap_or(u32::MAX)
     }
 
+    /// Added latency in samples for the active phase mode and spectral bands.
+    #[must_use]
     pub fn latency(&self) -> u32 {
-        // Spectral bands put the STFT in the path; everything else is
-        // zero-latency.
-        if self.spectral.has_regions() {
-            u32::try_from(self.spectral.latency()).unwrap_or(u32::MAX)
-        } else {
-            0
-        }
+        let phase_latency = match self.phase_mode {
+            crate::PhaseMode::ZeroLatency => 0,
+            crate::PhaseMode::NaturalPhase => crate::runtime::oversampler::LATENCY_4X,
+            crate::PhaseMode::LinearPhase(res) => res.latency_samples(self.sample_rate),
+        };
+        let spectral_latency = if self.spectral.has_regions() { self.spectral.latency() } else { 0 };
+        u32::try_from(phase_latency.saturating_add(spectral_latency)).unwrap_or(u32::MAX)
     }
     pub fn prepare(&mut self, sample_rate: f64, block_size: u32) {
         self.sample_rate = sample_rate.max(1.0);
@@ -547,6 +582,30 @@ impl FtsEq {
         self.eq.reset();
         self.eq_b.set_sample_rate(self.sample_rate);
         self.eq_b.reset();
+        self.eq_os.set_sample_rate(self.sample_rate * 4.0);
+        self.eq_os.reset();
+        self.eq_os_b.set_sample_rate(self.sample_rate * 4.0);
+        self.eq_os_b.reset();
+        for os in &mut self.natural_os {
+            os.reset();
+        }
+        for os in &mut self.natural_os_b {
+            os.reset();
+        }
+        self.natural_dirty = true;
+        let block = num::u32_to_index(block_size.max(1));
+        self.os_l = vec![0.0; block.saturating_mul(4)];
+        self.os_r = vec![0.0; block.saturating_mul(4)];
+        self.os_sl = vec![0.0; block.saturating_mul(4)];
+        self.os_sr = vec![0.0; block.saturating_mul(4)];
+        let mut lp = Box::new(crate::runtime::linear_phase::LinearPhaseEngine::new(self.sample_rate));
+        let mut lp_b = Box::new(crate::runtime::linear_phase::LinearPhaseEngine::new(self.sample_rate));
+        if let crate::PhaseMode::LinearPhase(res) = self.phase_mode {
+            lp.set_resolution(res);
+            lp_b.set_resolution(res);
+        }
+        self.linear_phase = Some(lp);
+        self.linear_phase_b = Some(lp_b);
         self.splitter.update(self.sample_rate);
         // 4096 rather than 1024. A 1024-point analysis has a main lobe about
         // 94 Hz wide at either side of a bin, so a resonance drags its
@@ -556,15 +615,15 @@ impl FtsEq {
         // below the resolution it is measured at. The cost is latency, which
         // a spectral band already has and which `latency()` reports.
         self.spectral = crate::dynamics::spectral::SpectralEngine::with_capacity(self.sample_rate, 4096, self.bands.len());
-        // Room for the whole delay the delta-listen read walks back over, plus
-        // a block so a write and a read never collide inside one buffer.
-        let ring = self
-            .spectral
-            .latency()
-            .saturating_add(num::u32_to_index(block_size.max(1)))
-            .next_power_of_two();
+        // Room for the worst-case latency (Linear Phase Maximum + Spectral)
+        // plus one block so a write and a read never collide inside one buffer.
+        let max_latency = crate::LinearPhaseResolution::Maximum
+            .latency_samples(self.sample_rate)
+            .saturating_add(self.spectral.latency());
+        let ring = max_latency.saturating_add(block).next_power_of_two();
         self.dry_ring = [vec![0.0; ring], vec![0.0; ring]];
         self.dry_pos = 0;
+        self.dry_touched = false;
         self.sync_spectral_regions();
         for band in &mut self.dyn_bands {
             band.reset();
@@ -572,10 +631,10 @@ impl FtsEq {
         for b in 0..self.bands.len() {
             self.sync_band(b);
         }
-        self.scratch_sl = vec![0.0; num::u32_to_index(block_size.max(1))];
-        self.scratch_sr = vec![0.0; num::u32_to_index(block_size.max(1))];
-        self.side_ref = vec![0.0; num::u32_to_index(block_size.max(1))];
-        self.key_ref = vec![0.0; num::u32_to_index(block_size.max(1))];
+        self.scratch_sl = vec![0.0; block];
+        self.scratch_sr = vec![0.0; block];
+        self.side_ref = vec![0.0; block];
+        self.key_ref = vec![0.0; block];
         let grid_capacity = num::f64_to_index(((self.sample_rate * 0.45 / 20.0).log2() * 12.0).ceil().max(0.0)).saturating_add(2);
         self.auto_grid_hz.reserve(grid_capacity);
         self.auto_grid_static_db.reserve(grid_capacity);
@@ -792,6 +851,12 @@ impl FtsEq {
         if let Some(b) = self.eq_b.band_mut(index) {
             b.reset();
         }
+        if let Some(b) = self.eq_os.band_mut(index) {
+            b.reset();
+        }
+        if let Some(b) = self.eq_os_b.band_mut(index) {
+            b.reset();
+        }
         if let Some(b) = self.dyn_bands.get_mut(index) {
             b.reset();
         }
@@ -801,14 +866,31 @@ impl FtsEq {
     pub fn reset(&mut self) {
         self.eq.reset();
         self.eq_b.reset();
+        self.eq_os.reset();
+        self.eq_os_b.reset();
+        for os in &mut self.natural_os {
+            os.reset();
+        }
+        for os in &mut self.natural_os_b {
+            os.reset();
+        }
+        if let Some(lp) = &mut self.linear_phase {
+            lp.reset();
+        }
+        if let Some(lp) = &mut self.linear_phase_b {
+            lp.reset();
+        }
         self.splitter.reset();
         self.spectral.reset();
         self.solo_filter.reset();
         for b in &mut self.dyn_bands {
             b.reset();
         }
-        for ring in &mut self.dry_ring {
-            ring.fill(0.0);
+        if self.dry_touched {
+            for ring in &mut self.dry_ring {
+                ring.fill(0.0);
+            }
+            self.dry_touched = false;
         }
         self.dry_pos = 0;
         for sh in &mut self.character_shaper {
@@ -828,6 +910,82 @@ mod processing;
 mod routing;
 
 impl FtsEq {
+    /// Switch the EQ's phase processing mode (Zero Latency, Natural Phase, or
+    /// Linear Phase at one of five resolutions). Allocation-free.
+    pub fn set_phase_mode(&mut self, mode: crate::PhaseMode) {
+        if self.phase_mode == mode {
+            return;
+        }
+        self.phase_mode = mode;
+        match mode {
+            crate::PhaseMode::ZeroLatency => {}
+            crate::PhaseMode::NaturalPhase => {
+                for os in &mut self.natural_os {
+                    os.reset();
+                }
+                for os in &mut self.natural_os_b {
+                    os.reset();
+                }
+                if self.natural_dirty {
+                    self.sync_natural_chains();
+                }
+            }
+            crate::PhaseMode::LinearPhase(res) => {
+                if let Some(lp) = &mut self.linear_phase {
+                    lp.set_resolution(res);
+                    lp.mark_dirty();
+                }
+                if let Some(lp) = &mut self.linear_phase_b {
+                    lp.set_resolution(res);
+                    lp.mark_dirty();
+                }
+            }
+        }
+        self.refresh_auto_gain();
+    }
+
+    pub(crate) fn set_phase_mode_raw(&mut self, mode: crate::PhaseMode) {
+        if self.phase_mode != mode {
+            self.phase_mode = mode;
+            match mode {
+                crate::PhaseMode::ZeroLatency => {}
+                crate::PhaseMode::NaturalPhase => {
+                    for os in &mut self.natural_os {
+                        os.reset();
+                    }
+                    for os in &mut self.natural_os_b {
+                        os.reset();
+                    }
+                    self.natural_dirty = false;
+                }
+                crate::PhaseMode::LinearPhase(res) => {
+                    if let Some(lp) = &mut self.linear_phase {
+                        lp.set_resolution(res);
+                        lp.mark_dirty();
+                    }
+                    if let Some(lp) = &mut self.linear_phase_b {
+                        lp.set_resolution(res);
+                        lp.mark_dirty();
+                    }
+                }
+            }
+        }
+    }
+
+    #[must_use]
+    pub const fn phase_mode(&self) -> crate::PhaseMode {
+        self.phase_mode
+    }
+
+    pub(crate) fn mark_linear_dirty(&mut self) {
+        if let Some(lp) = &mut self.linear_phase {
+            lp.mark_dirty();
+        }
+        if let Some(lp) = &mut self.linear_phase_b {
+            lp.mark_dirty();
+        }
+    }
+
     /// Set proportional Q mode (Gain-Q interaction) for Bell bands.
     pub fn set_proportional_q(&mut self, mode: crate::ProportionalQ) {
         if self.proportional_q == mode {
@@ -890,13 +1048,13 @@ impl FtsEq {
             slot.used = false;
             slot.dyn_active = false;
             slot.dyn_modulated = false;
-            if let Some(band) = self.eq.band_mut(index) {
-                band.enabled = false;
-            }
-            if let Some(band) = self.eq_b.band_mut(index) {
-                band.enabled = false;
+            for chain in [&mut self.eq, &mut self.eq_b, &mut self.eq_os, &mut self.eq_os_b] {
+                if let Some(band) = chain.band_mut(index) {
+                    band.enabled = false;
+                }
             }
         }
+        self.mark_linear_dirty();
     }
 
     pub(crate) fn finish_update(&mut self) {
@@ -909,14 +1067,24 @@ impl FtsEq {
 impl FtsEq {
     #[must_use]
     pub fn last_design_error(&self, index: usize) -> Option<crate::Error> {
-        self.eq.band(index).and_then(|b| b.last_design_error)
+        if self.phase_mode == crate::PhaseMode::NaturalPhase {
+            self.eq_os.band(index).and_then(|b| b.last_design_error)
+        } else {
+            self.eq.band(index).and_then(|b| b.last_design_error)
+        }
     }
 }
 
 impl FtsEq {
     pub(crate) fn restore_filters(&mut self, filters: &[crate::PreparedFilter]) {
+        let natural = self.phase_mode == crate::PhaseMode::NaturalPhase;
         for (index, filter) in filters.iter().enumerate() {
-            for chain in [&mut self.eq, &mut self.eq_b] {
+            let chains = if natural {
+                [&mut self.eq_os, &mut self.eq_os_b]
+            } else {
+                [&mut self.eq, &mut self.eq_b]
+            };
+            for chain in chains {
                 if let Some(band) = chain.band_mut(index) {
                     let enabled = band.enabled;
                     band.install(filter);
@@ -927,6 +1095,7 @@ impl FtsEq {
         for slot in &mut self.bands {
             slot.dyn_modulated_gain = f64::NAN;
         }
+        self.mark_linear_dirty();
         self.refresh_auto_gain();
     }
 }

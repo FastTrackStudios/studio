@@ -63,7 +63,7 @@ impl FtsEq {
         let n = self.auto_grid_hz.len();
         self.auto_grid_static_db.clear();
         for &hz in &self.auto_grid_hz {
-            self.auto_grid_static_db.push(self.eq.magnitude_db(hz, self.sample_rate));
+            self.auto_grid_static_db.push(self.static_magnitude_db(hz));
         }
         // And the shape of every band the static chain cannot see.
         self.auto_grid_env.resize_with(self.bands.len(), || vec![0.0; n]);

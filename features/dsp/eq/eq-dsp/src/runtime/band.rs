@@ -357,6 +357,39 @@ impl Band {
         db
     }
 
+    /// The band's linear magnitude response `|H(e^{jω})|` at `hz`.
+    #[must_use]
+    pub fn magnitude_linear(&self, hz: f64, sample_rate: f64) -> f64 {
+        if !self.enabled {
+            return 1.0;
+        }
+        if self.num_sections == 0 {
+            return self.output_gain.max(0.0);
+        }
+        let w = core::f64::consts::TAU * hz / sample_rate;
+        let (cw, sw) = (w.cos(), w.sin());
+        let (c2w, s2w) = ((2.0 * w).cos(), (2.0 * w).sin());
+        let mut mag_sq = 1.0_f64;
+        for i in 0..self.num_sections {
+            let coeffs = if self.use_df1 {
+                self.df1_sections.get(i).map(super::section::Df1Section::coeffs)
+            } else {
+                self.sections.get(i).map(super::section::Tdf2Section::coeffs)
+            };
+            let Some([b0, b1, b2, a1, a2]) = coeffs else {
+                continue;
+            };
+            let num_re = b2.mul_add(c2w, b1.mul_add(cw, b0));
+            let num_im = -(b1.mul_add(sw, b2 * s2w));
+            let den_re = a2.mul_add(c2w, a1.mul_add(cw, 1.0));
+            let den_im = -(a1.mul_add(sw, a2 * s2w));
+            let num = num_re.mul_add(num_re, num_im * num_im).max(0.0);
+            let den = den_re.mul_add(den_re, den_im * den_im).max(1.0e-30);
+            mag_sq *= num / den;
+        }
+        mag_sq.sqrt() * self.output_gain.max(0.0)
+    }
+
     /// Process a single sample through all cascaded sections.
     ///
     /// Enable/disable is crossfaded over ~5 ms (the ramp advances on

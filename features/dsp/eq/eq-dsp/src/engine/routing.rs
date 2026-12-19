@@ -7,6 +7,26 @@ impl FtsEq {
         self.sync_band_prepared(band, None);
     }
 
+    /// Mirror static band parameters into the 4× oversampled Natural Phase chains.
+    pub(super) fn sync_natural_chains(&mut self) {
+        for (src, dst) in [(&self.eq, &mut self.eq_os), (&self.eq_b, &mut self.eq_os_b)] {
+            for i in 0..src.num_bands() {
+                if let (Some(a), Some(b)) = (src.band(i), dst.band_mut(i)) {
+                    b.enabled = a.enabled;
+                    b.freq_hz = a.freq_hz;
+                    b.gain_db = a.gain_db;
+                    b.q = a.q;
+                    b.filter_type = a.filter_type;
+                    b.order = a.order;
+                    b.fractional_order = a.fractional_order;
+                    b.placement = a.placement;
+                }
+                dst.update_band(i);
+            }
+        }
+        self.natural_dirty = false;
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one flat parameter sync per band across thirteen shapes, the dynamics routing and the side-chain; longer as a table than as thirteen helpers"
@@ -62,30 +82,73 @@ impl FtsEq {
         if let Some(stored) = self.bands.get_mut(band) {
             *stored = slot;
         }
-        for (chain, present) in [(&mut self.eq, in_a), (&mut self.eq_b, in_b)] {
-            if let Some(b) = chain.band_mut(band) {
-                b.enabled = enabled && !go_dynamic && present;
-                b.freq_hz = freq;
-                b.gain_db = gain;
-                b.q = q;
-                b.filter_type = filter_type;
-                let order = slot.slope.order;
-                let fraction = slot.slope.fraction;
-                b.order = order;
-                b.fractional_order = fraction;
-                b.enabled = b.enabled && (order > 0 || fraction > 1.0e-6);
-                b.placement = slot.placement;
-            }
-            if let Some(filter) = prepared {
-                if let Some(b) = chain.band_mut(band) {
-                    let enabled = b.enabled;
-                    b.install(filter);
-                    b.enabled = enabled;
-                }
+        let natural = self.phase_mode == crate::PhaseMode::NaturalPhase;
+        if let Some(filter) = prepared {
+            let chains = if natural {
+                [(&mut self.eq_os, in_a), (&mut self.eq_os_b, in_b)]
             } else {
+                [(&mut self.eq, in_a), (&mut self.eq_b, in_b)]
+            };
+            for (chain, present) in chains {
+                if let Some(b) = chain.band_mut(band) {
+                    b.enabled = enabled && !go_dynamic && present;
+                    b.freq_hz = freq;
+                    b.gain_db = gain;
+                    b.q = q;
+                    b.filter_type = filter_type;
+                    let order = slot.slope.order;
+                    let fraction = slot.slope.fraction;
+                    b.order = order;
+                    b.fractional_order = fraction;
+                    b.enabled = b.enabled && (order > 0 || fraction > 1.0e-6);
+                    b.placement = slot.placement;
+                    let band_enabled = b.enabled;
+                    b.install(filter);
+                    b.enabled = band_enabled;
+                }
+            }
+            if !natural {
+                self.natural_dirty = true;
+            }
+        } else {
+            for (chain, present) in [(&mut self.eq, in_a), (&mut self.eq_b, in_b)] {
+                if let Some(b) = chain.band_mut(band) {
+                    b.enabled = enabled && !go_dynamic && present;
+                    b.freq_hz = freq;
+                    b.gain_db = gain;
+                    b.q = q;
+                    b.filter_type = filter_type;
+                    let order = slot.slope.order;
+                    let fraction = slot.slope.fraction;
+                    b.order = order;
+                    b.fractional_order = fraction;
+                    b.enabled = b.enabled && (order > 0 || fraction > 1.0e-6);
+                    b.placement = slot.placement;
+                }
                 chain.update_band(band);
             }
+            if natural {
+                for (chain, present) in [(&mut self.eq_os, in_a), (&mut self.eq_os_b, in_b)] {
+                    if let Some(b) = chain.band_mut(band) {
+                        b.enabled = enabled && !go_dynamic && present;
+                        b.freq_hz = freq;
+                        b.gain_db = gain;
+                        b.q = q;
+                        b.filter_type = filter_type;
+                        let order = slot.slope.order;
+                        let fraction = slot.slope.fraction;
+                        b.order = order;
+                        b.fractional_order = fraction;
+                        b.enabled = b.enabled && (order > 0 || fraction > 1.0e-6);
+                        b.placement = slot.placement;
+                    }
+                    chain.update_band(band);
+                }
+            } else {
+                self.natural_dirty = true;
+            }
         }
+        self.mark_linear_dirty();
         if prepared.is_none() {
             self.finish_update();
         }

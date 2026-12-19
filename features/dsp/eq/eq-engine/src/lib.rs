@@ -44,31 +44,49 @@ pub fn stage(values: &Values, rate: SampleRate, max_frames: u32) -> Stage {
     eq_dsp::stage::stage(values, rate, max_frames)
 }
 
-/// Where the model is among the values.
+/// Where the model and phase-mode parameters are among the values.
 const MODEL: usize = 0;
+const AUTO_RANGE: usize = STAGE_PARAMETERS + BANDS * BAND_PARAMETERS;
+const PHASE_MODE: usize = AUTO_RANGE + 1;
+const LINEAR_PHASE_RES: usize = AUTO_RANGE + 2;
 
 /// A toggle's value read as on.
 fn on(value: f64) -> bool {
     value > 0.5
 }
 
-/// The latency `values` ask for, given the spectral engine's: its STFT's
-/// on the parametric model with any band on, spectral and with a range
-/// (the engine's rule for putting the STFT in the path), else none.
-#[must_use]
-pub fn latency_of(values: &Values, spectral: u32) -> u32 {
-    let v = &values.0;
-    let band = |b: usize, field: usize| v[STAGE_PARAMETERS + b * BAND_PARAMETERS + field];
-    let in_path = values.model() == 0 && (0..BANDS).any(|b| on(band(b, 0)) && on(band(b, 12)) && band(b, 7).abs() > 1.0e-3);
-    if in_path { spectral } else { 0 }
+fn index(value: f64) -> usize {
+    value.round().max(0.0) as usize
 }
 
-/// `taken` with what decides the latency (the model, each band's on,
-/// range and spectral switch) as `playing` has it: what plays while a graph
-/// hasn't compensated `taken`'s latency.
+/// The latency `values` ask for at `rate`, given the spectral engine's:
+/// phase mode latency (Zero = 0, Natural = 37, Linear = resolution's latency)
+/// plus the STFT's when any band is on, spectral and with a range, else none.
+#[must_use]
+pub fn latency_of(values: &Values, spectral: u32, rate: f64) -> u32 {
+    if values.model() != 0 {
+        return 0;
+    }
+    let v = &values.0;
+    let phase_mode = eq_dsp::PhaseMode::from_params(index(v[PHASE_MODE]), index(v[LINEAR_PHASE_RES]));
+    let phase = match phase_mode {
+        eq_dsp::PhaseMode::ZeroLatency => 0,
+        eq_dsp::PhaseMode::NaturalPhase => eq_dsp::runtime::oversampler::LATENCY_4X as u32,
+        eq_dsp::PhaseMode::LinearPhase(res) => res.latency_samples(rate) as u32,
+    };
+    let band = |b: usize, field: usize| v[STAGE_PARAMETERS + b * BAND_PARAMETERS + field];
+    let in_path = (0..BANDS).any(|b| on(band(b, 0)) && on(band(b, 12)) && band(b, 7).abs() > 1.0e-3);
+    phase.saturating_add(if in_path { spectral } else { 0 })
+}
+
+/// `taken` with what decides the latency (the model, phase mode, linear-phase
+/// resolution, and each band's on, range and spectral switch) as `playing`
+/// has it: what plays while a graph hasn't compensated `taken`'s latency.
 fn held_back(taken: &Values, playing: &Values) -> Values {
     let mut next = *taken;
     next.0[MODEL] = playing.0[MODEL];
+    next.0[PHASE_MODE] = playing.0[PHASE_MODE];
+    next.0[LINEAR_PHASE_RES] = playing.0[LINEAR_PHASE_RES];
     for b in 0..BANDS {
         for field in [0, 7, 12] {
             let at = STAGE_PARAMETERS + b * BAND_PARAMETERS + field;
@@ -118,10 +136,11 @@ pub struct Eq {
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
-    /// The spectral engine's latency, for both sides to say a value's.
+    /// The spectral engine's latency and sample rate, for both sides to say a value's latency.
     #[control]
-    control_spectral: u32,
+    control_latency_info: (u32, f64),
     spectral: u32,
+    rate: f64,
     stage: Box<Stage>,
     /// Its latency: the values playing's.
     declared: u32,
@@ -154,7 +173,8 @@ impl Eq {
     #[must_use]
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (EqController, EqProcessor) {
         let stage = stage(&values, rate, max_frames);
-        Eq::assemble(values, values, stage, spectral_latency(rate, max_frames), max_frames)
+        let rate_hz = stage.parametric.sample_rate();
+        Eq::assemble(values, values, stage, spectral_latency(rate, max_frames), rate_hz, max_frames)
     }
 
     /// An EQ playing `stage` as it's set up: how eq-dsp's reference renders
@@ -163,17 +183,26 @@ impl Eq {
     #[must_use]
     pub fn with_stage(stage: Stage, max_frames: u32) -> (EqController, EqProcessor) {
         let spectral = stage.parametric.spectral_latency();
-        Eq::assemble(Values::default(), Values::default(), stage, spectral, max_frames)
+        let rate_hz = stage.parametric.sample_rate();
+        Eq::assemble(Values::default(), Values::default(), stage, spectral, rate_hz, max_frames)
     }
 
-    fn assemble(values: Values, playing: Values, stage: Stage, spectral: u32, max_frames: u32) -> (EqController, EqProcessor) {
+    fn assemble(
+        values: Values,
+        playing: Values,
+        stage: Stage,
+        spectral: u32,
+        rate: f64,
+        max_frames: u32,
+    ) -> (EqController, EqProcessor) {
         let frames = max_frames as usize;
         let declared = stage.latency();
         // The stage is set already: nothing is published until a value is set.
         Eq::pair(
             (values, eq::parameters()),
+            (spectral, rate),
             spectral,
-            spectral,
+            rate,
             Box::new(stage),
             declared,
             playing,
@@ -237,17 +266,19 @@ impl EqController {
         self.held.lock().0
     }
 
-    /// The latency the values as last set ask for: the spectral engine's
-    /// when it's in the path.
+    /// The latency the values as last set ask for: phase mode + spectral engine's.
     #[must_use]
     pub fn latency(&self) -> u32 {
-        latency_of(&self.held.lock().0, *self.control_spectral.lock())
+        let (spectral, rate) = *self.control_latency_info.lock();
+        latency_of(&self.held.lock().0, spectral, rate)
     }
 
-    /// The most latency it can have: the spectral engine's.
+    /// The most latency it can have: Linear Phase Maximum + spectral engine's.
     #[must_use]
     pub fn most_latency(&self) -> u32 {
-        *self.control_spectral.lock()
+        let (spectral, rate) = *self.control_latency_info.lock();
+        let lp_max = eq_dsp::LinearPhaseResolution::Maximum.latency_samples(rate) as u32;
+        lp_max.saturating_add(spectral)
     }
 
     fn apply(&self, values: Values) {
@@ -275,6 +306,9 @@ impl Processor for EqProcessor {
     /// The graph compensates `frames` from this block: values whose
     /// latency that is play from now.
     fn compensate(&mut self, frames: u32) {
+        if self.values.updated() {
+            self.taken = *self.values.read();
+        }
         self.granted = Some(frames);
         self.follow();
     }
@@ -309,7 +343,7 @@ impl EqProcessor {
     /// waits (as it plays now) until the graph compensates theirs.
     fn follow(&mut self) {
         let next = match self.granted {
-            Some(frames) if latency_of(&self.taken, self.spectral) != frames => held_back(&self.taken, &self.playing),
+            Some(frames) if latency_of(&self.taken, self.spectral, self.rate) != frames => held_back(&self.taken, &self.playing),
             Some(_) | None => self.taken,
         };
         if next != self.playing {

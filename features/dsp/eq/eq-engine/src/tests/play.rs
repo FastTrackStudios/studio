@@ -251,7 +251,7 @@ fn no_parameter_of_any_model_allocates_on_the_audio_thread() {
     for b in [0, 1, eq::BANDS - 1] {
         measured.extend(eq::BAND_IDS.iter().map(|field| eq::band_position(b, field).unwrap() as u32));
     }
-    measured.push(eq::PARAMETER_COUNT as u32 - 1);
+    measured.extend((eq::STAGE_PARAMETERS + eq::BANDS * eq::BAND_PARAMETERS) as u32..eq::PARAMETER_COUNT as u32);
     let mut allocated = Vec::new();
     for m in 0..eq::MODELS.len() {
         let mut values = Values::default();
@@ -312,4 +312,33 @@ fn in_a_graph_a_band_turning_spectral_waits_for_its_latency_to_be_compensated() 
     assert_eq!(eq.latency(), wanted);
     let blocks = wanted as usize / FRAMES as usize + 4;
     assert_eq!(impulse_lands(&mut eq, blocks), wanted as usize);
+}
+
+#[test]
+fn phase_mode_declares_exact_latency_and_waits_for_graph_compensation() {
+    let (controller, mut eq) = Eq::new(RATE, FRAMES);
+    eq.compensate(0);
+    let params = eq::parameters();
+    let set_param = |name: &str, plain: f64| {
+        let at = eq::position(name).unwrap();
+        controller.set_index(at as u32, params[at].normalize(plain)).unwrap();
+    };
+
+    // Switch to Natural Phase (37 samples latency).
+    set_param(id::PHASE_MODE, 1.0);
+    assert_eq!(controller.latency(), 37);
+    assert_eq!(impulse_lands(&mut eq, 4), 0, "held back until graph compensates");
+    eq.compensate(37);
+    assert_eq!(eq.latency(), 37);
+    assert_eq!(impulse_lands(&mut eq, 4), 37);
+
+    // Switch to Linear Phase Low (3072 samples latency).
+    set_param(id::PHASE_MODE, 2.0);
+    set_param(id::LINEAR_PHASE_RES, 0.0);
+    assert_eq!(controller.latency(), 3072);
+    assert_eq!(eq.latency(), 37, "still at previous compensated latency");
+    eq.compensate(3072);
+    assert_eq!(eq.latency(), 3072);
+    let blocks = 3072 / FRAMES as usize + 8;
+    assert_eq!(impulse_lands(&mut eq, blocks), 3072);
 }
