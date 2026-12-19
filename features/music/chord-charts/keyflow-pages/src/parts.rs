@@ -252,6 +252,11 @@ const TEXT_CSS: &str = "
 .kf-code-editor { background: #120C11; color: #E5E7EB; height: 100%; display: flex; flex-direction: column; }
 .kf-code-editor .kf-pane-head { background: #120C11; border-bottom: 1px solid #33282F; }
 .kf-code-editor-pane, .kf-code-editor-frame { background: #0A0609; flex: 1 1 0; min-height: 0; }
+/* The editor keeps 60px at the left for line numbers it draws with a CSS
+   counter, which the window doesn't paint: an empty margin. The text
+   starts near the edge instead. */
+.kf-code-editor .editor-root { padding-left: 12px; }
+.kf-code-editor .editor-root .cm-line::before { display: none; }
 .kf-chart-picked { background: rgba(232, 71, 154, 0.28); border-radius: 2px; outline: 1px solid #E8479A; }
 .kf-chart-hovered { background: rgba(232, 71, 154, 0.14); border-radius: 2px; text-decoration: underline dashed #E8479A; }
 ";
