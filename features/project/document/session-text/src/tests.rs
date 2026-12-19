@@ -3059,7 +3059,9 @@ fn typed_chart() -> chart_document::ChartDocument {
                 },
             ],
             after: vec![],
+            link: None,
         }],
+        contents: vec![],
     }
 }
 

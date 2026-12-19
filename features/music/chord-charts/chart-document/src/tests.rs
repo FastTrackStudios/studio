@@ -1,4 +1,8 @@
-use alloc::{string::ToString, vec, vec::Vec};
+use alloc::{
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 
 use marker::MarkId;
 
@@ -45,6 +49,7 @@ fn chart() -> ChartDocument {
                 key: None,
                 bars: vec![bar(10, &[(100, "G")]), bar(11, &[(101, "C"), (102, "D")])],
                 after: Vec::new(),
+                link: None,
             },
             Section {
                 id: SectionId(2),
@@ -53,8 +58,10 @@ fn chart() -> ChartDocument {
                 key: None,
                 bars: vec![bar(12, &[(103, "Em")])],
                 after: Vec::new(),
+                link: None,
             },
         ],
+        contents: Vec::new(),
     }
 }
 
@@ -199,6 +206,7 @@ fn sections_are_added_removed_and_noted_by_id() {
         key: None,
         bars: vec![bar(30, &[(300, "C")])],
         after: Vec::new(),
+        link: None,
     };
     let added = chart()
         .apply(&A::AddSection {
@@ -302,6 +310,7 @@ fn an_id_already_there_is_refused() {
         key: None,
         bars: vec![bar(40, &[])],
         after: Vec::new(),
+        link: None,
     };
     assert_eq!(
         c.apply(&A::AddSection {
@@ -376,5 +385,226 @@ fn it_reads_and_writes_as_json() {
             chord: ChordId(7),
             push: Some(Push::eighth())
         }
+    );
+}
+
+fn chord_at(chart: &ChartDocument, section: u64, bar: usize) -> String {
+    let section = chart.section(SectionId(section)).expect("the section");
+    chart.bars_of(section)[bar]
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::Chord(chord) => Some(chord.symbol.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// The chart with a third section, a second chorus linked to the first.
+fn linked() -> ChartDocument {
+    let second = Section {
+        id: SectionId(3),
+        region: MarkId(9),
+        note: None,
+        key: None,
+        bars: vec![bar(30, &[(300, "B")])],
+        link: None,
+        after: Vec::new(),
+    };
+    let with_it = chart()
+        .apply(&A::AddSection {
+            after: Some(SectionId(2)),
+            section: second,
+        })
+        .expect("added");
+    with_it
+        .apply(&A::LinkSection {
+            section: SectionId(3),
+            to: SectionId(2),
+            content: crate::ContentId(50),
+        })
+        .expect("linked")
+}
+
+#[test]
+fn a_linked_section_plays_its_contents_bars_and_editing_either_edits_both() {
+    let chart = linked();
+    assert_eq!(chord_at(&chart, 3, 0), "Em", "the second chorus is the first's bars");
+    assert!(chart.section(SectionId(3)).expect("there").bars.is_empty(), "its own bars gone");
+    let edited = chart
+        .apply(&A::SetChordSymbol {
+            chord: ChordId(103),
+            symbol: "Em7".to_string(),
+        })
+        .expect("the content's chord");
+    assert_eq!(
+        (chord_at(&edited, 2, 0), chord_at(&edited, 3, 0)),
+        ("Em7".to_string(), "Em7".to_string()),
+        "both"
+    );
+    let longer = edited
+        .apply(&A::AddBar {
+            section: SectionId(3),
+            after: Some(BarId(12)),
+            bar: bar(31, &[(301, "C")]),
+        })
+        .expect("a bar more");
+    assert_eq!(
+        longer.bars_of(longer.section(SectionId(2)).expect("there")).len(),
+        2,
+        "the first chorus grew too"
+    );
+    assert_eq!(longer.home_of(crate::ContentId(50)), Some(SectionId(2)));
+}
+
+#[test]
+fn an_override_is_this_occurrences_own_and_unlink_makes_a_copy() {
+    let chart = linked();
+    let own = bar(40, &[(400, "G")]);
+    let overridden = chart
+        .apply(&A::SetOverride {
+            section: SectionId(3),
+            bar: 0,
+            with: Some(own),
+        })
+        .expect("its own bar 1");
+    assert_eq!(
+        (chord_at(&overridden, 2, 0), chord_at(&overridden, 3, 0)),
+        ("Em".to_string(), "G".to_string())
+    );
+    let pushed = overridden
+        .apply(&A::SetPush {
+            chord: ChordId(400),
+            push: Some(Push::eighth()),
+        })
+        .expect("the override's chord");
+    assert!(
+        pushed.chords().any(|(_, c)| c.id == ChordId(400) && c.push.is_some()),
+        "a push only this time"
+    );
+    let cleared = pushed
+        .apply(&A::SetOverride {
+            section: SectionId(3),
+            bar: 0,
+            with: None,
+        })
+        .expect("cleared");
+    assert_eq!(chord_at(&cleared, 3, 0), "Em", "the content's again");
+    let unlinked = overridden
+        .apply(&A::Unlink {
+            section: SectionId(3),
+            first_id: 1000,
+        })
+        .expect("unlinked");
+    let copy = unlinked.section(SectionId(3)).expect("there");
+    assert!(copy.link.is_none());
+    assert_eq!(
+        copy.bars.iter().map(|b| b.id.0).collect::<Vec<_>>(),
+        [1000],
+        "new ids from first_id"
+    );
+    assert_eq!(chord_at(&unlinked, 3, 0), "G", "with its override");
+    let apart = unlinked
+        .apply(&A::SetChordSymbol {
+            chord: ChordId(103),
+            symbol: "Em9".to_string(),
+        })
+        .expect("the first chorus");
+    assert_eq!(
+        (chord_at(&apart, 2, 0), chord_at(&apart, 3, 0)),
+        ("Em9".to_string(), "G".to_string()),
+        "apart now"
+    );
+}
+
+#[test]
+fn links_are_refused_where_they_cant_be() {
+    let chart = linked();
+    assert_eq!(
+        chart.apply(&A::LinkSection {
+            section: SectionId(1),
+            to: SectionId(1),
+            content: crate::ContentId(60)
+        }),
+        Err(E::LinkedToItself { section: SectionId(1) })
+    );
+    assert_eq!(
+        chart.apply(&A::Unlink {
+            section: SectionId(1),
+            first_id: 1000
+        }),
+        Err(E::NotLinked { section: SectionId(1) })
+    );
+    assert_eq!(
+        chart.apply(&A::SetOverride {
+            section: SectionId(2),
+            bar: 0,
+            with: None
+        }),
+        Err(E::TheContent { section: SectionId(2) }),
+        "the first chorus is the content"
+    );
+    assert_eq!(
+        chart.apply(&A::SetOverride {
+            section: SectionId(3),
+            bar: 5,
+            with: None
+        }),
+        Err(E::NoSuchContentBar { bar: 5 })
+    );
+    assert_eq!(
+        chart.apply(&A::SetOverride {
+            section: SectionId(1),
+            bar: 0,
+            with: None
+        }),
+        Err(E::NotLinked { section: SectionId(1) })
+    );
+    let fresh = chart
+        .apply(&A::LinkSection {
+            section: SectionId(1),
+            to: SectionId(2),
+            content: crate::ContentId(50),
+        })
+        .expect("to a linked one: its content");
+    assert_eq!(fresh.contents.len(), 1, "no second content");
+    let other = Section {
+        id: SectionId(4),
+        region: MarkId(10),
+        note: None,
+        key: None,
+        bars: vec![bar(60, &[(600, "A")])],
+        link: None,
+        after: Vec::new(),
+    };
+    let four = chart
+        .apply(&A::AddSection {
+            after: None,
+            section: other,
+        })
+        .expect("added");
+    assert_eq!(
+        four.apply(&A::LinkSection {
+            section: SectionId(1),
+            to: SectionId(4),
+            content: crate::ContentId(50)
+        }),
+        Err(E::ContentExists {
+            content: crate::ContentId(50)
+        })
+    );
+}
+
+#[test]
+fn removing_every_linked_section_drops_their_content() {
+    let chart = linked();
+    let one = chart.apply(&A::RemoveSection { section: SectionId(3) }).expect("removed");
+    assert_eq!(one.contents.len(), 1, "the first chorus still links it");
+    let none = one.apply(&A::RemoveSection { section: SectionId(2) }).expect("removed");
+    assert!(none.contents.is_empty());
+    assert_eq!(
+        chart.largest_id(),
+        103,
+        "the linked section's own bars went; the content's are counted"
     );
 }

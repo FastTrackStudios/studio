@@ -37,6 +37,10 @@ pub struct SectionId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct BarId(pub u64);
 
+/// A shared content's id: the bars linked sections are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct ContentId(pub u64);
+
 /// A chord's id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct ChordId(pub u64);
@@ -48,6 +52,34 @@ pub struct ChartDocument {
     /// In the order the song plays them.
     #[serde(default)]
     pub sections: Vec<Section>,
+    /// The bars linked sections share, like a pooled item's source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<Content>,
+}
+
+/// Bars several sections are (a chorus and its repeats): editing them
+/// edits every one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Content {
+    pub id: ContentId,
+    pub bars: Vec<Bar>,
+}
+
+/// A section linked to a content, and where this occurrence differs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Link {
+    pub content: ContentId,
+    /// Bars of its own over the content's (a different bar, an extra hit,
+    /// a push only this time, its own words).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<Override>,
+}
+
+/// This occurrence's own bar in place of the content's bar `bar` (from 0).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Override {
+    pub bar: usize,
+    pub with: Bar,
 }
 
 /// What the chart says before its first section.
@@ -97,6 +129,10 @@ pub struct Section {
     pub key: Option<String>,
     #[serde(default)]
     pub bars: Vec<Bar>,
+    /// The content it's linked to, and its overrides. None: its bars are
+    /// its own (and `bars` holds them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Link>,
     /// Keyflow text after its bars that isn't typed yet (a lyric lane).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<String>,
@@ -280,6 +316,27 @@ pub enum ChartDocumentAction {
         chord: ChordId,
         cue: Option<String>,
     },
+    /// `section` linked to `to`'s bars: one content from now on (`content`
+    /// names it when `to` isn't linked yet). `section`'s own bars go.
+    LinkSection {
+        section: SectionId,
+        to: SectionId,
+        content: ContentId,
+    },
+    /// A linked section made a copy of its own: the content's bars with its
+    /// overrides, ids numbered from `first_id`.
+    Unlink {
+        section: SectionId,
+        first_id: u64,
+    },
+    /// A linked section's own bar `bar` (from 0) in place of the content's;
+    /// none: the content's again. Not the content's first section: that
+    /// one *is* the content.
+    SetOverride {
+        section: SectionId,
+        bar: usize,
+        with: Option<Bar>,
+    },
 }
 
 /// Why an action was refused.
@@ -302,6 +359,16 @@ pub enum ChartDocumentError {
     NoSymbol,
     #[error("a section needs at least one bar: take the section out instead")]
     LastBar { bar: BarId },
+    #[error("section {section:?} isn't linked")]
+    NotLinked { section: SectionId },
+    #[error("a section can't be linked to itself")]
+    LinkedToItself { section: SectionId },
+    #[error("content {content:?} is there already")]
+    ContentExists { content: ContentId },
+    #[error("section {section:?} is its content: edit its bars instead")]
+    TheContent { section: SectionId },
+    #[error("the content has no bar {bar}")]
+    NoSuchContentBar { bar: usize },
 }
 
 impl ChartDocument {
@@ -311,14 +378,60 @@ impl ChartDocument {
         self.sections.iter().find(|section| section.id == id)
     }
 
-    /// Every bar, in order, with its section.
-    pub fn bars(&self) -> impl Iterator<Item = (&Section, &Bar)> {
-        self.sections
-            .iter()
-            .flat_map(|section| section.bars.iter().map(move |bar| (section, bar)))
+    /// The content `id`.
+    #[must_use]
+    pub fn content(&self, id: ContentId) -> Option<&Content> {
+        self.contents.iter().find(|content| content.id == id)
     }
 
-    /// Every chord, in order, with its bar.
+    /// The first section linked to `content`: the one that *is* it.
+    #[must_use]
+    pub fn home_of(&self, content: ContentId) -> Option<SectionId> {
+        self.sections
+            .iter()
+            .find(|s| s.link.as_ref().is_some_and(|link| link.content == content))
+            .map(|s| s.id)
+    }
+
+    /// The bars `section` plays: its own, or its content's with its
+    /// overrides in place.
+    #[must_use]
+    pub fn bars_of(&self, section: &Section) -> Vec<Bar> {
+        match &section.link {
+            None => section.bars.clone(),
+            Some(link) => {
+                let mut bars = self.content(link.content).map(|content| content.bars.clone()).unwrap_or_default();
+                for over in &link.overrides {
+                    if let Some(slot) = bars.get_mut(over.bar) {
+                        *slot = over.with.clone();
+                    }
+                }
+                bars
+            }
+        }
+    }
+
+    /// Every bar the chart holds (sections' own, contents', overrides'),
+    /// each once, with the section it shows in (a content's: its first).
+    pub fn bars(&self) -> impl Iterator<Item = (&Section, &Bar)> {
+        let own = self
+            .sections
+            .iter()
+            .flat_map(|section| section.bars.iter().map(move |bar| (section, bar)));
+        let shared = self.contents.iter().filter_map(move |content| {
+            let home = self.home_of(content.id).and_then(|id| self.section(id))?;
+            Some(content.bars.iter().map(move |bar| (home, bar)))
+        });
+        let overridden = self.sections.iter().flat_map(|section| {
+            section
+                .link
+                .iter()
+                .flat_map(move |link| link.overrides.iter().map(move |over| (section, &over.with)))
+        });
+        own.chain(shared.flatten()).chain(overridden)
+    }
+
+    /// Every chord the chart holds, with its bar.
     pub fn chords(&self) -> impl Iterator<Item = (&Bar, &Chord)> {
         self.bars().flat_map(|(_, bar)| {
             bar.events.iter().filter_map(move |event| match event {
@@ -331,16 +444,30 @@ impl ChartDocument {
     /// The largest id anything in the chart has: new ones are made past it.
     #[must_use]
     pub fn largest_id(&self) -> u64 {
-        let sections = self.sections.iter().map(|section| section.id.0);
+        let sections = self
+            .sections
+            .iter()
+            .map(|section| section.id.0)
+            .chain(self.contents.iter().map(|content| content.id.0));
         let bars = self.bars().map(|(_, bar)| bar.id.0);
         let chords = self.chords().map(|(_, chord)| chord.id.0);
         sections.chain(bars).chain(chords).max().unwrap_or(0)
     }
 
+    /// Every bar the chart holds, to change one.
+    fn all_bars_mut(&mut self) -> impl Iterator<Item = &mut Bar> {
+        let own = self.sections.iter_mut().flat_map(|section| {
+            let overrides = section
+                .link
+                .iter_mut()
+                .flat_map(|link| link.overrides.iter_mut().map(|over| &mut over.with));
+            section.bars.iter_mut().chain(overrides)
+        });
+        own.chain(self.contents.iter_mut().flat_map(|content| content.bars.iter_mut()))
+    }
+
     fn bar_mut(&mut self, id: BarId) -> Result<&mut Bar, ChartDocumentError> {
-        self.sections
-            .iter_mut()
-            .flat_map(|section| section.bars.iter_mut())
+        self.all_bars_mut()
             .find(|bar| bar.id == id)
             .ok_or(ChartDocumentError::NoSuchBar { bar: id })
     }
@@ -353,15 +480,41 @@ impl ChartDocument {
     }
 
     fn chord_mut(&mut self, id: ChordId) -> Result<&mut Chord, ChartDocumentError> {
-        self.sections
-            .iter_mut()
-            .flat_map(|section| section.bars.iter_mut())
+        self.all_bars_mut()
             .flat_map(|bar| bar.events.iter_mut())
             .find_map(|event| match event {
                 Event::Chord(chord) if chord.id == id => Some(chord),
                 Event::Chord(_) | Event::Rest { .. } | Event::Raw { .. } => None,
             })
             .ok_or(ChartDocumentError::NoSuchChord { chord: id })
+    }
+
+    /// The bars a section's bar edits change: its own, or its content's.
+    fn section_bars_mut(&mut self, id: SectionId) -> Result<&mut Vec<Bar>, ChartDocumentError> {
+        let link = self
+            .section(id)
+            .ok_or(ChartDocumentError::NoSuchSection { section: id })?
+            .link
+            .clone();
+        match link {
+            None => Ok(&mut self.section_mut(id)?.bars),
+            Some(link) => self
+                .contents
+                .iter_mut()
+                .find(|content| content.id == link.content)
+                .map(|content| &mut content.bars)
+                .ok_or(ChartDocumentError::NoSuchSection { section: id }),
+        }
+    }
+
+    /// A content no section links to any more is gone.
+    fn drop_unlinked(&mut self) {
+        let linked: Vec<ContentId> = self
+            .sections
+            .iter()
+            .filter_map(|s| s.link.as_ref().map(|link| link.content))
+            .collect();
+        self.contents.retain(|content| linked.contains(&content.id));
     }
 
     fn has_bar(&self, id: BarId) -> bool {
@@ -406,6 +559,7 @@ impl ChartDocument {
                     .position(|s| s.id == *section)
                     .ok_or(ChartDocumentError::NoSuchSection { section: *section })?;
                 out.sections.remove(at);
+                out.drop_unlinked();
             }
             ChartDocumentAction::SetSectionNote { section, note } => out.section_mut(*section)?.note = note.clone(),
             ChartDocumentAction::SetSectionKey { section, key } => out.section_mut(*section)?.key = key.clone(),
@@ -413,30 +567,31 @@ impl ChartDocument {
                 if self.has_bar(bar.id) {
                     return Err(ChartDocumentError::BarExists { bar: bar.id });
                 }
-                let target = out.section_mut(*section)?;
+                let target = out.section_bars_mut(*section)?;
                 let at = match after {
                     None => 0,
                     Some(after) => {
                         target
-                            .bars
                             .iter()
                             .position(|b| b.id == *after)
                             .ok_or(ChartDocumentError::NoSuchBar { bar: *after })?
                             + 1
                     }
                 };
-                target.bars.insert(at, bar.clone());
+                target.insert(at, bar.clone());
             }
             ChartDocumentAction::RemoveBar { bar } => {
-                let section = out
+                let holder = out
                     .sections
                     .iter_mut()
-                    .find(|s| s.bars.iter().any(|b| b.id == *bar))
+                    .map(|s| &mut s.bars)
+                    .chain(out.contents.iter_mut().map(|c| &mut c.bars))
+                    .find(|bars| bars.iter().any(|b| b.id == *bar))
                     .ok_or(ChartDocumentError::NoSuchBar { bar: *bar })?;
-                if section.bars.len() == 1 {
+                if holder.len() == 1 {
                     return Err(ChartDocumentError::LastBar { bar: *bar });
                 }
-                section.bars.retain(|b| b.id != *bar);
+                holder.retain(|b| b.id != *bar);
             }
             ChartDocumentAction::SetBarMeter { bar, meter } => out.bar_mut(*bar)?.meter = *meter,
             ChartDocumentAction::SetBarBefore { bar, before } => out.bar_mut(*bar)?.before = before.clone(),
@@ -493,6 +648,97 @@ impl ChartDocument {
             ChartDocumentAction::SetPush { chord, push } => out.chord_mut(*chord)?.push = push.clone(),
             ChartDocumentAction::SetMarks { chord, marks } => out.chord_mut(*chord)?.marks = *marks,
             ChartDocumentAction::SetCue { chord, cue } => out.chord_mut(*chord)?.cue = cue.clone(),
+            ChartDocumentAction::LinkSection { section, to, content } => {
+                if section == to {
+                    return Err(ChartDocumentError::LinkedToItself { section: *section });
+                }
+                self.section(*section)
+                    .ok_or(ChartDocumentError::NoSuchSection { section: *section })?;
+                let target = self.section(*to).ok_or(ChartDocumentError::NoSuchSection { section: *to })?;
+                let shared = match &target.link {
+                    Some(link) => link.content,
+                    None => {
+                        if self.content(*content).is_some() {
+                            return Err(ChartDocumentError::ContentExists { content: *content });
+                        }
+                        out.contents.push(Content {
+                            id: *content,
+                            bars: target.bars.clone(),
+                        });
+                        let home = out.section_mut(*to)?;
+                        home.bars.clear();
+                        home.link = Some(Link {
+                            content: *content,
+                            overrides: Vec::new(),
+                        });
+                        *content
+                    }
+                };
+                let linked = out.section_mut(*section)?;
+                linked.bars.clear();
+                linked.link = Some(Link {
+                    content: shared,
+                    overrides: Vec::new(),
+                });
+                out.drop_unlinked();
+            }
+            ChartDocumentAction::Unlink { section, first_id } => {
+                let found = self
+                    .section(*section)
+                    .ok_or(ChartDocumentError::NoSuchSection { section: *section })?;
+                if found.link.is_none() {
+                    return Err(ChartDocumentError::NotLinked { section: *section });
+                }
+                let mut next = *first_id;
+                let mut fresh = || {
+                    next += 1;
+                    next - 1
+                };
+                let bars: Vec<Bar> = self
+                    .bars_of(found)
+                    .into_iter()
+                    .map(|bar| {
+                        let id = BarId(fresh());
+                        let events = bar
+                            .events
+                            .into_iter()
+                            .map(|event| match event {
+                                Event::Chord(chord) => Event::Chord(Chord {
+                                    id: ChordId(fresh()),
+                                    ..chord
+                                }),
+                                other => other,
+                            })
+                            .collect();
+                        Bar { id, events, ..bar }
+                    })
+                    .collect();
+                let own = out.section_mut(*section)?;
+                own.bars = bars;
+                own.link = None;
+                out.drop_unlinked();
+            }
+            ChartDocumentAction::SetOverride { section, bar, with } => {
+                let found = self
+                    .section(*section)
+                    .ok_or(ChartDocumentError::NoSuchSection { section: *section })?;
+                let link = found.link.clone().ok_or(ChartDocumentError::NotLinked { section: *section })?;
+                if self.home_of(link.content) == Some(*section) {
+                    return Err(ChartDocumentError::TheContent { section: *section });
+                }
+                if *bar >= self.content(link.content).map_or(0, |content| content.bars.len()) {
+                    return Err(ChartDocumentError::NoSuchContentBar { bar: *bar });
+                }
+                let overrides = &mut out.section_mut(*section)?.link.as_mut().expect("linked: read above").overrides;
+                overrides.retain(|over| over.bar != *bar);
+                if let Some(with) = with {
+                    overrides.push(Override {
+                        bar: *bar,
+                        with: with.clone(),
+                    });
+                    overrides.sort_by_key(|over| over.bar);
+                }
+            }
         }
         Ok(out)
     }

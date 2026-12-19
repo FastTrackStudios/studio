@@ -1463,7 +1463,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 47] = [
+const SECTIONS: [&str; 48] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1505,6 +1505,7 @@ const SECTIONS: [&str; 47] = [
     "chart",
     "chart-header",
     "chart-sections",
+    "chart-contents",
     "light-safety",
     "lighting-declared",
     "levelers",
@@ -1751,7 +1752,12 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
             }
             sections.push(section);
         }
-        out.parts.chart.document = Some(chart_document::ChartDocument { header, sections });
+        let mut contents: Vec<chart_document::Content> = Vec::new();
+        for line in list(reader, root, "chart-contents")? {
+            let (content, _) = reader.mirrored::<chart_document::Content>(&line, "chart content", &[])?;
+            contents.push(content);
+        }
+        out.parts.chart.document = Some(chart_document::ChartDocument { header, sections, contents });
     } else if root.take("chart-sections").is_some() {
         return Err(reader.error(Default::default(), Problem::NotKept { what: "chart sections", why: "they need a chart-header before them" }));
     }

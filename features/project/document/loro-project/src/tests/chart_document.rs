@@ -47,7 +47,9 @@ fn chart() -> ChartDocument {
                 },
             ],
             after: vec![],
+            link: None,
         }],
+        contents: vec![],
     }
 }
 
@@ -177,4 +179,28 @@ fn a_cleared_chart_leaves_no_typed_chart() {
     ours.execute_all(&[ProjectAction::SongChart(SongChartAction::ClearChart)])
         .expect("cleared");
     assert_eq!(ours.state().chart, ProjectState::default().chart);
+}
+
+#[test]
+fn a_linked_chorus_and_its_own_bar_both_land_with_an_edit_to_the_content() {
+    use chart_document::{ContentId, Override};
+    let (mut ours, _) = two_copies();
+    let second = Section { id: SectionId(2), region: MarkId(5), note: None, key: None, bars: vec![], after: vec![], link: None };
+    ours.execute_all(&[edit(ChartDocumentAction::AddSection { after: Some(SectionId(1)), section: Section { bars: vec![Bar { id: BarId(20), events: vec![], meter: None, before: vec![] }], ..second } })])
+        .expect("a second section");
+    ours.execute_all(&[edit(ChartDocumentAction::LinkSection { section: SectionId(2), to: SectionId(1), content: ContentId(90) })]).expect("linked");
+    let mut theirs = LoroProject::new(5);
+    theirs.import_all(&[ours.snapshot()]).expect("the song");
+    assert_eq!(typed(&theirs), typed(&ours), "contents and links stored and read back");
+    let own = Bar { id: BarId(40), events: vec![], meter: None, before: vec!["dyn f".into()] };
+    let overridden = theirs.execute_all(&[edit(ChartDocumentAction::SetOverride { section: SectionId(2), bar: 0, with: Some(own) })]).expect("their own bar 1");
+    let renamed = ours.execute_all(&[edit(ChartDocumentAction::SetChordSymbol { chord: ChordId(101), symbol: "Cadd9".into() })]).expect("the content's C");
+    ours.import_all(&[overridden]).expect("theirs");
+    theirs.import_all(&[renamed]).expect("ours");
+    let merged = typed(&ours);
+    assert_eq!(merged, typed(&theirs));
+    let second = merged.section(SectionId(2)).expect("the second");
+    assert_eq!(second.link.as_ref().map(|l| l.overrides.clone()), Some(vec![Override { bar: 0, with: Bar { id: BarId(40), events: vec![], meter: None, before: vec!["dyn f".into()] } }]));
+    let bars = merged.bars_of(second);
+    assert!(bars[1].events.iter().any(|e| matches!(e, Event::Chord(c) if c.symbol == "Cadd9")), "the content's edit reaches the linked one");
 }

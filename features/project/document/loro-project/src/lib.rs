@@ -114,6 +114,8 @@ const CHART_SECTION_ORDER: &str = "chart-section-order";
 const CHART_SECTIONS: &str = "chart-sections";
 const CHART_BARS: &str = "chart-bars";
 const CHART_CHORDS: &str = "chart-chords";
+/// What linked sections share: a record each, its bars a list of their own.
+const CHART_CONTENTS: &str = "chart-contents";
 const SAFETY: &str = "light-safety";
 /// The lighting check's declared findings (`lighting_declared.*`), one value.
 const DECLARED: &str = "lighting-declared";
@@ -1013,6 +1015,18 @@ struct SectionRecord {
     note: Option<String>,
     key: Option<String>,
     after: Vec<String>,
+    /// The content it's linked to, and its overrides.
+    #[serde(default)]
+    link: Option<chart_document::Link>,
+}
+
+/// A content as stored: its bars are [`content_bar_order`]'s.
+#[derive(Serialize, Deserialize)]
+struct ContentRecord {}
+
+/// The list of content `id`'s bars, in order.
+fn content_bar_order(id: u64) -> String {
+    format!("{CHART_CONTENTS}-bars-of-{id}")
 }
 
 /// The list of section `id`'s bars, in order.
@@ -1046,48 +1060,63 @@ struct ChordRecord {
     cue: Option<String>,
 }
 
-/// The typed chart's records, keyed by id: sections, bars, chords.
-type ChartRecords = (BTreeMap<String, Fields>, BTreeMap<String, Fields>, BTreeMap<String, Fields>);
+/// The typed chart's records, keyed by id: sections, bars, chords, contents.
+struct ChartRecords {
+    sections: BTreeMap<String, Fields>,
+    bars: BTreeMap<String, Fields>,
+    chords: BTreeMap<String, Fields>,
+    contents: BTreeMap<String, Fields>,
+}
+
+impl ChartRecords {
+    /// `bar` as its record, its chords as theirs.
+    fn put_bar(&mut self, bar: &chart_document::Bar) {
+        let events = bar
+            .events
+            .iter()
+            .map(|event| match event {
+                chart_document::Event::Chord(chord) => {
+                    let record = ChordRecord {
+                        symbol: chord.symbol.clone(),
+                        length: chord.length.clone(),
+                        push: chord.push.clone(),
+                        marks: chord.marks,
+                        cue: chord.cue.clone(),
+                    };
+                    self.chords.insert(chord.id.0.to_string(), fields_of(&record));
+                    EventRecord::Chord { id: chord.id.0 }
+                }
+                chart_document::Event::Rest { length } => EventRecord::Rest { length: length.clone() },
+                chart_document::Event::Raw { text } => EventRecord::Raw { text: text.clone() },
+            })
+            .collect();
+        let record = BarRecord { meter: bar.meter, before: bar.before.clone(), events };
+        self.bars.insert(bar.id.0.to_string(), fields_of(&record));
+    }
+}
 
 fn chart_records(document: Option<&chart_document::ChartDocument>) -> ChartRecords {
-    let (mut sections, mut bars, mut chords) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    let mut records = ChartRecords { sections: BTreeMap::new(), bars: BTreeMap::new(), chords: BTreeMap::new(), contents: BTreeMap::new() };
     for section in document.into_iter().flat_map(|d| d.sections.iter()) {
         let record = SectionRecord {
             region: section.region,
             note: section.note.clone(),
             key: section.key.clone(),
             after: section.after.clone(),
+            link: section.link.clone(),
         };
-        sections.insert(section.id.0.to_string(), fields_of(&record));
+        records.sections.insert(section.id.0.to_string(), fields_of(&record));
         for bar in &section.bars {
-            let events = bar
-                .events
-                .iter()
-                .map(|event| match event {
-                    chart_document::Event::Chord(chord) => {
-                        let record = ChordRecord {
-                            symbol: chord.symbol.clone(),
-                            length: chord.length.clone(),
-                            push: chord.push.clone(),
-                            marks: chord.marks,
-                            cue: chord.cue.clone(),
-                        };
-                        chords.insert(chord.id.0.to_string(), fields_of(&record));
-                        EventRecord::Chord { id: chord.id.0 }
-                    }
-                    chart_document::Event::Rest { length } => EventRecord::Rest { length: length.clone() },
-                    chart_document::Event::Raw { text } => EventRecord::Raw { text: text.clone() },
-                })
-                .collect();
-            let record = BarRecord {
-                meter: bar.meter,
-                before: bar.before.clone(),
-                events,
-            };
-            bars.insert(bar.id.0.to_string(), fields_of(&record));
+            records.put_bar(bar);
         }
     }
-    (sections, bars, chords)
+    for content in document.into_iter().flat_map(|d| d.contents.iter()) {
+        records.contents.insert(content.id.0.to_string(), fields_of(&ContentRecord {}));
+        for bar in &content.bars {
+            records.put_bar(bar);
+        }
+    }
+    records
 }
 
 /// Store the typed chart's difference: the header, the sections' order,
@@ -1102,11 +1131,22 @@ fn write_chart_document(
     }
     let header = |d: Option<&chart_document::ChartDocument>| d.map(|d| d.header.clone());
     write_song_value(doc, CHART_HEADER, &header(before), &header(after))?;
-    let (sections_was, bars_was, chords_was) = chart_records(before);
-    let (sections, bars, chords) = chart_records(after);
-    write_records(&doc.get_map(CHART_SECTIONS), &sections_was, &sections)?;
-    write_records(&doc.get_map(CHART_BARS), &bars_was, &bars)?;
-    write_records(&doc.get_map(CHART_CHORDS), &chords_was, &chords)?;
+    let (was, now) = (chart_records(before), chart_records(after));
+    write_records(&doc.get_map(CHART_SECTIONS), &was.sections, &now.sections)?;
+    write_records(&doc.get_map(CHART_BARS), &was.bars, &now.bars)?;
+    write_records(&doc.get_map(CHART_CHORDS), &was.chords, &now.chords)?;
+    write_records(&doc.get_map(CHART_CONTENTS), &was.contents, &now.contents)?;
+    // Each content's bars, where they changed; a content gone, emptied.
+    let content_bars = |d: Option<&chart_document::ChartDocument>, id: chart_document::ContentId| {
+        d.and_then(|d| d.content(id)).map(|c| c.bars.iter().map(|bar| bar.id.0.to_string()).collect::<Vec<_>>())
+    };
+    let contents: std::collections::BTreeSet<chart_document::ContentId> = before.into_iter().chain(after).flat_map(|d| d.contents.iter().map(|c| c.id)).collect();
+    for id in contents {
+        let (had, has) = (content_bars(before, id), content_bars(after, id));
+        if had != has {
+            write_order(&doc.get_movable_list(content_bar_order(id.0)), &has.unwrap_or_default())?;
+        }
+    }
     let order: Vec<String> = after
         .into_iter()
         .flat_map(|d| d.sections.iter().map(|s| s.id.0.to_string()))
@@ -1182,10 +1222,22 @@ fn read_chart_document(doc: &LoroDoc) -> Option<chart_document::ChartDocument> {
                     .filter_map(|bar_id| bar(bar_id.parse().ok()?))
                     .collect(),
                 after: record.after.clone(),
+                link: record.link.clone(),
             })
         })
         .collect();
-    Some(chart_document::ChartDocument { header, sections })
+    let contents = doc
+        .get_map(CHART_CONTENTS)
+        .keys()
+        .filter_map(|key| {
+            let id: u64 = key.parse().ok()?;
+            let bars = read_list(doc, &content_bar_order(id)).iter().filter_map(|bar_id| bar(bar_id.parse().ok()?)).collect();
+            Some(chart_document::Content { id: chart_document::ContentId(id), bars })
+        })
+        .collect::<Vec<_>>();
+    let mut contents = contents;
+    contents.sort_by_key(|content| content.id);
+    Some(chart_document::ChartDocument { header, sections, contents })
 }
 
 /// Write a song value when it changed (or isn't there yet and isn't the default).
