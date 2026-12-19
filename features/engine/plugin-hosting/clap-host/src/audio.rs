@@ -13,6 +13,14 @@
 //! itself goes out on another queue. A block the plug-in says failed
 //! silences it for good ([`crate::ClapHost`] reports it crashed).
 //!
+//! A block is cut where the transport's timeline does (a loop wrap, a
+//! locate, playback starting or a tempo change): each run is a process
+//! call of its own, with its own transport, so a call's first frame is
+//! always exactly its song position and no call straddles a
+//! discontinuity (`timeline-notes/1`'s rule). While the plug-in has
+//! claimed its timeline's playback, every note that still arrives is live
+//! and goes in with `CLAP_EVENT_IS_LIVE`.
+//!
 //! When the processor is dropped its audio half goes back to the host's
 //! main thread, which deactivates it there (or keeps it, still active, for
 //! the next processor).
@@ -46,6 +54,9 @@ use crate::{
 const EVENTS: usize = 2048;
 /// Events the plug-in may send out in one block before its buffer grows.
 const EVENTS_OUT: usize = 1024;
+/// Process calls one block is cut into at most (runs past it share the
+/// last call): a wrap, a locate and a start in one block is three.
+const RUNS: usize = 16;
 
 /// CLAP's transport for the block that starts with `run`: its tempo, its
 /// place in seconds and in beats (at its tempo, from the start: the
@@ -126,8 +137,13 @@ pub struct HostedProcessor {
     /// The graph's port numbers: (sound in, notes in, key in), and the timeline's.
     inputs: (Option<usize>, Option<usize>, Option<usize>),
     timeline: Option<usize>,
-    /// The block's first run of the timeline: CLAP's transport.
+    /// The block's runs of the timeline: a process call, and CLAP's
+    /// transport, each.
     follow: Follow,
+    runs: Vec<Run>,
+    /// The instance's FastTrackStudio extensions: whether its timeline's
+    /// playback is claimed (every note is then live).
+    fts: Arc<crate::fts::Fts>,
     max_frames: usize,
     ins: Buffers,
     outs: Buffers,
@@ -174,6 +190,7 @@ pub(crate) struct Making {
     pub changes: rtrb::Producer<ParameterOut>,
     pub tail: Option<PluginTail>,
     pub clap_notes: bool,
+    pub fts: Arc<crate::fts::Fts>,
     pub back: Sender<Job>,
 }
 
@@ -211,6 +228,8 @@ impl HostedProcessor {
             inputs,
             timeline,
             follow: Follow::default(),
+            runs: Vec::with_capacity(RUNS),
+            fts: making.fts,
             max_frames: frames,
             in_ports: AudioPorts::with_capacity(ins.channels(), ins.ports.len()),
             out_ports: AudioPorts::with_capacity(outs.channels(), outs.ports.len()),
@@ -274,23 +293,30 @@ impl HostedProcessor {
         }
     }
 
-    /// This block's values and notes into `events_in`, in time order;
-    /// values first on a shared frame. At most [`EVENTS`]: values past that
-    /// wait for the next block (on its first frame), notes past it are
-    /// dropped and counted. (A sender that fell behind can hand one block
-    /// thousands of values whose time has passed.)
-    fn fill_events(&mut self, block: &Block, frames: u32, inputs: &Inputs<'_>) {
+    /// The values and notes of frames `from..from + frames` of the block
+    /// into `events_in`, in time order and at offsets from `from`; values
+    /// first on a shared frame. At most [`EVENTS`]: values past that wait
+    /// for the next call (on its first frame), notes past it are dropped
+    /// and counted. (A sender that fell behind can hand one block
+    /// thousands of values whose time has passed.) `live` marks every note
+    /// `CLAP_EVENT_IS_LIVE`.
+    fn fill_events(&mut self, block: &Block, from: u32, frames: u32, inputs: &Inputs<'_>, live: bool) {
         self.events_in.clear();
-        let due = self.waiting.partition_point(|value| value.at < block.end());
+        let start = block.start + u64::from(from);
+        let end = start + u64::from(frames);
+        let due = self.waiting.partition_point(|value| value.at < end);
         let notes = self.inputs.1.and_then(|port| inputs.get::<Midi>(port));
-        let mut notes = notes.into_iter().flat_map(|notes| notes.iter()).peekable();
+        let last_frame = block.frames.saturating_sub(1);
+        let mut notes = notes
+            .into_iter()
+            .flat_map(|notes| notes.iter())
+            .filter(|note| (from..from + frames).contains(&note.offset.min(last_frame)))
+            .peekable();
         let last = frames.saturating_sub(1);
         let mut taken = 0;
         loop {
-            let value_at = self.waiting[..due]
-                .get(taken)
-                .map(|value| (value.at.saturating_sub(block.start) as u32).min(last));
-            let note_at = notes.peek().map(|note| note.offset.min(last));
+            let value_at = self.waiting[..due].get(taken).map(|value| (value.at.saturating_sub(start) as u32).min(last));
+            let note_at = notes.peek().map(|note| (note.offset.min(last_frame) - from).min(last));
             let value_first = match (value_at, note_at) {
                 (None, None) => break,
                 (Some(value), Some(note)) => value <= note,
@@ -310,13 +336,102 @@ impl HostedProcessor {
                 }
                 (_, Some(at)) => {
                     if let Some(note) = notes.next() {
-                        push_note(&mut self.events_in, self.clap_notes, at, note.bytes);
+                        push_note(&mut self.events_in, self.clap_notes, at, note.bytes, live);
                     }
                 }
                 _ => break,
             }
         }
         self.waiting.drain(..taken);
+    }
+
+    /// One CLAP process call over frames `from..from + frames` of the
+    /// block, with `transport`: the graph's sound into the plug-in's main
+    /// input and its key into the sidechain (every other input silent, and
+    /// said to be constant), its events, and its outputs into the same
+    /// frames of its port buffers. What it says of the call is kept for the
+    /// slot's sleep; a failed call silences it for good.
+    fn call(&mut self, block: &Block, from: usize, frames: usize, transport: Option<TransportEvent>, inputs: &Inputs<'_>, live: bool) {
+        self.fill_events(block, from as u32, frames as u32, inputs, live);
+        self.events_out.clear();
+        let sound = self.inputs.0.and_then(|port| inputs.get::<Audio>(port));
+        let key = self.inputs.2.and_then(|port| inputs.get::<Audio>(port));
+        let span = from..from + frames;
+        for (index, port) in self.ins.ports.iter_mut().enumerate() {
+            let source = if Some(index) == self.ins.main {
+                sound
+            } else if Some(index) == self.ins.key {
+                key
+            } else {
+                None
+            };
+            for (channel, buffer) in port.iter_mut().enumerate() {
+                match source.filter(|sound| sound.channels() > 0) {
+                    Some(sound) => buffer[..frames].copy_from_slice(&sound.channel(channel.min(sound.channels() - 1))[span.clone()]),
+                    None => buffer[..frames].fill(0.0),
+                }
+            }
+        }
+        let fed = [self.ins.main, self.ins.key];
+        let Self {
+            audio,
+            ins,
+            outs,
+            in_ports,
+            out_ports,
+            events_in,
+            events_out,
+            ..
+        } = self;
+        let Some(audio) = audio.as_mut() else { return };
+        let Ok(started) = audio.ensure_processing_started() else { return };
+        let input_buffers = in_ports.with_input_buffers(ins.ports.iter_mut().enumerate().map(|(index, port)| AudioPortBuffer {
+            latency: 0,
+            channels: AudioPortBufferType::f32_input_only(port.iter_mut().map(move |buffer| InputChannel {
+                buffer: &mut buffer[..frames],
+                is_constant: !fed.contains(&Some(index)),
+            })),
+        }));
+        let mut output_buffers = out_ports.with_output_buffers(outs.ports.iter_mut().map(|port| AudioPortBuffer {
+            latency: 0,
+            channels: AudioPortBufferType::f32_output_only(port.iter_mut().map(|buffer| &mut buffer[span.clone()])),
+        }));
+        let ran = started.process(
+            &input_buffers,
+            &mut output_buffers,
+            &events_in.as_input(),
+            &mut events_out.as_output(),
+            Some(self.steady),
+            transport.as_ref(),
+        );
+        let Ok(said) = ran else {
+            self.link.failed.store(true, Ordering::Release);
+            self.status = processor::sleep::Status::Continue;
+            return;
+        };
+        let tail = self.tail.map(|tail| match tail.get(&started.plugin_handle()) {
+            TailLength::Finite(frames) => Some(frames),
+            TailLength::Infinite => None,
+        });
+        if let Some(frames) = tail {
+            self.link.store_tail(frames);
+        }
+        // CLAP's process status, for the slot's sleep: the block's is its
+        // last call's. CONTINUE_IF_NOT_QUIET is taken as CONTINUE: a
+        // plug-in can't yet say its quiet is honest (old Studio's
+        // `com.fasttrackstudio.sleep/1`), and nice-plug says it of every
+        // block. A tail with no tail extension is CLAP's "infinite".
+        self.status = {
+            use clack_host::process::ProcessStatus as Clap;
+            use processor::sleep::{Status, Tail};
+            match said {
+                Clap::Continue | Clap::ContinueIfNotQuiet => Status::Continue,
+                Clap::Tail => Status::Tail(tail.flatten().map_or(Tail::Infinite, Tail::Finite)),
+                Clap::Sleep => Status::Sleep,
+            }
+        };
+        self.steady += frames as u64;
+        self.send_changes();
     }
 
     /// What the plug-in sent out, onto the changes queue.
@@ -329,16 +444,20 @@ impl HostedProcessor {
     }
 }
 
-/// A MIDI 1.0 message as the plug-in takes notes.
-fn push_note(events: &mut EventBuffer, clap_notes: bool, at: u32, bytes: [u8; 3]) {
+/// A MIDI 1.0 message as the plug-in takes notes; `live` sets
+/// `CLAP_EVENT_IS_LIVE` on it.
+fn push_note(events: &mut EventBuffer, clap_notes: bool, at: u32, bytes: [u8; 3], live: bool) {
     let [status, key, velocity] = bytes;
     let channel = u16::from(status & 0x0f);
     let key16 = u16::from(key);
     let pckn = || Pckn::new(0u16, channel, key16, Match::All);
+    let flags = if live { EventFlags::IS_LIVE } else { EventFlags::empty() };
     match (clap_notes, status & 0xf0) {
-        (true, 0x90) if velocity > 0 => events.push(&NoteOnEvent::new(at, pckn(), f64::from(velocity) / 127.0)),
-        (true, 0x80 | 0x90) => events.push(&NoteOffEvent::new(at, pckn(), f64::from(velocity) / 127.0)),
-        _ => events.push(&MidiEvent::new(at, 0, bytes)),
+        (true, 0x90) if velocity > 0 => {
+            events.push(&NoteOnEvent::new(at, pckn(), f64::from(velocity) / 127.0).with_flags(flags));
+        }
+        (true, 0x80 | 0x90) => events.push(&NoteOffEvent::new(at, pckn(), f64::from(velocity) / 127.0).with_flags(flags)),
+        _ => events.push(&MidiEvent::new(at, 0, bytes).with_flags(flags)),
     }
 }
 
@@ -403,94 +522,37 @@ impl Processor for HostedProcessor {
             return;
         }
         self.take_values();
-        self.fill_events(block, frames as u32, inputs);
-        // CLAP's transport, from the block's first run of the timeline.
-        let mut first = None;
+        // The block's runs of the timeline: one process call each. With no
+        // timeline, one call and no transport.
+        self.runs.clear();
         if let Some(timeline) = self.timeline.and_then(|port| inputs.get::<Timeline>(port)) {
+            let runs = &mut self.runs;
             self.follow.block(timeline, frames as u32, |run| {
-                first.get_or_insert(run);
+                if runs.len() < RUNS {
+                    runs.push(run);
+                } else if let Some(last) = runs.last_mut() {
+                    last.frames = run.offset + run.frames - last.offset;
+                }
             });
         }
-        let transport = first.map(|run| transport_of(&run, f64::from(block.rate.hz())));
-        self.events_out.clear();
-
-        // The graph's sound into the plug-in's main input, its key into the
-        // sidechain; every other input port silent, and said to be constant.
-        let sound = self.inputs.0.and_then(|port| inputs.get::<Audio>(port));
-        let key = self.inputs.2.and_then(|port| inputs.get::<Audio>(port));
-        for (index, port) in self.ins.ports.iter_mut().enumerate() {
-            let from = if Some(index) == self.ins.main {
-                sound
-            } else if Some(index) == self.ins.key {
-                key
-            } else {
-                None
-            };
-            for (channel, buffer) in port.iter_mut().enumerate() {
-                match from.filter(|sound| sound.channels() > 0) {
-                    Some(sound) => buffer[..frames].copy_from_slice(&sound.channel(channel.min(sound.channels() - 1))[..frames]),
-                    None => buffer[..frames].fill(0.0),
+        let live = self.fts.playback_claimed();
+        let rate = f64::from(block.rate.hz());
+        self.status = processor::sleep::Status::Continue;
+        if self.runs.is_empty() {
+            self.call(block, 0, frames, None, inputs, live);
+        } else {
+            for index in 0..self.runs.len() {
+                let run = self.runs[index];
+                let (from, length) = (run.offset as usize, run.frames as usize);
+                let length = length.min(frames.saturating_sub(from));
+                if length > 0 {
+                    self.call(block, from, length, Some(transport_of(&run, rate)), inputs, live);
+                }
+                if self.link.failed.load(Ordering::Acquire) {
+                    return;
                 }
             }
         }
-        let fed = [self.ins.main, self.ins.key];
-        let Self {
-            audio,
-            ins,
-            outs,
-            in_ports,
-            out_ports,
-            events_in,
-            events_out,
-            ..
-        } = self;
-        let Some(audio) = audio.as_mut() else { return };
-        let Ok(started) = audio.ensure_processing_started() else { return };
-        let input_buffers = in_ports.with_input_buffers(ins.ports.iter_mut().enumerate().map(|(index, port)| AudioPortBuffer {
-            latency: 0,
-            channels: AudioPortBufferType::f32_input_only(port.iter_mut().map(move |buffer| InputChannel {
-                buffer: &mut buffer[..frames],
-                is_constant: !fed.contains(&Some(index)),
-            })),
-        }));
-        let mut output_buffers = out_ports.with_output_buffers(outs.ports.iter_mut().map(|port| AudioPortBuffer {
-            latency: 0,
-            channels: AudioPortBufferType::f32_output_only(port.iter_mut().map(|buffer| &mut buffer[..frames])),
-        }));
-        let ran = started.process(
-            &input_buffers,
-            &mut output_buffers,
-            &events_in.as_input(),
-            &mut events_out.as_output(),
-            Some(self.steady),
-            transport.as_ref(),
-        );
-        let Ok(said) = ran else {
-            self.link.failed.store(true, Ordering::Release);
-            self.status = processor::sleep::Status::Continue;
-            return;
-        };
-        let tail = self.tail.map(|tail| match tail.get(&started.plugin_handle()) {
-            TailLength::Finite(frames) => Some(frames),
-            TailLength::Infinite => None,
-        });
-        if let Some(frames) = tail {
-            self.link.store_tail(frames);
-        }
-        // CLAP's process status, for the slot's sleep. CONTINUE_IF_NOT_QUIET
-        // is taken as CONTINUE: a plug-in can't yet say its quiet is honest
-        // (old Studio's `com.fasttrackstudio.sleep/1`), and nice-plug says it
-        // of every block. A tail with no tail extension is CLAP's "infinite".
-        self.status = {
-            use clack_host::process::ProcessStatus as Clap;
-            use processor::sleep::{Status, Tail};
-            match said {
-                Clap::Continue | Clap::ContinueIfNotQuiet => Status::Continue,
-                Clap::Tail => Status::Tail(tail.flatten().map_or(Tail::Infinite, Tail::Finite)),
-                Clap::Sleep => Status::Sleep,
-            }
-        };
-        self.steady += frames as u64;
 
         // The plug-in's main output into the graph's; a mono plug-in fills
         // every channel.
@@ -504,7 +566,6 @@ impl Processor for HostedProcessor {
                 }
             }
         }
-        self.send_changes();
     }
 }
 

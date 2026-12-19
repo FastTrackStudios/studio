@@ -25,6 +25,7 @@ use std::{
 use clack_extensions::{
     gui::{GuiApiType, GuiConfiguration, GuiSize, PluginGui, Window},
     latency::PluginLatency,
+    render::{PluginRender, RenderMode},
     note_ports::{NoteDialect, NotePortInfoBuffer, PluginNotePorts},
     params::{ParamInfoBuffer, PluginParams},
     state::PluginState,
@@ -66,19 +67,19 @@ pub(crate) struct MainThread {
 }
 
 impl MainThread {
-    pub fn start(editors: Editors, actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> MainThread {
+    pub fn start(editors: Editors, actions: Option<Arc<dyn clap_extensions::host::HostActions>>, offline: bool) -> MainThread {
         let (jobs, came): (Sender<Job>, Receiver<Job>) = mpsc::channel();
         if let Some(main_loop) = editors.main_loop.clone() {
             // Made and stepped on the process's main thread.
             let wake = main_loop.adopt(Box::new(move || {
-                let mut state = State::new(editors, actions);
+                let mut state = State::new(editors, actions, offline);
                 Box::new(move || step(&came, &mut state))
             }));
             return MainThread { jobs, wake: Some(wake) };
         }
         std::thread::Builder::new()
             .name("clap-main".into())
-            .spawn(move || run(&came, &mut State::new(editors, actions)))
+            .spawn(move || run(&came, &mut State::new(editors, actions, offline)))
             .expect("a thread for the plug-in host");
         MainThread { jobs, wake: None }
     }
@@ -195,6 +196,8 @@ pub(crate) struct State {
     pub editors: Editors,
     /// The engine's actions, offered to plug-ins (`host-actions/1`).
     actions: Option<Arc<dyn clap_extensions::host::HostActions>>,
+    /// Every plug-in made is told it renders offline (CLAP's `render`).
+    offline: bool,
 }
 
 impl Drop for State {
@@ -211,7 +214,7 @@ impl Drop for State {
 }
 
 impl State {
-    fn new(editors: Editors, actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> State {
+    fn new(editors: Editors, actions: Option<Arc<dyn clap_extensions::host::HostActions>>, offline: bool) -> State {
         State {
             instances: BTreeMap::new(),
             entries: BTreeMap::new(),
@@ -220,6 +223,7 @@ impl State {
                 .expect("the host's own name has no NUL"),
             editors,
             actions,
+            offline,
         }
     }
 
@@ -302,6 +306,18 @@ impl State {
         )
         .map_err(|why| failed(format!("it didn't start: {why}")))?;
         fts.set_plugin(instance.raw_instance());
+        let mut instance = instance;
+        if self.offline {
+            // CLAP's `render`, before its first activation: no deadline, so
+            // a plug-in may do a start's whole work in its block (Signal
+            // rebuilds every start exactly). One without the extension
+            // doesn't mind.
+            let mut handle = instance.plugin_handle();
+            if let Some(render) = handle.get_extension::<PluginRender>() {
+                // Refused: it renders as it would live, which is still sound.
+                let _ = render.set(&mut handle, RenderMode::Offline);
+            }
+        }
         Ok(Created { instance, notices, fts })
     }
 

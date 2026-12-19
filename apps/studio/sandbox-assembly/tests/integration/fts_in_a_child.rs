@@ -42,10 +42,12 @@ fn sandbox() -> SandboxHost {
         helper: Some(test_plugins::binary("clap-host", "clap-scan")),
         editors: clap_host::main_thread::Editors::default(),
         actions: None,
+        offline: false,
     });
     SandboxHost::new(Setup {
         launch: Arc::new(Program {
             program: test_plugins::binary("sandboxed-plugin", "sandboxed-plugin"),
+            offline: false,
         }),
         catalog: Arc::new(catalog),
         wait: Wait::Offline,

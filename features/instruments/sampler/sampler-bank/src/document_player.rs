@@ -271,6 +271,19 @@ impl DocumentPlayer {
         Ok(self)
     }
 
+    /// Live input plays the patch's live version (`LiveSpec`) on both
+    /// banks: what arrives with no future is quick and zero-latency, the
+    /// timeline keeps the full playback version. Without it, live input
+    /// plays the historical reactive legato.
+    #[must_use]
+    pub fn with_live_version(mut self) -> Self {
+        self.doc.set_live_profile(&self.id, true);
+        if let Some(live) = self.live.as_deref_mut() {
+            live.set_live_profile(&self.id, true);
+        }
+        self
+    }
+
     /// The document bank (offline tools, tests).
     #[must_use]
     pub fn document_bank(&self) -> &SamplerBank {

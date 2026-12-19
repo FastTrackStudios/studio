@@ -19146,6 +19146,7 @@ dependencies = [
  "sample-stream",
  "sampler-dsp",
  "tempfile",
+ "test-plugins",
  "tracing",
  "tracing-subscriber",
 ]
@@ -20472,6 +20473,20 @@ dependencies = [
  "transport-link",
  "unison-engine",
  "web-carrier",
+]
+
+[[package]]
+name = "signal-clap"
+version = "26.12.3"
+dependencies = [
+ "clap-extensions",
+ "facet",
+ "facet-styx",
+ "nice-plug",
+ "sampler-bank",
+ "sampler-dsp",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -23461,6 +23476,7 @@ dependencies = [
  "clack-extensions",
  "clack-plugin",
  "clap-extensions",
+ "hound",
  "serde_json",
  "vst3",
 ]

@@ -733,6 +733,13 @@ pub struct SampleEngine {
     legato_expressive: bool,
     /// Automatic mode policy — see [`PlayMode`]. Default: `StrictLive`.
     play_mode: PlayMode,
+    /// The patch's live version ([`crate::spec::LiveSpec`]) plays what
+    /// `StrictLive` gets: a legato transition fires at the key, entered its
+    /// live length before its arrival, with no velocity delay; fresh
+    /// attacks trimmed. Off (the default): the historical reactive path.
+    /// A player whose live input never sees the future turns it on
+    /// ([`set_live_profile`](SampleEngine::set_live_profile)).
+    live_profile: bool,
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off** — a released
     /// held note fades naturally with no recorded release-tail sample. When
@@ -1277,6 +1284,7 @@ impl SampleEngine {
             legato_enabled: true,
             legato_expressive: false, // default: low-latency mode
             play_mode: PlayMode::StrictLive,
+            live_profile: false,
             // CSS "Releases" — REAL persistent value `$4p5kj = 1` (ON). The
             // recorded release tail plays on note-off (spec §6 quoted the
             // compiled default 0; the shipped preset ships it enabled).
@@ -2203,6 +2211,19 @@ impl SampleEngine {
     /// Current play-mode policy.
     pub fn play_mode(&self) -> PlayMode {
         self.play_mode
+    }
+
+    /// Play `StrictLive` input with the patch's live version
+    /// ([`crate::spec::LiveSpec`]): quick, zero-latency transitions and
+    /// trimmed attacks. Timeline (`Lookahead`) playback is untouched.
+    pub fn set_live_profile(&mut self, on: bool) {
+        self.live_profile = on;
+    }
+
+    /// The live version of `artic`, when live input is playing with it
+    /// (`StrictLive` and the live profile on).
+    pub(crate) fn live_policy<'a>(&'a self, artic: &str) -> Option<crate::spec::LivePolicy<'a>> {
+        (self.live_profile && self.play_mode == PlayMode::StrictLive).then(|| self.patch.spec.live_policy(Some(artic)))
     }
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off**. When on, a

@@ -15,7 +15,7 @@
    1 alignment
    0 alignment-dsp
   29 amp-sim
-  14 amp-sim-dsp
+  15 amp-sim-dsp
   10 amp-sim-engine
   19 amp-sim-view
    9 analysis
@@ -62,7 +62,7 @@
   36 chart-reader
   58 chord-chart
    0 chord-chart-view
-  13 clap-extensions
+  14 clap-extensions
   10 clap-host
    7 click-instrument
   60 color-palette
@@ -187,7 +187,7 @@
   21 key-profiles
    4 key-sequence
   32 keyboard-focus
-  10 keyflow-annotate
+  11 keyflow-annotate
    0 keyflow-app
   50 keyflow-lang
    0 keyflow-lsp
@@ -318,7 +318,7 @@
    7 plugin-host-conformance
    5 plugin-host-fake
   44 plugin-input
-  20 plugin-instance
+  21 plugin-instance
   12 plugin-processors
    8 plugin-router
   10 plugin-sandbox
@@ -365,10 +365,10 @@
  112 routing
   28 rpp
   13 rpp-to-project
-  20 sample-stream
+  21 sample-stream
   23 sampler
-   9 sampler-bank
-  12 sampler-dsp
+  10 sampler-bank
+  13 sampler-dsp
    8 sampler-engine
    0 sampler-pack-builder
    0 sandboxed-plugin
@@ -414,6 +414,7 @@
    0 signal-app
    3 signal-arrangement-view
    1 signal-assembly
+   0 signal-clap
    2 signal-conformance
   14 signal-cues
   11 signal-dsp
@@ -430,7 +431,7 @@
    4 signal-performance-fake
    9 signal-performance-store
   11 signal-rig-link
-  15 signal-support
+  16 signal-support
   18 signal-view
   20 signal-view-model
    0 signal-web
@@ -489,7 +490,7 @@
   32 telemetry
    0 tempo-detect
  192 tempo-map
-   6 test-plugins
+   7 test-plugins
   57 theme
   21 theme-widget
  266 time

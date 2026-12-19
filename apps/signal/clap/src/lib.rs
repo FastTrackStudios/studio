@@ -1,0 +1,23 @@
+//! Signal as a CLAP plug-in: what Session loads on a track (Session doesn't
+//! compile Signal in; owner, 2026-12-19). Today it is Signal's sampler; the
+//! rig's chain joins it later.
+//!
+//! - [`plugin`]: the plug-in shell. It plays the track's timeline ahead of
+//!   the transport (each legato transition and short started early by its
+//!   own lead, so the note lands on the grid, with no latency), and live
+//!   input on the patch's live version beside it.
+//! - [`timeline`]: `com.fasttrackstudio.timeline-notes/1`, the plug-in's
+//!   half. It reads the timeline on the main thread when the host says it
+//!   changed, makes the sampler's document of it, and claims its playback.
+//! - [`patch`]: which patch it plays.
+//!
+//! The contract is `docs/specs/clap-timeline-notes.md`.
+
+pub mod patch;
+pub mod plugin;
+pub mod timeline;
+
+#[cfg(test)]
+mod tests;
+
+nice_plug::nice_export_clap!(plugin::SignalClap);
