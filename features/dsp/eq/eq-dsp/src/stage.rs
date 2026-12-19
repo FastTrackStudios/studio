@@ -172,12 +172,17 @@ impl Stage {
 
     /// One block, in place. Allocation-free.
     pub fn process(&mut self, left: &mut [f64], right: &mut [f64]) {
+        self.process_keyed(left, right, None);
+    }
+
+    /// Process a routed stereo key without adding it to the audible mix.
+    pub fn process_keyed(&mut self, left: &mut [f64], right: &mut [f64], key: Option<(&[f64], &[f64])>) {
         match self.model {
             1 => self.pultec.process(left, right),
             2 => self.neve.process(left, right),
             3 => self.api.process(left, right),
             4 | 5 => self.ssl.process(left, right),
-            _ => self.parametric.process(left, right),
+            _ => self.parametric.process_keyed(left, right, key),
         }
         // At 0 dB a multiply by exactly 1.0: the EQ is untouched.
         let gain = self.output_gain;

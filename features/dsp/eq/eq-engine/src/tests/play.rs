@@ -342,3 +342,37 @@ fn phase_mode_declares_exact_latency_and_waits_for_graph_compensation() {
     let blocks = 3072 / FRAMES as usize + 8;
     assert_eq!(impulse_lands(&mut eq, blocks), 3072);
 }
+
+#[test]
+fn a_routed_key_reaches_the_analyzer_without_leaking_into_the_mix() {
+    let (controller, processor) = Eq::new(RATE, FRAMES);
+    let mut processor = processor.with_sidechain();
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let analyzer = controller.analyzer();
+    let (peer, _other) = Eq::new(RATE, FRAMES);
+    peer.analyzer().set_label("Backing vocals");
+    assert!(controller.instances().contains(&(peer.analyzer().id(), "Backing vocals".into())));
+    assert!(!controller.instances().iter().any(|(id, _)| *id == analyzer.id()));
+    let peer_id = peer.analyzer().id();
+    drop(peer);
+    assert!(!controller.instances().iter().any(|(id, _)| *id == peer_id));
+    analyzer.set_settings(eq_dsp::analyzer::AnalyzerSettings {
+        show_external: true, show_collisions: true, freeze: true, ..Default::default()
+    });
+    let mut block = Block::new(0, FRAMES, RATE);
+    for _ in 0..32 {
+        rig.clear_inputs(FRAMES);
+        for channel in 0..2 {
+            for (i, sample) in rig.input::<Audio>(1).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                *sample = (std::f32::consts::TAU * i as f32 / 32.0).sin();
+            }
+        }
+        architect::rt::assert_no_alloc(|| rig.run(&mut processor, &block));
+        assert!(rig.output::<Audio>(0).unwrap().channel(0).iter().all(|x| *x == 0.0));
+        block = block.next();
+    }
+    analyzer.tick(60.0);
+    let snap = analyzer.snapshot();
+    assert!(snap.ext_db.iter().any(|v| *v > -60.0));
+    assert!(snap.collision.iter().all(|v| *v == 0.0));
+}

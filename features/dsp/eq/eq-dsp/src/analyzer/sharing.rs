@@ -60,6 +60,10 @@ impl SharedSpectrum {
         inner.generation
     }
 
+    pub(super) fn set_label(&self, label: &str) {
+        self.inner.lock().label = label.to_owned();
+    }
+
     /// Current display label.
     pub fn label(&self) -> String {
         self.inner.lock().label.clone()

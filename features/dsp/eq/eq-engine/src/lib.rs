@@ -13,20 +13,18 @@
 //! (`tests/play.rs` measures every parameter of every model), so nothing is
 //! built on the control side.
 //!
-//! Differences from the plug-in's shell: each hardware model keeps its own
-//! processor (the shell switched one between Pultec, API and SSL, which
-//! rebuilds it); there is no side-chain input yet, so a band keyed from
-//! outside hears its own input, as the plug-in's does with nothing routed.
-//!
-//! **Latency** is declared when the EQ is made: none, unless a spectral
-//! band is on from the start (its STFT's). A graph reads it once, so a
-//! spectral band switched on later plays late by the STFT, uncompensated,
-//! until the slot is made again.
+//! Hosts opt into the second audio input before graph construction.
+//! Analyzer FFTs and instance discovery run on the control side.
 
 use audio::Audio;
 use eq::{BAND_PARAMETERS, BANDS, STAGE_PARAMETERS};
+use eq_dsp::analyzer::{Analyzer, AudioFeed, InstanceId, sharing};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use time::{Block, SampleRate};
 
 /// Every parameter's plain value, in the contract's order (`eq-dsp`'s
@@ -83,9 +81,7 @@ pub fn latency_of(values: &Values, spectral: u32, rate: f64) -> u32 {
     };
     let band = |b: usize, field: usize| v[STAGE_PARAMETERS + b * BAND_PARAMETERS + field];
     let in_path = (0..BANDS).any(|b| on(band(b, 0)) && on(band(b, 12)) && band(b, 7).abs() > 1.0e-3);
-    phase
-        .saturating_add(character)
-        .saturating_add(if in_path { spectral } else { 0 })
+    phase.saturating_add(character).saturating_add(if in_path { spectral } else { 0 })
 }
 
 /// `taken` with what decides the latency (the model, character, phase mode,
@@ -149,6 +145,11 @@ pub struct Eq {
     /// The spectral engine's latency and sample rate, for both sides to say a value's latency.
     #[control]
     control_latency_info: (u32, f64),
+    #[control]
+    analyzer: Arc<Analyzer>,
+    feed: AudioFeed,
+    meter: Vec<f32>,
+    key: Option<[Vec<f64>; 2]>,
     spectral: u32,
     rate: f64,
     stage: Box<Stage>,
@@ -165,6 +166,11 @@ pub struct Eq {
     right: Vec<f64>,
 }
 
+const KEYED_PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Audio>("sidechain"),
+    Port::output::<Audio>("out"),
+];
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
 
 impl Eq {
@@ -197,20 +203,22 @@ impl Eq {
         Eq::assemble(Values::default(), Values::default(), stage, spectral, rate_hz, max_frames)
     }
 
-    fn assemble(
-        values: Values,
-        playing: Values,
-        stage: Stage,
-        spectral: u32,
-        rate: f64,
-        max_frames: u32,
-    ) -> (EqController, EqProcessor) {
+    fn assemble(values: Values, playing: Values, stage: Stage, spectral: u32, rate: f64, max_frames: u32) -> (EqController, EqProcessor) {
         let frames = max_frames as usize;
         let declared = stage.latency();
         // The stage is set already: nothing is published until a value is set.
+        // Keep engine-generated IDs separate from low, host-supplied plugin IDs.
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1 << 63);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let (analyzer, feed) = Analyzer::new(id, rate as f32);
+        analyzer.set_label(&format!("EQ {}", id - (1 << 63) + 1));
         Eq::pair(
             (values, eq::parameters()),
             (spectral, rate),
+            analyzer,
+            feed,
+            vec![0.0; frames],
+            None,
             spectral,
             rate,
             Box::new(stage),
@@ -225,6 +233,18 @@ impl Eq {
 }
 
 impl EqController {
+    /// Tick this handle on the display thread, including when publishing to a peer.
+    pub fn analyzer(&self) -> Arc<Analyzer> {
+        Arc::clone(&self.analyzer.lock())
+    }
+
+    /// Available comparison sources, excluding this processor.
+    pub fn instances(&self) -> Vec<(InstanceId, String)> {
+        let mut instances = sharing::list_others(self.analyzer().id());
+        instances.sort_by_key(|entry| entry.0);
+        instances
+    }
+
     /// Set parameter `id` to `value` (normalized), heard from the next block.
     ///
     /// # Errors
@@ -233,7 +253,11 @@ impl EqController {
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), EqError> {
         let values = {
             let held = self.held.lock();
-            let at = held.1.iter().position(|p| p.id == *id).ok_or_else(|| EqError::NoSuchParameter { id: id.clone() })?;
+            let at = held
+                .1
+                .iter()
+                .position(|p| p.id == *id)
+                .ok_or_else(|| EqError::NoSuchParameter { id: id.clone() })?;
             let mut values = held.0;
             values.0[at] = held.1[at].plain(value);
             values
@@ -250,7 +274,12 @@ impl EqController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), EqError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(EqError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(EqError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -308,7 +337,7 @@ impl Processor for EqProcessor {
     }
 
     fn ports(&self) -> &[Port] {
-        PORTS
+        if self.key.is_some() { KEYED_PORTS } else { PORTS }
     }
 
     fn latency(&self) -> u32 {
@@ -331,7 +360,9 @@ impl Processor for EqProcessor {
             self.taken = *self.values.read();
         }
         self.follow();
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
@@ -339,7 +370,29 @@ impl Processor for EqProcessor {
                 *into = f64::from(*from);
             }
         }
-        self.stage.process(&mut self.left[..frames], &mut self.right[..frames]);
+        let meter = &mut self.meter[..frames];
+        let left = &mut self.left[..frames];
+        let right = &mut self.right[..frames];
+        downmix(meter, left, right);
+        self.feed.push_pre(meter);
+        let key = self.key.as_mut().and_then(|[kl, kr]| {
+            let source = inputs.get::<Audio>(1)?;
+            if source.channels() == 0 || source.frames() < frames {
+                return None;
+            }
+            let (kl, kr) = (&mut kl[..frames], &mut kr[..frames]);
+            for (dst, channel) in [(&mut *kl, 0), (&mut *kr, 1.min(source.channels() - 1))] {
+                for (sample, &x) in dst.iter_mut().zip(source.channel(channel)) {
+                    *sample = f64::from(x);
+                }
+            }
+            downmix(meter, kl, kr);
+            self.feed.push_sidechain(meter);
+            Some((&*kl, &*kr))
+        });
+        self.stage.process_keyed(left, right, key);
+        downmix(meter, left, right);
+        self.feed.push_post(meter);
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {
@@ -350,7 +403,20 @@ impl Processor for EqProcessor {
     }
 }
 
+fn downmix(meter: &mut [f32], left: &[f64], right: &[f64]) {
+    for ((dst, l), r) in meter.iter_mut().zip(left).zip(right) {
+        *dst = ((l + r) * 0.5) as f32;
+    }
+}
+
 impl EqProcessor {
+    /// Call before the graph inspects ports. With this input wired, silence
+    /// is a silent key, distinct from an absent key.
+    pub fn with_sidechain(mut self) -> Self {
+        self.key = Some(std::array::from_fn(|_| vec![0.0; self.left.len()]));
+        self
+    }
+
     /// Play the values last taken; in a graph, what decides the latency
     /// waits (as it plays now) until the graph compensates theirs.
     fn follow(&mut self) {
