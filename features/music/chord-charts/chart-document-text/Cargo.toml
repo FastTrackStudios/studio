@@ -4,9 +4,21 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "TODO: what a person would call it, in one line"
+description = "Keyflow .kf text read into the typed chart and written back from it, nothing in the text lost"
 
 [package.metadata.style]
 kind = "library"
 
 [dependencies]
+# The typed chart it reads into and writes from.
+chart-document.workspace = true
+marker.workspace = true
+# The parser that says where each bar starts and ends.
+keyflow-lang.workspace = true
+chord-chart.workspace = true
+
+[dev-dependencies]
+# The page a chart's text reads as: what a round trip must keep.
+chart-editing.workspace = true
+tempo-map.workspace = true
+chart.workspace = true
