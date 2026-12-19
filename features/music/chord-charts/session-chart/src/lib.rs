@@ -54,17 +54,49 @@ pub fn heading(name: &str) -> String {
     if KINDS.contains(&word.to_uppercase().as_str()) {
         word.to_owned()
     } else {
-        format!("[{}]", name.trim())
+        // What a header can hold: brackets, parentheses and commas mean
+        // something there.
+        let kept: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '&' | '.')).collect();
+        format!("[{}]", kept.split_whitespace().collect::<Vec<_>>().join(" "))
     }
 }
 
-/// The chart as Keyflow text, each section headed with its region's name.
+/// The chart as Keyflow text, each section headed with its region's name;
+/// one the song has no region for, with the name its chart gave it.
 #[must_use]
 pub fn text_of(project: &ProjectState, document: &ChartDocument) -> String {
     let regions = project.marks.regions();
-    chart_document_text::write(document, &|id: MarkId| {
-        regions.iter().find(|region| region.id == id).map(|region| heading(&region.name))
-    })
+    let written = chart_editing::chart_text(project, chart_editing::UNTITLED)
+        .and_then(|text| chart_document_text::read(&text, &mut || 0).ok())
+        .map(|read| read.names)
+        .unwrap_or_default();
+    let names: Vec<(MarkId, Option<String>)> = document
+        .sections
+        .iter()
+        .enumerate()
+        .map(|(n, section)| {
+            let region = regions.iter().find(|region| region.id == section.region && section.region.0 != 0);
+            let own = written.get(n).cloned();
+            // The region's name, unless the chart names it alike (its
+            // spelling kept); none, the chart's own.
+            let name = match (region, &own) {
+                (Some(region), Some(own)) if plain(&region.name) == plain(own) || kind(&region.name) == kind(own) => Some(own.clone()),
+                (Some(region), _) => Some(heading(&region.name)),
+                (None, own) => own.clone(),
+            };
+            (section.region, name)
+        })
+        .collect();
+    // The writer names a section by its region: an unbound one is named by
+    // its place, through a region id of its own for the writing.
+    let mut unbound = document.clone();
+    let mut named: Vec<(MarkId, Option<String>)> = Vec::new();
+    for (n, (section, (region, name))) in unbound.sections.iter_mut().zip(names).enumerate() {
+        let id = if region.0 == 0 { MarkId(u64::MAX - n as u64) } else { region };
+        section.region = id;
+        named.push((id, name));
+    }
+    chart_document_text::write(&unbound, &|id: MarkId| named.iter().find(|(had, _)| *had == id).and_then(|(_, name)| name.clone()))
 }
 
 /// A number past every id the song and its chart have.

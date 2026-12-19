@@ -17,6 +17,20 @@ pub struct Entry {
     /// Where it came from (a file's path), as Home shows it.
     pub from: String,
     pub text: String,
+    /// The song, when it's a session's chart.
+    pub song: Option<Box<project::ProjectState>>,
+}
+
+impl Entry {
+    /// The chart it opens.
+    #[must_use]
+    pub fn opened(&self) -> OpenChart {
+        let chart = match &self.song {
+            Some(song) => OpenChart::of_song(self.title.clone(), (**song).clone()),
+            None => OpenChart::new(self.title.clone(), self.text.clone()),
+        };
+        OpenChart { from: self.from.clone(), ..chart }
+    }
 }
 
 /// What the window holds, for its parts.
@@ -46,7 +60,7 @@ impl Keyflow {
         let first = open.or_else(|| library.first().cloned());
         let chart = first.as_ref().map_or_else(
             || OpenChart::new("Untitled", ""),
-            |entry| OpenChart::new(entry.title.clone(), entry.text.clone()),
+            Entry::opened,
         );
         let last_page = chart.page().unwrap_or_default();
         let mut spaces = Spaces::of(parts::spaces());
@@ -177,7 +191,7 @@ impl Keyflow {
 
     /// `entry` opened on the chart space.
     pub fn open(mut self, entry: &Entry) {
-        self.chart.set(OpenChart::new(entry.title.clone(), entry.text.clone()));
+        self.chart.set(entry.opened());
         self.last_page.set(self.chart.peek().page().unwrap_or_default());
         self.go(SpaceId::Chart);
     }

@@ -24,8 +24,13 @@ chart-editing.workspace = true
 notation-view.workspace = true
 keyflow-lang.workspace = true
 tempo-map.workspace = true
+# A song's chart: opened from its session as typed data, edited there.
+project.workspace = true
+session-chart.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
 # The window laid out by Blitz with no screen, pressed and read back: every gesture tested.
 headless-window.workspace = true
+# A song charted as Session charts one, for the tests.
+chart-apply.workspace = true

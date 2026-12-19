@@ -11759,6 +11759,8 @@ dependencies = [
  "fontique 0.12.0",
  "futures-util",
  "keyflow-pages",
+ "session-chart",
+ "session-text",
  "telemetry",
  "tracing",
 ]
@@ -11798,12 +11800,15 @@ dependencies = [
  "app-frame",
  "app-shell",
  "chart",
+ "chart-apply",
  "chart-editing",
  "dioxus",
  "dioxus-ssr",
  "headless-window",
  "keyflow-lang",
  "notation-view",
+ "project",
+ "session-chart",
  "tempo-map",
 ]
 

@@ -230,6 +230,7 @@ mod window {
             title: "Steady".into(),
             from: "steady.kf".into(),
             text: super::CHART.into(),
+            song: None,
         };
         rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry) } }
     }
@@ -292,4 +293,54 @@ mod window {
             "the vii chord on bar 1, beat 3, in the text:\n{shown}"
         );
     }
+}
+
+/// A song charted as Session charts one: its sections the song's regions.
+fn song() -> project::ProjectState {
+    let text = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG\nC // D //\nEm\nD\n\nCH 2\nC\nD\n";
+    let mut next = 100;
+    let applied = chart_apply::apply(text, "Steady", &project::ProjectState::default(), &mut || {
+        next += 1;
+        next
+    })
+    .expect("the chart lays out");
+    project::ProjectState::default().apply_all(&applied.actions).expect("the song")
+}
+
+#[test]
+fn a_songs_chart_opens_typed_and_an_edit_lands_in_the_song_its_regions_kept() {
+    let song = song();
+    let regions = |song: &project::ProjectState| song.marks.regions().iter().map(|r| r.id).collect::<Vec<_>>();
+    let mut chart = OpenChart::of_song("Steady", song.clone());
+    assert!(chart.text.contains("\nVS 4\n"), "{}", chart.text);
+    assert_eq!(chart.page().expect("reads").sections.len(), 2);
+    chart.apply(&ChartAction::SetChord { bar: 1, beat: 1, chord: "Gmaj7".into() }).expect("bar 1");
+    let edited = chart.song.clone().expect("still the song's");
+    assert!(chart.text.contains("Gmaj7"), "the text written from the typed chart: {}", chart.text);
+    let document = edited.chart.document.clone().expect("typed now");
+    assert_eq!(document.chords().next().map(|(_, c)| c.symbol.clone()), Some("Gmaj7".into()));
+    assert_eq!(regions(&edited), regions(&song), "the regions are the same regions");
+    assert_eq!(chart.tempo(), song.tempo, "its bars on the song's tempo map");
+}
+
+#[test]
+fn text_typed_for_a_songs_chart_lands_when_it_reads_and_stays_as_typed() {
+    let mut chart = OpenChart::of_song("Steady", song());
+    let typed = chart.text.replacen("\nEm\n", "\nEm7\n", 1);
+    chart.type_text(typed.clone());
+    assert_eq!(chart.text, typed, "kept as typed");
+    let symbols: Vec<String> = chart.song.as_ref().and_then(|s| s.chart.document.clone()).expect("typed").chords().map(|(_, c)| c.symbol.clone()).collect();
+    assert!(symbols.contains(&"Em7".to_string()), "{symbols:?}");
+    let before = chart.song.clone();
+    chart.type_text(format!("{typed}\nCH 2\n(((\n"));
+    assert_eq!(chart.song, before, "text that doesn't read leaves the song as it was");
+}
+
+#[test]
+fn a_session_entry_opens_as_its_songs_chart_saved_where_it_came_from() {
+    use crate::state::Entry;
+    let entry = Entry { title: "Steady".into(), from: "/songs/Steady/Steady.session".into(), text: String::new(), song: Some(Box::new(song())) };
+    let opened = entry.opened();
+    assert_eq!(opened.from, "/songs/Steady/Steady.session");
+    assert!(opened.song.is_some(), "the song's chart, not text alone");
 }
