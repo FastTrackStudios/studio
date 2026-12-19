@@ -36,7 +36,7 @@ const EXPECTED: &[(&str, &str)] = &[];
 
 /// Every chart, numbered: `M1`… for Merry and Bright (its songs in name
 /// order), `R01`… for the Recital (its own numbers).
-fn songs() -> Vec<(String, PathBuf)> {
+pub(super) fn songs() -> Vec<(String, PathBuf)> {
     let mut merry: Vec<PathBuf> = std::fs::read_dir(MERRY_AND_BRIGHT)
         .expect("needs the owner's setlists on this machine")
         .flatten()

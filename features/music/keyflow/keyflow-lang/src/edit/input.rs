@@ -1574,11 +1574,11 @@ mod tests {
         i.apply(&mut s, Op::Letter('d'));
         i.apply(&mut s, Op::Accidental(-1));
         i.apply(&mut s, Op::Letter('B'));
-        assert_eq!(chords(&s.chords[0]), "D_2 Bb_2");
+        assert_eq!(chords(&s.chords[0]), "D // Bb //");
         assert_eq!(i.cursor, Pos { bar: 1, tick: 0 }, "on to the next bar");
         // ↑ on the chord just entered moves its root, quality kept.
         i.apply(&mut s, Op::Semitone(true));
-        assert_eq!(chords(&s.chords[0]), "D_2 B_2");
+        assert_eq!(chords(&s.chords[0]), "D // B //");
         // No melody was touched.
         assert!(s.bars[0].events.iter().all(|e| e.pitch().is_none()));
         // Y: notes instead.

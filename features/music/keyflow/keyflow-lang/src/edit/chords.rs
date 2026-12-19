@@ -2,7 +2,9 @@
 //! chord chart, what these charts are first. Each slot is a chord symbol
 //! for a length (`F#m_4`), a rest (`r4`), or the chord before held on.
 
-use chord_chart::chart::types::{Measure, RhythmElement};
+use chord_chart::chart::commands::Command;
+use chord_chart::chart::types::{ChordInstance, Measure, RhythmElement};
+use chord_chart::chord::ChordRhythm;
 use chord_chart::time::{MusicalDuration, TimeSignature};
 
 use super::music::{Duration, TICKS_PER_WHOLE, bar_ticks};
@@ -33,6 +35,67 @@ pub struct ChordBar {
     pub events: Vec<ChordEvent>,
     /// Why its chords cannot be edited here, when they cannot.
     pub locked: Option<String>,
+    /// A beat of its meter, in ticks: what a slash is.
+    pub beat: u32,
+    /// Its chords and rests as they were written when it was read: a
+    /// chord an edit leaves where it was is written back the same way
+    /// (`G`, `D ///`, `C_4.`), its commands with it.
+    pub written: Vec<Written>,
+}
+
+/// How a chord or rest of a bar was written, as it was read: where it
+/// started and for how long (ticks), how its length was spelt, and the
+/// commands written before and after it (`!STOP`, `\fermata`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    pub slot: Slot,
+    pub at: u32,
+    pub ticks: u32,
+    pub spelling: Spelling,
+    pub before: String,
+    pub after: String,
+}
+
+/// How a length is spelt in Keyflow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spelling {
+    /// Nothing: the chord is the bar (`G`).
+    Bare,
+    /// Beat slashes (`D ///`, dotted `D //.`).
+    Slashes { count: u8, dotted: bool },
+    /// A note value (`C_4.`, `r2`).
+    Value,
+}
+
+/// How `rhythm` spells its length.
+fn spelling(rhythm: &ChordRhythm) -> Spelling {
+    match rhythm {
+        ChordRhythm::Default => Spelling::Bare,
+        ChordRhythm::Slashes { count, dotted, .. } => Spelling::Slashes { count: *count, dotted: *dotted },
+        ChordRhythm::Explicit(_) => Spelling::Value,
+    }
+}
+
+/// The commands written with `chord`, before it and after it, as Keyflow
+/// writes them; a mark its token already carries (`>C`, `.C`) not again.
+fn commands(chord: &ChordInstance) -> (String, String) {
+    let token = &chord.original_token;
+    let marks: &str = &token[..token.find(|c: char| c.is_ascii_alphanumeric()).unwrap_or(0)];
+    let (mut before, mut after): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    for command in &chord.commands {
+        match command {
+            Command::Stop => before.push("!STOP"),
+            Command::StopGroove => before.push("!STOPGROOVE"),
+            Command::StopAfter => after.push("!STOP"),
+            Command::StopGrooveAfter => after.push("!STOPGROOVE"),
+            Command::Fermata => after.push("\\fermata"),
+            Command::Marcato if !marks.contains('^') => after.push("\\marcato"),
+            Command::Accent if !marks.contains('>') => after.push("\\accent"),
+            Command::Staccato if !marks.contains('.') => after.push("\\staccato"),
+            Command::Marcato | Command::Accent | Command::Staccato | Command::AccentOnPush => {}
+        }
+    }
+    (before.join(" "), after.join(" "))
 }
 
 /// How far before the beat it is written on `c` sounds: an eighth for one
@@ -69,6 +132,8 @@ impl ChordBar {
                 })
                 .collect(),
             locked: None,
+            beat: TICKS_PER_WHOLE / u32::from(time.1.max(1)),
+            written: Vec::new(),
         }
     }
 
@@ -81,7 +146,11 @@ impl ChordBar {
             length,
             events: Vec::new(),
             locked: None,
+            beat: TICKS_PER_WHOLE / u32::from(time.1.max(1)),
+            written: Vec::new(),
         };
+        // How each was written: what its slot was, and its spelling.
+        let mut how: Vec<(Spelling, String, String)> = Vec::new();
         let mut slots: Vec<(Slot, u32)> = Vec::new();
         // Its rhythm, when written, if it fills the bar (`C / / /` keeps its
         // chord at three beats there): else its chords by where they start.
@@ -119,21 +188,35 @@ impl ChordBar {
             {
                 slots.push((Slot::Hold, first));
             }
+            if starts.first().is_some_and(|first| *first > 0) {
+                how.push((Spelling::Value, String::new(), String::new()));
+            }
             for (i, c) in measure.chords.iter().enumerate() {
                 let end = starts.get(i + 1).copied().unwrap_or(length);
                 slots.push((Slot::Chord(token(&c.original_token)), end - starts[i]));
+                let (before, after) = commands(c);
+                how.push((spelling(&c.rhythm), before, after));
             }
             if measure.chords.is_empty() {
                 slots.push((Slot::Hold, length));
+                how.push((Spelling::Value, String::new(), String::new()));
             }
         } else {
             for r in &measure.rhythm_elements {
                 match r {
                     RhythmElement::Chord(c) => {
                         slots.push((Slot::Chord(token(&c.original_token)), ticks_of(&c.duration, time)));
+                        let (before, after) = commands(c);
+                        how.push((spelling(&c.rhythm), before, after));
                     }
-                    RhythmElement::Rest(r) => slots.push((Slot::Rest, ticks_of(&r.duration, time))),
-                    RhythmElement::Space(s) => slots.push((Slot::Hold, ticks_of(&s.duration, time))),
+                    RhythmElement::Rest(r) => {
+                        slots.push((Slot::Rest, ticks_of(&r.duration, time)));
+                        how.push((Spelling::Value, String::new(), String::new()));
+                    }
+                    RhythmElement::Space(s) => {
+                        slots.push((Slot::Hold, ticks_of(&s.duration, time)));
+                        how.push((Spelling::Value, String::new(), String::new()));
+                    }
                 }
             }
         }
@@ -141,6 +224,11 @@ impl ChordBar {
         if total != length {
             bar.locked = Some("its chords do not fill it exactly".to_owned());
             return bar;
+        }
+        let mut at = 0;
+        for ((slot, ticks), (spelt, before, after)) in slots.iter().zip(how) {
+            bar.written.push(Written { slot: slot.clone(), at, ticks: *ticks, spelling: spelt, before, after });
+            at += ticks;
         }
         for (slot, len) in slots.into_iter().filter(|s| s.1 > 0) {
             let parts = Duration::split(len);
@@ -251,17 +339,50 @@ impl ChordBar {
                 (slot, _) => runs.push((slot.clone(), e.duration.ticks())),
             }
         }
+        let alone = runs.len() == 1;
+        // The bar's own style, for a chord written anew: note values where
+        // its chords were written in them, else slashes.
+        let in_values = self.written.iter().any(|w| matches!(w.slot, Slot::Chord(_)) && w.spelling == Spelling::Value)
+            && !self.written.iter().any(|w| matches!(w.spelling, Spelling::Slashes { .. }));
         let mut out: Vec<String> = Vec::new();
+        let mut at = 0;
         for (slot, ticks) in runs {
-            let parts = Duration::split(ticks);
-            let [d] = parts.as_slice() else {
-                return Err("a chord in it would last no single note value".to_owned());
+            let was = self.written.iter().find(|w| w.slot == slot && w.at == at && w.ticks == ticks);
+            at += ticks;
+            // As it was written, when it's where it was; else as Keyflow
+            // writes a chart: the chord alone bare, whole beats in
+            // slashes (note values in a bar written in them), a note
+            // value for the rest.
+            let spelt = match (was, &slot) {
+                (Some(was), _) => was.spelling,
+                (None, Slot::Chord(_)) if alone && ticks == self.length => Spelling::Bare,
+                (None, Slot::Chord(_)) if !in_values && self.beat > 0 && ticks % self.beat == 0 && ticks / self.beat <= 16 => Spelling::Slashes {
+                    count: u8::try_from(ticks / self.beat).unwrap_or(1),
+                    dotted: false,
+                },
+                (None, _) => Spelling::Value,
             };
-            let dur = format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots)));
-            out.push(match slot {
-                Slot::Chord(t) => format!("{t}_{dur}"),
-                _ => format!("r{dur}"),
-            });
+            let length = match spelt {
+                Spelling::Bare => String::new(),
+                Spelling::Slashes { count, dotted } => format!(" {}{}", "/".repeat(usize::from(count)), if dotted { "." } else { "" }),
+                Spelling::Value => {
+                    let parts = Duration::split(ticks);
+                    let [d] = parts.as_slice() else {
+                        return Err("a chord in it would last no single note value".to_owned());
+                    };
+                    format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots)))
+                }
+            };
+            let written = match (&slot, spelt) {
+                (Slot::Chord(t), Spelling::Value) => format!("{t}_{length}"),
+                (Slot::Chord(t), _) => format!("{t}{length}"),
+                (_, Spelling::Bare) => "r".to_owned(),
+                (_, Spelling::Slashes { .. }) => format!("r{}", Duration::split(ticks).first().map_or(String::new(), |d| format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots))))),
+                (_, Spelling::Value) => format!("r{length}"),
+            };
+            let (before, after) = was.map_or(("", ""), |w| (w.before.as_str(), w.after.as_str()));
+            let words: Vec<&str> = [before, written.as_str(), after].into_iter().filter(|w| !w.is_empty()).collect();
+            out.push(words.join(" "));
         }
         Ok(out.join(" "))
     }
@@ -519,14 +640,17 @@ mod tests {
         // `'G` on beat 3 sounds an eighth early: the bar's chord line has it
         // on beat 3 (the C a half), as written, its push in its mark.
         for (text, want) in [
-            ("C // 'G / F /", "C_2 'G_4 F_4"),
+            // Read and written back unchanged: as it was written.
+            ("C // 'G / F /", "C // 'G / F /"),
             ("C_2 'G_4 F_4", "C_2 'G_4 F_4"),
-            ("C // ''G / F /", "C_2 ''G_4 F_4"),
-            ("C / / / 'G", "C_2. 'G_4"),
+            ("C // ''G / F /", "C // ''G / F /"),
+            // Its slashes joined: the same rhythm.
+            ("C / / / 'G", "C /// 'G"),
         ] {
             let b = bar(text);
             assert_eq!(b.locked, None, "{text}");
             assert_eq!(b.to_text().unwrap(), want, "{text}");
+            assert_eq!(bar(want).folded(), b.folded(), "{want} reads back as {text} does");
         }
     }
 

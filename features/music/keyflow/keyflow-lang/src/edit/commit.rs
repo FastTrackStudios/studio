@@ -417,6 +417,54 @@ fn appended(source: &str, chart: &Chart, measures: &[&Measure], extra: &[&str]) 
 /// take a cell that says its own length (`<< F ; m{ … } >>`, `Dm7 G7`), so
 /// that line is written with a barline between each of its bars, every bar
 /// keeping its own text: `C | << F ; m{ … } >> | G | C`.
+/// `new`, a bar's text, with the marks `own` (what the bar had) opens
+/// with put back before it when `new` doesn't open with them: a tempo
+/// change (`->95`), a meter (`T3/4`, `!T3/4`), an ending (`[1]`), a key
+/// (`#A`), cues (`"Band in"`, `^"Segno"`). A bar's chords typed or edited
+/// again keep what else was written on the bar.
+fn with_lead(own: &str, new: &str) -> String {
+    let lead = lead(own);
+    if lead.is_empty() || new.trim_start().starts_with(lead) {
+        return new.to_owned();
+    }
+    format!("{lead} {}", new.trim_start())
+}
+
+/// The marks `bar` (a bar's text) opens with, before its first chord or
+/// rest.
+fn lead(bar: &str) -> &str {
+    let bar = bar.trim_start();
+    let mut at = 0;
+    loop {
+        let rest = &bar[at..];
+        let gap = rest.len() - rest.trim_start().len();
+        let rest = &rest[gap..];
+        let quote = rest.strip_prefix('^').or_else(|| rest.strip_prefix('_')).unwrap_or(rest);
+        let len = if let Some(quoted) = quote.strip_prefix('"') {
+            match quoted.find('"') {
+                Some(close) => rest.len() - quoted.len() + close + 1,
+                None => break,
+            }
+        } else {
+            let word = rest.split_whitespace().next().unwrap_or("");
+            let meter = word.strip_prefix('!').unwrap_or(word).strip_prefix('T').is_some_and(|m| {
+                m.split_once('/').is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()))
+            });
+            let ending = word.starts_with('[') && word.ends_with(']') && word.len() > 2;
+            let mut letters = word.chars();
+            let key = matches!(letters.next(), Some('#' | 'b'))
+                && matches!(letters.next(), Some('A'..='G'))
+                && matches!(letters.as_str().trim_end_matches('m'), "" | "#" | "b");
+            if !(word.starts_with("->") || meter || ending || key) || word.is_empty() {
+                break;
+            }
+            word.len()
+        };
+        at += gap + len;
+    }
+    bar[..at].trim_end()
+}
+
 fn placed(
     source: &str,
     measures: &[&Measure],
@@ -457,7 +505,7 @@ fn placed(
                 let (s, e) = (s.start, s.start + s.len);
                 (s >= line.0 && e <= line.1).then(|| {
                     let own = own_text(source, measures, prefixes, i).unwrap_or_default();
-                    let text = cells.iter().find(|(j, _)| *j == i).map_or_else(|| own.clone(), |(_, t)| t.clone());
+                    let text = cells.iter().find(|(j, _)| *j == i).map_or_else(|| own.clone(), |(_, t)| with_lead(&own, t));
                     (i, s, e, text, own)
                 })
             })
@@ -1131,7 +1179,7 @@ mod tests {
         assert_eq!(out.changed, [1]);
         assert!(out.note.is_some_and(|n| n.contains("Bar 5 plays bar 2")));
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
-        assert!(new.contains("| C | A_1 |"), "{new}");
+        assert!(new.contains("| C | A |"), "{new}");
         // Read again, the replay plays the new bar.
         let back = parse_chart(&new).unwrap();
         assert_eq!(ChordBar::from_measure(measures(&back)[4]).to_text().unwrap(), "A_1");
@@ -1187,7 +1235,7 @@ mod tests {
         let out = input.apply(&mut score, Op::Letter('A'));
         assert_eq!(out.changed, [2]);
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
-        assert!(new.contains("| C | G |\n\nCH 1\n| A_1 |"), "{new}");
+        assert!(new.contains("| C | G |\n\nCH 1\n| A |"), "{new}");
         // An entry on the replayed verse is written at the first.
         let chart = parse_chart(&new).unwrap();
         let mut score = Score::from_text(&new, &chart);
@@ -1195,7 +1243,7 @@ mod tests {
         let out = input.apply(&mut score, Op::Letter('E'));
         assert_eq!(out.changed, [1]);
         let newer = write_bars(&new, &chart, &score, &out.changed).unwrap();
-        assert!(newer.contains("| C | E_1 |"), "{newer}");
+        assert!(newer.contains("| C | E |"), "{newer}");
     }
 
     #[test]
@@ -1288,7 +1336,7 @@ mod tests {
         input.apply(&mut score, Op::Duration(Value::Whole));
         let out = input.apply(&mut score, Op::Letter('G'));
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
-        assert!(new.contains("r2. | G_1\n\nVS 1\nA"), "{new}");
+        assert!(new.contains("r2. | G\n\nVS 1\nA"), "{new}");
     }
 
     #[test]
@@ -1340,8 +1388,8 @@ mod tests {
         let text = "T - A\n#Bm 4/4\n\nINT 4\n^\"Intro groove\" Bm % Gmaj7 %\n";
         let chart = parse_chart(text).unwrap();
         for (at, want) in [
-            (0usize, "^\"Intro groove\" C_1 | Bm | Gmaj7 | %"),
-            (2, "^\"Intro groove\" Bm | % | C_1 | Gmaj7"),
+            (0usize, "^\"Intro groove\" C | Bm | Gmaj7 | %"),
+            (2, "^\"Intro groove\" Bm | % | C | Gmaj7"),
         ] {
             let mut score = Score::from_text(text, &chart);
             let mut input = InputState {
@@ -1401,7 +1449,7 @@ mod tests {
         input.apply(&mut score, Op::Duration(Value::Whole));
         let out = input.apply(&mut score, Op::Letter('A'));
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
-        assert!(new.contains("E /// G#m / | A_1 | B /// C#sus2 / | C#sus2"), "{new}");
+        assert!(new.contains("E /// G#m / | A | B /// C#sus2 / | C#sus2"), "{new}");
     }
 
     #[test]
@@ -1447,7 +1495,7 @@ mod tests {
         changed.extend(input.apply(&mut score, Op::Duration(Value::Whole)).changed);
         changed.extend(input.apply(&mut score, Op::Letter('A')).changed);
         let text = write_bars(CHART, &chart, &score, &changed).unwrap();
-        assert!(text.contains("| C / / / | D // G // | << A_1 ; m{ a:44 r2. } >> |"), "{text}");
+        assert!(text.contains("| C / / / | D // G // | << A ; m{ a:44 r2. } >> |"), "{text}");
     }
 
     #[test]
@@ -1543,7 +1591,7 @@ mod tests {
         }
         let new = write_bars(text, &chart, &score, &changed).unwrap();
         // The other run (C#sus2 held into bar 4) keeps its text.
-        assert!(new.contains("E /// G#m / | A_1 | B /// C#sus2 / | C#sus2"), "{new}");
+        assert!(new.contains("E /// G#m / | A | B /// C#sus2 / | C#sus2"), "{new}");
         // Unchanged, typed back over itself: the text stays as written.
         let (same, _) = splice_syntax(text, &chart, 1, "G#m").unwrap();
         assert_eq!(same, text);
