@@ -14,6 +14,7 @@
 //! live version.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use clap_extensions::timeline::{Control, Tempo, TempoShape};
 use clap_extensions::timeline_notes::{
@@ -135,6 +136,7 @@ impl Shared {
         // SAFETY: the host's own pointer, on its main thread (activate).
         let client = (!host.is_null()).then(|| unsafe { HostTimelineNotesClient::query(host) }).flatten();
         self.set_client(client);
+        self.status.version.store(client.map_or(0, |c| c.version()), Ordering::Relaxed);
         let Some(client) = client else {
             tracing::info!(timeline.offered = false, "no timeline-notes.draft/1: everything plays live");
             return;
@@ -167,6 +169,8 @@ impl Shared {
             }
         };
         self.set_read_revision(read.revision);
+        self.status.revision.store(read.revision, Ordering::Relaxed);
+        self.status.notes.store(u32::try_from(read.notes.len()).unwrap_or(u32::MAX), Ordering::Relaxed);
         let notes = read.notes.len();
         let document = document_of(&read, SEED);
         let typed = typed_of(&read);
@@ -181,6 +185,7 @@ impl Shared {
         if !self.claimed() {
             self.set_claimed(client.set_playback_claimed(true));
         }
+        self.status.claimed.store(self.claimed(), Ordering::Relaxed);
         tracing::info!(
             timeline.revision = read.revision,
             timeline.notes = notes,

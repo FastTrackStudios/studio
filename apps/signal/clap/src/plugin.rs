@@ -77,6 +77,8 @@ pub struct Shared {
     /// annotator, an `Arc` taken by the audio thread.
     switches: Mutex<Arc<Switches>>,
     retired_switches: Mutex<Vec<Arc<Switches>>>,
+    /// What the editor shows.
+    pub(crate) status: Arc<crate::editor::Status>,
 }
 
 /// What the annotator makes a schedule of: the document, its notes' typed
@@ -108,6 +110,7 @@ impl Shared {
             retired_rig: Mutex::new(None),
             switches: Mutex::new(Arc::new(Switches::new())),
             retired_switches: Mutex::new(Vec::new()),
+            status: Arc::new(crate::editor::Status::new()),
         })
     }
 
@@ -165,6 +168,9 @@ impl Shared {
             return; // a newer one was published meanwhile
         }
         self.published.store(document.version, Ordering::Release);
+        self.status.legato.store(schedule.legato_count as u32, Ordering::Relaxed);
+        self.status.shorts.store(schedule.short_count as u32, Ordering::Relaxed);
+        self.status.prefire_ms.store((schedule.max_prefire_lead * 1000 / u64::from(rate.max(1))) as u32, Ordering::Relaxed);
         tracing::info!(
             document.version = document.version,
             notes = schedule.note_count,
@@ -235,6 +241,7 @@ impl Shared {
             match Rig::open(std::path::Path::new(rig), rate as f32, max_block) {
                 Ok(rig) => {
                     tracing::info!(patches = rig.len(), "rig ready");
+                    *self.status.patches.lock().unwrap_or_else(PoisonError::into_inner) = rig.names();
                     *lock(&self.rig) = Some(rig);
                 }
                 Err(e) => tracing::error!(rig = %rig, error = %e, "the rig doesn't build"),
@@ -242,6 +249,7 @@ impl Shared {
         }
         // A rig the audio thread let go of, freed here.
         drop(lock(&self.retired_rig).take());
+        *self.status.patch.lock().unwrap_or_else(PoisonError::into_inner) = path.display().to_string();
         self.rate.store(rate, Ordering::Release);
         self.loaded.store(true, Ordering::Release);
         tracing::info!(patch = %path.display(), rate, "patch ready");
@@ -249,11 +257,13 @@ impl Shared {
     }
 }
 
-/// Its one persisted setting: the patch file.
+/// Its persisted settings: the patch file, and the editor's window.
 #[derive(Params)]
 pub struct SignalParams {
     #[persist = "patch"]
     pub patch: RwLock<String>,
+    #[persist = "editor-state"]
+    pub editor_state: Arc<nice_plug_dioxus::DioxusState>,
 }
 
 /// Signal on a track.
@@ -284,6 +294,7 @@ impl Default for SignalClap {
         Self {
             params: Arc::new(SignalParams {
                 patch: RwLock::new(String::new()),
+                editor_state: crate::editor::window(),
             }),
             shared: Shared::new(),
             scratch: Vec::new(),
@@ -338,12 +349,16 @@ impl Plugin for SignalClap {
     }];
     /// CCs too: CC1 and CC2 dynamics, CC58 articulations.
     const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
-    type Editor = ();
+    type Editor = nice_plug_dioxus::editor::DioxusEditor;
     type SysExMessage = ();
     type BackgroundTask = ();
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
+    }
+
+    fn editor(&mut self, _executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
+        nice_plug_dioxus::create_dioxus_editor_with_state(self.params.editor_state.clone(), Arc::clone(&self.shared.status), crate::editor::App)
     }
 
     fn activate(&mut self, _layout: &AudioIOLayout, buffer: &BufferConfig, _context: &mut impl ActivateContext<Self>) -> bool {
@@ -445,6 +460,12 @@ impl SignalClap {
         let jumped = self.next_pos != Some(t.pos_frame);
         self.next_pos = t.playing.then_some(t.pos_frame + frames as i64);
         let Some(rig) = self.rig.as_mut() else { return };
+        // The editor's word, then the playing patch back to it.
+        let status = &self.shared.status;
+        if let Ok(asked) = usize::try_from(status.asked.swap(-1, Ordering::Relaxed)) {
+            rig.switch(asked);
+        }
+        status.playing.store(rig.playing(), Ordering::Relaxed);
         let [left, right, ..] = output else { return };
         if let Some(program) = self.live_program {
             rig.switch(rig.patch_of_program(program));

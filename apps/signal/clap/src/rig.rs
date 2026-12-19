@@ -111,6 +111,12 @@ impl Rig {
         self.patches.is_empty()
     }
 
+    /// The patches' names, in order.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        self.patches.iter().map(|(name, _)| name.clone()).collect()
+    }
+
     /// Which patch plays.
     #[must_use]
     pub fn playing(&self) -> usize {

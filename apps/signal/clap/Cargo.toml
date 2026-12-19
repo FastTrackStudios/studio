@@ -27,8 +27,19 @@ clap-extensions.workspace = true
 signal.workspace = true
 signal-dsp.workspace = true
 serde_json.workspace = true
+# The editor: dioxus in nice-plug's window, on the family's frame.
+nice-plug-dioxus.workspace = true
+dioxus.workspace = true
+app-frame.workspace = true
+# Blitz's system fonts through a dlopened fontconfig (the workspace's way).
+fontique.workspace = true
 # The patch file (`patch.rs`).
 facet = { version = "0.50.0-rc.7", features = ["reflect"] }
 facet-styx = "5.0.0-rc.7"
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
+
+# Linux: CPU rendering (wgpu surfaces fail in plug-in windows under
+# XWayland; nice-plug-dioxus's note).
+[target.'cfg(target_os = "linux")'.dependencies]
+nice-plug-dioxus = { workspace = true, features = ["cpu-rendering"] }

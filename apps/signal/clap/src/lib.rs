@@ -13,11 +13,14 @@
 //!   what the patch selects articulations by.
 //! - [`rig`]: Signal's rig after the sampler: its patches, switched by
 //!   program changes on the timeline (on their frame) or played live.
+//! - [`editor`]: its editor, Signal on the family's window: the rig's
+//!   patches, the timeline, the playback version's schedule.
 //! - [`patch`]: which patch it plays.
 //!
 //! The contract is `docs/specs/clap-timeline-notes.md`.
 
 pub mod articulation;
+pub mod editor;
 pub mod patch;
 pub mod plugin;
 pub mod rig;
