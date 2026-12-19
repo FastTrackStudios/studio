@@ -483,3 +483,31 @@ fn a_render_told_to_stop_moves_the_engine_on_no_further() {
     let all = engine.render_wav_while(3 * u64::from(RATE), || true).expect("rendered");
     assert_eq!(all.len(), engine.render_wav(3 * u64::from(RATE)).expect("rendered").len());
 }
+
+/// A REAPER project opened from its file (no session folder: its media
+/// beside it) renders what it plays through the render service's copy
+/// too, the master and a stem, over a span as over the whole song.
+#[test]
+fn a_reaper_file_opened_renders_its_media_through_the_render_service() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("Media")).unwrap();
+    let tone: Vec<f32> = (0..48_000).map(|n| 0.5 * (n as f32 * 0.05).sin()).collect();
+    write(&dir.path().join("Media/ramp.wav"), &tone);
+    let item = "    <ITEM\n      POSITION 1\n      LENGTH 1\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n";
+    let file = dir.path().join("Song.RPP");
+    std::fs::write(&file, format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"T1\"\n{item}  >\n>\n")).unwrap();
+    let engine = offline();
+    engine.open(&file).unwrap();
+    let track = engine.project.state().tracks.all()[0].id;
+    let loudest = |files: Vec<render::RenderedFile>| -> f32 {
+        let path = Path::new(&files[0].path);
+        let path = if path.is_absolute() { path.to_path_buf() } else { dir.path().join(path) };
+        samples(&path).iter().fold(0.0f32, |most, s| most.max(s.abs()))
+    };
+    let span = render::Range::Span { from: 0.5, to: 2.5 };
+    let master = loudest(render_mix(&engine, render::RenderRequest { range: span, ..render::RenderRequest::default() }));
+    assert!(master > 0.3, "the master heard its item: {master}");
+    let stem = render::RenderRequest { range: span, source: render::Source::Stems { tracks: [track].into_iter().collect() }, ..render::RenderRequest::default() };
+    let stem = loudest(render_mix(&engine, stem));
+    assert!(stem > 0.3, "the stem heard its item: {stem}");
+}

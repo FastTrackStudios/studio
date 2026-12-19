@@ -198,8 +198,10 @@ fn by_processor(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting
 }
 
 /// The node in its place when it can't be made: the ports it was wired for.
-pub fn unavailable(takes: Takes) -> Box<dyn Processor> {
-    Box::new(Unavailable::new(takes.audio(), takes.midi()))
+/// `keyed`: a send keys its sidechain ([`key_in`]), so it has the `key`
+/// input the send is wired to.
+pub fn unavailable(takes: Takes, keyed: bool) -> Box<dyn Processor> {
+    Box::new(if keyed { Unavailable::keyed(takes.midi()) } else { Unavailable::new(takes.audio(), takes.midi()) })
 }
 
 /// Where value `key` goes in `contract`: its number, and its value as a

@@ -16,6 +16,9 @@
 # one folder per commit it's built from (<rev>, its short hash):
 #
 #   ~/.local/share/session-linux/<rev>/session      the binary
+#   ~/.local/share/session-linux/<rev>/sandboxed-plugin, clap-scan
+#                                                   the plug-in hosting's
+#                                                   helpers, run from beside it
 #   ~/.local/share/session-linux/<rev>/run-session  how it starts
 #   ~/.local/share/session-linux/<rev>/session.png  its icon
 #   ~/.local/bin/session                  -> that build's run-session
@@ -85,13 +88,19 @@ rev="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
 home="$PREFIX/share/session-linux/$rev"
 echo "=== Session $VERSION at $rev ($PROFILE) into $home ==="
 
-cargo build --profile "$PROFILE" -p session-app
+# With the helpers the engine runs from beside its program
+# (`studio_assembly::effects::helper`): without `sandboxed-plugin` every
+# third-party plug-in fails to load ("No such file or directory").
+cargo build --profile "$PROFILE" -p session-app -p sandboxed-plugin -p clap-host --bin session --bin sandboxed-plugin --bin clap-scan
 built="$ROOT/target/$PROFILE/session"
 [ -x "$built" ] || { echo "ERROR: no binary at $built" >&2; exit 1; }
 
 mkdir -p "$home" "$PREFIX/bin" "$PREFIX/share/applications"
 # A new file, then a rename: a Session running from this folder keeps its own.
 install -m 755 "$built" "$home/session.new" && mv -f "$home/session.new" "$home/session"
+for helper in sandboxed-plugin clap-scan; do
+    install -m 755 "$ROOT/target/$PROFILE/$helper" "$home/$helper.new" && mv -f "$home/$helper.new" "$home/$helper"
+done
 install -m 644 "$ROOT/apps/session/bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png" "$home/session.png"
 
 drivers="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd: || true)"

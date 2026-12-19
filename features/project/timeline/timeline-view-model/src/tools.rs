@@ -247,6 +247,8 @@ pub fn profile(bindings: &Bindings) -> Profile {
             Pick { over: "tcp-row@name".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
         ])
         .chain(PANEL_CONTROLS.iter().map(|control| Pick { over: format!("tcp-row@{control}"), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() }))
+        // A knob double-clicked: reset (as every value control).
+        .chain(["volume", "pan"].iter().map(|knob| Pick { over: format!("tcp-row@{knob}"), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() }))
         .chain([
             Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() },
             Pick { over: "tcp-empty".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
@@ -1068,7 +1070,7 @@ pub const PANEL_CONTROLS: &[&str] = &["volume", "pan", "mute", "solo", "arm",
 /// The track panel, painted with the lanes and pressed through the hit
 /// areas its rows' page declares (`tcp-row@mute`…): a toggle or a button is
 /// done on its press; a knob dragged is one edit when it's let go (the
-/// mixer's drag rule, Shift fine); a double-click on a name starts typing
+/// mixer's drag rule, Shift fine) and double-clicked is reset; a double-click on a name starts typing
 /// it; a press anywhere else on a row selects its track (Ctrl adds it); a
 /// double-click on the panel under the last track adds one.
 pub struct Panel {
@@ -1107,6 +1109,11 @@ impl Panel {
         let mixed = |edit: Option<mixer_view_model::Edit>| edit.map(Edit::from);
         let edit = match (control, strip.as_ref()) {
             (Some("name"), _) if clicks >= 2 => return Out::Commit(vec![Act::Rename(track)]),
+            // A knob double-clicked: back to where it rests (unity, centre), as every value control.
+            (Some(knob @ ("volume" | "pan")), Some(strip)) if clicks >= 2 => {
+                let drag = if knob == "volume" { mixer_view_model::hit::Drag::Volume } else { mixer_view_model::hit::Drag::Pan };
+                mixed(mixer_view_model::gesture::reset(drag, strip))
+            }
             (Some(knob @ ("volume" | "pan")), _) => {
                 let strip = scene.project.mixer.strip(track);
                 self.knob = Some(if knob == "volume" {

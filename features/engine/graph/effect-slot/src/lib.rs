@@ -544,7 +544,29 @@ const BOTH: &[Port] = &[
     Port::output::<Audio>("out"),
 ];
 
+// A keyed one's: the sidechain `key` a send into its channels 3 and 4 is
+// wired to, heard by nothing.
+const KEY: Port = Port::input::<Audio>("key");
+const THROUGH_KEYED: &[Port] = &[Port::input::<Audio>("in"), KEY, TIMELINE, Port::output::<Audio>("out")];
+const BOTH_KEYED: &[Port] = &[
+    Port::input::<Audio>("in"),
+    KEY,
+    Port::input::<Midi>("midi"),
+    TIMELINE,
+    Port::output::<Audio>("out"),
+];
+
 impl Unavailable {
+    /// In place of an effect with a sidechain a send keys (it takes
+    /// sound, and MIDI too when `midi_in`): its `key` input there for the
+    /// send, which it doesn't hear. Without it the graph can't wire the
+    /// send, and a whole project fails to build for one missing plug-in.
+    pub const fn keyed(midi_in: bool) -> Unavailable {
+        Unavailable {
+            ports: if midi_in { BOTH_KEYED } else { THROUGH_KEYED },
+        }
+    }
+
     /// In place of an effect taking sound, MIDI, or both.
     pub const fn new(sound_in: bool, midi_in: bool) -> Unavailable {
         Unavailable {
