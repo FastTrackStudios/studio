@@ -46,12 +46,15 @@ fn an_action_runs_on_the_chart_shown_and_is_refused_with_none() {
     let ran = Rc::new(RefCell::new(Vec::new()));
     let into = ran.clone();
     let serving: Rc<dyn Fn(A)> = Rc::new(move |action| into.borrow_mut().push(action));
-    keys.serve(&serving, true);
+    let selecting: Rc<dyn Fn(Selected)> = Rc::new(|_| {});
+    keys.serve(&serving, &selecting, true);
     assert!(keys.is_editing());
     keys.run(A::StepChart { by: 1 }).expect("a chart is shown");
     assert_eq!(*ran.borrow(), vec![A::StepChart { by: 1 }]);
+    keys.select(Selected::Bar(2)).expect("a chart is shown to select on");
     keys.leave(&serving);
     assert!(keys.run(A::InsertBar).is_err(), "the chart gone");
+    assert!(keys.select(Selected::Bar(2)).is_err(), "nothing to select on");
 }
 
 #[test]

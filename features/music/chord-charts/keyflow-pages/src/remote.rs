@@ -87,10 +87,11 @@ impl Keyflow {
             Command::State => {
                 let page = self.page.peek().clone();
                 Ok(format!(
-                    "space {}\nmode {:?}\nselected {:?}\nstatus {}\nrevision {}",
+                    "space {}\nmode {:?}\nselected {:?}\nhovered {:?}\nstatus {}\nrevision {}",
                     self.space().id(),
                     page.input.mode,
                     page.selected,
+                    page.hovered,
                     page.status,
                     self.chart.peek().revision
                 ))

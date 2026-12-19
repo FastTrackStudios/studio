@@ -159,6 +159,13 @@ fn ChartCentre() -> Element {
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     });
     let mut told = keyflow.page;
+    // What the pointer rests on in the Text panel, outlined on the chart.
+    let hint = keyflow.text_hover.read().and_then(|at| {
+        let text = keyflow.chart.peek().text.clone();
+        let places = chart_document_text::places(&text).ok()?;
+        let hinted = crate::link::selected_at(&places, &page, at);
+        (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
+    });
     rsx! {
         div { "data-slot-centre": "chart", style: "position:absolute; inset:0; display:flex; background:#0A0609;",
             EngravedPage {
@@ -168,6 +175,7 @@ fn ChartCentre() -> Element {
                 revision: chart.revision,
                 song: chart.title.clone(),
                 keys: Some(keyflow.keys()),
+                hint,
                 onstate: move |state: PageState| {
                     if *told.peek() != state {
                         told.set(state);

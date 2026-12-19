@@ -121,7 +121,9 @@ fn entry(path: &Path) -> Option<Entry> {
         Ok(text) if path.extension().is_some_and(|ext| ext == "session") => match session_text::from_text(&text) {
             Ok(song) => {
                 let document = session_chart::open(&song)?;
-                let title = Some(document.header.title.trim().to_owned()).filter(|title| !title.is_empty()).unwrap_or_else(stem);
+                let title = Some(document.header.title.trim().to_owned())
+                    .filter(|title| !title.is_empty())
+                    .unwrap_or_else(stem);
                 Some(Entry {
                     title,
                     from: path.display().to_string(),
@@ -159,7 +161,13 @@ fn title_of(text: &str) -> Option<String> {
 
 /// The main window: Keyflow's, saving each edit to the chart's file.
 fn window() -> Element {
-    let (library, open, control) = use_hook(|| LAUNCH.lock().expect("no one holds it while the window opens").take().unwrap_or_default());
+    let (library, open, control) = use_hook(|| {
+        LAUNCH
+            .lock()
+            .expect("no one holds it while the window opens")
+            .take()
+            .unwrap_or_default()
+    });
     // An agent's commands, run on the window's state once it's there.
     let mut state = use_signal(|| None::<keyflow_pages::state::Keyflow>);
     let commands = use_coroutine(move |mut asked: UnboundedReceiver<remote::Asked>| async move {

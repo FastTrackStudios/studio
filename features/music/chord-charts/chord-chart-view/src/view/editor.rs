@@ -28,6 +28,17 @@ use super::control::{self, Command, Control};
 use super::style::PANE_CSS;
 use crate::lang::{HighlightTheme, highlight_css, keyflow_decorations, keyflow_hover};
 
+/// A hover source for [`KeyflowEditor`]: the same function is the same
+/// hover (compared by address, as a prop must be).
+#[derive(Clone, Copy)]
+pub struct Hover(pub HoverSource);
+
+impl PartialEq for Hover {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::fn_addr_eq(self.0, other.0)
+    }
+}
+
 /// An editable Keyflow buffer.
 ///
 /// Owns its `EditorState` unless given one, and mirrors the text out
@@ -93,6 +104,10 @@ pub fn KeyflowEditor(
     /// while it is mounted. Read at mount. Absent, the editor is not reachable.
     #[props(default)]
     id: Option<String>,
+    /// What hovering the text says; Keyflow's own (`keyflow_hover`) when
+    /// absent. A host wraps it to know where the pointer is in the text.
+    #[props(default)]
+    hover: Option<Hover>,
 ) -> Element {
     let own = use_signal(|| EditorState::new(initial));
     let state = state.unwrap_or(own);
@@ -243,7 +258,7 @@ pub fn KeyflowEditor(
                         state,
                         keymap: keymap.clone(),
                         decorations: decorations.clone(),
-                        hover: keyflow_hover as HoverSource,
+                        hover: hover.map_or(keyflow_hover as HoverSource, |hover| hover.0),
                         vim: vim_signal,
                         palette: Some(palette),
                         on_transaction,

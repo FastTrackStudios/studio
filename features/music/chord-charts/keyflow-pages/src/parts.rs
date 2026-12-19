@@ -317,30 +317,164 @@ fn Palette() -> Element {
 
 // ── The right panel ─────────────────────────────────────────────────────
 
-/// The chart as Keyflow text, typed in and engraved as it's typed, with
-/// what doesn't read listed by line under it.
+/// Keyflow's colours for the Text panel: its near-black, its magenta for
+/// the chords, the rest the house theme's.
+fn text_theme() -> chord_chart_view::lang::HighlightTheme {
+    use chord_chart::syntax::highlighting::Color;
+    let hex = |hex: &str| Color::from_hex(hex).expect("a colour written here");
+    let mut theme = chord_chart_view::lang::HighlightTheme::default_dark();
+    theme.name = "Keyflow".into();
+    theme.background = hex("#0A0609");
+    theme.foreground = hex("#E5E7EB");
+    for chord in [&mut theme.root, &mut theme.scale_degree, &mut theme.roman_numeral] {
+        chord.color = hex(ACCENT);
+        chord.bold = true;
+    }
+    theme.section.color = hex("#F4C352");
+    theme.push_pull.color = hex(ACCENT_HOVER);
+    theme
+}
+
+/// Keyflow's look over the editor's own sheet: its ground, its rule, its
+/// caret and selection, the chart's selection marked in the text.
+const TEXT_CSS: &str = "
+.kf-code-editor { background: #120C11; color: #E5E7EB; height: 100%; display: flex; flex-direction: column; }
+.kf-code-editor .kf-pane-head { background: #120C11; border-bottom: 1px solid #33282F; }
+.kf-code-editor-pane, .kf-code-editor-frame { background: #0A0609; flex: 1 1 0; min-height: 0; }
+.kf-chart-picked { background: rgba(232, 71, 154, 0.28); border-radius: 2px; outline: 1px solid #E8479A; }
+.kf-chart-hovered { background: rgba(232, 71, 154, 0.14); border-radius: 2px; text-decoration: underline dashed #E8479A; }
+";
+
+thread_local! {
+    // layout:allow(static) where the Text panel's hover is told: the editor's hover is a plain fn, so it reaches the window's signal through this
+    static TEXT_HOVER: std::cell::Cell<Option<Signal<Option<usize>>>> = const { std::cell::Cell::new(None) };
+}
+
+/// The editor's hover: Keyflow's own tooltip, and where the pointer is
+/// told to the window (the chart outlines what it's over).
+pub(crate) fn text_hover(
+    state: &chord_chart_view::view::editor_state::EditorState,
+    at: usize,
+) -> Option<chord_chart_view::view::editor_state::HoverTooltip> {
+    if let Some(mut told) = TEXT_HOVER.with(std::cell::Cell::get)
+        && *told.peek() != Some(at)
+    {
+        told.set(Some(at));
+    }
+    chord_chart_view::lang::keyflow_hover(state, at)
+}
+
+/// The chart as Keyflow text in the editor: Keyflow's colours, what
+/// doesn't read squiggled where it is (and listed under it by line), hover
+/// on a chord or a directive; and the chart and the text selecting each
+/// other (what's selected on the chart is its source in the text; the caret
+/// in the text selects what it's in on the chart).
 #[component]
 fn TextPanel() -> Element {
+    use chord_chart_view::view::editor_state::{Changes, Range, Selection, TransactionSpec};
+    use chord_chart_view::view::editor_view::{DecorationSource, dispatch_spec};
     let keyflow: Keyflow = use_context();
-    let text = keyflow.chart.read().text.clone();
+    let editor = keyflow.editor;
+    let initial = use_hook(|| keyflow.chart.peek().text.clone());
     let problems = keyflow.chart.read().problems();
     let count = problems.len();
+    // What each side last set the other to: neither answers its own echo.
+    let mut from_chart = use_signal(|| None::<(usize, usize)>);
+    let mut from_text = use_signal(|| None::<notation_view::gesture::Selected>);
+    use_hook(move || TEXT_HOVER.with(|cell| cell.set(Some(keyflow.text_hover))));
+
+    // The chart's text into the buffer when the chart changed elsewhere (an
+    // edit on the page, the palette, a chart opened).
+    use_effect(move || {
+        let text = keyflow.chart.read().text.clone();
+        let (len, had) = {
+            let buffer = editor.peek();
+            (buffer.doc.len(), buffer.doc.to_string())
+        };
+        if had != text {
+            let caret = editor.peek().selection.primary().head.min(text.len());
+            let spec = TransactionSpec::new()
+                .changes(Changes::replace(0..len, text.as_str()))
+                .selection(Selection::caret(caret))
+                .user_event("remote");
+            dispatch_spec(editor, spec, None);
+        }
+    });
+    // Chart → text: what's selected on the chart, selected in the text.
+    use_effect(move || {
+        let selected = keyflow.page.read().selected;
+        if *from_text.peek() == Some(selected) {
+            return;
+        }
+        let text = keyflow.chart.read().text.clone();
+        let page = keyflow.last_page.peek().clone();
+        let Ok(places) = chart_document_text::places(&text) else { return };
+        let Some((start, end)) = crate::link::range_of(&places, &page, selected) else {
+            return;
+        };
+        let now = editor.peek().selection.primary();
+        if (now.from(), now.to()) != (start, end) && end <= editor.peek().doc.len() {
+            from_chart.set(Some((start, end)));
+            let spec = TransactionSpec::new()
+                .selection(Selection::single(Range { anchor: start, head: end }))
+                .user_event("select.chart");
+            dispatch_spec(editor, spec, None);
+        }
+    });
+    // Text → chart: where the caret is, selected on the chart.
+    use_effect(move || {
+        let range = editor.read().selection.primary();
+        if *from_chart.peek() == Some((range.from(), range.to())) {
+            return;
+        }
+        let text = editor.peek().doc.to_string();
+        let page = keyflow.last_page.peek().clone();
+        let Ok(places) = chart_document_text::places(&text) else { return };
+        let selected = crate::link::selected_at(&places, &page, range.head);
+        if selected != keyflow.page.peek().selected && selected != notation_view::gesture::Selected::Nothing {
+            from_text.set(Some(selected));
+            // No chart shown (Home): nothing to select on.
+            let _ = keyflow.keys().select(selected);
+        }
+    });
+    // The chart's selection marked in the text, whatever the caret does.
+    let marked = use_hook(move || {
+        DecorationSource::new(move |state| {
+            let text = state.doc.to_string();
+            let page = keyflow.last_page.peek().clone();
+            let (selected, hovered) = {
+                let page = keyflow.page.read();
+                (page.selected, page.hovered)
+            };
+            let Ok(places) = chart_document_text::places(&text) else {
+                return Vec::new();
+            };
+            let mark = |selected, class: &str| {
+                crate::link::range_of(&places, &page, selected)
+                    .filter(|(_, end)| *end <= text.len())
+                    .map(|(start, end)| chord_chart_view::view::editor_state::DecoratedRange::mark(start..end, class))
+            };
+            // What's hovered on the chart, then what's selected over it.
+            mark(hovered, "kf-chart-hovered")
+                .into_iter()
+                .chain(mark(selected, "kf-chart-picked"))
+                .collect()
+        })
+    });
     rsx! {
+        style { dangerous_inner_html: TEXT_CSS }
         div { "data-panel": "text", style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
-            div { style: "flex:none; padding:8px 10px; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Text" }
-            textarea {
-                "data-chart-text": "",
-                spellcheck: "false",
-                style: "flex:1 1 0; min-height:0; margin:0 8px; padding:8px; resize:none; box-sizing:border-box; border-radius:6px; border:1px solid {RIM}; \
-                        background:#0A0609; color:{INK}; font-family:ui-monospace, monospace; font-size:12px; line-height:1.5; white-space:pre; overflow:auto;",
-                value: "{text}",
-                // The text's own keys stay in it (Space is a space here).
-                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
-                oninput: move |event: FormEvent| keyflow.change(|chart| chart.type_text(event.value())),
-                // Blitz fills a text area from its content, the DOM from `value`.
-                "{text}"
+            div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column; overflow:hidden;",
+                chord_chart_view::view::KeyflowEditor {
+                    initial,
+                    state: Some(editor),
+                    on_change: move |text: String| keyflow.change(|chart| chart.type_text(text)),
+                    extra_decorations: Some(marked.clone()),
+                    highlight_theme: Some(text_theme()),
+                    hover: Some(chord_chart_view::view::Hover(text_hover)),
+                }
             }
-            div { "data-text-problems": "{count}", style: "flex:none; max-height:30%; overflow:auto; padding:6px 10px 10px; font-size:12px;",
+            div { "data-text-problems": "{count}", style: "flex:none; max-height:30%; overflow:auto; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};",
                 if count == 0 {
                     span { style: "color:{FAINT};", "Reads" }
                 }

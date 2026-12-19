@@ -116,6 +116,89 @@ pub fn write(document: &ChartDocument, name_of: &dyn Fn(MarkId) -> Option<String
 // ---------------------------------------------------------------- reading
 
 /// The chart `text` is, every id 0, and each section's name as headed.
+/// Where something of the chart is written: a byte range of its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub what: Placed,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// What a [`Place`] is the text of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placed {
+    /// A section's header (from 1, as the page counts them).
+    Section { section: u32 },
+    /// A bar's own text (the page's bar number: from 1, the count-in not counted).
+    Bar { bar: u32 },
+    /// The `chord`-th chord written in `bar` (from 0).
+    Chord { bar: u32, chord: usize },
+}
+
+/// Where each section header, bar and chord of `text` is written: what
+/// the chart and the Text panel select each other by. A bar with no text
+/// of its own (a recalled section's, a repeat's) has none.
+///
+/// # Errors
+///
+/// The text doesn't read, as the parser says.
+pub fn places(text: &str) -> Result<Vec<Place>, String> {
+    let chart = parse_chart(text)?;
+    let mut out = Vec::new();
+    let mut bar = 0_u32;
+    let mut section_number = 0_u32;
+    for chart_section in &chart.sections {
+        let measures = chart_section.measures();
+        if chart_section.section.section_type.is_compact() {
+            continue;
+        }
+        section_number += 1;
+        if let Some(span) = chart_section.source_span {
+            let end = text
+                .get(span.start..span.start + span.len)
+                .map_or(span.start + span.len, |head| span.start + head.trim_end().len());
+            out.push(Place {
+                what: Placed::Section { section: section_number },
+                start: span.start,
+                end,
+            });
+        }
+        for part in own_parts(text, measures) {
+            bar += 1;
+            let Some((start, end)) = part else { continue };
+            out.push(Place {
+                what: Placed::Bar { bar },
+                start,
+                end,
+            });
+            let mut chord = 0;
+            for (at, token) in token_spans(text.get(start..end).unwrap_or_default()) {
+                if chord_of(token).is_some() {
+                    out.push(Place {
+                        what: Placed::Chord { bar, chord },
+                        start: start + at,
+                        end: start + at + token.len(),
+                    });
+                    chord += 1;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// [`tokens`], each with where it starts in `text`.
+fn token_spans(text: &str) -> Vec<(usize, &str)> {
+    tokens(text)
+        .into_iter()
+        .map(|token| {
+            // A token is a slice of `text`: its place is its pointer's.
+            let at = token.as_ptr() as usize - text.as_ptr() as usize;
+            (at, token)
+        })
+        .collect()
+}
+
 fn parse(text: &str) -> Result<(ChartDocument, Vec<String>), String> {
     let chart = parse_chart(text)?;
     let starts: Vec<usize> = chart

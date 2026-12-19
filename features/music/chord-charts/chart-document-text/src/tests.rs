@@ -262,3 +262,20 @@ fn a_new_bar_takes_a_fresh_id() {
 fn text_that_does_not_read_is_refused() {
     assert!(read("Song\n\nVS 2\nC G A D E\n", &mut counter()).is_err());
 }
+
+#[test]
+fn every_bar_chord_and_section_is_placed_where_it_is_written() {
+    use crate::{Placed, places};
+    let text = "Steady - Keyflow\n#G 92bpm 4/4\n\nCount 1\n\nVS 3\nG\n'C // D //\nEm\n\nCH 1\n>C_2 D_2\n";
+    let placed = places(text).expect("reads");
+    let at = |what: Placed| placed.iter().find(|p| p.what == what).map(|p| &text[p.start..p.end]);
+    assert_eq!(at(Placed::Section { section: 1 }), Some("VS 3"));
+    assert_eq!(at(Placed::Section { section: 2 }), Some("CH 1"));
+    assert_eq!(at(Placed::Bar { bar: 1 }), Some("G"), "the count-in isn't a bar");
+    assert_eq!(at(Placed::Bar { bar: 2 }), Some("'C // D //"));
+    assert_eq!(at(Placed::Chord { bar: 2, chord: 0 }), Some("'C"), "a push is the chord's");
+    assert_eq!(at(Placed::Chord { bar: 2, chord: 1 }), Some("D"));
+    assert_eq!(at(Placed::Chord { bar: 4, chord: 0 }), Some(">C_2"), "an accent and a length too");
+    assert_eq!(at(Placed::Chord { bar: 4, chord: 1 }), Some("D_2"));
+    assert_eq!(at(Placed::Bar { bar: 5 }), None, "no bar 5");
+}

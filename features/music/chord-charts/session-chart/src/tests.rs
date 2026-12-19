@@ -139,7 +139,11 @@ fn a_region_is_headed_by_its_kind_or_by_its_own_name() {
     assert_eq!(heading("CH A"), "CH");
     assert_eq!(heading("Tag"), "Tag", "a kind written in its own case");
     assert_eq!(heading("Last Chorus"), "[Last Chorus]");
-    assert_eq!(heading("Ode to Joy (Beethoven, orchestrated here)"), "[Ode to Joy Beethoven orchestrated here]", "what a header can hold");
+    assert_eq!(
+        heading("Ode to Joy (Beethoven, orchestrated here)"),
+        "[Ode to Joy Beethoven orchestrated here]",
+        "what a header can hold"
+    );
 }
 
 #[test]

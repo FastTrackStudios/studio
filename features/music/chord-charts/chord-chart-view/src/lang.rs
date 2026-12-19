@@ -170,7 +170,11 @@ fn analyze_decorations(text: &str, len: usize, overlays: bool) -> Vec<DecoratedR
     // chart, which the writer cannot see anywhere else — and there is one
     // per section, not one per chord. It was swept up with the chord
     // badges only because both were written into the same block.
-    for section in &analysis.chart.sections {
+    // While the text doesn't read, the analysis recovers line by line and
+    // its sections' spans are the recovered fragments', not the text's: a
+    // badge placed from them lands on the title. None until it reads again.
+    let spans_hold = !analysis.has_errors();
+    for section in analysis.chart.sections.iter().filter(|_| spans_hold) {
         // The written header is a terse, dynamic marker whose resolved
         // name carries the chart-wide numbering. Implicit sections (no
         // header) have no span, so no badge.
@@ -690,6 +694,19 @@ mod tests {
         );
 
         set_overlays_enabled(true); // restore default
+    }
+
+    #[test]
+    fn a_chart_that_does_not_read_gets_no_badge_where_no_header_is() {
+        let text = "Song\n#C 120bpm 4/4\n\nVS 2\nC\nG\nF\n\nCH 1\nF\n";
+        let state = EditorState::new(text.to_string());
+        let badges: Vec<usize> = keyflow_decorations(&state)
+            .iter()
+            .filter(|d| matches!(&d.kind, editor_state::DecorationKind::Widget { html } if html.contains("kf-section-inlay")))
+            .map(|d| d.from)
+            .collect();
+        let headers = [text.find("VS 2").expect("a verse") + 4];
+        assert!(badges.iter().all(|at| *at >= headers[0] || badges.is_empty()), "no badge before the first header: {badges:?}");
     }
 
     #[test]

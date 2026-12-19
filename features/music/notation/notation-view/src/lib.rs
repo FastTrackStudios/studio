@@ -94,10 +94,15 @@ pub struct WindowKeys(Rc<RefCell<Served>>);
 /// What runs a chart view's action on the chart shown.
 type RunAction = Rc<dyn Fn(ChartViewAction)>;
 
-/// The chart shown: what runs its actions, and whether it's editing.
+/// What selects on the chart shown.
+type Select = Rc<dyn Fn(gesture::Selected)>;
+
+/// The chart shown: what runs its actions, what selects on it, and
+/// whether it's editing.
 #[derive(Default)]
 struct Served {
     run: Option<RunAction>,
+    select: Option<Select>,
     editing: bool,
 }
 
@@ -128,8 +133,21 @@ impl WindowKeys {
         Ok(())
     }
 
-    fn serve(&self, run: &RunAction, editing: bool) {
-        *self.0.borrow_mut() = Served { run: Some(run.clone()), editing };
+    /// `selected` selected on the chart shown, as a press there would
+    /// (an app's own panel naming a bar or a beat: the text's caret).
+    ///
+    /// # Errors
+    ///
+    /// No chart is shown to select on.
+    pub fn select(&self, selected: gesture::Selected) -> Result<(), String> {
+        let select = self.0.borrow().select.clone();
+        let select = select.ok_or_else(|| "no chart is shown in this window".to_owned())?;
+        select(selected);
+        Ok(())
+    }
+
+    fn serve(&self, run: &RunAction, select: &Select, editing: bool) {
+        *self.0.borrow_mut() = Served { run: Some(run.clone()), select: Some(select.clone()), editing };
     }
 
     /// The chart that served `run` gone: nothing shown runs them.
@@ -151,6 +169,8 @@ pub struct PageState {
     pub selected: gesture::Selected,
     /// What the status line says.
     pub status: String,
+    /// What the pointer is over on the chart.
+    pub hovered: gesture::Selected,
 }
 
 /// The chart view's tools and what they work over, made once.
@@ -237,6 +257,10 @@ pub fn EngravedPage(
     /// app's own bars light what's chosen and insert where it is.
     #[props(default)]
     onstate: Option<EventHandler<PageState>>,
+    /// Something an app's own panel points at (the text under the pointer
+    /// in its Text panel): outlined on the page.
+    #[props(default)]
+    hint: Option<gesture::Selected>,
 ) -> Element {
     let look = ::theme::current::use_look();
     let tools = use_hook(Tools::new);
@@ -334,6 +358,7 @@ pub fn EngravedPage(
         input: tools.context.borrow().input.state.clone(),
         selected,
         status: status.clone(),
+        hovered: tools.context.borrow().hovered,
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -369,8 +394,21 @@ pub fn EngravedPage(
         let mut apply = apply;
         apply(commit.into_iter().collect());
     });
+    // What an app's own panel selects with: the selection set, and what the
+    // tools draw read again.
+    let choosing = tools.clone();
+    let selecting: Select = Rc::new(move |selected| {
+        {
+            let mut context = choosing.context.borrow_mut();
+            if context.editing.selected != selected {
+                context.editing = gesture::Editing { selected, typing: None };
+            }
+        }
+        let mut moved = moved;
+        *moved.write() += 1;
+    });
     if let Some(keys) = &keys {
-        keys.serve(&serving, editing);
+        keys.serve(&serving, &selecting, editing);
         *runner.borrow_mut() = Some(serving);
     }
     let leaving = (keys.clone(), runner.clone());
@@ -382,6 +420,9 @@ pub fn EngravedPage(
     let window_keys = keys.is_some();
     let keyed = (tools.clone(), geometry.clone());
     let pressing = (tools.clone(), geometry.clone(), page.clone());
+    let hovering = (tools.clone(), geometry.clone());
+    let leaving_page = (tools.clone(), ());
+    let hinted = hint.and_then(|hint| gesture::rect_of(&geometry, hint));
     let releasing = (tools.clone(), geometry.clone());
     let doubling = (tools.clone(), geometry.clone());
     // The bar playing and the beat sounding in it, lit in the playback
@@ -490,6 +531,9 @@ pub fn EngravedPage(
                             Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
                         }
                     }
+                    if let Some(rect) = hinted {
+                        Hint { rect }
+                    }
                     if let Some(now) = now {
                         Lit { rect: now.bar_rect }
                         if let Some(beat) = now.beat {
@@ -525,6 +569,23 @@ pub fn EngravedPage(
                             apply(effects.commit);
                         },
                         onclick: move |event: MouseEvent| event.stop_propagation(),
+                        // Over something: what it is, told (`PageState::hovered`).
+                        onmousemove: move |event: MouseEvent| {
+                            let c = event.element_coordinates();
+                            let before = hovering.0.context.borrow().hovered;
+                            let _ = hovering.0.host.borrow_mut().input(&hovering.1, &Raw::Move { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) }); // hover changes nothing
+                            if hovering.0.context.borrow().hovered != before {
+                                *moved.write() += 1;
+                            }
+                        },
+                        onmouseleave: move |_| {
+                            let mut context = leaving_page.0.context.borrow_mut();
+                            if context.hovered != gesture::Selected::Nothing {
+                                context.hovered = gesture::Selected::Nothing;
+                                drop(context);
+                                *moved.write() += 1;
+                            }
+                        },
                         // The second press of a double-click: what's there typed again.
                         ondoubleclick: move |event: MouseEvent| {
                             event.stop_propagation();
@@ -791,6 +852,18 @@ impl blitz_dom::Widget for Page {
 
 /// The bar playing, lit (`notation.playing`): drawn again only when the
 /// bar does.
+/// What an app's own panel points at, outlined.
+#[component]
+fn Hint(rect: Rect) -> Element {
+    rsx! {
+        div {
+            "data-overlay": "notation-hint",
+            style: "position:absolute; left:{rect.x - 2.0}px; top:{rect.y - 2.0}px; width:{rect.w + 4.0}px; height:{rect.h + 4.0}px; \
+                    border:2px dashed rgba(232, 71, 154, 0.9); border-radius:4px; pointer-events:none;",
+        }
+    }
+}
+
 #[component]
 fn Lit(rect: Rect) -> Element {
     let look = ::theme::current::use_look();

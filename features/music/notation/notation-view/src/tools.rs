@@ -43,6 +43,8 @@ pub struct Context {
     pub input: NoteInput,
     /// What the last input couldn't do, or should be told.
     pub said: Option<String>,
+    /// What the pointer is over.
+    pub hovered: Selected,
 }
 
 /// The context's handle.
@@ -235,6 +237,8 @@ impl Tool for ChartTool {
                 Out::Cancel
             }
             Input::Hover { anchors, .. } => {
+                let under: Vec<&str> = anchors.iter().map(|id| id.as_str()).collect();
+                self.context.borrow_mut().hovered = gesture::picked(geometry, &under);
                 if anchors.iter().any(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))) {
                     Out::Cursor("pointer".into())
                 } else {

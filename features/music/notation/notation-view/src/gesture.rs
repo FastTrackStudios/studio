@@ -162,18 +162,42 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("leave note input", "Escape"),
 ];
 
+/// What the anchors `under` (topmost first) are, as a selection: a
+/// chord's beat, a bar, a section; anything else in a bar (a cue, a rest)
+/// its bar. What a press picks and what the pointer is over.
+pub fn picked(geometry: &Geometry, under: &[&str]) -> Selected {
+    under
+        .iter()
+        .find_map(|id| geometry.get(id))
+        .map(|anchor| match anchor.kind.as_str() {
+            "chord" | "beat" => Selected::Beat { bar: anchor.num("bar") as u32, beat: (anchor.num("beat").floor() as u32).max(1) },
+            "bar" => Selected::Bar(anchor.num("number") as u32),
+            "section" if anchor.num("section") > 0.0 => Selected::Section(anchor.num("section") as u32),
+            _ if anchor.num("bar") > 0.0 => Selected::Bar(anchor.num("bar") as u32),
+            _ => Selected::Nothing,
+        })
+        .unwrap_or_default()
+}
+
+/// Where `selected` is drawn: its chord (else its beat), bar or section
+/// label's box. None: it isn't on the page.
+pub fn rect_of(geometry: &Geometry, selected: Selected) -> Option<tool::Rect> {
+    let find = |kind: &str, test: &dyn Fn(&tool::Anchor) -> bool| geometry.of_kind(kind).find(|anchor| test(anchor)).map(|anchor| anchor.rect);
+    match selected {
+        Selected::Nothing | Selected::Bars { .. } => None,
+        Selected::Beat { bar, beat } => {
+            let on = |anchor: &tool::Anchor| anchor.num("bar") as u32 == bar && (anchor.num("beat").floor() as u32).max(1) == beat;
+            find("chord", &on).or_else(|| find("beat", &on))
+        }
+        Selected::Bar(bar) => find("bar", &|anchor| anchor.num("number") as u32 == bar),
+        Selected::Section(n) => find("section", &|anchor| anchor.num("section") as u32 == n),
+    }
+}
+
 /// A press on the anchors `under` (topmost first, as
 /// [`Geometry::at`] gives them).
 pub fn press(geometry: &Geometry, editing: &Editing, under: &[&str], held: Held) -> Editing {
-    let picked = under.iter().find_map(|id| geometry.get(id)).map(|anchor| match anchor.kind.as_str() {
-        "chord" | "beat" => Selected::Beat { bar: anchor.num("bar") as u32, beat: (anchor.num("beat").floor() as u32).max(1) },
-        "bar" => Selected::Bar(anchor.num("number") as u32),
-        "section" if anchor.num("section") > 0.0 => Selected::Section(anchor.num("section") as u32),
-        // Anything else in a bar (a cue, a rest) picks its bar.
-        _ if anchor.num("bar") > 0.0 => Selected::Bar(anchor.num("bar") as u32),
-        _ => Selected::Nothing,
-    });
-    let picked = picked.unwrap_or_default();
+    let picked = picked(geometry, under);
     // A selected section pressed again: its name typed.
     if let Selected::Section(_) = picked
         && picked == editing.selected

@@ -10,8 +10,9 @@ description = "Keyflow's screens: Home and the chart, in the family's window: th
 kind = "ui"
 
 [features]
-# A window on screen: the title bar's empty parts move it.
-window = ["app-frame/window"]
+# A window on screen: the title bar's empty parts move it; the Text panel's
+# editor on Blitz (its painted caret, its own text input).
+window = ["app-frame/window", "chord-chart-view/native"]
 
 [dependencies]
 dioxus.workspace = true
@@ -24,9 +25,14 @@ chart-editing.workspace = true
 notation-view.workspace = true
 keyflow-lang.workspace = true
 tempo-map.workspace = true
+chord-chart.workspace = true
 # A song's chart: opened from its session as typed data, edited there.
 project.workspace = true
 session-chart.workspace = true
+# The Text panel: the editor with Keyflow's colours, squiggles and hover.
+chord-chart-view = { workspace = true, default-features = false, features = ["view"] }
+# The chart's text placed: what the chart and the Text panel select each other by.
+chart-document-text.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true

@@ -181,3 +181,23 @@ fn a_stands_page_and_the_next_pages_first_line_fill_the_height() {
     let narrow = standing_zoom(&full, 600.0, height, margin);
     assert!((full.pages[0].width * narrow - (600.0 - 2.0 * margin)).abs() < 1.0, "a narrow pane: fitted to its width");
 }
+
+#[test]
+fn what_the_pointer_is_over_is_picked_and_outlined_where_it_is_drawn() {
+    use crate::gesture::{Selected, picked, rect_of};
+    let (_, text) = fixtures().into_iter().next().expect("a fixture chart");
+    let engraved = engrave(&text, 1, Room::FULL).unwrap();
+    let geometry = &engraved.geometry;
+    let chords: Vec<_> = geometry.of_kind("chord").cloned().collect();
+    assert!(!chords.is_empty());
+    for chord in &chords {
+        let over = picked(geometry, &[chord.id.as_str()]);
+        assert!(matches!(over, Selected::Beat { .. }), "a chord is its beat: {over:?}");
+        assert!(rect_of(geometry, over).is_some(), "{over:?} is drawn somewhere");
+    }
+    let bar = geometry.of_kind("bar").next().expect("a bar");
+    let over = picked(geometry, &[bar.id.as_str()]);
+    assert_eq!(rect_of(geometry, over), Some(bar.rect), "a bar outlined by its own box");
+    assert_eq!(picked(geometry, &[]), Selected::Nothing);
+    assert_eq!(rect_of(geometry, Selected::Bar(9999)), None, "a bar not on the page");
+}

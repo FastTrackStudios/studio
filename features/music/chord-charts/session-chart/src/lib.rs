@@ -56,7 +56,10 @@ pub fn heading(name: &str) -> String {
     } else {
         // What a header can hold: brackets, parentheses and commas mean
         // something there.
-        let kept: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '&' | '.')).collect();
+        let kept: String = name
+            .chars()
+            .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '&' | '.'))
+            .collect();
         format!("[{}]", kept.split_whitespace().collect::<Vec<_>>().join(" "))
     }
 }
@@ -96,7 +99,9 @@ pub fn text_of(project: &ProjectState, document: &ChartDocument) -> String {
         section.region = id;
         named.push((id, name));
     }
-    chart_document_text::write(&unbound, &|id: MarkId| named.iter().find(|(had, _)| *had == id).and_then(|(_, name)| name.clone()))
+    chart_document_text::write(&unbound, &|id: MarkId| {
+        named.iter().find(|(had, _)| *had == id).and_then(|(_, name)| name.clone())
+    })
 }
 
 /// A number past every id the song and its chart have.

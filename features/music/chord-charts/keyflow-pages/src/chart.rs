@@ -52,7 +52,9 @@ impl OpenChart {
     /// The chart of `song` (a session), as its typed chart writes it.
     #[must_use]
     pub fn of_song(title: impl Into<String>, song: project::ProjectState) -> OpenChart {
-        let text = session_chart::open(&song).map(|document| session_chart::text_of(&song, &document)).unwrap_or_default();
+        let text = session_chart::open(&song)
+            .map(|document| session_chart::text_of(&song, &document))
+            .unwrap_or_default();
         OpenChart {
             title: title.into(),
             text,
@@ -98,8 +100,12 @@ impl OpenChart {
     pub fn apply(&mut self, action: &ChartAction) -> Result<(), ChartRefusal> {
         if let Some(song) = &self.song {
             let actions = session_chart::edit(song, action)?;
-            let after = song.apply_all(&actions).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
-            let text = session_chart::open(&after).map(|document| session_chart::text_of(&after, &document)).unwrap_or_default();
+            let after = song
+                .apply_all(&actions)
+                .map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
+            let text = session_chart::open(&after)
+                .map(|document| session_chart::text_of(&after, &document))
+                .unwrap_or_default();
             self.song = Some(Box::new(after));
             self.text = text;
             self.revision += 1;

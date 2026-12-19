@@ -29,7 +29,10 @@ impl Entry {
             Some(song) => OpenChart::of_song(self.title.clone(), (**song).clone()),
             None => OpenChart::new(self.title.clone(), self.text.clone()),
         };
-        OpenChart { from: self.from.clone(), ..chart }
+        OpenChart {
+            from: self.from.clone(),
+            ..chart
+        }
     }
 }
 
@@ -45,6 +48,11 @@ pub struct Keyflow {
     /// What the last action couldn't do, for the status line.
     pub said: Signal<Option<String>>,
     pub library: Signal<Vec<Entry>>,
+    /// Where the pointer rests in the Text panel's text (a byte), as its
+    /// hover last said: what the chart outlines.
+    pub text_hover: Signal<Option<usize>>,
+    /// The Text panel's buffer: the chart's text, its caret and selection.
+    pub editor: Signal<chord_chart_view::view::editor_state::EditorState>,
     /// The page of the chart's text as it last read: what every part
     /// shows while the text is mid-edit and doesn't read.
     pub last_page: Signal<chart::ChartPage>,
@@ -58,21 +66,21 @@ impl Keyflow {
     /// `open` (or the library's first chart) on the chart space.
     pub fn new(library: Vec<Entry>, open: Option<Entry>, saved: Option<EventHandler<OpenChart>>) -> Keyflow {
         let first = open.or_else(|| library.first().cloned());
-        let chart = first.as_ref().map_or_else(
-            || OpenChart::new("Untitled", ""),
-            Entry::opened,
-        );
+        let chart = first.as_ref().map_or_else(|| OpenChart::new("Untitled", ""), Entry::opened);
         let last_page = chart.page().unwrap_or_default();
         let mut spaces = Spaces::of(parts::spaces());
         if first.is_some() {
             spaces.go(SpaceId::Chart.id());
         }
+        let buffer = chord_chart_view::view::editor_state::EditorState::new(chart.text.clone());
         Keyflow {
             chart: Signal::new(chart),
             spaces: Signal::new(spaces),
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
             said: Signal::new(None),
+            editor: Signal::new(buffer),
+            text_hover: Signal::new(None),
             library: Signal::new(library),
             last_page: Signal::new(last_page),
             saved,
