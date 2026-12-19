@@ -424,8 +424,23 @@ fn names_one_of(bundle: &Path, wanted: &[Wanted]) -> bool {
     })
 }
 
+/// Which helper's reports a cache holds. Raised whenever the helper reads a
+/// bundle differently, so what an older one reported (a failure above all)
+/// is read again: a cache of another revision, or from before there were
+/// revisions, is dropped whole. 2: VST3 bundles are entered by
+/// `bundleEntry` on macOS (FabFilter's Pro-L 2 aborted the helper before).
+const CACHE_REVISION: u32 = 2;
+
+/// The cache's file: the revision it was written under, and every bundle's.
+#[derive(Serialize, Deserialize)]
+struct CacheFile<K> {
+    revision: u32,
+    bundles: K,
+}
+
 fn load_cache(path: &Path) -> Option<BTreeMap<PathBuf, Kept>> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    let file: CacheFile<BTreeMap<PathBuf, Kept>> = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    (file.revision == CACHE_REVISION).then_some(file.bundles)
 }
 
 /// Written beside itself and moved into place, so a reader (another
@@ -437,7 +452,8 @@ fn save_cache(path: &Path, kept: &BTreeMap<PathBuf, Kept>) -> std::io::Result<()
     let mut writing = path.as_os_str().to_owned();
     writing.push(format!(".{}.tmp", std::process::id()));
     let writing = PathBuf::from(writing);
-    std::fs::write(&writing, serde_json::to_vec(kept).map_err(std::io::Error::other)?)?;
+    let file = CacheFile { revision: CACHE_REVISION, bundles: kept };
+    std::fs::write(&writing, serde_json::to_vec(&file).map_err(std::io::Error::other)?)?;
     std::fs::rename(&writing, path)
 }
 
@@ -507,6 +523,25 @@ mod tests {
             timeout: Duration::from_secs(5),
         });
         assert!(again.scan(Format::Clap).failed.is_empty(), "the cache carried over: the failing helper never ran");
+    }
+
+    #[test]
+    fn a_cache_from_another_helper_revision_is_read_again() {
+        let folder = bundles("revision", 1);
+        let cache = folder.join("cache.json");
+        // What an older helper kept: the bundle crashed it.
+        catalog(helper("crashing", "kill -ABRT $$"), &folder, Some(cache.clone())).scan(Format::Clap);
+        let kept = std::fs::read_to_string(&cache).unwrap();
+        assert!(kept.contains(&format!("\"revision\":{CACHE_REVISION}")), "{kept}");
+        for older in [kept.replace(&format!("\"revision\":{CACHE_REVISION}"), "\"revision\":1"), {
+            // From before there were revisions: the bundles alone.
+            let file: serde_json::Value = serde_json::from_str(&kept).unwrap();
+            file["bundles"].to_string()
+        }] {
+            std::fs::write(&cache, older).unwrap();
+            let report = catalog(helper("fixed", &format!("echo '{PREFIX}{EMPTY}'")), &folder, Some(cache.clone())).scan(Format::Clap);
+            assert!(report.failed.is_empty(), "the older failure was dropped and the bundle read again");
+        }
     }
 
     /// `count` bundles `B0.clap`… in a fresh folder named for `name`.
