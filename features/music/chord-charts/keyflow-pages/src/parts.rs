@@ -243,6 +243,20 @@ fn text_theme() -> chord_chart_view::lang::HighlightTheme {
     }
     theme.section.color = hex("#F4C352");
     theme.push_pull.color = hex(ACCENT_HOVER);
+    // The marks, each its own colour on the near-black, apart from the
+    // chords: repeats and endings cyan, tempo and meter sky, keys green,
+    // cues lavender, dynamics coral, barlines quiet.
+    theme.memory_recall.color = hex("#5EEAD4");
+    theme.memory_recall.bold = true;
+    for meter in [&mut theme.tempo, &mut theme.time_signature] {
+        meter.color = hex("#7DD3FC");
+    }
+    theme.key.color = hex("#86EFAC");
+    theme.command.color = hex("#C4B5FD");
+    theme.command.italic = true;
+    theme.dynamic.color = hex("#FDA4AF");
+    theme.dynamic.italic = true;
+    theme.measure_separator.color = hex("#8B7A86");
     theme
 }
 
@@ -256,6 +270,8 @@ const TEXT_CSS: &str = "
    counter, which the window doesn't paint: an empty margin. The text
    starts near the edge instead. */
 .kf-code-editor .editor-root { padding-left: 12px; }
+/* Chart text is read as written: `->` stays two signs, not an arrow. */
+.kf-code-editor .editor-root, .kf-code-editor .editor-root * { font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; }
 .kf-code-editor .editor-root .cm-line::before { display: none; }
 .kf-chart-picked { background: rgba(232, 71, 154, 0.28); border-radius: 2px; outline: 1px solid #E8479A; }
 .kf-chart-hovered { background: rgba(232, 71, 154, 0.14); border-radius: 2px; text-decoration: underline dashed #E8479A; }
