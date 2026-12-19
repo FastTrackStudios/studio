@@ -26529,6 +26529,7 @@ dependencies = [
  "midi",
  "objc2-core-foundation",
  "parameters",
+ "plist",
  "plugin-audio",
  "plugin-host",
  "plugin-host-conformance",

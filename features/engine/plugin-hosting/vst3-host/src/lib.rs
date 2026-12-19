@@ -35,6 +35,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 mod audio;
+mod duplicates;
 mod editor;
 pub mod main_thread;
 pub mod module;
@@ -353,7 +354,7 @@ fn adopt(state: &mut HostState, mut found: ScanReport, whole: bool) -> ScanRepor
     for descriptor in kept {
         match objects::class_id_of(&descriptor.id.id) {
             Some(class) => {
-                state.found.insert(descriptor.id.clone(), (descriptor.clone(), class));
+                keep(state, descriptor.clone(), class);
                 found.found.push(descriptor);
             }
             None => found.failed.push(ScanFailure {
@@ -363,6 +364,17 @@ fn adopt(state: &mut HostState, mut found: ScanReport, whole: bool) -> ScanRepor
         }
     }
     found
+}
+
+/// `descriptor` as what its id means, unless another bundle holding the
+/// same class is to be kept over it ([`duplicates::preferred`]).
+fn keep(state: &mut HostState, descriptor: Descriptor, class: TUID) {
+    if let Some((kept, _)) = state.found.get(&descriptor.id)
+        && !duplicates::preferred(&descriptor, kept)
+    {
+        return;
+    }
+    state.found.insert(descriptor.id.clone(), (descriptor, class));
 }
 
 fn describe_module(state: &mut HostState, module: &Rc<Module>, report: &mut ScanReport) {
@@ -384,7 +396,7 @@ fn describe_module(state: &mut HostState, module: &Rc<Module>, report: &mut Scan
                     path: Some(module.bundle.display().to_string()),
                     host_extensions: Vec::new(),
                 };
-                state.found.insert(id, (descriptor.clone(), class.id));
+                keep(state, descriptor.clone(), class.id);
                 report.found.push(descriptor);
             }
             Err(why) => report.failed.push(ScanFailure {
