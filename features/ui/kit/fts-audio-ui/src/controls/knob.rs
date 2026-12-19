@@ -240,7 +240,11 @@ pub fn Knob(
                         },
                         ondoubleclick: {
                             let handle = handle.clone();
-                            move |evt: MouseEvent| gesture::double_click(&evt, &mut drag, &handle, Control::Knob)
+                            move |evt: MouseEvent| {
+                                if gesture::double_click(&evt, &mut drag, &handle, Control::Knob) == gesture::KeyOutcome::OpenTextEntry {
+                                    editing.set(true);
+                                }
+                            }
                         },
                         onwheel: {
                             let handle = handle.clone();

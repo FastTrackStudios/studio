@@ -7,7 +7,7 @@
 //! through [`crate::gesture::parse_typed`] so `1k`, `A4`, `2x`, `50%` work
 //! on every readout in every plugin.
 
-use crate::gesture::parse_typed;
+use crate::gesture::{HostTempo, parse_typed_at};
 use crate::param::ParamHandle;
 use dioxus::prelude::*;
 
@@ -73,10 +73,13 @@ pub fn ValueReadout(
         }
     };
 
+    // A note value typed on a time reads at the host's tempo, where the
+    // face says what it is.
+    let tempo = try_use_context::<Signal<HostTempo>>();
     let commit = {
         let handle = handle.clone();
         move |text: &str| -> bool {
-            match parse_typed(&handle, text) {
+            match parse_typed_at(&handle, text, tempo.and_then(|tempo| tempo.peek().0)) {
                 Some(n) => {
                     handle.set_as_gesture(n);
                     close();

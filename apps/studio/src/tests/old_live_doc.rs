@@ -71,10 +71,14 @@ impl Room {
         assert!(self.traffic.settle(Duration::from_secs(20)), "everything in flight arrived");
     }
 
-    /// A copy of the project on the carrier as `peer`.
+    /// A copy of the project on the carrier as `peer`, on the relay (its
+    /// hello taken in) before it's handed back: a word sent before the
+    /// relay knows a peer reaches nobody (a joiner left unseeded, 1 run in
+    /// 5).
     fn copy(&self, peer: u64) -> Copy {
         let copy = studio_assembly::copy(peer);
         let carrier = studio_assembly::join_counted(self.addr(), peer, self.traffic.clone()).expect("the relay takes a peer");
+        self.settle();
         Copy {
             link: Link::new(copy.shared.clone(), carrier),
             copy,

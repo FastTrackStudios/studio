@@ -485,10 +485,145 @@ fn AppShell() -> Element {
         }
     });
 
+    // What an EQ action does, by name: what its key runs, and what the
+    // action list's Run runs (`SharedInput::run`). False when the name is
+    // none of the EQ's.
+    let run_eq: std::rc::Rc<dyn Fn(&str) -> bool> = {
+        let (key_params, key_ctx) = (key_params.clone(), key_ctx.clone());
+        std::rc::Rc::new(move |name: &str| -> bool {
+            let params = key_params.clone();
+            let ctx = key_ctx.clone();
+            // Signals are copies of one handle: written through their own.
+            let (mut selected_bands, mut sweep_band) = (selected_bands, sweep_band);
+            let Some(action) = EqKey::named(name) else { return false };
+            // The band in your hand first — if you are dragging one,
+            // that is unambiguously the one you mean. Then the
+            // selection, then whatever the pointer is merely over:
+            // you should not have to lasso a band to act on it.
+            let mut targets: Vec<usize> = dragging_band.read().iter().copied().collect();
+            if targets.is_empty() {
+                targets = selected_bands.read().clone();
+            }
+            if targets.is_empty() {
+                targets.extend(hovered_band.read().iter().copied());
+            }
+            if targets.is_empty() {
+                targets.extend(focused_band.read().iter().copied());
+            }
+
+            match action {
+                EqKey::RemoveBands => {
+                    for idx in targets.iter().filter(|i| **i < NUM_BANDS) {
+                        let bp = &params.bands[*idx];
+                        ctx.begin_set_raw(bp.enabled.as_ptr());
+                        ctx.set_normalized_raw(bp.enabled.as_ptr(), 0.0);
+                        ctx.end_set_raw(bp.enabled.as_ptr());
+                    }
+                    selected_bands.set(Vec::new());
+                }
+                EqKey::Place(mode) => {
+                    let place = match mode {
+                        crate::ui::eq_graph_model::StereoMode::Left => 1,
+                        crate::ui::eq_graph_model::StereoMode::Right => 2,
+                        crate::ui::eq_graph_model::StereoMode::Mid => 3,
+                        crate::ui::eq_graph_model::StereoMode::Side => 4,
+                        crate::ui::eq_graph_model::StereoMode::Stereo => 0,
+                    };
+                    for idx in targets.iter().filter(|i| **i < NUM_BANDS) {
+                        let bp = &params.bands[*idx];
+                        ctx.begin_set_raw(bp.placement.as_ptr());
+                        ctx.set_normalized_raw(
+                            bp.placement.as_ptr(),
+                            bp.placement.preview_normalized(place),
+                        );
+                        ctx.end_set_raw(bp.placement.as_ptr());
+                    }
+                }
+                EqKey::Focus => {
+                    // Held, not latched: the key-up below clears it.
+                    // Only one band can be focused at a time — the
+                    // engine listens to one region — so the first
+                    // target wins.
+                    for (i, bp) in params.bands.iter().enumerate().take(NUM_BANDS) {
+                        let want = f32::from(u8::from(targets.first() == Some(&i)));
+                        if (bp.focus.value() - want).abs() > 0.01 {
+                            ctx.begin_set_raw(bp.focus.as_ptr());
+                            ctx.set_normalized_raw(bp.focus.as_ptr(), want);
+                            ctx.end_set_raw(bp.focus.as_ptr());
+                        }
+                    }
+                }
+                EqKey::Delta => {
+                    let now = params.delta.value();
+                    let want = if now > 0.5 { 0.0 } else { 1.0 };
+                    ctx.begin_set_raw(params.delta.as_ptr());
+                    ctx.set_normalized_raw(params.delta.as_ptr(), want);
+                    ctx.end_set_raw(params.delta.as_ptr());
+                }
+                EqKey::Sweep { cut } => {
+                    // Takes the band you are on, not a new one: boost
+                    // it hard and narrow, sweep for what is ringing,
+                    // let go. The frequency you found stays; the
+                    // shape it had comes back.
+                    if sweep_band.peek().is_some() {
+                        return true;
+                    }
+                    let Some(&idx) = targets.first().filter(|i| **i < NUM_BANDS) else {
+                        return true;
+                    };
+                    let bp = &params.bands[idx];
+                    sweep_band.set(Some((
+                        idx,
+                        bp.gain_db.value(),
+                        bp.q.value(),
+                        bp.filter_type.value(),
+                    )));
+                    sweep_target.clone().set(Some(idx));
+                    let gain = if cut { -15.0 } else { 15.0 };
+                    for (ptr, want) in [
+                        (
+                            bp.filter_type.as_ptr(),
+                            bp.filter_type.preview_normalized(0),
+                        ),
+                        (bp.gain_db.as_ptr(), bp.gain_db.preview_normalized(gain)),
+                        // Q 18 as the editor shows it. The parameter
+                        // carries √2 times that, and setting 8 here
+                        // gave a displayed 5.7 — wide enough to hear
+                        // half an octave at once, which is no use for
+                        // finding one ringing note.
+                        (
+                            bp.q.as_ptr(),
+                            bp.q.preview_normalized(18.0 * std::f32::consts::SQRT_2),
+                        ),
+                    ] {
+                        ctx.begin_set_raw(ptr);
+                        ctx.set_normalized_raw(ptr, want);
+                        ctx.end_set_raw(ptr);
+                    }
+                }
+                // A release run as a key of its own: nothing.
+                EqKey::Unfocus | EqKey::SweepEnd => {}
+            }
+            true
+        })
+    };
+    // The list's Run, through the same: a held action (focus, sweep) is
+    // its key's alone, held down and let go.
+    {
+        let (input, run_eq) = (input.clone(), run_eq.clone());
+        use_hook(move || {
+            input.runs_with(std::rc::Rc::new(move |call: &action_call::Call| {
+                if run_eq(&call.name) {
+                    Ok(())
+                } else {
+                    Err(format!("{} isn't one of the EQ's", call.name))
+                }
+            }))
+        });
+    }
+
     let key_input = input.clone();
     let on_key = use_callback(move |evt: KeyboardEvent| {
-        let params = key_params.clone();
-        let ctx = key_ctx.clone();
 
         // What the key runs is the EQ's keymap's (`eq_bindings`): a key
         // nobody bound, or one with Ctrl or Cmd, is the host's.
@@ -512,114 +647,8 @@ fn AppShell() -> Element {
             evt.stop_propagation();
             return;
         }
-        let Some(action) = EqKey::named(&call.name) else { return };
-        // The band in your hand first — if you are dragging one,
-        // that is unambiguously the one you mean. Then the
-        // selection, then whatever the pointer is merely over:
-        // you should not have to lasso a band to act on it.
-        let mut targets: Vec<usize> = dragging_band.read().iter().copied().collect();
-        if targets.is_empty() {
-            targets = selected_bands.read().clone();
-        }
-        if targets.is_empty() {
-            targets.extend(hovered_band.read().iter().copied());
-        }
-        if targets.is_empty() {
-            targets.extend(focused_band.read().iter().copied());
-        }
-
-        match action {
-            EqKey::RemoveBands => {
-                for idx in targets.iter().filter(|i| **i < NUM_BANDS) {
-                    let bp = &params.bands[*idx];
-                    ctx.begin_set_raw(bp.enabled.as_ptr());
-                    ctx.set_normalized_raw(bp.enabled.as_ptr(), 0.0);
-                    ctx.end_set_raw(bp.enabled.as_ptr());
-                }
-                selected_bands.set(Vec::new());
-            }
-            EqKey::Place(mode) => {
-                let place = match mode {
-                    crate::ui::eq_graph_model::StereoMode::Left => 1,
-                    crate::ui::eq_graph_model::StereoMode::Right => 2,
-                    crate::ui::eq_graph_model::StereoMode::Mid => 3,
-                    crate::ui::eq_graph_model::StereoMode::Side => 4,
-                    crate::ui::eq_graph_model::StereoMode::Stereo => 0,
-                };
-                for idx in targets.iter().filter(|i| **i < NUM_BANDS) {
-                    let bp = &params.bands[*idx];
-                    ctx.begin_set_raw(bp.placement.as_ptr());
-                    ctx.set_normalized_raw(
-                        bp.placement.as_ptr(),
-                        bp.placement.preview_normalized(place),
-                    );
-                    ctx.end_set_raw(bp.placement.as_ptr());
-                }
-            }
-            EqKey::Focus => {
-                // Held, not latched: the key-up below clears it.
-                // Only one band can be focused at a time — the
-                // engine listens to one region — so the first
-                // target wins.
-                for (i, bp) in params.bands.iter().enumerate().take(NUM_BANDS) {
-                    let want = f32::from(u8::from(targets.first() == Some(&i)));
-                    if (bp.focus.value() - want).abs() > 0.01 {
-                        ctx.begin_set_raw(bp.focus.as_ptr());
-                        ctx.set_normalized_raw(bp.focus.as_ptr(), want);
-                        ctx.end_set_raw(bp.focus.as_ptr());
-                    }
-                }
-            }
-            EqKey::Delta => {
-                let now = params.delta.value();
-                let want = if now > 0.5 { 0.0 } else { 1.0 };
-                ctx.begin_set_raw(params.delta.as_ptr());
-                ctx.set_normalized_raw(params.delta.as_ptr(), want);
-                ctx.end_set_raw(params.delta.as_ptr());
-            }
-            EqKey::Sweep { cut } => {
-                // Takes the band you are on, not a new one: boost
-                // it hard and narrow, sweep for what is ringing,
-                // let go. The frequency you found stays; the
-                // shape it had comes back.
-                if sweep_band.peek().is_some() {
-                    return;
-                }
-                let Some(&idx) = targets.first().filter(|i| **i < NUM_BANDS) else {
-                    return;
-                };
-                let bp = &params.bands[idx];
-                sweep_band.set(Some((
-                    idx,
-                    bp.gain_db.value(),
-                    bp.q.value(),
-                    bp.filter_type.value(),
-                )));
-                sweep_target.clone().set(Some(idx));
-                let gain = if cut { -15.0 } else { 15.0 };
-                for (ptr, want) in [
-                    (
-                        bp.filter_type.as_ptr(),
-                        bp.filter_type.preview_normalized(0),
-                    ),
-                    (bp.gain_db.as_ptr(), bp.gain_db.preview_normalized(gain)),
-                    // Q 18 as the editor shows it. The parameter
-                    // carries √2 times that, and setting 8 here
-                    // gave a displayed 5.7 — wide enough to hear
-                    // half an octave at once, which is no use for
-                    // finding one ringing note.
-                    (
-                        bp.q.as_ptr(),
-                        bp.q.preview_normalized(18.0 * std::f32::consts::SQRT_2),
-                    ),
-                ] {
-                    ctx.begin_set_raw(ptr);
-                    ctx.set_normalized_raw(ptr, want);
-                    ctx.end_set_raw(ptr);
-                }
-            }
-            // A release run as a key of its own: nothing.
-            EqKey::Unfocus | EqKey::SweepEnd => {}
+        if !run_eq(&call.name) {
+            return;
         }
         evt.prevent_default();
         evt.stop_propagation();

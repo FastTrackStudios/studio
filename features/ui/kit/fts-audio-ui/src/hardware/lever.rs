@@ -213,7 +213,8 @@ pub fn LeverSwitch(
                     let handle = handle.clone();
                     move |evt: MouseEvent| {
                         press_x.set(None);
-                        gesture::double_click(&evt, &mut drag, &handle, Control::Slider);
+                        // No readout of its own: a double click that would type does nothing.
+                        let _ = gesture::double_click(&evt, &mut drag, &handle, Control::Slider);
                     }
                 },
                 onclick: {

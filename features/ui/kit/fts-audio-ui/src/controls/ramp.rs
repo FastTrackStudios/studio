@@ -77,7 +77,12 @@ pub fn Ramp(
             },
             ondoubleclick: {
                 let handle = handle.clone();
-                move |evt: MouseEvent| if !disabled { gesture::double_click(&evt, &mut drag, &handle, Control::Knob) }
+                move |evt: MouseEvent| {
+                    // No readout of its own: a double click that would type resets nothing.
+                    if !disabled {
+                        let _ = gesture::double_click(&evt, &mut drag, &handle, Control::Knob);
+                    }
+                }
             },
             onwheel: {
                 let handle = handle.clone();

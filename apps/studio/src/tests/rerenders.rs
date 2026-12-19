@@ -92,7 +92,10 @@ fn an_edit_re_renders_the_panels_that_show_the_project_and_not_the_root() {
     assert_eq!(of("root"), 0, "the root reads no signal");
     assert!(of("arrangement") >= 1 && of("mixer") >= 1, "the panels showing the project draw it");
     assert_eq!((of("transport"), of("pointer")), (0, 0), "the transport and the pointer don't");
-    assert!(window.html().contains("Keys"));
+    // The track's lane drawn (a canvas paints its name: it's in what the
+    // arrangement says it draws, not in the markup).
+    window.tick();
+    assert!(window.named("lane").iter().any(|name| name == "Keys"), "the new track's lane is drawn: {:?}", window.named("lane"));
 }
 
 /// The project's reads (`project.latest`) that start on this thread, once
@@ -168,7 +171,8 @@ fn an_idle_window_never_reads_the_project_and_an_edit_reads_it_again() {
     window.does(|screen| screen.run_action(track::TrackAction::AddTrack { track: Track::new(TrackId(9), "Keys") }.into()));
     window.tick();
     assert!(reads::take() >= 1, "an edit is read");
-    assert!(window.html().contains("Keys"));
+    window.tick();
+    assert!(window.named("lane").iter().any(|name| name == "Keys"), "and drawn: {:?}", window.named("lane"));
 }
 
 /// Ignition's Macros page, under the launcher's Ignition state, AUTO on
@@ -236,3 +240,4 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
     }
     assert_eq!(updates, 0, "the page re-rendered {updates} times in {STILL_FOR:?} with nothing changing");
 }
+

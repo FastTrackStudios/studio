@@ -260,6 +260,8 @@ pub fn ModFace(
     /// re-renders against fresh parameter values instead of being memoized.
     frame: u64,
 ) -> Element {
+    // A note value typed on a time (`1/8` on a delay in ms) reads at it.
+    fts_audio_ui::gesture::use_host_tempo(tempo);
     let _ = frame;
     let design = design_for(&profile_id);
     let profile = modulation::profiles::profile_by_id(&profile_id)

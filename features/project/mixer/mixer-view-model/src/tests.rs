@@ -605,6 +605,20 @@ mod typed_entry {
         assert_eq!(entry::level("+24", 1.0), Err(Typed::OutOfRange), "past +12 dB");
     }
 
+    /// What a field starts with reads back as the value it shows.
+    #[test]
+    fn typed_entry_starts_with_what_it_reads_back() {
+        let mut strip = super::project_strips().remove(0);
+        for (volume, pan, trim) in [(1.0, 0.0, 0.0), (0.5, -0.3, -4.5), (2.0, 0.75, 6.0), (0.0, 1.0, -12.0)] {
+            (strip.volume, strip.pan, strip.trim) = (volume, pan, trim);
+            let level = entry::level(&entry::shown(Entry::Volume, &strip), strip.volume).expect("its own level");
+            assert!((level - volume).abs() < 0.01 * volume.max(1e-3) || (volume == 0.0 && level == 0.0), "{volume}: {level}");
+            assert_eq!(entry::pan(&entry::shown(Entry::Pan, &strip)), Ok(pan), "{pan}");
+            assert_eq!(entry::trim(&entry::shown(Entry::Trim, &strip), strip.trim), Ok(trim), "{trim}");
+        }
+        assert_eq!((entry::shown(Entry::Pan, &strip), entry::shown(Entry::Volume, &strip)), ("100R".to_owned(), "-inf".to_owned()));
+    }
+
     #[test]
     fn typed_entry_parses_pans() {
         for (text, want) in [("C", 0.0), ("c", 0.0), ("0", 0.0), ("30L", -0.3), ("30 R", 0.3), ("100r", 1.0), ("-50", -0.5)] {

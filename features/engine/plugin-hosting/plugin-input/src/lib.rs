@@ -372,10 +372,20 @@ pub fn traced<T>(plugin: &str, action: &str, source: Source, run: impl FnOnce() 
     span(plugin, action, source).in_scope(run)
 }
 
+/// What runs a plug-in's own actions by name: the editor's, the same its
+/// keys run them by. `Err` says why one couldn't run now.
+pub type Runner = Rc<dyn Fn(&Call) -> Result<(), String>>;
+
 /// A plug-in editor's bindings, shared by its screens and what changes
-/// them (a context the editor provides).
-#[derive(Debug, Clone)]
-pub struct SharedInput(Rc<RefCell<PluginInput>>);
+/// them (a context the editor provides), and what runs its actions.
+#[derive(Clone)]
+pub struct SharedInput(Rc<RefCell<PluginInput>>, Rc<RefCell<Option<Runner>>>);
+
+impl std::fmt::Debug for SharedInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SharedInput").field(&self.0).field(&self.1.borrow().is_some()).finish()
+    }
+}
 
 impl PartialEq for SharedInput {
     fn eq(&self, other: &SharedInput) -> bool {
@@ -383,16 +393,60 @@ impl PartialEq for SharedInput {
     }
 }
 
+/// Why an action asked for by name didn't run.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RunError {
+    #[error("{name} isn't one of {plugin}'s actions")]
+    NoSuchAction { plugin: String, name: String },
+    #[error("{name} acts on the control with the focus: press one, then its key")]
+    NeedsAControl { name: String },
+    #[error("{name} lasts while its key is held: hold its key")]
+    Held { name: String },
+    #[error("{plugin}'s editor runs no actions of its own")]
+    NoRunner { plugin: String },
+    #[error("{0}")]
+    Refused(String),
+}
+
 impl SharedInput {
     #[must_use]
     pub fn new(input: PluginInput) -> SharedInput {
-        SharedInput(Rc::new(RefCell::new(input)))
+        SharedInput(Rc::new(RefCell::new(input)), Rc::default())
     }
 
     /// Reads them now.
     #[must_use]
     pub fn read(&self) -> std::cell::Ref<'_, PluginInput> {
         self.0.borrow()
+    }
+
+    /// What runs the editor's actions from now on: the same its keys run
+    /// them by, so one run from the action list does what its key does.
+    pub fn runs_with(&self, runner: Runner) {
+        *self.1.borrow_mut() = Some(runner);
+    }
+
+    /// Runs action `name` as from `source` (the action list's Run), in its
+    /// span. A value control's (`control.*`) acts on the control with the
+    /// focus, which a list has taken: refused, saying so.
+    ///
+    /// # Errors
+    /// [`RunError`]: not an action of this plug-in's, a control's, or an
+    /// editor that runs none of its own; or the editor's own refusal.
+    pub fn run(&self, name: &str, source: Source) -> Result<(), RunError> {
+        let plugin = self.0.borrow().plugin().to_owned();
+        if !self.0.borrow().offered().is_action(name) {
+            return Err(RunError::NoSuchAction { plugin, name: name.to_owned() });
+        }
+        if self.0.borrow().context_of(name) == controls::context() {
+            return Err(RunError::NeedsAControl { name: name.to_owned() });
+        }
+        // Held while its key is down, let go with it: a run has no key up.
+        if self.0.borrow().keys().iter().any(|binding| binding.run.name == name && binding.release.is_some()) {
+            return Err(RunError::Held { name: name.to_owned() });
+        }
+        let runner = self.1.borrow().clone().ok_or_else(|| RunError::NoRunner { plugin: plugin.clone() })?;
+        traced(&plugin, name, source, || runner(&Call::new(name))).map_err(RunError::Refused)
     }
 
     /// What `key` going down in `context` does ([`PluginInput::key_down`]).

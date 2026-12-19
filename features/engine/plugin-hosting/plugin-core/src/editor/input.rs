@@ -30,6 +30,52 @@ fn load(offered: Offered) -> SharedInput {
     SharedInput::new(PluginInput::new(offered, changes))
 }
 
+/// What every FTS plug-in editor's keys start from: its bindings provided
+/// (`plugin`'s factory's, unless its editor provided its own above), `?`
+/// (`editor.show_bindings`, rebindable) showing its action list over it,
+/// and the focus taken once mounted (Blitz sends a key to the focused node,
+/// else to the document root, above anything rendered: with nothing
+/// focused every key was lost). Wraps an editor's whole face.
+#[component]
+pub fn PluginKeys(plugin: String, children: Element) -> Element {
+    let input = use_plugin_input(move || Offered::new(plugin));
+    let mut shown = use_signal(|| false);
+    // `autofocus` set as a change after the first render: Blitz focuses on
+    // the attribute's mutation, not on an element born with it.
+    let mut mounted = use_signal(|| false);
+    use_effect(move || mounted.set(true));
+    let keys = input.clone();
+    rsx! {
+        div {
+            "data-plugin-keys": "",
+            tabindex: "0",
+            autofocus: "{mounted()}",
+            style: "position:relative; width:100%; height:100%; outline:none;",
+            onkeydown: move |evt: KeyboardEvent| {
+                let held = evt.modifiers();
+                let held = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };
+                // Only the editor's own (`?`): every other key is its
+                // controls' or the host's.
+                if let plugin_input::KeyDown::Run(call) = keys.key_down(&key_bindings::Context::Global, &evt.key().to_string(), held)
+                    && call.name == plugin_input::SHOW_BINDINGS
+                {
+                    let plugin = keys.read().plugin().to_owned();
+                    plugin_input::traced(&plugin, &call.name, plugin_input::Source::Key, || shown.toggle());
+                    evt.prevent_default();
+                    evt.stop_propagation();
+                }
+            },
+            onkeyup: move |evt: KeyboardEvent| {
+                let _ = input.key_up(&evt.key().to_string());
+            },
+            {children}
+            if shown() {
+                InputList { on_close: move |_| shown.set(false) }
+            }
+        }
+    }
+}
+
 /// The editor's action list: every action of the plug-in with its keys,
 /// and its mouse map by place, seen and changed from inside the editor
 /// (the `action-list` crate's view, over the plug-in's bindings). Every
@@ -45,6 +91,19 @@ pub fn InputList(on_close: EventHandler<()>) -> Element {
     let _ = changed();
     let (rows, mouse) = listed(&input.read());
     let ask = move |asked: Ask| {
+        // Run: the action itself, as its key runs it, in the editor. Its
+        // list shown or hidden is the list's own close.
+        if let Ask::Run { name } = &asked {
+            if name == plugin_input::SHOW_BINDINGS {
+                on_close.call(());
+                return;
+            }
+            match input.run(name, plugin_input::Source::List) {
+                Ok(()) => refused.set(None),
+                Err(why) => refused.set(Some(why.to_string())),
+            }
+            return;
+        }
         let Some(action) = key_action(&input.read(), asked) else { return };
         match input.change(&action) {
             Ok(()) => refused.set(None),
@@ -94,7 +153,8 @@ fn listed(input: &PluginInput) -> (Vec<ActionRow>, Vec<MousePlace>) {
 
 /// What a gesture on the list asks for, as the contract's action: keys
 /// bound to an action go to its context (a focused control's are
-/// `control`). Running an action from the list isn't the list's: none.
+/// `control`). A run is no change to the bindings: none (the list runs it
+/// through [`plugin_input::SharedInput::run`]).
 fn key_action(input: &PluginInput, asked: Ask) -> Option<KeyAction> {
     Some(match asked {
         Ask::Run { .. } => return None,
@@ -159,6 +219,32 @@ mod tests {
         assert!(html.contains("data-plugin-input-list"), "{html}");
         assert!(html.contains("editor.show_bindings"), "the actions are listed");
         assert!(html.contains("control.reset"), "the controls' actions are listed");
+    }
+
+    /// Every FTS editor's keys: its bindings provided under its name, its
+    /// face inside, the list not shown until `?`.
+    #[test]
+    fn plugin_keys_provides_the_plugins_bindings_around_its_face() {
+        use dioxus::prelude::*;
+
+        #[component]
+        fn Face() -> Element {
+            let input = use_context::<plugin_input::SharedInput>();
+            let plugin = input.read().plugin().to_owned();
+            rsx! { div { "data-face": "{plugin}" } }
+        }
+        #[component]
+        fn Editor() -> Element {
+            rsx! { super::PluginKeys { plugin: "FTS Delay".to_owned(), Face {} } }
+        }
+        let mut dom = VirtualDom::new(Editor);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("data-plugin-keys"), "{html}");
+        assert!(html.contains("data-face=\"FTS Delay\""), "the face reads the plug-in's bindings: {html}");
+        assert!(!html.contains("data-plugin-input-list"), "the list waits for `?`");
+        let input = plugin_input::PluginInput::factory(plugin_input::Offered::new("FTS Delay"));
+        assert!(input.keys().iter().any(|binding| binding.run.name == plugin_input::SHOW_BINDINGS), "`?` is bound");
     }
 
     #[test]

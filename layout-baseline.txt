@@ -87,7 +87,7 @@
 2	features/places/launcher/launcher-view/src/pages/desk.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 3	features/places/launcher/launcher-view/src/pages/fixture_test.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 9	features/places/launcher/launcher-view/src/pages/live.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
-5	features/project/mixer/mixer-view/src/components/mixer.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
+6	features/project/mixer/mixer-view/src/components/mixer.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 3	features/project/mixer/mixer-view/src/components/strip.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 1	features/project/timeline/song-arrangement/src/view.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 1	features/project/timeline/timeline-lanes/src/view.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)

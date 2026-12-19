@@ -117,6 +117,8 @@ pub fn SyncableTimeKnob(
     skin: ProfileSkin,
     #[props(default)] size: KnobSize,
 ) -> Element {
+    // A note value typed on a time (`1/8` on a delay in ms) reads at it.
+    fts_audio_ui::gesture::use_host_tempo(tempo);
     let synced = sync.normalized() >= 0.5;
     rsx! {
         div {

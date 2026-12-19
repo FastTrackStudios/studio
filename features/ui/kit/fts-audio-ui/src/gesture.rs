@@ -159,6 +159,7 @@ pub fn press(
             | ControlDoes::AdjustFine
             | ControlDoes::AdjustFinest
             | ControlDoes::DoubleClickReset
+            | ControlDoes::DoubleClickType
             | ControlDoes::Step
             | ControlDoes::StepFine
             | ControlDoes::StepFinest,
@@ -184,14 +185,20 @@ pub fn press_vertical(
 /// press started is abandoned first so the reset is the gesture the host
 /// records.
 // r[impl fx.control.reset]
-pub fn double_click(evt: &MouseEvent, drag: &mut Signal<DragState>, handle: &ParamHandle, control: Control) {
-    if does(control, Trigger::DoubleClick, evt.modifiers()) != Some(ControlDoes::DoubleClickReset) {
-        return;
+pub fn double_click(evt: &MouseEvent, drag: &mut Signal<DragState>, handle: &ParamHandle, control: Control) -> KeyOutcome {
+    let does = does(control, Trigger::DoubleClick, evt.modifiers());
+    if !matches!(does, Some(ControlDoes::DoubleClickReset | ControlDoes::DoubleClickType)) {
+        return KeyOutcome::Unhandled;
     }
     if drag.read().active {
         drag.set(DragState::default());
     }
+    if does == Some(ControlDoes::DoubleClickType) {
+        // The value typed: the control's readout opens as a field.
+        return KeyOutcome::OpenTextEntry;
+    }
     traced(&plugin(), "control.reset", Source::Mouse, || handle.reset_to_default());
+    KeyOutcome::Edited
 }
 
 // ── Wheel ─────────────────────────────────────────────────────────────────
@@ -292,6 +299,56 @@ fn run_key(asked: ControlKey, handle: &ParamHandle) -> KeyOutcome {
 /// can flash the field rather than close it (`fx.control.text-entry`).
 // r[impl fx.control.text-entry.parse]
 pub fn parse_typed(handle: &ParamHandle, text: &str) -> Option<f32> {
+    parse_typed_at(handle, text, None)
+}
+
+/// The host's tempo, beats a minute, for whatever under it reads a value
+/// typed as a note (`1/8` on a time in ms): a face that has a tempo says so
+/// with [`use_host_tempo`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HostTempo(pub Option<f64>);
+
+/// The face's tempo, `tempo`, for the controls under it: a note value
+/// typed on a time reads at it. Kept current as the tempo changes.
+pub fn use_host_tempo(tempo: Option<f64>) {
+    let mut shared = use_context_provider(|| Signal::new(HostTempo(tempo)));
+    use_effect(use_reactive!(|tempo| {
+        if shared.peek().0 != tempo {
+            shared.set(HostTempo(tempo));
+        }
+    }));
+}
+
+/// A note value as a time at `bpm`, seconds: `1/4` is a beat, `1/8` half
+/// of one, `1` a whole note (four beats); dotted with `.` or `d` (`1/8.`,
+/// `1/8d`, half again), triplet with `t` (`1/8t`, two thirds). None for
+/// anything else, or no tempo.
+#[must_use]
+pub fn note_seconds(text: &str, bpm: f64) -> Option<f64> {
+    if !(bpm.is_finite() && bpm > 0.0) {
+        return None;
+    }
+    let t = text.trim().to_ascii_lowercase().replace(' ', "");
+    let (t, flavour) = if let Some(rest) = t.strip_suffix('.').or_else(|| t.strip_suffix('d')) {
+        (rest.to_owned(), 1.5)
+    } else if let Some(rest) = t.strip_suffix('t') {
+        (rest.to_owned(), 2.0 / 3.0)
+    } else {
+        (t, 1.0)
+    };
+    let (top, bottom) = t.split_once('/').unwrap_or((t.as_str(), "1"));
+    let (top, bottom): (f64, f64) = (top.parse().ok()?, bottom.parse().ok()?);
+    if !(top > 0.0 && bottom > 0.0) {
+        return None;
+    }
+    // A whole note is four beats (a quarter note is the beat).
+    let beats = 4.0 * top / bottom * flavour;
+    Some(beats * 60.0 / bpm)
+}
+
+/// [`parse_typed`], a note value (`1/8`, `1/8.`, `1/8t`) read on a time in
+/// ms or s at `tempo`.
+pub fn parse_typed_at(handle: &ParamHandle, text: &str, tempo: Option<f64>) -> Option<f32> {
     let raw = text.trim();
     if raw.is_empty() {
         return None;
@@ -322,6 +379,15 @@ pub fn parse_typed(handle: &ParamHandle, text: &str) -> Option<f32> {
 
     // Candidates in order: the text verbatim, then each expansion.
     let mut candidates: Vec<String> = vec![raw.to_string()];
+
+    // A note value on a time, at the host's tempo.
+    if let Some(seconds) = tempo.and_then(|bpm| note_seconds(raw, bpm)) {
+        if unit.trim() == "ms" {
+            candidates.insert(0, format!("{:.3}", seconds * 1000.0));
+        } else if unit.trim() == "s" || unit.trim() == "sec" {
+            candidates.insert(0, format!("{seconds:.4}"));
+        }
+    }
 
     if is_freq {
         if let Some(hz) = parse_khz(&lower) {
@@ -421,4 +487,30 @@ pub fn note_name_to_hz(text: &str) -> Option<f32> {
     let midi = (octave + 1) * 12 + semis;
     let hz = 440.0 * 2f32.powf((midi as f32 - 69.0 + cents / 100.0) / 12.0);
     Some(hz)
+}
+
+#[cfg(test)]
+mod typed_tests {
+    use super::{note_seconds, parse_khz};
+
+    /// At 120 bpm a beat is half a second: a quarter note.
+    #[test]
+    fn a_note_value_is_a_time_at_the_tempo() {
+        let at = |text: &str| note_seconds(text, 120.0).map(|s| (s * 1000.0).round());
+        assert_eq!(at("1/4"), Some(500.0));
+        assert_eq!(at("1/8"), Some(250.0));
+        assert_eq!(at("1/8."), Some(375.0), "dotted: half again");
+        assert_eq!(at("1/8d"), Some(375.0));
+        assert_eq!(at("1/8t"), Some(167.0), "triplet: two thirds");
+        assert_eq!(at("1/16 T"), Some(83.0));
+        assert_eq!(at("1"), Some(2000.0), "a whole note, four beats");
+        assert_eq!(at("2/1"), Some(4000.0));
+        assert_eq!((at("abc"), at("0/4"), at("1/0")), (None, None, None));
+        assert_eq!(note_seconds("1/4", 0.0), None, "no tempo, no time");
+    }
+
+    #[test]
+    fn kilohertz_reads_as_hertz() {
+        assert_eq!((parse_khz("1k"), parse_khz("2.5 khz"), parse_khz("440")), (Some(1000.0), Some(2500.0), None));
+    }
 }

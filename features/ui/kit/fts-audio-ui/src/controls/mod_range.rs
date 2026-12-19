@@ -89,7 +89,12 @@ pub fn ModRangeInput(
                     },
                     ondoubleclick: {
                         let h = base_handle.clone();
-                        move |evt: MouseEvent| if !disabled { gesture::double_click(&evt, &mut drag, &h, Control::Slider) }
+                        move |evt: MouseEvent| {
+                            // No readout of its own: a double click that would type does nothing.
+                            if !disabled {
+                                let _ = gesture::double_click(&evt, &mut drag, &h, Control::Slider);
+                            }
+                        }
                     },
                     onwheel: {
                         let h = base_handle.clone();

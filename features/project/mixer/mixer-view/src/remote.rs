@@ -211,5 +211,6 @@ pub fn committed(act: &mixer_view_model::pointer::Act) -> String {
         Act::Set { drag, .. } => format!("set_{drag:?}").to_lowercase(),
         Act::Fold { .. } => "fold".to_owned(),
         Act::OpenInput { .. } => "open_input".to_owned(),
+        Act::Type { entry, .. } => format!("type_{entry:?}").to_lowercase(),
     }
 }
