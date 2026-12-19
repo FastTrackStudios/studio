@@ -690,6 +690,18 @@ pub(crate) fn mode(number: i32) -> Mode {
     }
 }
 
+/// A point's value in an envelope named `name` (REAPER's chunk), as the
+/// project holds it: a mute's turned over (REAPER's 1 plays, ours mutes),
+/// a pan's too (REAPER's pan envelopes put 1 hard left, the knob's -1:
+/// a REAPER 7 render of a pan envelope at 0.4 is the knob at -0.4).
+fn carried_value(name: &str, value: f64) -> f64 {
+    match name {
+        "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
+        "PANENV" | "PANENV2" | "AUXPANENV" => -value,
+        _ => value,
+    }
+}
+
 /// A track's (or the master's) envelopes, by REAPER's chunk name
 /// (`convert_track_envelope`, `project_loader.rs:1096`): volume and pan
 /// before and after the effects, width, mute (its value turned over:
@@ -724,7 +736,6 @@ pub(crate) fn envelopes(
                 }
             },
         };
-        let mute = matches!(name, "MUTEENV" | "MUTEENV2" | "AUXMUTEENV");
         let id = numbers.envelope();
         carry_items(&envelope.automation_items, id, items);
         let default_shape = Shape::from_reaper(envelope.default_shape);
@@ -734,7 +745,7 @@ pub(crate) fn envelopes(
                 .iter()
                 .map(|point| Point {
                     at: point.position,
-                    value: if mute { 1.0 - point.value.clamp(0.0, 1.0) } else { point.value },
+                    value: carried_value(name, point.value),
                     shape: match point.shape {
                         EnvelopePointShape::Default => default_shape,
                         shape => Shape::from_reaper(shape as i32),
@@ -786,13 +797,12 @@ pub(crate) fn item_envelopes(item: item::ItemId, blocks: &[String], takes: usize
         // ACT 0: switched off; DEFSHAPE: the shape a point without its own takes.
         let field = |key: &str| block.lines().map(str::trim).find_map(|line| line.strip_prefix(key)?.split_whitespace().next()?.parse::<i32>().ok());
         let default_shape = Shape::from_reaper(field("DEFSHAPE ").unwrap_or(0));
-        let mute = name == "MUTEENV";
         envelopes.push(Envelope {
             points: points
                 .iter()
                 .map(|point| Point {
                     at: point.position,
-                    value: if mute { 1.0 - point.value.clamp(0.0, 1.0) } else { point.value },
+                    value: carried_value(name, point.value),
                     shape: match point.shape {
                         EnvelopePointShape::Default => default_shape,
                         shape => Shape::from_reaper(shape as i32),

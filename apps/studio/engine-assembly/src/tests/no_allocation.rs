@@ -489,10 +489,11 @@ fn sweep_fader() -> Option<String> {
             mute: lane(0.6, 0.0),
             volume_replaces: n.is_multiple_of(2),
             pan_replaces: n.is_multiple_of(3),
+            ..Lanes::default()
         }
     };
     let sets: Vec<Lanes> = (0..200).map(lanes).collect();
-    let settings = Settings { gain: 0.8, pan: 0.1, inverted: false, silent: false };
+    let settings = Settings { gain: 0.8, pan: 0.1, ..Settings::UNITY };
     let (controller, mut fader) = StripFader::new(settings, RATE);
     let blocks = Arc::new(AtomicU64::new(0));
     let done = Arc::new(AtomicBool::new(false));

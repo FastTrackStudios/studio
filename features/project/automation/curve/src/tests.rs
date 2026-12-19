@@ -94,3 +94,24 @@ fn fill_is_the_cursor_along_a_row() {
     fill(&[], &mut Cursor::new(), 0.0, 0.25, 9.0, &mut out);
     assert_eq!(out, [9.0; 5], "no points: the fallback");
 }
+
+/// REAPER 7's bezier segments (a pan envelope from 0 to 1 over a second,
+/// read off a constant signal; bezier/renders): the progress at a tenth, a
+/// quarter, a half, three quarters and nine tenths of the way.
+#[test]
+fn a_bezier_segment_is_reapers() {
+    let measured: [(f64, [f64; 5]); 5] = [
+        (0.0, [0.06990, 0.21618, 0.50000, 0.78382, 0.93010]),
+        (0.3, [0.02529, 0.08959, 0.27184, 0.56148, 0.80079]),
+        (0.5, [0.01317, 0.04681, 0.15621, 0.38895, 0.66555]),
+        (-0.5, [0.33445, 0.61105, 0.84379, 0.95319, 0.98683]),
+        (-0.1, [0.10591, 0.28385, 0.58041, 0.83664, 0.95095]),
+    ];
+    for (tension, levels) in measured {
+        for (f, reaper) in [0.1, 0.25, 0.5, 0.75, 0.9].into_iter().zip(levels) {
+            let ours = crate::bezier(f, tension);
+            assert!((ours - reaper).abs() < 2e-5, "tension {tension}, {f}: {ours} against REAPER's {reaper}");
+        }
+    }
+    assert_eq!((crate::bezier(0.0, 0.7), crate::bezier(1.0, -0.7)), (0.0, 1.0), "it starts and ends where the segment does");
+}

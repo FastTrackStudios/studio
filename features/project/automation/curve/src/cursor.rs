@@ -37,6 +37,12 @@ impl Cursor {
 
     /// What `points` give at `at`: exactly [`value_at`]'s answer.
     pub fn value(&mut self, points: &[Point], at: f64) -> Option<f64> {
+        self.value_in_blocks(points, at, 0.0)
+    }
+
+    /// What `points` give at `at` drawn in blocks `block` seconds long
+    /// (0: exactly): exactly [`crate::value_at_in_blocks`]'s answer.
+    pub fn value_in_blocks(&mut self, points: &[Point], at: f64, block: f64) -> Option<f64> {
         let mut after = self.after.min(points.len());
         if after > 0 && points[after - 1].at > at {
             // Back in time: find the place again.
@@ -51,14 +57,7 @@ impl Cursor {
         match (before, points.get(after)) {
             (None, next) => next.map(|point| point.value),
             (Some(point), None) => Some(point.value),
-            (Some(a), Some(b)) => {
-                let span = b.at - a.at;
-                if span <= 0.0 {
-                    return Some(b.value);
-                }
-                let f = a.shape.ease((at - a.at) / span, a.tension);
-                Some(a.value + (b.value - a.value) * f)
-            }
+            (Some(a), Some(b)) => Some(crate::on_segment_in_blocks(a, b, at, block)),
         }
     }
 }

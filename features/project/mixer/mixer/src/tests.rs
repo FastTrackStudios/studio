@@ -290,8 +290,9 @@ fn every_mode_is_exact_at_the_ends_and_the_centre() {
     // Classic: each side follows the mono taper.
     assert!(close(panning(PanMode::Classic, 1.0).matrix(), Matrix { ll: 0.0, lr: 0.0, rl: 0.0, rr: 1.0 }));
     assert!(close(panning(PanMode::Classic, 0.0).matrix(), Matrix { ll: 0.5, lr: 0.0, rl: 0.0, rr: 0.5 }));
-    // Stereo pan at full width and the centre leaves a stereo signal alone.
-    assert!(close(panning(PanMode::StereoPan, 0.0).matrix(), Matrix::UNITY));
+    // Stereo pan at full width and the centre leaves a stereo signal as it
+    // is but for the law (REAPER 7 at -6 dB: 0.5 each side).
+    assert!(close(panning(PanMode::StereoPan, 0.0).matrix(), Matrix { ll: 0.5, lr: 0.0, rl: 0.0, rr: 0.5 }));
     // Dual pan at its default is the same.
     assert!(close(panning(PanMode::DualPan, 0.0).matrix(), Matrix::UNITY));
     assert_eq!(mono(-1.0, law), (1.0, 0.0));
@@ -589,4 +590,34 @@ fn a_scroll_stays_within_the_strips_and_a_non_number_is_refused() {
     assert_eq!(MixerViewAction::ScrollMixer { by: f64::NAN }.scrolled(0.0, 500.0), Err(MixerViewError::NotADistance));
     let read: MixerViewAction = serde_json::from_str(r#"{"action":"scroll_mixer","by":48}"#).expect("reads");
     assert_eq!(read, MixerViewAction::ScrollMixer { by: 48.0 });
+}
+
+/// REAPER 7's own matrices (a left-only and a right-only signal rendered
+/// through each mode; `ll lr rl rr`): exact at 0 dB and -6 dB.
+#[test]
+fn the_pan_matrix_is_reapers() {
+    let at = |mode, law, pan, width, dual: (f64, f64)| {
+        Panning {
+            mode,
+            law,
+            pan,
+            width,
+            dual: DualPan { left: dual.0, right: dual.1 },
+        }
+        .matrix()
+    };
+    let measured = [
+        (at(PanMode::Balance, 0.5, 0.25, 1.0, (-1.0, 1.0)), [0.375, 0.0, 0.0, 0.625]),
+        (at(PanMode::Balance, 1.0, -0.75, 1.0, (-1.0, 1.0)), [1.0, 0.0, 0.0, 0.25]),
+        (at(PanMode::StereoPan, 1.0, 0.5, 1.0, (-1.0, 1.0)), [0.5, 0.0, 0.25, 0.75]),
+        (at(PanMode::StereoPan, 1.0, -0.5, 0.5, (-1.0, 1.0)), [0.625, 0.375, 0.125, 0.375]),
+        (at(PanMode::StereoPan, 0.5, 0.5, 0.5, (-1.0, 1.0)), [0.1875, 0.0625, 0.3125, 0.4375]),
+        (at(PanMode::StereoPan, 0.5, -0.5, -1.0, (-1.0, 1.0)), [0.25, 0.5, 0.25, 0.0]),
+        (at(PanMode::StereoPan, 1.0, 1.0, 1.0, (-1.0, 1.0)), [0.0, 0.0, 0.5, 0.5]),
+        (at(PanMode::DualPan, 1.0, 0.0, 1.0, (0.5, -0.5)), [0.5, 1.0, 1.0, 0.5]),
+        (at(PanMode::DualPan, 0.5, 0.0, 1.0, (-0.5, 1.0)), [0.75, 0.0, 0.25, 1.0]),
+    ];
+    for (matrix, [ll, lr, rl, rr]) in measured {
+        assert!(close(matrix, Matrix { ll, lr, rl, rr }), "{matrix:?} against REAPER's {:?}", [ll, lr, rl, rr]);
+    }
 }

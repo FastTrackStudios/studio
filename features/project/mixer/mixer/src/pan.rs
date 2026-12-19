@@ -3,14 +3,19 @@
 //! other. REAPER's four modes (`I_PANMODE`, the `.rpp`'s `PANMODE`) and
 //! its law as a gain at the centre (`D_PANLAW`, `VOLPAN`'s fourth field).
 //!
-//! **The tapers are straight lines**, not REAPER's sine tapers: a contract
-//! is `no_std`, and `core` has no `sin` or `powf`. Every mode is exact at
-//! the ends and the centre (hard left, centre, hard right, at any law), and
-//! at the old engine's settings (balance, 0 dB) it is exactly the old
-//! engine's law ([`balance`](crate::balance)), which is what every
-//! reference render was made with. Between those points a non-zero law
-//! differs from REAPER's curve by under 1 dB; an engine that needs
-//! REAPER's curve exactly computes it there, from the same fields.
+//! **Measured from REAPER 7** (a render of a left-only and a right-only
+//! signal through every mode, at laws 0, −3, −6 and +3 dB, nine pans, and
+//! widths and dual pans across their range): every side is placed by one
+//! taper, straight lines from the law at the centre to 1 and 0 at the
+//! ends ([`mono`]). Balance places each side by it; dual pan places each
+//! input; stereo pan narrows the image by its width, then moves each side
+//! by the pan, the far side's share going to the near side halved. At 0 dB
+//! and −6 dB every matrix here is REAPER's exactly, in balance, stereo pan
+//! and dual pan (and classic at 0 dB). REAPER's −3 dB, +3 dB and other
+//! laws bend the taper (within 0.07 of these lines at −3 dB); classic
+//! mode at a law other than 0 dB isn't this either. At the old engine's
+//! settings (balance, 0 dB) it is exactly the old engine's law
+//! ([`balance`](crate::balance)).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -146,18 +151,9 @@ impl Panning {
             Matrix { ll, lr, rl, rr }
         };
         match self.mode {
-            PanMode::Balance => {
-                let (left, right) = crate::balance(pan);
-                // The law turns the centre down and leaves hard pans alone.
-                let at = law + (1.0 - law) * if pan < 0.0 { -pan } else { pan };
-                Matrix {
-                    ll: left * at,
-                    lr: 0.0,
-                    rl: 0.0,
-                    rr: right * at,
-                }
-            }
-            PanMode::Classic => {
+            // Each side by the taper: at 0 dB that's the balance law, the
+            // far side down and the near side as it is.
+            PanMode::Balance | PanMode::Classic => {
                 let (left, _) = mono(pan, law);
                 let (_, right) = mono(pan, law);
                 Matrix {
@@ -168,8 +164,24 @@ impl Panning {
                 }
             }
             PanMode::StereoPan => {
+                // The width first: each side keeps (1 + w) / 2 of itself and
+                // takes (1 − w) / 2 of the other.
                 let width = tidy(self.width);
-                placed(pan - width, pan + width)
+                let (keep, take) = ((1.0 + width) / 2.0, (1.0 - width) / 2.0);
+                // Then the pan: the near side by the taper, the far side by
+                // it less half the pan, which goes to the near side.
+                let (near_left, near_right) = mono(pan, law);
+                let ((a, b), (c, d)) = if pan >= 0.0 {
+                    ((near_left, 0.0), (pan / 2.0, near_right - pan / 2.0))
+                } else {
+                    ((near_left + pan / 2.0, -pan / 2.0), (0.0, near_right))
+                };
+                Matrix {
+                    ll: a * keep + b * take,
+                    lr: a * take + b * keep,
+                    rl: c * keep + d * take,
+                    rr: c * take + d * keep,
+                }
             }
             PanMode::DualPan => placed(self.dual.left, self.dual.right),
         }

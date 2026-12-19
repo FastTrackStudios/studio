@@ -10,10 +10,12 @@
 //! replaces the fader), times the trim envelope's (REAPER's trim volume,
 //! `VOLENV3`, which multiplies whatever the mode); the pan is the knob plus the pan
 //! envelopes, clamped (the knob is left out where the envelope replaces it);
-//! a mute envelope over 0.5 mutes; polarity turns the gain over; each side's
-//! gain is the balance law's (`mixer::balance`), worked out in `f64` and
-//! applied in `f32`. With no envelope, it's the strip's [`mixer::Mix`] on
-//! every frame (`mixer::Mix::of`): what `track-fader` does.
+//! a mute envelope over 0.5 mutes; polarity turns the gain over; the width is
+//! the knob times the width envelope (or the envelope alone where it replaces
+//! the knob); the pan, width, pan mode and law make the strip's 2×2 matrix
+//! (`mixer::Panning::matrix`, REAPER's), worked out in `f64` and applied in
+//! `f32`: each output side a mix of both inputs. At balance and 0 dB that is
+//! the balance law (`mixer::balance`) on each side, exactly.
 //!
 //! Envelopes are built on the control side ([`Lanes`]) and handed over by
 //! command; the ones they replace go back to be freed there. Stopped, the
@@ -39,15 +41,15 @@
 //! heard, latency and all.
 
 use architect::rt::{self, Busy, Collector, GiveBack};
-use audio::Audio;
+use audio::{Audio, AudioBuffer};
 use curve::Point;
-use mixer::{Mix, balance};
+use mixer::{DualPan, Matrix, PanMode, Panning};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 use transport::{Follow, Run, Timeline};
 
 /// A strip's settings with nothing automated.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
     /// Its level as a gain (1 is 0 dB).
     pub gain: f64,
@@ -57,25 +59,103 @@ pub struct Settings {
     pub inverted: bool,
     /// It plays nothing: muted, or left out of what's soloed.
     pub silent: bool,
+    /// How its pan acts (REAPER's `I_PANMODE`).
+    pub mode: PanMode,
+    /// The gain at the centre (REAPER's `D_PANLAW`; 1 is 0 dB).
+    pub law: f64,
+    /// −1 (sides swapped) … 1 (as it is): stereo pan's.
+    pub width: f64,
+    /// Where each input goes: dual pan's.
+    pub dual: DualPan,
+}
+
+impl Default for Settings {
+    /// Unity, centred, balance at 0 dB.
+    fn default() -> Settings {
+        Settings::UNITY
+    }
 }
 
 impl Settings {
+    /// Unity, centred, balance at 0 dB, full width.
+    pub const UNITY: Settings = Settings {
+        gain: 1.0,
+        pan: 0.0,
+        inverted: false,
+        silent: false,
+        mode: PanMode::Balance,
+        law: 1.0,
+        width: 1.0,
+        dual: DualPan { left: -1.0, right: 1.0 },
+    };
+
     /// Silent.
     pub const SILENT: Settings = Settings {
         gain: 0.0,
-        pan: 0.0,
-        inverted: false,
         silent: true,
+        ..Settings::UNITY
     };
 
-    /// Each side's gain with nothing automated: the strip's `Mix`.
+    /// What it does to a stereo frame with nothing automated.
     #[must_use]
-    pub fn mix(&self) -> Mix {
+    pub fn matrix(&self) -> Matrix {
+        self.matrix_at(self.gain, self.pan, self.width)
+    }
+
+    /// Its matrix at a volume `gain`, `pan` and `width` (what its
+    /// envelopes made of them): its mode, law and dual pan, its polarity.
+    #[must_use]
+    pub fn matrix_at(&self, gain: f64, pan: f64, width: f64) -> Matrix {
         if self.silent {
-            return Mix::SILENT;
+            return Matrix::SILENT;
         }
         let sign = if self.inverted { -1.0 } else { 1.0 };
-        Mix::of(sign * self.gain, self.pan)
+        Panning {
+            mode: self.mode,
+            law: self.law,
+            pan,
+            width,
+            dual: self.dual,
+        }
+        .matrix()
+        .scaled(sign * gain)
+    }
+}
+
+/// A matrix as the processor applies it: `f32`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Gains {
+    pub ll: f32,
+    pub lr: f32,
+    pub rl: f32,
+    pub rr: f32,
+}
+
+impl Gains {
+    pub const SILENT: Gains = Gains { ll: 0.0, lr: 0.0, rl: 0.0, rr: 0.0 };
+
+    fn of(matrix: Matrix) -> Gains {
+        Gains {
+            ll: matrix.ll as f32,
+            lr: matrix.lr as f32,
+            rl: matrix.rl as f32,
+            rr: matrix.rr as f32,
+        }
+    }
+
+    /// From `self` to `to`, `f` of the way.
+    fn toward(self, to: Gains, f: f32) -> Gains {
+        Gains {
+            ll: self.ll + (to.ll - self.ll) * f,
+            lr: self.lr + (to.lr - self.lr) * f,
+            rl: self.rl + (to.rl - self.rl) * f,
+            rr: self.rr + (to.rr - self.rr) * f,
+        }
+    }
+
+    /// Each side's own gain, when neither takes from the other.
+    fn diagonal(self) -> Option<(f32, f32)> {
+        (self.lr == 0.0 && self.rl == 0.0).then_some((self.ll, self.rr))
     }
 }
 
@@ -89,10 +169,15 @@ pub struct Lane {
 }
 
 impl Lane {
-    fn value(&self, seconds: f64) -> Option<f64> {
-        curve::value_at(&self.points, seconds).map(|value| self.scaling.gain(value))
+    fn value(&self, seconds: f64, block: f64) -> Option<f64> {
+        curve::value_at_in_blocks(&self.points, seconds, block).map(|value| self.scaling.gain(value))
     }
 }
+
+/// How many frames a block of a strip's automation is: a curved segment is
+/// a straight line through each (`curve::value_at_in_blocks`), as REAPER 7
+/// plays a track's envelopes (exact at every 512th frame from the start).
+pub const BLOCK_FRAMES: u32 = 512;
 
 /// Where each of a [`Lanes`]' envelopes was last evaluated.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -102,6 +187,7 @@ pub struct Cursors {
     pan: curve::Cursor,
     pan_pre_fx: curve::Cursor,
     mute: curve::Cursor,
+    width: curve::Cursor,
 }
 
 /// How long new envelopes take to take over from the old while playing.
@@ -140,43 +226,47 @@ pub struct Lanes {
     pub pan: Option<Lane>,
     pub pan_pre_fx: Option<Lane>,
     pub mute: Option<Lane>,
+    pub width: Option<Lane>,
     /// The volume envelope is the level (read and the writing modes), not
     /// a trim of the fader's (trim-read).
     pub volume_replaces: bool,
     /// The same for pan.
     pub pan_replaces: bool,
+    /// The same for width.
+    pub width_replaces: bool,
 }
 
 impl Lanes {
     /// Whether it moves anything.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.volume.is_none() && self.trim.is_none() && self.pan.is_none() && self.pan_pre_fx.is_none() && self.mute.is_none()
+        self.volume.is_none() && self.trim.is_none() && self.pan.is_none() && self.pan_pre_fx.is_none() && self.mute.is_none() && self.width.is_none()
     }
 
-    /// Each side's gain at `seconds` on the timeline, for a strip set to
-    /// `settings` (old Studio's per-frame fader). The definition: the
+    /// The matrix at `seconds` on the timeline, for a strip set to
+    /// `settings`, its curved segments drawn in blocks `block` seconds long
+    /// ([`BLOCK_FRAMES`] at the rate; 0 exactly). The definition: the
     /// processor walks cursors ([`gains_at`](Self::gains_at)) to the same
     /// answer.
     #[must_use]
-    pub fn gains(&self, settings: &Settings, seconds: f64) -> (f32, f32) {
-        let envelope = |lane: &Option<Lane>| lane.as_ref().and_then(|lane| lane.value(seconds));
-        let values = [&self.volume, &self.trim, &self.pan, &self.pan_pre_fx, &self.mute].map(envelope);
+    pub fn gains(&self, settings: &Settings, seconds: f64, block: f64) -> Gains {
+        let envelope = |lane: &Option<Lane>| lane.as_ref().and_then(|lane| lane.value(seconds, block));
+        let values = [&self.volume, &self.trim, &self.pan, &self.pan_pre_fx, &self.mute, &self.width].map(envelope);
         self.mixed(settings, values).0
     }
 
     /// [`gains`](Self::gains) through `cursors`, and whether a mute
     /// envelope mutes there. No search per frame; no allocation.
-    pub fn gains_at(&self, settings: &Settings, seconds: f64, cursors: &mut Cursors) -> ((f32, f32), bool) {
-        let values = self.values_at(seconds, cursors);
+    pub fn gains_at(&self, settings: &Settings, seconds: f64, block: f64, cursors: &mut Cursors) -> (Gains, bool) {
+        let values = self.values_at(seconds, block, cursors);
         self.mixed(settings, values)
     }
 
     /// Each envelope's value at `seconds` through `cursors` (volume,
-    /// trim, pan, pre-FX pan, mute; `None` with no envelope).
-    fn values_at(&self, seconds: f64, cursors: &mut Cursors) -> [Option<f64>; 5] {
+    /// trim, pan, pre-FX pan, mute, width; `None` with no envelope).
+    fn values_at(&self, seconds: f64, block: f64, cursors: &mut Cursors) -> [Option<f64>; 6] {
         let at = |lane: &Option<Lane>, cursor: &mut curve::Cursor| {
-            lane.as_ref().and_then(|lane| cursor.value(&lane.points, seconds).map(|value| lane.scaling.gain(value)))
+            lane.as_ref().and_then(|lane| cursor.value_in_blocks(&lane.points, seconds, block).map(|value| lane.scaling.gain(value)))
         };
         [
             at(&self.volume, &mut cursors.volume),
@@ -184,16 +274,17 @@ impl Lanes {
             at(&self.pan, &mut cursors.pan),
             at(&self.pan_pre_fx, &mut cursors.pan_pre_fx),
             at(&self.mute, &mut cursors.mute),
+            at(&self.width, &mut cursors.width),
         ]
     }
 
-    /// Each side's gain from the envelopes' values (volume, trim,
-    /// pan, pre-FX pan, mute; `None` where there's no envelope), and
-    /// whether the mute envelope mutes.
-    fn mixed(&self, settings: &Settings, [volume, trim, pan, pan_pre_fx, mute]: [Option<f64>; 5]) -> ((f32, f32), bool) {
+    /// The matrix from the envelopes' values (volume, trim, pan, pre-FX
+    /// pan, mute, width; `None` where there's no envelope), and whether the
+    /// mute envelope mutes.
+    fn mixed(&self, settings: &Settings, [volume, trim, pan, pan_pre_fx, mute, width]: [Option<f64>; 6]) -> (Gains, bool) {
         let muted_by_envelope = mute.is_some_and(|v| v > 0.5);
         if settings.silent || muted_by_envelope {
-            return ((0.0, 0.0), muted_by_envelope);
+            return (Gains::SILENT, muted_by_envelope);
         }
         let fader = if self.volume_replaces && self.volume.is_some() {
             1.0
@@ -207,9 +298,9 @@ impl Lanes {
             settings.pan
         };
         let pan = (knob + pan.unwrap_or(0.0) + pan_pre_fx.unwrap_or(0.0)).clamp(-1.0, 1.0);
-        let sign = if settings.inverted { -1.0 } else { 1.0 };
-        let (left, right) = balance(pan);
-        (((left * volume * sign) as f32, (right * volume * sign) as f32), false)
+        let knob_width = if self.width_replaces && self.width.is_some() { 1.0 } else { settings.width };
+        let width = (knob_width * width.unwrap_or(1.0)).clamp(-1.0, 1.0);
+        (Gains::of(settings.matrix_at(volume, pan, width)), false)
     }
 }
 
@@ -432,12 +523,22 @@ impl StripFaderProcessor {
             if let Some((older, _, _)) = self.fading.take() {
                 self.returns.give(older);
             }
-            // Nothing automated (or no timeline): the strip's mix, as `track-fader`.
-            let mix = settings.mix();
-            for (n, (out, input)) in out.channels_mut().zip(input.iter_channels()).enumerate() {
-                let gain = if n == 1 { mix.right } else { mix.left };
-                for (out, input) in out.iter_mut().zip(input).take(frames) {
-                    *out = input * gain;
+            // Nothing automated (or no timeline): the strip's matrix.
+            let gains = Gains::of(settings.matrix());
+            match gains.diagonal() {
+                // Each side by its own gain, as `track-fader` does.
+                Some((left, right)) => {
+                    for (n, (out, input)) in out.channels_mut().zip(input.iter_channels()).enumerate() {
+                        let gain = if n == 1 { right } else { left };
+                        for (out, input) in out.iter_mut().zip(input).take(frames) {
+                            *out = input * gain;
+                        }
+                    }
+                }
+                None => {
+                    for k in 0..frames.min(out.frames()).min(input.frames()) {
+                        mix_frame(input, out, k, gains);
+                    }
                 }
             }
             return;
@@ -453,7 +554,8 @@ impl StripFaderProcessor {
             let into = (k as i64 - i64::from(at.offset)).max(0);
             let position = if at.playing { at.position.0 + into } else { at.position.0 };
             let seconds = position as f64 / self.rate;
-            let mut values = self.playing.values_at(seconds, &mut self.cursors);
+            let block_seconds = f64::from(BLOCK_FRAMES) / self.rate;
+            let mut values = self.playing.values_at(seconds, block_seconds, &mut self.cursors);
             let mut lanes_settings = settings;
             // A hand's value instead of the envelope (or the setting), a trim
             // on it, or a glide back to it.
@@ -485,14 +587,13 @@ impl StripFaderProcessor {
                     }
                 }
             }
-            let ((mut left, mut right), muted) = self.playing.mixed(&lanes_settings, values);
+            let (mut gains, muted) = self.playing.mixed(&lanes_settings, values);
             if let Some((older, cursors, left_frames)) = self.fading.as_mut() {
-                let ((old_left, old_right), was_muted) = older.gains_at(&settings, seconds, cursors);
+                let (old, was_muted) = older.gains_at(&settings, seconds, block_seconds, cursors);
                 if muted == was_muted {
-                    // From the old gain to the new in a straight line.
+                    // From the old gains to the new in a straight line.
                     let f = 1.0 - *left_frames as f32 / self.crossfade as f32;
-                    left = old_left + (left - old_left) * f;
-                    right = old_right + (right - old_right) * f;
+                    gains = old.toward(gains, f);
                 }
                 *left_frames -= 1;
                 if *left_frames == 0
@@ -501,10 +602,27 @@ impl StripFaderProcessor {
                     self.returns.give(older);
                 }
             }
-            for (n, (out, input)) in out.channels_mut().zip(input.iter_channels()).enumerate() {
-                out[k] = input[k] * if n == 1 { right } else { left };
-            }
+            mix_frame(input, out, k, gains);
         }
+    }
+}
+
+/// Frame `k` of `input` through `gains` into `out`: each output side both
+/// inputs (a mono input is both); just its own where the other's share is
+/// nothing, so a strip that doesn't mix the sides plays exactly as two gains.
+fn mix_frame(input: &AudioBuffer, out: &mut AudioBuffer, k: usize, gains: Gains) {
+    let channels = input.channels();
+    if channels == 0 {
+        return;
+    }
+    let left = input.channel(0)[k];
+    let right = if channels > 1 { input.channel(1)[k] } else { left };
+    let (to_left, to_right) = match gains.diagonal() {
+        Some((ll, rr)) => (left * ll, right * rr),
+        None => (gains.ll * left + gains.lr * right, gains.rl * left + gains.rr * right),
+    };
+    for (n, out) in out.channels_mut().enumerate() {
+        out[k] = if n == 1 { to_right } else { to_left };
     }
 }
 
