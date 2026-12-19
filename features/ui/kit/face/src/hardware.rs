@@ -284,9 +284,34 @@ fn id_text(id: &ParameterId) -> String {
     }
 }
 
+/// Parse a user-typed string for `parameter` into a clamped plain value.
+///
+/// Extends [`Parameter::parse`] with `inf` / `∞` / `inf:1` / `∞:1` for
+/// [`Unit::Ratio`] so brickwall limiting can be typed directly.
+#[must_use]
+pub fn parse_input(parameter: &Parameter, text: &str) -> Option<f64> {
+    let trimmed = text.trim();
+    if matches!(parameter.unit, Unit::Ratio) {
+        let bare = trimmed
+            .strip_suffix(":1")
+            .or_else(|| trimmed.strip_suffix(": 1"))
+            .unwrap_or(trimmed)
+            .trim();
+        if bare.eq_ignore_ascii_case("inf")
+            || bare.eq_ignore_ascii_case("infinity")
+            || bare == "∞"
+        {
+            return Some(parameter.clamp(parameter.max));
+        }
+    }
+    parameter.parse(trimmed).ok()
+}
+
 #[component]
 fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: &'static str, grab: Signal<Option<Grab>>, on_change: EventHandler<(ParameterId, f64)>) -> Element {
     crate::generic::count(|renders| &renders.controls);
+    let mut editing = use_signal(|| false);
+    let mut draft = use_signal(String::new);
     let position = parameter.normalize(plain);
     let angle = SWEEP.0 + position.get() * (SWEEP.1 - SWEEP.0);
     let (x, y) = at(angle, 30.0);
@@ -295,14 +320,36 @@ fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: 
     let text = parameter.text(plain);
     let key = id_text(&parameter.id);
     let id = parameter.id.clone();
+    let id_dbl = parameter.id.clone();
+    let id_commit = parameter.id.clone();
+    let id_blur = parameter.id.clone();
+    let param_commit = parameter.clone();
+    let param_blur = parameter.clone();
+    let default_val = parameter.default;
+    let text_for_edit = text.clone();
     let small = size < 30.0;
+    let is_editing = *editing.read();
     rsx! {
         div {
             "data-knob": "{key}",
             "data-value": "{text}",
-            title: "{parameter.name}: {text}",
+            title: "{parameter.name}: {text} (double-click to reset, Alt+double-click to type)",
             style: "display:flex; flex-direction:column; align-items:center; width:{size + 16.0}px; cursor:ns-resize;",
-            onmousedown: move |event: MouseEvent| grab.set(Some(Grab { id: id.clone(), y: event.client_coordinates().y, from: position })),
+            onmousedown: move |event: MouseEvent| {
+                if !*editing.read() {
+                    grab.set(Some(Grab { id: id.clone(), y: event.client_coordinates().y, from: position }));
+                }
+            },
+            ondoubleclick: move |event: MouseEvent| {
+                grab.set(None);
+                if event.modifiers().alt() {
+                    draft.set(text_for_edit.clone());
+                    editing.set(true);
+                } else {
+                    editing.set(false);
+                    on_change.call((id_dbl.clone(), default_val));
+                }
+            },
             if !small {
                 span { style: "font-size:9px; color:{ink}; opacity:0.8; white-space:nowrap; overflow:hidden; max-width:{size + 16.0}px;", "{parameter.name}" }
             }
@@ -312,7 +359,38 @@ fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: 
                 circle { cx: "50", cy: "50", r: "34", fill: "#18191d", stroke: "#000", stroke_width: "2" }
                 line { x1: "50", y1: "50", x2: "{x:.2}", y2: "{y:.2}", stroke: INK, stroke_width: "7", stroke_linecap: "round" }
             }
-            if !small {
+            if is_editing {
+                input {
+                    r#type: "text",
+                    "data-knob-input": "{key}",
+                    autofocus: true,
+                    value: "{draft}",
+                    style: "width:{size + 12.0}px; font-size:9px; padding:0 2px; text-align:center; background:#121317; color:{INK}; border:1px solid {accent}; border-radius:2px; outline:none;",
+                    oninput: move |event| draft.set(event.value()),
+                    onkeydown: move |event: KeyboardEvent| {
+                        match event.key() {
+                            Key::Named(NamedKey::Enter) => {
+                                if let Some(parsed) = parse_input(&param_commit, &draft.read()) {
+                                    on_change.call((id_commit.clone(), parsed));
+                                }
+                                editing.set(false);
+                            }
+                            Key::Named(NamedKey::Escape) => {
+                                editing.set(false);
+                            }
+                            _ => {}
+                        }
+                    },
+                    onblur: move |_| {
+                        if *editing.read() {
+                            if let Some(parsed) = parse_input(&param_blur, &draft.read()) {
+                                on_change.call((id_blur.clone(), parsed));
+                            }
+                            editing.set(false);
+                        }
+                    },
+                }
+            } else if !small {
                 span { style: "font-size:9px; color:{ink}; opacity:0.65; white-space:nowrap;", "{text}" }
             }
         }
@@ -323,6 +401,8 @@ fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: 
 fn Switch(parameter: Parameter, plain: f64, ink: &'static str, on_change: EventHandler<(ParameterId, f64)>) -> Element {
     let key = id_text(&parameter.id);
     let id = parameter.id.clone();
+    let id_dbl = parameter.id.clone();
+    let default_val = parameter.default;
     let (shown, next) = match &parameter.unit {
         Unit::Choice(names) => {
             let count = names.len().max(1);
@@ -335,9 +415,10 @@ fn Switch(parameter: Parameter, plain: f64, ink: &'static str, on_change: EventH
     rsx! {
         div {
             "data-switch": "{key}",
-            title: "{parameter.name}",
+            title: "{parameter.name} (double-click to reset)",
             style: "display:flex; flex-direction:column; align-items:center; cursor:pointer;",
             onclick: move |_| on_change.call((id.clone(), next)),
+            ondoubleclick: move |_| on_change.call((id_dbl.clone(), default_val)),
             span { style: "font-size:9px; color:{ink}; opacity:0.8;", "{parameter.name}" }
             span { style: "font-size:10px; padding:1px 6px; border:1px solid #000; border-radius:3px; background:#1a1b1f; color:{INK}; white-space:nowrap;", "{shown}" }
         }
@@ -378,5 +459,19 @@ mod tests {
         assert_eq!(at(0.0, 10.0), (50.0, 40.0));
         assert_eq!(arc(-135.0, 135.0, 42.0).split(' ').nth(7), Some("1"), "the long way round");
         assert_eq!(arc(-135.0, -90.0, 42.0).split(' ').nth(7), Some("0"));
+    }
+
+    #[test]
+    fn typed_input_parses_units_and_infinity_ratios() {
+        let g = gain();
+        assert_eq!(parse_input(&g, "-6 dB"), Some(-6.0));
+        assert_eq!(parse_input(&g, "99"), Some(12.0));
+        assert_eq!(parse_input(&g, "not a number"), None);
+
+        let r = Parameter::new("ratio", "Ratio", Unit::Ratio, 1.0, 100.0, 4.0);
+        assert_eq!(parse_input(&r, "4:1"), Some(4.0));
+        assert_eq!(parse_input(&r, "inf"), Some(100.0));
+        assert_eq!(parse_input(&r, "∞:1"), Some(100.0));
+        assert_eq!(parse_input(&r, "INF:1"), Some(100.0));
     }
 }
