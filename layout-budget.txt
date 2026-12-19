@@ -20,7 +20,7 @@
   19 amp-sim-view
    9 analysis
    0 analysis-dsp
-   6 app-frame
+   7 app-frame
   29 arrangement-canvas
    0 arrangement-raw
    4 arrangement-table
@@ -111,7 +111,7 @@
    7 drive-access-fake
   20 drum-hits
   33 drum-trigger
-  14 drum-trigger-dsp
+  15 drum-trigger-dsp
   10 drum-trigger-engine
    0 drum-trigger-view
   97 dsp-core
@@ -292,7 +292,7 @@
    9 old-session
    1 old-signal-import
  118 palette
- 213 parameters
+ 214 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -314,12 +314,12 @@
   33 plugin-core
   25 plugin-editor
   21 plugin-faces
- 142 plugin-host
+ 143 plugin-host
    7 plugin-host-conformance
    5 plugin-host-fake
   44 plugin-input
   21 plugin-instance
-  12 plugin-processors
+  13 plugin-processors
    8 plugin-router
   10 plugin-sandbox
   10 plugin-scan
@@ -410,14 +410,14 @@
   13 show-position
    0 showcase
    6 showcase-kit
- 127 signal
+ 128 signal
    0 signal-app
    3 signal-arrangement-view
    1 signal-assembly
    0 signal-clap
    2 signal-conformance
   14 signal-cues
-  11 signal-dsp
+  12 signal-dsp
   10 signal-engine
    0 signal-fake
    0 signal-grid
@@ -514,7 +514,7 @@
    4 track-manager
   31 track-template
   32 transient
-  14 transient-dsp
+  15 transient-dsp
   10 transient-engine
   83 transport
   19 transport-bar
@@ -549,7 +549,7 @@
    5 view-test
    0 visualizer-3d
   92 vocal-leveling
-  16 vocal-leveling-dsp
+  17 vocal-leveling-dsp
   10 vst3-host
   34 web-canvas
    9 web-carrier
