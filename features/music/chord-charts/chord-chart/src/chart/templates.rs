@@ -17,6 +17,10 @@ pub struct TemplateManager {
 
     /// Original keys when templates were created (for transposition)
     original_keys: HashMap<String, Key>,
+
+    /// How many sections of each type have been written: each written one
+    /// is also kept as `<type> <n>` (`Chorus 1`), what `= CH 1` recalls.
+    written: HashMap<String, u32>,
 }
 
 impl TemplateManager {
@@ -24,15 +28,21 @@ impl TemplateManager {
         Self {
             templates: HashMap::new(),
             original_keys: HashMap::new(),
+            written: HashMap::new(),
         }
     }
 
     /// Store a template for a section type
     pub fn store_template(&mut self, section_type: &SectionType, measures: Vec<Measure>, key: Option<Key>) {
         let key_str = section_type.full_name();
+        let count = self.written.entry(key_str.clone()).or_insert(0);
+        *count += 1;
+        let numbered = format!("{key_str} {count}");
+        self.templates.insert(numbered.clone(), measures.clone());
         self.templates.insert(key_str.clone(), measures);
 
         if let Some(key) = key {
+            self.original_keys.insert(numbered, key.clone());
             self.original_keys.insert(key_str, key);
         }
     }
