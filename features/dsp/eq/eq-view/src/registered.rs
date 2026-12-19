@@ -4,7 +4,9 @@
 //! ([`response`]: each band that's on, through the EQ's own filters,
 //! `eq_dsp::Filter`, as the engine designs them).
 
+mod history;
 mod panel;
+mod tools;
 use dioxus::prelude::*;
 use eq_dsp::{PhaseMode, Placement, ProportionalQ, host, stage};
 use face::hardware::{self, Design};

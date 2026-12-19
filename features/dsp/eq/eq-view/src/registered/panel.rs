@@ -3,6 +3,9 @@ use super::*;
 use eq::id;
 
 pub(super) fn draw(face: FaceProps) -> Element {
+    if hardware::plain_of(&face, id::MODEL, 0.) > 0.5 {
+        return super::eq_face(face);
+    }
     rsx! { Panel { face } }
 }
 
@@ -10,6 +13,17 @@ pub(super) fn draw(face: FaceProps) -> Element {
 fn Panel(face: FaceProps) -> Element {
     let mut selected = use_signal(|| 0_usize);
     let band = selected();
+    let initial = try_consume_context::<std::sync::Arc<eq_dsp::analyzer::Analyzer>>();
+    let source = use_signal(|| initial.as_ref().map(|a| a.id()));
+    let snapshot = use_signal(|| initial.as_ref().map(|a| a.snapshot()).unwrap_or_default());
+    let mut drawing = use_signal(|| false);
+    let mut stroke = use_signal(Vec::<(f64, f64)>::new);
+    let mut width = use_signal(|| 960.);
+    let edit_face = face.clone();
+    let point = move |evt: &MouseEvent| {
+        let p = evt.element_coordinates();
+        ((p.x * 960. / width()).clamp(0., 960.), (p.y * 960. / width()).clamp(0., 270.))
+    };
     let value = |name: &str, fallback| hardware::plain_of(&face, name, fallback);
     let curve = response(&value, &grid(360));
     let points = curve
@@ -27,16 +41,23 @@ fn Panel(face: FaceProps) -> Element {
     let apply = face.on_change;
     let freq_param = hardware::value_of(&face, &frequency);
     rsx! {
-        div { style: "background:#12171e;color:#eef2f9;font:13px system-ui;padding:16px;box-sizing:border-box;overflow:auto;height:100%;min-width:300px;color-scheme:dark",
+        div { class: "eq-mix-panel", style: "background:#12171e;color:#eef2f9;font:13px system-ui;padding:16px;box-sizing:border-box;overflow:auto;height:100%;min-width:300px;color-scheme:dark",
+            style { ".eq-mix-panel button,.eq-mix-panel select {{ color:#dce7f3; background:#263342; border:1px solid #415267; border-radius:4px; font:12px system-ui; padding:4px 8px; cursor:pointer }} .eq-mix-panel button:hover {{ border-color:#90e7d5 }} .eq-mix-panel button:disabled {{ opacity:.5;cursor:default }}" }
             div { style: "display:flex;gap:14px;align-items:center;flex-wrap:wrap",
                 strong { style: "font-size:18px;letter-spacing:1px;margin-right:auto", "EQ" }
-                for name in [id::PHASE_MODE, id::LINEAR_PHASE_RES, id::CHARACTER, id::PROPORTIONAL_Q, id::PHASE_INVERT] {
+                for name in [id::MODEL, id::PHASE_MODE, id::LINEAR_PHASE_RES, id::CHARACTER, id::PROPORTIONAL_Q, id::PHASE_INVERT] {
                     if name != id::LINEAR_PHASE_RES || linear {
                         {control(&face, name, false)}
                     }
                 }
             }
-            svg { view_box: "0 0 960 270", width: "100%", style: "background:#0b1017;margin:14px 0 10px;border-radius:6px;display:block",
+            div { style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px",
+                button { onclick: move |_| { drawing.toggle(); stroke.write().clear(); }, if drawing() { "Cancel sketch" } else { "Sketch" } }
+                history::HistoryBar { face: face.clone(), band }
+                tools::Monitor { face: face.clone(), selected, snapshot, source }
+            }
+            svg { onresize: move |event| if let Ok(size) = event.get_content_box_size() && size.width > 0. { width.set(size.width); },
+                view_box: "0 0 960 270", width: "100%", style: "background:#0b1017;margin:14px 0 10px;border-radius:6px;display:block",
                 for db in [-12, -6, 0, 6, 12] {
                     line { x1: "0", x2: "960", y1: "{135-db*7}", y2: "{135-db*7}", stroke: if db == 0 { "#485562" } else { "#202c37" } }
                     text { x: "8", y: "{130-db*7}", fill: "#93a0ae", font_size: "11", "{db} dB" }
@@ -47,6 +68,7 @@ fn Panel(face: FaceProps) -> Element {
                         text { x: "{x}", y: "261", fill: "#93a0ae", font_size: "12", text_anchor: "middle", "{hz}" }
                     }}
                 }
+                {tools::spectrum(&snapshot.read())}
                 polyline { points, stroke: "#7de0d1", stroke_width: "2.5", fill: "none" }
                 for i in 0..eq::BANDS {
                     if value(&eq::band_id(id::BAND_ON, i), 0.0) > 0.5 {
@@ -58,12 +80,26 @@ fn Panel(face: FaceProps) -> Element {
                         }}}
                     }
                 }
+                if drawing() {
+                    polyline { stroke: "#ffce84", fill: "none", stroke_width: "2", points: stroke.read().iter().map(|(x,y)| format!("{x},{y} ")).collect::<String>() }
+                    rect { width: "960", height: "270", fill: "transparent", style: "cursor:crosshair",
+                        onmousedown: move |evt| stroke.set(vec![point(&evt)]),
+                        onmousemove: move |evt| if !stroke.peek().is_empty() { stroke.write().push(point(&evt)); },
+                        onmouseup: move |_| {
+                            if let Some(i) = tools::add_bells(&edit_face, &tools::sketch(&stroke.read())) { selected.set(i); }
+                            stroke.write().clear();
+                            drawing.set(false);
+                        },
+                        onmouseleave: move |_| stroke.write().clear()
+                    }
+                }
             }
             div { style: "display:flex;gap:4px;flex-wrap:wrap;margin-bottom:14px",
                 for i in 0..eq::BANDS {
                     {let active = value(&eq::band_id(id::BAND_ON, i), 0.0) > 0.5;
+                    let ink = if active || band == i { "#080f17" } else { "#d4dfeb" };
                     let color = if band == i { "#90e7d5" } else if active { "#abc5ff" } else { "#343f4d" };
-                    rsx! { button { style: "background:{color};border:0;color:#080f17;min-width:26px;flex:1;padding:5px 0;border-radius:3px;font-weight:650;cursor:pointer",
+                    rsx! { button { style: "background:{color};border:0;color:{ink};min-width:26px;flex:1;padding:5px 0;border-radius:3px;font-weight:650;cursor:pointer",
                         onclick: move |_| selected.set(i), "{i+1}" } }}
                 }
             }
@@ -91,7 +127,7 @@ fn Panel(face: FaceProps) -> Element {
     }
 }
 
-fn x_at(hz: f64) -> f64 {
+pub(super) fn x_at(hz: f64) -> f64 {
     (hz / 20.).log10().clamp(0., 3.) * 320.
 }
 
@@ -108,7 +144,21 @@ fn control(face: &FaceProps, name: &str, snap: bool) -> Element {
         .split_once(' ')
         .filter(|(n, _)| n.starts_with('B') && n[1..].parse::<usize>().is_ok())
         .map_or(parameter.name.as_str(), |(_, label)| label);
-    let label = if label == "Focus" { "Solo" } else { label };
+    let label = match label {
+        "Focus" => "Solo",
+        "Freq" => "Frequency (Hz)",
+        "Gain" => "Gain (dB)",
+        "Dyn Range" => "Range (dB)",
+        "Dyn Threshold" => "Threshold (dB)",
+        "Dyn Attack" => "Attack (%)",
+        "Dyn Release" => "Release (%)",
+        "Dyn Ext SC" => "External key",
+        "SC Low" => "Key low (Hz)",
+        "SC High" => "Key high (Hz)",
+        "Scale" => "Scale (%)",
+        "Output" => "Output (dB)",
+        _ => label,
+    };
     let label = label.to_owned();
     let (default, low, high) = (parameter.default, parameter.min, parameter.max);
     let callback = face.on_change;
@@ -200,8 +250,36 @@ mod tests {
         assert!((note_hz(258.) - 261.625565).abs() < 1e-5);
     }
 
+    fn measured_spectrum() -> std::sync::Arc<eq_dsp::analyzer::Analyzer> {
+        use eq_dsp::analyzer::{Analyzer, AnalyzerSettings};
+        let (analyzer, mut feed) = Analyzer::new(0xE012, 48_000.);
+        analyzer.set_label("Lead");
+        analyzer.set_settings(AnalyzerSettings {
+            show_collisions: true,
+            show_external: true,
+            freeze: true,
+            ..Default::default()
+        });
+        let harmonics = |root: f32| {
+            (0..16384)
+                .map(|i| {
+                    let t = i as f32 * std::f32::consts::TAU / 48000.;
+                    (1..=36).map(|k| (root * k as f32 * t).sin() * 0.25 / k as f32).sum::<f32>()
+                })
+                .collect::<Vec<_>>()
+        };
+        feed.push_post(&harmonics(220.));
+        feed.push_sidechain(&harmonics(330.));
+        analyzer.tick(25.);
+        assert!(analyzer.snapshot().collision.iter().any(|&v| v > 0.));
+        analyzer
+    }
+
     #[component]
     fn Fixture(mode: f64) -> Element {
+        if mode == 2. {
+            provide_context(measured_spectrum());
+        }
         let parameters = eq::parameters();
         let mut values = parameters.iter().map(|p| p.default).collect::<Vec<_>>();
         for (id, value) in [
