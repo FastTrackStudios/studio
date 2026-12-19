@@ -983,6 +983,40 @@ are averages for one instance on a busy Ryzen 9 9950X3D.
 
 ```sh
 direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test --release -p dynamics-dsp bench_pro_c_cpu_cost -- --ignored --nocapture
+
+## Multiband saturation (2026-12-19)
+
+Measured on THEBATTLESHIP in the devenv shell with Rust 1.99.1. Stereo at
+48 kHz, 256 frames per block, release build. Each timing averages 200 blocks
+after eight warmups. Each added band uses a different profile, with drive
+at 65%, dynamics at 25% and tone at 15%. The crossover points are static.
+Times include copying a fresh three-tone input. A block lasts 5,333 µs.
+
+| Active bands | 4× minimum phase, µs | 4× linear phase, µs |
+|---:|---:|---:|
+| 1 | 145.2 | 153.3 |
+| 2 | 326.5 | 325.2 |
+| 3 | 544.4 | 538.8 |
+| 4 | 831.2 | 847.7 |
+| 5 | 1056.2 | 1041.6 |
+| 6 | 1232.6 | 1210.5 |
+
+The alias test steps a sine through five coherent FFT bins near 3.5, 5.5,
+8, 10.5 and 13.5 kHz with 0.85 peak input and 85% drive. Each entry is the
+mean in dB of the non-harmonic power below 20 kHz relative to the fundamental.
+An 8,192-point Blackman-Harris window excludes the first eight bins and
+four bins either side of each harmonic. Aliases coincident with a harmonic
+cannot be separated by this measurement.
+
+| Style | Off | 2× | 4× | 8× | 16× | 16× HQ | Worst 16× HQ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Warm Tube | −24.39 | −36.73 | −54.68 | −72.54 | −89.96 | −90.01 | −77.17 |
+| Heavy Amp | −20.81 | −28.57 | −37.40 | −50.74 | −67.94 | −67.97 | −50.18 |
+| Hard Clip | −29.74 | −45.87 | −62.69 | −84.15 | −99.53 | −101.30 | −89.83 |
+
+```sh
+CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release bench_cpu_cost_per_band -- --ignored --nocapture --test-threads=1
+CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release multiband -- --nocapture --test-threads=1
 ```
 
 ## Drum gate (2026-12-19, Battleship)
