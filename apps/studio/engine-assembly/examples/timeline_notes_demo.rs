@@ -38,19 +38,79 @@ const BLOCK: u32 = 512;
 /// 120 bpm.
 const QN: usize = RATE as usize / 2;
 
-/// A legato line in steps of two semitones at most (live joins no wider),
-/// slow and fast transitions in turn: (pitch, start QN, length QN, velocity).
-const PHRASE: [(u8, f64, f64, u8); 8] = [
+/// A legato phrase in D: slow (soft velocity, the 333 ms zone) and fast
+/// transitions in turn, steps and a few leaps (live joins steps of two
+/// semitones at most; a wider leap is a fresh attack there): (pitch, start
+/// QN, length QN, velocity). 24 QN, 12 s at 120 bpm.
+const PHRASE: [(u8, f64, f64, u8); 14] = [
     (74, 0.0, 2.1, 90),
-    (76, 2.0, 2.1, 40),
-    (78, 4.0, 2.1, 110),
-    (79, 6.0, 2.1, 40),
-    (81, 8.0, 2.1, 110),
-    (79, 10.0, 2.1, 50),
-    (78, 12.0, 2.1, 100),
-    (76, 14.0, 4.0, 45),
+    (76, 2.0, 1.1, 40),
+    (78, 3.0, 1.1, 110),
+    (79, 4.0, 2.1, 45),
+    (81, 6.0, 2.1, 100),
+    (83, 8.0, 1.1, 40),
+    (81, 9.0, 1.1, 110),
+    (78, 10.0, 2.1, 50),
+    (74, 12.0, 2.1, 100),
+    (76, 14.0, 1.1, 40),
+    (78, 15.0, 1.1, 100),
+    (76, 16.0, 2.1, 45),
+    (73, 18.0, 2.1, 100),
+    (74, 20.0, 4.0, 50),
 ];
-const LENGTH_QN: usize = 20;
+const LENGTH_QN: usize = 28;
+
+/// The fundamental (Hz) of `left` around frame `center`, by normalized
+/// autocorrelation over 40 ms, between 150 and 1500 Hz; `None` when nothing
+/// is periodic enough (a transition's noise, silence).
+fn f0(left: &[f32], center: usize) -> Option<f64> {
+    let window = RATE as usize / 25;
+    let start = center.checked_sub(window / 2)?;
+    let x = left.get(start..start + window)?;
+    let energy: f64 = x.iter().map(|s| f64::from(*s).powi(2)).sum();
+    if energy < 1e-6 {
+        return None;
+    }
+    let (min_lag, max_lag) = (RATE as usize / 1500, RATE as usize / 150);
+    let corr = |lag: usize| -> f64 {
+        let n = window - lag;
+        let num: f64 = (0..n).map(|i| f64::from(x[i]) * f64::from(x[i + lag])).sum();
+        let a: f64 = (0..n).map(|i| f64::from(x[i]).powi(2)).sum();
+        let b: f64 = (0..n).map(|i| f64::from(x[i + lag]).powi(2)).sum();
+        num / (a * b).sqrt().max(1e-12)
+    };
+    // The first lag whose correlation peaks above 0.8: the period (not a
+    // multiple of it).
+    let scores: Vec<f64> = (min_lag..=max_lag).map(corr).collect();
+    let best = scores.iter().cloned().fold(0.0, f64::max);
+    if best < 0.8 {
+        return None;
+    }
+    let first = (1..scores.len() - 1).find(|&i| scores[i] >= 0.9 * best && scores[i] >= scores[i - 1] && scores[i] >= scores[i + 1])?;
+    // A parabola through the peak, for the fraction of a lag.
+    let (a, b, c) = (scores[first - 1], scores[first], scores[first + 1]);
+    let shift = 0.5 * (a - c) / (a - 2.0 * b + c);
+    Some(f64::from(RATE) / ((min_lag + first) as f64 + if shift.is_finite() { shift } else { 0.0 }))
+}
+
+/// When each legato note's pitch arrives, against its grid line: the first
+/// 5 ms step, from 400 ms before its line to 600 ms after, where the pitch
+/// is within 40 cents of the note's and stays there for 30 ms. `None`: not
+/// found (a fresh attack, or no clear pitch).
+fn arrivals(audio: &[f32], starts: &[(u8, usize)]) -> Vec<Option<f64>> {
+    let left: Vec<f32> = audio.iter().step_by(2).copied().collect();
+    let hop = RATE as usize / 200;
+    starts
+        .iter()
+        .map(|&(pitch, grid)| {
+            let want = 440.0 * 2f64.powf((f64::from(pitch) - 69.0) / 12.0);
+            let near = |frame: usize| f0(&left, frame).is_some_and(|f| (1200.0 * (f / want).log2()).abs() < 40.0);
+            let from = grid.saturating_sub(RATE as usize * 2 / 5);
+            let to = grid + RATE as usize * 3 / 5;
+            (from..to).step_by(hop).find(|&frame| (0..6).all(|k| near(frame + k * hop))).map(|frame| (frame as f64 - grid as f64) * 1000.0 / f64::from(RATE))
+        })
+        .collect()
+}
 
 fn signal_on(engine: &Engine, track: u64, patch: &Path) {
     use base64::Engine as _;
@@ -285,6 +345,16 @@ fn main() {
             .into(),
         ])
         .expect("the renders");
+    // When each note's pitch arrives, timeline and live, against its grid.
+    let grid: Vec<(u8, usize)> = PHRASE.iter().skip(1).map(|(pitch, start, ..)| (*pitch, (start * QN as f64).round() as usize)).collect();
+    let (on_timeline, played_live) = (arrivals(&played, &grid), arrivals(&live, &grid));
+    let mut table = String::from("| note | grid (s) | timeline: pitch arrives | live: pitch arrives |\n|---|---|---|---|\n");
+    let shown = |at: Option<f64>| at.map_or("(not found)".to_owned(), |ms| format!("{ms:+.0} ms"));
+    for (((pitch, grid), timeline), live) in grid.iter().zip(&on_timeline).zip(&played_live) {
+        table.push_str(&format!("| {pitch} | {:.2} | {} | {} |\n", *grid as f64 / f64::from(RATE), shown(*timeline), shown(*live)));
+    }
+    print!("{table}");
+    std::fs::write(folder.join("arrivals.md"), &table).expect("the table writes");
     let saved = engine.save().expect("saved");
     let peak = |a: &[f32]| a.iter().fold(0.0f32, |p, s| p.max(s.abs()));
     println!(
