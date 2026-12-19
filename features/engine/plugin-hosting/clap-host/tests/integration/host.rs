@@ -39,6 +39,7 @@ fn host_of(folders: Vec<PathBuf>) -> ClapHost {
         helper: Some(helper()),
         editors: clap_host::main_thread::Editors { floating: true, windows: None, main_loop: None },
         actions: None,
+        offline: false,
     })
 }
 
@@ -436,6 +437,7 @@ fn host_with_windows(windows: &Arc<plugin_host_fake::windows::FakeWindows>) -> C
             main_loop: None,
         },
         actions: None,
+        offline: false,
     })
 }
 
@@ -495,6 +497,7 @@ fn with_no_display_a_plug_in_that_floats_opens_its_own_window() {
             main_loop: None,
         },
         actions: None,
+        offline: false,
     });
     let instance = host.instantiate(gain()).unwrap();
     let token = host.open_editor(instance).unwrap();
@@ -516,6 +519,7 @@ fn in_a_main_loop_the_host_runs_its_plug_ins_there_and_keeps_its_promises() {
             main_loop: Some(Arc::clone(&main_loop) as Arc<dyn plugin_host::MainLoop>),
         },
         actions: None,
+        offline: false,
     });
     let instance = host.instantiate(gain()).unwrap();
     host.execute(InstanceAction::Activate { instance, rate: 48_000, max_frames: 256 }).unwrap();

@@ -54,6 +54,8 @@ crate-type = ["cdylib"]
 [dependencies]
 # Reading cargo's artifact messages for each built library's path.
 serde_json.workspace = true
+# The proof legato patch's samples (`legato`).
+hound.workspace = true
 
 [dev-dependencies]
 # The VST3 test plug-in's bindings.

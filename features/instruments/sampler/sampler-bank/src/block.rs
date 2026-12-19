@@ -375,6 +375,12 @@ impl SamplerBlock {
         self.engine.set_play_mode(mode);
     }
 
+    /// Play live input with the patch's live version — see
+    /// [`SampleEngine::set_live_profile`].
+    pub fn set_live_profile(&mut self, on: bool) {
+        self.engine.set_live_profile(on);
+    }
+
     /// Current play-mode policy — see [`SampleEngine::play_mode`].
     pub fn play_mode(&self) -> sampler_dsp::engine::PlayMode {
         self.engine.play_mode()

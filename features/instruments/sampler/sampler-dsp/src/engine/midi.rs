@@ -1875,7 +1875,10 @@ impl SampleEngine {
             }
         }
         let (delay_ms, portamento) = self.legato_timing(velocity, ioi_frames);
-        let frames = ms_to_frames(delay_ms, self.sample_rate);
+        // The live version waits for nothing: the transition starts at the
+        // key and its live length says when the new pitch speaks.
+        let live = self.live_policy(&self.articulation).is_some();
+        let frames = if live { 0 } else { ms_to_frames(delay_ms, self.sample_rate) };
         if frames == 0 {
             self.play_direction = if to >= from { "up" } else { "down" };
             self.fire_legato(from, to, velocity, portamento, ioi_ms);
@@ -2044,6 +2047,13 @@ impl SampleEngine {
         } else {
             crate::spec::LegatoRole::Transition
         };
+        // The live version may name its own transition set.
+        if !retrigger
+            && let Some(id) = self.live_policy(&self.articulation).and_then(|p| p.transition_articulation)
+            && let Some(a) = self.patch.spec.articulation(&id)
+        {
+            return if a.is_vibrato() { (None, Some(name(&a.id))) } else { (Some(name(&a.id)), None) };
+        }
         let mut nv = None;
         let mut vib = None;
         for a in &self.patch.spec.articulations {
@@ -2160,7 +2170,13 @@ impl SampleEngine {
         //    arrival so we never begin past the destination pitch. Legacy
         //    libraries have no measured lead-in (`lead_sample_frames == 0`) →
         //    offset 0, the pre-`$1fvjk` behaviour.
-        let start_offset = match sched_lead {
+        // The live version: entered its live length before the arrival,
+        // the rest of the lead-in skipped, never held back.
+        let live_lead = self.live_policy(leg_id).map(|p| (f64::from(ms_to_frames(p.transition_ms, self.sample_rate) as u32) * rate) as u64);
+        let start_offset = if let Some(lead) = live_lead {
+            lead_sample_frames.saturating_sub(lead) as usize
+        } else {
+            match sched_lead {
             // NO-SHIFT mode fires at the tick (lead 0); play from the reactive
             // `$1fvjk` offset (the `None` arm) so the arrival lands late, not
             // arrival-aligned. Any lead>0 uses the document skip.
@@ -2188,6 +2204,7 @@ impl SampleEngine {
                 let off_ms = self.patch.spec.legato_cfg().lt_offset_ms(ioi_ms, velocity, self.legato_expressive);
                 let off = ms_to_frames(off_ms.round() as u32, self.sample_rate) as u64;
                 off.min(lead_sample_frames) as usize
+            }
             }
         };
         // CSS `%jcxqm` two-stage transition fade-in (document path): the
@@ -2690,7 +2707,24 @@ impl SampleEngine {
         dyn_layer: Option<DynLayer>,
         pitch_offset: f64,
     ) -> bool {
-        self.spawn_zone_voice_at(idx, note, kind, gain_scale, dyn_layer, pitch_offset, 0)
+        // A fresh attack played live may be trimmed (the live version's
+        // `attack_trim_ms`); a transition or a release never is.
+        let trim = match kind {
+            VoiceKind::Legato | VoiceKind::Release => 0,
+            VoiceKind::SustainNVLo
+            | VoiceKind::SustainNVHi
+            | VoiceKind::SustainVibLo
+            | VoiceKind::SustainVibHi
+            | VoiceKind::SustainLo
+            | VoiceKind::SustainHi
+            | VoiceKind::SustainLayer
+            | VoiceKind::Short
+            | VoiceKind::Zoned => {
+                let artic = self.patch.spec.zones.get(idx).map_or("", |z| z.articulation.as_str());
+                self.live_policy(artic).map_or(0, |p| ms_to_frames(p.attack_trim_ms, self.sample_rate) as usize)
+            }
+        };
+        self.spawn_zone_voice_at(idx, note, kind, gain_scale, dyn_layer, pitch_offset, trim)
     }
 
     /// [`spawn_zone_voice`](Self::spawn_zone_voice) starting `start_offset`

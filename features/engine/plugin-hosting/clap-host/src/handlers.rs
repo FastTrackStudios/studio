@@ -238,6 +238,7 @@ impl HostHandlers for Host {
     fn declare_extensions(builder: &mut HostExtensions<Self>, _shared: &Shared) {
         builder
             .register::<HostLog>()
+            .register::<crate::fts::TimelineNotesExtension>()
             .register::<crate::fts::HostTimelineExtension>()
             .register::<crate::fts::HostActionsExtension>()
             .register::<HostThreadCheck>()

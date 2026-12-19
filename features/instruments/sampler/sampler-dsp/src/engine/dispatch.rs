@@ -516,7 +516,12 @@ impl SampleEngine {
             let f = 250.0 + (400.0 - 250.0) * ((ioi_ms - 150.0) / 350.0).clamp(0.0, 1.0);
             (f as u32, f as u32)
         };
-        let destination_fade_ms = cfg.destination_fade_ms;
+        let live = self.live_policy(&self.articulation);
+        let (retire_trans_ms, retire_sus_ms) = match live.as_ref().and_then(|p| p.outgoing_fade_ms) {
+            Some(ms) => (ms, ms),
+            None => (retire_trans_ms, retire_sus_ms),
+        };
+        let destination_fade_ms = live.and_then(|p| p.destination_fade_ms).unwrap_or(cfg.destination_fade_ms);
         let release_overlap_ms = cfg.release_overlap.as_ref().map(|r| r.fade_ms);
         // DOCUMENT prefire: the transition fires `sched_lead` BEFORE the tick, so
         // the outgoing note must HOLD through the pre-bow and then crossfade out

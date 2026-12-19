@@ -58,6 +58,7 @@ clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "f874e858a
     "log",
     "thread-check",
     "timer",
+    "render",
 ] }
 
 [dev-dependencies]

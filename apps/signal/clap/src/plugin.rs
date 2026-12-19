@@ -1,0 +1,411 @@
+//! The plug-in shell: nice-plug around the sampler's [`DocumentPlayer`].
+//!
+//! ```text
+//! host timeline ─ timeline::read_timeline ─ annotator thread ─ set_document ─┐
+//! (timeline-notes/1, main thread)                          (Arc<Schedule>)  │
+//! CLAP transport ─┐                                                         ▼
+//! CLAP notes in ──┴─ process ─ DocumentPlayer::process ─ document bank: the timeline, ahead of the transport
+//!                                                      └ live bank: live input, on the patch's live version
+//! ```
+//!
+//! - **Audio thread** (`process`): `try_lock`s the player (the loader swaps
+//!   one in), loads the published schedule, collects the block's notes
+//!   into a list made at activation, plays. No allocation, no I/O, no call
+//!   to the host.
+//! - **Loader thread** (from `activate`): loads the patch once and makes
+//!   three banks of it sharing one sample cache (the document's, the live
+//!   input's, the seek worker's), then swaps the player in. Until then the
+//!   plug-in is silent.
+//! - **Main thread**: the timeline ([`crate::timeline`]).
+//!
+//! **Offline.** When the host renders offline (CLAP's `render`), every
+//! start is rebuilt exactly in its block: a render from the middle is the
+//! render from the top, sample for sample, from its first frame.
+//!
+//! **Latency.** None: a note's lead is read ahead from the timeline, not
+//! delayed into the host's compensation. Live plays at once.
+
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
+
+use clap_extensions::timeline_notes::{FTS_EXT_TIMELINE_NOTES, HostTimelineNotesClient, PluginTimelineNotesVtable};
+use nice_plug::prelude::*;
+use nice_plug::wrapper::clap::{clap_host, clap_plugin};
+use sampler_bank::{BlockTransport, DocumentPlayer, Input, LiveEvent, Schedule, SeekPolicy, TrackDocument, annotate};
+use sampler_dsp::spec::LibrarySpec;
+
+use crate::patch::{INSTRUMENT, PATCH_ENV, PatchFile};
+
+/// The most notes one block keeps (more are dropped).
+const MAX_EVENTS: usize = 2048;
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the audio thread, the loader, the annotator and the host's main
+/// thread share.
+pub struct Shared {
+    me: Weak<Shared>,
+    /// The player; the audio thread `try_lock`s it each block.
+    player: Mutex<Option<DocumentPlayer>>,
+    /// The schedule to play. Swapped whole by the annotator; the audio
+    /// thread `try_lock`s it at a block's start and keeps an `Arc`.
+    schedule: Mutex<Option<Arc<Schedule>>>,
+    /// Schedules replaced while the audio thread still held them: freed
+    /// here, later, never on the audio thread.
+    retired: Mutex<Vec<Arc<Schedule>>>,
+    /// The document last annotated, and its version.
+    document: Mutex<Option<TrackDocument>>,
+    published: AtomicU64,
+    /// The loaded patch's spec (for annotation), once loaded.
+    spec: Mutex<Option<LibrarySpec>>,
+    loaded: AtomicBool,
+    rate: AtomicU32,
+    host: AtomicPtr<clap_host>,
+    client: Mutex<Option<HostTimelineNotesClient>>,
+    read_revision: AtomicU64,
+    claimed: AtomicBool,
+}
+
+impl Shared {
+    fn new() -> Arc<Shared> {
+        Arc::new_cyclic(|me| Shared {
+            me: me.clone(),
+            player: Mutex::new(None),
+            schedule: Mutex::new(None),
+            retired: Mutex::new(Vec::new()),
+            document: Mutex::new(None),
+            published: AtomicU64::new(0),
+            spec: Mutex::new(None),
+            loaded: AtomicBool::new(false),
+            rate: AtomicU32::new(0),
+            host: AtomicPtr::new(std::ptr::null_mut()),
+            client: Mutex::new(None),
+            read_revision: AtomicU64::new(0),
+            claimed: AtomicBool::new(false),
+        })
+    }
+
+    pub(crate) fn myself(&self) -> Option<Arc<Shared>> {
+        self.me.upgrade()
+    }
+    pub(crate) fn host(&self) -> *const clap_host {
+        self.host.load(Ordering::Acquire)
+    }
+    pub(crate) fn client(&self) -> Option<HostTimelineNotesClient> {
+        *lock(&self.client)
+    }
+    pub(crate) fn set_client(&self, client: Option<HostTimelineNotesClient>) {
+        *lock(&self.client) = client;
+    }
+    pub(crate) fn read_revision(&self) -> u64 {
+        self.read_revision.load(Ordering::Acquire)
+    }
+    pub(crate) fn set_read_revision(&self, revision: u64) {
+        self.read_revision.store(revision, Ordering::Release);
+    }
+    /// The host stopped sending the timeline's events: all input is live.
+    pub fn claimed(&self) -> bool {
+        self.claimed.load(Ordering::Acquire)
+    }
+    pub(crate) fn set_claimed(&self, claimed: bool) {
+        self.claimed.store(claimed, Ordering::Release);
+    }
+
+    /// The track's document: annotated against the loaded patch and
+    /// published (any thread but the audio thread). Kept, so a patch that
+    /// loads later, or a new sample rate, annotates it then.
+    pub fn set_document(&self, document: TrackDocument) {
+        *lock(&self.document) = Some(document);
+        self.annotate();
+    }
+
+    /// No timeline: the next block plays live.
+    pub(crate) fn clear_document(&self) {
+        *lock(&self.document) = None;
+        self.publish(None);
+    }
+
+    fn annotate(&self) {
+        let Some(document) = lock(&self.document).clone() else { return };
+        if !self.loaded.load(Ordering::Acquire) {
+            return; // the loader annotates it when the patch is in
+        }
+        let Some(spec) = lock(&self.spec).clone() else { return };
+        let rate = self.rate.load(Ordering::Acquire);
+        let schedule = annotate(&document, &spec, rate);
+        if document.version < self.published.load(Ordering::Acquire) {
+            return; // a newer one was published meanwhile
+        }
+        self.published.store(document.version, Ordering::Release);
+        tracing::info!(
+            document.version = document.version,
+            notes = schedule.note_count,
+            legato = schedule.legato_count,
+            shorts = schedule.short_count,
+            max_prefire_ms = schedule.max_prefire_lead * 1000 / u64::from(rate.max(1)),
+            "schedule published"
+        );
+        self.publish(Some(Arc::new(schedule)));
+    }
+
+    fn publish(&self, schedule: Option<Arc<Schedule>>) {
+        let old = std::mem::replace(&mut *lock(&self.schedule), schedule);
+        let mut retired = lock(&self.retired);
+        retired.extend(old);
+        retired.retain(|s| Arc::strong_count(s) > 1);
+    }
+
+    /// The patch's three banks and its spec, loaded off the audio thread,
+    /// then the player swapped in.
+    fn load(&self, path: PathBuf, rate: u32, max_block: usize, policy: SeekPolicy) {
+        let file = match PatchFile::open(&path) {
+            Ok(file) => file,
+            Err(e) => {
+                tracing::error!(patch = %path.display(), error = %e, "the patch doesn't open");
+                return;
+            }
+        };
+        let mut patch = match file.load() {
+            Ok(patch) => patch,
+            Err(e) => {
+                tracing::error!(error = %e, "the patch doesn't load");
+                return;
+            }
+        };
+        let mut document = file.bank(patch.clone(), rate);
+        if let Err(e) = document.preload_instrument(INSTRUMENT) {
+            tracing::warn!(error = %e, "preload failed: it streams cold");
+        }
+        // The other two read the document bank's samples.
+        patch.shared_cache = document.cache_handle_for(INSTRUMENT);
+        let live = file.bank(patch.clone(), rate);
+        let shadow = file.bank(patch, rate);
+        let spec = document.instrument_spec(INSTRUMENT);
+        let player = match DocumentPlayer::new(INSTRUMENT, document, Some(live), max_block).with_worker(shadow, policy) {
+            Ok(player) => player,
+            Err(e) => {
+                tracing::error!(error = %e, "no seek worker");
+                return;
+            }
+        };
+        let old = lock(&self.player).replace(player);
+        drop(old);
+        *lock(&self.spec) = spec;
+        self.rate.store(rate, Ordering::Release);
+        self.loaded.store(true, Ordering::Release);
+        tracing::info!(patch = %path.display(), rate, "patch ready");
+        self.annotate();
+    }
+}
+
+/// Its one persisted setting: the patch file.
+#[derive(Params)]
+pub struct SignalParams {
+    #[persist = "patch"]
+    pub patch: RwLock<String>,
+}
+
+/// Signal on a track.
+pub struct SignalClap {
+    params: Arc<SignalParams>,
+    shared: Arc<Shared>,
+    /// Interleaved stereo the player writes, made at activation.
+    scratch: Vec<f32>,
+    events: Vec<(u32, LiveEvent)>,
+    /// The schedule it plays: the published one when the annotator isn't
+    /// swapping it this very moment, else the last block's.
+    current: Option<Arc<Schedule>>,
+    /// What the patch was last loaded for: its file, rate and render mode.
+    loaded: Option<(PathBuf, u32, bool)>,
+}
+
+impl Default for SignalClap {
+    fn default() -> Self {
+        Self {
+            params: Arc::new(SignalParams { patch: RwLock::new(String::new()) }),
+            shared: Shared::new(),
+            scratch: Vec::new(),
+            events: Vec::with_capacity(MAX_EVENTS),
+            current: None,
+            loaded: None,
+        }
+    }
+}
+
+impl SignalClap {
+    /// The patch to play: the saved one, else `SIGNAL_CLAP_PATCH`.
+    fn patch_path(&self) -> Option<PathBuf> {
+        let saved = self.params.patch.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let path = if saved.is_empty() { std::env::var(PATCH_ENV).unwrap_or_default() } else { saved };
+        (!path.is_empty()).then(|| PathBuf::from(path))
+    }
+}
+
+fn option_ptr_eq(a: Option<&Arc<Schedule>>, b: Option<&Arc<Schedule>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn silence(output: &mut [&mut [f32]], frames: usize) {
+    for channel in output.iter_mut() {
+        channel[..frames].fill(0.0);
+    }
+}
+
+impl Plugin for SignalClap {
+    const NAME: &'static str = "Signal";
+    const VENDOR: &'static str = "FastTrackStudio";
+    const URL: &'static str = "https://fasttrackstudio.app";
+    const EMAIL: &'static str = "";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+    const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[AudioIOLayout {
+        main_input_channels: None,
+        main_output_channels: NonZeroU32::new(2),
+        ..AudioIOLayout::const_default()
+    }];
+    /// CCs too: CC1 and CC2 dynamics, CC58 articulations.
+    const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
+    type Editor = ();
+    type SysExMessage = ();
+    type BackgroundTask = ();
+
+    fn params(&self) -> Arc<dyn Params> {
+        self.params.clone()
+    }
+
+    fn activate(&mut self, _layout: &AudioIOLayout, buffer: &BufferConfig, _context: &mut impl ActivateContext<Self>) -> bool {
+        init_logging();
+        let rate = buffer.sample_rate.round() as u32;
+        let max_block = (buffer.max_buffer_size as usize).max(1);
+        self.scratch.resize(max_block * 2, 0.0);
+        // Offline (CLAP's `render`, set by the host before activating): no
+        // deadline, so every start is rebuilt in its block, exactly. Live:
+        // a long rebuild goes to the worker behind a short fade.
+        let offline = buffer.process_mode == ProcessMode::Offline;
+        let policy = if offline { SeekPolicy::EXACT } else { SeekPolicy::live(rate) };
+        if let Some(path) = self.patch_path()
+            && self.loaded.as_ref() != Some(&(path.clone(), rate, offline))
+        {
+            self.loaded = Some((path.clone(), rate, offline));
+            self.shared.loaded.store(false, Ordering::Release);
+            let shared = Arc::clone(&self.shared);
+            let spawned = std::thread::Builder::new()
+                .name("signal-clap-loader".into())
+                .spawn(move || shared.load(path, rate, max_block, policy));
+            if let Err(e) = spawned {
+                tracing::error!(error = %e, "no loader thread");
+            }
+        }
+        self.shared.activate_timeline();
+        true
+    }
+
+    fn deactivate(&mut self) {
+        self.shared.release_timeline();
+    }
+
+    fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, context: &mut impl ProcessContext<Self>) -> ProcessStatus {
+        let frames = buffer.samples();
+        let output = buffer.as_slice();
+        if frames == 0 || output.len() < 2 {
+            return ProcessStatus::Normal;
+        }
+        collect_events(context, &mut self.events, frames);
+        if !self.shared.loaded.load(Ordering::Acquire) {
+            silence(output, frames);
+            return ProcessStatus::Normal;
+        }
+        let Ok(mut player) = self.shared.player.try_lock() else {
+            silence(output, frames);
+            return ProcessStatus::Normal;
+        };
+        let Some(player) = player.as_mut() else {
+            silence(output, frames);
+            return ProcessStatus::Normal;
+        };
+        let transport = context.transport();
+        let t = BlockTransport { playing: transport.playing, pos_frame: transport.pos_samples().unwrap_or(0), tempo_bpm: transport.tempo };
+        // Claimed: the host sends only live input.
+        let input = if self.shared.claimed() { Input::Live } else { Input::Track };
+        if let Ok(published) = self.shared.schedule.try_lock() {
+            // An `Arc` taken or let go of; the schedule itself is freed by
+            // the annotator (`Shared::publish`), never here.
+            if !option_ptr_eq(published.as_ref(), self.current.as_ref()) {
+                self.current.clone_from(&published);
+            }
+        }
+        let scratch = &mut self.scratch[..frames * 2];
+        player.process(self.current.as_ref(), &t, input, &self.events, scratch);
+        for (i, frame) in scratch.chunks_exact(2).enumerate() {
+            output[0][i] = frame[0];
+            output[1][i] = frame[1];
+        }
+        ProcessStatus::Normal
+    }
+}
+
+/// The block's notes and CCs as the player takes them, in order.
+fn collect_events(context: &mut impl ProcessContext<SignalClap>, out: &mut Vec<(u32, LiveEvent)>, frames: usize) {
+    out.clear();
+    let last = frames.saturating_sub(1) as u32;
+    while let Some(event) = context.next_event() {
+        let at = event.timing().min(last);
+        let live = match event {
+            // A wildcard key (CLAP allows one) names no single note: skipped.
+            NoteEvent::NoteOn { key, velocity, .. } => key
+                .number()
+                .map(|note| LiveEvent::NoteOn { note, velocity: (velocity * 127.0).round().clamp(1.0, 127.0) as u8 }),
+            NoteEvent::NoteOff { key, .. } => key.number().map(|note| LiveEvent::NoteOff { note }),
+            NoteEvent::MidiCC { cc, value, .. } => Some(LiveEvent::Cc { cc, value: (value * 127.0).round().clamp(0.0, 127.0) as u8 }),
+            _ => None,
+        };
+        if let Some(live) = live
+            && out.len() < out.capacity()
+        {
+            out.push((at, live));
+        }
+    }
+}
+
+fn init_logging() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // Hosts swallow stderr: a file beside the temp folder's.
+        let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("signal-clap.log")) else {
+            return;
+        };
+        let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("signal_clap=info,warn"));
+        // A host that set a subscriber already keeps its own.
+        let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(Mutex::new(file)).with_ansi(false).try_init();
+    });
+}
+
+impl ClapPlugin for SignalClap {
+    const CLAP_ID: &'static str = "com.fasttrackstudio.signal";
+    const CLAP_DESCRIPTION: Option<&'static str> =
+        Some("Signal: the sampler playing its track's timeline ahead of the transport, so every transition lands on the grid");
+    const CLAP_MANUAL_URL: Option<&'static str> = None;
+    const CLAP_SUPPORT_URL: Option<&'static str> = None;
+    const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::Instrument, ClapFeature::Sampler, ClapFeature::Stereo];
+
+    fn clap_extension(id: &std::ffi::CStr) -> Option<*const std::ffi::c_void> {
+        (id == FTS_EXT_TIMELINE_NOTES).then(PluginTimelineNotesVtable::<crate::timeline::Lookup>::as_ptr)
+    }
+
+    fn extension_state(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        Some(self.shared.clone())
+    }
+
+    fn clap_init(state: &Arc<dyn std::any::Any + Send + Sync>, _plugin: *const clap_plugin, host: *const clap_host) {
+        if let Ok(shared) = Arc::clone(state).downcast::<Shared>() {
+            shared.host.store(host.cast_mut(), Ordering::Release);
+        }
+    }
+}

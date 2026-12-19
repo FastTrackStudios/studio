@@ -1,0 +1,30 @@
+[package]
+name = "signal-clap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal as a CLAP plug-in, what Session loads on a track: the sampler playing its track's timeline ahead of the transport (timeline-notes/1), live input on the patch's live version"
+
+[package.metadata.style]
+kind = "app"
+
+[lib]
+# The bundle (`cdylib`), and a library for its tests.
+crate-type = ["cdylib", "lib"]
+doctest = false
+
+[dependencies]
+# The plug-in framework. A direct dependency: its derives and
+# `nice_export_clap!` expand to `::nice_plug::…` paths.
+nice-plug.workspace = true
+# The sampler: its bank, its document mode (the schedule, the player).
+sampler-bank.workspace = true
+sampler-dsp.workspace = true
+# timeline-notes/1, both halves.
+clap-extensions.workspace = true
+# The patch file (`patch.rs`).
+facet = { version = "0.50.0-rc.7", features = ["reflect"] }
+facet-styx = "5.0.0-rc.7"
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }

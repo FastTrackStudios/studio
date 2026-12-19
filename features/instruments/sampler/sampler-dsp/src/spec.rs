@@ -60,6 +60,12 @@ pub struct LibrarySpec {
     /// Short-note pre-delay compensation.
     pub short_note_timing: Option<ShortNoteTimingSpec>,
 
+    /// The patch's live version: how it plays what can't be seen coming (a
+    /// played keyboard, a monitored record-armed track). Absent: the
+    /// defaults of [`LiveSpec`]. Each articulation may override it
+    /// ([`ArticulationSpec::live`]). Timeline playback never reads it.
+    pub live: Option<LiveSpec>,
+
     /// Keyswitch and CC58 articulation switching.
     pub keyswitch: Option<KeyswitchSpec>,
 
@@ -241,6 +247,7 @@ impl LibrarySpec {
             legato_engine: None,
             performance: PerformanceSpec::default(),
             short_note_timing: None,
+            live: None,
             keyswitch: None,
             fretboard: None,
             selector: String::new(),
@@ -2765,6 +2772,10 @@ pub struct ArticulationSpec {
     #[facet(default)]
     pub aliases: Vec<String>,
 
+    /// This articulation's live version, over the patch's
+    /// ([`LibrarySpec::live`]): each field it sets wins.
+    pub live: Option<LiveSpec>,
+
     /// UACC code — the latched-CC selector value (see `LibrarySpec.selector`)
     /// that selects this articulation. 0 = unset → resolved from the
     /// published standard table ([`UACC_STANDARD_TABLE`]) by matching
@@ -3886,6 +3897,90 @@ pub struct ShortNoteTimingSpec {
     /// All short-note samples start this many ms before their "rhythmic peak."
     /// Apply a negative track delay of this amount when sequencing short notes.
     pub pre_delay_ms: u32,
+}
+
+// ── Live version ──────────────────────────────────────────────────────────────
+
+/// A patch's live version: what plays notes that arrive with no future (a
+/// played keyboard, a monitored record-armed track). Every patch has one;
+/// the playback version is everything else in the spec (long transitions
+/// started early, look-ahead articulations, the note on the grid).
+///
+/// Live is quick and zero-latency: a legato transition starts AT the key,
+/// entered `transition_ms` before its arrival so the new pitch speaks that
+/// soon after the key; nothing waits for a velocity delay; a fresh attack
+/// may be trimmed. Every field is optional: unset falls back to the
+/// articulation's, then the patch's, then the default named on the field.
+/// See `docs/specs/clap-timeline-notes.md`, "Two inputs, two versions".
+#[derive(Debug, Clone, Default, PartialEq, Facet)]
+pub struct LiveSpec {
+    /// Key → arrival of a live legato transition (ms). The transition
+    /// sample is entered this long before its measured arrival and the rest
+    /// of its lead-in skipped. Default [`LiveSpec::DEFAULT_TRANSITION_MS`].
+    pub transition_ms: Option<u32>,
+    /// The legato articulation whose transitions play live (a library's
+    /// fast or low-latency set). Default: the playback's.
+    pub transition_articulation: Option<String>,
+    /// Skipped off the front of a fresh attack live (ms). Default 0.
+    pub attack_trim_ms: Option<u32>,
+    /// The latency the plug-in reports while it plays live (ms). Default 0:
+    /// live plays instantly. Reserved: a non-zero value is read and
+    /// reported, and is otherwise the same as 0 in this version.
+    pub latency_ms: Option<u32>,
+    /// The outgoing note's fade under a live transition (ms). Default: the
+    /// playback's.
+    pub outgoing_fade_ms: Option<u32>,
+    /// The destination sustain's crossfade in under a live transition
+    /// (ms). Default: the playback's.
+    pub destination_fade_ms: Option<u32>,
+}
+
+impl LiveSpec {
+    /// A live transition's key → arrival when nothing sets it: a quick bow
+    /// change, heard as the key.
+    pub const DEFAULT_TRANSITION_MS: u32 = 40;
+}
+
+/// The live version of one articulation, every field resolved. Borrowed
+/// from the spec: resolving one allocates nothing (it runs on the audio
+/// thread, at a live note).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LivePolicy<'a> {
+    pub transition_ms: u32,
+    pub transition_articulation: Option<&'a str>,
+    pub attack_trim_ms: u32,
+    pub latency_ms: u32,
+    pub outgoing_fade_ms: Option<u32>,
+    pub destination_fade_ms: Option<u32>,
+}
+
+impl LibrarySpec {
+    /// The live version of articulation `artic` (`None`: the patch's own):
+    /// its fields, then the patch's, then the defaults.
+    #[must_use]
+    pub fn live_policy(&self, artic: Option<&str>) -> LivePolicy<'_> {
+        let patch = self.live.as_ref();
+        let own = artic.and_then(|id| self.articulation(id)).and_then(|a| a.live.as_ref());
+        let pick = |f: fn(&LiveSpec) -> Option<u32>| own.and_then(f).or_else(|| patch.and_then(f));
+        LivePolicy {
+            transition_ms: pick(|l| l.transition_ms).unwrap_or(LiveSpec::DEFAULT_TRANSITION_MS),
+            transition_articulation: own
+                .and_then(|l| l.transition_articulation.as_deref())
+                .or_else(|| patch.and_then(|l| l.transition_articulation.as_deref())),
+            attack_trim_ms: pick(|l| l.attack_trim_ms).unwrap_or(0),
+            latency_ms: pick(|l| l.latency_ms).unwrap_or(0),
+            outgoing_fade_ms: pick(|l| l.outgoing_fade_ms),
+            destination_fade_ms: pick(|l| l.destination_fade_ms),
+        }
+    }
+
+    /// The latency the live version reports: the largest any articulation
+    /// asks for (ms).
+    #[must_use]
+    pub fn live_latency_ms(&self) -> u32 {
+        let own = self.articulations.iter().map(|a| self.live_policy(Some(&a.id)).latency_ms);
+        own.chain(std::iter::once(self.live_policy(None).latency_ms)).max().unwrap_or(0)
+    }
 }
 
 // ── Keyswitch ─────────────────────────────────────────────────────────────────

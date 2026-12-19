@@ -36,6 +36,8 @@ sample-stream = { workspace = true, features = ["engine"] }
 
 [dev-dependencies]
 sampler-dsp = { workspace = true }
+# The proof legato patch (tests/two_inputs.rs): spikes where transitions arrive.
+test-plugins = { workspace = true }
 # examples/render_midi: a MIDI file through an instrument, for a null test
 midly = "0.5"
 sample-stream = { workspace = true }

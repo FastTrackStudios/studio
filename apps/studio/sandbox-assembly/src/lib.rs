@@ -15,12 +15,14 @@ use plugin_sandbox::child::{self, Opened};
 use vst3_host::Vst3Host;
 
 /// Serve one plug-in on this process's stdin and stdout until stdin
-/// closes.
+/// closes; `offline`: the engine renders offline, and the plug-in is told
+/// so (CLAP's `render`).
 ///
 /// # Errors
 ///
 /// A pipe broke.
-pub fn serve() -> io::Result<()> {
+pub fn serve(offline: bool) -> io::Result<()> {
+    let _ = OFFLINE.set(offline);
     if cfg!(target_os = "macos") {
         // A plug-in's editor lives on the process's main thread there: the
         // thread runs the windows' loop, with the CLAP host's main thread
@@ -38,6 +40,10 @@ pub fn serve() -> io::Result<()> {
 fn serve_pipes() -> io::Result<()> {
     child::run(&open, Box::new(BufReader::new(io::stdin())), Box::new(io::stdout()))
 }
+
+/// Whether the engine this child serves renders offline.
+// layout:allow(static) set once, before any host is made, by the one serve this process runs
+static OFFLINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// The windows on the process's main thread, where they're there (macOS).
 // layout:allow(static) set once, before any host is made, by the one serve this process runs
@@ -91,6 +97,7 @@ fn clap_alone(actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> C
         // main thread in the main thread's loop).
         editors: editors(),
         actions,
+        offline: OFFLINE.get().copied().unwrap_or(false),
     })
 }
 

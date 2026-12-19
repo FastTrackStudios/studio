@@ -1,4 +1,4 @@
-//! `sandboxed-plugin serve`: one plug-in, hosted for the engine on this
+//! `sandboxed-plugin serve [--offline]`: one plug-in, hosted for the engine on this
 //! process's stdin and stdout (`plugin_sandbox::wire`), until stdin closes.
 //! The engine starts one per sandboxed instance; a plug-in that crashes
 //! takes only this process.
@@ -20,10 +20,11 @@ fn main() -> ExitCode {
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let ran = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["serve"] => studio_sandbox_assembly::serve(),
+        ["serve"] => studio_sandbox_assembly::serve(false),
+        ["serve", "--offline"] => studio_sandbox_assembly::serve(true),
         ["scan", format, bundle] => studio_sandbox_assembly::scan(format, std::path::Path::new(bundle)),
         _ => {
-            eprintln!("usage: sandboxed-plugin serve | sandboxed-plugin scan <format> <bundle> (the engine runs it)");
+            eprintln!("usage: sandboxed-plugin serve [--offline] | sandboxed-plugin scan <format> <bundle> (the engine runs it)");
             return ExitCode::FAILURE;
         }
     };

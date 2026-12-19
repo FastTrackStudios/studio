@@ -1,6 +1,10 @@
 //! FastTrackStudio's CLAP extensions, offered to every hosted plug-in
 //! (`clap-extensions`, `docs/host-timeline.md`):
 //!
+//! - `com.fasttrackstudio.timeline-notes/1` (draft): the notes that will
+//!   reach it over any range, in quarter notes and seconds, with the tempo
+//!   map; after every change the plug-in's own side of it is told which
+//!   range changed (`docs/specs/clap-timeline-notes.md`).
 //! - `com.fasttrackstudio.host-timeline/1`: its track's whole notes,
 //!   controllers and tempo map ([`Fts::set_timeline`]), read on the main
 //!   thread, its revision lock-free from any thread; and the claim of their
@@ -26,6 +30,10 @@ use clap_extensions::{
     host::{EventSink, HostActions, HostActionsLookup, HostActionsVtable, HostTimeline, HostTimelineLookup, HostTimelineVtable},
     sys::{FTS_EXT_HOST_ACTIONS, FTS_EXT_HOST_TIMELINE, fts_host_actions, fts_host_timeline},
     timeline::{Control as ClapControl, Ctrl, Note, Tempo, TempoShape, Timeline},
+    timeline_notes::{
+        FTS_EXT_TIMELINE_NOTES, HostTimelineNotes, HostTimelineNotesLookup, HostTimelineNotesVtable, NotesTimeline,
+        PluginTimelineNotesClient, ReadRange, TimelineCtrl, TimelineNote, fts_host_timeline_notes, qn_at, seconds_at,
+    },
 };
 use clap_sys::{host::clap_host, plugin::clap_plugin};
 use plugin_host::{Control, TrackTimeline};
@@ -43,6 +51,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Fts {
     revision: AtomicU64,
     timeline: Mutex<Option<Timeline>>,
+    /// The same timeline as `timeline-notes/1` reads it (seconds too).
+    notes: Mutex<Option<NotesTimeline>>,
     claimed: AtomicBool,
     /// The plug-in, once made: where its `host-events/1` is.
     plugin: AtomicPtr<clap_plugin>,
@@ -58,6 +68,7 @@ impl Fts {
         Fts {
             revision: AtomicU64::new(0),
             timeline: Mutex::new(None),
+            notes: Mutex::new(None),
             claimed: AtomicBool::new(false),
             plugin: AtomicPtr::new(std::ptr::null_mut()),
             actions,
@@ -72,8 +83,10 @@ impl Fts {
         self.plugin.store(plugin.cast_mut(), Ordering::Release);
     }
 
-    /// Its track's timeline now. A different one moves the revision and
-    /// tells every `timeline` subscriber (main thread). Whether it changed.
+    /// Its track's timeline now. A different one moves the revision, tells
+    /// every `timeline` subscriber, and tells the plug-in's
+    /// `timeline-notes/1` which range changed (main thread). Whether it
+    /// changed.
     pub fn set_timeline(&self, timeline: Option<&TrackTimeline>) -> bool {
         let converted = timeline.map(convert);
         let mut held = lock(&self.timeline);
@@ -82,11 +95,29 @@ impl Fts {
         }
         let revision = if converted.is_some() { self.revision.load(Ordering::Acquire) + 1 } else { 0 };
         *held = converted.map(|timeline| Timeline { revision, ..timeline });
+        let notes = timeline.map(|t| NotesTimeline { revision, ..notes_of(t) });
+        let changed = {
+            let mut held_notes = lock(&self.notes);
+            let range = match (held_notes.as_ref(), notes.as_ref()) {
+                (Some(old), Some(new)) => old.changed_range(new),
+                _ => Some((f64::NEG_INFINITY, f64::INFINITY)),
+            };
+            *held_notes = notes;
+            range
+        };
         self.revision.store(revision, Ordering::Release);
         drop(held);
         let event = format!("{{\"revision\": {revision}}}");
         for (subscription, sink) in lock(&self.timeline_subscriptions).iter() {
             sink.send(*subscription, TIMELINE_TOPIC, &event);
+        }
+        // No lock is held: the plug-in reads again from inside `changed`.
+        let plugin = self.plugin.load(Ordering::Acquire);
+        if let Some((from_qn, to_qn)) = changed
+            // SAFETY: the plug-in this host made, on the main thread.
+            && let Some(client) = (!plugin.is_null()).then(|| unsafe { PluginTimelineNotesClient::query(plugin) }).flatten()
+        {
+            client.changed(revision, from_qn, to_qn);
         }
         true
     }
@@ -144,6 +175,67 @@ fn convert(timeline: &TrackTimeline) -> Timeline {
                 shape: if point.ramp { TempoShape::Ramp } else { TempoShape::Step },
             })
             .collect(),
+    }
+}
+
+/// The contract's timeline as `timeline-notes/1` reads it: each position
+/// in seconds too, from the tempo map's anchors. The host's MIDI
+/// processing is already in it (the engine plays exactly this).
+fn notes_of(timeline: &TrackTimeline) -> NotesTimeline {
+    let converted = convert(timeline);
+    let tempo = converted.tempo;
+    let seconds = |qn| seconds_at(&tempo, qn);
+    NotesTimeline {
+        revision: 0,
+        from_qn: f64::NEG_INFINITY,
+        to_qn: f64::INFINITY,
+        end_qn: timeline.end_qn,
+        loop_qn: None,
+        processed: true,
+        notes: converted
+            .notes
+            .iter()
+            .map(|n| TimelineNote {
+                start_qn: n.start_qn,
+                end_qn: n.end_qn,
+                start_seconds: seconds(n.start_qn),
+                end_seconds: seconds(n.end_qn),
+                note_id: -1,
+                port: 0,
+                channel: n.channel,
+                key: n.key,
+                velocity: n.velocity,
+                release_velocity: n.release_velocity,
+            })
+            .collect(),
+        ctrls: converted
+            .ctrls
+            .iter()
+            .map(|c| TimelineCtrl { qn: c.qn, seconds: seconds(c.qn), port: 0, channel: c.channel, control: c.control })
+            .collect(),
+        expressions: Vec::new(),
+        regions: Vec::new(),
+        tempo,
+    }
+}
+
+impl HostTimelineNotes for Fts {
+    fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
+    fn read(&self, range: ReadRange) -> Option<NotesTimeline> {
+        let held = lock(&self.notes);
+        let notes = held.as_ref()?;
+        Some(match range {
+            ReadRange::Qn(from, to) => notes.range(from, to),
+            ReadRange::Seconds(from, to) => notes.range(qn_at(&notes.tempo, from), qn_at(&notes.tempo, to)),
+        })
+    }
+
+    fn set_playback_claimed(&self, claimed: bool) -> bool {
+        self.claimed.store(claimed, Ordering::Release);
+        true
     }
 }
 
@@ -216,6 +308,13 @@ impl HostTimelineLookup for Lookup {
     }
 }
 
+impl HostTimelineNotesLookup for Lookup {
+    unsafe fn lookup(host: *const clap_host) -> Option<Arc<dyn HostTimelineNotes>> {
+        // SAFETY: the plug-in's own host.
+        unsafe { fts_of(host) }.map(|fts| fts as Arc<dyn HostTimelineNotes>)
+    }
+}
+
 impl HostActionsLookup for Lookup {
     unsafe fn lookup(host: *const clap_host) -> Option<Arc<dyn HostActions>> {
         // SAFETY: the plug-in's own host.
@@ -250,6 +349,28 @@ unsafe impl Extension for HostTimelineExtension {
 // through this host's wrapper.
 unsafe impl ExtensionImplementation<Host> for HostTimelineExtension {
     const IMPLEMENTATION: RawExtensionImplementation = RawExtensionImplementation::new(&HostTimelineVtable::<Lookup>::VTABLE);
+}
+
+/// `timeline-notes/1`'s host side, as clack registers an extension.
+#[derive(Copy, Clone)]
+pub(crate) struct TimelineNotesExtension(#[allow(dead_code)] RawExtension<HostExtensionSide, fts_host_timeline_notes>);
+
+// SAFETY: the id is `timeline-notes/1`'s, and the struct is its host vtable.
+unsafe impl Extension for TimelineNotesExtension {
+    const IDENTIFIERS: &[&std::ffi::CStr] = &[FTS_EXT_TIMELINE_NOTES];
+    type ExtensionSide = HostExtensionSide;
+
+    unsafe fn from_raw(raw: RawExtension<Self::ExtensionSide>) -> Self {
+        // SAFETY: the caller gives a pointer of this extension's type.
+        Self(unsafe { raw.cast() })
+    }
+}
+
+// SAFETY: the implementation is `timeline-notes/1`'s host vtable, answering
+// through this host's wrapper.
+unsafe impl ExtensionImplementation<Host> for TimelineNotesExtension {
+    const IMPLEMENTATION: RawExtensionImplementation =
+        RawExtensionImplementation::new(&HostTimelineNotesVtable::<Lookup>::VTABLE);
 }
 
 /// `host-actions/1`, as clack registers an extension.
