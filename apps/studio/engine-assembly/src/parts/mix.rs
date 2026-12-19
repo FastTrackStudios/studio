@@ -173,6 +173,7 @@ pub(crate) struct Mix {
 
 /// One effect node in the graph.
 pub(crate) struct EffectNode {
+    pub(crate) compressor_meters: Option<effect_making::CompressorMeters>,
     /// The block its effect was made from (its processor and state), its
     /// values as last followed.
     pub(crate) made: signal::Block,
@@ -1297,6 +1298,7 @@ impl Mix {
                             parameters: made.parameters,
                             latency,
                             on: run.on,
+                            compressor_meters: made.compressor_meters,
                             collect: made.collect,
                             lanes: Vec::new(),
                             ids,
@@ -1322,6 +1324,7 @@ impl Mix {
                             parameters: Box::new(|_| None),
                             latency: 0,
                             on: run.on,
+                            compressor_meters: None,
                             collect: Box::new(|| {}),
                             lanes: Vec::new(),
                             ids: Vec::new(),

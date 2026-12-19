@@ -105,9 +105,13 @@ pub type Values = BTreeMap<String, f64>;
 /// timer, so memory goes back while nothing is being changed.
 pub type Collect = Box<dyn Fn() + Send + Sync>;
 
+/// Read on the screen clock, outside the audio callback.
+pub type CompressorMeters = Box<dyn Fn() -> comp::MeterReadings + Send + Sync>;
+
 /// A slot's effect, made: the processor for the graph, and what follows the
 /// slot's parameter values into it.
 pub struct Made {
+    pub compressor_meters: Option<CompressorMeters>,
     pub processor: Box<dyn Processor>,
     pub parameters: Parameters,
     /// The most latency the effect can have, for its slot's dry line.

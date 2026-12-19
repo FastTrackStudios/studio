@@ -120,6 +120,21 @@ impl CompMeters {
         self.write_pos.store(self.write_pos.load(Ordering::Relaxed).wrapping_add(1), Ordering::Release);
     }
 
+    /// Copy the trace on the control side, preserving the sign of the largest gain change.
+    #[must_use]
+    pub fn readings(&self) -> comp::MeterReadings {
+        let snap = self.snapshot();
+        let [left, right] = snap.reduction_db;
+        comp::MeterReadings {
+            input_peak_db: snap.input_db.map(|v| v as f32),
+            output_peak_db: snap.output_db.map(|v| v as f32),
+            gr_db: if left.abs() >= right.abs() { left } else { right } as f32,
+            history: self.history().into_iter().map(|p| comp::TracePoint {
+                input_db: p.input_db, output_db: p.output_db, gr_db: p.reduction_db,
+            }).collect(),
+        }
+    }
+
     /// Read the most recent instantaneous meter snapshot.
     #[must_use]
     pub fn snapshot(&self) -> MeterSnapshot {
@@ -326,10 +341,11 @@ pub fn latency_of(values: &Values, rate: f64) -> u32 {
 pub fn pro_c_config(values: &Values, tempo: Option<f64>, lookahead_ms: f64, oversampling: OversampleFactor) -> CompressorConfig {
     let v = &values.0;
     let ratio = if comp::is_infinite_ratio(v[RATIO]) { f64::INFINITY } else { v[RATIO] };
-    let attack_ms = synced(v[ATTACK_SYNC], v[ATTACK], v[ATTACK_NOTE]).resolve_ms_clamped(tempo, comp::MIN_ATTACK_MS, comp::MAX_ATTACK_MS);
+    // Note durations can exceed the free-running knobs, especially at slow tempos.
+    let attack_ms = synced(v[ATTACK_SYNC], v[ATTACK], v[ATTACK_NOTE]).resolve_ms_clamped(tempo, comp::MIN_ATTACK_MS, 60_000.0);
     let release_ms =
-        synced(v[RELEASE_SYNC], v[RELEASE], v[RELEASE_NOTE]).resolve_ms_clamped(tempo, comp::MIN_RELEASE_MS, comp::MAX_RELEASE_MS);
-    let hold_ms = synced(v[HOLD_SYNC], v[HOLD], v[HOLD_NOTE]).resolve_ms_clamped(tempo, 0.0, 500.0);
+        synced(v[RELEASE_SYNC], v[RELEASE], v[RELEASE_NOTE]).resolve_ms_clamped(tempo, comp::MIN_RELEASE_MS, 60_000.0);
+    let hold_ms = synced(v[HOLD_SYNC], v[HOLD], v[HOLD_NOTE]).resolve_ms_clamped(tempo, 0.0, 60_000.0);
 
     let sc_eq = core::array::from_fn(|band| {
         let at = SIDECHAIN_EQ + 4 * band;

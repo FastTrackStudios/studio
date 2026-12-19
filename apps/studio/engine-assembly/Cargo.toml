@@ -10,6 +10,7 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+comp.workspace = true
 # The features an app's assembly registers (chart, …).
 engine-part.workspace = true
 # What the engine asks of the app's built-in effects and plug-in host (`built-in-effects` answers for Studio).
@@ -288,7 +289,6 @@ amp-sim-engine.workspace = true
 amp-sim.workspace = true
 guide-instrument.workspace = true
 eq.workspace = true
-comp.workspace = true
 gate.workspace = true
 limiter.workspace = true
 saturation.workspace = true

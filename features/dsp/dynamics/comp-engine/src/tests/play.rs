@@ -207,6 +207,9 @@ fn external_key_port_drives_ducking_and_publishes_live_meters() {
     assert!(ducked < 0.15, "loud key must duck main: {ducked}");
     let snap = meters.snapshot();
     assert!(snap.reduction_db[0] > 14.0, "meter snapshot should report GR: {snap:?}");
+    let panel = meters.readings();
+    assert_eq!(panel.gr_db, snap.reduction_db[0] as f32);
+    assert_eq!(panel.history.last().unwrap().gr_db, panel.gr_db);
     let hist = meters.history();
     assert!(hist[crate::METER_HISTORY_LEN - 1].reduction_db > 14.0);
 }
@@ -224,6 +227,25 @@ fn oversampling_latency_is_reported_and_matches_controller() {
 }
 
 #[test]
+fn synced_times_follow_the_displayed_note_even_beyond_the_free_knob_range() {
+    let mut values = Values::default();
+    for sync in [id::ATTACK_SYNC, id::RELEASE_SYNC, id::HOLD_SYNC] {
+        values.0[comp::position(sync).unwrap()] = 1.0;
+    }
+    for (index, label) in comp::NOTE_LABELS.iter().enumerate() {
+        let note = dsp_core::time::MusicalTime::from_index(index);
+        assert_eq!(*label, note.label());
+        for division in [id::ATTACK_NOTE, id::RELEASE_NOTE, id::HOLD_NOTE] {
+            values.0[comp::position(division).unwrap()] = index as f64;
+        }
+        let config = crate::pro_c_config(&values, Some(30.0), 0.0, dynamics_dsp::comp::OversampleFactor::Off);
+        let dynamics_dsp::comp::Model::ProC(c) = config.model else { panic!("expected compressor controls") };
+        assert_eq!([c.attack_ms, c.release_ms, c.hold_ms], [note.millis_at(30.0); 3]);
+        config.prepare(dynamics_dsp::comp::ProcessSpec::new(48_000.0, 128).unwrap()).unwrap();
+    }
+}
+
+#[test]
 fn timeline_bpm_drives_musical_note_synced_release() {
     use time::Samples;
     use transport::{Timeline, TimelineEvent};
@@ -235,7 +257,7 @@ fn timeline_bpm_drives_musical_note_synced_release() {
         values.0[comp::position(id::KNEE).unwrap()] = 0.0;
         values.0[comp::position(id::ATTACK).unwrap()] = 0.5;
         values.0[comp::position(id::RELEASE_SYNC).unwrap()] = 1.0;
-        // Quarter note (index 9 in MusicalTime::ALL = Quarter): 250 ms @ 240 BPM vs 1000 ms @ 60 BPM.
+        // Eighth note at 240 BPM and at 60 BPM.
         values.0[comp::position(id::RELEASE_NOTE).unwrap()] = 9.0;
 
         let (controller, mut comp) = Comp::with_values(values, RATE, FRAMES);

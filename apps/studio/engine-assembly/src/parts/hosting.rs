@@ -356,6 +356,13 @@ impl Engine {
         self.mixdown.slept.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// The selected slot's own measurements, if it is an active compressor.
+    pub fn compressor_meters(&self, slot: u64) -> Option<comp::MeterReadings> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let node = mix.effects.get(&Effect::Block(slot))?;
+        node.compressor_meters.as_ref().filter(|_| node.on).map(|read| read())
+    }
+
     pub fn effects(&self) -> Vec<EffectReport> {
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.effects

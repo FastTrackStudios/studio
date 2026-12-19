@@ -32,6 +32,25 @@ use parameters::{Parameter, ParameterId, Taper, Unit};
 
 pub use self::style::CompressionStyle;
 
+/// One sample in the scrolling GR / input / output history trace.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TracePoint {
+    pub input_db: f32,
+    pub output_db: f32,
+    /// Signed gain change in dB (positive = reduction, negative = upward boost).
+    pub gr_db: f32,
+}
+
+/// Live meter snapshot & rolling trace fed into the compressor panel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeterReadings {
+    pub input_peak_db: [f32; 2],
+    pub output_peak_db: [f32; 2],
+    /// Current signed gain reduction in dB (positive = reduction, negative = boost).
+    pub gr_db: f32,
+    pub history: Vec<TracePoint>,
+}
+
 /// How many stages the compressor stack holds.
 pub const MAX_STAGES: usize = 8;
 /// Bands of the EQ on the detector's key (moved from `dynamics-dsp`'s `comp::chain`).
