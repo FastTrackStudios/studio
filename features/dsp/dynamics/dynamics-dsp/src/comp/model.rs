@@ -398,9 +398,9 @@ impl CompressorConfig {
                         && ratio_ok(c.ratio)
                         && range(c.knee_db, 0.0, 72.0)
                         && range(c.range_db, 0.0, 120.0)
-                        && range(c.attack_ms, 0.0, 10_000.0)
+                        && range(c.attack_ms, 0.0, 60_000.0)
                         && range(c.release_ms, 0.0, 60_000.0)
-                        && range(c.hold_ms, 0.0, 5_000.0)
+                        && range(c.hold_ms, 0.0, 60_000.0)
                         && range(c.inertia, 0.0, 1.0)
                         && range(c.inertia_decay, 0.0, 0.999)
                         && range(c.input_gain_db, -60.0, 60.0)
@@ -621,7 +621,7 @@ impl SidechainFilterBank {
             self.hp_hz = hp_hz;
             self.hp_active = hp_active;
             if hp_active {
-                let norm = (hp_hz / (sr * 0.5)).clamp(0.001, 0.999);
+                let norm = (hp_hz / (sr * 0.5)).clamp(1e-6, 0.999);
                 let designed = design_highpass_biquad(norm);
                 self.hp.b0 = designed.b0;
                 self.hp.b1 = designed.b1;
@@ -642,7 +642,7 @@ impl SidechainFilterBank {
             self.lp_hz = lp_hz;
             self.lp_active = lp_active;
             if lp_active {
-                let norm = (lp_hz / (sr * 0.5)).clamp(0.001, 0.999);
+                let norm = (lp_hz / (sr * 0.5)).clamp(1e-6, 0.999);
                 let designed = design_lowpass_biquad(norm);
                 self.lp.b0 = designed.b0;
                 self.lp.b1 = designed.b1;

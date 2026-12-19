@@ -23,7 +23,7 @@ no separate legacy engine path.
   peak detector (`PeakDetector`, `HardKnee`, `AttackRelease`, `Transparent`).
 - `Model::La2aGray(La2aControls)` — measured optical unit with native Peak
   Reduction / Gain positions (`La2aGainComputer` + `OptoCell`).
-- `Model::ProC(ProCControls)` — full FabFilter Pro-C 3 parity built from
+- `Model::ProC(ProCControls)` — Studio’s Pro-C-style compressor uses
   `PeakRmsDetector`, `DynamicsCurve`, `AdaptiveEnvelope`, and `CharacterStage`:
   - **12 data-driven styles** (`Clean`, `Classic`, `Opto`, `Vocal`, `Mastering`,
     `Bus`, `Punch`, `Pumping`, `Versatile`, `Smash`, `Upward`, `TTM`) via
@@ -51,11 +51,11 @@ no separate legacy engine path.
   time (`Config → Prepared → Processor`).
 - `apply(&prepared)`, `reset()`, `process_stereo`, and
   `process_stereo_with_sidechain` perform zero heap allocations, locks, or
-  syscalls (verified with `dsp_core`'s global counting allocator).
-- Parameters are smoothed per sample without zipper noise, including smooth
+  syscalls. The allocation tests count heap operations during processing and control changes.
+- Continuous gain and curve controls are smoothed per sample, including
   slope transitions to and from `ratio = ∞`.
 - `CompChain` is a thin host facade over `CompressorProcessor` that supports
-  5 ms click-free crossfading between `Model::ProC` and override models such as
+  5 ms crossfading between `Model::ProC` and override models such as
   `Model::La2aGray`.
 
 ## LA-2A measured fit

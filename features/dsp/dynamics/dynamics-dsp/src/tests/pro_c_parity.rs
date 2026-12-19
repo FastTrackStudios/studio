@@ -502,6 +502,20 @@ fn stereo_link_modes_and_mid_side_processing_are_correct() {
 }
 
 #[test]
+fn oversampling_preserves_low_sidechain_cutoffs() {
+    for sidechain_hp_hz in [30.0, 45.0, 100.0] {
+        let at_cutoff = |oversampling| {
+            let controls = ProCControls { oversampling, sidechain_hp_hz, ..ProCControls::default() };
+            make_processor(controls, 1.0, 1.0, 128).sidechain_magnitude_db(sidechain_hp_hz)
+        };
+        let reference = at_cutoff(OversampleFactor::Off);
+        for factor in [OversampleFactor::X2, OversampleFactor::X4, OversampleFactor::X8] {
+            assert!((at_cutoff(factor) - reference).abs() < 0.01);
+        }
+    }
+}
+
+#[test]
 fn sidechain_eq_response_and_audition_match_filter_design() {
     // Configure HP @ 250 Hz, LP @ 4000 Hz, Bell @ 1000 Hz +9 dB Q=2.0, with audition enabled.
     let mut controls = ProCControls {

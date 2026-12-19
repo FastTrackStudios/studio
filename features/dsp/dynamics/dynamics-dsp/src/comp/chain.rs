@@ -392,7 +392,7 @@ impl CompChain {
         let sr = self.spec.sample_rate();
         self.override_hp_on = c.sidechain_hp_hz > 20.0;
         if self.override_hp_on {
-            let norm = (c.sidechain_hp_hz / (sr * 0.5)).clamp(0.001, 0.999);
+            let norm = (c.sidechain_hp_hz / (sr * 0.5)).clamp(1e-6, 0.999);
             let d = design_highpass_biquad(norm);
             self.override_hp.b0 = d.b0;
             self.override_hp.b1 = d.b1;
@@ -402,7 +402,7 @@ impl CompChain {
         }
         self.override_lp_on = c.sidechain_lp_hz > 20.0 && c.sidechain_lp_hz < 19_950.0;
         if self.override_lp_on {
-            let norm = (c.sidechain_lp_hz / (sr * 0.5)).clamp(0.001, 0.999);
+            let norm = (c.sidechain_lp_hz / (sr * 0.5)).clamp(1e-6, 0.999);
             let d = design_lowpass_biquad(norm);
             self.override_lp.b0 = d.b0;
             self.override_lp.b1 = d.b1;

@@ -21,7 +21,7 @@ pub(crate) use dsp_core::audio::biquad::Biquad;
 /// biquad. `normalized_cutoff` is 0.0..1.0 where 1.0 = Nyquist.
 #[must_use]
 pub fn design_lowpass_biquad(normalized_cutoff: f64) -> Biquad {
-    let fc = normalized_cutoff.clamp(0.001, 0.999);
+    let fc = normalized_cutoff.clamp(1e-6, 0.999);
     let tan_half_omega = (PI * fc / 2.0).tan();
     let a = 1.0 / (2.0f64.mul_add(tan_half_omega, 1.0) + tan_half_omega * tan_half_omega);
 
@@ -39,7 +39,7 @@ pub fn design_lowpass_biquad(normalized_cutoff: f64) -> Biquad {
 /// Butterworth high-pass counterpart of [`design_lowpass_biquad`].
 #[must_use]
 pub fn design_highpass_biquad(normalized_cutoff: f64) -> Biquad {
-    let fc = normalized_cutoff.clamp(0.001, 0.999);
+    let fc = normalized_cutoff.clamp(1e-6, 0.999);
     let tan_half_omega = (PI * fc / 2.0).tan();
     let a = 1.0 / (2.0f64.mul_add(tan_half_omega, 1.0) + tan_half_omega * tan_half_omega);
 
