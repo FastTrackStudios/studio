@@ -44,20 +44,35 @@ fn bar(text: &str, chart: &chord_chart::Chart, index: usize) -> Became {
     let measures = keyflow_lang::edit::bars(chart);
     let measure = measures[index];
     let line = ChordBar::from_measure(measure);
+    let probe = |what: &str| {
+        if std::env::var_os("INPUT_PROBE").is_some() {
+            let span = measure.source_span.as_ref().map(|s| &text[s.start..s.start + s.len]).unwrap_or("");
+            eprintln!("PROBE bar {} {what}: {span:?}", index + 1);
+        }
+    };
     if let Some(why) = line.locked.clone().or_else(|| measure.read_only.clone()) {
+        if why.contains("single note value") {
+            probe(&why);
+        }
         return Became::Locked(kind(&why));
     }
     let typed = match line.to_text() {
         Ok(typed) => typed,
-        Err(why) => return Became::CannotWrite(kind(&why)),
+        Err(why) => {
+            probe(&why);
+            return Became::CannotWrite(kind(&why));
+        }
     };
     let (again, _) = match splice_syntax(text, chart, index, &typed) {
         Ok(done) => done,
-        Err(why) => return Became::Refused(kind(&why)),
+        Err(why) => {
+            probe(&format!("refused {why} typed {typed:?}"));
+            return Became::Refused(kind(&why));
+        }
     };
     let Ok((after, _)) = parse_document(&again) else { return Became::Refused("doesn't read".into()) };
     let differences = shape(chart).differences(&shape(&after));
-    if std::env::var_os("INPUT_PROBE").is_some() && !differences.is_empty() && index < 6 {
+    if std::env::var_os("INPUT_PROBE").is_some() && !differences.is_empty() {
         let span = measure.source_span.as_ref().map(|s| &text[s.start..s.start + s.len]).unwrap_or("");
         eprintln!("PROBE bar {} was {span:?} typed {typed:?}: {:?}", index + 1, differences.first());
     }

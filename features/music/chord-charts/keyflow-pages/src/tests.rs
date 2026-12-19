@@ -303,7 +303,7 @@ mod window {
         }
         click(&mut window, "[data-palette=chord.degree-7]", &mut at);
         let text = text_of(&mut window);
-        assert!(text.contains("G_2 F#dim_2"), "the vii chord on bar 1, beat 3, in the text:\n{text}");
+        assert!(text.contains("G // F#dim //"), "the vii chord on bar 1, beat 3, in slashes as the bar is written:\n{text}");
         let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
         let buffer = window.in_runtime(|| keyflow.editor.peek().doc.to_string());
         assert_eq!(buffer, text, "the Text panel's buffer follows an edit made on the chart");

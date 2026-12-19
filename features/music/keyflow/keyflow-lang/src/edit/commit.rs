@@ -423,11 +423,47 @@ fn appended(source: &str, chart: &Chart, measures: &[&Measure], extra: &[&str]) 
 /// (`#A`), cues (`"Band in"`, `^"Segno"`). A bar's chords typed or edited
 /// again keep what else was written on the bar.
 fn with_lead(own: &str, new: &str) -> String {
+    // A bar with melody lanes (`<< G ; m{ … } >>`) whose chords are typed
+    // alone: its chords in it, its lanes kept.
+    let trimmed = own.trim();
+    if let Some(inner) = trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>"))
+        && let Some((chords, lanes)) = inner.split_once(';')
+        && !new.contains("<<")
+    {
+        return format!("<< {} ; {} >>", with_lead(chords, new).trim(), lanes.trim());
+    }
     let lead = lead(own);
+    let new = with_tempo_marks(&own[own.len() - own.trim_start().len() + lead.len()..], new);
     if lead.is_empty() || new.trim_start().starts_with(lead) {
-        return new.to_owned();
+        return new;
     }
     format!("{lead} {}", new.trim_start())
+}
+
+/// `new` with the tempo changes `own` writes inside the bar (`Am7_2 ->14
+/// Cm6/D_2`) put back before the same chords, when `new` has them and not
+/// the marks: one is placed before the first token of `new`, from where the
+/// last was placed, that is the chord `own` wrote after it.
+fn with_tempo_marks(own: &str, new: &str) -> String {
+    let own: Vec<&str> = own.split_whitespace().collect();
+    let marks: Vec<(&str, &str)> = own
+        .windows(2)
+        .filter(|pair| pair[0].starts_with("->"))
+        .map(|pair| (pair[0], pair[1]))
+        .collect();
+    if marks.is_empty() || marks.iter().all(|(mark, _)| new.contains(mark)) {
+        return new.to_owned();
+    }
+    let mut words: Vec<String> = new.split_whitespace().map(str::to_owned).collect();
+    let mut from = 0;
+    for (mark, chord) in marks {
+        let symbol = |token: &str| token.split('_').next().unwrap_or(token).to_owned();
+        if let Some(at) = words.iter().skip(from).position(|word| symbol(word) == symbol(chord)) {
+            words.insert(from + at, mark.to_owned());
+            from += at + 2;
+        }
+    }
+    words.join(" ")
 }
 
 /// The marks `bar` (a bar's text) opens with, before its first chord or
@@ -1121,7 +1157,8 @@ mod tests {
         let back = parse_chart(&text2).unwrap();
         assert_eq!(measures(&back).len(), 6, "{text2}");
         assert!(text2.contains("VS 6"), "{text2}");
-        assert!(text2.contains("| Dm / / / | G / / / |\n| C / / / | E7 / / / |"), "{text2}");
+        // The bar with a melody keeps it under its new chords.
+        assert!(text2.contains("| << Dm / / / ; m{ a:44 r2. } >> | G / / / |\n| C / / / | E7 / / / |"), "{text2}");
     }
 
     #[test]
@@ -1422,9 +1459,10 @@ mod tests {
             let out = input.apply(&mut score, Op::Letter('C'));
             let new = write_bars(text, &chart, &score, &out.changed).unwrap_or_else(|e| panic!("bar {}: {e}", at + 1));
             let back = parse_chart(&new).unwrap();
+            // Each bar's music (a `%` bar as the chord it repeats).
             let chords: Vec<String> = measures(&back)
                 .iter()
-                .map(|m| ChordBar::from_measure(m).to_text().unwrap())
+                .map(|m| ChordBar { simile: false, ..ChordBar::from_measure(m) }.to_text().unwrap())
                 .collect();
             let mut want = vec!["Dm7_1"; 4];
             want.extend(["Fmaj7/G_1"; 4]);
@@ -1517,7 +1555,9 @@ mod tests {
         let (chart, _) = setup();
         let (text, n) = splice_syntax(CHART, &chart, 1, "Dm7 / G7 / | Cmaj7").unwrap();
         assert_eq!(n, 2);
-        assert!(text.contains("| C / / / | Dm7 / G7 / | Cmaj7 | G / / / |"), "{text}");
+        // Chords typed over a bar with a melody: its chords, its melody kept
+        // (as note input keeps it).
+        assert!(text.contains("| C / / / | Dm7 / G7 / | << Cmaj7 ; m{ a:44 r2. } >> | G / / / |"), "{text}");
         // Past the end: added, not refused.
         let (text, n) = splice_syntax(CHART, &chart, 3, "C | D").unwrap();
         assert_eq!(n, 2);
@@ -1608,5 +1648,23 @@ mod tests {
         let after = measures(&after);
         assert!(new.contains("| C | Bb | F | G |"), "{new}");
         assert_eq!(music(after[3]), before[3]);
+    }
+
+    /// A bar's chords typed again keep what else is written on the bar: the
+    /// marks it opens with, a tempo change between its chords, its melody,
+    /// and a `%` bar left as it was stays `%`.
+    #[test]
+    fn a_bar_typed_again_keeps_its_marks_its_tempo_changes_and_its_melody() {
+        let text = "Marks - Test\n#G 4/4\n\nVS 5\n->95 ^\"Segno\" G\nAm7_2 ->70 D_2\n<< C ; m{ a:44 r2. } >>\nG\n%\n";
+        let chart = parse_chart(text).unwrap();
+        let again = |index: usize| {
+            let line = ChordBar::from_measure(measures(&chart)[index]);
+            let typed = line.to_text().unwrap();
+            splice_syntax(text, &chart, index, &typed).unwrap().0
+        };
+        assert_eq!(again(0), text, "a bar's leading marks kept");
+        assert_eq!(again(1), text, "a tempo change between its chords kept");
+        assert_eq!(again(2), text, "its melody kept");
+        assert_eq!(again(4), text, "a `%` bar stays `%`");
     }
 }
