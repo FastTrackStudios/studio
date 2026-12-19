@@ -17,6 +17,7 @@
 //!
 //! - **Drag the threshold line** (grab within ±16 px): absolute threshold,
 //!   landing exactly on the pointer's dB.
+//! - **Double-click the line**: the threshold back to its default.
 //!
 //! # Coordinate mapping
 //!
@@ -31,8 +32,8 @@ use plugin_core::prelude::*;
 
 use crate::ui::params::{TriggerUiState, WAVE_HISTORY_LEN};
 use crate::ui::trigger_waveform_svg::{
-    DB_MARKERS, RANGE_DB, bars_path, db_to_y, marker_columns, scale_peaks, threshold_line_y,
-    y_to_db,
+    DB_MARKERS, RANGE_DB, bars_path, db_to_y, grabs_threshold, marker_columns, scale_peaks,
+    threshold_line_y, y_to_db,
 };
 
 /// viewBox width. Stretched to the container width (visual only).
@@ -40,8 +41,6 @@ pub const GRAPH_VB_W: f64 = 360.0;
 /// viewBox height AND the required CSS pixel height of the container —
 /// keeping them equal makes pointer y map 1:1 onto graph dB space.
 pub const GRAPH_H: f64 = 260.0;
-/// Grab distance (px) around the threshold line.
-const THRESHOLD_GRAB_PX: f64 = 16.0;
 
 /// The trigger waveform. Consumes `SharedState` (for [`TriggerUiState`]) and
 /// the editor's `ParamContext` from context, like the rest of the editor —
@@ -97,10 +96,31 @@ pub fn TriggerWaveform() -> Element {
                 move |evt: MouseEvent| {
                     let y = evt.element_coordinates().y;
                     let ty = threshold_line_y(params.threshold_db.value(), GRAPH_H);
-                    if (y - ty).abs() < THRESHOLD_GRAB_PX {
+                    if grabs_threshold(y, ty) {
                         ctx.begin_set_raw(params.threshold_db.as_ptr());
                         dragging.set(true);
                     }
+                    evt.prevent_default();
+                }
+            },
+            // Double-click the line: the threshold back to its default
+            // (every value control's double-click).
+            ondoubleclick: {
+                let params = params.clone();
+                let ctx = ctx.clone();
+                move |evt: MouseEvent| {
+                    let y = evt.element_coordinates().y;
+                    if !grabs_threshold(y, threshold_line_y(params.threshold_db.value(), GRAPH_H)) {
+                        return;
+                    }
+                    let ptr = params.threshold_db.as_ptr();
+                    // SAFETY: the pointer is to a parameter the plug-in's
+                    // params own, alive as long as the editor.
+                    let default = unsafe { ptr.default_normalized_value() };
+                    ctx.begin_set_raw(ptr);
+                    ctx.set_normalized_raw(ptr, default);
+                    ctx.end_set_raw(ptr);
+                    dragging.set(false);
                     evt.prevent_default();
                 }
             },

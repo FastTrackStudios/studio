@@ -227,7 +227,7 @@ impl Place for EqPlace {
         match self {
             EqPlace::BandClick => &[Select, AddToSelection, RangeSelect, ToggleBypass, CycleShape, CycleSlope],
             EqPlace::BandDrag => &[Move, Frequency, Resonance, ResonanceFine],
-            EqPlace::BandDoubleClick => &[Name],
+            EqPlace::BandDoubleClick => &[ResetGain, Name],
             EqPlace::BandWheel => &[Width, WidthFine, Gain, GainFine, Range, RangeFine, GainAndRange, GainAndRangeFine],
             EqPlace::GraphDrag => &[Marquee, MarqueeAdd],
             EqPlace::GraphDoubleClick => &[AddBand, AddDynamicBand, AddSpectralBand],
@@ -258,6 +258,9 @@ pub enum EqDoes {
     Resonance,
     /// Resonance, a quarter as fast.
     ResonanceFine,
+    /// The band's gain back to 0 dB (where it was made), its frequency
+    /// kept: as every value control's double-click.
+    ResetGain,
     /// Name the band.
     Name,
     /// Its width: slope for a cut, Q for the rest.
@@ -280,7 +283,7 @@ pub enum EqDoes {
     AddSpectralBand,
 }
 
-const DOES: [EqDoes; 24] = {
+const DOES: [EqDoes; 25] = {
     use EqDoes::*;
     [
         Select,
@@ -293,6 +296,7 @@ const DOES: [EqDoes; 24] = {
         Frequency,
         Resonance,
         ResonanceFine,
+        ResetGain,
         Name,
         Width,
         WidthFine,
@@ -328,6 +332,7 @@ impl Named for EqDoes {
             Frequency => "drag.frequency",
             Resonance => "drag.resonance",
             ResonanceFine => "drag.resonance_fine",
+            ResetGain => "double_click.reset_gain",
             Name => "double_click.name",
             Width => "wheel.width",
             WidthFine => "wheel.width_fine",
@@ -372,7 +377,8 @@ pub fn factory_does(place: EqPlace, held: Held) -> Option<EqDoes> {
             DragMode::Resonance if fine => ResonanceFine,
             DragMode::Resonance => Resonance,
         },
-        EqPlace::BandDoubleClick => Name,
+        EqPlace::BandDoubleClick if m.alt => Name,
+        EqPlace::BandDoubleClick => ResetGain,
         EqPlace::BandWheel => match (wheel_target(m, false), fine) {
             (WheelTarget::Q | WheelTarget::Slope, false) => Width,
             (WheelTarget::Q | WheelTarget::Slope, true) => WidthFine,
@@ -443,6 +449,12 @@ impl EqMouse {
     #[must_use]
     pub fn names(&self, held: Modifiers) -> bool {
         self.does(EqPlace::BandDoubleClick, held) == Some(EqDoes::Name)
+    }
+
+    /// Whether a double-click with `held` resets the band's gain.
+    #[must_use]
+    pub fn resets(&self, held: Modifiers) -> bool {
+        self.does(EqPlace::BandDoubleClick, held) == Some(EqDoes::ResetGain)
     }
 
     /// What the wheel over a band drives (`uses_slope`: its width is its

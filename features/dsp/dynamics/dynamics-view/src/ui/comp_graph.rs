@@ -15,6 +15,7 @@
 //! - **Drag the threshold line** (grab within ±16 px): absolute threshold.
 //! - **Drag above the line** (the compressed region): tilts the slope —
 //!   drag down = more ratio, up = less (60 px per doubling).
+//! - **Double-click** the line or above it: that value back to its default.
 //! - **Mouse wheel**: knee width (±1 dB per notch).
 //!
 //! # Coordinate mapping
@@ -32,7 +33,7 @@ use std::sync::atomic::Ordering;
 use plugin_core::prelude::*;
 
 use crate::ui::comp_graph_svg::{
-    RANGE_DB, db_to_y, scale_gr_wave, scale_input_wave, smooth_path, transfer_ball,
+    Grab, RANGE_DB, db_to_y, grab, scale_gr_wave, scale_input_wave, smooth_path, transfer_ball,
     transfer_curve_path, y_to_db,
 };
 use crate::ui::params::CompUiState;
@@ -80,7 +81,6 @@ pub fn graph_height() -> f64 {
     graph_size().1
 }
 /// Grab distance (px) around the threshold line.
-const THRESHOLD_GRAB_PX: f64 = 16.0;
 /// Vertical drag distance (px) that doubles/halves the ratio.
 const RATIO_PX_PER_DOUBLING: f64 = 60.0;
 
@@ -163,18 +163,45 @@ pub fn CompGraph(
                 move |evt: MouseEvent| {
                     let y = evt.element_coordinates().y;
                     let ty = db_to_y(f64::from(params.stage(stage_idx).threshold_db.value()), height);
-                    if (y - ty).abs() < THRESHOLD_GRAB_PX {
-                        ctx.begin_set_raw(params.stage(stage_idx).threshold_db.as_ptr());
-                        dragging.set(Some(CompDrag::Threshold));
-                    } else if y < ty {
+                    match grab(y, ty) {
+                        Some(Grab::Threshold) => {
+                            ctx.begin_set_raw(params.stage(stage_idx).threshold_db.as_ptr());
+                            dragging.set(Some(CompDrag::Threshold));
+                        }
                         // Above the threshold line = the compressed region —
                         // dragging tilts the slope.
-                        ctx.begin_set_raw(params.stage(stage_idx).ratio.as_ptr());
-                        dragging.set(Some(CompDrag::Ratio {
-                            start_y: y,
-                            start_ratio: params.stage(stage_idx).ratio.value(),
-                        }));
+                        Some(Grab::Ratio) => {
+                            ctx.begin_set_raw(params.stage(stage_idx).ratio.as_ptr());
+                            dragging.set(Some(CompDrag::Ratio {
+                                start_y: y,
+                                start_ratio: params.stage(stage_idx).ratio.value(),
+                            }));
+                        }
+                        None => {}
                     }
+                    evt.prevent_default();
+                }
+            },
+            // Double-click resets what a press there grabs to its default
+            // (every value control's double-click).
+            ondoubleclick: {
+                let params = params.clone();
+                let ctx = ctx.clone();
+                move |evt: MouseEvent| {
+                    let y = evt.element_coordinates().y;
+                    let ty = db_to_y(f64::from(params.stage(stage_idx).threshold_db.value()), height);
+                    let ptr = match grab(y, ty) {
+                        Some(Grab::Threshold) => params.stage(stage_idx).threshold_db.as_ptr(),
+                        Some(Grab::Ratio) => params.stage(stage_idx).ratio.as_ptr(),
+                        None => return,
+                    };
+                    // SAFETY: the pointer is to a parameter the plug-in's
+                    // params own, alive as long as the editor.
+                    let default = unsafe { ptr.default_normalized_value() };
+                    ctx.begin_set_raw(ptr);
+                    ctx.set_normalized_raw(ptr, default);
+                    ctx.end_set_raw(ptr);
+                    dragging.set(None);
                     evt.prevent_default();
                 }
             },

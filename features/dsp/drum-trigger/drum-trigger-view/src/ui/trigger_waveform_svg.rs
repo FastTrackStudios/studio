@@ -40,6 +40,16 @@ pub fn y_to_db(y: f64, h: f64) -> f64 {
     -(y / h).clamp(0.0, 1.0) * f64::from(RANGE_DB)
 }
 
+/// Grab distance (px) around the threshold line.
+pub const THRESHOLD_GRAB_PX: f64 = 16.0;
+
+/// Whether a press at `y` takes the threshold line drawn at `threshold_y`:
+/// a drag there moves it, a double-click resets it.
+#[must_use]
+pub fn grabs_threshold(y: f64, threshold_y: f64) -> bool {
+    (y - threshold_y).abs() < THRESHOLD_GRAB_PX
+}
+
 /// y of the threshold line for a threshold in dB.
 #[must_use]
 pub fn threshold_line_y(threshold_db: f32, h: f64) -> f64 {

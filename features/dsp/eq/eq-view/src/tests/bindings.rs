@@ -128,7 +128,10 @@ fn the_factory_mouse_map_is_what_the_eqs_resolvers_decided() {
         }
         assert_eq!(mouse.create(pressed).map(|(_, mode)| mode), Some(create_mode(m)), "{held:?}");
         assert_eq!(mouse.marquee(pressed), Some(held.shift), "Shift keeps the selection: {held:?}");
-        assert!(mouse.names(pressed), "a double click names the band: {held:?}");
+        // A double-click resets the band's gain, as every value control;
+        // with Alt it names the band.
+        assert_eq!(mouse.names(pressed), held.alt, "Alt+double-click names the band: {held:?}");
+        assert_eq!(mouse.resets(pressed), !held.alt, "a double-click resets the band: {held:?}");
     }
     assert_eq!(
         mouse.dot(modifiers(Held { alt: true, ..Held::NONE })),
