@@ -278,7 +278,7 @@ const WINDOW_TOOLS: [&str; 26] = [
     "signal_live_profile_remove",
     "signal_live_choose_rig",
     "signal_live_get_macros",
-    "signal_live_set_macro",
+    "signal_live_set_live_macro",
     "signal_live_get_tempo",
     "signal_live_profile_simplify",
     "signal_live_profile_set_level",

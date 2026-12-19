@@ -353,6 +353,9 @@ pub enum LiveAction {
     /// Turn macro `name` (any case) of the playing patch to `value` (0 to
     /// 1), as the macro bar does: every parameter it moves, on the rig and
     /// saved in the profile.
+    // `set_live_macro`: a bare `set_macro` is the chain's (`effects`), a
+    // macro's value kept in the document; this one moves it live.
+    #[serde(rename = "set_live_macro")]
     SetMacro { name: String, value: f64 },
     /// The tempo the rig's synced delays play at and where it came from
     /// (the followed show's, else the song document's tempo map at the
