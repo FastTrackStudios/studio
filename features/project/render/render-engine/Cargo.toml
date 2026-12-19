@@ -23,6 +23,8 @@ dsp-core = { workspace = true, features = ["audio", "loudness"] }
 # A file at another rate than the engine's: media's resampler.
 rubato.workspace = true
 hound.workspace = true
+# A render's statistics as a page of its own.
+render-page.workspace = true
 
 [dev-dependencies]
 render-conformance.workspace = true

@@ -1,0 +1,255 @@
+//! The Render window over the window (⌘⌥R, File › Render…): the
+//! `render-view` window, its presses run as the listening actions an agent
+//! would send (`listen.start_render`, `listen.read_render`,
+//! `listen.cancel_render`, `listen.export_render_page`), its report read
+//! while it renders, and the files it made opened by the system.
+
+use dioxus::prelude::*;
+use render::{ListenAction, RenderId, RenderMix, RenderReport};
+use render_view::{Ask, Page, RenderWindow};
+
+use crate::screen::Screen;
+
+/// How often the report is read while it renders: the window's frames.
+const READ_MS: u64 = 33;
+
+/// What the window's Render sheet shows: whether it's open, its page, the
+/// render it follows and the file picked, and what to do when a render
+/// finishes (kept from one opening to the next).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderSheet {
+    pub open: bool,
+    pub page: Page,
+    pub id: Option<RenderId>,
+    pub selected: usize,
+    pub close_when_done: bool,
+    pub back_when_done: bool,
+}
+
+impl Default for RenderSheet {
+    fn default() -> RenderSheet {
+        RenderSheet { open: false, page: Page::Setup, id: None, selected: 0, close_when_done: false, back_when_done: false }
+    }
+}
+
+impl RenderSheet {
+    /// Opened on its setup (⌘⌥R): the checkboxes as they were.
+    #[must_use]
+    pub fn opened(&self) -> RenderSheet {
+        RenderSheet { open: true, page: Page::Setup, ..self.clone() }
+    }
+
+    /// After `ask`, given the render it then follows (`started`): open or
+    /// closed, the page, the file picked, the checkboxes.
+    #[must_use]
+    pub fn after(&self, ask: &Ask, started: Option<RenderId>) -> RenderSheet {
+        let mut next = self.clone();
+        match ask {
+            Ask::Render(_) => {
+                if let Some(id) = started {
+                    (next.page, next.id, next.selected) = (Page::Status, Some(id), 0);
+                }
+            }
+            Ask::Select(file) => next.selected = *file,
+            Ask::Back => next.page = Page::Setup,
+            Ask::Close => next.open = false,
+            Ask::CloseWhenDone(on) => next.close_when_done = *on,
+            Ask::BackWhenDone(on) => next.back_when_done = *on,
+            Ask::Open(_) => {
+                if started.is_some() || self.page == Page::Setup {
+                    (next.page, next.id, next.selected) = (Page::Status, started, 0);
+                }
+            }
+            Ask::Cancel | Ask::Launch | Ask::OpenFolder | Ask::MediaExplorer | Ask::ExportPage => {}
+        }
+        next
+    }
+
+    /// When the render it follows has just finished: closed, back to the
+    /// setup, or as it is, as its checkboxes say.
+    #[must_use]
+    pub fn finished(&self) -> RenderSheet {
+        let mut next = self.clone();
+        if self.close_when_done {
+            next.open = false;
+        } else if self.back_when_done {
+            next.page = Page::Setup;
+        }
+        next
+    }
+}
+
+/// The stems a stem render makes: the selected tracks, else every track
+/// that isn't a folder.
+fn stem_tracks(screen: &Screen) -> Vec<track::TrackId> {
+    let project = screen.project.peek();
+    let selected = screen.studio().borrow().timeline().presence.tracks.clone();
+    if !selected.is_empty() {
+        return selected;
+    }
+    let tracks = project.tracks.all();
+    tracks.iter().filter(|track| !tracks.iter().any(|other| other.parent == Some(track.id))).map(|track| track.id).collect()
+}
+
+/// A listening action run as the window runs any: its answer, or why not
+/// (said on the window's bottom line).
+fn listen(screen: &Screen, action: ListenAction) -> Option<serde_json::Value> {
+    match screen.run_request(actions::Action::Listen(action)) {
+        Ok(answer) => answer,
+        Err(why) => {
+            let mut refused = screen.refused;
+            refused.set(Some(why.to_string()));
+            None
+        }
+    }
+}
+
+/// Render `id`'s report, with file `file`'s series.
+fn read(screen: &Screen, id: RenderId, file: usize) -> Option<RenderReport> {
+    let answer = screen.run_request(actions::Action::Listen(ListenAction::ReadRender { id: Some(id), series: true, file: Some(file) })).ok()??;
+    serde_json::from_value(answer).ok()
+}
+
+/// `path` opened by the system: its player for a file, its file browser
+/// for a folder. Nothing where there's no desktop to open it on.
+fn open_with_system(path: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(target_os = "windows")]
+    let opener = "explorer";
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let opener = "xdg-open";
+    #[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
+    if let Err(why) = std::process::Command::new(opener).arg(path).spawn() {
+        tracing::warn!(path = %path.display(), %why, "the system couldn't open it");
+    }
+}
+
+/// The Render sheet over the window, while it's open.
+#[component]
+pub fn RenderHere() -> Element {
+    let screen: Screen = use_context();
+    let mut sheet = screen.render_sheet;
+    let mut report = use_signal(|| None::<RenderReport>);
+    // While it follows a render, its report read a frame at a time; once
+    // it has stopped and the file picked is read, nothing more to read.
+    {
+        let screen = screen.clone();
+        use_future(move || {
+            let screen = screen.clone();
+            async move {
+                loop {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(READ_MS)).await;
+                    let now = sheet.peek().clone();
+                    let (true, Some(id)) = (now.open, now.id) else { continue };
+                    let before = report.peek().clone();
+                    let settled = before.as_ref().is_some_and(|before| {
+                        before.id == id && !before.phase.running() && before.files.get(now.selected).is_none_or(|file| !file.series.peaks.is_empty() || file.length_s <= 0.0)
+                    });
+                    if settled {
+                        continue;
+                    }
+                    let Some(fresh) = read(&screen, id, now.selected) else { continue };
+                    let stopped = before.as_ref().is_some_and(|before| before.id == id && before.phase.running()) && !fresh.phase.running();
+                    report.set(Some(fresh));
+                    if stopped {
+                        sheet.set(now.finished());
+                    }
+                }
+            }
+        });
+    }
+    let now = sheet();
+    if !now.open {
+        return rsx! {};
+    }
+    let tracks = stem_tracks(&screen);
+    let shown = report();
+    // The renders from before, read as the setup shows.
+    let mut past = use_signal(Vec::<RenderReport>::new);
+    let listing = screen.clone();
+    use_effect(move || {
+        let now = sheet();
+        if now.open && now.page == Page::Setup {
+            let listed = listing
+                .run_request(actions::Action::Listen(ListenAction::ListRenders))
+                .ok()
+                .flatten()
+                .and_then(|answer| serde_json::from_value::<Vec<RenderReport>>(answer).ok())
+                .unwrap_or_default();
+            past.set(listed);
+        }
+    });
+    let on = {
+        let screen = screen.clone();
+        let shown = shown.clone();
+        let now = now.clone();
+        move |ask: Ask| {
+            let folder_of = |report: &RenderReport, n: usize| report.files.get(n).map(|file| std::path::Path::new(&report.folder).join(&file.path));
+            let started = match &ask {
+                Ask::Render(request) => {
+                    let mix = RenderMix { request: request.clone(), bypass_signal: false, exact: true, full: false };
+                    let started = listen(&screen, ListenAction::StartRender(mix)).and_then(|answer| serde_json::from_value::<RenderReport>(answer).ok());
+                    if let Some(started) = &started {
+                        report.set(Some(started.clone()));
+                    }
+                    started.map(|report| report.id)
+                }
+                Ask::Cancel => {
+                    if let Some(id) = now.id {
+                        listen(&screen, ListenAction::CancelRender { id });
+                    }
+                    None
+                }
+                Ask::Launch => {
+                    if let Some(path) = shown.as_ref().and_then(|report| folder_of(report, now.selected)) {
+                        open_with_system(&path);
+                    }
+                    None
+                }
+                Ask::OpenFolder => {
+                    if let Some(folder) = shown.as_ref().and_then(|report| folder_of(report, now.selected)).and_then(|path| path.parent().map(std::path::Path::to_path_buf)) {
+                        open_with_system(&folder);
+                    }
+                    None
+                }
+                Ask::MediaExplorer => {
+                    screen.run_command(key_bindings::Command::ToggleBrowser);
+                    None
+                }
+                Ask::ExportPage => {
+                    let page = listen(&screen, ListenAction::ExportRenderPage { id: now.id, path: None });
+                    if let (Some(serde_json::Value::String(page)), Some(report)) = (page, shown.as_ref()) {
+                        open_with_system(&std::path::Path::new(&report.folder).join(page));
+                    }
+                    None
+                }
+                Ask::Open(path) => {
+                    let opened = listen(&screen, ListenAction::OpenRender { path: path.clone() }).and_then(|answer| serde_json::from_value::<RenderReport>(answer).ok());
+                    match opened {
+                        // Opened from before: shown as kept, nothing to read.
+                        Some(opened) => {
+                            report.set(Some(opened));
+                            sheet.set(RenderSheet { page: Page::Status, id: None, selected: 0, ..now.clone() });
+                        }
+                        None => sheet.set(now.clone()),
+                    }
+                    return;
+                }
+                Ask::Select(_) | Ask::Back | Ask::Close | Ask::CloseWhenDone(_) | Ask::BackWhenDone(_) => None,
+            };
+            sheet.set(now.after(&ask, started));
+        }
+    };
+    rsx! {
+        // Centred by the backdrop's flex, not a transform: what finds an
+        // element to point at places it where it's drawn.
+        div { style: "position:absolute; inset:0; z-index:60; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center;",
+            div {
+                "data-render-sheet": "",
+                style: "width:min(980px, calc(100% - 32px)); height:min(720px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);",
+                RenderWindow { page: now.page, report: shown, past: past(), selected: now.selected, tracks, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+            }
+        }
+    }
+}

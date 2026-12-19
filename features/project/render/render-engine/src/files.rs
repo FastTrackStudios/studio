@@ -51,7 +51,9 @@ fn pull(mixing: &mut dyn render::Mixing, frames: u64, into: &mut Vec<f32>, work:
     let mut left = frames;
     while left > 0 {
         let now = left.min(BLOCK);
+        let from = into.len();
         mixing.render(now, into).map_err(|why| ListenError::Failed { why })?;
+        work.heard(&into[from..]);
         work.advance(now)?;
         left -= now;
     }
@@ -175,7 +177,8 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
     work.total(files.iter().map(|file| file.frames(mix.rate())).sum());
     let tail_s = f64::from(request.tail_ms) / 1000.0;
     let mut done = Vec::new();
-    for file in &files {
+    for (index, file) in files.iter().enumerate() {
+        work.file_started(index);
         let at_mix = rendered(mix, &file.hears, file, tail_s, request.tail_until_db, work)?;
         let frames_at_mix = at_mix.len() / 2;
         let frames = if frames_at_mix as u64 == file.frames(mix.rate()) {
@@ -192,7 +195,13 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
             loudness = measure::loudness(&stereo, request.format.sample_rate);
         }
         let path = on_disk(&song.folder, &file.path);
-        write(&path, &channels(stereo, request.format), request.format)?;
+        let written = channels(stereo, request.format);
+        write(&path, &written, request.format)?;
+        let count = match request.format.channels {
+            render::Channels::Mono => 1,
+            render::Channels::Stereo => 2,
+        };
+        work.file_written(index, &written, count, request.format.sample_rate);
         done.push(RenderedFile {
             path: file.path.clone(),
             frames: frames as u64,

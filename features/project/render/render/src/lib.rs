@@ -697,5 +697,8 @@ pub use self::analysis::*;
 mod mixdown;
 pub use self::mixdown::*;
 
+mod report;
+pub use self::report::*;
+
 #[cfg(test)]
 mod tests;

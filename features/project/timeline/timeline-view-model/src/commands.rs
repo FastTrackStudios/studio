@@ -184,6 +184,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleTrackManager
         | Command::OpenSettings
         | Command::OpenAudioSettings
+        | Command::OpenRender
         | Command::NewProject
         | Command::OpenProject
         | Command::ToggleLightsManual

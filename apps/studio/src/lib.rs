@@ -88,6 +88,7 @@ pub mod opening;
 pub mod phone;
 pub mod presses;
 pub mod rehearse;
+pub mod render_window;
 pub mod screen;
 pub mod scripting;
 pub mod setlist_import;

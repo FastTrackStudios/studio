@@ -65,6 +65,11 @@ the `edit_read_*` reads, the transport) needs the song *open*:
 Units: a volume is a gain (1 unchanged, 0.5 is -6 dB, at most 4), a trim is dB,
 a pan is -1 to 1.
 
+**Rendering.** `listen_start_render` starts a render in the background and
+`listen_read_render` reads its progress and each file's numbers (peak,
+clips, LUFS-M, LUFS-S, LUFS-I, LRA) as it goes: what the Render window
+shows. [`render.md`](render.md).
+
 ## The workflow
 
 1. **Read the set.** `read_get_setlist {setlist}`: its entries (song, title, key,

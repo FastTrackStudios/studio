@@ -80,6 +80,8 @@ headless-window.workspace = true
 # The golden bench paints its frames on the GPU, offscreen, as the window does.
 anyrender_vello = { workspace = true, optional = true }
 anyrender.workspace = true
+# The Render window (⌘⌥R): its setup, the render as it goes, every file's numbers.
+render-view.workspace = true
 # The golden bench's trace: every span, written for Perfetto.
 tracing-subscriber = { workspace = true, optional = true }
 # What a showcase opens, and the golden fixture's media written for it.

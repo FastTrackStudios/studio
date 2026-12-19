@@ -312,6 +312,12 @@ pub(crate) fn listen_with(
         A::ReadTrackSamples(request) => value(serde_json::to_value(listening.track_samples(request)?)),
         A::ReadTrackPeaks(request) => value(serde_json::to_value(listening.track_peaks(request)?)),
         A::AnalyzeSong(request) => value(serde_json::to_value(listening.analyze_song(request)?)),
+        A::StartRender(request) => value(serde_json::to_value(listening.start_render(request)?)),
+        A::ReadRender { id, series, file } => value(serde_json::to_value(listening.read_render(id, series, file)?)),
+        A::CancelRender { id } => serde_json::Value::Bool(listening.cancel_render(id)),
+        A::ListRenders => value(serde_json::to_value(listening.list_renders())),
+        A::OpenRender { path } => value(serde_json::to_value(listening.open_render(path)?)),
+        A::ExportRenderPage { id, path } => serde_json::Value::String(listening.export_render_page(id, path)?),
         A::AnalyzeSetlist { .. } => {
             return Err(render::ListenError::NotYet {
                 why: "a setlist is analysed by the engine's run, not the listening service".into(),
