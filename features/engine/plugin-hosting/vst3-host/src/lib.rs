@@ -105,6 +105,10 @@ pub struct HostState {
     found: BTreeMap<PluginId, (Descriptor, TUID)>,
     health: BTreeMap<PluginId, Health>,
     scanned: bool,
+    /// A scan in the background is going ([`Vst3Host::begin_scan`]): what
+    /// isn't found yet may still be, so a lookup doesn't wait on a scan
+    /// of its own.
+    scanning: bool,
     /// What open editors registered to be called (Linux's run loop).
     run_loop: Rc<RunLoop>,
 }
@@ -169,12 +173,63 @@ impl Vst3Host {
         self.call(move |state| scan_into(state, &bundles, true))
     }
 
+    /// A scan in the background begins: from now until
+    /// [`end_scan`](Self::end_scan), what it finds is added as it comes
+    /// ([`adopt_some`](Self::adopt_some)), and a plug-in not found yet is
+    /// [`PluginError::Scanning`] rather than a scan of its own.
+    pub fn begin_scan(&self) {
+        self.call(|state| state.scanning = true);
+    }
+
+    /// Part of a scan in the background: added to what's known.
+    pub fn adopt_some(&self, found: ScanReport) -> ScanReport {
+        self.call(move |state| adopt(state, found, false))
+    }
+
+    /// The scan in the background ended with all of `found`: it's what's
+    /// known now.
+    pub fn end_scan(&self, found: ScanReport) -> ScanReport {
+        self.call(move |state| {
+            state.scanning = false;
+            adopt(state, found, true)
+        })
+    }
+
+    /// Scan on a thread of its own: `scan` reads every bundle, giving each
+    /// one's report to the function it's handed as it's read, and gives
+    /// back the whole. What it finds is known as it's found; `want` puts a
+    /// plug-in's bundle first. The answer is how it's going, for the
+    /// engine (`plugin_host::PluginCatalog`).
+    pub fn scan_in_background(&self, scan: BackgroundFind, want: Box<dyn Fn(&str) + Send + Sync>) -> Arc<BackgroundScan> {
+        let background = Arc::new(BackgroundScan {
+            progress: std::sync::Mutex::new((0, false)),
+            changed: std::sync::Condvar::new(),
+            want,
+        });
+        self.begin_scan();
+        let (host, scanning) = (self.clone(), background.clone());
+        let run = move || {
+            let found = scan(&|some: &ScanReport| {
+                host.adopt_some(some.clone());
+                scanning.note(false);
+            });
+            host.end_scan(found);
+            scanning.note(true);
+        };
+        if std::thread::Builder::new().name("vst3 scan".into()).spawn(run).is_err() {
+            // No thread: the first look-up scans, as without a background scan.
+            self.call(|state| state.scanning = false);
+            background.note(true);
+        }
+        background
+    }
+
     /// Every VST3 plug-in, found the way the setup says.
     fn scan_all(&self) -> ScanReport {
         match &self.0.setup.find {
             Some(find) => {
                 let found = find();
-                self.call(move |state| adopt(state, found))
+                self.call(move |state| adopt(state, found, true))
             }
             None => {
                 let bundles = module::bundles_in(&self.0.setup.folders);
@@ -189,6 +244,55 @@ impl Vst3Host {
         job: impl FnOnce(&mut Hosted) -> Result<R, PluginError> + Send + 'static,
     ) -> Result<R, PluginError> {
         self.call(move |state| job(state.instances.get_mut(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?))
+    }
+}
+
+/// What [`Vst3Host::scan_in_background`] runs: reads every bundle, gives
+/// each one's report to the function it's handed, and gives back the whole.
+pub type BackgroundFind = Box<dyn FnOnce(&(dyn Fn(&ScanReport) + Sync)) -> ScanReport + Send>;
+
+/// A VST3 scan going on in the background, as the engine waits on it.
+pub struct BackgroundScan {
+    /// Bundles the host has taken in, and whether it has the whole scan.
+    progress: std::sync::Mutex<(u64, bool)>,
+    changed: std::sync::Condvar,
+    want: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+impl BackgroundScan {
+    fn progress(&self) -> std::sync::MutexGuard<'_, (u64, bool)> {
+        self.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// One more bundle taken in (`done`: the whole scan).
+    fn note(&self, done: bool) {
+        let mut progress = self.progress();
+        progress.0 += 1;
+        progress.1 |= done;
+        self.changed.notify_all();
+    }
+}
+
+impl plugin_host::PluginCatalog for BackgroundScan {
+    fn generation(&self) -> u64 {
+        self.progress().0
+    }
+
+    fn scanning(&self) -> bool {
+        !self.progress().1
+    }
+
+    fn wait(&self, generation: u64, timeout: Duration) -> u64 {
+        let progress = self.progress();
+        let (progress, _) = self
+            .changed
+            .wait_timeout_while(progress, timeout, |(now, done)| *now <= generation && !*done)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        progress.0
+    }
+
+    fn want(&self, name: &str) {
+        (self.want)(name);
     }
 }
 
@@ -236,10 +340,13 @@ fn module_of(state: &mut HostState, bundle: &Path) -> Result<Rc<Module>, String>
 }
 
 /// What a scan out of process found, as what's known (blocked ones kept
-/// out, and kept for when they're let back in).
-fn adopt(state: &mut HostState, mut found: ScanReport) -> ScanReport {
-    state.found.retain(|id, _| state.health.get(id).is_some_and(Health::is_blocked));
-    state.scanned = true;
+/// out, and kept for when they're let back in): all of it when `whole`,
+/// otherwise added to it.
+fn adopt(state: &mut HostState, mut found: ScanReport, whole: bool) -> ScanReport {
+    if whole {
+        state.found.retain(|id, _| state.health.get(id).is_some_and(Health::is_blocked));
+        state.scanned = true;
+    }
     let (kept, blocked): (Vec<Descriptor>, Vec<Descriptor>) =
         found.found.drain(..).partition(|descriptor| !state.health.get(&descriptor.id).is_some_and(Health::is_blocked));
     found.blocked.extend(blocked.into_iter().map(|descriptor| descriptor.id));
@@ -304,10 +411,15 @@ impl PluginHost for Vst3Host {
         if id.format != Format::Vst3 {
             return Err(PluginError::NoSuchPlugin { id: id.to_string() });
         }
-        if !self.call(|state| state.scanned) {
+        let (scanned, scanning) = self.call(|state| (state.scanned, state.scanning));
+        if !scanned && !scanning {
             self.scan_all();
         }
-        self.call(move |state| state.found.get(&id).map(|(descriptor, _)| descriptor.clone()).ok_or(PluginError::NoSuchPlugin { id: id.to_string() }))
+        self.call(move |state| match state.found.get(&id) {
+            Some((descriptor, _)) => Ok(descriptor.clone()),
+            None if state.scanning => Err(PluginError::Scanning { id: id.to_string() }),
+            None => Err(PluginError::NoSuchPlugin { id: id.to_string() }),
+        })
     }
 
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {

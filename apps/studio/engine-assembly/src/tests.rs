@@ -18,6 +18,7 @@ mod device;
 mod device_hosts;
 mod editing;
 mod effects;
+mod plugin_scan;
 mod engine;
 mod export;
 #[cfg(unix)]

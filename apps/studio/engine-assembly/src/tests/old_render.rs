@@ -582,6 +582,7 @@ fn hosting(
         sound: Box::new(move |instance, rate| sound(&made, instance, rate)),
         reloading: None,
         feed: None,
+        catalog: None,
     }
 }
 

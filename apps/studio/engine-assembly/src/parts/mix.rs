@@ -1237,6 +1237,8 @@ impl Mix {
                 let (stage, shown) = loaded_as(&block, &self.built_ins, hosting, run.owner, project);
                 match &made {
                     Ok(_) => self.loading.item_once(stage, &shown, 0),
+                    // Waiting on the scan isn't a problem: it's loaded when found.
+                    Err(why) if why.is_scanning() => {}
                     Err(why) => {
                         self.loading.problem_once(stage, &shown, loading::ProblemKind::Unavailable, why.to_string());
                         self.loading.item_once(stage, &shown, 0);
@@ -1278,7 +1280,16 @@ impl Mix {
                         })
                     }
                     Err(why) => {
-                        tracing::warn!(node = ?id, effect = %block.kind.processor(), %why, "effect unavailable: its sound passes through");
+                        // Not found yet: its plug-in is asked for before the
+                        // rest, and it's made again when the scan has it.
+                        if why.is_scanning() {
+                            tracing::debug!(node = ?id, effect = %block.kind.processor(), "effect waiting on the plug-in scan: its sound passes through until then");
+                            if let Some(catalog) = hosting.and_then(|hosting| hosting.catalog.as_deref()) {
+                                catalog.want(if block.name.is_empty() { &shown } else { &block.name });
+                            }
+                        } else {
+                            tracing::warn!(node = ?id, effect = %block.kind.processor(), %why, "effect unavailable: its sound passes through");
+                        }
                         (effects::unavailable(effects::takes(&block, &self.built_ins, hosting)), EffectNode {
                             made: block,
                             controller: None,

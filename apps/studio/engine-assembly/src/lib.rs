@@ -478,7 +478,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
 /// Build the engine and open its output, hosting plug-ins through
 /// `hosting`, making the app's built-in effects with `built_ins`.
 pub fn start_with(config: Config, hosting: Option<Hosting>, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
-    start_shared(config, hosting.map(Arc::new), built_ins)
+    let engine = start_shared(config, hosting.map(Arc::new), built_ins)?;
+    engine.watch_catalog();
+    Ok(engine)
 }
 
 /// [`start_hosting`] with a host another engine shares (the mixdown's

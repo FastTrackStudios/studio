@@ -144,6 +144,7 @@ impl InProcess {
             sound: Box::new(move |instance, _rate| sound.sound(instance)),
             reloading: None,
             feed: None,
+            catalog: None,
         }
     }
 
