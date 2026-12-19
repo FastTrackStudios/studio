@@ -123,23 +123,29 @@ pub fn App() -> Element {
     } else {
         rsx! { div { style: "display:flex; flex-wrap:wrap; gap:8px;", {pills} } }
     };
+    // The frame fills its parent (`height: 100%`, its content `flex: 1 1 0`
+    // under `overflow: hidden`); a plug-in window's document gives the
+    // root no height, so without this the whole editor lays out zero
+    // pixels tall and the window shows nothing.
     rsx! {
-        Frame { title: "Signal".to_owned(), grounds: Grounds::SESSION, phone: true,
-            div { style: "flex:1; overflow:auto; background:#141518; color:#e6e7ea; font-family:sans-serif;",
-                {section("Patch", row("plays", lock(&status.patch)))}
-                {section("Rig", rig)}
-                {section("Timeline", rsx! {
-                    {row("host offers", version)}
-                    {row("revision", status.revision.load(Ordering::Relaxed).to_string())}
-                    {row("notes read", status.notes.load(Ordering::Relaxed).to_string())}
-                    {row("playback", claimed.to_owned())}
-                })}
-                {section("Effects at a start", tails_toggle(&status))}
-                {section("Playback version", rsx! {
-                    {row("legato transitions", status.legato.load(Ordering::Relaxed).to_string())}
-                    {row("shorts", status.shorts.load(Ordering::Relaxed).to_string())}
-                    {row("earliest start", format!("{} ms before its note", status.prefire_ms.load(Ordering::Relaxed)))}
-                })}
+        div { style: "position:fixed; inset:0; width:100vw; height:100vh; display:flex; flex-direction:column;",
+            Frame { title: "Signal".to_owned(), grounds: Grounds::SESSION, phone: true,
+                div { style: "flex:1; overflow:auto; background:#141518; color:#e6e7ea; font-family:sans-serif;",
+                    {section("Patch", row("plays", lock(&status.patch)))}
+                    {section("Rig", rig)}
+                    {section("Timeline", rsx! {
+                        {row("host offers", version)}
+                        {row("revision", status.revision.load(Ordering::Relaxed).to_string())}
+                        {row("notes read", status.notes.load(Ordering::Relaxed).to_string())}
+                        {row("playback", claimed.to_owned())}
+                    })}
+                    {section("Effects at a start", tails_toggle(&status))}
+                    {section("Playback version", rsx! {
+                        {row("legato transitions", status.legato.load(Ordering::Relaxed).to_string())}
+                        {row("shorts", status.shorts.load(Ordering::Relaxed).to_string())}
+                        {row("earliest start", format!("{} ms before its note", status.prefire_ms.load(Ordering::Relaxed)))}
+                    })}
+                }
             }
         }
     }

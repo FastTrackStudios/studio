@@ -43,7 +43,9 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 # The proof legato patch (tests/replay.rs).
 test-plugins.workspace = true
 
-# Linux: CPU rendering (wgpu surfaces fail in plug-in windows under
-# XWayland; nice-plug-dioxus's note).
+# Linux: wgpu renders offscreen and softbuffer copies the frame into the
+# window, because a wgpu surface on a plug-in's X11 window presents nothing
+# under XWayland (nice-plug-dioxus's note). `cpu-rendering` only adds
+# dependencies; no code reads it, and with it the editor stayed black.
 [target.'cfg(target_os = "linux")'.dependencies]
-nice-plug-dioxus = { workspace = true, features = ["cpu-rendering"] }
+nice-plug-dioxus = { workspace = true, features = ["softbuffer-blit"] }
