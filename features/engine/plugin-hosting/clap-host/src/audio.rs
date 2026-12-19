@@ -17,7 +17,7 @@
 //! locate, playback starting or a tempo change): each run is a process
 //! call of its own, with its own transport, so a call's first frame is
 //! always exactly its song position and no call straddles a
-//! discontinuity (`timeline-notes/1`'s rule). While the plug-in has
+//! discontinuity (`timeline-notes.draft/1`'s rule). While the plug-in has
 //! claimed its timeline's playback, every note that still arrives is live
 //! and goes in with `CLAP_EVENT_IS_LIVE`.
 //!

@@ -1,5 +1,5 @@
 /*
- * com.fasttrackstudio.timeline-notes/1 (draft)
+ * com.fasttrackstudio.timeline-notes.draft/1 (draft)
  *
  * A plug-in that plays notes sees the notes that WILL reach it: every note,
  * controller and note expression the host's timeline holds for this
@@ -74,7 +74,7 @@
 #pragma once
 #include <clap/clap.h>
 
-static CLAP_CONSTEXPR const char FTS_EXT_TIMELINE_NOTES[] = "com.fasttrackstudio.timeline-notes/1";
+static CLAP_CONSTEXPR const char FTS_EXT_TIMELINE_NOTES[] = "com.fasttrackstudio.timeline-notes.draft/1";
 
 /* "FTN1", little-endian. */
 #define FTS_TIMELINE_NOTES_MAGIC 0x314E5446u

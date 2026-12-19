@@ -1,4 +1,4 @@
-//! `com.fasttrackstudio.timeline-notes/1`, the plug-in's half
+//! `com.fasttrackstudio.timeline-notes.draft/1`, the plug-in's half
 //! (`docs/specs/clap-timeline-notes.md`).
 //!
 //! - **`init`** (main thread): the host, kept.
@@ -107,13 +107,13 @@ impl Shared {
         let client = (!host.is_null()).then(|| unsafe { HostTimelineNotesClient::query(host) }).flatten();
         self.set_client(client);
         let Some(client) = client else {
-            tracing::info!(timeline.offered = false, "no timeline-notes/1: everything plays live");
+            tracing::info!(timeline.offered = false, "no timeline-notes.draft/1: everything plays live");
             return;
         };
         tracing::info!(
             timeline.offered = true,
             timeline.revision = client.revision(),
-            "timeline-notes/1 offered"
+            "timeline-notes.draft/1 offered"
         );
         self.read_timeline();
     }
@@ -133,7 +133,7 @@ impl Shared {
         let read = match client.read(ReadRange::Qn(f64::NEG_INFINITY, f64::INFINITY)) {
             Ok(read) => read,
             Err(e) => {
-                tracing::warn!(timeline.revision = revision, error = %e, "timeline-notes/1: no read");
+                tracing::warn!(timeline.revision = revision, error = %e, "timeline-notes.draft/1: no read");
                 return;
             }
         };

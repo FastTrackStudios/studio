@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! host timeline ─ timeline::read_timeline ─ annotator thread ─ set_document ─┐
-//! (timeline-notes/1, main thread)                          (Arc<Schedule>)  │
+//! (timeline-notes.draft/1, main thread)                          (Arc<Schedule>)  │
 //! CLAP transport ─┐                                                         ▼
 //! CLAP notes in ──┴─ process ─ DocumentPlayer::process ─ document bank: the timeline, ahead of the transport
 //!                                                      └ live bank: live input, on the patch's live version

@@ -1,7 +1,7 @@
 //! FastTrackStudio's CLAP extensions, offered to every hosted plug-in
 //! (`clap-extensions`, `docs/host-timeline.md`):
 //!
-//! - `com.fasttrackstudio.timeline-notes/1` (draft): the notes that will
+//! - `com.fasttrackstudio.timeline-notes.draft/1` (draft): the notes that will
 //!   reach it over any range, in quarter notes and seconds, with the tempo
 //!   map; after every change the plug-in's own side of it is told which
 //!   range changed (`docs/specs/clap-timeline-notes.md`).
@@ -51,7 +51,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Fts {
     revision: AtomicU64,
     timeline: Mutex<Option<Timeline>>,
-    /// The same timeline as `timeline-notes/1` reads it (seconds too).
+    /// The same timeline as `timeline-notes.draft/1` reads it (seconds too).
     notes: Mutex<Option<NotesTimeline>>,
     claimed: AtomicBool,
     /// The plug-in, once made: where its `host-events/1` is.
@@ -85,7 +85,7 @@ impl Fts {
 
     /// Its track's timeline now. A different one moves the revision, tells
     /// every `timeline` subscriber, and tells the plug-in's
-    /// `timeline-notes/1` which range changed (main thread). Whether it
+    /// `timeline-notes.draft/1` which range changed (main thread). Whether it
     /// changed.
     pub fn set_timeline(&self, timeline: Option<&TrackTimeline>) -> bool {
         let converted = timeline.map(convert);
@@ -178,7 +178,7 @@ fn convert(timeline: &TrackTimeline) -> Timeline {
     }
 }
 
-/// The contract's timeline as `timeline-notes/1` reads it: each position
+/// The contract's timeline as `timeline-notes.draft/1` reads it: each position
 /// in seconds too, from the tempo map's anchors. The host's MIDI
 /// processing is already in it (the engine plays exactly this).
 fn notes_of(timeline: &TrackTimeline) -> NotesTimeline {
@@ -351,11 +351,11 @@ unsafe impl ExtensionImplementation<Host> for HostTimelineExtension {
     const IMPLEMENTATION: RawExtensionImplementation = RawExtensionImplementation::new(&HostTimelineVtable::<Lookup>::VTABLE);
 }
 
-/// `timeline-notes/1`'s host side, as clack registers an extension.
+/// `timeline-notes.draft/1`'s host side, as clack registers an extension.
 #[derive(Copy, Clone)]
 pub(crate) struct TimelineNotesExtension(#[allow(dead_code)] RawExtension<HostExtensionSide, fts_host_timeline_notes>);
 
-// SAFETY: the id is `timeline-notes/1`'s, and the struct is its host vtable.
+// SAFETY: the id is `timeline-notes.draft/1`'s, and the struct is its host vtable.
 unsafe impl Extension for TimelineNotesExtension {
     const IDENTIFIERS: &[&std::ffi::CStr] = &[FTS_EXT_TIMELINE_NOTES];
     type ExtensionSide = HostExtensionSide;
@@ -366,7 +366,7 @@ unsafe impl Extension for TimelineNotesExtension {
     }
 }
 
-// SAFETY: the implementation is `timeline-notes/1`'s host vtable, answering
+// SAFETY: the implementation is `timeline-notes.draft/1`'s host vtable, answering
 // through this host's wrapper.
 unsafe impl ExtensionImplementation<Host> for TimelineNotesExtension {
     const IMPLEMENTATION: RawExtensionImplementation =

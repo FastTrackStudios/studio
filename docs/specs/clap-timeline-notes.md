@@ -1,4 +1,4 @@
-# `com.fasttrackstudio.timeline-notes/1`: a CLAP extension for instruments that see the timeline
+# `com.fasttrackstudio.timeline-notes.draft/1`: a CLAP extension for instruments that see the timeline
 
 **Status:** draft, 2026-12-19. The extension is implemented on both sides:
 - **Host:** Session's CLAP host (`features/engine/plugin-hosting/clap-host`).
@@ -306,7 +306,7 @@ transition, arriving 133 ms after the key on the proof patch.
 
 ## Versions
 
-- The id carries the major version: `com.fasttrackstudio.timeline-notes/1`.
+- The id carries the major version: `com.fasttrackstudio.timeline-notes.draft/1`.
   A plug-in asks for the newest id it knows first, then older ones; a host
   answers each id it implements. That is CLAP's own negotiation; CLAP's
   drafts do the same with `*_COMPAT` ids.
@@ -323,7 +323,7 @@ transition, arriving 133 ms after the key on the proof patch.
 **`host-timeline/1`** (the earlier extension, `docs/host-timeline.md` in
 `clap-extensions`) is the same idea without ranges, seconds, expressions,
 regions, the plug-in's `changed` or the live rule. Session still offers it,
-so an older plug-in keeps working. Signal asks only for `timeline-notes/1`.
+so an older plug-in keeps working. Signal asks only for `timeline-notes.draft/1`.
 
 ## What a host without it gets
 
@@ -482,7 +482,7 @@ cargo test -p studio-engine --lib signal_clap -- --nocapture --test-threads 1
 
 ## Open questions
 
-1. **The id.** Keep `com.fasttrackstudio.timeline-notes/1`, or follow
+1. **The id.** Keep `com.fasttrackstudio.timeline-notes.draft/1`, or follow
    CLAP's draft convention (`….draft/1`) until it is proposed upstream, and
    to whom (the CLAP repo's draft process, or Bitwig and u-he first)?
 2. **Live latency.** Is `latency_ms` worth building? It makes live legato

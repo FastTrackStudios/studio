@@ -1,4 +1,4 @@
-//! A session showing `timeline-notes/1` at work, to open in Session: a
+//! A session showing `timeline-notes.draft/1` at work, to open in Session: a
 //! legato phrase on a real library's patch, played by Signal's CLAP from
 //! its track's timeline, and the same phrase played live on the virtual
 //! keyboard, each rendered beside the MIDI (`docs/specs/clap-timeline-notes.md`).

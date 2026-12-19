@@ -1,4 +1,4 @@
-//! `timeline-notes/1` across a real C ABI boundary, both directions: a
+//! `timeline-notes.draft/1` across a real C ABI boundary, both directions: a
 //! `clap_host` in memory answers the host's side, the plug-in's client
 //! reads ranges in QN and seconds and claims playback; a `clap_plugin` in
 //! memory answers the plug-in's side and the host's client tells it what

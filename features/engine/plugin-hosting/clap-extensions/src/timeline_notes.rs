@@ -1,4 +1,4 @@
-//! `com.fasttrackstudio.timeline-notes/1` (draft): the notes that will
+//! `com.fasttrackstudio.timeline-notes.draft/1` (draft): the notes that will
 //! reach a plug-in, read ahead of the playhead in quarter notes and
 //! seconds, and the plug-in told which range of them changed.
 //!
@@ -30,7 +30,7 @@ use crate::timeline::{Control, Tempo, TempoShape, count, put, section, take};
 // ── The C header's types ─────────────────────────────────────────────────
 
 /// `FTS_EXT_TIMELINE_NOTES`: the id of both sides.
-pub const FTS_EXT_TIMELINE_NOTES: &CStr = c"com.fasttrackstudio.timeline-notes/1";
+pub const FTS_EXT_TIMELINE_NOTES: &CStr = c"com.fasttrackstudio.timeline-notes.draft/1";
 /// `FTS_TIMELINE_NOTES_MAGIC`: "FTN1", little-endian.
 pub const FTS_TIMELINE_NOTES_MAGIC: u32 = 0x314E_5446;
 pub const FTS_TIMELINE_NOTES_PROCESSED: u32 = 1 << 0;
@@ -652,7 +652,7 @@ pub enum ReadRange {
     Seconds(f64, f64),
 }
 
-/// What a host implements to answer `timeline-notes/1` for ONE instance.
+/// What a host implements to answer `timeline-notes.draft/1` for ONE instance.
 pub trait HostTimelineNotes: Send + Sync {
     /// 0: no timeline for this instance. Thread-safe, lock-free.
     fn revision(&self) -> u64;
@@ -672,7 +672,7 @@ pub trait HostTimelineNotesLookup: 'static {
     unsafe fn lookup(host: *const clap_host) -> Option<Arc<dyn HostTimelineNotes>>;
 }
 
-/// The host's `timeline-notes/1` vtable, as a `'static`.
+/// The host's `timeline-notes.draft/1` vtable, as a `'static`.
 pub struct HostTimelineNotesVtable<L>(PhantomData<L>);
 
 impl<L: HostTimelineNotesLookup> HostTimelineNotesVtable<L> {
@@ -714,7 +714,7 @@ impl<L: HostTimelineNotesLookup> HostTimelineNotesVtable<L> {
     }
 }
 
-/// A plug-in's `timeline-notes/1`, from the host's side: telling it what
+/// A plug-in's `timeline-notes.draft/1`, from the host's side: telling it what
 /// changed. Main thread only.
 #[derive(Clone, Copy)]
 pub struct PluginTimelineNotesClient {
@@ -773,7 +773,7 @@ pub trait PluginTimelineNotesLookup: 'static {
     unsafe fn lookup(plugin: *const clap_plugin) -> Option<Arc<dyn PluginTimelineNotes>>;
 }
 
-/// The plug-in's `timeline-notes/1` vtable, as a `'static`.
+/// The plug-in's `timeline-notes.draft/1` vtable, as a `'static`.
 pub struct PluginTimelineNotesVtable<L>(PhantomData<L>);
 
 impl<L: PluginTimelineNotesLookup> PluginTimelineNotesVtable<L> {
@@ -796,7 +796,7 @@ impl<L: PluginTimelineNotesLookup> PluginTimelineNotesVtable<L> {
     }
 }
 
-/// The host's `timeline-notes/1`, from the plug-in's side. `revision` from
+/// The host's `timeline-notes.draft/1`, from the plug-in's side. `revision` from
 /// any thread; `read` and the claim on the main thread only. Never from
 /// `process`: the plug-in reads on the main thread and plays its copy.
 #[derive(Clone, Copy)]
@@ -812,7 +812,7 @@ unsafe impl Send for HostTimelineNotesClient {}
 unsafe impl Sync for HostTimelineNotesClient {}
 
 impl HostTimelineNotesClient {
-    /// Ask `host` for `timeline-notes/1`. `None` from a host without it.
+    /// Ask `host` for `timeline-notes.draft/1`. `None` from a host without it.
     ///
     /// # Safety
     ///

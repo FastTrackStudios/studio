@@ -1,5 +1,5 @@
 //! A synthetic legato patch whose every timing can be read off the audio:
-//! the proof patch for `timeline-notes/1` (`docs/specs/clap-timeline-notes.md`).
+//! the proof patch for `timeline-notes.draft/1` (`docs/specs/clap-timeline-notes.md`).
 //!
 //! - **Transitions** (`Leg`, up and down, every interval 1–12, every
 //!   lower note): a quiet tone from the sample's first frame to its

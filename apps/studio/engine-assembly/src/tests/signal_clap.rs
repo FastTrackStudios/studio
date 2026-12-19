@@ -1,6 +1,6 @@
 //! Signal as a CLAP on a track, the way Session plays it: Studio's engine
 //! (the one Session runs), Signal's bundle (`apps/signal/clap`) sandboxed
-//! as every CLAP is, `timeline-notes/1` between them
+//! as every CLAP is, `timeline-notes.draft/1` between them
 //! (`docs/specs/clap-timeline-notes.md`), the proof legato patch
 //! (`test_plugins::legato`) whose transitions spike where they arrive.
 //!

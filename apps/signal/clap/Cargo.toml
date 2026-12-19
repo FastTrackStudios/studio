@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Signal as a CLAP plug-in, what Session loads on a track: the sampler playing its track's timeline ahead of the transport (timeline-notes/1), live input on the patch's live version"
+description = "Signal as a CLAP plug-in, what Session loads on a track: the sampler playing its track's timeline ahead of the transport (timeline-notes.draft/1), live input on the patch's live version"
 
 [package.metadata.style]
 kind = "app"
@@ -21,7 +21,7 @@ nice-plug.workspace = true
 # The sampler: its bank, its document mode (the schedule, the player).
 sampler-bank.workspace = true
 sampler-dsp.workspace = true
-# timeline-notes/1, both halves.
+# timeline-notes.draft/1, both halves.
 clap-extensions.workspace = true
 # The patch file (`patch.rs`).
 facet = { version = "0.50.0-rc.7", features = ["reflect"] }
