@@ -799,6 +799,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 screen: Rc::new(RefCell::new(None)),
                 // The main window's host counts what it presents (`native.rs`).
                 presents: false,
+                keeps_time: true,
                 themes: Some(config.themes.clone()),
                 keymaps: Some(config.keymaps.clone()),
                 // Several people: the set with the thin track panel, more timeline.

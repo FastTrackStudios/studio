@@ -239,6 +239,7 @@ impl Window {
             screen: Rc::new(RefCell::new(None)),
             screenset: screenset.to_owned(),
             presents: false,
+            keeps_time: true,
             themes: None,
             keymaps: None,
             control: None,

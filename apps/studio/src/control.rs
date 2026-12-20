@@ -71,7 +71,7 @@ enum Answer {
 }
 
 /// A window drawn again from its state.
-struct Drawn {
+pub(crate) struct Drawn {
     elements: Vec<Value>,
     /// The box of the element the anchor asked for, in points.
     anchor: Option<[f64; 4]>,
@@ -701,16 +701,16 @@ fn decode(bytes: &[u8]) -> Result<Picture, String> {
 /// What a window is drawn again at: its size (points) and how many pixels
 /// a point its pictures have.
 #[derive(Debug, Clone, Copy)]
-struct Drawing {
-    size: (u32, u32),
-    density: f32,
+pub(crate) struct Drawing {
+    pub(crate) size: (u32, u32),
+    pub(crate) density: f32,
 }
 
 /// The window drawn again from its state, at `size` points: its elements
 /// and anchors on screen, the box `anchor` names, and, asked for, pixels.
 /// On the window's thread (its state isn't `Send`): the window misses
 /// frames for as long as this takes (`took`).
-fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, picture: bool, anchor: Option<&str>, press: &[String]) -> Result<Drawn, String> {
+pub(crate) fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, picture: bool, anchor: Option<&str>, press: &[String]) -> Result<Drawn, String> {
     use dioxus::prelude::*;
     let began = Instant::now();
     let (width, height) = (drawing.size.0.clamp(320, 7680), drawing.size.1.clamp(240, 4320));
@@ -718,6 +718,8 @@ fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, picture: bool, a
         // Drawn, not run: no control, a slot of its own; the window's hub, so
         // what it draws from the engine (peaks, meters, the lights) is there.
         control: None,
+        // The window's frames pass the engine's time, not the copy's.
+        keeps_time: false,
         screen: Rc::new(RefCell::new(None)),
         screenset: screen.screenset().unwrap_or_else(|| platform.screenset.clone()),
         ..platform.clone()

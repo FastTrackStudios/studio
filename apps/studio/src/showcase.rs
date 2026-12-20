@@ -332,6 +332,7 @@ impl ShowRoom {
                 screen: Rc::new(RefCell::new(None)),
                 screenset: client.screenset.clone(),
                 presents: false,
+                keeps_time: true,
                 themes,
                 control: None,
                 home: places.clone().filter(|_| client.screenset == crate::launcher::LAUNCHER),
