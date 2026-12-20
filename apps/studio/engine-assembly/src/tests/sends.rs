@@ -284,3 +284,39 @@ fn a_point_is_what_its_track_puts_out_however_its_folder_reaches_the_master() {
         assert!((point - dry).abs() < 1e-6, "frame {k}: the point heard {point}, the click is {dry}");
     }
 }
+
+/// A point whose way goes nowhere is still heard: the click inside a folder
+/// whose parent send is off and that sends nowhere (the Coco mix's vocal
+/// folder cut from its bus: its singer's point was silent). REAPER renders
+/// a stem whatever comes after it; so does a point.
+#[test]
+fn a_point_is_heard_when_its_folder_goes_nowhere() {
+    use render::Listening as _;
+    let dry = dry();
+    let engine = engine();
+    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(3), "Folder") }.into()).unwrap();
+    let mut content = MidiItem::new();
+    for beat in 0..2 {
+        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+    }
+    let mut item = content.item(ItemId(1), TrackId(1), 0.0, 1.0);
+    MidiRole::Click.write_into(&mut item.data);
+    let click = Track { parent: Some(TrackId(3)), ..Track::new(TrackId(1), "Click") };
+    engine.project.execute_all(vec![TrackAction::AddTrack { track: click }.into(), ItemAction::AddItem { item }.into()]).unwrap();
+    parent_send_off(&engine, 3);
+    let folder = tempfile::tempdir().unwrap();
+    let files = engine
+        .listening
+        .render_points(render::RenderPoints {
+            points: vec![render::Point::post_fader(TrackId(1))],
+            span: render::Span::new(0.0, FRAMES as f64 / 48_000.0),
+            folder: Some(folder.path().display().to_string()),
+            exact: true,
+        })
+        .unwrap();
+    let mut reader = hound::WavReader::open(&files[0].path).expect("the point's file");
+    let point: Vec<f32> = reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect();
+    for (k, (point, dry)) in point.iter().zip(&dry).enumerate() {
+        assert!((point - dry).abs() < 1e-6, "frame {k}: the point heard {point}, the click is {dry}");
+    }
+}

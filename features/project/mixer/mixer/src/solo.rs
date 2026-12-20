@@ -54,7 +54,7 @@ pub(crate) fn passes(tracks: &Tracks, routing: &Routing, soloed: &[bool]) -> Opt
             .collect()
     };
     let (sends, keys) = (to(false), to(true));
-    let mut pass = with_keys(mask(&parents, &sends, soloed), &parents, &keys);
+    let mut pass = with_keys(mask(&parents, &sends, soloed), &parents, &keys, &sends);
     for (n, track) in all.iter().enumerate() {
         let hardware = routing.sends_from(track.id).any(|send| send.to_track_id().is_none());
         if soloed[n] && !routing.parent_send(track.id) && !hardware && sends[n].is_empty() {
@@ -78,13 +78,14 @@ impl Pass {
 }
 
 /// The tracks that key a passing track feed it, with everything inside
-/// them (old `with_keys`, `render/graph.rs:266`): a key is never heard (it
+/// them and whatever sends into them (old `with_keys`, `render/graph.rs:266`,
+/// and a track sending its sound to a key track, which keys with it): a key is never heard (it
 /// goes to channels 3 and up), so a solo can't be about it, and silencing
 /// it by the solo would shut the gate it keys: soloing a kick mic mustn't
 /// silence the kick because its trigger wasn't soloed. A key is
 /// [`Pass::Feed`]; what's inside a folder of keys sums into it, so is
 /// [`Pass::On`].
-fn with_keys(mut pass: Vec<Pass>, parents: &[Option<usize>], keys: &[Vec<usize>]) -> Vec<Pass> {
+fn with_keys(mut pass: Vec<Pass>, parents: &[Option<usize>], keys: &[Vec<usize>], sends: &[Vec<usize>]) -> Vec<Pass> {
     let n = pass.len();
     let mut keying = vec![false; n];
     let mut changed = true;
@@ -96,7 +97,11 @@ fn with_keys(mut pass: Vec<Pass>, parents: &[Option<usize>], keys: &[Vec<usize>]
             }
             let keys_a_pass = keys[i].iter().any(|&d| pass[d].passes() || keying[d]);
             let in_a_key = parents[i].is_some_and(|p| keying[p]);
-            if keys_a_pass || in_a_key {
+            // What a key track hears, it keys with: the Coco mix's snare
+            // trigger takes the top mic's pre-FX sound and keys the bottom
+            // mic's gate; with the top mic left silent, the gate never opened.
+            let feeds_a_key = sends[i].iter().any(|&d| keying[d]);
+            if keys_a_pass || in_a_key || feeds_a_key {
                 keying[i] = true;
                 changed = true;
             }
@@ -251,5 +256,18 @@ mod tests {
         let mut soloed = vec![false; parents.len()];
         soloed[1] = true;
         assert_eq!(having(&mask(&parents, &sends, &soloed), Pass::On), vec![0, 1]);
+    }
+
+    /// The Coco mix's snare: Top (0) sends its pre-FX sound to Trig (1),
+    /// whose send keys Bottom's (2) gate. Soloing Bottom, Trig feeds the
+    /// key and so does Top, through Trig only: the gate hears its key.
+    #[test]
+    fn a_track_sending_into_a_key_track_feeds_the_key() {
+        let parents = [None, None, None];
+        let sends = [vec![1], vec![], vec![]];
+        let keys = [vec![], vec![2], vec![]];
+        let soloed = [false, false, true];
+        let pass = with_keys(mask(&parents, &sends, &soloed), &parents, &keys, &sends);
+        assert_eq!(pass, [Pass::Feed, Pass::Feed, Pass::On]);
     }
 }
