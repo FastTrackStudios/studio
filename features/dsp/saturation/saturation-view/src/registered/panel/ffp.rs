@@ -24,6 +24,14 @@ fn fields(bytes: &[u8]) -> Result<(Vec<f64>, bool)> {
     if !(12..=LIMIT).contains(&bytes.len()) {
         return Err("Invalid preset size");
     }
+    // A project VST3 slot prefixes the component with its byte length and
+    // appends a separate controller state. Never read values from that tail.
+    let bytes = if &bytes[4..8] == b"FFBS" {
+        let size = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        bytes[4..].get(..size).filter(|b| b.len() >= 12).ok_or("Truncated component")?
+    } else {
+        bytes
+    };
     let word = |i| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
     let count = word(8) as usize;
     let version = match (&bytes[..4], word(4), count) {
@@ -408,6 +416,14 @@ mod tests {
         bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
         let component = decode(&bytes, &params).unwrap();
         assert_eq!(component.edits, preset.edits);
+        let mut slot = (bytes.len() as u32).to_le_bytes().to_vec();
+        slot.extend_from_slice(&bytes);
+        slot.extend_from_slice(b"FFed");
+        assert_eq!(decode(&slot, &params).unwrap().edits, preset.edits);
+        for size in [0, 11, bytes.len() as u32 - 1, u32::MAX] {
+            slot[..4].copy_from_slice(&size.to_le_bytes());
+            assert!(decode(&slot, &params).is_err());
+        }
         bytes[4] = 2;
         assert!(decode(&bytes, &params).is_err());
     }
