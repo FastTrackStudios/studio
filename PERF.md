@@ -1004,3 +1004,19 @@ frames of two high tones with Single Vocal and 5 ms lookahead measured
 124.50 ns/frame wide-band and 128.17 ns/frame split-band. Split-band with
 2×, 4× and 8× oversampling measured 183.58, 273.54 and 417.38 ns/frame.
 These are elapsed times for DSP alone and exclude the host and display.
+
+## Six-band stereo compressor (2026-12-19, battleship)
+
+Release build, 48 kHz, 128 frames, 50 warmup blocks and 4,000 timed
+blocks. All six Clean bands process stereo. Thread CPU time excludes
+waiting for other work on this shared machine.
+
+```sh
+direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p dynamics-dsp --release --locked bench_six_bands -- --ignored --nocapture
+```
+
+| Phase | µs per block | One core |
+|---|---:|---:|
+| Minimum | 118.63 | 4.449% |
+| Dynamic | 149.11 | 5.592% |
+| Linear | 130.60 | 4.897% |

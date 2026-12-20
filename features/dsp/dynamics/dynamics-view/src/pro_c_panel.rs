@@ -27,9 +27,9 @@ use dynamics_dsp::comp::{
     SidechainSource, StereoLinkMode,
 };
 use face::FaceProps;
-use face::hardware::{Grab, KnobControl, KnobSurface, plain_of, value_of};
 #[cfg(test)]
 use face::hardware::parse_input;
+use face::hardware::{Grab, KnobControl, KnobSurface, plain_of, value_of};
 use parameters::{Parameter, ParameterId};
 
 /// Panel canvas dimensions (px).
@@ -156,6 +156,7 @@ pub fn format_param_value(parameter: &Parameter, plain: f64) -> String {
     }
 }
 
+mod multiband;
 #[cfg(test)]
 mod screenshots;
 
@@ -181,8 +182,13 @@ pub fn ProCPanel(face: FaceProps, #[props(default)] meters: Option<MeterReadings
             output_peak_db: [-120.; 2],
             gr_db: 0.,
             history: Vec::new(),
+            band_gr_db: [0.; 6],
+            spectrum_db: Vec::new(),
         });
 
+    if plain_of(&face, "bands", 0.) >= 0.5 {
+        return rsx! {multiband::Bands {face,readings}};
+    }
     let on_change = face.on_change;
     let on_bypass = face.on_bypass;
     let bypassed = face.bypassed;
@@ -268,7 +274,7 @@ pub fn ProCPanel(face: FaceProps, #[props(default)] meters: Option<MeterReadings
                         onclick: move |_| if let Some(h) = on_bypass { h.call(!bypassed); },
                     }
                     span { style: "font-size:13px; font-weight:700; letter-spacing:1.8px; color:{INK};", "FTS COMP" }
-                    span { style: "font-size:10px; font-weight:600; letter-spacing:1px; color:{ACCENT}; background:#2a2315; border:1px solid #4d3b18; padding:1px 6px; border-radius:3px;", "DYNAMICS" }
+                    PillButton {data_id:"multiband",label:"MULTIBAND",active:false,accent:CYAN,on_click:move |_|on_change.call((ParameterId::name("bands"),2.)),on_reset:move |_|on_change.call((ParameterId::name("bands"),0.))}
                     span { style: "font-size:10px; color:{INK_MUTED}; font-family:DejaVu Sans Mono, monospace;", "{status_badge}" }
                 }
 
@@ -1223,13 +1229,14 @@ mod tests {
 
     type Changes = Arc<Mutex<Vec<(ParameterId, f64)>>>;
 
-    fn panel_window() -> (headless_window::Headless, Changes) {
+    fn panel_window(bands: f64) -> (headless_window::Headless, Changes) {
         let events = Changes::default();
         let events_for_app = Arc::clone(&events);
 
         #[derive(Clone)]
         struct Props {
             events: Changes,
+            bands: f64,
         }
         impl PartialEq for Props {
             fn eq(&self, other: &Self) -> bool {
@@ -1238,7 +1245,7 @@ mod tests {
         }
 
         fn app(props: Props) -> Element {
-            let mut face = make_face_props(&[(id::THRESHOLD, -6.0)]);
+            let mut face = make_face_props(&[(id::THRESHOLD, -6.0), ("bands", props.bands)]);
             let log = Arc::clone(&props.events);
             face.on_change = EventHandler::new(move |ev: (ParameterId, f64)| {
                 log.lock().unwrap().push(ev);
@@ -1247,7 +1254,13 @@ mod tests {
         }
 
         let window = headless_window::Headless::new(
-            VirtualDom::new_with_props(app, Props { events: events_for_app }),
+            VirtualDom::new_with_props(
+                app,
+                Props {
+                    events: events_for_app,
+                    bands,
+                },
+            ),
             (PANEL_WIDTH as u32, PANEL_HEIGHT as u32),
             0.0,
         );
@@ -1255,8 +1268,22 @@ mod tests {
     }
 
     #[test]
+    fn crossover_follows_the_log_axis_and_stops_on_release() {
+        let (mut window, events) = panel_window(5.);
+        let (x, y) = window.middle("[data-knob=split_1]").unwrap();
+        window.down((x, y), 1.);
+        window.move_to((x + 93., y), true, 2.);
+        window.up((x + 93., y), 3.);
+        window.move_to((x, y), false, 4.);
+        let changes = events.lock().unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].0, ParameterId::name("split_1"));
+        assert!((changes[0].1 - 240.).abs() < 3.);
+    }
+
+    #[test]
     fn dragging_outside_the_knob_stops_on_release() {
-        let (mut window, events) = panel_window();
+        let (mut window, events) = panel_window(0.);
         // Drag off the knob, release over the panel and keep moving. Only
         // the pressed motion should reach the parameter.
         let (x, y) = window.middle("[data-knob=threshold]").unwrap();
@@ -1272,7 +1299,7 @@ mod tests {
 
     #[test]
     fn double_click_resets_and_alt_double_click_opens_typed_input_in_headless_window() {
-        let (mut window, events) = panel_window();
+        let (mut window, events) = panel_window(0.);
         let double_click = |window: &mut headless_window::Headless, key, now| {
             let at = window.middle(key).expect("knob rendered");
             for _ in 0..2 {

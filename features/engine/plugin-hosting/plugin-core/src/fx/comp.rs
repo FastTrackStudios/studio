@@ -324,6 +324,14 @@ pub struct CompStageParams {
     pub hold_sync: BoolParam,
     #[id = "hold_div"]
     pub hold_div: IntParam,
+    #[id = "bands"]
+    pub bands: IntParam,
+    #[id = "phase"]
+    pub phase: IntParam,
+    #[nested(array, group = "Crossover")]
+    pub splits: [SplitParams; 5],
+    #[nested(array, group = "Compression band")]
+    pub band_controls: [BandParams; 6],
 
     // ── Stack placement (appended — `fx.stack.params`) ────────────────────
     /// Whether this stage is part of the stack at all. Stage 1 defaults on
@@ -350,18 +358,14 @@ pub const MAX_RELEASE_MS: f64 = 3000.0;
 
 /// The note the attack locks to until someone picks another. A 1/32 — 62 ms
 /// at 120 BPM, which is the short end where an attack lives.
-pub const ATTACK_DEFAULT_DIV: dsp_core::time::MusicalTime = dsp_core::time::MusicalTime::new(
-    dsp_core::time::NoteValue::ThirtySecond,
-    dsp_core::time::Flavour::Straight,
-);
+pub const ATTACK_DEFAULT_DIV: dsp_core::time::MusicalTime =
+    dsp_core::time::MusicalTime::new(dsp_core::time::NoteValue::ThirtySecond, dsp_core::time::Flavour::Straight);
 
 /// The note the release locks to until someone picks another. An eighth —
 /// 250 ms at 120 BPM, next to the 100 ms free default and squarely where a
 /// release that breathes with the track sits.
-pub const RELEASE_DEFAULT_DIV: dsp_core::time::MusicalTime = dsp_core::time::MusicalTime::new(
-    dsp_core::time::NoteValue::Eighth,
-    dsp_core::time::Flavour::Straight,
-);
+pub const RELEASE_DEFAULT_DIV: dsp_core::time::MusicalTime =
+    dsp_core::time::MusicalTime::new(dsp_core::time::NoteValue::Eighth, dsp_core::time::Flavour::Straight);
 
 impl CompStageParams {
     /// The attack as the audio thread should read it: milliseconds, with the
@@ -373,23 +377,21 @@ impl CompStageParams {
     /// compressing rather than snap to zero.
     #[must_use]
     pub fn attack_ms_at(&self, tempo: Option<f64>) -> f64 {
-        Self::synced(
-            self.attack_sync.value(),
-            self.attack_ms.value(),
-            self.attack_div.value(),
+        Self::synced(self.attack_sync.value(), self.attack_ms.value(), self.attack_div.value()).resolve_ms_clamped(
+            tempo,
+            MIN_ATTACK_MS,
+            MAX_ATTACK_MS,
         )
-        .resolve_ms_clamped(tempo, MIN_ATTACK_MS, MAX_ATTACK_MS)
     }
 
     /// The release, the same way.
     #[must_use]
     pub fn release_ms_at(&self, tempo: Option<f64>) -> f64 {
-        Self::synced(
-            self.release_sync.value(),
-            self.release_ms.value(),
-            self.release_div.value(),
+        Self::synced(self.release_sync.value(), self.release_ms.value(), self.release_div.value()).resolve_ms_clamped(
+            tempo,
+            MIN_RELEASE_MS,
+            MAX_RELEASE_MS,
         )
-        .resolve_ms_clamped(tempo, MIN_RELEASE_MS, MAX_RELEASE_MS)
     }
 
     fn synced(sync: bool, free_ms: f32, div: i32) -> dsp_core::time::SyncedTime {
@@ -414,16 +416,13 @@ impl CompStageParams {
     /// build does not know (a project from a newer version).
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        ::comp::profiles::profile_index(&id)
-            .unwrap_or_else(|| self.profile.value().max(0) as usize)
+        ::comp::profiles::profile_index(&id).unwrap_or_else(|| self.profile.value().max(0) as usize)
     }
 
     /// Record the id for `index` — call this wherever the profile changes, so
     /// what gets saved is the name and not just the number.
     pub fn store_profile_id(&self, index: usize) {
-        let id = ::comp::profiles::PROFILES
-            .get(index)
-            .map_or("control", |p| p.id);
+        let id = ::comp::profiles::PROFILES.get(index).map_or("control", |p| p.id);
         *self.profile_id.write() = id.to_string();
     }
 }
@@ -465,8 +464,7 @@ pub const SC_DEFAULT_FREQS: [f32; SC_EQ_BANDS] = [80.0, 250.0, 700.0, 1_800.0, 4
 impl ScBandParams {
     fn new(default_freq: f32) -> Self {
         Self {
-            shape: IntParam::new("SC Shape", 0, IntRange::Linear { min: 0, max: 4 })
-                .with_value_to_string(label_formatter(SC_SHAPE_LABELS)),
+            shape: IntParam::new("SC Shape", 0, IntRange::Linear { min: 0, max: 4 }).with_value_to_string(label_formatter(SC_SHAPE_LABELS)),
             freq_hz: FloatParam::new(
                 "SC Freq",
                 default_freq,
@@ -481,16 +479,9 @@ impl ScBandParams {
             // top printed "1.3 kHz Hz".
             .with_value_to_string(formatters::v2s_f32_hz_then_khz(1))
             .with_string_to_value(formatters::s2v_f32_hz_then_khz()),
-            gain_db: FloatParam::new(
-                "SC Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            gain_db: FloatParam::new("SC Gain", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             q: FloatParam::new(
                 "SC Q",
                 0.707,
@@ -520,16 +511,9 @@ pub struct LaneParams {
 impl Default for LaneParams {
     fn default() -> Self {
         Self {
-            gain_db: FloatParam::new(
-                "Lane Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            gain_db: FloatParam::new("Lane Gain", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             mute: BoolParam::new("Lane Mute", false),
             solo: BoolParam::new("Lane Solo", false),
         }
@@ -611,9 +595,7 @@ impl CompParams {
 
     /// Indices of the stages currently in the stack.
     pub fn stages_in_use(&self) -> Vec<usize> {
-        (0..MAX_STAGES)
-            .filter(|&i| self.stage(i).in_use.value())
-            .collect()
+        (0..MAX_STAGES).filter(|&i| self.stage(i).in_use.value()).collect()
     }
 
     /// The focused stage (0-based), clamped to a stage that is in use.
@@ -639,11 +621,7 @@ impl CompParams {
     /// First lane index no in-use stage feeds (`fx.stack.add`, the
     /// Ctrl+Shift-click target).
     pub fn first_free_lane(&self) -> Option<usize> {
-        (0..MAX_STAGES).find(|&l| {
-            !self
-                .stages()
-                .any(|s| s.in_use.value() && s.lane.value().max(0) as usize == l)
-        })
+        (0..MAX_STAGES).find(|&l| !self.stages().any(|s| s.in_use.value() && s.lane.value().max(0) as usize == l))
     }
 }
 
@@ -661,16 +639,9 @@ impl Default for CompParams {
             lanes: std::array::from_fn(|_| LaneParams::default()),
             sum_mode: IntParam::new("Sum Mode", 0, IntRange::Linear { min: 0, max: 2 })
                 .with_value_to_string(label_formatter(SUM_MODE_LABELS)),
-            output_trim_db: FloatParam::new(
-                "Stack Trim",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            output_trim_db: FloatParam::new("Stack Trim", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             editor_form: parking_lot::RwLock::new(String::new()),
             focused_stage: parking_lot::RwLock::new(String::new()),
         }
@@ -681,8 +652,15 @@ impl Default for CompParams {
 pub const SUM_MODE_LABELS: &[&str] = &["1/N", "Power", "Raw"];
 
 fn compressor_choice(name: &'static str, labels: &'static [&'static str]) -> IntParam {
-    IntParam::new(name, 0, IntRange::Linear { min: 0, max: labels.len() as i32 - 1 })
-        .with_value_to_string(label_formatter(labels))
+    IntParam::new(
+        name,
+        0,
+        IntRange::Linear {
+            min: 0,
+            max: labels.len() as i32 - 1,
+        },
+    )
+    .with_value_to_string(label_formatter(labels))
 }
 
 impl Default for CompStageParams {
@@ -697,6 +675,13 @@ impl CompStageParams {
     #[must_use]
     pub fn new(first: bool) -> Self {
         Self {
+            bands: compressor_choice("Bands", &["Wide", "2", "3", "4", "5", "6"]),
+            phase: IntParam::new("Phase", 1, IntRange::Linear { min: 0, max: 2 })
+                .with_value_to_string(label_formatter(&["Minimum", "Dynamic", "Linear"])),
+            splits: ::comp::CROSSOVERS.map(|hz| SplitParams {
+                split: frequency("Crossover", hz as f32, 20000.),
+            }),
+            band_controls: std::array::from_fn(|_| BandParams::new()),
             sc_eq: std::array::from_fn(|i| ScBandParams::new(SC_DEFAULT_FREQS[i])),
             in_use: BoolParam::new("In Stack", first),
             stage_on: BoolParam::new("Stage On", true),
@@ -708,16 +693,9 @@ impl CompStageParams {
                     max: MAX_STAGES as i32 - 1,
                 },
             ),
-            threshold_db: FloatParam::new(
-                "Threshold",
-                -20.0,
-                FloatRange::Linear {
-                    min: -60.0,
-                    max: 0.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            threshold_db: FloatParam::new("Threshold", -20.0, FloatRange::Linear { min: -60.0, max: 0.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             ratio: FloatParam::new(
                 "Ratio",
                 4.0,
@@ -793,14 +771,10 @@ impl CompStageParams {
                 .with_unit("%")
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
                 .with_string_to_value(formatters::s2v_f32_percentage()),
-            stereo_link: FloatParam::new(
-                "Stereo Link",
-                1.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            stereo_link: FloatParam::new("Stereo Link", 1.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
             // ── Extended surface ────────────────────────────────────────
             mode: compressor_choice("Mode", ::comp::MODE_LABELS),
@@ -812,7 +786,10 @@ impl CompStageParams {
             oversampling: compressor_choice("Oversampling", ::comp::OVERSAMPLING_LABELS),
             ducking: BoolParam::new("Ducking", false),
             hold_sync: BoolParam::new("Hold Sync", false),
-            hold_div: crate::time_params::division_param("Hold Div", dsp_core::time::MusicalTime::from_index(::comp::HOLD_DEFAULT_NOTE as usize)),
+            hold_div: crate::time_params::division_param(
+                "Hold Div",
+                dsp_core::time::MusicalTime::from_index(::comp::HOLD_DEFAULT_NOTE as usize),
+            ),
             style: compressor_choice("Style", STYLE_LABELS),
             character_mode: IntParam::new("Character", 0, IntRange::Linear { min: 0, max: 6 })
                 .with_value_to_string(label_formatter(CHARACTER_LABELS)),
@@ -832,14 +809,10 @@ impl CompStageParams {
             .with_unit(" dB")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             auto_makeup: BoolParam::new("Auto Gain", false),
-            detector_rms_mix: FloatParam::new(
-                "Peak / RMS",
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            detector_rms_mix: FloatParam::new("Peak / RMS", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
             feedback: FloatParam::new("Feedback", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
                 .with_unit("%")
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
@@ -870,17 +843,10 @@ impl CompStageParams {
                 .with_unit("%")
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
                 .with_string_to_value(formatters::s2v_f32_percentage()),
-            inertia_decay: FloatParam::new(
-                "Inertia Decay",
-                0.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 0.999,
-                },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            inertia_decay: FloatParam::new("Inertia Decay", 0.0, FloatRange::Linear { min: 0.0, max: 0.999 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
             // 20 Hz is the engine's bypass floor for both sidechain filters,
             // so the defaults sit exactly on "off".
             sidechain_freq: FloatParam::new(
@@ -905,26 +871,12 @@ impl CompStageParams {
             )
             .with_unit(" Hz")
             .with_value_to_string(formatters::v2s_f32_rounded(0)),
-            range_db: FloatParam::new(
-                "Range",
-                60.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 60.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
-            expander_threshold_db: FloatParam::new(
-                "Exp Threshold",
-                -80.0,
-                FloatRange::Linear {
-                    min: -80.0,
-                    max: 0.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            range_db: FloatParam::new("Range", 60.0, FloatRange::Linear { min: 0.0, max: 60.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            expander_threshold_db: FloatParam::new("Exp Threshold", -80.0, FloatRange::Linear { min: -80.0, max: 0.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             expander_ratio: FloatParam::new(
                 "Exp Ratio",
                 1.0,
@@ -936,16 +888,9 @@ impl CompStageParams {
             )
             .with_unit(":1")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
-            upward_threshold_db: FloatParam::new(
-                "Up Threshold",
-                -60.0,
-                FloatRange::Linear {
-                    min: -60.0,
-                    max: 0.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            upward_threshold_db: FloatParam::new("Up Threshold", -60.0, FloatRange::Linear { min: -60.0, max: 0.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             upward_ratio: FloatParam::new(
                 "Up Ratio",
                 1.0,
@@ -961,22 +906,14 @@ impl CompStageParams {
                 .with_unit("%")
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
                 .with_string_to_value(formatters::s2v_f32_percentage()),
-            la2a_peak_reduction: FloatParam::new(
-                "Peak Reduction",
-                0.232,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
-            la2a_gain: FloatParam::new(
-                "LA-2A Gain",
-                0.286,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            la2a_peak_reduction: FloatParam::new("Peak Reduction", 0.232, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
+            la2a_gain: FloatParam::new("LA-2A Gain", 0.286, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
             profile: IntParam::new(
                 "Profile",
                 0,
@@ -1011,4 +948,124 @@ fn label_formatter(labels: &'static [&'static str]) -> Arc<dyn Fn(i32) -> String
             .get(v.max(0) as usize)
             .map_or_else(|| v.to_string(), std::string::ToString::to_string)
     })
+}
+
+#[derive(Params)]
+pub struct SplitParams {
+    #[id = "split"]
+    pub split: FloatParam,
+}
+
+fn frequency(name: &str, default: f32, max: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Skewed {
+            min: 20.,
+            max,
+            factor: FloatRange::skew_factor(-2.),
+        },
+    )
+    .with_unit(" Hz")
+}
+
+#[derive(Params)]
+pub struct BandParams {
+    #[id = "mb_threshold"]
+    pub threshold: FloatParam,
+    #[id = "mb_ratio"]
+    pub ratio: FloatParam,
+    #[id = "mb_attack"]
+    pub attack: FloatParam,
+    #[id = "mb_release"]
+    pub release: FloatParam,
+    #[id = "mb_knee"]
+    pub knee: FloatParam,
+    #[id = "mb_range"]
+    pub range: FloatParam,
+    #[id = "mb_style"]
+    pub style: IntParam,
+    #[id = "mb_mode"]
+    pub mode: IntParam,
+    #[id = "mb_mix"]
+    pub mix: FloatParam,
+    #[id = "mb_scsrc"]
+    pub scsrc: IntParam,
+    #[id = "mb_schp"]
+    pub schp: FloatParam,
+    #[id = "mb_sclp"]
+    pub sclp: FloatParam,
+    #[id = "mb_solo"]
+    pub solo: BoolParam,
+    #[id = "mb_mute"]
+    pub mute: BoolParam,
+    #[id = "mb_bypass"]
+    pub bypass: BoolParam,
+}
+impl BandParams {
+    fn new() -> Self {
+        Self {
+            threshold: FloatParam::new("Threshold", -20., FloatRange::Linear { min: -90., max: 0. }),
+            ratio: FloatParam::new(
+                "Ratio",
+                4.,
+                FloatRange::Skewed {
+                    min: 1.,
+                    max: 100.,
+                    factor: FloatRange::skew_factor(-1.5),
+                },
+            ),
+            attack: FloatParam::new(
+                "Attack",
+                3.,
+                FloatRange::Skewed {
+                    min: 0.005,
+                    max: 300.,
+                    factor: FloatRange::skew_factor(-2.),
+                },
+            ),
+            release: FloatParam::new(
+                "Release",
+                100.,
+                FloatRange::Skewed {
+                    min: 10.,
+                    max: 3000.,
+                    factor: FloatRange::skew_factor(-2.),
+                },
+            ),
+            knee: FloatParam::new("Knee", 6., FloatRange::Linear { min: 0., max: 72. }),
+            range: FloatParam::new("Range", 60., FloatRange::Linear { min: 0., max: 60. }),
+            style: compressor_choice("Style", ::comp::STYLE_LABELS),
+            mode: compressor_choice("Mode", ::comp::MODE_LABELS),
+            mix: FloatParam::new("Mix", 1., FloatRange::Linear { min: 0., max: 1. }),
+            scsrc: compressor_choice("SC Source", ::comp::SC_SOURCE_LABELS),
+            schp: frequency("SC High-Pass", 20., 20000.),
+            sclp: frequency("SC Low-Pass", 20., 20000.),
+            solo: BoolParam::new("solo", false),
+            mute: BoolParam::new("mute", false),
+            bypass: BoolParam::new("bypass", false),
+        }
+    }
+}
+
+#[cfg(test)]
+mod multiband_tests {
+    use super::*;
+    #[test]
+    fn every_stage_exposes_the_crossover_and_band_ids() {
+        let params = CompParams::default();
+        let map = params.param_map();
+        for stage in 0..::comp::MAX_STAGES {
+            for i in 0..6 {
+                for &name in &::comp::BAND_PARAMS {
+                    let id = ::comp::stage_id(stage, &::comp::band_id(&format!("mb_{name}"), i));
+                    assert!(map.iter().any(|(key, _, _)| key == &id), "{id}");
+                }
+            }
+            for i in 0..5 {
+                let id = ::comp::stage_id(stage, &::comp::band_id("split", i));
+                assert!(map.iter().any(|(key, _, _)| key == &id), "{id}");
+            }
+        }
+    }
 }

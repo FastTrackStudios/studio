@@ -57,7 +57,9 @@
     reason = "pending the DSP algorithm rewrite; see the note above"
 )]
 
+mod phase;
 use multiband::{BandControls, MAX_BANDS, MAX_CROSSOVERS};
+pub use phase::{LINEAR_DELAY, Phase};
 
 /// One TDF2 biquad section, stereo state.
 #[derive(Debug, Clone, Copy, Default)]
@@ -166,6 +168,8 @@ impl Crossover {
 /// bands. Band buffers are caller-provided (`Multiband` owns a set).
 #[derive(Debug, Clone)]
 pub struct BandSplitter {
+    phase: Phase,
+    complement: phase::Complement,
     crossovers: Vec<Crossover>,
     sample_rate: f64,
 }
@@ -174,14 +178,23 @@ impl BandSplitter {
     #[must_use]
     pub fn new(sample_rate: f64) -> Self {
         Self {
+            phase: Phase::Minimum,
+            complement: phase::Complement::new(),
             crossovers: Vec::with_capacity(MAX_CROSSOVERS),
             sample_rate: sample_rate.max(1.0),
         }
     }
 
+    pub fn set_phase(&mut self, phase: Phase) {
+        if self.phase != phase {
+            self.phase = phase;
+            self.reset();
+        }
+    }
+
     /// Configure crossover frequencies (unsorted OK; deduped, clamped,
     /// capped at `MAX_BANDS−1`). Allocation-free after the first call at
-    /// full size. Resets filter state.
+    /// full size. Keep the delay elements when a handle moves.
     pub fn set_crossovers(&mut self, freqs: &[f64]) {
         let mut sorted: [f64; MAX_CROSSOVERS] = [0.0; MAX_CROSSOVERS];
         let mut n = 0;
@@ -190,20 +203,37 @@ impl BandSplitter {
             n += 1;
         }
         sorted[..n].sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        self.crossovers.clear();
+        let mut count = 0;
         for &f in &sorted[..n] {
             // Skip near-duplicates (< 1/12 octave apart).
-            if self.crossovers.last().is_some_and(|c| f / c.freq < multiband::MIN_CROSSOVER_RATIO) {
+            if count > 0 && f / self.crossovers[count - 1].freq < multiband::MIN_CROSSOVER_RATIO {
                 continue;
             }
-            self.crossovers.push(Crossover::new(f, self.sample_rate));
+            self.complement.edges[count].tune(f, self.sample_rate);
+            let mut next = Crossover::new(f, self.sample_rate);
+            if let Some(previous) = self.crossovers.get_mut(count) {
+                let old = previous.lp.iter().chain(&previous.hp).chain(&previous.correction);
+                for (new, old) in next.lp.iter_mut().chain(&mut next.hp).chain(&mut next.correction).zip(old) {
+                    new.z1 = old.z1;
+                    new.z2 = old.z2;
+                }
+                *previous = next;
+            } else {
+                self.crossovers.push(next);
+            }
+            count += 1;
         }
+        self.crossovers.truncate(count);
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate.max(1.0);
-        let freqs: Vec<f64> = self.crossovers.iter().map(|c| c.freq).collect();
-        self.set_crossovers(&freqs);
+        let mut freqs = [0.; MAX_CROSSOVERS];
+        for (hz, c) in freqs.iter_mut().zip(&self.crossovers) {
+            *hz = c.freq;
+        }
+        self.set_crossovers(&freqs[..self.crossovers.len()]);
+        self.reset();
     }
 
     #[must_use]
@@ -217,6 +247,10 @@ impl BandSplitter {
     pub fn tick(&mut self, l: f64, r: f64, bands_l: &mut [f64], bands_r: &mut [f64]) {
         let (mut rem_l, mut rem_r) = (l, r);
         let n = self.crossovers.len();
+        if self.phase != Phase::Minimum && n > 0 {
+            self.complement.split(self.phase, n, [l, r], [bands_l, bands_r]);
+            return;
+        }
         for k in 0..n {
             let c = &mut self.crossovers[k];
             // Split the lowest remaining range off.
@@ -252,6 +286,7 @@ impl BandSplitter {
     }
 
     pub fn reset(&mut self) {
+        self.complement.reset();
         for c in &mut self.crossovers {
             c.reset();
         }

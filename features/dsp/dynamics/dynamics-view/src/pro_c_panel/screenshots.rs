@@ -111,6 +111,8 @@ fn measure_dsp_trace(face: &FaceProps, external_key: bool) -> MeterReadings {
         output_peak_db: [final_snap.output_db[0] as f32, final_snap.output_db[1] as f32],
         gr_db: final_snap.reduction_db[0] as f32,
         history,
+        band_gr_db: [0.; 6],
+        spectrum_db: Vec::new(),
     }
 }
 
@@ -134,8 +136,36 @@ fn render_and_maybe_save(name: &str, overrides: &[(&str, f64)], external_key: bo
     fn app(props: RenderProps) -> Element {
         let mut face = make_face_props(&[]);
         face.values = props.values;
-        let meters = measure_dsp_trace(&face, props.external_key);
+        let mut meters = measure_dsp_trace(&face, props.external_key);
         assert!(meters.history.iter().any(|p| p.gr_db.abs() > 1.5));
+        if face::hardware::plain_of(&face, "bands", 0.) > 0. {
+            use dynamics_dsp::comp::multiband::{MultiBandCompressor, MultibandConfig, spectrum};
+            let mut bank = MultiBandCompressor::new(48000.);
+            let mut cfg = MultibandConfig {
+                count: 6,
+                ..Default::default()
+            };
+            for band in &mut cfg.bands {
+                band.controls.threshold_db = -32.;
+            }
+            bank.apply(cfg);
+            let audio: Vec<_> = (0..16384)
+                .map(|i| {
+                    let t = f64::from(i) * std::f64::consts::TAU / 48000.;
+                    let x = [65., 190., 420., 790., 1250., 2200., 3600., 7200., 13500.]
+                        .iter()
+                        .enumerate()
+                        .map(|(j, hz)| (t * hz).sin() * 0.22 / (j + 1) as f64)
+                        .sum::<f64>();
+                    bank.process_frame([x; 2], [0.; 2])[0] as f32
+                })
+                .collect();
+            meters.band_gr_db = bank.reduction.map(|x| x as f32);
+            meters.spectrum_db = spectrum(&audio[audio.len() - 2048..], 48000.);
+            meters.input_peak_db = bank.meter.input_db.map(|x| x as f32);
+            meters.output_peak_db = bank.meter.output_db.map(|x| x as f32);
+            meters.gr_db = bank.meter.reduction_db[0] as f32;
+        }
         let readings = use_signal(|| Some(meters));
         use_context_provider(|| LiveMeters(readings.into()));
         let panel = crate::registered::FACES.face(face.form).expect("registered panel");
@@ -223,5 +253,22 @@ fn render_vocal_and_ducking_pro_c_views_with_real_dsp_meters() {
             (id::DRIVE, 0.15),
         ],
         true,
+    );
+}
+
+#[test]
+fn render_multiband() {
+    render_and_maybe_save(
+        "comp-multiband",
+        &[
+            ("bands", 5.),
+            ("mb_threshold_1", -32.),
+            ("mb_threshold_2", -32.),
+            ("mb_threshold_3", -32.),
+            ("mb_threshold_4", -32.),
+            ("mb_threshold_5", -32.),
+            ("mb_threshold_6", -32.),
+        ],
+        false,
     );
 }

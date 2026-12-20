@@ -5085,6 +5085,7 @@ dependencies = [
  "comp",
  "dsp-core",
  "dynamics-dsp",
+ "multiband-dsp",
  "parameters",
  "processor",
  "processor-conformance",
@@ -7667,6 +7668,7 @@ dependencies = [
  "eq",
  "gate",
  "libm",
+ "multiband-dsp",
 ]
 
 [[package]]

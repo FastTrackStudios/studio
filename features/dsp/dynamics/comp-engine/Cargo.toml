@@ -12,6 +12,7 @@ kind = "impl"
 [dependencies]
 comp.workspace = true
 dynamics-dsp.workspace = true
+multiband-dsp.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
 parameters.workspace = true
 processor.workspace = true

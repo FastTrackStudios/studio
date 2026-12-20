@@ -13,6 +13,7 @@ kind = "library"
 # The family's contracts: the compressor's styles and profile names, the
 # gate's modes.
 comp.workspace = true
+multiband-dsp.workspace = true
 gate.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
 # The profile trait the compressor's profiles implement.

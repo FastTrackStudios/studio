@@ -1,339 +1,265 @@
-//! 3-band multiband compressor built from the shared [`crate::comp::components`] pipeline.
-//!
-//! Splits input into low, mid, and high bands using Butterworth crossover
-//! filters and processes each band through a dedicated
-//! [`Compressor<PeakRmsDetector, DynamicsCurve, AdaptiveEnvelope, Transparent>`].
+//! One shared splitter feeding up to six instances of the ordinary compressor.
+//! Internal detectors hear their band. An external detector gets the full
+//! external bus, through its own high- and low-pass filters.
+mod dynamic;
+use super::{CompressorConfig, CompressorProcessor, MeterSnapshot, Model, ProCControls, ProcessSpec, SidechainSource};
+use multiband_dsp::BandSplitter;
+use multiband_dsp::{LINEAR_DELAY, Phase};
 
-use comp::CompressionStyle;
-
-use crate::comp::biquad::{Biquad, design_highpass_biquad, design_lowpass_biquad};
-use crate::comp::components::{AdaptiveEnvelope, Compressor, DynamicsCurve, PeakRmsDetector, Transparent};
-use crate::comp::styles::style_spec;
-
-/// Default low/mid crossover frequency in Hz.
-pub const DEFAULT_LOW_CROSSOVER_HZ: f64 = 200.0;
-/// Default mid/high crossover frequency in Hz.
-pub const DEFAULT_HIGH_CROSSOVER_HZ: f64 = 2_400.0;
-
-/// One stereo-capable frequency band using the shared component compressor.
-#[derive(Clone)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CompressionBand {
-    /// Band index (`0` = low, `1` = mid, `2` = high).
-    pub band_index: usize,
-    /// Per-channel component compressor (L/R).
-    channels: [Compressor<PeakRmsDetector, DynamicsCurve, AdaptiveEnvelope, Transparent>; 2],
-    /// High-pass filter for band separation (mid and high bands).
-    hp_filter: Option<Biquad>,
-    /// Low-pass filter for band separation (low and mid bands).
-    lp_filter: Option<Biquad>,
-    /// Last reported gain reduction in positive dB.
-    last_gr_db: f64,
-    sample_rate: f64,
-    attack_ms: f64,
-    release_ms: f64,
-    knee_db: f64,
-    style: CompressionStyle,
+    pub controls: ProCControls,
+    pub solo: bool,
+    pub mute: bool,
+    pub bypass: bool,
+    pub mix: f64,
 }
 
-impl CompressionBand {
-    #[must_use]
-    pub fn new(sample_rate: f64, band_index: usize) -> Self {
-        let sr = sample_rate.max(1.0);
-        let style = CompressionStyle::Clean;
-        let spec = style_spec(style);
-        let make_channel = || {
-            let curve = DynamicsCurve {
-                curve_behavior: spec.curve_behavior,
-                ..DynamicsCurve::default()
-            };
-            let mut env = AdaptiveEnvelope::new(sr, 10.0, 100.0);
-            env.configure(
-                sr,
-                10.0 * spec.attack_scale,
-                100.0 * spec.release_scale,
-                0.0,
-                false,
-                0.0,
-                0.0,
-                spec.auto_release_transient_mult,
-                spec.auto_release_sustained_mult,
-                spec.opto_release_blend,
-                spec.depth_release_scale,
-            );
-            Compressor::new(
-                PeakRmsDetector::new(sr, spec.rms_window_ms, spec.peak_decay_ms, spec.detector_rms_bias),
-                curve,
-                env,
-                Transparent,
-            )
-        };
-        let mut band = Self {
-            band_index,
-            channels: [make_channel(), make_channel()],
-            hp_filter: None,
-            lp_filter: None,
-            last_gr_db: 0.0,
-            sample_rate: sr,
-            attack_ms: 10.0,
-            release_ms: 100.0,
-            knee_db: 6.0,
-            style,
-        };
-        band.update_band_filters(DEFAULT_LOW_CROSSOVER_HZ, DEFAULT_HIGH_CROSSOVER_HZ);
-        band
-    }
-
-    fn reconfigure_style(&mut self) {
-        let spec = style_spec(self.style);
-        for ch in &mut self.channels {
-            ch.gain_computer.curve_behavior = spec.curve_behavior;
-            ch.gain_computer.knee_db = (self.knee_db + spec.knee_offset_db).clamp(0.0, 72.0);
-            ch.detector
-                .configure(self.sample_rate, spec.rms_window_ms, spec.peak_decay_ms, spec.detector_rms_bias);
-            ch.envelope.configure(
-                self.sample_rate,
-                self.attack_ms * spec.attack_scale,
-                self.release_ms * spec.release_scale,
-                0.0,
-                false,
-                0.0,
-                0.0,
-                spec.auto_release_transient_mult,
-                spec.auto_release_sustained_mult,
-                spec.opto_release_blend,
-                spec.depth_release_scale,
-            );
+impl Default for CompressionBand {
+    fn default() -> Self {
+        Self {
+            controls: ProCControls::default(),
+            solo: false,
+            mute: false,
+            bypass: false,
+            mix: 1.,
         }
-    }
-
-    fn update_band_filters(&mut self, freq_low: f64, freq_high: f64) {
-        let nyquist = (self.sample_rate * 0.5).max(1.0);
-        let norm_low = (freq_low / nyquist).clamp(0.001, 0.999);
-        let norm_high = (freq_high / nyquist).clamp(0.001, 0.999);
-
-        match self.band_index {
-            0 => {
-                self.lp_filter = Some(design_lowpass_biquad(norm_low));
-                self.hp_filter = None;
-            }
-            1 => {
-                self.hp_filter = Some(design_highpass_biquad(norm_low));
-                self.lp_filter = Some(design_lowpass_biquad(norm_high));
-            }
-            2 => {
-                self.hp_filter = Some(design_highpass_biquad(norm_high));
-                self.lp_filter = None;
-            }
-            _ => {}
-        }
-    }
-
-    fn apply_band_filters(&mut self, input: f64, channel: usize) -> f64 {
-        let ch = channel.min(1);
-        let mut output = input;
-        if let Some(ref mut hp) = self.hp_filter {
-            output = hp.tick(output, ch);
-        }
-        if let Some(ref mut lp) = self.lp_filter {
-            output = lp.tick(output, ch);
-        }
-        output
-    }
-
-    /// Process one sample through this band's filter and component compressor.
-    pub fn process(&mut self, input: f64, channel: usize) -> f64 {
-        let ch = channel.min(1);
-        let band_audio = self.apply_band_filters(input, ch);
-        let out = self.channels[ch].process(band_audio);
-        self.last_gr_db = self.channels[ch].gain_reduction_db();
-        out
-    }
-
-    /// Update sample rate and rebuild filters and envelope coefficients.
-    pub fn update(&mut self, sample_rate: f64) {
-        let sr = sample_rate.max(1.0);
-        if (sr - self.sample_rate).abs() > 0.1 {
-            self.sample_rate = sr;
-            self.reconfigure_style();
-            self.update_band_filters(DEFAULT_LOW_CROSSOVER_HZ, DEFAULT_HIGH_CROSSOVER_HZ);
-        }
-    }
-
-    pub fn set_threshold(&mut self, threshold_db: f64) {
-        for ch in &mut self.channels {
-            ch.gain_computer.threshold_db = threshold_db;
-        }
-    }
-
-    pub fn set_ratio(&mut self, ratio: f64) {
-        for ch in &mut self.channels {
-            ch.gain_computer.ratio = ratio.max(1.0);
-        }
-    }
-
-    pub fn set_knee(&mut self, knee_db: f64) {
-        self.knee_db = knee_db.max(0.0);
-        self.reconfigure_style();
-    }
-
-    pub fn set_attack_ms(&mut self, attack_ms: f64) {
-        self.attack_ms = attack_ms.max(0.005);
-        self.reconfigure_style();
-    }
-
-    pub fn set_release_ms(&mut self, release_ms: f64) {
-        self.release_ms = release_ms.max(1.0);
-        self.reconfigure_style();
-    }
-
-    pub fn set_style(&mut self, style_id: i32) {
-        self.style = CompressionStyle::from_id(style_id);
-        self.reconfigure_style();
-    }
-
-    /// Reset internal filter and compressor state.
-    pub fn reset(&mut self) {
-        for ch in &mut self.channels {
-            ch.reset();
-        }
-        if let Some(ref mut hp) = self.hp_filter {
-            hp.reset();
-        }
-        if let Some(ref mut lp) = self.lp_filter {
-            lp.reset();
-        }
-        self.last_gr_db = 0.0;
-    }
-
-    /// Get last gain reduction in positive dB.
-    #[must_use]
-    pub const fn gain_reduction_db(&self) -> f64 {
-        self.last_gr_db
     }
 }
 
-/// 3-band multiband compressor composed of three [`CompressionBand`]s.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MultibandConfig {
+    pub count: usize,
+    pub phase: Phase,
+    pub edges: [f64; 5],
+    pub bands: [CompressionBand; 6],
+    pub mix: f64,
+    pub output_db: f64,
+    pub lookahead_ms: f64,
+}
+
+impl Default for MultibandConfig {
+    fn default() -> Self {
+        Self {
+            count: 3,
+            phase: Phase::Dynamic,
+            edges: comp::CROSSOVERS,
+            bands: [CompressionBand::default(); 6],
+            mix: 1.,
+            output_db: 0.,
+            lookahead_ms: 0.,
+        }
+    }
+}
+
 pub struct MultiBandCompressor {
-    bands: [CompressionBand; 3],
-    sample_rate: f64,
+    spec: ProcessSpec,
+    config: MultibandConfig,
+    splitter: BandSplitter,
+    processors: Vec<CompressorProcessor>,
+    target: [f64; 6],
+    level: [f64; 6],
+    gain: f64,
+    output: f64,
+    smooth: f64,
+    shelves: [dynamic::Shelf; 5],
+    blend: [f64; 6],
+    delay: Vec<[f64; 2]>,
+    cursor: usize,
+    key_delay: Vec<[f64; 2]>,
+    key_cursor: usize,
+    use_shelves: bool,
+    pub reduction: [f64; 6],
+    pub meter: MeterSnapshot,
 }
 
 impl MultiBandCompressor {
     #[must_use]
-    pub fn new(sample_rate: f64) -> Self {
-        let sr = sample_rate.max(1.0);
-        Self {
-            bands: [
-                CompressionBand::new(sr, 0),
-                CompressionBand::new(sr, 1),
-                CompressionBand::new(sr, 2),
-            ],
-            sample_rate: sr,
+    pub fn new(rate: f64) -> Self {
+        let spec = ProcessSpec::new(rate, 1).expect("valid compressor rate");
+        let prepared = CompressorConfig::new(Model::ProC(ProCControls::default()))
+            .prepare(spec)
+            .expect("valid defaults");
+        let mut bank = Self {
+            spec,
+            config: MultibandConfig {
+                count: 0,
+                ..Default::default()
+            },
+            splitter: BandSplitter::new(rate),
+            processors: (0..6).map(|_| prepared.processor()).collect(),
+            target: [1.; 6],
+            level: [1.; 6],
+            gain: 1.,
+            output: 1.,
+            shelves: Default::default(),
+            blend: [1.; 6],
+            delay: vec![[0.; 2]; (rate * 0.020).ceil() as usize + 1],
+            cursor: 0,
+            key_delay: vec![[0.; 2]; LINEAR_DELAY],
+            key_cursor: 0,
+            use_shelves: false,
+            smooth: 1. - (-1. / (0.005 * rate)).exp(),
+            reduction: [0.; 6],
+            meter: MeterSnapshot::default(),
+        };
+        bank.apply(MultibandConfig::default());
+        bank
+    }
+
+    pub fn apply(&mut self, mut cfg: MultibandConfig) {
+        cfg.count = cfg.count.clamp(2, 6);
+        let mut previous = 20. / 1.07;
+        for (i, hz) in cfg.edges.iter_mut().take(cfg.count - 1).enumerate() {
+            let max = (0.45 * self.spec.sample_rate()).min(20000.) / 1.07_f64.powi((cfg.count - 2 - i) as i32);
+            *hz = hz.clamp((previous * 1.07_f64).min(max), max);
+            previous = *hz;
+        }
+        let topology = cfg.count != self.config.count || cfg.phase != self.config.phase;
+        if topology || cfg.edges != self.config.edges {
+            for (s, hz) in self.shelves.iter_mut().zip(cfg.edges) {
+                s.tune(hz, self.spec.sample_rate());
+            }
+            self.splitter.set_phase(cfg.phase);
+            self.splitter.set_crossovers(&cfg.edges[..cfg.count - 1]);
+        }
+        // Solo/mute require isolated audio. TTM also has its own parallel
+        // reference so it must retain its actual audio output.
+        self.use_shelves = cfg.phase == Phase::Dynamic
+            && cfg.bands[..cfg.count].iter().all(|b| {
+                !b.mute
+                    && !b.solo
+                    && b.controls.style != comp::CompressionStyle::Ttm
+                    && b.controls.drive == 0.
+                    && b.controls.output_gain_db == 0.
+                    && !b.controls.auto_makeup
+            });
+        let solo = cfg.bands[..cfg.count].iter().any(|b| b.solo);
+        for (i, b) in cfg.bands.iter().take(cfg.count).enumerate() {
+            let mut c = b.controls;
+            c.lookahead_ms = cfg.lookahead_ms;
+            c.oversampling = super::OversampleFactor::Off;
+            let mut model = CompressorConfig::new(Model::ProC(c));
+            model.mix = if b.bypass { 0. } else { cfg.mix * b.mix };
+            if let Ok(prepared) = model.prepare(self.spec) {
+                let _ = self.processors[i].apply(&prepared);
+            }
+            self.target[i] = if b.mute || (solo && !b.solo) { 0. } else { 1. };
+        }
+        self.output = 10_f64.powf(cfg.output_db / 20.);
+        self.config = cfg;
+        if topology {
+            self.reset();
         }
     }
 
-    /// Process one sample through all 3 bands and sum them.
-    pub fn process(&mut self, input: f64, channel: usize) -> f64 {
-        let [low, mid, high] = &mut self.bands;
-        let b0 = low.process(input, channel);
-        let b1 = mid.process(input, channel);
-        let b2 = high.process(input, channel);
-        b0 + b1 + b2
+    pub fn reset(&mut self) {
+        self.splitter.reset();
+        for processor in &mut self.processors {
+            processor.reset();
+        }
+        for shelf in &mut self.shelves {
+            shelf.reset();
+        }
+        self.delay.fill([0.; 2]);
+        self.key_delay.fill([0.; 2]);
+        self.blend = self.config.bands.map(|b| if b.bypass { 0. } else { b.mix * self.config.mix });
+        self.level = self.target;
+        self.gain = self.output;
+        self.reduction = [0.; 6];
+        self.meter = MeterSnapshot::default();
     }
 
-    /// Update sample rate across all bands.
-    pub fn update(&mut self, sample_rate: f64) {
-        let sr = sample_rate.max(1.0);
-        if (sr - self.sample_rate).abs() > 0.1 {
-            self.sample_rate = sr;
-            for band in &mut self.bands {
-                band.update(sr);
+    #[must_use]
+    pub fn latency(&self) -> usize {
+        self.processors[0].latency_samples() + if self.config.phase == Phase::Linear { LINEAR_DELAY } else { 0 }
+    }
+
+    pub fn process_frame(&mut self, input: [f64; 2], key: [f64; 2]) -> [f64; 2] {
+        let key = if self.config.phase == Phase::Linear {
+            let delayed = core::mem::replace(&mut self.key_delay[self.key_cursor], key);
+            self.key_cursor = (self.key_cursor + 1) % LINEAR_DELAY;
+            delayed
+        } else {
+            key
+        };
+        let mut left = [0.; 6];
+        let mut right = [0.; 6];
+        self.splitter.tick(input[0], input[1], &mut left, &mut right);
+        let mut out = [0.; 2];
+        let mut gr = 0_f64;
+        let mut raw = [0.; 6];
+        for i in 0..self.config.count {
+            let audio = [left[i], right[i]];
+            let b = &self.config.bands[i];
+            let cell = &mut self.processors[i];
+            let wet = if b.controls.sc_source == SidechainSource::External {
+                cell.process_frame_with_sidechain(audio, key)
+            } else {
+                cell.process_frame(audio)
+            };
+            self.level[i] += self.smooth * (self.target[i] - self.level[i]);
+            for ch in 0..2 {
+                out[ch] += wet[ch] * self.level[i];
+            }
+            let [l, r] = cell.gain_reduction_db();
+            raw[i] = if l.abs() > r.abs() { l } else { r };
+            self.reduction[i] = if b.bypass { 0. } else { raw[i] };
+            if self.reduction[i].abs() > gr.abs() {
+                gr = self.reduction[i];
             }
         }
-    }
-
-    pub fn set_threshold(&mut self, threshold_db: f64) {
-        for band in &mut self.bands {
-            band.set_threshold(threshold_db);
+        self.delay[self.cursor] = input;
+        let at = (self.cursor + self.delay.len() - self.processors[0].lookahead_samples()) % self.delay.len();
+        self.cursor = (self.cursor + 1) % self.delay.len();
+        if self.use_shelves {
+            out = self.dynamic_output(self.delay[at], raw);
         }
+        self.gain += self.smooth * (self.output - self.gain);
+        let out = out.map(|x| x * self.gain);
+        let db = |x: f64| 20. * x.abs().max(1e-6).log10();
+        self.meter = MeterSnapshot {
+            input_db: input.map(db),
+            output_db: out.map(db),
+            reduction_db: [gr; 2],
+        };
+        out
     }
 
-    pub fn set_ratio(&mut self, ratio: f64) {
-        for band in &mut self.bands {
-            band.set_ratio(ratio);
+    fn dynamic_output(&mut self, mut audio: [f64; 2], raw: [f64; 6]) -> [f64; 2] {
+        let mut higher = 1.;
+        for i in (0..self.config.count).rev() {
+            let b = self.config.bands[i];
+            let target = if b.bypass { 0. } else { b.mix * self.config.mix };
+            self.blend[i] += self.smooth * (target - self.blend[i]);
+            let gain = 1. + self.blend[i] * (10_f64.powf(-raw[i] / 20.) - 1.);
+            if i == self.config.count - 1 {
+                audio = audio.map(|x| x * gain);
+            } else {
+                self.shelves[i].process(&mut audio, gain / higher);
+            }
+            higher = gain;
         }
-    }
-
-    pub fn set_knee(&mut self, knee_db: f64) {
-        for band in &mut self.bands {
-            band.set_knee(knee_db);
-        }
-    }
-
-    pub fn set_attack_ms(&mut self, attack_ms: f64) {
-        for band in &mut self.bands {
-            band.set_attack_ms(attack_ms);
-        }
-    }
-
-    pub fn set_release_ms(&mut self, release_ms: f64) {
-        for band in &mut self.bands {
-            band.set_release_ms(release_ms);
-        }
-    }
-
-    pub fn set_style(&mut self, style_id: i32) {
-        for band in &mut self.bands {
-            band.set_style(style_id);
-        }
-    }
-
-    /// Reset all bands.
-    pub fn reset(&mut self) {
-        for band in &mut self.bands {
-            band.reset();
-        }
-    }
-
-    /// Get maximum gain reduction across all bands in positive dB.
-    #[must_use]
-    pub fn gain_reduction_db(&self) -> f64 {
-        self.bands.iter().map(CompressionBand::gain_reduction_db).fold(0.0, f64::max)
+        audio
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_multiband_creation() {
-        let mb = MultiBandCompressor::new(48_000.0);
-        assert_eq!(mb.bands.len(), 3);
-        assert_eq!(mb.bands[0].band_index, 0);
-        assert_eq!(mb.bands[1].band_index, 1);
-        assert_eq!(mb.bands[2].band_index, 2);
-    }
-
-    #[test]
-    fn test_multiband_processing() {
-        let mut mb = MultiBandCompressor::new(48_000.0);
-        mb.set_threshold(-18.0);
-        mb.set_ratio(4.0);
-
-        let mut output = 0.0;
-        for _ in 0..256 {
-            output = mb.process(0.5, 0);
-            assert!(output.is_finite());
-        }
-        assert!(output.abs() <= 0.6);
-    }
-
-    #[test]
-    fn test_band_independence() {
-        let mb = MultiBandCompressor::new(48_000.0);
-        assert_eq!(mb.bands[0].band_index, 0);
-        assert_eq!(mb.bands[1].band_index, 1);
-        assert_eq!(mb.bands[2].band_index, 2);
-    }
+/// Hann-windowed Goertzel measurements on the display thread.
+#[must_use]
+pub fn spectrum(window: &[f32], rate: f64) -> Vec<f32> {
+    let size = window.len() as f64;
+    let samples: Vec<_> = window
+        .iter()
+        .enumerate()
+        .map(|(i, x)| f64::from(*x) * (1. - (core::f64::consts::TAU * i as f64 / size).cos()))
+        .collect();
+    (0..96)
+        .map(|i| {
+            let hz = 20. * 1000_f64.powf(f64::from(i) / 95.);
+            let c = 2. * (core::f64::consts::TAU * hz / rate).cos();
+            let (a, b) = samples.iter().fold((0., 0.), |(a, b), x| (x + c * a - b, a));
+            let power = (a * a + b * b - c * a * b) * 4. / (size * size);
+            (10. * power.max(1e-12).log10()) as f32
+        })
+        .collect()
 }

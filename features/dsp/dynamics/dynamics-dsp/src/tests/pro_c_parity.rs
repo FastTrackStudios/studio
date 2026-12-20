@@ -133,16 +133,14 @@ fn static_curves_match_formula_for_every_style_mode_knee_ratio_and_range() {
                                     let limit = 0.92 * range_db * (1.0 - 1.0 / ratio);
                                     reference_mode_reduction_db(mode, level_db, threshold_db, ratio, eff_knee, limit)
                                 }
-                                (DynamicsMode::DownwardComp, StyleCurveBehavior::Upward) => {
-                                    reference_mode_reduction_db(
-                                        DynamicsMode::UpwardComp,
-                                        level_db,
-                                        threshold_db - 3.0,
-                                        ratio,
-                                        eff_knee,
-                                        range_db,
-                                    )
-                                }
+                                (DynamicsMode::DownwardComp, StyleCurveBehavior::Upward) => reference_mode_reduction_db(
+                                    DynamicsMode::UpwardComp,
+                                    level_db,
+                                    threshold_db - 3.0,
+                                    ratio,
+                                    eff_knee,
+                                    range_db,
+                                ),
                                 (DynamicsMode::DownwardComp, StyleCurveBehavior::DualTtm) => {
                                     let down = reference_mode_reduction_db(
                                         DynamicsMode::DownwardComp,
@@ -385,8 +383,16 @@ fn lookahead_latency_is_exact_and_dry_nulls_with_delayed_dry() {
 
         let mut max_null_err = 0.0_f64;
         for i in 0..block {
-            let expected_ref_l = if i >= expected_samples { input_l[i - expected_samples] } else { 0.0 };
-            let expected_ref_r = if i >= expected_samples { input_r[i - expected_samples] } else { 0.0 };
+            let expected_ref_l = if i >= expected_samples {
+                input_l[i - expected_samples]
+            } else {
+                0.0
+            };
+            let expected_ref_r = if i >= expected_samples {
+                input_r[i - expected_samples]
+            } else {
+                0.0
+            };
             max_null_err = max_null_err
                 .max((dry_l[i] - expected_ref_l).abs())
                 .max((dry_r[i] - expected_ref_r).abs())
@@ -426,7 +432,10 @@ fn stereo_link_modes_and_mid_side_processing_are_correct() {
         linked.process_frame([1.0, 0.01]);
     }
     let gr_linked = linked.gain_reduction_db();
-    assert!((gr_linked[0] - gr_linked[1]).abs() < 1e-6 && gr_linked[0] > 14.0, "linked GR={gr_linked:?}");
+    assert!(
+        (gr_linked[0] - gr_linked[1]).abs() < 1e-6 && gr_linked[0] > 14.0,
+        "linked GR={gr_linked:?}"
+    );
 
     // 3. 50% link: right channel gets intermediate reduction between 0% and 100%.
     let mut half = make_processor(base, 1.0, 0.5, 512);
@@ -459,7 +468,10 @@ fn stereo_link_modes_and_mid_side_processing_are_correct() {
     for _ in 0..4000 {
         mid_out = mid_only.process_frame([0.8, 0.8]);
     }
-    assert!(mid_out[0] < 0.35 && (mid_out[0] - mid_out[1]).abs() < 1e-6, "MidOnly must compress Mid: {mid_out:?}");
+    assert!(
+        mid_out[0] < 0.35 && (mid_out[0] - mid_out[1]).abs() < 1e-6,
+        "MidOnly must compress Mid: {mid_out:?}"
+    );
 
     // 5. SideOnly: pure Mid signal [0.8, 0.8] passes uncompressed; pure Side [0.8, -0.8] compresses.
     let mut side_only = make_processor(
@@ -509,7 +521,11 @@ fn stereo_link_modes_and_mid_side_processing_are_correct() {
 fn oversampling_preserves_low_sidechain_cutoffs() {
     for sidechain_hp_hz in [30.0, 45.0, 100.0] {
         let at_cutoff = |oversampling| {
-            let controls = ProCControls { oversampling, sidechain_hp_hz, ..ProCControls::default() };
+            let controls = ProCControls {
+                oversampling,
+                sidechain_hp_hz,
+                ..ProCControls::default()
+            };
             make_processor(controls, 1.0, 1.0, 128).sidechain_magnitude_db(sidechain_hp_hz)
         };
         let reference = at_cutoff(OversampleFactor::Off);
@@ -556,9 +572,15 @@ fn sidechain_eq_response_and_audition_match_filter_design() {
     // 50 Hz is ~2.3 octaves below 250 Hz 2nd-order Butterworth HP (~ -28 dB).
     assert!(db_50 < -20.0, "SC HP at 250 Hz should strongly attenuate 50 Hz, got {db_50:.2} dB");
     // 1000 Hz sits at the +9 dB Bell center (minus small HP/LP skirt loss).
-    assert!(db_1k > 7.5 && db_1k < 10.0, "SC Bell +9 dB at 1 kHz should measure ~+9 dB, got {db_1k:.2} dB");
+    assert!(
+        db_1k > 7.5 && db_1k < 10.0,
+        "SC Bell +9 dB at 1 kHz should measure ~+9 dB, got {db_1k:.2} dB"
+    );
     // 12 kHz is well above 4 kHz 2nd-order Butterworth LP (~ -19 dB).
-    assert!(db_12k < -15.0, "SC LP at 4 kHz should strongly attenuate 12 kHz, got {db_12k:.2} dB");
+    assert!(
+        db_12k < -15.0,
+        "SC LP at 4 kHz should strongly attenuate 12 kHz, got {db_12k:.2} dB"
+    );
 
     // Verify analytical helper `biquad_magnitude_db` matches measured bell response within 0.2 dB.
     let mut bell_only = ProCControls {
@@ -792,8 +814,17 @@ fn pro_c_process_apply_lookahead_and_oversampling_switches_allocate_nothing() {
 
 #[test]
 fn oversampled_dry_nulls_across_irregular_blocks_and_single_frames() {
-    for oversampling in [OversampleFactor::Off, OversampleFactor::X2, OversampleFactor::X4, OversampleFactor::X8] {
-        let controls = ProCControls { oversampling, lookahead_ms: 7.5, ..ProCControls::default() };
+    for oversampling in [
+        OversampleFactor::Off,
+        OversampleFactor::X2,
+        OversampleFactor::X4,
+        OversampleFactor::X8,
+    ] {
+        let controls = ProCControls {
+            oversampling,
+            lookahead_ms: 7.5,
+            ..ProCControls::default()
+        };
         let mut processor = make_processor(controls, 0.0, 1.0, 173);
         let delay = 360 + oversampling.latency_samples();
         let input: Vec<_> = (0..1200).map(|n| (n as f64 * 2.7).sin()).collect();
@@ -813,7 +844,12 @@ fn oversampled_dry_nulls_across_irregular_blocks_and_single_frames() {
 // Linux reports time scheduled on a CPU separately from time waiting to run.
 // Read only at the benchmark boundaries, outside the measured audio loop.
 fn thread_cpu_ns() -> Option<u64> {
-    std::fs::read_to_string("/proc/thread-self/schedstat").ok()?.split_whitespace().next()?.parse().ok()
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
 }
 
 #[test]
@@ -915,9 +951,14 @@ fn silent_external_key_cannot_hear_the_program_even_in_feedback_styles() {
             for block in 0..48 {
                 let key = if block < 24 { [0.0; 128] } else { [0.25; 128] };
                 for (proc, level) in [(&mut loud, 0.8), (&mut quiet, 0.001)] {
-                    proc.process_stereo_with_sidechain(&mut [level; 128], &mut [level; 128], &key, &key).unwrap();
+                    proc.process_stereo_with_sidechain(&mut [level; 128], &mut [level; 128], &key, &key)
+                        .unwrap();
                 }
-                assert_eq!(loud.gain_reduction_db(), quiet.gain_reduction_db(), "{style:?} ducking={ducking} block={block}");
+                assert_eq!(
+                    loud.gain_reduction_db(),
+                    quiet.gain_reduction_db(),
+                    "{style:?} ducking={ducking} block={block}"
+                );
                 if ducking && block < 24 {
                     assert_eq!(loud.gain_reduction_db(), [0.0; 2], "{style:?}");
                 }
@@ -939,7 +980,15 @@ fn feedback_compression_is_independent_of_parallel_mix_and_makeup() {
         };
         let mut wet = make_processor(controls, 1.0, 1.0, 128);
         let mut parallel = make_processor(controls, 0.25, 1.0, 128);
-        let mut boosted = make_processor(ProCControls { output_gain_db: 9.0, ..controls }, 1.0, 1.0, 128);
+        let mut boosted = make_processor(
+            ProCControls {
+                output_gain_db: 9.0,
+                ..controls
+            },
+            1.0,
+            1.0,
+            128,
+        );
         for block in 0..48 {
             let input = core::array::from_fn::<_, 128, _>(|i| 0.7 * (2.0 * PI * 110.0 * (128 * block + i) as f64 / SR).sin());
             for proc in [&mut wet, &mut parallel, &mut boosted] {
@@ -948,7 +997,10 @@ fn feedback_compression_is_independent_of_parallel_mix_and_makeup() {
                 proc.process_stereo(&mut left, &mut right).unwrap();
             }
             for other in [&parallel, &boosted] {
-                assert!((wet.gain_reduction_db()[0] - other.gain_reduction_db()[0]).abs() < 1e-9, "{oversampling:?} block={block}");
+                assert!(
+                    (wet.gain_reduction_db()[0] - other.gain_reduction_db()[0]).abs() < 1e-9,
+                    "{oversampling:?} block={block}"
+                );
             }
         }
     }
@@ -984,7 +1036,10 @@ fn upward_gain_clears_between_phrases_and_on_loud_notes() {
         assert!(feed(0.5, 4)[479] < 0.501, "{style:?} kept boosting a loud note");
         for rest in [10, 20, 30, 100] {
             feed(0.0, rest);
-            assert!(feed(0.5, 1).iter().all(|&sample| sample < 0.501), "{style:?} accumulated boost during a rest");
+            assert!(
+                feed(0.5, 1).iter().all(|&sample| sample < 0.501),
+                "{style:?} accumulated boost during a rest"
+            );
         }
     }
 }
@@ -1067,7 +1122,10 @@ fn pumping_releases_from_the_detected_peak_before_range_limiting() {
                 _ => continue,
             };
             let reduction = proc.gain_reduction_db()[0];
-            assert!((reduction - expected.min(range_db)).abs() < 0.65, "{ms} ms, {range_db} dB range, got {reduction}");
+            assert!(
+                (reduction - expected.min(range_db)).abs() < 0.65,
+                "{ms} ms, {range_db} dB range, got {reduction}"
+            );
         }
     }
 }
@@ -1117,7 +1175,12 @@ fn ttm_tone_reduction(hz: f64, input_db: f64, ratio: f64, mix: f64) -> f64 {
 
 #[test]
 fn ttm_dry_is_exact_and_reset_clears_every_band() {
-    for oversampling in [OversampleFactor::Off, OversampleFactor::X2, OversampleFactor::X4, OversampleFactor::X8] {
+    for oversampling in [
+        OversampleFactor::Off,
+        OversampleFactor::X2,
+        OversampleFactor::X4,
+        OversampleFactor::X8,
+    ] {
         let controls = ProCControls {
             style: CompressionStyle::Ttm,
             oversampling,
@@ -1141,4 +1204,127 @@ fn ttm_dry_is_exact_and_reset_clears_every_band() {
         assert_eq!(left, [0.0; 256]);
         assert_eq!(right, left);
     }
+}
+
+#[test]
+fn every_band_tracks_the_wideband_curve_attack_and_release() {
+    use crate::comp::multiband::{MultiBandCompressor, MultibandConfig};
+    let mut cfg = MultibandConfig {
+        count: 6,
+        ..Default::default()
+    };
+    let mut bank = MultiBandCompressor::new(SR);
+    for (i, b) in cfg.bands.iter_mut().enumerate() {
+        b.controls = ProCControls {
+            threshold_db: -24. + i as f64,
+            ratio: 2. + i as f64,
+            attack_ms: 0.3 + i as f64,
+            release_ms: 25. + i as f64 * 5.,
+            mode: DynamicsMode::from_id((i % 4) as i32),
+            sc_source: SidechainSource::External,
+            ..Default::default()
+        };
+    }
+    bank.apply(cfg);
+    let mut refs = cfg.bands.map(|b| make_processor(b.controls, 1., 1., 1));
+    let mut peak = [0_f64; 6];
+    for i in 0..16000 {
+        let key = if (500..4000).contains(&i) { [0.8; 2] } else { [0.01; 2] };
+        bank.process_frame([0.1; 2], key);
+        for (j, reference) in refs.iter_mut().enumerate() {
+            reference.process_frame_with_sidechain([0.1; 2], key);
+            let want = reference.gain_reduction_db()[0];
+            peak[j] = peak[j].max(want.abs());
+            assert!((bank.reduction[j] - want).abs() < 1e-8, "band {j}, frame {i}");
+        }
+    }
+    assert!(peak.iter().all(|g| *g > 0.1), "{peak:?}");
+}
+
+#[test]
+fn six_band_processing_and_changes_allocate_nothing() {
+    use crate::comp::multiband::{MultiBandCompressor, MultibandConfig};
+    use multiband_dsp::Phase;
+    let mut bank = MultiBandCompressor::new(SR);
+    let mut cfg = MultibandConfig {
+        count: 6,
+        ..Default::default()
+    };
+    dsp_core::golden::assert_no_alloc(|| {
+        for phase in [Phase::Linear, Phase::Dynamic, Phase::Minimum] {
+            cfg.phase = phase;
+            cfg.bands[2].controls.sc_source = SidechainSource::External;
+            cfg.bands[4].controls.style = CompressionStyle::Ttm;
+            bank.apply(cfg);
+            for _ in 0..4096 {
+                std::hint::black_box(bank.process_frame([0.2, -0.5], [0.3; 2]));
+            }
+        }
+    });
+}
+
+#[test]
+#[ignore = "manual six-band CPU benchmark"]
+fn bench_six_bands() {
+    use crate::comp::multiband::{MultiBandCompressor, MultibandConfig};
+    use multiband_dsp::Phase;
+    let input: [_; 128] = core::array::from_fn(|i| [(0.1 * i as f64).sin() * 0.6, (0.2 * i as f64).cos() * 0.5]);
+    for phase in [Phase::Linear, Phase::Dynamic, Phase::Minimum] {
+        let mut bank = MultiBandCompressor::new(SR);
+        bank.apply(MultibandConfig {
+            count: 6,
+            phase,
+            ..Default::default()
+        });
+        let mut block = || {
+            for sample in input {
+                std::hint::black_box(bank.process_frame(sample, [0.; 2]));
+            }
+        };
+        for _ in 0..50 {
+            block();
+        }
+        let start = thread_cpu_ns().unwrap();
+        for _ in 0..4000 {
+            block();
+        }
+        let us = (thread_cpu_ns().unwrap() - start) as f64 / 4_000_000.;
+        println!("{phase:?} {us:.2} us/block {:.3}% of one core", us * SR / 1280000.);
+    }
+}
+
+#[test]
+fn solo_mute_bypass_and_parallel_gain_keep_their_own_band() {
+    use crate::comp::multiband::{MultiBandCompressor, MultibandConfig};
+    let mut bank = MultiBandCompressor::new(SR);
+    let mut cfg = MultibandConfig {
+        count: 6,
+        output_db: 6.,
+        ..Default::default()
+    };
+    let mut steady = |cfg| {
+        bank.apply(cfg);
+        bank.reset();
+        let mut last = 0.;
+        for _ in 0..4800 {
+            last = bank.process_frame([0.5; 2], [0.; 2])[0];
+        }
+        last
+    };
+    let dry = 0.5 * db_gain(6.);
+    cfg.bands[0].solo = true;
+    let wet = steady(cfg);
+    assert!(wet > 0. && wet < dry * 0.6);
+    cfg.bands[0].mute = true;
+    assert_eq!(steady(cfg), 0.);
+    cfg.bands[0].mute = false;
+    cfg.bands[0].bypass = true;
+    assert!((steady(cfg) - dry).abs() < 1e-6);
+    cfg.bands[0].bypass = false;
+    cfg.bands[0].mix = 0.5;
+    cfg.mix = 0.5;
+    assert!((steady(cfg) - (dry * 0.75 + wet * 0.25)).abs() < 1e-6);
+    cfg.bands[0].solo = false;
+    cfg.bands[4].solo = true;
+    assert!(steady(cfg).abs() < 1e-6);
 }
