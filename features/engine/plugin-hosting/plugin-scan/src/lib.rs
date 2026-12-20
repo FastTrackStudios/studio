@@ -438,7 +438,9 @@ fn names_one_of(bundle: &Path, wanted: &[Wanted]) -> bool {
 /// is read again: a cache of another revision, or from before there were
 /// revisions, is dropped whole. 2: VST3 bundles are entered by
 /// `bundleEntry` on macOS (FabFilter's Pro-L 2 aborted the helper before).
-const CACHE_REVISION: u32 = 2;
+/// 3: a macOS bundle's library is the executable its `Info.plist` names
+/// (every Ozone 12 bundle's is `PluginHooksVST3`; each failed before).
+const CACHE_REVISION: u32 = 3;
 
 /// The cache's file: the revision it was written under, and every bundle's.
 #[derive(Serialize, Deserialize)]

@@ -429,14 +429,15 @@ fn effect_id(plugin: &FxPlugin) -> EffectId {
 }
 
 /// What a slot keeps of a plug-in's state: a VST3's or a CLAP's own bytes
-/// as its host loads them, base64 (`signal::Block::state`); anything else
-/// REAPER's text of it, as it was.
+/// as its host loads them, a VST2's chunk (what the VST3 that stands in
+/// for it is given, converted: `plugin_host::stand_in`), base64
+/// (`signal::Block::state`); anything else REAPER's text of it, as it was.
 fn slot_state(plugin: &FxPlugin) -> Option<String> {
     use base64::Engine as _;
     let own = match plugin.saved_state() {
         Some(SavedState::Vst3 { component, controller }) => Some(plugin_host::State::vst3(&component, &controller).0),
-        Some(SavedState::Clap(stream)) => Some(stream),
-        Some(SavedState::Vst2(_)) | None => None,
+        Some(SavedState::Clap(stream) | SavedState::Vst2(stream)) => Some(stream),
+        None => None,
     };
     if let Some(bytes) = own {
         return Some(base64::engine::general_purpose::STANDARD.encode(bytes));

@@ -258,6 +258,36 @@ fn a_vst3_opens_by_its_class_id_with_its_own_state_as_its_host_keeps_it() {
     assert_eq!(plugin_host::State(bytes).vst3_parts(), Some((&b"VstW room"[..], &b"ctl"[..])));
 }
 
+/// REAPER's VST2 block around `chunk`: its header (two pins in, two out),
+/// the chunk, the trailer (the program's name); each its own base64.
+fn reaper_vst2(chunk: &[u8]) -> String {
+    use base64::Engine as _;
+    let mut header: Vec<u8> = Vec::new();
+    for word in [0x7046_4346u32, 0xfeed_5eee, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0] {
+        header.extend(word.to_le_bytes());
+    }
+    header.extend((chunk.len() as u32).to_le_bytes());
+    header.extend([1, 0, 0, 0, 0, 0, 0x10, 0]);
+    let lines: Vec<String> = [header, chunk.to_vec(), b"\0Drumbus Magic\0".to_vec()].iter().map(|segment| base64::engine::general_purpose::STANDARD.encode(segment)).collect();
+    format!(
+        "      <VST \"VST: FabFilter Pro-C 3 (FabFilter)\" \"FabFilter Pro-C 3.vst\" 0 \"\" 1178809200<5653544643337066616266696C746572> \"\"\n        {}\n      >\n      FXID {{1}}",
+        lines.join("\n        ")
+    )
+}
+
+#[test]
+fn a_vst2_keeps_its_file_and_its_chunk_for_the_vst3_that_stands_in() {
+    use base64::Engine as _;
+    let chunk = b"FFBS\x01\x00\x00\x00\x00\x00\x00\x00FC3p";
+    let (state, notes) = opened(&one_chain(&format!("      BYPASS 0 0 0\n{}", reaper_vst2(chunk))));
+    assert_eq!(notes, []);
+    let chain = state.effects.chain(Chain::Track(TrackId(1))).expect("the track's chain");
+    let [comp] = chain.lanes[0].blocks.as_slice() else { panic!("one block: {chain:?}") };
+    assert_eq!(comp.kind.processor().to_string(), "vst:FabFilter Pro-C 3.vst");
+    let bytes = base64::engine::general_purpose::STANDARD.decode(comp.state.as_deref().expect("a state")).expect("base64");
+    assert_eq!(bytes, chunk, "the chunk alone, REAPER's header and trailer left out");
+}
+
 #[test]
 fn a_containers_effects_play_in_its_place_and_bypassing_it_bypasses_them() {
     let js = |name: &str, n: u32| format!("      BYPASS 0 0 0\n      <JS {name} \"\"\n        0 - -\n      >\n      FXID {{{n}}}");

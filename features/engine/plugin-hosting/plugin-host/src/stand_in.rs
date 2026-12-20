@@ -1,0 +1,128 @@
+//! A VST2 no host here plays, played by the VST3 of the same plug-in, with
+//! the VST2's chunk turned into the VST3's state.
+//!
+//! - **Which VST3:** the one whose name is the VST2's, alone or after its
+//!   maker (`FabFilter Pro-C 3.vst` is FabFilter's `Pro-C 3`).
+//! - **FabFilter's** (`FFBS`): a VST2's chunk is its values (`FFBS`, a
+//!   version, a count, that many floats) and then its preset (`FC3p`,
+//!   `FQ4p`…: its name, author, notes). The VST3 keeps the values as its
+//!   component's state, closed by `FFpr`, 1, 0, and the preset as its
+//!   controller's. Settled by the Coco mix (REAPER 7.86, macOS): Pro-C 3
+//!   and Pro-Q 4 each saved as both, and all 242 FabFilter VST3s in it
+//!   that keep `FFBS` close it so.
+//! - **A VST2 wrapped as a VST3** (its class id is the VST2's: `VST`, the
+//!   VST2's four-letter id, its name's first nine letters, as Steinberg's
+//!   wrapper makes it: LiquidSonics' Seventh Heaven): the component's
+//!   state is the wrapper's, `VstW` and then the chunk as a bank (`CcnK`,
+//!   `FBCh`), big-endian, as the VST3 saves it itself.
+//! - **Anything else:** the chunk as the component's state, as it is. A
+//!   plug-in that refuses it starts at its defaults.
+
+use alloc::{string::String, vec::Vec};
+
+use crate::{Descriptor, Format, PluginId, State};
+
+/// The VST3 that plays a VST2, and its state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandIn {
+    pub id: PluginId,
+    /// The VST2's chunk as the VST3's state; none without a chunk.
+    pub state: Option<State>,
+}
+
+/// The VST3 of `plugins` that stands in for VST2 `wanted`, with `chunk`
+/// (its saved state) as the VST3's; none for anything but a VST2, or when
+/// no VST3 is named as it is.
+#[must_use]
+pub fn stand_in(wanted: &PluginId, chunk: Option<&[u8]>, plugins: &[Descriptor]) -> Option<StandIn> {
+    if wanted.format != Format::Vst {
+        return None;
+    }
+    let name = squeezed(vst2_name(&wanted.id));
+    let vst3 = plugins
+        .iter()
+        .filter(|plugin| plugin.id.format == Format::Vst3)
+        .find(|plugin| name == squeezed(&plugin.name) || name == squeezed(&[plugin.vendor.as_str(), plugin.name.as_str()].concat()))?;
+    Some(StandIn {
+        state: chunk.map(|chunk| vst3_state(chunk, &vst3.id.id)),
+        id: vst3.id.clone(),
+    })
+}
+
+/// A VST2's name, from its file: `FabFilter Pro-C 3.vst` is
+/// `FabFilter Pro-C 3` (`.vst`, `.dll`, `.so`, `.dylib` or `.vst.dylib`).
+fn vst2_name(file: &str) -> &str {
+    let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    [".vst.dylib", ".vst", ".dll", ".so", ".dylib"]
+        .iter()
+        .find_map(|extension| file.len().checked_sub(extension.len()).filter(|&at| file[at..].eq_ignore_ascii_case(extension)).map(|at| &file[..at]))
+        .unwrap_or(file)
+}
+
+/// A name as names are compared: its letters and digits, lower case.
+fn squeezed(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
+}
+
+/// `chunk`, a VST2's, as the state of VST3 class `class` (its id's hex).
+#[must_use]
+pub fn vst3_state(chunk: &[u8], class: &str) -> State {
+    if let Some((values, preset)) = fabfilter_parts(chunk) {
+        let mut component = Vec::with_capacity(values.len() + FFPR.len());
+        component.extend_from_slice(values);
+        component.extend_from_slice(&FFPR);
+        return State::vst3(&component, preset);
+    }
+    match wrapped_id(class) {
+        Some(id) => State::vst3(&wrapper_state(chunk, id), &[]),
+        None => State::vst3(chunk, &[]),
+    }
+}
+
+/// What closes the values in a FabFilter VST3's component state.
+const FFPR: [u8; 12] = *b"FFpr\x01\x00\x00\x00\x00\x00\x00\x00";
+
+/// A FabFilter chunk's values (`FFBS`, version, count, that many floats)
+/// and its preset after them; none for another's.
+fn fabfilter_parts(chunk: &[u8]) -> Option<(&[u8], &[u8])> {
+    if chunk.get(..4)? != b"FFBS" {
+        return None;
+    }
+    let count = u32::from_le_bytes(chunk.get(8..12)?.try_into().ok()?) as usize;
+    let end = count.checked_mul(4)?.checked_add(12)?;
+    (end <= chunk.len()).then(|| chunk.split_at(end))
+}
+
+/// The VST2's four-letter id in a wrapped VST2's class id (`VST7H_1…` is
+/// `7H_1`); none for a VST3's own.
+fn wrapped_id(class: &str) -> Option<[u8; 4]> {
+    let byte = |at: usize| u8::from_str_radix(class.get(at * 2..at * 2 + 2)?, 16).ok();
+    let head: Option<Vec<u8>> = (0..7).map(byte).collect();
+    let head = head?;
+    (class.len() == 32 && head.starts_with(b"VST")).then(|| [head[3], head[4], head[5], head[6]])
+}
+
+/// Steinberg's VST2 wrapper's state: `VstW` (its header's size 8, version
+/// 1, not bypassed), then `chunk` as an opaque bank of plug-in `id`.
+fn wrapper_state(chunk: &[u8], id: [u8; 4]) -> Vec<u8> {
+    let length = u32::try_from(chunk.len()).unwrap_or(u32::MAX);
+    let mut state = Vec::with_capacity(176 + chunk.len());
+    state.extend_from_slice(b"VstW");
+    for word in [8u32, 1, 0] {
+        state.extend_from_slice(&word.to_be_bytes());
+    }
+    state.extend_from_slice(b"CcnK");
+    // From the bank's magic to its end: five words, 128 kept bytes, the
+    // chunk's length and the chunk.
+    state.extend_from_slice(&length.saturating_add(152).to_be_bytes());
+    state.extend_from_slice(b"FBCh");
+    state.extend_from_slice(&2u32.to_be_bytes());
+    state.extend_from_slice(&id);
+    // Its version (a VST2's chunk doesn't say it: 0) and its program
+    // count (0, as the VST3 saves its own).
+    state.extend_from_slice(&[0; 8]);
+    state.extend_from_slice(&[0; 128]);
+    state.extend_from_slice(&length.to_be_bytes());
+    state.extend_from_slice(chunk);
+    state
+}
