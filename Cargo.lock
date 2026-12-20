@@ -7667,6 +7667,7 @@ dependencies = [
  "eq",
  "gate",
  "libm",
+ "multiband-dsp",
 ]
 
 [[package]]

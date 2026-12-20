@@ -118,12 +118,20 @@ fn the_multiband_split_holds_its_reference() {
     let g: Golden = golden!();
     let input = program(LEN);
     let mut multi = MultiBandCompressor::new(SAMPLE_RATE);
-    multi.set_threshold(-20.0);
-    multi.set_ratio(3.0);
-    multi.set_attack_ms(8.0);
-    multi.set_release_ms(120.0);
-    multi.update(SAMPLE_RATE);
-    let out: Vec<f64> = input.iter().enumerate().map(|(n, x)| multi.process(*x, n % 2)).collect();
+    let mut config = crate::comp::multiband::MultibandConfig::default();
+    for band in &mut config.bands {
+        band.controls.ratio = 3.;
+        band.controls.attack_ms = 8.;
+        band.controls.release_ms = 120.;
+    }
+    multi.apply(config);
+    multi.reset();
+
+    let out: Vec<f64> = input
+        .iter()
+        .enumerate()
+        .map(|(n, x)| multi.process_frame([*x, *x], [0.; 2])[n % 2])
+        .collect();
     dsp_core::assert_golden!(g, "multiband", &out);
 }
 
@@ -182,7 +190,7 @@ fn processing_allocates_nothing() {
     let input = program(1024);
     let mut comp = compressor(CompressionStyle::Classic);
     let mut multi = MultiBandCompressor::new(SAMPLE_RATE);
-    multi.update(SAMPLE_RATE);
+
     let mut chain = CompChain::new();
     chain.set_lookahead(3.0);
 
@@ -191,7 +199,7 @@ fn processing_allocates_nothing() {
         for (n, &x) in input.iter().enumerate() {
             let ch = n % 2;
             let [l, r] = comp.process_frame([x, x]);
-            *sink += l + r + multi.process(x, ch);
+            *sink += l + r + multi.process_frame([x, x], [0.; 2])[ch];
             let (mut cl, mut cr) = (x, x);
             chain.process_sample(&mut cl, &mut cr);
             *sink += cl + cr;

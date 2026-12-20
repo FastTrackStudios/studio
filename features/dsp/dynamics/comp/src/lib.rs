@@ -49,6 +49,8 @@ pub struct MeterReadings {
     /// Current signed gain reduction in dB (positive = reduction, negative = boost).
     pub gr_db: f32,
     pub history: Vec<TracePoint>,
+    pub band_gr_db: [f32; 6],
+    pub spectrum_db: Vec<f32>,
 }
 
 /// How many stages the compressor stack holds.
@@ -79,8 +81,8 @@ pub const HOLD_DEFAULT_NOTE: u32 = 12;
 /// Musical note value labels, in `dsp_core::time::MusicalTime::ALL` order.
 /// Synced timing controls always display musical note values, never ms.
 pub const NOTE_LABELS: &[&str] = &[
-    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T", "1/32", "1/32D", "1/32T", "1/64",
-    "1/64D", "1/64T",
+    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T", "1/32", "1/32D",
+    "1/32T", "1/64", "1/64D", "1/64T",
 ];
 
 /// Compression styles, in the `style` parameter's order (12 Pro-C 3 parity styles).
@@ -190,7 +192,11 @@ pub mod id {
 /// bare, so a single-stage session loads into it unchanged.
 #[must_use]
 pub fn stage_id(stage: usize, id: &str) -> String {
-    if stage == 0 { String::from(id) } else { format!("s{}_{id}", stage + 1) }
+    if stage == 0 {
+        String::from(id)
+    } else {
+        format!("s{}_{id}", stage + 1)
+    }
 }
 
 /// Band `band`'s (0 is the first) id for band parameter `id`: nice-plug
@@ -235,7 +241,27 @@ fn band(id_base: &str, band: usize, parameter: Parameter) -> Parameter {
 }
 
 /// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = 36 + 4 * SC_EQ_BANDS + 10;
+pub const WIDEBAND: usize = 36 + 4 * SC_EQ_BANDS + 10;
+pub const CROSSOVERS: [f64; 5] = [120., 500., 1800., 5000., 11000.];
+pub const BAND_PARAMS: [&str; 15] = [
+    "threshold",
+    "ratio",
+    "attack",
+    "release",
+    "knee",
+    "range",
+    "style",
+    "mode",
+    "mix",
+    "scsrc",
+    "schp",
+    "sclp",
+    "solo",
+    "mute",
+    "bypass",
+];
+pub const BAND_START: usize = WIDEBAND + 7;
+pub const PARAMETER_COUNT: usize = BAND_START + 6 * BAND_PARAMS.len();
 
 /// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
 #[must_use]
@@ -253,7 +279,8 @@ pub fn parameters() -> Vec<Parameter> {
         decibels(id::THRESHOLD, "Threshold", -60.0, 0.0, -20.0),
         // Reaches ∞:1 at the top detent (`RATIO_INFINITY_SENTINEL`).
         ratio(id::RATIO, "Ratio", RATIO_INFINITY_SENTINEL, 4.0),
-        Parameter::new(id::ATTACK, "Attack", Unit::Milliseconds, MIN_ATTACK_MS, MAX_ATTACK_MS, 3.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::ATTACK, "Attack", Unit::Milliseconds, MIN_ATTACK_MS, MAX_ATTACK_MS, 3.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         Parameter::new(id::RELEASE, "Release", Unit::Milliseconds, MIN_RELEASE_MS, MAX_RELEASE_MS, 100.0)
             .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         decibels(id::KNEE, "Knee", 0.0, 72.0, 6.0),
@@ -273,12 +300,15 @@ pub fn parameters() -> Vec<Parameter> {
         percent(id::RMS_MIX, "Peak / RMS", 0.0),
         percent(id::FEEDBACK, "Feedback", 0.0),
         Parameter::new(id::HOLD, "Hold", Unit::Milliseconds, 0.0, 500.0, 0.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
-        Parameter::new(id::LOOKAHEAD, "Lookahead", Unit::Milliseconds, 0.0, MAX_LOOKAHEAD_MS, 0.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
+        Parameter::new(id::LOOKAHEAD, "Lookahead", Unit::Milliseconds, 0.0, MAX_LOOKAHEAD_MS, 0.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
         percent(id::INERTIA, "Inertia", 0.0),
         Parameter::new(id::INERTIA_DECAY, "Inertia Decay", Unit::Percent, 0.0, 0.999, 0.0),
         // 20 Hz is the engine's bypass floor for both, so the defaults sit on "off".
-        Parameter::new(id::SIDECHAIN_HIGH_PASS, "SC High-Pass", Unit::Hertz, 20.0, 2000.0, 20.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
-        Parameter::new(id::SIDECHAIN_LOW_PASS, "SC Low-Pass", Unit::Hertz, 20.0, 20_000.0, 20.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::SIDECHAIN_HIGH_PASS, "SC High-Pass", Unit::Hertz, 20.0, 2000.0, 20.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::SIDECHAIN_LOW_PASS, "SC Low-Pass", Unit::Hertz, 20.0, 20_000.0, 20.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         decibels(id::RANGE, "Range", 0.0, 60.0, 60.0),
         decibels(id::EXPANDER_THRESHOLD, "Exp Threshold", -80.0, 0.0, -80.0),
         ratio(id::EXPANDER_RATIO, "Exp Ratio", 8.0, 1.0),
@@ -293,9 +323,18 @@ pub fn parameters() -> Vec<Parameter> {
     ];
     for (i, freq) in SC_DEFAULT_FREQS.iter().enumerate() {
         all.push(band(id::SC_SHAPE, i, choice(id::SC_SHAPE, "SC Shape", SC_SHAPE_LABELS, 0)));
-        all.push(band(id::SC_FREQ, i, Parameter::new(id::SC_FREQ, "SC Freq", Unit::Hertz, 20.0, 20_000.0, *freq).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 })));
+        all.push(band(
+            id::SC_FREQ,
+            i,
+            Parameter::new(id::SC_FREQ, "SC Freq", Unit::Hertz, 20.0, 20_000.0, *freq).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        ));
         all.push(band(id::SC_GAIN, i, decibels(id::SC_GAIN, "SC Gain", -24.0, 24.0, 0.0)));
-        all.push(band(id::SC_Q, i, Parameter::new(id::SC_Q, "SC Q", Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 })));
+        all.push(band(
+            id::SC_Q,
+            i,
+            Parameter::new(id::SC_Q, "SC Q", Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707)
+                .with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
+        ));
     }
     // Pro-C 3 parity controls, appended in order (indices 60..70).
     all.push(choice(id::MODE, "Mode", MODE_LABELS, 0));
@@ -308,6 +347,31 @@ pub fn parameters() -> Vec<Parameter> {
     all.push(Parameter::toggle(id::DUCKING, "Ducking", false));
     all.push(Parameter::toggle(id::HOLD_SYNC, "Hold Sync", false));
     all.push(note(id::HOLD_NOTE, "Hold Div", HOLD_DEFAULT_NOTE));
+    all.push(choice("bands", "Bands", &["Wide", "2", "3", "4", "5", "6"], 0));
+    all.push(choice("phase", "Phase", &["Minimum", "Dynamic", "Linear"], 1));
+    for (i, hz) in CROSSOVERS.into_iter().enumerate() {
+        all.push(band(
+            "split",
+            i,
+            Parameter::new("split", "Crossover", Unit::Hertz, 20., 20000., hz).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        ));
+    }
+    for i in 0..6 {
+        for name in BAND_PARAMS {
+            let mut param = all
+                .iter()
+                .find(|p| p.id == ParameterId::name(name))
+                .cloned()
+                .unwrap_or_else(|| Parameter::toggle(name, name, false));
+            if name == "threshold" {
+                param.min = -90.;
+            }
+            if name == "schp" {
+                param.max = 20_000.;
+            }
+            all.push(band(&format!("mb_{name}"), i, param));
+        }
+    }
     all
 }
 

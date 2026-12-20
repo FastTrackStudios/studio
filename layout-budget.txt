@@ -282,8 +282,8 @@
   39 modulation-dsp
   10 modulation-engine
   19 modulation-view
-  21 multiband
-   0 multiband-dsp
+  36 multiband
+  34 multiband-dsp
   61 music-catalog
   33 nam
   10 nam-engine
