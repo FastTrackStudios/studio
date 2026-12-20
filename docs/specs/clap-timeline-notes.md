@@ -592,6 +592,12 @@ build).
 cargo test -p studio-engine --lib real_time -- --ignored --nocapture
 ```
 
+The same path in Session's window (`session --null`: the null output's
+real-time clock), started stopped inside the phrase and played, Signal's
+editor open on the timeline it claimed:
+
+![Session playing in real time, Signal's editor open](img/signal-realtime-play.png)
+
 ## Effect tails at a start
 
 (Owner, 2026-12-19: "delays and verbs would be nice so that they start inside
