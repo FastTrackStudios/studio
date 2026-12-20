@@ -4,7 +4,7 @@
 
 use frame::document::proto::{CornerRadii, NodeId, TextAlign, Transform};
 use frame::surface::kit::{Place, draw};
-use frame::surface::proto::{Binding, ButtonMode, Control, ControlKind, Orientation, SlotRole};
+use frame::surface::proto::{Axis, Binding, ButtonMode, Condition, Control, ControlKind, HandleAxis, Orientation, SlotRole};
 use frame::surface::widgets::Builder;
 use parameters::{Parameter, ParameterId, Unit};
 
@@ -177,19 +177,27 @@ fn ring(
     (cx, cy): (f64, f64),
     size: f64,
 ) -> NodeId {
-    let bipolar = parameter.min < 0.0 && parameter.max > 0.0 && matches!(parameter.unit, Unit::Decibels) && parameter.default == 0.0;
+    let bipolar =
+        parameter.min < 0.0 && parameter.max > 0.0 && matches!(parameter.unit, Unit::Decibels | Unit::Percent) && parameter.default == 0.0;
     let mut options = vec![format!("arc={ACCENT}")];
     if bipolar {
         options.push("bipolar".into());
     }
     let options: Vec<&str> = options.iter().map(String::as_str).collect();
-    let place = Place::new(parameter.name.clone())
+    let mut place = Place::new(parameter.name.clone())
         .variant("dark")
         .size(size)
         .legend(short)
         .keep_case()
         .bind(Binding::param(sheet.address(id)))
         .options(&options);
+    // A whole number (a step count, a controller) reads without decimals.
+    if matches!(parameter.unit, Unit::Number { decimals: 0 }) {
+        place = place.format(frame::feed::proto::ValueFormat {
+            decimals: Some(0),
+            ..Default::default()
+        });
+    }
     let root = frame::surface::kit::place(b, parent, "knob.plugin_ring", &place).unwrap_or_else(|e| panic!("{e}"));
     let (w, _) = size_of(b, root);
     move_to(b, root, cx - w / 2.0, cy - size / 2.0);
@@ -353,6 +361,196 @@ pub fn cycle_again(
         .slot(SlotRole::Value, value.0);
     b.controls.insert(root, control);
     root
+}
+
+/// A frame `(x, y, w, h)` that is a control of no value, shown only while
+/// choice `address` is one of `values`: everything in it hides, and stops
+/// taking the hand, with it (a page; one band's or one source's controls).
+/// What is drawn in it is placed in its own coordinates.
+pub fn shown_when(
+    b: &mut Builder<'_>,
+    parent: NodeId,
+    name: &str,
+    (x, y, w, h): (f64, f64, f64, f64),
+    address: &str,
+    values: &[f64],
+) -> NodeId {
+    let mut frame = draw::frame(name, x, y, w, h);
+    frame.fills = vec![];
+    let id = b.add(parent, frame);
+    let mut control = Control::new(ControlKind::Readout);
+    control.show_if = Some(Condition::any_of(address.to_string(), values));
+    b.controls.insert(id, control);
+    id
+}
+
+/// One cell per option of choice parameter `id`, `columns` to a row,
+/// `(x, y, w, h)` in all: a choice too long for one row (the profiles, a
+/// band's styles).
+pub fn grid(
+    b: &mut Builder<'_>,
+    sheet: &mut Sheet,
+    parent: NodeId,
+    id: &str,
+    (x, y, w, h): (f64, f64, f64, f64),
+    columns: usize,
+) -> NodeId {
+    let parameter = sheet.take(id);
+    let address = sheet.address(id);
+    let Unit::Choice(names) = &parameter.unit else {
+        panic!("{address} isn't a choice")
+    };
+    let mut well = draw::frame(&parameter.name, x, y, w, h);
+    well.fills = vec![draw::solid(WELL)];
+    well.corner_radii = CornerRadii::uniform(4.0);
+    let well = b.add(parent, draw::stroked(well, LINE, 1.0));
+    let count = names.len();
+    let rows = count.div_ceil(columns);
+    let (cw, ch) = (w / columns as f64, h / rows as f64);
+    for (at, name) in names.iter().enumerate() {
+        let (cx, cy) = ((at % columns) as f64 * cw, (at / columns) as f64 * ch);
+        let mut cell = draw::frame(name, cx, cy, cw, ch);
+        cell.fills = vec![];
+        let cell = b.add(well, cell);
+        let mut lit = draw::rect("lit", 1.0, 1.0, cw - 2.0, ch - 2.0, draw::solid(&format!("{ACCENT}30")));
+        lit.corner_radii = CornerRadii::uniform(3.0);
+        let lit = b.add(cell, draw::stroked(lit, ACCENT, 1.0));
+        b.add(
+            cell,
+            draw::text("text", name, 2.0, (ch - 11.0) / 2.0 - 1.0, cw - 4.0, 9.5, TEXT, TextAlign::Center),
+        );
+        let control = Control::new(ControlKind::Button {
+            mode: ButtonMode::Select {
+                index: at as u32,
+                count: count as u32,
+            },
+        })
+        .bound(Binding::param(address.clone()))
+        .slot(SlotRole::Led, lit.0);
+        b.controls.insert(cell, control);
+    }
+    well
+}
+
+/// A vertical lane for parameter `id` (a step's value): drag it, its
+/// value printed under it. `centre` rules its middle (a bipolar value).
+pub fn lane(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, (x, y, w, h): (f64, f64, f64, f64), centre: bool) -> NodeId {
+    sheet.take(id);
+    let mut root = draw::frame(id, x, y, w, h);
+    root.fills = vec![draw::solid(WELL)];
+    root.corner_radii = CornerRadii::uniform(3.0);
+    let root = b.add(parent, draw::stroked(root, LINE, 1.0));
+    if centre {
+        b.add(root, draw::rect("centre", 2.0, h / 2.0 - 0.5, w - 4.0, 1.0, draw::solid(FAINT)));
+    }
+    let mut thumb = draw::rect("thumb", 1.0, 0.0, w - 2.0, 4.0, draw::solid(ACCENT));
+    thumb.corner_radii = CornerRadii::uniform(2.0);
+    let thumb = b.add(root, thumb);
+    let value = b.add(
+        root,
+        draw::text("value", "", -12.0, h + 4.0, w + 24.0, 8.5, TEXT, TextAlign::Center),
+    );
+    let control = Control::new(ControlKind::Fader {
+        orientation: Orientation::Vertical,
+    })
+    .bound(Binding::param(sheet.address(id)))
+    .slot(SlotRole::Thumb, thumb.0)
+    .slot(SlotRole::Value, value.0);
+    b.controls.insert(root, control);
+    root
+}
+
+/// A wide strip for parameter `id` dragged sideways, its legend at the
+/// left and its value (a choice's option) at the right, a thumb along its
+/// foot: a choice with too many options to show (a route's target), or a
+/// bipolar amount in a row (a route's depth).
+pub fn strip(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, legend: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
+    sheet.take(id);
+    let address = sheet.address(id);
+    let mut root = draw::frame(legend, x, y, w, h);
+    root.fills = vec![draw::solid(WELL)];
+    root.corner_radii = CornerRadii::uniform(4.0);
+    let root = b.add(parent, draw::stroked(root, LINE, 1.0));
+    let text_y = (h - 11.0) / 2.0 - 2.0;
+    let split = if legend.is_empty() { 0.0 } else { 58.0_f64.min(w * 0.4) };
+    if !legend.is_empty() {
+        b.add(
+            root,
+            draw::text("legend", legend, 8.0, text_y, split - 8.0, 8.5, DIM, TextAlign::Left),
+        );
+    }
+    let value = b.add(
+        root,
+        draw::text("value", "", split, text_y, w - split - 8.0, 9.5, TEXT, TextAlign::Right),
+    );
+    let track = b.add(root, draw::frame("track", 4.0, h - 4.0, w - 8.0, 2.0));
+    let mut thumb = draw::rect("thumb", 0.0, 0.0, 14.0, 2.0, draw::solid(ACCENT));
+    thumb.corner_radii = CornerRadii::uniform(1.0);
+    let thumb = b.add(track, thumb);
+    let control = Control::new(ControlKind::Fader {
+        orientation: Orientation::Horizontal,
+    })
+    .bound(Binding::param(address))
+    .slot(SlotRole::Thumb, thumb.0)
+    .slot(SlotRole::Value, value.0);
+    b.controls.insert(root, control);
+    root
+}
+
+/// A chip that steps choice parameter `id` to its next option, the option
+/// printed across it (no legend: a narrow column's own).
+pub fn step_chip(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
+    sheet.take(id);
+    let mut root = draw::frame(id, x, y, w, h);
+    root.fills = vec![draw::solid(WELL)];
+    root.corner_radii = CornerRadii::uniform(4.0);
+    let root = b.add(parent, draw::stroked(root, LINE, 1.0));
+    let value = b.add(
+        root,
+        draw::text("value", "", 2.0, (h - 11.0) / 2.0 - 1.0, w - 4.0, 8.5, TEXT, TextAlign::Center),
+    );
+    let control = Control::new(ControlKind::Button { mode: ButtonMode::Cycle })
+        .bound(Binding::param(sheet.address(id)))
+        .slot(SlotRole::Value, value.0);
+    b.controls.insert(root, control);
+    root
+}
+
+/// An XY pad for 0–1 parameters `x_id` and `y_id` (shown 0–100 %): a
+/// square well and a handle dragged inside it.
+pub fn pad(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, x_id: &str, y_id: &str, (x, y, side): (f64, f64, f64)) -> NodeId {
+    sheet.take(x_id);
+    sheet.take(y_id);
+    let mut area = draw::frame("pad", x, y, side, side);
+    area.fills = vec![draw::solid(WELL)];
+    area.corner_radii = CornerRadii::uniform(4.0);
+    let area = b.add(parent, draw::stroked(area, LINE, 1.0));
+    for at in 1..4 {
+        let u = side * f64::from(at) / 4.0;
+        let tint = if at == 2 { LINE } else { "#1d2129" };
+        b.add(area, draw::rect("rule", u - 0.5, 0.0, 1.0, side, draw::solid(tint)));
+        b.add(area, draw::rect("rule", 0.0, u - 0.5, side, 1.0, draw::solid(tint)));
+    }
+    const BOX: f64 = 44.0;
+    let mut handle = draw::frame("handle", (side - BOX) / 2.0, (side - BOX) / 2.0, BOX, BOX);
+    handle.fills = vec![];
+    let handle = b.add(area, handle);
+    let dot = draw::stroked(
+        draw::circle("dot", BOX / 2.0, BOX / 2.0, 9.0, draw::solid(&format!("{ACCENT}55"))),
+        ACCENT,
+        2.0,
+    );
+    b.add(handle, dot);
+    let percent = Axis::Linear { min: 0.0, max: 100.0 };
+    let kind = ControlKind::Handle {
+        x: Some(Binding::param(sheet.address(x_id))),
+        y: Some(Binding::param(sheet.address(y_id))),
+        wheel: None,
+        x_map: HandleAxis::new(percent.clone()),
+        y_map: HandleAxis::new(percent),
+    };
+    b.controls.insert(handle, Control::new(kind));
+    area
 }
 
 /// Control `root` shown only while choice `address` is `value`.

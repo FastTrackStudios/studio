@@ -7979,6 +7979,7 @@ dependencies = [
  "eq",
  "gate",
  "limiter",
+ "saturation",
  "transient",
 ]
 
@@ -17428,6 +17429,7 @@ dependencies = [
  "limiter",
  "parameters",
  "plugin-faces",
+ "saturation",
  "transient",
 ]
 
