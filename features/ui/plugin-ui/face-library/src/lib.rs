@@ -92,7 +92,8 @@ impl Library {
         for (folder, origin) in &self.folders {
             let mut seen_here: Vec<String> = Vec::new();
             for package in package_folders(folder) {
-                match read_package(&package, *origin, &self.schemas) {
+                for one in read_package(&package, *origin, &self.schemas) {
+                match one {
                     Ok(read) => {
                         let id = read.face.id().to_string();
                         if seen_here.contains(&id) {
@@ -110,6 +111,7 @@ impl Library {
                         by_id.insert(id, Arc::new(read));
                     }
                     Err(refusal) => refused.push(refusal),
+                }
                 }
             }
         }
@@ -202,42 +204,60 @@ pub fn standard(schemas: Vec<Schema>) -> Library {
     library
 }
 
-/// One package's folder read and checked.
+/// One package's folder read and checked: a package for each effect it
+/// serves (its own, then each of its manifest's `also`), each checked
+/// against that effect. Its drawing is read once.
 ///
-/// # Errors
-/// Its refusal: every reason, a panic while reading it included.
-pub fn read_package(folder: &Path, origin: Origin, schemas: &[Schema]) -> Result<Package, Refusal> {
+/// Each one that fails is its refusal: every reason, a panic while reading
+/// it included.
+pub fn read_package(folder: &Path, origin: Origin, schemas: &[Schema]) -> Vec<Result<Package, Refusal>> {
     let name = folder
         .file_name()
         .map_or_else(|| folder.display().to_string(), |n| n.to_string_lossy().into_owned());
     catch_unwind(AssertUnwindSafe(|| read_unguarded(folder, origin, schemas, &name))).unwrap_or_else(|_| {
-        Err(Refusal {
+        vec![Err(Refusal {
             package: name.clone(),
             reasons: vec!["reading it failed unexpectedly (a panic); it was skipped".into()],
-        })
+        })]
     })
 }
 
-fn read_unguarded(folder: &Path, origin: Origin, schemas: &[Schema], name: &str) -> Result<Package, Refusal> {
+fn read_unguarded(folder: &Path, origin: Origin, schemas: &[Schema], name: &str) -> Vec<Result<Package, Refusal>> {
     let refuse = |why: String| Refusal {
         package: name.to_string(),
         reasons: vec![why],
     };
-    let text = std::fs::read_to_string(folder.join(manifest::FILE)).map_err(|e| refuse(format!("{}: {e}", manifest::FILE)))?;
-    let manifest = effect_face::read(&text).map_err(|why| refuse(format!("{}: {why}", manifest::FILE)))?;
+    let text = match std::fs::read_to_string(folder.join(manifest::FILE)) {
+        Ok(text) => text,
+        Err(e) => return vec![Err(refuse(format!("{}: {e}", manifest::FILE)))],
+    };
+    let manifest = match effect_face::read(&text) {
+        Ok(manifest) => manifest,
+        Err(why) => return vec![Err(refuse(format!("{}: {why}", manifest::FILE)))],
+    };
+    let scene = match frame::document::io::load_surface(folder.join(&manifest.document)) {
+        Ok(scene) => scene,
+        Err(e) => return vec![Err(Refusal { package: manifest.id.clone(), reasons: vec![format!("its document: {e}")] })],
+    };
+    manifest.serving().iter().map(|one| checked(one, &scene, folder, origin, schemas)).collect()
+}
+
+/// `manifest` (the package as one effect has it) checked against that
+/// effect, over its drawing `scene`.
+fn checked(manifest: &effect_face::Manifest, scene: &Scene, folder: &Path, origin: Origin, schemas: &[Schema]) -> Result<Package, Refusal> {
+    let refuse = |why: String| Refusal {
+        package: manifest.id.clone(),
+        reasons: vec![why],
+    };
     let schema = schemas.iter().find(|s| s.effect == manifest.effect).ok_or_else(|| {
         refuse(format!(
             "it is for the effect \"{}\", which this Studio hasn't got",
             manifest.effect
         ))
     })?;
-    let face = effect_face::check(&manifest, schema)?;
-    let scene = frame::document::io::load_surface(folder.join(&manifest.document)).map_err(|e| Refusal {
-        package: face.id().into(),
-        reasons: vec![format!("its document: {e}")],
-    })?;
+    let face = effect_face::check(manifest, schema)?;
     let catalog = catalog(&face);
-    let issues = binding_issues(&scene, &catalog, &face);
+    let issues = binding_issues(scene, &catalog, &face);
     if !issues.is_empty() {
         return Err(Refusal {
             package: face.id().into(),
@@ -246,7 +266,7 @@ fn read_unguarded(folder: &Path, origin: Origin, schemas: &[Schema], name: &str)
     }
     Ok(Package {
         face,
-        scene,
+        scene: scene.clone(),
         catalog,
         folder: folder.to_path_buf(),
         origin,

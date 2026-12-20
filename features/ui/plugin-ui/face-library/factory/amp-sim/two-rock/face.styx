@@ -12,6 +12,7 @@ effect amp-sim
 schema 1
 document face.frame
 size (791.9999999999999 392)
+also ({effect nam, id fts.nam.two-rock, schema 1})
 
 controls {
     "tworock/drive" {

@@ -78,6 +78,13 @@ fn every_hardware_face_maps_onto_its_engine() {
             .expect("a schema");
         let text = hardware::manifest(hardware, face).unwrap_or_else(|why| panic!("{why}"));
         let checked = effect_face::load(&text, &schema, hardware.name).unwrap_or_else(|why| panic!("{why}"));
+        // The same face, as each other effect it serves has it.
+        let serving = effect_face::read(&text).unwrap_or_else(|why| panic!("{why}")).serving();
+        assert_eq!(serving.len(), 1 + hardware.also.len(), "{}", hardware.name);
+        for other in &serving[1..] {
+            let schema = effect_schemas::all().into_iter().find(|s| s.effect == other.effect).expect("a schema");
+            effect_face::check(other, &schema).unwrap_or_else(|why| panic!("{} as {}: {why:?}", hardware.name, other.effect));
+        }
         let shown = hardware::shown(face);
         // Every row whose control the document shows writes its parameter.
         for (leaf, param, _) in hardware.rows {
