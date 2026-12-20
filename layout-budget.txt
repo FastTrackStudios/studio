@@ -25,7 +25,7 @@
    0 arrangement-raw
    4 arrangement-table
   10 au-host
-  91 audio
+  92 audio
   20 audio-controls
   32 audio-device
    3 audio-device-conformance
@@ -68,7 +68,7 @@
   10 clap-host
    7 click-instrument
   62 color-palette
-  62 comp
+  64 comp
   10 comp-engine
  185 comping
    8 comping-dsp
@@ -85,6 +85,10 @@
    2 daw-convert-logic
    2 daw-convert-protools
    6 daw-convert-rpp
+  25 deesser
+  11 deesser-dsp
+  10 deesser-engine
+  15 deesser-view
   57 delay
   42 delay-dsp
   10 delay-engine
@@ -116,7 +120,7 @@
   15 drum-trigger-dsp
   10 drum-trigger-engine
    0 drum-trigger-view
-  98 dsp-core
+ 100 dsp-core
   36 dynamics-dsp
   19 dynamics-view
   30 edit-classes-dsp
@@ -138,7 +142,7 @@
    7 engine-readings
   36 engraver
   31 engraving-canvas
-  68 eq
+  70 eq
   44 eq-dsp
   10 eq-engine
   22 eq-view
@@ -168,7 +172,7 @@
   96 group
   31 guide
    8 guide-instrument
-  18 headless-window
+  19 headless-window
   25 history
    2 history-conformance
    0 history-fake
@@ -295,7 +299,7 @@
    9 old-session
    1 old-signal-import
  122 palette
- 218 parameters
+ 222 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -330,8 +334,8 @@
   23 preset-browser
    7 preset-library
    3 pro-tools
- 249 processor
-  43 processor-conformance
+ 250 processor
+  44 processor-conformance
   21 progress-view
   23 progress-view-model
   95 project
@@ -498,7 +502,7 @@
    8 test-plugins
   58 theme
   21 theme-widget
- 270 time
+ 271 time
    3 time-conformance
  184 timebase
   11 timecode
@@ -508,7 +512,7 @@
    0 timeline-state
   19 timeline-view
   24 timeline-view-model
-  43 tool
+  44 tool
    7 tool-conformance
   24 tool-host
    4 tool-script

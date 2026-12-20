@@ -703,6 +703,13 @@ fn two_tracks_stay_aligned_when_a_compressors_lookahead_changes_while_playing() 
 }
 
 #[test]
+fn deesser_latency_tracks_lookahead_and_split_oversampling() {
+    let p = deesser::parameters();
+    let settings = |ms, factor| [value_of(&p, 1, 0.0), value_of(&p, 5, ms), value_of(&p, 8, 1.0), value_of(&p, 12, factor)];
+    stays_aligned("fts:de-esser", &settings(2.0, 0.0), &settings(8.0, 1.0), (96, 395));
+}
+
+#[test]
 fn two_tracks_stay_aligned_when_a_gates_mode_changes_while_playing() {
     let (at, parameters) = (gate::position(gate::id::MODE).unwrap(), gate::parameters());
     let drum = value_of(&parameters, gate::position(gate::id::STYLE).unwrap(), 1.0);

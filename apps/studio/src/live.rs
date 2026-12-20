@@ -73,7 +73,7 @@ impl Taps {
         let (status, note) = heard(engine, project, shown.track);
         let compressors = project.effects.chain(effect_chains::Owner::Track(shown.track))
             .into_iter().flat_map(|chain| &chain.lanes).flat_map(|lane| &lane.blocks)
-            .filter(|block| block.kind.processor().to_string() == "fts:comp")
+            .filter(|block| matches!(block.kind.processor().to_string().as_str(), "fts:comp" | "fts:de-esser"))
             .filter_map(|block| Some((block.id.clone(), engine.compressor_meters(block.id.parse().ok()?)?)))
             .collect();
         Some(signal_view::Live { levels, spectrum, status, note, compressors })

@@ -995,3 +995,12 @@ running. The test excludes setup and includes the rig's block calls.
 
 `cargo test --release -p gate-engine --lib` counted zero allocator calls
 during processing in both styles, across all four modes and every parameter.
+
+## De-esser, stereo at 48 kHz
+
+Run `cargo run --release -p deesser-dsp --example measure`. On Battleship
+(Ryzen 9 9950X3D, Rust 1.99.1, idle priority), one run over 480,000 stereo
+frames of two high tones with Single Vocal and 5 ms lookahead measured
+124.50 ns/frame wide-band and 128.17 ns/frame split-band. Split-band with
+2×, 4× and 8× oversampling measured 183.58, 273.54 and 417.38 ns/frame.
+These are elapsed times for DSP alone and exclude the host and display.

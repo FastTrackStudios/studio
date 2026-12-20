@@ -1,0 +1,17 @@
+[package]
+name = "deesser-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Vocal and allround de-essing with the shared compressor components"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+dynamics-dsp.workspace = true
+dsp-core = { workspace = true, features = ["audio"] }
+
+[dev-dependencies]
+dsp-core = { workspace = true, features = ["audio", "golden"] }

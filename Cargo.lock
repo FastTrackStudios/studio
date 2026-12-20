@@ -6080,6 +6080,52 @@ version = "0.1.3"
 source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
 
 [[package]]
+name = "deesser"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "deesser-dsp"
+version = "26.12.3"
+dependencies = [
+ "dsp-core",
+ "dynamics-dsp",
+]
+
+[[package]]
+name = "deesser-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "comp",
+ "deesser",
+ "deesser-dsp",
+ "dynamics-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "time 26.12.3",
+]
+
+[[package]]
+name = "deesser-view"
+version = "26.12.3"
+dependencies = [
+ "blitz-traits",
+ "comp",
+ "deesser",
+ "dioxus",
+ "dioxus-ssr",
+ "face",
+ "face-form",
+ "headless-window",
+ "parameters",
+]
+
+[[package]]
 name = "delay"
 version = "26.12.3"
 dependencies = [
@@ -20595,6 +20641,7 @@ dependencies = [
  "audio-device",
  "carrier",
  "comp-engine",
+ "deesser-engine",
  "delay-engine",
  "device-link",
  "drum-trigger-engine",
@@ -20924,6 +20971,7 @@ dependencies = [
  "carrier",
  "carrier-fake",
  "comp",
+ "deesser",
  "delay",
  "drum-trigger",
  "eq",
@@ -20963,6 +21011,8 @@ dependencies = [
  "amp-sim",
  "amp-sim-view",
  "comp",
+ "deesser",
+ "deesser-view",
  "delay",
  "delay-view",
  "dioxus",
@@ -21024,6 +21074,7 @@ dependencies = [
  "amp-sim-engine",
  "audio",
  "comp-engine",
+ "deesser-engine",
  "delay-engine",
  "drum-trigger-engine",
  "effect-slot",
@@ -22206,6 +22257,8 @@ dependencies = [
  "clap-host",
  "comp",
  "comp-engine",
+ "deesser",
+ "deesser-engine",
  "delay",
  "delay-engine",
  "drum-trigger",
@@ -22348,6 +22401,8 @@ dependencies = [
  "comping",
  "control-surface",
  "curve",
+ "deesser",
+ "deesser-engine",
  "delay",
  "delay-engine",
  "desk-items",

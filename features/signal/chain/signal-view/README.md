@@ -38,6 +38,7 @@ view says so instead of drawing meters.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `fts:eq` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `fts:comp` | own | · | own | own | own | · | · | own | · | · | · | own |
+| `fts:de-esser` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `fts:gate` | · | · | own | own | · | · | · | own | · | · | · | own |
 | `fts:limiter` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:transient` | · | · | · | · | · | · | · | · | · | · | · | · |

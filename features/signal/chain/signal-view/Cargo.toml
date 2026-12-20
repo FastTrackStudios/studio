@@ -23,6 +23,7 @@ mixer-view.workspace = true
 eq.workspace = true
 comp.workspace = true
 gate.workspace = true
+deesser.workspace = true
 limiter.workspace = true
 transient.workspace = true
 saturation.workspace = true
@@ -40,6 +41,7 @@ sampler.workspace = true
 # The faces each processor's view declares.
 reverb-view = { workspace = true, features = ["reverb-ui"] }
 dynamics-view = { workspace = true, features = ["faces"] }
+deesser-view.workspace = true
 eq-view = { workspace = true, features = ["faces"] }
 delay-view = { workspace = true, features = ["faces"] }
 saturation-view = { workspace = true, features = ["faces"] }

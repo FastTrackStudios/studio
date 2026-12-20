@@ -12,7 +12,7 @@
 //! | `fts:reverb` | `reverb-engine` | sound |
 //! | `fts:delay` | `delay-engine` | sound |
 //! | `fts:eq` | `eq-engine` (one stage of the FTS EQ) | sound |
-//! | `fts:comp`, `fts:gate`, `fts:limiter` | `comp-engine`, `gate-engine` (Classic or Drum, keyed by a send into its track's channels 3/4), `limiter-engine` | sound |
+//! | `fts:comp`, `fts:de-esser`, `fts:gate`, `fts:limiter` | `comp-engine`, `deesser-engine`, `gate-engine` (Classic or Drum, keyed by a send into its track's channels 3/4), `limiter-engine` | sound |
 //! | `fts:saturation` | `saturation-engine` (the profiled saturator) | sound |
 //! | `fts:modulation` | `modulation-engine` (chorus, flanger, vibrato, tremolo, wah) | sound |
 //! | `fts:pitch` | `pitch-engine` (PSOLA, WSOLA, granular, spectral); latency the longest engine's | sound |
@@ -44,6 +44,7 @@ pub const ENGINES: &[&str] = &[
     "delay",
     "eq",
     "comp",
+    "de-esser",
     "gate",
     "limiter",
     "saturation",
@@ -71,7 +72,7 @@ pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
 
 /// The built-ins with a `key` input (a sidechain): a send into their
 /// track's channels 3 and up goes there.
-pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp"];
+pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp", "de-esser"];
 
 /// Studio's built-in effects and instruments, and CLAP hosting.
 #[derive(Debug, Default, Clone, Copy)]
@@ -98,6 +99,7 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
         "delay" => delay::parameters(),
         "eq" => eq::parameters(),
         "comp" => comp::parameters(),
+        "de-esser" => deesser::parameters(),
         "gate" => gate::parameters(),
         "limiter" => limiter::parameters(),
         "saturation" => saturation::parameters(),
@@ -463,6 +465,10 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
             made!((controller, processor.with_sidechain().with_midi()), latency)
         }
         "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency, |controller: &comp_engine::CompController| {
+            let meters = controller.meters();
+            Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
+        }),
+        "de-esser" => made!(deesser_engine::Deesser::new(making.rate), latency, |controller: &deesser_engine::DeesserController| {
             let meters = controller.meters();
             Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
         }),

@@ -459,12 +459,17 @@ fn Block(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, regis
 #[component]
 fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, registry: Registry, form: FormFactor, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
     let taps = try_use_context::<LiveTaps>();
-    let selected = (form == FormFactor::Panel && block.processor == "fts:comp").then(|| block.id.clone());
+    let selected = (form == FormFactor::Panel && matches!(block.processor.as_str(), "fts:comp" | "fts:de-esser")).then(|| block.id.clone());
     let meters = use_memo(use_reactive!(|selected| {
         let id = selected.as_ref()?;
         let live = taps?;
         live.0.read().compressors.iter().find(|(slot, _)| slot == id).map(|(_, data)| data.clone())
     }));
+    let show_spectrum = form == FormFactor::Panel && block.processor == "fts:de-esser";
+    let spectrum = use_memo(use_reactive!(|show_spectrum| {
+        taps.filter(|_| show_spectrum).map(|live| live.0.read().spectrum.clone()).unwrap_or_default()
+    }));
+    use_context_provider(|| deesser_view::Live { meters: meters.into(), spectrum: spectrum.into() });
     use_context_provider(|| dynamics_view::pro_c_panel::LiveMeters(meters.into()));
     use_context_provider(|| gate_face::Tap(tapped.then_some(block.index as usize)));
     let (change_layer, change_id, bypass_layer, bypass_id) = (layer.clone(), block.id.clone(), layer.clone(), block.id.clone());

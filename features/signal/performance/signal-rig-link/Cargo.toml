@@ -24,6 +24,7 @@ delay.workspace = true
 eq.workspace = true
 comp.workspace = true
 gate.workspace = true
+deesser.workspace = true
 limiter.workspace = true
 saturation.workspace = true
 modulation.workspace = true
