@@ -1,7 +1,7 @@
 //! Data-driven per-band saturation shaper, dynamics follower, tone filter,
 //! resonant frequency-tuned feedback loop, auto-gain, and latency-aligned mix.
 //!
-//! Every one of the 28 styles in [`saturation::STYLES`] is evaluated directly
+//! Every one of the styles in [`saturation::STYLES`] is evaluated directly
 //! from its [`StyleProfile`] numeric parameters — zero per-style enum branches.
 
 use core::f64::consts::{FRAC_1_SQRT_2, PI, TAU};

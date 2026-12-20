@@ -90,9 +90,9 @@ fn a_shaper_is_found_by_its_number_and_anything_past_the_last_is_a_wire() {
 }
 
 #[test]
-fn styles_cover_all_28_entries_and_12_families_with_unique_ids() {
+fn styles_cover_all_entries_and_12_families_with_unique_ids() {
     assert_eq!(STYLES.len(), STYLE_COUNT);
-    assert_eq!(STYLE_COUNT, 28);
+    assert_eq!(STYLE_COUNT, 38);
     assert_eq!(STYLE_FAMILIES.len(), 12);
     assert_eq!(styles::style_index(DEFAULT_STYLE_ID), Some(DEFAULT_STYLE_INDEX));
 

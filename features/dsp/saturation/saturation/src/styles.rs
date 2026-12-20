@@ -8,7 +8,7 @@
 use crate::SideShaper;
 
 /// How many styles [`STYLES`] provides.
-pub const STYLE_COUNT: usize = 28;
+pub const STYLE_COUNT: usize = 38;
 
 /// The style a newly created band opens on ("Warm Tube").
 pub const DEFAULT_STYLE_ID: &str = "warm_tube";
@@ -143,21 +143,69 @@ impl StyleProfile {
 
 /// The twelve style families, ordered from classic analog warmth to creative FX.
 pub static STYLE_FAMILIES: &[StyleFamily] = &[
-    StyleFamily { id: "tube", label: "Tube", badge: "TUBE" },
-    StyleFamily { id: "tape", label: "Tape", badge: "TAPE" },
-    StyleFamily { id: "amp", label: "Amp", badge: "AMP" },
-    StyleFamily { id: "transformer", label: "Transformer", badge: "XFMR" },
-    StyleFamily { id: "saturation", label: "Saturation", badge: "SAT" },
-    StyleFamily { id: "clipping", label: "Clipping", badge: "CLIP" },
-    StyleFamily { id: "foldback", label: "Foldback", badge: "FOLD" },
-    StyleFamily { id: "rectify", label: "Rectify", badge: "RECT" },
-    StyleFamily { id: "digital", label: "Bitcrush", badge: "CRUSH" },
-    StyleFamily { id: "smudge", label: "Smudge", badge: "SMDG" },
-    StyleFamily { id: "breakdown", label: "Breakdown", badge: "BRKD" },
-    StyleFamily { id: "destroy", label: "Destroy", badge: "DSTR" },
+    StyleFamily {
+        id: "tube",
+        label: "Tube",
+        badge: "TUBE",
+    },
+    StyleFamily {
+        id: "tape",
+        label: "Tape",
+        badge: "TAPE",
+    },
+    StyleFamily {
+        id: "amp",
+        label: "Amp",
+        badge: "AMP",
+    },
+    StyleFamily {
+        id: "transformer",
+        label: "Transformer",
+        badge: "XFMR",
+    },
+    StyleFamily {
+        id: "saturation",
+        label: "Saturation",
+        badge: "SAT",
+    },
+    StyleFamily {
+        id: "clipping",
+        label: "Clipping",
+        badge: "CLIP",
+    },
+    StyleFamily {
+        id: "foldback",
+        label: "Foldback",
+        badge: "FOLD",
+    },
+    StyleFamily {
+        id: "rectify",
+        label: "Rectify",
+        badge: "RECT",
+    },
+    StyleFamily {
+        id: "digital",
+        label: "Bitcrush",
+        badge: "CRUSH",
+    },
+    StyleFamily {
+        id: "smudge",
+        label: "Smudge",
+        badge: "SMDG",
+    },
+    StyleFamily {
+        id: "breakdown",
+        label: "Breakdown",
+        badge: "BRKD",
+    },
+    StyleFamily {
+        id: "destroy",
+        label: "Destroy",
+        badge: "DSTR",
+    },
 ];
 
-/// All 28 Saturn-class saturation styles.
+/// Native profiles in persisted order. Append new styles to preserve saved selections.
 pub static STYLES: &[StyleProfile; STYLE_COUNT] = &[
     // ── 1. Tube (5 styles) ───────────────────────────────────────────────
     StyleProfile {
@@ -663,6 +711,159 @@ pub static STYLES: &[StyleProfile; STYLE_COUNT] = &[
         sr_div_max: 12.0,
         ring_mod_hz: 185.0,
         ring_mod_mix: 0.65,
+        ..StyleProfile::neutral()
+    },
+    // Fitted to H1–H8 at two levels and three drives. Keep the original
+    // 28 positions intact, including the original Warm Tape and tube curves.
+    StyleProfile {
+        id: "subtle_tube",
+        name: "Subtle Tube",
+        family: "tube",
+        description: "Wide headroom with a soft asymmetric knee at high drive.",
+        positive: SideShaper::OpAmp,
+        negative: SideShaper::OpAmp,
+        drive_gain_max: 6.855,
+        headroom: 2.897,
+        asymmetry: 0.320,
+        skew: 0.102,
+        knee_hardness: 0.464,
+        stages: 1,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "clear_tube",
+        name: "Clear Tube",
+        family: "tube",
+        description: "Rounded peaks with a gentle blend of even and odd harmonics.",
+        positive: SideShaper::Tube,
+        negative: SideShaper::Tube,
+        drive_gain_max: 9.766,
+        headroom: 3.871,
+        asymmetry: 0.075,
+        skew: 0.254,
+        knee_hardness: 0.059,
+        stages: 1,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "studio_tape",
+        name: "Studio Tape",
+        family: "tape",
+        description: "Symmetric, odd-harmonic compression with a firm ceiling.",
+        positive: SideShaper::OpAmp,
+        negative: SideShaper::OpAmp,
+        drive_gain_max: 11.108,
+        headroom: 0.874,
+        asymmetry: 0.000,
+        skew: 0.000,
+        knee_hardness: 0.140,
+        stages: 1,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "tweed_amp",
+        name: "Tweed Amp",
+        family: "amp",
+        description: "Asymmetric breakup that moves from second to third harmonic as the input rises.",
+        positive: SideShaper::OpAmp,
+        negative: SideShaper::Tube,
+        drive_gain_max: 46.660,
+        headroom: 0.900,
+        asymmetry: 0.287,
+        skew: 0.132,
+        knee_hardness: 0.488,
+        stages: 1,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "british_rock_amp",
+        name: "British Rock Amp",
+        family: "amp",
+        description: "Three tight stages with early limiting and strong odd harmonics.",
+        positive: SideShaper::OpAmp,
+        negative: SideShaper::OpAmp,
+        drive_gain_min: 2.25,
+        drive_gain_max: 108.797,
+        headroom: 0.646,
+        asymmetry: 0.108,
+        skew: 0.308,
+        knee_hardness: 0.190,
+        stages: 3,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "crunch_stack",
+        name: "Crunch Stack",
+        family: "amp",
+        description: "Two skewed diode stages with a pronounced third harmonic.",
+        positive: SideShaper::Diode,
+        negative: SideShaper::Diode,
+        drive_gain_max: 28.488,
+        headroom: 0.816,
+        asymmetry: 0.031,
+        skew: 0.297,
+        knee_hardness: 0.170,
+        stages: 2,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "lead_amp",
+        name: "Lead Amp",
+        family: "amp",
+        description: "Three rounded tube stages that compress loud notes smoothly.",
+        positive: SideShaper::Tube,
+        negative: SideShaper::Tube,
+        drive_gain_max: 49.955,
+        headroom: 1.641,
+        asymmetry: 0.120,
+        skew: 0.148,
+        knee_hardness: 0.292,
+        stages: 3,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "screaming_amp",
+        name: "Screaming Amp",
+        family: "amp",
+        description: "A hard positive rail against a soft negative knee for aggressive sustain.",
+        positive: SideShaper::Hard,
+        negative: SideShaper::Tube,
+        drive_gain_max: 52.093,
+        headroom: 0.865,
+        asymmetry: 0.231,
+        skew: 0.025,
+        knee_hardness: 0.255,
+        stages: 3,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "power_amp",
+        name: "Power Amp",
+        family: "amp",
+        description: "Three transformer stages with a steep transition into clipping.",
+        positive: SideShaper::Transformer,
+        negative: SideShaper::Transformer,
+        drive_gain_max: 44.688,
+        headroom: 1.208,
+        asymmetry: 0.026,
+        skew: 0.295,
+        knee_hardness: 0.563,
+        stages: 3,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "clear_iron",
+        name: "Clear Iron",
+        family: "transformer",
+        description: "Clean at nominal input levels with a symmetric ceiling on hot peaks.",
+        positive: SideShaper::Hard,
+        negative: SideShaper::Hard,
+        drive_gain_max: 1.123,
+        headroom: 0.536,
+        asymmetry: 0.000,
+        skew: 0.000,
+        knee_hardness: 0.0,
+        stages: 1,
         ..StyleProfile::neutral()
     },
 ];

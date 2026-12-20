@@ -1,6 +1,6 @@
 //! Comprehensive DSP verification suite for the multiband Saturn-class engine:
 //! - Aliasing measurement via high-drive sine sweep (1×..16× & Offline HQ)
-//! - Measured transfer curves and harmonics for all 28 styles
+//! - Measured transfer curves and harmonics for all styles
 //! - Flat crossover summation (1..6 bands, MinPhase & LinearPhase, 6..48 dB/oct)
 //! - Exact impulse latency across all modes and arbitrary block sizes
 //! - Dynamics (upward/downward), Tone, Feedback+Freq, Auto-Gain, Global Mix

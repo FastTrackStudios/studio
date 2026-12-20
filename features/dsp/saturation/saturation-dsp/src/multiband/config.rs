@@ -75,7 +75,7 @@ impl ProcessSpec {
 /// Configuration for a single frequency band.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BandConfig {
-    /// Index into [`saturation::STYLES`] (`0..28`).
+    /// Index into [`saturation::STYLES`] (in persisted order).
     pub style_index: usize,
     /// Drive `0.0..=1.0`.
     pub drive: f64,

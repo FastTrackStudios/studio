@@ -32,8 +32,9 @@ that project slot. Deleting a preset leaves the current sound alone.
    file nor the plug-in.
 4. Check level first, then compare the drive and modulation on a loop.
    A drive percentage can change substantially during conversion. Studio
-   selects a native curve and translates drive and level using measured
-   harmonics. The translations are approximate, especially for amps,
+   maps each of the 28 Saturn 2 styles to a distinct curve from its 38
+   native profiles. It translates drive and level using measured harmonics.
+   The translations are approximate, especially for amps,
    nonlinear feedback and time-varying effects. Check hot outputs before
    turning up monitors.
 
