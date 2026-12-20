@@ -89,7 +89,7 @@
   11 deesser-dsp
   10 deesser-engine
   15 deesser-view
-  57 delay
+  60 delay
   42 delay-dsp
   11 delay-engine
   19 delay-view
@@ -282,7 +282,7 @@
   21 mixer-store
   19 mixer-view
   27 mixer-view-model
-  44 modulation
+  45 modulation
   39 modulation-dsp
   11 modulation-engine
   19 modulation-view
@@ -366,7 +366,7 @@
    0 render-fake
    9 render-page
    4 render-view
-  57 reverb
+  60 reverb
   42 reverb-dsp
   11 reverb-engine
   19 reverb-view
