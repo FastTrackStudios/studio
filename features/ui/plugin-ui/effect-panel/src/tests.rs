@@ -1,6 +1,7 @@
 //! The pilot, end to end through the factory packages: dial the LA-2A on
 //! its face, switch to Pro, tweak there, switch back.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -829,4 +830,30 @@ fn a_picker_offers_the_accepted_files_by_name() {
     let names: Vec<&str> = offered.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(names, vec!["AC30", "Deluxe Reverb"]);
     assert_eq!(offered[1].path, "rig-library/guitar/models/Deluxe Reverb.nam");
+}
+
+#[test]
+fn the_pictures_follow_the_knobs() {
+    let library = library();
+    // The delay Pro: its picture's feedback and mix in 0…1 from the knobs'
+    // parameters, its family from the machine.
+    let pro = view::shown(&library, "delay", None).unwrap();
+    let face = &pro.face;
+    let at = |held: &Held, address: &str| face.values(held).into_iter().find(|(a, _)| a == address).map(|(_, v)| v);
+    let tape = delay::profiles::PROFILES.iter().position(|p| p.id == "tape").unwrap() as f64;
+    let held: Held = [("feedback".to_string(), 0.9), ("mix".to_string(), 0.25), ("profile".to_string(), tape)].into_iter().collect();
+    assert_eq!(at(&held, "delay/feedback_picture"), Some(0.9));
+    assert_eq!(at(&held, "delay/mix_picture"), Some(0.25));
+    assert_eq!(at(&held, "delay/family_picture"), Some(1.0), "tape draws as the tape family");
+    let mut panel = PanelSurface::new(Arc::clone(pro));
+    panel.show(&held);
+    shot(&mut panel, "delay-pro-feedback-high.png");
+    let low: Held = [("feedback".to_string(), 0.15), ("mix".to_string(), 0.25), ("profile".to_string(), tape)].into_iter().collect();
+    panel.show(&low);
+    shot(&mut panel, "delay-pro-feedback-low.png");
+    // The tape face: its echo picture's time is the engine's.
+    let tape_face = library.find("fts.delay.tape").expect("the tape face");
+    let values: BTreeMap<String, f64> = tape_face.face.values(&[("time_l".to_string(), 640.0)].into_iter().collect()).into_iter().collect();
+    assert_eq!(values.get("dly/time").copied(), Some(640.0));
+    assert!(!tape_face.face.manifest().description.contains("Time;"), "the picture's time isn't listed as unconnected");
 }

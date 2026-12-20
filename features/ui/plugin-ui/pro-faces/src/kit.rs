@@ -24,6 +24,8 @@ pub const RED: &str = "#f87171";
 /// The controls drawn so far, and the effect's parameters to draw them for.
 pub struct Sheet {
     pub ns: &'static str,
+    /// What its pictures read but nobody turns.
+    pub views: Vec<crate::ProView>,
     pub parameters: Vec<Parameter>,
     pub controls: Vec<ProControl>,
 }
@@ -34,6 +36,7 @@ impl Sheet {
             ns,
             parameters,
             controls: Vec::new(),
+            views: Vec::new(),
         }
     }
 
@@ -80,6 +83,14 @@ impl Sheet {
             },
             law.into(),
         ));
+    }
+
+    /// A view `<ns>/<name>` of parameter `param` through `law`, in `range`:
+    /// what a picture reads; its address.
+    pub fn view(&mut self, name: &str, param: &str, law: &str, range: (f64, f64)) -> String {
+        let address = self.address(name);
+        self.views.push(crate::ProView { address: address.clone(), param: param.to_string(), law: law.to_string(), range });
+        address
     }
 
     /// A control of the face's own, a choice of `labels`, recorded as drawn.

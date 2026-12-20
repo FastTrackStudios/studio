@@ -7957,6 +7957,7 @@ dependencies = [
  "anyrender",
  "blitz-dom",
  "blitz-traits",
+ "delay",
  "dioxus",
  "dioxus-native-dom",
  "effect-face",

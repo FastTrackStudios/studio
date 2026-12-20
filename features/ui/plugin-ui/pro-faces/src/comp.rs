@@ -32,6 +32,7 @@ pub fn comp() -> Pro {
         scene,
         size: (W, H),
         controls: sheet.controls,
+        views: sheet.views,
         meters: vec![
             (format!("{NS}/in"), "input"),
             (format!("{NS}/out"), "output"),

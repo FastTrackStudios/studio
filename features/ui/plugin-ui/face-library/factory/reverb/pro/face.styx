@@ -602,6 +602,13 @@ controls {
     }
 }
 
+views {
+    "reverb/density_picture" { param diffusion, law @same, range (0 1) }
+    "reverb/mix_picture" { param mix, law @same, range (0 1) }
+    "reverb/damp_picture" { param damping, law @same, range (0 1) }
+    "reverb/family_picture" { param profile, law @lookup{values (7 1 1 1 2 2 2 0 0 0 3 3 4 4 4 4 6 6 6 6 6 6 5)}, range (0 7) }
+}
+
 meters {
     "reverb/in" input
     "reverb/out" output

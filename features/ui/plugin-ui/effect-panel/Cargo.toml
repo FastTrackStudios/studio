@@ -32,4 +32,5 @@ kurbo.workspace = true
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+delay.workspace = true
 effect-schemas.workspace = true

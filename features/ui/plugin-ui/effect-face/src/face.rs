@@ -46,6 +46,16 @@ pub struct Face {
     controls: Vec<Control>,
     selects: Option<(String, f64)>,
     extras: Vec<String>,
+    views: Vec<View>,
+}
+
+/// One view, checked: what it shows of which parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    pub address: String,
+    pub param: String,
+    pub law: Checked,
+    pub range: (f64, f64),
 }
 
 /// One control, checked.
@@ -116,7 +126,19 @@ impl Face {
             controls,
             selects,
             extras,
+            views: Vec::new(),
         }
+    }
+
+    pub(crate) fn with_views(mut self, views: Vec<View>) -> Face {
+        self.views = views;
+        self
+    }
+
+    /// Its views: what it shows but nobody turns.
+    #[must_use]
+    pub fn views(&self) -> &[View] {
+        &self.views
     }
 
     #[must_use]
@@ -201,7 +223,11 @@ impl Face {
     /// What every control shows of `held`, in its own units.
     #[must_use]
     pub fn values(&self, held: &Held) -> Vec<(String, f64)> {
-        self.controls.iter().map(|c| (c.address.clone(), self.shown(c, held))).collect()
+        let views = self.views.iter().map(|v| {
+            let (lo, hi) = (v.range.0.min(v.range.1), v.range.0.max(v.range.1));
+            (v.address.clone(), v.law.to_face(self.schema.value(held, &v.param)).clamp(lo, hi))
+        });
+        self.controls.iter().map(|c| (c.address.clone(), self.shown(c, held))).chain(views).collect()
     }
 
     /// What control `c` shows: its first write's parameter read back

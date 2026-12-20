@@ -76,8 +76,33 @@ pub struct Pro {
     pub meters: Vec<(String, &'static str)>,
     /// Its file pickers: a file the block holds (an amp's capture).
     pub files: Vec<ProFile>,
+    /// What its pictures read but nobody turns (an echo picture's feedback
+    /// in 0…1 while the knob shows %, the machine's family).
+    pub views: Vec<ProView>,
     /// The power switch's address, the block's on/off.
     pub power: Option<String>,
+}
+
+/// One view: its address, the parameter it shows, its law (as the
+/// manifest writes it, `@same`, `@lookup{values (…)}`) and its range.
+pub struct ProView {
+    pub address: String,
+    pub param: String,
+    pub law: String,
+    pub range: (f64, f64),
+}
+
+/// The picture family each profile draws as: its category's place in
+/// `families` (the shader's order), by the category's id.
+#[must_use]
+pub fn family_law<'a>(profiles: impl Iterator<Item = &'a str>, categories: &[(&str, &[&str])], families: &[&str]) -> String {
+    let values: Vec<String> = profiles
+        .map(|profile| {
+            let category = categories.iter().find(|(_, members)| members.contains(&profile)).map_or("special", |(id, _)| *id);
+            families.iter().position(|f| *f == category).unwrap_or(families.len().saturating_sub(1)).to_string()
+        })
+        .collect();
+    format!("@lookup{{values ({})}}", values.join(" "))
 }
 
 /// One file picker: the action its button invokes, its label, the
@@ -233,6 +258,12 @@ pub fn manifest(pro: &Pro) -> String {
             let _ = writeln!(out, "        writes ({{param {}}})", c.id());
         }
         let _ = writeln!(out, "    }}");
+    }
+    if !pro.views.is_empty() {
+        let _ = writeln!(out, "}}\n\nviews {{");
+        for view in &pro.views {
+            let _ = writeln!(out, "    {} {{ param {}, law {}, range ({} {}) }}", quoted(&view.address), view.param, view.law, number(view.range.0), number(view.range.1));
+        }
     }
     if !pro.files.is_empty() {
         let _ = writeln!(out, "}}\n\nfiles {{");

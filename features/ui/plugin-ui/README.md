@@ -65,6 +65,22 @@ meters { "opto/gr" gain_reduction }   // a Frame stream id → one of the effect
 ignores (macro1 macro2)               // parameters a face never counts as set in Pro
 ```
 
+**Views.** What a face shows but nobody turns, in its own units: a
+picture's input (an echo picture's feedback in 0…1 while the knob shows %,
+the machine's family). The panel fills each from its parameter through its
+law; nothing writes back, so a view never clashes with the knob that writes
+the same parameter.
+
+```styx
+views {
+    "delay/feedback_picture" { param feedback, range (0 1.1) }
+    "delay/family_picture" { param profile, law @lookup{values (0 0 1 1 2 2 3 3 4 4 4 5 5 5)}, range (0 5) }
+}
+```
+
+`@lookup{values (…)}` maps an index (an algorithm) to a value (its family):
+many to one, for a view.
+
 **Files.** A package can pick a file the block holds (an amp's capture, a
 cabinet's impulse response) with a `files` entry: a Frame button bound to the
 action `<key>` opens the picker, and the file's name shows in the text param

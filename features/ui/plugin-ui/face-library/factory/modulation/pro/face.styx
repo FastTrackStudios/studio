@@ -100,6 +100,11 @@ controls {
     }
 }
 
+views {
+    "modulation/depth_picture" { param depth, law @same, range (0 1) }
+    "modulation/mix_picture" { param mix, law @same, range (0 1) }
+}
+
 meters {
     "modulation/in" input
     "modulation/out" output

@@ -10,6 +10,7 @@ pub enum Checked {
     Log { face: (f64, f64), engine: (f64, f64) },
     Curve { points: Vec<(f64, f64)> },
     Table { values: Vec<f64> },
+    Lookup { values: Vec<f64> },
 }
 
 impl Checked {
@@ -65,6 +66,12 @@ impl Checked {
                 }
                 Ok(Checked::Table { values: values.clone() })
             }
+            Law::Lookup { values } => {
+                if values.is_empty() || !finite(values) {
+                    return Err("a lookup law needs one or more finite values".into());
+                }
+                Ok(Checked::Lookup { values: values.clone() })
+            }
         }
     }
 
@@ -83,6 +90,7 @@ impl Checked {
                 let last = values.len() - 1;
                 values[(value.round().max(0.0) as usize).min(last)]
             }
+            Checked::Lookup { values } => values.iter().position(|v| (v - value).abs() < 0.5).unwrap_or(0) as f64,
         }
     }
 
@@ -97,6 +105,10 @@ impl Checked {
                 face.0 + at * (face.1 - face.0)
             }
             Checked::Curve { points } => through(points.iter().map(|&(f, e)| (e, f)), value),
+            Checked::Lookup { values } => {
+                let last = values.len() - 1;
+                values[(value.round().max(0.0) as usize).min(last)]
+            }
             Checked::Table { values } => values
                 .iter()
                 .enumerate()

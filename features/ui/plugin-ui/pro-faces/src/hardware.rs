@@ -329,9 +329,6 @@ const MACHINE: &[(&str, &str)] = &[
         "style",
         "the face is its machine: choose another face (or the Pro's Space) to change it",
     ),
-    // The echo picture's spacing reads `dly/time`; the knob is `time_knob`,
-    // and one parameter has one control.
-    ("time", "the echo picture's own time: the Time knob sets the engine's"),
 ];
 const ALGORITHM: &[(&str, &str)] = &[(
     "algorithm",
@@ -1098,8 +1095,22 @@ pub fn manifest(hardware: &Hardware, face: &Face) -> Result<String, String> {
     }
     let _ = writeln!(out, "schema 1\ndocument face.frame\nsize ({} {})", number(w), number(h));
     let _ = writeln!(out, "\ncontrols {{");
+    let mut views = Vec::new();
     for info in face.params.iter().filter(|info| shown.is_shown(&info.addr.0)) {
+        let leaf = leaf_of(&info.addr.0);
+        if let Some((_, _, param)) = PICTURE_VIEWS.iter().find(|(l, e, _)| *l == leaf && *e == hardware.effect)
+            && !hardware.rows.iter().any(|(l, _, _)| *l == leaf)
+        {
+            views.push((info.addr.0.clone(), *param, (info.range.min, info.range.max)));
+            continue;
+        }
         control(&mut out, hardware, info);
+    }
+    if !views.is_empty() {
+        let _ = writeln!(out, "}}\n\nviews {{");
+        for (address, param, (lo, hi)) in &views {
+            let _ = writeln!(out, "    {} {{ param {param}, range ({} {}) }}", quoted(address), number(*lo), number(*hi));
+        }
     }
     let _ = writeln!(out, "}}\n\nmeters {{");
     for stream in &face.streams {
@@ -1177,6 +1188,11 @@ const NAMEPLATE: &[&str] = &[
     "time_text",
 ];
 
+/// A face's own readings for its picture that no knob writes, by leaf and
+/// effect: shown from this engine parameter, written by nothing (the delay
+/// faces' echo picture reads `time`, their knob is `time_knob`).
+const PICTURE_VIEWS: &[(&str, &str, &str)] = &[("time", "delay", "time_l")];
+
 /// The face's leaf of a control's address.
 fn leaf_of(address: &str) -> &str {
     address.rsplit_once('/').map_or(address, |(_, leaf)| leaf)
@@ -1198,6 +1214,7 @@ fn description(hardware: &Hardware, face: &Face, shown: &Shown) -> String {
                 && !NAMEPLATE.contains(&leaf)
                 && !hardware.rows.iter().any(|(l, _, _)| *l == leaf)
                 && !hardware.unbound.iter().any(|(l, _)| *l == leaf)
+                && !PICTURE_VIEWS.iter().any(|(l, e, _)| *l == leaf && *e == hardware.effect)
         })
         .map(|info| info.name.as_str())
         .collect();

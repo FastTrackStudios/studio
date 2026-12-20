@@ -32,6 +32,7 @@ pub fn deesser() -> Pro {
         scene,
         size: (W, H),
         controls: sheet.controls,
+        views: sheet.views,
         meters: vec![
             (format!("{NS}/spectrum"), "spectrum"),
             (format!("{NS}/gr_history"), "gain_reduction_history"),

@@ -95,6 +95,7 @@ fn pro(
         scene,
         size: (W, H),
         controls: sheet.controls,
+        views: sheet.views,
         meters: vec![(format!("{}/in", layout.ns), "input"), (format!("{}/out", layout.ns), "output")],
         files: layout
             .files

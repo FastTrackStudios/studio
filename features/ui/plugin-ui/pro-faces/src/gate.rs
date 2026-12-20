@@ -32,6 +32,7 @@ pub fn gate() -> Pro {
         scene,
         size: (W, H),
         controls: sheet.controls,
+        views: sheet.views,
         meters: vec![
             (format!("{NS}/in_history"), "input_history"),
             (format!("{NS}/gr_history"), "gain_reduction_history"),
