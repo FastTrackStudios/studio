@@ -676,3 +676,23 @@ fn a_delay_face_writes_its_time_and_a_phaser_plays_the_flanger() {
     the_hardware_face_selects_and_writes("modulation", "fts.modulation.tremolo", "depth", 0.0, "modulation-tremolo.png");
     the_hardware_face_selects_and_writes("reverb", "fts.reverb.spring", "decay_time", 0.0, "reverb-spring.png");
 }
+
+#[test]
+fn the_pro_veils_what_the_selected_algorithm_doesnt_read() {
+    let library = library();
+    // The core: its threshold reachable, the LA-2A model's knobs veiled.
+    let block = Block { held: Held::new(), face: None };
+    let pro = panel(&library, &block);
+    let threshold = pro.centre_of("comp/threshold").unwrap();
+    let la2a = pro.centre_of("comp/la2a_peak_reduction").unwrap();
+    assert_eq!(pro.control_at(threshold.0, threshold.1).as_deref(), Some("comp/threshold"));
+    assert_eq!(pro.control_at(la2a.0, la2a.1), None, "the LA-2A's knob is veiled on the core");
+    // The LA-2A: the other way round, and the mix still reachable.
+    let block = Block { held: [("profile".to_string(), 2.0)].into_iter().collect(), face: None };
+    let mut pro = panel(&library, &block);
+    assert_eq!(pro.control_at(threshold.0, threshold.1), None, "the threshold is veiled on the LA-2A");
+    assert_eq!(pro.control_at(la2a.0, la2a.1).as_deref(), Some("comp/la2a_peak_reduction"));
+    let mix = pro.centre_of("comp/mix").unwrap();
+    assert_eq!(pro.control_at(mix.0, mix.1).as_deref(), Some("comp/mix"));
+    shot(&mut pro, "comp-pro-la2a-veiled.png");
+}

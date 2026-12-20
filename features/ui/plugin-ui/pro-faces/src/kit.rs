@@ -384,6 +384,43 @@ pub fn shown_when(
     id
 }
 
+/// A veil over `(x, y, w, h)` saying `why`, shown while choice `address`
+/// is one of `values` (or, `negated`, while it is none of them): over the
+/// controls the selected algorithm doesn't read, dimmed and taking the
+/// hand so they can't be turned for nothing.
+#[allow(clippy::too_many_arguments, reason = "a veil is its place, its condition and its words")]
+pub fn veil(
+    b: &mut Builder<'_>,
+    parent: NodeId,
+    (x, y, w, h): (f64, f64, f64, f64),
+    address: &str,
+    values: &[f64],
+    negated: bool,
+    why: &str,
+) -> NodeId {
+    let mut frame = draw::frame("Not used", x, y, w, h);
+    frame.fills = vec![draw::solid(&format!("{GROUND}c8"))];
+    frame.corner_radii = CornerRadii::uniform(6.0);
+    let id = b.add(parent, frame);
+    // Words only where they fit clear of what they cover: a thin row or a
+    // single switch is dimmed alone.
+    if w >= 220.0 && h >= 60.0 {
+        let mut chip = draw::rect("chip", w / 2.0 - 110.0, 6.0, 220.0, 20.0, draw::solid(SECTION));
+        chip.corner_radii = CornerRadii::uniform(10.0);
+        let chip = b.add(id, chip);
+        b.add(chip, draw::text("why", why, 0.0, 3.0, 220.0, 9.5, DIM, TextAlign::Center));
+    }
+    let mut condition = Condition::any_of(address.to_string(), values);
+    if negated {
+        condition = condition.negated();
+    }
+    // A button bound to nothing: it takes the hand, and does nothing with it.
+    let mut control = Control::new(ControlKind::Button { mode: ButtonMode::Trigger });
+    control.show_if = Some(condition);
+    b.controls.insert(id, control);
+    id
+}
+
 /// One cell per option of choice parameter `id`, `columns` to a row,
 /// `(x, y, w, h)` in all: a choice too long for one row (the profiles, a
 /// band's styles).

@@ -71,6 +71,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     expansion(b, sheet, page, (926.0, 660.0, 262.0, 136.0));
     sidechain(b, sheet, page, (12.0, 804.0, 918.0, 136.0));
     model(b, sheet, page, (938.0, 804.0, 250.0, 136.0));
+    inert(b, page);
 }
 
 fn header(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId) {
@@ -146,11 +147,27 @@ fn multiband(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f
     kit::segments(b, sheet, s, "phase", (272.0, 32.0, 210.0, 22.0), &[]);
     for split in 0..comp::CROSSOVERS.len() {
         let id = comp::band_id("split", split);
-        kit::knob(b, sheet, s, &id, &format!("X{}", split + 1), (34.0 + split as f64 * 54.0, 92.0), 26.0);
+        kit::knob(
+            b,
+            sheet,
+            s,
+            &id,
+            &format!("X{}", split + 1),
+            (34.0 + split as f64 * 54.0, 92.0),
+            26.0,
+        );
     }
     let view = format!("{NS}/mb_view");
     kit::label(b, s, "SHOWING", (500.0, 20.0, 80.0), 8.0, FAINT, TextAlign::Left);
-    kit::local_segments(b, sheet, s, "mb_view", "Band", &["Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6"], (500.0, 32.0, 660.0, 22.0));
+    kit::local_segments(
+        b,
+        sheet,
+        s,
+        "mb_view",
+        "Band",
+        &["Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6"],
+        (500.0, 32.0, 660.0, 22.0),
+    );
     let knobs: [(&str, &str); 9] = [
         ("threshold", "Threshold"),
         ("ratio", "Ratio"),
@@ -279,4 +296,35 @@ fn model(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, 
     kit::knob(b, sheet, s, comp::id::LA2A_GAIN, "Gain", (90.0, 72.0), 28.0);
     kit::knob(b, sheet, s, comp::id::MACRO_1, "Macro 1", (158.0, 72.0), 28.0);
     kit::knob(b, sheet, s, comp::id::MACRO_2, "Macro 2", (214.0, 72.0), 28.0);
+}
+
+/// What the selected profile doesn't read, veiled: the measured LA-2A model
+/// reads only its own Peak Reduction and Gain, the mix and the stereo link;
+/// every other profile runs the extended core, which doesn't read the
+/// LA-2A's two.
+fn inert(b: &mut Builder<'_>, page: NodeId) {
+    let profile = format!("{NS}/{}", comp::id::PROFILE);
+    let la2a = comp::profiles::profile_index(comp::profiles::LA2A).map_or(2.0, |at| at as f64);
+    let why = "Not used by the LA-2A model";
+    for rect in [
+        (12.0, 52.0, 860.0, 280.0),
+        (12.0, 340.0, 1176.0, 26.0),
+        (12.0, 374.0, 1176.0 * 8.0 / 9.0, 118.0),
+        (12.0, 500.0, 1176.0, 152.0),
+        (12.0, 660.0, 1176.0, 136.0),
+        (12.0, 804.0, 918.0, 136.0),
+        (1014.0, 72.0, 160.0, 90.0),
+        (1089.0, 197.0, 92.0, 32.0),
+    ] {
+        kit::veil(b, page, rect, &profile, &[la2a], false, why);
+    }
+    kit::veil(
+        b,
+        page,
+        (944.0, 828.0, 112.0, 104.0),
+        &profile,
+        &[la2a],
+        true,
+        "The LA-2A model's own",
+    );
 }

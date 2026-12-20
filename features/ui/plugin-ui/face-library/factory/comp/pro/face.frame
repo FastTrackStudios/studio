@@ -1926,6 +1926,35 @@
             <Text name="legend" id="7c88a776-a69e-5cf2-a8d4-2585b9f93e74" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Macro 2</Text>
           </Frame>
         </Frame>
+        <Frame name="Not used" id="07d0c252-d240-5970-b9d3-e5edde986a7e" x=12 y=52 w=860 h=280 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"comp/profile","any_of":[2.0],"at_least":0.0,"not":false},"slots":[]}}>
+          <Rectangle name="chip" id="2e9c4aad-706f-5961-a248-136bc09264e5" x=320 y=6 w=220 h=20 radius=10 fill="#1f232b">
+            <Text name="why" id="7390181e-3c20-5a41-ac18-f333786412ae" y=3 w=220 h=13 fill="#8b93a3" size=9.5 text-align="center">Not used by the LA-2A model</Text>
+          </Rectangle>
+        </Frame>
+        <Frame name="Not used" id="966b2f3a-3146-5de5-affb-2a85b358ba92" x=12 y=340 w=1176 h=26 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"comp/profile","any_of":[2.0],"at_least":0.0,"not":false},"slots":[]}} />
+        <Frame name="Not used" id="af6f0927-1e31-5ff3-a8c1-301f2d024a47" x=12 y=374 w=1045.3333333333333 h=118 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"comp/profile","any_of":[2.0],"at_least":0.0,"not":false},"slots":[]}}>
+          <Rectangle name="chip" id="59d4b1a9-b68c-567f-ac07-c2ef30af5006" x=412.66666666666663 y=6 w=220 h=20 radius=10 fill="#1f232b">
+            <Text name="why" id="21ed4dff-728b-52e9-936f-938fe4bb388d" y=3 w=220 h=13 fill="#8b93a3" size=9.5 text-align="center">Not used by the LA-2A model</Text>
+          </Rectangle>
+        </Frame>
+        <Frame name="Not used" id="83e43237-7601-5eed-983f-248c950807ab" x=12 y=500 w=1176 h=152 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"comp/profile","any_of":[2.0],"at_least":0.0,"not":false},"slots":[]}}>
+          <Rectangle name="chip" id="aedd3daf-8b7d-5404-86d0-2f2c2d387c76" x=478 y=6 w=220 h=20 radius=10 fill="#1f232b">
+            <Text name="why" id="24ffba59-b887-5390-bce9-7bd17c352a40" y=3 w=220 h=13 fill="#8b93a3" size=9.5 text-align="center">Not used by the LA-2A model</Text>
+          </Rectangle>
+        </Frame>
+        <Frame name="Not used" id="377b2649-600d-5fa8-9f51-fc216b8cecb6" x=12 y=660 w=1176 h=136 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"comp/profile","any_of":[2.0],"at_least":0.0,"not":false},"slots":[]}}>
+          <Rectangle name="chip" id="b9252be0-075d-5a45-9555-514e3bab92c7" x=478 y=6 w=220 h=20 radius=10 fill="#1f232b">
+            <Text name="why" id="02fb0092-6b9b-5870-8c09-b61ed605b1ea" y=3 w=220 h=13 fill="#8b93a3" size=9.5 text-align="center">Not used by the LA-2A model</Text>
+          </Rectangle>
+        </Frame>
+        <Frame name="Not used" id="cdfb4189-95cc-5c6b-bc32-a2ee08a4a80f" x=12 y=804 w=918 h=136 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"comp/profile","any_of":[2.0],"at_least":0.0,"not":false},"slots":[]}}>
+          <Rectangle name="chip" id="d29bca80-d155-5014-be93-8b7b6a52cbd4" x=349 y=6 w=220 h=20 radius=10 fill="#1f232b">
+            <Text name="why" id="9590d278-e497-5a7a-9ea0-8e2f7dfef705" y=3 w=220 h=13 fill="#8b93a3" size=9.5 text-align="center">Not used by the LA-2A model</Text>
+          </Rectangle>
+        </Frame>
+        <Frame name="Not used" id="d28d7626-1e9f-5489-89f5-a1eef734f788" x=1014 y=72 w=160 h=90 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"comp/profile","any_of":[2.0],"at_least":0.0,"not":false},"slots":[]}} />
+        <Frame name="Not used" id="3570fc97-91f1-5574-a396-787350cadcc6" x=1089 y=197 w=92 h=32 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"comp/profile","any_of":[2.0],"at_least":0.0,"not":false},"slots":[]}} />
+        <Frame name="Not used" id="cd1f62bf-6457-56ca-ad1e-661285ac7d42" x=944 y=828 w=112 h=104 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"comp/profile","any_of":[2.0],"at_least":0.0,"not":true},"slots":[]}} />
       </Frame>
     </Frame>
   </Page>
