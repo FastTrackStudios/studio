@@ -4,7 +4,7 @@ use super::*;
 fn the_compressor_pro_draws_every_parameter_once() {
     let pro = comp();
     let schema = effect_schemas::comp();
-    let drawn: Vec<&str> = pro.controls.iter().map(ProControl::id).collect();
+    let drawn: Vec<&str> = pro.controls.iter().filter(|c| !c.local).map(ProControl::id).collect();
     let missing: Vec<&str> = schema.ids().filter(|id| !drawn.contains(id)).collect();
     assert!(missing.is_empty(), "not drawn: {missing:?}");
     assert_eq!(drawn.len(), schema.parameters.len());

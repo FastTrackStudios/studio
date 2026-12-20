@@ -68,7 +68,7 @@
   10 clap-host
    7 click-instrument
   62 color-palette
-  64 comp
+  68 comp
   11 comp-engine
  185 comping
    8 comping-dsp
@@ -130,11 +130,14 @@
    7 editing-engine
    0 editing-fake
  108 effect-chains
+  19 effect-face
   24 effect-library
    1 effect-library-conformance
    7 effect-library-folder
   13 effect-library-show
    9 effect-making
+  15 effect-panel
+  18 effect-schemas
    9 effect-slot
   35 effect-stack
    0 engine
@@ -150,6 +153,7 @@
    8 event-report
   28 face
   31 face-form
+  16 face-library
   20 factory-settings
    0 fasttrackstudio
   28 finale-import
@@ -299,7 +303,7 @@
    9 old-session
    1 old-signal-import
  122 palette
- 222 parameters
+ 227 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -333,6 +337,7 @@
   10 plugin-window
   23 preset-browser
    7 preset-library
+   0 pro-faces
    3 pro-tools
  250 processor
   44 processor-conformance

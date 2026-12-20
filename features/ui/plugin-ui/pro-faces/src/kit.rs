@@ -53,10 +53,14 @@ impl Sheet {
             .unwrap_or_else(|| panic!("no parameter {id}"))
             .clone();
         assert!(!self.controls.iter().any(|c| c.id() == id), "{id} drawn twice");
-        self.controls.push(ProControl {
-            address: self.address(id),
-            parameter: parameter.clone(),
-        });
+        self.controls.push(ProControl { address: self.address(id), parameter: parameter.clone(), local: false });
+        parameter
+    }
+
+    /// A control of the face's own, a choice of `labels`, recorded as drawn.
+    pub fn local(&mut self, id: &str, name: &str, labels: &[&str]) -> Parameter {
+        let parameter = Parameter::choice(ParameterId::name(id), name, labels);
+        self.controls.push(ProControl { address: self.address(id), parameter: parameter.clone(), local: true });
         parameter
     }
 }
@@ -155,19 +159,22 @@ fn chip(b: &mut Builder<'_>, parent: NodeId, text: &str, (x, y, w, h): (f64, f64
 }
 
 /// One segment per option of choice parameter `id`, `(x, y, w, h)` in all.
-pub fn segments(
-    b: &mut Builder<'_>,
-    sheet: &mut Sheet,
-    parent: NodeId,
-    id: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    short: &[&str],
-) -> NodeId {
+pub fn segments(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, rect: (f64, f64, f64, f64), short: &[&str]) -> NodeId {
     let parameter = sheet.take(id);
+    segments_of(b, &parameter, &sheet.address(id), parent, rect, short)
+}
+
+/// A segment per option of the face's own choice `id` (`labels`).
+pub fn local_segments(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, name: &str, labels: &[&str], rect: (f64, f64, f64, f64)) -> NodeId {
+    let parameter = sheet.local(id, name, labels);
+    segments_of(b, &parameter, &sheet.address(id), parent, rect, &[])
+}
+
+fn segments_of(b: &mut Builder<'_>, parameter: &Parameter, address: &str, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), short: &[&str]) -> NodeId {
     let Unit::Choice(names) = &parameter.unit else {
-        panic!("{id} isn't a choice")
+        panic!("{address} isn't a choice")
     };
-    let address = sheet.address(id);
+    let address = address.to_string();
     let mut row = draw::frame(&parameter.name, x, y, w, h);
     row.fills = vec![draw::solid(WELL)];
     row.corner_radii = CornerRadii::uniform(4.0);
@@ -233,6 +240,13 @@ pub fn cycle(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, l
         .slot(SlotRole::Value, value.0);
     b.controls.insert(root, control);
     root
+}
+
+/// Control `root` shown only while choice `address` is `value`.
+pub fn only_when(b: &mut Builder<'_>, root: NodeId, address: &str, value: f64) {
+    if let Some(control) = b.controls.get_mut(&root) {
+        control.show_if = Some(frame::surface::proto::Condition::any_of(address.to_string(), &[value]));
+    }
 }
 
 /// A vertical bar meter on stream `stream`, channel `channel`; `reduction`

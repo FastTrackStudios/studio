@@ -3,8 +3,7 @@
 //! frame into the page's scene.
 //!
 //! Standard controls, on every package: double-click resets a control to
-//! its default; Alt+double-click, a click on the readout, or Enter types
-//! its value.
+//! its default; Alt+double-click or a click on the readout types its value.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -186,38 +185,35 @@ pub fn EffectPanel(
                     button { "data-clear-pro-settings": "", style: "{chip(false)}", onclick: clear, "Clear" }
                 }
                 if let Some((address, text)) = entry.read().clone() {
-                    input {
-                        "data-value-entry": "{address}",
-                        autofocus: true,
-                        style: "width:110px; background:#14171c; color:#d9dde5; border:1px solid #38bdf8; border-radius:4px; padding:1px 6px;",
-                        value: "{text}",
-                        oninput: move |e| entry.set(Some((address.clone(), e.value()))),
-                        onkeydown: {
+                    // A form: Enter submits it, as a text field's own; leaving
+                    // the field lets the entry go.
+                    form {
+                        onsubmit: {
                             let mut commit = commit.clone();
-                            move |e: KeyboardEvent| match e.key() {
-                                Key::Named(NamedKey::Enter) => {
-                                    if let Some(typed) = entry.read().clone() {
-                                        commit(typed);
-                                    }
+                            move |e: FormEvent| {
+                                e.prevent_default();
+                                if let Some(typed) = entry.read().clone() {
+                                    commit(typed);
                                 }
-                                Key::Named(NamedKey::Escape) => entry.set(None),
-                                _ => {}
                             }
                         },
+                        input {
+                            "data-value-entry": "{address}",
+                            autofocus: true,
+                            style: "width:110px; background:#14171c; color:#d9dde5; border:1px solid #38bdf8; border-radius:4px; padding:1px 6px;",
+                            value: "{text}",
+                            oninput: move |e| entry.set(Some((address.clone(), e.value()))),
+                            onblur: move |_| entry.set(None),
+                        }
                     }
                 } else if let Some((address, label, text)) = readout {
-                    button { "data-readout": "{address}", title: "Type a value (or press Enter)", style: "{chip(false)} min-width:150px; text-align:right;",
+                    button { "data-readout": "{address}", title: "Type a value", style: "{chip(false)} min-width:150px; text-align:right;",
                         onclick: move |_| entry.set(Some((address.clone(), String::new()))),
                         "{label}: {text}"
                     }
                 }
             }
-            div { style: "flex:1; min-height:0;", tabindex: "0",
-                onkeydown: move |e: KeyboardEvent| {
-                    if e.key() == Key::Named(NamedKey::Enter) && let Some(address) = touched.read().clone() {
-                        entry.set(Some((address, String::new())));
-                    }
-                },
+            div { style: "flex:1; min-height:0;",
                 // Keyed by the package and the library's read: another one is a
                 // new surface, not the last one kept (a key counts in a list).
                 for key in [key.clone()] {

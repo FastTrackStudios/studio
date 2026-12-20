@@ -190,3 +190,21 @@ fn the_meters_take_the_engines_feeds() {
     pro.feed("input_history", &input, 0.0);
     shot(&mut pro, "comp-pro-metering.png");
 }
+
+#[test]
+fn the_band_selector_shows_one_bands_controls_at_a_time() {
+    let library = library();
+    let block = Block { held: Held::new(), face: None };
+    let mut pro = panel(&library, &block);
+    let at = pro.centre_of("comp/mb_threshold_1").expect("band 1's threshold");
+    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_1"));
+    // The selector is the face's own: choosing band 3 changes nothing in the engine.
+    // The selector: six segments across 660 px at (512, 532) on the Pro.
+    let third = (512.0 + 660.0 / 6.0 * 2.5, 532.0 + 11.0);
+    assert_eq!(pro.control_at(third.0, third.1).as_deref(), Some("comp/mb_view"));
+    let changes = pro.click(third, 0.0);
+    assert!(changes.is_empty(), "{changes:?}");
+    pro.show(&block.held);
+    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_3"));
+    shot(&mut pro, "comp-pro-band-3.png");
+}

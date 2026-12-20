@@ -45,6 +45,9 @@ pub struct Pro {
 pub struct ProControl {
     pub address: String,
     pub parameter: Parameter,
+    /// A control of the face itself (which band the band controls show),
+    /// not an engine parameter.
+    pub local: bool,
 }
 
 impl ProControl {
@@ -162,7 +165,9 @@ pub fn manifest(pro: &Pro) -> String {
         if !c.unit().is_empty() {
             let _ = writeln!(out, "        unit {}", quoted(c.unit()));
         }
-        if c.percent() {
+        if c.local {
+            let _ = writeln!(out, "        local true");
+        } else if c.percent() {
             let _ = writeln!(out, "        writes ({{param {}, law @linear{{slope 0.01, at 0}}}})", c.id());
         } else {
             let _ = writeln!(out, "        writes ({{param {}}})", c.id());

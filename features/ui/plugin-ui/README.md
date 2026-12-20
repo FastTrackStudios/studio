@@ -109,8 +109,9 @@ until it is fixed, and says why.
 ## Standard controls
 
 On every package: double-click resets a control to its default;
-Alt+double-click, a click on the header's readout, or Enter types its
-value (in the control's units, or one of its labels).
+Alt+double-click, or a click on the header's readout, types its value (in
+the control's units, or one of its labels). Enter on the panel is to come
+as a keymap action (screens don't read keys themselves).
 
 ## Changing an effect's parameters
 

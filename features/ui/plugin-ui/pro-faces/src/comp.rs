@@ -12,7 +12,7 @@ use crate::kit::{self, ACCENT, AMBER, DIM, FAINT, GROUND, RED, Sheet};
 
 const NS: &str = "comp";
 const W: f64 = 1200.0;
-const H: f64 = 790.0;
+const H: f64 = 950.0;
 const POWER: &str = "comp/on";
 
 /// The compressor's Pro.
@@ -64,12 +64,13 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
         &["Down", "Up", "Down Exp", "Up Exp"],
     );
     dynamics(b, sheet, page, (12.0, 374.0, 1176.0, 118.0));
-    detector(b, sheet, page, (12.0, 500.0, 392.0, 136.0));
-    character(b, sheet, page, (412.0, 500.0, 248.0, 136.0));
-    timing(b, sheet, page, (668.0, 500.0, 250.0, 136.0));
-    expansion(b, sheet, page, (926.0, 500.0, 262.0, 136.0));
-    sidechain(b, sheet, page, (12.0, 644.0, 918.0, 136.0));
-    model(b, sheet, page, (938.0, 644.0, 250.0, 136.0));
+    multiband(b, sheet, page, (12.0, 500.0, 1176.0, 152.0));
+    detector(b, sheet, page, (12.0, 660.0, 392.0, 136.0));
+    character(b, sheet, page, (412.0, 660.0, 248.0, 136.0));
+    timing(b, sheet, page, (668.0, 660.0, 250.0, 136.0));
+    expansion(b, sheet, page, (926.0, 660.0, 262.0, 136.0));
+    sidechain(b, sheet, page, (12.0, 804.0, 918.0, 136.0));
+    model(b, sheet, page, (938.0, 804.0, 250.0, 136.0));
 }
 
 fn header(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId) {
@@ -131,6 +132,56 @@ fn dynamics(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f6
     let step = rect.2 / knobs.len() as f64;
     for (at, (id, short)) in knobs.iter().enumerate() {
         kit::knob(b, sheet, s, id, short, (step * (at as f64 + 0.5), 46.0), 46.0);
+    }
+}
+
+/// Up to six bands: their count, the crossovers' phase and frequencies,
+/// and one band's controls at a time (the face's own band selector picks
+/// which: every band is drawn in the same place, shown while selected).
+fn multiband(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Multiband", rect);
+    kit::label(b, s, "BANDS", (10.0, 20.0, 80.0), 8.0, FAINT, TextAlign::Left);
+    kit::segments(b, sheet, s, "bands", (10.0, 32.0, 250.0, 22.0), &[]);
+    kit::label(b, s, "PHASE", (272.0, 20.0, 80.0), 8.0, FAINT, TextAlign::Left);
+    kit::segments(b, sheet, s, "phase", (272.0, 32.0, 210.0, 22.0), &[]);
+    for split in 0..comp::CROSSOVERS.len() {
+        let id = comp::band_id("split", split);
+        kit::knob(b, sheet, s, &id, &format!("X{}", split + 1), (34.0 + split as f64 * 54.0, 92.0), 26.0);
+    }
+    let view = format!("{NS}/mb_view");
+    kit::label(b, s, "SHOWING", (500.0, 20.0, 80.0), 8.0, FAINT, TextAlign::Left);
+    kit::local_segments(b, sheet, s, "mb_view", "Band", &["Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6"], (500.0, 32.0, 660.0, 22.0));
+    let knobs: [(&str, &str); 9] = [
+        ("threshold", "Threshold"),
+        ("ratio", "Ratio"),
+        ("attack", "Attack"),
+        ("release", "Release"),
+        ("knee", "Knee"),
+        ("range", "Range"),
+        ("mix", "Mix"),
+        ("schp", "SC HP"),
+        ("sclp", "SC LP"),
+    ];
+    for band in 0..6 {
+        let shown = band as f64;
+        let keep = |b: &mut Builder<'_>, root: NodeId| kit::only_when(b, root, &view, shown);
+        for (at, (name, short)) in knobs.iter().enumerate() {
+            let id = comp::band_id(&format!("mb_{name}"), band);
+            let root = kit::knob(b, sheet, s, &id, short, (318.0 + at as f64 * 58.0, 96.0), 26.0);
+            keep(b, root);
+        }
+        let cycles: [(&str, &str); 3] = [("style", "STYLE"), ("mode", "MODE"), ("scsrc", "KEY")];
+        for (at, (name, legend)) in cycles.iter().enumerate() {
+            let id = comp::band_id(&format!("mb_{name}"), band);
+            let root = kit::cycle(b, sheet, s, &id, legend, (850.0, 62.0 + at as f64 * 28.0, 160.0, 24.0));
+            keep(b, root);
+        }
+        let toggles: [(&str, &str); 3] = [("solo", "SOLO"), ("mute", "MUTE"), ("bypass", "BYPASS")];
+        for (at, (name, legend)) in toggles.iter().enumerate() {
+            let id = comp::band_id(&format!("mb_{name}"), band);
+            let root = kit::toggle(b, sheet, s, &id, legend, (1020.0, 62.0 + at as f64 * 28.0, 140.0, 24.0));
+            keep(b, root);
+        }
     }
 }
 
