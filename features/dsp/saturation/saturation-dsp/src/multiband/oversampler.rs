@@ -21,7 +21,7 @@ pub const MAX_OVERSAMPLER_LATENCY: usize = 160;
 /// Stage 1 adds `K1` base samples.
 /// Stage 2 adds `K2 / 2` base samples (`K2` must be even).
 /// Stage 3 adds `K3 / 4` base samples (`K3` must be divisible by 4).
-const RT_SPEC: [(usize, f64); 5] = [(32, 9.5), (10, 9.0), (6, 8.5), (4, 8.0), (8, 8.0)];
+const RT_SPEC: [(usize, f64); 5] = [(24, 9.5), (8, 9.0), (4, 8.5), (4, 8.0), (8, 8.0)];
 const HQ_SPEC: [(usize, f64); 5] = [(64, 12.0), (16, 11.0), (12, 10.5), (8, 10.0), (16, 10.0)];
 
 /// Exact round-trip base-rate sample latency for a given factor and quality mode.
@@ -76,25 +76,30 @@ fn design_halfband(k: usize, beta: f64) -> [f64; MAX_K] {
     taps
 }
 
+use wide::f64x2;
+pub trait Sample: Copy + Default + core::ops::Add<Output = Self> + core::ops::Mul<f64, Output = Self> {}
+impl Sample for f64 {}
+impl Sample for f64x2 {}
+
 /// Contiguous oldest→newest ring buffer of length `2K`.
 #[derive(Clone, Debug)]
-struct History {
-    buf: [f64; 4 * MAX_K],
+struct History<T> {
+    buf: [T; 4 * MAX_K],
     pos: usize,
     len: usize,
 }
 
-impl History {
-    const fn new(len: usize) -> Self {
+impl<T: Sample> History<T> {
+    fn new(len: usize) -> Self {
         Self {
-            buf: [0.0; 4 * MAX_K],
+            buf: [T::default(); 4 * MAX_K],
             pos: 0,
             len,
         }
     }
 
     #[inline]
-    fn push(&mut self, sample: f64) {
+    fn push(&mut self, sample: T) {
         let next = self.pos.saturating_add(1);
         self.pos = if next >= self.len { 0 } else { next };
         if let Some(s) = self.buf.get_mut(self.pos) {
@@ -106,37 +111,40 @@ impl History {
     }
 
     #[inline]
-    fn window(&self) -> &[f64] {
+    fn window(&self) -> &[T] {
         let from = self.pos.saturating_add(1);
         self.buf.get(from..from.saturating_add(self.len)).unwrap_or(&[])
     }
 
     fn clear(&mut self) {
-        self.buf.fill(0.0);
+        self.buf.fill(T::default());
         self.pos = 0;
     }
 }
 
 #[inline]
-fn fold(taps: &[f64], w: &[f64]) -> f64 {
-    let k = taps.len();
-    let (lo, hi) = w.split_at(k.min(w.len()));
-    taps.iter().zip(lo.iter().rev()).zip(hi.iter()).map(|((h, a), b)| h * (a + b)).sum()
+fn fold<T: Sample>(taps: &[f64], w: &[T]) -> T {
+    let (lo, hi) = w.split_at(taps.len());
+    let mut sums = [T::default(); 2];
+    for (i, ((&h, &a), &b)) in taps.iter().zip(lo.iter().rev()).zip(hi).enumerate() {
+        sums[i & 1] = sums[i & 1] + (a + b) * h;
+    }
+    sums[0] + sums[1]
 }
 
 /// One 2× halfband interpolator/decimator stage (mono).
 #[derive(Clone, Debug)]
-struct HalfbandStage {
+struct HalfbandStage<T> {
     taps: [f64; MAX_K],
     k: usize,
     lean: bool,
-    up: History,
-    down_odd: History,
-    down_even: [f64; MAX_K + 1],
+    up: History<T>,
+    down_odd: History<T>,
+    down_even: [T; MAX_K + 1],
     even_pos: usize,
 }
 
-impl HalfbandStage {
+impl<T: Sample> HalfbandStage<T> {
     fn new(k: usize, beta: f64, lean: bool) -> Self {
         let k = k.clamp(1, MAX_K);
         let span = k.saturating_mul(2);
@@ -146,7 +154,7 @@ impl HalfbandStage {
             lean,
             up: History::new(span),
             down_odd: History::new(span),
-            down_even: [0.0; MAX_K + 1],
+            down_even: [T::default(); MAX_K + 1],
             even_pos: 0,
         }
     }
@@ -157,15 +165,15 @@ impl HalfbandStage {
     }
 
     #[inline]
-    fn up(&mut self, sample: f64) -> [f64; 2] {
+    fn up(&mut self, sample: T) -> [T; 2] {
         self.up.push(sample);
         let window = self.up.window();
-        let centre = window.get(self.k.saturating_sub(1)).copied().unwrap_or(0.0);
-        [centre, 2.0 * fold(self.taps(), window)]
+        let centre = window.get(self.k.saturating_sub(1)).copied().unwrap_or(T::default());
+        [centre, fold(self.taps(), window) * 2.0]
     }
 
     #[inline]
-    fn down(&mut self, [even, odd]: [f64; 2]) -> f64 {
+    fn down(&mut self, [even, odd]: [T; 2]) -> T {
         let len = if self.lean { self.k } else { self.k.saturating_add(1) };
         let next = self.even_pos.saturating_add(1);
         self.even_pos = if next >= len { 0 } else { next };
@@ -174,12 +182,12 @@ impl HalfbandStage {
         }
         let after = self.even_pos.saturating_add(1);
         let oldest = if after >= len { 0 } else { after };
-        let centre = self.down_even.get(oldest).copied().unwrap_or(0.0);
+        let centre = self.down_even.get(oldest).copied().unwrap_or(T::default());
         if self.lean {
             self.down_odd.push(odd);
-            0.5 * centre + fold(self.taps(), self.down_odd.window())
+            centre * 0.5 + fold(self.taps(), self.down_odd.window())
         } else {
-            let y = 0.5 * centre + fold(self.taps(), self.down_odd.window());
+            let y = centre * 0.5 + fold(self.taps(), self.down_odd.window());
             self.down_odd.push(odd);
             y
         }
@@ -188,20 +196,20 @@ impl HalfbandStage {
     fn reset(&mut self) {
         self.up.clear();
         self.down_odd.clear();
-        self.down_even.fill(0.0);
+        self.down_even.fill(T::default());
         self.even_pos = 0;
     }
 }
 
 /// Mono 1×/2×/4×/8×/16×/32× linear-phase oversampler with zero heap allocation.
 #[derive(Clone, Debug)]
-pub struct MonoOversampler {
+pub struct Cascade<T> {
     factor: OversamplingFactor,
     high_quality: bool,
-    stages: [HalfbandStage; 5],
+    stages: [HalfbandStage<T>; 5],
 }
 
-impl MonoOversampler {
+impl<T: Sample> Cascade<T> {
     #[must_use]
     pub fn new(factor: OversamplingFactor, high_quality: bool) -> Self {
         let spec = if high_quality { HQ_SPEC } else { RT_SPEC };
@@ -252,7 +260,7 @@ impl MonoOversampler {
 
     /// Upsample one base-rate sample, run `f` at `factor×` rate, and decimate back.
     #[inline]
-    pub fn process(&mut self, sample: f64, mut run: impl FnMut(f64) -> f64) -> f64 {
+    pub fn process(&mut self, sample: T, mut run: impl FnMut(T) -> T) -> T {
         match self.factor {
             OversamplingFactor::Off => run(sample),
             OversamplingFactor::X2 => {
@@ -261,7 +269,7 @@ impl MonoOversampler {
             }
             OversamplingFactor::X4 => {
                 let s0 = self.stages[0].up(sample);
-                let mut d0 = [0.0; 2];
+                let mut d0 = [T::default(); 2];
                 for i in 0..2 {
                     let s1 = self.stages[1].up(s0[i]);
                     d0[i] = self.stages[1].down([run(s1[0]), run(s1[1])]);
@@ -270,10 +278,10 @@ impl MonoOversampler {
             }
             OversamplingFactor::X8 => {
                 let s0 = self.stages[0].up(sample);
-                let mut d0 = [0.0; 2];
+                let mut d0 = [T::default(); 2];
                 for i in 0..2 {
                     let s1 = self.stages[1].up(s0[i]);
-                    let mut d1 = [0.0; 2];
+                    let mut d1 = [T::default(); 2];
                     for j in 0..2 {
                         let s2 = self.stages[2].up(s1[j]);
                         d1[j] = self.stages[2].down([run(s2[0]), run(s2[1])]);
@@ -284,13 +292,13 @@ impl MonoOversampler {
             }
             OversamplingFactor::X16 | OversamplingFactor::X32 => {
                 let s0 = self.stages[0].up(sample);
-                let mut d0 = [0.0; 2];
+                let mut d0 = [T::default(); 2];
                 for i in 0..2 {
                     let s1 = self.stages[1].up(s0[i]);
-                    let mut d1 = [0.0; 2];
+                    let mut d1 = [T::default(); 2];
                     for j in 0..2 {
                         let s2 = self.stages[2].up(s1[j]);
-                        let mut d2 = [0.0; 2];
+                        let mut d2 = [T::default(); 2];
                         for k in 0..2 {
                             let s3 = self.stages[3].up(s2[k]);
                             let pair = s3.map(|v| {
@@ -313,130 +321,13 @@ impl MonoOversampler {
     }
 }
 
-/// Stereo pair of [`MonoOversampler`]s with synchronized stereo nonlinear invocation.
-#[derive(Clone, Debug)]
-pub struct StereoOversampler {
-    left: MonoOversampler,
-    right: MonoOversampler,
-}
-
-impl StereoOversampler {
-    #[must_use]
-    pub fn new(factor: OversamplingFactor, high_quality: bool) -> Self {
-        let left = MonoOversampler::new(factor, high_quality);
-        let right = left.clone();
-        Self { left, right }
-    }
-
-    pub fn reconfigure(&mut self, factor: OversamplingFactor, high_quality: bool) {
-        self.left.reconfigure(factor, high_quality);
-        self.right.reconfigure(factor, high_quality);
-    }
-
-    #[must_use]
-    pub const fn factor(&self) -> OversamplingFactor {
-        self.left.factor()
-    }
-
-    #[must_use]
-    pub const fn latency(&self) -> usize {
-        self.left.latency()
-    }
-
-    pub fn reset(&mut self) {
-        self.left.reset();
-        self.right.reset();
-    }
-
-    /// Process one stereo frame at `factor×` rate, passing paired `[l, r]` to `run`.
+pub type MonoOversampler = Cascade<f64>;
+/// A SIMD lane per channel shares the coefficients, history indices and phase.
+pub type StereoOversampler = Cascade<f64x2>;
+impl Cascade<f64x2> {
     #[inline]
-    pub fn process_frame(&mut self, [l, r]: [f64; 2], mut run: impl FnMut([f64; 2]) -> [f64; 2]) -> [f64; 2] {
-        match self.left.factor {
-            OversamplingFactor::Off => run([l, r]),
-            OversamplingFactor::X2 => {
-                let ul = self.left.stages[0].up(l);
-                let ur = self.right.stages[0].up(r);
-                let y0 = run([ul[0], ur[0]]);
-                let y1 = run([ul[1], ur[1]]);
-                [self.left.stages[0].down([y0[0], y1[0]]), self.right.stages[0].down([y0[1], y1[1]])]
-            }
-            OversamplingFactor::X4 => {
-                let ul0 = self.left.stages[0].up(l);
-                let ur0 = self.right.stages[0].up(r);
-                let mut dl0 = [0.0; 2];
-                let mut dr0 = [0.0; 2];
-                for i in 0..2 {
-                    let ul1 = self.left.stages[1].up(ul0[i]);
-                    let ur1 = self.right.stages[1].up(ur0[i]);
-                    let y0 = run([ul1[0], ur1[0]]);
-                    let y1 = run([ul1[1], ur1[1]]);
-                    dl0[i] = self.left.stages[1].down([y0[0], y1[0]]);
-                    dr0[i] = self.right.stages[1].down([y0[1], y1[1]]);
-                }
-                [self.left.stages[0].down(dl0), self.right.stages[0].down(dr0)]
-            }
-            OversamplingFactor::X8 => {
-                let ul0 = self.left.stages[0].up(l);
-                let ur0 = self.right.stages[0].up(r);
-                let mut dl0 = [0.0; 2];
-                let mut dr0 = [0.0; 2];
-                for i in 0..2 {
-                    let ul1 = self.left.stages[1].up(ul0[i]);
-                    let ur1 = self.right.stages[1].up(ur0[i]);
-                    let mut dl1 = [0.0; 2];
-                    let mut dr1 = [0.0; 2];
-                    for j in 0..2 {
-                        let ul2 = self.left.stages[2].up(ul1[j]);
-                        let ur2 = self.right.stages[2].up(ur1[j]);
-                        let y0 = run([ul2[0], ur2[0]]);
-                        let y1 = run([ul2[1], ur2[1]]);
-                        dl1[j] = self.left.stages[2].down([y0[0], y1[0]]);
-                        dr1[j] = self.right.stages[2].down([y0[1], y1[1]]);
-                    }
-                    dl0[i] = self.left.stages[1].down(dl1);
-                    dr0[i] = self.right.stages[1].down(dr1);
-                }
-                [self.left.stages[0].down(dl0), self.right.stages[0].down(dr0)]
-            }
-            OversamplingFactor::X16 | OversamplingFactor::X32 => {
-                let ul0 = self.left.stages[0].up(l);
-                let ur0 = self.right.stages[0].up(r);
-                let mut dl0 = [0.0; 2];
-                let mut dr0 = [0.0; 2];
-                for i in 0..2 {
-                    let ul1 = self.left.stages[1].up(ul0[i]);
-                    let ur1 = self.right.stages[1].up(ur0[i]);
-                    let mut dl1 = [0.0; 2];
-                    let mut dr1 = [0.0; 2];
-                    for j in 0..2 {
-                        let ul2 = self.left.stages[2].up(ul1[j]);
-                        let ur2 = self.right.stages[2].up(ur1[j]);
-                        let mut dl2 = [0.0; 2];
-                        let mut dr2 = [0.0; 2];
-                        for k in 0..2 {
-                            let ul3 = self.left.stages[3].up(ul2[k]);
-                            let ur3 = self.right.stages[3].up(ur2[k]);
-                            let [y0, y1] = [0, 1].map(|n| {
-                                if self.left.factor != OversamplingFactor::X32 {
-                                    return run([ul3[n], ur3[n]]);
-                                }
-                                let a = self.left.stages[4].up(ul3[n]);
-                                let b = self.right.stages[4].up(ur3[n]);
-                                let [x, y] = [0, 1].map(|j| run([a[j], b[j]]));
-                                [self.left.stages[4].down([x[0], y[0]]), self.right.stages[4].down([x[1], y[1]])]
-                            });
-                            dl2[k] = self.left.stages[3].down([y0[0], y1[0]]);
-                            dr2[k] = self.right.stages[3].down([y0[1], y1[1]]);
-                        }
-                        dl1[j] = self.left.stages[2].down(dl2);
-                        dr1[j] = self.right.stages[2].down(dr2);
-                    }
-                    dl0[i] = self.left.stages[1].down(dl1);
-                    dr0[i] = self.right.stages[1].down(dr1);
-                }
-                [self.left.stages[0].down(dl0), self.right.stages[0].down(dr0)]
-            }
-        }
+    pub fn process_frame(&mut self, input: [f64; 2], mut run: impl FnMut([f64; 2]) -> [f64; 2]) -> [f64; 2] {
+        self.process(input.into(), |pair| run(pair.to_array()).into()).to_array()
     }
 }
 

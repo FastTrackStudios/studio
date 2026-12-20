@@ -326,7 +326,7 @@ fn eval_stage_static(profile: &StyleProfile, v: f64, drive_eff: f64) -> f64 {
 /// suppress high-order folded harmonics. When ADAA is active, the soft branch
 /// is evaluated at the same half-sample midpoint to avoid zero-crossing steps.
 #[inline]
-fn eval_stage_adaa(profile: &StyleProfile, v: f64, prev_biased: &mut f64, drive_eff: f64) -> f64 {
+fn eval_stage_adaa(profile: &StyleProfile, v: f64, prev_biased: &mut f64, drive_eff: f64, droop: f64) -> f64 {
     let h = f64::from(profile.headroom).clamp(0.1, 16.0);
     let skew = f64::from(profile.skew).clamp(-0.9, 0.9);
     let deadband = f64::from(profile.crossover_deadband) * 0.16 * drive_eff;
@@ -378,7 +378,10 @@ fn eval_stage_adaa(profile: &StyleProfile, v: f64, prev_biased: &mut f64, drive_
         }
     };
 
-    shaped - shape_static(bias)
+    // The stage and the sag reference have identical DC offsets. Cancel
+    // them algebraically and evaluate only the biased sag reference.
+    let reference = if deadband > 1e-6 { (droop - deadband).max(0.) } else { droop };
+    shaped - shape_static(bias + reference)
 }
 
 /// Apply wavefolding (sinusoidal -> sharp triangular) when `profile.fold_amount > 0`.
@@ -533,6 +536,7 @@ pub struct BandShaper {
     dry_pos: usize,
 
     // Metering accumulators (updated per block)
+    quiet_frames: usize,
     meter: BandMeter,
 }
 
@@ -595,6 +599,7 @@ impl BandShaper {
             ag_coeff: one_pole_coeff(120.0, sr),
             dry_delay: [[0.0; MAX_OVERSAMPLER_LATENCY]; 2],
             dry_pos: 0,
+            quiet_frames: 0,
             meter: BandMeter::default(),
         }
     }
@@ -642,6 +647,7 @@ impl BandShaper {
         self.ag_gain = 1.0;
         self.dry_delay = [[0.0; MAX_OVERSAMPLER_LATENCY]; 2];
         self.dry_pos = 0;
+        self.quiet_frames = 0;
         self.meter = BandMeter::default();
     }
 
@@ -745,7 +751,19 @@ impl BandShaper {
         let in_level = input[0].abs().max(input[1].abs());
         let env_c = if in_level > self.dyn_env { self.dyn_att } else { self.dyn_rel };
         self.dyn_env += (in_level - self.dyn_env) * env_c;
-        let env_db = lin_to_db(self.dyn_env);
+        // Let delay, filter and nonlinear tails drain before sleeping. A live
+        // feedback loop can sustain itself indefinitely without input.
+        if in_level < 1e-14 && feedback < 1e-6 {
+            self.quiet_frames = self.quiet_frames.saturating_add(1);
+        } else {
+            self.quiet_frames = 0;
+        }
+        if active < 1e-6 || audible < 1e-6 || self.quiet_frames > self.sample_rate as usize {
+            let out = if active < 1e-6 { delayed_dry.map(|x| x * audible) } else { [0.; 2] };
+            self.update_meter(input, out, drive_base);
+            return out;
+        }
+        let env_db = if dynamics.abs() < 1e-8 { 0. } else { lin_to_db(self.dyn_env) };
 
         // Dynamics modulates drive relative to -18 dBFS nominal level:
         // positive dynamics = upward (loud hits get harder drive),
@@ -759,13 +777,6 @@ impl BandShaper {
         } else {
             1.
         };
-
-        // Fast path: if completely bypassed and silent feedback, just pass aligned dry.
-        if active < 1e-5 && feedback < 1e-5 {
-            let out = [delayed_dry[0] * audible, delayed_dry[1] * audible];
-            self.update_meter(input, out, eff_drive);
-            return out;
-        }
 
         // 3. Pre-tilt emphasis before oversampled nonlinearity.
         let pre = self.pre_tilt.process_frame(input);
@@ -899,9 +910,10 @@ impl BandShaper {
             let stages = style.stages.clamp(1, 3) as usize;
             let mut y = [0.0; 2];
 
+            let driven = (wide::f64x2::from(x) * wide::f64x2::from(gains) * (sag_gain * brk_gate)).to_array();
             for ch in 0..2 {
                 let eff_drive = drives[ch];
-                let mut v = x[ch] * gains[ch] * sag_gain * brk_gate;
+                let mut v = driven[ch];
 
                 // Magnetic core / tape hysteresis memory coupling.
                 if hyst > 1e-5 {
@@ -919,8 +931,7 @@ impl BandShaper {
                         v = *m;
                     }
                     let stage_gain = if st == 0 { 1.0 } else { 1.35 };
-                    v = eval_stage_adaa(style, v * stage_gain + sag_droop, &mut prev_stage_x[ch][st], eff_drive)
-                        - eval_stage_static(style, sag_droop, eff_drive);
+                    v = eval_stage_adaa(style, v * stage_gain + sag_droop, &mut prev_stage_x[ch][st], eff_drive, sag_droop);
                 }
 
                 // Wavefolding.

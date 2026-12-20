@@ -12,9 +12,10 @@ kind = "library"
 [features]
 default = ["std"]
 # Profiles, preamp analysis, and the multiband Saturn engine need std.
-std = ["dep:eq-dsp", "dep:realfft", "dsp-core/modulation"]
+std = ["dep:wide","dep:eq-dsp", "dep:realfft", "dsp-core/modulation"]
 
 [dependencies]
+wide = { version = "0.7.33", optional = true }
 # The profiles, curves, styles and band count: the contract's.
 saturation.workspace = true
 dsp-core.workspace = true

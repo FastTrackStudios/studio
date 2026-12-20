@@ -19424,6 +19424,7 @@ dependencies = [
  "libm",
  "realfft",
  "saturation",
+ "wide",
 ]
 
 [[package]]
