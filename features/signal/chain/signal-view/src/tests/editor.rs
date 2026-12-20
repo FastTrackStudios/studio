@@ -238,7 +238,7 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
     // amp (and the NAM player) and the cabinet.
     assert_eq!(
         own,
-        ["fts:eq", "fts:comp", "fts:saturation", "fts:modulation", "fts:delay", "fts:reverb", "fts:amp-sim", "fts:cab", "fts:nam"],
+        ["fts:eq", "fts:comp", "fts:gate", "fts:saturation", "fts:modulation", "fts:delay", "fts:reverb", "fts:amp-sim", "fts:cab", "fts:nam"],
         "generic: {generic:?}"
     );
     assert_eq!(generic.len(), catalog.processors.len() - own.len());
