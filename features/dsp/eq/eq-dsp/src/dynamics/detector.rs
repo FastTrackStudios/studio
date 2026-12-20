@@ -188,6 +188,9 @@ impl Default for DetectorParams {
 #[derive(Debug, Clone)]
 pub struct Detector {
     pub params: DetectorParams,
+    /// Short peak of the calibrated RMS power, updated at histogram cadence.
+    crest: f64,
+    crest_db: f64,
     hist: LoudnessHistogram,
     // Cached at histogram cadence. Parameter changes can reuse the same levels.
     levels: Option<(f64, f64, f64)>,
@@ -234,15 +237,15 @@ fn ar_coeff(ms: f64, sample_rate: f64) -> f64 {
 /// there pins almost every hit at full range. Preserve the sustained-tone
 /// calibration for narrow level distributions, then follow the upper tail
 /// (roughly two milliseconds per second of the detector's RMS envelope).
-fn programme_threshold(steady: f64, median: f64, upper: f64, span: f64, confidence: f64) -> f64 {
+fn programme_threshold(steady: f64, median: f64, upper: f64, crest_db: f64, span: f64, confidence: f64) -> f64 {
     let spread = upper - median;
     let weight = ((spread - 1.0) / 1.5).clamp(0.0, 1.0);
-    // Leave up to 4 dB of travel below the loudest events. As the gap
-    // exceeds 24 dB the median increasingly represents bleed or silence.
-    let travel = span.min(4.0) * ((42.0 - spread) / 18.0).clamp(0.0, 1.0);
-    // Keep the absolute anchor when even the upper tail is near silence.
+    // Repeated bursts after a loud event progressively regain range.
+    // A fixed 4 dB cap starves deep boosts. Leave a small margin near
+    // the crest and stop lowering the threshold on very quiet material.
+    let target = crest_db.max(-46.0) + 0.25 - 0.94 * span;
     let audible = ((upper + 72.0) / 12.0).clamp(0.0, 1.0);
-    (weight * confidence * audible).mul_add(upper - travel - steady, steady)
+    (weight * confidence * audible).mul_add(target - steady, steady)
 }
 
 impl Detector {
@@ -250,6 +253,8 @@ impl Detector {
     pub fn new(sample_rate: f64) -> Self {
         let mut d = Self {
             params: DetectorParams::default(),
+            crest: 0.0,
+            crest_db: -200.0,
             hist: LoudnessHistogram::new(),
             levels: None,
             ms_state: 0.0,
@@ -272,9 +277,17 @@ impl Detector {
     /// per sample.
     pub fn update(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
-        self.attack_coeff = ar_coeff(self.params.attack_ms.max(0.05), sample_rate);
-        self.release_coeff = ar_coeff(self.params.release_ms.max(0.05), sample_rate);
-        self.ms_coeff = ar_coeff(self.params.rms_ms.max(0.1), sample_rate);
+        // The adaptive path measures short hits over 2 ms. Smooth the
+        // resulting drive more on attack and recover between bursts more
+        // quickly than with the 10 ms fixed-threshold detector.
+        let (attack, release, rms) = if self.params.auto && self.params.adaptive {
+            (4.0 * self.params.attack_ms, self.params.release_ms * (160.0 / 300.0), 2.0)
+        } else {
+            (self.params.attack_ms, self.params.release_ms, self.params.rms_ms)
+        };
+        self.attack_coeff = ar_coeff(attack.max(0.05), sample_rate);
+        self.release_coeff = ar_coeff(release.max(0.05), sample_rate);
+        self.ms_coeff = ar_coeff(rms.max(0.1), sample_rate);
         // The histogram is pushed at ~1 kHz, so the handover advances once per
         // push rather than once per sample.
         self.auto_conf_coeff = 1.0 - (-1.0 / (1000.0 * AUTO_SETTLE_S)).exp();
@@ -304,7 +317,7 @@ impl Detector {
                 let tracking = thr - (self.params.span_db - AUTO_HEADROOM_DB).max(0.0);
                 let absolute = AUTO_FULL_RANGE_AT_DB - self.params.span_db;
                 let steady = AUTO_TRACKING.mul_add(tracking, (1.0 - AUTO_TRACKING) * absolute);
-                let learned = programme_threshold(steady, thr, upper, self.params.span_db, confidence);
+                let learned = programme_threshold(steady, thr, upper, self.crest_db, self.params.span_db, confidence);
                 // A cold band sits a little SHY of where it will end up —
                 // the plugin walks up into its engagement, it does not
                 // fall back into it. So the handover is a threshold that
@@ -375,6 +388,15 @@ impl Detector {
         if self.params.auto && self.params.adaptive {
             if self.push_countdown == 0 {
                 self.push_countdown = self.histogram_push_countdown();
+                // Follow the same level as the histogram, including relative
+                // mode. Power decays by 2 dB/s at the 1 kHz update rate.
+                let power = 10.0_f64.powf(level_db * 0.1);
+                if power > self.crest {
+                    self.crest += 0.25 * (power - self.crest);
+                } else {
+                    self.crest *= 0.99954;
+                }
+                self.crest_db = 10.0 * self.crest.max(1e-20).log10();
                 self.hist.push(level_db);
                 self.levels = self.hist.programme_levels();
                 self.auto_conf += (1.0 - self.auto_conf) * self.auto_conf_coeff;
@@ -427,6 +449,8 @@ impl Detector {
         self.hold_state = 0.0;
         self.push_countdown = 0;
         self.auto_conf = 0.0;
+        self.crest = 0.0;
+        self.crest_db = -200.0;
         self.hist.reset();
         self.levels = None;
     }
@@ -442,8 +466,30 @@ mod tests {
     #[test]
     fn auto_preserves_sustained_levels_and_does_not_chase_bleed() {
         for (median, upper, confidence) in [(-25.0, -24.5, 1.0), (-95.0, -80.0, 1.0), (-70.0, -12.0, 0.0)] {
-            assert_eq!(programme_threshold(-30.0, median, upper, 4.0, confidence), -30.0);
+            assert_eq!(programme_threshold(-30.0, median, upper, upper, 4.0, confidence), -30.0);
         }
+    }
+
+    #[test]
+    fn deep_auto_bands_follow_a_falling_crest_between_hits() {
+        let mut detector = Detector::new(SR);
+        detector.params.auto = true;
+        detector.params.adaptive = true;
+        detector.params.threshold_db = 0.0;
+        detector.params.span_db = 14.0;
+        detector.params.rms_mix = 1.0;
+        detector.update(SR);
+        for i in 0..480_000 {
+            let amplitude = if i % 24_000 < 4_800 { 0.1 } else { 0.001 };
+            detector.tick(amplitude * core::f64::consts::FRAC_1_SQRT_2, 0.0);
+        }
+        let start = detector.effective_threshold().0;
+        assert!((-35.0..-31.0).contains(&start), "threshold {start}");
+        for _ in 0..48_000 {
+            detector.tick(0.001, 0.0);
+        }
+        let drop = start - detector.effective_threshold().0;
+        assert!((1.9..2.2).contains(&drop), "crest fell {drop} dB");
     }
 
     #[test]

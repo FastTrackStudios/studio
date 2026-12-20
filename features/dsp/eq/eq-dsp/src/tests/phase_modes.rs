@@ -501,6 +501,21 @@ fn natural_and_linear_phase_process_without_allocating() {
 }
 
 #[test]
+fn warm_blocks_dc_on_the_fundamental() {
+    let mut config = EqConfig::new();
+    config.output.character = crate::Character::Warm;
+    let prepared = config.prepare(ProcessSpec::new(SR, 512).unwrap()).unwrap();
+    let mut processor = EqProcessor::new(&prepared).unwrap();
+    // Opposite polarities cancel the even harmonic. At 10 Hz the measured
+    // 5 Hz blocker advances the fundamental by atan(5/10).
+    let (left, right) = capture_impulse(&mut processor, 512, 32_768, 0.5, -0.5);
+    let fundamental: Vec<_> = left.iter().zip(right).map(|(l, r)| l - r).collect();
+    let response = ir_response_delay_compensated(&fundamental, 10.0, SR, processor.latency_samples());
+    let phase = response.arg().to_degrees();
+    assert!((phase - 26.57).abs() < 0.1, "10 Hz phase: {phase}");
+}
+
+#[test]
 fn character_modes_are_4x_oversampled_alias_free_and_zero_alloc() {
     use crate::runtime::oversampler::LATENCY_4X;
     use crate::Character;
