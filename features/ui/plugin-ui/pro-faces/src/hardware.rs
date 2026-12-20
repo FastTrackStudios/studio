@@ -1059,7 +1059,7 @@ fn control(out: &mut String, hardware: &Hardware, info: &ParamInfo) {
     if let Some(unit) = unit(&info.range.unit) {
         let _ = writeln!(out, "        unit {}", quoted(unit));
     }
-    let unbound = hardware.unbound.iter().find(|(l, _)| *l == leaf);
+    let unbound = hardware.unbound.iter().find(|(l, _)| *l == leaf).filter(|_| row.is_none());
     match (row, law) {
         _ if unbound.is_some() => {
             let _ = writeln!(out, "        unbound {}", quoted(unbound.map_or("", |(_, why)| why)));
@@ -1104,19 +1104,24 @@ fn continuous(law: Law) -> String {
             number(engine.1)
         ),
         Law::Gain => "@log{face (-60 0), engine (0.001 1)}".into(),
-        Law::Exponential { lo, hi } => {
-            const STEPS: u32 = 20;
-            let points: Vec<String> = (0..=STEPS)
-                .map(|at| {
-                    let k = f64::from(at) / f64::from(STEPS);
-                    let hz = lo * (hi / lo).powf(k);
-                    format!("({} {})", number((hz * 1e4).round() / 1e4), number(k))
-                })
-                .collect();
-            format!("@curve{{points ({})}}", points.join(" "))
-        }
+        Law::Exponential { lo, hi } => exponential(lo, hi),
         Law::Table(_) | Law::Choice(_) | Law::Options(_) => unreachable!("a switch's law is a table"),
     }
+}
+
+/// The law from a control's `lo…hi` (a rate in Hz) to an engine's 0…1
+/// spaced as a log, as straight lines through 21 points.
+#[must_use]
+pub fn exponential(lo: f64, hi: f64) -> String {
+    const STEPS: u32 = 20;
+    let points: Vec<String> = (0..=STEPS)
+        .map(|at| {
+            let k = f64::from(at) / f64::from(STEPS);
+            let hz = lo * (hi / lo).powf(k);
+            format!("({} {})", number((hz * 1e4).round() / 1e4), number(k))
+        })
+        .collect();
+    format!("@curve{{points ({})}}", points.join(" "))
 }
 
 fn unit(unit: &Unit) -> Option<&str> {

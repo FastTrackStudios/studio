@@ -9,13 +9,16 @@
 //! library refuses a Pro that leaves one out).
 
 mod comp;
-pub mod hardware;
 mod deesser;
-mod gate;
+mod delay;
 mod eq;
+mod gate;
+pub mod hardware;
 mod kit;
-mod small;
+mod modulation;
+mod reverb;
 mod saturation;
+mod small;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -25,15 +28,29 @@ use parameters::{Parameter, ParameterId, Taper, Unit};
 
 pub use self::comp::comp;
 pub use self::deesser::deesser;
-pub use self::gate::gate;
+pub use self::delay::delay;
 pub use self::eq::eq;
-pub use self::small::{limiter, transient};
+pub use self::gate::gate;
+pub use self::modulation::modulation;
+pub use self::reverb::reverb;
 pub use self::saturation::saturation;
+pub use self::small::{limiter, transient};
 
 /// Every effect's Pro.
 #[must_use]
 pub fn all() -> Vec<Pro> {
-    vec![comp(), gate(), deesser(), eq(), limiter(), transient(), saturation()]
+    vec![
+        comp(),
+        gate(),
+        deesser(),
+        eq(),
+        limiter(),
+        transient(),
+        saturation(),
+        delay(),
+        reverb(),
+        modulation(),
+    ]
 }
 
 /// One effect's Pro, ready to write.

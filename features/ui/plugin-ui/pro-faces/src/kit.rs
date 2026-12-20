@@ -464,9 +464,22 @@ pub fn lane(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, (x
 /// left and its value (a choice's option) at the right, a thumb along its
 /// foot: a choice with too many options to show (a route's target), or a
 /// bipolar amount in a row (a route's depth).
-pub fn strip(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, legend: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
+pub fn strip(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, legend: &str, rect: (f64, f64, f64, f64)) -> NodeId {
     sheet.take(id);
-    let address = sheet.address(id);
+    strip_again(b, sheet, parent, id, legend, rect)
+}
+
+/// A strip on a control already recorded at `address` (one shown in its
+/// own units: a note value by its name).
+pub fn strip_again(
+    b: &mut Builder<'_>,
+    sheet: &Sheet,
+    parent: NodeId,
+    address: &str,
+    legend: &str,
+    (x, y, w, h): (f64, f64, f64, f64),
+) -> NodeId {
+    let address = sheet.address(address);
     let mut root = draw::frame(legend, x, y, w, h);
     root.fills = vec![draw::solid(WELL)];
     root.corner_radii = CornerRadii::uniform(4.0);
@@ -643,6 +656,126 @@ fn reduction_ladder(b: &mut Builder<'_>, parent: NodeId, stream: &str, (x, y, w,
     }
     b.controls.insert(root, control);
     root
+}
+
+/// The note values a synced time picks from, by index
+/// (`dsp_core::time::MusicalTime::ALL`: each value straight, dotted and
+/// triplet, from the whole note).
+pub const NOTES: [&str; 21] = [
+    "1/1", "1/1.", "1/1T", "1/2", "1/2.", "1/2T", "1/4", "1/4.", "1/4T", "1/8", "1/8.", "1/8T", "1/16", "1/16.", "1/16T", "1/32", "1/32.",
+    "1/32T", "1/64", "1/64.", "1/64T",
+];
+
+/// Note-value parameter `id` (an index into [`NOTES`]) recorded as drawn
+/// at its own address, shown as the note it is.
+pub fn note(sheet: &mut Sheet, id: &str) {
+    let parameter = sheet
+        .parameters
+        .iter()
+        .find(|p| matches!(&p.id, ParameterId::Name(n) if n == id))
+        .unwrap_or_else(|| panic!("no parameter {id}"))
+        .clone();
+    let shown = Parameter {
+        default: parameter.default,
+        ..Parameter::choice(ParameterId::name(id), &parameter.name, &NOTES)
+    };
+    sheet.map(id, id, shown, "");
+}
+
+/// What one of a lit picture's inputs reads instead of the address frame
+/// gave it: a control of the Pro (in the units the picture wants), or a
+/// fixed value (the engine has no such value, or shows it in other units).
+pub enum Input {
+    At(String),
+    Fixed(f64),
+}
+
+/// The lit picture placed at `root` (frame's `viz.delay_taps`,
+/// `viz.reverb_space`, `viz.mod_lfo`), each of its inputs (by the
+/// provider's or the shader's name) read as `input` says; an input it
+/// names none for is left as it is.
+pub fn rebind(b: &mut Builder<'_>, root: NodeId, input: impl Fn(&str) -> Option<Input>) {
+    use frame::document::proto::ShaderInputSource;
+    use frame::surface::proto::{CurveInput, InputSource};
+    let curve = |inputs: &mut Vec<CurveInput>| {
+        for each in inputs.iter_mut() {
+            match input(&each.name) {
+                Some(Input::At(addr)) => {
+                    each.source = InputSource::Param {
+                        addr: frame::surface::proto::ParamAddr::new(addr),
+                    }
+                }
+                Some(Input::Fixed(value)) => each.source = InputSource::Const { value },
+                None => {}
+            }
+        }
+    };
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        if let Some(control) = b.controls.get_mut(&id)
+            && let ControlKind::Curve { inputs, .. } = &mut control.kind
+        {
+            curve(inputs);
+        }
+        if let Some(n) = b.scene.node_mut(id) {
+            if let Some(fx) = n.shader.as_mut() {
+                for each in &mut fx.inputs {
+                    match &mut each.source {
+                        ShaderInputSource::Curve { inputs, .. } => curve(inputs),
+                        ShaderInputSource::Param { .. } => match input(&each.name) {
+                            Some(Input::At(addr)) => {
+                                each.source = ShaderInputSource::Param {
+                                    addr: frame::surface::proto::ParamAddr::new(addr),
+                                }
+                            }
+                            Some(Input::Fixed(value)) => each.source = ShaderInputSource::Const { values: vec![value] },
+                            None => {}
+                        },
+                        _ => {}
+                    }
+                }
+            }
+            stack.extend(n.children.iter().copied());
+        }
+    }
+}
+
+/// The block's levels in and out (the chain's taps either side of it,
+/// streams `<ns>/in` and `<ns>/out`): two bars each, `tall`, from `(x, y)`.
+pub fn levels(b: &mut Builder<'_>, parent: NodeId, ns: &str, (x, y, tall): (f64, f64, f64)) {
+    let input = format!("{ns}/in");
+    let output = format!("{ns}/out");
+    let bars: [(&str, &str, Option<u8>, &str); 4] = [
+        ("IN", &input, Some(0), ACCENT),
+        ("", &input, Some(1), ACCENT),
+        ("OUT", &output, Some(0), AMBER),
+        ("", &output, Some(1), AMBER),
+    ];
+    let mut at = x;
+    for (name, stream, channel, color) in bars {
+        meter(b, parent, stream, channel, (at, y, 10.0, tall), color, false);
+        if !name.is_empty() {
+            label(b, parent, name, (at - 4.0, y + tall + 4.0, 40.0), 8.0, DIM, TextAlign::Left);
+        }
+        at += if channel == Some(0) { 13.0 } else { 30.0 };
+    }
+}
+
+/// One line per option of choice `address` (`lines[i]` for option `i`), at
+/// `rect`, each shown only while its option is chosen: a profile's voice.
+pub fn line_per_option(
+    b: &mut Builder<'_>,
+    parent: NodeId,
+    address: &str,
+    lines: &[&str],
+    (x, y, w): (f64, f64, f64),
+    size: f64,
+    color: &str,
+) {
+    for (at, text) in lines.iter().enumerate() {
+        let shown = shown_when(b, parent, &format!("line {at}"), (x, y, w, size + 6.0), address, &[at as f64]);
+        label(b, shown, text, (0.0, 0.0, w), size, color, TextAlign::Left);
+    }
 }
 
 /// The text a choice's option is shortened to on a narrow segment.

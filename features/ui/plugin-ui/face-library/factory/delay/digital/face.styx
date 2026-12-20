@@ -20,7 +20,7 @@ controls {
         range (20 2500)
         default 349.99999999999994
         unit "ms"
-        unbound "the echo picture's own time: the Time knob sets the engine's"
+        writes ({param time_l, law @same})
     }
     "dly/feedback" {
         label "Feedback"
