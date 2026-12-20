@@ -8257,6 +8257,7 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "futures-timer",
+ "hound",
  "key-bindings",
  "kurbo 0.13.1",
  "nice-plug",

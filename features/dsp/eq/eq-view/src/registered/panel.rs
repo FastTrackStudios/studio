@@ -16,6 +16,10 @@ fn Panel(face: FaceProps) -> Element {
     let initial = try_consume_context::<std::sync::Arc<eq_dsp::analyzer::Analyzer>>();
     let source = use_signal(|| initial.as_ref().map(|a| a.id()));
     let snapshot = use_signal(|| initial.as_ref().map(|a| a.snapshot()).unwrap_or_default());
+    let mut grabbing = use_signal(|| false);
+    let file = use_signal(|| None);
+    let mut drag = use_signal(|| None::<(f64, f64, f64)>);
+    let grab_face = face.clone();
     let mut drawing = use_signal(|| false);
     let mut stroke = use_signal(Vec::<(f64, f64)>::new);
     let mut width = use_signal(|| 960.);
@@ -52,9 +56,9 @@ fn Panel(face: FaceProps) -> Element {
                 }
             }
             div { style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px",
-                button { onclick: move |_| { drawing.toggle(); stroke.write().clear(); }, if drawing() { "Cancel sketch" } else { "Sketch" } }
+                button { onclick: move |_| { grabbing.set(false); drawing.toggle(); stroke.write().clear(); }, if drawing() { "Cancel sketch" } else { "Sketch" } }
                 history::HistoryBar { face: face.clone(), band }
-                tools::Monitor { face: face.clone(), selected, snapshot, source }
+                tools::Monitor { face: face.clone(), selected, snapshot, source, grabbing, file }
             }
             svg { onresize: move |event| if let Ok(size) = event.get_content_box_size() && size.width > 0. { width.set(size.width); },
                 view_box: "0 0 960 270", width: "100%", style: "background:#0b1017;margin:14px 0 10px;border-radius:6px;display:block",
@@ -80,13 +84,35 @@ fn Panel(face: FaceProps) -> Element {
                         }}}
                     }
                 }
+                if grabbing() && !drawing() {
+                    for (hz,db) in tools::peaks(&snapshot.read()) {
+                        { let x=x_at(hz); let y=(-db*2.5).clamp(6.,240.); rsx! {
+                            circle { cx:"{x}",cy:"{y}",r:"6",stroke:"#fff",fill:"#3673bd",style:"cursor:ns-resize",
+                                onmousedown:move |evt| {evt.prevent_default();drag.set(Some((hz,evt.client_coordinates().y,0.)));},
+                                title { "{hz:.0} Hz · Drag up or down to create a bell" }
+                            }
+                        }}
+                    }
+                    if let Some((hz,start,gain))=drag() {
+                        line {x1:"{x_at(hz)}",x2:"{x_at(hz)}",y1:"135",y2:"{135.-gain*7.}",stroke:"#ffe595",stroke_width:"3"}
+                        text { x:"{x_at(hz).clamp(10.,810.)}", y:"24",fill:"#ffe595","{hz:.0} Hz   {gain:.1} dB" }
+                        rect { width:"960",height:"270",fill:"transparent",style:"cursor:ns-resize",
+                            onmousemove:move |evt| drag.set(Some((hz,start,((start-evt.client_coordinates().y)*960./width()/7.).clamp(-18.,18.)))),
+                            onmouseup:move |_| {
+                                if gain.abs()>0.05 && let Some(i)=tools::add_bells(&grab_face,&[(hz,gain,4.)]) {selected.set(i);}
+                                drag.set(None);
+                            },
+                            onmouseleave:move |_| drag.set(None)
+                        }
+                    }
+                }
                 if drawing() {
                     polyline { stroke: "#ffce84", fill: "none", stroke_width: "2", points: stroke.read().iter().map(|(x,y)| format!("{x},{y} ")).collect::<String>() }
                     rect { width: "960", height: "270", fill: "transparent", style: "cursor:crosshair",
                         onmousedown: move |evt| stroke.set(vec![point(&evt)]),
                         onmousemove: move |evt| if !stroke.peek().is_empty() { stroke.write().push(point(&evt)); },
                         onmouseup: move |_| {
-                            if let Some(i) = tools::add_bells(&edit_face, &tools::sketch(&stroke.read())) { selected.set(i); }
+                            if let Some(i) = tools::add_bells(&edit_face, &fitting::sketch(&stroke.read())) { selected.set(i); }
                             stroke.write().clear();
                             drawing.set(false);
                         },
@@ -94,6 +120,8 @@ fn Panel(face: FaceProps) -> Element {
                     }
                 }
             }
+            if grabbing() { span { "Drag a blue peak vertically to create a bell. The spectrum stays frozen while grabbing." } }
+            {keyboard(&face,band,pitch)}
             div { style: "display:flex;gap:4px;flex-wrap:wrap;margin-bottom:14px",
                 for i in 0..eq::BANDS {
                     {let active = value(&eq::band_id(id::BAND_ON, i), 0.0) > 0.5;
@@ -324,6 +352,37 @@ mod tests {
                     format!("<!doctype html><meta charset=utf-8><body style='margin:0;background:#12171e'>{html}"),
                 )
                 .unwrap();
+            }
+        }
+    }
+}
+
+fn keyboard(face: &FaceProps, band: usize, pitch: f64) -> Element {
+    let Some((p, _)) = hardware::value_of(face, &eq::band_id(id::BAND_FREQ, band)) else {
+        return rsx! {};
+    };
+    let change = face.on_change;
+    let step = 320. * 2_f64.log10() / 12.;
+    rsx! {
+        svg { width:"100%",view_box:"0 0 960 35",style:"display:block;margin:-8px 0 12px",
+            for black in [false,true] {
+                for midi in 16..=127 {
+                    if matches!(midi%12,1|3|6|8|10)==black {
+                        {let hz=440.*2_f64.powf(f64::from(midi-69)/12.);
+                        let id=p.id.clone();
+                        let x=x_at(hz);
+                        let w=if black {step*0.8} else {step*1.98};
+                        let color=if (pitch/hz).log2().abs()<1./24. {"#61d5c4"} else if black {"#151c26"} else {"#d8e3ed"};
+                        let note=["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"][midi as usize%12];
+                        rsx! {
+                            rect { x:"{x-w/2.}",y:"0",width:"{w}",height:if black {"20"} else {"34"},fill:color,stroke:"#12171e",stroke_width:"0.7",style:"cursor:pointer",
+                                onclick:move |_| change.call((id.clone(),hz)),
+                                title { "{note}{midi/12-1} · {hz:.2} Hz" }
+                            }
+                            if midi%12==0 {text {x:"{x}",y:"31",font_size:"7",text_anchor:"middle",fill:"#131a21",pointer_events:"none","C{midi/12-1}"}}
+                        }}
+                    }
+                }
             }
         }
     }

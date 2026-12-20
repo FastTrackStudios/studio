@@ -3,53 +3,35 @@ use super::*;
 use eq::id;
 use eq_dsp::analyzer::{AnalyzerSnapshot, sharing};
 
-const OCTAVES: usize = 10;
+use super::fitting::{self, Bell};
 
-fn level(hz: &[f32], db: &[f32], center: f32) -> Option<f64> {
-    let mut sum = 0.;
-    let mut count = 0;
-    for (&f, &v) in hz.iter().zip(db) {
-        if (f / center).log2().abs() <= 0.5 && v.is_finite() && v > -100. {
-            sum += 10_f64.powf(f64::from(v) / 10.);
-            count += 1;
-        }
-    }
-    (count > 0).then(|| 10. * (sum / f64::from(count)).log10())
-}
-
-/// Subtract broadband level before fitting. A louder copy must not boost every band.
-fn match_curve(s: &AnalyzerSnapshot) -> Vec<(f64, f64)> {
-    let mut bands = (0..OCTAVES)
-        .filter_map(|i| {
-            let hz = 31.25 * 2_f32.powi(i as i32);
-            let difference = level(&s.ext_freq_hz, &s.ext_db, hz)? - level(&s.freq_hz, &s.post_db, hz)?;
-            Some((f64::from(hz), difference))
-        })
-        .collect::<Vec<_>>();
-    let mean = bands.iter().map(|b| b.1).sum::<f64>() / bands.len().max(1) as f64;
-    for (_, gain) in &mut bands {
-        *gain = ((*gain - mean) * 0.65).clamp(-9., 9.);
-    }
-    bands.retain(|b| b.1.abs() >= 0.5);
-    bands
-}
-
-fn strongest_peak(s: &AnalyzerSnapshot) -> Option<f64> {
-    s.post_db
+pub(super) fn peaks(s: &AnalyzerSnapshot) -> Vec<(f64, f64)> {
+    let mut peaks = s
+        .post_db
         .windows(3)
         .enumerate()
         .filter_map(|(i, db)| {
             let hz = *s.freq_hz.get(i + 1)?;
-            (db[1] > -90. && db[1] > db[0] && db[1] >= db[2] && (20.0..=20000.0).contains(&hz)).then_some((hz, db[1]))
+            (db[1] > -90. && db[1] > db[0] && db[1] >= db[2] && (20.0..=20000.0).contains(&hz)).then_some((f64::from(hz), f64::from(db[1])))
         })
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(hz, _)| f64::from(hz))
+        .collect::<Vec<_>>();
+    peaks.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut visible = Vec::<(f64, f64)>::new();
+    for peak in peaks {
+        if visible.iter().all(|p| (p.0 / peak.0).log2().abs() > 0.14) {
+            visible.push(peak);
+        }
+        if visible.len() == 24 {
+            break;
+        }
+    }
+    visible
 }
 
-pub(super) fn add_bells(face: &FaceProps, curve: &[(f64, f64)]) -> Option<usize> {
+pub(super) fn add_bells(face: &FaceProps, curve: &[Bell]) -> Option<usize> {
     let slots = (0..eq::BANDS).filter(|&i| hardware::plain_of(face, &eq::band_id(id::BAND_ON, i), 0.) < 0.5);
     let mut first = None;
-    for (band, &(hz, gain)) in slots.zip(curve) {
+    for (band, &(hz, gain, q)) in slots.zip(curve) {
         first.get_or_insert(band);
         // A disabled slot may have been dynamic or keyed. Start from a clean bell.
         for field in eq::BAND_IDS.into_iter().skip(1).chain([id::BAND_ON]) {
@@ -59,7 +41,7 @@ pub(super) fn add_bells(face: &FaceProps, curve: &[(f64, f64)]) -> Option<usize>
                     id::BAND_SHAPE => 0.,
                     id::BAND_GAIN => gain,
                     id::BAND_FREQ => hz,
-                    id::BAND_Q => 1.6,
+                    id::BAND_Q => q,
                     _ => p.default,
                 };
                 if old != v {
@@ -71,24 +53,19 @@ pub(super) fn add_bells(face: &FaceProps, curve: &[(f64, f64)]) -> Option<usize>
     first
 }
 
-pub(super) fn sketch(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
-    let mut bins = [None; OCTAVES];
-    for &(x, y) in points {
-        let slot = ((x / 96.).floor() as usize).min(OCTAVES - 1);
-        bins[slot] = Some((20. * 10_f64.powf(x / 320.), ((135. - y) / 7.).clamp(-18., 18.)));
-    }
-    bins.into_iter().flatten().filter(|(_, gain)| gain.abs() > 0.5).collect()
-}
-
 #[component]
 pub(super) fn Monitor(
     face: FaceProps,
     mut selected: Signal<usize>,
     mut snapshot: Signal<AnalyzerSnapshot>,
     mut source: Signal<Option<u64>>,
+    mut grabbing: Signal<bool>,
+    mut file: Signal<Option<(Vec<f32>, Vec<f32>)>>,
 ) -> Element {
     let mut reference = use_signal(|| None::<u64>);
     let mut frozen = use_signal(|| false);
+    let mut amount = use_signal(|| 65_u8);
+    let mut count = use_signal(|| 8_usize);
     let mut message = use_signal(String::new);
     let mut instances = sharing::list_others(0);
     instances.sort_by_key(|entry| entry.0);
@@ -97,6 +74,7 @@ pub(super) fn Monitor(
         loop {
             futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
             if !frozen()
+                && !grabbing()
                 && let Some(id) = source()
             {
                 if let Some(analyzer) = sharing::analyzer(id) {
@@ -106,7 +84,13 @@ pub(super) fn Monitor(
                     settings.show_collisions = true;
                     analyzer.set_settings(settings);
                     analyzer.tick(25.);
-                    snapshot.set(analyzer.snapshot());
+                    let mut next = analyzer.snapshot();
+                    if let Some((hz, db)) = &*file.peek() {
+                        next.ext_freq_hz.clone_from(hz);
+                        next.ext_db.clone_from(db);
+                        next.collision.clear();
+                    }
+                    snapshot.set(next);
                 } else {
                     source.set(None);
                     snapshot.set(AnalyzerSnapshot::default());
@@ -114,7 +98,7 @@ pub(super) fn Monitor(
             }
         }
     });
-    let insert = move |edits: Vec<(f64, f64)>| {
+    let mut fit = move |edits: Vec<Bell>| {
         if let Some(i) = add_bells(&face, &edits) {
             selected.set(i);
             message.set(String::new());
@@ -129,12 +113,11 @@ pub(super) fn Monitor(
             );
         }
     };
-    let mut grab = insert.clone();
-    let mut fit = insert;
+
     rsx! {
         label { "Monitor "
             select { onchange: move |e| {
-                source.set(e.value().parse().ok());
+                source.set(e.value().parse().ok()); grabbing.set(false); file.set(None);
                 reference.set(None);
                 snapshot.set(AnalyzerSnapshot::default());
                 frozen.set(false);
@@ -147,7 +130,7 @@ pub(super) fn Monitor(
         }
         if source().is_some() {
             label { "Compare "
-                select { onchange: move |e| reference.set(e.value().parse().ok()),
+                select { onchange: move |e| { reference.set(e.value().parse().ok()); file.set(None); frozen.set(false); grabbing.set(false); },
                     option { value: "", selected: reference().is_none(), "Sidechain" }
                     for (id, name) in &instances {
                         if Some(*id) != source() { option { value: "{id}", selected: reference() == Some(*id), "{name}" } }
@@ -155,8 +138,30 @@ pub(super) fn Monitor(
                 }
             }
             button { onclick: move |_| frozen.toggle(), if frozen() { "Resume" } else { "Freeze" } }
-            button { onclick: move |_| grab(strongest_peak(&snapshot.read()).map(|f| (f, -3.)).into_iter().collect()), "Grab peak" }
-            button { onclick: move |_| fit(match_curve(&snapshot.read())), "Match EQ" }
+            button { onclick: move |_| grabbing.toggle(), if grabbing() { "Finish grab" } else { "Grab peaks" } }
+            details { style:"flex-basis:100%",
+                summary { style:"cursor:pointer", "Match EQ" }
+                div { style:"display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px",
+                    label { "Reference WAV "
+                        input { r#type:"file", accept:".wav,audio/wav", onchange:move |evt| async move {
+                            let Some(upload)=evt.files().into_iter().next() else {return};
+                            if upload.size()>256*1024*1024 {message.set("WAV exceeds 256 MiB".into());return}
+                            let Some(id)=source() else {return};
+                            let tilt=sharing::analyzer(id).map_or(0.,|a|a.settings().tilt_db_per_oct);
+                            let Ok(bytes)=upload.read_bytes().await else {message.set("Cannot read WAV".into());return};
+                            if source()!=Some(id) {return}
+                            match fitting::reference(&bytes,tilt) {
+                                Ok(data)=>{file.set(Some(data)); frozen.set(false); grabbing.set(false); message.set("Using WAV reference".into());}
+                                Err(err)=>message.set(err.into())
+                            }
+                        } }
+                    }
+                    if file.read().is_some() { button { onclick:move |_| {file.set(None); frozen.set(false); message.set(String::new());}, "Use live reference" } }
+                    label { "Amount {amount}% " input { r#type:"range", min:0,max:100,value:"{amount}",oninput:move |e| if let Ok(n)=e.value().parse(){amount.set(n)} } }
+                    label { "Bands {count} " input { r#type:"range", min:1,max:24,value:"{count}",oninput:move |e| if let Ok(n)=e.value().parse(){count.set(n)} } }
+                    button { onclick:move |_| fit(fitting::fit(fitting::difference(&snapshot.read(),f64::from(amount())/100.),count())), "Apply match" }
+                }
+            }
             "{message}"
         }
     }
@@ -196,11 +201,11 @@ mod tests {
             ext_db: vec![-20., -10., -20.],
             ..Default::default()
         };
-        assert!(match_curve(&s).is_empty());
-        assert_eq!(strongest_peak(&s), Some(250.));
+        assert!(fitting::fit(fitting::difference(&s, 1.), 8).is_empty());
+        assert_eq!(peaks(&s), vec![(250., -20.)]);
         s.ext_db[2] += 9.;
-        let curve = match_curve(&s);
-        assert!(curve[0].1 < 0. && curve[2].1 > 0.);
-        assert_eq!(sketch(&[(0., 135.), (320., 100.), (320., 107.)]), vec![(200., 4.)]);
+        let curve = fitting::difference(&s, 1.);
+        assert!(curve[0].1 < 0. && curve.last().unwrap().1 > 0.);
+        assert_eq!(fitting::sketch(&[(320., 107.)])[0].1, 4.);
     }
 }

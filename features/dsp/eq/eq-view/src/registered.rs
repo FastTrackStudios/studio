@@ -5,6 +5,7 @@
 //! `eq_dsp::Filter`, as the engine designs them).
 
 mod history;
+mod fitting;
 mod panel;
 mod tools;
 use dioxus::prelude::*;
