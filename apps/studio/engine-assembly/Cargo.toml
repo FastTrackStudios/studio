@@ -229,6 +229,8 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# VCA groups, assigned in the tests that play them (tests/automation.rs).
+group.workspace = true
 # Signal's core and its files, as Studio has them (tests/studio_parts
 # includes the assembly's signal.rs and rig.rs).
 signal-engine.workspace = true

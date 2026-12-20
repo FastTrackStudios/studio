@@ -68,6 +68,7 @@ fn lanes(project: &ProjectState, volume: Option<Target>, pan: Option<Target>, mu
         pan: pan.map(|(lane, _)| lane),
         width: width.map(|(lane, _)| lane),
         trim: None,
+        vca: None,
         pan_pre_fx: None,
         mute: get(mute).map(|(lane, _)| lane),
     }

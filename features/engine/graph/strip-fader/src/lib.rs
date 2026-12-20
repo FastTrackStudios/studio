@@ -175,6 +175,16 @@ impl Lane {
     }
 }
 
+/// What a track's VCA leads do to its volume (`group::Groups::vca`): their
+/// faders' gains multiplied, times their volume envelopes' (`lane`: one
+/// lead's as it is, several leads' multiplied into one), whatever the
+/// track's mode. A hand on the track's own fader leaves it as it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vca {
+    pub gain: f64,
+    pub lane: Option<Lane>,
+}
+
 /// How many frames a block of a strip's automation is: a curved segment is
 /// a straight line through each (`curve::value_at_in_blocks`), as REAPER 7
 /// plays a track's envelopes (exact at every 512th frame from the start).
@@ -185,6 +195,7 @@ pub const BLOCK_FRAMES: u32 = 512;
 pub struct Cursors {
     volume: curve::Cursor,
     trim: curve::Cursor,
+    vca: curve::Cursor,
     pan: curve::Cursor,
     pan_pre_fx: curve::Cursor,
     mute: curve::Cursor,
@@ -224,6 +235,8 @@ pub struct Lanes {
     /// A volume that multiplies the rest whatever the mode: the trim
     /// envelope.
     pub trim: Option<Lane>,
+    /// The VCA leads' volume, multiplied in with the trim.
+    pub vca: Option<Vca>,
     pub pan: Option<Lane>,
     pub pan_pre_fx: Option<Lane>,
     pub mute: Option<Lane>,
@@ -241,7 +254,7 @@ impl Lanes {
     /// Whether it moves anything.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.volume.is_none() && self.trim.is_none() && self.pan.is_none() && self.pan_pre_fx.is_none() && self.mute.is_none() && self.width.is_none()
+        self.volume.is_none() && self.trim.is_none() && self.vca.is_none() && self.pan.is_none() && self.pan_pre_fx.is_none() && self.mute.is_none() && self.width.is_none()
     }
 
     /// The matrix at `seconds` on the timeline, for a strip set to
@@ -253,6 +266,7 @@ impl Lanes {
     pub fn gains(&self, settings: &Settings, seconds: f64, block: f64) -> Gains {
         let envelope = |lane: &Option<Lane>| lane.as_ref().and_then(|lane| lane.value(seconds, block));
         let mut values = [&self.volume, &self.trim, &self.pan, &self.pan_pre_fx, &self.mute, &self.width].map(envelope);
+        values[1] = self.with_vca(values[1], |lane| lane.value(seconds, block));
         values[4] = self.mute.as_ref().map(|lane| {
             let after = lane.points.partition_point(|point| point.at <= seconds);
             mute_level(lane, after, seconds)
@@ -273,9 +287,11 @@ impl Lanes {
         let at = |lane: &Option<Lane>, cursor: &mut curve::Cursor| {
             lane.as_ref().and_then(|lane| cursor.value_in_blocks(&lane.points, seconds, block).map(|value| lane.scaling.gain(value)))
         };
+        let trim = at(&self.trim, &mut cursors.trim);
+        let vca = &mut cursors.vca;
         [
             at(&self.volume, &mut cursors.volume),
-            at(&self.trim, &mut cursors.trim),
+            self.with_vca(trim, |lane| vca.value_in_blocks(&lane.points, seconds, block).map(|value| lane.scaling.gain(value))),
             at(&self.pan, &mut cursors.pan),
             at(&self.pan_pre_fx, &mut cursors.pan_pre_fx),
             self.mute.as_ref().map(|lane| {
@@ -284,6 +300,14 @@ impl Lanes {
             }),
             at(&self.width, &mut cursors.width),
         ]
+    }
+
+    /// The trim's value `trim` with the VCA leads' volume multiplied in,
+    /// their envelope valued by `value`; `None` with neither.
+    fn with_vca(&self, trim: Option<f64>, value: impl FnOnce(&Lane) -> Option<f64>) -> Option<f64> {
+        let Some(vca) = &self.vca else { return trim };
+        let envelope = vca.lane.as_ref().and_then(value).unwrap_or(1.0);
+        Some(trim.unwrap_or(1.0) * vca.gain * envelope)
     }
 
     /// The matrix from the envelopes' values (volume, trim, pan, pre-FX

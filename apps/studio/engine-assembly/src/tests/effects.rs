@@ -1110,3 +1110,66 @@ fn a_hosted_plug_ins_editor_opens_and_closes_by_its_slot() {
         Err(actions::Refusal::PluginHost(PluginError::NoSuchPlugin { id: "slot 99".into() }))
     );
 }
+
+/// What a track whose channels 3 and 4 a key fills sends on: its own
+/// channels 1 and 2 only, as REAPER sends a track's first pair to its
+/// parent. Track 1 holds the click and sends it, post-fader, into silent
+/// track 2's channels 3/4 (its parent send off); track 2 holds `effect`,
+/// or nothing. The Coco mix keys every instrument folder's Pro-Q 4 with
+/// the lead vocal so: heard, each folder had the vocal in it.
+fn a_key_alone(effect: Option<&str>) -> Vec<f32> {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(2), "Keyed") }.into()).unwrap();
+    if let Some(effect) = effect {
+        add(&engine, 2, slot(20, effect));
+    }
+    let route = |action| engine.project.execute(ProjectAction::Routing(action)).unwrap();
+    route(routing::RoutingAction::SetParentSend { track: TrackId(1), on: false });
+    let send = routing::Send {
+        to: routing::Destination::Track { track: TrackId(2), channels: routing::Channels { start: 2, count: 2 } },
+        ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
+    };
+    route(routing::RoutingAction::AddSend { send });
+    from_the_start(&engine, 24_000)
+}
+
+#[test]
+fn a_key_into_channels_3_and_4_of_a_track_with_no_effect_isnt_heard() {
+    let peak = a_key_alone(None).iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    assert!(peak < 1e-6, "the key reached the master ({peak})");
+}
+
+#[test]
+fn a_key_into_channels_3_and_4_of_a_track_with_a_hosted_plug_in_isnt_heard() {
+    let peak = a_key_alone(Some("clap:com.example.gain")).iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    assert!(peak < 1e-6, "the key reached the master ({peak})");
+}
+
+/// The Coco mix's BGVs, as its folder is routed: its parent send off, its
+/// channels 1/2 sent to a bus (`AUXRECV`'s source channels 0). The key on
+/// its channels 3/4 doesn't go with them.
+#[test]
+fn a_key_into_channels_3_and_4_isnt_sent_on_by_a_send_of_channels_1_and_2() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    for (id, name) in [(2, "BGVs"), (3, "BGV BUS")] {
+        engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(id), name) }.into()).unwrap();
+    }
+    let route = |action| engine.project.execute(ProjectAction::Routing(action)).unwrap();
+    route(routing::RoutingAction::SetParentSend { track: TrackId(1), on: false });
+    route(routing::RoutingAction::SetParentSend { track: TrackId(2), on: false });
+    let key = routing::Send {
+        to: routing::Destination::Track { track: TrackId(2), channels: routing::Channels { start: 2, count: 2 } },
+        ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
+    };
+    let bus = routing::Send {
+        audio: Some(routing::Channels { start: 0, count: 2 }),
+        ..routing::Send::to_track(routing::SendId(2), TrackId(2), TrackId(3))
+    };
+    route(routing::RoutingAction::AddSend { send: key });
+    route(routing::RoutingAction::AddSend { send: bus });
+    let peak = from_the_start(&engine, 24_000).iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    assert!(peak < 1e-6, "the key reached the master through the bus ({peak})");
+}
