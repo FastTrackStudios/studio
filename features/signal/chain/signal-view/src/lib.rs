@@ -495,7 +495,19 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         && faces.as_ref().zip(effect.as_ref()).is_some_and(|(faces, effect)| faces.library.read().is_ok_and(|l| l.pro(effect).is_some()));
     if packaged && let Some(effect) = effect {
         let held = panel_held(&block);
-        let feeds = meters.read().as_ref().map(panel_feeds).unwrap_or_default();
+        let mut feeds = meters.read().as_ref().map(panel_feeds).unwrap_or_default();
+        // The chain's taps either side of the block: its levels in and out,
+        // for any effect (the compressor's own readings say them already).
+        if feeds.is_empty()
+            && let Some(live) = taps
+        {
+            let levels = live.0.read().levels.clone();
+            let at = block.index as usize;
+            if let (Some(into), Some(out)) = (levels.get(at), levels.get(at + 1)) {
+                feeds.push(("input".into(), vec![f64::from(*into); 2]));
+                feeds.push(("output".into(), vec![f64::from(*out); 2]));
+            }
+        }
         let (layer, id) = (layer.clone(), block.id.clone());
         let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {

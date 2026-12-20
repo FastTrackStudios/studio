@@ -28,9 +28,11 @@ impl fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-/// How far a law may reach past a parameter's range at a control's ends
-/// before it is a mistake, as a share of the range (a printed scale's
-/// rounding).
+/// How far past a parameter's range a law may reach before the whole of it
+/// counts as outside, as a share of the range (a printed scale's rounding).
+/// A law reaching partly past the range is fine (a dial printed beyond what
+/// the engine does is held at the engine's end); one wholly outside it is a
+/// mistake.
 const SLACK: f64 = 0.01;
 
 /// `manifest` as a face of `schema`'s effect.
@@ -111,14 +113,14 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
     let mut controls = Vec::new();
     for (address, spec) in &manifest.controls {
         let at = |what: String| format!("control {address}: {what}");
-        let Some(range) = pair(&spec.range).filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo < hi) else {
-            refuse(at("its range is two finite numbers, low then high".into()));
+        let Some(range) = pair(&spec.range).filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo != hi) else {
+            refuse(at("its range is two different finite numbers (a reversed dial runs high to low)".into()));
             continue;
         };
-        if spec.log && range.0 <= 0.0 {
-            refuse(at(format!("a log control's range is above zero, and it starts at {}", range.0)));
+        if spec.log && range.0.min(range.1) <= 0.0 {
+            refuse(at(format!("a log control's range is above zero, and it reaches {}", range.0.min(range.1))));
         }
-        if !(range.0..=range.1).contains(&spec.default) {
+        if !(range.0.min(range.1)..=range.0.max(range.1)).contains(&spec.default) {
             refuse(at(format!(
                 "its default {} is outside its range ({} {})",
                 spec.default, range.0, range.1
@@ -163,9 +165,9 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
             let (lo, hi) = (law.to_engine(range.0), law.to_engine(range.1));
             let (lo, hi) = (lo.min(hi), lo.max(hi));
             let slack = (parameter.max - parameter.min).abs() * SLACK;
-            if lo < parameter.min - slack || hi > parameter.max + slack {
+            if hi < parameter.min - slack || lo > parameter.max + slack {
                 refuse(at(format!(
-                    "over its range it writes \"{}\" {lo:.4}…{hi:.4}, past the parameter's {}…{}",
+                    "over its range it writes \"{}\" {lo:.4}…{hi:.4}, wholly outside the parameter's {}…{}",
                     write.param, parameter.min, parameter.max
                 )));
             }

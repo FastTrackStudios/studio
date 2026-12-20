@@ -15,4 +15,13 @@ fn main() {
         }
         println!("wrote {} ({} controls) to {}", pro.name, pro.controls.len(), at.display());
     }
+    let faces = plugin_faces::all();
+    for hardware in pro_faces::hardware::HARDWARE {
+        let at = folder.join(hardware.effect).join(hardware.name);
+        if let Err(why) = pro_faces::hardware::write(hardware, &faces, &at) {
+            eprintln!("{}: {why}", hardware.name);
+            std::process::exit(1);
+        }
+        println!("wrote the {} face to {}", hardware.title, at.display());
+    }
 }

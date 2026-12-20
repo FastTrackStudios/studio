@@ -48,6 +48,19 @@ pub struct Control {
     pub role: Role,
 }
 
+impl Control {
+    /// Its range's lowest and highest values (a reversed dial runs high to low).
+    #[must_use]
+    pub fn bounds(&self) -> (f64, f64) {
+        (self.range.0.min(self.range.1), self.range.0.max(self.range.1))
+    }
+
+    fn clamp(&self, value: f64) -> f64 {
+        let (lo, hi) = self.bounds();
+        value.clamp(lo, hi)
+    }
+}
+
 /// What a control does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -148,10 +161,10 @@ impl Face {
     /// through its law; an unbound control sits at its default.
     fn shown(&self, c: &Control, held: &Held) -> f64 {
         if c.role == Role::Bypass {
-            return held.get(BYPASS).copied().unwrap_or(1.0).clamp(c.range.0, c.range.1);
+            return c.clamp(held.get(BYPASS).copied().unwrap_or(1.0));
         }
         c.writes.first().map_or(c.default, |(param, law)| {
-            law.to_face(self.schema.value(held, param)).clamp(c.range.0, c.range.1)
+            c.clamp(law.to_face(self.schema.value(held, param)))
         })
     }
 
@@ -171,7 +184,7 @@ impl Face {
                 why: why.clone(),
             });
         }
-        let value = value.clamp(c.range.0, c.range.1);
+        let value = c.clamp(value);
         match c.role {
             Role::Local => return Ok(Vec::new()),
             Role::Bypass => return Ok(vec![(BYPASS.to_string(), if value >= 0.5 { 1.0 } else { 0.0 })]),
@@ -253,9 +266,9 @@ impl Face {
         if let Some(label) = c.labels.get(value.round().max(0.0) as usize).filter(|_| !c.labels.is_empty()) {
             return Some(label.clone());
         }
-        let decimals = if (c.range.1 - c.range.0) >= 100.0 {
+        let decimals = if (c.range.1 - c.range.0).abs() >= 100.0 {
             0
-        } else if (c.range.1 - c.range.0) >= 10.0 {
+        } else if (c.range.1 - c.range.0).abs() >= 10.0 {
             1
         } else {
             2

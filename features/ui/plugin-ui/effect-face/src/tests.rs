@@ -214,13 +214,16 @@ fn a_bad_mapping_is_refused_with_every_reason() {
 }
 
 #[test]
-fn a_law_past_its_parameters_range_is_refused() {
-    let text = LA2A.replace(
-        "slope 0.01, at 0}})\n    }\n    \"opto/gain\"",
-        "slope 0.1, at 0}})\n    }\n    \"opto/gain\"",
-    );
+fn a_law_wholly_past_its_parameters_range_is_refused_and_one_partly_past_is_held() {
+    let peak = "slope 0.01, at 0}})\n    }\n    \"opto/gain\"";
+    // Wholly outside: refused.
+    let text = LA2A.replace(peak, "slope 0.01, at 5}})\n    }\n    \"opto/gain\"");
     let all = load(&text, &schema(), "far").unwrap_err().to_string();
-    assert!(all.contains("past the parameter's 0…1"), "{all}");
+    assert!(all.contains("wholly outside the parameter's 0…1"), "{all}");
+    // Partly past (a dial printed beyond the engine): accepted, held at the end.
+    let text = LA2A.replace(peak, "slope 0.1, at 0}})\n    }\n    \"opto/gain\"");
+    let face = load(&text, &schema(), "past").unwrap();
+    close(face.edit("opto/peak_reduction", 80.0).unwrap(), "la2a_peak_reduction", 1.0);
 }
 
 #[test]
@@ -314,4 +317,13 @@ fn the_power_switch_is_the_blocks_bypass_and_the_meter_switch_is_the_faces() {
     let values: BTreeMap<String, f64> = face.values(&held(&[])).into_iter().collect();
     assert_eq!(values["opto/power"], 1.0);
     assert!(face.edit("opto/meter", 2.0).unwrap().is_empty());
+}
+
+#[test]
+fn a_reversed_dial_runs_high_to_low() {
+    let text = LA2A.replace("range (0 100)\n        default 23.2", "range (100 0)\n        default 23.2").replace("label \"Peak Reduction\"\n        range (0 100)", "label \"Peak Reduction\"\n        range (100 0)");
+    let face = load(&text, &schema(), "reversed").unwrap();
+    close(face.edit("opto/peak_reduction", 150.0).unwrap(), "la2a_peak_reduction", 1.0);
+    let values: BTreeMap<String, f64> = face.values(&held(&[("la2a_peak_reduction", 0.3)])).into_iter().collect();
+    assert!((values["opto/peak_reduction"] - 30.0).abs() < 1e-9);
 }
