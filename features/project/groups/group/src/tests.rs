@@ -341,9 +341,10 @@ fn groups_round_trip_through_reapers_flags() {
     let flags = to_flags(groups.all());
     // Track 2 follows volume in slot 1: field 2, bit 0.
     assert_eq!(flags[&t(2)][1] & 1, 1);
-    // Track 1 follows the VCA of slot 20 pre-FX: field 23, not 22.
+    // Track 1 follows the VCA of slot 20 pre-FX: fields 22 and 23, as
+    // REAPER 7 writes it.
     assert_eq!(flags[&t(1)][22], 1 << 19);
-    assert_eq!(flags[&t(1)][21] & (1 << 19), 0);
+    assert_eq!(flags[&t(1)][21] & (1 << 19), 1 << 19);
     let names = groups.all().map(|(id, group)| (id.0, group.name.clone()));
     let back = Groups::from_parts(from_flags(flags, names), true, &tracks());
     for (id, group) in groups.all() {
@@ -551,4 +552,22 @@ fn a_grouped_edit_touches_exactly_the_members_that_follow_what_it_moves() {
         }
     }
     assert!(moved > 100, "the dice made groups that gang: {moved} followers moved");
+}
+
+#[test]
+fn reapers_pre_fx_field_alone_doesnt_follow_the_vca() {
+    // REAPER 7: ticking only "VCA pre-FX follow" saves field 23 alone, and
+    // that track doesn't follow (measured: a lead at 0.5 left it at 1).
+    let field = |n: usize, slot: u32| {
+        let mut flags = [0; crate::reaper::FIELDS];
+        flags[n - 1] = 1 << (slot - 1);
+        flags
+    };
+    let read = |follower: Flags| Groups::from_parts(from_flags([(t(5), field(21, 1)), (t(1), follower)], []), true, &tracks());
+    assert!(read(field(23, 1)).vca_leads(t(1)).is_empty(), "field 23 alone");
+    let mut both = field(22, 1);
+    both[22] = 1;
+    let groups = read(both);
+    assert_eq!(groups.vca_leads(t(1)), [t(5)].into(), "fields 22 and 23");
+    assert!(groups.vca(&Mixer::default(), t(1)).pre_fx);
 }

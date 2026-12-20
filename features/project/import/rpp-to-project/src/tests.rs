@@ -498,7 +498,7 @@ fn groups_vcas_and_the_mixers_settings_are_carried() {
   <TRACK
     NAME Snare
     VOLPAN 1 0 -1 -1 1
-    GROUP_FLAGS 0 1 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2 0 0
+    GROUP_FLAGS 0 1 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2 2 0 0
   >
 >
 ";
@@ -510,7 +510,7 @@ fn groups_vcas_and_the_mixers_settings_are_carried() {
     assert_eq!(slot1.role(snare, group::Family::Mute), Some(group::Role::Follow));
     assert_eq!(slot1.role(snare, group::Family::Pan), None, "pan isn't linked");
     assert_eq!(state.groups.vca_leads(kick), [vca].into());
-    assert_eq!(state.groups.vca_leads(snare), [vca].into(), "pre-FX follows too");
+    assert_eq!(state.groups.vca_leads(snare), [vca].into(), "a pre-FX follower (fields 22 and 23) follows");
     let snare_member = &state.groups.get(group::GroupId(2)).expect("slot 2").members[&snare];
     assert!(snare_member.modifiers.contains(&group::Modifier::VcaPreFx));
     let strip = state.mixer.strip(kick);
