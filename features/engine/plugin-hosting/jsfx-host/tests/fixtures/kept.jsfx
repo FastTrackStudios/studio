@@ -1,0 +1,14 @@
+// Plays the level its state holds (@serialize), which its @init leaves
+// alone: the jsfx-host crate's test effect (GPL-3.0-or-later, as the crate).
+desc:Test Kept
+in_pin:left input
+out_pin:left output
+
+@init
+ext_nodenorm = 1;
+
+@serialize
+file_var(0, level);
+
+@sample
+spl0 = level;

@@ -193,8 +193,61 @@ fn by_processor(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting
             (made, _) => return made,
         }
     }
+    if silent_in_session(&id) {
+        return Ok(silent_no_op());
+    }
     let hosting = hosting.ok_or_else(|| Unmade::NoHost { id: id.to_string() })?;
     hosted(id, block.state.as_deref(), hosting, making)
+}
+
+/// REAPER's own instruments Session doesn't play (ReaSynth, ReaSamplOmatic5000,
+/// by their files on each platform): played as silent no-ops, by choice,
+/// so they're neither hosted nor reported as missing. A REAPER project's
+/// drum triggers feed them; what they're played on is the track's sound.
+fn silent_in_session(id: &PluginId) -> bool {
+    const SILENT: [&str; 2] = ["reasynth", "reasamplomatic"];
+    id.format == Format::Vst
+        && SILENT.iter().any(|stem| {
+            let file = id.id.to_ascii_lowercase();
+            file.strip_prefix(stem).is_some_and(|rest| rest.is_empty() || rest.starts_with('.') || rest.starts_with("64"))
+        })
+}
+
+/// A silent no-op: the track's sound passes through and nothing is added.
+fn silent_no_op() -> Made {
+    Made {
+        compressor_meters: None,
+        processor: Box::new(SilentNoOp::new()),
+        parameters: Box::new(|_: &effect_making::Values| None),
+        most_latency: 0,
+        collect: Box::new(|| {}),
+        instance: None,
+    }
+}
+
+/// [`silent_no_op`]'s processor: [`Unavailable`]'s pass-through, named for
+/// what it is (it isn't a plug-in that failed).
+pub(crate) struct SilentNoOp(Unavailable);
+
+impl SilentNoOp {
+    /// In place of an instrument on a track: its sound in, the same out.
+    pub(crate) const fn new() -> SilentNoOp {
+        SilentNoOp(Unavailable::new(true, false))
+    }
+}
+
+impl Processor for SilentNoOp {
+    fn name(&self) -> &'static str {
+        "silent no-op"
+    }
+
+    fn ports(&self) -> &[processor::Port] {
+        self.0.ports()
+    }
+
+    fn process(&mut self, block: &time::Block, inputs: &processor::Inputs<'_>, outputs: &mut processor::Outputs<'_>) {
+        self.0.process(block, inputs, outputs);
+    }
 }
 
 /// The node in its place when it can't be made: the ports it was wired for.
