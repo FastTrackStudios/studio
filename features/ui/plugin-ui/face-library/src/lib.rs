@@ -177,6 +177,31 @@ pub fn local_folder(environment: Option<PathBuf>, data: Option<PathBuf>) -> Opti
     environment.or_else(|| data.map(|d| d.join("studio").join("Faces")))
 }
 
+/// The environment variable naming the person's faces folder.
+pub const ENV_FACES: &str = "STUDIO_FACES";
+
+/// The library as this machine has it: the factory's packages (carried in
+/// the app, unpacked into its cache; the source folder in a development
+/// build), then the person's own folder ([`ENV_FACES`], else `Faces` in the
+/// data folder), checked against `schemas`. Every refusal is logged.
+#[must_use]
+pub fn standard(schemas: Vec<Schema>) -> Library {
+    let mut folders = Vec::new();
+    let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("studio");
+    match factory::folder(&cache) {
+        Ok(folder) => folders.push((folder, Origin::Factory)),
+        Err(why) => tracing::warn!(target: "faces", %why, "the factory faces couldn't be unpacked"),
+    }
+    if let Some(local) = local_folder(std::env::var_os(ENV_FACES).map(PathBuf::from), dirs::data_dir()) {
+        folders.push((local, Origin::Local));
+    }
+    let library = Library::open(folders, schemas);
+    for refusal in library.refused() {
+        tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
+    }
+    library
+}
+
 /// One package's folder read and checked.
 ///
 /// # Errors

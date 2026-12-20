@@ -8497,9 +8497,11 @@ version = "26.12.3"
 name = "face-library"
 version = "26.12.3"
 dependencies = [
+ "dirs",
  "effect-face",
  "effect-schemas",
  "frame",
+ "tracing",
 ]
 
 [[package]]
@@ -20925,6 +20927,10 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "effect-face",
+ "effect-panel",
+ "effect-schemas",
+ "face-library",
  "fontique 0.12.0",
  "frame",
  "futures-timer",

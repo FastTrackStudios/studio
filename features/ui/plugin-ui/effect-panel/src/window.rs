@@ -110,6 +110,9 @@ pub fn EffectPanel(
         .map(str::to_string)
         .unwrap_or_default();
     let mut entry: Signal<Option<(String, String)>> = use_signal(|| None);
+    // Over the whole window, for a place too small for the view (an iPad's
+    // FX row): the header's expand button.
+    let mut expanded = use_signal(|| false);
     let mut touched: Signal<Option<String>> = use_signal(|| None);
 
     let switch_to = {
@@ -164,7 +167,8 @@ pub fn EffectPanel(
         }
     };
     rsx! {
-        div { "data-effect-panel": "{effect}", "data-face": "{shown_id}", "data-algorithm": "{algorithm}", style: "display:flex; flex-direction:column; width:100%; height:100%; background:#121419;",
+        div { "data-effect-panel": "{effect}", "data-face": "{shown_id}", "data-algorithm": "{algorithm}", "data-expanded": "{expanded}",
+            style: if expanded() { "position:fixed; left:0; top:0; width:100vw; height:100vh; z-index:1000; display:flex; flex-direction:column; background:#121419;" } else { "display:flex; flex-direction:column; width:100%; height:100%; background:#121419;" },
             div { style: "{bar}",
                 for choice in choices {
                     {
@@ -211,6 +215,10 @@ pub fn EffectPanel(
                         onclick: move |_| entry.set(Some((address.clone(), String::new()))),
                         "{label}: {text}"
                     }
+                }
+                button { "data-panel-expand": "{expanded}", title: if expanded() { "Back to its place" } else { "Over the whole window" }, style: "{chip(expanded())}",
+                    onclick: move |_| expanded.toggle(),
+                    if expanded() { "Close" } else { "Expand" }
                 }
             }
             div { style: "flex:1; min-height:0;",

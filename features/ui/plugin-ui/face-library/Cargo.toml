@@ -12,6 +12,8 @@ kind = "ui"
 [dependencies]
 effect-face.workspace = true
 frame.workspace = true
+dirs = "7"
+tracing.workspace = true
 
 [dev-dependencies]
 effect-schemas.workspace = true
