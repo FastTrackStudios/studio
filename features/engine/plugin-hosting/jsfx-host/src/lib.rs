@@ -17,6 +17,7 @@ use std::{
     ffi::{CStr, CString},
     path::{Path, PathBuf},
     ptr::NonNull,
+    sync::{Mutex, PoisonError},
 };
 
 pub use host::JsfxHost;
@@ -116,6 +117,13 @@ pub struct Jsfx {
 // thread is used from that thread alone (`Jsfx` isn't `Sync`).
 unsafe impl Send for Jsfx {}
 
+/// One JSFX read at a time in the whole process. WDL's preprocessor, which
+/// reading runs, fills its function table (`EEL2_PreProcessor::m_ftab`, a
+/// C++ static) on first use with no lock, so two reads at once corrupted it:
+/// a crash in 11 test runs out of 20. REAPER reads on one thread.
+// layout:allow(static) guards WDL EEL2's own process-wide table
+static READING: Mutex<()> = Mutex::new(());
+
 /// ysfx's messages, dropped: a load's or compile's failure is told by its result.
 unsafe extern "C" fn quiet(_userdata: isize, _level: u32, _message: *const core::ffi::c_char) {}
 
@@ -186,8 +194,12 @@ impl Jsfx {
             ins: Vec::new(),
             outs: Vec::new(),
         };
+        // A panic can't happen while it's held (a C call), so a poisoned lock is still sound.
+        let reading = READING.lock().unwrap_or_else(PoisonError::into_inner);
         // SAFETY: a live effect; the path lives for the call.
-        if !unsafe { ffi::ysfx_load_file(fx.as_ptr(), c_path.as_ptr(), 0) } {
+        let read = unsafe { ffi::ysfx_load_file(fx.as_ptr(), c_path.as_ptr(), 0) };
+        drop(reading);
+        if !read {
             return Err(load_failed("not found, or not a JSFX"));
         }
         let mut jsfx = jsfx;
