@@ -366,17 +366,22 @@ fn matrix_response_matches_stereo_audio_routing() {
 #[test]
 fn keyed_spectral_meter_tracks_the_band_and_rejects_short_keys_before_processing() {
     let mut config = EqConfig::new();
-    let id = config.add_band(BandConfig::bell(1500., 0., 1.).placement(Placement::Mid).dynamics(Dynamics {
-        mode: DynamicsMode::Spectral,
-        external_key: true,
-        threshold: Threshold::FixedDb(-32.),
-        range_db: -9.,
-        ..Dynamics::default()
-    })).unwrap();
+    let id = config
+        .add_band(BandConfig::bell(1500., 0., 1.).placement(Placement::Mid).dynamics(Dynamics {
+            mode: DynamicsMode::Spectral,
+            external_key: true,
+            threshold: Threshold::FixedDb(-32.),
+            range_db: -9.,
+            ..Dynamics::default()
+        }))
+        .unwrap();
     let mut processor = EqProcessor::new(&config.prepare(spec()).unwrap()).unwrap();
     let key: [f64; 512] = std::array::from_fn(|i| (core::f64::consts::TAU * i as f64 / 32.).sin());
     let (mut l, mut r) = (key, key);
-    assert_eq!(processor.process_keyed(&mut l, &mut r, (&key, &key[..4])), Err(Error::ChannelLengthMismatch));
+    assert_eq!(
+        processor.process_keyed(&mut l, &mut r, (&key, &key[..4])),
+        Err(Error::ChannelLengthMismatch)
+    );
     assert_eq!(l, key);
     allocator::assert_realtime(|| {
         for _ in 0..24 {
@@ -398,7 +403,10 @@ fn sample_offsets_apply_in_order_and_bad_edits_are_atomic() {
     let mut processor = EqProcessor::new(&dry).unwrap();
     let (mut l, mut r) = ([1.; 64], [-1.; 64]);
     allocator::assert_realtime(|| {
-        assert_eq!(processor.process_automated(&mut l, &mut r, &[(12, &inverted), (11, &dry)]), Err(Error::InvalidEventOffset));
+        assert_eq!(
+            processor.process_automated(&mut l, &mut r, &[(12, &inverted), (11, &dry)]),
+            Err(Error::InvalidEventOffset)
+        );
         assert_eq!(l, [1.; 64]);
         processor.process_automated(&mut l, &mut r, &[(7, &inverted), (29, &dry)]).unwrap();
     });

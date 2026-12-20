@@ -176,11 +176,9 @@ impl FtsEq {
                             if let Some(lp) = linear_phase.as_mut() {
                                 lp.process(left, right, eq);
                             }
-                            if let (Some(lp_b), Some(sl), Some(sr)) = (
-                                linear_phase_b.as_mut(),
-                                scratch_left.get_mut(..n),
-                                scratch_right.get_mut(..n),
-                            ) {
+                            if let (Some(lp_b), Some(sl), Some(sr)) =
+                                (linear_phase_b.as_mut(), scratch_left.get_mut(..n), scratch_right.get_mut(..n))
+                            {
                                 lp_b.process(sl, sr, eq_b);
                             }
                         }

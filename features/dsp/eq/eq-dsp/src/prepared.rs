@@ -207,9 +207,7 @@ impl PreparedEq {
         } else {
             0
         };
-        phase_latency
-            .saturating_add(spectral_latency)
-            .saturating_add(character_latency)
+        phase_latency.saturating_add(spectral_latency).saturating_add(character_latency)
     }
 }
 
@@ -315,12 +313,7 @@ impl EqProcessor {
     /// # Errors
     /// Invalid offsets, incompatible preparations or invalid channel lengths
     /// reject the whole block before any history or audio changes.
-    pub fn process_automated(
-        &mut self,
-        left: &mut [f64],
-        right: &mut [f64],
-        edits: &[(usize, &PreparedEq)],
-    ) -> Result<(), Error> {
+    pub fn process_automated(&mut self, left: &mut [f64], right: &mut [f64], edits: &[(usize, &PreparedEq)]) -> Result<(), Error> {
         self.spec.check(left.len(), right.len())?;
         let mut previous = 0;
         for &(offset, edit) in edits {

@@ -96,7 +96,14 @@ fn audition_respects_stereo_placement() {
     let mut eq = FtsEq::new(SR);
     eq.prepare(SR, BLOCK as u32);
     for placement in [Placement::Left, Placement::Right, Placement::Mid, Placement::Side] {
-        eq.set_band(0, BandConfig { used: true, placement, ..Default::default() });
+        eq.set_band(
+            0,
+            BandConfig {
+                used: true,
+                placement,
+                ..Default::default()
+            },
+        );
         eq.set_listen(Some((0, 1)));
         let mut l = [0.; BLOCK];
         let mut r = [0.; BLOCK];
