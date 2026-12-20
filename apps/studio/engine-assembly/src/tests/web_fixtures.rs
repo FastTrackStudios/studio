@@ -84,6 +84,7 @@ fn cases(files: &Path) -> Vec<Case> {
         one("drive", with(b("x", "drive"), &[("drive", 12.0)]), vec![], vec![]),
         one("eq", with(b("x", "eq"), &[("output_gain", 4.0)]), vec![], vec![set(20_000, "x", "output_gain", -3.0)]),
         one("comp", b("x", "comp"), vec![], vec![]),
+        one("de-esser", b("x", "de-esser"), vec![], vec![]),
         one("gate", with(b("x", "gate"), &[("threshold", -40.0)]), vec![], vec![]),
         one("limiter", b("x", "limiter"), vec![], vec![]),
         one("saturation", b("x", "saturation"), vec![], vec![]),

@@ -1,0 +1,23 @@
+[package]
+name = "deesser-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "De-esser panel and compact block faces"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+deesser.workspace = true
+parameters.workspace = true
+face.workspace = true
+face-form.workspace = true
+dioxus.workspace = true
+comp.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
+headless-window.workspace = true
+blitz-traits.workspace = true

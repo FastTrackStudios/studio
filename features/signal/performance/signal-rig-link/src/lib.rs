@@ -84,6 +84,7 @@ pub fn builtin_parameters(block: &Block) -> Option<Vec<parameters::Parameter>> {
         "delay" => delay::parameters(),
         "eq" => eq::parameters(),
         "comp" => comp::parameters(),
+        "de-esser" => deesser::parameters(),
         "gate" => gate::parameters(),
         "limiter" => limiter::parameters(),
         "saturation" => saturation::parameters(),

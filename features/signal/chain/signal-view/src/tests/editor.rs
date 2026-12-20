@@ -234,11 +234,11 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
     }
     let own: Vec<&str> = catalog.processors.iter().map(|processor| processor.id.as_str()).filter(|id| !generic.contains(id)).collect();
     // In a 2U rack: the reverb's drawn space, the modulation's Frame face,
-    // and the hardware of the EQ, the compressor, the drive, the delay, the
+    // and the hardware of the EQ, compressor, de-esser, gate, drive, delay, the
     // amp (and the NAM player) and the cabinet.
     assert_eq!(
         own,
-        ["fts:eq", "fts:comp", "fts:gate", "fts:saturation", "fts:modulation", "fts:delay", "fts:reverb", "fts:amp-sim", "fts:cab", "fts:nam"],
+        ["fts:eq", "fts:comp", "fts:de-esser", "fts:gate", "fts:saturation", "fts:modulation", "fts:delay", "fts:reverb", "fts:amp-sim", "fts:cab", "fts:nam"],
         "generic: {generic:?}"
     );
     assert_eq!(generic.len(), catalog.processors.len() - own.len());

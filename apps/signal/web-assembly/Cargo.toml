@@ -36,6 +36,7 @@ delay-engine.workspace = true
 eq-engine.workspace = true
 comp-engine.workspace = true
 gate-engine.workspace = true
+deesser-engine.workspace = true
 limiter-engine.workspace = true
 saturation-engine.workspace = true
 modulation-engine.workspace = true
