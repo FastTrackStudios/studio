@@ -97,7 +97,25 @@ fn plain_route(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAc
             let heard = |send: &&routing::Send| !matches!(send.to, routing::Destination::Track { channels, .. } if channels.start >= 2);
             let mut sends: Vec<&routing::Send> = state.routing.sends_from(at).filter(|send| !send.muted && send.to_track_id().is_some()).filter(heard).collect();
             sends.sort_by_key(|send| send.id.0);
-            let Some(route) = sends.first() else { break };
+            let Some(route) = sends.first() else {
+                // Going nowhere (no parent send, no send that's heard): for
+                // the point, to its folder or the master, as REAPER renders
+                // a stem whatever comes after it. The Coco mix's vocal folder
+                // cut from its bus went nowhere, and its singer's point was
+                // silent.
+                actions.push(ProjectAction::Routing(routing::RoutingAction::SetParentSend { track: at, on: true }));
+                if at != track {
+                    mute_sends(state, at, None, actions);
+                }
+                let Some(parent) = state.tracks.get(at).and_then(|t| t.parent) else { break };
+                if seen.contains(&parent) {
+                    break;
+                }
+                seen.push(parent);
+                strips.push((StripId::Track(parent), Chain::Track(parent)));
+                at = parent;
+                continue;
+            };
             plain_send(state, route, actions);
             ways.push(route.id);
             if at == track {
