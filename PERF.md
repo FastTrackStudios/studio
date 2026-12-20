@@ -992,14 +992,19 @@ after eight warmups. Each added band uses a different profile, with drive
 at 65%, dynamics at 25% and tone at 15%. The crossover points are static.
 Times include copying a fresh three-tone input. A block lasts 5,333 µs.
 
-| Active bands | 4× minimum phase, µs | 4× linear phase, µs |
-|---:|---:|---:|
-| 1 | 145.2 | 153.3 |
-| 2 | 326.5 | 325.2 |
-| 3 | 544.4 | 538.8 |
-| 4 | 831.2 | 847.7 |
-| 5 | 1056.2 | 1041.6 |
-| 6 | 1232.6 | 1210.5 |
+| Bands | Off | 4× | 8× | 16× | 32× | Linear phase 4× |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 82.9 | 156.3 | 253.9 | 481.1 | 930.4 | 152.0 |
+| 2 | 146.7 | 372.0 | 567.5 | 1084.4 | 2175.3 | 366.7 |
+| 3 | 272.6 | 577.5 | 1025.7 | 1930.0 | 3512.1 | 614.7 |
+| 4 | 367.8 | 922.6 | 1679.6 | 3164.6 | 5906.8 | 964.1 |
+| 5 | 471.8 | 1162.8 | 2131.1 | 3885.0 | 6882.4 | 1167.3 |
+| 6 | 576.4 | 1298.8 | 2380.2 | 4695.5 | 7598.3 | 1369.3 |
+
+Times are microseconds per stereo block. The first five columns use minimum
+phase. Six bands at 4× used 24.35% of one block. At 32×, four to six bands
+exceeded the block duration. Use 32× HQ offline for dense sessions.
+These are elapsed times at idle priority and include scheduler delays.
 
 The alias test steps a sine through five coherent FFT bins near 3.5, 5.5,
 8, 10.5 and 13.5 kHz with 0.85 peak input and 85% drive. Each entry is the
@@ -1008,11 +1013,31 @@ An 8,192-point Blackman-Harris window excludes the first eight bins and
 four bins either side of each harmonic. Aliases coincident with a harmonic
 cannot be separated by this measurement.
 
-| Style | Off | 2× | 4× | 8× | 16× | 16× HQ | Worst 16× HQ |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Warm Tube | −24.39 | −36.73 | −54.68 | −72.54 | −89.96 | −90.01 | −77.17 |
-| Heavy Amp | −20.81 | −28.57 | −37.40 | −50.74 | −67.94 | −67.97 | −50.18 |
-| Hard Clip | −29.74 | −45.87 | −62.69 | −84.15 | −99.53 | −101.30 | −89.83 |
+Each probe uses the final 8,192 samples of 32,768 frames. The last column
+gives the largest single-probe residual at 32× HQ.
+
+| Style | Off | 2× | 4× | 8× | 16× | 16× HQ | 32× HQ | Worst 32× HQ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Warm Tube | −22.64 | −36.73 | −54.68 | −72.54 | −89.97 | −90.03 | −108.26 | −96.20 |
+| Heavy Amp | −22.79 | −28.57 | −37.40 | −50.74 | −67.96 | −67.97 | −90.16 | −71.20 |
+| Hard Clip | −28.28 | −45.87 | −62.69 | −84.15 | −99.53 | −101.30 | −119.41 | −108.40 |
+
+The same probes on Voyager with the installed Saturn 2 VST3 yielded
+−19.53, −62.22 and −84.36 dB for Warm Tube at Off, Good and Superb.
+The two processors have different gain laws and harmonic spectra. The
+residual includes any deliberate nonharmonic content, so it cannot establish
+sound equivalence or rank the overall quality of the two effects.
+
+The optional reference script runs in memory and also measures pan,
+dynamics, tone and the first six harmonics across all 28 reference styles.
+At +24 dB tone settings, Studio measured 19.84, 23.61, 12.00 and 21.13 dB
+at 40, 640, 2500 and 16000 Hz respectively. Saturn measured 20.6, 23.8,
+12.0 and 23.5 dB. Both attenuated the opposite channel by 6.02 dB at
+half pan. These are spot checks with drive at zero.
+
+```sh
+uv run --no-project --with numpy --with pedalboard --python 3.12 features/dsp/saturation/saturation-dsp/tools/reference.py "/Library/Audio/Plug-Ins/VST3/FabFilter Saturn 2.vst3"
+```
 
 ```sh
 CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release bench_cpu_cost_per_band -- --ignored --nocapture --test-threads=1
