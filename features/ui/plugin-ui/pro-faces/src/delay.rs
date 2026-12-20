@@ -1,0 +1,170 @@
+//! The delay's Pro, after Timeless 3: the machine (the "Space", the
+//! algorithm) across the top with what it is for, the echo picture
+//! (frame's `viz.delay_taps`) beside the levels and the mix, and below
+//! them the two times (free, or as note values when synced), the
+//! feedback loop and the machine's character.
+//!
+//! The picture's taps follow Time L; its feedback, mix and tempo are fixed
+//! (the Pro shows feedback and mix in %, the picture reads 0…1, and the
+//! host gives no tempo), so it draws the spacing, not the decay.
+
+use frame::document::proto::{NodeId, Size, TextAlign};
+use frame::surface::kit::{Place, draw};
+use frame::surface::widgets::Builder;
+
+use crate::Pro;
+use crate::kit::{self, ACCENT, DIM, FAINT, GROUND, Input, Sheet};
+
+const NS: &str = "delay";
+const W: f64 = 1200.0;
+const H: f64 = 640.0;
+const POWER: &str = "delay/on";
+const PROFILE: &str = "delay/profile";
+
+/// The delay's Pro.
+///
+/// # Panics
+/// If it draws a parameter twice or one the contract lacks (a literal).
+#[must_use]
+pub fn delay() -> Pro {
+    let mut sheet = Sheet::new(NS, delay::parameters());
+    let scene = plugin_faces::face::canvas("Delay Pro", |b, root| build(b, root, &mut sheet));
+    let scene = plugin_faces::face::stable_ids(scene, "fts.delay.pro");
+    Pro {
+        effect: "delay",
+        name: "Delay",
+        description: "Every part of the delay: its fourteen machines, both times free or synced to a note, the link, the feedback loop's tone and duck, and the machine's drive, wow, flutter and character.",
+        schema: effect_schemas::DELAY_VERSION,
+        scene,
+        size: (W, H),
+        controls: sheet.controls,
+        meters: vec![(format!("{NS}/in"), "input"), (format!("{NS}/out"), "output")],
+        power: Some(POWER.into()),
+    }
+}
+
+fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
+    if let Some(n) = b.scene.node_mut(root) {
+        n.size = Size { width: W, height: H };
+    }
+    let mut ground = draw::frame("Pro", 0.0, 0.0, W, H);
+    ground.fills = vec![draw::solid(GROUND)];
+    let page = b.add(root, ground);
+
+    kit::label(b, page, "DELAY", (16.0, 15.0, 120.0), 12.0, ACCENT, TextAlign::Left);
+    kit::label(b, page, "POWER", (1060.0, 17.0, 62.0), 8.5, FAINT, TextAlign::Right);
+    kit::power(b, page, POWER, (1130.0, 10.0, 58.0, 28.0));
+
+    let machine = kit::section(b, page, "Machine", (12.0, 48.0, 1176.0, 104.0));
+    kit::grid(b, sheet, machine, delay::id::PROFILE, (10.0, 22.0, 1156.0, 56.0), 7);
+    let voices: Vec<&str> = delay::profiles::PROFILES.iter().map(|p| p.voice).collect();
+    kit::line_per_option(b, machine, PROFILE, &voices, (12.0, 84.0, 1150.0), 9.0, DIM);
+
+    // Time L is the picture's time, so its address is the picture's.
+    let time_l = contract(sheet, delay::id::TIME_LEFT);
+    sheet.map("time", delay::id::TIME_LEFT, time_l, "");
+    picture(b, page, (12.0, 160.0, 860.0, 220.0));
+
+    let levels = kit::section(b, page, "Output", (884.0, 160.0, 304.0, 220.0));
+    kit::levels(b, levels, NS, (18.0, 28.0, 160.0));
+    kit::knob(b, sheet, levels, delay::id::MIX, "Mix", (210.0, 92.0), 64.0);
+
+    time(b, sheet, page, (12.0, 388.0, 470.0, 240.0));
+    feedback(b, sheet, page, (490.0, 388.0, 300.0, 240.0));
+    character(b, sheet, page, (798.0, 388.0, 390.0, 240.0));
+}
+
+/// The contract's parameter `id`, as it is.
+fn contract(sheet: &Sheet, id: &str) -> parameters::Parameter {
+    sheet
+        .parameters
+        .iter()
+        .find(|p| matches!(&p.id, parameters::ParameterId::Name(name) if name == id))
+        .unwrap_or_else(|| panic!("no parameter {id}"))
+        .clone()
+}
+
+/// Frame's echo picture, its taps at Time L.
+fn picture(b: &mut Builder<'_>, page: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
+    let place = Place::new("Echoes").size(w).options(&[&format!("ns={NS}"), &format!("h={h}")]);
+    let id = frame::surface::kit::place(b, page, "viz.delay_taps", &place).unwrap_or_else(|e| panic!("{e}"));
+    kit::move_to(b, id, x, y);
+    kit::rebind(b, id, |name| match name {
+        "delay_ms" => Some(Input::At(format!("{NS}/time"))),
+        "on" => Some(Input::At(POWER.into())),
+        "feedback" => Some(Input::Fixed(0.6)),
+        "mix" => Some(Input::Fixed(0.8)),
+        // Free: the taps at the time itself.
+        "tap_div_l" | "tap_div_r" => Some(Input::Fixed(7.0)),
+        "bpm" => Some(Input::Fixed(120.0)),
+        // The machine's family, which the shader colours by.
+        "family" => Some(Input::Fixed(0.0)),
+        _ => None,
+    });
+}
+
+/// The two times, free or synced, and the link between them.
+fn time(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Time", rect);
+    kit::knob_again(b, sheet, s, "time", "Time L", (80.0, 84.0), 72.0);
+    kit::knob(b, sheet, s, delay::id::TIME_RIGHT, "Time R", (230.0, 84.0), 72.0);
+    kit::note(sheet, delay::id::NOTE_LEFT);
+    kit::note(sheet, delay::id::NOTE_RIGHT);
+    kit::strip_again(b, sheet, s, delay::id::NOTE_LEFT, "NOTE L", (16.0, 170.0, 128.0, 30.0));
+    kit::strip_again(b, sheet, s, delay::id::NOTE_RIGHT, "NOTE R", (166.0, 170.0, 128.0, 30.0));
+    kit::label(
+        b,
+        s,
+        "When synced, each side is its note",
+        (16.0, 210.0, 280.0),
+        8.0,
+        FAINT,
+        TextAlign::Left,
+    );
+    kit::toggle(b, sheet, s, delay::id::TIME_SYNC, "SYNC", (330.0, 56.0, 120.0, 30.0));
+    kit::toggle(b, sheet, s, delay::id::LINK, "LINK L · R", (330.0, 100.0, 120.0, 30.0));
+}
+
+/// The loop: how much comes back, its tone, and the duck under the dry.
+fn feedback(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Feedback", rect);
+    // 0…1.1 in the contract, shown as 0…110 %.
+    let shown = parameters::Parameter::new(
+        delay::id::FEEDBACK,
+        "Feedback",
+        parameters::Unit::Other("%".into()),
+        0.0,
+        110.0,
+        35.0,
+    );
+    sheet.map(delay::id::FEEDBACK, delay::id::FEEDBACK, shown, "@linear{slope 0.01, at 0}");
+    kit::knob_again(b, sheet, s, delay::id::FEEDBACK, "Feedback", (80.0, 96.0), 72.0);
+    kit::knob(b, sheet, s, delay::id::TONE, "Tone", (220.0, 62.0), 48.0);
+    kit::knob(b, sheet, s, delay::id::DUCK, "Duck", (220.0, 170.0), 48.0);
+}
+
+/// What the machine does to the repeat.
+fn character(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Character", rect);
+    kit::label(
+        b,
+        s,
+        "Each machine reads the ones it has",
+        (150.0, 6.0, 230.0),
+        8.0,
+        FAINT,
+        TextAlign::Right,
+    );
+    let top: [(&str, &str); 3] = [
+        (delay::id::DRIVE, "Drive"),
+        (delay::id::WOW, "Wow"),
+        (delay::id::FLUTTER, "Flutter"),
+    ];
+    for (at, (id, short)) in top.iter().enumerate() {
+        kit::knob(b, sheet, s, id, short, (70.0 + at as f64 * 125.0, 70.0), 48.0);
+    }
+    let bottom: [(&str, &str); 2] = [(delay::id::CHARACTER_A, "Character A"), (delay::id::CHARACTER_B, "Character B")];
+    for (at, (id, short)) in bottom.iter().enumerate() {
+        kit::knob(b, sheet, s, id, short, (132.0 + at as f64 * 125.0, 172.0), 48.0);
+    }
+}

@@ -380,7 +380,10 @@ fn the_eq_pro_shows_the_selected_hardware_models_controls() {
 /// write the engine.
 fn the_hardware_face_selects_and_writes(effect: &str, id: &str, param: &str, value: f64, shot_name: &str) {
     let library = library();
-    let mut block = Block { held: Held::new(), face: None };
+    let mut block = Block {
+        held: Held::new(),
+        face: None,
+    };
     block.apply(&view::switch(&library, effect, Some(id), &block.held));
     let package = view::shown(&library, effect, Some(id)).unwrap_or_else(|| panic!("{id}"));
     assert_eq!(package.face.id(), id);
@@ -388,7 +391,14 @@ fn the_hardware_face_selects_and_writes(effect: &str, id: &str, param: &str, val
     assert_eq!(block.held[selector], chosen, "{id} selects its algorithm");
     let mut face = PanelSurface::new(Arc::clone(package));
     face.show(&block.held);
-    assert!(face.package().face.controls().iter().any(|c| c.writes.iter().any(|(p, _)| p == param)), "{id} writes {param}");
+    assert!(
+        face.package()
+            .face
+            .controls()
+            .iter()
+            .any(|c| c.writes.iter().any(|(p, _)| p == param)),
+        "{id} writes {param}"
+    );
     let _ = value;
     shot(&mut face, shot_name);
 }
@@ -573,4 +583,96 @@ fn a_hand_on_a_pad_moves_both_its_axes() {
     }
     pro.show(&held);
     shot(&mut pro, "saturation-pro-pads.png");
+}
+
+#[test]
+fn the_delay_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("delay", "delay/feedback", "feedback", "delay-pro.png");
+}
+
+#[test]
+fn the_delays_time_l_is_its_pictures_time() {
+    a_new_block_shows_its_pro_and_a_knob_writes("delay", "delay/time", "time_l", "delay-pro-time.png");
+}
+
+#[test]
+fn the_tape_echo_selects_its_machine() {
+    the_hardware_face_selects_and_writes("delay", "fts.delay.tape", "time_l", 0.0, "delay-tape.png");
+}
+
+#[test]
+fn the_reverb_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("reverb", "reverb/size", "size", "reverb-pro.png");
+}
+
+#[test]
+fn the_modulation_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("modulation", "modulation/depth", "depth", "modulation-pro.png");
+}
+
+#[test]
+fn the_plate_selects_its_algorithm() {
+    the_hardware_face_selects_and_writes("reverb", "fts.reverb.plate", "decay_time", 0.0, "reverb-plate.png");
+}
+
+#[test]
+fn the_flanger_selects_its_circuit() {
+    the_hardware_face_selects_and_writes("modulation", "fts.modulation.flanger", "rate", 0.0, "modulation-flanger.png");
+}
+
+/// `effect`'s Pro holding `held`, shot as `name`.
+fn pro_holding(effect: &str, held: &[(&str, f64)], name: &str) -> PanelSurface {
+    let library = library();
+    let package = view::shown(&library, effect, None).expect("a Pro");
+    let mut pro = PanelSurface::new(Arc::clone(package));
+    let held: Held = held.iter().map(|(k, v)| ((*k).to_string(), *v)).collect();
+    pro.show(&held);
+    shot(&mut pro, name);
+    pro
+}
+
+#[test]
+fn the_modulation_pro_names_each_circuits_knobs() {
+    // The opto tremolo: its picture is the level's, its knobs groove, feel, accent, analog.
+    let pro = pro_holding("modulation", &[("profile", 16.0)], "modulation-pro-tremolo.png");
+    let at = pro.centre_of("modulation/knoba").expect("knob A");
+    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("modulation/knoba"));
+    pro_holding("modulation", &[("profile", 11.0)], "modulation-pro-flanger.png");
+}
+
+#[test]
+fn the_reverbs_decay_mode_shows_its_control() {
+    let pro = pro_holding("reverb", &[("decay_mode", 1.0), ("decay_time", 4.0)], "reverb-pro-time.png");
+    let at = pro.centre_of("reverb/decay_time").expect("the decay time");
+    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("reverb/decay_time"));
+    let pro = pro_holding("reverb", &[("decay_mode", 0.0)], "reverb-pro-share.png");
+    assert_eq!(
+        pro.control_at(at.0, at.1).as_deref(),
+        Some("reverb/decay"),
+        "the % knob in its place"
+    );
+}
+
+#[test]
+fn the_reverbs_eq_page_turns() {
+    let library = library();
+    let package = view::shown(&library, "reverb", None).expect("a Pro");
+    let mut pro = PanelSurface::new(Arc::clone(package));
+    pro.show(&Held::new());
+    let tab = pro.centre_of("reverb/eq_page").expect("the EQ's page");
+    // The segment row's second half: After the Tail.
+    let changes = pro.click((tab.0 + 60.0, tab.1), 0.0);
+    assert!(changes.is_empty(), "the page is the face's own: {changes:?}");
+    pro.show(&Held::new());
+    let band = pro.centre_of("reverb/pgain_6").expect("band 6's gain");
+    assert_eq!(pro.control_at(band.0, band.1).as_deref(), Some("reverb/pgain_6"));
+    shot(&mut pro, "reverb-pro-after-the-tail.png");
+}
+
+#[test]
+fn a_delay_face_writes_its_time_and_a_phaser_plays_the_flanger() {
+    the_hardware_face_selects_and_writes("delay", "fts.delay.analog", "time_l", 0.0, "delay-analog.png");
+    the_hardware_face_selects_and_writes("modulation", "fts.modulation.phaser", "knoba", 0.0, "modulation-phaser.png");
+    the_hardware_face_selects_and_writes("modulation", "fts.modulation.tremolo", "depth", 0.0, "modulation-tremolo.png");
+    the_hardware_face_selects_and_writes("reverb", "fts.reverb.spring", "decay_time", 0.0, "reverb-spring.png");
 }

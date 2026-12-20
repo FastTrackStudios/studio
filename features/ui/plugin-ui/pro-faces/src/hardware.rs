@@ -1,8 +1,11 @@
 //! The hardware faces (`plugin-faces`: the 1176s, the CL 1B, the Fairchild,
-//! the vari-mu, the SSL bus, the dbx 160, the Distressor, and the EQ's
-//! Pultec, Neve, API and SSL) as face packages: each one's Frame document
-//! with a manifest mapping its controls to the engine through the laws
-//! `block-faces`' bindings used, the algorithm it shows, and its meters.
+//! the vari-mu, the SSL bus, the dbx 160, the Distressor, the EQ's Pultec,
+//! Neve, API and SSL, the rig's delay machines and reverb algorithms, and
+//! its chorus, flanger, phaser, tremolo, vibrato, rotary and wah) as face
+//! packages: each one's Frame document with a manifest mapping its controls
+//! to the engine through the laws `block-faces`' bindings used, the
+//! algorithm it shows, and its meters. A face declares only the controls
+//! its document shows.
 //!
 //! Generated once (`cargo run -p pro-faces`) into the factory folder; the
 //! packages are data from then on.
@@ -10,7 +13,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use frame::surface::proto::{FeedKind, ParamInfo, ParamKind, ScalarKind, Unit};
+use frame::surface::proto::{FeedKind, ParamInfo, ParamKind, ScalarKind, Source, Unit};
 use plugin_faces::Face;
 
 /// How a face's control becomes its parameter (the bindings' scales).
@@ -33,6 +36,16 @@ pub enum Law {
     /// A switch whose positions are these engine indices, `None` one the
     /// engine has no equal of (shown as the nearest it has).
     Options(&'static [Option<f64>]),
+    /// A level in dB (−60 and below as good as none, 0 dB and above all
+    /// wet) as the engine's 0…1 mix, an amplitude (the bindings' `Gain`).
+    Gain,
+    /// The control's `lo…hi` (a rate in Hz) is the engine's 0…1 spaced as a
+    /// log: `engine = ln(control / lo) / ln(hi / lo)` (the bindings'
+    /// `Exponential`), drawn through points a twentieth of the way apart.
+    Exponential {
+        lo: f64,
+        hi: f64,
+    },
 }
 
 /// One hardware face's package.
@@ -46,6 +59,12 @@ pub struct Hardware {
     pub file: &'static str,
     pub rows: &'static [(&'static str, &'static str, Law)],
     pub description: &'static str,
+    /// Controls the face draws that the face's own algorithm makes moot,
+    /// each with why (a machine selector: the face is the machine).
+    pub unbound: &'static [(&'static str, &'static str)],
+    /// The description goes on to name what the face draws and the engine
+    /// hasn't got (its local controls).
+    pub lists_local: bool,
 }
 
 const FET: &[(&str, &str, Law)] = &[
@@ -180,8 +199,128 @@ const fn hw(
         file,
         rows,
         description,
+        unbound: &[],
+        lists_local: false,
     }
 }
+
+/// A rig face (`hw` with `unbound`, naming what it draws the engine lacks).
+#[allow(clippy::too_many_arguments)]
+const fn rig(
+    name: &'static str,
+    title: &'static str,
+    effect: &'static str,
+    algorithm: &'static str,
+    file: &'static str,
+    rows: &'static [(&'static str, &'static str, Law)],
+    unbound: &'static [(&'static str, &'static str)],
+    description: &'static str,
+) -> Hardware {
+    Hardware {
+        unbound,
+        lists_local: true,
+        ..hw(name, title, effect, algorithm, file, rows, description)
+    }
+}
+
+/// The delay faces with a Time knob (`time_knob`, 0…1 over 20 ms…2.5 s,
+/// as the bindings' switch has it free): feedback, the level as the mix,
+/// Beat as sync, the duck (the bindings' `DELAY`).
+const DELAY_KNOB: &[(&str, &str, Law)] = &[
+    (
+        "time_knob",
+        "time_l",
+        Law::Log {
+            face: (0.0, 1.0),
+            engine: (20.0, 2500.0),
+        },
+    ),
+    ("feedback", "feedback", Law::Same),
+    ("level", "mix", Law::Gain),
+    ("sync", "time_sync", Law::Same),
+    (
+        "duck_sens",
+        "duck",
+        Law::Linear {
+            slope: 1.0 / 18.0,
+            at: 0.0,
+        },
+    ),
+];
+/// The digital rack, whose Time is in ms.
+const DELAY_MS: &[(&str, &str, Law)] = &[
+    ("time", "time_l", Law::Same),
+    ("feedback", "feedback", Law::Same),
+    ("level", "mix", Law::Gain),
+];
+
+/// The reverb faces (the bindings' `REVERB`): their Level the mix, Tone
+/// the contract's 0…1, Beat the decay's Sync mode, the Time knob the
+/// decay time (0.1…120 s).
+const REVERB: &[(&str, &str, Law)] = &[
+    ("decay", "decay", Law::Same),
+    ("size", "size", Law::Same),
+    ("predelay", "predelay", Law::Same),
+    ("damping", "damping", Law::Same),
+    ("modulation", "modulation", Law::Same),
+    ("level", "mix", Law::Gain),
+    ("tone", "tone", Law::Linear { slope: 0.5, at: 0.5 }),
+    ("shim_shift1", "shimint", Law::Same),
+    ("sync", "decay_mode", Law::Table(&[1.0, 2.0])),
+    (
+        "time_knob",
+        "decay_time",
+        Law::Log {
+            face: (0.0, 1.0),
+            engine: (0.1, 120.0),
+        },
+    ),
+];
+
+/// A modulation rate in Hz over the contract's 0…1 knob (0.05…20 Hz).
+const MOD_RATE: Law = Law::Exponential { lo: 0.05, hi: 20.0 };
+
+/// The chorus face on the Juno (knobs: voices, colour, feedback, width).
+const CHORUS: &[(&str, &str, Law)] = &[
+    ("rate", "rate", MOD_RATE),
+    ("depth", "depth", Law::Same),
+    ("mix", "mix", Law::Same),
+    ("width", "knobd", Law::Same),
+];
+/// The flanger and phaser faces on the flanger (knobs: feedback, colour,
+/// width, voices).
+const FLANGER: &[(&str, &str, Law)] = &[
+    ("rate", "rate", MOD_RATE),
+    ("depth", "depth", Law::Same),
+    ("mix", "mix", Law::Same),
+    ("feedback", "knoba", Law::Same),
+];
+/// The tremolo, vibrato and rotary faces (the bindings' `MOTION`).
+const MOTION: &[(&str, &str, Law)] = &[("rate", "rate", MOD_RATE), ("depth", "depth", Law::Same), ("mix", "mix", Law::Same)];
+/// The wah's treadle, the pedal wah's Position (its first knob).
+const WAH: &[(&str, &str, Law)] = &[("position", "knoba", Law::Same)];
+
+const MACHINE: &[(&str, &str)] = &[
+    (
+        "style",
+        "the face is its machine: choose another face (or the Pro's Space) to change it",
+    ),
+    // The echo picture's spacing reads `dly/time`; the knob is `time_knob`,
+    // and one parameter has one control.
+    ("time", "the echo picture's own time: the Time knob sets the engine's"),
+];
+const ALGORITHM: &[(&str, &str)] = &[(
+    "algorithm",
+    "the face is its algorithm: choose another face (or the Pro's Space) to change it",
+)];
+const ENGINE: &[(&str, &str)] = &[(
+    "engine",
+    "the face is its circuit: choose another face (or the Pro's Circuit) to change it",
+)];
+const MODE: &[(&str, &str)] = &[(
+    "mode",
+    "each mode is its own face (Tremolo, Stereo Tremolo, Harmonic Tremolo): choose that face",
+)];
 
 /// Every hardware face that becomes a package.
 pub const HARDWARE: &[Hardware] = &[
@@ -311,6 +450,386 @@ pub const HARDWARE: &[Hardware] = &[
         SSL,
         "The console EQ, G-series curves.",
     ),
+    rig(
+        "tape",
+        "Tape",
+        "delay",
+        "tape",
+        "60-dly-tape",
+        DELAY_KNOB,
+        MACHINE,
+        "The tape echo: wow and flutter in the transport, repeats that soften. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "digital",
+        "Digital",
+        "delay",
+        "digital",
+        "61-dly-digital",
+        DELAY_MS,
+        MACHINE,
+        "The digital rack delay: exact repeats, the time in milliseconds.",
+    ),
+    rig(
+        "analog",
+        "Analog",
+        "delay",
+        "bbd",
+        "62-dly-analog",
+        DELAY_KNOB,
+        MACHINE,
+        "The bucket-brigade box: dark, smeared repeats. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "lo-fi",
+        "Lo-Fi",
+        "delay",
+        "lofi",
+        "63-dly-lo-fi",
+        DELAY_KNOB,
+        MACHINE,
+        "The bucket brigade with its bandwidth and bits taken away. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "shimmer",
+        "Shimmer",
+        "delay",
+        "shimmer",
+        "64-dly-shimmer",
+        DELAY_KNOB,
+        MACHINE,
+        "The octave delay fed back on itself: repeats that climb. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "reverse",
+        "Reverse",
+        "delay",
+        "reverse",
+        "65-dly-reverse",
+        DELAY_KNOB,
+        MACHINE,
+        "Repeats played backwards. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "ice",
+        "Ice",
+        "delay",
+        "pitch",
+        "66-dly-ice",
+        DELAY_KNOB,
+        MACHINE,
+        "The pitch delay: each repeat shifted. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "rhythm",
+        "Rhythm",
+        "delay",
+        "rhythm",
+        "67-dly-rhythm",
+        DELAY_KNOB,
+        MACHINE,
+        "Repeats on subdivisions of the tempo. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "drum",
+        "Drum",
+        "delay",
+        "drum",
+        "68-dly-drum",
+        DELAY_KNOB,
+        MACHINE,
+        "The magnetic drum echo: taps with their own accents. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "oil-can",
+        "Oil Can",
+        "delay",
+        "oilcan",
+        "69-dly-oil-can",
+        DELAY_KNOB,
+        MACHINE,
+        "The oil-can echo: smeared and chorused, never clean. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "multitap",
+        "MultiTap",
+        "delay",
+        "multitap",
+        "70-dly-multitap",
+        DELAY_KNOB,
+        MACHINE,
+        "Several taps at once across the stereo field. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "spectral",
+        "Spectral",
+        "delay",
+        "spectral",
+        "71-dly-spectral",
+        DELAY_KNOB,
+        MACHINE,
+        "Every band delayed by its own amount. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "filter",
+        "Filter",
+        "delay",
+        "filter",
+        "72-dly-filter",
+        DELAY_KNOB,
+        MACHINE,
+        "The repeat through a filter in the loop, darker each pass. Its Time knob is the free time; Beat syncs it to the note the Pro sets.",
+    ),
+    rig(
+        "room",
+        "Room",
+        "reverb",
+        "room_medium",
+        "80-verb-room",
+        REVERB,
+        ALGORITHM,
+        "The Room reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "hall",
+        "Hall",
+        "reverb",
+        "hall_concert",
+        "81-verb-hall",
+        REVERB,
+        ALGORITHM,
+        "The Hall reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "plate",
+        "Plate",
+        "reverb",
+        "plate_classic",
+        "82-verb-plate",
+        REVERB,
+        ALGORITHM,
+        "The Plate reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "spring",
+        "Spring",
+        "reverb",
+        "spring_classic",
+        "83-verb-spring",
+        REVERB,
+        ALGORITHM,
+        "The Spring reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "cloud",
+        "Cloud",
+        "reverb",
+        "cloud",
+        "84-verb-cloud",
+        REVERB,
+        ALGORITHM,
+        "The Cloud reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "bloom",
+        "Bloom",
+        "reverb",
+        "bloom",
+        "85-verb-bloom",
+        REVERB,
+        ALGORITHM,
+        "The Bloom reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "shimmer",
+        "Shimmer",
+        "reverb",
+        "shimmer",
+        "86-verb-shimmer",
+        REVERB,
+        ALGORITHM,
+        "The Shimmer reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "chorale",
+        "Chorale",
+        "reverb",
+        "chorale",
+        "87-verb-chorale",
+        REVERB,
+        ALGORITHM,
+        "The Chorale reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "magneto",
+        "Magneto",
+        "reverb",
+        "magneto",
+        "88-verb-magneto",
+        REVERB,
+        ALGORITHM,
+        "The Magneto reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "nonlinear",
+        "Non-Linear",
+        "reverb",
+        "nonlinear",
+        "89-verb-nonlinear",
+        REVERB,
+        ALGORITHM,
+        "The Non-Linear reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "swell",
+        "Swell",
+        "reverb",
+        "swell",
+        "90-verb-swell",
+        REVERB,
+        ALGORITHM,
+        "The Swell reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "reflections",
+        "Reflections",
+        "reverb",
+        "reflections",
+        "91-verb-reflections",
+        REVERB,
+        ALGORITHM,
+        "The Reflections reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "velvet",
+        "Velvet",
+        "reverb",
+        "velvet",
+        "92-verb-velvet",
+        REVERB,
+        ALGORITHM,
+        "The Velvet reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "freeverb",
+        "Freeverb",
+        "reverb",
+        "freeverb",
+        "93-verb-freeverb",
+        REVERB,
+        ALGORITHM,
+        "The Freeverb reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "convolution",
+        "Convolution",
+        "reverb",
+        "ir",
+        "94-verb-convolution",
+        REVERB,
+        ALGORITHM,
+        "The Convolution reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "random",
+        "Random",
+        "reverb",
+        "random",
+        "95-verb-random",
+        REVERB,
+        ALGORITHM,
+        "The Random reverb's own unit. Its Beat switch is the decay's Sync mode; its Time knob is the decay time.",
+    ),
+    rig(
+        "chorus",
+        "Chorus",
+        "modulation",
+        "juno",
+        "100-mod-chorus",
+        CHORUS,
+        ENGINE,
+        "The chorus on the Juno circuit: rate, depth, mix and width.",
+    ),
+    rig(
+        "flanger",
+        "Flanger",
+        "modulation",
+        "flanger",
+        "104-mod-flanger",
+        FLANGER,
+        ENGINE,
+        "The flanger: rate, depth, mix, feedback.",
+    ),
+    rig(
+        "phaser",
+        "Phaser",
+        "modulation",
+        "flanger",
+        "103-mod-phaser",
+        FLANGER,
+        ENGINE,
+        "The phaser face. The engine has no phaser: it plays the flanger, the nearest (a swept comb with feedback rather than allpass notches).",
+    ),
+    rig(
+        "tremolo",
+        "Tremolo",
+        "modulation",
+        "trem_opto",
+        "101-motion-tremolo",
+        MOTION,
+        MODE,
+        "The opto tremolo: rate, depth, mix.",
+    ),
+    rig(
+        "tremolo-stereo",
+        "Stereo Tremolo",
+        "modulation",
+        "trem_stereo",
+        "101-motion-tremolo",
+        MOTION,
+        MODE,
+        "The stereo tremolo: left and right out of phase.",
+    ),
+    rig(
+        "tremolo-harmonic",
+        "Harmonic Tremolo",
+        "modulation",
+        "trem_harmonic",
+        "101-motion-tremolo",
+        MOTION,
+        MODE,
+        "The harmonic tremolo: low and high bands out of phase.",
+    ),
+    rig(
+        "vibrato",
+        "Vibrato",
+        "modulation",
+        "vibrato",
+        "102-motion-vibrato",
+        MOTION,
+        MODE,
+        "Pitch and only pitch: rate, depth, mix.",
+    ),
+    rig(
+        "rotary",
+        "Rotary",
+        "modulation",
+        "vibrato",
+        "105-motion-rotary",
+        MOTION,
+        MODE,
+        "The rotary speaker face. The engine has no rotary: it plays the vibrato, the nearest (the horn's Doppler pitch without its amplitude swirl).",
+    ),
+    rig(
+        "wah",
+        "Wah",
+        "modulation",
+        "wah_pedal",
+        "30-wah-unit",
+        WAH,
+        MODE,
+        "The wah pedal: the treadle is the filter's position.",
+    ),
 ];
 
 /// The face `file` among `faces`.
@@ -347,6 +866,7 @@ fn size(face: &Face) -> (f64, f64) {
 /// A stream of a kind no feed is.
 pub fn manifest(hardware: &Hardware, face: &Face) -> Result<String, String> {
     let (w, h) = size(face);
+    let shown = shown(face);
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -367,14 +887,14 @@ pub fn manifest(hardware: &Hardware, face: &Face) -> Result<String, String> {
     let _ = writeln!(
         out,
         "description {}\nkind face\neffect {}\nalgorithm {}\nschema 1\ndocument face.frame\nsize ({} {})",
-        quoted(hardware.description),
+        quoted(&description(hardware, face, &shown)),
         hardware.effect,
         hardware.algorithm,
         number(w),
         number(h)
     );
     let _ = writeln!(out, "\ncontrols {{");
-    for info in &face.params {
+    for info in face.params.iter().filter(|info| shown.is_shown(&info.addr.0)) {
         control(&mut out, hardware, info);
     }
     let _ = writeln!(out, "}}\n\nmeters {{");
@@ -396,9 +916,104 @@ pub fn manifest(hardware: &Hardware, face: &Face) -> Result<String, String> {
     Ok(out)
 }
 
+/// What a face's document shows: the addresses its controls bind (their
+/// own and the extra ones a curve or a condition reads), and its text (an
+/// expression names an address too), as the library looks for them.
+pub struct Shown {
+    bound: Vec<String>,
+    text: String,
+}
+
+impl Shown {
+    /// Whether the document shows `address`.
+    #[must_use]
+    pub fn is_shown(&self, address: &str) -> bool {
+        self.bound.iter().any(|b| b == address)
+            || self.text.match_indices(address).any(|(at, _)| {
+                // The whole address: `dly/time` isn't `dly/time_knob`.
+                !self.text[at + address.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
+            })
+    }
+}
+
+/// What `face`'s document shows.
+#[must_use]
+pub fn shown(face: &Face) -> Shown {
+    let surface = frame::surface::runtime::Surface::from_scene(face.scene.clone());
+    let mut bound = Vec::new();
+    for control in surface.controls.values() {
+        if let Some(binding) = &control.binding {
+            match &binding.source {
+                Source::Param { addr } => bound.push(addr.0.clone()),
+                Source::Stream { id, .. } => bound.push(id.0.clone()),
+                Source::Action { .. } | Source::Collection { .. } => {}
+            }
+        }
+        bound.extend(control.extra_params().into_iter().map(|a| a.0.clone()));
+    }
+    Shown {
+        bound,
+        text: frame::document::text::print(&face.scene),
+    }
+}
+
+/// The rig's nameplate controls: the host fills the preset and answers the
+/// presses (`rig_time::entry`); in a panel they do nothing.
+const NAMEPLATE: &[&str] = &[
+    "preset",
+    "algo_menu",
+    "preset_prev",
+    "preset_next",
+    "preset_browse",
+    "flip",
+    "stacked",
+    "time_text",
+];
+
+/// The face's leaf of a control's address.
+fn leaf_of(address: &str) -> &str {
+    address.rsplit_once('/').map_or(address, |(_, leaf)| leaf)
+}
+
+/// `hardware`'s description, and (for a rig face) what of `face` the
+/// engine hasn't got.
+fn description(hardware: &Hardware, face: &Face, shown: &Shown) -> String {
+    if !hardware.lists_local {
+        return hardware.description.to_string();
+    }
+    let local: Vec<&str> = face
+        .params
+        .iter()
+        .filter(|info| shown.is_shown(&info.addr.0))
+        .filter(|info| {
+            let leaf = leaf_of(&info.addr.0);
+            !matches!(leaf, "on" | "power")
+                && !NAMEPLATE.contains(&leaf)
+                && !hardware.rows.iter().any(|(l, _, _)| *l == leaf)
+                && !hardware.unbound.iter().any(|(l, _)| *l == leaf)
+        })
+        .map(|info| info.name.as_str())
+        .collect();
+    let mut text = hardware.description.to_string();
+    if !local.is_empty() {
+        let _ = write!(text, " Not connected (the engine hasn't got them): {}.", local.join(", "));
+    }
+    if face
+        .params
+        .iter()
+        .any(|info| shown.is_shown(&info.addr.0) && NAMEPLATE.contains(&leaf_of(&info.addr.0)))
+    {
+        text.push_str(" The nameplate's preset and menu buttons are the rig's and do nothing here.");
+    }
+    text
+}
+
 /// One control: written through its row's law, or the bypass, or the face's own.
 fn control(out: &mut String, hardware: &Hardware, info: &ParamInfo) {
-    let leaf = info.addr.0.rsplit_once('/').map_or(info.addr.0.as_str(), |(_, leaf)| leaf);
+    let leaf = leaf_of(&info.addr.0);
     let row = hardware.rows.iter().find(|(l, _, _)| *l == leaf);
     let options: Vec<String> = match &info.kind {
         ParamKind::Choice { options } => options.clone(),
@@ -444,7 +1059,11 @@ fn control(out: &mut String, hardware: &Hardware, info: &ParamInfo) {
     if let Some(unit) = unit(&info.range.unit) {
         let _ = writeln!(out, "        unit {}", quoted(unit));
     }
+    let unbound = hardware.unbound.iter().find(|(l, _)| *l == leaf).filter(|_| row.is_none());
     match (row, law) {
+        _ if unbound.is_some() => {
+            let _ = writeln!(out, "        unbound {}", quoted(unbound.map_or("", |(_, why)| why)));
+        }
         (Some((_, param, _)), Some(law)) => {
             let _ = writeln!(out, "        writes ({{param {param}, law {law}}})");
         }
@@ -484,8 +1103,25 @@ fn continuous(law: Law) -> String {
             number(engine.0),
             number(engine.1)
         ),
+        Law::Gain => "@log{face (-60 0), engine (0.001 1)}".into(),
+        Law::Exponential { lo, hi } => exponential(lo, hi),
         Law::Table(_) | Law::Choice(_) | Law::Options(_) => unreachable!("a switch's law is a table"),
     }
+}
+
+/// The law from a control's `lo…hi` (a rate in Hz) to an engine's 0…1
+/// spaced as a log, as straight lines through 21 points.
+#[must_use]
+pub fn exponential(lo: f64, hi: f64) -> String {
+    const STEPS: u32 = 20;
+    let points: Vec<String> = (0..=STEPS)
+        .map(|at| {
+            let k = f64::from(at) / f64::from(STEPS);
+            let hz = lo * (hi / lo).powf(k);
+            format!("({} {})", number((hz * 1e4).round() / 1e4), number(k))
+        })
+        .collect();
+    format!("@curve{{points ({})}}", points.join(" "))
 }
 
 fn unit(unit: &Unit) -> Option<&str> {
