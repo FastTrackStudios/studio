@@ -58,13 +58,19 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     kit::power(b, page, POWER, (930.0, 10.0, 58.0, 28.0));
 
     // The picture: frame's gate viz over the threshold the Pro writes too.
-    let place = Place::new("Picture").size(340.0).options(&[&format!("ns={NS}"), "h=496", "gr_range=60", "len=300"]);
+    let place = Place::new("Picture")
+        .size(340.0)
+        .options(&[&format!("ns={NS}"), "h=496", "gr_range=60", "len=300"]);
     let picture = frame::surface::kit::place(b, page, "viz.gate", &place).unwrap_or_else(|e| panic!("{e}"));
     kit::move_to(b, picture, 12.0, 52.0);
     sheet.take(gate::id::THRESHOLD);
 
     let levels = kit::section(b, page, "Levels", (364.0, 52.0, 120.0, 496.0));
-    let bars: [(&str, &str, bool, &str); 3] = [("IN", "gate/in", false, ACCENT), ("GR", "gate/gr", true, kit::RED), ("OUT", "gate/out", false, kit::AMBER)];
+    let bars: [(&str, &str, bool, &str); 3] = [
+        ("IN", "gate/in", false, ACCENT),
+        ("GR", "gate/gr", true, kit::RED),
+        ("OUT", "gate/out", false, kit::AMBER),
+    ];
     for (at, (name, stream, reduction, color)) in bars.iter().enumerate() {
         let x = 16.0 + at as f64 * 34.0;
         kit::meter(b, levels, stream, Some(0), (x, 30.0, 12.0, 300.0), color, *reduction);
@@ -75,7 +81,11 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     let drum = kit::section(b, page, "Drum", (492.0, 52.0, 496.0, 220.0));
     kit::label(b, drum, "SOURCE", (12.0, 22.0, 80.0), 8.0, FAINT, TextAlign::Left);
     kit::segments(b, sheet, drum, gate::id::MODE, (12.0, 34.0, 472.0, 26.0), &[]);
-    let knobs: [(&str, &str); 3] = [(gate::id::REDUCTION, "Reduction"), (gate::id::LENGTH, "Length"), (gate::id::DEBLEED, "Debleed")];
+    let knobs: [(&str, &str); 3] = [
+        (gate::id::REDUCTION, "Reduction"),
+        (gate::id::LENGTH, "Length"),
+        (gate::id::DEBLEED, "Debleed"),
+    ];
     for (at, (id, short)) in knobs.iter().enumerate() {
         kit::knob(b, sheet, drum, id, short, (64.0 + at as f64 * 120.0, 120.0), 46.0);
     }

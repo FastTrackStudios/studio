@@ -194,7 +194,10 @@ fn the_meters_take_the_engines_feeds() {
 #[test]
 fn the_band_selector_shows_one_bands_controls_at_a_time() {
     let library = library();
-    let block = Block { held: Held::new(), face: None };
+    let block = Block {
+        held: Held::new(),
+        face: None,
+    };
     let mut pro = panel(&library, &block);
     let at = pro.centre_of("comp/mb_threshold_1").expect("band 1's threshold");
     assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_1"));
@@ -218,7 +221,10 @@ fn a_new_block_shows_its_pro_and_a_knob_writes(effect: &str, knob: &str, param: 
     pro.show(&Held::new());
     let at = pro.centre_of(knob).unwrap_or_else(|| panic!("{knob} on the {effect} Pro"));
     let changes = pro.drag(at, (at.0, at.1 - 40.0), 0.0);
-    assert!(changes.iter().any(|c| matches!(c, Change::Parameter { id, .. } if id == param)), "{changes:?}");
+    assert!(
+        changes.iter().any(|c| matches!(c, Change::Parameter { id, .. } if id == param)),
+        "{changes:?}"
+    );
     pro.feed("gain_reduction", &[-9.0], 0.0);
     pro.feed("input", &[-14.0, -15.0], 0.0);
     pro.feed("output", &[-18.0, -19.0], 0.0);
@@ -226,7 +232,9 @@ fn a_new_block_shows_its_pro_and_a_knob_writes(effect: &str, knob: &str, param: 
     pro.feed("gain_reduction_history", &history, 0.0);
     let input: Vec<f64> = (0..300).map(|i| -40.0 + (f64::from(i) / 9.0).sin().abs() * 30.0).collect();
     pro.feed("input_history", &input, 0.0);
-    let spectrum: Vec<f64> = (0..128).map(|i| -30.0 - f64::from(i) * 0.35 + (f64::from(i) / 5.0).sin() * 6.0).collect();
+    let spectrum: Vec<f64> = (0..128)
+        .map(|i| -30.0 - f64::from(i) * 0.35 + (f64::from(i) / 5.0).sin() * 6.0)
+        .collect();
     pro.feed("spectrum", &spectrum, 0.0);
     shot(&mut pro, shot_name);
 }
@@ -246,7 +254,14 @@ fn a_narrow_place_names_the_view_and_the_algorithm() {
     let library = library();
     let held: Held = [("profile".to_string(), 2.0), ("lookahead".to_string(), 4.0)].into_iter().collect();
     let on_face = view::label(&library, "comp", Some(LA2A), &held).unwrap();
-    assert_eq!(on_face, view::Label { view: "LA-2A".into(), algorithm: Some("LA-2A".into()), pro_settings: 1 });
+    assert_eq!(
+        on_face,
+        view::Label {
+            view: "LA-2A".into(),
+            algorithm: Some("LA-2A".into()),
+            pro_settings: 1
+        }
+    );
     let on_pro = view::label(&library, "comp", None, &held).unwrap();
     assert_eq!(on_pro.view, "Pro");
     assert_eq!(on_pro.algorithm.as_deref(), Some("LA-2A"));

@@ -157,9 +157,19 @@ pub fn label(library: &Library, effect: &str, face: Option<&str>, held: &Held) -
     let schema = package.face.schema();
     let algorithm = schema.algorithm.as_ref().and_then(|algorithms| {
         let parameter = schema.parameter(&algorithms.param)?;
-        let parameters::Unit::Choice(names) = &parameter.unit else { return None };
+        let parameters::Unit::Choice(names) = &parameter.unit else {
+            return None;
+        };
         names.get(schema.value(held, &algorithms.param).round().max(0.0) as usize).cloned()
     });
-    let view = if package.face.kind() == PackageKind::Pro { "Pro".to_string() } else { package.face.manifest().name.clone() };
-    Some(Label { view, algorithm, pro_settings: pro_settings(&package.face, held).len() })
+    let view = if package.face.kind() == PackageKind::Pro {
+        "Pro".to_string()
+    } else {
+        package.face.manifest().name.clone()
+    };
+    Some(Label {
+        view,
+        algorithm,
+        pro_settings: pro_settings(&package.face, held).len(),
+    })
 }

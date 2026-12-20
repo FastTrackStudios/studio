@@ -57,15 +57,25 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     kit::label(b, page, "POWER", (866.0, 17.0, 56.0), 8.5, FAINT, TextAlign::Right);
     kit::power(b, page, POWER, (930.0, 10.0, 58.0, 28.0));
 
-    let spectrum = Place::new("Spectrum").size(600.0).bind(Binding::stream(format!("{NS}/spectrum"))).options(&["h=250", "floor=-90", "ceiling=0", &format!("color={ACCENT}")]);
+    let spectrum = Place::new("Spectrum")
+        .size(600.0)
+        .bind(Binding::stream(format!("{NS}/spectrum")))
+        .options(&["h=250", "floor=-90", "ceiling=0", &format!("color={ACCENT}")]);
     let id = frame::surface::kit::place(b, page, "viz.spectrum", &spectrum).unwrap_or_else(|e| panic!("{e}"));
     kit::move_to(b, id, 12.0, 52.0);
-    let history = Place::new("Reduction").size(250.0).bind(Binding::stream(format!("{NS}/gr_history"))).options(&["h=250", "range=24", "len=240"]);
+    let history = Place::new("Reduction")
+        .size(250.0)
+        .bind(Binding::stream(format!("{NS}/gr_history")))
+        .options(&["h=250", "range=24", "len=240"]);
     let id = frame::surface::kit::place(b, page, "viz.gr_history", &history).unwrap_or_else(|e| panic!("{e}"));
     kit::move_to(b, id, 620.0, 52.0);
 
     let levels = kit::section(b, page, "Levels", (878.0, 52.0, 110.0, 250.0));
-    let bars: [(&str, &str, bool, &str); 3] = [("IN", "deesser/in", false, ACCENT), ("GR", "deesser/gr", true, kit::RED), ("OUT", "deesser/out", false, kit::AMBER)];
+    let bars: [(&str, &str, bool, &str); 3] = [
+        ("IN", "deesser/in", false, ACCENT),
+        ("GR", "deesser/gr", true, kit::RED),
+        ("OUT", "deesser/out", false, kit::AMBER),
+    ];
     for (at, (name, stream, reduction, color)) in bars.iter().enumerate() {
         let x = 14.0 + at as f64 * 32.0;
         kit::meter(b, levels, stream, Some(0), (x, 28.0, 12.0, 190.0), color, *reduction);
