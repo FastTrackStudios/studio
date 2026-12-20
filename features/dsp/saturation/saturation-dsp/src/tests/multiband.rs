@@ -4,7 +4,7 @@
 //! - Flat crossover summation (1..6 bands, MinPhase & LinearPhase, 6..48 dB/oct)
 //! - Exact impulse latency across all modes and arbitrary block sizes
 //! - Dynamics (upward/downward), Tone, Feedback+Freq, Auto-Gain, Global Mix
-//! - Modulation (XLFO musical note sync, EG, EF, MIDI, 16-slot matrix)
+//! - Modulation (XLFO musical note sync, EG, EF, MIDI, 50-slot matrix)
 //! - Zero heap allocations in `process_stereo`, `process_stereo_f32`, and `apply`
 //! - CPU cost per band benchmark
 
@@ -52,7 +52,7 @@ fn bh_spectrum(samples: &[f64]) -> Vec<f64> {
 /// fundamental for a coherent bin-aligned sine at `freq_hz`.
 fn measure_aliasing_db(style_idx: usize, freq_hz: f64, drive: f64, os: OversamplingFactor, offline_hq: bool) -> f64 {
     let fft_len = 8192_usize;
-    let settle = 2048_usize;
+    let settle = 3 * fft_len;
     let total = settle + fft_len;
 
     // Snap frequency to exact FFT bin so fundamental + harmonics have zero leakage.
@@ -934,4 +934,62 @@ fn one_slot_controls_another_slots_depth_on_the_next_tick() {
     assert!(first.depth[0] < 0.0);
     let second = matrix.advance(16, 0.0, &[0.0; MAX_BANDS]);
     assert_eq!(second.global_mix, first.depth[0] * matrix.source_values()[0]);
+}
+
+fn calibrated_pair(c: &MultibandConfig, hz: f64, db: f64) -> [f64; 2] {
+    let mut p = MultibandProcessor::new(&c.prepare(ProcessSpec::new(SR, 256).unwrap()).unwrap()).unwrap();
+    let input: Vec<_> = (0..12000)
+        .map(|i| 10_f64.powf(db / 20.) * (TAU * hz * i as f64 / SR).sin())
+        .collect();
+    let mut l = input.clone();
+    let mut r = input;
+    let before = allocation_count();
+    p.process_stereo(&mut l, &mut r).unwrap();
+    assert_eq!(before, allocation_count());
+    [l, r].map(|a| 10. * (a[6000..].iter().map(|x| x * x).sum::<f64>() / 6000.).max(1e-20).log10())
+}
+
+#[test]
+fn tone_pan_and_dynamics_follow_measured_reference_directions() {
+    let mut c = MultibandConfig::new();
+    c.oversampling = OversamplingFactor::Off;
+    c.bands[0].drive = 0.;
+    c.bands[0].pan = 0.5;
+    let [l, r] = calibrated_pair(&c, 1000., -24.);
+    assert!((r - l - 6.0206).abs() < 0.01);
+    c.bands[0].pan = 0.;
+    for (i, freq, expected) in [(0, 40., 20.6), (1, 640., 23.8), (2, 2500., 12.), (3, 16000., 23.5)] {
+        let flat = calibrated_pair(&c, freq, -40.)[0];
+        c.bands[0].eq_db[i] = 24.;
+        let boost = calibrated_pair(&c, freq, -40.)[0] - flat;
+        eprintln!("tone {freq} Hz {boost:.2} dB");
+        assert!((boost - expected).abs() < 3.0, "tone {i} gain {boost}");
+        c.bands[0].eq_db[i] = 0.;
+    }
+    let flat = calibrated_pair(&c, 1000., -36.)[0];
+    for sign in [-1., 1.] {
+        c.bands[0].dynamics = sign;
+        let change = calibrated_pair(&c, 1000., -36.)[0] - flat;
+        assert!((change * sign - 24.).abs() < 3., "dynamics {change}");
+    }
+}
+
+#[test]
+fn mid_side_balance_and_master_bypass_preserve_timing() {
+    let mut c = MultibandConfig::new().with_band_count(4);
+    c.stereo.mid_side = true;
+    c.stereo.output_pan = 1.;
+    c.crossover_mode = CrossoverMode::LinearPhase;
+    c.split_slopes = [Some(CrossoverSlope::Db6), None, Some(CrossoverSlope::Db48), None, None];
+    c.bands.fill(BandConfig::clean());
+    assert!(calibrated_pair(&c, 1000., -18.)[0] < -140.);
+    c.stereo.bypass = true;
+    c.input_db = 12.;
+    let mut p = MultibandProcessor::new(&c.prepare(ProcessSpec::new(SR, 256).unwrap()).unwrap()).unwrap();
+    let mut l = vec![0.; 4096];
+    l[0] = 0.7;
+    let mut r = vec![0.; 4096];
+    r[0] = -0.5;
+    p.process_stereo(&mut l, &mut r).unwrap();
+    assert_eq!([l[p.latency()], r[p.latency()]], [0.7, -0.5]);
 }

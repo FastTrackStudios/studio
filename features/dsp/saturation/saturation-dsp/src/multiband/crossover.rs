@@ -63,7 +63,7 @@ pub struct CrossoverDesign {
     pub(crate) sample_rate: f64,
     pub(crate) band_count: usize,
     pub(crate) mode: CrossoverMode,
-    pub(crate) slope: CrossoverSlope,
+    pub(crate) slopes: [CrossoverSlope; MAX_CROSSOVERS],
     pub(crate) cutoffs_hz: [f64; MAX_CROSSOVERS],
     min_splits: Vec<MinPhaseSplitDesign>,
     /// Partitioned FFT spectra for bands `0..(band_count - 1)`:
@@ -79,7 +79,7 @@ impl core::fmt::Debug for CrossoverDesign {
             .field("sample_rate", &self.sample_rate)
             .field("band_count", &self.band_count)
             .field("mode", &self.mode)
-            .field("slope", &self.slope)
+            .field("slope", &self.slopes)
             .field("cutoffs_hz", &self.cutoffs_hz)
             .finish()
     }
@@ -94,6 +94,16 @@ impl CrossoverDesign {
         slope: CrossoverSlope,
         raw_cutoffs_hz: [f64; MAX_CROSSOVERS],
     ) -> Result<Self, eq_dsp::Error> {
+        Self::with_slopes(sample_rate, band_count, mode, [slope; MAX_CROSSOVERS], raw_cutoffs_hz)
+    }
+
+    pub fn with_slopes(
+        sample_rate: f64,
+        band_count: usize,
+        mode: CrossoverMode,
+        slopes: [CrossoverSlope; MAX_CROSSOVERS],
+        raw_cutoffs_hz: [f64; MAX_CROSSOVERS],
+    ) -> Result<Self, eq_dsp::Error> {
         let band_count = band_count.clamp(1, MAX_BANDS);
         let cutoffs_hz = sanitize_cutoffs(raw_cutoffs_hz, band_count, sample_rate);
         let split_count = band_count.saturating_sub(1);
@@ -103,12 +113,12 @@ impl CrossoverDesign {
         let c2r = planner.plan_fft_inverse(LP_FFT_SIZE);
 
         let mut min_splits = Vec::with_capacity(split_count);
-        for &fc in cutoffs_hz.iter().take(split_count) {
+        for (&fc, slope) in cutoffs_hz.iter().zip(slopes).take(split_count) {
             min_splits.push(design_min_phase_split(fc, slope, sample_rate)?);
         }
 
         let lp_spectra = if split_count > 0 && mode == CrossoverMode::LinearPhase {
-            design_linear_phase_spectra(&cutoffs_hz[..split_count], slope, sample_rate, &*r2c)
+            design_linear_phase_spectra(&cutoffs_hz[..split_count], slopes, sample_rate, &*r2c)
         } else {
             Vec::new()
         };
@@ -117,7 +127,7 @@ impl CrossoverDesign {
             sample_rate,
             band_count,
             mode,
-            slope,
+            slopes,
             cutoffs_hz,
             min_splits,
             lp_spectra,
@@ -272,11 +282,17 @@ fn design_min_phase_split(fc: f64, slope: CrossoverSlope, sample_rate: f64) -> R
 
 /// A symmetric low-pass at each split. Subtract adjacent outputs to form
 /// bands, so moving one split only changes one convolution kernel.
-fn design_linear_phase_spectra(cutoffs: &[f64], slope: CrossoverSlope, rate: f64, fft: &dyn RealToComplex<f64>) -> Vec<Vec<Complex64>> {
+fn design_linear_phase_spectra(
+    cutoffs: &[f64],
+    slopes: [CrossoverSlope; MAX_CROSSOVERS],
+    rate: f64,
+    fft: &dyn RealToComplex<f64>,
+) -> Vec<Vec<Complex64>> {
     let mut designer = KernelDesigner::new(fft);
     cutoffs
         .iter()
-        .map(|&hz| {
+        .zip(slopes)
+        .map(|(&hz, slope)| {
             let mut kernel = vec![Complex64::default(); LP_PARTITIONS * LP_BINS];
             designer.write(hz, slope, rate, fft, &mut kernel);
             kernel
@@ -482,7 +498,7 @@ pub struct CrossoverProcessor {
     target: [f64; MAX_CROSSOVERS],
     band_count: usize,
     mode: CrossoverMode,
-    slope: CrossoverSlope,
+    slopes: [CrossoverSlope; MAX_CROSSOVERS],
     sample_rate: f64,
     cutoffs_hz: [f64; MAX_CROSSOVERS],
     min: alloc::boxed::Box<MinPhaseBank>,
@@ -498,7 +514,7 @@ impl CrossoverProcessor {
             target: design.cutoffs_hz,
             band_count: design.band_count,
             mode: design.mode,
-            slope: design.slope,
+            slopes: design.slopes,
             sample_rate: design.sample_rate,
             cutoffs_hz: design.cutoffs_hz,
             min: MinPhaseBank::new_boxed(),
@@ -514,7 +530,7 @@ impl CrossoverProcessor {
         let topology_changed = self.mode != design.mode || self.band_count != design.band_count;
         self.band_count = design.band_count;
         self.mode = design.mode;
-        self.slope = design.slope;
+        self.slopes = design.slopes;
         self.sample_rate = design.sample_rate;
         self.cutoffs_hz = design.cutoffs_hz;
         self.current = design.cutoffs_hz;
@@ -572,7 +588,7 @@ impl CrossoverProcessor {
                 continue;
             }
             self.current[i] = fc;
-            if let Ok(split) = design_min_phase_split(fc, self.slope, self.sample_rate) {
+            if let Ok(split) = design_min_phase_split(fc, self.slopes[i], self.sample_rate) {
                 self.min.lp[i].install(&split.lp);
                 self.min.hp[i].install(&split.hp);
                 if let Some(ref ap) = split.allpass {
@@ -673,7 +689,7 @@ impl CrossoverProcessor {
                 if self.current[i] != self.target[i] {
                     self.current[i] = self.target[i];
                     lin.designer
-                        .write(self.current[i], self.slope, self.sample_rate, &*lin.r2c, &mut lin.lp_spectra[i]);
+                        .write(self.current[i], self.slopes[i], self.sample_rate, &*lin.r2c, &mut lin.lp_spectra[i]);
                 }
             }
             lin.convolve_hop(split_count);

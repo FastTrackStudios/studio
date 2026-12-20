@@ -9,6 +9,7 @@
 //!   [`MultibandProcessor::apply`], and [`MultibandProcessor::process_stereo`]
 //!   with zero heap allocations, zero locks, and exact sample latency.
 
+mod color;
 pub mod config;
 pub mod crossover;
 pub mod modulation;

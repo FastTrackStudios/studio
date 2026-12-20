@@ -273,11 +273,7 @@ impl FastSvfBandpass {
 #[inline]
 fn clip_antideriv(x: f64, h: f64) -> f64 {
     let ax = x.abs();
-    if ax <= h {
-        0.5 * x * x
-    } else {
-        h * ax - 0.5 * h * h
-    }
+    if ax <= h { 0.5 * x * x } else { h * ax - 0.5 * h * h }
 }
 
 /// 1st-order Antiderivative Anti-Aliasing (ADAA) hard clipper on `[-h, h]`.
@@ -300,11 +296,7 @@ fn eval_stage_static(profile: &StyleProfile, v: f64, drive_eff: f64) -> f64 {
 
     // Class-B crossover deadband around zero.
     let v_db = if deadband > 1e-6 {
-        if v.abs() <= deadband {
-            0.0
-        } else {
-            v - v.signum() * deadband
-        }
+        if v.abs() <= deadband { 0.0 } else { v - v.signum() * deadband }
     } else {
         v
     };
@@ -314,12 +306,7 @@ fn eval_stage_static(profile: &StyleProfile, v: f64, drive_eff: f64) -> f64 {
     let biased = v_db + bias;
 
     let shape_one = |val: f64| -> f64 {
-        let scale = if (val >= 0.0) == (skew >= 0.0) {
-            h * (1.0 - skew.abs())
-        } else {
-            h
-        }
-        .max(1e-3);
+        let scale = if (val >= 0.0) == (skew >= 0.0) { h * (1.0 - skew.abs()) } else { h }.max(1e-3);
         let side = if val >= 0.0 { profile.positive } else { profile.negative };
         let soft = f64::from(side.shape((val / scale) as f32)) * scale;
         let knee = f64::from(profile.knee_hardness).clamp(0.0, 1.0);
@@ -345,11 +332,7 @@ fn eval_stage_adaa(profile: &StyleProfile, v: f64, prev_biased: &mut f64, drive_
     let deadband = f64::from(profile.crossover_deadband) * 0.16 * drive_eff;
 
     let v_db = if deadband > 1e-6 {
-        if v.abs() <= deadband {
-            0.0
-        } else {
-            v - v.signum() * deadband
-        }
+        if v.abs() <= deadband { 0.0 } else { v - v.signum() * deadband }
     } else {
         v
     };
@@ -360,17 +343,10 @@ fn eval_stage_adaa(profile: &StyleProfile, v: f64, prev_biased: &mut f64, drive_
     *prev_biased = biased;
 
     let knee = f64::from(profile.knee_hardness).clamp(0.0, 1.0);
-    let uses_hard = knee > 0.0
-        || matches!(profile.positive, SideShaper::Hard)
-        || matches!(profile.negative, SideShaper::Hard);
+    let uses_hard = knee > 0.0 || matches!(profile.positive, SideShaper::Hard) || matches!(profile.negative, SideShaper::Hard);
 
     let shape_static = |val: f64| -> f64 {
-        let scale = if (val >= 0.0) == (skew >= 0.0) {
-            h * (1.0 - skew.abs())
-        } else {
-            h
-        }
-        .max(1e-3);
+        let scale = if (val >= 0.0) == (skew >= 0.0) { h * (1.0 - skew.abs()) } else { h }.max(1e-3);
         let side = if val >= 0.0 { profile.positive } else { profile.negative };
         let soft = f64::from(side.shape((val / scale) as f32)) * scale;
         if knee > 0.0 {
@@ -387,12 +363,7 @@ fn eval_stage_adaa(profile: &StyleProfile, v: f64, prev_biased: &mut f64, drive_
         adaa_clip(biased, prev, h)
     } else {
         let mid = 0.5 * (biased + prev);
-        let scale = if (mid >= 0.0) == (skew >= 0.0) {
-            h * (1.0 - skew.abs())
-        } else {
-            h
-        }
-        .max(1e-3);
+        let scale = if (mid >= 0.0) == (skew >= 0.0) { h * (1.0 - skew.abs()) } else { h }.max(1e-3);
         let side = if mid >= 0.0 { profile.positive } else { profile.negative };
         let soft = if matches!(side, SideShaper::Hard) {
             adaa_clip(biased, prev, scale)
@@ -482,6 +453,10 @@ pub struct BandRuntimeParams {
     pub drive: f64,
     pub dynamics: f64,
     pub tone: f64,
+    pub eq_db: [f64; 4],
+    pub drive_pan: f64,
+    pub pan: f64,
+    pub unrestricted: bool,
     pub feedback: f64,
     pub fb_freq_hz: f64,
     pub mix: f64,
@@ -521,6 +496,10 @@ pub struct BandShaper {
     // Filters (reusing eq-dsp FilterProcessor)
     pre_tilt: FastTilt,
     tone_filter: FilterProcessor,
+    color: super::color::Color,
+    drive_pan: Smooth,
+    pan: Smooth,
+    unrestricted: bool,
     last_tone_db: f64,
     last_tone_hz: f64,
     fb_svf: FastSvfBandpass,
@@ -587,6 +566,10 @@ impl BandShaper {
             auto_gain_blend_s: Smooth::new(0.0, 15.0, sr),
             pre_tilt: FastTilt::new(),
             tone_filter,
+            color: Default::default(),
+            drive_pan: Smooth::new(0., 7., sr),
+            pan: Smooth::new(0., 7., sr),
+            unrestricted: false,
             last_tone_db: 0.0,
             last_tone_hz: 1_000.0,
             fb_svf,
@@ -639,6 +622,7 @@ impl BandShaper {
         self.oversampler.reset();
         self.pre_tilt.reset();
         self.tone_filter.reset();
+        self.color.reset();
         self.fb_svf.reset();
         self.dc_block.reset();
         self.dyn_env = 0.0;
@@ -663,11 +647,17 @@ impl BandShaper {
 
     /// Snap parameter smoothers to initial values (used right after construction).
     pub fn snap_params(&mut self, p: &BandRuntimeParams) {
+        self.pan.snap(p.pan);
+        self.drive_pan.snap(p.drive_pan);
         self.drive_s.snap(p.drive.clamp(0.0, 1.0));
         self.dynamics_s.snap(p.dynamics.clamp(-1.0, 1.0));
         self.feedback_s.snap(p.feedback.clamp(0.0, 1.0));
         self.mix_s.snap(p.mix.clamp(0.0, 1.0));
-        self.level_s.snap(db_to_lin(p.level_db.clamp(-36.0, 24.0)));
+        self.level_s.snap(if p.level_db <= -96. {
+            0.
+        } else {
+            db_to_lin(p.level_db.clamp(-96., 36.))
+        });
         self.audible_s.snap(if p.audible { 1.0 } else { 0.0 });
         self.bypass_s.snap(if p.bypass { 0.0 } else { 1.0 });
         self.auto_gain_blend_s.snap(if p.auto_gain { 1.0 } else { 0.0 });
@@ -676,11 +666,17 @@ impl BandShaper {
 
     /// Update target parameters and filter designs without allocating.
     pub fn update_targets(&mut self, p: &BandRuntimeParams) {
+        self.pan.set_target(p.pan);
+        self.drive_pan.set_target(p.drive_pan);
         self.drive_s.set_target(p.drive.clamp(0.0, 1.0));
         self.dynamics_s.set_target(p.dynamics.clamp(-1.0, 1.0));
         self.feedback_s.set_target(p.feedback.clamp(0.0, 1.0));
         self.mix_s.set_target(p.mix.clamp(0.0, 1.0));
-        self.level_s.set_target(db_to_lin(p.level_db.clamp(-36.0, 24.0)));
+        self.level_s.set_target(if p.level_db <= -96. {
+            0.
+        } else {
+            db_to_lin(p.level_db.clamp(-96., 36.))
+        });
         self.audible_s.set_target(if p.audible { 1.0 } else { 0.0 });
         self.bypass_s.set_target(if p.bypass { 0.0 } else { 1.0 });
         self.auto_gain_blend_s.set_target(if p.auto_gain { 1.0 } else { 0.0 });
@@ -688,6 +684,8 @@ impl BandShaper {
     }
 
     fn update_filters(&mut self, p: &BandRuntimeParams) {
+        self.color.configure(p.eq_db, self.sample_rate);
+        self.unrestricted = p.unrestricted;
         let drive = p.drive.clamp(0.0, 1.0);
         let pre_db = f64::from(p.style.pre_tilt_db) * drive;
         self.pre_tilt.configure(pre_db, self.sample_rate);
@@ -708,12 +706,14 @@ impl BandShaper {
             );
         }
 
-        self.fb_freq_hz = p.fb_freq_hz.clamp(25.0, (self.sample_rate * 0.44).max(200.0));
+        self.fb_freq_hz = p.fb_freq_hz.clamp(10.0, (self.sample_rate * 0.44).max(200.0));
     }
 
     /// Process one stereo frame of this band.
     #[inline]
     pub fn process_frame(&mut self, input: [f64; 2], style: &'static StyleProfile) -> [f64; 2] {
+        let pan = self.pan.next();
+        let drive_pan = self.drive_pan.next();
         let drive_base = self.drive_s.next();
         let dynamics = self.dynamics_s.next();
         let feedback = self.feedback_s.next();
@@ -749,20 +749,18 @@ impl BandShaper {
         // positive dynamics = upward (loud hits get harder drive),
         // negative dynamics = downward (loud peaks back off drive / compress).
         let level_rel = ((env_db + 18.0) / 24.0).clamp(-1.0, 1.5);
-        let eff_drive = (drive_base + dynamics * level_rel * 0.65).clamp(0.0, 1.0);
-        // Subtle dynamic level shaping paired with drive response.
-        let dyn_trim = if dynamics.abs() > 1e-4 {
-            db_to_lin((dynamics * level_rel * 3.0).clamp(-9.0, 9.0))
+        let eff_drive = (drive_base + dynamics * level_rel * drive_base * 0.9).clamp(0.0, 1.0);
+        // Quiet material is lifted on the positive side and expanded on
+        // the negative side. The gain plateaus below the detector floor.
+        let dyn_trim = if dynamics.abs() > 1e-5 {
+            db_to_lin(dynamics * (-14.0 - env_db).clamp(0., 34.5))
         } else {
-            1.0
+            1.
         };
 
         // Fast path: if completely bypassed and silent feedback, just pass aligned dry.
         if active < 1e-5 && feedback < 1e-5 {
-            let out = [
-                delayed_dry[0] * level_gain * audible,
-                delayed_dry[1] * level_gain * audible,
-            ];
+            let out = [delayed_dry[0] * audible, delayed_dry[1] * audible];
             self.update_meter(input, out, eff_drive);
             return out;
         }
@@ -775,8 +773,11 @@ impl BandShaper {
         let os_sr = self.sample_rate * os_factor;
         let gain_min = f64::from(style.drive_gain_min);
         let gain_max = f64::from(style.drive_gain_max);
-        let drive_gain = gain_min + (gain_max - gain_min) * libm::pow(eff_drive, 1.35);
-        let nominal_comp = db_to_lin(f64::from(style.auto_gain_bias_db)) / libm::sqrt(drive_gain.max(1.0));
+        let drives = super::color::balance([eff_drive; 2], drive_pan);
+        let gains = drives.map(|d| gain_min + (gain_max - gain_min) * d.powf(1.35));
+        let bias = db_to_lin(f64::from(style.auto_gain_bias_db));
+        let compensation = gains.map(|gain| bias / gain.max(1.).sqrt());
+        let feedback_limit = if self.unrestricted { 2.5 } else { 1.15 };
 
         if feedback > 1e-5 {
             self.fb_svf.configure(self.fb_freq_hz, os_sr);
@@ -843,7 +844,7 @@ impl BandShaper {
 
             // Frequency-tuned resonant feedback inside oversampled loop (1-sample delay).
             if feedback > 1e-5 {
-                let fb_gain = feedback * 1.15;
+                let fb_gain = feedback * feedback_limit;
                 let bp0 = fb_svf.process(0, fb_state[0]);
                 let bp1 = fb_svf.process(1, fb_state[1]);
                 x[0] += libm::tanh(bp0 * fb_gain);
@@ -896,7 +897,8 @@ impl BandShaper {
             let mut y = [0.0; 2];
 
             for ch in 0..2 {
-                let mut v = x[ch] * drive_gain * sag_gain * brk_gate;
+                let eff_drive = drives[ch];
+                let mut v = x[ch] * gains[ch] * sag_gain * brk_gate;
 
                 // Magnetic core / tape hysteresis memory coupling.
                 if hyst > 1e-5 {
@@ -939,7 +941,7 @@ impl BandShaper {
                     v = v + (rm - v) * ring_mix;
                 }
 
-                fb_state[ch] = (v * nominal_comp).clamp(-4.0, 4.0);
+                fb_state[ch] = (v * compensation[ch]).clamp(-4.0, 4.0);
                 y[ch] = v;
             }
             y
@@ -947,8 +949,8 @@ impl BandShaper {
 
         // 5. DC block & nominal drive compensation.
         let dc_clean = [
-            self.dc_block.process(0, shaped[0]) * nominal_comp,
-            self.dc_block.process(1, shaped[1]) * nominal_comp,
+            self.dc_block.process(0, shaped[0]) * compensation[0],
+            self.dc_block.process(1, shaped[1]) * compensation[1],
         ];
 
         // 6. Post-shaper Tone filter (eq-dsp Tilt).
@@ -957,6 +959,7 @@ impl BandShaper {
         } else {
             dc_clean
         };
+        wet = self.color.process(wet);
         wet[0] *= dyn_trim;
         wet[1] *= dyn_trim;
 
@@ -982,8 +985,8 @@ impl BandShaper {
             delayed_dry[0] + (wet[0] - delayed_dry[0]) * eff_mix,
             delayed_dry[1] + (wet[1] - delayed_dry[1]) * eff_mix,
         ];
-        let total_gain = level_gain * audible;
-        let out = [mixed[0] * total_gain, mixed[1] * total_gain];
+        let total_gain = (1. + (level_gain - 1.) * active) * audible;
+        let out = super::color::balance([mixed[0] * total_gain, mixed[1] * total_gain], pan * active);
 
         self.update_meter(delayed_dry, out, eff_drive);
         out

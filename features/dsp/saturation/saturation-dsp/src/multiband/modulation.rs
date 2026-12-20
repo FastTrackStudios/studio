@@ -1,7 +1,7 @@
 //! Saturn-class modulation system: XLFO (tempo-synced in musical note values),
 //! Envelope Generator (MIDI or audio triggered), Envelope Follower, and MIDI
 //! sources (Velocity, Pitch, ModWheel, Aftertouch, PitchBend), routed through a
-//! 16-slot bipolar matrix to any global, crossover, or per-band parameter.
+//! 50-slot bipolar matrix to any global, crossover, or per-band parameter.
 //!
 //! Zero heap allocations on the audio path.
 
@@ -88,8 +88,11 @@ impl Default for ModSlotConfig {
 }
 
 /// Accumulated per-block/per-step modulation offsets across all destinations.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct ModOffsets {
+    pub color: [[f64; 6]; MAX_BANDS],
+    pub input_pan: f64,
+    pub output_pan: f64,
     pub rate_octaves: [f64; MAX_MOD_SOURCES],
     pub attack: [f64; MAX_MOD_SOURCES],
     pub release: [f64; MAX_MOD_SOURCES],
@@ -198,7 +201,7 @@ impl Default for MidiState {
     }
 }
 
-/// Real-time modulation engine driving all 8 sources and 16 matrix slots.
+/// Real-time modulation engine driving all 8 sources and 50 matrix slots.
 #[derive(Clone, Debug)]
 pub struct ModulationEngine {
     sample_rate: f64,
@@ -474,7 +477,7 @@ impl ModulationEngine {
             self.transport.position_qn += beats_step;
         }
 
-        // Evaluate 16-slot routing matrix.
+        // Evaluate 50-slot routing matrix.
         let mut offsets = ModOffsets::default();
         for (index, slot) in self.slots_cfg.iter().enumerate() {
             let depth = (slot.depth + self.previous.depth[index]).clamp(-1.0, 1.0);
@@ -489,6 +492,9 @@ impl ModulationEngine {
                 ModTarget::SourceAttack(i) if i < MAX_MOD_SOURCES => offsets.attack[i] += delta,
                 ModTarget::SourceRelease(i) if i < MAX_MOD_SOURCES => offsets.release[i] += delta,
                 ModTarget::RouteDepth(i) if i < MAX_MOD_SLOTS => offsets.depth[i] += delta,
+                ModTarget::InputPan => offsets.input_pan += delta,
+                ModTarget::OutputPan => offsets.output_pan += delta,
+                ModTarget::Color { band, control } if band < MAX_BANDS && control < 6 => offsets.color[band][control] += delta,
                 ModTarget::GlobalMix => offsets.global_mix += delta,
                 ModTarget::GlobalInput => offsets.global_input_db += delta * 24.0,
                 ModTarget::GlobalOutput => offsets.global_output_db += delta * 24.0,
@@ -509,5 +515,30 @@ impl ModulationEngine {
         }
         self.previous = offsets;
         offsets
+    }
+}
+
+impl Default for ModOffsets {
+    fn default() -> Self {
+        Self {
+            color: [[0.; 6]; MAX_BANDS],
+            input_pan: 0.,
+            output_pan: 0.,
+            rate_octaves: [0.; MAX_MOD_SOURCES],
+            attack: [0.; MAX_MOD_SOURCES],
+            release: [0.; MAX_MOD_SOURCES],
+            depth: [0.; MAX_MOD_SLOTS],
+            global_mix: 0.,
+            global_input_db: 0.,
+            global_output_db: 0.,
+            crossover_octaves: [0.; MAX_CROSSOVERS],
+            band_drive: [0.; MAX_BANDS],
+            band_dynamics: [0.; MAX_BANDS],
+            band_tone: [0.; MAX_BANDS],
+            band_feedback: [0.; MAX_BANDS],
+            band_fb_freq_octaves: [0.; MAX_BANDS],
+            band_mix: [0.; MAX_BANDS],
+            band_level_db: [0.; MAX_BANDS],
+        }
     }
 }

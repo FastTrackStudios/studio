@@ -20,6 +20,14 @@ impl Values {
         MultibandConfig {
             band_count: (v[1].round() as usize + 1).min(saturation::MAX_BANDS),
             crossover_mode: CrossoverMode::from_index(v[2] as usize),
+            stereo: config::StereoConfig {
+                mid_side: v[MASTER] >= 0.5,
+                input_pan: v[MASTER + 1],
+                output_pan: v[MASTER + 2],
+                unrestricted: v[MASTER + 3] >= 0.5,
+                bypass: v[MASTER + 4] >= 0.5,
+            },
+            split_slopes: core::array::from_fn(|i| (v[SPLIT_SLOPES + i] as usize).checked_sub(1).map(CrossoverSlope::from_index)),
             crossover_slope: CrossoverSlope::from_index(v[3] as usize),
             oversampling: OversamplingFactor::from_index(v[4] as usize),
             offline_oversampling: OfflineOversampling::from_index(v[5] as usize),
@@ -35,6 +43,9 @@ impl Values {
                     drive: b[1],
                     dynamics: b[2],
                     tone: b[3],
+                    drive_pan: v[COLOR + i * 6],
+                    pan: v[COLOR + i * 6 + 1],
+                    eq_db: core::array::from_fn(|j| v[COLOR + i * 6 + 2 + j]),
                     feedback: b[4],
                     fb_freq_hz: b[5],
                     mix: b[6],
@@ -61,8 +72,12 @@ impl Values {
                 let r = &v[slots + i * MOD_SLOT_PARAMETERS..];
                 ModSlotConfig {
                     source: r[0] as usize,
-                    target: ModTarget::from_index(r[1] as usize),
-                    depth: r[2],
+                    target: if v[SLOT_FLAGS + 2 * i] >= 0.5 {
+                        ModTarget::None
+                    } else {
+                        ModTarget::from_index(r[1] as usize)
+                    },
+                    depth: if v[SLOT_FLAGS + 2 * i + 1] >= 0.5 { -r[2] } else { r[2] },
                 }
             }),
         }

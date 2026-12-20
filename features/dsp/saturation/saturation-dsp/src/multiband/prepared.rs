@@ -12,7 +12,8 @@ use alloc::vec::Vec;
 use dsp_core::modulation::TransportInfo;
 use saturation::{MAX_BANDS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, OversamplingFactor, styles::style_at};
 
-use super::config::{BandConfig, MultibandError, ProcessSpec};
+use super::color::{balance, matrix};
+use super::config::{BandConfig, MultibandError, ProcessSpec, StereoConfig};
 use super::crossover::{CrossoverDesign, CrossoverProcessor};
 use super::modulation::{MidiModEvent, ModOffsets, ModSlotConfig, ModSourceConfig, ModulationEngine};
 use super::oversampler::{MAX_OVERSAMPLER_LATENCY, oversampler_latency};
@@ -45,6 +46,7 @@ pub struct PreparedMultiband {
     pub(crate) output_db: f64,
     pub(crate) global_mix: f64,
     pub(crate) global_auto_gain: bool,
+    pub(crate) stereo: StereoConfig,
     pub(crate) bands: [BandConfig; MAX_BANDS],
     pub(crate) mod_sources: [ModSourceConfig; MAX_MOD_SOURCES],
     pub(crate) mod_slots: [ModSlotConfig; MAX_MOD_SLOTS],
@@ -100,6 +102,12 @@ pub struct MultibandProcessor {
     output_db: f64,
     global_mix: f64,
     global_auto_gain: bool,
+    stereo: StereoConfig,
+    input_pan: Smooth,
+    output_pan: Smooth,
+    bypass: Smooth,
+    raw_delay: Vec<[f64; 2]>,
+    raw_pos: usize,
     input_gain_s: Smooth,
     output_gain_s: Smooth,
     global_mix_s: Smooth,
@@ -151,6 +159,12 @@ impl MultibandProcessor {
             output_db: prepared.output_db,
             global_mix: prepared.global_mix,
             global_auto_gain: prepared.global_auto_gain,
+            stereo: prepared.stereo,
+            input_pan: Smooth::new(prepared.stereo.input_pan, 7., sr),
+            output_pan: Smooth::new(prepared.stereo.output_pan, 7., sr),
+            bypass: Smooth::new(f64::from(prepared.stereo.bypass), 5., sr),
+            raw_delay: vec![[0.; 2]; super::LINEAR_PHASE_LATENCY + MAX_OVERSAMPLER_LATENCY],
+            raw_pos: 0,
             input_gain_s: Smooth::new(db_to_lin(prepared.input_db), 7.0, sr),
             output_gain_s: Smooth::new(db_to_lin(prepared.output_db), 7.0, sr),
             global_mix_s: Smooth::new(prepared.global_mix, 7.0, sr),
@@ -193,6 +207,7 @@ impl MultibandProcessor {
         self.input_db = prepared.input_db;
         self.output_db = prepared.output_db;
         self.global_mix = prepared.global_mix;
+        self.stereo = prepared.stereo;
         self.global_auto_gain = prepared.global_auto_gain;
         self.band_configs = prepared.bands;
         self.modulation.configure(&prepared.mod_sources, &prepared.mod_slots);
@@ -200,6 +215,8 @@ impl MultibandProcessor {
         self.push_targets_with_modulation();
 
         if self.latency() != old_lat {
+            self.raw_delay.fill([0.; 2]);
+            self.raw_pos = 0;
             self.dry_delay[0].fill(0.0);
             self.dry_delay[1].fill(0.0);
             self.dry_pos = 0;
@@ -212,6 +229,7 @@ impl MultibandProcessor {
         self.input_db = config.input_db;
         self.output_db = config.output_db;
         self.global_mix = config.global_mix;
+        self.stereo = config.stereo;
         self.global_auto_gain = config.global_auto_gain;
         self.band_configs = config.bands;
         let hz = self.crossover.set_cutoffs(config.crossovers_hz);
@@ -243,6 +261,8 @@ impl MultibandProcessor {
         for band in &mut self.bands {
             band.reset();
         }
+        self.raw_delay.fill([0.; 2]);
+        self.raw_pos = 0;
         self.dry_delay[0].fill(0.0);
         self.dry_delay[1].fill(0.0);
         self.dry_pos = 0;
@@ -328,7 +348,16 @@ impl MultibandProcessor {
         let g_mix = self.global_mix_s.next();
         let g_ag_blend = self.global_ag_blend_s.next();
 
-        let inp = [raw_in[0] * in_gain, raw_in[1] * in_gain];
+        let latency = self.latency();
+        let dry = if latency == 0 {
+            raw_in
+        } else {
+            let frame = self.raw_delay[self.raw_pos];
+            self.raw_delay[self.raw_pos] = raw_in;
+            self.raw_pos = (self.raw_pos + 1) % latency;
+            frame
+        };
+        let inp = balance(matrix(raw_in.map(|x| x * in_gain), self.stereo.mid_side), self.input_pan.next());
         let in_abs = inp[0].abs().max(inp[1].abs());
         if in_abs > self.peak_global {
             self.peak_global = in_abs;
@@ -395,6 +424,9 @@ impl MultibandProcessor {
             (dry_aligned[0] + (wet_sum[0] - dry_aligned[0]) * g_mix) * out_gain,
             (dry_aligned[1] + (wet_sum[1] - dry_aligned[1]) * g_mix) * out_gain,
         ];
+        let processed = matrix(balance(out, self.output_pan.next()), self.stereo.mid_side);
+        let bypass = self.bypass.next();
+        let out: [f64; 2] = core::array::from_fn(|i| processed[i] + (dry[i] - processed[i]) * bypass);
         let out_abs = out[0].abs().max(out[1].abs()) as f32;
         self.out_peak_meter = (self.out_peak_meter * 0.996).max(out_abs);
         out
@@ -407,6 +439,10 @@ impl MultibandProcessor {
             let audible = if any_solo { cfg.solo } else { !cfg.mute };
             let params = BandRuntimeParams {
                 style: style_at(cfg.style_index),
+                unrestricted: self.stereo.unrestricted,
+                pan: (cfg.pan + self.mod_offsets.color[b][1]).clamp(-1., 1.),
+                drive_pan: (cfg.drive_pan + self.mod_offsets.color[b][0]).clamp(-1., 1.),
+                eq_db: core::array::from_fn(|i| cfg.eq_db[i] + 24. * self.mod_offsets.color[b][i + 2]),
                 drive: cfg.drive,
                 dynamics: cfg.dynamics,
                 tone: cfg.tone,
@@ -425,6 +461,9 @@ impl MultibandProcessor {
 
     fn push_targets_with_modulation(&mut self) {
         let m = &self.mod_offsets;
+        self.input_pan.set_target((self.stereo.input_pan + m.input_pan).clamp(-1., 1.));
+        self.output_pan.set_target((self.stereo.output_pan + m.output_pan).clamp(-1., 1.));
+        self.bypass.set_target(f64::from(self.stereo.bypass));
         self.input_gain_s
             .set_target(db_to_lin((self.input_db + m.global_input_db).clamp(-36.0, 36.0)));
         self.output_gain_s
@@ -439,13 +478,17 @@ impl MultibandProcessor {
             let fb_hz = cfg.fb_freq_hz * libm::pow(2.0, m.band_fb_freq_octaves[b].clamp(-3.0, 3.0));
             let params = BandRuntimeParams {
                 style: style_at(cfg.style_index),
+                unrestricted: self.stereo.unrestricted,
+                pan: (cfg.pan + self.mod_offsets.color[b][1]).clamp(-1., 1.),
+                drive_pan: (cfg.drive_pan + self.mod_offsets.color[b][0]).clamp(-1., 1.),
+                eq_db: core::array::from_fn(|i| cfg.eq_db[i] + 24. * self.mod_offsets.color[b][i + 2]),
                 drive: (cfg.drive + m.band_drive[b]).clamp(0.0, 1.0),
                 dynamics: (cfg.dynamics + m.band_dynamics[b]).clamp(-1.0, 1.0),
                 tone: (cfg.tone + m.band_tone[b]).clamp(-1.0, 1.0),
                 feedback: (cfg.feedback + m.band_feedback[b]).clamp(0.0, 1.0),
-                fb_freq_hz: fb_hz.clamp(25.0, (self.sample_rate * 0.44).max(200.0)),
+                fb_freq_hz: fb_hz.clamp(10.0, (self.sample_rate * 0.44).max(200.0)),
                 mix: (cfg.mix + m.band_mix[b]).clamp(0.0, 1.0),
-                level_db: (cfg.level_db + m.band_level_db[b]).clamp(-36.0, 24.0),
+                level_db: (cfg.level_db + m.band_level_db[b]).clamp(-96.0, 36.0),
                 auto_gain: cfg.auto_gain,
                 audible,
                 bypass: cfg.bypass,

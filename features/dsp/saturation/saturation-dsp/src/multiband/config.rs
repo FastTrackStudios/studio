@@ -83,13 +83,16 @@ pub struct BandConfig {
     pub dynamics: f64,
     /// Post-shaper spectral tone tilt `-1.0..=1.0`.
     pub tone: f64,
+    pub drive_pan: f64,
+    pub pan: f64,
+    pub eq_db: [f64; 4],
     /// Resonant feedback amount `0.0..=1.0`.
     pub feedback: f64,
-    /// Feedback resonator center frequency in Hz (`20..20000`).
+    /// Feedback resonator center frequency in Hz (`10..20000`).
     pub fb_freq_hz: f64,
     /// Per-band dry/wet mix `0.0..=1.0`.
     pub mix: f64,
-    /// Band output level in dB (`-36..+24`).
+    /// Band output level in dB (`-96..+36`).
     pub level_db: f64,
     /// Per-band loudness-compensated auto-gain.
     pub auto_gain: bool,
@@ -105,6 +108,9 @@ impl Default for BandConfig {
             drive: 0.35,
             dynamics: 0.0,
             tone: 0.0,
+            drive_pan: 0.,
+            pan: 0.,
+            eq_db: [0.; 4],
             feedback: 0.0,
             fb_freq_hz: 1_000.0,
             mix: 1.0,
@@ -126,6 +132,9 @@ impl BandConfig {
             drive: 0.0,
             dynamics: 0.0,
             tone: 0.0,
+            drive_pan: 0.,
+            pan: 0.,
+            eq_db: [0.; 4],
             feedback: 0.0,
             fb_freq_hz: 1_000.0,
             mix: 0.0,
@@ -142,6 +151,8 @@ impl BandConfig {
             self.drive,
             self.dynamics,
             self.tone,
+            self.drive_pan,
+            self.pan,
             self.feedback,
             self.fb_freq_hz,
             self.mix,
@@ -149,7 +160,7 @@ impl BandConfig {
         ]
         .iter()
         .all(|v| v.is_finite());
-        if !finite {
+        if !finite || !self.eq_db.iter().all(|v| v.is_finite()) {
             return Err(MultibandError::InvalidParameter);
         }
         Ok(())
@@ -164,6 +175,7 @@ pub struct MultibandConfig {
     pub crossover_mode: CrossoverMode,
     pub crossover_slope: CrossoverSlope,
     /// Up to 5 crossover split points in Hz (first `band_count - 1` are active).
+    pub split_slopes: [Option<CrossoverSlope>; MAX_CROSSOVERS],
     pub crossovers_hz: [f64; MAX_CROSSOVERS],
     pub oversampling: OversamplingFactor,
     pub offline_oversampling: OfflineOversampling,
@@ -175,6 +187,7 @@ pub struct MultibandConfig {
     pub global_mix: f64,
     /// Global loudness-compensated auto-gain across the summed bands.
     pub global_auto_gain: bool,
+    pub stereo: StereoConfig,
     pub bands: [BandConfig; MAX_BANDS],
     pub mod_sources: [ModSourceConfig; MAX_MOD_SOURCES],
     pub mod_slots: [ModSlotConfig; MAX_MOD_SLOTS],
@@ -186,6 +199,7 @@ impl Default for MultibandConfig {
             band_count: 1,
             crossover_mode: CrossoverMode::MinimumPhase,
             crossover_slope: CrossoverSlope::Db24,
+            split_slopes: [None; MAX_CROSSOVERS],
             crossovers_hz: DEFAULT_CROSSOVER_HZ,
             oversampling: OversamplingFactor::X4,
             offline_oversampling: OfflineOversampling::MatchRealtime,
@@ -193,6 +207,7 @@ impl Default for MultibandConfig {
             output_db: 0.0,
             global_mix: 1.0,
             global_auto_gain: false,
+            stereo: StereoConfig::default(),
             bands: [BandConfig::default(); MAX_BANDS],
             mod_sources: core::array::from_fn(ModSourceConfig::default_for_slot),
             mod_slots: [ModSlotConfig::default(); MAX_MOD_SLOTS],
@@ -227,7 +242,9 @@ impl MultibandConfig {
         if !(1..=MAX_BANDS).contains(&self.band_count) {
             return Err(MultibandError::InvalidBandCount);
         }
-        if !self.input_db.is_finite()
+        if !self.stereo.input_pan.is_finite()
+            || !self.stereo.output_pan.is_finite()
+            || !self.input_db.is_finite()
             || !self.output_db.is_finite()
             || !self.global_mix.is_finite()
             || !self.crossovers_hz.iter().all(|v| v.is_finite())
@@ -239,11 +256,11 @@ impl MultibandConfig {
         }
 
         let (effective_os, high_quality) = self.offline_oversampling.resolve(self.oversampling, spec.offline);
-        let crossover = CrossoverDesign::prepare(
+        let crossover = CrossoverDesign::with_slopes(
             spec.sample_rate,
             self.band_count,
             self.crossover_mode,
-            self.crossover_slope,
+            self.split_slopes.map(|s| s.unwrap_or(self.crossover_slope)),
             self.crossovers_hz,
         )
         .map_err(|_| MultibandError::FilterDesignFailed)?;
@@ -255,9 +272,9 @@ impl MultibandConfig {
             b.dynamics = b.dynamics.clamp(-1.0, 1.0);
             b.tone = b.tone.clamp(-1.0, 1.0);
             b.feedback = b.feedback.clamp(0.0, 1.0);
-            b.fb_freq_hz = b.fb_freq_hz.clamp(20.0, (spec.sample_rate * 0.45).max(200.0));
+            b.fb_freq_hz = b.fb_freq_hz.clamp(10.0, (spec.sample_rate * 0.45).max(200.0));
             b.mix = b.mix.clamp(0.0, 1.0);
-            b.level_db = b.level_db.clamp(-36.0, 24.0);
+            b.level_db = b.level_db.clamp(-96.0, 36.0);
         }
 
         Ok(PreparedMultiband {
@@ -270,9 +287,19 @@ impl MultibandConfig {
             output_db: self.output_db.clamp(-36.0, 36.0),
             global_mix: self.global_mix.clamp(0.0, 1.0),
             global_auto_gain: self.global_auto_gain,
+            stereo: self.stereo,
             bands,
             mod_sources: self.mod_sources,
             mod_slots: self.mod_slots,
         })
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StereoConfig {
+    pub mid_side: bool,
+    pub input_pan: f64,
+    pub output_pan: f64,
+    pub unrestricted: bool,
+    pub bypass: bool,
 }

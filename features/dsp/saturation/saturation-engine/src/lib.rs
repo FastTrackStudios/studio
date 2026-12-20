@@ -511,6 +511,7 @@ impl Processor for SaturationProcessor {
         };
         if self.playing.multiband()
             && i >= 6
+            && !(saturation::multiband::SPLIT_SLOPES..saturation::multiband::COLOR).contains(&i)
             && let Some(param) = self.automation.get(i)
         {
             self.playing.0[index as usize] = param.plain(Normalized::new(value));

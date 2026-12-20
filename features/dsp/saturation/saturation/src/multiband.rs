@@ -28,7 +28,7 @@ pub const MAX_CROSSOVER_HZ: f64 = 20_000.0;
 pub const MAX_MOD_SOURCES: usize = 8;
 
 /// Number of modulation routing matrix slots.
-pub const MAX_MOD_SLOTS: usize = 16;
+pub const MAX_MOD_SLOTS: usize = 50;
 
 /// Number of musical note values (matches `dsp_core::time::MusicalTime::COUNT`).
 pub const NOTE_VALUE_COUNT: usize = 21;
@@ -387,6 +387,12 @@ impl BandModParam {
 pub enum ModTarget {
     #[default]
     None,
+    InputPan,
+    OutputPan,
+    Color {
+        band: usize,
+        control: usize,
+    },
     GlobalMix,
     GlobalInput,
     GlobalOutput,
@@ -405,7 +411,8 @@ impl ModTarget {
     /// Total number of selectable modulation targets.
     const SOURCES: usize = 1 + 3 + MAX_CROSSOVERS + MAX_BANDS * BandModParam::COUNT;
     const DEPTHS: usize = Self::SOURCES + 3 * MAX_MOD_SOURCES;
-    pub const COUNT: usize = Self::DEPTHS + MAX_MOD_SLOTS;
+    const COLORS: usize = Self::DEPTHS + MAX_MOD_SLOTS;
+    pub const COUNT: usize = Self::COLORS + 6 * MAX_BANDS + 2;
 
     /// Convert a flat target index (`0..ModTarget::COUNT`) into a [`ModTarget`].
     #[must_use]
@@ -430,7 +437,13 @@ impl ModTarget {
                     _ => Self::SourceRelease(n),
                 }
             }
-            i if i < Self::COUNT => Self::RouteDepth(i - Self::DEPTHS),
+            i if i < Self::COLORS => Self::RouteDepth(i - Self::DEPTHS),
+            i if i < Self::COUNT - 2 => Self::Color {
+                band: (i - Self::COLORS) / 6,
+                control: (i - Self::COLORS) % 6,
+            },
+            i if i == Self::COUNT - 2 => Self::InputPan,
+            i if i == Self::COUNT - 1 => Self::OutputPan,
             _ => Self::None,
         }
     }
@@ -440,6 +453,9 @@ impl ModTarget {
     pub const fn to_index(self) -> usize {
         match self {
             Self::None => 0,
+            Self::InputPan => Self::COUNT - 2,
+            Self::OutputPan => Self::COUNT - 1,
+            Self::Color { band, control } => Self::COLORS + band * 6 + control,
             Self::GlobalMix => 1,
             Self::GlobalInput => 2,
             Self::GlobalOutput => 3,
@@ -457,6 +473,9 @@ impl ModTarget {
     pub fn label(self) -> String {
         match self {
             Self::None => String::from("Off"),
+            Self::InputPan => String::from("Input balance"),
+            Self::OutputPan => String::from("Output balance"),
+            Self::Color { band, control } => format!("Band {} {}", band + 1, COLOR_LABELS[control]),
             Self::GlobalMix => String::from("Global Mix"),
             Self::SourceRate(i) => format!("Source {} Free Rate", i + 1),
             Self::SourceAttack(i) => format!("Source {} Attack / Phase", i + 1),
@@ -527,8 +546,14 @@ pub const MOD_SOURCE_PARAMETERS: usize = 7;
 pub const MOD_SLOT_PARAMETERS: usize = 3;
 
 /// Total number of multiband + modulation parameters appended after the legacy stage.
-pub const MULTIBAND_PARAMETER_COUNT: usize =
+pub const MASTER: usize =
     MB_GLOBAL_PARAMETERS + MAX_BANDS * MB_BAND_PARAMETERS + MAX_MOD_SOURCES * MOD_SOURCE_PARAMETERS + MAX_MOD_SLOTS * MOD_SLOT_PARAMETERS;
+
+pub const SPLIT_SLOPES: usize = MASTER + 5;
+pub const COLOR: usize = SPLIT_SLOPES + MAX_CROSSOVERS;
+pub const COLOR_LABELS: [&str; 6] = ["Drive pan", "Level pan", "Bass", "Mid", "Treble", "Presence"];
+pub const SLOT_FLAGS: usize = COLOR + MAX_BANDS * 6;
+pub const MULTIBAND_PARAMETER_COUNT: usize = SLOT_FLAGS + 2 * MAX_MOD_SLOTS;
 
 /// Build a 1-indexed multiband band / crossover / mod parameter id (e.g. `mb_drive_1`).
 #[must_use]
@@ -643,9 +668,9 @@ pub fn multiband_parameters() -> Vec<Parameter> {
                 pid(id::BAND_FB_FREQ, b),
                 format!("Band {n} FB Freq"),
                 Unit::Hertz,
-                MIN_CROSSOVER_HZ,
+                10.0,
                 MAX_CROSSOVER_HZ,
-                1_000.0,
+                250.0,
             )
             .with_taper(Taper::Skewed { factor: FREQ_SKEW }),
         );
@@ -661,8 +686,8 @@ pub fn multiband_parameters() -> Vec<Parameter> {
             pid(id::BAND_LEVEL, b),
             format!("Band {n} Level"),
             Unit::Decibels,
-            -36.0,
-            24.0,
+            -96.0,
+            36.0,
             0.0,
         ));
         out.push(Parameter::toggle(pid(id::BAND_AUTO_GAIN, b), format!("Band {n} Auto-Gain"), false));
@@ -714,7 +739,7 @@ pub fn multiband_parameters() -> Vec<Parameter> {
         ));
     }
 
-    // ── Modulation Routing Matrix (16 slots × 3 params) ──────────────────
+    // ── Modulation Routing Matrix (50 slots × 3 params) ──────────────────
     for r in 0..MAX_MOD_SLOTS {
         let n = r + 1;
         out.push(Parameter {
@@ -735,5 +760,34 @@ pub fn multiband_parameters() -> Vec<Parameter> {
         ));
     }
 
+    out.push(Parameter::choice("mb_channels", "Channels", &["Left / Right", "Mid / Side"]));
+    out.push(Parameter::new("mb_input_pan", "Input balance", Unit::Percent, -1., 1., 0.));
+    out.push(Parameter::new("mb_output_pan", "Output balance", Unit::Percent, -1., 1., 0.));
+    out.push(Parameter::toggle("mb_unrestricted", "Unrestricted feedback", false));
+    out.push(Parameter::toggle("mb_bypass", "Bypass all", false));
+    for i in 0..MAX_CROSSOVERS {
+        out.push(Parameter::choice(
+            pid("mb_slope", i),
+            format!("Split {} slope", i + 1),
+            &["Global", "6 dB/oct", "12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct"],
+        ));
+    }
+    for b in 0..MAX_BANDS {
+        for (i, name) in ["drive_pan", "level_pan", "bass", "mid", "treble", "presence"].iter().enumerate() {
+            let (unit, limit) = if i < 2 { (Unit::Percent, 1.) } else { (Unit::Decibels, 24.) };
+            out.push(Parameter::new(
+                pid(&format!("mb_{name}"), b),
+                format!("Band {} {}", b + 1, COLOR_LABELS[i]),
+                unit,
+                -limit,
+                limit,
+                0.,
+            ));
+        }
+    }
+    for i in 0..MAX_MOD_SLOTS {
+        out.push(Parameter::toggle(pid("mod_bypass", i), format!("Slot {} Bypass", i + 1), false));
+        out.push(Parameter::toggle(pid("mod_invert", i), format!("Slot {} Invert", i + 1), false));
+    }
     out
 }

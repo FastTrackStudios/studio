@@ -150,6 +150,7 @@ fn Editor(face: FaceProps) -> Element {
                     }
                 }
                 if count>1{
+                    div {class:"sat-row",for i in 0..count-1{{field(&face,SPLIT_SLOPES+i,&format!("Slope {} / {}",i+1,i+2))}}}
                     div {class:"sat-row",for i in 0..count-1{{field(&face,10+i,&format!("Split {} / {}",i+1,i+2))}}}
                 }
                 section {
@@ -159,6 +160,7 @@ fn Editor(face: FaceProps) -> Element {
                     }
                     p {"{style.description}"}
                     div {class:"sat-row",for (i,label) in ["Drive","Dynamics","Tone","Feedback","Frequency","Mix","Level"].iter().enumerate(){{field(&face,b+1+i,label)}}}
+                    div {class:"sat-row",for (i,label) in COLOR_LABELS.iter().enumerate(){{field(&face,COLOR+band*6+i,label)}}}
                 }
                 section {
                     div {class:"sat-row",h3{"Modulation"}
@@ -170,10 +172,11 @@ fn Editor(face: FaceProps) -> Element {
                     div {class:"sat-row",
                         div {class:"sat-field",span{"Route"} select {value:"{route()}",onchange:move |e|if let Ok(v)=e.value().parse(){route.set(v);},
                             for i in 0..MAX_MOD_SLOTS{option{value:"{i}",selected:route()==i,"Slot {i+1}"}}}}
-                        {field(&face,r,"From")}{field(&face,r+1,"Destination")}{field(&face,r+2,"Depth")}
+                        {field(&face,r,"From")}{field(&face,r+1,"Destination")}{field(&face,r+2,"Depth")}{field(&face,SLOT_FLAGS+2*route(),"Bypass")}{field(&face,SLOT_FLAGS+2*route()+1,"Invert")}
                     }
                 }
-                footer { h3{"Master"} {field(&face,6,"Input")}{field(&face,8,"Global mix")}{field(&face,7,"Output")}{field(&face,9,"Auto gain")} }
+                footer { h3{"Master"} {field(&face,MASTER,"Channels")}{field(&face,MASTER+1,"Input pan")}{field(&face,MASTER+2,"Output pan")}{field(&face,MASTER+3,"Free feedback")}{field(&face,MASTER+4,"Bypass all")} }
+                div {class:"sat-row", {field(&face,6,"Input")}{field(&face,8,"Global mix")}{field(&face,7,"Output")}{field(&face,9,"Auto gain")} }
             }
         }
     }
@@ -266,7 +269,18 @@ mod tests {
             dom.rebuild_in_place();
             let html = dioxus_ssr::render(&dom);
             assert_eq!(html.matches("<polyline").count(), count);
-            for text in ["Warm Tube", "Global mix", "Band 1 Drive", "16x HQ", "Tempo sync", "Slot 16"] {
+            for text in [
+                "Warm Tube",
+                "Global mix",
+                "Band 1 Drive",
+                "16x HQ",
+                "Tempo sync",
+                "Slot 50",
+                "Drive pan",
+                "Presence",
+                "Mid / Side",
+                "32x HQ",
+            ] {
                 assert!(html.contains(text), "{text}");
             }
             if let Some(dir) = std::env::var_os("SATURATION_SCREENSHOTS") {
