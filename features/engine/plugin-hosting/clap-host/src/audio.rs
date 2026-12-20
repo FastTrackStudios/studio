@@ -292,7 +292,7 @@ impl HostedProcessor {
     fn take_values(&mut self) {
         while self.waiting.len() < self.waiting.capacity() {
             let Some(value) = self.values.pop() else { break };
-            let at = self.waiting.partition_point(|waiting| waiting.at <= value.at);
+            let at = value.place(&self.waiting);
             self.waiting.insert(at, value);
         }
     }
@@ -508,9 +508,10 @@ impl Processor for HostedProcessor {
             id: *id,
             value: described.plain(parameters::Normalized::new(value)),
             at,
+            automated: true,
         };
         if self.waiting.len() < self.waiting.capacity() {
-            let place = self.waiting.partition_point(|waiting| waiting.at <= value.at);
+            let place = value.place(&self.waiting);
             self.waiting.insert(place, value);
         } else {
             self.link.dropped.fetch_add(1, Ordering::Relaxed);

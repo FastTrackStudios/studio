@@ -228,12 +228,16 @@ impl Bus {
     }
 }
 
-/// A value waiting for its block: clock position, parameter, value.
+/// A value waiting for its block: clock position, parameter, value, and
+/// whether an envelope is playing it (on a frame both land on, the
+/// envelope's goes last, so it's what the plug-in plays, as REAPER's read
+/// automation overrides a set value).
 #[derive(Debug, Clone, Copy)]
 struct Waiting {
     at: u64,
     id: ParamID,
     value: ParamValue,
+    automated: bool,
 }
 
 /// The audio processor, made to be called from another thread than the
@@ -351,7 +355,11 @@ impl Vst3Processor {
     /// `value` waiting for clock position `at`, in time order.
     fn wait(&mut self, waiting: Waiting) {
         if self.waiting.len() < self.waiting.capacity() {
-            let place = self.waiting.partition_point(|already| already.at <= waiting.at);
+            // After everything earlier; on its own frame, a set value after
+            // the set values there and before the automation.
+            let place = self
+                .waiting
+                .partition_point(|already| already.at < waiting.at || (already.at == waiting.at && (waiting.automated || !already.automated)));
             self.waiting.insert(place, waiting);
         }
     }
@@ -467,14 +475,14 @@ impl Processor for Vst3Processor {
 
     fn automate(&mut self, at: u64, index: u32, value: f64) {
         if let Some(id) = self.parameters.get(index as usize).copied() {
-            self.wait(Waiting { at, id, value });
+            self.wait(Waiting { at, id, value, automated: true });
         }
     }
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = (block.frames as usize).min(self.max_frames);
         while let Ok((id, value)) = self.values.pop() {
-            self.wait(Waiting { at: 0, id, value });
+            self.wait(Waiting { at: 0, id, value, automated: false });
         }
         // The graph's sound into the main input, its key into the
         // sidechain; every other input silent.
