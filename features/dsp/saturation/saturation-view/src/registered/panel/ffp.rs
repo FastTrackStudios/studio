@@ -480,11 +480,11 @@ mod tests {
                 }
                 match decode(&std::fs::read(&path).unwrap(), &params) {
                     Ok(p) => {
-                        let mut values = saturation_engine::Values::default();
+                        let mut values = core::array::from_fn(|i| params[i].default);
                         for &(i, x) in &p.edits {
-                            values.0[BASE + i] = x;
+                            values[BASE + i] = x;
                         }
-                        let config = values.config();
+                        let config = saturation_dsp::multiband::MultibandConfig::from_parameters(&values);
                         use saturation_dsp::multiband::{MultibandProcessor, ProcessSpec};
                         let prepared = config
                             .prepare(ProcessSpec::new(48000., 256).unwrap())

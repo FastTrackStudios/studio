@@ -256,6 +256,7 @@ fn InstanceEditor(instance: u64, band: usize) -> Element {
     let values = (remote.values)().0.to_vec();
     let editing = remote.clone();
     let face = FaceProps {
+        session: None,
         parameters,
         values,
         form: FormFactor::Panel,

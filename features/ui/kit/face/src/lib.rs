@@ -19,11 +19,11 @@
 //! Splitting `plugin-faces` into per-processor crates is not done here:
 //! `README.md` says how it would go and what stops it.
 
-pub mod hardware;
 mod generic;
+pub mod hardware;
 mod registry;
 
-pub use self::generic::{GenericFace, Renders, TRACK, generic_face};
+pub use self::generic::{DragSurface, GenericFace, Renders, TRACK, generic_face};
 pub use self::registry::{FaceProps, PanelSession, ProcessorFace, ProcessorFaces, Registry, Render, Resolved};
 
 #[cfg(test)]

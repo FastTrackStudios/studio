@@ -15,6 +15,7 @@ pub mod crossover;
 pub mod modulation;
 pub mod monitor;
 pub mod oversampler;
+mod parameters;
 pub mod prepared;
 pub mod shaper;
 

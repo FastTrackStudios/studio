@@ -1113,6 +1113,7 @@ fn make_face_props(overrides: &[(&str, f64)]) -> FaceProps {
         }
     }
     FaceProps {
+        session: None,
         processor: crate::registered::PROCESSOR.to_string(),
         parameters: params,
         values,

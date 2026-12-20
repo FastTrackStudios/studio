@@ -14,7 +14,10 @@ struct Routing {
     show_pads: Signal<bool>,
     pad: Signal<usize>,
 }
-use face::FaceProps;
+use face::{
+    DragSurface, FaceProps,
+    hardware::{EditKey, edit_key},
+};
 use parameters::{Normalized, Parameter, ParameterId, Unit};
 use saturation::{LEGACY_PARAMETER_COUNT as BASE, STYLES, multiband::*};
 use saturation_dsp::multiband::evaluate_style_transfer;
@@ -118,10 +121,11 @@ fn Field(index: usize, param: Parameter, value: f64, links: Vec<Link>, label: St
     let scale = param.clone();
     let fill = param.normalize(value).get() * 100.0;
     rsx! {
-        div { class:"sat-field",class:if target.is_some()&&drag().is_some(){"sat-destination"}else{""},
+        DragSurface { cross_controls:true, moved:move |_|{}, style:"display:contents",
+            released:move|_|if let (Some(source),Some(destination))=(drag(),target){connect.call((source,destination));drag.set(None);},
+            div { class:if target.is_some()&&drag().is_some(){"sat-field sat-destination"}else{"sat-field"},
             ondragover:move|e|if target.is_some(){e.prevent_default();},
             ondrop:move|e|{e.prevent_default();if let (Some(source),Some(destination))=(drag(),target){connect.call((source,destination));drag.set(None);}},
-            onmouseup:move|_|if let (Some(source),Some(destination))=(drag(),target){connect.call((source,destination));drag.set(None);},
             title:"Double-click to reset · Alt + double-click to type",
             ondoubleclick:move |e| match double_click(&gesture,value,e.modifiers().alt()){
                 DoubleClick::Type(text)=>entry.set(Some(text)),
@@ -149,9 +153,9 @@ fn Field(index: usize, param: Parameter, value: f64, links: Vec<Link>, label: St
                 input { r#type:"text", autofocus:true, value:draft,
                     oninput:move |e|entry.set(Some(e.value())),
                     onblur:move |_|entry.set(None),
-                    onkeydown:move |e|match e.key(){
-                        Key::Named(NamedKey::Enter)=>if let Some(v)=entry().and_then(|s|scale.parse(&s).ok()){edit(v);entry.set(None);},
-                        Key::Named(NamedKey::Escape)=>entry.set(None), _=>{}
+                    onkeydown:move |e|{e.stop_propagation();match edit_key(e.key()){
+                        Some(EditKey::Commit)=>if let Some(v)=entry().and_then(|s|scale.parse(&s).ok()){edit(v);entry.set(None);},
+                        Some(EditKey::Cancel)=>entry.set(None), None=>{}}
                     }
                 }
             }else{
@@ -168,6 +172,7 @@ fn Field(index: usize, param: Parameter, value: f64, links: Vec<Link>, label: St
                             oninput:move |e|if let Ok(v)=e.value().parse::<f64>(){send(param.plain(Normalized::new(v/1000.0)));}}
                     }
                 }
+            }
             }
         }
     }
@@ -201,9 +206,9 @@ fn pad_editor(face: &FaceProps, pad: usize) -> Element {
     let drag = update.clone();
     let reset = update.clone();
     rsx! {
-        div{class:"sat-pad",key:"{pad}", title:"Drag to set X and Y. Double-click to centre.",
-            onmousedown:move|event|{let p=event.element_coordinates();update(p.x,p.y);},
-            onmousemove:move|event|if !event.held_buttons().is_empty(){let p=event.element_coordinates();drag(p.x,p.y);},
+        DragSurface{released:move |_|{},class:"sat-pad",key:"{pad}", title:"Drag to set X and Y. Double-click to centre.",
+            pressed:move|event:MouseEvent|{let p=event.element_coordinates();update(p.x,p.y);},
+            moved:move|event:MouseEvent|if !event.held_buttons().is_empty(){let p=event.element_coordinates();drag(p.x,p.y);},
             ondoubleclick:move |_|reset(90.,56.),
             span{style:"left:{left}%;top:{top}%"}
         }
@@ -273,7 +278,7 @@ fn Editor(face: FaceProps) -> Element {
     let s = SOURCES + source() * MOD_SOURCE_PARAMETERS;
     let r = ROUTES + route() * MOD_SLOT_PARAMETERS;
     rsx! {
-        div {class:"sat-panel",onmouseup:move |_|drag.set(None),style:"--heat:{color}",
+        DragSurface {class:"sat-panel",moved:move |_|{},released:move |_|drag.set(None),style:"--heat:{color}",
             style { {include_str!("panel.css")} }
             header {
                 h2 {"Saturation"}
@@ -331,10 +336,10 @@ fn Editor(face: FaceProps) -> Element {
                 section {
                     div {class:"sat-row",h3{"Modulation"}
                         div {class:"sat-tabs",for i in 0..MAX_MOD_SOURCES{
+                            DragSurface{style:"display:contents",cross_controls:true,pressed:move |_:MouseEvent|drag.set(Some(i)),moved:move |_|{},released:move |_|drag.set(None),
                             button{class:if i==source(){"lit"}else{""},draggable:"true",title:"Drag to a control to route",
                                 ondragstart:move |_|drag.set(Some(i)),ondragend:move |_|drag.set(None),
-                                onmousedown:move |_|drag.set(Some(i)),onmouseup:move |_|drag.set(None),
-                                onclick:move |_|source.set(i),"{i+1}" SourceMeter{levels,index:i}}
+                                onclick:move |_|source.set(i),"{i+1}" SourceMeter{levels,index:i}}}
                         }}
                     }
                     div {class:"sat-row sat-source-fields",{source_fields(&face,s)}
@@ -352,10 +357,10 @@ fn Editor(face: FaceProps) -> Element {
                             for axis in 0..2 {
                                 {let from=MAX_MOD_SOURCES+2*pad()+axis;
                                 rsx!{
+                                    DragSurface{style:"display:contents",cross_controls:true,pressed:move |_:MouseEvent|drag.set(Some(from)),moved:move |_|{},released:move |_|drag.set(None),
                                     button{draggable:"true",title:"Drag this axis to a control",
                                         ondragstart:move |_|drag.set(Some(from)),ondragend:move |_|drag.set(None),
-                                        onmousedown:move |_|drag.set(Some(from)),onmouseup:move |_|drag.set(None),
-                                        if axis==0{"Route X"}else{"Route Y"}}
+                                        if axis==0{"Route X"}else{"Route Y"}}}
                                 }}
                             }
                         }

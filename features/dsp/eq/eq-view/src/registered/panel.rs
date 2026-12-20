@@ -421,6 +421,7 @@ mod tests {
         }
         rsx! {
             Panel { face: FaceProps {
+                session: None,
                 parameters, values, form: FormFactor::Panel, name: "EQ".into(), processor: PROCESSOR.into(),
                 bypassed: false, on_change: EventHandler::new(|_| {}), on_bypass: None
             }}

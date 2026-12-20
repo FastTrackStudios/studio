@@ -31,9 +31,9 @@ pub(super) fn draw(face: &FaceProps, source: usize, count: usize, mut selected: 
                 let mut down=draw.clone();
                 let mut drag=draw;
                 rsx!{
-                    div{key:"{i}",class:if selected().min(count-1)==i{"selected"}else{""},
-                        onmousedown:move|e|{e.prevent_default();down(e.element_coordinates().y);},
-                        onmousemove:move|e|if !e.held_buttons().is_empty(){drag(e.element_coordinates().y);},
+                    DragSurface{key:"{i}",released:move |_|{},class:if selected().min(count-1)==i{"selected"}else{""},
+                        pressed:move|e:MouseEvent|{e.prevent_default();down(e.element_coordinates().y);},
+                        moved:move|e:MouseEvent|if !e.held_buttons().is_empty(){drag(e.element_coordinates().y);},
                         svg{view_box:"0 0 32 96",preserve_aspect_ratio:"none",
                             polyline{points,fill:"none",stroke:"var(--heat)",stroke_width:"2","vector-effect":"non-scaling-stroke"}
                         }

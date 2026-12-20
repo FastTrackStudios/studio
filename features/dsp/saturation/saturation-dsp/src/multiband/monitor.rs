@@ -22,6 +22,7 @@ pub type Spectrum = [[f32; BINS]; MAX_BANDS];
 
 // Only slot construction and editor attachment touch this directory. Offline
 // renderers never register, even when exporting the open project.
+// layout:allow(static) Weak slot handles connect the local editor to its processor outside the audio callback.
 static SLOTS: LazyLock<Mutex<BTreeMap<String, Weak<Window>>>> = LazyLock::new(Default::default);
 
 struct Window {

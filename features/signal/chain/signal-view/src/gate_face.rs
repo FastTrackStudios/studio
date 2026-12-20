@@ -187,6 +187,7 @@ mod tests {
             values.write()[at] = value;
         });
         draw(FaceProps {
+            session: None,
             parameters,
             values: values(),
             form: FormFactor::LaneTall,
