@@ -26,13 +26,19 @@ TRACKS = [
 
 def windows(key, mode):
     # A single hit list from the unprocessed key, independent of both outputs.
-    band = [(40, 140), (130, 450), (130, 450), (60, 220)][mode]
+    band = [(40, 140), (130, 450), (130, 450), (60, 1000)][mode]
     sos = butter(3, band, btype="bandpass", fs=RATE, output="sos")
     filtered = sosfilt(sos, key)
     levels = 10 * np.log10(np.mean(filtered.reshape(-1, 240) ** 2, axis=1) + 1e-14)
-    peaks, _ = find_peaks(
-        levels, height=np.percentile(levels, 99.9) - 18, prominence=8, distance=12
-    )
+    # Most of both tom tracks is muted. Calibrate on audible edits and
+    # include the rack attack above 220 Hz so low kick bleed does not set
+    # the threshold. Keep only the prominent tom strikes.
+    if mode == 3:
+        active = key.reshape(-1, 240).any(axis=1)
+        cutoff = np.percentile(levels[active], 99.9) - 10
+    else:
+        cutoff = np.percentile(levels, 99.9) - 18
+    peaks, _ = find_peaks(levels, height=cutoff, prominence=8, distance=12)
     attack = np.zeros(len(levels), bool)
     between = np.ones(len(levels), bool)
     for peak in peaks:

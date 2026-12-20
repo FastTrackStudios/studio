@@ -56,7 +56,7 @@ need a Signal block in their place, or a Mac to host them.
 | FabFilter Pro-DS | 1 | de-essing the lead (coco slates) | yabridge | host it |
 | FabFilter Pro-R 2 (CLAP) | 1 | on the Throw return | yabridge | host it |
 | Valhalla Room, VintageVerb | 2 + 2 | Kick Ambient and Snare Room (Room); Snare Plate and Tom Gated Verb (VintageVerb) | yabridge VST3 | host it |
-| **Black Salt Silencer** | 6 | bleed removal in the Rescue phase: kick in/out, snare top/bottom, toms 2 and 3 | **none** | `fts:gate` (Drum mode) as a stand-in; its decision is a spectral gate, so it won't null |
+| **Black Salt Silencer** | 6 | bleed removal in the Rescue phase: kick in/out, snare top/bottom, toms 2 and 3 | **none** | [`fts:gate` in Drum mode](drum-gate.md), measured on all six instances |
 | **Kazrog KClip3** | 3 | clipping in the Polish phase: Drums, kick Sum, Bass | **none** | `fts:limiter` as a clipper (or Saturn 2's clip) |
 | **LiquidSonics Seventh Heaven** (VST2 1, VST3 1) | 2 | the vocal Long verb, the Acoustic verb | **none** | `fts:reverb`, or Pro-R 2 / Valhalla, matched by ear |
 | **Soundtoys Decapitator** | 1 | the vocal Drive return | **none** | `fts:saturation` |
