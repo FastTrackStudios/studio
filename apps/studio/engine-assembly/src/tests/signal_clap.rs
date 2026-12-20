@@ -67,11 +67,16 @@ fn patch() -> Patch {
 /// An offline engine with Signal's folder hosted (the scan's helper and
 /// the sandbox's child built beside the tests).
 fn engine() -> Engine {
+    engine_with_blocks(BLOCK)
+}
+
+/// [`engine`] rendering in blocks of `block_frames`.
+fn engine_with_blocks(block_frames: u32) -> Engine {
     test_plugins::binary("clap-host", "clap-scan");
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let config = Config {
         output: Output::Offline,
-        block_frames: BLOCK,
+        block_frames,
         ..Config::default()
     };
     let engine = studio_parts::start(Config {
@@ -177,7 +182,12 @@ fn render_from(engine: &Engine, from: usize, frames: usize) -> Vec<f32> {
 /// timeline read and annotated (on threads of the plug-in's own, so
 /// rendered until the three transitions are heard, at most a few times).
 fn ready(patch: &Patch) -> Engine {
-    let engine = engine();
+    ready_with_blocks(patch, BLOCK)
+}
+
+/// [`ready`] on an engine rendering in blocks of `block_frames`.
+fn ready_with_blocks(patch: &Patch, block_frames: u32) -> Engine {
+    let engine = engine_with_blocks(block_frames);
     phrase_track(&engine);
     signal_on(&engine, 1, patch);
     // Its claim is read on the report timer.
@@ -188,6 +198,47 @@ fn ready(patch: &Patch) -> Engine {
         }
     }
     panic!("Signal never played the phrase from its timeline");
+}
+
+/// An offline render through Signal's CLAP, as Session bounces it, is the
+/// same bytes every time: two fresh engines (each warmed until the patch
+/// answers, however many renders that took) write the same WAV file, and so
+/// does a second render on the same engine. An engine running other block
+/// sizes (a host such as REAPER picks its own) renders the same samples:
+/// what an instrument null test between two hosts needs from Signal.
+#[test]
+fn an_offline_render_through_signal_is_the_same_bytes_every_time_and_at_any_block_size() {
+    let patch = patch();
+    let frames = 9 * QN;
+    let first = ready(&patch);
+    let reference = render_wav(&first, frames);
+    assert_eq!(legato::arrivals(&samples(&reference)).len(), 3, "it plays the phrase");
+    assert!(render_wav(&first, frames) == reference, "a second render on the same engine");
+    drop(first);
+    let again = ready(&patch);
+    assert!(render_wav(&again, frames) == reference, "a fresh engine writes the same file");
+    drop(again);
+    let heard = samples(&reference);
+    for block in [64, 128, 1024] {
+        let other = samples(&render_wav(&ready_with_blocks(&patch, block), frames));
+        let differ: Vec<usize> = heard.iter().zip(&other).enumerate().filter(|(_, (a, b))| a.to_bits() != b.to_bits()).map(|(i, _)| i / 2).collect();
+        assert_eq!(other.len(), heard.len(), "blocks of {block}: the same length");
+        assert!(differ.is_empty(), "blocks of {block}: {} samples differ from {BLOCK}'s, the first at frame {:?}", differ.len(), differ.first());
+    }
+}
+
+/// The WAV file of `frames` played from the top (stopped, sought, played).
+fn render_wav(engine: &Engine, frames: usize) -> Vec<u8> {
+    let _ = engine.transport.execute(TransportAction::Stop);
+    engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    engine.render_wav(frames as u64).unwrap()
+}
+
+/// A WAV file's samples.
+fn samples(wav: &[u8]) -> Vec<f32> {
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+    reader.samples::<f32>().map(|sample| sample.expect("a sample")).collect()
 }
 
 #[test]

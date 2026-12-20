@@ -571,6 +571,15 @@ CC1 100.
 | played along in real time (the null device's clock, load ~23), `#[ignore]`d | key sent | +0.4 to +1.7 ms | **40.0 ms** after it starts; the timeline's **+0.0 ms** from its clicks (second pass: the first lost 32 blocks to the load) |
 
 - **Latency:** Signal reports 0, in both modes.
+- **Same bytes, any blocks** (what an instrument null test between Session
+  and REAPER needs): an offline render through Signal's CLAP writes the same
+  WAV file on two fresh engines and again on the same engine, and engines on
+  64, 128, 512 and 1024-frame blocks render the same samples
+  (`an_offline_render_through_signal_is_the_same_bytes_every_time_and_at_any_block_size`).
+  The sampler alone renders a longer part (slow, fast and soft transitions,
+  a leap, a rest, moving dynamics) to the same bits in blocks of 1 to 1024
+  frames and irregular sizes (`sampler-bank` `tests::offline`). Both were
+  seen to fail with clock-dependent noise added per block.
 - **Mid-start null:** a render started inside the slow transition (875 ms),
   mid-sustain (1100 ms), inside a fast transition (1950 ms) and in the last
   release (4041.7 ms) differs from the render from the top by **exactly 0**
