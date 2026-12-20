@@ -161,15 +161,18 @@ fn add_band(values: &mut Values, index: usize, b: &[f64], tilt: f64) -> Result<(
     set(BAND_PLACEMENT, place);
     if b[10] == 1.0 && b[9] != 0.0 {
         set(BAND_DYN_RANGE, b[9]);
-        set(BAND_DYN_AUTO, f64::from(b[11] == 0.0 || b[12] == 1.0));
-        if b[12] != 1.0 {
+        // Auto Dynamics leaves the last manual settings in the preset.
+        // Manual dynamics can also select Auto for just the threshold.
+        let automatic = b[11] == 1.0;
+        set(BAND_DYN_AUTO, f64::from(automatic || b[12] == 1.0));
+        if !automatic && b[12] != 1.0 {
             set(BAND_DYN_THRESHOLD, threshold(b[12]));
         }
-        set(BAND_DYN_ATTACK, b[13]);
-        set(BAND_DYN_RELEASE, b[14]);
-        set(BAND_DYN_KEY, b[15]);
-        set(BAND_SIDE_FILTERED, b[16]);
-        if b[16] == 1.0 {
+        set(BAND_DYN_ATTACK, if automatic { 50.0 } else { b[13] });
+        set(BAND_DYN_RELEASE, if automatic { 50.0 } else { b[14] });
+        set(BAND_DYN_KEY, if automatic { 0.0 } else { b[15] });
+        set(BAND_SIDE_FILTERED, if automatic { 0.0 } else { b[16] });
+        if !automatic && b[16] == 1.0 {
             set(BAND_SIDE_LOW, b[17].exp2());
             set(BAND_SIDE_HIGH, b[18].exp2());
         }
@@ -202,7 +205,7 @@ mod tests {
         p[GLOBAL + 3] = 1.0;
         p[GLOBAL + 4] = -0.25;
         let b = &mut p[STRIDE * 2..][..STRIDE];
-        b[..13].copy_from_slice(&[1., 1., 10., -3., 0.5, 2., 4., 2., 1., -5., 1., 1., 0.15]);
+        b[..13].copy_from_slice(&[1., 1., 10., -3., 0.5, 2., 4., 2., 1., -5., 1., 0., 0.15]);
         b[20] = 1.;
         p[TILT + 2] = 1.;
         let mut bytes = b"FFBS\x01\0\0\0".to_vec();
@@ -227,6 +230,22 @@ mod tests {
         assert!((get("dynthr_3") + 60.0).abs() < 0.001);
         assert_eq!(get(OUTPUT), -9.0);
         assert_eq!(eq::parameters()[OUTPUT_INDEX as usize].id, parameters::ParameterId::name(OUTPUT));
+    }
+
+    #[test]
+    fn automatic_dynamics_ignores_dormant_manual_controls() {
+        let mut bytes = state();
+        let start = 12 + 2 * STRIDE * 4;
+        for (field, value) in [(11, 1_f32), (13, 10.), (14, 20.), (15, 1.), (16, 1.)] {
+            let at = start + field * 4;
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let values = decode(&bytes).unwrap();
+        for (key, expected) in [("dynauto_3", 1.), ("dynatk_3", 50.), ("dynrel_3", 50.), ("scfilt_3", 0.)] {
+            assert!(values.contains(&(key.to_owned(), expected)));
+        }
+        assert!(!uses_key(&values));
+        assert!(!values.iter().any(|(key, _)| key == "dynthr_3"));
     }
 
     #[test]
