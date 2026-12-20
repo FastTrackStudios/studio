@@ -1,5 +1,12 @@
 //! The panel edits the same plain values as automation and saved slots.
+mod gestures;
+mod spectrum;
 use dioxus::prelude::*;
+#[derive(Clone, Copy)]
+struct Routing {
+    drag: Signal<Option<usize>>,
+    connect: EventHandler<(usize, ModTarget)>,
+}
 use face::FaceProps;
 use parameters::{Normalized, Parameter, ParameterId, Unit};
 use saturation::{LEGACY_PARAMETER_COUNT as BASE, STYLES, multiband::*};
@@ -10,7 +17,8 @@ const ROUTES: usize = SOURCES + MAX_MOD_SOURCES * MOD_SOURCE_PARAMETERS;
 const COLORS: [&str; 6] = ["#ffac69", "#f0ce78", "#78d9bf", "#83baf9", "#bb9cf6", "#ed94b2"];
 
 pub(super) fn draw(props: FaceProps) -> Element {
-    rsx! { Editor { face:props } }
+    let slot = props.session.as_ref().map(|s| s.slot.clone()).unwrap_or_default();
+    rsx! { Editor { key:"{slot}", face:props } }
 }
 
 fn plain(face: &FaceProps, i: usize) -> f64 {
@@ -31,7 +39,7 @@ fn control(face: &FaceProps, i: usize, label: &str, choices: Option<Vec<String>>
         Unit::Choice(names) if plain(face, i) as usize >= names.len() => 0.,
         _ => plain(face, i),
     };
-    rsx! { Field { key:"{i}", param, value, label:label.to_owned(), change:face.on_change } }
+    rsx! { Field { key:"{i}", index:i, param, value, label:label.to_owned(), change:face.on_change } }
 }
 
 #[derive(Debug, PartialEq)]
@@ -49,7 +57,9 @@ fn double_click(param: &Parameter, value: f64, alt: bool) -> DoubleClick {
 }
 
 #[component]
-fn Field(param: Parameter, value: f64, label: String, change: EventHandler<(ParameterId, f64)>) -> Element {
+fn Field(index: usize, param: Parameter, value: f64, label: String, change: EventHandler<(ParameterId, f64)>) -> Element {
+    let Routing { mut drag, connect } = use_context::<Routing>();
+    let target = gestures::target(index);
     let mut entry = use_signal(|| None::<String>);
     let id = param.id.clone();
     let send = move |v| change.call((id.clone(), v));
@@ -60,7 +70,11 @@ fn Field(param: Parameter, value: f64, label: String, change: EventHandler<(Para
     let scale = param.clone();
     let fill = param.normalize(value).get() * 100.0;
     rsx! {
-        div { class:"sat-field", title:"Double-click to reset · Alt + double-click to type",
+        div { class:"sat-field",class:if target.is_some()&&drag().is_some(){"sat-destination"}else{""},
+            ondragover:move|e|if target.is_some(){e.prevent_default();},
+            ondrop:move|e|{e.prevent_default();if let (Some(source),Some(destination))=(drag(),target){connect.call((source,destination));drag.set(None);}},
+            onmouseup:move|_|if let (Some(source),Some(destination))=(drag(),target){connect.call((source,destination));drag.set(None);},
+            title:"Double-click to reset · Alt + double-click to type",
             ondoubleclick:move |e| match double_click(&gesture,value,e.modifiers().alt()){
                 DoubleClick::Type(text)=>entry.set(Some(text)),
                 DoubleClick::Reset(value)=>reset(value),
@@ -134,6 +148,11 @@ fn pad_editor(face: &FaceProps, pad: usize) -> Element {
 
 #[component]
 fn Editor(face: FaceProps) -> Element {
+    let mut group = use_signal(|| 1usize);
+    let mut learn = use_signal(|| None::<usize>);
+    let online = use_signal(|| false);
+    let mut drag = use_signal(|| None::<usize>);
+    let mut full = use_signal(|| false);
     let mut selected = use_signal(|| 0usize);
     let mut source = use_signal(|| 0usize);
     let mut step = use_signal(|| 0usize);
@@ -145,6 +164,31 @@ fn Editor(face: FaceProps) -> Element {
     }
     let enabled = plain(&face, 0) >= 0.5;
     let count = (1 + plain(&face, 1) as usize).min(MAX_BANDS);
+    let original = face.clone();
+    let connect = use_callback(move |(from, to)| {
+        if let Some((i, edits)) = gestures::route(&original, from, to) {
+            gestures::commit(&original, edits, None);
+            route.set(i);
+            full.set(false);
+        } else {
+            full.set(true);
+        }
+    });
+    use_context_provider(|| Routing { drag, connect });
+    let mut face = face;
+    let before = face.clone();
+    face.on_change = use_callback(move |(id, value): (ParameterId, f64)| {
+        if let Some(index) = before.parameters[BASE..].iter().position(|p| p.id == id) {
+            let edits = gestures::group(&before, index, value, group(), count);
+            if edits.len() > 1 {
+                gestures::commit(&before, edits, None);
+            } else {
+                before.on_change.call((id, value));
+            }
+        } else {
+            before.on_change.call((id, value));
+        }
+    });
     let band = selected().min(count - 1);
     let b = MB_GLOBAL_PARAMETERS + band * MB_BAND_PARAMETERS;
     let color = COLORS[band];
@@ -152,7 +196,7 @@ fn Editor(face: FaceProps) -> Element {
     let s = SOURCES + source() * MOD_SOURCE_PARAMETERS;
     let r = ROUTES + route() * MOD_SLOT_PARAMETERS;
     rsx! {
-        div {class:"sat-panel",style:"--heat:{color}",
+        div {class:"sat-panel",onmouseup:move |_|drag.set(None),style:"--heat:{color}",
             style { {include_str!("panel.css")} }
             header {
                 h2 {"Saturation"}
@@ -165,6 +209,8 @@ fn Editor(face: FaceProps) -> Element {
             if !enabled{
                 {super::drive(face.clone())}
             }else{
+                gestures::Presets{face:face.clone()}
+                spectrum::Display{face:face.clone(),count,learn,online}
                 div {class:"sat-bands",
                     for i in 0..count {
                         {let at=MB_GLOBAL_PARAMETERS+i*MB_BAND_PARAMETERS;
@@ -173,7 +219,13 @@ fn Editor(face: FaceProps) -> Element {
                         let points=curve(profile,plain(&face,at+1));
                         let tint=COLORS[i];
                         rsx!{
-                            button {key:"{i}",style:"--ink:{tint}",class:if i==band{"active"}else{""},onclick:move |_|selected.set(i),
+                            button {key:"{i}",style:"--ink:{tint}",class:if i==band||group()&(1<<i)!=0{"active"}else{""},title:"Shift-click to group bands",
+                                onclick:move |e|{
+                                    if e.modifiers().shift(){
+                                        let mask=(group()^(1<<i))&((1<<count)-1);
+                                        if mask!=0{group.set(mask);selected.set(if mask&(1<<i)!=0{i}else{mask.trailing_zeros() as usize});}
+                                    }else{group.set(1<<i);selected.set(i);}
+                                },
                                 span{"0{i+1}"} b{"{name}"}
                                 svg {view_box:"0 0 128 72",preserve_aspect_ratio:"none",
                                     path {d:"M0 36H128 M64 0V72 M0 66L128 6",stroke:"#38414b",fill:"none"}
@@ -189,7 +241,10 @@ fn Editor(face: FaceProps) -> Element {
                 }
                 section {
                     div { class:"sat-row",
-                        h3 {"Band {band+1}"} {field(&face,b,"Style")}
+                        h3 {"Band {band+1}"}
+                        if count>1{button{class:if group().count_ones()>1{"lit"}else{""},onclick:move |_|group.set(if group().count_ones()>1{1<<band}else{(1<<count)-1}),
+                            if group().count_ones()>1{"Ungroup"}else{"Link all"}}}
+                        {field(&face,b,"Style")}
                         for (i,label) in ["Auto gain","Solo","Mute","Bypass"].iter().enumerate(){{field(&face,b+8+i,label)}}
                     }
                     p {"{style.description}"}
@@ -199,10 +254,17 @@ fn Editor(face: FaceProps) -> Element {
                 section {
                     div {class:"sat-row",h3{"Modulation"}
                         div {class:"sat-tabs",for i in 0..MAX_MOD_SOURCES{
-                            button{class:if i==source(){"lit"}else{""},onclick:move |_|source.set(i),"{i+1}"}
+                            button{class:if i==source(){"lit"}else{""},draggable:"true",title:"Drag to a control to route",
+                                ondragstart:move |_|drag.set(Some(i)),ondragend:move |_|drag.set(None),
+                                onmousedown:move |_|drag.set(Some(i)),onmouseup:move |_|drag.set(None),
+                                onclick:move |_|source.set(i),"{i+1}"}
                         }}
                     }
-                    div {class:"sat-row",{source_fields(&face,s)}}
+                    div {class:"sat-row",{source_fields(&face,s)}
+                        button{disabled:!online(),class:if learn().is_some(){"lit"}else{""},title:"Assign the next incoming CC to this source",onclick:move|_|learn.set(if learn().is_none(){Some(source())}else{None}),
+                            if let Some(n)=learn(){"Move CC · {n+1} ×"}else{"MIDI learn"}}
+                    }
+                    if full(){p{"All 50 routes are in use. Clear a destination first."}}
                     div {class:"sat-row",
                         button {class:if show_pads(){"lit"}else{""},onclick:move |_|show_pads.toggle(),"X/Y pads"}
                         if show_pads(){
@@ -210,6 +272,15 @@ fn Editor(face: FaceProps) -> Element {
                                 button{class:if i==pad(){"lit"}else{""},onclick:move |_|pad.set(i),"{i+1}"}
                             }}
                             {pad_editor(&face,pad())}
+                            for axis in 0..2 {
+                                {let from=MAX_MOD_SOURCES+2*pad()+axis;
+                                rsx!{
+                                    button{draggable:"true",title:"Drag this axis to a control",
+                                        ondragstart:move |_|drag.set(Some(from)),ondragend:move |_|drag.set(None),
+                                        onmousedown:move |_|drag.set(Some(from)),onmouseup:move |_|drag.set(None),
+                                        if axis==0{"Route X"}else{"Route Y"}}
+                                }}
+                            }
                         }
                     }
                     if plain(&face,s)==0. && plain(&face,s+4)==6.{
@@ -330,7 +401,47 @@ mod tests {
         v[MB_GLOBAL_PARAMETERS + 8] = 1.0;
         v[ROUTES + 1] = 9.0;
         v[ROUTES + 2] = 0.18;
+        let id = format!("spectrum-fixture-{N}");
+        let _processor = use_hook(|| {
+            use saturation_dsp::multiband::{MultibandConfig, MultibandProcessor, ProcessSpec, monitor::Analyzer};
+            let mut config = MultibandConfig::new().with_band_count(N);
+            config.crossover_mode = CrossoverMode::from_index(v[2] as usize);
+            config.stereo.mid_side = N == 6;
+            for (i, band) in config.bands.iter_mut().enumerate() {
+                let at = MB_GLOBAL_PARAMETERS + i * MB_BAND_PARAMETERS;
+                band.style_index = v[at] as usize;
+                band.drive = v[at + 1];
+                band.dynamics = v[at + 2];
+                band.tone = v[at + 3];
+                band.auto_gain = v[at + 8] > 0.;
+            }
+            if N == 6 {
+                config.split_slopes[0] = Some(CrossoverSlope::Db6);
+                config.bands[0].eq_db[0] = 2.5;
+            }
+            let mut processor = MultibandProcessor::new(&config.prepare(ProcessSpec::new(48000., 256).unwrap()).unwrap()).unwrap();
+            processor.monitor(&id);
+            let mut seed = 413u32;
+            let mut l = vec![0.; 8192];
+            let mut r = l.clone();
+            for (i, (a, b)) in l.iter_mut().zip(&mut r).enumerate() {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let noise = (seed as f64 / u32::MAX as f64 - 0.5) * 0.13;
+                let x = i as f64 * std::f64::consts::TAU / 48000.;
+                *a = noise + 0.32 * (x * 94.).sin() + 0.19 * (x * 375.).sin() + 0.08 * (x * 1300.).sin();
+                *b = 0.8 * *a - noise + 0.05 * (x * 4500.).sin();
+            }
+            processor.process_stereo(&mut l[..6144], &mut r[..6144]).unwrap();
+            Analyzer::default().poll(&id, N);
+            processor.process_stereo(&mut l[6144..], &mut r[6144..]).unwrap();
+            std::rc::Rc::new(processor)
+        });
         draw(FaceProps {
+            session: Some(face::PanelSession {
+                slot: id,
+                state: None,
+                apply: EventHandler::new(|_| {}),
+            }),
             processor: super::super::PROCESSOR.into(),
             parameters,
             values,
@@ -350,6 +461,11 @@ mod tests {
             let html = dioxus_ssr::render(&dom);
             assert_eq!(html.matches("<polyline").count(), count);
             for text in [
+                "BAND OUTPUT · dBFS",
+                "Link all",
+                "MIDI learn",
+                "Copy A to B",
+                "Mix bus · polish",
                 "Warm Tube",
                 "Global mix",
                 "Band 1 Drive",
