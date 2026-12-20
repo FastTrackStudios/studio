@@ -544,9 +544,9 @@ fn fractional_bell_preserves_depth_and_shoulders() {
         },
     );
     // Measured with dynamics and character disabled.
-    for (hz, reference) in [(80.0, -6.38), (168.0, -11.07), (300.0, -7.82)] {
+    for (hz, reference) in [(40.0, -1.943), (80.0, -6.38), (125.0, -10.121), (168.0, -11.07), (300.0, -7.82)] {
         let db = eq.static_magnitude_db(hz);
-        assert!((db - reference).abs() < 0.4, "{hz} Hz: {db} dB");
+        assert!((db - reference).abs() < 0.1, "{hz} Hz: {db} dB");
     }
 }
 
