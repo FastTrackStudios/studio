@@ -299,7 +299,9 @@ fn band_envelope(shape: crate::design::slope::FilterShape, f0: f64, q: f64, hz: 
 ///
 /// A second harmonic proportional to the square of the input, with nothing
 /// above it, is a squarer. Subtle uses a separate low-drive polynomial.
-const CHARACTER_SQUARE: f64 = 0.0739;
+// Opposite-polarity impulses isolate the even component. Its first
+// lobe is negative, which a harmonic magnitude measurement cannot show.
+const CHARACTER_SQUARE: f64 = -0.0739;
 
 /// The low shelf the squarer's input is driven through: gain at DC, and the
 /// corner it returns to unity above.

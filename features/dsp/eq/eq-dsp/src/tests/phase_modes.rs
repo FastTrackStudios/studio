@@ -501,6 +501,26 @@ fn natural_and_linear_phase_process_without_allocating() {
 }
 
 #[test]
+fn warm_even_harmonic_has_negative_polarity() {
+    let mut config = EqConfig::new();
+    config.output.character = crate::Character::Warm;
+    let prepared = config.prepare(ProcessSpec::new(SR, 512).unwrap()).unwrap();
+    let mut processor = EqProcessor::new(&prepared).unwrap();
+    let peak = processor.latency_samples();
+    // The sum cancels the fundamental. The reference's first two
+    // even-component samples are negative and scale with amplitude².
+    let even = |processor: &mut EqProcessor, amplitude| {
+        let (left, right) = capture_impulse(processor, 512, 1024, amplitude, -amplitude);
+        (left[peak] + right[peak]) * 0.5
+    };
+    let full = even(&mut processor, 0.5);
+    let mut quiet = EqProcessor::new(&prepared).unwrap();
+    let half = even(&mut quiet, 0.25);
+    assert!(full < -0.005, "even component {full}");
+    assert!((full - 4.0 * half).abs() < 1e-8);
+}
+
+#[test]
 fn warm_blocks_dc_on_the_fundamental() {
     let mut config = EqConfig::new();
     config.output.character = crate::Character::Warm;
