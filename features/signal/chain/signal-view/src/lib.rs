@@ -479,6 +479,10 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         focus.with_mut(|focus| focus.touched = Some((change_layer.clone(), change_id.clone(), parameter.clone(), range.0, range.1)));
         let _ = execute.call(edit::set_parameter(whose, &change_layer, &change_id, &parameter, value));
     });
+    let slot = block.id.clone();
+    let apply = use_callback(move |(changes, state)| {
+        let _ = execute.call(edit::panel(whose, &layer, &slot, changes, state));
+    });
     let on_bypass = use_callback(move |bypass: bool| {
         let _ = execute.call(edit::bypass_block(whose, &bypass_layer, &bypass_id, bypass));
     });
@@ -487,6 +491,7 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
             registry,
             processor: block.processor.clone(),
             face: FaceProps {
+                session:Some(face::PanelSession{slot:block.id.clone(),state:block.state.clone(),apply}),
                 processor: String::new(),
                 parameters: block.parameters.clone(),
                 values: block.values.clone(),

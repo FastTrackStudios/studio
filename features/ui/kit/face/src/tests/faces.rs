@@ -18,6 +18,7 @@ fn made_up() -> Vec<Parameter> {
 
 fn props(form: FormFactor) -> FaceProps {
     FaceProps {
+        session: None,
         processor: String::new(),
         parameters: made_up(),
         values: vec![-6.0, 2.0],

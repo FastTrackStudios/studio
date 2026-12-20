@@ -33,7 +33,7 @@ impl Fader {
 }
 
 /// Its points in seconds, valued as its scaling joins them.
-fn played(project: &ProjectState, envelope: &automation::Envelope) -> Vec<curve::Point> {
+pub(crate) fn played(project: &ProjectState, envelope: &automation::Envelope) -> Vec<curve::Point> {
     let mut points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
     for point in &mut points {
         point.value = envelope.scaling.to_curve(point.value);

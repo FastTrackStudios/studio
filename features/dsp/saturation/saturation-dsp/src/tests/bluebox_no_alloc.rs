@@ -14,6 +14,10 @@ thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
+pub(crate) fn allocation_count() -> usize {
+    ALLOCATIONS.get()
+}
+
 // The program's one global allocator: it also counts for `golden`, through
 // `dsp_core::golden::CountingAlloc`.
 static INNER: dsp_core::golden::CountingAlloc<System> = dsp_core::golden::CountingAlloc::new(System);

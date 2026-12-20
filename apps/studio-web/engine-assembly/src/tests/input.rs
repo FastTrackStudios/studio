@@ -60,3 +60,40 @@ fn monitoring_follows_the_strip_and_auto_hears_only_while_stopped() {
     loudest(&mut engine, 2, 20);
     assert_eq!(loudest(&mut engine, 2, 20), 0.0, "auto, playing");
 }
+
+#[test]
+fn saturation_insert_follows_settings_bypass_replacement_and_removal() {
+    use effect_chains::{EffectChains, OwnedChain, Owner};
+    let mut engine = WebEngine::new(RATE).unwrap();
+    let with = |block: signal::Block| {
+        let mut song = project(Monitoring::On);
+        song.effects = EffectChains::from_parts(
+            [OwnedChain {
+                owner: Owner::Track(TrackId(1)),
+                chain: signal::Chain::serial("input", vec![block]),
+            }],
+            |_| true,
+        );
+        song
+    };
+    let mut slot = signal::Block::signal("71", "saturation");
+    slot.params.insert("mb_enabled".into(), 1.);
+    slot.params.insert("mb_mute_1".into(), 1.);
+    slot.params.insert("mb_oversample".into(), 2.);
+    slot.state = Some(r#"{"b":true,"other":{"mb_enabled":1.0},"saved":{"Verse":{"mb_mute_1":1.0}}}"#.into());
+    let song = with(slot.clone());
+    let saved = serde_json::to_vec(&song).unwrap();
+    let restored: project::ProjectState = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(restored.effects, song.effects);
+    engine.load(restored).unwrap();
+    loudest(&mut engine, 2, 100);
+    assert!(loudest(&mut engine, 2, 10) < 1e-4);
+    slot.bypass = true;
+    engine.load(with(slot)).unwrap();
+    assert!(loudest(&mut engine, 2, 40) > 0.2);
+    engine.load(with(signal::Block::signal("71", "eq"))).unwrap();
+    assert!(loudest(&mut engine, 2, 40) > 0.2);
+    engine.load(project(Monitoring::On)).unwrap();
+    assert!(engine.inserts.is_empty());
+    assert!(loudest(&mut engine, 2, 40) > 0.2);
+}

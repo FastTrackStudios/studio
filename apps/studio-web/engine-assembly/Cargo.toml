@@ -15,6 +15,25 @@ kind = "assembly"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+parameters.workspace = true
+effect-slot.workspace = true
+saturation.workspace = true
+saturation-engine.workspace = true
+eq.workspace = true
+eq-engine.workspace = true
+comp.workspace = true
+comp-engine.workspace = true
+limiter.workspace = true
+limiter-engine.workspace = true
+gate.workspace = true
+gate-engine.workspace = true
+delay.workspace = true
+delay-engine.workspace = true
+reverb.workspace = true
+reverb-engine.workspace = true
+modulation.workspace = true
+modulation-engine.workspace = true
+
 # The project, as values, and the actions that edit it.
 project.workspace = true
 track.workspace = true
@@ -48,6 +67,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+effect-chains.workspace = true
 # The desktop engine: what the web engine must sound like (the null test).
 studio-engine.workspace = true
 hound.workspace = true

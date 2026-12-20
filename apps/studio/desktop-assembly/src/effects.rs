@@ -63,8 +63,8 @@ pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
 
 /// The built-ins that follow the transport: each has a `timeline` input of
 /// its own (a synced reverb decay or pre-delay, a synced delay time, a
-/// synced tremolo or wah, a synced compressor attack/release/hold).
-pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation", "comp"];
+/// synced tremolo or wah, synced compressor timing or a saturation XLFO).
+pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation", "comp", "saturation"];
 
 /// The built-ins that put out MIDI: each has a `midi` output, part of its
 /// track's MIDI (and so sent on by the track's MIDI sends).
@@ -72,16 +72,16 @@ pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
 
 /// The built-ins with a `key` input (a sidechain): a send into their
 /// track's channels 3 and up goes there.
-pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp", "de-esser"];
+pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp", "de-esser", "saturation"];
 
 /// Studio's built-in effects and instruments, and CLAP hosting.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct StudioEffects;
+pub struct StudioEffects<const OFFLINE: bool = false>;
 
 /// Studio's built-ins, as the engine is given them.
 #[must_use]
 pub fn all() -> Arc<dyn BuiltIns> {
-    Arc::new(StudioEffects)
+    Arc::new(StudioEffects::<false>)
 }
 
 /// The built-ins' parameter lists, by name: `None` for a name that has none.
@@ -117,7 +117,11 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
     })
 }
 
-impl BuiltIns for StudioEffects {
+impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
+    fn offline(&self) -> Option<effect_making::BuiltInsRef> {
+        Some(Arc::new(StudioEffects::<true>))
+    }
+
     fn names(&self) -> Vec<&'static str> {
         ENGINES.iter().chain(&["synth", "sampler"]).copied().collect()
     }
@@ -128,7 +132,7 @@ impl BuiltIns for StudioEffects {
     }
 
     fn takes(&self, name: &str) -> Option<Takes> {
-        if name == "eq" {
+        if matches!(name, "eq" | "saturation") {
             Some(Takes::AudioWithMidiTap)
         } else if INSTRUMENTS.contains(&name) {
             Some(Takes::Midi)
@@ -148,6 +152,9 @@ impl BuiltIns for StudioEffects {
     }
 
     fn make(&self, name: &str, block: &signal::Block, making: Making) -> Result<Made, Unmade> {
+        if OFFLINE && name == "saturation" {
+            return offline_saturation(making);
+        }
         built_in(name, block, making)
     }
 
@@ -450,6 +457,10 @@ macro_rules! made {
     }};
 }
 
+fn offline_saturation(making: Making) -> Result<Made, Unmade> {
+    made!(saturation_engine::Saturation::offline(making.rate, making.max_frames), latency)
+}
+
 fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, Unmade> {
     let failed = |why: String| Unmade::Failed {
         id: block.kind.processor().to_string(),
@@ -474,7 +485,10 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
         }),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
-        "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames), latency),
+        "saturation" => made!(
+            saturation_engine::Saturation::insert(making.rate, making.max_frames, &block.id),
+            latency
+        ),
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
         "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),

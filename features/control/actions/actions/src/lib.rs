@@ -1950,6 +1950,7 @@ actions! {
         SetBlockParameter "set_block_parameter" Changes,
         ResetBlockParameter "reset_block_parameter" Changes,
         SetBlockState "set_block_state" Changes,
+        EditBlock "edit_block" Changes,
         SetBlockKey "set_block_key" Changes,
         SetBlockAsset "set_block_asset" Changes,
         SetBlockPhase "set_block_phase" Changes,

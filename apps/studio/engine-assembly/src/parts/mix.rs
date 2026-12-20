@@ -579,7 +579,8 @@ impl Mix {
                 project_graph::effects::find(&project.effects, **id).is_some_and(|run| {
                     let alone = |block: &signal::Block| (!effects::by_its_processor(block, &self.built_ins)).then(|| effects::chain_of_one(block));
                     // A rig's profile edited keeps its patches: followed live below.
-                    let live = node.patches.is_some() && crate::rig::same_patches(node.made.state.as_deref(), run.block.state.as_deref());
+                    let live = matches!(&run.block.kind, signal::BlockKind::Signal(name) if name == "saturation")
+                        || (node.patches.is_some() && crate::rig::same_patches(node.made.state.as_deref(), run.block.state.as_deref()));
                     run.block.kind.processor() != node.made.kind.processor()
                         || (run.block.state != node.made.state && !live)
                         || alone(&run.block) != alone(&node.made)

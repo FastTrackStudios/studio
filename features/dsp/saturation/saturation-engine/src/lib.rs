@@ -1,29 +1,12 @@
-//! The saturator on the engine: one stage of `saturation-dsp` (the
-//! class-A preamp, the quantiser, the emphasis pair and the two measured
-//! models, [`Stage`]) as a [`processor::Processor`], ports `in` and `out`
-//! (stereo sound).
+//! Studio’s saturation effect. Existing slots start on the original hardware
+//! stage. Multiband slots use a bank prepared on the controller and delivered
+//! with the parameter values through a latest-value buffer. Its reader only
+//! borrows the plan, so retired FFT storage is freed on the controller.
 //!
-//! A controller/processor pair. Its parameters are the `saturation`
-//! contract's (`saturation::parameters()`: their ids, ranges and defaults;
-//! a parameter's place there is its number on an effect slot). They're set
-//! through the **controller**, which keeps them as one value ([`Values`])
-//! and publishes it; the **processor** takes the newest at the start of a
-//! block and writes it into the stage ([`sync`], the plug-in's
-//! `SatStage::sync` at `6985ad98f`).
-//!
-//! Nothing a parameter does allocates: switching profile re-voices the
-//! preamp and re-targets the measured models, all of which are built
-//! once, with the pair (the Bluebox's curve tables, ≈160 KB, among them).
-//! So there's no hand-over by command here, unlike the reverb.
-//!
-//! **Latency.** The Bluebox oversamples its tubes, which delays its sound
-//! (and its dry, to match) by [`Stage::latency`]; the other engines are
-//! immediate. It declares the latency of the profile it's on, as the old
-//! plug-in told its host ([`latency_of`]). In a graph a profile whose
-//! latency isn't the one compensated waits (the last profile plays on)
-//! until the graph has compensated it (`Processor::compensate`), so the
-//! track and everything around it move on the same block.
+//! The graph grants the requested latency before a new topology starts.
+//! The timeline and MIDI inputs drive musical modulation in multiband mode.
 
+mod multiband;
 use audio::Audio;
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -33,6 +16,7 @@ use saturation_dsp::bluebox::Bluebox;
 use saturation_dsp::deluxe::Deluxe;
 use saturation_dsp::digital::DigitalStage;
 use saturation_dsp::emphasis::{EmphBand, EmphShape, EmphasisEq};
+use saturation_dsp::multiband::{LINEAR_PHASE_LATENCY, MAX_OVERSAMPLER_LATENCY, MultibandProcessor, PreparedMultiband, ProcessSpec};
 use saturation_dsp::preamp::ClassAPreamp;
 use saturation_dsp::profiles::{apply, bluebox_params, deluxe_params};
 use time::{Block, SampleRate};
@@ -130,8 +114,16 @@ pub fn places() -> Vec<(usize, String)> {
     .map(|(at, id)| (at, id.to_owned()))
     .collect();
     for band in 0..EMPHASIS_BANDS {
-        for (k, base) in [id::EMPHASIS_SHAPE, id::EMPHASIS_FREQ, id::EMPHASIS_GAIN, id::EMPHASIS_Q].into_iter().enumerate() {
+        for (k, base) in [id::EMPHASIS_SHAPE, id::EMPHASIS_FREQ, id::EMPHASIS_GAIN, id::EMPHASIS_Q]
+            .into_iter()
+            .enumerate()
+        {
             places.push((EMPHASIS + 4 * band + k, saturation::band_id(base, band)));
+        }
+    }
+    for p in saturation::multiband::multiband_parameters() {
+        if let ParameterId::Name(name) = p.id {
+            places.push((places.len(), name));
         }
     }
     places
@@ -142,6 +134,7 @@ pub fn places() -> Vec<(usize, String)> {
 /// The circuits run in `f32`, as they always have; the measured models in
 /// `f64`, narrowed back to `f32` at their output, as the plug-in did.
 pub struct Stage {
+    rate: SampleRate,
     /// One preamp per channel: its sag envelope, DC blocker and tilt
     /// filters are all per-channel state.
     pub pre: [ClassAPreamp; 2],
@@ -169,6 +162,7 @@ impl Stage {
     pub fn new(rate: SampleRate) -> Stage {
         let hz = rate.hz() as f32;
         Stage {
+            rate,
             pre: [ClassAPreamp::new(hz), ClassAPreamp::new(hz)],
             quantiser: [DigitalStage::new(), DigitalStage::new()],
             emphasis: [EmphasisEq::new(hz), EmphasisEq::new(hz)],
@@ -269,7 +263,11 @@ pub fn stage(values: &Values, rate: SampleRate) -> Stage {
 /// on a Bluebox, none on the other engines.
 #[must_use]
 pub fn latency_of(values: &Values, bluebox: u32) -> u32 {
-    if matches!(values.profile().engine, Engine::Bluebox { .. }) { bluebox } else { 0 }
+    if matches!(values.profile().engine, Engine::Bluebox { .. }) {
+        bluebox
+    } else {
+        0
+    }
 }
 
 /// Why a parameter wasn't set.
@@ -284,8 +282,14 @@ pub enum SaturationError {
 pub struct Saturation {
     /// Its parameters: set on the control side, taken at a block's start.
     #[value]
-    #[init(Values::default())]
-    values: Values,
+    #[init(None)]
+    values: Option<(Values, Option<PreparedMultiband>)>,
+    #[control]
+    spec: ProcessSpec,
+    bands: Box<MultibandProcessor>,
+    clock: multiband::Clock,
+    automation: Vec<Parameter>,
+    automated: bool,
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
@@ -296,7 +300,7 @@ pub struct Saturation {
     /// The Bluebox's latency; the values last taken, and those playing (the
     /// last profile, while a graph hasn't compensated a new one's latency).
     bluebox: u32,
-    taken: Values,
+
     playing: Values,
     /// The latency a graph compensates; `None` run by hand.
     granted: Option<u32>,
@@ -305,7 +309,13 @@ pub struct Saturation {
     right: Vec<f32>,
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<transport::Timeline>("timeline"),
+    Port::input::<midi::Midi>("midi"),
+    Port::input::<Audio>("key"),
+    Port::output::<Audio>("out"),
+];
 
 impl Saturation {
     /// A saturator at `rate`, for blocks of up to `max_frames`, its
@@ -322,7 +332,7 @@ impl Saturation {
     /// A saturator with `values` set from the start.
     #[must_use]
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (SaturationController, SaturationProcessor) {
-        Saturation::assemble(values, values, stage(&values, rate), max_frames)
+        Saturation::assemble(values, values, stage(&values, rate), max_frames, false)
     }
 
     /// A saturator playing `stage` as it's set up: how saturation-dsp's
@@ -332,18 +342,47 @@ impl Saturation {
     pub fn with_stage(stage: Stage, max_frames: u32) -> (SaturationController, SaturationProcessor) {
         // A stage made elsewhere plays its own engine: its latency is that engine's.
         let playing = stage_values(&stage).unwrap_or_default();
-        Saturation::assemble(Values::default(), playing, stage, max_frames)
+        Saturation::assemble(Values::default(), playing, stage, max_frames, false)
     }
 
-    fn assemble(values: Values, playing: Values, stage: Stage, max_frames: u32) -> (SaturationController, SaturationProcessor) {
+    /// The live panel subscribes by project block id.
+    pub fn insert(rate: SampleRate, max_frames: u32, slot: &str) -> (SaturationController, SaturationProcessor) {
+        let (controller, mut processor) = Self::new(rate, max_frames);
+        processor.bands.monitor(slot);
+        (controller, processor)
+    }
+
+    /// Build the same slot for an offline export, honoring its HQ selection.
+    #[must_use]
+    pub fn offline(rate: SampleRate, max_frames: u32) -> (SaturationController, SaturationProcessor) {
+        let values = Values::default();
+        Self::assemble(values, values, stage(&values, rate), max_frames, true)
+    }
+
+    fn assemble(
+        values: Values,
+        playing: Values,
+        stage: Stage,
+        max_frames: u32,
+        offline: bool,
+    ) -> (SaturationController, SaturationProcessor) {
         let bluebox = stage.latency();
         let frames = max_frames as usize;
+        let spec = ProcessSpec::new(f64::from(stage.rate.hz()), frames.max(1))
+            .expect("engine sample rate")
+            .with_offline(offline);
+        let prepared = playing.config().prepare(spec).expect("valid slot parameters");
+        let bands = MultibandProcessor::new(&prepared).expect("prepared filters");
         Saturation::pair(
+            spec,
+            Box::new(bands),
+            multiband::Clock::default(),
+            saturation::multiband::multiband_parameters(),
+            false,
             (values, saturation::parameters()),
             bluebox,
             Box::new(stage),
             bluebox,
-            playing,
             playing,
             None,
             vec![0.0; frames],
@@ -374,7 +413,12 @@ impl SaturationController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), SaturationError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(SaturationError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(SaturationError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -400,16 +444,23 @@ impl SaturationController {
         self.held.lock().0
     }
 
-    /// The latency the values as last set ask for: their profile's.
+    /// Requested latency for the current rendering mode.
     #[must_use]
     pub fn latency(&self) -> u32 {
-        latency_of(&self.held.lock().0, *self.bluebox_latency.lock())
+        let values = self.held.lock().0;
+        if values.multiband() {
+            let c = values.config();
+            let (os, hq) = c.offline_oversampling.resolve(c.oversampling, self.spec.lock().offline);
+            return (saturation_dsp::multiband::crossover_latency(c.band_count, c.crossover_mode)
+                + saturation_dsp::multiband::oversampler_latency(os, hq)) as u32;
+        }
+        latency_of(&values, *self.bluebox_latency.lock())
     }
 
-    /// The most latency it can have: the Bluebox's.
+    /// Storage bound for linear phase plus the longest offline oversampler.
     #[must_use]
     pub fn most_latency(&self) -> u32 {
-        *self.bluebox_latency.lock()
+        (LINEAR_PHASE_LATENCY + MAX_OVERSAMPLER_LATENCY) as u32
     }
 
     fn place(&self, id: &ParameterId) -> Result<usize, SaturationError> {
@@ -426,7 +477,10 @@ impl SaturationController {
             return;
         }
         self.held.lock().0 = values;
-        self.set_values(values);
+        let prepared = values
+            .multiband()
+            .then(|| values.config().prepare(*self.spec.lock()).expect("bounded contract values"));
+        self.set_values(Some((values, prepared)));
     }
 }
 
@@ -441,7 +495,11 @@ impl Processor for SaturationProcessor {
 
     /// The profile's it plays (the module's note).
     fn latency(&self) -> u32 {
-        latency_of(&self.playing, self.bluebox)
+        if self.playing.multiband() {
+            self.bands.latency() as u32
+        } else {
+            latency_of(&self.playing, self.bluebox)
+        }
     }
 
     fn compensate(&mut self, frames: u32) {
@@ -449,13 +507,37 @@ impl Processor for SaturationProcessor {
         self.follow();
     }
 
+    // The slot supplies the current block's normalized lane values in order.
+    // Coalesce them before updating the smoothers. The first six controls
+    // describe the prepared topology and require graph latency negotiation.
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        if self.values.updated() {
+            self.follow();
+        }
+        let Some(i) = (index as usize).checked_sub(saturation::LEGACY_PARAMETER_COUNT) else {
+            return;
+        };
+        if self.playing.multiband()
+            && i >= 6
+            && !(saturation::multiband::SPLIT_SLOPES..saturation::multiband::COLOR).contains(&i)
+            && let Some(param) = self.automation.get(i)
+        {
+            self.playing.0[index as usize] = param.plain(Normalized::new(value));
+            self.automated = true;
+        }
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() {
-            self.taken = *self.values.read();
             self.follow();
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        if core::mem::take(&mut self.automated) && self.playing.multiband() {
+            self.bands.automate(&self.playing.config());
+        }
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
@@ -463,7 +545,17 @@ impl Processor for SaturationProcessor {
                 *into = *from;
             }
         }
-        self.stage.process(&mut self.left[..frames], &mut self.right[..frames]);
+        if self.playing.multiband() {
+            self.clock.play(
+                &mut self.bands,
+                inputs,
+                f64::from(block.rate.hz()),
+                &mut self.left[..frames],
+                &mut self.right[..frames],
+            );
+        } else {
+            self.stage.process(&mut self.left[..frames], &mut self.right[..frames]);
+        }
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 out.channel_mut(channel)[..frames].copy_from_slice(&buffer[..frames]);
@@ -476,10 +568,24 @@ impl SaturationProcessor {
     /// Play the values last taken; in a graph, a profile whose latency
     /// isn't the one compensated waits, the last one playing on.
     fn follow(&mut self) {
-        let mut next = self.taken;
+        let Some((values, prepared)) = self.values.read() else { return };
+        let mut next = *values;
+        if let Some(plan) = prepared {
+            if self.granted.is_none_or(|frames| frames == plan.latency() as u32) && next != self.playing {
+                if !self.playing.multiband() {
+                    self.bands.reset();
+                }
+                self.bands.apply(plan);
+                self.playing = next;
+            }
+            return;
+        }
         if let Some(frames) = self.granted
             && latency_of(&next, self.bluebox) != frames
         {
+            if self.playing.multiband() {
+                return;
+            }
             next.0[PROFILE] = self.playing.0[PROFILE];
         }
         if next != self.playing {
@@ -492,7 +598,9 @@ impl SaturationProcessor {
 /// Values with a profile on the engine a stage made by hand plays, as far
 /// as its latency goes (the first profile on that engine).
 fn stage_values(stage: &Stage) -> Option<Values> {
-    let at = PROFILES.iter().position(|p| core::mem::discriminant(&p.engine) == core::mem::discriminant(&stage.engine))?;
+    let at = PROFILES
+        .iter()
+        .position(|p| core::mem::discriminant(&p.engine) == core::mem::discriminant(&stage.engine))?;
     let mut values = Values::default();
     values.0[PROFILE] = at as f64;
     Some(values)

@@ -4,8 +4,8 @@
 use dioxus::prelude::*;
 use parameters::{Normalized, Parameter, ParameterId, Unit};
 
-use face_form::FormFactor;
 use crate::registry::FaceProps;
+use face_form::FormFactor;
 
 /// The controls a generic face shows in `form`: the automatable
 /// parameters, in order, as many as it has room for, each with its plain
@@ -65,9 +65,11 @@ pub fn GenericFace(props: FaceProps) -> Element {
 pub const TRACK: f64 = 120.0;
 
 /// Capture motion and release over the entire control surface, including
-/// the space between knobs. Leaving it ends the gesture just like mouse-up.
+/// the space between knobs. Leaving ends the gesture unless it crosses
+/// controls, as when routing a source to a different control.
 #[component]
-pub(crate) fn DragSurface(
+pub fn DragSurface(
+    #[props(default)] cross_controls: bool,
     pressed: Option<EventHandler<MouseEvent>>,
     moved: EventHandler<MouseEvent>,
     released: EventHandler<()>,
@@ -79,7 +81,7 @@ pub(crate) fn DragSurface(
             onmousedown: move |e| if let Some(start) = pressed { start.call(e); },
             onmousemove: move |e| moved.call(e),
             onmouseup: move |_| released.call(()),
-            onmouseleave: move |_| released.call(()),
+            onmouseleave: move |_| if !cross_controls { released.call(()); },
             ..attributes,
             {children}
         }
@@ -184,4 +186,3 @@ fn Control(parameter: Parameter, plain: f64, on_change: EventHandler<(ParameterI
         }
     }
 }
-

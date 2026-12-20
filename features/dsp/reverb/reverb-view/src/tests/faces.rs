@@ -44,6 +44,7 @@ fn render(app: fn() -> Element) -> String {
 
 fn face(form: FormFactor) -> FaceProps {
     FaceProps {
+        session: None,
         processor: String::new(),
         parameters: reverb::parameters(),
         values: Vec::new(),

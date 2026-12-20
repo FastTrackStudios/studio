@@ -88,6 +88,19 @@ pub fn set_parameter(owner: Owner, layer: &str, block: &str, parameter: &Paramet
     )
 }
 
+/// Commit a grouped gesture or a preset and its project-local editor state.
+pub fn panel(owner: Owner, layer: &str, block: &str, changes: Vec<(ParameterId, f64)>, editor: Option<String>) -> SignalEdit {
+    effects(
+        owner,
+        ChainAction::EditBlock {
+            layer: layer.into(),
+            block: block.into(),
+            editor,
+            changes: changes.into_iter().map(|(id, value)| (signal::parameter_key(&id), value)).collect(),
+        },
+    )
+}
+
 /// A new empty layer `name`, after the others.
 pub fn add_layer(owner: Owner, name: &str) -> SignalEdit {
     let layer = Layer { name: name.into(), ..Layer::default() };

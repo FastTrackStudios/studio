@@ -109,6 +109,7 @@ mod tests {
             let set = [&AMP_SIM, &NAM, &CABINET].into_iter().find(|set| set.processor == case.faces).expect("one of ours");
             let render = set.face(case.form).expect("a face in every form it declares");
             render(FaceProps {
+                session: None,
                 parameters: case.parameters,
                 values: Vec::new(),
                 form: case.form,

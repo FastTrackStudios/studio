@@ -69,7 +69,7 @@
    7 click-instrument
   62 color-palette
   64 comp
-  10 comp-engine
+  11 comp-engine
  185 comping
    8 comping-dsp
   23 components
@@ -91,7 +91,7 @@
   15 deesser-view
   57 delay
   42 delay-dsp
-  10 delay-engine
+  11 delay-engine
   19 delay-view
   14 desk-items
    4 desk-view
@@ -142,9 +142,9 @@
    7 engine-readings
   36 engraver
   31 engraving-canvas
-  70 eq
-  44 eq-dsp
-  10 eq-engine
+  72 eq
+  45 eq-dsp
+  11 eq-engine
   22 eq-view
    8 event-dsp
    8 event-report
@@ -160,7 +160,7 @@
   60 fts-theme
    4 fx-bay
   49 gate
-  10 gate-engine
+  11 gate-engine
    9 gdtf
    8 golden-prepare
    5 golden-session
@@ -230,7 +230,7 @@
    7 lighting-pictures
   27 lights
   29 limiter
-  10 limiter-engine
+  11 limiter-engine
    7 live-tap
    8 loading
    4 loading-view
@@ -256,7 +256,7 @@
    9 mic-modeling-dsp
    8 mic-modeling-engine
   19 mic-modeling-view
-  50 midi
+  51 midi
   58 midi-conventions
   25 midi-device
    2 midi-device-conformance
@@ -280,7 +280,7 @@
   27 mixer-view-model
   44 modulation
   39 modulation-dsp
-  10 modulation-engine
+  11 modulation-engine
   19 modulation-view
   38 multiband
   36 multiband-dsp
@@ -363,7 +363,7 @@
    4 render-view
   57 reverb
   42 reverb-dsp
-  10 reverb-engine
+  11 reverb-engine
   19 reverb-view
   25 room
    2 room-conformance
@@ -381,7 +381,7 @@
    0 sandboxed-plugin
   55 saturation
   42 saturation-dsp
-  10 saturation-engine
+  11 saturation-engine
   19 saturation-view
   26 score-items
    5 screen-surface
@@ -525,7 +525,7 @@
   32 transient
   15 transient-dsp
   10 transient-engine
-  86 transport
+  87 transport
   19 transport-bar
    2 transport-conformance
    9 transport-engine

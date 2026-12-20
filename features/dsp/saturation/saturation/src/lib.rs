@@ -18,7 +18,9 @@
 extern crate alloc;
 
 mod curves;
+pub mod multiband;
 pub mod profiles;
+pub mod styles;
 
 use alloc::format;
 use alloc::string::String;
@@ -27,6 +29,12 @@ use alloc::vec::Vec;
 use parameters::{Parameter, Taper, Unit};
 
 pub use self::curves::{SatFreq, SaturationCurve, SideShaper};
+pub use self::multiband::{
+    BandModParam, CrossoverMode, CrossoverSlope, DEFAULT_CROSSOVER_HZ, DEFAULT_NOTE_INDEX, MAX_BANDS,
+    MAX_CROSSOVERS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, MidiSourceKind, ModSourceKind, ModTarget,
+    NOTE_VALUE_COUNT, NOTE_VALUE_LABELS, OfflineOversampling, OversamplingFactor, XlfoWave,
+};
+pub use self::styles::{DEFAULT_STYLE_ID, DEFAULT_STYLE_INDEX, STYLE_COUNT, STYLE_FAMILIES, STYLES, StyleFamily, StyleProfile};
 
 /// How many stages the saturator stack holds.
 pub const MAX_STAGES: usize = 8;
@@ -92,8 +100,12 @@ fn band(id_base: &str, band: usize, parameter: Parameter) -> Parameter {
     }
 }
 
-/// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = 9 + 4 * EMPHASIS_BANDS;
+/// How many parameters one legacy hardware stage has (indices `0..33`).
+pub const LEGACY_PARAMETER_COUNT: usize = 9 + 4 * EMPHASIS_BANDS;
+
+/// Total number of parameters ([`parameters`]' length): legacy hardware stage
+/// plus the multiband Saturn-class engine and modulation matrix.
+pub const PARAMETER_COUNT: usize = LEGACY_PARAMETER_COUNT + multiband::MULTIBAND_PARAMETER_COUNT;
 
 /// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
 #[must_use]
@@ -101,11 +113,12 @@ pub fn position(id: &str) -> Option<usize> {
     parameters().iter().position(|p| p.id == parameters::ParameterId::name(id))
 }
 
-/// One stage's parameters, under stage 1's ids, in the plug-in's order: a
-/// parameter's place here is its number on an effect slot.
+/// All saturator parameters in canonical slot order:
+/// - `0..LEGACY_PARAMETER_COUNT`: legacy single-stage hardware model & 6-band emphasis EQ
+/// - `LEGACY_PARAMETER_COUNT..PARAMETER_COUNT`: multiband engine, per-band controls, and modulation system
 ///
-/// Every one but drive, mix and output is a trim around the profile's
-/// voicing: **noon is the circuit as designed** (`profiles::Controls`).
+/// Every legacy trim but drive, mix and output is centred at 0.5 (**noon is the
+/// circuit as designed**, `profiles::Controls`).
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
     let names: Vec<&str> = profiles::PROFILES.iter().map(|p| p.name).collect();
@@ -138,6 +151,7 @@ pub fn parameters() -> Vec<Parameter> {
             Parameter::new(id::EMPHASIS_Q, "Emph Q", Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
         ));
     }
+    all.extend(multiband::multiband_parameters());
     all
 }
 

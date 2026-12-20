@@ -177,6 +177,7 @@ pub fn KnobSurface(
         on_change.call((held.parameter.id, value));
     };
     crate::generic::DragSurface(crate::generic::DragSurfaceProps {
+        cross_controls: false,
         pressed: None,
         moved: EventHandler::new(drag),
         released: EventHandler::new(move |_| grab.set(None)),
@@ -467,14 +468,14 @@ pub fn KnobControl(
                     oninput: move |event| draft.set(event.value()),
                     onkeydown: move |event: KeyboardEvent| {
                         event.stop_propagation();
-                        match event.key() {
-                            Key::Named(NamedKey::Enter) => {
+                        match edit_key(event.key()) {
+                            Some(EditKey::Commit) => {
                                 if let Some(parsed) = parse_input(&param_commit, &draft.read()) {
                                     on_change.call((id_commit.clone(), parsed));
                                 }
                                 editing.set(false);
                             }
-                            Key::Named(NamedKey::Escape) => {
+                            Some(EditKey::Cancel) => {
                                 editing.set(false);
                             }
                             _ => {}
@@ -524,6 +525,20 @@ fn Switch(parameter: Parameter, plain: f64, ink: &'static str, on_change: EventH
             span { style: "font-size:9px; color:{ink}; opacity:0.8;", "{parameter.name}" }
             span { style: "font-size:10px; padding:1px 6px; border:1px solid #000; border-radius:3px; background:#1a1b1f; color:{INK}; white-space:nowrap;", "{shown}" }
         }
+    }
+}
+
+/// Commands shared by typed knob and panel values.
+pub enum EditKey {
+    Commit,
+    Cancel,
+}
+
+pub fn edit_key(key: Key) -> Option<EditKey> {
+    match key {
+        Key::Named(NamedKey::Enter) => Some(EditKey::Commit),
+        Key::Named(NamedKey::Escape) => Some(EditKey::Cancel),
+        _ => None,
     }
 }
 

@@ -6,10 +6,23 @@ use parameters::{Parameter, ParameterId};
 use face_form::FormFactor;
 use crate::generic::GenericFace;
 
+/// Parameter edits and editor state applied together in one undo step.
+pub type PanelChange = (Vec<(ParameterId, f64)>, Option<String>);
+
+/// A slot's saved editor state and a single undoable change to its controls.
+#[derive(Clone, PartialEq)]
+pub struct PanelSession {
+    pub slot: String,
+    pub state: Option<String>,
+    pub apply: EventHandler<PanelChange>,
+}
+
 /// What a face is drawn from: the processor's parameters and values, what
 /// it's called and whether it's on, and where a person's moves go.
 #[derive(Props, Clone, PartialEq)]
 pub struct FaceProps {
+    #[props(default)]
+    pub session: Option<PanelSession>,
     /// The processor's parameters (its contract's `parameters()`, or what
     /// the plug-in host describes).
     pub parameters: Vec<Parameter>,
