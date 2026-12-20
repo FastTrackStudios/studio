@@ -1213,3 +1213,26 @@ fn bench_sleeping_bands() {
         eprintln!("[cpu] {name} 6 bands 4x {:.1} us", start.elapsed().as_secs_f64() * 5000.);
     }
 }
+
+#[test]
+#[ignore = "print the input-level and drive grid for comparison with the reference probe"]
+fn preset_calibration_grid() {
+    for style in 0..STYLES.len() {
+        for drive in (0..=100).step_by(5) {
+            for amplitude in [0.05, 0.25] {
+                let mut cfg = MultibandConfig::new();
+                cfg.bands[0].style_index = style;
+                cfg.bands[0].drive = drive as f64 / 100.;
+                cfg.bands[0].auto_gain = false;
+                cfg.global_auto_gain = false;
+                let mut p = MultibandProcessor::new(&cfg.prepare(ProcessSpec::new(SR, 256).unwrap()).unwrap()).unwrap();
+                let mut l: Vec<_> = (0..24000).map(|i| amplitude * (TAU * 200. * i as f64 / SR).sin()).collect();
+                let mut r = l.clone();
+                p.process_stereo(&mut l, &mut r).unwrap();
+                let spectrum = bh_spectrum(&l[12000..]);
+                let harmonics: [f64; 8] = core::array::from_fn(|i| 20. * spectrum[50 * (i + 1)].max(1e-10).log10());
+                eprintln!("[calibration] {style} {drive} {amplitude} {harmonics:?}");
+            }
+        }
+    }
+}
