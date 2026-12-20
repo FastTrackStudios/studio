@@ -994,16 +994,17 @@ Times include copying a fresh three-tone input. A block lasts 5,333 µs.
 
 | Bands | Off | 4× | 8× | 16× | 32× | Linear phase 4× |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 82.9 | 156.3 | 253.9 | 481.1 | 930.4 | 152.0 |
-| 2 | 146.7 | 372.0 | 567.5 | 1084.4 | 2175.3 | 366.7 |
-| 3 | 272.6 | 577.5 | 1025.7 | 1930.0 | 3512.1 | 614.7 |
-| 4 | 367.8 | 922.6 | 1679.6 | 3164.6 | 5906.8 | 964.1 |
-| 5 | 471.8 | 1162.8 | 2131.1 | 3885.0 | 6882.4 | 1167.3 |
-| 6 | 576.4 | 1298.8 | 2380.2 | 4695.5 | 7598.3 | 1369.3 |
+| 1 | 67.1 | 150.9 | 228.3 | 395.4 | 744.5 | 137.5 |
+| 2 | 146.4 | 311.5 | 513.6 | 929.2 | 1814.1 | 333.0 |
+| 3 | 248.8 | 570.2 | 904.8 | 1680.7 | 3181.6 | 558.4 |
+| 4 | 333.5 | 862.9 | 1457.8 | 2757.5 | 5103.7 | 869.4 |
+| 5 | 425.3 | 1095.5 | 1818.7 | 3364.9 | 6477.1 | 1077.7 |
+| 6 | 513.5 | 1253.1 | 2040.8 | 3844.4 | 7370.5 | 1236.8 |
 
 Times are microseconds per stereo block. The first five columns use minimum
-phase. Six bands at 4× used 24.35% of one block. At 32×, four to six bands
-exceeded the block duration. Use 32× HQ offline for dense sessions.
+phase. Six bands at 4× used 23.50% of one block. At 32×, five and six bands
+exceeded the block duration. Four bands took 5,104 µs here and 5,907 µs
+in an earlier run. Use 32× HQ offline for dense sessions.
 These are elapsed times at idle priority and include scheduler delays.
 
 The alias test steps a sine through five coherent FFT bins near 3.5, 5.5,
