@@ -103,10 +103,32 @@ pub fn eq() -> Schema {
     }
 }
 
+/// The levels into and out of a block: the chain's taps either side of it,
+/// which the host feeds for any effect.
+const LEVEL_FEEDS: &[&str] = &["input", "output"];
+
+/// The limiter's schema version.
+pub const LIMITER_VERSION: u32 = 1;
+
+/// The limiter (`limiter`).
+#[must_use]
+pub fn limiter() -> Schema {
+    Schema { effect: "limiter".into(), version: LIMITER_VERSION, parameters: limiter::parameters(), algorithm: None, feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect() }
+}
+
+/// The transient designer's schema version.
+pub const TRANSIENT_VERSION: u32 = 1;
+
+/// The transient designer (`transient`).
+#[must_use]
+pub fn transient() -> Schema {
+    Schema { effect: "transient".into(), version: TRANSIENT_VERSION, parameters: transient::parameters(), algorithm: None, feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect() }
+}
+
 /// Every built-in effect's schema.
 #[must_use]
 pub fn all() -> Vec<Schema> {
-    vec![comp(), gate(), deesser(), eq()]
+    vec![comp(), gate(), deesser(), eq(), limiter(), transient()]
 }
 
 #[cfg(test)]

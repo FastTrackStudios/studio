@@ -402,3 +402,13 @@ fn the_1176_selects_its_profile() {
 fn the_pultec_selects_its_model() {
     the_hardware_face_selects_and_writes("eq", "fts.eq.pultec", "pultec_low_boost", 0.0, "eq-pultec.png");
 }
+
+#[test]
+fn the_limiter_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("limiter", "limiter/ceiling", "ceiling", "limiter-pro.png");
+}
+
+#[test]
+fn the_transient_designer_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("transient", "transient/attack", "attack", "transient-pro.png");
+}

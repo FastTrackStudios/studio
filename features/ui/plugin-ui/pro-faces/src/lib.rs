@@ -14,6 +14,7 @@ mod deesser;
 mod gate;
 mod eq;
 mod kit;
+mod small;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -25,11 +26,12 @@ pub use self::comp::comp;
 pub use self::deesser::deesser;
 pub use self::gate::gate;
 pub use self::eq::eq;
+pub use self::small::{limiter, transient};
 
 /// Every effect's Pro.
 #[must_use]
 pub fn all() -> Vec<Pro> {
-    vec![comp(), gate(), deesser(), eq()]
+    vec![comp(), gate(), deesser(), eq(), limiter(), transient()]
 }
 
 /// One effect's Pro, ready to write.

@@ -233,7 +233,7 @@
    7 lighting-lens
    7 lighting-pictures
   27 lights
-  29 limiter
+  33 limiter
   11 limiter-engine
    7 live-tap
    8 loading
@@ -527,7 +527,7 @@
    7 track-fader
    4 track-manager
   31 track-template
-  32 transient
+  36 transient
   15 transient-dsp
   10 transient-engine
   87 transport
