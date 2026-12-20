@@ -429,7 +429,8 @@ fn effect_id(plugin: &FxPlugin) -> EffectId {
 }
 
 /// What a slot keeps of a plug-in's state: a VST3's or a CLAP's own bytes
-/// as its host loads them, a VST2's chunk (what the VST3 that stands in
+/// as its host loads them, a JS effect's sliders and `@serialize` data as
+/// a JSFX preset (`plugin_host::State::jsfx`), a VST2's chunk (what the VST3 that stands in
 /// for it is given, converted: `plugin_host::stand_in`), base64
 /// (`signal::Block::state`); anything else REAPER's text of it, as it was.
 fn slot_state(plugin: &FxPlugin) -> Option<String> {
@@ -437,6 +438,7 @@ fn slot_state(plugin: &FxPlugin) -> Option<String> {
     let own = match plugin.saved_state() {
         Some(SavedState::Vst3 { component, controller }) => Some(plugin_host::State::vst3(&component, &controller).0),
         Some(SavedState::Clap(stream) | SavedState::Vst2(stream)) => Some(stream),
+        Some(SavedState::Js { sliders, serialized }) => Some(plugin_host::State::jsfx(&sliders, &serialized).0),
         None => None,
     };
     if let Some(bytes) = own {
@@ -496,7 +498,7 @@ pub(crate) fn chain(
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
         }
-        if let Some(block) = reaper_js(plugin, rate, place, notes) {
+        if let Some(block) = reaper_js(plugin, rate) {
             let id = numbers.slot();
             slots.push(Slot {
                 enabled: !plugin.bypassed && !in_bypassed,
@@ -637,20 +639,21 @@ struct SignalBlock {
     values: Vec<(&'static str, f64)>,
 }
 
-/// REAPER's own JS effects that a Signal block plays as REAPER does (their
-/// code read, from REAPER's `Effects` folder), and what of them it can't:
+/// REAPER's own JS effects that a Signal block plays exactly as REAPER
+/// does (their code read, from REAPER's `Effects` folder); any other
+/// setting of them, like every other JS effect, is the JSFX itself, hosted
+/// (`jsfx-host`), so none is played approximately:
 ///
 /// - `utility/volume_pan_sample_accurate_auto` (sliders: volume dB, pan
-///   −100…100, pan law dB): Signal's `gain`. Centred, its level is the
-///   volume, and the law's cut when the law is below 0 dB; panned, REAPER
-///   turns the far side down in a straight line, `gain` pans at constant
-///   power (noted).
-/// - `delay/time_adjustment` (delay ms, wet dB, dry dB, more samples):
-///   Signal's `align`, a whole-sample shift either way,
-///   `ms × rate / 1000 + samples` truncated as REAPER does. REAPER's mix
-///   levels are `2^(dB/6)`;
-///   a wet other than 0 dB or a dry above −120 dB isn't played (noted).
-fn reaper_js(plugin: &FxPlugin, rate: f64, place: &Place, notes: &mut Notes) -> Option<SignalBlock> {
+///   −100…100, pan law dB), centred: Signal's `gain`, its level the volume
+///   and the law's cut when the law is below 0 dB. Panned, REAPER turns
+///   the far side down in a straight line, which `gain` (constant power)
+///   doesn't: the JSFX.
+/// - `delay/time_adjustment` (delay ms, wet dB, dry dB, more samples), the
+///   delay alone (wet 0 dB, dry −120 dB or below): Signal's `align`, a
+///   whole-sample shift either way, `ms × rate / 1000 + samples` truncated
+///   as REAPER does. Mixed with its dry sound: the JSFX.
+fn reaper_js(plugin: &FxPlugin, rate: f64) -> Option<SignalBlock> {
     if plugin.plugin_type != PluginType::Js {
         return None;
     }
@@ -660,23 +663,16 @@ fn reaper_js(plugin: &FxPlugin, rate: f64, place: &Place, notes: &mut Notes) -> 
         .map(|line| line.split_whitespace().map(|slider| slider.parse().unwrap_or(0.0)).collect())
         .unwrap_or_default();
     let slider = |n: usize| sliders.get(n).copied().unwrap_or(0.0);
-    let mut approximately = |how: String| notes.add(place, What::ReaperJs { name: plugin.file.clone(), how });
     match plugin.file.as_str() {
-        "utility/volume_pan_sample_accurate_auto" => {
-            let (volume, pan, law) = (slider(0), slider(1) / 100.0, slider(2));
-            if pan != 0.0 {
-                approximately(format!("pan {pan}: panned at constant power"));
-            }
+        "utility/volume_pan_sample_accurate_auto" if slider(1) == 0.0 => {
+            let (volume, law) = (slider(0), slider(2));
             Some(SignalBlock {
                 effect: "fts:gain",
-                values: vec![("gain", volume + law.min(0.0)), ("pan", pan)],
+                values: vec![("gain", volume + law.min(0.0)), ("pan", 0.0)],
             })
         }
-        "delay/time_adjustment" => {
-            let (ms, wet, dry, samples) = (slider(0), slider(1), slider(2), slider(3));
-            if wet != 0.0 || dry > -120.0 {
-                approximately(format!("wet {wet} dB, dry {dry} dB: played as the delay alone"));
-            }
+        "delay/time_adjustment" if slider(1) == 0.0 && slider(2) <= -120.0 => {
+            let (ms, samples) = (slider(0), slider(3));
             Some(SignalBlock {
                 effect: "fts:align",
                 values: vec![("delay_samples", (ms * rate * 0.001 + samples).trunc())],

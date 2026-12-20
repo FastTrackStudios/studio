@@ -90,6 +90,10 @@ pub struct FxPlugin {
     pub param_envelopes: Vec<FxParamEnvelope>,
     /// Parameter indices visible on TCP (from PARM_TCP lines)
     pub params_on_tcp: Vec<FxParamRef>,
+    /// A JS effect's `@serialize` data: the base64 lines of the
+    /// `<JS_SER` block REAPER writes after its `<JS` block, as written.
+    #[serde(default)]
+    pub js_serialized: Vec<String>,
     /// The header fields surrounding the custom-name slot (VST/VST3/AU only),
     /// captured verbatim so that a header re-emitted without a `raw_block`
     /// keeps its flags, vendor id and plugin state token. `None` for headers
@@ -389,6 +393,11 @@ fn parse_inner_lines(lines: &[&str], raw_content: String, preserve_raw_blocks: b
                     // REAPER 7 writes it after every effect (0: linked to
                     // no other instance). Not kept; what follows it is.
                     j += 1;
+                } else if meta == "<JS_SER" {
+                    // A JS effect's `@serialize` data, after its block.
+                    let (serialized, end) = extract_block(lines, j);
+                    plugin.js_serialized = block_body(&serialized);
+                    j = end + 1;
                 } else if meta.starts_with("<PARMENV ") {
                     let (env_block, env_end) = extract_block(lines, j);
                     plugin.param_envelopes.push(parse_param_envelope(&env_block, preserve_raw_blocks));
@@ -480,6 +489,7 @@ fn parse_plugin_block(block_lines: &[&str], bypassed: bool, offline: bool, prese
         raw_block,
         param_envelopes: Vec::new(),
         params_on_tcp: Vec::new(),
+        js_serialized: Vec::new(),
     }
 }
 
@@ -785,6 +795,11 @@ fn parse_container_block(block_lines: &[&str], bypassed: bool, offline: bool, pr
                     // REAPER 7 writes it after every effect (0: linked to
                     // no other instance). Not kept; what follows it is.
                     j += 1;
+                } else if meta == "<JS_SER" {
+                    // A JS effect's `@serialize` data, after its block.
+                    let (serialized, end) = extract_block(&inner_lines, j);
+                    plugin.js_serialized = block_body(&serialized);
+                    j = end + 1;
                 } else if meta.starts_with("<PARMENV ") {
                     let (env_block, env_end) = extract_block(&inner_lines, j);
                     plugin.param_envelopes.push(parse_param_envelope(&env_block, preserve_raw_blocks));
@@ -920,6 +935,12 @@ fn extract_block<'a>(lines: &[&'a str], start: usize) -> (Vec<&'a str>, usize) {
 
     let block_lines = lines[start..=end].to_vec();
     (block_lines, end)
+}
+
+/// A block's lines inside its opening and closing ones, trimmed.
+fn block_body(block: &[&str]) -> Vec<String> {
+    let inside = block.get(1..block.len().saturating_sub(1)).unwrap_or(&[]);
+    inside.iter().map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect()
 }
 
 /// Extract all double-quoted strings from a line.
@@ -1344,6 +1365,14 @@ impl RppSerialize for FxPlugin {
             };
             out.push_str(&format!("{}{}\n", indent, header));
             for line in &self.state_data {
+                out.push_str(&format!("{}  {}\n", indent, line.trim()));
+            }
+            out.push_str(&format!("{}>\n", indent));
+        }
+
+        if !self.js_serialized.is_empty() {
+            out.push_str(&format!("{}<JS_SER\n", indent));
+            for line in &self.js_serialized {
                 out.push_str(&format!("{}  {}\n", indent, line.trim()));
             }
             out.push_str(&format!("{}>\n", indent));

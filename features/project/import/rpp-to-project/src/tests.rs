@@ -978,10 +978,13 @@ fn reapers_automatic_crossfade_shape_is_equal_power() {
 
 /// The Coco mix's REAPER JS: the overheads' level (±2.7 dB) and two
 /// time adjustments (61 samples; 2 ms), as Signal's `gain` and `align`,
-/// their values by name; a pan and a mix that the blocks don't play are
-/// said.
+/// their values by name. A pan and a mix with the dry sound, which those
+/// blocks don't play as REAPER does, are the JSFX itself, hosted, with
+/// their sliders and their `@serialize` data (the `<JS_SER` block after a
+/// `<JS` block) as their state: nothing is played approximately, or said.
 #[test]
-fn reapers_level_and_time_adjustment_js_play_as_signal_blocks() {
+fn reapers_js_play_as_signal_blocks_where_exact_else_as_themselves_with_their_state() {
+    use base64::Engine as _;
     let js = |name: &str, sliders: &str, n: u32| format!("      BYPASS 0 0 0\n      <JS {name} \"\"\n        {sliders} - - - -\n      >\n      FXID {{{n}}}");
     let chain = [
         js("utility/volume_pan_sample_accurate_auto", "2.7 0 0", 1),
@@ -989,17 +992,11 @@ fn reapers_level_and_time_adjustment_js_play_as_signal_blocks() {
         js("delay/time_adjustment", "2 0 -120 0", 3),
         js("utility/volume_pan_sample_accurate_auto", "-1 50 -3", 4),
         js("delay/time_adjustment", "1 -6 0 0", 5),
+        js("dynamics/general_dynamics", "0 0 0 0 5 250", 6).replace("      >\n      FXID", "      >\n      <JS_SER\n        AAB6Qw==\n      >\n      FXID"),
     ]
     .join("\n");
     let (state, notes) = opened(&one_chain(&chain).replace("<REAPER_PROJECT 0.1 \"7.0\" 0\n", "<REAPER_PROJECT 0.1 \"7.0\" 0\n  SAMPLERATE 48000 0 0\n"));
-    let said: Vec<String> = notes.iter().map(ToString::to_string).collect();
-    assert_eq!(
-        said,
-        [
-            "track 1 \"Kick\": REAPER's JS \"utility/volume_pan_sample_accurate_auto\" played as a Signal block; pan 0.5: panned at constant power",
-            "track 1 \"Kick\": REAPER's JS \"delay/time_adjustment\" played as a Signal block; wet -6 dB, dry 0 dB: played as the delay alone",
-        ]
-    );
+    assert!(notes.is_empty(), "{notes:?}");
     let blocks = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
     let played: Vec<(String, Vec<(String, f64)>)> =
         blocks.iter().map(|block| (block.kind.processor().to_string(), block.params.clone().into_iter().collect())).collect();
@@ -1010,10 +1007,15 @@ fn reapers_level_and_time_adjustment_js_play_as_signal_blocks() {
             ("fts:gain".to_owned(), values(&[("gain", 2.7), ("pan", 0.0)])),
             ("fts:align".to_owned(), values(&[("delay_samples", 61.0)])),
             ("fts:align".to_owned(), values(&[("delay_samples", 96.0)])),
-            ("fts:gain".to_owned(), values(&[("gain", -4.0), ("pan", 0.5)])),
-            ("fts:align".to_owned(), values(&[("delay_samples", 48.0)])),
+            ("js:utility/volume_pan_sample_accurate_auto".to_owned(), vec![]),
+            ("js:delay/time_adjustment".to_owned(), vec![]),
+            ("js:dynamics/general_dynamics".to_owned(), vec![]),
         ]
     );
+    let state_of = |at: usize| base64::engine::general_purpose::STANDARD.decode(blocks[at].state.as_deref().expect("a state")).expect("base64");
+    assert_eq!(state_of(3), b"-1 50 -3 - - - -\0");
+    assert_eq!(state_of(4), b"1 -6 0 0 - - - -\0");
+    assert_eq!(state_of(5), b"0 0 0 0 5 250 - - - -\0\0\0\x7a\x43");
 }
 
 /// A VST3 block whose input pins hear `pins` (track channel masks): its

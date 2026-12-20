@@ -37,6 +37,9 @@ pub enum SavedState {
     Vst2(Vec<u8>),
     /// A CLAP's stream.
     Clap(Vec<u8>),
+    /// A JS effect's slider line (its values, `-` for a slider it lacks)
+    /// and what its `@serialize` wrote (the `<JS_SER` block after it).
+    Js { sliders: String, serialized: Vec<u8> },
 }
 
 impl FxPlugin {
@@ -51,6 +54,11 @@ impl FxPlugin {
             }
             PluginType::Vst => vst_payload(&lines).map(SavedState::Vst2),
             PluginType::Clap => clap_stream(&lines).map(SavedState::Clap),
+            PluginType::Js => {
+                let sliders = self.state_data.first()?.trim().to_string();
+                let serialized = decode_lines(self.js_serialized.iter().map(String::as_str))?;
+                Some(SavedState::Js { sliders, serialized })
+            }
             _ => None,
         }
     }
@@ -190,6 +198,43 @@ mod tests {
             FxChainNode::Plugin(plugin) => plugin,
             FxChainNode::Container(_) => panic!("a plugin"),
         }
+    }
+
+    /// REAPER 7 saving two of its own JS effects that serialize
+    /// (`dynamics/general_dynamics`, `midi/sequencer_baby` at 3 bars):
+    /// each `<JS` block's slider line, then a `<JS_SER` block beside it,
+    /// the `@serialize` bytes in base64 (32-bit floats, little-endian).
+    const SERIALIZED: &str = include_str!("../tests/fixtures/js-serialize.RPP");
+
+    fn js_states(chain: &FxChain) -> Vec<SavedState> {
+        chain
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                FxChainNode::Plugin(plugin) => plugin.saved_state(),
+                FxChainNode::Container(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_js_effects_sliders_and_serialized_data_come_out_as_reaper_wrote_them() {
+        let project = crate::io::parse_project_text(SERIALIZED).expect("REAPER's file");
+        let chain = project.tracks[0].fx_chain.as_ref().expect("its chain");
+        let states = js_states(chain);
+        let [SavedState::Js { sliders: dynamics, serialized: curve }, SavedState::Js { sliders: sequencer, serialized: steps }] = &states[..] else {
+            panic!("two JS states: {states:?}");
+        };
+        assert!(dynamics.starts_with("0 0 0 0 5 250 - - - 0 0 0 -150 - "), "{dynamics}");
+        assert!(sequencer.starts_with("3 60 - "), "{sequencer}");
+        assert_eq!((curve.len(), steps.len()), (1012, 1024));
+        let float = |bytes: &[u8], at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!((float(curve, 0), float(curve, 1008)), (250.0, -108.0));
+
+        // Written again, read again: the same state.
+        let mut written = String::new();
+        crate::RppSerialize::write_rpp(chain, &mut written, "");
+        assert_eq!(js_states(&FxChain::parse(&written).expect("its own text")), states);
     }
 
     #[test]

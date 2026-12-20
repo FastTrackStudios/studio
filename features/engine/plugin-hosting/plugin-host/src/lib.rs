@@ -408,6 +408,17 @@ impl State {
         let (controller, _) = part(rest)?;
         Some((component, controller))
     }
+
+    /// A JSFX's state as REAPER keeps one in a preset (and `jsfx-host`
+    /// loads): its slider line (the values, `-` for a slider it lacks),
+    /// a zero byte, then what its `@serialize` wrote.
+    pub fn jsfx(slider_line: &str, serialized: &[u8]) -> State {
+        let mut bytes = Vec::with_capacity(slider_line.len() + 1 + serialized.len());
+        bytes.extend_from_slice(slider_line.trim().as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(serialized);
+        State(bytes)
+    }
 }
 
 /// How far behind its input an instance's output is, in frames.
