@@ -161,8 +161,6 @@ pub enum What {
     ReversedToTheSourcesEnd,
     /// Its length, offset, rate or fades are outside what an item can be.
     Unplayable { length: f64 },
-    /// A REAPER JS effect played as a Signal block, but for `how`.
-    ReaperJs { name: String, how: String },
 }
 
 /// The project in `file`, as the actions that build it, and everything it

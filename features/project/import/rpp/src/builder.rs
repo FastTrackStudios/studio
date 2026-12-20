@@ -149,6 +149,7 @@ impl FxBuilder {
             raw_block: self.raw_block,
             param_envelopes: vec![],
             params_on_tcp: vec![],
+            js_serialized: Vec::new(),
             header_extra: None,
         }
     }

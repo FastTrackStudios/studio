@@ -61,7 +61,6 @@ impl fmt::Display for What {
             What::EqKeyUnmapped { slot } => write!(f, "slot {slot} uses an external detector with no mapped sidechain input"),
             What::ProQ4 { slot, kept: None } => write!(f, "slot {slot} uses Studio EQ in place of Pro-Q 4"),
             What::ProQ4 { slot, kept: Some(reason) } => write!(f, "slot {slot} keeps Pro-Q 4 because {reason}"),
-            What::ReaperJs { name, how } => write!(f, "REAPER's JS \"{name}\" played as a Signal block; {how}"),
         }
     }
 }

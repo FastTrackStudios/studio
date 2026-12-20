@@ -1360,6 +1360,7 @@ mod tests {
                 raw_block: String::new(),
                 param_envelopes: vec![],
                 params_on_tcp: vec![],
+                js_serialized: Vec::new(),
                 header_extra: None,
             })],
             raw_content: String::new(),
