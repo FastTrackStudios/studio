@@ -15,6 +15,7 @@ use std::{
 
 use audio::Audio;
 use plugin_audio::PluginSound;
+use parameters::Normalized;
 use plugin_host::{Descriptor, Health, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost};
 use plugin_host_fake::FakeHost;
 use crate::{
@@ -63,6 +64,11 @@ struct Children {
 }
 
 impl Children {
+    /// How many children were launched.
+    fn launched(&self) -> usize {
+        self.inputs.lock().unwrap().len()
+    }
+
     /// End the last child as a crash would.
     fn crash_last(&self) {
         let inputs = self.inputs.lock().unwrap();
@@ -146,6 +152,11 @@ fn input_closed(input: &Mutex<Option<PipeWriter>>) {
 }
 
 fn sandbox() -> (SandboxHost, Arc<Children>) {
+    sandbox_of_at_most(4)
+}
+
+/// A sandbox running at most `most` children.
+fn sandbox_of_at_most(most: usize) -> (SandboxHost, Arc<Children>) {
     let children = Arc::new(Children::default());
     let host = SandboxHost::new(Setup {
         launch: Arc::new(ThreadLaunch(Arc::clone(&children))),
@@ -156,6 +167,7 @@ fn sandbox() -> (SandboxHost, Arc<Children>) {
         answer_within: Duration::from_millis(500),
         regions: std::env::temp_dir(),
         actions: None,
+        most_processes: most,
     });
     (host, children)
 }
@@ -312,4 +324,79 @@ fn a_reloaded_instance_keeps_its_values_and_its_sound_keeps_playing() {
         std::thread::yield_now();
     }
     assert_eq!(after, before, "the same sound, from the new child, through the same processor");
+}
+
+/// Twenty instances of one plug-in: a mix's ten and a render's copy of
+/// them, each with a value of its own (in 32nds, exact in binary).
+fn twenty_gains(host: &SandboxHost) -> Vec<InstanceId> {
+    let instances: Vec<InstanceId> = (0..20).map(|_| host.instantiate(plugin_host_fake::gain()).unwrap()).collect();
+    let gain = host.parameters(instances[0]).unwrap()[0].id.clone();
+    for (n, instance) in instances.iter().enumerate() {
+        host.set_value(*instance, gain.clone(), Normalized::new(n as f64 / 32.0)).unwrap();
+    }
+    instances
+}
+
+#[test]
+fn every_instance_of_a_plug_in_shares_one_process() {
+    let (host, children) = sandbox();
+    let instances = twenty_gains(&host);
+    assert_eq!((children.launched(), host.processes()), (1, 1), "one process for twenty instances");
+    let gain = host.parameters(instances[0]).unwrap()[0].id.clone();
+    for (n, instance) in instances.iter().enumerate() {
+        assert_eq!(host.value(*instance, gain.clone()).unwrap(), Normalized::new(n as f64 / 32.0), "each its own");
+    }
+    // The render's copy goes; the mix keeps its process.
+    for instance in &instances[10..] {
+        host.release(*instance).unwrap();
+    }
+    assert_eq!(host.value(instances[3], gain.clone()).unwrap(), Normalized::new(3.0 / 32.0));
+    let again = host.instantiate(plugin_host_fake::gain()).unwrap();
+    assert_eq!(children.launched(), 1, "reused, not respawned");
+    for instance in instances[..10].iter().chain([&again]) {
+        host.release(*instance).unwrap();
+    }
+    until("the process ending with its last instance", || host.processes() == 0);
+    assert_eq!(host.health(plugin_host_fake::gain()), Health::Fine, "let go, not crashed");
+}
+
+#[test]
+fn a_plug_in_past_the_most_processes_is_refused_until_one_ends() {
+    let (host, children) = sandbox_of_at_most(1);
+    let gains = twenty_gains(&host);
+    let refused = host.instantiate(plugin_host_fake::tone()).unwrap_err();
+    assert!(matches!(refused, PluginError::LoadFailed { ref why, .. } if why.contains("most plug-in processes (1)")), "{refused:?}");
+    assert_eq!((children.launched(), host.processes()), (1, 1), "nothing launched past the most");
+    for instance in gains {
+        host.release(instance).unwrap();
+    }
+    until("the gains' process ending", || host.processes() == 0);
+    host.instantiate(plugin_host_fake::tone()).unwrap();
+    assert_eq!((children.launched(), host.processes()), (2, 1));
+}
+
+#[test]
+fn a_crash_takes_every_instance_in_the_child_and_the_next_starts_a_new_one() {
+    let (host, children) = sandbox();
+    let (one, two) = (active(&host), active(&host));
+    children.crash_last();
+    for instance in [one, two] {
+        until("the crash being seen", || {
+            matches!(host.instance(instance).map(|it| it.lifecycle), Ok(Lifecycle::Crashed { .. }))
+        });
+    }
+    until("the crashed process counted out", || host.processes() == 0);
+    let three = active(&host);
+    assert_eq!((children.launched(), host.processes()), (2, 1), "a new child for the next");
+    assert!(host.parameters(three).is_ok());
+}
+
+#[test]
+fn the_most_processes_come_from_the_setting_or_the_default() {
+    use crate::{MOST_PROCESSES, most_processes_from};
+    assert_eq!(most_processes_from(Some("30")), 30);
+    assert_eq!(most_processes_from(Some(" 12\n")), 12);
+    for unusable in [None, Some(""), Some("0"), Some("many"), Some("-3")] {
+        assert_eq!(most_processes_from(unusable), MOST_PROCESSES, "{unusable:?}");
+    }
 }

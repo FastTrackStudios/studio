@@ -12,8 +12,8 @@
 //!   its plug-in's processor (whatever its format), its sound written back.
 //! - [`wire`]: what the engine and a child say over the child's pipes
 //!   (parameters, state, editor, lifecycle, latency), one small message
-//!   each; [`child::run`]: the child answering them, one instance of any
-//!   format, until its pipe closes.
+//!   each; [`child::run`]: the child answering them, every instance of one
+//!   plug-in of any format, until its pipe closes.
 #![forbid(unsafe_op_in_unsafe_fn)]
 
 pub mod child;
@@ -27,7 +27,7 @@ pub mod wire;
 
 pub use crate::{
     host::{SandboxHost, Setup},
-    host::Wait,
+    host::{MOST_PROCESSES, PROCESSES_SETTING, Wait, most_processes_from},
     sandboxed::{Latencies, SandboxedProcessor, Watch},
 };
 

@@ -1,16 +1,22 @@
-//! [`SandboxHost`]: plug-ins hosted one per child process, as the engine
+//! [`SandboxHost`]: plug-ins hosted in child processes, as the engine
 //! sees them: a `plugin_host::PluginHost` and a `plugin_audio::PluginSound`
 //! like any format's host, so a sandboxed plug-in is a block in a Signal
 //! chain exactly as one in the engine is.
 //!
 //! - **Finding plug-ins** is the catalog's ([`Setup::catalog`]): the scan
 //!   already runs out of process. Only instances run in children.
-//! - **Each instance is a child** ([`Launch`]). Every call is one message
-//!   and its answer ([`crate::wire`]); one that isn't answered within
-//!   [`Setup::answer_within`] means the child hung: it's killed.
-//! - **A child that ends unasked crashed**: its blocks pass dry from then
-//!   on ([`crate::Watch::die`]), its instance reads `Crashed` with why, and
-//!   its plug-in's health takes the crash (blocked at the third).
+//! - **Each plug-in is a child** ([`Launch`]), hosting every instance of
+//!   it: the mix's and a render's copy of the mix alike, so a song with a
+//!   hundred equalisers of one kind runs one process for them, not a
+//!   hundred. At most [`Setup::most_processes`] children at once; an
+//!   instance past that is refused (its slot plays a stand-in).
+//! - Every call is one message and its answer ([`crate::wire`]); one that
+//!   isn't answered within [`Setup::answer_within`] means the child hung:
+//!   it's killed.
+//! - **A child that ends unasked crashed**: the blocks of every instance in
+//!   it pass dry from then on ([`crate::Watch::die`]), each reads `Crashed`
+//!   with why, and its plug-in's health takes the crash (blocked at the
+//!   third). The next instance of the plug-in starts a new child.
 
 use std::{
     collections::BTreeMap,
@@ -18,7 +24,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError},
     },
     time::{Duration, Instant},
@@ -36,9 +42,9 @@ use serde::de::DeserializeOwned;
 
 use crate::{
     SandboxedProcessor, Watch,
-    launch::{Launch, Process},
+    launch::{Launch, Launched, Process},
     region::{Region, Shape},
-    wire::{self, Answer, Call, CallError, Called, Line, Reply, Request},
+    wire::{self, Answer, Asked, Call, CallError, Called, Line, Reply, Request},
 };
 
 /// How often the watcher looks at a child.
@@ -63,6 +69,23 @@ pub struct Setup {
     /// The engine's actions, for plug-ins in children that call them
     /// (`host-actions/1`); `None` answers every call unsupported.
     pub actions: Option<Arc<dyn HostActions>>,
+    /// The most children running at once (one per plug-in in use). A
+    /// plug-in that would need another is refused.
+    pub most_processes: usize,
+}
+
+/// [`Setup::most_processes`] unless the assembly says otherwise: more than
+/// a big mix's different plug-ins, few enough that a machine carries them.
+pub const MOST_PROCESSES: usize = 48;
+
+/// The setting that changes [`MOST_PROCESSES`] for one run.
+pub const PROCESSES_SETTING: &str = "FTS_PLUGIN_PROCESSES";
+
+/// The most children, as [`PROCESSES_SETTING`] says (a whole number above
+/// none), else [`MOST_PROCESSES`].
+#[must_use]
+pub fn most_processes_from(setting: Option<&str>) -> usize {
+    setting.and_then(|text| text.trim().parse().ok()).filter(|most| *most > 0).unwrap_or(MOST_PROCESSES)
 }
 
 /// How long a block waits for its child.
@@ -82,10 +105,33 @@ pub struct SandboxHost(Arc<Inner>);
 
 struct Inner {
     setup: Setup,
-    children: Mutex<BTreeMap<InstanceId, Arc<Child>>>,
+    /// Every instance hosted, by its id.
+    instances: Mutex<BTreeMap<InstanceId, Arc<Hosted>>>,
+    /// Each plug-in's child, hosting its instances.
+    children: Mutex<BTreeMap<PluginId, Arc<Child>>>,
+    /// One plug-in's child started, given instances or let go at a time.
+    gates: Mutex<BTreeMap<PluginId, Arc<Mutex<()>>>>,
+    /// Children launched that haven't ended yet.
+    processes: Arc<AtomicUsize>,
     health: Arc<Mutex<BTreeMap<PluginId, Health>>>,
     next: AtomicU64,
     regions: AtomicU64,
+}
+
+/// One instance, as the host holds it.
+struct Hosted {
+    /// The child it's in (another after a reload).
+    child: Mutex<Arc<Child>>,
+    watch: Arc<Watch>,
+    /// The region its blocks are served from, and at what rate, once the
+    /// engine took its sound: what a reloaded child serves in its place.
+    serving: Mutex<Option<(PathBuf, f32)>>,
+}
+
+impl Hosted {
+    fn child(&self) -> Arc<Child> {
+        Arc::clone(&lock(&self.child))
+    }
 }
 
 /// One child, as the host holds it.
@@ -94,10 +140,8 @@ struct Child {
     to: Arc<Mutex<Box<dyn Write + Send>>>,
     answers: Mutex<Receiver<Answer>>,
     process: Arc<Mutex<Box<dyn Process>>>,
-    watch: Arc<Watch>,
-    /// The region its blocks are served from, and at what rate, once the
-    /// engine took its sound: what a reloaded child serves in its place.
-    serving: Mutex<Option<(PathBuf, f32)>>,
+    /// The watches of the instances in it: its end ends all their sounds.
+    watches: Arc<Mutex<BTreeMap<InstanceId, Arc<Watch>>>>,
     /// Why it ended, once it crashed.
     ended: Arc<Mutex<Option<String>>>,
     released: Arc<AtomicBool>,
@@ -111,8 +155,9 @@ fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Child {
-    /// Ask, and wait for the answer as long as the setup allows.
-    fn ask<T: DeserializeOwned>(&self, request: &Request, within: Duration) -> Result<T, PluginError> {
+    /// Ask of its `instance`, and wait for the answer as long as the setup
+    /// allows.
+    fn ask<T: DeserializeOwned>(&self, instance: InstanceId, request: Request, within: Duration) -> Result<T, PluginError> {
         if let Some(why) = lock(&self.ended).clone() {
             return Err(PluginError::Crashed { why });
         }
@@ -121,8 +166,12 @@ impl Child {
                 why: "it stopped answering".into(),
             });
         }
+        // Let go, its pipe goes nowhere: no answer would come.
+        if self.released.load(Ordering::Acquire) {
+            return Err(PluginError::NoSuchInstance { id: instance });
+        }
         let answers = lock(&self.answers);
-        if wire::send(&mut **lock(&self.to), request).is_err() {
+        if wire::send(&mut **lock(&self.to), &Asked { instance, request }).is_err() {
             return Err(self.lost("its pipe broke"));
         }
         match answers.recv_timeout(within) {
@@ -149,8 +198,21 @@ impl Child {
     /// It's gone, for `why`.
     fn gone_because(&self, why: String) -> PluginError {
         self.gone.store(true, Ordering::Release);
-        self.watch.die();
+        die_all(&self.watches);
         PluginError::Crashed { why }
+    }
+
+    /// Whether it can take another instance: it hasn't ended, been let
+    /// go or stopped answering.
+    fn is_serving(&self) -> bool {
+        lock(&self.ended).is_none() && !self.gone.load(Ordering::Acquire) && !self.released.load(Ordering::Acquire)
+    }
+}
+
+/// Every instance's sound in a child passes dry from now on.
+fn die_all(watches: &Mutex<BTreeMap<InstanceId, Arc<Watch>>>) {
+    for watch in lock(watches).values() {
+        watch.die();
     }
 }
 
@@ -158,53 +220,101 @@ impl SandboxHost {
     pub fn new(setup: Setup) -> SandboxHost {
         SandboxHost(Arc::new(Inner {
             setup,
+            instances: Mutex::default(),
             children: Mutex::default(),
+            gates: Mutex::default(),
+            processes: Arc::default(),
             health: Arc::default(),
             next: AtomicU64::new(1),
             regions: AtomicU64::new(0),
         }))
     }
 
-    fn child(&self, instance: InstanceId) -> Result<Arc<Child>, PluginError> {
-        lock(&self.0.children).get(&instance).cloned().ok_or(PluginError::NoSuchInstance { id: instance })
+    fn hosted(&self, instance: InstanceId) -> Result<Arc<Hosted>, PluginError> {
+        lock(&self.0.instances).get(&instance).cloned().ok_or(PluginError::NoSuchInstance { id: instance })
     }
 
-    fn ask<T: DeserializeOwned>(&self, instance: InstanceId, request: &Request) -> Result<T, PluginError> {
-        self.child(instance)?.ask(request, self.0.setup.answer_within)
+    fn ask<T: DeserializeOwned>(&self, instance: InstanceId, request: Request) -> Result<T, PluginError> {
+        self.hosted(instance)?.child().ask(instance, request, self.0.setup.answer_within)
     }
 
     /// The process `instance` runs in, when its child is one: for a
     /// person looking at the machine's processes.
     pub fn process_id(&self, instance: InstanceId) -> Result<Option<u32>, PluginError> {
-        Ok(lock(&self.child(instance)?.process).id())
+        Ok(lock(&self.hosted(instance)?.child().process).id())
     }
 
     /// Blocks that passed dry because the child was late, for `instance`.
     pub fn late(&self, instance: InstanceId) -> Result<u64, PluginError> {
-        Ok(self.child(instance)?.watch.late())
+        Ok(self.hosted(instance)?.watch.late())
     }
 
     /// Blocks that passed dry because a child was late, every instance's
     /// (those still hosted) together.
     pub fn late_total(&self) -> u64 {
-        lock(&self.0.children).values().map(|child| child.watch.late()).sum()
+        lock(&self.0.instances).values().map(|hosted| hosted.watch.late()).sum()
     }
 
-    /// Start a child for `plugin` and load it there; its blocks are watched
-    /// by `watch` (a reloaded instance keeps its sound's).
-    fn start(&self, plugin: Descriptor, watch: Arc<Watch>) -> Result<Arc<Child>, PluginError> {
+    /// The children running now (launched, not yet ended).
+    pub fn processes(&self) -> usize {
+        self.0.processes.load(Ordering::Acquire)
+    }
+
+    /// `plugin`'s gate: held while its child starts, takes an instance or
+    /// is let go, so two instances never start two children.
+    fn gate(&self, plugin: &PluginId) -> Arc<Mutex<()>> {
+        Arc::clone(lock(&self.0.gates).entry(plugin.clone()).or_default())
+    }
+
+    /// `plugin`'s child, started if it has none serving; a new one comes
+    /// with its place among those starting, for its first load. Hold the
+    /// plug-in's gate.
+    fn child_for(&self, plugin: &Descriptor) -> Result<(Arc<Child>, Option<starting::Slot>), PluginError> {
+        let serving = lock(&self.0.children).get(&plugin.id).filter(|child| child.is_serving()).cloned();
+        if let Some(child) = serving {
+            return Ok((child, None));
+        }
         // At most `starting::helpers_at_once` children starting at once,
         // each until its plug-in has loaded (or failed to).
-        let _starting = starting::Slot::take();
+        let starting = starting::Slot::take();
+        let child = self.start(plugin.clone())?;
+        lock(&self.0.children).insert(plugin.id.clone(), Arc::clone(&child));
+        Ok((child, Some(starting)))
+    }
+
+    /// A place for one more child, under [`Setup::most_processes`]; given
+    /// back by its watcher when it ends.
+    fn room_for_another(&self, plugin: &PluginId) -> Result<(), PluginError> {
+        let most = self.0.setup.most_processes;
+        self.0
+            .processes
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |running| (running < most).then_some(running + 1))
+            .map(drop)
+            .map_err(|_| PluginError::LoadFailed {
+                id: plugin.to_string(),
+                why: format!("the sandbox already runs its most plug-in processes ({most})"),
+            })
+    }
+
+    /// Start a child for `plugin`, with no instance yet. Hold a place among
+    /// those starting.
+    fn start(&self, plugin: Descriptor) -> Result<Arc<Child>, PluginError> {
+        self.room_for_another(&plugin.id)?;
         let id = plugin.id.to_string();
-        let failed = |why: io::Error| PluginError::LoadFailed {
-            id: id.clone(),
-            why: why.to_string(),
+        // Until its watcher runs, a child that fails gives its place back here.
+        let failed = |why: io::Error, process: Option<&mut Box<dyn Process>>| {
+            if let Some(process) = process {
+                process.kill();
+            }
+            self.0.processes.fetch_sub(1, Ordering::AcqRel);
+            PluginError::LoadFailed {
+                id: id.clone(),
+                why: why.to_string(),
+            }
         };
-        let launched = self.0.setup.launch.launch(&plugin).map_err(failed)?;
+        let Launched { to, mut from, mut process } = self.0.setup.launch.launch(&plugin).map_err(|why| failed(why, None))?;
         let (answered, answers) = mpsc::channel();
-        let mut from = launched.from;
-        let to = Arc::new(Mutex::new(launched.to));
+        let to = Arc::new(Mutex::new(to));
         let (replying, actions) = (Arc::clone(&to), self.0.setup.actions.clone());
         spawn("sandbox answers", move || {
             // Ends with the pipe: the receiver then hears it's gone.
@@ -226,44 +336,66 @@ impl SandboxHost {
                 }
             }
         })
-        .map_err(failed)?;
+        .map_err(|why| failed(why, Some(&mut process)))?;
         let child = Arc::new(Child {
             plugin,
             to,
             answers: Mutex::new(answers),
-            process: Arc::new(Mutex::new(launched.process)),
-            watch,
-            serving: Mutex::default(),
+            process: Arc::new(Mutex::new(process)),
+            watches: Arc::default(),
             ended: Arc::default(),
             released: Arc::default(),
             gone: AtomicBool::new(false),
         });
-        self.watch_over(&child).map_err(failed)?;
-        let loaded = child.ask::<()>(&Request::Load { plugin: child.plugin.clone() }, self.0.setup.answer_within);
-        if let Err(why) = loaded {
-            child.released.store(true, Ordering::Release);
-            lock(&child.process).kill();
-            return Err(why);
+        if let Err(why) = self.watch_over(&child) {
+            return Err(failed(why, Some(&mut *lock(&child.process))));
         }
         Ok(child)
     }
 
+    /// Make the instance `instance` of `plugin` in `child`, watched by
+    /// `watch` (a reloaded instance keeps its sound's).
+    fn load(&self, child: &Child, instance: InstanceId, watch: Arc<Watch>) -> Result<(), PluginError> {
+        child.ask::<()>(instance, Request::Load { plugin: child.plugin.clone() }, self.0.setup.answer_within)?;
+        lock(&child.watches).insert(instance, watch);
+        Ok(())
+    }
+
+    /// Let `instance` go from `child`; a child left with none is let go
+    /// too. Hold the plug-in's gate.
+    fn unload(&self, child: &Arc<Child>, instance: InstanceId) {
+        lock(&child.watches).remove(&instance);
+        // A child that has gone has let it go already.
+        let _ = child.ask::<()>(instance, Request::Release, self.0.setup.answer_within);
+        if !lock(&child.watches).is_empty() {
+            return;
+        }
+        let mut children = lock(&self.0.children);
+        if children.get(&child.plugin.id).is_some_and(|current| Arc::ptr_eq(current, child)) {
+            children.remove(&child.plugin.id);
+        }
+        drop(children);
+        let_go(child);
+    }
+
     /// A thread that notices the child ending: a crash unless it was
-    /// released, which it ends (killed after a grace) once let go.
+    /// released, which it ends (killed after a grace) once let go. Its end
+    /// gives its place among the processes back.
     fn watch_over(&self, child: &Child) -> io::Result<()> {
-        let (process, watch, ended, released) = (
+        let (process, watches, ended, released) = (
             Arc::clone(&child.process),
-            Arc::clone(&child.watch),
+            Arc::clone(&child.watches),
             Arc::clone(&child.ended),
             Arc::clone(&child.released),
         );
-        let (health, plugin) = (Arc::clone(&self.0.health), child.plugin.id.clone());
+        let (health, plugin, processes) = (Arc::clone(&self.0.health), child.plugin.id.clone(), Arc::clone(&self.0.processes));
         spawn("sandbox watcher", move || {
             let mut released_at = None;
             loop {
                 if let Some(why) = lock(&process).ended() {
+                    processes.fetch_sub(1, Ordering::AcqRel);
                     if !released.load(Ordering::Acquire) {
-                        watch.die();
+                        die_all(&watches);
                         let mut health = lock(&health);
                         let after = health.get(&plugin).cloned().unwrap_or_default().after_crash(&why);
                         health.insert(plugin, after);
@@ -310,8 +442,8 @@ fn answer_call(actions: Option<&dyn HostActions>, call: Call) -> Result<serde_js
     })
 }
 
-/// Close the child's pipe: it releases its instance and ends (killed after
-/// a grace), and its ending isn't a crash.
+/// Close the child's pipe: it releases its instances and ends (killed
+/// after a grace), and its ending isn't a crash.
 fn let_go(child: &Child) {
     child.released.store(true, Ordering::Release);
     *lock(&child.to) = Box::new(io::sink());
@@ -334,27 +466,47 @@ impl PluginHost for SandboxHost {
         self.0.setup.catalog.describe(id)
     }
 
+    /// A new instance in its plug-in's child, which is started for the
+    /// plug-in's first.
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         if let Health::Blocked { why } = self.health_of(&id) {
             return Err(PluginError::Blocked { id: id.to_string(), why });
         }
-        let child = self.start(self.0.setup.catalog.describe(id)?, Arc::default())?;
+        let plugin = self.0.setup.catalog.describe(id)?;
+        let gate = self.gate(&plugin.id);
+        let _one_at_a_time = lock(&gate);
+        let (child, _starting) = self.child_for(&plugin)?;
         let instance = InstanceId(self.0.next.fetch_add(1, Ordering::Relaxed));
-        lock(&self.0.children).insert(instance, child);
+        let watch = Arc::new(Watch::default());
+        if let Err(why) = self.load(&child, instance, Arc::clone(&watch)) {
+            if lock(&child.watches).is_empty() {
+                self.unload(&child, instance);
+            }
+            return Err(why);
+        }
+        let hosted = Hosted {
+            child: Mutex::new(child),
+            watch,
+            serving: Mutex::default(),
+        };
+        lock(&self.0.instances).insert(instance, Arc::new(hosted));
         Ok(instance)
     }
 
-    /// Let the child go: its pipe closes, it releases its instance and
+    /// Let the instance go from its child; the child, once it has none,
     /// ends (or is killed after a grace).
     fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
-        let child = lock(&self.0.children).remove(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
-        child.watch.die();
-        let_go(&child);
+        let hosted = lock(&self.0.instances).remove(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+        hosted.watch.die();
+        let child = hosted.child();
+        let gate = self.gate(&child.plugin.id);
+        let _one_at_a_time = lock(&gate);
+        self.unload(&child, instance);
         Ok(())
     }
 
     fn instance(&self, instance: InstanceId) -> Result<Instance, PluginError> {
-        let child = self.child(instance)?;
+        let child = self.hosted(instance)?.child();
         let crashed = |why: String| Instance {
             id: instance,
             plugin: child.plugin.id.clone(),
@@ -366,7 +518,7 @@ impl PluginHost for SandboxHost {
         if let Some(why) = lock(&child.ended).clone() {
             return Ok(crashed(why));
         }
-        match child.ask::<Instance>(&Request::Instance, self.0.setup.answer_within) {
+        match child.ask::<Instance>(instance, Request::Instance, self.0.setup.answer_within) {
             Ok(answered) => Ok(Instance { id: instance, ..answered }),
             Err(PluginError::Crashed { why }) => Ok(crashed(why)),
             Err(other) => Err(other),
@@ -374,47 +526,47 @@ impl PluginHost for SandboxHost {
     }
 
     fn execute(&self, action: InstanceAction) -> Result<(), PluginError> {
-        self.ask(action.instance(), &Request::Execute { action })
+        self.ask(action.instance(), Request::Execute { action })
     }
 
     fn parameters(&self, instance: InstanceId) -> Result<Vec<Parameter>, PluginError> {
-        self.ask(instance, &Request::Parameters)
+        self.ask(instance, Request::Parameters)
     }
 
     fn value(&self, instance: InstanceId, parameter: ParameterId) -> Result<Normalized, PluginError> {
-        self.ask(instance, &Request::Value { parameter })
+        self.ask(instance, Request::Value { parameter })
     }
 
     fn set_value(&self, instance: InstanceId, parameter: ParameterId, value: Normalized) -> Result<(), PluginError> {
-        self.ask(instance, &Request::SetValue { parameter, value })
+        self.ask(instance, Request::SetValue { parameter, value })
     }
 
     fn value_text(&self, instance: InstanceId, parameter: ParameterId, value: Normalized) -> Result<String, PluginError> {
-        self.ask(instance, &Request::ValueText { parameter, value })
+        self.ask(instance, Request::ValueText { parameter, value })
     }
 
     fn text_value(&self, instance: InstanceId, parameter: ParameterId, text: String) -> Result<Normalized, PluginError> {
-        self.ask(instance, &Request::TextValue { parameter, text })
+        self.ask(instance, Request::TextValue { parameter, text })
     }
 
     fn changes(&self, instance: InstanceId) -> Result<Vec<ParameterChange>, PluginError> {
-        self.ask(instance, &Request::Changes)
+        self.ask(instance, Request::Changes)
     }
 
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {
-        self.ask(instance, &Request::SaveState)
+        self.ask(instance, Request::SaveState)
     }
 
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
-        self.ask(instance, &Request::LoadState { state })
+        self.ask(instance, Request::LoadState { state })
     }
 
     fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError> {
-        self.ask(instance, &Request::OpenEditor)
+        self.ask(instance, Request::OpenEditor)
     }
 
     fn close_editor(&self, instance: InstanceId) -> Result<(), PluginError> {
-        self.ask(instance, &Request::CloseEditor)
+        self.ask(instance, Request::CloseEditor)
     }
 
     fn health(&self, id: PluginId) -> Health {
@@ -431,7 +583,8 @@ impl PluginHost for SandboxHost {
 /// child, waited for by the engine up to the deadline.
 impl PluginSound for SandboxHost {
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
-        let child = self.child(instance)?;
+        let hosted = self.hosted(instance)?;
+        let child = hosted.child();
         let max_frames = match self.instance(instance)?.lifecycle {
             Lifecycle::Active { max_frames, .. } | Lifecycle::Processing { max_frames, .. } => max_frames,
             Lifecycle::Crashed { why } => return Err(PluginError::Crashed { why }),
@@ -460,8 +613,8 @@ impl PluginSound for SandboxHost {
             id: child.plugin.id.to_string(),
             why: format!("its block region: {why}"),
         })?;
-        let latency: u32 = child.ask(&Request::Sound { region: path.clone(), rate }, self.0.setup.answer_within)?;
-        *lock(&child.serving) = Some((path, rate));
+        let latency: u32 = child.ask(instance, Request::Sound { region: path.clone(), rate }, self.0.setup.answer_within)?;
+        *lock(&hosted.serving) = Some((path, rate));
         let block = Duration::from_secs_f64(f64::from(max_frames) / f64::from(rate.max(1.0)));
         let deadline = match self.0.setup.wait {
             Wait::Live { deadline } => deadline.min(block / 2),
@@ -483,24 +636,27 @@ impl PluginSound for SandboxHost {
             },
             latency,
             deadline,
-            Arc::clone(&child.watch),
+            Arc::clone(&hosted.watch),
         )))
     }
 }
 
-/// A rebuilt bundle under its instances: each gets a new child, which
-/// loads the new build from the same path (a new process has never loaded
-/// the old one, so nothing is copied). It keeps its id, its state and its
-/// lifecycle; a sound in the graph keeps playing, served by the new child
-/// from the same region. One whose new child fails keeps the old.
+/// A rebuilt bundle under its instances: they move to a new child of
+/// their plug-in, which loads the new build from the same path (a new
+/// process has never loaded the old one, so nothing is copied). Each keeps
+/// its id, its state and its lifecycle; a sound in the graph keeps
+/// playing, served by the new child from the same region. One that fails
+/// to move stays in the old child.
 impl Reloading for SandboxHost {
     fn reload(&self, path: String) -> Result<ReloadReport, ReloadError> {
-        let of_bundle: Vec<(InstanceId, Arc<Child>)> = lock(&self.0.children)
-            .iter()
-            .filter(|(_, child)| child.plugin.path.as_deref() == Some(path.as_str()))
-            .map(|(instance, child)| (*instance, Arc::clone(child)))
-            .collect();
-        if of_bundle.is_empty() {
+        let mut by_plugin: BTreeMap<PluginId, Vec<(InstanceId, Arc<Hosted>)>> = BTreeMap::new();
+        for (instance, hosted) in lock(&self.0.instances).iter() {
+            let plugin = &hosted.child().plugin;
+            if plugin.path.as_deref() == Some(path.as_str()) {
+                by_plugin.entry(plugin.id.clone()).or_default().push((*instance, Arc::clone(hosted)));
+            }
+        }
+        if by_plugin.is_empty() {
             let has = |plugins: &[Descriptor]| plugins.iter().any(|plugin| plugin.path.as_deref() == Some(path.as_str()));
             // Reloading is a developer's step: a scan to know the path is fine.
             let known = has(&self.plugins()) || has(&self.scan(Format::ALL.to_vec()).found);
@@ -509,59 +665,87 @@ impl Reloading for SandboxHost {
         let mut report = ReloadReport {
             path: path.clone(),
             copy: path,
-            instances: of_bundle.len() as u32,
+            instances: by_plugin.values().map(Vec::len).sum::<usize>() as u32,
             reloaded: 0,
             failed: Vec::new(),
             state_bytes: 0,
         };
-        for (instance, old) in of_bundle {
-            match self.reload_one(&old) {
-                Ok((new, bytes)) => {
-                    lock(&self.0.children).insert(instance, new);
-                    let_go(&old);
-                    report.reloaded += 1;
-                    report.state_bytes += bytes;
-                }
-                Err(why) => report.failed.push((instance, why.to_string())),
-            }
+        for instances in by_plugin.values() {
+            self.reload_plugin(instances, &mut report);
         }
         Ok(report)
     }
 }
 
 impl SandboxHost {
-    /// A new child carrying `old`'s state, lifecycle and sound.
-    fn reload_one(&self, old: &Child) -> Result<(Arc<Child>, u64), PluginError> {
-        let within = self.0.setup.answer_within;
-        let saved: State = old.ask(&Request::SaveState, within)?;
-        let lifecycle = old.ask::<Instance>(&Request::Instance, within)?.lifecycle;
-        let new = self.start(old.plugin.clone(), Arc::clone(&old.watch))?;
-        let carried = carry(&new, saved.clone(), &lifecycle, lock(&old.serving).clone(), within);
-        if let Err(why) = carried {
+    /// Move one plug-in's `instances` to a new child of it.
+    fn reload_plugin(&self, instances: &[(InstanceId, Arc<Hosted>)], report: &mut ReloadReport) {
+        let Some((_, first)) = instances.first() else { return };
+        let plugin = first.child().plugin.clone();
+        let gate = self.gate(&plugin.id);
+        let _one_at_a_time = lock(&gate);
+        let _starting = starting::Slot::take();
+        let new = match self.start(plugin) {
+            Ok(new) => new,
+            Err(why) => {
+                report.failed.extend(instances.iter().map(|(instance, _)| (*instance, why.to_string())));
+                return;
+            }
+        };
+        for (instance, hosted) in instances {
+            let old = hosted.child();
+            match self.reload_one(&old, &new, *instance, hosted) {
+                Ok(bytes) => {
+                    *lock(&hosted.child) = Arc::clone(&new);
+                    self.unload(&old, *instance);
+                    report.reloaded += 1;
+                    report.state_bytes += bytes;
+                }
+                Err(why) => report.failed.push((*instance, why.to_string())),
+            }
+        }
+        if lock(&new.watches).is_empty() {
             let_go(&new);
+        } else {
+            lock(&self.0.children).insert(new.plugin.id.clone(), new);
+        }
+    }
+
+    /// `instance` made in `new` with the state, lifecycle and sound it has
+    /// in `old`: the size of its state.
+    fn reload_one(&self, old: &Child, new: &Arc<Child>, instance: InstanceId, hosted: &Hosted) -> Result<u64, PluginError> {
+        let within = self.0.setup.answer_within;
+        let saved: State = old.ask(instance, Request::SaveState, within)?;
+        let lifecycle = old.ask::<Instance>(instance, Request::Instance, within)?.lifecycle;
+        self.load(new, instance, Arc::clone(&hosted.watch))?;
+        let bytes = saved.0.len() as u64;
+        let serving = lock(&hosted.serving).clone();
+        if let Err(why) = carry(new, instance, saved, &lifecycle, serving, within) {
+            lock(&new.watches).remove(&instance);
+            // It's left in the old child: a refusal here changes nothing.
+            let _ = new.ask::<()>(instance, Request::Release, within);
             return Err(why);
         }
-        Ok((new, saved.0.len() as u64))
+        Ok(bytes)
     }
 }
 
-/// Give `child` the state, the lifecycle and the region an old one had.
-fn carry(child: &Arc<Child>, saved: State, lifecycle: &Lifecycle, serving: Option<(PathBuf, f32)>, within: Duration) -> Result<(), PluginError> {
-    let instance = InstanceId(0);
+/// Give `instance` in `child` the state, the lifecycle and the region it
+/// had in its old one.
+fn carry(child: &Child, instance: InstanceId, saved: State, lifecycle: &Lifecycle, serving: Option<(PathBuf, f32)>, within: Duration) -> Result<(), PluginError> {
     if !saved.0.is_empty() {
-        child.ask::<()>(&Request::LoadState { state: saved }, within)?;
+        child.ask::<()>(instance, Request::LoadState { state: saved }, within)?;
     }
     if let Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames } = *lifecycle {
         let activate = InstanceAction::Activate { instance, rate, max_frames };
-        child.ask::<()>(&Request::Execute { action: activate }, within)?;
+        child.ask::<()>(instance, Request::Execute { action: activate }, within)?;
     }
     if lifecycle.is_processing() {
         let start = InstanceAction::StartProcessing { instance };
-        child.ask::<()>(&Request::Execute { action: start }, within)?;
+        child.ask::<()>(instance, Request::Execute { action: start }, within)?;
     }
     if let Some((region, rate)) = serving {
-        child.ask::<u32>(&Request::Sound { region: region.clone(), rate }, within)?;
-        *lock(&child.serving) = Some((region, rate));
+        child.ask::<u32>(instance, Request::Sound { region, rate }, within)?;
     }
     Ok(())
 }
@@ -570,11 +754,11 @@ fn carry(child: &Arc<Child>, saved: State, lifecycle: &Lifecycle, serving: Optio
 /// playback, asked of the child (its format's host answers, or nothing).
 impl plugin_host::TimelineFeed for SandboxHost {
     fn set_timeline(&self, instance: InstanceId, timeline: Option<plugin_host::TrackTimeline>) -> Result<(), PluginError> {
-        self.ask(instance, &Request::SetTimeline { timeline })
+        self.ask(instance, Request::SetTimeline { timeline })
     }
 
     fn playback_claimed(&self, instance: InstanceId) -> Result<bool, PluginError> {
-        self.ask(instance, &Request::PlaybackClaimed)
+        self.ask(instance, Request::PlaybackClaimed)
     }
 }
 

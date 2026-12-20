@@ -53,6 +53,7 @@ fn sandbox() -> SandboxHost {
         wait: Wait::Offline,
         answer_within: Duration::from_secs(20),
         regions: std::env::temp_dir(),
+        most_processes: plugin_sandbox::MOST_PROCESSES,
         actions: Some(Arc::new(Echo)),
     })
 }

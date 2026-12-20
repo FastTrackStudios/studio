@@ -318,6 +318,10 @@ impl Engine {
                     Some(instance) if open => host.open_editor(*instance).map(|token| json(serde_json::to_value(token))),
                     Some(instance) => host.close_editor(*instance).map(|()| serde_json::Value::Null),
                 };
+                // Its changes are asked for while it's shown (`writing_tick`).
+                if let Some(instance) = instances.get(slot) {
+                    self.writing.editor_shown(*instance, open && done.is_ok());
+                }
                 done.map_err(refused)
             }
             PluginQuery::ReloadPlugin { path } => match reloading {

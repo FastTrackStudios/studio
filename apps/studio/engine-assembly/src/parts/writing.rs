@@ -24,13 +24,36 @@ pub(crate) struct Writing {
     holds: Mutex<BTreeMap<FaderOf, Hold>>,
     /// Each hosted plug-in parameter its own editor holds, and its touch.
     editors: Mutex<BTreeMap<Address, automation_writing::Touch>>,
+    /// The hosted instances whose editors are open: the only ones asked
+    /// what changed. Asking is a round trip to a sandboxed plug-in's
+    /// process, and a mix has hundreds.
+    open_editors: Mutex<std::collections::BTreeSet<plugin_host::InstanceId>>,
     settings: automation_writing::Writing,
 }
 
 impl Default for Writing {
     fn default() -> Writing {
         let settings = automation_writing::Writing::default();
-        Writing { writer: AutomationWriter::new(settings), holds: Mutex::default(), editors: Mutex::default(), settings }
+        Writing {
+            writer: AutomationWriter::new(settings),
+            holds: Mutex::default(),
+            editors: Mutex::default(),
+            open_editors: Mutex::default(),
+            settings,
+        }
+    }
+}
+
+impl Writing {
+    /// `instance`'s editor opened (`true`) or closed: whether its changes
+    /// are asked for.
+    pub(crate) fn editor_shown(&self, instance: plugin_host::InstanceId, open: bool) {
+        let mut shown = self.open_editors.lock().unwrap_or_else(PoisonError::into_inner);
+        if open {
+            shown.insert(instance);
+        } else {
+            shown.remove(&instance);
+        }
     }
 }
 
@@ -138,23 +161,11 @@ impl Engine {
     /// `surface_tick`): what hosted plug-ins' own editors did to their
     /// parameters (each gesture a touch on that block's parameter, by its
     /// stable id), and the quiet touches of controllers without touch
-    /// sense ended.
+    /// sense ended. Only instances with an open editor are asked.
     pub fn writing_tick(&self) {
-        use plugin_host::{ParameterChange, PluginHost as _};
         let at = self.playhead();
-        let changed: Vec<(u64, Vec<ParameterChange>)> = {
-            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            let hosting = mix.hosting.as_deref();
-            mix.effects
-                .iter()
-                .filter_map(|(effect, node)| match (effect, node.instance, hosting) {
-                    (project_graph::Effect::Block(block), Some(instance), Some(hosting)) => {
-                        hosting.host.changes(instance).ok().filter(|changes| !changes.is_empty()).map(|changes| (*block, changes))
-                    }
-                    _ => None,
-                })
-                .collect()
-        };
+        let shown = self.writing.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let changed = if shown.is_empty() { Vec::new() } else { self.editors_changes(&shown) };
         if !changed.is_empty() {
             self.follow_writer();
         }
@@ -167,6 +178,22 @@ impl Engine {
         writer.expire(at);
         // A refused write is the project's own refusal, reported there.
         let _ = self.deliver_writing();
+    }
+
+    /// What each block whose instance is in `shown` changed by its editor.
+    fn editors_changes(&self, shown: &std::collections::BTreeSet<plugin_host::InstanceId>) -> Vec<(u64, Vec<plugin_host::ParameterChange>)> {
+        use plugin_host::PluginHost as _;
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(hosting) = mix.hosting.as_deref() else { return Vec::new() };
+        mix.effects
+            .iter()
+            .filter_map(|(effect, node)| match (effect, node.instance) {
+                (project_graph::Effect::Block(block), Some(instance)) if shown.contains(&instance) => {
+                    hosting.host.changes(instance).ok().filter(|changes| !changes.is_empty()).map(|changes| (*block, changes))
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// The transport moved: the writer hears it (a pass ends at a stop or

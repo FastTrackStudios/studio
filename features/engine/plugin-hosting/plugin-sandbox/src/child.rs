@@ -1,8 +1,10 @@
-//! The child process's side: one plug-in instance, any format, answered
-//! over its pipes, its blocks served from a region on a thread of its own.
-//! It exits when its pipe closes (the engine released it, or died).
+//! The child process's side: every instance of one plug-in, any format,
+//! answered over its pipes, each instance's blocks served from a region on
+//! a thread of its own. It exits when its pipe closes (the engine let it
+//! go, or died).
 
 use std::{
+    collections::BTreeMap,
     io::{self, BufRead, Write},
     path::Path,
     sync::{
@@ -15,13 +17,15 @@ use std::{
 
 use plugin_audio::PluginSound;
 use clap_extensions::{ExtError, host::HostActions};
-use plugin_host::{Descriptor, InstanceAction, InstanceId, PluginError, PluginHost as _, PluginHostRef, TimelineFeed as _, TimelineFeedRef};
+use plugin_host::{
+    Descriptor, InstanceAction, InstanceId, PluginError, PluginHost as _, PluginHostRef, PluginId, TimelineFeed as _, TimelineFeedRef,
+};
 use serde::Serialize;
 
 use crate::{
     region::Region,
     serve::{Served, serve},
-    wire::{self, Answer, Call, CallError, Called, Line, Reply, Request},
+    wire::{self, Answer, Asked, Call, CallError, Called, Line, Reply, Request},
 };
 
 /// A format's host in this process, opened for one plug-in: what the
@@ -57,22 +61,30 @@ impl Serving {
     }
 }
 
-/// The instance, once loaded.
+/// One instance, once loaded: its id in the child's host, and the thread
+/// serving its blocks.
 struct Loaded {
-    opened: Opened,
     instance: InstanceId,
     serving: Option<Serving>,
+}
+
+/// What the child hosts: its plug-in, opened by the first instance's load,
+/// and its instances, by the engine's ids for them.
+#[derive(Default)]
+struct Hosted {
+    opened: Option<(PluginId, Opened)>,
+    instances: BTreeMap<InstanceId, Loaded>,
 }
 
 /// What the child's assembly is given to open a plug-in: its descriptor,
 /// and the engine's actions as the child reaches them (`host-actions/1`).
 pub type Open<'a> = dyn Fn(&Descriptor, Arc<dyn HostActions>) -> Result<Opened, PluginError> + 'a;
 
-/// Answer the engine on `from`/`to` until the pipe closes, loading the
-/// plug-in through `open`. A plug-in's calls of the engine's actions go
-/// out on `to` too and are answered on `from` (read on a thread of its
-/// own, so a call can wait while a request is served). Releases the
-/// instance before returning.
+/// Answer the engine on `from`/`to` until the pipe closes, opening the
+/// plug-in through `open` once and making each instance the engine loads
+/// in it. A plug-in's calls of the engine's actions go out on `to` too and
+/// are answered on `from` (read on a thread of its own, so a call can wait
+/// while a request is served). Releases every instance before returning.
 ///
 /// # Errors
 ///
@@ -85,23 +97,65 @@ pub fn run(open: &Open<'_>, from: Box<dyn BufRead + Send>, to: Box<dyn Write + S
         replies: Mutex::new(replies),
         next: AtomicU64::new(1),
     });
-    let mut loaded: Option<Loaded> = None;
-    for request in requests {
-        let answer = match (&mut loaded, request) {
-            (None, Request::Load { plugin }) => load(open, &plugin, Arc::clone(&parent)).map(|made| {
-                loaded = Some(made);
-                serde_json::Value::Null
-            }),
-            (Some(_), Request::Load { .. }) => Err(PluginError::AlreadyActive),
-            (None, _) => Err(PluginError::NoSuchInstance { id: InstanceId(0) }),
-            (Some(loaded), request) => answer(loaded, request),
-        };
+    let mut hosted = Hosted::default();
+    for Asked { instance, request } in requests {
+        let answer = hosted.answer(open, &parent, instance, request);
         wire::send(&mut **lock(&to), &answer)?;
     }
-    if let Some(loaded) = loaded {
-        release(loaded);
-    }
+    hosted.release_all();
     Ok(())
+}
+
+impl Hosted {
+    /// One request for the instance the engine calls `id`.
+    fn answer(&mut self, open: &Open<'_>, parent: &Arc<dyn HostActions>, id: InstanceId, request: Request) -> Answer {
+        match request {
+            Request::Load { plugin } => self.load(open, &plugin, parent, id).and_then(|()| json(())),
+            Request::Release => self.release(id).and_then(|()| json(())),
+            request => {
+                let Some((_, opened)) = &self.opened else {
+                    return Err(PluginError::NoSuchInstance { id });
+                };
+                let loaded = self.instances.get_mut(&id).ok_or(PluginError::NoSuchInstance { id })?;
+                answer(opened, loaded, request)
+            }
+        }
+    }
+
+    /// Make the instance `id` of `plugin`, opening the plug-in if it's the
+    /// first. A child hosts one plug-in: another is refused.
+    fn load(&mut self, open: &Open<'_>, plugin: &Descriptor, parent: &Arc<dyn HostActions>, id: InstanceId) -> Result<(), PluginError> {
+        if self.instances.contains_key(&id) {
+            return Err(PluginError::AlreadyActive);
+        }
+        if self.opened.is_none() {
+            self.opened = Some((plugin.id.clone(), open(plugin, Arc::clone(parent))?));
+        }
+        let (opened_id, opened) = self.opened.as_ref().expect("opened just above");
+        if *opened_id != plugin.id {
+            return Err(PluginError::LoadFailed {
+                id: plugin.id.to_string(),
+                why: format!("its process hosts {opened_id}"),
+            });
+        }
+        let instance = opened.host.instantiate(plugin.id.clone())?;
+        self.instances.insert(id, Loaded { instance, serving: None });
+        Ok(())
+    }
+
+    fn release(&mut self, id: InstanceId) -> Result<(), PluginError> {
+        let loaded = self.instances.remove(&id).ok_or(PluginError::NoSuchInstance { id })?;
+        let (_, opened) = self.opened.as_ref().expect("an instance was loaded, so its plug-in was opened");
+        release(opened, loaded)
+    }
+
+    fn release_all(&mut self) {
+        let Some((_, opened)) = &self.opened else { return };
+        for (_, loaded) in std::mem::take(&mut self.instances) {
+            // The process is about to end: a refusal changes nothing.
+            let _ = release(opened, loaded);
+        }
+    }
 }
 
 fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -110,11 +164,11 @@ fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// `from` read on a thread of its own: the engine's requests, and its
 /// replies to the plug-in's calls, each on a channel. Both end with the pipe.
-fn split(mut from: Box<dyn BufRead + Send>) -> io::Result<(mpsc::Receiver<Request>, mpsc::Receiver<Reply>)> {
+fn split(mut from: Box<dyn BufRead + Send>) -> io::Result<(mpsc::Receiver<Asked>, mpsc::Receiver<Reply>)> {
     let (request, requests) = mpsc::channel();
     let (reply, replies) = mpsc::channel();
     std::thread::Builder::new().name("sandbox pipe".into()).spawn(move || {
-        while let Ok(Some(line)) = wire::receive_either::<Request, Reply>(&mut *from) {
+        while let Ok(Some(line)) = wire::receive_either::<Asked, Reply>(&mut *from) {
             let sent = match line {
                 Line::Main(asked) => request.send(asked).is_ok(),
                 Line::Call(answered) => reply.send(answered).is_ok(),
@@ -183,33 +237,22 @@ impl HostActions for ParentActions {
     }
 }
 
-fn load(open: &Open<'_>, plugin: &Descriptor, actions: Arc<dyn HostActions>) -> Result<Loaded, PluginError> {
-    let opened = open(plugin, actions)?;
-    let instance = opened.host.instantiate(plugin.id.clone())?;
-    Ok(Loaded {
-        opened,
-        instance,
-        serving: None,
-    })
-}
-
-fn release(mut loaded: Loaded) {
+fn release(opened: &Opened, mut loaded: Loaded) -> Result<(), PluginError> {
     if let Some(serving) = loaded.serving.take() {
         serving.stop();
     }
-    // The process is about to end: a refusal changes nothing.
-    let _ = loaded.opened.host.release(loaded.instance);
+    opened.host.release(loaded.instance)
 }
 
 fn json(value: impl Serialize) -> Answer {
     Ok(serde_json::to_value(value).expect("our own values serialize"))
 }
 
-/// One request, answered by the instance's host.
-fn answer(loaded: &mut Loaded, request: Request) -> Answer {
-    let (host, instance) = (&loaded.opened.host, loaded.instance);
+/// One request of an instance, answered by its host.
+fn answer(opened: &Opened, loaded: &mut Loaded, request: Request) -> Answer {
+    let (host, instance) = (&opened.host, loaded.instance);
     match request {
-        Request::Load { .. } => Err(PluginError::AlreadyActive),
+        Request::Load { .. } | Request::Release => unreachable!("Hosted::answer answers loads and releases itself"),
         Request::Instance => json(host.instance(instance)?),
         Request::Execute { action } => json(host.execute(for_instance(action, instance))?),
         Request::Parameters => json(host.parameters(instance)?),
@@ -222,18 +265,18 @@ fn answer(loaded: &mut Loaded, request: Request) -> Answer {
         Request::LoadState { state } => json(host.load_state(instance, state)?),
         Request::OpenEditor => json(host.open_editor(instance)?),
         Request::CloseEditor => json(host.close_editor(instance)?),
-        Request::Sound { region, rate } => sound(loaded, &region, rate),
+        Request::Sound { region, rate } => sound(opened, loaded, &region, rate),
         Request::Silence => {
             if let Some(serving) = loaded.serving.take() {
                 serving.stop();
             }
             json(())
         }
-        Request::SetTimeline { timeline } => match &loaded.opened.feed {
+        Request::SetTimeline { timeline } => match &opened.feed {
             Some(feed) => json(feed.set_timeline(instance, timeline)?),
             None => json(()),
         },
-        Request::PlaybackClaimed => match &loaded.opened.feed {
+        Request::PlaybackClaimed => match &opened.feed {
             Some(feed) => json(feed.playback_claimed(instance)?),
             None => json(false),
         },
@@ -241,11 +284,11 @@ fn answer(loaded: &mut Loaded, request: Request) -> Answer {
 }
 
 /// Serve the instance's blocks from `region`: its latency.
-fn sound(loaded: &mut Loaded, region: &Path, rate: f32) -> Answer {
+fn sound(opened: &Opened, loaded: &mut Loaded, region: &Path, rate: f32) -> Answer {
     if let Some(serving) = loaded.serving.take() {
         serving.stop();
     }
-    let processor = loaded.opened.sound.sound(loaded.instance, rate)?;
+    let processor = opened.sound.sound(loaded.instance, rate)?;
     let latency = processor.latency();
     let region = Region::open(region).map_err(|why| PluginError::LoadFailed {
         id: "its block region".into(),
