@@ -797,6 +797,7 @@ impl ChannelModel {
                     spec.peak_decay_ms,
                     (c.rms_mix + spec.detector_rms_bias).clamp(0.0, 1.0),
                 );
+                detector.set_peak_response(spec.peak_response, c.attack_ms, c.release_ms);
                 detector.reset();
                 let curve = c.effective_curve();
                 detector.suppress_silent_boost = curve.lifts_quiet_audio();
@@ -1060,6 +1061,7 @@ impl CompressorProcessor {
                             spec.peak_decay_ms,
                             (c.rms_mix + spec.detector_rms_bias).clamp(0.0, 1.0),
                         );
+                        core.detector.set_peak_response(spec.peak_response, c.attack_ms, c.release_ms);
                         core.detector.suppress_silent_boost = curve.lifts_quiet_audio();
                         core.gain_computer.mode = curve.mode;
                         core.gain_computer.curve_behavior = curve.curve_behavior;

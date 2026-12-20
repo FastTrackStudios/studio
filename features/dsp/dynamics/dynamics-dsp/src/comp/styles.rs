@@ -26,6 +26,16 @@ pub enum StyleCurveBehavior {
     DualTtm,
 }
 
+/// Peak follower shape before the gain computer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PeakResponse {
+    Exponential,
+    /// Recover slowly at first, then accelerate toward a steady dB rate.
+    Accelerating,
+    /// Constant dB per second, independent of the depth of reduction.
+    LinearDb,
+}
+
 /// Complete data-driven parameter table for one compression style.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StyleSpec {
@@ -36,6 +46,7 @@ pub struct StyleSpec {
     pub rms_window_ms: f64,
     /// Peak follower decay in milliseconds (`0.0` = instantaneous sample peak).
     pub peak_decay_ms: f64,
+    pub peak_response: PeakResponse,
     /// Attack time multiplier applied to user `attack_ms`.
     pub attack_scale: f64,
     /// Release time multiplier applied to user `release_ms`.
@@ -66,6 +77,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Clean,
         detector_rms_bias: 0.0,
         rms_window_ms: 10.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 0.0,
         attack_scale: 1.0,
         release_scale: 1.0,
@@ -83,6 +95,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Classic,
         detector_rms_bias: 0.65,
         rms_window_ms: 20.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 0.3,
         attack_scale: 0.9,
         release_scale: 1.7,
@@ -100,6 +113,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Opto,
         detector_rms_bias: 0.6,
         rms_window_ms: 12.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 4.0,
         attack_scale: 0.75,
         release_scale: 0.45,
@@ -117,6 +131,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Vocal,
         detector_rms_bias: 0.45,
         rms_window_ms: 20.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 2.0,
         attack_scale: 0.55,
         release_scale: 1.6,
@@ -134,6 +149,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Mastering,
         detector_rms_bias: 0.25,
         rms_window_ms: 35.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 3.0,
         attack_scale: 0.9,
         release_scale: 3.0,
@@ -151,6 +167,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Bus,
         detector_rms_bias: 0.1,
         rms_window_ms: 12.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 3.0,
         attack_scale: 0.55,
         release_scale: 2.6,
@@ -168,6 +185,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Punch,
         detector_rms_bias: 0.0,
         rms_window_ms: 6.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 0.5,
         attack_scale: 0.65,
         release_scale: 0.65,
@@ -183,16 +201,17 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
     // 7: Pumping — aggressive rhythmic pumping.
     StyleSpec {
         style: CompressionStyle::Pumping,
-        detector_rms_bias: 0.1,
+        detector_rms_bias: 0.0,
         rms_window_ms: 8.0,
+        peak_response: PeakResponse::Accelerating,
         peak_decay_ms: 0.4,
-        attack_scale: 0.35,
-        release_scale: 0.5,
+        attack_scale: 0.08,
+        release_scale: 0.02,
         knee_offset_db: 0.0,
         auto_release_transient_mult: 0.4,
         auto_release_sustained_mult: 1.2,
         opto_release_blend: 0.0,
-        depth_release_scale: 0.45,
+        depth_release_scale: 0.0,
         feedback_bias: 0.0,
         curve_behavior: StyleCurveBehavior::Standard,
         default_character: CharacterMode::Tape,
@@ -202,6 +221,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Versatile,
         detector_rms_bias: 0.2,
         rms_window_ms: 14.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 0.5,
         attack_scale: 1.0,
         release_scale: 0.55,
@@ -219,6 +239,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Smash,
         detector_rms_bias: 0.0,
         rms_window_ms: 5.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 0.0,
         attack_scale: 0.45,
         release_scale: 0.65,
@@ -236,6 +257,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Upward,
         detector_rms_bias: 0.4,
         rms_window_ms: 20.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 8.0,
         attack_scale: 0.55,
         release_scale: 2.4,
@@ -253,6 +275,7 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
         style: CompressionStyle::Ttm,
         detector_rms_bias: 0.2,
         rms_window_ms: 10.0,
+        peak_response: PeakResponse::Exponential,
         peak_decay_ms: 3.0,
         attack_scale: 0.25,
         release_scale: 1.5,

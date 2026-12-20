@@ -3,7 +3,7 @@
 
 use dsp_core::num;
 
-use crate::comp::styles::StyleCurveBehavior;
+use crate::comp::styles::{PeakResponse, StyleCurveBehavior};
 
 /// A detector owns the history needed to turn audio into a level.
 pub trait LevelDetector {
@@ -93,6 +93,48 @@ impl LevelDetector for PeakDetector {
     }
 }
 
+/// A peak in linear amplitude with a variable rate of decay. Coefficients
+/// are computed at control changes, so the sample loop only multiplies.
+#[derive(Debug, Clone, Default)]
+struct PeakBallistics {
+    fall: f64,
+    max_fall: f64,
+    acceleration: f64,
+    smoothing: f64,
+    smoothed_peak: f64,
+}
+
+impl PeakBallistics {
+    fn configure(&mut self, shape: PeakResponse, sr: f64, attack_ms: f64, release_ms: f64) {
+        let samples_per_ms = sr * 0.001;
+        let release = release_ms.max(1.0);
+        let (duration, decay_db, ramp, attack) = match shape {
+            PeakResponse::Exponential => {
+                *self = Self::default();
+                return;
+            }
+            PeakResponse::Accelerating => (0.8 * release + 19.0, 21.5, 0.36, 0.34 * attack_ms),
+            PeakResponse::LinearDb => (release, 40.0, 0.0, 0.0),
+        };
+        let samples = duration * samples_per_ms;
+        self.max_fall = 1.0 - db_gain(-decay_db / samples);
+        self.acceleration = 1.0 - (-1.0 / (samples * ramp).max(0.01)).exp();
+        self.smoothing = (-1.0 / (samples_per_ms * attack).max(0.01)).exp();
+    }
+
+    fn advance(&mut self, input: f64, peak: &mut f64) -> f64 {
+        self.fall += self.acceleration * (self.max_fall - self.fall);
+        *peak *= 1.0 - self.fall;
+        if input >= *peak {
+            *peak = input;
+            self.fall = 0.0;
+        }
+        self.smoothed_peak = self.smoothing.mul_add(self.smoothed_peak - *peak, *peak);
+        self.smoothed_peak
+    }
+}
+
+
 /// Unified peak/RMS blend detector shared across all Pro-C 3 styles.
 ///
 /// `rms_mix = 0.0` is pure peak detection; `rms_mix = 1.0` is exponential RMS
@@ -103,6 +145,7 @@ pub struct PeakRmsDetector {
     sample_rate: f64,
     rms_window_ms: f64,
     peak_decay_ms: f64,
+    ballistics: PeakBallistics,
     pub rms_mix: f64,
     pub(crate) suppress_silent_boost: bool,
     silent_samples: usize,
@@ -119,6 +162,7 @@ impl PeakRmsDetector {
             sample_rate: sample_rate.max(1.0),
             rms_window_ms: rms_window_ms.max(0.5),
             peak_decay_ms: peak_decay_ms.max(0.0),
+            ballistics: PeakBallistics::default(),
             rms_mix: rms_mix.clamp(0.0, 1.0),
             suppress_silent_boost: false,
             silent_samples: 0,
@@ -147,6 +191,10 @@ impl PeakRmsDetector {
         }
     }
 
+    pub(crate) fn set_peak_response(&mut self, shape: PeakResponse, attack_ms: f64, release_ms: f64) {
+        self.ballistics.configure(shape, self.sample_rate, attack_ms, release_ms);
+    }
+
     fn recompute_coefficients(&mut self) {
         let rms_samples = (self.sample_rate * self.rms_window_ms * 0.001).max(1.0);
         self.rms_coeff = (-1.0 / rms_samples).exp();
@@ -160,21 +208,26 @@ impl PeakRmsDetector {
     #[inline]
     fn track_amplitude(&mut self, sample: f64) -> f64 {
         let abs = sample.abs();
-        self.peak = if self.peak_coeff == 0.0 || abs >= self.peak {
-            abs
+        let peak = if self.ballistics.max_fall > 0.0 {
+            self.ballistics.advance(abs, &mut self.peak)
         } else {
-            (self.peak - abs).mul_add(self.peak_coeff, abs)
+            self.peak = if self.peak_coeff == 0.0 || abs >= self.peak {
+                abs
+            } else {
+                (self.peak - abs).mul_add(self.peak_coeff, abs)
+            };
+            self.peak
         };
         let power = abs * abs;
         self.rms_power = self.rms_coeff.mul_add(self.rms_power, (1.0 - self.rms_coeff) * power);
         let mix = self.rms_mix;
         if mix <= 1e-9 {
-            self.peak
+            peak
         } else if mix >= 1.0 - 1e-9 {
             self.rms_power.sqrt()
         } else {
             let rms = self.rms_power.sqrt();
-            self.peak.mul_add(1.0 - mix, rms * mix)
+            peak.mul_add(1.0 - mix, rms * mix)
         }
     }
 }
@@ -215,6 +268,8 @@ impl LevelDetector for PeakRmsDetector {
         self.peak = 0.0;
         self.rms_power = 0.0;
         self.silent_samples = 0;
+        self.ballistics.fall = 0.0;
+        self.ballistics.smoothed_peak = 0.0;
     }
 }
 

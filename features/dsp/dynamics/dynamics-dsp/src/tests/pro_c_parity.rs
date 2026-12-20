@@ -1027,3 +1027,37 @@ fn punch_tracks_measured_tone_burst_attack_and_recovery() {
         assert!((attenuation - reference).abs() < 0.5, "window {window} measured {attenuation} dB");
     }
 }
+
+#[test]
+fn pumping_releases_from_the_detected_peak_before_range_limiting() {
+    // 100 ms into recovery from a -6 dBFS tone the reference has about
+    // 3 dB of reduction left, whether the range was 6 or 18 dB.
+    for range_db in [6.0, 18.0] {
+        let controls = ProCControls {
+            style: CompressionStyle::Pumping,
+            threshold_db: -24.0,
+            attack_ms: 10.0,
+            release_ms: 100.0,
+            range_db,
+            ..Default::default()
+        };
+        let mut proc = make_processor(controls, 1.0, 1.0, 48);
+        for ms in 0..350 {
+            let amplitude = if ms < 200 { 0.5 } else { 0.01 };
+            let mut left = core::array::from_fn::<_, 48, _>(|i| amplitude * (2.0 * PI * i as f64 / 48.0).sin());
+            let mut right = left;
+            proc.process_stereo(&mut left, &mut right).unwrap();
+            let expected: f64 = match ms {
+                199 => 13.47,
+                225 => 12.5,
+                250 => 9.93,
+                275 => 6.6,
+                300 => 2.99,
+                349 => 0.0,
+                _ => continue,
+            };
+            let reduction = proc.gain_reduction_db()[0];
+            assert!((reduction - expected.min(range_db)).abs() < 0.65, "{ms} ms, {range_db} dB range, got {reduction}");
+        }
+    }
+}
