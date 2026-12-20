@@ -63,8 +63,10 @@ fn bit(id: GroupId) -> u128 {
 /// `TRACK_GROUP_NAME`). A track is a member of a slot where it has a role
 /// in some family; the group links every family any member has a role
 /// in; each member's role is the one it has in most of them (ties to
-/// both, then lead), the rest exceptions. The pre-FX VCA field counts as
-/// following the VCA (the old engine's `vca_follow | vca_prefx_follow`).
+/// both, then lead), the rest exceptions. The pre-FX VCA field is a
+/// modifier of following, not following: REAPER 7 writes it alone when
+/// only "VCA pre-FX follow" is ticked, and such a track doesn't follow the
+/// VCA (measured; the old engine read it as `vca_follow | vca_prefx_follow`).
 pub fn from_flags(tracks: impl IntoIterator<Item = (TrackId, Flags)>, names: impl IntoIterator<Item = (u32, String)>) -> Vec<(GroupId, Group)> {
     let tracks: Vec<(TrackId, Flags)> = tracks.into_iter().collect();
     let mut names: BTreeMap<u32, String> = names.into_iter().collect();
@@ -74,10 +76,7 @@ pub fn from_flags(tracks: impl IntoIterator<Item = (TrackId, Flags)>, names: imp
         let role_in = |flags: &Flags, family: Family| {
             let (lead, follow) = fields(family);
             let lead = flags[lead - 1] & at != 0;
-            let mut follow = flags[follow - 1] & at != 0;
-            if family == Family::Vca {
-                follow |= flags[field(Modifier::VcaPreFx) - 1] & at != 0;
-            }
+            let follow = flags[follow - 1] & at != 0;
             match (lead, follow) {
                 (true, true) => Some(Role::Both),
                 (true, false) => Some(Role::Lead),
@@ -129,8 +128,8 @@ pub fn from_flags(tracks: impl IntoIterator<Item = (TrackId, Flags)>, names: imp
 }
 
 /// Each member track's masks, as [`from_flags`] reads them. A pre-FX VCA
-/// follower is written in the pre-FX field and not the follow field, as
-/// REAPER does.
+/// follower is written in the follow field and the pre-FX field, as REAPER
+/// 7 does (the pre-FX field alone doesn't follow).
 pub fn to_flags<'a>(groups: impl IntoIterator<Item = (GroupId, &'a Group)>) -> BTreeMap<TrackId, Flags> {
     let mut out: BTreeMap<TrackId, Flags> = BTreeMap::new();
     for (id, group) in groups {
@@ -146,8 +145,7 @@ pub fn to_flags<'a>(groups: impl IntoIterator<Item = (GroupId, &'a Group)>) -> B
                 if role.leads() {
                     flags[lead - 1] |= at;
                 }
-                let pre_fx = family == Family::Vca && member.modifiers.contains(&Modifier::VcaPreFx);
-                if role.follows() && !pre_fx {
+                if role.follows() {
                     flags[follow - 1] |= at;
                 }
             }
