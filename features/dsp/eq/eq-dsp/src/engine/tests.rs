@@ -70,3 +70,53 @@ fn a_keyed_band_with_no_key_routed_hears_its_own_input() {
     let g = gain_after_a_loud_key(&mut eq, false);
     assert!(g > -1.0, "with no key, a keyed band hears its own quiet input: {g:.2} dB");
 }
+
+#[test]
+fn returning_to_linear_phase_does_not_replay_a_previous_take() {
+    let mut eq = FtsEq::new(SR);
+    eq.prepare(SR, BLOCK as u32);
+    let mode = crate::PhaseMode::LinearPhase(crate::LinearPhaseResolution::Low);
+    eq.set_phase_mode(mode);
+    let (mut l, mut r) = ([0.; BLOCK], [0.; BLOCK]);
+    l[0] = 1.;
+    eq.process(&mut l, &mut r);
+    eq.set_phase_mode(crate::PhaseMode::ZeroLatency);
+    eq.set_phase_mode(mode);
+    for _ in 0..10 {
+        l.fill(0.);
+        r.fill(0.);
+        eq.process(&mut l, &mut r);
+        assert!(l.iter().chain(&r).all(|v| v.abs() < 1e-8));
+    }
+}
+
+#[test]
+fn audition_respects_stereo_placement() {
+    use crate::Placement;
+    let mut eq = FtsEq::new(SR);
+    eq.prepare(SR, BLOCK as u32);
+    for placement in [Placement::Left, Placement::Right, Placement::Mid, Placement::Side] {
+        eq.set_band(
+            0,
+            BandConfig {
+                used: true,
+                placement,
+                ..Default::default()
+            },
+        );
+        eq.set_listen(Some((0, 1)));
+        let mut l = [0.; BLOCK];
+        let mut r = [0.; BLOCK];
+        l[0] = 1.;
+        r[0] = 0.5;
+        eq.process(&mut l, &mut r);
+        assert!(l.iter().chain(&r).any(|x| x.abs() > 0.01));
+        assert!(l.iter().zip(r).all(|(&a, b)| match placement {
+            Placement::Left => b == 0.,
+            Placement::Right => a == 0.,
+            Placement::Mid => a == b,
+            Placement::Side => a == -b,
+            Placement::Stereo => false,
+        }));
+    }
+}

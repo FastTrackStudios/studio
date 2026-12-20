@@ -1374,7 +1374,7 @@ impl Mix {
 fn loaded_as(block: &signal::Block, built_ins: &effects::BuiltInsRef, hosting: Option<&effects::Hosting>, owner: effect_chains::Owner, project: &ProjectState) -> (loading::Stage, String) {
     let stage = match effects::takes(block, built_ins, hosting) {
         project_graph::Takes::Midi => loading::Stage::Instruments,
-        project_graph::Takes::Audio | project_graph::Takes::AudioAndMidi => loading::Stage::Effects,
+        project_graph::Takes::Audio | project_graph::Takes::AudioAndMidi | project_graph::Takes::AudioWithMidiTap => loading::Stage::Effects,
     };
     let name = if block.name.is_empty() { block.kind.processor().id.clone() } else { block.name.clone() };
     let track = |id| project.tracks.get(id).map_or_else(|| "a track".to_owned(), |track| track.name.clone());

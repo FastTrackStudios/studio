@@ -15,7 +15,7 @@ pub struct CanonicalBandConfig {
     /// Canonical shape index (see [`crate::design::slope::FilterShape`]).
     pub shape: u32,
     /// Slope, in Pro-Q's units: **continuous**, `slope * 6` dB/oct up to 36,
-    /// then the 48 / 72 / 96 / Brickwall steps. The integer part picks the
+    /// then interpolated between 48 / 72 / 96, with Brickwall at 10. The integer part picks the
     /// filter order and the remainder is realized as a pole-zero ladder, so a
     /// band can genuinely sit at 7.5 or 15.25 dB/oct — 137 bands in the
     /// factory library do.
@@ -134,9 +134,9 @@ pub fn encode_band(band: crate::BandConfig) -> Result<(CanonicalBandConfig, Cano
         FilterType::BandPassVariant => 12,
     };
     let slope = match order {
-        0..=6 => dsp_core::num::count_to_f64(order) + fraction,
-        8 => 7.0,
-        12 => 8.0,
+        0..=5 => dsp_core::num::count_to_f64(order) + fraction,
+        6..=7 => 6. + (dsp_core::num::count_to_f64(order) - 6. + fraction) / 2.,
+        8..=15 => 7. + (dsp_core::num::count_to_f64(order) - 8. + fraction) / 4.,
         16 => 9.0,
         crate::design::slope::BRICKWALL_ORDER => 10.0,
         _ => return Err(crate::Error::InvalidSlope),
@@ -181,9 +181,7 @@ pub fn encode_band(band: crate::BandConfig) -> Result<(CanonicalBandConfig, Cano
             side_filtered,
             side_lo_hz,
             side_hi_hz,
-            // A preset model has no aux bus to name: keying is the host's
-            // routing, not part of a curve.
-            external_key: false,
+            external_key: band.dynamics.external_key,
         },
     ))
 }
@@ -194,18 +192,69 @@ pub use crate::engine::FtsEq as CanonicalEq;
 /// Resolve continuous canonical slope control at the host boundary.
 pub(crate) fn resolve_slope(shape: crate::design::slope::FilterShape, raw: f64) -> crate::engine::ResolvedSlope {
     use crate::design::slope::FilterShape;
-    let raw = raw.max(0.0);
-    let laddered = matches!(shape, FilterShape::LowCut | FilterShape::HighCut) && raw < 6.0;
-    let (index, fraction) = if laddered {
-        (dsp_core::num::f64_to_index(raw.floor()), raw.fract())
-    } else {
-        (dsp_core::num::f64_to_index(raw.round()), 0.0)
-    };
+    let raw = raw.clamp(shape.min_slope().param_index() as f64, 10.);
+    let index = dsp_core::num::f64_to_index(raw.floor());
+    if index >= 9 {
+        return crate::engine::ResolvedSlope {
+            order: shape.effective_order(dsp_core::num::f64_to_index(raw.round())),
+            fraction: 0.,
+        };
+    }
+    let order = shape.effective_order(index);
+    if matches!(shape, FilterShape::LowCut | FilterShape::HighCut) {
+        let poles = order as f64 + raw.fract() * (shape.effective_order(index + 1) - order) as f64;
+        return crate::engine::ResolvedSlope {
+            order: dsp_core::num::f64_to_index(poles.floor()),
+            fraction: poles.fract(),
+        };
+    }
     crate::engine::ResolvedSlope {
-        order: shape.effective_order(index),
-        fraction,
+        order,
+        fraction: raw.fract(),
     }
 }
 
 /// Persisted shape and slope mapping shared by importers and host adapters.
 pub use crate::design::slope::{FilterShape, Slope};
+
+/// Evaluate a host curve using the same slope ladder, gain scale, Q and
+/// channel placement as the stage. Intended for the display thread.
+pub fn response_db(
+    bands: &[CanonicalBandConfig],
+    rate: f64,
+    mode: crate::PhaseMode,
+    interaction: crate::ProportionalQ,
+    scale: f64,
+    hz: &[f64],
+) -> Vec<f64> {
+    let design_rate = if mode == crate::PhaseMode::NaturalPhase { rate * 4. } else { rate };
+    let filters = bands
+        .iter()
+        .filter(|b| b.used && b.enabled)
+        .filter_map(|b| {
+            let shape = FilterShape::from_canonical_index(b.shape);
+            let slope = resolve_slope(shape, b.slope);
+            let kind = shape.to_filter_type();
+            let gain = b.gain_db * scale;
+            let q = interaction.effective_q(b.q, gain, kind);
+            let filter = crate::PreparedFilter::design(kind, b.freq_hz, gain, q, slope.order, slope.fraction, design_rate).ok()?;
+            Some((filter, b.placement))
+        })
+        .collect::<Vec<_>>();
+    hz.iter()
+        .map(|&frequency| {
+            let mut h = crate::StereoResponse::IDENTITY;
+            for (filter, placement) in &filters {
+                if let Ok(mut response) = filter.response(frequency) {
+                    if matches!(mode, crate::PhaseMode::LinearPhase(_)) {
+                        response = crate::Complex::new(response.mag(), 0.);
+                    }
+                    h = h.then(crate::StereoResponse::band(response, *placement));
+                }
+            }
+            10. * ((h.ll.mag_sq() + h.lr.mag_sq() + h.rl.mag_sq() + h.rr.mag_sq()) * 0.5)
+                .max(1e-30)
+                .log10()
+        })
+        .collect()
+}

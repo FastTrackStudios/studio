@@ -170,7 +170,11 @@ const OLD_BANDS: usize = 24;
 /// The stack placement each stage appends (`fx.stack.params`).
 const PLACEMENT_IDS: &[&str] = &["use", "on", "lane"];
 
-/// Stage 1's ids in param-map order: the old plugin's, then the placement.
+/// Pro-Q 4 parity parameters appended after stack placement so pre-stack
+/// indices remain unchanged.
+const APPENDED_STAGE_IDS: &[&str] = &["phase_mode", "linear_phase_res", "proportional_q", "phase_invert"];
+
+/// Stage 1's pre-stack ids in param-map order: the old plugin's, then the placement.
 fn stage1_ids() -> Vec<String> {
     let mut ids: Vec<String> = OLD_TOP_IDS_BEFORE_BANDS
         .iter()
@@ -181,6 +185,13 @@ fn stage1_ids() -> Vec<String> {
     }
     ids.extend(OLD_TOP_IDS_AFTER_BANDS.iter().map(ToString::to_string));
     ids.extend(PLACEMENT_IDS.iter().map(ToString::to_string));
+    ids
+}
+
+/// Complete per-stage ids including appended Pro-Q 4 parity parameters.
+fn full_stage_ids() -> Vec<String> {
+    let mut ids = stage1_ids();
+    ids.extend(APPENDED_STAGE_IDS.iter().map(ToString::to_string));
     ids
 }
 
@@ -208,7 +219,7 @@ fn stage_one_keeps_the_pre_stack_ids_in_order() {
 fn stage_n_is_stage_one_prefixed() {
     use plugin_core::fx::eq::MAX_STAGES;
     let ids = all_ids();
-    let per_stage = stage1_ids();
+    let per_stage = full_stage_ids();
     for n in 2..=MAX_STAGES {
         let start = (n - 1) * per_stage.len();
         let want: Vec<String> = per_stage.iter().map(|id| format!("s{n}_{id}")).collect();
@@ -220,7 +231,7 @@ fn stage_n_is_stage_one_prefixed() {
 fn lane_and_stack_globals_follow_the_stages() {
     use plugin_core::fx::eq::MAX_STAGES;
     let ids = all_ids();
-    let tail = &ids[MAX_STAGES * stage1_ids().len()..];
+    let tail = &ids[MAX_STAGES * full_stage_ids().len()..];
     let mut want: Vec<String> = Vec::new();
     for lane in 1..=MAX_STAGES {
         want.extend(["lgain", "lmute", "lsolo"].map(|id| format!("{id}_{lane}")));

@@ -151,7 +151,7 @@ pub struct AnalyzerSettings {
     pub show_post: bool,
     /// Show sidechain / external spectrum.
     pub show_external: bool,
-    /// Highlight pre/post collision regions in red.
+    /// Highlight post-EQ versus external collision regions in red.
     pub show_collisions: bool,
     /// Octave width of the display smoothing (0 = none).
     pub smoothing_oct: f32,

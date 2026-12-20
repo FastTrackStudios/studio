@@ -70,6 +70,11 @@ const NEVE: usize = 10;
 const PULTEC: usize = 20;
 const API: usize = 31;
 const SSL: usize = 40;
+const AUTO_RANGE: usize = STAGE_PARAMETERS + BANDS * BAND_PARAMETERS;
+const PHASE_MODE: usize = AUTO_RANGE + 1;
+const LINEAR_PHASE_RES: usize = AUTO_RANGE + 2;
+const PROPORTIONAL_Q: usize = AUTO_RANGE + 3;
+const PHASE_INVERT: usize = AUTO_RANGE + 4;
 
 /// The places above (each model's first), checked against the contract's
 /// ids by a test.
@@ -93,6 +98,11 @@ pub fn places() -> Vec<(usize, &'static str)> {
         (SSL, id::SSL_EQ_IN),
         (SSL + 12, id::SSL_TRIM),
         (STAGE_PARAMETERS, "on_1"),
+        (AUTO_RANGE, id::AUTO_RANGE),
+        (PHASE_MODE, id::PHASE_MODE),
+        (LINEAR_PHASE_RES, id::LINEAR_PHASE_RES),
+        (PROPORTIONAL_Q, id::PROPORTIONAL_Q),
+        (PHASE_INVERT, id::PHASE_INVERT),
     ]
 }
 
@@ -153,7 +163,7 @@ impl Stage {
     /// Clear every processor's state (filters, ramps, detectors), keeping
     /// its settings.
     pub fn reset(&mut self) {
-        self.parametric.reset();
+        self.parametric.reset_insert();
         self.neve.reset();
         self.pultec.reset();
         self.api.reset();
@@ -162,12 +172,17 @@ impl Stage {
 
     /// One block, in place. Allocation-free.
     pub fn process(&mut self, left: &mut [f64], right: &mut [f64]) {
+        self.process_keyed(left, right, None);
+    }
+
+    /// Process a routed stereo key without adding it to the audible mix.
+    pub fn process_keyed(&mut self, left: &mut [f64], right: &mut [f64], key: Option<(&[f64], &[f64])>) {
         match self.model {
             1 => self.pultec.process(left, right),
             2 => self.neve.process(left, right),
             3 => self.api.process(left, right),
             4 | 5 => self.ssl.process(left, right),
-            _ => self.parametric.process(left, right),
+            _ => self.parametric.process_keyed(left, right, key),
         }
         // At 0 dB a multiply by exactly 1.0: the EQ is untouched.
         let gain = self.output_gain;
@@ -184,7 +199,8 @@ impl Stage {
 pub fn stage(values: &Values, rate: impl Into<u32>, max_frames: u32) -> Stage {
     let mut stage = Stage::new(rate, max_frames);
     sync(&mut stage, values);
-    stage.parametric.reset();
+    stage.parametric.reset_insert();
+    stage.parametric.prepare_linear_filters();
     stage
 }
 
@@ -266,6 +282,9 @@ fn parametric(eq: &mut CanonicalEq, v: &[f64; PARAMETER_COUNT]) {
     eq.set_auto_gain(on(v[AUTO_GAIN]));
     eq.set_character(index(v[CHARACTER]) as u32);
     eq.set_output_pan(v[OUTPUT_PAN], on(v[OUTPUT_PAN_MID_SIDE]));
+    eq.set_phase_mode(crate::PhaseMode::from_params(index(v[PHASE_MODE]), index(v[LINEAR_PHASE_RES])));
+    eq.set_proportional_q(crate::ProportionalQ::from_index(index(v[PROPORTIONAL_Q])));
+    eq.set_phase_invert(on(v[PHASE_INVERT]));
 }
 
 fn neve(v: &[f64; PARAMETER_COUNT]) -> Neve1073Settings {

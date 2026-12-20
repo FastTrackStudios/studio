@@ -17,7 +17,11 @@ pub struct ReaperImport;
 impl Importing for ReaperImport {
     fn reaper(&self, text: &str) -> Result<Imported, String> {
         let file = rpp::parse_project_text(text).map_err(|why| why.to_string())?;
-        let opened = rpp_to_project::open(&file);
+        let opened = if std::env::var_os("FTS_IMPORT_STUDIO_EQ").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            rpp_to_project::open_with_studio_eq(&file)
+        } else {
+            rpp_to_project::open(&file)
+        };
         Ok(Imported {
             actions: opened.actions,
             not_carried: opened.not_carried.iter().map(|entry| NotCarried::of(&entry.place, &entry.what, entry)).collect(),

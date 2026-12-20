@@ -5,6 +5,7 @@
 pub enum Error {
     InvalidSampleRate,
     InvalidBlockSize,
+    InvalidEventOffset,
     InvalidFrequency,
     InvalidQ,
     InvalidGain,
@@ -27,6 +28,7 @@ impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Self::InvalidSampleRate => "sample rate must be finite and positive",
+            Self::InvalidEventOffset => "automation offsets must be ordered and within the block",
             Self::InvalidBlockSize => "maximum block size must be nonzero",
             Self::InvalidFrequency => "frequency must be finite, positive and below Nyquist",
             Self::InvalidQ => "Q must be finite and positive",

@@ -16,6 +16,7 @@ dsp-core = { workspace = true, features = ["audio"] }
 parameters.workspace = true
 processor.workspace = true
 audio.workspace = true
+midi.workspace = true
 time.workspace = true
 architect = { workspace = true, features = ["rt"] }
 thiserror = { workspace = true, features = ["std"] }

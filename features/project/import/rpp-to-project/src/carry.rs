@@ -434,6 +434,28 @@ fn slot_state(plugin: &FxPlugin) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Only recover a disconnected detector when one live stereo receive
+/// unambiguously supplies the track's second pair.
+#[derive(Default)]
+pub(crate) struct Inputs {
+    pub channels: u32,
+    pub key_source: Option<TrackId>,
+}
+
+impl Inputs {
+    pub fn for_track(id: TrackId, channels: u32, sends: &[Send]) -> Self {
+        let mut sources = sends.iter().filter(|send| {
+            send.from != id && send.audio.is_some() && !send.muted && send.gain > 0.0
+                && matches!(send.to, Destination::Track { track, channels } if track == id && channels.start >= 2)
+        });
+        let key_source = sources.next().filter(|send| {
+            matches!(send.to, Destination::Track { channels: Channels { start: 2, count: 2 }, .. })
+                && sources.next().is_none()
+        }).map(|send| send.from);
+        Self { channels, key_source }
+    }
+}
+
 /// A chain's effects as a signal chain of one layer (REAPER's is one
 /// effect after another), and their parameter envelopes. Each block's
 /// state is the plugin's block as REAPER wrote it, raw. A container
@@ -445,7 +467,7 @@ fn slot_state(plugin: &FxPlugin) -> Option<String> {
 pub(crate) fn chain(
     chain: Chain,
     nodes: &[FxChainNode],
-    channels: u32,
+    inputs: Inputs,
     rate: f64,
     numbers: &mut Numbers,
     place: &Place,
@@ -454,10 +476,10 @@ pub(crate) fn chain(
     let mut slots = Vec::new();
     let mut envelopes = Vec::new();
     // Blocks played as Signal's, and their values by name.
-    let mut named: Vec<(BlockId, Vec<(&'static str, f64)>)> = Vec::new();
+    let mut named = Vec::new();
     // Plug-ins whose sidechain hears the track's channels 3 and up.
     let mut keyed: Vec<BlockId> = Vec::new();
-    for (plugin, in_bypassed, carried) in flattened(nodes, channels, place, notes) {
+    for (plugin, in_bypassed, carried) in flattened(nodes, inputs.channels, place, notes) {
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
         }
@@ -468,7 +490,7 @@ pub(crate) fn chain(
                 offline: plugin.offline,
                 ..Slot::new(id, EffectId::new(block.effect), plugin.custom_name.clone().unwrap_or_else(|| plugin.name.clone()))
             });
-            named.push((id, block.values));
+            named.push((id, block.values.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()));
             if !plugin.param_envelopes.is_empty() {
                 notes.add(place, What::Envelopes { count: plugin.param_envelopes.len() });
             }
@@ -480,14 +502,36 @@ pub(crate) fn chain(
             continue;
         }
         let id = numbers.slot();
-        if hears_a_key(plugin, carried) {
+        let replacement = notes.studio_eq && crate::pro_q::matches(plugin);
+        let values = replacement.then(|| crate::pro_q::translate(plugin)).and_then(|result| {
+            notes.add(place, What::ProQ4 { slot: id.0, kept: result.as_ref().err().map(|why| why.to_string()) });
+            result.ok()
+        });
+        let native = values.is_some();
+        let mut routed = hears_a_key(plugin, carried) || (native && crate::pro_q::clap_key(plugin, carried));
+        let (effect, state) = if let Some(values) = values {
+            if !routed && crate::pro_q::uses_key(&values) {
+                if let Some(source) = inputs.key_source.filter(|_| carried >= 4) {
+                    routed = true;
+                    notes.add(place, What::EqKeyRecovered { slot: id.0, source: source.0 });
+                } else {
+                    notes.add(place, What::EqKeyUnmapped { slot: id.0 });
+                }
+            }
+            named.push((id, values));
+            (EffectId::new("fts:eq"), None)
+        } else {
+            (effect, slot_state(plugin))
+        };
+        if routed {
             keyed.push(id);
         }
+        let default_name = if native { "Studio EQ" } else { &plugin.name };
         slots.push(Slot {
             enabled: !plugin.bypassed && !in_bypassed,
             offline: plugin.offline,
-            state: slot_state(plugin),
-            ..Slot::new(id, effect, plugin.custom_name.clone().unwrap_or_else(|| plugin.name.clone()))
+            state,
+            ..Slot::new(id, effect, plugin.custom_name.as_deref().unwrap_or(default_name))
         });
         for from in &plugin.param_envelopes {
             if !from.automation_items.is_empty() {
@@ -507,7 +551,7 @@ pub(crate) fn chain(
                     numbers.envelope(),
                     Target::Parameter {
                         slot: id,
-                        index: from.param.index,
+                        index: if native { crate::pro_q::OUTPUT_INDEX } else { from.param.index },
                     },
                 )
             });
@@ -525,7 +569,7 @@ pub(crate) fn chain(
     for (id, values) in named {
         let block = owned.chain.lanes.iter_mut().flat_map(|layer| &mut layer.blocks).find(|block| block.id == id.0.to_string());
         if let Some(block) = block {
-            block.params.extend(values.into_iter().map(|(key, value)| (key.to_owned(), value)));
+            block.params.extend(values);
         }
     }
     (owned, envelopes)

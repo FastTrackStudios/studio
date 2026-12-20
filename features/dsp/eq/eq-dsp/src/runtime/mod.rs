@@ -7,5 +7,7 @@
 
 pub mod band;
 pub mod chain;
+pub mod linear_phase;
+pub mod oversampler;
 pub mod response;
 pub mod section;

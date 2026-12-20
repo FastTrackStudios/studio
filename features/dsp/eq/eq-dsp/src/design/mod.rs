@@ -137,6 +137,31 @@ pub fn design_filter(filter_type: FilterType, freq_hz: f64, q: f64, gain_db: f64
     }
 }
 
+/// Shared by the prepared response and the live filter bank.
+pub(crate) fn sloped_filter(kind: FilterType, hz: f64, q: f64, gain: f64, rate: f64, order: usize, fraction: f64) -> InlineVec<Coeffs> {
+    let mut sections = if order == 0 {
+        InlineVec::new()
+    } else {
+        design_filter(kind, hz, q, gain, rate, order)
+    };
+    if fraction <= 1e-6 {
+        return sections;
+    }
+    if matches!(kind, FilterType::Highpass | FilterType::Lowpass) {
+        sections.extend(fractional::sections(hz, fraction, rate, kind == FilterType::Highpass));
+    } else {
+        let next = match order {
+            6 => 8,
+            8 => 12,
+            12 => 16,
+            _ => order + 1,
+        };
+        let upper = design_filter(kind, hz, q, gain, rate, next);
+        fractional::interpolate(&mut sections, &upper, fraction, kind == FilterType::Allpass);
+    }
+    sections
+}
+
 // ── MZT-based cascaded designs ──────────────────────────────────────────────
 
 /// Low shelf cascade — Pro-Q 4 Butterworth cascade with per-pole gain g = gain^(1/(2N)).

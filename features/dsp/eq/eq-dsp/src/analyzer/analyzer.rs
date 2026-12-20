@@ -246,6 +246,7 @@ impl Analyzer {
             label: RwLock::new(String::new()),
         });
 
+        *analyzer.shared.analyzer.lock() = Arc::downgrade(&analyzer);
         let feed = AudioFeed {
             pre: pre_tx,
             post: post_tx,
@@ -267,11 +268,16 @@ impl Analyzer {
     /// Set the display label used in other instances' source pickers.
     pub fn set_label(&self, label: &str) {
         *self.label.write() = label.to_string();
+        self.shared.set_label(label);
     }
 
     /// Choose which other instance to show in the external slot (`None` = off).
     pub fn set_external_source(&self, source: Option<InstanceId>) {
-        self.state.lock().external_source = source;
+        let mut state = self.state.lock();
+        if state.external_source != source {
+            state.external_source = source;
+            state.collision = SpectrumCollision::new(state.freq_hz.len());
+        }
     }
 
     /// This instance's id.
@@ -294,6 +300,19 @@ impl Analyzer {
 
     /// Run one analysis tick. `refresh_hz` is the UI redraw rate.
     pub fn tick(&self, refresh_hz: f32) {
+        // Never hold the reader lock while ticking another instance. Only
+        // pull one level, even when two editors compare against each other.
+        let source = self.state.lock().external_source;
+        if let Some(peer) = source.and_then(sharing::analyzer) {
+            let pending = peer.state.lock().post.consumer.available();
+            if pending > 0 {
+                peer.analyze(refresh_hz);
+            }
+        }
+        self.analyze(refresh_hz);
+    }
+
+    fn analyze(&self, refresh_hz: f32) {
         let settings = *self.settings.read();
         let mut guard = self.state.lock();
         // Reborrow the guard once to a plain `&mut` so disjoint field borrows
@@ -325,22 +344,11 @@ impl Analyzer {
             slot.decayer.set_ballistics(refresh_hz, attack_s, release_s);
         }
 
-        // Run the active slots. Pre is also needed (even when hidden) whenever
-        // collisions are on, since they compare pre vs post.
-        if settings.show_pre || settings.show_collisions {
+        if settings.show_pre {
             st.pre.process_tick(settings.freeze);
         }
-        st.post.process_tick(settings.freeze); // always run post (published + collisions)
-        if settings.show_external {
-            st.sidechain.process_tick(settings.freeze);
-        }
-
-        // Collisions over pre vs post.
-        if settings.show_collisions {
-            let pre_db = st.pre.db.clone();
-            let post_db = st.post.db.clone();
-            st.collision.update(&pre_db, &post_db, 0.1);
-        }
+        st.post.process_tick(settings.freeze);
+        st.sidechain.process_tick(settings.freeze);
 
         // Publish our post spectrum for other instances.
         {
@@ -351,7 +359,7 @@ impl Analyzer {
         }
 
         // Pull an external instance's spectrum if requested.
-        let (ext_db, ext_freq) = if settings.show_external {
+        let (ext_db, ext_freq) = if settings.show_external || settings.show_collisions {
             if let Some(src) = st.external_source {
                 if let Some(slot) = sharing::get(src) {
                     let mut db = std::mem::take(&mut st.ext_db);
@@ -361,7 +369,7 @@ impl Analyzer {
                     st.ext_freq = fz.clone();
                     (db, fz)
                 } else {
-                    (st.sidechain.db.clone(), st.freq_hz.clone())
+                    (Vec::new(), Vec::new())
                 }
             } else {
                 // No cross-instance source → show the sidechain input.
@@ -371,13 +379,18 @@ impl Analyzer {
             (Vec::new(), Vec::new())
         };
 
+        if settings.show_collisions {
+            let reference = align_spectrum(&st.freq_hz, &ext_freq, &ext_db);
+            st.collision.update(&st.post.db, &reference, 0.1);
+        }
+
         // Assemble the snapshot.
         let snap = AnalyzerSnapshot {
             freq_hz: st.freq_hz.clone(),
             pre_db: if settings.show_pre { st.pre.db.clone() } else { Vec::new() },
             post_db: if settings.show_post { st.post.db.clone() } else { Vec::new() },
-            ext_db,
-            ext_freq_hz: ext_freq,
+            ext_db: if settings.show_external { ext_db } else { Vec::new() },
+            ext_freq_hz: if settings.show_external { ext_freq } else { Vec::new() },
             collision: if settings.show_collisions {
                 st.collision.strengths().to_vec()
             } else {
@@ -388,6 +401,27 @@ impl Analyzer {
         drop(guard);
         *self.snapshot.write() = snap;
     }
+}
+
+/// Map peer bins by frequency even when FFT sizes and sample rates differ.
+fn align_spectrum(axis: &[f32], hz: &[f32], db: &[f32]) -> Vec<f32> {
+    let mut upper = 0;
+    axis.iter()
+        .map(|&f| {
+            while upper < hz.len() && hz[upper] < f {
+                upper += 1;
+            }
+            if upper >= hz.len() || upper >= db.len() {
+                return FLOOR_DB;
+            }
+            if upper == 0 || hz[upper] == f {
+                return db[upper];
+            }
+            let lower = upper - 1;
+            let t = (f - hz[lower]) / (hz[upper] - hz[lower]);
+            db[lower] + t * (db[upper] - db[lower])
+        })
+        .collect()
 }
 
 impl Drop for Analyzer {
@@ -424,5 +458,54 @@ mod tests {
         let peak_hz = snap.freq_hz[idx];
         assert!((peak_hz - 1000.0).abs() < 50.0, "peak at {peak_hz} Hz");
         sharing::unregister(1001);
+    }
+}
+
+#[cfg(test)]
+mod masking_tests {
+    use super::*;
+
+    #[test]
+    fn masking_compares_post_to_peer_or_key_even_when_hidden() {
+        let (peer, mut peer_feed) = Analyzer::new(9021, 44_100.0);
+        let (local, mut local_feed) = Analyzer::new(9022, 48_000.0);
+        let settings = AnalyzerSettings {
+            freeze: true,
+            show_collisions: true,
+            smoothing_oct: 0.0,
+            tilt_db_per_oct: 0.0,
+            ..Default::default()
+        };
+        peer.set_settings(AnalyzerSettings {
+            resolution: Resolution::Maximum,
+            ..settings
+        });
+        local.set_settings(settings);
+        let tone = |rate: f32| {
+            (0..16384)
+                .map(|i| (std::f32::consts::TAU * 1500.0 * i as f32 / rate).sin())
+                .collect::<Vec<_>>()
+        };
+        let input = tone(48_000.0);
+        local_feed.push_pre(&input);
+        local_feed.push_post(&input);
+        local.tick(60.0);
+        assert!(local.snapshot().collision.iter().all(|v| *v == 0.0));
+        peer_feed.push_post(&tone(44_100.0));
+        // The peer has no open editor to tick it.
+        local.set_external_source(Some(peer.id()));
+        local.tick(60.0);
+        let snap = local.snapshot();
+        assert!(snap.ext_db.is_empty());
+        assert!(
+            snap.freq_hz
+                .iter()
+                .zip(&snap.collision)
+                .any(|(hz, v)| (*hz - 1500.).abs() < 25. && *v > 0.0)
+        );
+        local.set_external_source(None);
+        local_feed.push_sidechain(&input);
+        local.tick(60.0);
+        assert!(local.snapshot().collision.iter().any(|v| *v > 0.0));
     }
 }

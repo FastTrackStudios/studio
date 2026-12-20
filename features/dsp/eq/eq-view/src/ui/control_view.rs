@@ -267,6 +267,10 @@ fn AppShell() -> Element {
     let analyzer_snapshot = ui.analyzer.snapshot();
     let mut analyzer_settings: Signal<AnalyzerSettings> = use_signal(|| ui.analyzer.settings());
     let analyzer_for_settings = ui.clone();
+    let source_analyzer = ui.analyzer.clone();
+    let mut source_id = use_signal(|| None::<u64>);
+    let mut sources = eq_dsp::analyzer::sharing::list_others(ui.analyzer.id());
+    sources.sort_by_key(|(id, _)| *id);
     // The *resolved* model: the persisted id when the session has one, the
     // index otherwise. See `EqStageParams::model_id`.
     let current_model = crate::ui::faces::resolved_model(params);
@@ -1421,6 +1425,32 @@ fn AppShell() -> Element {
                                         AnalyzerStat { label: "Output".to_string(), value: format!("{output_db:.1} dB") }
                                         AnalyzerStat { label: "Rate".to_string(), value: format!("{sample_rate:.0} Hz") }
                                         AnalyzerStat { label: "Bins".to_string(), value: format!("{SPECTRUM_BINS}") }
+                                    }
+                                    label { class: "flex items-center justify-between gap-2 text-xs",
+                                        "Compare with"
+                                        select {
+                                            value: source_id().map_or_else(String::new, |id| id.to_string()),
+                                            onchange: move |event| {
+                                                let source = event.value().parse::<u64>().ok();
+                                                source_id.set(source);
+                                                source_analyzer.set_external_source(source);
+                                                let mut settings = source_analyzer.settings();
+                                                settings.show_external = true;
+                                                settings.show_collisions = true;
+                                                source_analyzer.set_settings(settings);
+                                                analyzer_settings.set(settings);
+                                            },
+                                            option { value: "", "Sidechain" }
+                                            for (id, label) in sources {
+                                                option { value: "{id}", if label.is_empty() { "EQ {id}" } else { "{label}" } }
+                                            }
+                                        }
+                                    }
+                                    div { class: "grid grid-cols-2 gap-2",
+                                        InspectorKnob { label: "Phase".to_string(), value: params.phase_mode.to_string(), handle: param_handle(params.phase_mode.as_ptr(), ctx.clone()) }
+                                        InspectorKnob { label: "Resolution".to_string(), value: params.linear_phase_res.to_string(), handle: param_handle(params.linear_phase_res.as_ptr(), ctx.clone()) }
+                                        InspectorKnob { label: "Proportional Q".to_string(), value: params.proportional_q.to_string(), handle: param_handle(params.proportional_q.as_ptr(), ctx.clone()) }
+                                        InspectorKnob { label: "Invert".to_string(), value: params.phase_invert.to_string(), handle: param_handle(params.phase_invert.as_ptr(), ctx.clone()) }
                                     }
                                     // Full Pro-Q 4-style analyzer controls.
                                     div { class: "rounded-md border border-border bg-muted/20",

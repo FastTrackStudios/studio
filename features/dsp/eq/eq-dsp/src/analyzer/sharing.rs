@@ -17,10 +17,37 @@ use std::sync::Arc;
 /// Stable identifier for a plugin instance.
 pub type InstanceId = u64;
 
+/// Control-thread access to an engine instance. Callbacks capture only the
+/// parameter mailboxes, never the analyzer that owns this registration.
+pub struct InstanceControls {
+    /// End frame of the latest rendered block, applied delay and sample rate.
+    pub timing: Box<dyn Fn() -> (u64, u32, f64) + Send + Sync>,
+    pub speakers: Box<dyn Fn() -> &'static [&'static str] + Send + Sync>,
+    pub mask: Box<dyn Fn(usize) -> Option<u16> + Send + Sync>,
+    pub select: Box<dyn Fn(usize, u16) -> bool + Send + Sync>,
+    pub values: Box<dyn Fn() -> crate::stage::Values + Send + Sync>,
+    pub set: Box<dyn Fn(usize, f64) -> bool + Send + Sync>,
+    pub learn: Box<dyn Fn(Option<usize>) -> bool + Send + Sync>,
+    pub forget: Box<dyn Fn(usize) + Send + Sync>,
+    pub learning: Box<dyn Fn() -> Option<usize> + Send + Sync>,
+}
+
+pub fn controls(id: InstanceId) -> Option<Arc<InstanceControls>> {
+    get(id)?.controls.lock().clone()
+}
+
+pub fn attach_controls(id: InstanceId, controls: InstanceControls) {
+    if let Some(entry) = get(id) {
+        *entry.controls.lock() = Some(Arc::new(controls));
+    }
+}
+
 /// A published spectrum slot, shared between a publisher and any readers.
 #[derive(Default)]
 pub struct SharedSpectrum {
     inner: Mutex<SharedInner>,
+    controls: Mutex<Option<Arc<InstanceControls>>>,
+    pub(super) analyzer: Mutex<std::sync::Weak<super::Analyzer>>,
 }
 
 #[derive(Default, Clone)]
@@ -60,6 +87,10 @@ impl SharedSpectrum {
         inner.generation
     }
 
+    pub(super) fn set_label(&self, label: &str) {
+        self.inner.lock().label = label.to_owned();
+    }
+
     /// Current display label.
     pub fn label(&self) -> String {
         self.inner.lock().label.clone()
@@ -83,6 +114,12 @@ pub fn unregister(id: InstanceId) {
 /// Fetch another instance's slot for reading, if it exists.
 pub fn get(id: InstanceId) -> Option<Arc<SharedSpectrum>> {
     REGISTRY.lock().get(&id).cloned()
+}
+
+/// A display may drive a source whose own editor is closed. The registry
+/// holds only a weak reference so closing the instance retires the slot.
+pub fn analyzer(id: InstanceId) -> Option<Arc<super::Analyzer>> {
+    get(id)?.analyzer.lock().upgrade()
 }
 
 /// List `(id, label)` of all instances other than `exclude`, for the source picker.

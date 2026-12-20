@@ -191,8 +191,8 @@ fn the_dynamic_bands_hold_through_the_engine() {
                     BandDynamics {
                         range_db,
                         threshold_db: -24.0,
-                        attack_pct: 20.0,
-                        release_pct: 40.0,
+                        attack_pct: if spectral { 50.0 } else { 20.0 },
+                        release_pct: if spectral { 50.0 } else { 40.0 },
                         spectral,
                         ..BandDynamics::default()
                     },

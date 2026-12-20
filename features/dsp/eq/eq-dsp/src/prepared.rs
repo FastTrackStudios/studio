@@ -14,7 +14,7 @@ pub struct StereoResponse {
 }
 #[expect(clippy::arithmetic_side_effects, reason = "complex arithmetic operates on f64 and cannot panic")]
 impl StereoResponse {
-    const IDENTITY: Self = Self {
+    pub(crate) const IDENTITY: Self = Self {
         ll: Complex::ONE,
         lr: Complex::ZERO,
         rl: Complex::ZERO,
@@ -24,7 +24,7 @@ impl StereoResponse {
         clippy::suspicious_operation_groupings,
         reason = "standard row-by-column complex matrix multiplication"
     )]
-    fn then(self, next: Self) -> Self {
+    pub(crate) fn then(self, next: Self) -> Self {
         Self {
             ll: next.ll * self.ll + next.lr * self.rl,
             lr: next.ll * self.lr + next.lr * self.rr,
@@ -32,7 +32,7 @@ impl StereoResponse {
             rr: next.rl * self.lr + next.rr * self.rr,
         }
     }
-    fn band(h: Complex, placement: Placement) -> Self {
+    pub(crate) fn band(h: Complex, placement: Placement) -> Self {
         let sum = (Complex::ONE + h) * 0.5;
         let diff = (h - Complex::ONE) * 0.5;
         match placement {
@@ -103,9 +103,6 @@ impl PreparedEq {
             .bands()
             .map(|(_, band)| {
                 band.dynamics.validate(spec.sample_rate())?;
-                if band.dynamics.mode == DynamicsMode::Spectral && band.placement != Placement::Stereo {
-                    return Err(Error::UnsupportedRouting);
-                }
                 if config.transient.enabled
                     && band.dynamics.mode != DynamicsMode::Static
                     && (band.stream != Stream::Both
@@ -133,9 +130,14 @@ impl PreparedEq {
                 let q = if shape == crate::FilterType::FlatTilt {
                     q.min(1.884_955_592_153_876)
                 } else {
-                    q
+                    config.proportional_q.effective_q(q, gain * output.gain_scale, shape)
                 };
-                PreparedFilter::design(shape, hz, gain * output.gain_scale, q, order, fraction, spec.sample_rate())
+                let design_rate = if config.phase_mode == crate::PhaseMode::NaturalPhase {
+                    spec.sample_rate() * 4.0
+                } else {
+                    spec.sample_rate()
+                };
+                PreparedFilter::design(shape, hz, gain * output.gain_scale, q, order, fraction, design_rate)
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
@@ -173,17 +175,25 @@ impl PreparedEq {
         if !hz.is_finite() || !(0.0..=self.spec.sample_rate() * 0.5).contains(&hz) {
             return Err(Error::InvalidFrequency);
         }
+        let zero_phase = matches!(self.config.phase_mode, crate::PhaseMode::LinearPhase(_));
         let mut result = StereoResponse::IDENTITY;
         for ((_, band), filter) in self.config.bands.iter().zip(&self.filters) {
             if band.enabled {
-                result = result.then(StereoResponse::band(filter.response(hz)?, band.placement));
+                let h = filter.response(hz)?;
+                let h = if zero_phase { Complex::new(h.mag(), 0.0) } else { h };
+                result = result.then(StereoResponse::band(h, band.placement));
             }
         }
         Ok(result)
     }
     #[must_use]
     pub fn latency_samples(&self) -> usize {
-        if self
+        let phase_latency = match self.config.phase_mode {
+            crate::PhaseMode::ZeroLatency => 0,
+            crate::PhaseMode::NaturalPhase => crate::runtime::oversampler::LATENCY_4X,
+            crate::PhaseMode::LinearPhase(res) => res.latency_samples(self.spec.sample_rate()),
+        };
+        let spectral_latency = if self
             .config
             .bands()
             .any(|(_, b)| b.enabled && b.dynamics.mode == DynamicsMode::Spectral && b.dynamics.range_db.abs() > 1e-3)
@@ -191,7 +201,13 @@ impl PreparedEq {
             4095
         } else {
             0
-        }
+        };
+        let character_latency = if self.config.output.character != crate::Character::Clean {
+            crate::runtime::oversampler::LATENCY_4X
+        } else {
+            0
+        };
+        phase_latency.saturating_add(spectral_latency).saturating_add(character_latency)
     }
 }
 
@@ -230,8 +246,19 @@ impl EqProcessor {
         };
         result.apply(prepared)?;
         result.reset();
+        result.engine.prepare_linear_filters();
         Ok(result)
     }
+    fn check_update(&self, prepared: &PreparedEq) -> Result<(), Error> {
+        if self.spec != prepared.spec || prepared.config.capacity() > self.capacity {
+            return Err(Error::IncompatiblePreparation);
+        }
+        if self.installed && self.latency_samples() != prepared.latency_samples() {
+            return Err(Error::IncompatiblePreparation);
+        }
+        Ok(())
+    }
+
     /// Apply a validated configuration at a block boundary, retaining history
     /// for unchanged identities. Latency changes require a newly constructed
     /// processor so the host can renegotiate compensation before activation.
@@ -240,13 +267,10 @@ impl EqProcessor {
     /// # Errors
     /// Returns `IncompatiblePreparation` for a different sample rate, larger capacity/block specification, or changed latency. The processor is unchanged on failure.
     pub fn apply(&mut self, prepared: &PreparedEq) -> Result<(), Error> {
-        if self.spec != prepared.spec || prepared.config.capacity() > self.capacity {
-            return Err(Error::IncompatiblePreparation);
-        }
-        if self.installed && self.latency_samples() != prepared.latency_samples() {
-            return Err(Error::IncompatiblePreparation);
-        }
+        self.check_update(prepared)?;
         let config = &prepared.config;
+        self.engine.set_phase_mode_raw(config.phase_mode);
+        self.engine.set_proportional_q_raw(config.proportional_q);
         self.engine.configure_globals(config.output, config.transient);
         for (i, ((id, band), filter)) in config.bands.iter().zip(&prepared.filters).enumerate() {
             if self.ids.get(i) != Some(id) {
@@ -283,6 +307,45 @@ impl EqProcessor {
         self.engine.process(left, right);
         Ok(())
     }
+    /// Install borrowed edits at frame offsets in a stereo block. Equal
+    /// offsets apply in order. An edit at the end affects the next block.
+    ///
+    /// # Errors
+    /// Invalid offsets, incompatible preparations or invalid channel lengths
+    /// reject the whole block before any history or audio changes.
+    pub fn process_automated(&mut self, left: &mut [f64], right: &mut [f64], edits: &[(usize, &PreparedEq)]) -> Result<(), Error> {
+        self.spec.check(left.len(), right.len())?;
+        let mut previous = 0;
+        for &(offset, edit) in edits {
+            if offset < previous || offset > left.len() {
+                return Err(Error::InvalidEventOffset);
+            }
+            self.check_update(edit)?;
+            previous = offset;
+        }
+        let mut start = 0;
+        for &(offset, edit) in edits {
+            self.process_stereo(&mut left[start..offset], &mut right[start..offset])?;
+            self.apply(edit)?;
+            start = offset;
+        }
+        self.process_stereo(&mut left[start..], &mut right[start..])
+    }
+
+    /// Run the configured bands against a synchronous external key.
+    ///
+    /// # Errors
+    /// All four channels must have the same length within the prepared block size.
+    pub fn process_keyed(&mut self, left: &mut [f64], right: &mut [f64], key: (&[f64], &[f64])) -> Result<(), Error> {
+        self.spec.check(left.len(), right.len())?;
+        self.spec.check(left.len(), key.0.len())?;
+        self.spec.check(left.len(), key.1.len())?;
+        if !left.is_empty() {
+            self.engine.process_keyed(left, right, Some(key));
+        }
+        Ok(())
+    }
+
     /// Mono is processed as a centered signal (L = R); the returned sample is
     /// the average of the stereo output, so Mid/Side and pan remain defined.
     ///

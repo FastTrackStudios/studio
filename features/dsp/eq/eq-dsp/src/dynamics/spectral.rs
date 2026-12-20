@@ -265,12 +265,18 @@ pub struct SpectralRegion {
     pub freq_hz: f64,
     pub q: f64,
     pub shape: SpectralShape,
-    /// The band's dynamic range in dB; the ceiling on the reduction.
+    /// The band's dynamic range magnitude in dB (non-negative ceiling).
     pub max_depth_db: f64,
-    /// Absolute per-bin threshold in dBFS. Ignored while `auto` is set.
+    /// False = downward compression/suppression (`range_db < 0`),
+    /// true = upward expansion (`range_db > 0`).
+    pub expand: bool,
+    /// Absolute per-bin threshold in dBFS (or dB over smoothed reference when
+    /// `relative` is true). Ignored while `auto` is set.
     pub threshold_db: f64,
     /// Learn the threshold from the region's own programme level.
     pub auto: bool,
+    /// Relative prominence trigger (bin minus smoothed spectral neighborhood).
+    pub relative: bool,
     /// Per-bin selectivity 0..1 for **this** region.
     ///
     /// Pro-Q sets Density per band, not per instance, and the factory library
@@ -281,6 +287,42 @@ pub struct SpectralRegion {
     /// Pink-noise tilt on this region's trigger, so highs are judged against
     /// a -3 dB/oct expectation rather than a flat one.
     pub tilt: bool,
+    /// Stereo / Left / Right / Mid / Side placement this region senses and shapes.
+    pub placement: crate::runtime::band::Placement,
+    /// Per-band attack time constant in milliseconds.
+    pub attack_ms: f64,
+    /// Per-band release time constant in milliseconds.
+    pub release_ms: f64,
+    /// Trigger from the external sidechain key when one is routed.
+    pub external_key: bool,
+    /// Restrict spectral trigger detection to `[side_lo_hz, side_hi_hz]`.
+    pub side_filtered: bool,
+    pub side_lo_hz: f64,
+    pub side_hi_hz: f64,
+}
+
+impl Default for SpectralRegion {
+    fn default() -> Self {
+        Self {
+            freq_hz: 1_000.0,
+            q: 1.0,
+            shape: SpectralShape::Bell,
+            max_depth_db: 0.0,
+            expand: false,
+            threshold_db: -24.0,
+            auto: true,
+            relative: false,
+            density: 0.5,
+            tilt: true,
+            placement: crate::runtime::band::Placement::Stereo,
+            attack_ms: 3.0,
+            release_ms: 80.0,
+            external_key: false,
+            side_filtered: false,
+            side_lo_hz: 20.0,
+            side_hi_hz: 20_000.0,
+        }
+    }
 }
 
 /// The reduction's shape, normalised to 1 at the band's own frequency.
@@ -337,52 +379,64 @@ fn region_envelope(r: &SpectralRegion, hz: f64) -> f64 {
     }
 }
 
+const NUM_PLACEMENTS: usize = 5;
+
+#[inline]
+const fn placement_index(p: crate::runtime::band::Placement) -> usize {
+    match p {
+        crate::runtime::band::Placement::Stereo => 0,
+        crate::runtime::band::Placement::Left => 1,
+        crate::runtime::band::Placement::Right => 2,
+        crate::runtime::band::Placement::Mid => 3,
+        crate::runtime::band::Placement::Side => 4,
+    }
+}
+
 /// Everything the engine tracks for one FFT bin.
-///
-/// Ten parallel `Vec`s walked by a shared bin index, before: the analysis
-/// magnitude, three smoothed versions of it, the trigger target, its spread,
-/// the applied reduction, the resulting gain, the owning region and the bin's
-/// log-frequency. Every per-bin loop had to keep the same `i` aligned across
-/// all ten by hand.
 #[derive(Debug, Clone, Copy)]
 struct Bin {
-    /// Instantaneous analysis magnitude, dB.
-    mag_db: f64,
+    /// Instantaneous analysis magnitude per placement (Stereo, L, R, M, S), dB.
+    mag_db: [f64; NUM_PLACEMENTS],
     /// `mag_db` smoothed over `SPECTRAL_LEVEL_MS` — what the trigger reads.
-    level_db: f64,
+    level_db: [f64; NUM_PLACEMENTS],
     /// Neighbourhood average of `mag_db`, for relative (prominence) mode.
-    ref_db: f64,
+    ref_db: [f64; NUM_PLACEMENTS],
     /// Long-term level, which an Auto threshold learns from.
-    learned_db: f64,
-    /// How hard this bin triggered, dB, before the region curve is applied.
+    learned_db: [f64; NUM_PLACEMENTS],
+    /// External sidechain key instantaneous/smoothed/ref/learned levels per placement.
+    key_mag_db: [f64; NUM_PLACEMENTS],
+    key_level_db: [f64; NUM_PLACEMENTS],
+    key_ref_db: [f64; NUM_PLACEMENTS],
+    key_learned_db: [f64; NUM_PLACEMENTS],
+    /// Global-mode trigger target before spread, dB.
     target_db: f64,
-    /// How far this bin's reduction spreads, in octaves.
+    /// Global-mode spread reach, octaves.
     spread_oct: f64,
-    /// The reduction actually being applied, dB, after attack/release.
+    /// Net applied reduction (positive = cut, negative = boost), dB, for `gain_curve()`.
     gr_db: f64,
-    /// `gr_db` averaged over [`SPECTRAL_SETTLE_S`] — the reduction that is
-    /// always there, which is what a resonance IS.
+    /// `gr_db` averaged over [`SPECTRAL_SETTLE_S`].
     settled_gr_db: f64,
-    /// The linear gain `gr_db` works out to.
+    /// Global-mode linear gain.
     gain: f64,
-    /// Which region owns this bin, or `usize::MAX` for none.
-    owner: usize,
     /// log2 of the bin's centre frequency, cached for the spread passes.
     log2_hz: f64,
 }
 
 impl Bin {
     const SILENT: Self = Self {
-        mag_db: -120.0,
-        level_db: -120.0,
-        ref_db: -120.0,
-        learned_db: -120.0,
+        mag_db: [-120.0; NUM_PLACEMENTS],
+        level_db: [-120.0; NUM_PLACEMENTS],
+        ref_db: [-120.0; NUM_PLACEMENTS],
+        learned_db: [-120.0; NUM_PLACEMENTS],
+        key_mag_db: [-120.0; NUM_PLACEMENTS],
+        key_level_db: [-120.0; NUM_PLACEMENTS],
+        key_ref_db: [-120.0; NUM_PLACEMENTS],
+        key_learned_db: [-120.0; NUM_PLACEMENTS],
         target_db: 0.0,
         spread_oct: 0.0,
         gr_db: 0.0,
         settled_gr_db: 0.0,
         gain: 1.0,
-        owner: usize::MAX,
         log2_hz: 0.0,
     };
 }
@@ -390,16 +444,24 @@ impl Bin {
 pub struct SpectralEngine {
     pub params: SpectralParams,
     /// When non-empty, band regions REPLACE the global lo/hi/amount/
-    /// threshold: a bin is processed by the strongest matching region.
+    /// threshold: every active region contributes independently on its
+    /// own placement and sums cleanly in dB.
     regions: Vec<SpectralRegion>,
     /// Each region's normalised curve, one value per bin. Rebuilt whenever the
     /// regions change; a peaking magnitude per bin per frame would be far too
     /// much arithmetic for the audio thread.
     region_env: Vec<Vec<f64>>,
+    /// Per-region smoothed per-bin excursion magnitude (non-negative dB).
+    region_gr_db: Vec<Vec<f64>>,
+    /// Per-region `(attack_coeff, release_coeff)` at hop rate.
+    region_coeffs: Vec<(f64, f64)>,
+    /// Scratch per-bin target buffer for one region.
+    region_target: Vec<f64>,
+    /// Net signed gain (dB) accumulated per placement for the current frame.
+    placement_gain_db: [Vec<f64>; NUM_PLACEMENTS],
     learned_coeff: f64,
-    /// Each region's curve-weighted mean reduction, in dB — what the Auto Gain
-    /// compensation needs to know about a band it cannot see in the static
-    /// chain.
+    /// Each region's curve-weighted mean reduction, in dB (positive = cut,
+    /// negative = boost) — used by Auto Gain.
     region_reduction_db: Vec<f64>,
     fft: Arc<dyn RealToComplex<f64>>,
     ifft: Arc<dyn ComplexToReal<f64>>,
@@ -408,21 +470,28 @@ pub struct SpectralEngine {
     block: usize,
     hop: usize,
     window: Vec<f64>,
-    /// Reusable buffer for the spreading pass — no allocation on the audio
-    /// thread.
     /// One entry per FFT bin.
     bins: Vec<Bin>,
+    /// Reusable buffer for the spreading pass — no allocation on the audio thread.
     scratch_db: Vec<f64>,
-    /// Input rings (per channel) + pending fill.
+    /// Input rings (per channel) + external sidechain key input rings.
     in_buf: [Vec<f64>; 2],
+    key_in_buf: [Vec<f64>; 2],
+    key_active: bool,
     /// Overlap-add accumulators (per channel).
     ola: [Vec<f64>; 2],
-    /// Ready output queue (per channel).
-    out_buf: [Vec<f64>; 2],
+    /// O(1) power-of-two output ring buffer (per channel).
+    out_ring: [Vec<f64>; 2],
+    out_mask: usize,
+    out_read: usize,
+    out_write: usize,
+    out_len: usize,
     fill: usize,
+    preroll: usize,
     // Scratch (preallocated).
     frame: Vec<f64>,
     spec: [Vec<Complex<f64>>; 2],
+    key_spec: [Vec<Complex<f64>>; 2],
     level_coeff: f64,
     attack_coeff: f64,
     release_coeff: f64,
@@ -431,10 +500,12 @@ pub struct SpectralEngine {
 }
 
 impl SpectralEngine {
-    /// `block` must be a power of two (512 / 1024 / 2048).
+    /// `block` must be a power of two (512 / 1024 / 2048 / 4096).
     #[must_use]
     pub fn new(sample_rate: f64, block: usize) -> Self {
-        Self::with_capacity(sample_rate, block, 24)
+        let mut engine = Self::with_capacity(sample_rate, block, 24);
+        engine.reset();
+        engine
     }
 
     pub(crate) fn with_capacity(sample_rate: f64, block: usize, capacity: usize) -> Self {
@@ -449,10 +520,15 @@ impl SpectralEngine {
             })
             .collect();
         let bins = block.saturating_div(2).saturating_add(1);
+        let out_cap = block.saturating_mul(2).next_power_of_two();
         let mut e = Self {
             params: SpectralParams::default(),
             regions: Vec::with_capacity(capacity),
             region_env: (0..capacity).map(|_| vec![0.0; bins]).collect(),
+            region_gr_db: (0..capacity).map(|_| vec![0.0; bins]).collect(),
+            region_coeffs: vec![(1.0, 1.0); capacity],
+            region_target: vec![0.0; bins],
+            placement_gain_db: core::array::from_fn(|_| vec![0.0; bins]),
             learned_coeff: 1.0,
             region_reduction_db: Vec::with_capacity(capacity),
             fft_scratch: fft.make_scratch_vec(),
@@ -463,14 +539,19 @@ impl SpectralEngine {
             hop,
             window,
             in_buf: [vec![0.0; block], vec![0.0; block]],
+            key_in_buf: [vec![0.0; block], vec![0.0; block]],
+            key_active: false,
             ola: [vec![0.0; block], vec![0.0; block]],
-            out_buf: [
-                Vec::with_capacity(block.saturating_mul(2)),
-                Vec::with_capacity(block.saturating_mul(2)),
-            ],
+            out_ring: [vec![0.0; out_cap], vec![0.0; out_cap]],
+            out_mask: out_cap - 1,
+            out_read: 0,
+            out_write: 0,
+            out_len: 0,
             fill: 0,
+            preroll: 0,
             frame: vec![0.0; block],
             spec: [vec![Complex::new(0.0, 0.0); bins], vec![Complex::new(0.0, 0.0); bins]],
+            key_spec: [vec![Complex::new(0.0, 0.0); bins], vec![Complex::new(0.0, 0.0); bins]],
             level_coeff: 1.0,
             bins: vec![Bin::SILENT; bins],
             scratch_db: vec![0.0; bins],
@@ -481,6 +562,12 @@ impl SpectralEngine {
         };
         e.update(sample_rate);
         e
+    }
+
+    #[inline]
+    fn hop_coeff(&self, ms: f64) -> f64 {
+        let hop_s = num::count_to_f64(self.hop) / self.sample_rate.max(1.0);
+        if ms <= 0.0 { 1.0 } else { 1.0 - (-hop_s / (ms * 0.001)).exp() }
     }
 
     /// Latency in samples (one analysis block minus the sample that
@@ -494,38 +581,40 @@ impl SpectralEngine {
     /// Replace the band-region set (preallocated capacity 24 — no
     /// audio-thread allocation up to 24 regions).
     pub fn set_regions(&mut self, regions: &[SpectralRegion]) {
-        let changed = self.regions.len() != regions.len() || self.regions.iter().zip(regions).any(|(a, b)| a != b);
+        let prev_len = self.regions.len();
+        let changed = prev_len != regions.len() || self.regions.iter().zip(regions).any(|(a, b)| a != b);
+        if !changed {
+            return;
+        }
+        if regions.is_empty() && prev_len != 0 {
+            self.reset();
+        }
         self.regions.clear();
         for r in regions.iter().take(self.regions.capacity()) {
             self.regions.push(*r);
         }
-        if !changed {
-            return;
-        }
-        // Rebuild the per-region curves. Not the audio thread: this runs when
-        // a parameter moves.
         let bins = self.bins.len();
         let bin_hz = self.sample_rate / num::count_to_f64(self.block);
-        for (r, env) in self.regions.iter().zip(&mut self.region_env) {
-            for (i, value) in env.iter_mut().enumerate().take(bins) {
-                *value = region_envelope(r, num::count_to_f64(i) * bin_hz);
+        for (ri, r) in self.regions.iter().enumerate() {
+            if let Some(env) = self.region_env.get_mut(ri) {
+                for (i, value) in env.iter_mut().enumerate().take(bins) {
+                    *value = region_envelope(r, num::count_to_f64(i) * bin_hz);
+                }
             }
+            let coeffs = (self.hop_coeff(r.attack_ms), self.hop_coeff(r.release_ms));
+            if let Some(c) = self.region_coeffs.get_mut(ri) {
+                *c = coeffs;
+            }
+        }
+        // Clear any retired region state so re-enabling starts clean.
+        for gr in self.region_gr_db.iter_mut().skip(self.regions.len()) {
+            gr.fill(0.0);
         }
         self.region_reduction_db.clear();
         self.region_reduction_db.resize(self.regions.len(), 0.0);
     }
 
-    /// Widen each bin's reduction into its neighbourhood.
-    ///
-    /// Two max-holds, forward and back, each running for as many bins as that
-    /// bin's own width asks for. The result is flat across the neighbourhood
-    /// and untouched outside it, which is what the plugin measures like — a
-    /// resonance takes its immediate surroundings with it at low Density and
-    /// nothing but itself at high Density.
-    ///
-    /// The width is read from the bin the reduction *came from*, so two
-    /// regions with different densities in one instance each spread by their
-    /// own amount.
+    /// Widen each bin's reduction into its neighbourhood (global mode).
     fn spread_targets(&mut self, bins: usize) {
         if bins == 0 {
             return;
@@ -535,11 +624,6 @@ impl SpectralEngine {
         spread.clear();
         spread.resize(bins, 0.0);
 
-        // Forward, then back, taking whichever side reaches further into each
-        // bin. Each pass carries the last dominating reduction outward,
-        // tapering it over that bin's own reach — so two regions with
-        // different densities in one instance each spread by their own amount
-        // and with their own profile.
         let (mut peak, mut reach, mut from) = (0.0f64, 1.0f64, f64::NEG_INFINITY);
         for (slot, bin) in spread.iter_mut().zip(&self.bins).take(bins) {
             let dist = bin.log2_hz - from;
@@ -573,21 +657,57 @@ impl SpectralEngine {
         self.scratch_db = spread;
     }
 
+    /// Widen a single region's per-bin targets into their neighbourhood using
+    /// that region's own `spread_oct`.
+    fn spread_region_target(&mut self, bins: usize, spread_oct: f64) {
+        if bins == 0 {
+            return;
+        }
+        let reach = spread_oct.max(1.0e-6);
+        let mut spread = core::mem::take(&mut self.scratch_db);
+        spread.clear();
+        spread.resize(bins, 0.0);
+
+        let (mut peak, mut from) = (0.0f64, f64::NEG_INFINITY);
+        for ((slot, &target), bin) in spread.iter_mut().zip(&self.region_target).zip(&self.bins).take(bins) {
+            let dist = bin.log2_hz - from;
+            let carried = if dist < reach { peak * spread_taper(dist / reach) } else { 0.0 };
+            if target >= carried {
+                peak = target;
+                from = bin.log2_hz;
+                *slot = target;
+            } else {
+                *slot = carried;
+            }
+        }
+
+        let (mut peak, mut from) = (0.0f64, f64::INFINITY);
+        for ((slot, &target), bin) in spread.iter_mut().zip(&self.region_target).zip(&self.bins).take(bins).rev() {
+            let dist = from - bin.log2_hz;
+            let carried = if dist < reach { peak * spread_taper(dist / reach) } else { 0.0 };
+            if target >= carried {
+                peak = target;
+                from = bin.log2_hz;
+            } else if carried > *slot {
+                *slot = carried;
+            }
+        }
+
+        for (dst, &src) in self.region_target.iter_mut().zip(&spread).take(bins) {
+            *dst = src;
+        }
+        self.scratch_db = spread;
+    }
+
     /// What the engine is taking off, bin by bin: the bin's centre in Hz,
     /// the reduction being applied right now, and the reduction that has
-    /// been there for the last few seconds — both in dB, positive.
-    ///
-    /// The two answer different questions. The instantaneous curve is what
-    /// a de-esser shows: it fires and lets go. The settled curve is what a
-    /// resonance suppressor shows: a peak that is always there. A display
-    /// should draw the engine's own numbers rather than recompute them
-    /// from a spectrum — the density, tilt and gate rules live here, and a
-    /// second copy of them drifts.
+    /// been there for the last few seconds — both in dB, positive for cut.
     pub fn gain_curve(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
         self.bins.iter().map(|bin| (bin.log2_hz.exp2(), bin.gr_db, bin.settled_gr_db))
     }
 
-    /// The mean reduction each region is applying right now, in dB (positive).
+    /// The mean reduction each region is applying right now, in dB (positive
+    /// for cut, negative for upward expansion).
     #[must_use]
     pub fn region_reduction_db(&self, region: usize) -> f64 {
         self.region_reduction_db.get(region).copied().unwrap_or(0.0)
@@ -604,48 +724,119 @@ impl SpectralEngine {
         for (i, bin) in self.bins.iter_mut().enumerate() {
             bin.log2_hz = (num::count_to_f64(i) * bin_hz).max(1.0).log2();
         }
-        // Frame-rate ballistics: coefficients per HOP, not per sample.
-        let hop_s = num::count_to_f64(self.hop) / sample_rate;
-        let c = |ms: f64| -> f64 { if ms <= 0.0 { 1.0 } else { 1.0 - (-hop_s / (ms * 0.001)).exp() } };
-        self.level_coeff = c(SPECTRAL_LEVEL_MS);
-        self.learned_coeff = c(SPECTRAL_SETTLE_S * 1000.0);
-        self.attack_coeff = c(self.params.attack_ms);
-        self.release_coeff = c(self.params.release_ms);
+        self.level_coeff = self.hop_coeff(SPECTRAL_LEVEL_MS);
+        self.learned_coeff = self.hop_coeff(SPECTRAL_SETTLE_S * 1000.0);
+        self.attack_coeff = self.hop_coeff(self.params.attack_ms);
+        self.release_coeff = self.hop_coeff(self.params.release_ms);
+        for (ri, r) in self.regions.iter().enumerate() {
+            let atk = self.hop_coeff(r.attack_ms);
+            let rel = self.hop_coeff(r.release_ms);
+            if let Some(c) = self.region_coeffs.get_mut(ri) {
+                *c = (atk, rel);
+            }
+        }
     }
 
     /// Process one stereo sample; returns the (delayed) processed pair.
     #[inline]
     pub fn tick(&mut self, left: f64, right: f64) -> (f64, f64) {
+        self.tick_keyed(left, right, None)
+    }
+
+    /// Process one stereo sample with an optional external sidechain key pair;
+    /// returns the (delayed) processed pair in O(1) without allocating.
+    #[inline]
+    pub fn tick_keyed(&mut self, left: f64, right: f64, key: Option<(f64, f64)>) -> (f64, f64) {
         let pos = self.fill;
         let [in_l, in_r] = &mut self.in_buf;
         if let (Some(l), Some(r)) = (in_l.get_mut(pos), in_r.get_mut(pos)) {
             *l = left;
             *r = right;
         }
+        if self.key_active != key.is_some() {
+            for buf in &mut self.key_in_buf {
+                buf.fill(0.0);
+            }
+        }
+        if let Some((kl, kr)) = key {
+            self.key_active = true;
+            let [kin_l, kin_r] = &mut self.key_in_buf;
+            if let (Some(l), Some(r)) = (kin_l.get_mut(pos), kin_r.get_mut(pos)) {
+                *l = kl;
+                *r = kr;
+            }
+        } else {
+            self.key_active = false;
+        }
         self.fill = self.fill.saturating_add(1);
         if self.fill == self.block {
             self.process_frame();
-            // Slide the input ring left by one hop.
+            // The first three output hops describe negative time. Keep their
+            // overlap contributions but never emit their pre-ringing.
+            if self.preroll > 0 {
+                self.out_read = self.out_write;
+                self.out_len = 0;
+                self.preroll = self.preroll.saturating_sub(self.hop);
+            }
             for buf in &mut self.in_buf {
                 buf.copy_within(self.hop.., 0);
             }
+            if self.key_active {
+                for buf in &mut self.key_in_buf {
+                    buf.copy_within(self.hop.., 0);
+                }
+            }
             self.fill = self.block.saturating_sub(self.hop);
         }
-        let (l, r) = if self.out_buf[0].is_empty() {
+        if self.out_len == 0 {
             (0.0, 0.0)
         } else {
-            (self.out_buf[0].remove(0), self.out_buf[1].remove(0))
-        };
-        (l, r)
+            let r = self.out_read;
+            let out = (self.out_ring[0][r], self.out_ring[1][r]);
+            self.out_read = (r + 1) & self.out_mask;
+            self.out_len = self.out_len.saturating_sub(1);
+            out
+        }
+    }
+
+    /// Smooth a placement's `mag_db` across neighbours (two-pass octave one-pole)
+    /// into `ref_db` for relative prominence detection.
+    fn compute_ref_db(&mut self, bins: usize, bin_hz: f64, p: usize, key: bool) {
+        let mut acc = self.bins.first().map_or(0.0, |b| if key { b.key_mag_db[p] } else { b.mag_db[p] });
+        for (i, bin) in self.bins.iter_mut().enumerate().take(bins) {
+            let f = num::count_to_f64(i.max(1)) * bin_hz;
+            let neighbors = f * (SMOOTH_OCTAVES.exp2() - 1.0) / bin_hz;
+            let c = 1.0 / (1.0 + neighbors.max(1.0));
+            let mag = if key { bin.key_mag_db[p] } else { bin.mag_db[p] };
+            acc += (mag - acc) * c;
+            if key {
+                bin.key_ref_db[p] = acc;
+            } else {
+                bin.ref_db[p] = acc;
+            }
+        }
+        let mut acc = self.bins.last().map_or(0.0, |b| if key { b.key_mag_db[p] } else { b.mag_db[p] });
+        for (i, bin) in self.bins.iter_mut().enumerate().take(bins).rev() {
+            let f = num::count_to_f64(i.max(1)) * bin_hz;
+            let neighbors = f * (SMOOTH_OCTAVES.exp2() - 1.0) / bin_hz;
+            let c = 1.0 / (1.0 + neighbors.max(1.0));
+            let mag = if key { bin.key_mag_db[p] } else { bin.mag_db[p] };
+            acc += (mag - acc) * c;
+            if key {
+                bin.key_ref_db[p] = 0.5 * (bin.key_ref_db[p] + acc);
+            } else {
+                bin.ref_db[p] = 0.5 * (bin.ref_db[p] + acc);
+            }
+        }
     }
 
     #[expect(
         clippy::too_many_lines,
-        reason = "a decoded routine: one contiguous function in the binary, whose commentary cites the captured rows each branch was verified against. Splitting it would separate the arithmetic from its evidence"
+        reason = "a decoded STFT routine covering global + multi-placement per-band spectral dynamics"
     )]
     fn process_frame(&mut self) {
         let bins = self.bins.len();
-        // Forward FFT both channels (windowed).
+        // Forward FFT both main channels (windowed).
         for (input, spec) in self.in_buf.iter().zip(&mut self.spec) {
             for (slot, (x, w)) in self.frame.iter_mut().zip(input.iter().zip(&self.window)) {
                 *slot = x * w;
@@ -653,221 +844,386 @@ impl SpectralEngine {
             let _ = self.fft.process_with_scratch(&mut self.frame, spec, &mut self.fft_scratch);
         }
 
+        // Determine which placements and key spectra are needed by active regions.
+        let mut main_mask: u8 = 1; // always update Stereo (bit 0)
+        let mut key_mask: u8 = 0;
+        let mut main_ref_mask: u8 = if self.regions.is_empty() && self.params.relative { 1 } else { 0 };
+        let mut key_ref_mask: u8 = 0;
+        for r in &self.regions {
+            let p = placement_index(r.placement);
+            let bit = 1u8 << p;
+            if r.external_key && self.key_active {
+                key_mask |= bit;
+                if r.relative && !r.auto {
+                    key_ref_mask |= bit;
+                }
+            } else {
+                main_mask |= bit;
+                if r.relative && !r.auto {
+                    main_ref_mask |= bit;
+                }
+            }
+        }
+
+        if key_mask != 0 {
+            for (input, spec) in self.key_in_buf.iter().zip(&mut self.key_spec) {
+                for (slot, (x, w)) in self.frame.iter_mut().zip(input.iter().zip(&self.window)) {
+                    *slot = x * w;
+                }
+                let _ = self.fft.process_with_scratch(&mut self.frame, spec, &mut self.fft_scratch);
+            }
+        }
+
+        let bin_hz = self.sample_rate / num::count_to_f64(self.block);
+        let scale = num::count_to_f64(self.block) * 0.25;
+        let level_coeff = self.level_coeff;
+        let learned_coeff = self.learned_coeff;
+
         if !self.params.freeze {
-            // Trigger spectrum: average channel magnitude in dB.
-            //
-            // The tilt is NOT folded in here any more. It used to be applied
-            // to the analysis spectrum, which made it one setting for the
-            // whole instance; it is now applied to each bin's prominence
-            // below, where the region that owns the bin decides. Adding it in
-            // both places would count it twice.
-            let bin_hz = self.sample_rate / num::count_to_f64(self.block);
-            let [spec_l, spec_r] = &self.spec;
-            let scale = num::count_to_f64(self.block) * 0.25;
-            let level_coeff = self.level_coeff;
-            for ((bin, sl), sr) in self.bins.iter_mut().zip(spec_l.iter()).zip(spec_r.iter()) {
-                let m = 0.5 * (sl.norm() + sr.norm()) / scale;
-                bin.mag_db = 20.0 * m.max(1.0e-10).log10();
-                // The trigger reads a smoothed level, not the instantaneous
-                // bin — see `SPECTRAL_LEVEL_MS`.
-                if bin.level_db <= -119.0 {
-                    bin.level_db = bin.mag_db;
-                } else {
-                    bin.level_db += (bin.mag_db - bin.level_db) * level_coeff;
-                }
-            }
-
-            // Smoothed spectral reference: two-pass (up + down) one-pole
-            // across bins with an octave-proportional coefficient —
-            // cheap constant-Q-ish neighborhood average.
-            let mut acc = self.bins.first().map_or(0.0, |b| b.mag_db);
-            for (i, bin) in self.bins.iter_mut().enumerate().take(bins) {
-                let f = num::count_to_f64(i.max(1)) * bin_hz;
-                let neighbors = f * (SMOOTH_OCTAVES.exp2() - 1.0) / bin_hz;
-                let c = 1.0 / (1.0 + neighbors.max(1.0));
-                acc += (bin.mag_db - acc) * c;
-                bin.ref_db = acc;
-            }
-            let mut acc = self.bins.last().map_or(0.0, |b| b.mag_db);
-            for (i, bin) in self.bins.iter_mut().enumerate().take(bins).rev() {
-                let f = num::count_to_f64(i.max(1)) * bin_hz;
-                let neighbors = f * (SMOOTH_OCTAVES.exp2() - 1.0) / bin_hz;
-                let c = 1.0 / (1.0 + neighbors.max(1.0));
-                acc += (bin.mag_db - acc) * c;
-                bin.ref_db = 0.5 * (bin.ref_db + acc);
-            }
-
-            // Each bin's long-term level, which is what an Auto threshold
-            // learns from.
-            let learned_coeff = self.learned_coeff;
-            for bin in &mut self.bins {
-                if bin.learned_db <= -119.0 {
-                    bin.learned_db = bin.level_db;
-                } else {
-                    bin.learned_db += (bin.level_db - bin.learned_db) * learned_coeff;
-                }
-            }
-
-            // Per-bin target gain reduction.
-            let global_sharp = self.params.density.clamp(0.0, 1.0).mul_add(3.0, 1.0);
-            // Scoped so the shared borrows end before `spread_targets` needs
-            // `&mut self` below.
+            // Update main placement levels and long-term learned averages.
             {
-                let regions = &self.regions;
-                let region_env = &self.region_env;
-                let params = &self.params;
+                let [spec_l, spec_r] = &self.spec;
+                for ((bin, sl), sr) in self.bins.iter_mut().zip(spec_l.iter()).zip(spec_r.iter()) {
+                    let mags = [
+                        if main_mask & 1 != 0 {
+                            0.5 * (sl.norm() + sr.norm()) / scale
+                        } else {
+                            0.0
+                        },
+                        if main_mask & 2 != 0 { sl.norm() / scale } else { 0.0 },
+                        if main_mask & 4 != 0 { sr.norm() / scale } else { 0.0 },
+                        if main_mask & 8 != 0 {
+                            (0.5 * (*sl + *sr)).norm() / scale
+                        } else {
+                            0.0
+                        },
+                        if main_mask & 16 != 0 {
+                            (0.5 * (*sl - *sr)).norm() / scale
+                        } else {
+                            0.0
+                        },
+                    ];
+                    for (p, magnitude) in mags.into_iter().enumerate() {
+                        if main_mask & (1u8 << p) == 0 {
+                            continue;
+                        }
+                        let db = 20.0 * magnitude.max(1.0e-10).log10();
+                        bin.mag_db[p] = db;
+                        if bin.level_db[p] <= -119.0 {
+                            bin.level_db[p] = db;
+                        } else {
+                            bin.level_db[p] += (db - bin.level_db[p]) * level_coeff;
+                        }
+                        if bin.learned_db[p] <= -119.0 {
+                            bin.learned_db[p] = bin.level_db[p];
+                        } else {
+                            bin.learned_db[p] += (bin.level_db[p] - bin.learned_db[p]) * learned_coeff;
+                        }
+                    }
+                }
+            }
+
+            if key_mask != 0 {
+                let [kspec_l, kspec_r] = &self.key_spec;
+                for ((bin, sl), sr) in self.bins.iter_mut().zip(kspec_l.iter()).zip(kspec_r.iter()) {
+                    let mags = [
+                        if key_mask & 1 != 0 {
+                            0.5 * (sl.norm() + sr.norm()) / scale
+                        } else {
+                            0.0
+                        },
+                        if key_mask & 2 != 0 { sl.norm() / scale } else { 0.0 },
+                        if key_mask & 4 != 0 { sr.norm() / scale } else { 0.0 },
+                        if key_mask & 8 != 0 {
+                            (0.5 * (*sl + *sr)).norm() / scale
+                        } else {
+                            0.0
+                        },
+                        if key_mask & 16 != 0 {
+                            (0.5 * (*sl - *sr)).norm() / scale
+                        } else {
+                            0.0
+                        },
+                    ];
+                    for (p, magnitude) in mags.into_iter().enumerate() {
+                        if key_mask & (1u8 << p) == 0 {
+                            continue;
+                        }
+                        let db = 20.0 * magnitude.max(1.0e-10).log10();
+                        bin.key_mag_db[p] = db;
+                        if bin.key_level_db[p] <= -119.0 {
+                            bin.key_level_db[p] = db;
+                        } else {
+                            bin.key_level_db[p] += (db - bin.key_level_db[p]) * level_coeff;
+                        }
+                        if bin.key_learned_db[p] <= -119.0 {
+                            bin.key_learned_db[p] = bin.key_level_db[p];
+                        } else {
+                            bin.key_learned_db[p] += (bin.key_level_db[p] - bin.key_learned_db[p]) * learned_coeff;
+                        }
+                    }
+                }
+            }
+
+            for p in 0..NUM_PLACEMENTS {
+                if main_ref_mask & (1u8 << p) != 0 {
+                    self.compute_ref_db(bins, bin_hz, p, false);
+                }
+                if key_ref_mask & (1u8 << p) != 0 {
+                    self.compute_ref_db(bins, bin_hz, p, true);
+                }
+            }
+
+            if self.regions.is_empty() {
+                // Global standalone spectral mode.
+                let global_sharp = self.params.density.clamp(0.0, 1.0).mul_add(3.0, 1.0);
+                let params = self.params;
+                let spread_oct = (1.0 - params.density.clamp(0.0, 1.0)).mul_add(SPREAD_RANGE_OCT, SPREAD_FLOOR_OCT);
                 for (i, bin) in self.bins.iter_mut().enumerate().take(bins) {
                     let f = num::count_to_f64(i) * bin_hz;
-                    // Region mode: the region whose curve reaches furthest into
-                    // this bin owns it. Global mode uses the engine params, where
-                    // `depth` is a 0..1 scale rather than a dB ceiling.
-                    let mut owner = usize::MAX;
-                    let (in_range, depth, thr, density_here, tilt) = if regions.is_empty() {
-                        (
-                            f >= params.lo_hz && f <= params.hi_hz,
-                            params.amount,
-                            params.threshold_db,
-                            params.density,
-                            params.tilt,
-                        )
-                    } else {
-                        let mut best = 0.0f64;
-                        for (ri, r) in regions.iter().enumerate() {
-                            let reach = region_env.get(ri).and_then(|e| e.get(i)).copied().unwrap_or(0.0) * r.max_depth_db;
-                            if reach > best {
-                                best = reach;
-                                owner = ri;
-                            }
-                        }
-                        match regions.get(owner) {
-                            // The threshold is ABSOLUTE, not a prominence over a
-                            // smoothed neighbourhood. A spectral band on Auto pulls
-                            // its whole curve down on flat noise, which nothing
-                            // driven by prominence can do — measured, a -24 dB
-                            // range takes flat noise down 20.96 dB at the band's
-                            // own frequency.
-                            Some(r) if best > 1.0e-4 => (
-                                true,
-                                r.max_depth_db,
-                                if r.auto {
-                                    let extra = if matches!(r.shape, SpectralShape::Bell) {
-                                        0.0
-                                    } else {
-                                        SPECTRAL_SHELF_HEADROOM_DB
-                                    };
-                                    bin.learned_db - (r.max_depth_db - SPECTRAL_HEADROOM_DB - extra)
-                                } else {
-                                    r.threshold_db
-                                },
-                                r.density,
-                                r.tilt,
-                            ),
-                            _ => {
-                                owner = usize::MAX;
-                                (false, 0.0, 0.0, 0.0, false)
-                            }
-                        }
-                    };
-                    bin.owner = owner;
-                    let gated = bin.level_db < params.gate_db;
-                    let tilt_db = if tilt && f > 1.0 {
+                    let in_range = f >= params.lo_hz && f <= params.hi_hz;
+                    let gated = bin.level_db[0] < params.gate_db;
+                    let tilt_db = if params.tilt && f > 1.0 {
                         SPECTRAL_TILT_DB_PER_OCT * (f / SPECTRAL_TILT_PIVOT_HZ).log2()
                     } else {
                         0.0
                     };
-                    let over = if regions.is_empty() && params.relative {
-                        bin.mag_db - bin.ref_db - thr + tilt_db
+                    let over = if params.relative {
+                        bin.mag_db[0] - bin.ref_db[0] - params.threshold_db + tilt_db
                     } else {
-                        bin.level_db - thr + tilt_db
+                        bin.level_db[0] - params.threshold_db + tilt_db
                     };
-                    let target = if in_range && !gated && over > 0.0 {
-                        if regions.is_empty() {
-                            (over * global_sharp * depth.clamp(0.0, 1.0)).min(24.0)
-                        } else {
-                            // One dB of reduction per dB over threshold, capped at
-                            // the band's range — the same law the whole-band
-                            // detector runs on.
-                            over.min(depth)
-                        }
+                    bin.target_db = if in_range && !gated && over > 0.0 {
+                        (over * global_sharp * params.amount.clamp(0.0, 1.0)).min(24.0)
                     } else {
                         0.0
                     };
-                    bin.target_db = target;
-                    let d = if regions.is_empty() { params.density } else { density_here };
-                    bin.spread_oct = (1.0 - d.clamp(0.0, 1.0)).mul_add(SPREAD_RANGE_OCT, SPREAD_FLOOR_OCT);
+                    bin.spread_oct = spread_oct;
                 }
-            }
-
-            self.spread_targets(bins);
-
-            // The reduction takes the band's shape. Until here `target_db` is
-            // how hard the bin triggered; the curve says how much of that the
-            // band actually applies there.
-            if !self.regions.is_empty() {
-                for (i, bin) in self.bins.iter_mut().enumerate().take(bins) {
-                    bin.target_db *= self.region_env.get(bin.owner).and_then(|env| env.get(i)).copied().unwrap_or(0.0);
+                self.spread_targets(bins);
+                let (attack, release) = (self.attack_coeff, self.release_coeff);
+                for bin in self.bins.iter_mut().take(bins) {
+                    let c = if bin.target_db > bin.gr_db { attack } else { release };
+                    bin.gr_db += (bin.target_db - bin.gr_db) * c;
+                    bin.gain = 10.0f64.powf(-bin.gr_db / 20.0);
+                    bin.settled_gr_db += (bin.gr_db - bin.settled_gr_db) * learned_coeff;
                 }
-            }
+            } else {
+                // Per-band spectral mode: evaluate each active region on its own
+                // placement, ballistics, density, tilt, sidechain filter, key,
+                // and direction (downward suppression or upward expansion), then
+                // sum signed dB gains cleanly across overlapping regions.
+                for g in &mut self.placement_gain_db {
+                    g.fill(0.0);
+                }
+                let num_regions = self.regions.len();
+                let gate_db = self.params.gate_db;
+                let key_active = self.key_active;
+                for ri in 0..num_regions {
+                    let r = self.regions[ri];
+                    let p = placement_index(r.placement);
+                    let use_key = r.external_key && key_active;
+                    let extra_headroom = if matches!(r.shape, SpectralShape::Bell) {
+                        0.0
+                    } else {
+                        SPECTRAL_SHELF_HEADROOM_DB
+                    };
+                    let spread_oct = (1.0 - r.density.clamp(0.0, 1.0)).mul_add(SPREAD_RANGE_OCT, SPREAD_FLOOR_OCT);
+                    let (atk_c, rel_c) = self
+                        .region_coeffs
+                        .get(ri)
+                        .copied()
+                        .unwrap_or((self.attack_coeff, self.release_coeff));
 
-            let (attack, release) = (self.attack_coeff, self.release_coeff);
-            for bin in self.bins.iter_mut().take(bins) {
-                // Frame-rate attack/release per bin.
-                let c = if bin.target_db > bin.gr_db { attack } else { release };
-                bin.gr_db += (bin.target_db - bin.gr_db) * c;
-                bin.gain = 10.0f64.powf(-bin.gr_db / 20.0);
-                bin.settled_gr_db += (bin.gr_db - bin.settled_gr_db) * learned_coeff;
-            }
+                    // Step 1: per-bin raw trigger target for this region.
+                    {
+                        let env = &self.region_env[ri];
+                        for (i, ((target, bin), &e)) in self.region_target.iter_mut().zip(&self.bins).zip(env.iter()).enumerate().take(bins)
+                        {
+                            let f = num::count_to_f64(i) * bin_hz;
+                            let reach = e * r.max_depth_db;
+                            let sc_ok = !r.side_filtered || (f >= r.side_lo_hz && f <= r.side_hi_hz);
+                            if reach <= 1.0e-4 || !sc_ok {
+                                *target = 0.0;
+                                continue;
+                            }
+                            let (mag, level, ref_db, learned) = if use_key {
+                                (bin.key_mag_db[p], bin.key_level_db[p], bin.key_ref_db[p], bin.key_learned_db[p])
+                            } else {
+                                (bin.mag_db[p], bin.level_db[p], bin.ref_db[p], bin.learned_db[p])
+                            };
+                            if level < gate_db {
+                                *target = 0.0;
+                                continue;
+                            }
+                            let thr = if r.auto {
+                                learned - (r.max_depth_db - SPECTRAL_HEADROOM_DB - extra_headroom)
+                            } else {
+                                r.threshold_db
+                            };
+                            let tilt_db = if r.tilt && f > 1.0 {
+                                SPECTRAL_TILT_DB_PER_OCT * (f / SPECTRAL_TILT_PIVOT_HZ).log2()
+                            } else {
+                                0.0
+                            };
+                            let over = if r.relative && !r.auto {
+                                mag - ref_db - thr + tilt_db
+                            } else {
+                                level - thr + tilt_db
+                            };
+                            *target = if over > 0.0 { over.min(r.max_depth_db) } else { 0.0 };
+                        }
+                    }
 
-            // Each region's mean reduction, weighted by its own curve.
-            for ((r, env), out) in self.region_env.iter().enumerate().zip(self.region_reduction_db.iter_mut()) {
-                let (mut num, mut den) = (0.0f64, 0.0f64);
-                for (&e, bin) in env.iter().zip(&self.bins).take(bins) {
-                    if e > 1.0e-3 && bin.owner == r {
-                        num += e * bin.gr_db;
-                        den += e;
+                    // Step 2: spread by this region's own density.
+                    self.spread_region_target(bins, spread_oct);
+
+                    // Step 3: apply region curve, per-region attack/release, and
+                    // accumulate signed dB gain into this region's placement.
+                    let sign = if r.expand { 1.0 } else { -1.0 };
+                    let env = &self.region_env[ri];
+                    let gr_buf = &mut self.region_gr_db[ri];
+                    let p_gain = &mut self.placement_gain_db[p];
+                    let (mut num, mut den) = (0.0f64, 0.0f64);
+                    for (((&raw_target, &e), gr), pg) in self
+                        .region_target
+                        .iter()
+                        .zip(env.iter())
+                        .zip(gr_buf.iter_mut())
+                        .zip(p_gain.iter_mut())
+                        .take(bins)
+                    {
+                        let shaped = raw_target * e;
+                        let c = if shaped > *gr { atk_c } else { rel_c };
+                        *gr += (shaped - *gr) * c;
+                        *pg += sign * *gr;
+                        if e > 1.0e-3 {
+                            // Positive reduction for cut, negative for upward expansion.
+                            num += e * (-sign * *gr);
+                            den += e;
+                        }
+                    }
+                    if let Some(out) = self.region_reduction_db.get_mut(ri) {
+                        *out = if den > 0.0 { num / den } else { 0.0 };
                     }
                 }
-                *out = if den > 0.0 { num / den } else { 0.0 };
+
+                // Update aggregate `bin.gr_db` / `bin.settled_gr_db` for `gain_curve()`.
+                for (i, bin) in self.bins.iter_mut().enumerate().take(bins) {
+                    let net_gain_db = self.placement_gain_db[0][i]
+                        + 0.5
+                            * (self.placement_gain_db[1][i]
+                                + self.placement_gain_db[2][i]
+                                + self.placement_gain_db[3][i]
+                                + self.placement_gain_db[4][i]);
+                    bin.gr_db = -net_gain_db;
+                    bin.gain = 10.0f64.powf(net_gain_db.clamp(-36.0, 36.0) / 20.0);
+                    bin.settled_gr_db += (bin.gr_db - bin.settled_gr_db) * learned_coeff;
+                }
             }
         }
 
-        // Apply gains; delta morphs suppressed ↔ removed.
+        // Apply gains; delta morphs processed ↔ removed difference.
         let delta = self.params.delta.clamp(0.0, 1.0);
+        if self.regions.is_empty() {
+            for spec_ch in &mut self.spec {
+                for (slot, bin) in spec_ch.iter_mut().zip(&self.bins) {
+                    *slot *= bin.gain.mul_add(1.0 - delta, (1.0 - bin.gain) * delta);
+                }
+            }
+        } else {
+            let [spec_l, spec_r] = &mut self.spec;
+            let g_st = &self.placement_gain_db[0];
+            let g_l = &self.placement_gain_db[1];
+            let g_r = &self.placement_gain_db[2];
+            let g_m = &self.placement_gain_db[3];
+            let g_s = &self.placement_gain_db[4];
+            for i in 0..bins {
+                let in_l = spec_l[i];
+                let in_r = spec_r[i];
+                let gl = 10.0f64.powf((g_st[i] + g_l[i]).clamp(-36.0, 36.0) / 20.0);
+                let gr = 10.0f64.powf((g_st[i] + g_r[i]).clamp(-36.0, 36.0) / 20.0);
+                let (mut proc_l, mut proc_r) = (in_l * gl, in_r * gr);
+                if g_m[i].abs() > 1.0e-9 || g_s[i].abs() > 1.0e-9 {
+                    let gm = 10.0f64.powf(g_m[i].clamp(-36.0, 36.0) / 20.0);
+                    let gs = 10.0f64.powf(g_s[i].clamp(-36.0, 36.0) / 20.0);
+                    let m = 0.5 * (proc_l + proc_r) * gm;
+                    let s = 0.5 * (proc_l - proc_r) * gs;
+                    proc_l = m + s;
+                    proc_r = m - s;
+                }
+                if delta > 0.0 {
+                    spec_l[i] = proc_l * (1.0 - delta) + (in_l - proc_l) * delta;
+                    spec_r[i] = proc_r * (1.0 - delta) + (in_r - proc_r) * delta;
+                } else {
+                    spec_l[i] = proc_l;
+                    spec_r[i] = proc_r;
+                }
+            }
+        }
+
         let norm = 1.0 / (num::count_to_f64(self.block) * 1.5);
         let (hop, block) = (self.hop, self.block);
-        for ((spec_ch, ola), out) in self.spec.iter_mut().zip(self.ola.iter_mut()).zip(self.out_buf.iter_mut()) {
-            for (slot, bin) in spec_ch.iter_mut().zip(&self.bins) {
-                *slot *= bin.gain.mul_add(1.0 - delta, (1.0 - bin.gain) * delta);
-            }
+        let mask = self.out_mask;
+        let cap = self.out_ring[0].len();
+        for (ch, (spec_ch, ola)) in self.spec.iter_mut().zip(self.ola.iter_mut()).enumerate() {
             let _ = self.ifft.process_with_scratch(spec_ch, &mut self.frame, &mut self.ifft_scratch);
             // Overlap-add with synthesis window; Hann² at 75% overlap
             // sums to 1.5·block, folded into the normalization.
             for (slot, (x, w)) in ola.iter_mut().zip(self.frame.iter().zip(&self.window)) {
                 *slot += x * w * norm;
             }
-            // Emit one hop of finished samples.
-            out.extend(ola.iter().take(hop).copied());
+            // Emit one hop of finished samples into O(1) ring buffer.
+            let mut w = self.out_write;
+            let ring = &mut self.out_ring[ch];
+            for &sample in ola.iter().take(hop) {
+                ring[w] = sample;
+                w = (w + 1) & mask;
+            }
             ola.copy_within(hop.., 0);
             if let Some(tail) = ola.get_mut(block.saturating_sub(hop)..block) {
                 tail.fill(0.0);
             }
         }
+        self.out_write = (self.out_write + hop) & mask;
+        self.out_len = self.out_len.saturating_add(hop).min(cap);
         self.primed = true;
     }
 
     pub fn reset(&mut self) {
-        for ((input, ola), out) in self.in_buf.iter_mut().zip(self.ola.iter_mut()).zip(self.out_buf.iter_mut()) {
-            input.fill(0.0);
-            ola.fill(0.0);
-            out.clear();
+        for buf in &mut self.in_buf {
+            buf.fill(0.0);
         }
-        self.fill = 0;
+        for buf in &mut self.key_in_buf {
+            buf.fill(0.0);
+        }
+        for ola in &mut self.ola {
+            ola.fill(0.0);
+        }
+        for ring in &mut self.out_ring {
+            ring.fill(0.0);
+        }
+        self.out_read = 0;
+        self.out_write = 0;
+        self.out_len = 0;
+        self.key_active = false;
+        // Start a new stream with silent history. The first real sample then
+        // participates in all four Hann windows, including their nonzero peaks.
+        self.fill = self.block.saturating_sub(self.hop);
+        self.preroll = self.fill;
         for bin in &mut self.bins {
             *bin = Bin {
                 log2_hz: bin.log2_hz,
                 ..Bin::SILENT
             };
         }
+        for gr in &mut self.region_gr_db {
+            gr.fill(0.0);
+        }
+        for pg in &mut self.placement_gain_db {
+            pg.fill(0.0);
+        }
+        self.region_target.fill(0.0);
         self.region_reduction_db.fill(0.0);
         self.scratch_db.fill(0.0);
         self.primed = false;
@@ -879,6 +1235,63 @@ mod tests {
     use super::*;
 
     const SR: f64 = 48000.0;
+
+    #[test]
+    fn overlapping_keyed_regions_cut_left_and_expand_right_independently() {
+        let mut engine = SpectralEngine::new(SR, 1024);
+        let left = SpectralRegion {
+            placement: crate::Placement::Left,
+            freq_hz: 1500.0,
+            external_key: true,
+            max_depth_db: 9.0,
+            threshold_db: -32.0,
+            auto: false,
+            ..Default::default()
+        };
+        engine.set_regions(&[
+            left,
+            SpectralRegion {
+                placement: crate::Placement::Right,
+                expand: true,
+                ..left
+            },
+        ]);
+        for key in [0.0, 1.0] {
+            engine.reset();
+            let mut power = [0.0; 2];
+            for i in 0..8192 {
+                let x = (core::f64::consts::TAU * f64::from(i) / 32.0).sin();
+                let (l, r) = engine.tick_keyed(x, x, Some((key * x, key * x)));
+                if i >= 4096 {
+                    power[0] += l * l;
+                    power[1] += r * r;
+                }
+            }
+            if key == 0.0 {
+                assert!((power[0] - 2048.0).abs() < 0.01 && (power[1] - power[0]).abs() < 0.01);
+            } else {
+                assert!(power[0] < 512.0 && power[1] > 8192.0, "{power:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_region_uses_its_own_attack() {
+        let mut engine = SpectralEngine::new(SR, 1024);
+        let fast = SpectralRegion {
+            freq_hz: 1500.0,
+            max_depth_db: 6.0,
+            auto: false,
+            attack_ms: 1.0,
+            ..Default::default()
+        };
+        engine.set_regions(&[fast, SpectralRegion { attack_ms: 500.0, ..fast }]);
+        for i in 0..1024 {
+            let x = (core::f64::consts::TAU * f64::from(i) / 32.0).sin();
+            engine.tick(x, x);
+        }
+        assert!(engine.region_reduction_db(0) > 20.0 * engine.region_reduction_db(1));
+    }
 
     /// Deterministic noise.
     fn noise(seed: &mut u64) -> f64 {
@@ -912,6 +1325,7 @@ mod tests {
             auto: true,
             density: 1.0,
             tilt: false,
+            ..SpectralRegion::default()
         };
         assert!((region_envelope(&r, 2_000.0) - 1.0).abs() < 1e-9);
         for ratio in [1.5, 3.0, 8.0] {

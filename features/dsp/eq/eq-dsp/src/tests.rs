@@ -6,4 +6,5 @@ mod golden;
 mod model;
 mod old_studio_tolerances;
 mod overheads_preset;
+mod phase_modes;
 mod shelf_probe;

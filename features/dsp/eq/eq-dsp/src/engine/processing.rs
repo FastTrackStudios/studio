@@ -28,16 +28,19 @@ impl FtsEq {
             _ => false,
         };
 
-        // Fully-idle block (no active bands, no dynamics, no spectral,
-        // no transient split, unity output): straight copy, zero DSP.
+        // Fully-idle block (ZeroLatency only — NaturalPhase and LinearPhase carry
+        // deterministic latency even when flat, so impulses always land at latency()).
         let any_dyn = self.bands.iter().any(|slot| slot.dyn_active || slot.dyn_modulated);
-        if self.listen.is_none()
+        if self.phase_mode == crate::PhaseMode::ZeroLatency
+            && self.character == 0
+            && self.listen.is_none()
             && !self.transient_mode
             && !any_dyn
             && !self.spectral.has_regions()
             && !self.eq.has_active_bands()
             && (self.output_gain_db + self.auto_gain_db + character_gain_db(self.character)).abs() < 1.0e-9
             && self.output_pan.abs() < 1.0e-9
+            && !self.phase_invert
         {
             return;
         }
@@ -46,16 +49,35 @@ impl FtsEq {
         if self.auto_gain {
             self.update_auto_gain();
         }
+        if self.phase_mode == crate::PhaseMode::NaturalPhase && self.natural_dirty {
+            self.sync_natural_chains();
+        }
+        // Delta listening compares against the dry signal delayed by the active
+        // path latency (phase mode + spectral).
+        let dry_delay = dsp_core::num::u32_to_index(self.latency());
+        let phase_mode = self.phase_mode;
         let eq = &mut self.eq;
         let eq_b = &mut self.eq_b;
+        let eq_os = &mut self.eq_os;
+        let eq_os_b = &mut self.eq_os_b;
+        let natural_os = &mut self.natural_os;
+        let natural_os_b = &mut self.natural_os_b;
+        let os_l = &mut self.os_l;
+        let os_r = &mut self.os_r;
+        let os_sl = &mut self.os_sl;
+        let os_sr = &mut self.os_sr;
+        let linear_phase = &mut self.linear_phase;
+        let linear_phase_b = &mut self.linear_phase_b;
         let splitter = &mut self.splitter;
         let spectral = &mut self.spectral;
         let dyn_bands = &mut self.dyn_bands;
         let slots = &mut self.bands;
         let character = self.character;
         let character_shaper = &mut self.character_shaper;
+        let character_os = &mut self.character_os;
         let pan = self.output_pan;
         let pan_mid_side = self.output_pan_mid_side;
+        let phase_invert = self.phase_invert;
         let transient_mode = self.transient_mode;
         let split_solo = self.split_solo;
         let tg = dsp_core::audio::db::db_to_linear(self.transient_gain_db);
@@ -67,9 +89,9 @@ impl FtsEq {
         let solo_filter = &mut self.solo_filter;
         let dry_ring = &mut self.dry_ring;
         let dry_pos = &mut self.dry_pos;
-        // Delta listening compares against the dry signal delayed by
-        // the current path latency (spectral engaged → block-1).
-        let dry_delay = if spectral.has_regions() { spectral.latency() } else { 0 };
+        if matches!(listen, Some((_, 2))) {
+            self.dry_touched = true;
+        }
         // Snapshot the input for the detectors before anything touches it.
         let n_in = buf_l.len().min(buf_r.len());
         for (slot, (l, r)) in self.side_ref.iter_mut().zip(buf_l.iter().zip(buf_r.iter())).take(n_in) {
@@ -121,9 +143,45 @@ impl FtsEq {
                         *l = tl;
                         *r = tr;
                     }
-                    eq.process(left, right);
-                    if let (Some(sl), Some(sr)) = (scratch_left.get_mut(..n), scratch_right.get_mut(..n)) {
-                        eq_b.process(sl, sr);
+                    match phase_mode {
+                        crate::PhaseMode::ZeroLatency => {
+                            eq.process(left, right);
+                            if let (Some(sl), Some(sr)) = (scratch_left.get_mut(..n), scratch_right.get_mut(..n)) {
+                                eq_b.process(sl, sr);
+                            }
+                        }
+                        crate::PhaseMode::NaturalPhase => {
+                            let n4 = n.saturating_mul(4);
+                            if let (Some(ol), Some(or)) = (os_l.get_mut(..n4), os_r.get_mut(..n4)) {
+                                natural_os[0].upsample_block_4x(left, ol);
+                                natural_os[1].upsample_block_4x(right, or);
+                                eq_os.process(ol, or);
+                                natural_os[0].downsample_block_4x(ol, left);
+                                natural_os[1].downsample_block_4x(or, right);
+                            }
+                            if let (Some(sl), Some(sr), Some(osl), Some(osr)) = (
+                                scratch_left.get_mut(..n),
+                                scratch_right.get_mut(..n),
+                                os_sl.get_mut(..n4),
+                                os_sr.get_mut(..n4),
+                            ) {
+                                natural_os_b[0].upsample_block_4x(sl, osl);
+                                natural_os_b[1].upsample_block_4x(sr, osr);
+                                eq_os_b.process(osl, osr);
+                                natural_os_b[0].downsample_block_4x(osl, sl);
+                                natural_os_b[1].downsample_block_4x(osr, sr);
+                            }
+                        }
+                        crate::PhaseMode::LinearPhase(_) => {
+                            if let Some(lp) = linear_phase.as_mut() {
+                                lp.process(left, right, eq);
+                            }
+                            if let (Some(lp_b), Some(sl), Some(sr)) =
+                                (linear_phase_b.as_mut(), scratch_left.get_mut(..n), scratch_right.get_mut(..n))
+                            {
+                                lp_b.process(sl, sr, eq_b);
+                            }
+                        }
                     }
                     for (((l, r), &sl), &sr) in left
                         .iter_mut()
@@ -154,13 +212,40 @@ impl FtsEq {
                         let g = d.live_gain_db();
                         if !(g - slot.dyn_modulated_gain).abs().lt(&0.1) {
                             slot.dyn_modulated_gain = g;
-                            if let Some(band) = eq.band_mut(bi) {
-                                band.gain_db = g;
+                            if phase_mode == crate::PhaseMode::NaturalPhase {
+                                if let Some(band) = eq_os.band_mut(bi) {
+                                    band.gain_db = g;
+                                }
+                                eq_os.update_band(bi);
+                            } else {
+                                if let Some(band) = eq.band_mut(bi) {
+                                    band.gain_db = g;
+                                }
+                                eq.update_band(bi);
+                                if let Some(lp) = linear_phase.as_mut() {
+                                    lp.mark_dirty();
+                                }
                             }
-                            eq.update_band(bi);
                         }
                     }
-                    eq.process(left, right);
+                    match phase_mode {
+                        crate::PhaseMode::ZeroLatency => eq.process(left, right),
+                        crate::PhaseMode::NaturalPhase => {
+                            let n4 = left.len().saturating_mul(4);
+                            if let (Some(ol), Some(or)) = (os_l.get_mut(..n4), os_r.get_mut(..n4)) {
+                                natural_os[0].upsample_block_4x(left, ol);
+                                natural_os[1].upsample_block_4x(right, or);
+                                eq_os.process(ol, or);
+                                natural_os[0].downsample_block_4x(ol, left);
+                                natural_os[1].downsample_block_4x(or, right);
+                            }
+                        }
+                        crate::PhaseMode::LinearPhase(_) => {
+                            if let Some(lp) = linear_phase.as_mut() {
+                                lp.process(left, right, eq);
+                            }
+                        }
+                    }
                 }
                 for (d, slot) in dyn_bands.iter_mut().zip(slots.iter()) {
                     if !slot.dyn_active {
@@ -173,8 +258,10 @@ impl FtsEq {
                 // Per-band spectral dynamics (engaged only while at
                 // least one band has its spectral toggle on).
                 if spectral.has_regions() {
-                    for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                        (*l, *r) = spectral.tick(*l, *r);
+                    let key = key.filter(|_| keyed);
+                    for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+                        let frame = key.map(|(kl, kr)| (kl[i], kr[i]));
+                        (*l, *r) = spectral.tick_keyed(*l, *r, frame);
                     }
                 }
                 // Character's waveshaper sits at the OUTPUT — its own makeup
@@ -182,11 +269,13 @@ impl FtsEq {
                 // the EQ would then shape its harmonics, it measures worse on
                 // programme material: "Production Ready Vocals" 1.49 dB to
                 // 1.81, "Kick - IN 01" 1.65 to 1.82.
-                if character == 2 {
+                if character > 0 {
+                    let [os_l, os_r] = character_os;
                     let [shaper_l, shaper_r] = character_shaper;
+                    let warm = character == 2;
                     for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                        *l = shaper_l.tick(*l);
-                        *r = shaper_r.tick(*r);
+                        *l = os_l.process(*l, |x| shaper_l.tick(x, warm));
+                        *r = os_r.process(*r, |x| shaper_r.tick(x, warm));
                     }
                 }
                 if (out_gain - 1.0).abs() > 1.0e-9 {
@@ -212,16 +301,30 @@ impl FtsEq {
                         }
                     }
                 }
+                if phase_invert {
+                    for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                        *l = -*l;
+                        *r = -*r;
+                    }
+                }
                 // ── Listen: solo the band's region, or hear only the
                 // delta this EQ creates. Composes with split_solo (the
                 // stream solo already happened upstream), so
                 // "transients of the soloed band" is stream solo +
                 // band solo together.
-                if let Some((_, mode)) = listen {
+                if let Some((band, mode)) = listen {
                     if mode == 1 {
+                        let placement = slots.get(band).map_or(crate::Placement::Stereo, |s| s.placement);
                         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                            *l = solo_filter.tick(0, *l);
-                            *r = solo_filter.tick(1, *r);
+                            let a = solo_filter.tick(0, *l);
+                            let b = solo_filter.tick(1, *r);
+                            (*l, *r) = match placement {
+                                crate::Placement::Stereo => (a, b),
+                                crate::Placement::Left => (a, 0.0),
+                                crate::Placement::Right => (0.0, b),
+                                crate::Placement::Mid => (0.5 * (a + b), 0.5 * (a + b)),
+                                crate::Placement::Side => (0.5 * (a - b), 0.5 * (b - a)),
+                            };
                         }
                     } else {
                         let [ring_l, ring_r] = dry_ring;

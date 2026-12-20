@@ -10,15 +10,9 @@ use crate::runtime::section::{Df1Section, Tdf2Section};
 /// Maximum filter order (number of poles).
 pub const MAX_ORDER: usize = 16;
 
-/// Maximum number of cascaded 2nd-order sections.
-/// Biquads a band can hold.
-///
-/// The integer design needs `MAX_ORDER / 2` plus one more for an odd order's
-/// first-order tail. A fractional slope adds its ladder on top of that, so the
-/// budget has to cover both — otherwise the steepest bands silently drop
-/// sections at the `min(MAX_SECTIONS)` clamp below and come out shallower than
-/// they were asked to be.
-pub(crate) const MAX_SECTIONS: usize = MAX_ORDER / 2 + 1 + design::fractional::SECTION_COUNT;
+/// Two-sided shapes can double the prototype order. Reserve space for
+/// both flanks and the fractional cut ladder before starting playback.
+pub(crate) const MAX_SECTIONS: usize = MAX_ORDER + design::fractional::SECTION_COUNT;
 
 /// A single EQ band with variable order, using the pro ZPK design pipeline.
 /// Which part of the stereo image a band processes.
@@ -258,39 +252,15 @@ impl Band {
             }
         };
 
-        // Use pro design pipeline: analog prototype -> ZPK -> biquad sections
-        let sos = if fractional_only {
-            crate::inline::InlineVec::new()
-        } else {
-            design::design_filter(self.filter_type, self.freq_hz, effective_q, effective_gain, sample_rate, order)
-        };
-
-        // A fractional slope adds a ladder on top of the integer design —
-        // but ONLY for the two shapes whose slope is a one-sided roll-off
-        // into a stop band.
-        //
-        // A shelf settles at a finite gain and a bell returns to unity on both
-        // sides; for those, "slope" is the steepness of a *bounded* transition,
-        // so a ladder that keeps falling for four octaves does not steepen
-        // them, it tilts them. Applied to bells and shelves this cost 98 dB on
-        // one preset — a 2.45-slope bell at 2.2 kHz picked up a high-cut that
-        // was never asked for. Those shapes take the nearest integer order
-        // instead, which is what the caller hands over.
-        let mut sos = sos;
-        if self.fractional_order > 1.0e-6
-            && let Some(high_pass) = match self.filter_type {
-                FilterType::Highpass => Some(true),
-                FilterType::Lowpass => Some(false),
-                _ => None,
-            }
-        {
-            sos.extend(design::fractional::sections(
-                self.freq_hz,
-                self.fractional_order,
-                sample_rate,
-                high_pass,
-            ));
-        }
+        let sos = design::sloped_filter(
+            self.filter_type,
+            self.freq_hz,
+            effective_q,
+            effective_gain,
+            sample_rate,
+            order,
+            self.fractional_order,
+        );
 
         let error = if sos.len() > MAX_SECTIONS {
             Some(crate::Error::TooManySections)
@@ -355,6 +325,39 @@ impl Band {
             db += 10.0 * (num / den).log10();
         }
         db
+    }
+
+    /// The band's linear magnitude response `|H(e^{jω})|` at `hz`.
+    #[must_use]
+    pub fn magnitude_linear(&self, hz: f64, sample_rate: f64) -> f64 {
+        if !self.enabled {
+            return 1.0;
+        }
+        if self.num_sections == 0 {
+            return self.output_gain.max(0.0);
+        }
+        let w = core::f64::consts::TAU * hz / sample_rate;
+        let (cw, sw) = (w.cos(), w.sin());
+        let (c2w, s2w) = ((2.0 * w).cos(), (2.0 * w).sin());
+        let mut mag_sq = 1.0_f64;
+        for i in 0..self.num_sections {
+            let coeffs = if self.use_df1 {
+                self.df1_sections.get(i).map(super::section::Df1Section::coeffs)
+            } else {
+                self.sections.get(i).map(super::section::Tdf2Section::coeffs)
+            };
+            let Some([b0, b1, b2, a1, a2]) = coeffs else {
+                continue;
+            };
+            let num_re = b2.mul_add(c2w, b1.mul_add(cw, b0));
+            let num_im = -(b1.mul_add(sw, b2 * s2w));
+            let den_re = a2.mul_add(c2w, a1.mul_add(cw, 1.0));
+            let den_im = -(a1.mul_add(sw, a2 * s2w));
+            let num = num_re.mul_add(num_re, num_im * num_im).max(0.0);
+            let den = den_re.mul_add(den_re, den_im * den_im).max(1.0e-30);
+            mag_sq *= num / den;
+        }
+        mag_sq.sqrt() * self.output_gain.max(0.0)
     }
 
     /// Process a single sample through all cascaded sections.

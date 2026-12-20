@@ -24,7 +24,7 @@ let update = config.prepare(spec)?;
 processor.apply(&update)?;
 ```
 
-Runnable version: `cargo run -p eq-dsp --example equalize`.
+The crate-level doctest runs a complete example with input buffers.
 
 ## Ownership and real-time contract
 
@@ -53,17 +53,42 @@ history. Prepared static coefficient changes crossfade over 5 ms. Changing routi
 dynamics topology, output gain or latency is a separate host transition decision;
 these controls do not promise a full-engine crossfade.
 
-For sample-positioned automation, split a block at the event position and apply
-an already prepared update between sub-blocks. Dynamic SVF gain is sample-based.
+For sample-positioned automation, pass sorted frame offsets and borrowed
+preparations to `EqProcessor::process_automated`. It validates the full schedule
+before splitting the block and applying the edits. Dynamic SVF gain is sample-based.
 Shapes that modulate a static cascade retain the established block-rate detector
 redesign and 0.1 dB redesign threshold; their behavior depends on block partitioning.
 Their supported design scratch fits inline storage. A failed live cascade design
 keeps the previous stable coefficients; inspect `last_design_error()` for diagnosis.
 
+## Phase and latency
+
+Set `EqConfig::phase_mode` before preparation. At 48 kHz the base delays are
+
+| Mode | Samples |
+| --- | ---: |
+| Zero latency | 0 |
+| Natural (4× IIR) | 37 |
+| Linear Low | 3072 |
+| Linear Medium | 5120 |
+| Linear High | 9216 |
+| Linear Very High | 17408 |
+| Linear Maximum | 66560 |
+
+The phase mode applies to the static filter bank. The time-varying detector
+and waveshaper do not have a fixed phase response. Subtle and Warm add
+37 samples for 4× processing. One or more active spectral regions add
+4095 samples total. Use the reported latency at the actual session rate.
+
+Initial linear kernels are built during processor construction. Live edits
+rebuild the kernel at a partition boundary and crossfade for one partition.
+Large resolutions can make that callback expensive even when steady-state
+CPU use is low.
+
 ## Filters and dynamics
 
-`Filter` has shape-specific fields. `CutSlope` supports continuous 0..=36 dB/oct,
-48/72/96 dB/oct steps and Brickwall. `Steepness` describes bounded transitions.
+`Filter` has shape-specific fields. `CutSlope` supports continuous 0..=96 dB/oct
+and Brickwall. `Steepness` describes bounded transitions.
 Bell and notch reject first-order steepness. The full engine retains its supported
 10..=30000 Hz, Q 0.025..=40 and base gain -30..=30 dB domain; frequency must also be
 below Nyquist. The single-filter API validates its design directly.
@@ -72,10 +97,33 @@ below Nyquist. The single-filter API validates its design directly.
 `Threshold` distinguishes fixed dB from automatic learning. `DetectorSource`
 selects the band's own region or a custom frequency range. `Ballistics` offers
 milliseconds for dynamic bands and explicitly named Pro-Q percentage behavior.
-Spectral attack/release retain the spectral engine's own constants; the band's
-ballistics control applies to whole-band dynamics. Density is normalized 0..=1.
+Spectral regions have independent attack, release, threshold, density (0..=1),
+tilt and placement. A positive range boosts triggered bins and a negative
+range cuts them. The 50% spectral timing settings correspond to 3 ms attack
+and 80 ms release. Each update happens on a 1024-sample hop.
 
-The validated full-engine API rejects spectral placement other than Stereo.
+Use `Dynamics::external_key` with `EqProcessor::process_keyed` for a stereo
+reference. Both input channels and both key channels must have equal length.
+Without a key, the detector follows the programme. In the engine, opt into
+the second input with `EqProcessor::with_sidechain` before building the graph.
+`EqController::instances` lists peers. Call `analyzer().tick(refresh_hz)` on
+the display thread to consume audio, publish a spectrum and compare sources.
+The collision overlay compares post-EQ energy to a sidechain or peer, with
+frequency interpolation for different sample rates and FFT sizes.
+
+The Studio engine receives frame-stamped effect lanes through
+`Processor::automate`. `EqController::schedule` also accepts ordered changes
+on the absolute engine clock. Check for `Busy` and cancel pending events on
+seek with `cancel_automation`. Latency-changing controls require a graph
+update. Use `with_midi` to accept MIDI CCs and `learn_midi` to arm a target.
+The desktop assembly selects both the key and MIDI inputs.
+
+For multichannel PCM, use `eq_engine::Eq::multichannel`. The channel order is
+`Layout::speakers()`. A bit in `select_speakers(band, mask)` selects that
+speaker for a zero-based band index. Each stereo pair has independent filter
+history. Center and LFE run separately. A group without active spectral
+processing receives matching delay when another group uses it.
+
 In transient mode, dynamics currently support Bell/LowShelf/HighShelf on Both
 streams (applied after recombination); static bands can select either stream.
 Unsupported routing returns an error instead of silently ignoring a request.
@@ -156,14 +204,9 @@ New application code should use typed `EqConfig` or a model's own controls.
 
 ## Verification
 
-- `cargo nextest run -p eq-dsp`
-- `cargo test -p eq-dsp --doc`
-- `cargo clippy -p eq-dsp --lib`
-- `cargo nextest run -p trigger-dsp`
-- `cargo nextest run -p eq-ui --lib`
-- `cargo run -p eq-dsp --example callback_cost`
+- `cargo test -p eq-dsp -p eq-engine -p eq` checks the processor, latency, analytic responses and allocation counters.
+- `cargo test -p eq-view --features faces --lib` checks the panel and gesture helpers.
+- `cargo run --release -p eq-dsp --example phase_cost` times four static bells at 48 kHz, 256 stereo frames per block.
 
-The callback benchmark reports observed median/max times for its machine and
-load. It is not a scheduling or worst-case deadline guarantee. The existing
-std/realfft dependency stack remains; this API refactor does not claim no_std
-support for the full spectral engine.
+The benchmark reports median batch time per block after warm-up. It excludes
+filter edits and initialization. It cannot bound worst-case callback time.

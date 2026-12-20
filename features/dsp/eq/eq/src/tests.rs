@@ -21,7 +21,11 @@ fn every_parameter_keeps_its_rule_and_has_a_unique_id() {
     assert_eq!(position(id::MODEL), Some(0));
     assert_eq!(position(id::SSL_TRIM), Some(STAGE_PARAMETERS - 1));
     assert_eq!(position(&band_id(id::BAND_ON, 0)), Some(STAGE_PARAMETERS));
-    assert_eq!(position(id::AUTO_RANGE), Some(PARAMETER_COUNT - 1));
+    assert_eq!(position(id::AUTO_RANGE), Some(STAGE_PARAMETERS + BANDS * BAND_PARAMETERS));
+    assert_eq!(position(id::PHASE_MODE), Some(STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 1));
+    assert_eq!(position(id::LINEAR_PHASE_RES), Some(STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 2));
+    assert_eq!(position(id::PROPORTIONAL_Q), Some(STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 3));
+    assert_eq!(position(id::PHASE_INVERT), Some(PARAMETER_COUNT - 1));
     assert_eq!(position("nope"), None);
 }
 

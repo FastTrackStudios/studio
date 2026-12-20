@@ -116,7 +116,7 @@
   15 drum-trigger-dsp
   10 drum-trigger-engine
    0 drum-trigger-view
-  97 dsp-core
+  98 dsp-core
   36 dynamics-dsp
   19 dynamics-view
   30 edit-classes-dsp
@@ -138,7 +138,7 @@
    7 engine-readings
   36 engraver
   31 engraving-canvas
-  66 eq
+  68 eq
   44 eq-dsp
   10 eq-engine
   22 eq-view
@@ -252,7 +252,7 @@
    9 mic-modeling-dsp
    8 mic-modeling-engine
   19 mic-modeling-view
-  49 midi
+  50 midi
   58 midi-conventions
   25 midi-device
    2 midi-device-conformance

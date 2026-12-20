@@ -362,3 +362,77 @@ fn matrix_response_matches_stereo_audio_routing() {
     assert!((ll - expected.ll).mag() < 1e-8);
     assert!((rl - expected.rl).mag() < 1e-8);
 }
+
+#[test]
+fn keyed_spectral_meter_tracks_the_band_and_rejects_short_keys_before_processing() {
+    let mut config = EqConfig::new();
+    let id = config
+        .add_band(BandConfig::bell(1500., 0., 1.).placement(Placement::Mid).dynamics(Dynamics {
+            mode: DynamicsMode::Spectral,
+            external_key: true,
+            threshold: Threshold::FixedDb(-32.),
+            range_db: -9.,
+            ..Dynamics::default()
+        }))
+        .unwrap();
+    let mut processor = EqProcessor::new(&config.prepare(spec()).unwrap()).unwrap();
+    let key: [f64; 512] = std::array::from_fn(|i| (core::f64::consts::TAU * i as f64 / 32.).sin());
+    let (mut l, mut r) = (key, key);
+    assert_eq!(
+        processor.process_keyed(&mut l, &mut r, (&key, &key[..4])),
+        Err(Error::ChannelLengthMismatch)
+    );
+    assert_eq!(l, key);
+    allocator::assert_realtime(|| {
+        for _ in 0..24 {
+            l = key;
+            r = key;
+            processor.process_keyed(&mut l, &mut r, (&key, &key)).unwrap();
+        }
+    });
+    assert!(processor.live_gain_db(id).unwrap().unwrap() < 0.);
+    assert!(l.iter().all(|v| v.abs() < 0.5));
+}
+
+#[test]
+fn sample_offsets_apply_in_order_and_bad_edits_are_atomic() {
+    let mut config = EqConfig::new();
+    let dry = config.prepare(spec()).unwrap();
+    config.output.phase_invert = true;
+    let inverted = config.prepare(spec()).unwrap();
+    let mut processor = EqProcessor::new(&dry).unwrap();
+    let (mut l, mut r) = ([1.; 64], [-1.; 64]);
+    allocator::assert_realtime(|| {
+        assert_eq!(
+            processor.process_automated(&mut l, &mut r, &[(12, &inverted), (11, &dry)]),
+            Err(Error::InvalidEventOffset)
+        );
+        assert_eq!(l, [1.; 64]);
+        processor.process_automated(&mut l, &mut r, &[(7, &inverted), (29, &dry)]).unwrap();
+    });
+    for (i, (&a, b)) in l.iter().zip(r).enumerate() {
+        assert_eq!(a, if (7..29).contains(&i) { -1. } else { 1. });
+        assert_eq!(a, -b);
+    }
+}
+
+#[test]
+fn a_loaded_narrow_pass_filters_the_first_sample_before_makeup_gain() {
+    use eq::id;
+    let mut values = stage::Values::default();
+    for (key, value) in [(id::BAND_SHAPE, 6.0), (id::BAND_FREQ, 60.0), (id::BAND_Q, 28.0 * eq::Q_SCALE)] {
+        values.0[eq::band_position(0, key).unwrap()] = value;
+    }
+    values.0[eq::band_position(1, id::BAND_ON).unwrap()] = 0.0;
+    values.0[eq::position(id::AUTO_GAIN).unwrap()] = 1.0;
+    let mut insert = stage::stage(&values, 48_000_u32, 256);
+    for _ in 0..2 {
+        let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+        l[0] = 1.0;
+        insert.process(&mut l, &mut r);
+        assert_eq!(insert.parametric.auto_gain_db(), 30.0);
+        assert!(l[0] > 0.0 && l[0] < 0.02, "first sample {}", l[0]);
+        assert_eq!(r, [0.0; 256]);
+        insert.reset();
+    }
+}

@@ -229,13 +229,10 @@ impl Filter {
                 };
                 let (order, fraction) = match slope {
                     CutSlope::Brickwall => (crate::design::slope::BRICKWALL_ORDER, 0.0),
-                    CutSlope::DbPerOctave(db) if db.is_finite() && (0.0..=36.0).contains(&db) => {
+                    CutSlope::DbPerOctave(db) if db.is_finite() && (0.0..=96.0).contains(&db) => {
                         let poles = db / 6.0;
                         (dsp_core::num::f64_to_index(poles.floor()), poles.fract())
                     }
-                    CutSlope::DbPerOctave(48.0) => (8, 0.0),
-                    CutSlope::DbPerOctave(72.0) => (12, 0.0),
-                    CutSlope::DbPerOctave(96.0) => (16, 0.0),
                     CutSlope::DbPerOctave(_) => return Err(Error::InvalidSlope),
                 };
                 return Ok((shape, frequency_hz, 0.0, q, order, fraction));
@@ -303,6 +300,8 @@ pub struct Dynamics {
     pub threshold: Threshold,
     pub ballistics: Ballistics,
     pub detector: DetectorSource,
+    /// Use the host key when one is connected.
+    pub external_key: bool,
     pub relative: bool,
     /// Spectral selectivity, 0..=1.
     pub density: f64,
@@ -316,6 +315,7 @@ impl Default for Dynamics {
             threshold: Threshold::Auto,
             ballistics: Ballistics::default(),
             detector: DetectorSource::Band,
+            external_key: false,
             relative: false,
             density: 0.5,
             spectral_tilt: false,
@@ -441,6 +441,146 @@ pub enum Listen {
     Delta,
 }
 
+/// Linear-phase FIR resolution matching Pro-Q 4's five settings.
+///
+/// Latencies at 44.1 / 48 kHz match Pro-Q 4 exactly:
+/// - `Low`: 3072 samples
+/// - `Medium`: 5120 samples
+/// - `High`: 9216 samples
+/// - `VeryHigh`: 17408 samples
+/// - `Maximum`: 66560 samples
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LinearPhaseResolution {
+    Low,
+    #[default]
+    Medium,
+    High,
+    VeryHigh,
+    Maximum,
+}
+
+impl LinearPhaseResolution {
+    #[must_use]
+    pub const fn from_index(index: usize) -> Self {
+        match index {
+            0 => Self::Low,
+            2 => Self::High,
+            3 => Self::VeryHigh,
+            4 => Self::Maximum,
+            _ => Self::Medium,
+        }
+    }
+
+    #[must_use]
+    pub const fn to_index(self) -> usize {
+        match self {
+            Self::Low => 0,
+            Self::Medium => 1,
+            Self::High => 2,
+            Self::VeryHigh => 3,
+            Self::Maximum => 4,
+        }
+    }
+
+    /// Base latency in samples at 44.1 / 48 kHz (exact Pro-Q 4 values).
+    #[must_use]
+    pub const fn base_latency_samples(self) -> usize {
+        match self {
+            Self::Low => 3_072,
+            Self::Medium => 5_120,
+            Self::High => 9_216,
+            Self::VeryHigh => 17_408,
+            Self::Maximum => 66_560,
+        }
+    }
+
+    /// Latency in samples at `sample_rate` (scales cleanly for 88.2/96/192 kHz,
+    /// exact Pro-Q 4 values at 44.1/48 kHz).
+    #[must_use]
+    pub fn latency_samples(self, sample_rate: f64) -> usize {
+        let scale = if sample_rate > 144_000.0 {
+            4
+        } else if sample_rate > 64_000.0 {
+            2
+        } else {
+            1
+        };
+        self.base_latency_samples().saturating_mul(scale)
+    }
+}
+
+/// Phase processing mode for the EQ filter bank (Pro-Q 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PhaseMode {
+    /// Minimum-phase analog-matched (decramped near Nyquist), zero latency.
+    #[default]
+    ZeroLatency,
+    /// Analog magnitude and analog phase matching with minimal oversampling latency.
+    NaturalPhase,
+    /// Symmetric zero-phase-error FIR processing at the chosen resolution.
+    LinearPhase(LinearPhaseResolution),
+}
+
+impl PhaseMode {
+    #[must_use]
+    pub const fn from_params(mode_index: usize, resolution_index: usize) -> Self {
+        match mode_index {
+            1 => Self::NaturalPhase,
+            2 => Self::LinearPhase(LinearPhaseResolution::from_index(resolution_index)),
+            _ => Self::ZeroLatency,
+        }
+    }
+}
+
+/// Gain-dependent Q interaction (proportional Q) for Bell bands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProportionalQ {
+    /// Constant Q independent of gain.
+    #[default]
+    Off,
+    /// Pro-Q Gain-Q interaction: smoothly narrows Q as |gain| increases.
+    GainQ,
+    /// Classic analog console proportional Q: wider at gentle boosts/cuts,
+    /// progressively tighter at heavy boosts/cuts.
+    Classic,
+}
+
+impl ProportionalQ {
+    #[must_use]
+    pub const fn from_index(index: usize) -> Self {
+        match index {
+            1 => Self::GainQ,
+            2 => Self::Classic,
+            _ => Self::Off,
+        }
+    }
+
+    #[must_use]
+    pub const fn to_index(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::GainQ => 1,
+            Self::Classic => 2,
+        }
+    }
+
+    /// Effective Q after applying proportional-Q scaling to a Bell filter.
+    /// Non-Bell shapes and `Off` return `q` unchanged.
+    #[must_use]
+    pub fn effective_q(self, q: f64, gain_db: f64, shape: FilterType) -> f64 {
+        if shape != FilterType::Peak {
+            return q;
+        }
+        let g = gain_db.abs();
+        let scaled = match self {
+            Self::Off => return q,
+            Self::GainQ => q * (1.0 + 0.08 * g),
+            Self::Classic => q * (0.5 + 0.1 * g + 0.005 * g * g),
+        };
+        scaled.clamp(0.025, 40.0)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Output {
     pub gain_db: f64,
@@ -448,6 +588,7 @@ pub struct Output {
     pub auto_gain: bool,
     pub character: Character,
     pub pan: Pan,
+    pub phase_invert: bool,
 }
 impl Default for Output {
     fn default() -> Self {
@@ -457,6 +598,7 @@ impl Default for Output {
             auto_gain: false,
             character: Character::Clean,
             pan: Pan::Center,
+            phase_invert: false,
         }
     }
 }
@@ -494,6 +636,8 @@ pub struct EqConfig {
     pub output: Output,
     pub transient: Transient,
     pub listen: Option<Listen>,
+    pub phase_mode: PhaseMode,
+    pub proportional_q: ProportionalQ,
 }
 impl Default for EqConfig {
     fn default() -> Self {
@@ -514,6 +658,8 @@ impl EqConfig {
             output: Output::default(),
             transient: Transient::default(),
             listen: None,
+            phase_mode: PhaseMode::ZeroLatency,
+            proportional_q: ProportionalQ::Off,
         }
     }
     #[must_use]

@@ -1,6 +1,6 @@
-//! Pre/post collision detection.
+//! Post-EQ versus reference collision detection.
 //!
-//! Where the pre- and post-EQ spectra are both loud, the EQ is fighting energy
+//! Where the post-EQ and reference spectra are both loud, the EQ is fighting energy
 //! that's present in both — a "collision". For each bin we take the quieter of
 //! the two relative to an adaptive threshold, normalize it, and smooth the
 //! resulting strength over time into `final_ps` (0 = no collision, up to 0.9 =
@@ -12,8 +12,6 @@ const DECAY: f32 = 0.95;
 pub struct SpectrumCollision {
     /// Smoothed per-bin collision strength (0..0.9), read by the UI.
     final_ps: Vec<f32>,
-    /// Scratch per-bin strengths.
-    ps: Vec<f32>,
 }
 
 impl SpectrumCollision {
@@ -21,13 +19,11 @@ impl SpectrumCollision {
     pub fn new(num_bins: usize) -> Self {
         Self {
             final_ps: vec![0.0; num_bins],
-            ps: vec![0.0; num_bins],
         }
     }
 
     pub fn resize(&mut self, num_bins: usize) {
         self.final_ps.resize(num_bins, 0.0);
-        self.ps.resize(num_bins, 0.0);
     }
 
     /// Current smoothed collision strengths.
@@ -51,22 +47,14 @@ impl SpectrumCollision {
             return;
         }
 
-        let db_avg = 2.0 * softmax_avg(&[avg0, avg1], 0.1);
-        let threshold = (strength * db_avg).min(0.0);
-        let scale = 1.0 / (0.1 - threshold);
-
-        let mut sum = 0.0f32;
-        for (i, p) in self.ps.iter_mut().enumerate() {
-            *p = (db0[i].min(db1[i]) - threshold) * scale;
-            sum += *p;
-        }
-
-        let mean_p = sum / self.ps.len() as f32;
-        let p_mult = if mean_p > strength * strength { 0.1 / mean_p } else { 1.0 };
-
-        for (p, fp) in self.ps.iter().zip(self.final_ps.iter_mut()) {
-            let v = (p * p_mult).clamp(0.1, 1.0) - 0.1;
-            *fp = (*fp * DECAY).max(v);
+        // A bin must stand out in both sources. Independent thresholds
+        // keep a quiet backing track comparable to a loud lead.
+        let span = 12.0 + 60.0 * strength.clamp(0.0, 1.0);
+        for ((&a, &b), out) in db0.iter().zip(db1).zip(&mut self.final_ps) {
+            let prominence = (a - avg0).min(b - avg1);
+            let audible = ((a.min(b) + 90.0) / 30.0).clamp(0.0, 1.0);
+            let overlap = (prominence / span).clamp(0.0, 1.0) * audible;
+            *out = (*out * DECAY).max(0.9 * overlap);
         }
     }
 }

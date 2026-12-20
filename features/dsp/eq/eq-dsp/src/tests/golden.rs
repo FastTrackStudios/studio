@@ -226,8 +226,10 @@ fn the_dynamic_bands_hold_their_reference() {
         let dyn_cfg = BandDynamics {
             range_db,
             threshold_db: -24.0,
-            attack_pct: 20.0,
-            release_pct: 40.0,
+            // The spectral reference used fixed 3/80 ms timing before
+            // spectral bands started following their own controls.
+            attack_pct: if spectral { 50.0 } else { 20.0 },
+            release_pct: if spectral { 50.0 } else { 40.0 },
             spectral,
             ..BandDynamics::default()
         };
