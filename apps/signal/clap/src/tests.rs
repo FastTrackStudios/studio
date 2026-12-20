@@ -3,5 +3,6 @@
 mod articulation;
 mod document;
 mod live;
+mod marked;
 mod replay;
 mod rig;

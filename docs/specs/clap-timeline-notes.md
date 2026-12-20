@@ -402,16 +402,15 @@ The editor's **Played live** section shows it and changes it
 - a value set by the patch reads "(patch)"; a double-click on a value puts
   the patch's back.
 
-**A gap: the live flag when not claimed.** Signal can't read
-`CLAP_EVENT_IS_LIVE` on events it receives: nice-plug doesn't pass the
-flag on. Claimed, this doesn't matter (everything that arrives is live).
-Without the extension it doesn't either (everything plays live). It matters
-only to a host that offers the extension but refuses the claim: while the
-transport plays, Signal takes what arrives for the track's own notes, which
-the document already plays, and drops it, so a live note among them is
-dropped too. Signal asks to claim on every read, and Session grants it, so
-Session never hits it. The fix is in nice-plug: pass the flag on with each
-note event.
+**The live mark when not claimed.** A host that offers the extension but
+refuses the claim still sends the track's notes as events, with the live
+ones marked `CLAP_EVENT_IS_LIVE`. Signal reads the mark (nice-plug's
+`ProcessContext::next_event_with_live`, FastTrackStudios/nice-plug #8).
+While the document plays, it drops the unmarked events (the document already
+plays them) and plays the marked ones on the live bank. Otherwise every event
+plays. This sounds sample for sample as a host that handed over playback and
+sent only the keys
+(`a_host_that_marks_live_events_gets_the_keys_live_and_the_track_once`).
 
 ## Versions
 
