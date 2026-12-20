@@ -520,10 +520,9 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn the_scan_is_remembered_in_the_platforms_cache_folder() {
+        use super::{PathBuf, scan_cache_in};
         let home = || Some(PathBuf::from("/home/someone"));
         assert_eq!(scan_cache_in(true, None, home()), Some(PathBuf::from("/home/someone/Library/Caches/FastTrackStudio/vst3-scan.json")));
         assert_eq!(scan_cache_in(false, None, home()), Some(PathBuf::from("/home/someone/.cache/FastTrackStudio/vst3-scan.json")));
