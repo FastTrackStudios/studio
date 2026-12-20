@@ -191,7 +191,7 @@ impl DynBand {
         // Automatic thresholds move with the crest. A broader knee avoids
         // switching off abruptly on the trailing edge of a quiet hit.
         let adaptive = self.detector.params.auto && self.detector.params.adaptive;
-        self.detector.params.knee_db = range * if adaptive { 0.7 } else { 0.5 };
+        self.detector.params.knee_db = if adaptive { (0.7 * range).max(2.5) } else { 0.5 * range };
         // Pure (calibrated) RMS, not a peak blend.
         //
         // A band-limited detector's whole job is to report the energy in its
@@ -222,10 +222,18 @@ impl DynBand {
         // A broad bell needs a more selective trigger to keep adjacent
         // transients out of its crest estimate. Narrow bells already
         // isolate a resonance and can use most of their bandwidth.
+        // A modulated cascade uses this bell as a proxy for a
+        // different shape (e.g. tilt), so it listens a little wider.
+        let bandwidth = if self.params.modulate_only {
+            1.15
+        } else {
+            let width = (2.0 / range).clamp(0.6, 1.0);
+            (width * self.params.q.max(0.0).sqrt()).clamp(0.45, 0.9)
+        };
         self.side_bp.set(
             SvfShape::Bandpass,
             self.params.freq_hz,
-            svf_q(self.params.q, DynShape::Bell) / (0.6 * self.params.q.max(0.0).sqrt()).clamp(0.45, 0.85),
+            svf_q(self.params.q, DynShape::Bell) / bandwidth,
             0.0,
         );
         // Band-linked trigger: bandpass-ish selectivity via a bell-Q

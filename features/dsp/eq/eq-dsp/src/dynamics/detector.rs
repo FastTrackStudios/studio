@@ -246,7 +246,7 @@ fn programme_threshold(steady: f64, median: f64, upper: f64, crest_db: f64, span
     // Repeated bursts after a loud event progressively regain range.
     // A fixed 4 dB cap starves deep boosts. Leave a small margin near
     // the crest and stop lowering the threshold on very quiet material.
-    let target = crest_db.max(-47.0) - (0.5 + 0.85 * span).min(11.0);
+    let target = crest_db.max(-45.0) - (0.5 + 0.85 * span).min(11.0);
     let audible = ((upper + 72.0) / 12.0).clamp(0.0, 1.0);
     (weight * confidence * audible).mul_add(target - steady, steady)
 }
