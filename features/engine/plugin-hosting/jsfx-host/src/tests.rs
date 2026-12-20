@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use crate::{Jsfx, JsfxState, MidiEvent};
 
+mod host;
+
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
 }
@@ -76,6 +78,44 @@ fn a_jsfx_that_sets_ext_nodenorm_hears_its_input_as_it_is() {
     let mut jsfx = Jsfx::load(&path, None, None).unwrap();
     jsfx.start(48_000.0, 64);
     assert_eq!(play(&mut jsfx, &[0.0; 8], 8), [0.0; 8]);
+}
+
+/// REAPER runs a JSFX over its track's channels, whatever its pins: a
+/// channel past its output pins passes through as it came in, so a mono
+/// JSFX on a stereo track changes the left and leaves the right, and one
+/// with `out_pin:none` (it only listens) changes nothing.
+#[test]
+fn a_jsfx_on_a_stereo_track_passes_through_the_channels_it_has_no_pin_for() {
+    let folder = std::env::temp_dir().join(format!("jsfx-host-pins-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let write = |name: &str, code: &str| {
+        let path = folder.join(name);
+        std::fs::write(&path, code).unwrap();
+        let mut jsfx = Jsfx::load(&path, None, None).unwrap();
+        jsfx.start(48_000.0, 64);
+        jsfx
+    };
+    let mono = write(
+        "mono.jsfx",
+        "desc:Mono\nin_pin:left input\nout_pin:left output\n@init\next_nodenorm = 1;\n@sample\nspl0 *= 2;\n",
+    );
+    let listener = write(
+        "listener.jsfx",
+        "desc:Listener\nin_pin:left input\nin_pin:right input\nout_pin:none\n@sample\nspl0 = 0; spl1 = 0;\n",
+    );
+    let (left, right) = ([0.25f32; 8], [-0.5f32; 8]);
+    for (mut jsfx, expected_left) in [(mono, 0.5f32), (listener, 0.25)] {
+        let mut outs = [[0.0f32; 8]; 2];
+        let [out_left, out_right] = &mut outs;
+        jsfx.process(
+            &[&left, &right],
+            &mut [out_left.as_mut_slice(), out_right.as_mut_slice()],
+            8,
+            &[],
+            None,
+        );
+        assert_eq!(outs, [[expected_left; 8], right], "{}", jsfx.name());
+    }
 }
 
 /// Its state is its sliders and what its @serialize writes: restored into a

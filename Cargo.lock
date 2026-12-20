@@ -11874,8 +11874,17 @@ dependencies = [
 name = "jsfx-host"
 version = "26.12.3"
 dependencies = [
+ "audio",
  "cc",
+ "midi",
+ "parameters",
+ "plugin-audio",
+ "plugin-host",
+ "plugin-host-conformance",
+ "processor",
  "thiserror 2.0.21",
+ "time 26.12.3",
+ "transport",
 ]
 
 [[package]]
@@ -22394,6 +22403,7 @@ dependencies = [
  "golden-prepare",
  "guide-instrument",
  "item",
+ "jsfx-host",
  "lan-carrier",
  "lighting-pictures",
  "limiter",
@@ -22571,6 +22581,7 @@ dependencies = [
  "item",
  "job-board",
  "jobs",
+ "jsfx-host",
  "key-bindings",
  "launcher-model",
  "libc",

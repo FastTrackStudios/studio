@@ -14,6 +14,18 @@ doctest = false
 
 [dependencies]
 thiserror.workspace = true
+# As a plug-in host: the service, its sound in the graph, and the graph's media.
+plugin-host.workspace = true
+plugin-audio.workspace = true
+processor.workspace = true
+parameters.workspace = true
+audio.workspace = true
+midi.workspace = true
+time.workspace = true
+transport.workspace = true
+
+[dev-dependencies]
+plugin-host-conformance.workspace = true
 
 [build-dependencies]
 cc = "1.12"

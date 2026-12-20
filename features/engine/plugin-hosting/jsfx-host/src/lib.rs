@@ -8,6 +8,9 @@
 //! as one plug-in instance is.
 
 mod ffi;
+pub mod folders;
+mod host;
+mod sound;
 pub mod state;
 
 use std::{
@@ -16,6 +19,7 @@ use std::{
     ptr::NonNull,
 };
 
+pub use host::JsfxHost;
 pub use state::JsfxState;
 
 /// The most sliders a JSFX has.
@@ -66,6 +70,36 @@ pub struct Transport {
     pub signature: (u32, u32),
 }
 
+/// What a JSFX's header says: read without compiling its code, so a
+/// folder of them is listed quickly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Header {
+    /// Its `desc:` line.
+    pub name: String,
+    pub author: String,
+    /// Its `in_pin` and `out_pin` lines (`none`: 0).
+    pub inputs: u32,
+    pub outputs: u32,
+}
+
+impl Header {
+    /// The header of the JSFX at `path`, its `import` lines looked for in
+    /// `imports`.
+    ///
+    /// # Errors
+    ///
+    /// It wasn't found, or isn't a JSFX.
+    pub fn read(path: &Path, imports: Option<&Path>) -> Result<Header, JsfxError> {
+        let jsfx = Jsfx::open(path, imports, None)?;
+        Ok(Header {
+            name: jsfx.name(),
+            author: jsfx.author(),
+            inputs: jsfx.inputs,
+            outputs: jsfx.outputs,
+        })
+    }
+}
+
 /// One JSFX effect, loaded and compiled.
 pub struct Jsfx {
     fx: NonNull<ffi::ysfx_t>,
@@ -102,6 +136,19 @@ impl Jsfx {
     ///
     /// It wasn't found, isn't a JSFX, or didn't compile.
     pub fn load(path: &Path, imports: Option<&Path>, data: Option<&Path>) -> Result<Jsfx, JsfxError> {
+        let jsfx = Jsfx::open(path, imports, data)?;
+        // SAFETY: a live, loaded effect.
+        if !unsafe { ffi::ysfx_compile(jsfx.fx(), 0) } {
+            return Err(JsfxError::Compile {
+                path: path.display().to_string(),
+                why: "its code has an error".into(),
+            });
+        }
+        Ok(jsfx)
+    }
+
+    /// The JSFX at `path` read (its header, its imports), not compiled.
+    fn open(path: &Path, imports: Option<&Path>, data: Option<&Path>) -> Result<Jsfx, JsfxError> {
         let shown = path.display().to_string();
         let load_failed = |why: &str| JsfxError::Load {
             path: shown.clone(),
@@ -143,15 +190,8 @@ impl Jsfx {
         if !unsafe { ffi::ysfx_load_file(fx.as_ptr(), c_path.as_ptr(), 0) } {
             return Err(load_failed("not found, or not a JSFX"));
         }
-        // SAFETY: a live, loaded effect.
-        if !unsafe { ffi::ysfx_compile(fx.as_ptr(), 0) } {
-            return Err(JsfxError::Compile {
-                path: shown,
-                why: "its code has an error".into(),
-            });
-        }
         let mut jsfx = jsfx;
-        // SAFETY: a live, compiled effect.
+        // SAFETY: a live, loaded effect (its header read).
         (jsfx.inputs, jsfx.outputs) = unsafe { (ffi::ysfx_get_num_inputs(fx.as_ptr()), ffi::ysfx_get_num_outputs(fx.as_ptr())) };
         Ok(jsfx)
     }
@@ -230,8 +270,11 @@ impl Jsfx {
     /// run (its sliders and `@serialize` state kept).
     pub fn start(&mut self, rate: f64, max_frames: u32) {
         let frames = max_frames as usize;
-        self.ins = vec![vec![0.0; frames]; self.inputs as usize];
-        self.outs = vec![vec![0.0; frames]; self.outputs as usize];
+        // REAPER runs a JSFX over its track's channels whatever its pins
+        // say (a stereo track's two at least): room for them all.
+        let channels = self.inputs.max(self.outputs).max(2) as usize;
+        self.ins = vec![vec![0.0; frames]; channels];
+        self.outs = vec![vec![0.0; frames]; channels];
         // SAFETY: a live, compiled effect.
         unsafe {
             ffi::ysfx_set_sample_rate(self.fx(), rate);
@@ -252,9 +295,11 @@ impl Jsfx {
         }
     }
 
-    /// One block of `frames`: `ins` into its inputs (a channel it lacks is
-    /// silence), its outputs into `outs` (one it lacks left as silence),
-    /// `midi` in at their frames, and the MIDI it sends back. Call
+    /// One block of `frames` over the track's channels, `ins` in and `outs`
+    /// out, as REAPER runs a JSFX: its code reads and writes the channels
+    /// its pins name, and a channel past its output pins passes through
+    /// from its input as it was (a JSFX with `out_pin:none` changes no
+    /// sound); `midi` in at their frames, and the MIDI it sends back. Call
     /// [`start`](Self::start) first; `frames` is at most its `max_frames`.
     pub fn process(
         &mut self,
@@ -290,6 +335,7 @@ impl Jsfx {
             // SAFETY: a live effect; ysfx copies the message.
             unsafe { ffi::ysfx_send_midi(self.fx(), &message) };
         }
+        let (in_count, out_count) = (ins.len().min(self.ins.len()), outs.len().min(self.outs.len()));
         for (channel, into) in self.ins.iter_mut().enumerate() {
             let from = ins.get(channel).copied().unwrap_or(&[]);
             for (k, sample) in into[..frames].iter_mut().enumerate() {
@@ -304,14 +350,14 @@ impl Jsfx {
                 self.fx(),
                 in_channels.as_ptr(),
                 out_channels.as_ptr(),
-                self.inputs,
-                self.outputs,
+                in_count as u32,
+                out_count as u32,
                 frames as u32,
             )
         };
         // Back to the graph's single precision, as REAPER's render rounds its
         // double mix into a 32-bit file.
-        for (from, into) in self.outs.iter().zip(outs.iter_mut()) {
+        for (from, into) in self.outs.iter().take(out_count).zip(outs.iter_mut()) {
             for (sample, out) in from[..frames].iter().zip(into.iter_mut()) {
                 *out = *sample as f32;
             }

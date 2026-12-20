@@ -261,6 +261,8 @@ plugin-window.workspace = true
 vst3-host.workspace = true
 # Audio Units (macOS; empty elsewhere).
 au-host.workspace = true
+# REAPER's JSFX, hosted as Studio hosts them.
+jsfx-host.workspace = true
 plugin-scan.workspace = true
 plugin-host.workspace = true
 plugin-audio.workspace = true

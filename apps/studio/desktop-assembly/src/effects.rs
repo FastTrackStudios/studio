@@ -198,7 +198,9 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
 /// the sandbox doesn't forward). VST3 plug-ins are found out of process
 /// (`plugin-scan`, remembered in `cache` between runs: a bundle unchanged
 /// since is not read again), CLAP ones by `clap-scan`, Audio Units through
-/// AudioToolbox's list (which reads no plug-in's code).
+/// AudioToolbox's list (which reads no plug-in's code). REAPER's JSFX
+/// (`js:`, `jsfx-host`) run in the engine, found in REAPER's `Effects`
+/// folders by their headers.
 ///
 /// With `background`, the VST3 scan starts now on a thread of its own and
 /// what it finds is usable as it's found (the hosting's
@@ -230,7 +232,6 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
             Box::new(move |name| wanting.want(name)),
         ) as Arc<dyn plugin_host::PluginCatalog>
     });
-    #[allow(unused_mut)]
     let mut in_the_engine = vec![
         (
             Format::Clap,
@@ -264,6 +265,18 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
             },
         ));
     }
+    // REAPER's JSFX, from its Effects folders: in the engine (the sandbox
+    // doesn't take them; their code is a file's text, compiled by EEL2).
+    let jsfx = jsfx_host::JsfxHost::new(jsfx_folders());
+    in_the_engine.push((
+        Format::Js,
+        Backend {
+            host: Arc::new(jsfx.clone()),
+            sound: Arc::new(jsfx),
+            reloading: None,
+            feed: None,
+        },
+    ));
     // What the sandbox describes plug-ins by: every format's host here.
     let catalog = PluginRouter::new(plugin_router::Setup {
         formats: in_the_engine.clone(),
@@ -311,6 +324,14 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         catalog: scanning,
         late_answers: Some(Arc::new(move || sandbox.late_total())),
     }
+}
+
+/// Where JSFX are for this user: `FTS_JSFX_PATH`'s folders, then REAPER's
+/// `Effects` folders (`jsfx_host::folders::standard`).
+pub fn jsfx_folders() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+    jsfx_host::folders::standard(&|name| std::env::var(name).ok(), home.as_deref(), appdata.as_deref())
 }
 
 /// The platform's VST3 folders and `VST3_PATH`'s, for this user.
