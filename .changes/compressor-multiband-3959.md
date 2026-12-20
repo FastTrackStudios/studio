@@ -1,6 +1,8 @@
 ---
 "comp" = "minor"
 "comp-engine" = "minor"
+"deesser-engine" = "none"
+"deesser-view" = "none"
 "dynamics-dsp" = "minor"
 "dynamics-view" = "minor"
 "face" = "minor"

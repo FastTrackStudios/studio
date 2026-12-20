@@ -307,6 +307,8 @@ mod tests {
                 })
                 .collect();
             Some(comp::MeterReadings {
+                band_gr_db: [0.; 6],
+                spectrum_db: Vec::new(),
                 input_peak_db: [-26.; 2],
                 output_peak_db: [-15.; 2],
                 gr_db: history[127].gr_db,

@@ -89,6 +89,8 @@ impl Meters {
             .collect();
         let last = history[HISTORY - 1];
         comp::MeterReadings {
+            band_gr_db: [0.; 6],
+            spectrum_db: Vec::new(),
             input_peak_db: [last.input_db; 2],
             output_peak_db: [last.output_db; 2],
             gr_db: last.gr_db,
