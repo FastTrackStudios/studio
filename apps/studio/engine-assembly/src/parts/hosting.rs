@@ -373,6 +373,13 @@ impl Engine {
             .collect()
     }
 
+    /// Blocks a sandboxed plug-in's process answered too late for, so they
+    /// passed dry (a dropout), all told; `None` when nothing is sandboxed.
+    pub fn late_answers(&self) -> Option<u64> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.hosting.as_ref()?.late_answers.as_ref().map(|count| count())
+    }
+
     /// How many effects the engine has made, ever: what a change that
     /// should move a value live (and not make its effect again) is held to.
     pub fn effects_made(&self) -> u64 {

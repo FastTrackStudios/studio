@@ -378,6 +378,9 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
     if parts.declared.actions().iter().try_fold(show::Declarations::default(), |declared, action| declared.apply(action)).as_ref() != Ok(&parts.declared) {
         return Err(refuse("declared findings".into(), "declared finding", "one with no kind, an id of 0 or the same id twice, or a span that isn't one"));
     }
+    if parts.seek_preroll.ms > project::MAX_SEEK_PREROLL_MS {
+        return Err(refuse("seek pre-roll".into(), "seek pre-roll", "one longer than a second"));
+    }
     // The show's palettes as their own actions make them: a name taken
     // twice in a kind, a body out of range, or a slot naming nothing is refused.
     match parts.show.palettes.actions().iter().try_fold(palette::Palettes::default(), |palettes, action| palettes.apply(action)) {

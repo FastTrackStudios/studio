@@ -49,6 +49,7 @@ impl Engine {
             | Action::SongChart(_)
             | Action::LightSafety(_)
             | Action::LightingDeclared(_)
+            | Action::SeekPreroll(_)
             | Action::Palette(_)
             | Action::Desk(_)
             | Action::VocalLeveling(_)

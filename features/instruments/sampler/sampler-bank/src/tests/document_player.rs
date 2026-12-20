@@ -178,6 +178,8 @@ fn a_seek_built_on_the_worker_is_silent_then_the_full_render() {
         // From the end of the fade-in on: the full render, bit for bit.
         let from = (came_in + 240) as usize;
         let ours = &out[(from - p as usize) * 2..];
+        // A late worker plays on past the song's end: compare what both have.
+        let ours = &ours[..ours.len().min(full.len().saturating_sub(from * 2))];
         let theirs = &full[from * 2..from * 2 + ours.len()];
         assert_eq!(bits(ours), bits(theirs), "{what}: after the fade");
     }
@@ -380,5 +382,55 @@ fn a_start_cued_while_stopped_is_the_full_render_from_its_first_frame() {
         .play(slice.len() / 2, &[]);
         assert!(played.iter().all(|x| *x == Played::Document), "{what}: never silent: {:?}", &played[..played.len().min(6)]);
         assert_eq!(bits(&out), bits(slice), "start at {p} ({what})");
+    }
+}
+
+/// A loop in a live host: each wrap is a jump back to the loop's start,
+/// whose replay is too long to run inline. Told the loop
+/// ([`DocumentPlayer::set_loop`]), the player has its start built on the
+/// worker while a pass plays (a cue, as from a stop), and swaps it in on
+/// the wrap with no fade: every pass is the full render from the loop's
+/// start, bit for bit, never silent.
+#[test]
+fn every_pass_of_a_loop_is_the_full_render_from_its_start() {
+    let fx = Fixture::new("loop");
+    let sched = fx.schedule(&song());
+    let full = fx.full(&sched);
+    let policy = SeekPolicy {
+        inline_max_frames: 0, // every replay goes to the worker
+        lead_frames: 4_800,
+        catch_up_max: 0,
+        fade_frames: 240,
+    };
+    const BLOCK: usize = 256;
+    // Inside the slow transition, for 100 blocks: the wrap lands mid-way
+    // into the next note.
+    let start = (48_000 - SLOW_DELAY_FRAMES / 2) as usize / BLOCK * BLOCK;
+    let end = start + 100 * BLOCK;
+    let mut player = DocumentPlayer::new(ID, fx.bank(), None, 512)
+        .with_worker(fx.bank(), policy)
+        .expect("worker");
+    player.set_loop(Some((start as i64, end as i64)));
+    let mut buf = vec![0.0f32; BLOCK * 2];
+    let stopped = BlockTransport { playing: false, pos_frame: start as i64, tempo_bpm: Some(120.0) };
+    let mut n = 0;
+    while n == 0 || !player.cued() {
+        player.process(Some(&sched), &stopped, Input::Track, &[], &mut buf);
+        std::thread::sleep(std::time::Duration::from_micros(200));
+        n += 1;
+        assert!(n < 20_000, "the first pass's cue never came");
+    }
+    let want = &full[start * 2..end * 2];
+    for pass in 0..3 {
+        let mut out = Vec::with_capacity(want.len());
+        for b in 0..(end - start) / BLOCK {
+            let t = BlockTransport { playing: true, pos_frame: (start + b * BLOCK) as i64, tempo_bpm: Some(120.0) };
+            let played = player.process(Some(&sched), &t, Input::Track, &[], &mut buf);
+            assert_eq!(played, Played::Document, "pass {pass}, block {b}: never silent");
+            out.extend_from_slice(&buf);
+            // Real time, roughly: the worker gets its turn.
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+        assert_eq!(bits(&out), bits(want), "pass {pass}");
     }
 }

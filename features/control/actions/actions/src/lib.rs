@@ -337,6 +337,7 @@ impl Action {
             Action::SongChart(action) => P::SongChart(action.clone()),
             Action::LightSafety(action) => P::Safety(action.clone()),
             Action::LightingDeclared(action) => P::Declared(action.clone()),
+            Action::SeekPreroll(action) => P::SeekPreroll(*action),
             Action::Palette(action) => P::Palette(action.clone()),
             Action::Desk(action) => P::Desk(action.clone()),
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
@@ -647,6 +648,8 @@ pub enum Refusal {
     #[error(transparent)]
     LightingDeclared(show::DeclaredError),
     #[error(transparent)]
+    SeekPreroll(project::SeekPrerollError),
+    #[error(transparent)]
     VocalLeveling(vocal_leveling::LevelerError),
     #[error(transparent)]
     AutomationItems(automation::AutomationItemError),
@@ -752,6 +755,7 @@ impl From<project::ProjectError> for Refusal {
             E::SongChart(why) => Refusal::SongChart(why),
             E::Safety(why) => Refusal::LightSafety(why),
             E::Declared(why) => Refusal::LightingDeclared(why),
+            E::SeekPreroll(why) => Refusal::SeekPreroll(why),
             E::Palette(why) => Refusal::Palette(why),
             E::Desk(why) => Refusal::Playback(why),
             E::Levelers(why) => Refusal::VocalLeveling(why),
@@ -946,6 +950,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         // The effect library everyone's lights play from (files, no undo).
         "effect_library",
         "lighting_declared",
+        "seek_preroll",
         "palette",
         "desk",
         "vocal_leveling",
@@ -1862,6 +1867,11 @@ actions! {
     LightingDeclared("lighting_declared", show::DeclaredAction, show::DeclaredAction) {
         Declare "declare" Changes,
         Undeclare "undeclare" Destroys,
+    }
+    SeekPreroll("seek_preroll", project::SeekPrerollAction, project::SeekPrerollAction) {
+        SetForPlayback "set_for_playback" Changes,
+        SetForLiveInput "set_for_live_input" Changes,
+        SetLength "set_length" Changes,
     }
     Palette("palette", palette::PaletteAction, palette::PaletteAction) {
         AddPalette "add_palette" Changes,

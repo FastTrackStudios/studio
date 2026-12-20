@@ -145,6 +145,7 @@ impl InProcess {
             reloading: None,
             feed: None,
             catalog: None,
+            late_answers: None,
         }
     }
 

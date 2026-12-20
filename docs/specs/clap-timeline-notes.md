@@ -163,17 +163,27 @@ have been sent.
 **How Signal selects them** (`apps/signal/clap/src/articulation.rs`, before
 it annotates): document mode reads the articulation controller (CC58, or a
 patch's UACC selector) per channel, so:
-- a **keyswitch note** (the patch's `keyswitch.notes`) becomes the CC58
-  value that selects the same articulation, at its place, and leaves the
-  notes: a keyswitch never joins a legato line;
-- a **typed articulation** becomes the CC58 value the patch maps to that
-  articulation (by id, label or alias) at the note's start, and the value in
-  force before comes back before the line's next note (which may start before
-  this one ends, legato). A name the patch can't select is left alone.
+- a **keyswitch note** (the patch's `keyswitch.notes`) becomes the
+  controller value that selects the same articulation, at its place, and
+  leaves the notes: a keyswitch never joins a legato line;
+- a **typed articulation** becomes the controller value the patch selects
+  that articulation by (found by id, label or alias) at the note's start,
+  and the value in force before comes back before the line's next note
+  (which may start before this one ends, legato). A name the patch can't
+  select is left alone.
+
+The controller is the patch's:
+- **CC58** by the ranges of its `keyswitch.cc58_map`;
+- **UACC** for a patch whose `selector` is `uacc`: the code on its selector
+  CC (CC32 unless `selector_cc` says), each articulation's own `uacc` or the
+  published table's. Nothing sent before a typed note means the patch's
+  first long articulation, so that's the code that comes back (an unknown
+  code selects nothing in UACC, so 0 wouldn't take the typed one back).
 
 Proved: a keyswitch under a legato line leaves the line and selects
 staccato at its place; a note typed staccato plays as a short and breaks the
-legato line around it (`apps/signal/clap/src/tests/articulation.rs`).
+legato line around it; for a UACC patch both are CC32 codes, and no CC58 is
+sent (`apps/signal/clap/src/tests/articulation.rs`).
 
 ## Threads
 
@@ -237,7 +247,7 @@ extension:
   longer one goes to a worker thread, with the plug-in silent until the
   playhead reaches where it was built (150 ms on), then a 5 ms fade-in.
   From the end of that fade the output is exact again. A host pre-roll of
-  150 ms hides the gap.
+  150 ms hides the gap; Session makes one (below, "A seek while playing").
 - **Realtime, from a stop:** no gap. A host keeps calling `process` while
   stopped, with the stopped playhead's position, so the plug-in knows where
   Play will start: the worker builds the start there while the transport
@@ -256,6 +266,35 @@ at `loop_start`, and the plug-in sees a discontinuity. Each pass is the
 render from `loop_start`. The loop and the regions are in the stream so a
 plug-in can prepare (warm samples, build a reconstruction ahead). They are
 informational: the transport still decides.
+
+- **Signal builds the wrap ahead.** In real time a loop's start can be a
+  long replay. During each pass Signal's worker builds the voices at
+  `loop_start` (a loop cue, `DocumentPlayer::set_loop`, from the process
+  call's loop range), and the wrap swaps them in with no fade, as a cued
+  start from a stop. Every pass is the render from the loop's start, sample
+  for sample, even when the start is inside a slow transition
+  (`every_pass_of_a_loop_is_the_full_render_from_its_start`).
+- **Session tells the timeline at once.** A loop set or cleared through the
+  transport reaches every instance's timeline (its revision moves) in the
+  same action, not on the engine's next report
+  (`a_loop_set_through_the_engine_reaches_the_timelines_at_once`).
+
+**A seek while playing** (Session; owner's call pending, so a setting easy to
+flip). The plug-in can't rebuild a long replay inline, so Session gives it
+the time: the transport stops, lands at the new place, and plays from its
+exact frame after the project's **seek pre-roll** (150 ms by default,
+Signal's rebuild lead). The plug-in sees a seek while stopped, which it cues
+(above), so the new place is heard exact from its first frame.
+- **When:** playing in real time only (offline nothing waits), never while
+  recording. While live input is heard (a track armed and monitoring) it's
+  off by default, so someone playing along isn't left in silence by a jump.
+- **The setting** is the project's (`ProjectState::seek_preroll`, saved with
+  it, undone like any edit): `seek_preroll.set_for_playback on=false`,
+  `seek_preroll.set_for_live_input on=true`, `seek_preroll.set_length ms=200`
+  (up to 1000).
+- **Taken back** by a play (plays at once, from where it landed), a stop
+  (stays stopped) or another seek (rolls again from there). A tempo, a loop
+  or the click leave it rolling (`apps/studio/engine-assembly/src/tests/seek_preroll.rs`).
 
 **Pre-roll and count-in.**
 - A count-in or pre-roll that moves the song position is playback from the
@@ -579,8 +618,17 @@ timeline itself, whatever block a command landed in
 |---|---|
 | from the top | 3 of 3, +0.0 ms |
 | stopped inside the slow transition, Play a third of a second later (cued) | 3 of 3, +0.0 ms, sound from the first frame |
-| a seek while playing, 50 ms before QN 4's arrival | QN 4's not heard (inside the 150 ms the worker's build lands ahead of); QN 6's +0.0 ms |
+| a seek while playing, 50 ms before QN 4's arrival, pre-rolled | QN 4's +0.0 ms (before the pre-roll it wasn't heard: inside the 150 ms the worker's build lands ahead of) |
 | a loop QN 3 to 5, three passes | 3 of 3, +0.0 ms |
+| a loop QN 4 to 6, its start on an arrival, three passes (the loop cue) | 3 of 3, +0.0 ms |
+
+A block the sandbox answers after its 3 ms deadline passes through dry
+(`Watch.late`), losing that block's sound whatever the plug-in did. So a
+stretch that comes out wrong *with* blocks lost is played again (reported),
+up to five times, then fails as "too busy to measure"; wrong with none lost
+fails as wrong. The run above (2026-12-19, load ~20 on 32 threads beside
+other builds): 2324 blocks, none missed, p50 0.31 ms, p99 2.1 ms, every
+stretch right the first time.
 
 Before the cue, the start from inside the slow transition lost that
 transition in real time (the replay, 875 ms of audio, went to the worker,
@@ -624,7 +672,9 @@ rebuilt exactly at a seek; Signal's rig after it is too, when this is on:
   "Delays and reverbs ring on at a start" toggle writes. Off: nothing is
   replayed, as before (the rig rings on with whatever it held).
 
-## Answered (owner, 2026-12-19)
+## Answered
+
+By the owner, 2026-12-19 (1 to 5), and built since (6 to 8):
 
 1. **The id** is a draft: `com.fasttrackstudio.timeline-notes.draft/N`, to be
    proposed to the CLAP project later.
@@ -636,20 +686,21 @@ rebuilt exactly at a seek; Signal's rig after it is too, when this is on:
 5. **Live legato leaps**: `legato_interval_max` is a live-version setting,
    per patch and per articulation, 2 semitones by default.
 
+6. **The loop's latency** (was open question 1): a loop change reaches the
+   timeline in the transport's own action, and Signal builds each wrap
+   ahead ("Loops", above).
+7. **UACC** (was open question 3): typed articulations and keyswitch notes
+   select by the patch's UACC codes on its selector CC ("How Signal selects
+   them", above).
+8. **A seek while playing** (was open question 4; the watchdog's call,
+   flagged to the owner): Session pre-rolls it by 150 ms, a project setting,
+   on for playback and off while live input is heard ("A seek while
+   playing", above).
+
 ## Open questions
 
-1. **The loop's latency.** The loop reaches the timeline on the engine's
-   report (every few seconds). Should a loop change tell the plug-in at once
-   (from the transport's action)?
-2. **Live effect tails, exact.** Live, the rig is replayed over Signal's
+1. **Live effect tails, exact.** Live, the rig is replayed over Signal's
    tail length only, so a block that keeps time (a plate's modulation) rings
    at another phase: the same level (+0.01 dB), not the same samples.
    Replaying from the song's start live too would make it exact, at the cost
    of the whole song's render on the worker at every seek.
-3. **UACC.** Typed articulations select through CC58 today; a patch whose
-   selector is UACC (CC32) should get its code instead.
-4. **A seek while playing.** Real time can't rebuild a long replay inline,
-   so an arrival in the first 150 ms after a seek while playing isn't
-   heard. A host that pre-rolls (or seeks while stopped, as a click on the
-   ruler usually is) hides it; should Session pre-roll a seek while
-   playing by 150 ms?

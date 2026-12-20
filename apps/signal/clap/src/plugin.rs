@@ -569,6 +569,10 @@ impl Plugin for SignalClap {
             }
         }
         let scratch = &mut self.scratch[..frames * 2];
+        // The loop the host plays round (it says one only while playing):
+        // the sampler has its start built during a pass, so each wrap is
+        // exact.
+        player.set_loop(transport.loop_range_samples().filter(|_| transport.playing));
         player.process(self.current.as_ref(), &t, input, &self.events, scratch);
         for (i, [left, right]) in scratch.as_chunks::<2>().0.iter().enumerate() {
             output[0][i] = *left;

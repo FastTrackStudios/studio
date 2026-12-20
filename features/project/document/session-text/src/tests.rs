@@ -1140,6 +1140,20 @@ fn a_pre_roll_written_before_the_switch_reads_as_on_and_a_post_roll_reads_back()
 }
 
 #[test]
+fn a_seek_preroll_is_written_when_it_isnt_the_default_and_read_back() {
+    let plain = song();
+    assert!(!to_text(&plain).contains("seek-preroll"), "the default isn't written");
+    let song = plain
+        .apply_all(&[project::SeekPrerollAction::SetForPlayback { on: false }.into(), project::SeekPrerollAction::SetLength { ms: 200 }.into()])
+        .unwrap();
+    let text = to_text(&song);
+    assert!(text.contains("seek-preroll"), "{text}");
+    assert_eq!(from_text(&text).unwrap().seek_preroll, song.seek_preroll);
+    let too_long = text.replace("200", "5000");
+    assert!(from_text(&too_long).is_err(), "a pre-roll over a second is refused");
+}
+
+#[test]
 fn comping_is_written_one_record_per_owner_and_takes_one_per_line() {
     let text = to_text(&song());
     assert!(

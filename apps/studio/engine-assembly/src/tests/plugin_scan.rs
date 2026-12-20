@@ -170,6 +170,7 @@ fn engine(scan: &Arc<Scan>) -> Engine {
         reloading: None,
         feed: None,
         catalog: Some(Arc::clone(scan) as Arc<dyn PluginCatalog>),
+        late_answers: None,
     };
     let engine = studio_parts::start_hosting(Config { output: Output::Offline, ..Config::default() }, Some(hosting)).expect("the offline output always opens");
     engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(1), "Vox") }.into()).unwrap();

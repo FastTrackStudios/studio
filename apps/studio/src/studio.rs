@@ -895,6 +895,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::SongChart(action) => action.into(),
         ProjectAction::Safety(action) => action.into(),
         ProjectAction::Declared(action) => action.into(),
+        ProjectAction::SeekPreroll(action) => action.into(),
         ProjectAction::Palette(action) => action.into(),
         ProjectAction::Desk(action) => action.into(),
         ProjectAction::Levelers(action) => action.into(),

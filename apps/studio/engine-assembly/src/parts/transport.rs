@@ -608,8 +608,23 @@ impl Engine {
         let before = self.transport.sent();
         let here = self.playhead();
         let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
+        // A play, a stop or a move takes back a pre-roll under way: its
+        // play is no longer wanted. (A tempo, a loop or the click leave it.)
+        let mut preroll = self.preroll.lock().unwrap_or_else(PoisonError::into_inner);
+        let moves = matches!(
+            action,
+            transport::TransportAction::Play
+                | transport::TransportAction::Stop
+                | transport::TransportAction::Seek { .. }
+                | transport::TransportAction::SeekNow { .. }
+                | transport::TransportAction::LocateOnBlock { .. }
+                | transport::TransportAction::CancelSeek
+        );
+        let rolling = moves && preroll.cancel();
+        // During a pre-roll the transport is as good as playing.
+        let playing = before.playing || rolling;
         let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
-        let next = transport::play_started(*started, &action, here, before.playing);
+        let next = transport::play_started(*started, &action, here, playing);
         // A locate while playing: what is streamed from disk where it lands
         // is read first, here, so the first blocks there find it.
         if let transport::TransportAction::Seek { seconds } = action
@@ -617,12 +632,129 @@ impl Engine {
         {
             self.mix.lock().unwrap_or_else(PoisonError::into_inner).land(seconds);
         }
+        if let transport::TransportAction::Seek { seconds } | transport::TransportAction::SeekNow { seconds } = action
+            && let Some(ms) = self.seek_preroll(playing)
+        {
+            // Pre-rolled: stopped at once, landed, played after `ms`, so
+            // an instrument that plays its timeline ahead builds the new
+            // place while the transport waits, as from a stop.
+            if before.playing {
+                self.transport.execute(transport::TransportAction::Stop)?;
+            }
+            self.transport.execute(transport::TransportAction::SeekNow { seconds })?;
+            *started = next;
+            preroll.start(self.transport.clone(), std::time::Duration::from_millis(u64::from(ms)), &self.preroll);
+            return Ok(());
+        }
+        // A play during a pre-roll plays now, from where it landed; a
+        // take-back of a seek during one plays on from there too.
+        if rolling && matches!(action, transport::TransportAction::Play | transport::TransportAction::CancelSeek) {
+            self.transport.execute(transport::TransportAction::Play)?;
+            *started = next;
+            return Ok(());
+        }
+        // A stop during a pre-roll: already stopped, and stays.
+        if rolling && matches!(action, transport::TransportAction::Stop) {
+            *started = next;
+            if let Some(back) = transport::after_stop(self.device_settings().transport.stop, *started) {
+                self.transport.execute(back)?;
+            }
+            return Ok(());
+        }
         self.transport.execute(action)?;
         *started = next;
+        // A loop set or cleared reaches every timeline now, not on the
+        // next report: a plug-in that plays its timeline ahead must know
+        // where it wraps before it gets there.
+        if matches!(action, transport::TransportAction::SetLooping { .. } | transport::TransportAction::SetLoopRange { .. }) {
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            if mix.set_looping(super::health::looping_of(&self.transport.sent())) {
+                mix.follow(&self.project.state());
+            }
+        }
         if stopping && let Some(back) = transport::after_stop(self.device_settings().transport.stop, *started) {
             self.transport.execute(back)?;
         }
         Ok(())
+    }
+
+    /// How long a seek waits before it's heard, by the project's
+    /// [`project::SeekPreroll`]: only playing in real time (offline,
+    /// nothing waits for an instrument), never while recording, and while
+    /// live input is heard (a track armed and monitoring) only if the
+    /// project says so.
+    fn seek_preroll(&self, playing: bool) -> Option<u32> {
+        if matches!(self.rendering, effect_making::Rendering::Offline) {
+            return None;
+        }
+        let recording = self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).is_some();
+        let state = self.project.state();
+        let live_input_heard = state.mixer.strips().any(|(_, strip)| strip.armed && strip.monitoring != mixer::Monitoring::Off);
+        state.seek_preroll.for_seek(playing, recording, live_input_heard)
+    }
+
+    /// Waits for the pre-roll under way, if there is one, to play or be
+    /// taken back.
+    pub fn wait_for_preroll(&self) {
+        let waiting = self.preroll.lock().unwrap_or_else(PoisonError::into_inner).thread.take();
+        if let Some(thread) = waiting {
+            // A pre-roll thread only waits and plays: it has nothing to panic on.
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A seek's pre-roll under way: its waiting thread, and what takes it
+/// back. Each one has its own number, so a thread whose pre-roll was
+/// taken back never plays.
+#[derive(Default)]
+pub(crate) struct Preroll {
+    number: u64,
+    cancel: Option<std::sync::mpsc::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Preroll {
+    /// Takes back the pre-roll under way: whether there was one.
+    fn cancel(&mut self) -> bool {
+        self.number += 1;
+        // Dropping the sender wakes the thread, which then finds its number gone.
+        self.cancel.take().is_some()
+    }
+
+    /// Plays `transport` after `wait`, unless taken back first.
+    fn start(&mut self, transport: transport::TransportRef, wait: std::time::Duration, shared: &Arc<Mutex<Preroll>>) {
+        let (cancel, cancelled) = std::sync::mpsc::channel::<()>();
+        let number = self.number;
+        let shared = Arc::clone(shared);
+        let fallback = transport.clone();
+        let spawned = std::thread::Builder::new().name("seek pre-roll".into()).spawn(move || {
+            if cancelled.recv_timeout(wait) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                return;
+            }
+            // Under the pre-roll's lock, so it plays before or after any
+            // other transport action, never in the middle of one.
+            let mut preroll = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            if preroll.number == number {
+                preroll.cancel = None;
+                if let Err(why) = transport.execute(transport::TransportAction::Play) {
+                    tracing::warn!(error = %why, "a seek's pre-roll didn't play");
+                }
+            }
+        });
+        match spawned {
+            Ok(thread) => {
+                self.cancel = Some(cancel);
+                self.thread = Some(thread);
+            }
+            // No thread: play now rather than stay stopped.
+            Err(why) => {
+                tracing::warn!(error = %why, "no thread for a seek's pre-roll: played at once");
+                if let Err(why) = fallback.execute(transport::TransportAction::Play) {
+                    tracing::warn!(error = %why, "a seek's pre-roll didn't play");
+                }
+            }
+        }
     }
 }
 

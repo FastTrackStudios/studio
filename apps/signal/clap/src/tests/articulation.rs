@@ -110,3 +110,47 @@ fn a_typed_articulation_selects_its_articulation_for_its_note_alone() {
         doc.ccs
     );
 }
+
+/// The same patch selecting by UACC on CC32: codes its own (`uacc`), no
+/// CC58 map.
+fn uacc_spec() -> LibrarySpec {
+    LibrarySpec::from_styx(
+        r#"name Switching
+selector uacc
+articulations (
+    { id Sus,  label Sustain,  kind @Sustain, rr 1, uacc 1 }
+    { id Leg,  label Legato,   kind @Legato,  rr 1, directional true }
+    { id Stac, label Staccato, kind @Short,   rr 1, aliases (stacc), uacc 40 }
+)
+legato_engine { expressive { zones ( {vel_range (0 127), label fast, delay_ms 100} ) } }
+keyswitch {
+    notes (
+        { note C0, label Shorts, vel_map { "0-127" Stac } }
+    )
+}
+"#,
+    )
+    .expect("the spec reads")
+}
+
+fn cc32(doc: &TrackDocument) -> Vec<(f64, u8)> {
+    doc.ccs.iter().filter(|cc| cc.cc == 32).map(|cc| (cc.qn, cc.val)).collect()
+}
+
+#[test]
+fn a_uacc_patch_gets_the_uacc_code_on_cc32() {
+    let mut doc = line();
+    doc.ccs.clear();
+    // The keyswitch note selects Stac's code where it was struck.
+    let resolved = resolve(&doc, &[], &uacc_spec());
+    assert_eq!(resolved.notes.iter().map(|n| n.pitch).collect::<Vec<u8>>(), [60, 62, 64, 65]);
+    assert_eq!(cc32(&resolved), [(2.0, 40)]);
+    assert!(cc58(&resolved).is_empty(), "no CC58 for a UACC patch");
+    // A typed staccato: its code at its start, the sustain's back before
+    // the next note (nothing was sent before it: the patch's long one).
+    doc.notes.remove(2);
+    let typed = resolve(&doc, &[Typed { note: 1, name: "staccato".into() }], &uacc_spec());
+    assert_eq!(cc32(&typed), [(1.0, 40), (2.0, 1)]);
+    assert_eq!(annotate(&typed, &uacc_spec(), 48_000).short_count, 1, "the typed note plays as a short");
+    assert_eq!(annotate(&doc, &uacc_spec(), 48_000).short_count, 0);
+}
