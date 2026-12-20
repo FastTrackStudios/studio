@@ -139,6 +139,8 @@ controls {
 views {
     "delay/feedback_picture" { param feedback, law @same, range (0 1.1) }
     "delay/mix_picture" { param mix, law @same, range (0 1) }
+    "delay/time_picture" { param time_l, law @same, range (0 10000), synced {when time_sync, note div_l} }
+    "delay/bpm_picture" { param "@bpm", law @same, range (20 400) }
     "delay/family_picture" { param profile, law @lookup{values (0 0 1 1 2 2 3 3 4 4 4 5 5 5)}, range (0 5) }
 }
 

@@ -924,3 +924,53 @@ fn a_capture_player_shows_the_amp_simulators_face() {
     assert!(changes.iter().any(|c| matches!(c, Change::Parameter { id, .. } if id == "input_db")), "{changes:?}");
     shot(&mut panel, "nam-ac30.png");
 }
+
+#[test]
+fn the_delays_picture_and_a_typed_note_follow_the_hosts_tempo() {
+    let library = library();
+    let pro = view::shown(&library, "delay", None).unwrap();
+    let mut panel = PanelSurface::new(Arc::clone(pro));
+    let at = |held: &Held, address: &str| pro.face.values(held).into_iter().find(|(a, _)| a == address).map(|(_, v)| v);
+    // Synced on a dotted eighth: its length at the song's tempo.
+    let song = |bpm: f64| -> Held {
+        [("time_sync", 1.0), ("feedback", 0.6), ("mix", 0.4), (effect_face::TEMPO, bpm)].into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+    };
+    assert_eq!(at(&song(90.0), "delay/time_picture"), Some(500.0));
+    assert_eq!(at(&song(90.0), "delay/bpm_picture"), Some(90.0));
+    assert_eq!(at(&song(150.0), "delay/time_picture"), Some(300.0));
+    // A synced note is the same share of a beat at any tempo, so its
+    // picture is too; a free time sits against the song's beat grid.
+    let free = |bpm: f64| -> Held { [("time_l", 375.0), ("feedback", 0.6), ("mix", 0.4), (effect_face::TEMPO, bpm)].into_iter().map(|(k, v)| (k.to_string(), v)).collect() };
+    panel.show(&free(90.0));
+    shot(&mut panel, "delay-pro-free-at-90.png");
+    panel.show(&free(150.0));
+    shot(&mut panel, "delay-pro-free-at-150.png");
+    panel.show(&song(150.0));
+    // A quarter note typed on the free time, at the song's 150: 400 ms.
+    let typed = panel.typed("delay/time", "1/4").unwrap();
+    assert_eq!(typed, vec![Change::Parameter { id: "time_l".into(), value: 400.0 }]);
+    // No tempo from the host: 120.
+    panel.show(&Held::new());
+    assert_eq!(panel.typed("delay/time", "1/4").unwrap(), vec![Change::Parameter { id: "time_l".into(), value: 500.0 }]);
+}
+
+#[test]
+fn a_cpu_drawn_picture_shows_the_machines_family() {
+    let library = library();
+    // Two machines of one family draw alike; one of another family doesn't.
+    let draw = |effect: &str, profile: &str, profiles: &[&str]| {
+        let pro = view::shown(&library, effect, None).unwrap();
+        let mut panel = PanelSurface::new(Arc::clone(pro));
+        let at = profiles.iter().position(|p| *p == profile).unwrap() as f64;
+        panel.show(&[("profile".to_string(), at), ("feedback".to_string(), 0.6), ("mix".to_string(), 0.4)].into_iter().collect());
+        shot(&mut panel, &format!("{effect}-family-{profile}.png"));
+        panel.png(1.0, 0.0).unwrap()
+    };
+    let delays: Vec<&str> = delay::profiles::PROFILES.iter().map(|p| p.id).collect();
+    let (digital, tape) = (draw("delay", "digital", &delays), draw("delay", "tape", &delays));
+    assert_ne!(digital, tape, "tape draws its own mark on the CPU");
+    let spaces: Vec<&str> = reverb::profiles::PROFILES.iter().map(|p| p.id).collect();
+    let plates: Vec<&str> = reverb::profiles::CATEGORIES.iter().find(|c| c.id == "plate").unwrap().profiles.to_vec();
+    let springs: Vec<&str> = reverb::profiles::CATEGORIES.iter().find(|c| c.id == "spring").unwrap().profiles.to_vec();
+    assert_ne!(draw("reverb", plates[0], &spaces), draw("reverb", springs[0], &spaces));
+}

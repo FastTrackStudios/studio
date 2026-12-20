@@ -89,8 +89,25 @@ impl Sheet {
     /// what a picture reads; its address.
     pub fn view(&mut self, name: &str, param: &str, law: &str, range: (f64, f64)) -> String {
         let address = self.address(name);
-        self.views.push(crate::ProView { address: address.clone(), param: param.to_string(), law: law.to_string(), range });
+        self.views.push(crate::ProView { address: address.clone(), param: param.to_string(), law: law.to_string(), range, synced: None });
         address
+    }
+
+    /// A view of time parameter `param` (as it is) that, while parameter
+    /// `when` is at `is`, shows the length of note-value parameter `note`
+    /// at the host's tempo instead.
+    pub fn synced_view(&mut self, name: &str, param: &str, range: (f64, f64), (when, is, note): (&str, f64, &str)) -> String {
+        let address = self.view(name, param, "@same", range);
+        if let Some(view) = self.views.last_mut() {
+            view.synced = Some((when.to_string(), is, note.to_string()));
+        }
+        address
+    }
+
+    /// A view of the host's tempo ([`TEMPO`]), quarter notes a minute:
+    /// what a picture's beat grid follows.
+    pub fn tempo_view(&mut self) -> String {
+        self.view("bpm_picture", TEMPO, "@same", (20.0, 400.0))
     }
 
     /// A control of the face's own, a choice of `labels`, recorded as drawn.
@@ -737,6 +754,9 @@ pub const NOTES: [&str; 21] = [
     "1/1", "1/1.", "1/1T", "1/2", "1/2.", "1/2T", "1/4", "1/4.", "1/4T", "1/8", "1/8.", "1/8T", "1/16", "1/16.", "1/16T", "1/32", "1/32.",
     "1/32T", "1/64", "1/64.", "1/64T",
 ];
+
+/// The host's tempo as a view reads it (`effect_face::TEMPO`).
+pub const TEMPO: &str = "@bpm";
 
 /// Note-value parameter `id` (an index into [`NOTES`]) recorded as drawn
 /// at its own address, shown as the note it is.

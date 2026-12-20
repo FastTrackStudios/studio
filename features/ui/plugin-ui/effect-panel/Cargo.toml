@@ -37,4 +37,5 @@ fontique = { workspace = true, optional = true }
 [dev-dependencies]
 key-bindings.workspace = true
 delay.workspace = true
+reverb.workspace = true
 effect-schemas.workspace = true

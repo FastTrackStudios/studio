@@ -290,6 +290,10 @@ fn packaged_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -
         }
     }
     held.insert(effect_face::BYPASS.into(), if block.bypass { 0.0 } else { 1.0 });
+    // The song's tempo, else the rig's own (tapped): the panel's pictures,
+    // synced times and a note value typed on a time follow it.
+    let song = try_consume_context::<super::SongTempo>().and_then(|tempo| *tempo.0.read());
+    held.insert(effect_face::TEMPO.into(), song.unwrap_or_else(|| rig.profile.read().tempo_bpm));
     let (rig, id) = (rig.clone(), block.id.clone());
     let on_change = move |changes: Vec<effect_panel::Change>| {
         for change in changes {

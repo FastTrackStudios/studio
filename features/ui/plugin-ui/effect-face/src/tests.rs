@@ -131,8 +131,8 @@ fn a_hand_on_the_face_writes_the_engine() {
 #[test]
 fn typing_a_value_reads_it_in_the_controls_units() {
     let face = la2a();
-    close(face.typed("opto/peak_reduction", "55").unwrap(), "la2a_peak_reduction", 0.55);
-    assert!(matches!(face.typed("opto/peak_reduction", "loud"), Err(Refused::Unreadable { .. })));
+    close(face.typed("opto/peak_reduction", "55", DEFAULT_TEMPO).unwrap(), "la2a_peak_reduction", 0.55);
+    assert!(matches!(face.typed("opto/peak_reduction", "loud", DEFAULT_TEMPO), Err(Refused::Unreadable { .. })));
     assert_eq!(
         face.text("opto/peak_reduction", &held(&[("la2a_peak_reduction", 0.55)])).as_deref(),
         Some("55")
@@ -401,4 +401,96 @@ fn a_package_serves_its_also_effects_and_refuses_twice() {
     let twice = LA2A.replace("schema 1\n", "schema 1\nalso ({effect comp, id fts.comp.again, schema 1})\n");
     let refused = check(&read(&twice).expect("it reads"), &schema()).expect_err("its own effect again");
     assert!(refused.reasons.iter().any(|r| r.contains("twice")), "{refused:?}");
+}
+
+/// A delay much like `delay`'s: a free time, the switch that syncs it, and
+/// the note value it plays then.
+fn delay_schema() -> Schema {
+    Schema {
+        effect: "delay".into(),
+        version: 1,
+        parameters: vec![
+            Parameter::new("time", "Time", Unit::Milliseconds, 1.0, 4000.0, 375.0),
+            Parameter::toggle("time_sync", "Sync", false),
+            Parameter::new("div_l", "Note", Unit::Number { decimals: 0 }, 0.0, 20.0, 10.0).with_steps(21),
+            Parameter::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 0.3),
+        ],
+        algorithm: None,
+        feeds: Vec::new(),
+    }
+}
+
+const DELAY: &str = r#"
+format 1
+id fts.delay.pro
+name Delay
+version 1.0.0
+author FastTrackStudios
+kind pro
+effect delay
+schema 1
+document face.frame
+size (600 300)
+controls {
+    "delay/time" { label Time, range (1 4000), default 375, unit ms, writes ({param time}) }
+    "delay/time_sync" { label Sync, range (0 1), default 0, labels (Off On), writes ({param time_sync}) }
+    "delay/div_l" { label Note, range (0 20), default 10, writes ({param div_l}) }
+    "delay/mix" { label Mix, range (0 1), default 0.3, writes ({param mix}) }
+}
+views {
+    "delay/time_picture" { param time, range (0 5000), synced {when time_sync, note div_l} }
+    "delay/bpm_picture" { param "@bpm", range (20 400) }
+}
+"#;
+
+#[test]
+fn note_values_have_their_lengths_in_quarter_notes() {
+    assert_eq!(note_beats(0.0), 4.0);
+    assert_eq!(note_beats(6.0), 1.0);
+    assert_eq!(note_beats(10.0), 0.75);
+    assert!((note_beats(11.0) - 1.0 / 3.0).abs() < 1e-12);
+    assert_eq!(note_beats(20.4), 4.0 / 64.0 * 2.0 / 3.0);
+    for (index, text) in NOTES.iter().enumerate() {
+        assert_eq!(typed_beats(text), Some(note_beats(index as f64)), "{text}");
+    }
+    assert_eq!(typed_beats("1/8d"), Some(0.75));
+    assert_eq!(typed_beats("1/4 dotted"), Some(1.5));
+    assert_eq!(typed_beats(" 3/8 "), Some(1.5));
+    assert_eq!(typed_beats("375"), None);
+    assert_eq!(typed_beats("1/0"), None);
+}
+
+#[test]
+fn the_hosts_tempo_reaches_the_views_and_a_synced_time_follows_it() {
+    let face = load(DELAY, &delay_schema(), "delay").unwrap();
+    let at = |held: &Held, address: &str| face.values(held).into_iter().find(|(a, _)| a == address).unwrap().1;
+    // No tempo from the host: 120.
+    let free = held(&[("time", 500.0)]);
+    assert_eq!(at(&free, "delay/bpm_picture"), DEFAULT_TEMPO);
+    assert_eq!(at(&free, "delay/time_picture"), 500.0);
+    // Synced: the dotted eighth's length at the song's tempo, not the free time.
+    let synced = held(&[("time", 500.0), ("time_sync", 1.0), (TEMPO, 100.0)]);
+    assert_eq!(at(&synced, "delay/bpm_picture"), 100.0);
+    assert!((at(&synced, "delay/time_picture") - 450.0).abs() < 1e-9);
+    let faster = held(&[("time_sync", 1.0), ("div_l", 6.0), (TEMPO, 150.0)]);
+    assert!((at(&faster, "delay/time_picture") - 400.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_note_typed_on_a_time_is_its_length_at_the_tempo() {
+    let face = load(DELAY, &delay_schema(), "delay").unwrap();
+    close(face.typed("delay/time", "1/8.", 120.0).unwrap(), "time", 375.0);
+    close(face.typed("delay/time", "1/4", 90.0).unwrap(), "time", 60_000.0 / 90.0);
+    close(face.typed("delay/time", "250", 90.0).unwrap(), "time", 250.0);
+    // Not a time: a note value isn't one of its values.
+    assert!(matches!(face.typed("delay/mix", "1/8", 120.0), Err(Refused::Unreadable { .. })));
+}
+
+#[test]
+fn a_synced_view_needs_a_time_and_the_parameters_it_names() {
+    let text = DELAY.replace("synced {when time_sync, note div_l}", "synced {when sync, note div_l}").replace("param \"@bpm\", range (20 400)", "param mix, range (0 1), synced {when time_sync, note div_l}");
+    let refusal = load(&text, &delay_schema(), "bad").unwrap_err();
+    assert_eq!(refusal.reasons.len(), 2, "{refusal}");
+    assert!(refusal.reasons.iter().any(|r| r.contains("no parameter \"sync\"")), "{refusal}");
+    assert!(refusal.reasons.iter().any(|r| r.contains("only a time")), "{refusal}");
 }

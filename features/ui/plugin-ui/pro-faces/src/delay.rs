@@ -4,9 +4,9 @@
 //! them the two times (free, or as note values when synced), the
 //! feedback loop and the machine's character.
 //!
-//! The picture's taps follow Time L; its feedback, mix and tempo are fixed
-//! (the Pro shows feedback and mix in %, the picture reads 0…1, and the
-//! host gives no tempo), so it draws the spacing, not the decay.
+//! The picture's taps follow Time L (its note's length at the host's tempo
+//! when synced) and its beat grid the host's tempo; feedback and mix reach
+//! it through views (the Pro shows them in %, the picture reads 0…1).
 
 use frame::document::proto::{NodeId, Size, TextAlign};
 use frame::surface::kit::{Place, draw};
@@ -92,24 +92,40 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
     // knobs show in theirs.
     let feedback = sheet.view("feedback_picture", delay::id::FEEDBACK, "@same", (0.0, 1.1));
     let mix = sheet.view("mix_picture", delay::id::MIX, "@same", (0.0, 1.0));
+    let time = sheet.synced_view("time_picture", delay::id::TIME_LEFT, (0.0, 10_000.0), (delay::id::TIME_SYNC, 1.0, delay::id::NOTE_LEFT));
+    let bpm = sheet.tempo_view();
     let categories: Vec<(&str, &[&str])> = delay::profiles::CATEGORIES.iter().map(|c| (c.id, c.profiles)).collect();
-    let law = crate::family_law(delay::profiles::PROFILES.iter().map(|p| p.id), &categories, &["digital", "tape", "analog", "pitch", "rhythmic", "special"]);
+    let families = ["digital", "tape", "analog", "pitch", "rhythmic", "special"];
+    let law = crate::family_law(delay::profiles::PROFILES.iter().map(|p| p.id), &categories, &families);
+    let of = crate::marks::family_of(delay::profiles::PROFILES.iter().map(|p| p.id), &categories, &families);
     let family = sheet.view("family_picture", delay::id::PROFILE, &law, (0.0, 5.0));
     let place = Place::new("Echoes").size(w).options(&[&format!("ns={NS}"), &format!("h={h}")]);
     let id = frame::surface::kit::place(b, page, "viz.delay_taps", &place).unwrap_or_else(|e| panic!("{e}"));
     kit::move_to(b, id, x, y);
     kit::rebind(b, id, |name| match name {
-        "delay_ms" => Some(Input::At(format!("{NS}/time"))),
+        "delay_ms" => Some(Input::At(time.clone())),
         "on" => Some(Input::At(POWER.into())),
         "feedback" => Some(Input::At(feedback.clone())),
         "mix" => Some(Input::At(mix.clone())),
-        // Free: the taps at the time itself.
+        // Free: the taps at the time the view gives (a synced note's
+        // length already).
         "tap_div_l" | "tap_div_r" => Some(Input::Fixed(7.0)),
-        "bpm" => Some(Input::Fixed(120.0)),
+        "bpm" => Some(Input::At(bpm.clone())),
         // The machine's family, which the shader colours by.
         "family" => Some(Input::At(family.clone())),
         _ => None,
     });
+    // The machine's family where the shader can't draw it.
+    use crate::marks::{Family, Mark};
+    let marks = [
+        Family { name: "digital", mark: Mark::Ticks, color: "#4cc9f0" },
+        Family { name: "tape", mark: Mark::Wow, color: "#f4a261" },
+        Family { name: "analog", mark: Mark::Hiss, color: "#e76f51" },
+        Family { name: "pitch", mark: Mark::Ladder, color: "#b388ff" },
+        Family { name: "rhythmic", mark: Mark::Beats, color: "#80ed99" },
+        Family { name: "special", mark: Mark::Sparks, color: "#ffd166" },
+    ];
+    crate::marks::family_marks(b, id, (w, h), PROFILE, &marks, &of);
 }
 
 /// The two times, free or synced, and the link between them.

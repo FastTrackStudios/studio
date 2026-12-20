@@ -15,6 +15,7 @@ mod eq;
 mod gate;
 pub mod hardware;
 mod kit;
+mod marks;
 mod modulation;
 mod pitch;
 mod reverb;
@@ -90,18 +91,16 @@ pub struct ProView {
     pub param: String,
     pub law: String,
     pub range: (f64, f64),
+    /// While the effect plays a note value instead: the parameter that
+    /// says so, its value then, and the note-value parameter.
+    pub synced: Option<(String, f64, String)>,
 }
 
 /// The picture family each profile draws as: its category's place in
 /// `families` (the shader's order), by the category's id.
 #[must_use]
 pub fn family_law<'a>(profiles: impl Iterator<Item = &'a str>, categories: &[(&str, &[&str])], families: &[&str]) -> String {
-    let values: Vec<String> = profiles
-        .map(|profile| {
-            let category = categories.iter().find(|(_, members)| members.contains(&profile)).map_or("special", |(id, _)| *id);
-            families.iter().position(|f| *f == category).unwrap_or(families.len().saturating_sub(1)).to_string()
-        })
-        .collect();
+    let values: Vec<String> = marks::family_of(profiles, categories, families).iter().map(ToString::to_string).collect();
     format!("@lookup{{values ({})}}", values.join(" "))
 }
 
@@ -262,7 +261,12 @@ pub fn manifest(pro: &Pro) -> String {
     if !pro.views.is_empty() {
         let _ = writeln!(out, "}}\n\nviews {{");
         for view in &pro.views {
-            let _ = writeln!(out, "    {} {{ param {}, law {}, range ({} {}) }}", quoted(&view.address), view.param, view.law, number(view.range.0), number(view.range.1));
+            let param = if view.param.starts_with('@') { quoted(&view.param) } else { view.param.clone() };
+            let synced = view.synced.as_ref().map_or_else(String::new, |(when, is, note)| {
+                let is = if (*is - 1.0).abs() < f64::EPSILON { String::new() } else { format!(", is {}", number(*is)) };
+                format!(", synced {{when {when}{is}, note {note}}}")
+            });
+            let _ = writeln!(out, "    {} {{ param {param}, law {}, range ({} {}){synced} }}", quoted(&view.address), view.law, number(view.range.0), number(view.range.1));
         }
     }
     if !pro.files.is_empty() {

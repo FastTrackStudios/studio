@@ -2559,6 +2559,10 @@ pub fn App() -> Element {
     use_context_provider(|| theme::current::CurrentLook(screen.look));
     // Every effect panel draws from the faces library.
     effect_panel::window::use_faces_provider(crate::faces::library);
+    // And the song's tempo: their pictures' beat grids, synced times and a
+    // note value typed on a time follow it (read in an effect, not here).
+    let transport = screen.transport;
+    effect_panel::window::use_tempo(move || Some(transport.read().bpm));
     // The progress bar counts its own parts into the window's counts.
     use_context_provider(|| screen.renders.progress.clone());
     use_context_provider(|| screen.renders.lanes.clone());

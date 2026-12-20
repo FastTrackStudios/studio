@@ -128,6 +128,10 @@ pub struct Tick {
     /// Where the set is stepped to: the song (its entry) and its section
     /// (an index into [`SignalHost::sections`]), when the host has cues.
     pub place: Option<(EntryId, usize)>,
+    /// The song's tempo there, quarter notes a minute (the followed show's,
+    /// or the song's own map at the section on): what the rig's synced
+    /// delays play at and its panels follow. None: no song placed yet.
+    pub tempo: Option<f64>,
 }
 
 /// A press on the progress bar's transport, asked of the show followed.

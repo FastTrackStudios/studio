@@ -155,13 +155,30 @@ pub struct ControlSpec {
     pub bypass: bool,
 }
 
-/// One view: the parameter it shows, through `law`, in `range`.
+/// One view: the parameter it shows, through `law`, in `range`. Its
+/// parameter may be the host's tempo ([`crate::TEMPO`], `"@bpm"`).
 #[derive(Facet, Debug, Clone, PartialEq)]
 pub struct ViewSpec {
     pub param: String,
     #[facet(default)]
     pub law: Law,
     pub range: Vec<f64>,
+    /// While the effect plays a note value instead (a synced delay time),
+    /// the view shows that note's length at the host's tempo, in the
+    /// parameter's own units.
+    #[facet(default)]
+    pub synced: Option<SyncedSpec>,
+}
+
+/// When a view's time is a note value: while parameter `when` is at `is`
+/// (a switch on, 1, unless said), the length of note-value parameter `note`
+/// (an index into [`crate::NOTES`]).
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct SyncedSpec {
+    pub when: String,
+    #[facet(default)]
+    pub is: Option<f64>,
+    pub note: String,
 }
 
 /// One file picker.
