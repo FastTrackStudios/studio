@@ -164,7 +164,7 @@ impl Place {
         match self {
             Place::ProgressScrub => &[Adjust],
             Place::TitlePosition => &[Adjust, AdjustFine],
-            Place::TitleTempo => &[Adjust, AdjustFine, TypeValue],
+            Place::TitleTempo => &[Adjust, AdjustFine, Reset, TypeValue],
             Place::TitleRate | Place::ZoomTime | Place::ZoomRows => &[Adjust, AdjustFine, Reset],
             Place::MixerFader | Place::MixerPan | Place::MixerKnob => &[Adjust, AdjustFine, Reset, TypeValue],
         }
@@ -226,8 +226,8 @@ pub struct ValueBindings {
 
 impl Default for ValueBindings {
     /// The factory's: a plain drag adjusts, Shift fine-adjusts; a double
-    /// click resets where there's a value of its own, else types one
-    /// (the tempo; a fader, pan or knob resets, Alt-double-click types).
+    /// click resets where there's a value of its own (the tempo to the
+    /// song's), else types one; Alt-double-click types.
     fn default() -> ValueBindings {
         let mut bindings = Vec::new();
         for place in Place::ALL {

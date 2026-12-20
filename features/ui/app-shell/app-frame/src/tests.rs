@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::frame::Frame;
 use crate::slots::{Filled, Layout, Part, PartKind, Registry, SIDEBAR_RANGE, Slot, SlotAction, SlotRefusal, Space, Spaces};
-use crate::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
+use crate::song::{NoteValue, home_bpm, shown_bpm, typed_bpm, typed_meter};
 use crate::transport::record_title;
 
 fn notes() -> Element {
@@ -369,6 +369,13 @@ fn a_tempo_is_shown_and_typed_in_its_note() {
     assert_eq!(typed_bpm("90", NoteValue::DottedQuarter), Some(135.0));
     assert_eq!(typed_bpm("fast", NoteValue::Quarter), None);
     assert_eq!(typed_bpm("900", NoteValue::Quarter), None);
+}
+
+#[test]
+fn a_double_click_takes_the_tempo_back_to_the_songs_or_120() {
+    assert_eq!(home_bpm(96.0), 96.0);
+    assert_eq!(home_bpm(0.0), 120.0, "no tempo that plays");
+    assert_eq!(home_bpm(f64::NAN), 120.0);
 }
 
 #[test]

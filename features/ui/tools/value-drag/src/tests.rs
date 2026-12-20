@@ -14,7 +14,8 @@ fn the_factorys_a_drag_adjusts_shift_fine_and_a_double_click_resets_or_types() {
     assert_eq!(map.drag(Place::ProgressScrub, Held::SHIFT), None, "a scrub has no fine");
     assert_eq!(map.double_click(Place::MixerFader, Held::NONE), Some(Does::Reset));
     assert_eq!(map.double_click(Place::MixerFader, Held { alt: true, ..Held::NONE }), Some(Does::TypeValue));
-    assert_eq!(map.double_click(Place::TitleTempo, Held::NONE), Some(Does::TypeValue), "the tempo has no own value: typed");
+    assert_eq!(map.double_click(Place::TitleTempo, Held::NONE), Some(Does::Reset), "the tempo back to the song's");
+    assert_eq!(map.double_click(Place::TitleTempo, Held { alt: true, ..Held::NONE }), Some(Does::TypeValue), "Alt types it");
     assert_eq!(map.double_click(Place::TitleRate, Held::NONE), Some(Does::Reset), "1×");
     assert_eq!(map.double_click(Place::ProgressScrub, Held::NONE), None);
     assert!(map.bindings.iter().all(|b| b.place.offers().contains(&b.does)), "every factory binding is one its place offers");
@@ -39,7 +40,7 @@ fn your_changes_go_over_the_factorys_by_gesture_and_the_arrangements_are_left_al
     let (both, _) = map_for_later.with(&[change("title.tempo", Held::CTRL, "drag.adjust_fine")]);
     assert_eq!(both.double_click(Place::TitleTempo, Held::CTRL), Some(Does::TypeValue), "a drag bound on the same keys leaves the double click be");
     assert_eq!(both.drag(Place::TitleTempo, Held::CTRL), Some(Does::AdjustFine));
-    assert_eq!(map.double_click(Place::TitleTempo, Held::NONE), Some(Does::TypeValue), "the factory's stays");
+    assert_eq!(map.double_click(Place::TitleTempo, Held::NONE), Some(Does::Reset), "the factory's stays");
     let why: Vec<&str> = unapplied.iter().map(|u| u.why).collect();
     assert_eq!(why, ["that control can't do that", "no such behaviour for a value control"], "the arrangement's `item` isn't ours to judge");
 }

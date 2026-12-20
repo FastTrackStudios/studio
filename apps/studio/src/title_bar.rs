@@ -355,10 +355,12 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
         )
     };
     let key_shown = key.as_ref().map_or_else(String::new, |(_, name)| name.clone());
+    // The song's own tempo at its start, what a double click goes back to.
+    let home_bpm = app_frame::song::home_bpm(screen.project.read().tempo.tempo_at(time::Seconds(0.0)));
     let key_from = key.as_ref().map_or(0.0, |(at, _)| *at);
     rsx! {
         SongDisplay {
-            song: Song { bpm, numerator, denominator, key: key_shown, note: prefs.note },
+            song: Song { bpm, home_bpm, numerator, denominator, key: key_shown, note: prefs.note },
             asks: Asks {
                 note: Some(EventHandler::new(move |x: f64| toggle_menu(&noting, Menu::Note, x))),
                 tempo: EventHandler::new(move |bpm: f64| setting.run_action(transport::TransportAction::SetTempo { bpm }.into())),

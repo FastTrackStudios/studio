@@ -68,6 +68,13 @@ pub fn shown_bpm(bpm: f64, note: NoteValue) -> f64 {
     bpm * note.per_quarter()
 }
 
+/// The tempo a double click goes back to: the song's (`song_bpm`, quarter
+/// notes a minute), or 120 when it has none that plays.
+#[must_use]
+pub fn home_bpm(song_bpm: f64) -> f64 {
+    if song_bpm.is_finite() && song_bpm > 0.0 { song_bpm } else { 120.0 }
+}
+
 /// A tempo typed in `note`s back to quarter notes, if it's one.
 #[must_use]
 pub fn typed_bpm(text: &str, note: NoteValue) -> Option<f64> {
@@ -214,6 +221,8 @@ pub fn TypedFace(
     /// Where it is in the value controls' mouse map, when it's dragged.
     #[props(default)] place: Option<value_drag::Place>,
     #[props(default = 3.0)] px: f64,
+    /// What a double press asks when the mouse map says reset.
+    #[props(default)] onreset: Option<EventHandler<()>>,
     children: Element,
 ) -> Element {
     let mut typed = use_signal(|| None::<String>);
@@ -243,7 +252,7 @@ pub fn TypedFace(
         div { "data-title-typed": "{mark}", title: "{title}", style: "position:relative; flex:none; width:{width}px; display:flex; align-items:center; justify-content:center; padding:0 8px;",
             onpointerdown: move |event| event.stop_propagation(),
             if let (Some(ondrag), Some(place)) = (ondrag, place) {
-                DragNumber { mark, place, px, ondrag, ontype: EventHandler::new({
+                DragNumber { mark, place, px, ondrag, onreset, ontype: EventHandler::new({
                     let mut start_typing = start_typing;
                     move |()| start_typing()
                 }),
@@ -295,6 +304,8 @@ pub fn TypedFace(
 #[derive(Debug, Clone, PartialEq)]
 pub struct Song {
     pub bpm: f64,
+    /// The tempo a double click on it goes back to: the song's own.
+    pub home_bpm: f64,
     pub numerator: u16,
     pub denominator: u16,
     pub key: String,
@@ -318,6 +329,7 @@ pub struct Asks {
 pub fn SongDisplay(song: Song, asks: Asks) -> Element {
     let Song {
         bpm,
+        home_bpm,
         numerator,
         denominator,
         key,
@@ -344,7 +356,7 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
             TypedFace {
                 mark: "tempo",
                 place: value_drag::Place::TitleTempo,
-                title: "Tempo: drag it up or down (Shift: finely), or a double press types it",
+                title: "Tempo: drag it up or down (Shift: finely); a double press goes back to the song's, Alt types it",
                 shown: format!("{:.0}", shown_bpm(bpm, note)),
                 width: 44,
                 px: 3.0,
@@ -361,6 +373,7 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
                         asks.tempo.call(bpm);
                     }
                 },
+                onreset: EventHandler::new(move |()| asks.tempo.call(home_bpm)),
                 span { style: "font-size:17px; line-height:20px; font-weight:600; font-variant-numeric:tabular-nums; color:{INK};", "{shown_bpm(bpm, note):.0}" }
             }
             Divider {}
