@@ -87,6 +87,9 @@ pub enum ChartViewAction {
     },
     /// A rest (0).
     EnterRest,
+    /// A space on chord symbols (`s4`): silent and not drawn, left to a
+    /// melody written over the bar.
+    EnterSpace,
     /// The note tied to the next (T).
     ToggleTie,
     /// In note input the note before the cursor out; in Normal mode a rest

@@ -429,7 +429,7 @@ impl ChordBar {
                 let at = start;
                 start += ticks;
                 match slot {
-                    Slot::Rest | Slot::Space => Duration::split_from(at, ticks, self.beat).into_iter().map(|d| (slot.clone(), d.ticks())).collect(),
+                    Slot::Rest | Slot::Space => Duration::split_from(at, ticks, self.beat, self.length).into_iter().map(|d| (slot.clone(), d.ticks())).collect(),
                     slot => vec![(slot, ticks)],
                 }
             })
@@ -782,7 +782,7 @@ mod tests {
         let mut bar = ChordBar::empty((5, 4));
         bar.overwrite(0, 72, &Slot::Chord("6".into()));
         bar.overwrite(0, 72, &Slot::Rest);
-        assert_eq!(bar.to_text().as_deref(), Ok("r1 r4"), "a 5/4 bar's silence");
+        assert_eq!(bar.to_text().as_deref(), Ok("r2. r2"), "a 5/4 bar's silence, as 3+2");
         let mut bar = ChordBar::empty((4, 4));
         bar.overwrite(0, 96, &Slot::Chord("G".into()));
         assert_eq!(bar.to_text().as_deref(), Ok("G / r4 r2"), "beat 3 seen");
@@ -796,7 +796,7 @@ mod tests {
         let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[1]);
         assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Rest, 480)]));
         bar.overwrite(0, 96, &Slot::Chord("6m".into()));
-        assert_eq!(bar.to_text().as_deref(), Ok("6m / r4 r2 r4"));
+        assert_eq!(bar.to_text().as_deref(), Ok("6m / r2 r2"), "5/4 as 3+2: beat 4 seen");
     }
 
     #[test]

@@ -356,6 +356,9 @@ pub enum Op {
     Letter(char),
     /// `0`: a rest at the duration.
     Rest,
+    /// A space at the duration on chord symbols (`s4`): silent and not
+    /// drawn, left to a melody written over the bar.
+    Space,
     /// `T`: a note of the same pitch, tied from the one before.
     Tie,
     /// ↑ / ↓: a semitone (in input by duration, the pitch cursor a step).
@@ -666,6 +669,11 @@ impl InputState {
                 }
                 self.enter(score, EventKind::Rest)
             }
+            Op::Space => match (self.mode, self.target) {
+                (Mode::Normal, _) => Outcome::refuse("A space is entered in note input: N, then the space at the cursor"),
+                (_, Target::Chords) => self.enter_chord(score, &Slot::Space),
+                (_, Target::Notes) => Outcome::refuse("A space is the chord symbols' (a melody's silence is a rest): Y for chord symbols"),
+            },
             Op::Tie if self.target == Target::Chords => self.tie_chord(score),
             Op::Tie => self.tie(score),
             Op::Semitone(up) => {
@@ -1878,6 +1886,18 @@ mod tests {
         i.selected = Some(Pos { bar: 0, tick: 96 });
         i.toggle_spelling(&mut s);
         assert_eq!(chords(&s.chords[0]), ">D_8 >D_8 r4 r2");
+    }
+
+    #[test]
+    fn a_space_is_entered_on_chord_symbols() {
+        let mut s = score(1);
+        let mut i = InputState { mode: Mode::NoteName, ..InputState::default() };
+        i.apply(&mut s, Op::Duration(Quarter));
+        i.apply(&mut s, Op::Letter('D'));
+        assert_eq!(i.apply(&mut s, Op::Space).refused, None);
+        assert_eq!(chords(&s.chords[0]), "D / s4 r2");
+        i.target = Target::Notes;
+        assert!(i.apply(&mut s, Op::Space).refused.is_some(), "a melody's silence is a rest");
     }
 
     #[test]

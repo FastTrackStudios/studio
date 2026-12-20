@@ -164,23 +164,53 @@ impl Duration {
         out
     }
 
-    /// `ticks` from `at` as written durations on the beat grid: each the
-    /// longest that starts on a multiple of its own length (a dotted one,
-    /// where the next longer plain value could, and on a `beat`), so a rest
-    /// shows its beats: after beat 1 of 4/4, `r4 r2` (beat 3 seen), not
-    /// `r2.` or `r4. r8 r4`; after the and of 2, `r8 r2`; never `r8. r2. r16`.
+    /// `ticks` from `at` as written durations in a bar `length` long of
+    /// `beat`s: a silence the whole bar in one value if one is (`r1`), else
+    /// split where the meter groups its beats (4/4 as 2+2, 5/4 as 3+2, 6/8
+    /// as 3+3, 7/4 as 4+3, 7/8 as 2+2+3), and in each group the longest
+    /// that starts on a multiple of its own length from the group's start
+    /// (a dotted one, where the next longer plain value could, on a beat),
+    /// or that runs from a beat to the group's end. So a rest shows the
+    /// beats that start a group: 4/4 after beat 1 `r4 r2`, after the and of
+    /// 2 `r8 r2`; 5/4 after beat 1 `r2 r2`, its whole bar `r2. r2`.
     #[must_use]
-    pub fn split_from(mut at: u32, mut ticks: u32, beat: u32) -> Vec<Self> {
+    pub fn split_from(at: u32, ticks: u32, beat: u32, length: u32) -> Vec<Self> {
+        if at == 0
+            && ticks == length
+            && let [whole] = Self::split(ticks).as_slice()
+        {
+            return vec![*whole];
+        }
+        let beat = beat.max(1);
+        let (start, end) = (at, at + ticks);
+        let mut out = Vec::new();
+        let mut group_start = 0;
+        for beats in groups(length / beat, TICKS_PER_WHOLE / beat) {
+            let group_end = (group_start + beats * beat).min(length.max(end));
+            let (from, to) = (start.max(group_start), end.min(group_end));
+            if from < to {
+                out.extend(Self::split_in_group(from - group_start, to - from, beat, group_end - group_start));
+            }
+            group_start = group_end;
+        }
+        // Past the groups (a bar its meter outgrew): as one more group.
+        if end > group_start {
+            let from = start.max(group_start);
+            out.extend(Self::split_in_group(from - group_start, end - from, beat, end - group_start));
+        }
+        out
+    }
+
+    /// [`Duration::split_from`] in one group, `at` from its start.
+    fn split_in_group(mut at: u32, mut ticks: u32, beat: u32, group_end: u32) -> Vec<Self> {
         let mut out = Vec::new();
         while ticks > 0 {
-            let fit = Value::ALL
-                .iter()
-                .rev()
-                .flat_map(|v| [Self::dotted(*v), Self::new(*v)])
-                .find(|d| {
-                    let plain = Self::new(d.value).ticks();
-                    d.ticks() <= ticks && if d.dots > 0 { at.is_multiple_of(2 * plain) && at.is_multiple_of(beat.max(1)) } else { at.is_multiple_of(plain) }
-                });
+            let fit = Value::ALL.iter().rev().flat_map(|v| [Self::dotted(*v), Self::new(*v)]).find(|d| {
+                let plain = Self::new(d.value).ticks();
+                let on_grid = if d.dots > 0 { at.is_multiple_of(2 * plain) && at.is_multiple_of(beat) } else { at.is_multiple_of(plain) };
+                let to_the_end = at.is_multiple_of(beat) && at + d.ticks() == group_end;
+                d.ticks() <= ticks && (on_grid || to_the_end)
+            });
             let Some(d) = fit else {
                 out.extend(Self::split(ticks));
                 break;
@@ -653,6 +683,21 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             above: [None; 3],
         })
         .collect()
+}
+
+/// How a bar of `beats` beats of 1/`denominator` groups them, as rests
+/// show it: 4 as 2+2, 5 as 3+2, 6/8 (and 9/8, 12/8) in threes, 6/4 as
+/// 3+3, 7/8 as 2+2+3, 7/4 as 4+3; any other, as one group.
+fn groups(beats: u32, denominator: u32) -> Vec<u32> {
+    match (beats, denominator) {
+        (n, 8) if n > 3 && n.is_multiple_of(3) => vec![3; (n / 3) as usize],
+        (4, _) => vec![2, 2],
+        (5, _) => vec![3, 2],
+        (6, _) => vec![3, 3],
+        (7, 8) => vec![2, 2, 3],
+        (7, _) => vec![4, 3],
+        (n, _) => vec![n],
+    }
 }
 
 /// A bar's ticks in `(numerator, denominator)`.

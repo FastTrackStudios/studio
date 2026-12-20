@@ -1543,6 +1543,7 @@ actions! {
         ShortenNote "shorten_note" Changes,
         SetAccidental "set_accidental" Changes,
         EnterRest "enter_rest" Changes,
+        EnterSpace "enter_space" Changes,
         ToggleTie "toggle_tie" Changes,
         ChartDelete "chart_delete" Destroys,
         ChartRemoveBar "chart_remove_bar" Destroys,

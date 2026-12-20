@@ -83,6 +83,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         cell(Action::Dot, Face::Glyph(Glyph::Dot)),
         cell(Action::Tie, Face::Glyph(Glyph::Tie)),
         cell(Action::Rest, Face::Glyph(Glyph::Rest)),
+        text(Action::SilentSpace, "s"),
         text(Action::Triplet, "3"),
         text(Action::Push, "'"),
         text(Action::Articulate(Articulation::Accent), ">"),
@@ -193,6 +194,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Push
         | Action::Tie
         | Action::Rest
+        | Action::SilentSpace
         | Action::KeyChange
         | Action::Words
         | Action::Cue
