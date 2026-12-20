@@ -7966,8 +7966,11 @@ dependencies = [
  "fontique 0.12.0",
  "frame",
  "futures-timer",
+ "key-bindings",
+ "keyboard-focus",
  "kurbo 0.13.1",
  "parameters",
+ "plugin-input",
  "studio-utils",
  "tracing",
 ]

@@ -140,9 +140,23 @@ until it is fixed, and says why.
 ## Standard controls
 
 On every package: double-click resets a control to its default;
-Alt+double-click, or a click on the header's readout, types its value (in
-the control's units, or one of its labels). Enter on the panel is to come
-as a keymap action (screens don't read keys themselves).
+Alt+double-click, a click on the header's readout, or Enter types its value
+(in the control's units, or one of its labels), and Enter again sets it.
+
+A panel's keys are the plug-in's own keymap (`plugin-input`, the `control`
+context, which a person can rebind in any host), acting on the control last
+touched, or the first one if none was:
+
+| Key (factory) | Action | Does |
+|---|---|---|
+| Enter | `control.type_value` | opens the value field; in the field, sets what's typed |
+| ↑ → / ↓ ← | `control.step_up` / `control.step_down` | a fiftieth of the travel (Shift or Ctrl finer) |
+| Page Up / Page Down | `control.page_up` / `control.page_down` | a tenth of the travel |
+| Home / End | `control.to_min` / `control.to_max` | the ends |
+| Backspace / Delete | `control.reset` | its default |
+
+A key the keymap doesn't bind goes on to the host's window. While a value
+is typed, the window's keys stand aside.
 
 ## Changing an effect's parameters
 

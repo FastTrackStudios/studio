@@ -857,3 +857,55 @@ fn the_pictures_follow_the_knobs() {
     assert_eq!(values.get("dly/time").copied(), Some(640.0));
     assert!(!tape_face.face.manifest().description.contains("Time;"), "the picture's time isn't listed as unconnected");
 }
+
+/// Enter types into the control last touched, or else the first that
+/// writes the engine; the power switch takes no typed value.
+#[test]
+fn enter_types_into_the_control_last_touched() {
+    let library = library();
+    let pro = library.pro("comp").expect("the compressor's Pro");
+    let face = &pro.face;
+    let first = face.controls().iter().find(|c| c.role == effect_face::Role::Engine).expect("a knob").address.clone();
+    assert_eq!(view::typed_into(face, None), Some(first.clone()));
+    let other = face.controls().iter().filter(|c| c.role == effect_face::Role::Engine).nth(1).expect("a second knob").address.clone();
+    assert_eq!(view::typed_into(face, Some(&other)), Some(other));
+    assert_eq!(view::typed_into(face, Some(effect_face::BYPASS)), Some(first.clone()), "the power switch isn't typed");
+    assert_eq!(view::typed_into(face, Some("no/such")), Some(first));
+}
+
+/// The plug-in keymap's keys on a panel: Enter opens the entry on the
+/// control last touched, the arrows step it, Backspace resets it.
+#[test]
+fn the_plugin_keymaps_keys_act_on_the_control_last_touched() {
+    use plugin_input::controls::{ControlKey, Fineness};
+    let library = library();
+    let pro = library.pro("comp").expect("the compressor's Pro");
+    let knobs: Vec<&effect_face::Control> = pro.face.controls().iter().filter(|c| c.role == effect_face::Role::Engine && c.labels.is_empty()).collect();
+    let knob = knobs.first().expect("a knob");
+    let held = Held::new();
+
+    // The factory keymap's Enter, in the focused control's context.
+    let mut input = plugin_input::PluginInput::factory(plugin_input::Offered::new("effects"));
+    let plugin_input::KeyDown::Run(call) = input.key_down(&plugin_input::controls::context(), "Enter", key_bindings::Modifiers::default()) else {
+        panic!("Enter is bound for a focused control");
+    };
+    assert_eq!(ControlKey::named(&call.name), Some(ControlKey::TypeValue));
+
+    assert_eq!(view::keyed(pro, &held, Some(&knob.address), ControlKey::TypeValue), Some(view::Keyed::Type(knob.address.clone())));
+    let Some(view::Keyed::Changes(up)) = view::keyed(pro, &held, Some(&knob.address), ControlKey::StepUp(Fineness::Plain)) else {
+        panic!("a step up changes the knob");
+    };
+    let Some(view::Keyed::Changes(down)) = view::keyed(pro, &held, Some(&knob.address), ControlKey::StepDown(Fineness::Plain)) else {
+        panic!("a step down changes the knob");
+    };
+    let value = |changes: &[Change]| match changes {
+        [Change::Parameter { value, .. }, ..] => *value,
+        other => panic!("a parameter write, not {other:?}"),
+    };
+    let (low, high) = knob.bounds();
+    let start = knob.default.clamp(low, high);
+    assert!(value(&up) >= start && value(&down) <= start, "{} up, {} down, from {start}", value(&up), value(&down));
+    assert!(value(&up) > value(&down));
+    let Some(view::Keyed::Changes(max)) = view::keyed(pro, &held, Some(&knob.address), ControlKey::ToMax) else { panic!("to the top") };
+    assert!((value(&max) - high).abs() < 1e-6 || (value(&max) - knob.range.1).abs() < 1e-6, "{} is the top of {:?}", value(&max), knob.range);
+}
