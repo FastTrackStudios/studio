@@ -422,6 +422,31 @@ impl Coefficients {
     }
 }
 
+/// Stereo magnetic saturation. Evaluate the [7/6] Padé approximation
+/// to tanh(x/2) on [-4, 4], then use the double-angle identity.
+#[inline]
+fn flux_target(input: wide::f64x2) -> wide::f64x2 {
+    use wide::f64x2;
+    let x = (input * 0.5).max(f64x2::splat(-4.)).min(f64x2::splat(4.));
+    let u = x * x;
+    let a = x * (((u + 378.) * u + 17325.) * u + 135135.);
+    let b = ((u * 28. + 3150.) * u + 62370.) * u + 135135.;
+    (a * b * 2.) / (a * a + b * b)
+}
+
+#[cfg(test)]
+#[test]
+fn magnetic_curve_tracks_tanh_in_both_channels() {
+    for step in -20000..=20000 {
+        let x = step as f64 / 1000.;
+        let pair = [x, -0.42 * x];
+        let y = flux_target(pair.into()).to_array();
+        for i in 0..2 {
+            assert!((y[i] - pair[i].tanh()).abs() < 3e-7);
+        }
+    }
+}
+
 /// Apply wavefolding (sinusoidal -> sharp triangular) when `profile.fold_amount > 0`.
 #[inline]
 fn eval_fold(x: f64, fold_amount: f64, sharpness: f64, drive_eff: f64) -> f64 {
@@ -965,7 +990,14 @@ impl BandShaper {
             let mut y = [0.0; 2];
             let reference = curves[0].reference(sag_droop);
 
-            let driven = (wide::f64x2::from(x) * wide::f64x2::from(gains) * (sag_gain * brk_gate)).to_array();
+            let mut driven = wide::f64x2::from(x) * wide::f64x2::from(gains) * (sag_gain * brk_gate);
+            if hyst > 1e-5 {
+                let flux = wide::f64x2::from(*flux_state);
+                let next = flux + (flux_target(driven * 0.85) - flux) * hyst_coeff;
+                *flux_state = next.to_array();
+                driven += next * (hyst * 0.55);
+            }
+            let driven = driven.to_array();
             for ch in 0..2 {
                 let eff_drive = drives[ch];
                 let offset = if centered || ch == 0 {
@@ -974,13 +1006,6 @@ impl BandShaper {
                     curves[1].reference(sag_droop)
                 };
                 let mut v = driven[ch];
-
-                // Magnetic core / tape hysteresis memory coupling.
-                if hyst > 1e-5 {
-                    let flux_target = (v * 0.85).tanh();
-                    flux_state[ch] += (flux_target - flux_state[ch]) * hyst_coeff;
-                    v += flux_state[ch] * hyst * 0.55;
-                }
 
                 // Multi-stage asymmetric/symmetric waveshaper core with 1st-order ADAA
                 // and inter-stage Miller capacitance lowpass.
