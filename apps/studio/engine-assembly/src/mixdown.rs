@@ -8,8 +8,10 @@
 //! inside it send to anything outside it (a point is what the track puts
 //! into its parent, as REAPER's stem is: not its sends' returns, which a
 //! solo in place would let through), and making what comes after it plain
-//! (the master's and each folder above it at unity, centred, balance at
-//! 0 dB, full width, its fader's envelopes off, its effects out; and for a
+//! (every strip on its way to the master, its folders and the buses it
+//! reaches the mix through, at unity, centred, balance at 0 dB, full
+//! width, its fader's envelopes off, its effects out, the sends on the way
+//! at unity; and for a
 //! point before the fader, the track's fader too, and its effects from that
 //! point on). What feeds the track still plays into it (the solo's `Feed`). `Input` and `PreFx` are the same
 //! here: what's sent into a track and its children's sum aren't told apart
@@ -63,18 +65,115 @@ impl EngineMixdown {
     }
 }
 
-/// Plain from the master down to `track`: every folder above it, and the
-/// master, at unity, centred, their effects out.
-fn plain_above(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAction>) {
+/// Plain from `track` to the master, the way its sound goes there: each
+/// strip on the way at unity, centred, its envelopes off and its effects
+/// out, so what reaches the master is what the track puts out. A strip that
+/// feeds its folder (or the master) goes there, its other ways out muted;
+/// one that doesn't (`MAINSEND 0`: a stem folder reaching the mix through a
+/// send to a bus) goes by its first unmuted send to a track, that send made
+/// plain (unity, centred, post-fader, its envelopes off), its others muted
+/// (a key, into channels 3 and up, is never the way: it's a sidechain).
+/// The Coco mix's stems reach the master through a bus folder's send to a
+/// BASS BUS, an INST BUS and a MIX BUS: only the folders above a track were
+/// made plain, so each bus's trim ride (−1.2 dB in a verse) and MIX BUS's
+/// effect were in every stem's point. The point's own sends out stay as
+/// [`sends_out_muted`] left them, but for the one its sound goes by, and
+/// every other send into a strip on the way is muted.
+fn plain_route(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAction>) {
     let mut strips = vec![(StripId::Master(MasterWord::Master), Chain::Master)];
-    let mut at = state.tracks.get(track).and_then(|t| t.parent);
-    while let Some(folder) = at {
-        strips.push((StripId::Track(folder), Chain::Track(folder)));
-        at = state.tracks.get(folder).and_then(|t| t.parent);
+    let mut seen = vec![track];
+    let mut ways: Vec<routing::SendId> = Vec::new();
+    let mut at = track;
+    loop {
+        let next = if state.routing.parent_send(at) {
+            if at != track {
+                mute_sends(state, at, None, actions);
+            }
+            state.tracks.get(at).and_then(|t| t.parent)
+        } else {
+            // Not a key (into channels 3 and up: a sidechain, never heard,
+            // as the solo has it): the Coco mix's vocal folder keys eight
+            // tracks before its send to the LEAD VOX BUS.
+            let heard = |send: &&routing::Send| !matches!(send.to, routing::Destination::Track { channels, .. } if channels.start >= 2);
+            let mut sends: Vec<&routing::Send> = state.routing.sends_from(at).filter(|send| !send.muted && send.to_track_id().is_some()).filter(heard).collect();
+            sends.sort_by_key(|send| send.id.0);
+            let Some(route) = sends.first() else { break };
+            plain_send(state, route, actions);
+            ways.push(route.id);
+            if at == track {
+                // `sends_out_muted` muted it with the rest of the point's.
+                actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute { id: route.id, muted: false }));
+            } else {
+                mute_sends(state, at, Some(route.id), actions);
+            }
+            route.to_track_id()
+        };
+        // On to the master: done.
+        let Some(next) = next else { break };
+        if seen.contains(&next) {
+            break;
+        }
+        seen.push(next);
+        strips.push((StripId::Track(next), Chain::Track(next)));
+        at = next;
+    }
+    // Nothing else comes in on the way: a send into a strip past the
+    // track, from anything but the way itself, muted. (The Coco mix's
+    // vocal folder keys the BGVs folder, so the solo has it feed, and a
+    // feeder plays into every send it has: its send to a reverb on the
+    // BGVs' way put the lead vocal in the backing vocal's point.)
+    let on_the_way: Vec<TrackId> = seen.iter().copied().filter(|id| *id != track).collect();
+    for send in state.routing.sends() {
+        let into = send.to_track_id().is_some_and(|to| on_the_way.contains(&to));
+        if into && !send.muted && !ways.contains(&send.id) && !inside(state, send.from, track) {
+            actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute { id: send.id, muted: true }));
+        }
     }
     for (strip, chain) in strips {
         plain_fader(state, strip, actions);
         effects_out(state, chain, 0, actions);
+    }
+}
+
+/// Whether `track` is `folder` or inside it.
+fn inside(state: &ProjectState, track: TrackId, folder: TrackId) -> bool {
+    let mut at = Some(track);
+    while let Some(id) = at {
+        if id == folder {
+            return true;
+        }
+        at = state.tracks.get(id).and_then(|t| t.parent);
+    }
+    false
+}
+
+/// `track`'s unmuted sends muted, but `keep`.
+fn mute_sends(state: &ProjectState, track: TrackId, keep: Option<routing::SendId>, actions: &mut Vec<ProjectAction>) {
+    for send in state.routing.sends_from(track) {
+        if !send.muted && Some(send.id) != keep {
+            actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute { id: send.id, muted: true }));
+        }
+    }
+}
+
+/// `send` passing its sound as it is: unity, centred, its polarity kept,
+/// after the fader (the fader on the way is plain), its envelopes off.
+fn plain_send(state: &ProjectState, send: &routing::Send, actions: &mut Vec<ProjectAction>) {
+    use routing::RoutingAction::{SetSendLevel, SetSendPan, SetSendTap};
+    for action in [
+        SetSendLevel { id: send.id, gain: 1.0 },
+        SetSendPan { id: send.id, pan: 0.0 },
+        SetSendTap { id: send.id, tap: routing::Tap::PostFader },
+    ] {
+        actions.push(ProjectAction::Routing(action));
+    }
+    for target in [automation::Target::SendVolume(send.id), automation::Target::SendPan(send.id), automation::Target::SendMute(send.id)] {
+        let address = target.address();
+        for envelope in state.automation.envelopes() {
+            if envelope.target == address {
+                actions.push(ProjectAction::Automation(automation::AutomationAction::SetEnvelopeBypassed { id: envelope.id, bypassed: true }));
+            }
+        }
     }
 }
 
@@ -166,7 +265,7 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
             }
             actions.push(ProjectAction::Mixer(MixerAction::SoloOnly { id: track }));
             sends_out_muted(state, track, &mut actions);
-            plain_above(state, track, &mut actions);
+            plain_route(state, track, &mut actions);
             let own = Chain::Track(track);
             match &point.at {
                 Tap::PostFader => {}
