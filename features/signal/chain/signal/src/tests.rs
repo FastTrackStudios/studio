@@ -195,6 +195,11 @@ fn the_small_block_settings_each_land() {
         g(&on(ChainAction::SetBlockAlgorithm { layer: l.clone(), block: b.clone(), algorithm: Some(s("ssl")) })).algorithm.as_deref(),
         Some("ssl")
     );
+    assert_eq!(
+        g(&on(ChainAction::SetBlockFace { layer: l.clone(), block: b.clone(), face: Some(s("fts.comp.la2a-gray")) })).face.as_deref(),
+        Some("fts.comp.la2a-gray")
+    );
+    assert_eq!(g(&on(ChainAction::SetBlockFace { layer: l.clone(), block: b.clone(), face: None })).face, None);
     assert_eq!(g(&on(ChainAction::SetBlockKey { layer: l.clone(), block: b.clone(), key: Some(s("Trig")) })).key.as_deref(), Some("Trig"));
     assert_eq!(
         g(&on(ChainAction::SetBlockAsset { layer: l.clone(), block: b.clone(), asset: Some(AssetRef::path("ir.wav")) })).asset,

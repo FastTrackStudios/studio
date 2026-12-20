@@ -480,12 +480,48 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         let _ = execute.call(edit::set_parameter(whose, &change_layer, &change_id, &parameter, value));
     });
     let slot = block.id.clone();
+    let panel_layer = layer.clone();
     let apply = use_callback(move |(changes, state)| {
-        let _ = execute.call(edit::panel(whose, &layer, &slot, changes, state));
+        let _ = execute.call(edit::panel(whose, &panel_layer, &slot, changes, state));
     });
     let on_bypass = use_callback(move |bypass: bool| {
         let _ = execute.call(edit::bypass_block(whose, &bypass_layer, &bypass_id, bypass));
     });
+    // A built-in effect with a Pro in the faces library: its panel is the
+    // Pro or the face the block chose, drawn by frame.
+    let faces = try_use_context::<effect_panel::window::Faces>();
+    let effect = block.processor.strip_prefix("fts:").map(str::to_string);
+    let packaged = form == FormFactor::Panel
+        && faces.as_ref().zip(effect.as_ref()).is_some_and(|(faces, effect)| faces.library.read().is_ok_and(|l| l.pro(effect).is_some()));
+    if packaged && let Some(effect) = effect {
+        let held = panel_held(&block);
+        let feeds = meters.read().as_ref().map(panel_feeds).unwrap_or_default();
+        let (layer, id) = (layer.clone(), block.id.clone());
+        let on_change = move |changes: Vec<effect_panel::Change>| {
+            // A gesture's parameter writes go as one edit (one undo step);
+            // the view and the on/off as their own actions.
+            let mut writes = Vec::new();
+            let mut others = Vec::new();
+            for change in changes {
+                match change {
+                    effect_panel::Change::Parameter { id: parameter, value } => writes.push((ParameterId::name(parameter), value)),
+                    effect_panel::Change::Bypass(bypass) => others.push(edit::bypass_block(whose, &layer, &id, bypass)),
+                    effect_panel::Change::Face(face) => others.push(edit::set_face(whose, &layer, &id, face)),
+                }
+            }
+            for sent in others {
+                let _ = execute.call(sent);
+            }
+            if !writes.is_empty() {
+                let _ = execute.call(edit::panel(whose, &layer, &id, writes, None));
+            }
+        };
+        return rsx! {
+            div { style: "width:900px; height:620px;",
+                effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, on_change }
+            }
+        };
+    }
     rsx! {
         ProcessorFace {
             registry,
@@ -503,6 +539,34 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
             },
         }
     }
+}
+
+/// A block's values as a panel reads them: by parameter id, its on/off too.
+fn panel_held(block: &BlockView) -> effect_face::Held {
+    let mut held: effect_face::Held = block
+        .parameters
+        .iter()
+        .zip(&block.values)
+        .filter_map(|(parameter, value)| match &parameter.id {
+            ParameterId::Name(name) => Some((name.clone(), *value)),
+            ParameterId::Number(_) => None,
+        })
+        .collect();
+    held.insert(effect_face::BYPASS.into(), if block.bypass { 0.0 } else { 1.0 });
+    held
+}
+
+/// The compressor's live readings as the panel's feeds.
+fn panel_feeds(readings: &comp::MeterReadings) -> Vec<(String, Vec<f64>)> {
+    let pair = |v: [f32; 2]| vec![f64::from(v[0]), f64::from(v[1])];
+    vec![
+        ("input".into(), pair(readings.input_peak_db)),
+        ("output".into(), pair(readings.output_peak_db)),
+        ("gain_reduction".into(), vec![-f64::from(readings.gr_db.max(0.0))]),
+        ("input_history".into(), readings.history.iter().map(|p| f64::from(p.input_db)).collect()),
+        ("output_history".into(), readings.history.iter().map(|p| f64::from(p.output_db)).collect()),
+        ("gain_reduction_history".into(), readings.history.iter().map(|p| -f64::from(p.gr_db.max(0.0))).collect()),
+    ]
 }
 
 #[component]

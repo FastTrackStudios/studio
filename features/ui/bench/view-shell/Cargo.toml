@@ -10,6 +10,9 @@ description = "The view bench's window: one view (the arrangement, the mixer, th
 kind = "ui"
 
 [dependencies]
+effect-panel = { workspace = true, features = ["window"] }
+face-library.workspace = true
+effect-schemas.workspace = true
 # What the arrangement publishes of what it draws (its geometry): kept for
 # whoever aims at it (a test, a script) instead of at elements.
 tool.workspace = true

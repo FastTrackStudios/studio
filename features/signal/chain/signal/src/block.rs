@@ -192,6 +192,11 @@ pub struct Block {
     /// `tape`): what its parameters are. `None`: the family's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub algorithm: Option<String>,
+    /// The view it is shown through: a face package's id
+    /// (`fts.comp.la2a-gray`), or `None` for its Pro. Saved with it; a face
+    /// the library no longer has shows the Pro.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<String>,
     /// Values by parameter key ([`crate::parameter_key`]); a missing one is
     /// its default. A **named** parameter (Signal's own, a built-in
     /// processor's) holds its plain value, in its own units; a **numbered**
@@ -252,6 +257,7 @@ impl Block {
             kind,
             name: String::new(),
             algorithm: None,
+            face: None,
             params: BTreeMap::new(),
             key: None,
             asset: None,

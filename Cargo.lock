@@ -7887,6 +7887,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "effect-face"
+version = "26.12.3"
+dependencies = [
+ "facet",
+ "facet-styx",
+ "parameters",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "effect-library"
 version = "26.12.3"
 dependencies = [
@@ -7937,6 +7947,33 @@ dependencies = [
  "signal",
  "thiserror 2.0.21",
  "time 26.12.3",
+]
+
+[[package]]
+name = "effect-panel"
+version = "26.12.3"
+dependencies = [
+ "anyrender",
+ "blitz-dom",
+ "blitz-traits",
+ "dioxus",
+ "dioxus-native-dom",
+ "effect-face",
+ "effect-schemas",
+ "face-library",
+ "fontique 0.12.0",
+ "frame",
+ "futures-timer",
+ "kurbo 0.13.1",
+ "tracing",
+]
+
+[[package]]
+name = "effect-schemas"
+version = "26.12.3"
+dependencies = [
+ "comp",
+ "effect-face",
 ]
 
 [[package]]
@@ -8452,6 +8489,15 @@ dependencies = [
 [[package]]
 name = "face-form"
 version = "26.12.3"
+
+[[package]]
+name = "face-library"
+version = "26.12.3"
+dependencies = [
+ "effect-face",
+ "effect-schemas",
+ "frame",
+]
 
 [[package]]
 name = "facet"
@@ -17361,6 +17407,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pro-faces"
+version = "26.12.3"
+dependencies = [
+ "comp",
+ "effect-face",
+ "effect-schemas",
+ "frame",
+ "parameters",
+ "plugin-faces",
+]
+
+[[package]]
 name = "pro-tools"
 version = "26.12.3"
 dependencies = [
@@ -21028,6 +21086,8 @@ dependencies = [
  "drum-trigger",
  "dynamics-view",
  "effect-chains",
+ "effect-face",
+ "effect-panel",
  "eq",
  "eq-view",
  "face",
@@ -22098,8 +22158,11 @@ dependencies = [
  "dock-model",
  "effect-chains",
  "effect-library",
+ "effect-panel",
+ "effect-schemas",
  "face",
  "face-form",
+ "face-library",
  "factory-settings",
  "fixture",
  "fixture-test",
@@ -26159,8 +26222,11 @@ dependencies = [
  "dioxus",
  "dioxus-native",
  "effect-chains",
+ "effect-panel",
+ "effect-schemas",
  "face",
  "face-form",
+ "face-library",
  "factory-settings",
  "fontique 0.12.0",
  "futures-timer",

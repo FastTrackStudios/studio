@@ -1,0 +1,279 @@
+//! A manifest checked against an effect's schema: a [`Face`] that can't
+//! write a parameter the engine lacks, or a [`Refusal`] that says every
+//! reason at once.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use parameters::Unit;
+
+use crate::face::{Control, Face, Role};
+use crate::law::{Checked, pair};
+use crate::manifest::{FORMAT, Manifest, PackageKind};
+use crate::schema::Schema;
+
+/// Why a package was refused: every reason found, in the manifest's order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refusal {
+    /// The package's id, or its folder when the manifest has none.
+    pub package: String,
+    pub reasons: Vec<String>,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} refused: {}", self.package, self.reasons.join("; "))
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+/// How far a law may reach past a parameter's range at a control's ends
+/// before it is a mistake, as a share of the range (a printed scale's
+/// rounding).
+const SLACK: f64 = 0.01;
+
+/// `manifest` as a face of `schema`'s effect.
+///
+/// # Errors
+/// Every way it can't be: a newer format or schema, another effect, an
+/// unknown algorithm, parameter or feed, a law that can't run or misses
+/// its parameter's range, a parameter two controls write, a Pro that
+/// leaves a parameter out.
+pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
+    let mut reasons = Vec::new();
+    let mut refuse = |reason: String| reasons.push(reason);
+
+    if manifest.format > FORMAT {
+        refuse(format!(
+            "written for package format {}, and this Studio reads format {FORMAT}",
+            manifest.format
+        ));
+    }
+    if manifest.id.is_empty()
+        || !manifest
+            .id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_'))
+    {
+        refuse(format!("its id \"{}\" is lowercase letters, digits, dots and dashes", manifest.id));
+    }
+    if manifest.name.trim().is_empty() {
+        refuse("it has no name".into());
+    }
+    if !is_version(&manifest.version) {
+        refuse(format!("its version \"{}\" isn't major.minor.patch", manifest.version));
+    }
+    if manifest.effect != schema.effect {
+        refuse(format!("it is for the effect \"{}\", not \"{}\"", manifest.effect, schema.effect));
+    }
+    if manifest.schema > schema.version {
+        refuse(format!(
+            "it maps {}'s parameter schema {}, newer than this Studio's {}",
+            schema.effect, manifest.schema, schema.version
+        ));
+    }
+    if !is_document(&manifest.document) {
+        refuse(format!("its document \"{}\" is a .frame file in the package", manifest.document));
+    }
+    let size = pair(&manifest.size).filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0);
+    if size.is_none() {
+        refuse("its size is two numbers above zero, (width height)".into());
+    }
+
+    let selects = match (manifest.kind, &manifest.algorithm) {
+        (PackageKind::Pro, Some(algorithm)) => {
+            refuse(format!(
+                "a Pro shows whichever algorithm is selected, so it names none (it names \"{algorithm}\")"
+            ));
+            None
+        }
+        (PackageKind::Pro, None) => None,
+        (PackageKind::Face, None) if schema.algorithm.is_some() => {
+            refuse(format!("a face names the algorithm it shows, one of {}", algorithm_names(schema)));
+            None
+        }
+        (PackageKind::Face, None) => None,
+        (PackageKind::Face, Some(algorithm)) => match schema.algorithm_value(algorithm) {
+            Some((param, value)) => Some((param.to_string(), value)),
+            None => {
+                refuse(format!(
+                    "{} has no algorithm \"{algorithm}\" (it has {})",
+                    schema.effect,
+                    algorithm_names(schema)
+                ));
+                None
+            }
+        },
+    };
+
+    let mut written: BTreeSet<String> = BTreeSet::new();
+    let mut controls = Vec::new();
+    for (address, spec) in &manifest.controls {
+        let at = |what: String| format!("control {address}: {what}");
+        let Some(range) = pair(&spec.range).filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo < hi) else {
+            refuse(at("its range is two finite numbers, low then high".into()));
+            continue;
+        };
+        if spec.log && range.0 <= 0.0 {
+            refuse(at(format!("a log control's range is above zero, and it starts at {}", range.0)));
+        }
+        if !(range.0..=range.1).contains(&spec.default) {
+            refuse(at(format!(
+                "its default {} is outside its range ({} {})",
+                spec.default, range.0, range.1
+            )));
+        }
+        if !spec.labels.is_empty() && (range.0 != 0.0 || range.1 != (spec.labels.len() - 1) as f64) {
+            refuse(at(format!(
+                "{} labels make its range (0 {})",
+                spec.labels.len(),
+                spec.labels.len() - 1
+            )));
+        }
+        let roles =
+            usize::from(!spec.writes.is_empty()) + usize::from(spec.unbound.is_some()) + usize::from(spec.local) + usize::from(spec.bypass);
+        if roles != 1 {
+            refuse(at(
+                "it does one thing: writes parameters, or is local, or is the bypass, or is unbound with a reason".into(),
+            ));
+        }
+        let mut writes = Vec::new();
+        for write in &spec.writes {
+            let Some(parameter) = schema.parameter(&write.param) else {
+                refuse(at(format!("{} has no parameter \"{}\"", schema.effect, write.param)));
+                continue;
+            };
+            if !written.insert(write.param.clone()) {
+                refuse(at(format!("\"{}\" is written by another control too", write.param)));
+            }
+            if selects.as_ref().is_some_and(|(param, _)| *param == write.param) {
+                refuse(at(format!(
+                    "\"{}\" picks the algorithm, which the face selects itself",
+                    write.param
+                )));
+            }
+            let law = match Checked::new(&write.law) {
+                Ok(law) => law,
+                Err(why) => {
+                    refuse(at(format!("writing \"{}\": {why}", write.param)));
+                    continue;
+                }
+            };
+            let (lo, hi) = (law.to_engine(range.0), law.to_engine(range.1));
+            let (lo, hi) = (lo.min(hi), lo.max(hi));
+            let slack = (parameter.max - parameter.min).abs() * SLACK;
+            if lo < parameter.min - slack || hi > parameter.max + slack {
+                refuse(at(format!(
+                    "over its range it writes \"{}\" {lo:.4}…{hi:.4}, past the parameter's {}…{}",
+                    write.param, parameter.min, parameter.max
+                )));
+            }
+            if let (Unit::Choice(names), Checked::Table { values }) = (&parameter.unit, &law)
+                && let Some(bad) = values.iter().find(|v| v.fract() != 0.0 || **v < 0.0 || **v >= names.len() as f64)
+            {
+                refuse(at(format!("{bad} isn't one of \"{}\"'s {} choices", write.param, names.len())));
+            }
+            writes.push((write.param.clone(), law));
+        }
+        controls.push(Control {
+            address: address.clone(),
+            label: spec.label.clone(),
+            range,
+            default: spec.default,
+            labels: spec.labels.clone(),
+            log: spec.log,
+            unit: spec.unit.clone(),
+            writes,
+            unbound: spec.unbound.clone(),
+            role: if spec.local {
+                Role::Local
+            } else if spec.bypass {
+                Role::Bypass
+            } else if spec.unbound.is_some() {
+                Role::Unbound
+            } else {
+                Role::Engine
+            },
+        });
+    }
+
+    for (address, feed) in &manifest.meters {
+        if !schema.feeds.iter().any(|known| known == feed) {
+            refuse(format!(
+                "meter {address}: {} has no feed \"{feed}\" (it has {})",
+                schema.effect,
+                schema.feeds.join(", ")
+            ));
+        }
+    }
+    for id in &manifest.ignores {
+        if schema.parameter(id).is_none() {
+            refuse(format!("it ignores \"{id}\", which {} hasn't got", schema.effect));
+        }
+    }
+    if manifest.kind == PackageKind::Pro {
+        if !manifest.ignores.is_empty() {
+            refuse("a Pro shows every parameter, so it ignores none".into());
+        }
+        let missing: Vec<&str> = schema.ids().filter(|id| !written.contains(*id)).collect();
+        if !missing.is_empty() {
+            refuse(format!(
+                "a Pro has a control for every parameter, and {} have none: {}",
+                missing.len(),
+                shortened(&missing)
+            ));
+        }
+    }
+
+    if !reasons.is_empty() {
+        return Err(Refusal {
+            package: if manifest.id.is_empty() {
+                manifest.name.clone()
+            } else {
+                manifest.id.clone()
+            },
+            reasons,
+        });
+    }
+    let extras = schema
+        .ids()
+        .filter(|id| !written.contains(*id) && !manifest.ignores.iter().any(|i| i == id) && selects.as_ref().is_none_or(|(p, _)| p != id))
+        .map(str::to_string)
+        .collect();
+    Ok(Face::new(
+        manifest.clone(),
+        schema.clone(),
+        size.unwrap_or((1.0, 1.0)),
+        controls,
+        selects,
+        extras,
+    ))
+}
+
+fn algorithm_names(schema: &Schema) -> String {
+    schema.algorithm.as_ref().map_or_else(
+        || "none".into(),
+        |a| a.values.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "),
+    )
+}
+
+fn shortened(ids: &[&str]) -> String {
+    const SHOWN: usize = 8;
+    if ids.len() <= SHOWN {
+        ids.join(", ")
+    } else {
+        format!("{} and {} more", ids[..SHOWN].join(", "), ids.len() - SHOWN)
+    }
+}
+
+fn is_version(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+}
+
+fn is_document(path: &str) -> bool {
+    std::path::Path::new(path).extension().is_some_and(|e| e == "frame")
+        && !path.starts_with('/')
+        && !path.split(['/', '\\']).any(|part| part == "..")
+}

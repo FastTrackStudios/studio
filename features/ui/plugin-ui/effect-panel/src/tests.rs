@@ -1,0 +1,210 @@
+//! The pilot, end to end through the factory packages: dial the LA-2A on
+//! its face, switch to Pro, tweak there, switch back.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use effect_face::Held;
+use face_library::{Library, Origin};
+
+use super::view::{self, Change};
+use super::*;
+
+const LA2A: &str = "fts.comp.la2a-gray";
+
+fn library() -> Library {
+    let factory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../face-library/factory");
+    let library = Library::open(vec![(factory, Origin::Factory)], effect_schemas::all());
+    assert!(library.refused().is_empty(), "{:#?}", library.refused());
+    library
+}
+
+/// A block: its values and the view it shows.
+struct Block {
+    held: Held,
+    face: Option<String>,
+}
+
+impl Block {
+    fn apply(&mut self, changes: &[Change]) {
+        for change in changes {
+            change.apply(&mut self.held, &mut self.face);
+        }
+    }
+}
+
+fn panel(library: &Library, block: &Block) -> PanelSurface {
+    let package = view::shown(library, "comp", block.face.as_deref()).expect("a package");
+    let mut panel = PanelSurface::new(Arc::clone(package));
+    panel.show(&block.held);
+    panel
+}
+
+fn shot(panel: &mut PanelSurface, name: &str) {
+    let Some(folder) = std::env::var_os("PANEL_SHOTS") else { return };
+    let png = panel.png(2.0, 0.0).expect("a png");
+    std::fs::write(Path::new(&folder).join(name), png).expect("a shot");
+}
+
+#[test]
+fn a_new_compressor_shows_its_pro() {
+    let library = library();
+    let block = Block {
+        held: Held::new(),
+        face: None,
+    };
+    let mut pro = panel(&library, &block);
+    assert_eq!(pro.package().face.id(), "fts.comp.pro");
+    shot(&mut pro, "comp-pro.png");
+}
+
+#[test]
+fn the_views_are_the_pro_and_the_faces() {
+    let library = library();
+    let choices = view::choices(&library, "comp", &Held::new());
+    assert_eq!(choices[0].id, None);
+    assert!(
+        choices
+            .iter()
+            .any(|c| c.id.as_deref() == Some(LA2A) && c.algorithm.as_deref() == Some("la2a"))
+    );
+}
+
+#[test]
+fn face_to_pro_and_back() {
+    let library = library();
+    let mut block = Block {
+        held: Held::new(),
+        face: None,
+    };
+
+    // Open the LA-2A face: the LA-2A algorithm is selected with it.
+    let switch = view::switch(&library, "comp", Some(LA2A), &block.held);
+    assert_eq!(
+        switch,
+        vec![
+            Change::Face(Some(LA2A.into())),
+            Change::Parameter {
+                id: "profile".into(),
+                value: 2.0
+            }
+        ]
+    );
+    block.apply(&switch);
+
+    // Dial it: Peak Reduction up by a hand on the knob.
+    let mut face = panel(&library, &block);
+    assert_eq!(face.package().face.id(), LA2A);
+    let knob = face.centre_of("opto/peak_reduction").expect("the Peak Reduction knob");
+    let dialled = face.drag(knob, (knob.0, knob.1 - 60.0), 0.0);
+    block.apply(&dialled);
+    let peak = block.held["la2a_peak_reduction"];
+    assert!(peak > 0.3, "Peak Reduction went up: {dialled:?}");
+    // And Gain typed in.
+    block.apply(&face.typed("opto/gain", "55").unwrap());
+    assert!((block.held["la2a_gain"] - 0.55).abs() < 1e-9);
+    face.show(&block.held);
+    shot(&mut face, "comp-la2a-dialled.png");
+
+    // Pro: the same engine, the LA-2A still selected, what was dialled shown.
+    block.apply(&view::switch(&library, "comp", None, &block.held));
+    assert_eq!(block.face, None);
+    assert_eq!(block.held["profile"], 2.0);
+    let mut pro = panel(&library, &block);
+    assert_eq!(pro.readout("comp/la2a_gain").map(|(_, text)| text).as_deref(), Some("55 %"));
+    shot(&mut pro, "comp-pro-la2a.png");
+
+    // Tweak in Pro what the face can't show: the lookahead.
+    block.apply(&pro.typed("comp/lookahead", "5").unwrap());
+    assert!((block.held["lookahead"] - 5.0).abs() < 1e-9);
+
+    // Back to the face: kept, and marked.
+    block.apply(&view::switch(&library, "comp", Some(LA2A), &block.held));
+    let mut face = panel(&library, &block);
+    let marked = view::pro_settings(&face.package().face, &block.held);
+    assert_eq!(marked, vec!["Lookahead".to_string()]);
+    assert_eq!(block.held["lookahead"], 5.0);
+    assert!((block.held["la2a_peak_reduction"] - peak).abs() < 1e-9);
+    shot(&mut face, "comp-la2a-back.png");
+
+    // Cleared from the mark: the lookahead back to its default, the face's own kept.
+    block.apply(&view::clear_pro_settings(&face.package().face, &block.held));
+    assert_eq!(block.held["lookahead"], 0.0);
+    assert!(view::pro_settings(&face.package().face, &block.held).is_empty());
+    assert!((block.held["la2a_gain"] - 0.55).abs() < 1e-9);
+}
+
+#[test]
+fn a_face_the_library_hasnt_got_shows_the_pro() {
+    let library = library();
+    assert_eq!(
+        view::shown(&library, "comp", Some("someone.comp.gone")).unwrap().face.id(),
+        "fts.comp.pro"
+    );
+}
+
+#[test]
+fn double_click_resets_a_knob_to_the_faces_default() {
+    let library = library();
+    let block = Block {
+        held: [("la2a_peak_reduction".to_string(), 0.9)].into_iter().collect(),
+        face: Some(LA2A.into()),
+    };
+    let mut face = panel(&library, &block);
+    let knob = face.centre_of("opto/peak_reduction").unwrap();
+    assert_eq!(face.control_at(knob.0, knob.1).as_deref(), Some("opto/peak_reduction"));
+    let reset = face.reset("opto/peak_reduction").unwrap();
+    assert_eq!(reset.len(), 1);
+    let Change::Parameter { value, .. } = &reset[0] else {
+        panic!("{reset:?}")
+    };
+    assert!((value - 0.232).abs() < 1e-9);
+}
+
+#[test]
+fn the_power_switch_bypasses_the_block() {
+    let library = library();
+    let block = Block {
+        held: Held::new(),
+        face: Some(LA2A.into()),
+    };
+    let mut face = panel(&library, &block);
+    let at = face.centre_of("opto/power").expect("the power switch");
+    let changes = face.click(at, 0.0);
+    assert!(changes.contains(&Change::Bypass(true)), "{changes:?}");
+}
+
+#[test]
+fn the_meters_take_the_engines_feeds() {
+    let library = library();
+    let block = Block {
+        held: Held::new(),
+        face: None,
+    };
+    let mut pro = panel(&library, &block);
+    pro.feed("gain_reduction", &[-6.0], 0.0);
+    pro.feed("input", &[-12.0, -14.0], 0.0);
+    let history: Vec<f64> = (0..300).map(|i| -((f64::from(i) / 30.0).sin().abs() * 9.0)).collect();
+    pro.feed("gain_reduction_history", &history, 0.0);
+    let input: Vec<f64> = (0..300).map(|i| -30.0 + (f64::from(i) / 17.0).sin() * 12.0).collect();
+    pro.feed("input_history", &input, 0.0);
+    shot(&mut pro, "comp-pro-metering.png");
+}
+
+#[test]
+fn the_band_selector_shows_one_bands_controls_at_a_time() {
+    let library = library();
+    let block = Block { held: Held::new(), face: None };
+    let mut pro = panel(&library, &block);
+    let at = pro.centre_of("comp/mb_threshold_1").expect("band 1's threshold");
+    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_1"));
+    // The selector is the face's own: choosing band 3 changes nothing in the engine.
+    // The selector: six segments across 660 px at (512, 532) on the Pro.
+    let third = (512.0 + 660.0 / 6.0 * 2.5, 532.0 + 11.0);
+    assert_eq!(pro.control_at(third.0, third.1).as_deref(), Some("comp/mb_view"));
+    let changes = pro.click(third, 0.0);
+    assert!(changes.is_empty(), "{changes:?}");
+    pro.show(&block.held);
+    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_3"));
+    shot(&mut pro, "comp-pro-band-3.png");
+}

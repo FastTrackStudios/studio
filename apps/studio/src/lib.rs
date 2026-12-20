@@ -41,6 +41,7 @@ pub mod agent_devices;
 pub mod action_list;
 pub mod your_tools;
 pub mod bays;
+pub mod faces;
 #[cfg(feature = "window")]
 pub mod audio_face;
 #[cfg(feature = "showcase")]

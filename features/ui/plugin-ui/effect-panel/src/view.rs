@@ -1,0 +1,141 @@
+//! Which view a block is shown through, and what switching does: pure
+//! functions over the library and the block's values.
+
+use std::sync::Arc;
+
+use effect_face::{BYPASS, Edit, Face, Held, PackageKind};
+use face_library::{Library, Package};
+
+/// One change a gesture on a panel asks of the block, for the host to send
+/// as its chain actions (`set_block_parameter`, `bypass_block`,
+/// `set_block_face`), together as one undo step.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    Parameter {
+        id: String,
+        value: f64,
+    },
+    /// The block switched off (`true`) or on: `bypass_block`.
+    Bypass(bool),
+    /// Show the block through this face package, or its Pro (`None`).
+    Face(Option<String>),
+}
+
+impl Change {
+    /// The block's state after this change.
+    pub fn apply(&self, held: &mut Held, face: &mut Option<String>) {
+        match self {
+            Change::Parameter { id, value } => {
+                held.insert(id.clone(), *value);
+            }
+            Change::Bypass(bypassed) => {
+                held.insert(BYPASS.into(), if *bypassed { 0.0 } else { 1.0 });
+            }
+            Change::Face(id) => id.clone_into(face),
+        }
+    }
+}
+
+/// A face's edits as changes: [`BYPASS`] is the block's on/off.
+#[must_use]
+pub fn changes(edits: Vec<Edit>) -> Vec<Change> {
+    edits
+        .into_iter()
+        .map(|(id, value)| {
+            if id == BYPASS {
+                Change::Bypass(value < 0.5)
+            } else {
+                Change::Parameter { id, value }
+            }
+        })
+        .collect()
+}
+
+/// The package a block of `effect` set to show `face` is drawn with: that
+/// face, or the effect's Pro when it has none or the library hasn't got it
+/// (a face from a library this person doesn't have).
+#[must_use]
+pub fn shown<'a>(library: &'a Library, effect: &str, face: Option<&str>) -> Option<&'a Arc<Package>> {
+    face.and_then(|id| library.find(id))
+        .filter(|p| p.face.manifest().effect == effect)
+        .or_else(|| library.pro(effect))
+}
+
+/// The changes that switch a block of `effect` holding `held` to `to` (a
+/// face's id, or `None` for the Pro): the view, and the algorithm the face
+/// shows when another is selected. Nothing else: what was dialled anywhere
+/// is kept.
+#[must_use]
+pub fn switch(library: &Library, effect: &str, to: Option<&str>, held: &Held) -> Vec<Change> {
+    let Some(id) = to else { return vec![Change::Face(None)] };
+    let Some(package) = library
+        .find(id)
+        .filter(|p| p.face.manifest().effect == effect && p.face.kind() == PackageKind::Face)
+    else {
+        return Vec::new();
+    };
+    let mut out = vec![Change::Face(Some(id.to_string()))];
+    out.extend(changes(package.face.enter(held)));
+    out
+}
+
+/// One view a block can be switched to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice {
+    /// The face's id; `None` is the Pro.
+    pub id: Option<String>,
+    pub name: String,
+    /// The algorithm a face shows (its schema's id).
+    pub algorithm: Option<String>,
+    /// Whether it shows the algorithm the block runs now (a Pro shows any).
+    pub fits: bool,
+}
+
+/// The views a block of `effect` holding `held` can be shown through: its
+/// Pro, then every face of the effect (the ones for its running algorithm
+/// first).
+#[must_use]
+pub fn choices(library: &Library, effect: &str, held: &Held) -> Vec<Choice> {
+    let mut faces: Vec<Choice> = library
+        .packages()
+        .iter()
+        .filter(|p| p.face.manifest().effect == effect && p.face.kind() == PackageKind::Face)
+        .map(|p| Choice {
+            id: Some(p.face.id().to_string()),
+            name: p.face.manifest().name.clone(),
+            algorithm: p.face.manifest().algorithm.clone(),
+            fits: p.face.shows(held),
+        })
+        .collect();
+    faces.sort_by_key(|c| !c.fits);
+    let mut out = Vec::with_capacity(faces.len() + 1);
+    if library.pro(effect).is_some() {
+        out.push(Choice {
+            id: None,
+            name: "Pro".into(),
+            algorithm: None,
+            fits: true,
+        });
+    }
+    out.extend(faces);
+    out
+}
+
+/// What a face shown on `held` marks: the Pro settings it can't show, by
+/// the parameters' names. Empty on a Pro.
+#[must_use]
+pub fn pro_settings(face: &Face, held: &Held) -> Vec<String> {
+    if face.kind() == PackageKind::Pro {
+        return Vec::new();
+    }
+    face.pro_settings(held)
+        .into_iter()
+        .map(|id| face.schema().parameter(&id).map_or(id, |p| p.name.clone()))
+        .collect()
+}
+
+/// The changes that clear what [`pro_settings`] marks.
+#[must_use]
+pub fn clear_pro_settings(face: &Face, held: &Held) -> Vec<Change> {
+    changes(face.clear_pro_settings(held))
+}

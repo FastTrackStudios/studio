@@ -1,0 +1,234 @@
+//! One package drawn and played: its Frame document in frame's `Embed`,
+//! shown a block's values through the face's laws, its gestures turned
+//! into the block's changes. Every host draws a panel through this: a
+//! window (painting into Blitz's scene), a plug-in's editor, a test, a
+//! screenshot.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use effect_face::{Held, Refused, Role};
+use face_library::Package;
+use frame::embed::{Button, DocumentView, Embed, EmbedHost, Modifiers, Pointer};
+use frame::surface::proto::{FeedFrame, ParamAddr, ParamValue, Source};
+use frame::surface::runtime::EngineCall;
+use frame::surface::runtime::Surface;
+use kurbo::Affine;
+
+use crate::view::{Change, changes};
+
+/// A package, live.
+pub struct PanelSurface {
+    package: Arc<Package>,
+    embed: Embed,
+    /// The face's own controls' positions (a meter's source switch).
+    local: BTreeMap<String, f64>,
+    /// The block's values last shown.
+    held: Held,
+}
+
+impl PanelSurface {
+    /// `package` at its designed size.
+    #[must_use]
+    pub fn new(package: Arc<Package>) -> PanelSurface {
+        let view = DocumentView::new(Surface::from_scene(package.scene.clone()), package.catalog.clone(), EmbedHost::Mcp);
+        let mut embed = Embed::new(view, EmbedHost::Mcp);
+        let (w, h) = package.face.size();
+        embed.set_size(w, h);
+        let local = package
+            .face
+            .controls()
+            .iter()
+            .filter(|c| c.role == Role::Local)
+            .map(|c| (c.address.clone(), c.default))
+            .collect();
+        let mut panel = PanelSurface {
+            package,
+            embed,
+            local,
+            held: Held::new(),
+        };
+        panel.show(&Held::new());
+        panel
+    }
+
+    #[must_use]
+    pub fn package(&self) -> &Arc<Package> {
+        &self.package
+    }
+
+    /// Its size as designed: a host scales it to fit its box.
+    #[must_use]
+    pub fn size(&self) -> (f64, f64) {
+        self.package.face.size()
+    }
+
+    /// The block's values now: every control moves to them.
+    pub fn show(&mut self, held: &Held) {
+        held.clone_into(&mut self.held);
+        let catalog = &self.package.catalog;
+        let mut values: Vec<(String, f64)> = self.package.face.values(held);
+        for (address, value) in &mut values {
+            if let Some(local) = self.local.get(address) {
+                *value = *local;
+            }
+        }
+        let normalized = values.into_iter().filter_map(|(address, real)| {
+            let addr = ParamAddr::new(address);
+            let value = catalog.param(&addr)?.range.to_normalized(real);
+            Some(ParamValue { addr, value })
+        });
+        self.embed.apply_values(normalized);
+    }
+
+    /// A frame of the effect's analysis feed `feed` (`gain_reduction`…),
+    /// to every meter that shows it.
+    pub fn feed(&mut self, feed: &str, values: &[f64], t: f64) {
+        let ids: Vec<String> = self
+            .package
+            .face
+            .meters()
+            .filter(|(_, f)| *f == feed)
+            .map(|(address, _)| address.to_string())
+            .collect();
+        for id in ids {
+            self.embed.apply_frame(
+                FeedFrame {
+                    id: frame::surface::proto::EntryId::new(id),
+                    values: values.to_vec(),
+                },
+                t,
+            );
+        }
+    }
+
+    /// A pointer event, in the panel's designed coordinates: the block's
+    /// changes it makes.
+    pub fn pointer(&mut self, event: Pointer, t: f64) -> Vec<Change> {
+        let calls = self.embed.pointer(event, t).calls;
+        self.heard(calls)
+    }
+
+    /// Flush a gesture's coalesced edits (once a frame while one is live).
+    pub fn poll(&mut self, t: f64) -> Vec<Change> {
+        let calls = self.embed.poll(t);
+        self.heard(calls)
+    }
+
+    fn heard(&mut self, calls: Vec<EngineCall>) -> Vec<Change> {
+        let mut out = Vec::new();
+        for call in calls {
+            let EngineCall::SetParam { addr, value, .. } = call else { continue };
+            let Some(info) = self.package.catalog.param(&addr) else { continue };
+            let real = info.range.to_real(value);
+            if let Some(local) = self.local.get_mut(&addr.0) {
+                *local = real;
+                continue;
+            }
+            if let Ok(edits) = self.package.face.edit(&addr.0, real) {
+                out.extend(changes(edits));
+            }
+        }
+        out
+    }
+
+    /// The address of the control at `(x, y)` (designed coordinates).
+    #[must_use]
+    pub fn control_at(&self, x: f64, y: f64) -> Option<String> {
+        let mut node = self.embed.hit(x, y)?;
+        let scene = &self.embed.runtime().surface().scene;
+        loop {
+            if let Some(control) = self.embed.runtime().surface().controls.get(&node)
+                && let Some(binding) = &control.binding
+                && let Source::Param { addr } = &binding.source
+            {
+                return Some(addr.0.clone());
+            }
+            node = scene.node(node)?.parent?;
+        }
+    }
+
+    /// Control `address` reset to the face's default.
+    ///
+    /// # Errors
+    /// No such control, or one with nothing to write.
+    pub fn reset(&mut self, address: &str) -> Result<Vec<Change>, Refused> {
+        if let Some(local) = self.local.get_mut(address) {
+            *local = self.package.face.control(address).map_or(0.0, |c| c.default);
+            return Ok(Vec::new());
+        }
+        self.package.face.reset(address).map(changes)
+    }
+
+    /// `text` typed into control `address`.
+    ///
+    /// # Errors
+    /// No such control, an unbound one, or text that isn't a value of it.
+    pub fn typed(&self, address: &str, text: &str) -> Result<Vec<Change>, Refused> {
+        self.package.face.typed(address, text).map(changes)
+    }
+
+    /// Control `address`'s name and readout on the values last shown.
+    #[must_use]
+    pub fn readout(&self, address: &str) -> Option<(String, String)> {
+        let control = self.package.face.control(address)?;
+        Some((control.label.clone(), self.package.face.text(address, &self.held)?))
+    }
+
+    /// Paint into `canvas` at `at` (a host's transform: its offset and
+    /// scale), `t` ms in.
+    pub fn paint(&mut self, canvas: &mut (impl frame::embed::Canvas + ?Sized), at: Affine, t: f64) {
+        self.embed.paint(canvas, at, t);
+    }
+
+    /// Painted at `scale` device pixels a point, as a PNG.
+    ///
+    /// # Errors
+    /// When the PNG can't be encoded.
+    pub fn png(&mut self, scale: f64, t: f64) -> Result<Vec<u8>, String> {
+        let mut raster = frame::embed::cpu::Rasterizer::new();
+        frame::embed::cpu::snapshot(&mut raster, &mut self.embed, scale, t).png()
+    }
+
+    /// A press, a drag to `to` and a let-go: what a hand does to a knob.
+    pub fn drag(&mut self, from: (f64, f64), to: (f64, f64), t: f64) -> Vec<Change> {
+        let mut out = self.pointer(
+            Pointer::Down {
+                x: from.0,
+                y: from.1,
+                button: Button::Left,
+                mods: Modifiers::default(),
+            },
+            t,
+        );
+        out.extend(self.pointer(Pointer::Move { x: to.0, y: to.1 }, t + 16.0));
+        out.extend(self.pointer(
+            Pointer::Up {
+                x: to.0,
+                y: to.1,
+                button: Button::Left,
+            },
+            t + 32.0,
+        ));
+        out.extend(self.poll(t + 48.0));
+        out
+    }
+
+    /// A click at `at`.
+    pub fn click(&mut self, at: (f64, f64), t: f64) -> Vec<Change> {
+        self.drag(at, at, t)
+    }
+
+    /// Where control `address` is drawn: its centre, designed coordinates.
+    #[must_use]
+    pub fn centre_of(&self, address: &str) -> Option<(f64, f64)> {
+        let runtime = self.embed.runtime();
+        let (node, _) = runtime.surface().controls.iter().find(|(_, c)| {
+            c.binding
+                .as_ref()
+                .is_some_and(|b| matches!(&b.source, Source::Param { addr } if addr.0 == address))
+        })?;
+        let b = runtime.hit_box(*node)?;
+        Some((b.x + b.width / 2.0, b.y + b.height / 2.0))
+    }
+}

@@ -1,0 +1,121 @@
+# Plug-in UI: Pro and faces
+
+Every built-in effect has one engine state: its contract's parameters, a
+block's `params`. Every view of it is a **package** drawn by Frame:
+
+- the effect's **Pro**: every parameter, the complete interface;
+- an algorithm's **face**: an LA-2A that looks like an LA-2A, some of the
+  parameters through value laws, with the algorithm it selects.
+
+Faces and the Pro are two views of the same state, never two plug-ins.
+Switching to a face selects its algorithm and changes nothing else.
+Switching to the Pro shows the full engine, starting from what was dialled.
+Pro settings a face can't show (the lookahead, the side-chain EQ…) are kept
+and still heard; the face marks them ("Pro settings active") and its Clear
+puts them back to their defaults. The view is the block's (`face`, saved
+with the project, undoable): `effects.set_block_face {"owner", "layer",
+"block", "face": "fts.comp.la2a-gray"}`, or `"face": null` for the Pro.
+
+| Crate | What it is |
+|---|---|
+| `effect-face` | the package format: the manifest, its checks against an effect's schema, the value laws, the face ⇄ engine translation |
+| `effect-schemas` | each built-in effect's schema: its contract's parameters, the parameter that picks its algorithm, its analysis feeds, its schema version |
+| `face-library` | the packages in the factory folder (`factory/`, carried in the app) and the person's own, checked, reloaded when a file is saved |
+| `effect-panel` | a package drawn and played (frame's `Embed`), the view switch, and (feature `window`) the panel in a Blitz window |
+| `pro-faces` | generates each effect's Pro package from its contract: `cargo run -p pro-faces` |
+
+## A package
+
+A folder with a manifest, `face.styx`, and a Frame document:
+
+```text
+la2a-gray/
+  face.styx            the manifest and the mapping
+  face.frame           the Frame document (markup, or a bundle)
+  face.frame.assets/   its pictures, fonts and shaders, if it has any
+```
+
+```styx
+format 1                      // the package format (refused if newer than Studio's)
+id fts.comp.la2a-gray         // unique: <author>.<effect>.<name>; what a block saves
+name "LA-2A"
+version 1.0.0
+author FastTrackStudios
+license CC-BY-4.0
+kind face                     // or `pro`
+effect comp                   // the effect's schema name
+algorithm la2a                // the algorithm a face shows and selects (a Pro names none)
+schema 1                      // the effect's parameter schema version it maps
+document face.frame
+size (906 258)                // the document's designed size
+
+controls {
+    "opto/peak_reduction" {   // the Frame address a control in the document binds
+        label "Peak Reduction"
+        range (0 100)         // its own units
+        default 23.2          // where a double-click puts it
+        writes ({param la2a_peak_reduction, law @linear{slope 0.01, at 0}})
+    }
+    "opto/power" { label Power, range (0 1), default 1, bypass true }
+    "opto/meter" { label Meter, range (0 2), default 1, labels ("Output +10" "Gain Reduction" "Output +4"), local true }
+    "opto/limit" { label "Compress / Limit", range (0 1), default 0, labels (Compress Limit),
+                   unbound "the measured model has no Limit mode yet" }
+}
+meters { "opto/gr" gain_reduction }   // a Frame stream id → one of the effect's feeds
+ignores (macro1 macro2)               // parameters a face never counts as set in Pro
+```
+
+A control does one thing: **writes** parameters (the first one is what it
+shows), is **local** (the face's own state: a meter's source), is the
+**bypass**, or is **unbound** with the reason. `log true` makes a knob's
+travel even in ratio. `unit` prints its readout.
+
+**Laws** (a control's value → the parameter's; every one runs both ways):
+
+| Law | Meaning |
+|---|---|
+| `@same` | the same number (the default) |
+| `@linear{slope s, at a}` | `engine = s × control + a` |
+| `@log{face (a b), engine (lo hi)}` | the control's `a…b` over `lo…hi`, spaced as a log |
+| `@curve{points ((c e) (c e) …)}` | straight lines through a printed scale's points (strictly rising or falling) |
+| `@table{values (v0 v1 …)}` | a choice's position `i` is `values[i]`; a value shows as the nearest |
+
+One control may write several parameters (a Peak Reduction that sets a
+threshold and a ratio), each through its own law.
+
+## Checked when loaded
+
+A package that can't be used is refused with every reason at once, logged
+(`faces` target), and never stops the rest, never crashes: a newer format
+or schema, another effect, an unknown algorithm, parameter or feed, a law
+that can't run or misses its parameter's range, a parameter two controls
+write, a Pro that leaves a parameter out, a document that doesn't parse, a
+document control bound to an address the manifest doesn't declare, a
+declared control nothing in the document shows.
+
+## Where packages are read from
+
+1. The factory's, `face-library/factory/` (in a development build read from
+   the source tree, so saving a file redraws a running window; in a release,
+   unpacked from the app into its cache folder).
+2. The person's: `STUDIO_FACES`, else `<data dir>/studio/Faces`. Folders may
+   nest (`<author>/<package>/face.styx`). A package with a factory
+   package's id replaces it (fork one by copying its folder).
+
+Each folder is looked at a few times a second: save a file, and every panel
+showing it redraws. A mistake leaves the factory's (or nothing) in its place
+until it is fixed, and says why.
+
+## Standard controls
+
+On every package: double-click resets a control to its default;
+Alt+double-click, or a click on the header's readout, types its value (in
+the control's units, or one of its labels). Enter on the panel is to come
+as a keymap action (screens don't read keys themselves).
+
+## Changing an effect's parameters
+
+Raise the effect's version in `effect-schemas` when a parameter a package
+may map is renamed, removed or changes its units, and regenerate its Pro
+(`cargo run -p pro-faces`): a package written for the newer schema is then
+refused by an older Studio rather than misread.

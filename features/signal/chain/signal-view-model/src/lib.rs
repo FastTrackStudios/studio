@@ -90,6 +90,9 @@ pub struct BlockView {
     pub wet: f64,
     pub form: FormFactor,
     pub face: FaceChoice,
+    /// The view its panel shows: a face package's id, or `None` for its
+    /// Pro (the block's `face`).
+    pub view: Option<String>,
     pub parameters: Vec<Parameter>,
     /// Each parameter's plain value, in the same order: the block's, or the
     /// default.
@@ -214,6 +217,7 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, For
                     wet: block.wet,
                     form: shown,
                     face,
+                    view: block.face.clone(),
                     parameters,
                     values,
                     macros: macros_on(&layer.name, &block.id),

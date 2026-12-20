@@ -700,6 +700,7 @@ fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
         C::BypassBlock { .. } => "Bypass effect",
         C::SetBlockUnloaded { .. } => "Effect offline",
         C::SetBlockWet { .. } => "Effect wet",
+        C::SetBlockFace { .. } => "Effect view",
         C::SetBlockParameter { .. } | C::ResetBlockParameter { .. } => "Effect parameter",
         C::SetBlockState { .. } => "Effect state",
         C::BypassChain { .. } => "Bypass effects",

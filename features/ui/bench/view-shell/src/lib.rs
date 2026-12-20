@@ -693,6 +693,15 @@ pub fn Shell() -> Element {
     });
     use_context_provider(|| bench.clone());
     use_context_provider(|| theme::current::CurrentLook(bench.look));
+    // The effect panels' faces: the factory's, read from the source tree
+    // (a saved edit redraws), then `STUDIO_FACES`'s.
+    effect_panel::window::use_faces_provider(|| {
+        let mut folders = vec![(std::path::PathBuf::from(face_library::factory::SOURCE), face_library::Origin::Factory)];
+        if let Some(local) = std::env::var_os("STUDIO_FACES") {
+            folders.push((local.into(), face_library::Origin::Local));
+        }
+        face_library::Library::open(folders, effect_schemas::all())
+    });
     use_context_provider(|| bench.renders.looks.clone());
     use_context_provider(|| bench.renders.progress.clone());
     use_context_provider(|| bench.renders.arrangement.clone());

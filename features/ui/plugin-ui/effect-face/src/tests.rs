@@ -1,0 +1,317 @@
+use std::collections::BTreeMap;
+
+use parameters::{Parameter, Unit};
+
+use super::*;
+
+/// A compressor much like `comp`'s: a core, an LA-2A model's own two
+/// controls, and the profile that picks between them.
+fn schema() -> Schema {
+    Schema {
+        effect: "comp".into(),
+        version: 1,
+        parameters: vec![
+            Parameter::new("threshold", "Threshold", Unit::Decibels, -60.0, 0.0, -20.0),
+            Parameter::new("ratio", "Ratio", Unit::Ratio, 1.0, 100.0, 4.0),
+            Parameter::new("lookahead", "Lookahead", Unit::Milliseconds, 0.0, 20.0, 0.0),
+            Parameter::new("la2a_peak_reduction", "Peak Reduction", Unit::Percent, 0.0, 1.0, 0.232),
+            Parameter::new("la2a_gain", "LA-2A Gain", Unit::Percent, 0.0, 1.0, 0.286),
+            Parameter::new("macro1", "Macro 1", Unit::Percent, 0.0, 1.0, 0.5),
+            Parameter::choice("profile", "Profile", &["Control", "1176", "LA-2A"]),
+        ],
+        algorithm: Some(Algorithms {
+            param: "profile".into(),
+            values: vec![("control".into(), 0.0), ("urei_1176".into(), 1.0), ("la2a".into(), 2.0)],
+        }),
+        feeds: vec!["gain_reduction".into(), "input".into(), "output".into()],
+    }
+}
+
+const LA2A: &str = r#"
+format 1
+id fts.comp.la2a-gray
+name "LA-2A"
+version 1.0.0
+author FastTrackStudios
+kind face
+effect comp
+algorithm la2a
+schema 1
+document face.frame
+size (900 300)
+controls {
+    "opto/peak_reduction" {
+        label "Peak Reduction"
+        range (0 100)
+        default 45
+        writes ({param la2a_peak_reduction, law @linear{slope 0.01, at 0}})
+    }
+    "opto/gain" {
+        label Gain
+        range (0 100)
+        default 40
+        writes ({param la2a_gain, law @linear{slope 0.01, at 0}})
+    }
+    "opto/limit" {
+        label "Compress / Limit"
+        range (0 1)
+        default 0
+        labels (Compress Limit)
+        unbound "the measured LA-2A Gray model has no limit mode"
+    }
+    "opto/power" {
+        label Power
+        range (0 1)
+        default 1
+        bypass true
+    }
+    "opto/meter" {
+        label Meter
+        range (0 2)
+        default 1
+        labels ("Output +10" "Gain Reduction" "Output +4")
+        local true
+    }
+}
+meters {
+    "opto/gr" gain_reduction
+}
+ignores (macro1)
+"#;
+
+fn la2a() -> Face {
+    load(LA2A, &schema(), "la2a").expect("the LA-2A face loads")
+}
+
+fn held(pairs: &[(&str, f64)]) -> Held {
+    pairs.iter().map(|(k, v)| ((*k).to_string(), *v)).collect()
+}
+
+fn close(edits: Vec<Edit>, param: &str, value: f64) {
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    assert_eq!(edits[0].0, param);
+    assert!((edits[0].1 - value).abs() < 1e-9, "{edits:?}");
+}
+
+fn apply(state: &mut Held, edits: Vec<Edit>) {
+    state.extend(edits);
+}
+
+#[test]
+fn the_la2a_face_reads_and_checks() {
+    let face = la2a();
+    assert_eq!(face.kind(), PackageKind::Face);
+    assert_eq!(face.selects(), Some(("profile", 2.0)));
+    assert_eq!(face.size(), (900.0, 300.0));
+    assert_eq!(face.meters().collect::<Vec<_>>(), vec![("opto/gr", "gain_reduction")]);
+}
+
+#[test]
+fn a_face_shows_the_engine_through_its_laws() {
+    let face = la2a();
+    let values: BTreeMap<String, f64> = face.values(&held(&[("la2a_peak_reduction", 0.6)])).into_iter().collect();
+    assert!((values["opto/peak_reduction"] - 60.0).abs() < 1e-9);
+    // Gain isn't held: its default, 0.286, shows as 28.6.
+    assert!((values["opto/gain"] - 28.6).abs() < 1e-9);
+    // Unbound: at its default.
+    assert_eq!(values["opto/limit"], 0.0);
+}
+
+#[test]
+fn a_hand_on_the_face_writes_the_engine() {
+    let face = la2a();
+    close(face.edit("opto/peak_reduction", 70.0).unwrap(), "la2a_peak_reduction", 0.7);
+    // Past its range: held at its end.
+    close(face.edit("opto/gain", 140.0).unwrap(), "la2a_gain", 1.0);
+    close(face.reset("opto/peak_reduction").unwrap(), "la2a_peak_reduction", 0.45);
+    assert!(matches!(face.edit("opto/limit", 1.0), Err(Refused::Unbound { .. })));
+    assert!(matches!(face.edit("opto/nothing", 1.0), Err(Refused::NoControl { .. })));
+}
+
+#[test]
+fn typing_a_value_reads_it_in_the_controls_units() {
+    let face = la2a();
+    close(face.typed("opto/peak_reduction", "55").unwrap(), "la2a_peak_reduction", 0.55);
+    assert!(matches!(face.typed("opto/peak_reduction", "loud"), Err(Refused::Unreadable { .. })));
+    assert_eq!(
+        face.text("opto/peak_reduction", &held(&[("la2a_peak_reduction", 0.55)])).as_deref(),
+        Some("55")
+    );
+    assert_eq!(face.text("opto/limit", &held(&[])).as_deref(), Some("Compress"));
+}
+
+/// The pilot's round trip: dial on the face, switch to Pro, tweak what
+/// the face can't show, switch back.
+#[test]
+fn face_to_pro_and_back_keeps_everything() {
+    let face = la2a();
+    let mut state = held(&[("profile", 0.0), ("threshold", -30.0)]);
+
+    // Opening the face selects its algorithm and changes nothing else.
+    let entry = face.enter(&state);
+    assert_eq!(entry, vec![("profile".to_string(), 2.0)]);
+    apply(&mut state, entry);
+    assert!(face.shows(&state));
+    assert_eq!(state["threshold"], -30.0);
+    // The threshold was set before: it's a Pro setting the face can't show.
+    assert_eq!(face.pro_settings(&state), vec!["threshold".to_string()]);
+
+    // Dialled on the face.
+    apply(&mut state, face.edit("opto/peak_reduction", 62.0).unwrap());
+    apply(&mut state, face.edit("opto/gain", 51.0).unwrap());
+    assert!((state["la2a_peak_reduction"] - 0.62).abs() < 1e-9);
+    assert!((state["la2a_gain"] - 0.51).abs() < 1e-9);
+
+    // In Pro (every parameter, the same state): the LA-2A is still the
+    // algorithm and what was dialled is where Pro starts. A tweak there.
+    assert_eq!(face.schema().selected_algorithm(&state), Some("la2a"));
+    state.insert("lookahead".into(), 5.0);
+    state.insert("la2a_gain".into(), 0.55);
+
+    // Back on the face: it shows the Pro tweak of its own control, and
+    // marks what it can't show without losing it.
+    assert!(face.enter(&state).is_empty());
+    let values: BTreeMap<String, f64> = face.values(&state).into_iter().collect();
+    assert!((values["opto/gain"] - 55.0).abs() < 1e-9);
+    assert!((values["opto/peak_reduction"] - 62.0).abs() < 1e-9);
+    assert_eq!(face.pro_settings(&state), vec!["threshold".to_string(), "lookahead".to_string()]);
+    assert_eq!(state["lookahead"], 5.0);
+
+    // Clearing them puts each back to its default, and leaves the face's own.
+    let cleared = face.clear_pro_settings(&state);
+    apply(&mut state, cleared);
+    assert!(face.pro_settings(&state).is_empty());
+    assert_eq!(state["lookahead"], 0.0);
+    assert_eq!(state["threshold"], -20.0);
+    assert!((state["la2a_gain"] - 0.55).abs() < 1e-9);
+}
+
+#[test]
+fn a_face_on_another_algorithm_doesnt_show_it() {
+    let face = la2a();
+    assert!(!face.shows(&held(&[("profile", 1.0)])));
+}
+
+#[test]
+fn a_bad_mapping_is_refused_with_every_reason() {
+    let text = LA2A
+        .replace("schema 1", "schema 2")
+        .replace("algorithm la2a", "algorithm opto-x")
+        .replace("param la2a_gain", "param la2a_volume")
+        .replace("range (0 100)\n        default 40", "range (0 100)\n        default 400")
+        .replace("gain_reduction", "sparkle");
+    let refusal = load(&text, &schema(), "bad").unwrap_err();
+    let all = refusal.to_string();
+    for reason in [
+        "schema 2, newer than this Studio's 1",
+        "no algorithm \"opto-x\"",
+        "no parameter \"la2a_volume\"",
+        "default 400",
+        "no feed \"sparkle\"",
+    ] {
+        assert!(all.contains(reason), "{reason}: {all}");
+    }
+}
+
+#[test]
+fn a_law_past_its_parameters_range_is_refused() {
+    let text = LA2A.replace(
+        "slope 0.01, at 0}})\n    }\n    \"opto/gain\"",
+        "slope 0.1, at 0}})\n    }\n    \"opto/gain\"",
+    );
+    let all = load(&text, &schema(), "far").unwrap_err().to_string();
+    assert!(all.contains("past the parameter's 0…1"), "{all}");
+}
+
+#[test]
+fn a_parameter_written_twice_is_refused() {
+    let text = LA2A.replace("param la2a_gain", "param la2a_peak_reduction");
+    let all = load(&text, &schema(), "twice").unwrap_err().to_string();
+    assert!(all.contains("written by another control too"), "{all}");
+}
+
+#[test]
+fn text_that_isnt_a_manifest_is_refused_not_a_panic() {
+    for text in ["", "{{{", "format \"one\"", "format 1\nid x"] {
+        let refusal = load(text, &schema(), "junk").unwrap_err();
+        assert_eq!(refusal.package, "junk");
+        assert!(!refusal.reasons.is_empty());
+    }
+}
+
+#[test]
+fn a_newer_format_is_refused() {
+    let all = load(&LA2A.replace("format 1", "format 9"), &schema(), "new")
+        .unwrap_err()
+        .to_string();
+    assert!(all.contains("package format 9"), "{all}");
+}
+
+#[test]
+fn a_pro_must_cover_every_parameter() {
+    let text = LA2A
+        .replace("kind face", "kind pro")
+        .replace("algorithm la2a\n", "")
+        .replace("ignores (macro1)", "");
+    let all = load(&text, &schema(), "pro").unwrap_err().to_string();
+    assert!(all.contains("have none: threshold, ratio, lookahead, macro1, profile"), "{all}");
+}
+
+#[test]
+fn laws_run_both_ways() {
+    let cases = [
+        Law::Linear { slope: -4.0, at: 0.0 },
+        Law::Log {
+            face: vec![1.0, 7.0],
+            engine: vec![0.8, 0.02],
+        },
+        Law::Curve {
+            points: vec![vec![0.0, -60.0], vec![5.0, -20.0], vec![10.0, 0.0]],
+        },
+        Law::Table {
+            values: vec![1.0, 2.0, 4.0, 8.0],
+        },
+    ];
+    for law in cases {
+        let law = law::Checked::new(&law).unwrap();
+        for face in [0.0, 1.0, 2.0, 3.0] {
+            let back = law.to_face(law.to_engine(face));
+            let again = law.to_engine(back);
+            assert!((again - law.to_engine(face)).abs() < 1e-9, "{law:?} at {face}");
+        }
+    }
+    let curve = law::Checked::new(&Law::Curve {
+        points: vec![vec![0.0, -60.0], vec![5.0, -20.0], vec![10.0, 0.0]],
+    })
+    .unwrap();
+    assert!((curve.to_engine(2.5) + 40.0).abs() < 1e-9);
+    assert!((curve.to_face(-10.0) - 7.5).abs() < 1e-9);
+}
+
+#[test]
+fn a_law_that_cant_run_is_refused() {
+    for law in [
+        Law::Linear { slope: 0.0, at: 1.0 },
+        Law::Log {
+            face: vec![0.0, 1.0],
+            engine: vec![0.0, 10.0],
+        },
+        Law::Curve {
+            points: vec![vec![0.0, 0.0], vec![1.0, 1.0], vec![2.0, 0.5]],
+        },
+        Law::Table { values: vec![] },
+    ] {
+        assert!(law::Checked::new(&law).is_err(), "{law:?}");
+    }
+}
+
+#[test]
+fn the_power_switch_is_the_blocks_bypass_and_the_meter_switch_is_the_faces() {
+    let face = la2a();
+    assert_eq!(face.edit("opto/power", 0.0).unwrap(), vec![(BYPASS.to_string(), 0.0)]);
+    let values: BTreeMap<String, f64> = face.values(&held(&[(BYPASS, 0.0)])).into_iter().collect();
+    assert_eq!(values["opto/power"], 0.0);
+    let values: BTreeMap<String, f64> = face.values(&held(&[])).into_iter().collect();
+    assert_eq!(values["opto/power"], 1.0);
+    assert!(face.edit("opto/meter", 2.0).unwrap().is_empty());
+}

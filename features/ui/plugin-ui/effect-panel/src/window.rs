@@ -1,0 +1,415 @@
+//! The panel in a window (Blitz): a header strip, the view switch, the
+//! "set in Pro" mark and a value readout, over the package drawn live by
+//! frame into the page's scene.
+//!
+//! Standard controls, on every package: double-click resets a control to
+//! its default; Alt+double-click or a click on the readout types its value.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+
+use anyrender::Scene;
+use blitz_dom::Widget;
+use blitz_dom::node::ComputedStyles;
+use blitz_traits::events::{BlitzPointerId, BlitzWheelDelta, UiEvent};
+use dioxus::prelude::*;
+use effect_face::Held;
+use face_library::Library;
+use frame::embed::{AnyRender, Button, Modifiers, Pointer};
+use kurbo::Affine;
+
+use crate::surface::PanelSurface;
+use crate::view::{self, Change};
+
+/// Two presses this close in time and place are a double-click.
+const DOUBLE_MS: u128 = 320;
+const DOUBLE_PX: f64 = 5.0;
+/// How often the library folders are looked at for a saved file.
+const RELOAD: Duration = Duration::from_millis(400);
+
+/// The faces library a window's panels draw from: installed once, near the
+/// root ([`use_faces_provider`]).
+#[derive(Clone)]
+pub struct Faces {
+    pub library: Arc<RwLock<Library>>,
+    /// Bumped each time the library is read again (a file saved).
+    pub generation: Signal<u64>,
+}
+
+/// Install `library` for every panel below, reading its folders again when
+/// a file in them changes.
+pub fn use_faces_provider(library: impl FnOnce() -> Library) -> Faces {
+    let library = use_hook(|| Arc::new(RwLock::new(library())));
+    let generation = use_signal(|| 0_u64);
+    let faces = use_context_provider(|| Faces {
+        library: Arc::clone(&library),
+        generation,
+    });
+    use_future(move || {
+        let library = Arc::clone(&library);
+        let mut generation = generation;
+        async move {
+            loop {
+                futures_timer::Delay::new(RELOAD).await;
+                let changed = library.write().map(|mut l| l.reload_if_changed()).unwrap_or(false);
+                if changed {
+                    for refusal in library.read().map(|l| l.refused().to_vec()).unwrap_or_default() {
+                        tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
+                    }
+                    *generation.write() += 1;
+                }
+            }
+        }
+    });
+    faces
+}
+
+/// What the widget heard, for the component to hand on.
+#[derive(Default)]
+struct Heard {
+    changes: Vec<Change>,
+    /// A control asked to be typed into (Alt+double-click).
+    entry: Option<String>,
+    /// The control last touched, for the readout.
+    touched: Option<String>,
+}
+
+/// A block of `effect` holding `held`, shown through `face` (a face
+/// package's id, `None` its Pro). `feeds` are the effect's analysis feeds
+/// now (`gain_reduction` → its values). `on_change` hears every change a
+/// gesture or the header asks for, together (send them as one undo step).
+#[component]
+pub fn EffectPanel(
+    effect: String,
+    held: Held,
+    face: Option<String>,
+    #[props(default)] feeds: Vec<(String, Vec<f64>)>,
+    on_change: EventHandler<Vec<Change>>,
+) -> Element {
+    let faces = use_context::<Faces>();
+    let generation = *faces.generation.read();
+    let library = faces.library.read().map_err(|_| ());
+    let Ok(library) = library else {
+        return rsx! { div { "The faces library is unavailable." } };
+    };
+    let Some(package) = view::shown(&library, &effect, face.as_deref()).cloned() else {
+        return rsx! { div { style: "color:#8b93a3; padding:8px;", "No interface for {effect}." } };
+    };
+    let choices = view::choices(&library, &effect, &held);
+    drop(library);
+    let shown_id = package.face.id().to_string();
+    let marked = view::pro_settings(&package.face, &held);
+    let held_now = held.clone();
+    let key = format!("{shown_id}@{generation}");
+    let algorithm = package
+        .face
+        .schema()
+        .selected_algorithm(&held)
+        .map(str::to_string)
+        .unwrap_or_default();
+    let mut entry: Signal<Option<(String, String)>> = use_signal(|| None);
+    let mut touched: Signal<Option<String>> = use_signal(|| None);
+
+    let switch_to = {
+        let (faces, effect, held) = (faces.clone(), effect.clone(), held.clone());
+        move |to: Option<String>| {
+            let changes = faces
+                .library
+                .read()
+                .map(|l| view::switch(&l, &effect, to.as_deref(), &held))
+                .unwrap_or_default();
+            if !changes.is_empty() {
+                on_change.call(changes);
+            }
+        }
+    };
+    let clear = {
+        let (package, held) = (package.clone(), held.clone());
+        move |_| on_change.call(view::clear_pro_settings(&package.face, &held))
+    };
+    let readout = touched.read().as_ref().and_then(|address| {
+        let control = package.face.control(address)?;
+        Some((address.clone(), control.label.clone(), package.face.text(address, &held_now)?))
+    });
+    let commit = {
+        let package = package.clone();
+        #[allow(unused_mut, reason = "the closure sets the entry signal")]
+        move |(address, text): (String, String)| {
+            match package.face.typed(&address, &text) {
+                Ok(edits) => on_change.call(view::changes(edits)),
+                Err(why) => tracing::info!(target: "faces", %why, "typed value refused"),
+            }
+            entry.set(None);
+        }
+    };
+    let on_heard = move |heard: Heard| {
+        if let Some(address) = heard.touched {
+            touched.set(Some(address));
+        }
+        if let Some(address) = heard.entry {
+            entry.set(Some((address, String::new())));
+        }
+        if !heard.changes.is_empty() {
+            on_change.call(heard.changes);
+        }
+    };
+    let bar = "display:flex; align-items:center; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
+    let chip = |on: bool| {
+        if on {
+            "padding:2px 9px; border-radius:4px; border:1px solid #38bdf8; background:#38bdf830; color:#d9dde5;"
+        } else {
+            "padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;"
+        }
+    };
+    rsx! {
+        div { "data-effect-panel": "{effect}", "data-face": "{shown_id}", "data-algorithm": "{algorithm}", style: "display:flex; flex-direction:column; width:100%; height:100%; background:#121419;",
+            div { style: "{bar}",
+                for choice in choices {
+                    {
+                        let on = choice.id.as_deref() == face.as_deref() || (choice.id.is_none() && package.face.kind() == effect_face::PackageKind::Pro && face.is_none());
+                        let to = choice.id.clone();
+                        let switch_to = switch_to.clone();
+                        let title = if choice.fits { String::new() } else { format!("Switches the algorithm to {}", choice.algorithm.clone().unwrap_or_default()) };
+                        rsx! {
+                            button { "data-view": "{choice.id.clone().unwrap_or_else(|| \"pro\".into())}", title: "{title}", style: "{chip(on)}", onclick: move |_| switch_to(to.clone()), "{choice.name}" }
+                        }
+                    }
+                }
+                div { style: "flex:1;" }
+                if !marked.is_empty() {
+                    span { "data-pro-settings": "{marked.len()}", title: "Set in Pro and kept: {marked.join(\", \")}", style: "padding:2px 8px; border-radius:4px; border:1px solid #f7b955; color:#f7b955;",
+                        "Pro settings active · {marked.len()}"
+                    }
+                    button { "data-clear-pro-settings": "", style: "{chip(false)}", onclick: clear, "Clear" }
+                }
+                if let Some((address, text)) = entry.read().clone() {
+                    // A form: Enter submits it, as a text field's own; leaving
+                    // the field lets the entry go.
+                    form {
+                        onsubmit: {
+                            let mut commit = commit.clone();
+                            move |e: FormEvent| {
+                                e.prevent_default();
+                                if let Some(typed) = entry.read().clone() {
+                                    commit(typed);
+                                }
+                            }
+                        },
+                        input {
+                            "data-value-entry": "{address}",
+                            autofocus: true,
+                            style: "width:110px; background:#14171c; color:#d9dde5; border:1px solid #38bdf8; border-radius:4px; padding:1px 6px;",
+                            value: "{text}",
+                            oninput: move |e| entry.set(Some((address.clone(), e.value()))),
+                            onblur: move |_| entry.set(None),
+                        }
+                    }
+                } else if let Some((address, label, text)) = readout {
+                    button { "data-readout": "{address}", title: "Type a value", style: "{chip(false)} min-width:150px; text-align:right;",
+                        onclick: move |_| entry.set(Some((address.clone(), String::new()))),
+                        "{label}: {text}"
+                    }
+                }
+            }
+            div { style: "flex:1; min-height:0;",
+                // Keyed by the package and the library's read: another one is a
+                // new surface, not the last one kept (a key counts in a list).
+                for key in [key.clone()] {
+                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), on_heard }
+                }
+            }
+        }
+    }
+}
+
+/// A package as a prop: the same one while it is the same read.
+#[derive(Clone)]
+struct Shared(Arc<face_library::Package>);
+
+impl PartialEq for Shared {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[component]
+fn Drawn(package: Shared, held: Held, feeds: Vec<(String, Vec<f64>)>, on_heard: EventHandler<Heard>) -> Element {
+    let Shared(package) = package;
+    let started = use_hook(Instant::now);
+    let panel: Rc<RefCell<PanelSurface>> = use_hook(|| Rc::new(RefCell::new(PanelSurface::new(Arc::clone(&package)))));
+    let heard: Rc<RefCell<Heard>> = use_hook(|| Rc::new(RefCell::new(Heard::default())));
+    let update = use_hook(|| {
+        let schedule = dioxus::dioxus_vdom::schedule_update();
+        Arc::new(move || schedule()) as Arc<dyn Fn() + Send + Sync>
+    });
+    let mut shown: Signal<Option<Held>> = use_signal(|| None);
+    if shown.peek().as_ref() != Some(&held) {
+        panel.borrow_mut().show(&held);
+        shown.set(Some(held));
+    }
+    let t = started.elapsed().as_secs_f64() * 1000.0;
+    for (feed, values) in &feeds {
+        panel.borrow_mut().feed(feed, values, t);
+    }
+    let attr = use_hook(|| {
+        dioxus_native_dom::CustomWidgetAttr::new(Painted {
+            panel: Rc::clone(&panel),
+            heard: Rc::clone(&heard),
+            update: update.clone(),
+            started,
+            view: Affine::IDENTITY,
+            last_press: None,
+            held_down: false,
+        })
+    });
+    let taken = std::mem::take(&mut *heard.borrow_mut());
+    if !taken.changes.is_empty() || taken.entry.is_some() || taken.touched.is_some() {
+        spawn(async move { on_heard.call(taken) });
+    }
+    rsx! {
+        object { style: "display:block; width:100%; height:100%; touch-action:none;", "data-package": "{package.face.id()}", data: attr }
+    }
+}
+
+struct Painted {
+    panel: Rc<RefCell<PanelSurface>>,
+    heard: Rc<RefCell<Heard>>,
+    update: Arc<dyn Fn() + Send + Sync>,
+    started: Instant,
+    /// The package's placement in the element: its scale and offset.
+    view: Affine,
+    last_press: Option<(Instant, f64, f64)>,
+    held_down: bool,
+}
+
+impl Painted {
+    fn t(&self) -> f64 {
+        self.started.elapsed().as_secs_f64() * 1000.0
+    }
+
+    /// An element point in the package's designed coordinates.
+    fn designed(&self, x: f32, y: f32) -> (f64, f64) {
+        let p = self.view.inverse() * kurbo::Point::new(f64::from(x), f64::from(y));
+        (p.x, p.y)
+    }
+
+    fn hear(&self, changes: Vec<Change>) {
+        if changes.is_empty() {
+            return;
+        }
+        self.heard.borrow_mut().changes.extend(changes);
+        (self.update)();
+    }
+}
+
+fn mods(m: blitz_traits::events::Modifiers) -> Modifiers {
+    Modifiers {
+        fine: m.shift(),
+        alt: m.ctrl() || m.meta(),
+        ..Modifiers::default()
+    }
+}
+
+impl Widget for Painted {
+    fn handle_event(&mut self, event: &UiEvent) {
+        let t = self.t();
+        match event {
+            UiEvent::PointerDown(e) if !matches!(e.id, BlitzPointerId::Finger(n) if n > 0) => {
+                let (x, y) = self.designed(e.element.x, e.element.y);
+                let now = Instant::now();
+                let double = self
+                    .last_press
+                    .is_some_and(|(at, lx, ly)| now.duration_since(at).as_millis() <= DOUBLE_MS && (x - lx).hypot(y - ly) <= DOUBLE_PX);
+                self.last_press = if double { None } else { Some((now, x, y)) };
+                let control = self.panel.borrow().control_at(x, y);
+                if let Some(address) = &control {
+                    self.heard.borrow_mut().touched = Some(address.clone());
+                    (self.update)();
+                }
+                if double && let Some(address) = control {
+                    if e.mods.alt() {
+                        self.heard.borrow_mut().entry = Some(address);
+                        (self.update)();
+                    } else {
+                        let reset = self.panel.borrow_mut().reset(&address).unwrap_or_default();
+                        self.hear(reset);
+                    }
+                    return;
+                }
+                self.held_down = true;
+                let changes = self.panel.borrow_mut().pointer(
+                    Pointer::Down {
+                        x,
+                        y,
+                        button: Button::Left,
+                        mods: mods(e.mods),
+                    },
+                    t,
+                );
+                self.hear(changes);
+            }
+            UiEvent::PointerMove(e) => {
+                let (x, y) = self.designed(e.element.x, e.element.y);
+                let changes = self.panel.borrow_mut().pointer(Pointer::Move { x, y }, t);
+                self.hear(changes);
+            }
+            UiEvent::PointerUp(e) => {
+                let (x, y) = self.designed(e.element.x, e.element.y);
+                self.held_down = false;
+                let mut changes = self.panel.borrow_mut().pointer(
+                    Pointer::Up {
+                        x,
+                        y,
+                        button: Button::Left,
+                    },
+                    t,
+                );
+                changes.extend(self.panel.borrow_mut().poll(t));
+                self.hear(changes);
+            }
+            UiEvent::Wheel(e) => {
+                let (x, y) = self.designed(e.element.x, e.element.y);
+                let notches = match e.delta {
+                    BlitzWheelDelta::Lines(_, dy) => -dy,
+                    BlitzWheelDelta::Pixels(_, dy) => -dy / 40.0,
+                };
+                let changes = self.panel.borrow_mut().pointer(
+                    Pointer::Wheel {
+                        x,
+                        y,
+                        notches,
+                        mods: mods(e.mods),
+                    },
+                    t,
+                );
+                self.hear(changes);
+            }
+            _ => {}
+        }
+    }
+
+    fn needs_redraw(&self) -> bool {
+        self.held_down
+    }
+
+    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {
+        let mut scene = Scene::new();
+        if width < 2 || height < 2 {
+            return scene;
+        }
+        let (w, h) = self.panel.borrow().size();
+        let (bw, bh) = (f64::from(width) / scale.max(0.01), f64::from(height) / scale.max(0.01));
+        let fit = (bw / w).min(bh / h).max(0.01);
+        let offset = ((bw - w * fit) / 2.0, (bh - h * fit) / 2.0);
+        self.view = Affine::translate(offset) * Affine::scale(fit);
+        let t = self.t();
+        let changes = self.panel.borrow_mut().poll(t);
+        self.panel
+            .borrow_mut()
+            .paint(&mut AnyRender(&mut scene), Affine::scale(scale) * self.view, t);
+        self.hear(changes);
+        scene
+    }
+}

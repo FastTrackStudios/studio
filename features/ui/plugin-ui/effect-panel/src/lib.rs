@@ -1,0 +1,21 @@
+//! An effect's panel: the block shown through its Pro or one of its faces
+//! (face packages, `face-library`), with the switch between them.
+//!
+//! - [`view`]: which package a block shows, what switching does (the view
+//!   and the face's algorithm, nothing else), what a face marks as set in
+//!   Pro and how that is cleared. Pure.
+//! - [`surface`]: one package drawn and played through frame's `Embed`:
+//!   the block's values in through the face's laws, gestures out as the
+//!   block's [`view::Change`]s, double-click resets, typed values, meters
+//!   from the effect's analysis feeds.
+
+pub mod surface;
+pub mod view;
+#[cfg(feature = "window")]
+pub mod window;
+
+pub use self::surface::PanelSurface;
+pub use self::view::{Change, Choice};
+
+#[cfg(test)]
+mod tests;

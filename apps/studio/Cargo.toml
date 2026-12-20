@@ -213,6 +213,9 @@ lighting-item.workspace = true
 show.workspace = true
 # The signal chain screen and the mixer strip's faces.
 signal-view.workspace = true
+effect-panel = { workspace = true, features = ["window"] }
+face-library.workspace = true
+effect-schemas.workspace = true
 # Signal Live: the rig's contract and its screen (the rig and its files
 # come from the engine's assembly).
 signal-performance.workspace = true
