@@ -307,7 +307,10 @@ impl Host {
             self.next += 1;
             tally.add(player.process(published.now(), &t, mode.input, events, &mut self.out));
             self.digest.add(&self.out);
-            self.pos += BLOCK as i64;
+            // A stopped transport's playhead stands still.
+            if mode.playing {
+                self.pos += BLOCK as i64;
+            }
             if mode.pace {
                 std::thread::sleep(Duration::from_micros(100));
             }
@@ -551,6 +554,11 @@ fn the_document_player_allocates_nothing_through_prefires_live_input_edits_and_b
                     tally = tally.then(host.play(&mut player, published, Mode { pace: true, ..LIVE }, 100));
                 }
                 tally = tally.then(host.play(&mut player, published, Mode { playing: false, pace: true, ..LIVE }, 20));
+                // Cued: stopped where the replay is long while it's built,
+                // then played from there.
+                host.seek(30_000);
+                tally = tally.then(host.play(&mut player, published, Mode { playing: false, pace: true, ..LIVE }, 60));
+                tally = tally.then(host.play(&mut player, published, Mode { pace: true, ..LIVE }, 100));
             }
             tally
         })

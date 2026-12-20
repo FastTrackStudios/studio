@@ -11,6 +11,10 @@
 //! no lock and logs nothing. A block it was woken for more than a block
 //! late is an xrun.
 //!
+//! It can also keep what it played ([`NullDevice::with_tape`]): a tape of
+//! a fixed length, made when it opens and written with atomics, so a test
+//! hears exactly what a real-time play sent out, frame by frame.
+//!
 //! Each block's time is kept as well ([`BlockTimes`]): how long the
 //! engine took, against the block's deadline. The device the engine's
 //! performance bench measures with.
@@ -23,7 +27,7 @@ pub use times::{BUCKETS, BlockTimes, Summary, percentile_us};
 
 use std::{
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
     },
     thread::{self, JoinHandle},
@@ -43,6 +47,14 @@ struct Counts {
     /// bits order as the numbers do).
     loudest: AtomicU32,
     times: BlockTimes,
+    /// What it played, interleaved, as `f32` bits: made at `open`, as long
+    /// as [`NullDevice::with_tape`] asked.
+    tape: OnceLock<Tape>,
+}
+
+struct Tape {
+    channels: usize,
+    samples: Box<[AtomicU32]>,
 }
 
 /// What a null device has played: read from any thread.
@@ -66,6 +78,16 @@ impl Heard {
     pub fn times(&self) -> &BlockTimes {
         &self.counts.times
     }
+
+    /// What it played from its first frame, interleaved, and its channels:
+    /// as far as it has played and its tape is long. `None`: it has no
+    /// tape ([`NullDevice::with_tape`]) or hasn't opened.
+    pub fn tape(&self) -> Option<(usize, Vec<f32>)> {
+        let tape = self.counts.tape.get()?;
+        let played = usize::try_from(self.frames()).unwrap_or(usize::MAX).saturating_mul(tape.channels);
+        let samples = tape.samples.iter().take(played).map(|bits| f32::from_bits(bits.load(Relaxed))).collect();
+        Some((tape.channels, samples))
+    }
 }
 
 /// An output that plays nowhere, in real time.
@@ -76,6 +98,7 @@ pub struct NullDevice {
     stopping: Arc<AtomicBool>,
     clock: Option<JoinHandle<()>>,
     starting: Option<fn()>,
+    tape_frames: usize,
 }
 
 impl NullDevice {
@@ -89,6 +112,12 @@ impl NullDevice {
         let mut device = Self::default();
         device.starting = Some(start);
         device
+    }
+
+    /// One that keeps its first `frames` frames ([`Heard::tape`]).
+    pub fn with_tape(mut self, frames: usize) -> Self {
+        self.tape_frames = frames;
+        self
     }
 
     /// What it has played, to read while it plays.
@@ -129,6 +158,12 @@ impl AudioDevice for NullDevice {
         // Its inputs hear nothing: silence, made once.
         let input = AudioBuffer::new(config.inputs, config.block_frames);
         let mut out = AudioBuffer::new(config.channels, config.block_frames);
+        if self.tape_frames > 0 {
+            let channels = config.channels as usize;
+            let samples = (0..self.tape_frames * channels).map(|_| AtomicU32::new(0)).collect();
+            // Opened once (`AlreadyOpen` above): the tape is unset here.
+            let _ = self.heard.counts.tape.set(Tape { channels, samples });
+        }
         let (counts, stopping, starting) = (self.heard.counts.clone(), self.stopping.clone(), self.starting);
         let hz = u128::from(config.rate.hz());
         let block = Duration::from_nanos(u64::try_from(u128::from(config.block_frames) * 1_000_000_000 / hz).unwrap_or(u64::MAX));
@@ -155,6 +190,16 @@ impl AudioDevice for NullDevice {
                     callback.block(&Block::new(frames, config.block_frames, config.rate), late_ns, &input, &mut out);
                     let took = u64::try_from(woke.elapsed().as_nanos()).unwrap_or(u64::MAX);
                     counts.times.record(late_ns, took, u64::try_from(block.as_nanos()).unwrap_or(u64::MAX));
+                    if let Some(tape) = counts.tape.get() {
+                        let first = usize::try_from(frames).unwrap_or(usize::MAX);
+                        for channel in 0..out.channels().min(tape.channels) {
+                            for (n, sample) in out.channel(channel).iter().take(config.block_frames as usize).enumerate() {
+                                if let Some(slot) = first.checked_add(n).and_then(|f| f.checked_mul(tape.channels)).and_then(|i| tape.samples.get(i + channel)) {
+                                    slot.store(sample.to_bits(), Relaxed);
+                                }
+                            }
+                        }
+                    }
                     let mut loudest = 0.0f32;
                     for channel in 0..out.channels() {
                         for sample in out.channel(channel).iter().take(config.block_frames as usize) {

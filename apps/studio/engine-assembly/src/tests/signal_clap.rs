@@ -487,3 +487,196 @@ fn a_start_inside_the_rigs_delay_and_reverb_hears_their_tails() {
     println!("Session, effect tails off: largest difference {worst:e} (tails peak {tails:.4}, heard {heard:.4})");
     assert!(worst > tails * 0.5, "off: no replay, the tails aren't the play-through's ({worst} against {tails})");
 }
+
+/// Real time: what Session does with a sound card, on the null device's
+/// clock (it plays nowhere and keeps a tape, `Config::tape_frames`), so
+/// the plug-in sandbox runs live (its 3 ms deadline) and Signal its live
+/// seek path (a worker, a fade). Signal plays the phrase panned hard left;
+/// a reference click (a positive spike on every quarter note) plays from
+/// an audio item panned hard right, so each transition's arrival is read
+/// against the timeline itself, whatever block a command landed in.
+mod real_time {
+    use super::*;
+
+    /// Thirty seconds of tape.
+    const TAPE: usize = 30 * RATE as usize;
+
+    struct Played {
+        engine: Engine,
+        heard: null_device::Heard,
+        _patch: Patch,
+        _clicks: tempfile::TempDir,
+    }
+
+    fn played() -> Played {
+        test_plugins::binary("clap-host", "clap-scan");
+        test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
+        let engine = studio_parts::start(Config {
+            output: Output::Null,
+            block_frames: BLOCK,
+            tape_frames: TAPE,
+            ..Config::default()
+        })
+        .expect("the null output opens");
+        engine.host_plugins(vec![test_plugins::signal().to_path_buf()]);
+        engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+        let _ = engine.transport.execute(TransportAction::Stop);
+        let patch = patch();
+        phrase_track(&engine);
+        signal_on(&engine, 1, &patch);
+        // The reference: a spike on every quarter note for 10 s.
+        let clicks = tempfile::tempdir().unwrap();
+        let path = clicks.path().join("clicks.wav");
+        let mut writer = hound::WavWriter::create(
+            &path,
+            hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float },
+        )
+        .unwrap();
+        for n in 0..10 * RATE as usize {
+            writer.write_sample(if n % QN == 0 { 0.9f32 } else { 0.0 }).unwrap();
+        }
+        writer.finalize().unwrap();
+        let item = audio_item::AudioItem::new(path.display().to_string()).item(ItemId(2), TrackId(2), 0.0, 10.0);
+        engine
+            .project
+            .execute_all(vec![
+                TrackAction::AddTrack { track: Track::new(TrackId(2), "Clicks") }.into(),
+                ItemAction::AddItem { item }.into(),
+                ProjectAction::Mixer(MixerAction::SetPan { id: mixer::StripId::Track(TrackId(1)), pan: -1.0 }),
+                ProjectAction::Mixer(MixerAction::SetPan { id: mixer::StripId::Track(TrackId(2)), pan: 1.0 }),
+            ])
+            .unwrap();
+        engine.report();
+        let heard = engine.device_heard().expect("the null output");
+        Played { engine, heard, _patch: patch, _clicks: clicks }
+    }
+
+    impl Played {
+        /// Wait (in real time) until the device has played `frames` more.
+        fn wait(&self, frames: usize) {
+            let until = self.heard.frames() + frames as u64;
+            while self.heard.frames() < until {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+
+        fn at(&self) -> usize {
+            usize::try_from(self.heard.frames()).unwrap()
+        }
+
+        /// The tape from frame `from` to `to`: Signal (left, read by the
+        /// detectors) and the clicks' frames (right).
+        fn tape(&self, from: usize, to: usize) -> (Vec<f32>, Vec<usize>) {
+            let (channels, tape) = self.heard.tape().expect("a tape");
+            assert_eq!(channels, 2);
+            let part = &tape[from * 2..to * 2];
+            let signal: Vec<f32> = part.chunks_exact(2).flat_map(|f| [f[0], 0.0]).collect();
+            let clicks = part.chunks_exact(2).enumerate().filter(|(_, f)| f[1] > 0.5).map(|(n, _)| n).collect();
+            (signal, clicks)
+        }
+
+        /// Stop, put the playhead at `frame`, and press Play a moment
+        /// later, as a person does (the stopped blocks between are when
+        /// Signal builds the start there: its cue).
+        fn play_from(&self, frame: usize) {
+            let _ = self.engine.transport.execute(TransportAction::Stop);
+            self.engine.transport.execute(TransportAction::Seek { seconds: frame as f64 / f64::from(RATE) }).unwrap();
+            self.wait(RATE as usize / 3);
+            self.engine.transport.execute(TransportAction::Play).unwrap();
+        }
+    }
+
+    /// Each arrival against the click nearest it: (arrival, its offset in
+    /// frames).
+    fn against(arrivals: &[usize], clicks: &[usize]) -> Vec<(usize, i64)> {
+        arrivals
+            .iter()
+            .map(|a| {
+                let near = clicks.iter().min_by_key(|c| c.abs_diff(*a)).expect("a click");
+                (*a, *a as i64 - *near as i64)
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "real time: plays about 25 s on the null device's clock"]
+    fn played_in_real_time_every_transition_lands_on_the_click_through_starts_seeks_and_loop_wraps() {
+        let played = played();
+        // Warm: play the phrase until its three transitions sound.
+        let mut ready = false;
+        for _ in 0..6 {
+            played.play_from(0);
+            let from = played.at();
+            played.wait(9 * QN);
+            let (signal, _) = played.tape(from, played.at());
+            if legato::arrivals(&signal).len() == 3 {
+                ready = true;
+                break;
+            }
+        }
+        assert!(ready, "Signal played the phrase in real time");
+        let mut report = Vec::new();
+        // A block that missed its deadline (this machine busy) loses what
+        // it held: a failure says how many were missed, to tell load from
+        // a wrong start.
+        let heard = played.heard.clone();
+        let missed = move || heard.times().summary().missed;
+        let check = |report: &mut Vec<String>, what: &str, signal: &[f32], clicks: &[usize], expect: usize| {
+            let arrivals = legato::arrivals(signal);
+            let found = against(&arrivals, clicks);
+            for (_, off) in &found {
+                report.push(format!("Session, real time, {what}: arrives {:>+5.1} ms from its click", ms(*off)));
+            }
+            assert_eq!(arrivals.len(), expect, "{what}: {arrivals:?} ({} blocks missed their deadline so far)", missed());
+            for (arrival, off) in found {
+                assert!(off.abs() <= 1, "{what}: the arrival at {arrival} is {off} frames from its click ({} blocks missed so far)", missed());
+            }
+        };
+
+        // From the top.
+        played.play_from(0);
+        let from = played.at();
+        played.wait(9 * QN);
+        let (signal, clicks) = played.tape(from, played.at());
+        check(&mut report, "from the top", &signal, &clicks, 3);
+
+        // From inside the slow transition.
+        let slow = grid()[0];
+        played.play_from(slow - 6_000);
+        let from = played.at();
+        played.wait(9 * QN - slow + 6_000);
+        let (signal, clicks) = played.tape(from, played.at());
+        check(&mut report, "from inside the slow transition", &signal, &clicks, 3);
+        let first = signal.iter().step_by(2).position(|s| *s != 0.0).unwrap_or(usize::MAX);
+        report.push(format!("Session, real time, from inside the slow transition: first sound {:.1} ms after the start's block", ms(first as i64)));
+
+        // A seek while playing, into the fast transition 50 ms before QN 4.
+        // Nothing was cued there: the start is built on the worker 150 ms
+        // ahead (`SeekPolicy::live`) and comes in faded, so the arrival
+        // inside those 150 ms isn't heard; the one at QN 6 lands.
+        played.play_from(0);
+        played.wait(QN / 2);
+        played.engine.transport.execute(TransportAction::Seek { seconds: (grid()[1] - 2_400) as f64 / f64::from(RATE) }).unwrap();
+        let from = played.at();
+        played.wait(5 * QN);
+        let (signal, clicks) = played.tape(from, played.at());
+        check(&mut report, "after a seek while playing (QN 6)", &signal, &clicks, 1);
+
+        // Loop wraps: QN 3 to 5, three passes.
+        let seconds = |frames: usize| frames as f64 / f64::from(RATE);
+        played.engine.transport.execute(TransportAction::SetLoopRange { start: seconds(3 * QN), end: seconds(5 * QN) }).unwrap();
+        played.engine.transport.execute(TransportAction::SetLooping { on: true }).unwrap();
+        played.engine.report();
+        played.play_from(3 * QN);
+        let from = played.at();
+        played.wait(3 * 2 * QN);
+        let (signal, clicks) = played.tape(from, played.at());
+        check(&mut report, "three loop passes", &signal, &clicks, 3);
+        let _ = played.engine.transport.execute(TransportAction::Stop);
+        for line in &report {
+            println!("{line}");
+        }
+        let times = played.heard.times().summary();
+        println!("Session, real time: blocks {times:?}");
+    }
+}

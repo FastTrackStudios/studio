@@ -335,3 +335,50 @@ fn an_edit_built_on_the_worker_takes_over_ahead_without_a_gap() {
         "the old schedule, then the edited one from a frame ahead"
     );
 }
+
+/// A live host's usual start: the playhead put somewhere while stopped,
+/// then Play. The replay is too long to run inline, but the stopped blocks
+/// tell the player where play will start, so the worker builds it there
+/// first (a cue): from the first playing frame the output is the full
+/// render, bit for bit, with no silence and no fade. Moving the playhead
+/// while stopped builds it again where it now is.
+#[test]
+fn a_start_cued_while_stopped_is_the_full_render_from_its_first_frame() {
+    let fx = Fixture::new("cue");
+    let sched = fx.schedule(&song());
+    let full = fx.full(&sched);
+    let policy = SeekPolicy {
+        inline_max_frames: 0, // every replay goes to the worker
+        lead_frames: 4_800,
+        catch_up_max: 0,
+        fade_frames: 240,
+    };
+    for (p, what) in starts() {
+        let mut player = DocumentPlayer::new(ID, fx.bank(), None, 512)
+            .with_worker(fx.bank(), policy)
+            .expect("worker");
+        let mut buf = vec![0.0f32; 512];
+        // Stopped somewhere else first, then at the start.
+        for (at, blocks) in [(p / 2, 3), (p, 0)] {
+            let stopped = BlockTransport { playing: false, pos_frame: at, tempo_bpm: Some(120.0) };
+            let mut n = 0;
+            while n == 0 || n < blocks || (blocks == 0 && !player.cued()) {
+                player.process(Some(&sched), &stopped, Input::Track, &[], &mut buf);
+                std::thread::sleep(std::time::Duration::from_micros(200));
+                n += 1;
+                assert!(n < 20_000, "{what}: the cue never came");
+            }
+        }
+        let slice = &full[(p as usize) * 2..];
+        let (out, played) = Host {
+            player: &mut player,
+            sched: Some(sched.clone()),
+            pos: p,
+            block: 256,
+            input: Input::Track,
+        }
+        .play(slice.len() / 2, &[]);
+        assert!(played.iter().all(|x| *x == Played::Document), "{what}: never silent: {:?}", &played[..played.len().min(6)]);
+        assert_eq!(bits(&out), bits(slice), "start at {p} ({what})");
+    }
+}
