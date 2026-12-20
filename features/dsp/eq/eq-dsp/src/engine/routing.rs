@@ -231,7 +231,14 @@ impl FtsEq {
                 (true, _) => fixed_attack * 6.0,
             };
             let base_rel = BASE_RELEASE_MS;
-            d.detector.params.attack_ms = base_atk * 8.0f64.powf((atk.clamp(0.0, 100.0) - 50.0) / 50.0);
+            let attack = base_atk * 8.0f64.powf((atk.clamp(0.0, 100.0) - 50.0) / 50.0);
+            // The slowest shelf settings still catch short hits. Ease
+            // into a 36 ms limit above 32 ms without flattening the knob.
+            d.detector.params.attack_ms = if auto && attack > 32.0 {
+                36.0 - 16.0 / (attack - 28.0)
+            } else {
+                attack
+            };
             d.detector.params.release_ms = base_rel * 8.0f64.powf((rel.clamp(0.0, 100.0) - 50.0) / 50.0);
             d.update(self.sample_rate);
         }
@@ -273,6 +280,17 @@ mod attack_law_tests {
     }
 
     fn bell_attack(freq_hz: f64, attack_pct: f64, auto: bool) -> f64 {
+        band_attack(freq_hz, attack_pct, auto, 0)
+    }
+
+    #[test]
+    fn automatic_low_shelf_catches_short_hits_at_maximum_attack() {
+        let slow = band_attack(125.0, 100.0, true, 1);
+        assert!((35.0..36.0).contains(&slow));
+        assert!(band_attack(125.0, 90.0, true, 1) < slow);
+    }
+
+    fn band_attack(freq_hz: f64, attack_pct: f64, auto: bool, shape: u32) -> f64 {
         let mut eq = FtsEq::new(SAMPLE_RATE);
         eq.set_band(
             0,
@@ -282,7 +300,7 @@ mod attack_law_tests {
                 freq_hz,
                 gain_db: 0.0,
                 q: 1.0,
-                shape: 0, // Bell
+                shape,
                 slope: 2.0,
                 ..BandConfig::default()
             },

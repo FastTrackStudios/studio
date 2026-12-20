@@ -191,7 +191,7 @@ impl DynBand {
         // Automatic thresholds move with the crest. A broader knee avoids
         // switching off abruptly on the trailing edge of a quiet hit.
         let adaptive = self.detector.params.auto && self.detector.params.adaptive;
-        self.detector.params.knee_db = range * if adaptive { 0.85 } else { 0.5 };
+        self.detector.params.knee_db = range * if adaptive { 0.7 } else { 0.5 };
         // Pure (calibrated) RMS, not a peak blend.
         //
         // A band-limited detector's whole job is to report the energy in its
@@ -219,12 +219,13 @@ impl DynBand {
             self.applied_gain_db,
         );
         self.side_bp.set_sample_rate(sample_rate);
-        // Bursts in adjacent bands must not set the peak reference of
-        // a narrow boost. Listen over 70% of the bell bandwidth.
+        // A broad bell needs a more selective trigger to keep adjacent
+        // transients out of its crest estimate. Narrow bells already
+        // isolate a resonance and can use most of their bandwidth.
         self.side_bp.set(
             SvfShape::Bandpass,
             self.params.freq_hz,
-            svf_q(self.params.q, DynShape::Bell) / 0.7,
+            svf_q(self.params.q, DynShape::Bell) / (0.6 * self.params.q.max(0.0).sqrt()).clamp(0.45, 0.85),
             0.0,
         );
         // Band-linked trigger: bandpass-ish selectivity via a bell-Q
@@ -372,10 +373,10 @@ impl DynBand {
         } else {
             let mid = self.filtered(0, component);
             if self.detector.params.adaptive && self.params.placement == Placement::Stereo && !self.params.keyed {
-                // M² + S² = (L² + R²)/2. Summing the waveforms alone
-                // discards out-of-phase energy before level detection.
+                // Reconstruct L/R after filtering. Link the larger RMS
+                // envelope so a hard pan does not lose 3 dB.
                 let lateral = self.filtered(1, difference);
-                mid.mul_add(mid, lateral * lateral).sqrt()
+                return self.detector.tick_pair(mid + lateral, mid - lateral, side);
             } else {
                 mid
             }
@@ -477,12 +478,18 @@ mod driven_tests {
         band.detector.params.threshold_db = 0.0;
         band.update(48_000.0);
         let mut inverted = band.clone();
+        let mut left = band.clone();
+        let mut right = band.clone();
         for sample in sine(48_000, 600.0, 48_000.0) {
             band.observe(sample, sample, sample);
             inverted.observe(sample, -sample, 0.0);
+            left.observe(sample, 0.0, sample * 0.5);
+            right.observe(0.0, sample, sample * 0.5);
+            for other in [&left, &right, &inverted] {
+                assert!((band.live_gain_db() - other.live_gain_db()).abs() < 1e-9);
+            }
         }
         assert!(band.live_gain_db() > 1.0);
-        assert!((band.live_gain_db() - inverted.live_gain_db()).abs() < 1e-9);
     }
 
     /// Driven at zero, a band at 0 dB base is a null; driven at one, it sits
