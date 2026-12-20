@@ -377,7 +377,7 @@ fn phase_mode_declares_exact_latency_and_waits_for_graph_compensation() {
 }
 
 #[test]
-fn a_routed_key_reaches_the_analyzer_without_leaking_into_the_mix() {
+fn a_routed_key_reaches_the_analyzer_without_allocating_or_leaking_into_the_mix() {
     let (controller, processor) = Eq::new(RATE, FRAMES);
     let mut processor = processor.with_sidechain();
     let mut rig = Rig::new(&processor, &FORMAT);
@@ -414,7 +414,7 @@ fn a_routed_key_reaches_the_analyzer_without_leaking_into_the_mix() {
 }
 
 #[test]
-fn scheduled_edits_and_learned_cc_land_on_the_exact_sample() {
+fn scheduled_edits_and_learned_cc_land_on_the_exact_sample_without_allocating() {
     let (controller, processor) = Eq::new(RATE, FRAMES);
     let mut processor = processor.with_sidechain().with_midi();
     let mut rig = Rig::new(&processor, &FORMAT);
@@ -462,7 +462,7 @@ fn scheduled_edits_and_learned_cc_land_on_the_exact_sample() {
 }
 
 #[test]
-fn peer_edits_reach_the_processor_and_do_not_keep_it_registered() {
+fn peer_edits_do_not_allocate_or_keep_the_processor_registered() {
     let (peer, mut processor) = Eq::new(RATE, FRAMES);
     let id = peer.analyzer().id();
     let remote = eq_dsp::analyzer::sharing::controls(id).unwrap();
@@ -480,7 +480,7 @@ fn peer_edits_reach_the_processor_and_do_not_keep_it_registered() {
 }
 
 #[test]
-fn only_the_selected_height_speaker_is_filtered() {
+fn filtering_only_the_selected_height_speaker_does_not_allocate() {
     let layout = crate::Layout::Atmos714;
     let mut values = Values::default();
     for (field, value) in [(id::BAND_ON, 1.), (id::BAND_GAIN, 9.), (id::BAND_FREQ, 1500.)] {
@@ -544,7 +544,7 @@ fn a_full_automation_queue_reports_backpressure() {
 }
 
 #[test]
-fn host_lanes_are_merged_in_frame_order_even_when_delivered_parameter_by_parameter() {
+fn merging_host_lanes_in_frame_order_does_not_allocate() {
     let (_, mut processor) = Eq::new(RATE, FRAMES);
     let mut rig = Rig::new(&processor, &FORMAT);
     let output = eq::position(id::OUTPUT).unwrap();
@@ -570,7 +570,7 @@ fn host_lanes_are_merged_in_frame_order_even_when_delivered_parameter_by_paramet
 }
 
 #[test]
-fn surround_speakers_without_spectral_bands_stay_aligned_to_center() {
+fn aligning_surround_speakers_to_the_spectral_center_does_not_allocate() {
     let mut values = Values::default();
     for (field, value) in [(id::BAND_ON, 1.), (id::BAND_SPECTRAL, 1.), (id::BAND_DYN_RANGE, -6.)] {
         values.0[eq::band_position(2, field).unwrap()] = value;
