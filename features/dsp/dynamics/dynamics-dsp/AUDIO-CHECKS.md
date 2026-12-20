@@ -215,3 +215,49 @@ the Opto on bass.
 direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo build -p comp-engine --example audition_comp
 target/debug/examples/audition_comp style=0 threshold=-19.77 ratio=4 attack=1.5 release=300 schp=85 link=0.8
 ```
+
+## Multiband external keys
+
+Two saved Mix 4 inserts were loaded directly into the installed Pro-MB
+VST3 on Voyager. A small VST3 host activated both stereo input buses and
+the stereo output. A silent key left a steady tone unchanged. With a
+live key the 60 Hz probe dropped from 0.200 to 0.106 and the 650 Hz
+probe dropped from 0.200 to 0.170. Each instance started fresh.
+
+Studio's release WebAssembly build and the native reference received
+the same unnormalized 48 kHz stereo samples on Voyager. Bass combines
+the three bass sources and uses the kick trigger source. The instrumental
+test combines drums, bass, keys and playback with the lead vocal as key.
+These isolated insert renders omit upstream plug-ins and fader automation.
+They measure audible gain change within each band, including crossover
+overlap. They do not read a proprietary gain meter.
+
+Both inserts use dynamic phase, 100% mix and 1 ms lookahead. The audio
+was aligned by the reported delays of 960 frames for Pro-MB and 48 for
+Studio. The split points surround each active region. Bypassed bands
+pass the remaining spectrum. The Bass key filter spans 30–137.87 Hz.
+The other keys follow their respective passbands.
+
+| Band | Threshold | Ratio | Range | Knee | Saved attack / release | Studio attack / release |
+|---|---:|---:|---:|---:|---:|---:|
+| Bass 30–120 Hz | −50.16 dB | 8 | 6 dB | 6 dB | 0% / 15% | 0.1 / 215 ms |
+| Instruments 400–1000 Hz | −69.53 dB | 4 | 2 dB | 12 dB | 10% / 30% | 4 / 140 ms |
+| Instruments 1800–5000 Hz | −69.53 dB | 4 | 3 dB | 12 dB | 10% / 30% | 4 / 140 ms |
+
+Each passage is eight seconds. Sum the stereo FFT power in each band
+with an 80 ms Hann window and a 20 ms hop. Overall reduction is the
+input/output power ratio in dB. Mean and P95 are absolute differences
+in dB over windows within 40 dB of that band's peak input energy.
+
+| Start (s) | Band | Pro-MB | Studio | Mean error | P95 error |
+|---:|---|---:|---:|---:|---:|
+| 280 | Bass 30–120 | 1.903 | 1.315 | 0.652 | 1.752 |
+| 280 | Instruments 400–1000 | 1.272 | 1.277 | 0.073 | 0.188 |
+| 280 | Instruments 1800–5000 | 1.864 | 1.934 | 0.136 | 0.326 |
+| 80 | Bass 30–120 | 0.926 | 0.870 | 0.289 | 1.047 |
+| 80 | Instruments 400–1000 | 1.149 | 1.208 | 0.061 | 0.078 |
+| 80 | Instruments 1800–5000 | 1.946 | 1.951 | 0.123 | 0.219 |
+
+The Bass release was tuned on these excerpts. The louder passage still
+ducks less than the reference. Check bass against the kick in context
+before committing to the translated setting.
