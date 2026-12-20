@@ -11,6 +11,7 @@ pub(super) fn draw(face: FaceProps) -> Element {
 
 #[component]
 fn Panel(face: FaceProps) -> Element {
+    let mut help = use_signal(|| false);
     let mut selected = use_signal(|| 0_usize);
     let band = selected();
     let initial = try_consume_context::<std::sync::Arc<eq_dsp::analyzer::Analyzer>>();
@@ -20,6 +21,8 @@ fn Panel(face: FaceProps) -> Element {
     let file = use_signal(|| None);
     let mut drag = use_signal(|| None::<(f64, f64, f64)>);
     let grab_face = face.clone();
+    let mut moving = use_signal(|| None::<(usize, f64, f64, f64, f64)>);
+    let node_face = face.clone();
     let mut drawing = use_signal(|| false);
     let mut stroke = use_signal(Vec::<(f64, f64)>::new);
     let mut width = use_signal(|| 960.);
@@ -57,8 +60,17 @@ fn Panel(face: FaceProps) -> Element {
             }
             div { style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px",
                 button { onclick: move |_| { grabbing.set(false); drawing.toggle(); stroke.write().clear(); }, if drawing() { "Cancel sketch" } else { "Sketch" } }
+                button { onclick:move |_| help.toggle(), if help() {"Hide help"} else {"Help"} }
                 history::HistoryBar { face: face.clone(), band }
-                tools::Monitor { face: face.clone(), selected, snapshot, source, grabbing, file }
+                tools::Monitor { face: face.clone(), selected, snapshot, source, grabbing, file, drawing }
+            }
+            if help() {
+                div {style:"line-height:1.6;margin:10px 0;color:#c4d1df",
+                    div { strong {"Sketch  "} "Draw boosts and cuts across the graph. Drag numbered bands to adjust frequency and gain. Click a piano key to tune a band." }
+                    div { strong {"Grab peaks  "} "Choose a monitor, freeze the spectrum with Grab peaks, then drag a blue peak up or down." }
+                    div { strong {"Match EQ  "} "Choose a comparison or WAV, capture a passage, and set the correction amount and band limit. Applying uses disabled bands." }
+                    div { strong {"MIDI Learn  "} "Expand the monitored EQ, choose a target, press Learn CC and move a controller. Edits here affect the monitored instance." }
+                }
             }
             svg { onresize: move |event| if let Ok(size) = event.get_content_box_size() && size.width > 0. { width.set(size.width); },
                 view_box: "0 0 960 270", width: "100%", style: "background:#0b1017;margin:14px 0 10px;border-radius:6px;display:block",
@@ -78,10 +90,31 @@ fn Panel(face: FaceProps) -> Element {
                     if value(&eq::band_id(id::BAND_ON, i), 0.0) > 0.5 {
                         {let x = x_at(value(&eq::band_id(id::BAND_FREQ, i), 1000.));
                         let y = 135. - value(&eq::band_id(id::BAND_GAIN, i), 0.) * 7.;
-                        rsx! { g { style: "cursor:pointer", onclick: move |_| selected.set(i),
+                        rsx! { g { style: "cursor:move",
+                            onmousedown: move |evt| {
+                                evt.prevent_default();
+                                let p=evt.client_coordinates();
+                                selected.set(i);
+                                moving.set(Some((i,x,y,p.x,p.y)));
+                            },
                             circle { cx: "{x}", cy: "{y}", r: "11", fill: if band == i { "#90e7d5" } else { "#abc5ff" } }
                             text { x: "{x}", y: "{y+4.}", text_anchor: "middle", font_size: "11", font_weight: "700", fill: "#101822", "{i+1}" }
                         }}}
+                    }
+                }
+                if let Some((i,x,y,px,py))=moving() {
+                    rect {width:"960",height:"270",fill:"transparent",style:"cursor:move",
+                        onmousemove:move |evt| {
+                            let p=evt.client_coordinates();
+                            let (hz,gain)=node_position(x+(p.x-px)*960./width(),y+(p.y-py)*960./width(),snap());
+                            for (field,v) in [(id::BAND_FREQ,hz),(id::BAND_GAIN,gain)] {
+                                if let Some((param,_))=hardware::value_of(&node_face,&eq::band_id(field,i)){
+                                    node_face.on_change.call((param.id.clone(),param.clamp(v)));
+                                }
+                            }
+                        },
+                        onmouseup:move |_|moving.set(None),
+                        onmouseleave:move |_|moving.set(None)
                     }
                 }
                 if grabbing() && !drawing() {
@@ -120,7 +153,7 @@ fn Panel(face: FaceProps) -> Element {
                     }
                 }
             }
-            if grabbing() { span { "Drag a blue peak vertically to create a bell. The spectrum stays frozen while grabbing." } }
+            if grabbing() { div {style:"margin-bottom:12px","Drag a blue peak vertically to create a bell. The spectrum stays frozen while grabbing." } }
             {keyboard(&face,band,pitch)}
             div { style: "display:flex;gap:4px;flex-wrap:wrap;margin-bottom:14px",
                 for i in 0..eq::BANDS {
@@ -159,6 +192,11 @@ pub(super) fn x_at(hz: f64) -> f64 {
     (hz / 20.).log10().clamp(0., 3.) * 320.
 }
 
+fn node_position(x: f64, y: f64, snap: bool) -> (f64, f64) {
+    let hz = 20. * 10_f64.powf(x.clamp(0., 960.) / 320.);
+    (if snap { note_hz(hz) } else { hz }, ((135. - y) / 7.).clamp(-18., 18.))
+}
+
 fn note_hz(hz: f64) -> f64 {
     440. * (((hz / 440.).log2() * 12.).round() / 12.).exp2()
 }
@@ -187,7 +225,22 @@ pub(super) fn control(face: &FaceProps, name: &str, snap: bool) -> Element {
         "Output" => "Output (dB)",
         _ => label,
     };
-    let label = label.to_owned();
+    let label = if label == "Slope" {
+        let db = if plain <= 6. {
+            plain * 6.
+        } else if plain <= 7. {
+            36. + (plain - 6.) * 12.
+        } else {
+            48. + (plain - 7.) * 24.
+        };
+        if plain >= 9.5 {
+            "Slope · Brickwall".to_owned()
+        } else {
+            format!("Slope · {:.1} dB/oct", db.min(96.))
+        }
+    } else {
+        label.to_owned()
+    };
     let (default, low, high) = (parameter.default, parameter.min, parameter.max);
     let callback = face.on_change;
     let solo = name.starts_with("focus_");
@@ -268,12 +321,46 @@ fn Field(
     }
 }
 
+fn keyboard(face: &FaceProps, band: usize, pitch: f64) -> Element {
+    let Some((p, _)) = hardware::value_of(face, &eq::band_id(id::BAND_FREQ, band)) else {
+        return rsx! {};
+    };
+    let change = face.on_change;
+    let step = 320. * 2_f64.log10() / 12.;
+    rsx! {
+        svg { width:"100%",view_box:"0 0 960 35",style:"display:block;margin:-8px 0 12px",
+            for black in [false,true] {
+                for midi in 16..=135 {
+                    if matches!(midi%12,1|3|6|8|10)==black {
+                        {let hz=440.*2_f64.powf(f64::from(midi-69)/12.);
+                        let id=p.id.clone();
+                        let x=x_at(hz);
+                        let left=if black {step*0.4} else if matches!(midi%12,0|5) {step*0.5} else {step};
+                        let right=if black {step*0.4} else if matches!(midi%12,4|11) {step*0.5} else {step};
+                        let color=if (pitch/hz).log2().abs()<1./24. {"#61d5c4"} else if black {"#151c26"} else {"#d8e3ed"};
+                        let note=["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"][midi as usize%12];
+                        rsx! {
+                            rect { x:"{x-left}",y:"0",width:"{left+right}",height:if black {"20"} else {"34"},fill:color,stroke:"#12171e",stroke_width:"0.7",style:"cursor:pointer",
+                                onclick:move |_| change.call((id.clone(),hz)),
+                                title { "{note}{midi/12-1} · {hz:.2} Hz" }
+                            }
+                            if midi%12==0 {text {x:"{x}",y:"31",font_size:"7",text_anchor:"middle",fill:"#131a21",pointer_events:"none","C{midi/12-1}"}}
+                        }}
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn pitch_snap_uses_concert_a() {
+        assert_eq!(node_position(320., 107., false), (200., 4.));
+        assert!((node_position(x_at(441.), 135., true).0 - 440.).abs() < 1e-8);
         assert!((note_hz(441.) - 440.).abs() < 1e-8);
         assert!((note_hz(258.) - 261.625565).abs() < 1e-5);
     }
@@ -352,37 +439,6 @@ mod tests {
                     format!("<!doctype html><meta charset=utf-8><body style='margin:0;background:#12171e'>{html}"),
                 )
                 .unwrap();
-            }
-        }
-    }
-}
-
-fn keyboard(face: &FaceProps, band: usize, pitch: f64) -> Element {
-    let Some((p, _)) = hardware::value_of(face, &eq::band_id(id::BAND_FREQ, band)) else {
-        return rsx! {};
-    };
-    let change = face.on_change;
-    let step = 320. * 2_f64.log10() / 12.;
-    rsx! {
-        svg { width:"100%",view_box:"0 0 960 35",style:"display:block;margin:-8px 0 12px",
-            for black in [false,true] {
-                for midi in 16..=127 {
-                    if matches!(midi%12,1|3|6|8|10)==black {
-                        {let hz=440.*2_f64.powf(f64::from(midi-69)/12.);
-                        let id=p.id.clone();
-                        let x=x_at(hz);
-                        let w=if black {step*0.8} else {step*1.98};
-                        let color=if (pitch/hz).log2().abs()<1./24. {"#61d5c4"} else if black {"#151c26"} else {"#d8e3ed"};
-                        let note=["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"][midi as usize%12];
-                        rsx! {
-                            rect { x:"{x-w/2.}",y:"0",width:"{w}",height:if black {"20"} else {"34"},fill:color,stroke:"#12171e",stroke_width:"0.7",style:"cursor:pointer",
-                                onclick:move |_| change.call((id.clone(),hz)),
-                                title { "{note}{midi/12-1} · {hz:.2} Hz" }
-                            }
-                            if midi%12==0 {text {x:"{x}",y:"31",font_size:"7",text_anchor:"middle",fill:"#131a21",pointer_events:"none","C{midi/12-1}"}}
-                        }}
-                    }
-                }
             }
         }
     }

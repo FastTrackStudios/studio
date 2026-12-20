@@ -53,6 +53,29 @@ pub(super) fn add_bells(face: &FaceProps, curve: &[Bell]) -> Option<usize> {
     first
 }
 
+/// Average linear power, resetting when resolution or source axes change.
+fn accumulate(mean: &mut AnalyzerSnapshot, next: &AnalyzerSnapshot, frame: usize) {
+    if frame <= 1
+        || mean.freq_hz != next.freq_hz
+        || mean.ext_freq_hz != next.ext_freq_hz
+        || mean.post_db.len() != next.post_db.len()
+        || mean.ext_db.len() != next.ext_db.len()
+    {
+        mean.clone_from(next);
+        return;
+    }
+    for (old, new) in mean
+        .post_db
+        .iter_mut()
+        .zip(&next.post_db)
+        .chain(mean.ext_db.iter_mut().zip(&next.ext_db))
+    {
+        let power = 10_f32.powf(*old / 10.);
+        *old = 10. * (power + (10_f32.powf(*new / 10.) - power) / frame as f32).max(1e-16).log10();
+    }
+    mean.collision.clone_from(&next.collision);
+}
+
 #[component]
 pub(super) fn Monitor(
     face: FaceProps,
@@ -60,9 +83,12 @@ pub(super) fn Monitor(
     mut snapshot: Signal<AnalyzerSnapshot>,
     mut source: Signal<Option<u64>>,
     mut grabbing: Signal<bool>,
+    mut drawing: Signal<bool>,
     mut file: Signal<Option<(Vec<f32>, Vec<f32>)>>,
 ) -> Element {
+    let mut editing = use_signal(|| false);
     let mut reference = use_signal(|| None::<u64>);
+    let mut progress = use_signal(|| 0_usize);
     let mut frozen = use_signal(|| false);
     let mut amount = use_signal(|| 65_u8);
     let mut count = use_signal(|| 8_usize);
@@ -71,6 +97,7 @@ pub(super) fn Monitor(
     instances.sort_by_key(|entry| entry.0);
     #[cfg(not(target_arch = "wasm32"))]
     use_future(move || async move {
+        let mut average = AnalyzerSnapshot::default();
         loop {
             futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
             if !frozen()
@@ -90,7 +117,19 @@ pub(super) fn Monitor(
                         next.ext_db.clone_from(db);
                         next.collision.clear();
                     }
-                    snapshot.set(next);
+                    let frame = progress();
+                    if frame > 0 {
+                        accumulate(&mut average, &next, frame);
+                        snapshot.set(average.clone());
+                        if frame >= 100 {
+                            progress.set(0);
+                            frozen.set(true);
+                        } else {
+                            progress.set(frame + 1);
+                        }
+                    } else {
+                        snapshot.set(next);
+                    }
                 } else {
                     source.set(None);
                     snapshot.set(AnalyzerSnapshot::default());
@@ -117,7 +156,7 @@ pub(super) fn Monitor(
     rsx! {
         label { "Monitor "
             select { onchange: move |e| {
-                source.set(e.value().parse().ok()); grabbing.set(false); file.set(None);
+                source.set(e.value().parse().ok()); editing.set(false); progress.set(0); message.set(String::new()); grabbing.set(false); file.set(None);
                 reference.set(None);
                 snapshot.set(AnalyzerSnapshot::default());
                 frozen.set(false);
@@ -130,19 +169,25 @@ pub(super) fn Monitor(
         }
         if source().is_some() {
             label { "Compare "
-                select { onchange: move |e| { reference.set(e.value().parse().ok()); file.set(None); frozen.set(false); grabbing.set(false); },
+                select { onchange: move |e| { reference.set(e.value().parse().ok()); progress.set(0); message.set(String::new()); file.set(None); frozen.set(false); grabbing.set(false); },
                     option { value: "", selected: reference().is_none(), "Sidechain" }
                     for (id, name) in &instances {
                         if Some(*id) != source() { option { value: "{id}", selected: reference() == Some(*id), "{name}" } }
                     }
                 }
             }
-            if let Some(instance)=source() { InstanceEditor {key:"{instance}-{selected}",instance,band:selected()} }
+            if let Some(instance)=source() && sharing::controls(instance).is_some() {
+                button {onclick:move |_|editing.toggle(),if editing() {"Close instance"} else {"Edit instance / MIDI"}}
+                if editing() { InstanceEditor {key:"{instance}-{selected}",instance,band:selected()} }
+            }
             button { onclick: move |_| frozen.toggle(), if frozen() { "Resume" } else { "Freeze" } }
-            button { onclick: move |_| grabbing.toggle(), if grabbing() { "Finish grab" } else { "Grab peaks" } }
-            details { style:"flex-basis:100%",
+            button { onclick: move |_| { drawing.set(false); grabbing.toggle(); }, if grabbing() { "Finish grab" } else { "Grab peaks" } }
+            details { open:true,style:"flex-basis:100%",
                 summary { style:"cursor:pointer", "Match EQ" }
                 div { style:"display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px",
+                    button { onclick:move |_| {
+                        if progress()>0 {progress.set(0);frozen.set(true);} else {progress.set(1);grabbing.set(false);frozen.set(false);}
+                    }, if progress()>0 {"Hold {progress}%"} else {"Capture 4 s"} }
                     label { "Reference WAV "
                         input { r#type:"file", accept:".wav,audio/wav", onchange:move |evt| async move {
                             let Some(upload)=evt.files().into_iter().next() else {return};
@@ -152,12 +197,12 @@ pub(super) fn Monitor(
                             let Ok(bytes)=upload.read_bytes().await else {message.set("Cannot read WAV".into());return};
                             if source()!=Some(id) {return}
                             match fitting::reference(&bytes,tilt) {
-                                Ok(data)=>{file.set(Some(data)); frozen.set(false); grabbing.set(false); message.set("Using WAV reference".into());}
+                                Ok(data)=>{progress.set(0);file.set(Some(data)); frozen.set(false); grabbing.set(false); message.set("Using WAV reference".into());}
                                 Err(err)=>message.set(err.into())
                             }
                         } }
                     }
-                    if file.read().is_some() { button { onclick:move |_| {file.set(None); frozen.set(false); message.set(String::new());}, "Use live reference" } }
+                    if file.read().is_some() { button { onclick:move |_| {progress.set(0); file.set(None); frozen.set(false); message.set(String::new());}, "Use live reference" } }
                     label { "Amount {amount}% " input { r#type:"range", min:0,max:100,value:"{amount}",oninput:move |e| if let Ok(n)=e.value().parse(){amount.set(n)} } }
                     label { "Bands {count} " input { r#type:"range", min:1,max:24,value:"{count}",oninput:move |e| if let Ok(n)=e.value().parse(){count.set(n)} } }
                     button { onclick:move |_| fit(fitting::fit(fitting::difference(&snapshot.read(),f64::from(amount())/100.),count())), "Apply match" }
@@ -186,28 +231,6 @@ pub(super) fn spectrum(s: &AnalyzerSnapshot) -> Element {
         }
         polyline { points: main, stroke: "#789edf", stroke_width: "1.4", fill: "none" }
         polyline { points: external, stroke: "#eeb066", stroke_width: "1.4", fill: "none" }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn match_ignores_level_and_tracks_tone() {
-        let mut s = AnalyzerSnapshot {
-            freq_hz: vec![125., 250., 500.],
-            post_db: vec![-30., -20., -30.],
-            ext_freq_hz: vec![125., 250., 500.],
-            ext_db: vec![-20., -10., -20.],
-            ..Default::default()
-        };
-        assert!(fitting::fit(fitting::difference(&s, 1.), 8).is_empty());
-        assert_eq!(peaks(&s), vec![(250., -20.)]);
-        s.ext_db[2] += 9.;
-        let curve = fitting::difference(&s, 1.);
-        assert!(curve[0].1 < 0. && curve.last().unwrap().1 > 0.);
-        assert_eq!(fitting::sketch(&[(320., 107.)])[0].1, 4.);
     }
 }
 
@@ -247,11 +270,13 @@ fn InstanceEditor(instance: u64, band: usize) -> Element {
             }
         }),
     };
+    let (frame, delay, rate) = (remote.timing)();
     let waiting = (remote.learning)().is_some();
     let learn = remote.clone();
     rsx! {
-        details {style:"flex-basis:100%",
-            summary {style:"cursor:pointer","Edit monitored EQ · Band {band+1} / MIDI Learn"}
+        div {style:"flex-basis:100%;padding:10px;border:1px solid #476471;border-radius:6px",
+            strong {"Monitored EQ · Band {band+1} / MIDI Learn"}
+            div {style:"margin-top:8px;color:#aebdce;font-variant-numeric:tabular-nums","Frame {frame} · {rate:.0} Hz · Latency {delay} samples ({1000.*delay as f64/rate:.2} ms)"}
             div {style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;margin:10px 0",
                 for field in eq::BAND_IDS { {panel::control(&face,&eq::band_id(field,band),false)} }
                 {panel::control(&face,id::OUTPUT,false)}
@@ -283,5 +308,44 @@ fn InstanceEditor(instance: u64, band: usize) -> Element {
             if waiting { " Move a MIDI controller on the routed MIDI input." }
             "{status}"
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_averages_power_and_resets_on_resolution_change() {
+        let mut mean = AnalyzerSnapshot::default();
+        let mut frame = AnalyzerSnapshot {
+            freq_hz: vec![440.],
+            post_db: vec![0.],
+            ..Default::default()
+        };
+        accumulate(&mut mean, &frame, 1);
+        frame.post_db[0] = -60.;
+        accumulate(&mut mean, &frame, 2);
+        assert!((mean.post_db[0] + 3.0103).abs() < 0.001);
+        frame.freq_hz[0] = 220.;
+        accumulate(&mut mean, &frame, 3);
+        assert_eq!(mean.post_db, frame.post_db);
+    }
+
+    #[test]
+    fn match_ignores_level_and_tracks_tone() {
+        let mut s = AnalyzerSnapshot {
+            freq_hz: vec![125., 250., 500.],
+            post_db: vec![-30., -20., -30.],
+            ext_freq_hz: vec![125., 250., 500.],
+            ext_db: vec![-20., -10., -20.],
+            ..Default::default()
+        };
+        assert!(fitting::fit(fitting::difference(&s, 1.), 8).is_empty());
+        assert_eq!(peaks(&s), vec![(250., -20.)]);
+        s.ext_db[2] += 9.;
+        let curve = fitting::difference(&s, 1.);
+        assert!(curve[0].1 < 0. && curve.last().unwrap().1 > 0.);
+        assert_eq!(fitting::sketch(&[(320., 107.)])[0].1, 4.);
     }
 }
