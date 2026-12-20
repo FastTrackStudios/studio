@@ -65,6 +65,18 @@ meters { "opto/gr" gain_reduction }   // a Frame stream id → one of the effect
 ignores (macro1 macro2)               // parameters a face never counts as set in Pro
 ```
 
+**Also.** One drawing for several effects: a package lists the other
+effects it serves, each with the id a block of that effect saves and the
+schema its mapping was written against. Its controls must map onto each
+(they're checked against every one), and the library offers it to each
+effect as a package of its own. The amp faces are the amp simulator's and
+the capture player's alike, carried once.
+
+```styx
+effect amp-sim
+also ({effect nam, id fts.nam.ac30, schema 1})
+```
+
 **Views.** What a face shows but nobody turns, in its own units: a
 picture's input (an echo picture's feedback in 0…1 while the knob shows %,
 the machine's family). The panel fills each from its parameter through its

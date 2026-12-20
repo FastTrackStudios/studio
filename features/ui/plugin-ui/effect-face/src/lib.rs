@@ -27,7 +27,7 @@ mod schema;
 
 pub use self::check::{Refusal, check};
 pub use self::face::{BYPASS, Control, Edit, Face, FileEdit, Files, Held, Refused, Role, View};
-pub use self::manifest::{Law, Manifest, PackageKind};
+pub use self::manifest::{Also, Law, Manifest, PackageKind};
 pub use self::schema::{Algorithms, Schema};
 
 /// A manifest's text read as a manifest (not yet checked).

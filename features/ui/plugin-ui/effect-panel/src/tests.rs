@@ -909,3 +909,18 @@ fn the_plugin_keymaps_keys_act_on_the_control_last_touched() {
     let Some(view::Keyed::Changes(max)) = view::keyed(pro, &held, Some(&knob.address), ControlKey::ToMax) else { panic!("to the top") };
     assert!((value(&max) - high).abs() < 1e-6 || (value(&max) - knob.range.1).abs() < 1e-6, "{} is the top of {:?}", value(&max), knob.range);
 }
+
+/// A capture-player block on an amp face: the amp simulator's package,
+/// offered to the player under its own id; its Gain writes the player's
+/// input.
+#[test]
+fn a_capture_player_shows_the_amp_simulators_face() {
+    let library = library();
+    let package = view::shown(&library, "nam", Some("fts.nam.ac30")).expect("the AC30, for the player");
+    assert_eq!(package.face.id(), "fts.nam.ac30");
+    let mut panel = PanelSurface::new(Arc::clone(package));
+    panel.show(&Held::new());
+    let changes = view::changes(package.face.edit("ac30/drive", 0.75).expect("the gain turns"));
+    assert!(changes.iter().any(|c| matches!(c, Change::Parameter { id, .. } if id == "input_db")), "{changes:?}");
+    shot(&mut panel, "nam-ac30.png");
+}

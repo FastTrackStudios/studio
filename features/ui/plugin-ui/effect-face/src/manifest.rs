@@ -81,6 +81,41 @@ pub struct Manifest {
     /// sessions). Only a face has them; a Pro shows every one.
     #[facet(default)]
     pub ignores: Vec<String>,
+    /// Other effects the same drawing serves, each with the id a block of
+    /// that effect saves and the schema version its mapping was written
+    /// against: an amp face is the amp simulator's and the capture
+    /// player's alike. Its controls must map onto each effect.
+    #[facet(default)]
+    pub also: Vec<Also>,
+}
+
+/// Another effect a package serves ([`Manifest::also`]).
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct Also {
+    pub effect: String,
+    /// Unique across every library, as [`Manifest::id`].
+    pub id: String,
+    pub schema: u32,
+}
+
+impl Manifest {
+    /// The package as it is for each effect it serves: itself (its `also`
+    /// kept, so its check sees them), then one per [`Manifest::also`] (that
+    /// effect, id and schema; the rest the same).
+    #[must_use]
+    pub fn serving(&self) -> Vec<Manifest> {
+        let bare = Manifest {
+            also: Vec::new(),
+            ..self.clone()
+        };
+        let others = self.also.iter().map(|also| Manifest {
+            effect: also.effect.clone(),
+            id: also.id.clone(),
+            schema: also.schema,
+            ..bare.clone()
+        });
+        std::iter::once(self.clone()).chain(others).collect()
+    }
 }
 
 /// One control on the face.

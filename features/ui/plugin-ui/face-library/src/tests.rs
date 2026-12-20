@@ -188,3 +188,16 @@ fn the_carried_factory_unpacks_and_loads() {
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
     assert!(library.pro("comp").is_some());
 }
+
+/// One amp package serves the amp simulator and the capture player: each
+/// effect finds it under its own id, drawn from the one folder.
+#[test]
+fn an_amp_face_serves_both_amp_effects_from_one_folder() {
+    let library = Library::open(vec![(factory(), Origin::Factory)], effect_schemas::all());
+    let simulator = library.find("fts.amp-sim.ac30").expect("the simulator's AC30");
+    let player = library.find("fts.nam.ac30").expect("the capture player's AC30");
+    assert_eq!(simulator.face.manifest().effect, "amp-sim");
+    assert_eq!(player.face.manifest().effect, "nam");
+    assert_eq!(simulator.folder, player.folder);
+    assert!(!factory().join("nam/ac30").exists(), "carried once");
+}

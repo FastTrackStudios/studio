@@ -68,6 +68,9 @@ pub struct Hardware {
     /// The description goes on to name what the face draws and the engine
     /// hasn't got (its local controls).
     pub lists_local: bool,
+    /// Other effects the same face serves (the amps: the simulator's and
+    /// the capture player's alike), each its own id, `fts.<effect>.<name>`.
+    pub also: &'static [&'static str],
 }
 
 const FET: &[(&str, &str, Law)] = &[
@@ -204,6 +207,7 @@ const fn hw(
         description,
         unbound: &[],
         lists_local: false,
+        also: &[],
     }
 }
 
@@ -344,8 +348,13 @@ const MODE: &[(&str, &str)] = &[(
 )];
 
 /// An amp's face on `effect` (the amp simulator or the capture player).
-const fn amp(name: &'static str, title: &'static str, effect: &'static str, file: &'static str, description: &'static str) -> Hardware {
-    hw(name, title, effect, "", file, AMP, description)
+/// An amp face: the amp simulator's, and the capture player's too (one
+/// package serves both).
+const fn amp(name: &'static str, title: &'static str, file: &'static str, description: &'static str) -> Hardware {
+    Hardware {
+        also: &["nam"],
+        ..hw(name, title, "amp-sim", "", file, AMP, description)
+    }
 }
 
 /// An amp face's description: `$amp`, then what every amp face says of itself.
@@ -916,94 +925,14 @@ pub const HARDWARE: &[Hardware] = &[
         &[],
         "The studio doubler on the PSOLA engine: detune (to 30 cents), delay, width as the voices' spread, mix as the voices'. Its voices are the Pro's (two, a new unison's).",
     ),
-    amp(
-        "dumble-sss",
-        "Dumble SSS",
-        "amp-sim",
-        "20-amp-dumble-sss",
-        amp_face!("The boutique clean head."),
-    ),
-    amp(
-        "dumble-ods",
-        "Dumble ODS",
-        "amp-sim",
-        "21-amp-dumble-ods",
-        amp_face!("The overdrive special."),
-    ),
-    amp(
-        "vibroverb",
-        "'64 Vibroverb",
-        "amp-sim",
-        "22-amp-vibroverb",
-        amp_face!("The blackface Vibroverb."),
-    ),
-    amp("two-rock", "Two-Rock", "amp-sim", "23-amp-tworock", amp_face!("The Two-Rock head.")),
-    amp(
-        "deluxe-reverb",
-        "Deluxe Reverb",
-        "amp-sim",
-        "24-amp-deluxe",
-        amp_face!("The blackface Deluxe Reverb."),
-    ),
-    amp(
-        "twin-reverb",
-        "Twin Reverb",
-        "amp-sim",
-        "25-amp-twin",
-        amp_face!("The blackface Twin Reverb."),
-    ),
-    amp("ac30", "Vox AC30", "amp-sim", "26-amp-ac30", amp_face!("The AC30.")),
-    amp(
-        "trio",
-        "Amp Trio",
-        "amp-sim",
-        "27-amp-jm-trio",
-        amp_face!("Three amps side by side (a Vibroverb, a Dumble and a Two-Rock), one blended capture."),
-    ),
-    amp(
-        "dumble-sss",
-        "Dumble SSS",
-        "nam",
-        "20-amp-dumble-sss",
-        amp_face!("The boutique clean head."),
-    ),
-    amp(
-        "dumble-ods",
-        "Dumble ODS",
-        "nam",
-        "21-amp-dumble-ods",
-        amp_face!("The overdrive special."),
-    ),
-    amp(
-        "vibroverb",
-        "'64 Vibroverb",
-        "nam",
-        "22-amp-vibroverb",
-        amp_face!("The blackface Vibroverb."),
-    ),
-    amp("two-rock", "Two-Rock", "nam", "23-amp-tworock", amp_face!("The Two-Rock head.")),
-    amp(
-        "deluxe-reverb",
-        "Deluxe Reverb",
-        "nam",
-        "24-amp-deluxe",
-        amp_face!("The blackface Deluxe Reverb."),
-    ),
-    amp(
-        "twin-reverb",
-        "Twin Reverb",
-        "nam",
-        "25-amp-twin",
-        amp_face!("The blackface Twin Reverb."),
-    ),
-    amp("ac30", "Vox AC30", "nam", "26-amp-ac30", amp_face!("The AC30.")),
-    amp(
-        "trio",
-        "Amp Trio",
-        "nam",
-        "27-amp-jm-trio",
-        amp_face!("Three amps side by side (a Vibroverb, a Dumble and a Two-Rock), one blended capture."),
-    ),
+    amp("dumble-sss", "Dumble SSS", "20-amp-dumble-sss", amp_face!("The boutique clean head.")),
+    amp("dumble-ods", "Dumble ODS", "21-amp-dumble-ods", amp_face!("The overdrive special.")),
+    amp("vibroverb", "'64 Vibroverb", "22-amp-vibroverb", amp_face!("The blackface Vibroverb.")),
+    amp("two-rock", "Two-Rock", "23-amp-tworock", amp_face!("The Two-Rock head.")),
+    amp("deluxe-reverb", "Deluxe Reverb", "24-amp-deluxe", amp_face!("The blackface Deluxe Reverb.")),
+    amp("twin-reverb", "Twin Reverb", "25-amp-twin", amp_face!("The blackface Twin Reverb.")),
+    amp("ac30", "Vox AC30", "26-amp-ac30", amp_face!("The AC30.")),
+    amp("trio", "Amp Trio", "27-amp-jm-trio", amp_face!("Three amps side by side (a Vibroverb, a Dumble and a Two-Rock), one blended capture.")),
     rig(
         "2x12",
         "2x12 Cabinet",
@@ -1094,6 +1023,14 @@ pub fn manifest(hardware: &Hardware, face: &Face) -> Result<String, String> {
         let _ = writeln!(out, "algorithm {}", hardware.algorithm);
     }
     let _ = writeln!(out, "schema 1\ndocument face.frame\nsize ({} {})", number(w), number(h));
+    if !hardware.also.is_empty() {
+        let also: Vec<String> = hardware
+            .also
+            .iter()
+            .map(|effect| format!("{{effect {effect}, id fts.{effect}.{}, schema 1}}", hardware.name))
+            .collect();
+        let _ = writeln!(out, "also ({})", also.join(" "));
+    }
     let _ = writeln!(out, "\ncontrols {{");
     let mut views = Vec::new();
     for info in face.params.iter().filter(|info| shown.is_shown(&info.addr.0)) {

@@ -382,3 +382,23 @@ fn a_view_shows_a_parameter_in_its_own_units_and_writes_nothing() {
     assert_eq!(values["opto/family"], 3.0);
     assert!(matches!(face.edit("opto/pr_view", 0.9), Err(Refused::NoControl { .. })));
 }
+
+/// A package may serve other effects too, each under its own id; naming
+/// an effect or an id twice is refused.
+#[test]
+fn a_package_serves_its_also_effects_and_refuses_twice() {
+    let text = LA2A.replace("schema 1\n", "schema 1\nalso ({effect comp2, id fts.comp2.la2a-gray, schema 1})\n");
+    let manifest = read(&text).expect("it reads");
+    let serving = manifest.serving();
+    assert_eq!(serving.len(), 2);
+    assert_eq!((serving[1].effect.as_str(), serving[1].id.as_str()), ("comp2", "fts.comp2.la2a-gray"));
+    assert!(serving[1].also.is_empty());
+    let mut other = schema();
+    other.effect = "comp2".into();
+    assert!(check(&serving[1], &other).is_ok());
+    assert!(check(&serving[0], &schema()).is_ok());
+
+    let twice = LA2A.replace("schema 1\n", "schema 1\nalso ({effect comp, id fts.comp.again, schema 1})\n");
+    let refused = check(&read(&twice).expect("it reads"), &schema()).expect_err("its own effect again");
+    assert!(refused.reasons.iter().any(|r| r.contains("twice")), "{refused:?}");
+}

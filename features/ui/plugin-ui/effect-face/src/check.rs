@@ -69,6 +69,14 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
     if manifest.effect != schema.effect {
         refuse(format!("it is for the effect \"{}\", not \"{}\"", manifest.effect, schema.effect));
     }
+    for (n, also) in manifest.also.iter().enumerate() {
+        if also.effect == manifest.effect || manifest.also[..n].iter().any(|a| a.effect == also.effect) {
+            refuse(format!("it names the effect \"{}\" twice", also.effect));
+        }
+        if also.id == manifest.id || manifest.also[..n].iter().any(|a| a.id == also.id) {
+            refuse(format!("it uses the id \"{}\" twice", also.id));
+        }
+    }
     if manifest.schema > schema.version {
         refuse(format!(
             "it maps {}'s parameter schema {}, newer than this Studio's {}",

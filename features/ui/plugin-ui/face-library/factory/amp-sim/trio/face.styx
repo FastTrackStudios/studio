@@ -12,6 +12,7 @@ effect amp-sim
 schema 1
 document face.frame
 size (1180 392)
+also ({effect nam, id fts.nam.trio, schema 1})
 
 controls {
     "trio/drive" {
