@@ -90,6 +90,10 @@ pub(super) fn target(i: usize) -> Option<ModTarget> {
             }
         }
         XY..STEP_OPTIONS if (i - XY) % 3 < 2 => PadAxis((i - XY) / 3 * 2 + (i - XY) % 3),
+        SOURCE_SHAPE..MULTIBAND_PARAMETER_COUNT if (i - SOURCE_SHAPE) % SHAPE_STRIDE < 5 => SourceControl {
+            source: (i - SOURCE_SHAPE) / SHAPE_STRIDE,
+            control: 6 + (i - SOURCE_SHAPE) % SHAPE_STRIDE,
+        },
         n if n == MASTER + 1 => InputPan,
         n if n == MASTER + 2 => OutputPan,
         _ => return Option::None,
@@ -209,6 +213,18 @@ pub(super) fn Presets(face: FaceProps) -> Element {
     let c = face.clone();
     let d = face.clone();
     let linked = face.session.is_some();
+    let imported = face.clone();
+    let choices = face.clone();
+    let apply = use_callback(move |(title, values): (String, Edits)| {
+        let mut set = Snapshot::new();
+        for (i, value) in values {
+            if let ParameterId::Name(k) = &imported.parameters[BASE + i].id {
+                set.insert(k.clone(), value);
+            }
+        }
+        name.set(title);
+        commit(&imported, recall(&imported, &set), None);
+    });
     rsx! {
         div {class:"sat-presets",
             select{"aria-label":"Load preset",value:"",onchange:move|e|{
@@ -223,6 +239,7 @@ pub(super) fn Presets(face: FaceProps) -> Element {
                 optgroup{label:"Factory",for (i,(label,_,_)) in FACTORY.iter().enumerate(){option{value:"factory:{i}","{label}"}}}
                 optgroup{label:"This project",for k in saved{option{value:"saved:{k}","{k}"}}}
             }
+            import::Import{face:choices,apply}
             input{r#type:"text",placeholder:"Preset name",value:name(),oninput:move|e|name.set(e.value())}
             button{disabled:!linked||name().trim().is_empty(),onclick:move |_|{
                 save.saved.insert(name().trim().to_owned(),snapshot(&a));commit(&a,vec![],serde_json::to_string(&save).ok());

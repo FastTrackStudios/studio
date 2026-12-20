@@ -1,11 +1,18 @@
 //! The panel edits the same plain values as automation and saved slots.
+mod ffp;
 mod gestures;
+mod import;
+mod sequence;
 mod spectrum;
 use dioxus::prelude::*;
 #[derive(Clone, Copy)]
 struct Routing {
     drag: Signal<Option<usize>>,
     connect: EventHandler<(usize, ModTarget)>,
+    route: Signal<usize>,
+    source: Signal<usize>,
+    show_pads: Signal<bool>,
+    pad: Signal<usize>,
 }
 use face::FaceProps;
 use parameters::{Normalized, Parameter, ParameterId, Unit};
@@ -39,7 +46,41 @@ fn control(face: &FaceProps, i: usize, label: &str, choices: Option<Vec<String>>
         Unit::Choice(names) if plain(face, i) as usize >= names.len() => 0.,
         _ => plain(face, i),
     };
-    rsx! { Field { key:"{i}", index:i, param, value, label:label.to_owned(), change:face.on_change } }
+    let links = gestures::target(i).map_or_else(Vec::new, |target| {
+        (0..MAX_MOD_SLOTS)
+            .filter_map(|slot| {
+                let at = ROUTES + slot * 3;
+                if plain(face, at + 1) != target.to_index() as f64 {
+                    return None;
+                }
+                Some(Link {
+                    slot,
+                    source: plain(face, at) as usize,
+                    muted: plain(face, SLOT_FLAGS + slot * 2) > 0.,
+                    depth: plain(face, at + 2),
+                    id: face.parameters[BASE + at + 2].id.clone(),
+                })
+            })
+            .collect()
+    });
+    rsx! { Field { key:"{i}", index:i, param, value, links, label:label.to_owned(), change:face.on_change } }
+}
+
+#[derive(Clone, PartialEq)]
+struct Link {
+    slot: usize,
+    source: usize,
+    muted: bool,
+    depth: f64,
+    id: ParameterId,
+}
+
+fn source_label(from: usize) -> String {
+    if from < MAX_MOD_SOURCES {
+        format!("S{}", from + 1)
+    } else {
+        format!("XY{} {}", 1 + (from - MAX_MOD_SOURCES) / 2, if from % 2 == 0 { "X" } else { "Y" })
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -57,8 +98,15 @@ fn double_click(param: &Parameter, value: f64, alt: bool) -> DoubleClick {
 }
 
 #[component]
-fn Field(index: usize, param: Parameter, value: f64, label: String, change: EventHandler<(ParameterId, f64)>) -> Element {
-    let Routing { mut drag, connect } = use_context::<Routing>();
+fn Field(index: usize, param: Parameter, value: f64, links: Vec<Link>, label: String, change: EventHandler<(ParameterId, f64)>) -> Element {
+    let Routing {
+        mut drag,
+        connect,
+        mut route,
+        mut source,
+        mut show_pads,
+        mut pad,
+    } = use_context::<Routing>();
     let target = gestures::target(index);
     let mut entry = use_signal(|| None::<String>);
     let id = param.id.clone();
@@ -80,6 +128,23 @@ fn Field(index: usize, param: Parameter, value: f64, label: String, change: Even
                 DoubleClick::Reset(value)=>reset(value),
             },
             span { "{label}" }
+            if !links.is_empty(){
+                div{class:"sat-assigned",ondoubleclick:move |e|e.stop_propagation(),
+                    for link in links{
+                        {let Link{slot,source:from,depth,id,muted}=link;
+                        let origin=source_label(from);
+                        rsx!{div{key:"{slot}",class:if muted{"muted"}else{""},
+                            button{title:"Show route {slot+1}",onclick:move |_|{
+                                route.set(slot);show_pads.set(from>=MAX_MOD_SOURCES);
+                                if from<MAX_MOD_SOURCES{source.set(from);}else{pad.set((from-MAX_MOD_SOURCES)/2);}
+                            },"{origin}"}
+                            input{r#type:"range","aria-label":"{origin} to {label} depth",title:"{depth*100.:+.1}%",min:"-1000",max:"1000",step:"1",value:"{depth*1000.}",
+                                oninput:move |e|if let Ok(x)=e.value().parse::<f64>(){route.set(slot);change.call((id.clone(),x/1000.));}}
+                        }}
+                        }
+                    }
+                }
+            }
             if let Some(draft)=entry() {
                 input { r#type:"text", autofocus:true, value:draft,
                     oninput:move |e|entry.set(Some(e.value())),
@@ -150,6 +215,7 @@ fn pad_editor(face: &FaceProps, pad: usize) -> Element {
 fn Editor(face: FaceProps) -> Element {
     let mut group = use_signal(|| 1usize);
     let mut learn = use_signal(|| None::<usize>);
+    let levels = use_signal(|| [0f32; MAX_MOD_SOURCES]);
     let online = use_signal(|| false);
     let mut drag = use_signal(|| None::<usize>);
     let mut full = use_signal(|| false);
@@ -174,11 +240,22 @@ fn Editor(face: FaceProps) -> Element {
             full.set(true);
         }
     });
-    use_context_provider(|| Routing { drag, connect });
+    use_context_provider(|| Routing {
+        drag,
+        connect,
+        route,
+        source,
+        pad,
+        show_pads,
+    });
     let mut face = face;
     let before = face.clone();
     face.on_change = use_callback(move |(id, value): (ParameterId, f64)| {
         if let Some(index) = before.parameters[BASE..].iter().position(|p| p.id == id) {
+            let snapped = (SOURCE_OPTIONS..XY).contains(&index)
+                && (index - SOURCE_OPTIONS) % SOURCE_STRIDE < 16
+                && plain(&before, SOURCE_SHAPE + (index - SOURCE_OPTIONS) / SOURCE_STRIDE * SHAPE_STRIDE + 6) >= 0.5;
+            let value = if snapped { (value * 8.).round() / 8. } else { value };
             let edits = gestures::group(&before, index, value, group(), count);
             if edits.len() > 1 {
                 gestures::commit(&before, edits, None);
@@ -210,7 +287,7 @@ fn Editor(face: FaceProps) -> Element {
                 {super::drive(face.clone())}
             }else{
                 gestures::Presets{face:face.clone()}
-                spectrum::Display{face:face.clone(),count,learn,online}
+                spectrum::Display{face:face.clone(),count,learn,online,levels}
                 div {class:"sat-bands",
                     for i in 0..count {
                         {let at=MB_GLOBAL_PARAMETERS+i*MB_BAND_PARAMETERS;
@@ -257,10 +334,10 @@ fn Editor(face: FaceProps) -> Element {
                             button{class:if i==source(){"lit"}else{""},draggable:"true",title:"Drag to a control to route",
                                 ondragstart:move |_|drag.set(Some(i)),ondragend:move |_|drag.set(None),
                                 onmousedown:move |_|drag.set(Some(i)),onmouseup:move |_|drag.set(None),
-                                onclick:move |_|source.set(i),"{i+1}"}
+                                onclick:move |_|source.set(i),"{i+1}" SourceMeter{levels,index:i}}
                         }}
                     }
-                    div {class:"sat-row",{source_fields(&face,s)}
+                    div {class:"sat-row sat-source-fields",{source_fields(&face,s)}
                         button{disabled:!online(),class:if learn().is_some(){"lit"}else{""},title:"Assign the next incoming CC to this source",onclick:move|_|learn.set(if learn().is_none(){Some(source())}else{None}),
                             if let Some(n)=learn(){"Move CC · {n+1} ×"}else{"MIDI learn"}}
                     }
@@ -289,13 +366,15 @@ fn Editor(face: FaceProps) -> Element {
                         let selected=step().min(length-1);
                         let at=STEP_OPTIONS+source()*48+selected*3;
                         rsx!{
-                            div {class:"sat-row",{field(&face,o+16,"Length")}{field(&face,o+27,"Randomness")}
+                            div {class:"sat-row",{field(&face,o+16,"Length")}{field(&face,SOURCE_SHAPE+source()*SHAPE_STRIDE+6,"Snap")}{field(&face,o+27,"Randomness")}
                             div {class:"sat-field",span{"Edit step"}select{value:"{selected}",onchange:move |e|if let Ok(v)=e.value().parse(){step.set(v);},
                             for i in 0..length{option{value:"{i}",selected:i==selected,"Step {i+1}"}}}}
                             {field(&face,at,"Step glide")}{field(&face,at+1,"Curve")}{field(&face,at+2,"Variation")}}
+                            {sequence::draw(&face,source(),length,step)}
                             div {class:"sat-row sat-steps",for i in 0..plain(&face,o+16).round() as usize{{field(&face,o+i,&format!("Step {}",i+1))}}}
                         }}
                     }
+                    {route_list(&face,route,source,pad,show_pads,selected,group)}
                     div {class:"sat-row",
                         div {class:"sat-field",span{"Route"} select {value:"{route()}",onchange:move |e|if let Ok(v)=e.value().parse(){route.set(v);},
                             for i in 0..MAX_MOD_SLOTS{option{value:"{i}",selected:route()==i,"Slot {i+1}"}}}}
@@ -309,8 +388,57 @@ fn Editor(face: FaceProps) -> Element {
     }
 }
 
+#[component]
+fn SourceMeter(levels: Signal<[f32; MAX_MOD_SOURCES]>, index: usize) -> Element {
+    let value = levels.read()[index].clamp(-1., 1.) * 50.;
+    let start = 50. + value.min(0.);
+    let width = value.abs();
+    rsx! {i{class:"sat-meter",style:"left:{start}%;width:{width}%"}}
+}
+
+fn route_list(
+    face: &FaceProps,
+    mut route: Signal<usize>,
+    mut source: Signal<usize>,
+    mut pad: Signal<usize>,
+    mut show_pads: Signal<bool>,
+    mut selected: Signal<usize>,
+    mut group: Signal<usize>,
+) -> Element {
+    let live: Vec<_> = (0..MAX_MOD_SLOTS).filter(|i| plain(face, ROUTES + i * 3 + 1) > 0.).collect();
+    if live.is_empty() {
+        return rsx! {p{"Drag a numbered source to a control to add a route."}};
+    }
+    rsx! {
+        div{class:"sat-links",
+            for i in live{
+                {let at=ROUTES+i*3;
+                let from=plain(face,at) as usize;
+                let origin=source_label(from);
+                let dest=ModTarget::from_index(plain(face,at+1) as usize);
+                let label=dest.label();
+                let depth=plain(face,at+2)*if plain(face,SLOT_FLAGS+2*i+1)>0.{-100.}else{100.};
+                let muted=plain(face,SLOT_FLAGS+2*i)>0.;
+                let change=face.on_change;
+                let id=face.parameters[BASE+at+1].id.clone();
+                rsx!{
+                    div{key:"{i}",class:if muted{"muted"}else{""},
+                        button{class:if i==route(){"lit"}else{""},title:"Show source and destination",onclick:move |_|{
+                            route.set(i);show_pads.set(from>=MAX_MOD_SOURCES);
+                            if from<MAX_MOD_SOURCES{source.set(from);}else{pad.set((from-MAX_MOD_SOURCES)/2);}
+                            if let ModTarget::Band{band,..}|ModTarget::Color{band,..}=dest{selected.set(band);group.set(1<<band);}
+                        },"{origin} → {label}  {depth:+.1}%"}
+                        button{title:"Remove route","aria-label":"Remove route {i+1}",onclick:move |_|change.call((id.clone(),0.)),"×"}
+                    }
+                }}
+            }
+        }
+    }
+}
+
 fn source_fields(face: &FaceProps, s: usize) -> Element {
     let kind = ModSourceKind::from_index(plain(face, s) as usize);
+    let shape = SOURCE_SHAPE + (s - SOURCES) / MOD_SOURCE_PARAMETERS * SHAPE_STRIDE;
     let xlfo = kind == ModSourceKind::Xlfo;
     let o = SOURCE_OPTIONS + (s - SOURCES) / MOD_SOURCE_PARAMETERS * SOURCE_STRIDE;
     let names = match kind {
@@ -335,15 +463,16 @@ fn source_fields(face: &FaceProps, s: usize) -> Element {
         {control(face,s+4,if xlfo{"Waveform"}else{"Listen to"},names)}
         if xlfo{
             {field(face,o+24,"MIDI trigger")}{field(face,s+1,"Tempo sync")}
-            if plain(face,s+1)>=0.5{{field(face,s+2,"Note")}}else{{field(face,s+3,"Rate")}}
+            if plain(face,s+1)>=0.5{{field(face,s+2,"Note")}{field(face,shape+5,"Period")}}else{{field(face,s+3,"Rate")}}
         }
+        if xlfo{{field(face,shape,"Rate offset")}{field(face,shape+1,"Balance")}}
         if kind==ModSourceKind::Midi{
             {field(face,o+25,"Response")}
             if plain(face,s+4)==5.{{field(face,o+17,"CC number")}}
         }
         if kind==ModSourceKind::EnvelopeFollower{{field(face,o+23,"Transients")}}
         if kind==ModSourceKind::EnvelopeGenerator{
-            {field(face,o+18,"Delay")}{field(face,o+19,"Hold")}{field(face,o+20,"Decay")}{field(face,o+21,"Sustain")}{field(face,o+22,"Threshold")}{field(face,o+26,"Neutral sustain")}
+            {field(face,o+18,"Delay")}{field(face,o+19,"Hold")}{field(face,o+20,"Decay")}{field(face,o+21,"Sustain")}{field(face,o+22,"Threshold")}{field(face,o+26,"Neutral sustain")}{field(face,shape+2,"Attack slope")}{field(face,shape+3,"Decay slope")}{field(face,shape+4,"Release slope")}
         }
         if kind!=ModSourceKind::Midi{
             {field(face,s+5,if xlfo{"Phase"}else{"Attack"})}
@@ -385,6 +514,10 @@ mod tests {
         v[5] = 3.0;
         if N == 6 {
             v[SOURCES + 4] = 6.;
+            for i in 0..16 {
+                v[STEP_OPTIONS + 3 * i] = 0.75;
+                v[STEP_OPTIONS + 3 * i + 1] = 3.;
+            }
             v[5] = 4.;
             v[MASTER] = 1.;
             v[SPLIT_SLOPES] = 1.;
@@ -416,6 +549,9 @@ mod tests {
                 band.auto_gain = v[at + 8] > 0.;
             }
             if N == 6 {
+                config.mod_sources[0].mode = 6;
+                config.mod_sources[0].options.glide = [0.75; 16];
+                config.mod_sources[0].options.shapes = [3; 16];
                 config.split_slopes[0] = Some(CrossoverSlope::Db6);
                 config.bands[0].eq_db[0] = 2.5;
             }
@@ -459,8 +595,12 @@ mod tests {
             let mut dom = VirtualDom::new(app);
             dom.rebuild_in_place();
             let html = dioxus_ssr::render(&dom);
-            assert_eq!(html.matches("<polyline").count(), count);
+            let (bands, steps) = html.split_once("class=\"sat-sequence\"").unwrap_or((&html, ""));
+            assert_eq!(bands.matches("<polyline").count(), count);
+            assert_eq!(steps.matches("<polyline").count(), if count == 6 { 16 } else { 0 });
             for text in [
+                "Import .ffp",
+                "Remove route 1",
                 "BAND OUTPUT · dBFS",
                 "Link all",
                 "MIDI learn",

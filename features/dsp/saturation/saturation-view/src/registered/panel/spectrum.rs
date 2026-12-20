@@ -23,40 +23,50 @@ fn trace(db: &[f32; BINS]) -> String {
 }
 
 #[component]
-pub(super) fn Display(face: FaceProps, count: usize, learn: Signal<Option<usize>>, mut online: Signal<bool>) -> Element {
+pub(super) fn Display(
+    face: FaceProps,
+    count: usize,
+    learn: Signal<Option<usize>>,
+    mut online: Signal<bool>,
+    mut levels: Signal<[f32; MAX_MOD_SOURCES]>,
+) -> Element {
     let slot = face.session.as_ref().map(|s| s.slot.clone()).unwrap_or_default();
     let initial = use_hook(|| Analyzer::default().poll(&slot, count));
-    let mut spectra = use_signal(|| initial.and_then(|(_, window)| window).unwrap_or([[-100.; BINS]; MAX_BANDS]));
-    let mut last = use_signal(|| initial.map(|v| v.0));
-    let mut connected = use_signal(|| initial.is_some());
+    let spectra = use_signal(|| initial.and_then(|(_, window)| window).unwrap_or([[-100.; BINS]; MAX_BANDS]));
+    let last = use_signal(|| initial.map(|v| v.0));
+    let connected = use_signal(|| initial.is_some());
     use_effect(move || online.set(connected()));
     let mut baseline = use_signal(|| None::<u32>);
-    let analyzer = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Analyzer::default())));
-    let monitor_slot = slot.clone();
-    let mut counts = use_signal(|| count);
-    use_effect(use_reactive((&count,), move |(n,)| counts.set(n)));
     #[cfg(not(target_arch = "wasm32"))]
-    use_future(move || {
-        let id = monitor_slot.clone();
-        let analyzer = analyzer.clone();
-        async move {
-            loop {
-                futures_timer::Delay::new(std::time::Duration::from_millis(50)).await;
-                let packet = analyzer.borrow_mut().poll(&id, *counts.peek());
-                if *connected.peek() != packet.is_some() {
-                    connected.set(packet.is_some());
-                }
-                if let Some((cc, window)) = packet {
-                    if let Some(data) = window {
-                        spectra.set(data);
+    {
+        let (mut spectra, mut last, mut connected) = (spectra, last, connected);
+        let analyzer = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Analyzer::default())));
+        let monitor_slot = slot.clone();
+        let mut counts = use_signal(|| count);
+        use_effect(use_reactive((&count,), move |(n,)| counts.set(n)));
+        use_future(move || {
+            let id = monitor_slot.clone();
+            let analyzer = analyzer.clone();
+            async move {
+                loop {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(50)).await;
+                    let packet = analyzer.borrow_mut().poll(&id, *counts.peek());
+                    if *connected.peek() != packet.is_some() {
+                        connected.set(packet.is_some());
                     }
-                    if *last.peek() != Some(cc) {
-                        last.set(Some(cc));
+                    if let Some((cc, window)) = packet {
+                        if let Some(data) = window {
+                            levels.set(analyzer.borrow().levels);
+                            spectra.set(data);
+                        }
+                        if *last.peek() != Some(cc) {
+                            last.set(Some(cc));
+                        }
                     }
                 }
             }
-        }
-    });
+        });
+    }
     let learned = use_hook(|| std::rc::Rc::new(face.clone()));
     use_effect(move || {
         if let Some(source) = learn() {

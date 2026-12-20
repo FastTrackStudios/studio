@@ -58,6 +58,7 @@ eq-view = { workspace = true, optional = true, default-features = false }
 fontique.workspace = true
 
 [dev-dependencies]
+saturation-engine.workspace = true
 dioxus-ssr.workspace = true
 nice-plug.workspace = true
 

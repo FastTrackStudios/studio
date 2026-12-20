@@ -19472,6 +19472,7 @@ dependencies = [
  "plugin-editor",
  "saturation",
  "saturation-dsp",
+ "saturation-engine",
  "serde",
  "serde_json",
  "theme",
