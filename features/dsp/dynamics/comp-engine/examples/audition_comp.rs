@@ -3,8 +3,8 @@
 //! extra key pair for external detection. stdout is interleaved stereo f32le.
 use std::io::{self, Read, Write};
 
-use comp_engine::{Values, oversampling_of, pro_c_config};
-use dynamics_dsp::comp::ProcessSpec;
+use comp_engine::{Stage, Values};
+use time::SampleRate;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -27,8 +27,8 @@ fn settings(args: impl Iterator<Item = String>) -> Result<Values, Error> {
 fn main() -> Result<(), Error> {
     let values = settings(std::env::args().skip(1))?;
     let keyed = values.get(comp::id::SC_SOURCE) >= 0.5 || values.get(comp::id::DUCKING) >= 0.5;
-    let config = pro_c_config(&values, None, values.get(comp::id::LOOKAHEAD), oversampling_of(&values));
-    let mut processor = config.prepare(ProcessSpec::new(48_000.0, 512)?)?.processor();
+    let keyed = keyed || (values.get("bands") >= 0.5 && (0..6).any(|i| values.get(&comp::band_id("mb_scsrc", i)) >= 0.5));
+    let mut processor = Stage::new(&values, SampleRate::constant(48000), 512);
     let mut input = Vec::new();
     io::stdin().read_to_end(&mut input)?;
     let stride = if keyed { 16 } else { 8 };
@@ -45,11 +45,11 @@ fn main() -> Result<(), Error> {
             }
         }
         let [left, right, key_l, key_r] = &mut channels;
-        if keyed {
-            processor.process_stereo_with_sidechain(&mut left[..frames], &mut right[..frames], &key_l[..frames], &key_r[..frames])?;
-        } else {
-            processor.process_stereo(&mut left[..frames], &mut right[..frames])?;
-        }
+        processor.process_block(
+            &mut left[..frames],
+            &mut right[..frames],
+            keyed.then_some((&key_l[..frames], &key_r[..frames])),
+        );
         for i in 0..frames {
             output.write_all(&(left[i] as f32).to_le_bytes())?;
             output.write_all(&(right[i] as f32).to_le_bytes())?;

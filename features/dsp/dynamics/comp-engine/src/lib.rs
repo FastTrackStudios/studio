@@ -20,10 +20,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
+mod bands;
 use audio::Audio;
+pub use bands::multiband_config;
 use comp::{CompressionStyle, PARAMETER_COUNT, SC_EQ_BANDS, id};
 use dsp_core::audio::AudioConfig;
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
+use dynamics_dsp::comp::multiband::{LINEAR_DELAY, MultiBandCompressor};
 use dynamics_dsp::comp::{
     CharacterMode, CompChain, CompressorConfig, DynamicsMode, La2aControls, MeterSnapshot, Model, OversampleFactor, ProCControls,
     ProcessSpec, SidechainBand, SidechainSource, StereoLinkMode,
@@ -57,6 +60,7 @@ impl Default for MeterHistoryPoint {
 
 /// Lock-free, wait-free metering bridge published on every audio block.
 pub struct CompMeters {
+    bands: bands::Display,
     input_l: AtomicU32,
     input_r: AtomicU32,
     output_l: AtomicU32,
@@ -81,6 +85,7 @@ impl CompMeters {
         let floor = (-120.0_f32).to_bits();
         let zero = 0.0_f32.to_bits();
         Self {
+            bands: bands::Display::default(),
             input_l: AtomicU32::new(floor),
             input_r: AtomicU32::new(floor),
             output_l: AtomicU32::new(floor),
@@ -117,7 +122,8 @@ impl CompMeters {
         self.history_in[idx].store(in_max.to_bits(), Ordering::Relaxed);
         self.history_out[idx].store(out_max.to_bits(), Ordering::Relaxed);
         self.history_gr[idx].store(gr_ext.to_bits(), Ordering::Relaxed);
-        self.write_pos.store(self.write_pos.load(Ordering::Relaxed).wrapping_add(1), Ordering::Release);
+        self.write_pos
+            .store(self.write_pos.load(Ordering::Relaxed).wrapping_add(1), Ordering::Release);
     }
 
     /// Copy the trace on the control side, preserving the sign of the largest gain change.
@@ -126,12 +132,20 @@ impl CompMeters {
         let snap = self.snapshot();
         let [left, right] = snap.reduction_db;
         comp::MeterReadings {
+            band_gr_db: self.bands.reductions(),
+            spectrum_db: self.bands.spectrum(),
             input_peak_db: snap.input_db.map(|v| v as f32),
             output_peak_db: snap.output_db.map(|v| v as f32),
             gr_db: if left.abs() >= right.abs() { left } else { right } as f32,
-            history: self.history().into_iter().map(|p| comp::TracePoint {
-                input_db: p.input_db, output_db: p.output_db, gr_db: p.reduction_db,
-            }).collect(),
+            history: self
+                .history()
+                .into_iter()
+                .map(|p| comp::TracePoint {
+                    input_db: p.input_db,
+                    output_db: p.output_db,
+                    gr_db: p.reduction_db,
+                })
+                .collect(),
         }
     }
 
@@ -308,13 +322,21 @@ pub fn places() -> Vec<(usize, String)> {
             places.push((SIDECHAIN_EQ + 4 * band + n, comp::band_id(id, band)));
         }
     }
+    for (i, p) in comp::parameters().into_iter().enumerate().skip(comp::WIDEBAND) {
+        if let ParameterId::Name(name) = p.id {
+            places.push((i, name));
+        }
+    }
     places
 }
 
 /// The frames a lookahead of `ms` is at `rate`: what the chain rounds it to.
 #[must_use]
 pub fn lookahead_frames(ms: f64, rate: f64) -> u32 {
-    u32::try_from(dsp_core::num::f64_to_index((ms.clamp(0.0, comp::MAX_LOOKAHEAD_MS) / 1000.0 * rate).round())).unwrap_or(u32::MAX)
+    u32::try_from(dsp_core::num::f64_to_index(
+        (ms.clamp(0.0, comp::MAX_LOOKAHEAD_MS) / 1000.0 * rate).round(),
+    ))
+    .unwrap_or(u32::MAX)
 }
 
 /// Oversampling factor requested by `values` (off when running the measured LA-2A model).
@@ -331,6 +353,14 @@ pub fn oversampling_of(values: &Values) -> OversampleFactor {
 /// (lookahead + linear-phase oversampling filter group delay).
 #[must_use]
 pub fn latency_of(values: &Values, rate: f64) -> u32 {
+    if values.0[comp::WIDEBAND] >= 0.5 {
+        return lookahead_frames(values.0[LOOKAHEAD], rate)
+            + if values.0[comp::WIDEBAND + 1] >= 1.5 {
+                LINEAR_DELAY as u32
+            } else {
+                0
+            };
+    }
     let la = lookahead_frames(values.0[LOOKAHEAD], rate);
     let os = u32::try_from(oversampling_of(values).latency_samples()).unwrap_or(0);
     la.saturating_add(os)
@@ -340,11 +370,14 @@ pub fn latency_of(values: &Values, rate: f64) -> u32 {
 #[must_use]
 pub fn pro_c_config(values: &Values, tempo: Option<f64>, lookahead_ms: f64, oversampling: OversampleFactor) -> CompressorConfig {
     let v = &values.0;
-    let ratio = if comp::is_infinite_ratio(v[RATIO]) { f64::INFINITY } else { v[RATIO] };
+    let ratio = if comp::is_infinite_ratio(v[RATIO]) {
+        f64::INFINITY
+    } else {
+        v[RATIO]
+    };
     // Note durations can exceed the free-running knobs, especially at slow tempos.
     let attack_ms = synced(v[ATTACK_SYNC], v[ATTACK], v[ATTACK_NOTE]).resolve_ms_clamped(tempo, comp::MIN_ATTACK_MS, 60_000.0);
-    let release_ms =
-        synced(v[RELEASE_SYNC], v[RELEASE], v[RELEASE_NOTE]).resolve_ms_clamped(tempo, comp::MIN_RELEASE_MS, 60_000.0);
+    let release_ms = synced(v[RELEASE_SYNC], v[RELEASE], v[RELEASE_NOTE]).resolve_ms_clamped(tempo, comp::MIN_RELEASE_MS, 60_000.0);
     let hold_ms = synced(v[HOLD_SYNC], v[HOLD], v[HOLD_NOTE]).resolve_ms_clamped(tempo, 0.0, 60_000.0);
 
     let sc_eq = core::array::from_fn(|band| {
@@ -410,6 +443,8 @@ pub fn pro_c_config(values: &Values, tempo: Option<f64>, lookahead_ms: f64, over
 /// One compressor stage: the unified [`CompChain`] plus graph latency coordination.
 pub struct Stage {
     pub chain: CompChain,
+    bank: Box<MultiBandCompressor>,
+    multi: bool,
     model: Option<CompressorConfig>,
     rate: f64,
     last_values: Values,
@@ -437,6 +472,7 @@ impl Stage {
         let mut stage = Stage::with_chain(chain, rate);
         stage.sync(values);
         stage.chain.reset();
+        stage.bank.reset();
         stage
     }
 
@@ -448,6 +484,8 @@ impl Stage {
         let wanted_ms = chain.lookahead_samples as f64 * 1000.0 / hz;
         let playing_os = chain.controls().oversampling;
         Stage {
+            bank: Box::new(MultiBandCompressor::new(hz)),
+            multi: false,
             chain,
             model: None,
             rate: hz,
@@ -474,6 +512,15 @@ impl Stage {
         self.synced = true;
 
         let v = &values.0;
+        let wanted = v[comp::WIDEBAND] >= 0.5;
+        if (wanted || self.multi) && self.granted.is_some_and(|g| g != latency_of(values, self.rate)) {
+            return;
+        }
+        self.multi = wanted;
+        if wanted {
+            self.bank.apply(multiband_config(values));
+            return;
+        }
         if values.is_la2a() {
             let mut controls = CompressorConfig::new(Model::La2aGray(La2aControls {
                 peak_reduction: v[LA2A_PEAK_REDUCTION],
@@ -540,6 +587,9 @@ impl Stage {
     /// Exact total latency in frames (lookahead + oversampling).
     #[must_use]
     pub fn latency(&self) -> u32 {
+        if self.multi {
+            return self.bank.latency() as u32;
+        }
         u32::try_from(self.chain.latency_samples()).unwrap_or(u32::MAX)
     }
 }
@@ -662,7 +712,11 @@ impl CompController {
     /// [`CompError::NoSuchParameter`] for an id the contract doesn't have.
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), CompError> {
         let mut held = self.held.lock();
-        let at = held.1.iter().position(|p| p.id == *id).ok_or_else(|| CompError::NoSuchParameter { id: id.clone() })?;
+        let at = held
+            .1
+            .iter()
+            .position(|p| p.id == *id)
+            .ok_or_else(|| CompError::NoSuchParameter { id: id.clone() })?;
         let mut values = held.0;
         values.0[at] = held.1[at].plain(value);
         held.0 = values;
@@ -678,7 +732,12 @@ impl CompController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), CompError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(CompError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(CompError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at its default.
@@ -719,8 +778,7 @@ impl CompController {
     /// Maximum possible latency (20 ms lookahead + 8x oversampling), in frames.
     #[must_use]
     pub fn most_latency(&self) -> u32 {
-        lookahead_frames(comp::MAX_LOOKAHEAD_MS, *self.rate.lock())
-            .saturating_add(u32::try_from(OversampleFactor::X8.latency_samples()).unwrap_or(0))
+        lookahead_frames(comp::MAX_LOOKAHEAD_MS, *self.rate.lock()).saturating_add(LINEAR_DELAY as u32)
     }
 }
 
@@ -749,7 +807,9 @@ impl Processor for CompProcessor {
             self.stage.sync_at(&values, self.tempo);
         }
 
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(out.frames()).min(input.frames()).min(self.left.len());
         if frames == 0 {
             return;
@@ -762,7 +822,8 @@ impl Processor for CompProcessor {
             }
         }
 
-        let wants_external = self.playing.0[DUCKING] >= 0.5
+        let wants_external = self.stage.multi
+            || self.playing.0[DUCKING] >= 0.5
             || SidechainSource::from_id(self.playing.0[SC_SOURCE].round() as i32) == SidechainSource::External;
         let has_key = if wants_external
             && let Some(key) = inputs.get::<Audio>(1)
@@ -798,7 +859,11 @@ impl Processor for CompProcessor {
         let mut at = 0;
         for k in 0..self.runs.len() {
             let run = self.runs[k];
-            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            let end = if k + 1 == self.runs.len() {
+                frames
+            } else {
+                (run.offset + run.frames) as usize
+            };
             if self.tempo != Some(run.bpm) {
                 self.tempo = Some(run.bpm);
                 self.stage.sync_at(&self.playing, self.tempo);
@@ -807,17 +872,20 @@ impl Processor for CompProcessor {
             let end = end.max(from).min(frames);
             if from > at {
                 let key_slice = has_key.then_some((&self.key_left[at..from], &self.key_right[at..from]));
-                self.stage.chain.process_block(&mut self.left[at..from], &mut self.right[at..from], key_slice);
+                self.stage
+                    .process_block(&mut self.left[at..from], &mut self.right[at..from], key_slice);
             }
             if end > from {
                 let key_slice = has_key.then_some((&self.key_left[from..end], &self.key_right[from..end]));
-                self.stage.chain.process_block(&mut self.left[from..end], &mut self.right[from..end], key_slice);
+                self.stage
+                    .process_block(&mut self.left[from..end], &mut self.right[from..end], key_slice);
             }
             at = end;
         }
         if at < frames {
             let key_slice = has_key.then_some((&self.key_left[at..frames], &self.key_right[at..frames]));
-            self.stage.chain.process_block(&mut self.left[at..frames], &mut self.right[at..frames], key_slice);
+            self.stage
+                .process_block(&mut self.left[at..frames], &mut self.right[at..frames], key_slice);
         }
 
         for (ch, buf) in [(0, &self.left), (1, &self.right)] {
@@ -828,7 +896,17 @@ impl Processor for CompProcessor {
             }
         }
 
-        self.meters.publish(self.stage.chain.meter());
+        if self.stage.multi {
+            self.meters.bands.publish(
+                &self.left[..frames],
+                &self.right[..frames],
+                self.stage.rate,
+                self.stage.bank.reduction,
+            );
+            self.meters.publish(self.stage.bank.meter);
+        } else {
+            self.meters.publish(self.stage.chain.meter());
+        }
     }
 }
 
