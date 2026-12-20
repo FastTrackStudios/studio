@@ -630,7 +630,7 @@ fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Vec<(R
         routing::Destination::Track { track, channels } => {
             let effects = in_graph(project, makes, Chain::Track(track));
             if channels.start >= 2 {
-                keyed(&effects, makes).into_iter().map(|placed| (Role::Effect(placed.id), "key")).collect()
+                keyed(&effects, makes, channels).into_iter().map(|placed| (Role::Effect(placed.id), "key")).collect()
             } else {
                 vec![(entry(&effects, Role::Fader(track)), "in")]
             }
@@ -639,17 +639,29 @@ fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Vec<(R
     }
 }
 
-/// The effects of a chain a send into its channels 3 and up keys: each
+/// The effects of a chain a send into its `channels` (3 and up) keys: each
 /// with a `key` input whose block says it listens ([`Block::key`] set, as
-/// an import marks the plug-ins its DAW fed those channels); none marked,
-/// the first with a `key` input.
-fn keyed<'p, 's>(effects: &'p [Placed<'s>], makes: &Makes<'_>) -> Vec<&'p Placed<'s>> {
+/// an import marks the plug-ins its DAW fed those channels) to those
+/// channels (`sidechain:5-6`: its sidechain reads 5 and 6; a key that names
+/// none hears any); none marked, the first with a `key` input.
+fn keyed<'p, 's>(effects: &'p [Placed<'s>], makes: &Makes<'_>, channels: routing::Channels) -> Vec<&'p Placed<'s>> {
     let keys: Vec<&Placed<'s>> = effects.iter().filter(|placed| (makes.key_in)(&placed.block)).collect();
     if keys.iter().any(|placed| placed.block.key.is_some()) {
-        keys.into_iter().filter(|placed| placed.block.key.is_some()).collect()
+        keys.into_iter().filter(|placed| placed.block.key.as_deref().is_some_and(|key| listens(key, channels))).collect()
     } else {
         keys.into_iter().take(1).collect()
     }
+}
+
+/// Whether a block whose key is `key` hears a send into `channels`: a
+/// `sidechain:a-b` (1-based) one where they overlap; any other, always.
+fn listens(key: &str, channels: routing::Channels) -> bool {
+    let Some(range) = key.strip_prefix("sidechain:") else { return true };
+    let Some((first, last)) = range.split_once('-').and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))) else {
+        return true;
+    };
+    let (from, to) = (channels.start + 1, channels.start + channels.count);
+    from <= last && first <= to
 }
 
 /// Every send that carries sound (its first pair: a plugin's own outputs
