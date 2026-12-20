@@ -51,8 +51,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let mut channels = [[0.0; 512]; 4];
         for (i, frame) in block[..len].chunks_exact(stride).enumerate() {
-            for (channel, sample) in channels.iter_mut().zip(frame.chunks_exact(4)) {
-                channel[i] = f32::from_le_bytes(sample.try_into()?) as f64;
+            for (channel, sample) in channels.iter_mut().zip(frame.as_chunks::<4>().0) {
+                channel[i] = f32::from_le_bytes(*sample) as f64;
             }
         }
         let [left, right, key_l, key_r] = &mut channels;

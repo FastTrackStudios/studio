@@ -108,3 +108,110 @@ and sample rate. Read stereo float32 from stdout. For ducking, put
 `--keyed` before the style and interleave main L/R and key L/R on input.
 The example needs no external plug-in. The automated Punch and Pumping burst tests and TTM tone sweep use
 measured reference levels and run without any session audio.
+
+## Session insert comparisons
+
+The last saved mixer snapshot contains 16 Pro-C 3 inserts. The open mix
+contains the same 16 plus a VST2 instance and three Upward instances.
+Fourteen of the 16 have identical parameter arrays. Two on the snare
+sum differ. In particular the Clean attack changes from 0.1 to 15.01 ms.
+The two audition copies retain the existing 49 Studio EQs, insert IDs,
+order, bypass states, sends and automation. Only compressor slots differ.
+The snapshot copy applies the snapshot's compressor settings to the
+current project, including the four additional inserts. It does not
+restore the rest of the mixer snapshot.
+
+The native macOS VST3 loaded each saved 100-parameter FFBS state,
+including the VST2 parameter bank in the VST3 component wrapper. The
+VST3 supplied physical values for the nonlinear controls. A release
+WebAssembly build of Studio's Rust compressor processed the same
+inputs on the same Mac. The native Linux engine example independently
+checked the conversion from named parameters.
+
+Each row uses a separate eight-second validation passage, selected for
+signal energy outside the calibration passage. Offsets are seconds
+from the multitrack recording start. The lead uses the corresponding
+project position, 30.5 seconds later in its source file. Inputs are dry
+tracks or sums of their constituent microphones or instrument channels
+with channel gain, polarity and pan. Each input pair peaks at −3 dBFS.
+These are isolated insert comparisons. They exclude upstream plug-ins,
+session automation and full-mix interaction.
+
+Both renderers start from reset at 48 kHz in 512-frame blocks. For GR,
+both use wet-only output without character, pan trims, makeup or auto
+gain. Negative reduction denotes boost. Mean and P95 are absolute GR
+errors in active 20 ms windows above −50 dBFS. Output Δ is Studio RMS
+minus reference RMS on a second pass with the actual translated mix,
+colour and trims. All measurements are in dB. Rounded values can hide
+small differences.
+
+### Sixteen snapshot inserts
+
+| Slot | Source | Style | Offset (s) | Studio GR | Pro-C GR | Mean error | P95 error | Output Δ |
+|---:|---|---|---:|---:|---:|---:|---:|---:|
+| 2 | Drums | Bus | 300 | 1.46 | 1.56 | 0.24 | 0.51 | 0.10 |
+| 3 | Drums | Punch | 300 | 10.72 | 11.59 | 0.82 | 1.63 | 0.39 |
+| 7 | Kick sum | Punch | 300 | 4.73 | 5.21 | 0.41 | 1.09 | 0.48 |
+| 13 | Kick in | Punch | 300 | 5.18 | 5.51 | 0.38 | 0.99 | 0.34 |
+| 17 | Kick out | Opto | 300 | 9.73 | 9.63 | 0.55 | 1.78 | -0.10 |
+| 25 | Snare sum | Bus | 300 | 2.34 | 2.44 | 0.48 | 0.86 | 0.10 |
+| 28 | Snare sum | Clean | 300 | 15.04 | 14.31 | 0.62 | 1.67 | -0.73 |
+| 32 | Snare top | Punch | 300 | 4.24 | 4.31 | 0.42 | 0.77 | 0.08 |
+| 36 | Snare bottom | Clean | 300 | 8.97 | 8.85 | 0.24 | 0.69 | -0.12 |
+| 52 | Floor tom | Clean | 300 | 2.58 | 2.51 | 0.05 | 0.12 | -0.06 |
+| 61 | Rack tom | Clean | 300 | 1.78 | 1.57 | 0.22 | 0.41 | -0.20 |
+| 85 | Bass | Classic | 300 | 12.20 | 13.10 | 0.96 | 1.48 | 0.90 |
+| 88 | Bass | Opto | 300 | 6.12 | 7.82 | 1.74 | 2.08 | 1.70 |
+| 100 | Acoustic | Opto | 540 | 6.00 | 6.85 | 0.78 | 1.47 | 0.85 |
+| 112 | Lead | Clean | 220 | 5.90 | 5.48 | 0.31 | 0.69 | -0.42 |
+| 113 | Lead | Opto | 220 | 4.56 | 4.37 | 0.54 | 0.96 | -0.20 |
+
+Median P95 across the 16 inserts was 1.61 dB with a direct translation and 0.97 dB after timing and threshold calibration.
+
+### Current snare settings and four additional inserts
+
+| Slot | Source | Style | Offset (s) | Studio GR | Pro-C GR | Mean error | P95 error | Output Δ |
+|---:|---|---|---:|---:|---:|---:|---:|---:|
+| 25 | Snare sum | Bus | 300 | 2.34 | 2.44 | 0.48 | 0.86 | 0.10 |
+| 28 | Snare sum | Clean | 300 | 5.65 | 5.75 | 0.42 | 0.85 | 0.10 |
+| 70 | Cymbals | Versatile | 300 | 10.70 | 8.14 | 2.42 | 4.80 | 3.20 |
+| 103 | Acoustic | Upward | 540 | -0.10 | -0.01 | 0.19 | 0.64 | 0.09 |
+| 106 | Keys | Upward | 300 | -0.05 | -0.03 | 0.38 | 1.66 | 0.03 |
+| 131 | Playback | Upward | 220 | -0.77 | -0.04 | 0.82 | 1.31 | 0.74 |
+
+The cymbal preset is the least accurate translation. It combines
+pre-compression Bright colour, independent wet and dry mid/side pans,
+partial mid-to-side linking, side-only EQ on one detector band, auto
+gain and parallel mixing. Studio approximates the colour and uses
+linked stereo detection and stereo EQ. Check the cymbal level before
+relying on this preset. The largest error among the original 16 is
+the Opto on bass.
+
+### Conversion choices
+
+- Retain the saved internal detector selection in every case. The active
+  snare sum has channels 3/4 connected. The snapshot also connects the
+  kick out. Both routes were tested separately by switching to the
+  external detector and feeding the pre-FX top snare or kick in. The
+  key changed the output and a silent key nulled against the dry input
+  with makeup off. The table uses the original internal selection.
+- For this session's long releases, translate Bus attack and release
+  by factors of 0.25 and 0.30, and Opto attack by 0.5. For Clean at
+  fast attacks below 3 ms, scale release by 0.30. Otherwise scale both
+  times by 0.45. Lower the Classic bass threshold by 3 dB. Scale
+  Versatile release by 0.30 and Upward release by 3. Leave Punch as
+  saved. These adjustments affect the audition copies only.
+- Map independent dry and wet levels onto Studio's linear blend. For
+  a dry contribution D and wet fraction W, use W/(D+W) for mix, apply
+  the sum and common trim at input, and offset threshold equally.
+  Wet gain goes to makeup. For fully wet inserts combine output trim
+  and wet gain in makeup. Retain detector filters and oversampling.
+- To replay a translated block, build the comp-engine example below
+  and pass the block's plain parameters as name=value arguments.
+  Input and output are interleaved f32le at 48 kHz. Add a key pair
+  after each stereo frame only for external detection.
+
+```sh
+direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo build -p comp-engine --example audition_comp
+target/debug/examples/audition_comp style=0 threshold=-19.77 ratio=4 attack=1.5 release=300 schp=85 link=0.8
+```
