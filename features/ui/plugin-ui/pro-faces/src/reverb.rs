@@ -102,7 +102,9 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
     let predelay = sheet.synced_view("predelay_picture", reverb::id::PREDELAY, (0.0, 10_000.0), (reverb::id::PREDELAY_SYNC, 1.0, reverb::id::PREDELAY_NOTE));
     let bpm = sheet.tempo_view();
     let categories: Vec<(&str, &[&str])> = reverb::profiles::CATEGORIES.iter().map(|c| (c.id, c.profiles)).collect();
-    let law = crate::family_law(reverb::profiles::PROFILES.iter().map(|p| p.id), &categories, &["room", "hall", "plate", "spring", "ambient", "random", "special", "ir"]);
+    let families = ["room", "hall", "plate", "spring", "ambient", "random", "special", "ir"];
+    let law = crate::family_law(reverb::profiles::PROFILES.iter().map(|p| p.id), &categories, &families);
+    let of = crate::marks::family_of(reverb::profiles::PROFILES.iter().map(|p| p.id), &categories, &families);
     let family = sheet.view("family_picture", reverb::id::PROFILE, &law, (0.0, 7.0));
     let place = Place::new("Space").size(w).options(&[&format!("ns={NS}"), &format!("h={h}")]);
     let id = frame::surface::kit::place(b, page, "viz.reverb_space", &place).unwrap_or_else(|e| panic!("{e}"));
@@ -118,6 +120,19 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
         "family" => Some(Input::At(family.clone())),
         _ => None,
     });
+    // The space's family where the shader can't draw it.
+    use crate::marks::{Family, Mark};
+    let marks = [
+        Family { name: "room", mark: Mark::Flutter, color: "#90e0ef" },
+        Family { name: "hall", mark: Mark::Swell, color: "#4cc9f0" },
+        Family { name: "plate", mark: Mark::Ring, color: "#e9c46a" },
+        Family { name: "spring", mark: Mark::Coil, color: "#f4a261" },
+        Family { name: "ambient", mark: Mark::Haze, color: "#b388ff" },
+        Family { name: "random", mark: Mark::Scatter, color: "#80ed99" },
+        Family { name: "special", mark: Mark::Cliff, color: "#ff8fab" },
+        Family { name: "convolution", mark: Mark::Spikes, color: "#ffd166" },
+    ];
+    crate::marks::family_marks(b, id, (w, h), PROFILE, &marks, &of);
 }
 
 /// The decay (a share, a time or a note, by its mode), the size, and the

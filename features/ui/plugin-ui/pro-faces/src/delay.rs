@@ -95,7 +95,9 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
     let time = sheet.synced_view("time_picture", delay::id::TIME_LEFT, (0.0, 10_000.0), (delay::id::TIME_SYNC, 1.0, delay::id::NOTE_LEFT));
     let bpm = sheet.tempo_view();
     let categories: Vec<(&str, &[&str])> = delay::profiles::CATEGORIES.iter().map(|c| (c.id, c.profiles)).collect();
-    let law = crate::family_law(delay::profiles::PROFILES.iter().map(|p| p.id), &categories, &["digital", "tape", "analog", "pitch", "rhythmic", "special"]);
+    let families = ["digital", "tape", "analog", "pitch", "rhythmic", "special"];
+    let law = crate::family_law(delay::profiles::PROFILES.iter().map(|p| p.id), &categories, &families);
+    let of = crate::marks::family_of(delay::profiles::PROFILES.iter().map(|p| p.id), &categories, &families);
     let family = sheet.view("family_picture", delay::id::PROFILE, &law, (0.0, 5.0));
     let place = Place::new("Echoes").size(w).options(&[&format!("ns={NS}"), &format!("h={h}")]);
     let id = frame::surface::kit::place(b, page, "viz.delay_taps", &place).unwrap_or_else(|e| panic!("{e}"));
@@ -113,6 +115,17 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
         "family" => Some(Input::At(family.clone())),
         _ => None,
     });
+    // The machine's family where the shader can't draw it.
+    use crate::marks::{Family, Mark};
+    let marks = [
+        Family { name: "digital", mark: Mark::Ticks, color: "#4cc9f0" },
+        Family { name: "tape", mark: Mark::Wow, color: "#f4a261" },
+        Family { name: "analog", mark: Mark::Hiss, color: "#e76f51" },
+        Family { name: "pitch", mark: Mark::Ladder, color: "#b388ff" },
+        Family { name: "rhythmic", mark: Mark::Beats, color: "#80ed99" },
+        Family { name: "special", mark: Mark::Sparks, color: "#ffd166" },
+    ];
+    crate::marks::family_marks(b, id, (w, h), PROFILE, &marks, &of);
 }
 
 /// The two times, free or synced, and the link between them.

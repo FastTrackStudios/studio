@@ -15,6 +15,7 @@ mod eq;
 mod gate;
 pub mod hardware;
 mod kit;
+mod marks;
 mod modulation;
 mod pitch;
 mod reverb;
@@ -99,12 +100,7 @@ pub struct ProView {
 /// `families` (the shader's order), by the category's id.
 #[must_use]
 pub fn family_law<'a>(profiles: impl Iterator<Item = &'a str>, categories: &[(&str, &[&str])], families: &[&str]) -> String {
-    let values: Vec<String> = profiles
-        .map(|profile| {
-            let category = categories.iter().find(|(_, members)| members.contains(&profile)).map_or("special", |(id, _)| *id);
-            families.iter().position(|f| *f == category).unwrap_or(families.len().saturating_sub(1)).to_string()
-        })
-        .collect();
+    let values: Vec<String> = marks::family_of(profiles, categories, families).iter().map(ToString::to_string).collect();
     format!("@lookup{{values ({})}}", values.join(" "))
 }
 

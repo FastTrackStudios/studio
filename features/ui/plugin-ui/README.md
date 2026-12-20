@@ -111,6 +111,12 @@ the tempo, in the parameter's units. A note value typed on a time (`1/8.`,
 tempo with `effect_panel::window::use_tempo(|| …)`, or puts it in the values
 it passes under `effect_face::TEMPO`.
 
+**Pictures without a GPU.** Frame's echo and space pictures mark the
+machine's family (tape's wow, a plate's ringing) in their GPU shaders. The Pros
+also draw each family's tag and mark in plain vectors inside the picture's
+fallback (`pro-faces`' `marks`), so a window drawn on the CPU (Blitz, a
+screenshot) shows which machine it is.
+
 **Files.** A package can pick a file the block holds (an amp's capture, a
 cabinet's impulse response) with a `files` entry: a Frame button bound to the
 action `<key>` opens the picker, and the file's name shows in the text param

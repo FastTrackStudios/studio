@@ -7971,6 +7971,7 @@ dependencies = [
  "kurbo 0.13.1",
  "parameters",
  "plugin-input",
+ "reverb",
  "studio-utils",
  "tracing",
 ]
