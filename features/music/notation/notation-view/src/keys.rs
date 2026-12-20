@@ -154,6 +154,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ShortenNote => Some(Op::Shorter),
         A::SetAccidental { by } => Some(Op::Accidental(by.clamp(-1, 1))),
         A::EnterRest => Some(Op::Rest),
+        A::EnterSpace => Some(Op::Space),
         A::ToggleTie => Some(Op::Tie),
         A::ChartDelete => Some(Op::Delete),
         A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),

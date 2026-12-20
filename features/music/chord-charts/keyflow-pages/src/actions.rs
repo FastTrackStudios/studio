@@ -86,6 +86,8 @@ pub enum Action {
     Dot,
     Tie,
     Rest,
+    /// A space on chord symbols (`s4`): silent, not drawn.
+    SilentSpace,
     Triplet,
     /// The next note flat (-1), natural (0) or sharp (1).
     Accidental(i8),
@@ -360,7 +362,7 @@ impl Action {
         all.extend(InputMode::ALL.map(Action::Input));
         all.push(Action::Leave);
         all.extend(NOTE_VALUES.map(Action::Note));
-        all.extend([Action::Dot, Action::Tie, Action::Rest, Action::Triplet]);
+        all.extend([Action::Dot, Action::Tie, Action::Rest, Action::SilentSpace, Action::Triplet]);
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
         all.extend([
@@ -414,6 +416,7 @@ impl Action {
             Action::Dot => "note.dot".into(),
             Action::Tie => "note.tie".into(),
             Action::Rest => "note.rest".into(),
+            Action::SilentSpace => "note.space".into(),
             Action::Triplet => "note.triplet".into(),
             Action::Accidental(-1) => "note.flat".into(),
             Action::Accidental(0) => "note.natural".into(),
@@ -475,6 +478,7 @@ impl Action {
             Action::Dot => "Dot".into(),
             Action::Tie => "Tie".into(),
             Action::Rest => "Rest".into(),
+            Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
             Action::Triplet => "Triplet".into(),
             Action::Accidental(-1) => "Flat".into(),
             Action::Accidental(0) => "Natural".into(),
@@ -538,6 +542,7 @@ impl Action {
             Action::Dot => ".",
             Action::Tie => "T",
             Action::Rest => "0",
+            Action::SilentSpace => "palette",
             Action::Triplet => "Ctrl+3",
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
@@ -594,6 +599,7 @@ impl Action {
             Action::Dot => page(V::ToggleDot),
             Action::Tie => page(V::ToggleTie),
             Action::Rest => page(V::EnterRest),
+            Action::SilentSpace => page(V::EnterSpace),
             Action::Triplet => page(V::ToggleTriplet),
             Action::Accidental(by) => page(V::SetAccidental { by }),
             Action::Push => page(V::TogglePush),
