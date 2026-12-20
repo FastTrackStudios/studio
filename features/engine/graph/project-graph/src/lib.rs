@@ -543,6 +543,9 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                 // Its own input: the instrument tells it from the track's.
                 Some(instrument) => {
                     sources.push((live, "out"));
+                    for tap in taps.clone() {
+                        description.connect_ordered(live, "out", tap, "midi");
+                    }
                     description
                         .connect_ordered(live, "out", Role::MidiOutlet(track.id), "in")
                         .connect_ordered(live, "out", instrument, LIVE_PORT);

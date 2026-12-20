@@ -519,13 +519,14 @@ fn live_input_goes_to_an_instruments_own_live_input_when_it_has_one() {
     let project = ProjectState::from(Parts {
         tracks: vec![TrackEntry { strip, ..track(1, None) }],
         items: vec![midi_item(1, 1, None)],
-        effects: vec![owned(Chain::Track(TrackId(1)), vec![slot(11, "clap:synth")])],
+        effects: vec![owned(Chain::Track(TrackId(1)), vec![slot(10, "clap:learn"), slot(11, "clap:synth")])],
         ..Parts::default()
     });
     let instrument = Role::Effect(Effect::Block(11));
     let input = Role::MidiInput(TrackId(1));
     let telling = Makes { players: EVERY, live_in: &|_| true, ..makes() };
     let described = describe(&project, &telling);
+    assert!(described.connections().contains(&Connection::new(input, "out", Role::Effect(Effect::Block(10)), "midi")));
     assert!(described.connections().contains(&Connection::new(input, "out", instrument, "live")), "live on its own input");
     assert!(!described.connections().contains(&Connection::new(input, "out", instrument, "midi")));
     assert!(described.connections().contains(&Connection::new(player(1), "out", instrument, "midi")) || into(&described, instrument).contains(&Role::Player { track: TrackId(1), kind: "midi" }), "the track's items on midi");
