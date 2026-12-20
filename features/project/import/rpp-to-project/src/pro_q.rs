@@ -23,21 +23,29 @@ pub(super) fn matches(plugin: &FxPlugin) -> bool {
 /// REAPER stores CLAP pin overrides as zero-based channel numbers.
 /// A PIN line with no channels explicitly disconnects that input.
 pub(super) fn clap_key(plugin: &FxPlugin, carried: u32) -> bool {
+    clap_key_channels(plugin, carried).is_some()
+}
+
+/// The channels (zero-based, 2 and up, of the `carried`) a CLAP's pins past
+/// its first two read, by its `<IN_PINS` overrides: the lowest and the
+/// highest. `None` when none reads one (or it has no overrides).
+pub(super) fn clap_key_channels(plugin: &FxPlugin, carried: u32) -> Option<(u32, u32)> {
     if plugin.plugin_type != PluginType::Clap || carried <= 2 {
-        return false;
+        return None;
     }
     let mut lines = plugin.state_data.iter().map(|line| line.trim());
     if !lines.any(|line| line == "<IN_PINS") {
-        return false;
+        return None;
     }
-    lines.take_while(|line| *line != ">").any(|line| {
-        let mut fields = line.split_whitespace();
-        fields.next() == Some("PIN")
-            && fields.next().and_then(|n| n.parse::<u32>().ok()).is_some_and(|pin| pin >= 2)
-            && fields
-                .filter_map(|n| n.parse::<u32>().ok())
-                .any(|channel| (2..carried).contains(&channel))
-    })
+    let read: Vec<u32> = lines
+        .take_while(|line| *line != ">")
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            (fields.next() == Some("PIN") && fields.next()?.parse::<u32>().ok()? >= 2).then_some(fields)
+        })
+        .flat_map(|fields| fields.filter_map(|n| n.parse::<u32>().ok()).filter(|channel| (2..carried).contains(channel)).collect::<Vec<_>>())
+        .collect();
+    Some((*read.iter().min()?, *read.iter().max()?))
 }
 
 pub(super) fn uses_key(values: &Values) -> bool {
@@ -344,11 +352,14 @@ mod tests {
             let old = &regular.effects.chain(owner).unwrap().lanes[0].blocks[0];
             let new = &converted.effects.chain(owner).unwrap().lanes[0].blocks[0];
             assert!(old.state.is_some() && new.bypass);
+            // Not replaced, the CLAP still hears the key its pins read (the
+            // Coco mix's BGVs folder: a CLAP Pro-Q 4 keyed by the lead vocal).
+            assert_eq!(old.key.as_deref(), Some("sidechain:3-4"));
             if lane == 556 {
                 assert_eq!(new.kind.processor().to_string(), "fts:eq");
                 assert_eq!(new.name, "Studio EQ");
                 assert!(new.state.is_none());
-                assert_eq!(new.key.as_deref(), Some("sidechain"));
+                assert_eq!(new.key.as_deref(), Some("sidechain:3-4"));
                 let target = automation::Target::Parameter {
                     slot: effect_chains::BlockId(new.id.parse().unwrap()),
                     index: OUTPUT_INDEX,

@@ -521,7 +521,10 @@ pub(crate) fn chain(
             result.ok()
         });
         let native = values.is_some();
-        let mut routed = hears_a_key(plugin, carried) || (native && crate::pro_q::clap_key(plugin, carried));
+        // A CLAP whose pin overrides feed its sidechain from channels 3 and
+        // up hears a key whatever it is (the Coco mix's BGVs folder: a CLAP
+        // Pro-Q 4 keyed by the lead vocal), not only when it's replaced.
+        let mut routed = hears_a_key(plugin, carried) || crate::pro_q::clap_key(plugin, carried);
         let (effect, state) = if let Some(values) = values {
             if !routed && crate::pro_q::uses_key(&values) {
                 if let Some(source) = inputs.key_source.filter(|_| carried >= 4) {
@@ -612,6 +615,9 @@ const SIDECHAIN: &str = "sidechain";
 /// Bass folder (6 channels) has one Pro-MB reading 3–4 and one reading 5–6,
 /// where the vocal folder's key lands: only the second ducks.
 fn key_channels(plugin: &FxPlugin, carried: u32) -> Option<(u32, u32)> {
+    if let Some((first, last)) = crate::pro_q::clap_key_channels(plugin, carried) {
+        return Some((first + 1, last + 1));
+    }
     let pins = plugin.input_pins()?;
     let read: Vec<u32> = (2..carried.min(64)).filter(|&channel| pins.iter().skip(2).any(|pin| pin & (1 << channel) != 0)).collect();
     Some((read.first()? + 1, read.last()? + 1))
