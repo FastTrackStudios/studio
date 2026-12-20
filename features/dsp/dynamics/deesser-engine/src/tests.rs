@@ -10,7 +10,7 @@ fn contract_defaults_match_dsp() {
     assert_eq!(config(std::array::from_fn(|i| params[i].default)), Config::default());
 }
 #[test]
-fn delay_waits_for_graph_and_metering_is_realtime_safe() {
+fn delay_waits_for_graph_and_processing_with_meters_allocates_nothing() {
     let rate = SampleRate::constant(48000);
     let (control, mut p) = Deesser::new(rate);
     let mut rig = Rig::new(
