@@ -42,8 +42,10 @@ fn fields(bytes: &[u8]) -> Result<(Vec<f64>, bool)> {
     };
     let data = bytes.get(12..12 + 4 * count).ok_or("Truncated preset")?;
     let mut v: Vec<_> = data
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes(b.try_into().unwrap()) as f64)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b) as f64)
         .collect();
     if v.iter().any(|x| !x.is_finite()) {
         return Err("Non-finite preset value");

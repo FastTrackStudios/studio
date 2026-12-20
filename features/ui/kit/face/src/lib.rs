@@ -24,7 +24,7 @@ pub mod hardware;
 mod registry;
 
 pub use self::generic::{DragSurface, GenericFace, Renders, TRACK, generic_face};
-pub use self::registry::{FaceProps, PanelSession, ProcessorFace, ProcessorFaces, Registry, Render, Resolved};
+pub use self::registry::{FaceProps, PanelChange, PanelSession, ProcessorFace, ProcessorFaces, Registry, Render, Resolved};
 
 #[cfg(test)]
 mod tests;
