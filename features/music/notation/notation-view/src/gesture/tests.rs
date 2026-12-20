@@ -141,6 +141,15 @@ fn in_a_chart_in_numbers_b_begins_a_flat_degree() {
 }
 
 #[test]
+fn delete_lets_the_chord_before_carry_on_then_rests() {
+    // Bar 2: C on 1, D pushed on 3.
+    let deleted = |bar, beat| key(&page(), &self::beat(bar, beat), "Delete", plain()).action;
+    assert_eq!(deleted(2, 3), Some(ChartAction::CarryOver { bar: 2, beat: 3 }), "D taken out: C carries on");
+    assert_eq!(deleted(2, 1), Some(ChartAction::SetRest { bar: 2, beat: 1 }), "a bar's first chord: a rest");
+    assert_eq!(deleted(2, 2), Some(ChartAction::SetRest { bar: 2, beat: 2 }), "no chord of its own: a rest");
+}
+
+#[test]
 fn space_puts_and_goes_to_the_next_beat_and_tab_to_the_next_bar() {
     let page = page();
     let typing = Editing { selected: Selected::Beat { bar: 1, beat: 4 }, typing: chord("D7") };
@@ -166,7 +175,7 @@ fn backspace_and_escape_while_typing() {
 #[test]
 fn delete_rests_a_beat_and_removes_a_bar() {
     let page = page();
-    assert_eq!(key(&page, &beat(2, 3), "Delete", plain()).action, Some(ChartAction::SetRest { bar: 2, beat: 3 }));
+    assert_eq!(key(&page, &beat(2, 1), "Delete", plain()).action, Some(ChartAction::SetRest { bar: 2, beat: 1 }));
     assert_eq!(key(&page, &Editing { selected: Selected::Bar(2), typing: None }, "Delete", plain()).action, Some(ChartAction::RemoveBar { bar: 2 }));
     assert_eq!(key(&page, &Editing { selected: Selected::Bars { from: 1, to: 2 }, typing: None }, "Delete", plain()).action, None, "no action removes a range yet");
     assert_eq!(key(&page, &beat(2, 3), "Delete", CTRL).action, Some(ChartAction::RemoveBar { bar: 2 }), "Ctrl+Delete: the bar it's in");

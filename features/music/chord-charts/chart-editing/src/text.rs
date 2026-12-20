@@ -43,6 +43,16 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             line.overwrite(at, end - at, &Line::Rest);
             Ok(())
         })?,
+        ChartAction::CarryOver { bar, beat } => chord_line(text, &chart, *bar, *beat, |line, at| {
+            let starts = line.starts();
+            let found = starts.iter().position(|start| *start == at).filter(|i| matches!(line.events[*i].slot, Line::Chord(_)));
+            let Some(i) = found else { return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *beat }) };
+            if !line.events[..i].iter().rev().find(|e| !matches!(e.slot, Line::Hold)).is_some_and(|e| matches!(e.slot, Line::Chord(_))) {
+                return Err(ChartRefusal::NothingToCarry { bar: *bar, beat: *beat });
+            }
+            line.events[i].slot = Line::Hold;
+            Ok(())
+        })?,
         ChartAction::SetPush { bar, beat, pushed } => chord_line(text, &chart, *bar, *beat, |line, at| {
             let starts = line.starts();
             let found = starts.iter().position(|start| *start == at).filter(|i| matches!(line.events[*i].slot, Line::Chord(_)));

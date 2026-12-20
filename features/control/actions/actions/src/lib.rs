@@ -1486,6 +1486,7 @@ actions! {
     Chart("chart", chart::ChartAction, chart::ChartAction) {
         SetChord "set_chord" Changes,
         SetRest "set_rest" Changes,
+        CarryOver "carry_over" Changes,
         SetPush "set_push" Changes,
         AddBar "add_bar" Changes,
         RemoveBar "remove_bar" Destroys,

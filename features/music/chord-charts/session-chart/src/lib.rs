@@ -129,6 +129,7 @@ fn in_a_linked_section(
     let page_bar = match action {
         ChartAction::SetChord { bar, .. }
         | ChartAction::SetRest { bar, .. }
+        | ChartAction::CarryOver { bar, .. }
         | ChartAction::SetPush { bar, .. }
         | ChartAction::SetLyric { bar, .. }
         | ChartAction::SetBarMark { bar, .. }

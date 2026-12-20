@@ -137,6 +137,9 @@ pub enum ChartAction {
     SetChord { bar: u32, beat: u32, chord: String },
     /// A rest from `beat` to the next chord: the band stops there.
     SetRest { bar: u32, beat: u32 },
+    /// The chord written on `beat` taken out: the chord before it in the
+    /// bar carries on over its beats.
+    CarryOver { bar: u32, beat: u32 },
     /// The chord written on `beat` sounds an eighth early (`pushed`), or on
     /// its beat.
     SetPush { bar: u32, beat: u32, pushed: bool },
@@ -312,6 +315,8 @@ pub enum ChartRefusal {
     NoSuchSection { section: u32 },
     #[error("no chord is written on beat {beat} of bar {bar}")]
     NoChordThere { bar: u32, beat: u32 },
+    #[error("no chord comes before beat {beat} in bar {bar} to carry on over it")]
+    NothingToCarry { bar: u32, beat: u32 },
     #[error("`{chord}` isn't a chord: a chord starts with its root (A to G, or a degree 1 to 7)")]
     NotAChord { chord: String },
     #[error("`{key}` isn't a key: a letter A to G, a sharp or flat, m for minor")]
@@ -434,6 +439,17 @@ impl ChartPage {
                 Ok(())
             }
             ChartAction::SetRest { bar, beat: on } => beat(*bar, *on).map(|_| ()),
+            ChartAction::CarryOver { bar, beat: on } => {
+                let found = beat(*bar, *on)?;
+                let at = (on - 1) * found.beat_ticks();
+                if !found.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. })) {
+                    return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on });
+                }
+                match found.slots.iter().filter(|slot| slot.at < at).last() {
+                    Some(slot) if matches!(slot.kind, SlotKind::Chord { .. }) => Ok(()),
+                    _ => Err(ChartRefusal::NothingToCarry { bar: *bar, beat: *on }),
+                }
+            }
             ChartAction::SetPush { bar, beat: on, .. } => {
                 let found = beat(*bar, *on)?;
                 let at = (on - 1) * found.beat_ticks();
