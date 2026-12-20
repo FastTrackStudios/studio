@@ -341,7 +341,7 @@ impl KernelDesigner {
         self.inverse
             .process_with_scratch(&mut self.spectrum, &mut self.time, &mut self.scratch)
             .expect("prepared inverse FFT dimensions");
-        for (p, bins) in dest.chunks_exact_mut(LP_BINS).enumerate() {
+        for (p, bins) in dest.as_chunks_mut::<LP_BINS>().0.iter_mut().enumerate() {
             self.part.fill(0.0);
             for (i, x) in self.part[..LP_HOP].iter_mut().enumerate() {
                 let n = p * LP_HOP + i;
