@@ -15,3 +15,5 @@ comp.workspace = true
 gate.workspace = true
 deesser.workspace = true
 eq.workspace = true
+limiter.workspace = true
+transient.workspace = true

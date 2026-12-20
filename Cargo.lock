@@ -7978,6 +7978,8 @@ dependencies = [
  "effect-face",
  "eq",
  "gate",
+ "limiter",
+ "transient",
 ]
 
 [[package]]
@@ -17423,8 +17425,10 @@ dependencies = [
  "eq",
  "frame",
  "gate",
+ "limiter",
  "parameters",
  "plugin-faces",
+ "transient",
 ]
 
 [[package]]
