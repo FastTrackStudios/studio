@@ -137,8 +137,45 @@ pub fn design_filter(filter_type: FilterType, freq_hz: f64, q: f64, gain_db: f64
     }
 }
 
+/// [2/2] Padé approximation of H^weight about unity. With z = (H-1)/(H+1)
+/// the numerator is 1 + weight*z + (weight²-1)*z²/3. The denominator
+/// reverses the linear term. Factoring gives two ordinary biquads whose
+/// denominators are convex combinations of the original poles and zeros.
+fn weighted_bell([a0, a1, a2, b0, b1, b2]: Coeffs, weight: f64) -> [Coeffs; 2] {
+    let root = ((4.0 - weight * weight) / 3.0).sqrt();
+    [0.5 * (weight + root), 0.5 * (weight - root)].map(|t| {
+        let sum = 1.0 + t;
+        let diff = 1.0 - t;
+        let norm = sum * a0 + diff * b0;
+        [
+            1.0,
+            (sum * a1 + diff * b1) / norm,
+            (sum * a2 + diff * b2) / norm,
+            (sum * b0 + diff * a0) / norm,
+            (sum * b1 + diff * a1) / norm,
+            (sum * b2 + diff * a2) / norm,
+        ]
+    })
+}
+
 /// Shared by the prepared response and the live filter bank.
 pub(crate) fn sloped_filter(kind: FilterType, hz: f64, q: f64, gain: f64, rate: f64, order: usize, fraction: f64) -> InlineVec<Coeffs> {
+    if kind == FilterType::Peak && order == 2 && (0.0..1.0).contains(&fraction) && fraction > 1e-6 {
+        let mut result = InlineVec::new();
+        // Between the first two bell designs the measured response follows
+        // the geometric mean of the complete filters. At high gain the
+        // approximation loses depth. Fade back to splitting dB from 12 to
+        // 24 dB, keeping the cascade length fixed during modulation.
+        let blend = ((gain.abs() - 12.0) / 12.0).clamp(0.0, 1.0);
+        for (poles, share) in [(2, 1.0 - fraction), (3, fraction)] {
+            let weight = share + blend * (1.0 - share);
+            let gain = gain * share / weight;
+            for section in design_filter(kind, hz, q, gain, rate, poles) {
+                result.extend(weighted_bell(section, weight));
+            }
+        }
+        return result;
+    }
     // Interpolating coefficients across unequal cascades moves the poles
     // and can turn a broad cut into a much deeper one. Bell gains add in
     // dB, so share the requested gain between the two complete designs.

@@ -196,6 +196,7 @@ pub struct Detector {
     levels: Option<(f64, f64, f64)>,
     /// RMS accumulator (one-pole mean-square — window-free, cheap).
     ms_state: f64,
+    right_ms: f64,
     ms_coeff: f64,
     /// Program-level mean-square for relative mode.
     prog_ms_state: f64,
@@ -245,7 +246,7 @@ fn programme_threshold(steady: f64, median: f64, upper: f64, crest_db: f64, span
     // Repeated bursts after a loud event progressively regain range.
     // A fixed 4 dB cap starves deep boosts. Leave a small margin near
     // the crest and stop lowering the threshold on very quiet material.
-    let target = crest_db.max(-47.0) - 0.25 - 0.83 * span;
+    let target = crest_db.max(-45.0) - (0.5 + 0.85 * span).min(11.0);
     let audible = ((upper + 72.0) / 12.0).clamp(0.0, 1.0);
     (weight * confidence * audible).mul_add(target - steady, steady)
 }
@@ -260,6 +261,7 @@ impl Detector {
             hist: LoudnessHistogram::new(),
             levels: None,
             ms_state: 0.0,
+            right_ms: 0.0,
             ms_coeff: 0.0,
             prog_ms_state: 0.0,
             ar_state: 0.0,
@@ -327,7 +329,9 @@ impl Detector {
                 // crossfade from the absolute fallback: that fallback is
                 // the more engaged of the two and ramping from it moves
                 // the band the wrong way.
-                let blended = (1.0 - self.auto_conf).mul_add(AUTO_COLD_OFFSET_DB, learned);
+                // Once the histogram is reliable, the crest already
+                // represents the programme. Do not add the startup bias twice.
+                let blended = (1.0 - self.auto_conf).mul_add(AUTO_COLD_OFFSET_DB * (1.0 - confidence), learned);
                 return (self.params.threshold_db.mul_add(0.25, blended), self.params.knee_db);
             }
             // Measured, not learned. Pro-Q's Auto behaves as a **fixed
@@ -356,6 +360,20 @@ impl Detector {
     /// relative mode) → drive d ∈ [0, 1].
     #[inline]
     pub fn tick(&mut self, side: f64, program: f64) -> f64 {
+        self.right_ms = 0.0;
+        self.tick_level(side, program)
+    }
+
+    pub(super) fn tick_pair(&mut self, side: f64, other: f64, program: f64) -> f64 {
+        let square = other * other;
+        if self.right_ms <= 1.0e-18 {
+            self.right_ms = square;
+        }
+        self.right_ms += self.ms_coeff * (square - self.right_ms);
+        self.tick_level(side, program)
+    }
+
+    fn tick_level(&mut self, side: f64, program: f64) -> f64 {
         const RMS_TO_PEAK: f64 = std::f64::consts::SQRT_2;
         // Level: blend instantaneous |x| with a one-pole RMS.
         let sq = side * side;
@@ -370,7 +388,7 @@ impl Detector {
         // low and the threshold lands somewhere else than where it is marked:
         // measured against Pro-Q, our whole curve sat about 3.5 dB shy of its
         // at every input level, uniformly.
-        let rms = self.ms_state.sqrt() * RMS_TO_PEAK;
+        let rms = self.ms_state.max(self.right_ms).sqrt() * RMS_TO_PEAK;
         let level = (rms - peak).mul_add(self.params.rms_mix.clamp(0.0, 1.0), peak);
         let mut level_db = 20.0 * level.max(1.0e-10).log10();
 
@@ -391,12 +409,14 @@ impl Detector {
             if self.push_countdown == 0 {
                 self.push_countdown = self.histogram_push_countdown();
                 // Follow the same level as the histogram, including relative
-                // mode. Power decays by 2 dB/s at the 1 kHz update rate.
+                // mode. Shallow ranges need a steadier reference.
+                // At 1 kHz these power ratios fall by about 1.5 dB/s
+                // for 4 dB of range and 2 dB/s for 10 dB or more.
                 let power = 10.0_f64.powf(level_db * 0.1);
                 if power > self.crest {
-                    self.crest += 0.25 * (power - self.crest);
+                    self.crest += 0.35 * (power - self.crest);
                 } else {
-                    self.crest *= 0.99954;
+                    self.crest *= 1.0 - (0.00026 + 0.000020 * self.params.span_db.min(10.0));
                 }
                 self.crest_db = 10.0 * self.crest.max(1e-20).log10();
                 self.hist.push(level_db);
@@ -461,6 +481,7 @@ impl Detector {
 
     pub const fn reset(&mut self) {
         self.ms_state = 0.0;
+        self.right_ms = 0.0;
         self.prog_ms_state = 0.0;
         self.ar_state = 0.0;
         self.sustain = 0.0;
@@ -508,6 +529,25 @@ mod tests {
         }
         let drop = start - detector.effective_threshold().0;
         assert!((1.9..2.2).contains(&drop), "crest fell {drop} dB");
+    }
+
+    #[test]
+    fn shallow_bass_cut_keeps_its_reference_between_notes() {
+        let mut detector = Detector::new(SR);
+        detector.params.auto = true;
+        detector.params.adaptive = true;
+        detector.params.span_db = 4.0;
+        detector.params.rms_mix = 1.0;
+        detector.update(SR);
+        for _ in 0..4800 {
+            detector.tick(0.1, 0.0);
+        }
+        let peak = detector.crest_db;
+        for _ in 0..48_000 {
+            detector.tick(0.0, 0.0);
+        }
+        let decay = peak - detector.crest_db;
+        assert!((1.4..1.6).contains(&decay), "one second decay {decay} dB");
     }
 
     #[test]
