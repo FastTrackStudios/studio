@@ -994,18 +994,32 @@ Times include copying a fresh three-tone input. A block lasts 5,333 µs.
 
 | Bands | Off | 4× | 8× | 16× | 32× | Linear phase 4× |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 67.1 | 150.9 | 228.3 | 395.4 | 744.5 | 137.5 |
-| 2 | 146.4 | 311.5 | 513.6 | 929.2 | 1814.1 | 333.0 |
-| 3 | 248.8 | 570.2 | 904.8 | 1680.7 | 3181.6 | 558.4 |
-| 4 | 333.5 | 862.9 | 1457.8 | 2757.5 | 5103.7 | 869.4 |
-| 5 | 425.3 | 1095.5 | 1818.7 | 3364.9 | 6477.1 | 1077.7 |
-| 6 | 513.5 | 1253.1 | 2040.8 | 3844.4 | 7370.5 | 1236.8 |
+| 1 | 61.8 | 121.3 | 223.8 | 360.8 | 652.6 | 119.2 |
+| 2 | 117.9 | 264.8 | 434.3 | 737.3 | 1426.5 | 253.5 |
+| 3 | 168.5 | 406.9 | 646.8 | 1184.4 | 2295.5 | 410.5 |
+| 4 | 258.1 | 602.2 | 1000.4 | 1884.6 | 3735.2 | 636.1 |
+| 5 | 290.2 | 737.9 | 1246.9 | 2190.5 | 4514.3 | 738.4 |
+| 6 | 356.2 | 874.6 | 1443.7 | 2615.1 | 5206.3 | 856.6 |
 
 Times are microseconds per stereo block. The first five columns use minimum
-phase. Six bands at 4× used 23.50% of one block. At 32×, five and six bands
-exceeded the block duration. Four bands took 5,104 µs here and 5,907 µs
-in an earlier run. Use 32× HQ offline for dense sessions.
-These are elapsed times at idle priority and include scheduler delays.
+phase. Six active bands at 4× went from 1,253.1 to 874.6 µs (30.2% less
+elapsed time, 23.50% to 16.40% of one block). With all six bands bypassed
+the 4× path took 105.1 µs. After 210 silent warmup blocks it took 90.9 µs.
+At 32× the same active stack consumed 97.62% of the deadline. Reserve that
+setting for offline rendering. Idle-priority timings include scheduler delays.
+
+Before optimization, a cycles profile across the benchmark matrix collected
+10,490 samples. The oversampled shaper closures accounted for 41.4% and
+the antiderivative antialiasing closures for another 21.5% (self samples).
+Stereo SIMD now covers polyphase filters, drive and magnetic hysteresis.
+The realtime 4× filter delay fell from 73 to 55 samples. HQ retains its
+longer filters. To reproduce the profile, use the test executable printed
+by the release test below in place of $DSP_TEST.
+
+```sh
+systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 perf record -e cycles:u -F 500 -o /tmp/satcycles "$DSP_TEST" bench_cpu_cost_per_band --ignored --nocapture
+perf report -i /tmp/satcycles --stdio --percent-limit 1 --no-children
+```
 
 The alias test steps a sine through five coherent FFT bins near 3.5, 5.5,
 8, 10.5 and 13.5 kHz with 0.85 peak input and 85% drive. Each entry is the
@@ -1019,9 +1033,9 @@ gives the largest single-probe residual at 32× HQ.
 
 | Style | Off | 2× | 4× | 8× | 16× | 16× HQ | 32× HQ | Worst 32× HQ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Warm Tube | −22.64 | −36.73 | −54.68 | −72.54 | −89.97 | −90.03 | −108.26 | −96.20 |
+| Warm Tube | −22.64 | −36.73 | −54.69 | −72.54 | −90.00 | −90.03 | −108.26 | −96.20 |
 | Heavy Amp | −22.79 | −28.57 | −37.40 | −50.74 | −67.96 | −67.97 | −90.16 | −71.20 |
-| Hard Clip | −28.28 | −45.87 | −62.69 | −84.15 | −99.53 | −101.30 | −119.41 | −108.40 |
+| Hard Clip | −28.28 | −45.87 | −62.69 | −83.96 | −98.47 | −101.30 | −119.41 | −108.40 |
 
 The same probes on Voyager with the installed Saturn 2 VST3 yielded
 −19.53, −62.22 and −84.36 dB for Warm Tube at Off, Good and Superb.
@@ -1041,7 +1055,7 @@ uv run --no-project --with numpy --with pedalboard --python 3.12 features/dsp/sa
 ```
 
 ```sh
-CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release bench_cpu_cost_per_band -- --ignored --nocapture --test-threads=1
+CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release --lib -- --include-ignored --nocapture --test-threads=1
 CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release multiband -- --nocapture --test-threads=1
 ```
 
