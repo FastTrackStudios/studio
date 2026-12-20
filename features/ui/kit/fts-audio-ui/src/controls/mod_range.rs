@@ -116,6 +116,16 @@ pub fn ModRangeInput(
                             let _ = gesture::press(&evt, &mut drag, &h, Control::Slider, DragAxis::Horizontal, SENSITIVITY);
                         }
                     },
+                    // A double-click resets this end of the range, as the base does.
+                    ondoubleclick: {
+                        let h = min_handle.clone();
+                        move |evt: MouseEvent| {
+                            evt.stop_propagation();
+                            if !disabled {
+                                let _ = gesture::double_click(&evt, &mut drag, &h, Control::Slider);
+                            }
+                        }
+                    },
                 }
 
                 // Max marker thumb
@@ -130,6 +140,16 @@ pub fn ModRangeInput(
                             if disabled { return; }
                             evt.stop_propagation();
                             let _ = gesture::press(&evt, &mut drag, &h, Control::Slider, DragAxis::Horizontal, SENSITIVITY);
+                        }
+                    },
+                    // A double-click resets this end of the range, as the base does.
+                    ondoubleclick: {
+                        let h = max_handle.clone();
+                        move |evt: MouseEvent| {
+                            evt.stop_propagation();
+                            if !disabled {
+                                let _ = gesture::double_click(&evt, &mut drag, &h, Control::Slider);
+                            }
                         }
                     },
                 }
