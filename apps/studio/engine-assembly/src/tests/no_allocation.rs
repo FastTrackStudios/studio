@@ -112,6 +112,7 @@ fn parameters_of(name: &str) -> Result<Option<Vec<Parameter>>, String> {
         "eq" => eq::parameters(),
         "comp" => comp::parameters(),
         "gate" => gate::parameters(),
+        "de-esser" => deesser::parameters(),
         "limiter" => limiter::parameters(),
         "saturation" => saturation::parameters(),
         "modulation" => modulation::parameters(),

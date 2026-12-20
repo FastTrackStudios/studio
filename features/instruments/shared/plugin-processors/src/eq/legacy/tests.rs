@@ -247,8 +247,23 @@ const fn at(band: usize, field: usize) -> usize {
     (band - 1) * FIELDS + field
 }
 
+/// How many frames of each channel the two engines are let differ by at
+/// first. The old engine faded every band in from dry over ~5 ms at load;
+/// the new one starts engaged (#1485: a dry fade sends unfiltered samples
+/// through the filter's makeup gain), and the old fade's filter state takes
+/// a while to die away. Measured on this input: the first frame differs
+/// (by up to 0.51, the fractional cut), 2048 frames in by up to 1.1e-4,
+/// from 6144 on every case is the same bits but the fractional cut, within
+/// 4.7e-10 (its slope is the new fractional design's, #1485).
+const SETTLED: usize = 6_144;
+
+/// Whether `a` and `b` are within one `f32` step of each other.
+fn within_a_step(a: f32, b: f32) -> bool {
+    (a - b).abs() <= f32::EPSILON * a.abs().max(b.abs()).max(f32::MIN_POSITIVE)
+}
+
 #[test]
-fn the_new_engine_plays_an_old_state_as_the_old_one_did() {
+fn the_new_engine_plays_an_old_state_as_the_old_one_did_once_its_fade_in_is_over() {
     let cases: Vec<(&str, Vec<(usize, f32)>)> = vec![
         ("defaults", vec![]),
         ("a bell", vec![(at(2, 0), 1.0), (at(2, 3), 440.0), (at(2, 4), 4.5), (at(2, 5), 2.3)]),
@@ -275,7 +290,12 @@ fn the_new_engine_plays_an_old_state_as_the_old_one_did() {
     let mut wrong = Vec::new();
     for (name, old) in cases {
         let (was, now) = both(&old);
-        let differ = was.iter().zip(&now).filter(|(a, b)| a != b).count();
+        let differ = was
+            .chunks(8_192)
+            .zip(now.chunks(8_192))
+            .flat_map(|(was, now)| was[SETTLED..].iter().zip(&now[SETTLED..]))
+            .filter(|(a, b)| !within_a_step(f32::from_bits(**a), f32::from_bits(**b)))
+            .count();
         if differ > 0 {
             wrong.push(format!("{name}: {differ} samples"));
         }

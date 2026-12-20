@@ -139,7 +139,8 @@ fn blocks_open_as_their_faces_and_a_hand_on_a_face_changes_the_patch() {
 
     run.step = "the delay";
     pick(&mut run, "delay");
-    run.until("the delay's face", Duration::from_secs(20), |run| run.has("[data-face=60-dly-tape]"));
+    // Its panel (#1501): the Pro, on the tape machine the profile names.
+    run.until("the delay's Pro", Duration::from_secs(20), |run| run.has("[data-face=\"fts.delay.pro\"]") && run.has("[data-algorithm=tape]"));
     shot(&mut run, "delay-open.png");
     let (before, after) = drag_until_it_changes(&mut run);
     assert_ne!(before, after, "a control of the delay face moved a parameter of the block");
@@ -148,7 +149,7 @@ fn blocks_open_as_their_faces_and_a_hand_on_a_face_changes_the_patch() {
 
     run.step = "the reverb";
     pick(&mut run, "verb");
-    run.until("the reverb's face", Duration::from_secs(20), |run| run.has("[data-face=82-verb-plate]"));
+    run.until("the reverb's Pro", Duration::from_secs(20), |run| run.has("[data-face=\"fts.reverb.pro\"]"));
     shot(&mut run, "reverb-open.png");
     let (before, after) = drag_until_it_changes(&mut run);
     assert_ne!(before, after, "a control of the reverb face moved a parameter of the block");

@@ -34,10 +34,12 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
     // A character's Shift is in it (`N`, `+`); a named key's is held.
     let shift = held.shift && letter.is_none();
     if letter.is_some() {
-        // With Ctrl a letter's case says nothing (a window may report
-        // Ctrl+K as `K`): the binding is the lower case's.
+        // With Ctrl and no Shift a letter's case says nothing (a window may
+        // report Ctrl+K as `K`): the binding is the lower case's. With Shift
+        // held too it's another chord (Ctrl+Shift+K), as the keymap reads it.
         let letter = letter?;
-        return character(if held.ctrl { letter.to_ascii_lowercase() } else { letter }, held.ctrl, held.alt);
+        let lower = held.ctrl && !held.shift;
+        return character(if lower { letter.to_ascii_lowercase() } else { letter }, held.ctrl, held.alt);
     }
     let way = |forward: bool| if forward { 1 } else { -1 };
     let forward = key == "ArrowRight";
@@ -171,6 +173,10 @@ mod tests {
         let ctrl = super::Held { ctrl: true, ..super::Held::default() };
         assert_eq!(super::action_for("K", ctrl), super::action_for("k", ctrl));
         assert_eq!(super::action_for("k", ctrl), Some(super::A::TypeChord));
+        // Shift held too: Ctrl+Shift+K, another chord, which the keymap
+        // doesn't bind in the chart.
+        let ctrl_shift = super::Held { shift: true, ..ctrl };
+        assert_eq!(super::action_for("K", ctrl_shift), None);
     }
 
     use super::*;

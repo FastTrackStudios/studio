@@ -159,12 +159,13 @@ fn busk(library: Option<&Path>) {
     });
 
     if library.is_none() {
-        // No song, no venue: a desktop Ignition pairs none (the page says
-        // to pair one; only the phone falls back to the rehearsal room), so
-        // nothing goes out. The busk still answers: Queued, the holds, GO.
+        // No song: the desktop pairs its default venue (Room 138, #1397:
+        // Ignition opens lit and its presses play), so the lights go out
+        // on universe 1. The busk answers: Queued, the holds, GO.
         assert!(
-            universe_one(&sacn, Duration::from_secs(3)).is_none(),
-            "{which}: sACN out with no venue"
+            universe_one(&sacn, Duration::from_secs(3)).is_some(),
+            "{which}: no sACN from the default venue:\n{}",
+            said()
         );
         link.press(BuskPress::SetGoMode(GoMode::Queued)).expect("sent");
         link.press(BuskPress::Hold(Hold::BlackOut)).expect("sent");
@@ -187,7 +188,7 @@ fn busk(library: Option<&Path>) {
             link.busk()
                 .is_some_and(|busk| busk.pending.energy.is_none() && (busk.energy - 0.5).abs() < 1e-6)
         });
-        eprintln!("{which}: no sACN (no venue); Queued, Black out and GO answered over the link");
+        eprintln!("{which}: sACN from the default venue; Queued, Black out and GO answered over the link");
         return;
     }
     // Dark to start from: Black out held.

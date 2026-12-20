@@ -89,7 +89,7 @@ pub fn vocal_la2a() -> Fixture {
         lanes: vec![vocal, layer("Verb", Some("rack_2u"), None, vec![block("9", "reverb", "Plate")])],
         ..Chain::serial("Vocal", Vec::new())
     };
-    on_track("vocal", "Vocal", chain)
+    on_track("vocal-la2a", "Vocal", chain)
 }
 
 /// A synth with its effects after it: modulation, delay, reverb.
