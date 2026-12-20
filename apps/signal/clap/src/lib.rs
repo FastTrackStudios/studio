@@ -24,6 +24,7 @@
 
 pub mod articulation;
 pub mod editor;
+pub mod live;
 pub mod patch;
 pub mod plugin;
 pub mod replay;

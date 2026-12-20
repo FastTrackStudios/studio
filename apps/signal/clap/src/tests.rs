@@ -2,5 +2,6 @@
 
 mod articulation;
 mod document;
+mod live;
 mod replay;
 mod rig;

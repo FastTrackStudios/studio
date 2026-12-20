@@ -305,6 +305,9 @@ impl Host {
             let t = BlockTransport { playing: mode.playing, pos_frame: self.pos, tempo_bpm: Some(120.0) };
             let events: &[(u32, LiveEvent)] = if mode.events { &self.events[self.next % self.events.len()] } else { &[] };
             self.next += 1;
+            // The instance's live version, set each block as a plug-in
+            // does when its setting changes (allocating nothing).
+            player.set_live_version(!self.next.is_multiple_of(7), sampler_dsp::LiveOverride { transition_ms: Some(60), legato_interval_max: Some(3) });
             tally.add(player.process(published.now(), &t, mode.input, events, &mut self.out));
             self.digest.add(&self.out);
             // A stopped transport's playhead stands still.

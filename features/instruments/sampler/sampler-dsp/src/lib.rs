@@ -117,7 +117,7 @@ pub use crate::engine::trace::{RenderTrace, TraceEvent, TraceKind, VoiceSpawn};
 pub use crate::engine::{ArticClass, EmittedMarker, LegatoFireEvent, LineId, PlayMode, SampleEngine};
 pub use engine_spec::VoiceConfig;
 pub use sample_map::{SampleKey, SampleMap, SampleQuery};
-pub use spec::LibrarySpec;
+pub use spec::{LibrarySpec, LiveOverride};
 
 use std::path::Path;
 

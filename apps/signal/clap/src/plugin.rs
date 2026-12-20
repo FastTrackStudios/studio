@@ -319,7 +319,13 @@ impl Shared {
         let shadow = file.bank(patch.clone(), rate);
         let spec = document.instrument_spec(INSTRUMENT);
         let player = match DocumentPlayer::new(INSTRUMENT, document, Some(live), max_block).with_worker(shadow, policy) {
-            Ok(player) => player,
+            Ok(mut player) => {
+                // The instance's live setting, as it is now (the audio
+                // thread takes later changes).
+                let setting = crate::live::LiveSetting::unpack(self.status.live.load(Ordering::Acquire));
+                player.set_live_version(setting.on, setting.over);
+                player
+            }
             Err(e) => {
                 tracing::error!(error = %e, "no seek worker");
                 return;
@@ -327,6 +333,13 @@ impl Shared {
         };
         let old = lock(&self.player).replace(player);
         drop(old);
+        if let Some(spec) = spec.as_ref() {
+            let own = spec.live_policy(None);
+            self.status.patch_live.store(
+                crate::live::pack_patch(own.transition_ms, own.legato_interval_max),
+                Ordering::Release,
+            );
+        }
         *lock(&self.spec) = spec;
         let tails = file
             .effect_tails
@@ -372,6 +385,10 @@ pub struct SignalParams {
     /// Effect tails at a start: `on`, `off`, or empty for the patch's word.
     #[persist = "effect-tails"]
     pub effect_tails: Arc<RwLock<String>>,
+    /// How live input plays (`crate::live`): `on`, `off`, with the
+    /// instance's own transition and interval; empty: on, the patch's.
+    #[persist = "live-version"]
+    pub live_version: Arc<RwLock<String>>,
     #[persist = "editor-state"]
     pub editor_state: Arc<nice_plug_dioxus::DioxusState>,
 }
@@ -404,6 +421,8 @@ pub struct SignalClap {
     replay: Option<Arc<crate::replay::Worker>>,
     /// A replayed rig asked for, to come in at this frame (live).
     awaited: Option<i64>,
+    /// The live setting the player last took, packed.
+    applied_live: u64,
     /// The rig left at a replay's arrival, fading out under the new one:
     /// `(rig, frames of its fade left)`.
     leaving: Option<(Rig, usize)>,
@@ -418,6 +437,7 @@ impl Default for SignalClap {
                 patch: RwLock::new(String::new()),
                 editor_state: crate::editor::window(),
                 effect_tails: Arc::new(RwLock::new(String::new())),
+                live_version: Arc::new(RwLock::new(String::new())),
             }),
             shared: Shared::new(),
             scratch: Vec::new(),
@@ -428,6 +448,7 @@ impl Default for SignalClap {
             offline: false,
             replay: None,
             awaited: None,
+            applied_live: u64::MAX,
             leaving: None,
             held: [Vec::new(), Vec::new()],
             switches: Arc::new(Switches::new()),
@@ -488,6 +509,7 @@ impl Plugin for SignalClap {
     fn editor(&mut self, _executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
         // The editor writes the saved effect-tails setting itself.
         *self.shared.status.effect_tails.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&self.params.effect_tails));
+        *self.shared.status.live_version.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&self.params.live_version));
         nice_plug_dioxus::create_dioxus_editor_with_state(
             self.params.editor_state.clone(),
             Arc::clone(&self.shared.status),
@@ -497,6 +519,14 @@ impl Plugin for SignalClap {
 
     fn activate(&mut self, _layout: &AudioIOLayout, buffer: &BufferConfig, _context: &mut impl ActivateContext<Self>) -> bool {
         init_logging();
+        // The saved live setting (restored before activation), for the
+        // audio thread.
+        let word = self.params.live_version.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let live = crate::live::LiveSetting::parse(&word).unwrap_or_else(|| {
+            tracing::warn!(%word, "the saved live setting doesn't read: the default");
+            crate::live::LiveSetting::default()
+        });
+        self.shared.status.live.store(live.pack(), Ordering::Release);
         let rate = buffer.sample_rate.round() as u32;
         let max_block = (buffer.max_buffer_size as usize).max(1);
         self.scratch.resize(max_block * 2, 0.0);
@@ -573,6 +603,13 @@ impl Plugin for SignalClap {
         // the sampler has its start built during a pass, so each wrap is
         // exact.
         player.set_loop(transport.loop_range_samples().filter(|_| transport.playing));
+        // The instance's live setting, when the editor changed it.
+        let live = self.shared.status.live.load(Ordering::Acquire);
+        if live != self.applied_live {
+            let setting = crate::live::LiveSetting::unpack(live);
+            player.set_live_version(setting.on, setting.over);
+            self.applied_live = live;
+        }
         player.process(self.current.as_ref(), &t, input, &self.events, scratch);
         for (i, [left, right]) in scratch.as_chunks::<2>().0.iter().enumerate() {
             output[0][i] = *left;

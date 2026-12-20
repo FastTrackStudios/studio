@@ -740,6 +740,9 @@ pub struct SampleEngine {
     /// A player whose live input never sees the future turns it on
     /// ([`set_live_profile`](SampleEngine::set_live_profile)).
     live_profile: bool,
+    /// The instance's own word on the live version, over the patch's
+    /// ([`set_live_override`](SampleEngine::set_live_override)).
+    live_override: crate::spec::LiveOverride,
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off** — a released
     /// held note fades naturally with no recorded release-tail sample. When
@@ -1285,6 +1288,7 @@ impl SampleEngine {
             legato_expressive: false, // default: low-latency mode
             play_mode: PlayMode::StrictLive,
             live_profile: false,
+            live_override: crate::spec::LiveOverride::default(),
             // CSS "Releases" — REAL persistent value `$4p5kj = 1` (ON). The
             // recorded release tail plays on note-off (spec §6 quoted the
             // compiled default 0; the shipped preset ships it enabled).
@@ -2240,7 +2244,19 @@ impl SampleEngine {
     /// The live version of `artic`, when live input is playing with it
     /// (`StrictLive` and the live profile on).
     pub(crate) fn live_policy<'a>(&'a self, artic: &str) -> Option<crate::spec::LivePolicy<'a>> {
-        (self.live_profile && self.play_mode == PlayMode::StrictLive).then(|| self.patch.spec.live_policy(Some(artic)))
+        (self.live_profile && self.play_mode == PlayMode::StrictLive).then(|| self.live_version(artic))
+    }
+
+    /// The live version of `artic`, the instance's override over the
+    /// patch's, whether or not live input plays it now.
+    pub(crate) fn live_version<'a>(&'a self, artic: &str) -> crate::spec::LivePolicy<'a> {
+        self.patch.spec.live_policy(Some(artic)).overridden(self.live_override)
+    }
+
+    /// The instance's own word on the live version: its fields win over
+    /// the patch's and its articulations'. Allocates nothing.
+    pub fn set_live_override(&mut self, over: crate::spec::LiveOverride) {
+        self.live_override = over;
     }
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off**. When on, a

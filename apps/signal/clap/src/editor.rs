@@ -6,6 +6,9 @@
 //! - **Timeline**: what the host offers (`timeline-notes.draft/2` or `/1`,
 //!   or nothing), its revision, the notes read, whether the plug-in claimed
 //!   their playback.
+//! - **Played live**: the instance's live setting ([`crate::live`]): the
+//!   live version on or off, its transition length and legato interval,
+//!   each the patch's until stepped (a double-click puts it back).
 //! - **Playback**: the schedule: legato transitions, shorts, the longest
 //!   prefire (how early the earliest transition starts).
 //!
@@ -22,7 +25,7 @@ use dioxus::prelude::*;
 use nice_plug_dioxus::DioxusState;
 
 /// The editor's size, logical pixels.
-pub const SIZE: (u32, u32) = (720, 420);
+pub const SIZE: (u32, u32) = (720, 660);
 
 /// What the editor shows, written where it happens.
 #[derive(Default)]
@@ -46,6 +49,13 @@ pub struct Status {
     /// The saved effect-tails setting (`on`, `off`, empty: the patch's),
     /// the plug-in's own persisted field, handed over when the editor opens.
     pub effect_tails: Mutex<Option<Arc<std::sync::RwLock<String>>>>,
+    /// The saved live setting's word, handed over as `effect_tails` is.
+    pub live_version: Mutex<Option<Arc<std::sync::RwLock<String>>>>,
+    /// The live setting the audio thread plays by, packed
+    /// ([`crate::live::LiveSetting::pack`]).
+    pub live: AtomicU64,
+    /// The patch's own live numbers, packed ([`crate::live::pack_patch`]).
+    pub patch_live: AtomicU64,
 }
 
 impl Status {
@@ -53,6 +63,8 @@ impl Status {
     pub fn new() -> Status {
         Status {
             asked: AtomicI64::new(-1),
+            live: AtomicU64::new(crate::live::LiveSetting::default().pack()),
+            patch_live: AtomicU64::new(crate::live::pack_patch(sampler_dsp::spec::LiveSpec::DEFAULT_TRANSITION_MS, 2)),
             ..Status::default()
         }
     }
@@ -140,6 +152,7 @@ pub fn App() -> Element {
                         {row("playback", claimed.to_owned())}
                     })}
                     {section("Effects at a start", tails_toggle(&status))}
+                    {section("Played live", live_controls(&status))}
                     {section("Playback version", rsx! {
                         {row("legato transitions", status.legato.load(Ordering::Relaxed).to_string())}
                         {row("shorts", status.shorts.load(Ordering::Relaxed).to_string())}
@@ -179,5 +192,80 @@ fn tails_toggle(status: &Arc<Status>) -> Element {
             },
             "{label}"
         }
+    }
+}
+
+/// The instance's live setting, now: the audio thread's.
+fn live_now(status: &Status) -> crate::live::LiveSetting {
+    crate::live::LiveSetting::unpack(status.live.load(Ordering::Acquire))
+}
+
+/// `setting` saved with the plug-in's state and handed to the audio thread.
+fn set_live(status: &Status, setting: crate::live::LiveSetting) {
+    if let Some(saved) = status.live_version.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        *saved.write().unwrap_or_else(PoisonError::into_inner) = setting.word();
+    }
+    status.live.store(setting.pack(), Ordering::Release);
+}
+
+/// A pill: lit when `on`.
+fn pill_style(on: bool) -> String {
+    format!(
+        "display:inline-block; padding:6px 12px; border-radius:14px; cursor:pointer; font-size:13px; background:{}; color:{}; border:1px solid {};",
+        if on { "#ff9f40" } else { "#1d1e22" },
+        if on { "#141518" } else { "#e6e7ea" },
+        if on { "#ff9f40" } else { "#2a2c31" },
+    )
+}
+
+/// A value with a step down and up beside it; a double click on the value
+/// puts the patch's back.
+fn stepper(label: &str, value: String, mark: &'static str, step: impl Fn(bool) + Clone + 'static, reset: impl Fn() + 'static) -> Element {
+    let (down, up) = (step.clone(), step);
+    let button = "width:24px; height:24px; display:flex; align-items:center; justify-content:center; border-radius:6px; cursor:pointer; background:#1d1e22; border:1px solid #2a2c31; color:#e6e7ea;";
+    rsx! {
+        div { style: "display:flex; align-items:center; gap:12px; padding:3px 0; font-size:13px;",
+            span { style: "width:150px; color:#8b8f99;", "{label}" }
+            div { "data-live-step": "{mark}-down", style: button, onclick: move |_| down(false), "−" }
+            span { "data-live-value": "{mark}", style: "min-width:110px; text-align:center; color:#e6e7ea; font-variant-numeric:tabular-nums; cursor:default;",
+                ondoubleclick: move |_| reset(),
+                "{value}"
+            }
+            div { "data-live-step": "{mark}-up", style: button, onclick: move |_| up(true), "+" }
+        }
+    }
+}
+
+/// How live input plays: on the patch's live version (quick, no
+/// look-ahead) or the historical reactive path, and the instance's own
+/// transition length and legato interval over the patch's.
+fn live_controls(status: &Arc<Status>) -> Element {
+    let now = live_now(status);
+    let (patch_ms, patch_interval) = crate::live::unpack_patch(status.patch_live.load(Ordering::Acquire));
+    let label = if now.on {
+        "Live version: on (quick transitions, no look-ahead)"
+    } else {
+        "Live version: off (the reactive path)"
+    };
+    let ms = match now.over.transition_ms {
+        Some(ms) => format!("{ms} ms"),
+        None => format!("{patch_ms} ms (patch)"),
+    };
+    let semitones = match now.over.legato_interval_max {
+        Some(s) => format!("{s} semitones"),
+        None => format!("{patch_interval} semitones (patch)"),
+    };
+    let toggle = Arc::clone(status);
+    let (step_ms, reset_ms) = (Arc::clone(status), Arc::clone(status));
+    let (step_interval, reset_interval) = (Arc::clone(status), Arc::clone(status));
+    rsx! {
+        div { "data-live-toggle": "{now.on}", style: pill_style(now.on), onclick: move |_| set_live(&toggle, live_now(&toggle).toggled()), "{label}" }
+        div { style: "height:8px;" }
+        {stepper("transition (key → arrival)", ms, "transition",
+            move |up| set_live(&step_ms, live_now(&step_ms).stepped_transition(up, patch_ms)),
+            move || set_live(&reset_ms, live_now(&reset_ms).patch_transition()))}
+        {stepper("legato within", semitones, "interval",
+            move |up| set_live(&step_interval, live_now(&step_interval).stepped_interval(up, patch_interval)),
+            move || set_live(&reset_interval, live_now(&reset_interval).patch_interval()))}
     }
 }

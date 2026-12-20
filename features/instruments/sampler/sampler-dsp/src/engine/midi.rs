@@ -215,7 +215,7 @@ impl SampleEngine {
         let now = self.frames_rendered;
         let window = ms_to_frames(self.patch.spec.live_chord_window_ms.max(0.0).round() as u32, self.sample_rate) as u64;
         // The live version's gate, per articulation (`LiveSpec::legato_interval_max`).
-        let interval_max = i16::from(self.patch.spec.live_policy(Some(&self.articulation)).legato_interval_max);
+        let interval_max = i16::from(self.live_version(&self.articulation).legato_interval_max);
         let chord = self.live_last_onset.is_some_and(|f| now.saturating_sub(f) <= window);
         self.live_last_onset = Some(now);
 

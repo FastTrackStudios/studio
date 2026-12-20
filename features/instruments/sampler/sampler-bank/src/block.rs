@@ -381,6 +381,12 @@ impl SamplerBlock {
         self.engine.set_live_profile(on);
     }
 
+    /// The instance's own word on the live version — see
+    /// [`SampleEngine::set_live_override`].
+    pub fn set_live_override(&mut self, over: sampler_dsp::LiveOverride) {
+        self.engine.set_live_override(over);
+    }
+
     /// Current play-mode policy — see [`SampleEngine::play_mode`].
     pub fn play_mode(&self) -> sampler_dsp::engine::PlayMode {
         self.engine.play_mode()

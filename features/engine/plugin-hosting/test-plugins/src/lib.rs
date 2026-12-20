@@ -296,8 +296,20 @@ fn build_signal() -> Result<PathBuf, String> {
 /// endian, then the JSON: its persisted fields, each JSON itself).
 #[must_use]
 pub fn signal_state(patch: &Path) -> Vec<u8> {
+    signal_state_live(patch, None)
+}
+
+/// [`signal_state`] with the instance's saved live setting (`live-version`,
+/// in Signal's words: `"on transition 90"`, `"off"`), or none for the
+/// default.
+#[must_use]
+pub fn signal_state_live(patch: &Path, live: Option<&str>) -> Vec<u8> {
     let field = serde_json::to_string(&patch.display().to_string()).expect("a path is a string");
-    let json = serde_json::to_vec(&serde_json::json!({ "version": "", "params": {}, "fields": { "patch": field } })).expect("plain data");
+    let mut fields = serde_json::json!({ "patch": field });
+    if let Some(live) = live {
+        fields["live-version"] = serde_json::Value::String(serde_json::to_string(live).expect("a word is a string"));
+    }
+    let json = serde_json::to_vec(&serde_json::json!({ "version": "", "params": {}, "fields": fields })).expect("plain data");
     let mut state = (json.len() as u64).to_le_bytes().to_vec();
     state.extend(json);
     state

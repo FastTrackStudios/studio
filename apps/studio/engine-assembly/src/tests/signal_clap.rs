@@ -87,13 +87,18 @@ fn engine() -> Engine {
 /// Signal on track `track`, playing `patch` (named in its saved state, as
 /// a project keeps it).
 fn signal_on(engine: &Engine, track: u64, patch: &Patch) {
+    signal_on_live(engine, track, patch, None);
+}
+
+/// [`signal_on`] with the instance's saved live setting, in Signal's words.
+fn signal_on_live(engine: &Engine, track: u64, patch: &Patch, live: Option<&str>) {
     use base64::Engine as _;
     let processor = plugin_host::PluginId::parse(&format!("clap:{}", test_plugins::SIGNAL)).expect("format:id");
     let mut block = signal::Block::new(
         (track * 10).to_string(),
         signal::BlockKind::from_processor(&processor, String::new()),
     );
-    block.state = Some(base64::engine::general_purpose::STANDARD.encode(test_plugins::signal_state(&patch.spec)));
+    block.state = Some(base64::engine::general_purpose::STANDARD.encode(test_plugins::signal_state_live(&patch.spec, live)));
     let action = signal::ChainAction::AddBlock {
         layer: signal::MAIN.into(),
         block,
@@ -294,8 +299,10 @@ fn key(engine: &Engine, note: u8, velocity: u8, on: bool) {
         .expect("played");
 }
 
-#[test]
-fn the_same_phrase_played_live_on_the_keyboard_plays_the_live_version() {
+/// The phrase played on the virtual keyboard into Signal (saved with
+/// `live`), stopped: each key after the first, with where its transition
+/// starts and arrives (frames from the phrase's start).
+fn played_on_the_keyboard(live: Option<&str>) -> Vec<(usize, usize, usize)> {
     let patch = patch();
     let engine = engine();
     let _ = engine.transport.execute(TransportAction::Stop);
@@ -311,7 +318,7 @@ fn the_same_phrase_played_live_on_the_keyboard_plays_the_live_version() {
             .into(),
         )
         .unwrap();
-    signal_on(&engine, 2, &patch);
+    signal_on_live(&engine, 2, &patch, live);
     engine
         .project
         .execute_all(vec![
@@ -388,20 +395,124 @@ fn the_same_phrase_played_live_on_the_keyboard_plays_the_live_version() {
         render(&engine, &mut audio, &mut now_us, &mut frame);
     }
     let (starts, arrivals) = (legato::transition_starts(&audio), legato::arrivals(&audio));
-    let live = LIVE_TRANSITION_MS as usize * RATE as usize / 1000;
     assert_eq!(arrivals.len(), 3, "{arrivals:?}");
-    for ((key, start), arrival) in keys.iter().skip(1).zip(&starts).zip(&arrivals) {
+    let heard: Vec<_> = keys.iter().skip(1).zip(&starts).zip(&arrivals).map(|((key, start), arrival)| (*key, *start, *arrival)).collect();
+    for (key, start, arrival) in &heard {
         println!(
-            "Session, live: key at {:>6.1} ms, transition starts {:>+5.1} ms, arrives {:>+5.1} ms",
+            "Session, live ({}): key at {:>6.1} ms, transition starts {:>+5.1} ms, arrives {:>+5.1} ms",
+            live.unwrap_or("default"),
             ms(*key as i64),
             ms(*start as i64 - *key as i64),
             ms(*arrival as i64 - *key as i64)
         );
+    }
+    heard
+}
+
+/// Each transition starts at its key and arrives `ms` after it.
+fn assert_arrives_after_its_key(heard: &[(usize, usize, usize)], ms: u32) {
+    let length = ms as usize * RATE as usize / 1000;
+    for (key, start, arrival) in heard {
         assert!(start.abs_diff(*key) <= 48, "the transition starts at the key: {start} for {key}");
-        assert!(
-            arrival.abs_diff(key + live) <= 1,
-            "arrives its live length after the key: {arrival} for {key}"
+        assert!(arrival.abs_diff(key + length) <= 1, "arrives {ms} ms after the key: {arrival} for {key}");
+    }
+}
+
+#[test]
+fn the_same_phrase_played_live_on_the_keyboard_plays_the_live_version() {
+    assert_arrives_after_its_key(&played_on_the_keyboard(None), LIVE_TRANSITION_MS);
+}
+
+/// Signal saved with its own live transition length plays the keyboard's
+/// transitions at that length, not the patch's.
+#[test]
+fn an_instance_saved_with_its_own_live_transition_plays_the_keyboard_at_it() {
+    assert_arrives_after_its_key(&played_on_the_keyboard(Some("on transition 90")), 90);
+}
+
+/// Signal saved with the live version off plays the keyboard as the
+/// timeline: each transition its full length after the key.
+#[test]
+fn an_instance_saved_with_the_live_version_off_plays_the_keyboard_reactively() {
+    let live = LIVE_TRANSITION_MS as usize * RATE as usize / 1000;
+    for (key, _, arrival) in played_on_the_keyboard(Some("off")) {
+        assert!(arrival - key > 2 * live, "late: {} ms after the key", ms((arrival - key) as i64));
+    }
+}
+
+/// Playing along: the phrase on Signal's timeline, and the same phrase an
+/// octave up on the keyboard into the same instance while it plays, a
+/// quarter of a second behind. The timeline still lands every transition on its grid; each
+/// key plays the live version, arriving its live length after the key.
+#[test]
+fn keys_played_along_with_the_timeline_play_live_while_the_timeline_stays_on_its_grid() {
+    let patch = patch();
+    let engine = ready(&patch);
+    let clock = Clock::manual(0);
+    let ports = Arc::new(MidiPorts::new("signal clap tests", clock.clone()).expect("the MIDI driver answers"));
+    engine.open_midi(ports);
+    // Monitored while it plays (Auto is tape-style: off while playing).
+    engine
+        .project
+        .execute_all(vec![
+            ProjectAction::Mixer(MixerAction::SetInput {
+                id: TrackId(1),
+                input: Some(Input::Midi {
+                    device: Some(mixer::VIRTUAL_KEYBOARD),
+                    channel: None,
+                }),
+            }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(1),
+                monitoring: Monitoring::On,
+            }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(1),
+                armed: true,
+            }),
+        ])
+        .unwrap();
+    let blocks_per = |qn: f64| (qn * QN as f64 / f64::from(BLOCK)).round() as usize;
+    let mut events: Vec<(usize, u8, u8, bool)> = Vec::new();
+    for (pitch, start, length, velocity) in PHRASE {
+        events.push((blocks_per(start + 0.5), pitch + 12, velocity, true));
+        events.push((blocks_per(start + 0.5 + length), pitch + 12, velocity, false));
+    }
+    events.sort_by_key(|e| e.0);
+    let _ = engine.transport.execute(TransportAction::Stop);
+    engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let (mut audio, mut keys, mut now_us) = (Vec::new(), Vec::new(), 0u64);
+    for b in 0..blocks_per(9.0) {
+        for (_, pitch, velocity, on) in events.iter().filter(|e| e.0 == b) {
+            key(&engine, *pitch, *velocity, *on);
+            if *on {
+                keys.push(b * BLOCK as usize);
+            }
+        }
+        now_us += u64::from(BLOCK) * 1_000_000 / u64::from(RATE);
+        clock.set(now_us);
+        let mut samples = Vec::new();
+        engine.render_into(u64::from(BLOCK), &mut samples).unwrap();
+        audio.extend(samples);
+    }
+    // Each in its own window (the timeline's tone runs up to 333 ms before
+    // its note, a key's 40 ms after it: they never overlap): the detector
+    // reads spikes against the loudest, and the keyboard plays no CC1.
+    let within = |from: usize, to: usize| -> Vec<usize> { legato::arrivals(&audio[from * 2..to * 2]).into_iter().map(|a| from + a).collect() };
+    let length = LIVE_TRANSITION_MS as usize * RATE as usize / 1000;
+    for (grid, key) in grid().into_iter().zip(keys.iter().skip(1)) {
+        let timeline = within(grid - 4 * QN / 5, grid + QN / 5);
+        let live = within(*key, key + 2 * QN / 5);
+        println!(
+            "Session, played along: the timeline's arrives {:?} ms from its note, the key's {:?} ms from the key",
+            timeline.iter().map(|a| ms(*a as i64 - grid as i64)).collect::<Vec<_>>(),
+            live.iter().map(|a| ms(*a as i64 - *key as i64)).collect::<Vec<_>>()
         );
+        assert_eq!(timeline.len(), 1, "one timeline transition before {grid}: {timeline:?}");
+        assert!(timeline[0].abs_diff(grid) <= 1, "on its grid: {timeline:?} for {grid}");
+        assert_eq!(live.len(), 1, "one live transition after {key}: {live:?}");
+        assert!(live[0].abs_diff(key + length) <= 1, "its live length after the key: {live:?} for {key}");
     }
 }
 
@@ -587,8 +698,8 @@ mod real_time {
             let (channels, tape) = self.heard.tape().expect("a tape");
             assert_eq!(channels, 2);
             let part = &tape[from * 2..to * 2];
-            let signal: Vec<f32> = part.chunks_exact(2).flat_map(|f| [f[0], 0.0]).collect();
-            let clicks = part.chunks_exact(2).enumerate().filter(|(_, f)| f[1] > 0.5).map(|(n, _)| n).collect();
+            let signal: Vec<f32> = part.as_chunks::<2>().0.iter().flat_map(|f| [f[0], 0.0]).collect();
+            let clicks = part.as_chunks::<2>().0.iter().enumerate().filter(|(_, f)| f[1] > 0.5).map(|(n, _)| n).collect();
             (signal, clicks)
         }
 
@@ -709,5 +820,100 @@ mod real_time {
         }
         let times = played.heard.times().summary();
         println!("Session, real time: blocks {times:?}");
+    }
+
+    /// Played along in real time: the phrase on Signal's timeline and the
+    /// same phrase an octave up on the virtual keyboard into the same
+    /// instance, a quarter of a second behind each note, sent as the device
+    /// plays. The timeline lands on its clicks; each key's transition is
+    /// the live version's, 40 ms from where it starts to where it arrives.
+    #[test]
+    #[ignore = "real time: plays about 30 s on the null device's clock"]
+    fn played_along_in_real_time_the_keys_play_the_live_version_and_the_timeline_its_clicks() {
+        let played = played();
+        let ports = Arc::new(MidiPorts::new("signal clap tests", midi_ports::Clock::monotonic()).expect("the MIDI driver answers"));
+        played.engine.open_midi(ports);
+        played
+            .engine
+            .project
+            .execute_all(vec![
+                ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(1), input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: None }) }),
+                ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring: Monitoring::On }),
+                ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed: true }),
+            ])
+            .unwrap();
+        let behind = QN / 2;
+        let mut keys: Vec<(usize, u8, u8, bool)> = Vec::new();
+        for (pitch, start, length, velocity) in PHRASE {
+            let at = |qn: f64| (qn * QN as f64).round() as usize + behind;
+            keys.push((at(start), pitch + 12, velocity, true));
+            keys.push((at(start + length), pitch + 12, velocity, false));
+        }
+        keys.sort_by_key(|k| k.0);
+        // One pass: the keys sent at their frames as the device plays; the
+        // tape, the clicks, where each key-on was sent, and blocks passed dry.
+        let pass = || {
+            let late = || played.engine.late_answers().unwrap_or(0);
+            let before = late();
+            played.play_from(0);
+            let from = played.at();
+            let mut sent = Vec::new();
+            for (at, pitch, velocity, on) in &keys {
+                while played.at() < from + at {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                key(&played.engine, *pitch, *velocity, *on);
+                if *on {
+                    sent.push(played.at() - from);
+                }
+            }
+            played.wait(9 * QN - (played.at() - from).min(9 * QN));
+            let (signal, clicks) = played.tape(from, played.at());
+            (signal, clicks, sent, late() - before)
+        };
+        let length = LIVE_TRANSITION_MS as usize * RATE as usize / 1000;
+        let mut report = Vec::new();
+        let mut right = false;
+        for attempt in 1..=6 {
+            let (signal, clicks, sent, dry) = pass();
+            let within = |from: usize, to: usize| -> (Vec<usize>, Vec<usize>) {
+                let part = &signal[from * 2..to.min(signal.len() / 2) * 2];
+                let shift = |v: Vec<usize>| v.into_iter().map(|a| from + a).collect();
+                (shift(legato::transition_starts(part)), shift(legato::arrivals(part)))
+            };
+            let mut lines = Vec::new();
+            let mut ok = true;
+            for (grid, sent) in grid().into_iter().zip(sent.iter().skip(1)) {
+                let (_, timeline) = within(grid - 4 * QN / 5, grid + QN / 5);
+                let (starts, live) = within(grid + behind, grid + behind + 2 * QN / 5);
+                let click = clicks.iter().min_by_key(|c| c.abs_diff(grid)).copied().unwrap_or(grid);
+                match (timeline.as_slice(), starts.as_slice(), live.as_slice()) {
+                    ([t], [s], [a]) => {
+                        lines.push(format!(
+                            "Session, real time, played along: the timeline's arrives {:>+5.1} ms from its click; the key's starts {:>+5.1} ms after it was sent and arrives {:>5.1} ms after it starts",
+                            ms(*t as i64 - click as i64),
+                            ms(*s as i64 - *sent as i64),
+                            ms(*a as i64 - *s as i64)
+                        ));
+                        ok &= t.abs_diff(click) <= 1 && (a - s).abs_diff(length) <= 2 * RATE as usize / 1000;
+                    }
+                    _ => {
+                        lines.push(format!("Session, real time, played along: at {grid} heard timeline {timeline:?}, key starts {starts:?}, arrivals {live:?}"));
+                        ok = false;
+                    }
+                }
+            }
+            report.extend(lines);
+            if ok {
+                right = true;
+                break;
+            }
+            report.push(format!("Session, real time, played along: heard again ({dry} blocks passed dry, attempt {attempt})"));
+        }
+        let _ = played.engine.transport.execute(TransportAction::Stop);
+        for line in &report {
+            println!("{line}");
+        }
+        assert!(right, "played along in real time: {report:#?}");
     }
 }
