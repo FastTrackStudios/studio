@@ -3,7 +3,10 @@
 //! frame into the page's scene.
 //!
 //! Standard controls, on every package: double-click resets a control to
-//! its default; Alt+double-click or a click on the readout types its value.
+//! its default; Alt+double-click, a click on the readout, or Enter types
+//! its value. Keys go through the plug-in's own keymap (`plugin-input`'s
+//! `control` context: Enter is `control.type_value`, the arrows step,
+//! Backspace resets), on the control last touched.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -93,6 +96,20 @@ pub fn EffectPanel(
 ) -> Element {
     let faces = use_context::<Faces>();
     let generation = *faces.generation.read();
+    let mut entry: Signal<Option<(String, String)>> = use_signal(|| None);
+    // Over the whole window, for a place too small for the view (an iPad's
+    // FX row): the header's expand button.
+    let mut expanded = use_signal(|| false);
+    let mut touched: Signal<Option<String>> = use_signal(|| None);
+    // The file picker open, by its key, and what's typed to narrow it.
+    let mut picking: Signal<Option<String>> = use_signal(|| None);
+    let mut narrow: Signal<String> = use_signal(String::new);
+    // The panel's own element: it takes the keyboard back from a value
+    // typed, so the next key is the panel's again.
+    let mut root: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
+    // The plug-in's keymap: the editor's (a person's changes over the
+    // factory's), else the factory's.
+    let input = use_hook(|| try_consume_context::<plugin_input::SharedInput>().unwrap_or_else(|| plugin_input::SharedInput::new(plugin_input::PluginInput::factory(plugin_input::Offered::new("effects")))));
     let library = faces.library.read().map_err(|_| ());
     let Ok(library) = library else {
         return rsx! { div { "The faces library is unavailable." } };
@@ -112,14 +129,6 @@ pub fn EffectPanel(
         .selected_algorithm(&held)
         .map(str::to_string)
         .unwrap_or_default();
-    let mut entry: Signal<Option<(String, String)>> = use_signal(|| None);
-    // Over the whole window, for a place too small for the view (an iPad's
-    // FX row): the header's expand button.
-    let mut expanded = use_signal(|| false);
-    let mut touched: Signal<Option<String>> = use_signal(|| None);
-    // The file picker open, by its key, and what's typed to narrow it.
-    let mut picking: Signal<Option<String>> = use_signal(|| None);
-    let mut narrow: Signal<String> = use_signal(String::new);
 
     let switch_to = {
         let (faces, effect, held) = (faces.clone(), effect.clone(), held.clone());
@@ -151,6 +160,11 @@ pub fn EffectPanel(
                 Err(why) => tracing::info!(target: "faces", %why, "typed value refused"),
             }
             entry.set(None);
+            if let Some(root) = root.peek().clone() {
+                spawn(async move {
+                    let _ = root.set_focus(true).await;
+                });
+            }
         }
     };
     let on_heard = move |heard: Heard| {
@@ -184,7 +198,38 @@ pub fn EffectPanel(
     };
     rsx! {
         div { "data-effect-panel": "{effect}", "data-face": "{shown_id}", "data-algorithm": "{algorithm}", "data-expanded": "{expanded}",
-            style: if expanded() { "position:fixed; left:0; top:0; width:100vw; height:100vh; z-index:1000; display:flex; flex-direction:column; background:#121419;" } else { "position:relative; display:flex; flex-direction:column; width:100%; height:100%; background:#121419;" },
+            style: if expanded() { "position:fixed; left:0; top:0; width:100vw; height:100vh; z-index:1000; display:flex; flex-direction:column; background:#121419; outline:none;" } else { "position:relative; display:flex; flex-direction:column; width:100%; height:100%; background:#121419; outline:none;" },
+            // Takes the keyboard on a click: a key is the plug-in keymap's
+            // (a key it doesn't bind goes on to the host).
+            tabindex: "0",
+            onmounted: move |e: MountedEvent| root.set(Some(e.data())),
+            onkeydown: {
+                let (package, held, mut commit) = (package.clone(), held.clone(), commit.clone());
+                move |e: KeyboardEvent| {
+                    let mods = e.modifiers();
+                    let mods = key_bindings::Modifiers { ctrl: mods.ctrl(), alt: mods.alt(), shift: mods.shift(), meta: mods.meta() };
+                    let plugin_input::KeyDown::Run(call) = input.key_down(&plugin_input::controls::context(), &e.key().to_string(), mods) else { return };
+                    let Some(key) = plugin_input::controls::ControlKey::named(&call.name) else { return };
+                    // Typing, the field keeps every key but the one that
+                    // commits it (Enter).
+                    let typing = entry.peek().clone();
+                    if let Some(typed) = typing {
+                        if key == plugin_input::controls::ControlKey::TypeValue {
+                            e.prevent_default();
+                            commit(typed);
+                        }
+                        return;
+                    }
+                    let plugin = input.read().plugin().to_owned();
+                    let keyed = plugin_input::traced(&plugin, &call.name, plugin_input::Source::Key, || view::keyed(&package, &held, touched.peek().as_deref(), key));
+                    match keyed {
+                        Some(view::Keyed::Type(address)) => entry.set(Some((address, String::new()))),
+                        Some(view::Keyed::Changes(changes)) => on_change.call(changes),
+                        None => return,
+                    }
+                    e.prevent_default();
+                }
+            },
             div { style: "{bar}",
                 for choice in choices {
                     {
@@ -207,25 +252,7 @@ pub fn EffectPanel(
                 if let Some((address, text)) = entry.read().clone() {
                     // A form: Enter submits it, as a text field's own; leaving
                     // the field lets the entry go.
-                    form {
-                        onsubmit: {
-                            let mut commit = commit.clone();
-                            move |e: FormEvent| {
-                                e.prevent_default();
-                                if let Some(typed) = entry.read().clone() {
-                                    commit(typed);
-                                }
-                            }
-                        },
-                        input {
-                            "data-value-entry": "{address}",
-                            autofocus: true,
-                            style: "width:110px; background:#14171c; color:#d9dde5; border:1px solid #38bdf8; border-radius:4px; padding:1px 6px;",
-                            value: "{text}",
-                            oninput: move |e| entry.set(Some((address.clone(), e.value()))),
-                            onblur: move |_| entry.set(None),
-                        }
-                    }
+                    ValueEntry { address, text, entry }
                 } else if let Some((address, label, text)) = readout {
                     button { "data-readout": "{address}", title: "Type a value", style: "{chip(false)} min-width:150px; text-align:right;",
                         onclick: move |_| entry.set(Some((address.clone(), String::new()))),
@@ -262,6 +289,25 @@ pub fn EffectPanel(
                     on_close: move |_| picking.set(None),
                 }
             }
+        }
+    }
+}
+
+/// The value being typed. Enter commits it (the panel's keymap, as the
+/// key bubbles out); leaving the field lets the entry go. It holds the
+/// keyboard while it's open, so the window's keys stand aside for the
+/// typing.
+#[component]
+fn ValueEntry(address: String, text: String, entry: Signal<Option<(String, String)>>) -> Element {
+    let _typing = use_hook(|| Rc::new(keyboard_focus::claim()));
+    rsx! {
+        input {
+            "data-value-entry": "{address}",
+            autofocus: true,
+            style: "width:110px; background:#14171c; color:#d9dde5; border:1px solid #38bdf8; border-radius:4px; padding:1px 6px;",
+            value: "{text}",
+            oninput: move |e| entry.set(Some((address.clone(), e.value()))),
+            onblur: move |_| entry.set(None),
         }
     }
 }
