@@ -243,7 +243,7 @@ impl Oversampler {
 
     /// Upsample a block at 4× into `dst` (which must have length `src.len() * 4`).
     pub fn upsample_block_4x(&mut self, src: &[f64], dst: &mut [f64]) {
-        for (&x, chunk) in src.iter().zip(dst.chunks_exact_mut(4)) {
+        for (&x, chunk) in src.iter().zip(dst.as_chunks_mut::<4>().0.iter_mut()) {
             let out = self.up_4x(x);
             chunk.copy_from_slice(&out);
         }
@@ -251,8 +251,8 @@ impl Oversampler {
 
     /// Downsample a 4× block `src` back into `dst` (where `src.len() == dst.len() * 4`).
     pub fn downsample_block_4x(&mut self, src: &[f64], dst: &mut [f64]) {
-        for (chunk, out) in src.chunks_exact(4).zip(dst.iter_mut()) {
-            *out = self.down_4x([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for (chunk, out) in src.as_chunks::<4>().0.iter().zip(dst.iter_mut()) {
+            *out = self.down_4x(*chunk);
         }
     }
 

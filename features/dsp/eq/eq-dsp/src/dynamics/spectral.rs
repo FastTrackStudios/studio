@@ -889,11 +889,11 @@ impl SpectralEngine {
                             0.0
                         },
                     ];
-                    for p in 0..NUM_PLACEMENTS {
+                    for (p, magnitude) in mags.into_iter().enumerate() {
                         if main_mask & (1u8 << p) == 0 {
                             continue;
                         }
-                        let db = 20.0 * mags[p].max(1.0e-10).log10();
+                        let db = 20.0 * magnitude.max(1.0e-10).log10();
                         bin.mag_db[p] = db;
                         if bin.level_db[p] <= -119.0 {
                             bin.level_db[p] = db;
@@ -931,11 +931,11 @@ impl SpectralEngine {
                             0.0
                         },
                     ];
-                    for p in 0..NUM_PLACEMENTS {
+                    for (p, magnitude) in mags.into_iter().enumerate() {
                         if key_mask & (1u8 << p) == 0 {
                             continue;
                         }
-                        let db = 20.0 * mags[p].max(1.0e-10).log10();
+                        let db = 20.0 * magnitude.max(1.0e-10).log10();
                         bin.key_mag_db[p] = db;
                         if bin.key_level_db[p] <= -119.0 {
                             bin.key_level_db[p] = db;
