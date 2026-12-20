@@ -286,14 +286,16 @@ impl ProjectState {
         has_curve && !envelope.bypassed && self.mode_for(&envelope.target) != automation::Mode::Off
     }
 
-    /// Whether `track` has a pre-FX volume or pan envelope that plays: it
-    /// then has a node of its own before its effects.
+    /// Whether `track` has a pre-FX volume or pan envelope that plays, or
+    /// follows a VCA before its effects: it then has a node of its own
+    /// before its effects.
     pub fn pre_fx_automated(&self, track: TrackId) -> bool {
+        let follows_before_effects = || self.groups.vca(&self.mixer, track).pre_fx && !self.groups.vca_leads(track).is_empty();
         [parameters::strip::VOLUME_PRE_FX, parameters::strip::PAN_PRE_FX].iter().any(|name| {
             self.automation
                 .on(&parameters::Address::new(parameters::Holder::Track(track.0), *name))
                 .is_some_and(|envelope| self.plays(envelope))
-        })
+        }) || follows_before_effects()
     }
 
     /// The mode the envelope on `address` plays by (trim-read where no

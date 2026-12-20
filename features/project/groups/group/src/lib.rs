@@ -20,9 +20,12 @@
 //!   old engine's rule), so mutual groups can't run away.
 //! - [`Groups::vca`], [`Groups::mix`] and [`Groups::matrix`]: **the VCA
 //!   rule.** A VCA follower's level is its fader times every VCA lead's
-//!   above it; a lead's pan offsets its followers'; a muted lead silences
-//!   them (`render/node.rs:775`, `fader`). Nothing about the follower's
-//!   controls moves. The engine and the mixer view both call `mix` or
+//!   above it, and nothing else of a lead's reaches it: not its pan, not
+//!   its mute button (REAPER 7, measured: a lead panned hard left, or
+//!   muted, leaves its followers as they were; the old engine's
+//!   `render/node.rs:775` added the pan and muted them). The leads' volume
+//!   and mute envelopes do reach them; the engine plays those. Nothing
+//!   about the follower's controls moves. The engine and the mixer view both call `mix` or
 //!   `matrix` here instead of the mixer's own, and so agree.
 //!
 //! **Where this differs from the old engine:** VCAs nest (a VCA lead may
@@ -252,10 +255,6 @@ impl Default for Groups {
 pub struct Vca {
     /// Every lead's volume, multiplied.
     pub gain: f64,
-    /// Every lead's pan, added.
-    pub pan: f64,
-    /// Any lead muted.
-    pub muted: bool,
     /// It acts before the track's effects (the pre-FX modifier).
     pub pre_fx: bool,
 }
@@ -264,8 +263,6 @@ impl Vca {
     /// No lead.
     pub const NONE: Vca = Vca {
         gain: 1.0,
-        pan: 0.0,
-        muted: false,
         pre_fx: false,
     };
 }
@@ -509,20 +506,14 @@ impl Groups {
 
     /// What `track`'s VCA leads do to its sound: every lead above it (see
     /// [`vca_leads`](Self::vca_leads)), each counted once, its strip's
-    /// volume multiplied in, its pan added, its mute silencing.
+    /// volume multiplied in (its pan and mute button don't reach them).
     pub fn vca(&self, mixer: &Mixer, track: TrackId) -> Vca {
         let leads = self.vca_leads(track);
         let pre_fx = self.groups.values().any(|group| {
             group.role(track, Family::Vca).is_some_and(Role::follows) && group.members.get(&track).is_some_and(|member| member.modifiers.contains(&Modifier::VcaPreFx))
         });
         leads.iter().fold(Vca { pre_fx, ..Vca::NONE }, |vca, lead| {
-            let strip = mixer.strip(*lead);
-            Vca {
-                gain: vca.gain * strip.gain,
-                pan: vca.pan + strip.pan,
-                muted: vca.muted || strip.muted,
-                pre_fx,
-            }
+            Vca { gain: vca.gain * mixer.strip(*lead).gain, pre_fx }
         })
     }
 
@@ -543,19 +534,11 @@ impl Groups {
     fn effective(&self, mixer: &Mixer, tracks: &Tracks, routing: &Routing, track: TrackId) -> Option<(f64, mixer::Strip)> {
         let strip = mixer.strip(track);
         let vca = self.vca(mixer, track);
-        if tracks.get(track).is_none() || strip.muted || vca.muted || mixer.pass(tracks, routing, track) == Pass::Off {
+        if tracks.get(track).is_none() || strip.muted || mixer.pass(tracks, routing, track) == Pass::Off {
             return None;
         }
         let sign = if strip.inverted { -1.0 } else { 1.0 };
-        let pan = strip.pan + vca.pan;
-        Some((
-            sign,
-            mixer::Strip {
-                gain: strip.gain * vca.gain,
-                pan: if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) },
-                ..strip
-            },
-        ))
+        Some((sign, mixer::Strip { gain: strip.gain * vca.gain, ..strip }))
     }
 
     /// The groups after `action` with these `tracks`, or why it's refused.
