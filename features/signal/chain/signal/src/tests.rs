@@ -792,3 +792,18 @@ mod patches {
 }
 
 mod old_data;
+
+#[test]
+fn grouped_changes_save_editor_state_without_losing_other_parameters() {
+    let edit = |value| ChainAction::EditBlock {
+        layer: s("Main"),
+        block: s("tone.comp"),
+        changes: vec![(s("mix"), 0.5), (s("gain"), value)],
+        editor: Some(s("comparison")),
+    };
+    let chain = run(edit(3.0));
+    let slot = block(&chain, "Main", "tone.comp");
+    assert_eq!(slot.state.as_deref(), Some("comparison"));
+    assert_eq!((slot.params["ratio"], slot.params["mix"], slot.params["gain"]), (4.0, 0.5, 3.0));
+    assert!(matches!(refused(edit(f64::NAN)), SignalError::NotFinite { .. }));
+}

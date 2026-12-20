@@ -79,6 +79,7 @@ pub enum FaceChoice {
 /// A block as drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlockView {
+    pub state: Option<String>,
     pub id: String,
     pub name: String,
     /// The processor, as the registry knows it (`fts:reverb`).
@@ -204,6 +205,7 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, For
                     .collect();
                 let face = if own_face(&processor, block.shown_name(), shown) { FaceChoice::Own } else { FaceChoice::Generic };
                 let view = BlockView {
+                    state: block.state.clone(),
                     id: block.id.clone(),
                     name: block.shown_name().to_owned(),
                     processor,

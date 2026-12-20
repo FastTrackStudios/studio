@@ -84,6 +84,14 @@ pub enum ChainAction {
         parameter: String,
         value: f64,
     },
+    /// One undoable panel gesture, optionally saving editor state with its values.
+    EditBlock {
+        layer: String,
+        block: String,
+        changes: Vec<(String, f64)>,
+        #[serde(default)]
+        editor: Option<String>,
+    },
     /// Let go of the value set on a parameter: its default applies again.
     ResetBlockParameter { layer: String, block: String, parameter: String },
     /// Load a state into a block (a hosted plug-in's own): the values set
@@ -605,6 +613,22 @@ impl Chain {
                 check_name(parameter)?;
                 check_finite(*value)?;
                 next.block_mut(layer, block)?.params.insert(parameter.clone(), *value);
+            }
+            ChainAction::EditBlock {
+                layer,
+                block,
+                changes,
+                editor,
+            } => {
+                let target = next.block_mut(layer, block)?;
+                for (name, value) in changes {
+                    check_name(name)?;
+                    check_finite(*value)?;
+                    target.params.insert(name.clone(), *value);
+                }
+                if let Some(state) = editor {
+                    target.state = Some(state.clone());
+                }
             }
             ChainAction::ResetBlockParameter { layer, block, parameter } => {
                 if next.block_mut(layer, block)?.params.remove(parameter).is_none() {

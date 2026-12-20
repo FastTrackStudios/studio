@@ -24,7 +24,7 @@ mod generic;
 mod registry;
 
 pub use self::generic::{GenericFace, Renders, TRACK, generic_face};
-pub use self::registry::{FaceProps, ProcessorFace, ProcessorFaces, Registry, Render, Resolved};
+pub use self::registry::{FaceProps, PanelSession, ProcessorFace, ProcessorFaces, Registry, Render, Resolved};
 
 #[cfg(test)]
 mod tests;

@@ -64,6 +64,10 @@ fn StripFace(fx: EmbeddedFx) -> Element {
     let on_change = use_callback(move |(parameter, value)| {
         let _ = execute.call(edit::set_parameter(owner, &change_layer, &change_id, &parameter, value));
     });
+    let slot = block.id.clone();
+    let apply = use_callback(move |(changes, state)| {
+        let _ = execute.call(edit::panel(owner, &layer, &slot, changes, state));
+    });
     let on_bypass = use_callback(move |bypass: bool| {
         let _ = execute.call(edit::bypass_block(owner, &bypass_layer, &bypass_id, bypass));
     });
@@ -73,6 +77,7 @@ fn StripFace(fx: EmbeddedFx) -> Element {
                 registry: faces.registry.clone(),
                 processor: block.processor.clone(),
                 face: FaceProps {
+                session:Some(face::PanelSession{slot:block.id.clone(),state:block.state.clone(),apply}),
                     processor: block.processor.clone(),
                     parameters: block.parameters.clone(),
                     values: block.values.clone(),
