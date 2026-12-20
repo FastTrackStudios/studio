@@ -68,6 +68,9 @@ pub struct Reading {
     pub midi: Option<(Vec<String>, u64)>,
     /// The others in the session, by name and where they sit.
     pub others: Vec<(String, String)>,
+    /// The project's seek pre-roll: whether a seek while playing waits for
+    /// an instrument that plays its timeline ahead, and how long.
+    pub seek_preroll: project::SeekPreroll,
 }
 
 /// What the engine's audio is now, and the session's others.
@@ -90,6 +93,10 @@ pub fn reading(engine: &studio_engine::Engine, others: Vec<(String, String)>) ->
         inputs: engine.input_devices(),
         midi: engine.midi_inputs(),
         others,
+        seek_preroll: {
+            use project::Project as _;
+            engine.project.state().seek_preroll
+        },
     }
 }
 
@@ -158,6 +165,9 @@ impl AudioChange {
                 block_frames: Some(frames),
             }),
             AudioChange::Midi(action) => actions::Action::MidiDevice(action),
+            AudioChange::SeekPrerollPlayback(on) => actions::Action::SeekPreroll(project::SeekPrerollAction::SetForPlayback { on }),
+            AudioChange::SeekPrerollLiveInput(on) => actions::Action::SeekPreroll(project::SeekPrerollAction::SetForLiveInput { on }),
+            AudioChange::SeekPrerollLength(ms) => actions::Action::SeekPreroll(project::SeekPrerollAction::SetLength { ms }),
         }
     }
 }
@@ -201,6 +211,11 @@ pub enum AudioChange {
     GuardBlock(u32),
     /// A MIDI port's settings.
     Midi(midi_device::MidiDeviceAction),
+    /// The project's seek pre-roll: made for playback, made while live
+    /// input is heard, its length (ms).
+    SeekPrerollPlayback(bool),
+    SeekPrerollLiveInput(bool),
+    SeekPrerollLength(u32),
 }
 
 /// The icons in `shown`, in that order. `read` takes what's now; `open`

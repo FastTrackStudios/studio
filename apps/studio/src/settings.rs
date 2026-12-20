@@ -498,6 +498,7 @@ fn AudioPage(reading: Reading, on_change: EventHandler<AudioChange>) -> Element 
     let input_names: Vec<String> = reading.inputs.iter().map(|(name, _)| name.clone()).collect();
     let (dot, state) = running(&reading);
     let guard = reading.guard;
+    let preroll = reading.seek_preroll;
     rsx! {
         div { style: "display:flex; align-items:center; gap:12px;",
             h1 { style: "flex:1 1 0; margin:0; font-size:18px; line-height:24px; font-weight:700;", "Audio" }
@@ -547,8 +548,24 @@ fn AudioPage(reading: Reading, on_change: EventHandler<AudioChange>) -> Element 
                 Segments { values: render_ahead::BLOCKS.to_vec(), on: Some(guard.block_frames), mark: "guard-block", words: frames_word, onpick: move |frames| on_change.call(AudioChange::GuardBlock(frames)) }
             }
         }
+        Group { title: "Seek pre-roll · this project",
+            Field { label: "While playing back",
+                Toggle { on: preroll.playback, mark: "seek-preroll", ontoggle: move |on| on_change.call(AudioChange::SeekPrerollPlayback(on)) }
+            }
+            Note { "A jump while playing stops, waits, then plays the new place, so an instrument that plays its timeline ahead (Signal) builds it first: a legato transition right after the jump is heard. Never while recording." }
+            Field { label: "With live input",
+                Toggle { on: preroll.live_input, mark: "seek-preroll-live", ontoggle: move |on| on_change.call(AudioChange::SeekPrerollLiveInput(on)) }
+            }
+            Note { "Also while a track is armed and monitoring. Off, someone playing along isn't left in silence by a jump." }
+            Field { label: "Wait", dim: !preroll.playback && !preroll.live_input,
+                Segments { values: SEEK_PREROLLS.to_vec(), on: Some(preroll.ms), mark: "seek-preroll-ms", words: depth_word, onpick: move |ms| on_change.call(AudioChange::SeekPrerollLength(ms)) }
+            }
+        }
     }
 }
+
+/// The waits a seek's pre-roll offers, ms: Signal's rebuild lead (150) among them.
+const SEEK_PREROLLS: [u32; 5] = [100, 150, 200, 300, 500];
 
 /// Whether the card runs, in a dot's colour and words.
 fn running(reading: &Reading) -> (&'static str, String) {
@@ -900,5 +917,15 @@ mod tests {
         assert_eq!(running(&Reading { xruns: 3, ..clean }).1, "Running · 3 glitches");
         assert_eq!(ms_word(None), "–");
         assert_eq!(ms_word(Some(5.33)), "5.3 ms");
+    }
+
+    #[test]
+    fn the_seek_preroll_offers_signals_lead_and_its_switches_are_the_projects_actions() {
+        assert!(SEEK_PREROLLS.contains(&project::SeekPreroll::default().ms));
+        assert!(SEEK_PREROLLS.iter().all(|ms| *ms <= project::MAX_SEEK_PREROLL_MS));
+        use project::SeekPrerollAction as A;
+        assert_eq!(AudioChange::SeekPrerollPlayback(false).action(), actions::Action::SeekPreroll(A::SetForPlayback { on: false }));
+        assert_eq!(AudioChange::SeekPrerollLiveInput(true).action(), actions::Action::SeekPreroll(A::SetForLiveInput { on: true }));
+        assert_eq!(AudioChange::SeekPrerollLength(200).action(), actions::Action::SeekPreroll(A::SetLength { ms: 200 }));
     }
 }

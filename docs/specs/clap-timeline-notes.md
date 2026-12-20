@@ -289,9 +289,12 @@ Signal's rebuild lead). The plug-in sees a seek while stopped, which it cues
   recording. While live input is heard (a track armed and monitoring) it's
   off by default, so someone playing along isn't left in silence by a jump.
 - **The setting** is the project's (`ProjectState::seek_preroll`, saved with
-  it, undone like any edit): `seek_preroll.set_for_playback on=false`,
+  it, undone like any edit): Settings › Audio, "Seek pre-roll · this
+  project", or `seek_preroll.set_for_playback on=false`,
   `seek_preroll.set_for_live_input on=true`, `seek_preroll.set_length ms=200`
   (up to 1000).
+
+  ![Settings › Audio: the seek pre-roll](img/seek-preroll-settings.png)
 - **Taken back** by a play (plays at once, from where it landed), a stop
   (stays stopped) or another seek (rolls again from there). A tempo, a loop
   or the click leave it rolling (`apps/studio/engine-assembly/src/tests/seek_preroll.rs`).
