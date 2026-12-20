@@ -227,6 +227,7 @@ impl FtsEq {
             // few cycles of short hits. The knob scales both in octaves.
             let base_atk = match (auto, d.params.shape) {
                 (false, _) => fixed_attack,
+                (true, crate::dynamics::DynShape::Bell) if go_dynamic && !filtered => 3.0,
                 (true, crate::dynamics::DynShape::Bell) => 4.0,
                 (true, _) => fixed_attack * 6.0,
             };
@@ -237,7 +238,14 @@ impl FtsEq {
             } else {
                 BASE_RELEASE_MS
             };
-            let attack = base_atk * 8.0f64.powf((atk.clamp(0.0, 100.0) - 50.0) / 50.0);
+            // With explicit detector cuts the upper half of the knob
+            // spans four octaves. Preserve the midpoint and the fast end.
+            let scale: f64 = if auto && filtered && atk > 50.0 && d.params.shape == crate::dynamics::DynShape::Bell {
+                16.0
+            } else {
+                8.0
+            };
+            let attack = base_atk * scale.powf((atk.clamp(0.0, 100.0) - 50.0) / 50.0);
             // The slowest shelf settings still catch short hits. Ease
             // into a 36 ms limit above 32 ms without flattening the knob.
             d.detector.params.attack_ms = if auto && attack > 32.0 {
@@ -280,8 +288,8 @@ mod attack_law_tests {
     #[test]
     fn automatic_bell_keeps_the_same_attack_across_octaves() {
         for hz in [125.0, 600.0, 6000.0] {
-            assert!((bell_attack(hz, 50.0, true) - 4.0).abs() < 1e-9);
-            assert!((bell_attack(hz, 100.0, true) - 32.0).abs() < 1e-9);
+            assert!((bell_attack(hz, 50.0, true) - 3.0).abs() < 1e-9);
+            assert!((bell_attack(hz, 100.0, true) - 24.0).abs() < 1e-9);
         }
     }
 
@@ -323,6 +331,36 @@ mod attack_law_tests {
             let params = &eq.dyn_bands[0].detector.params;
             assert!((params.release_ms - expected).abs() < 1e-9);
             assert!(params.knee_db >= 2.5);
+        }
+    }
+
+    #[test]
+    fn filtered_trigger_extends_only_the_slow_end_of_attack() {
+        let mut eq = FtsEq::new(SAMPLE_RATE);
+        for (attack_pct, expected) in [(0.0, 0.5), (50.0, 4.0), (75.0, 16.0)] {
+            eq.set_canonical_band(
+                0,
+                BandConfig {
+                    used: true,
+                    enabled: true,
+                    freq_hz: 168.0,
+                    q: 1.0,
+                    shape: 0,
+                    slope: 2.4,
+                    ..BandConfig::default()
+                },
+                BandDynamics {
+                    range_db: 5.0,
+                    auto: true,
+                    attack_pct,
+                    side_filtered: true,
+                    side_lo_hz: 20.0,
+                    side_hi_hz: 44.0,
+                    ..BandDynamics::default()
+                },
+            );
+            let actual = eq.dyn_bands[0].detector.params.attack_ms;
+            assert!((actual - expected).abs() < 1e-9, "attack {actual}");
         }
     }
 

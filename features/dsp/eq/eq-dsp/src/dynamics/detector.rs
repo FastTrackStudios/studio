@@ -282,9 +282,13 @@ impl Detector {
     /// Recompute coefficients. Call after changing time params — never
     /// per sample.
     pub fn update(&mut self, sample_rate: f64) {
+        self.update_with_window(sample_rate, 2.0);
+    }
+
+    pub(super) fn update_with_window(&mut self, sample_rate: f64, window_ms: f64) {
         self.sample_rate = sample_rate;
         let rms = if self.params.auto && self.params.adaptive {
-            2.0
+            window_ms
         } else {
             self.params.rms_ms
         };
@@ -529,6 +533,23 @@ mod tests {
         }
         let drop = start - detector.effective_threshold().0;
         assert!((1.9..2.2).contains(&drop), "crest fell {drop} dB");
+    }
+
+    #[test]
+    fn automatic_window_follows_the_requested_power_time_constant() {
+        for (window, frames) in [(0.25, 12), (1.0, 48), (1.5, 72), (2.0, 96)] {
+            let mut d = Detector::new(SR);
+            d.params.auto = true;
+            d.params.adaptive = true;
+            d.update_with_window(SR, window);
+            d.tick_pair(1.0, -1.0, 0.0);
+            for _ in 0..frames {
+                d.tick_pair(0.0, 0.0, 0.0);
+            }
+            for power in [d.ms_state, d.right_ms] {
+                assert!((power - (-1.0_f64).exp()).abs() < 1e-12);
+            }
+        }
     }
 
     #[test]

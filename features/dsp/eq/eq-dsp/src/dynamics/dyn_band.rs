@@ -327,7 +327,12 @@ impl DynBand {
         } else {
             self.side_makeup = 1.0;
         }
-        self.detector.update(sample_rate);
+        // A linked bell already integrates energy in its bandpass.
+        // Shallow ranges follow short peaks. Deeper moves need a longer
+        // window to avoid gain ripple. Cascades and free keys keep 2 ms.
+        let direct = self.params.shape == DynShape::Bell && !self.params.modulate_only && self.params.side_mode == SideMode::BandLinked;
+        let window_ms = if direct { (range / 8.0).clamp(0.25, 1.5) } else { 2.0 };
+        self.detector.update_with_window(sample_rate, window_ms);
     }
 
     /// Current live gain in dB (for metering / the yellow bar).
