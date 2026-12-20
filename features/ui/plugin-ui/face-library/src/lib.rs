@@ -1,0 +1,395 @@
+//! The faces and Pro skins a person has: packages read from library
+//! folders (the factory's, shipped in the repo, then the person's own),
+//! each checked against its effect's schema and its Frame document's
+//! controls against its mapping, and read again when a file changes.
+//!
+//! A package that can't be used is refused with its reasons
+//! ([`Library::refused`]) and never stops the rest: a bad manifest, a law
+//! that misses its parameter, a document that doesn't parse or binds a
+//! control the mapping doesn't declare, even a panic while reading it.
+//!
+//! A person's package with a factory package's id replaces it (a fork
+//! edited in place); two of one person's with one id keep the first.
+
+use std::collections::BTreeMap;
+use std::hash::{Hash, Hasher};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub mod factory;
+
+use effect_face::{Face, PackageKind, Refusal, Schema, manifest};
+use frame::document::proto::Scene;
+use frame::surface::proto::{Catalog, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
+use frame::surface::runtime::Surface;
+
+/// Where a package came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin {
+    /// Shipped with Studio (`features/ui/plugin-ui/faces`).
+    Factory,
+    /// The person's library folder.
+    Local,
+}
+
+/// A package ready to draw: its checked face, its document and the
+/// catalog its document is played against.
+#[derive(Debug, Clone)]
+pub struct Package {
+    pub face: Face,
+    pub scene: Scene,
+    pub catalog: Catalog,
+    pub folder: PathBuf,
+    pub origin: Origin,
+}
+
+/// Every package in a set of folders, kept current.
+#[derive(Debug)]
+pub struct Library {
+    folders: Vec<(PathBuf, Origin)>,
+    schemas: Vec<Schema>,
+    packages: Vec<Arc<Package>>,
+    refused: Vec<Refusal>,
+    stamp: u64,
+}
+
+/// How deep under a library folder a package's folder may sit
+/// (`<library>/<author>/<package>/face.styx`).
+const DEPTH: usize = 3;
+
+impl Library {
+    /// The packages in `folders` (in order: a later folder's package
+    /// replaces an earlier one's of the same id), checked against
+    /// `schemas`. A folder that doesn't exist holds nothing.
+    #[must_use]
+    pub fn open(folders: Vec<(PathBuf, Origin)>, schemas: Vec<Schema>) -> Library {
+        let mut library = Library {
+            folders,
+            schemas,
+            packages: Vec::new(),
+            refused: Vec::new(),
+            stamp: 0,
+        };
+        library.read();
+        library
+    }
+
+    /// Read every folder again if any file in them changed since the last
+    /// read; whether it did. Cheap enough to call a few times a second.
+    pub fn reload_if_changed(&mut self) -> bool {
+        if stamp(&self.folders) == self.stamp {
+            return false;
+        }
+        self.read();
+        true
+    }
+
+    fn read(&mut self) {
+        self.stamp = stamp(&self.folders);
+        let mut by_id: BTreeMap<String, Arc<Package>> = BTreeMap::new();
+        let mut refused = Vec::new();
+        for (folder, origin) in &self.folders {
+            let mut seen_here: Vec<String> = Vec::new();
+            for package in package_folders(folder) {
+                match read_package(&package, *origin, &self.schemas) {
+                    Ok(read) => {
+                        let id = read.face.id().to_string();
+                        if seen_here.contains(&id) {
+                            refused.push(Refusal {
+                                package: id,
+                                reasons: vec![format!(
+                                    "{} has the id of another package in {}",
+                                    package.display(),
+                                    folder.display()
+                                )],
+                            });
+                            continue;
+                        }
+                        seen_here.push(id.clone());
+                        by_id.insert(id, Arc::new(read));
+                    }
+                    Err(refusal) => refused.push(refusal),
+                }
+            }
+        }
+        let mut packages: Vec<Arc<Package>> = by_id.into_values().collect();
+        packages.sort_by(|a, b| {
+            (
+                a.face.manifest().effect.as_str(),
+                a.face.kind() != PackageKind::Pro,
+                a.face.manifest().name.as_str(),
+            )
+                .cmp(&(
+                    b.face.manifest().effect.as_str(),
+                    b.face.kind() != PackageKind::Pro,
+                    b.face.manifest().name.as_str(),
+                ))
+        });
+        self.packages = packages;
+        self.refused = refused;
+    }
+
+    /// Every usable package: by effect, its Pros first, then by name.
+    #[must_use]
+    pub fn packages(&self) -> &[Arc<Package>] {
+        &self.packages
+    }
+
+    /// Every refused package and why, from the last read.
+    #[must_use]
+    pub fn refused(&self) -> &[Refusal] {
+        &self.refused
+    }
+
+    /// The package with id `id`.
+    #[must_use]
+    pub fn find(&self, id: &str) -> Option<&Arc<Package>> {
+        self.packages.iter().find(|p| p.face.id() == id)
+    }
+
+    /// `effect`'s Pro: the person's own skin if they have one, else the
+    /// factory's.
+    #[must_use]
+    pub fn pro(&self, effect: &str) -> Option<&Arc<Package>> {
+        let pros = || {
+            self.packages
+                .iter()
+                .filter(|p| p.face.kind() == PackageKind::Pro && p.face.manifest().effect == effect)
+        };
+        pros().find(|p| p.origin == Origin::Local).or_else(|| pros().next())
+    }
+
+    /// The faces of `effect` that show `algorithm`.
+    pub fn faces<'a>(&'a self, effect: &'a str, algorithm: &'a str) -> impl Iterator<Item = &'a Arc<Package>> {
+        self.packages.iter().filter(move |p| {
+            p.face.kind() == PackageKind::Face
+                && p.face.manifest().effect == effect
+                && p.face.manifest().algorithm.as_deref() == Some(algorithm)
+        })
+    }
+}
+
+/// The person's library folder: `STUDIO_FACES` if set, else `Faces` in
+/// Studio's data folder.
+#[must_use]
+pub fn local_folder(environment: Option<PathBuf>, data: Option<PathBuf>) -> Option<PathBuf> {
+    environment.or_else(|| data.map(|d| d.join("studio").join("Faces")))
+}
+
+/// One package's folder read and checked.
+///
+/// # Errors
+/// Its refusal: every reason, a panic while reading it included.
+pub fn read_package(folder: &Path, origin: Origin, schemas: &[Schema]) -> Result<Package, Refusal> {
+    let name = folder
+        .file_name()
+        .map_or_else(|| folder.display().to_string(), |n| n.to_string_lossy().into_owned());
+    catch_unwind(AssertUnwindSafe(|| read_unguarded(folder, origin, schemas, &name))).unwrap_or_else(|_| {
+        Err(Refusal {
+            package: name.clone(),
+            reasons: vec!["reading it failed unexpectedly (a panic); it was skipped".into()],
+        })
+    })
+}
+
+fn read_unguarded(folder: &Path, origin: Origin, schemas: &[Schema], name: &str) -> Result<Package, Refusal> {
+    let refuse = |why: String| Refusal {
+        package: name.to_string(),
+        reasons: vec![why],
+    };
+    let text = std::fs::read_to_string(folder.join(manifest::FILE)).map_err(|e| refuse(format!("{}: {e}", manifest::FILE)))?;
+    let manifest = effect_face::read(&text).map_err(|why| refuse(format!("{}: {why}", manifest::FILE)))?;
+    let schema = schemas.iter().find(|s| s.effect == manifest.effect).ok_or_else(|| {
+        refuse(format!(
+            "it is for the effect \"{}\", which this Studio hasn't got",
+            manifest.effect
+        ))
+    })?;
+    let face = effect_face::check(&manifest, schema)?;
+    let scene = frame::document::io::load_surface(folder.join(&manifest.document)).map_err(|e| Refusal {
+        package: face.id().into(),
+        reasons: vec![format!("its document: {e}")],
+    })?;
+    let catalog = catalog(&face);
+    let issues = binding_issues(&scene, &catalog, &face);
+    if !issues.is_empty() {
+        return Err(Refusal {
+            package: face.id().into(),
+            reasons: issues,
+        });
+    }
+    Ok(Package {
+        face,
+        scene,
+        catalog,
+        folder: folder.to_path_buf(),
+        origin,
+    })
+}
+
+/// What a face's document doesn't match in its mapping: a document control
+/// bound to an address the manifest doesn't declare, and a declared control
+/// or meter no document control shows.
+fn binding_issues(scene: &Scene, catalog: &Catalog, face: &Face) -> Vec<String> {
+    let surface = Surface::from_scene(scene.clone());
+    let mut issues = Vec::new();
+    for control in surface.controls.values() {
+        for issue in control.validate(catalog) {
+            let issue = issue.to_string();
+            if !issues.contains(&issue) && issue != "control is not bound to anything" {
+                issues.push(format!("its document: {issue}"));
+            }
+        }
+    }
+    let mut shown: Vec<String> = Vec::new();
+    for control in surface.controls.values() {
+        if let Some(binding) = &control.binding {
+            match &binding.source {
+                Source::Param { addr } => shown.push(addr.0.clone()),
+                Source::Stream { id, .. } => shown.push(id.0.clone()),
+                Source::Action { .. } | Source::Collection { .. } => {}
+            }
+        }
+        shown.extend(control.extra_params().into_iter().map(|a| a.0.clone()));
+    }
+    // An address can be shown by a node's expression too (`bind:visible`).
+    let text = frame::document::text::print(scene);
+    let is_shown = |address: &str| shown.iter().any(|s| s == address) || text.contains(address);
+    for c in face.controls() {
+        if !is_shown(&c.address) {
+            issues.push(format!(
+                "control {} is in the mapping, and no control in the document shows it",
+                c.address
+            ));
+        }
+    }
+    for (address, _) in face.meters() {
+        if !is_shown(address) {
+            issues.push(format!("meter {address} is in the mapping, and nothing in the document shows it"));
+        }
+    }
+    issues
+}
+
+/// The catalog a face's document is played against: each control in its
+/// own units, each meter its feed.
+#[must_use]
+pub fn catalog(face: &Face) -> Catalog {
+    let params = face
+        .controls()
+        .iter()
+        .map(|c| {
+            let mut range = if c.log {
+                Range::log(c.range.0, c.range.1, unit(&c.unit))
+            } else {
+                Range::linear(c.range.0, c.range.1, unit(&c.unit))
+            };
+            if !c.labels.is_empty() {
+                range.steps = Some(c.labels.len() as u32);
+            }
+            let mut info = ParamInfo::new(c.address.clone(), c.label.clone(), range).with_default_real(c.default);
+            if !c.labels.is_empty() {
+                info.kind = ParamKind::Choice { options: c.labels.clone() };
+            }
+            info
+        })
+        .collect();
+    let streams = face
+        .meters()
+        .map(|(address, feed)| FeedInfo::new(address, feed, feed_kind(feed)))
+        .collect();
+    Catalog {
+        id: face.id().to_string(),
+        version: face.manifest().schema,
+        params,
+        streams,
+        ..Catalog::default()
+    }
+}
+
+/// The Frame feed a schema's feed name is drawn as.
+#[must_use]
+pub fn feed_kind(feed: &str) -> FeedKind {
+    match feed {
+        "gain_reduction" => FeedKind::GainReduction,
+        "gain_reduction_history" => FeedKind::gr_history(HISTORY),
+        "input_history" | "output_history" => FeedKind::History {
+            of: frame::feed::proto::ScalarKind::Level,
+            len: HISTORY,
+        },
+        f if f.starts_with("spectrum") => FeedKind::spectrum(SPECTRUM_BINS),
+        _ => FeedKind::Level { channels: 2 },
+    }
+}
+
+/// Points in a trace, bins in a spectrum.
+pub const HISTORY: u32 = 240;
+pub const SPECTRUM_BINS: u16 = 128;
+
+fn unit(text: &str) -> Unit {
+    match text {
+        "" => Unit::None,
+        "dB" => Unit::Db,
+        "Hz" => Unit::Hz,
+        "ms" => Unit::Milliseconds,
+        "s" => Unit::Seconds,
+        "%" => Unit::Percent,
+        ":1" => Unit::Ratio,
+        other => Unit::Custom { suffix: other.into() },
+    }
+}
+
+/// Every package folder (one with a manifest) under `root`, sorted.
+fn package_folders(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    walk(root, DEPTH, &mut found);
+    found.sort();
+    found
+}
+
+fn walk(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    if folder.join(manifest::FILE).is_file() {
+        found.push(folder.to_path_buf());
+        return;
+    }
+    if depth == 0 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() && !path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+            walk(&path, depth - 1, found);
+        }
+    }
+}
+
+/// Every file's name, time and length under `folders`: what changes when
+/// anything in them does.
+fn stamp(folders: &[(PathBuf, Origin)]) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for (folder, _) in folders {
+        stamp_into(folder, DEPTH + 2, &mut hasher);
+    }
+    hasher.finish()
+}
+
+fn stamp_into(folder: &Path, depth: usize, hasher: &mut impl Hasher) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        path.hash(hasher);
+        if let Ok(meta) = std::fs::metadata(&path) {
+            meta.modified().ok().hash(hasher);
+            meta.len().hash(hasher);
+            if meta.is_dir() && depth > 0 {
+                stamp_into(&path, depth - 1, hasher);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

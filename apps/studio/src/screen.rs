@@ -2557,6 +2557,8 @@ pub fn App() -> Element {
     });
     // Every view draws in the window's look.
     use_context_provider(|| theme::current::CurrentLook(screen.look));
+    // Every effect panel draws from the faces library.
+    effect_panel::window::use_faces_provider(crate::faces::library);
     // The progress bar counts its own parts into the window's counts.
     use_context_provider(|| screen.renders.progress.clone());
     use_context_provider(|| screen.renders.lanes.clone());

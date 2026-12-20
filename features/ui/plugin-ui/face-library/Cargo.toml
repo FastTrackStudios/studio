@@ -1,0 +1,17 @@
+[package]
+name = "face-library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The face and Pro packages in the factory and personal library folders, checked and reloaded on change"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+effect-face.workspace = true
+frame.workspace = true
+
+[dev-dependencies]
+effect-schemas.workspace = true

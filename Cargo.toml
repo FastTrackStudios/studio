@@ -93,6 +93,10 @@ deesser = { path = "features/dsp/dynamics/deesser" }
 deesser-dsp = { path = "features/dsp/dynamics/deesser-dsp" }
 deesser-engine = { path = "features/dsp/dynamics/deesser-engine" }
 deesser-view = { path = "features/dsp/dynamics/deesser-view" }
+effect-face = { path = "features/ui/plugin-ui/effect-face" }
+effect-panel = { path = "features/ui/plugin-ui/effect-panel" }
+effect-schemas = { path = "features/ui/plugin-ui/effect-schemas" }
+face-library = { path = "features/ui/plugin-ui/face-library" }
 factory-settings = { path = "features/control/settings/factory-settings" }
 changes-conformance = { path = "features/control/changes/changes-conformance" }
 changes-fake = { path = "features/control/changes/changes-fake" }
@@ -238,6 +242,7 @@ plugin-router = { path = "features/engine/plugin-hosting/plugin-router" }
 plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
 plugin-scan = { path = "features/engine/plugin-hosting/plugin-scan" }
 plugin-window = { path = "features/engine/plugin-hosting/plugin-window" }
+pro-faces = { path = "features/ui/plugin-ui/pro-faces" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 render-page = { path = "features/project/render/render-page" }
 render-view = { path = "features/project/render/render-view" }

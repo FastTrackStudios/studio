@@ -1,0 +1,142 @@
+//! A package's manifest, `face.styx`, as it is written: what a person (or
+//! the community browser) reads before anything is checked. [`crate::check`]
+//! turns it into a [`crate::Face`] against an effect's schema, or refuses it.
+
+use std::collections::BTreeMap;
+
+use facet::Facet;
+
+/// The package format this build reads. A manifest names the one it was
+/// written for; a newer one is refused (this build can't know what it adds).
+pub const FORMAT: u32 = 1;
+
+/// The manifest's file name in a package's folder.
+pub const FILE: &str = "face.styx";
+
+/// What a package is.
+#[derive(Facet, Debug, Clone, Copy, PartialEq, Eq)]
+#[facet(rename_all = "snake_case")]
+#[repr(u8)]
+pub enum PackageKind {
+    /// The effect's complete interface: every engine parameter has a
+    /// control. One effect can have several (skins of its Pro).
+    Pro,
+    /// An algorithm's own face: some of the parameters, through value laws,
+    /// with the algorithm it selects.
+    Face,
+}
+
+/// A package's manifest.
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct Manifest {
+    /// The package format it was written for ([`FORMAT`]).
+    pub format: u32,
+    /// Unique across every library: `<author>.<effect>.<name>`
+    /// (`fts.comp.la2a-gray`). What a block saves to say which face it shows.
+    pub id: String,
+    /// The name a person sees.
+    pub name: String,
+    /// The package's own version, `major.minor.patch`.
+    pub version: String,
+    pub author: String,
+    #[facet(default)]
+    pub license: String,
+    #[facet(default)]
+    pub description: String,
+    pub kind: PackageKind,
+    /// The effect it is for, as the effect's schema names it (`comp`).
+    pub effect: String,
+    /// The algorithm it selects and shows (`la2a`), one of the effect
+    /// schema's. A Pro has none: it shows whichever is selected.
+    #[facet(default)]
+    pub algorithm: Option<String>,
+    /// The version of the effect's parameter schema its mapping was written
+    /// against.
+    pub schema: u32,
+    /// Its Frame document, a file in the package (`face.frame`).
+    pub document: String,
+    /// The document's size as designed, `(width height)`.
+    pub size: Vec<f64>,
+    /// Its controls, by their Frame address (`opto/peak_reduction`).
+    #[facet(default)]
+    pub controls: BTreeMap<String, ControlSpec>,
+    /// Its meters, by their Frame address, each one of the effect's
+    /// analysis feeds (`gain_reduction`).
+    #[facet(default)]
+    pub meters: BTreeMap<String, String>,
+    /// Parameters no control shows that the face still doesn't count as
+    /// "set in Pro" (a macro the profile writes, an id kept for old
+    /// sessions). Only a face has them; a Pro shows every one.
+    #[facet(default)]
+    pub ignores: Vec<String>,
+}
+
+/// One control on the face.
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct ControlSpec {
+    /// Its name, as a readout and an agent see it.
+    pub label: String,
+    /// Its range in its own units, `(min max)`: a dial's 0…10, a switch's
+    /// 0…1, a choice's 0…n-1.
+    pub range: Vec<f64>,
+    /// Where it sits when reset (double-click), in its own units.
+    pub default: f64,
+    /// The names of a switch's or a choice's positions, in order.
+    #[facet(default)]
+    pub labels: Vec<String>,
+    /// Equal travel is equal multiplication (a time, a frequency): its
+    /// range is above zero.
+    #[facet(default)]
+    pub log: bool,
+    /// Its unit, for its readout (`dB`, `ms`, `%`); empty: a plain number.
+    #[facet(default)]
+    pub unit: String,
+    /// The engine parameters it writes and how. The first is what it shows:
+    /// its value is read back from that one.
+    #[facet(default)]
+    pub writes: Vec<Write>,
+    /// A control with nothing to write, and why (the model has no such
+    /// circuit). Drawn, never applied, and said so.
+    #[facet(default)]
+    pub unbound: Option<String>,
+    /// A control of the face itself, not the engine (a meter's source
+    /// switch, a sidechain view): the face host keeps its position.
+    #[facet(default)]
+    pub local: bool,
+    /// The block's on/off (a power switch): 1 is on.
+    #[facet(default)]
+    pub bypass: bool,
+}
+
+/// One engine parameter a control writes.
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct Write {
+    /// The parameter's id in the effect's schema (`la2a_peak_reduction`).
+    pub param: String,
+    /// How the control's value becomes the parameter's.
+    #[facet(default)]
+    pub law: Law,
+}
+
+/// How a control's value (its own units) becomes an engine parameter's
+/// (the parameter's plain units). Every law runs both ways: a face shows
+/// what the engine holds.
+#[derive(Facet, Debug, Clone, PartialEq, Default)]
+#[facet(rename_all = "snake_case")]
+#[repr(u8)]
+pub enum Law {
+    /// The same number.
+    #[default]
+    Same,
+    /// `engine = slope × control + at`.
+    Linear { slope: f64, at: f64 },
+    /// The control's `face.0…face.1` over the engine's `engine.0…engine.1`,
+    /// spaced as a log (a time knob, a frequency).
+    Log { face: Vec<f64>, engine: Vec<f64> },
+    /// Straight lines through these `(control engine)` points, strictly
+    /// rising or falling in both: a dial's printed scale.
+    Curve { points: Vec<Vec<f64>> },
+    /// A choice's position `i` (0, 1, 2…) is the engine's `values[i]`; an
+    /// engine value shows as the nearest.
+    Table { values: Vec<f64> },
+}

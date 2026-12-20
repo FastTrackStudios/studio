@@ -76,6 +76,17 @@ pub enum ChainAction {
         #[serde(default)]
         algorithm: Option<String>,
     },
+    /// Show the block through another of its views: a face package's id
+    /// (`fts.comp.la2a-gray`), or `None` for its Pro, the complete one.
+    /// Only the view changes: the face's algorithm is selected by the
+    /// parameter writes that go with opening it, and nothing set in Pro is
+    /// lost.
+    SetBlockFace {
+        layer: String,
+        block: String,
+        #[serde(default)]
+        face: Option<String>,
+    },
     /// Set one parameter, a plain value in its own units. Old
     /// `SIGNAL_BLOCK_SET`'s `params`.
     SetBlockParameter {
@@ -603,6 +614,12 @@ impl Chain {
             }
             ChainAction::SetBlockAlgorithm { layer, block, algorithm } => {
                 next.block_mut(layer, block)?.algorithm.clone_from(algorithm);
+            }
+            ChainAction::SetBlockFace { layer, block, face } => {
+                if let Some(id) = face {
+                    check_name(id)?;
+                }
+                next.block_mut(layer, block)?.face.clone_from(face);
             }
             ChainAction::SetBlockParameter {
                 layer,

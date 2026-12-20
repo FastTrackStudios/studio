@@ -1,0 +1,70 @@
+// The LA-2A's own face, on the measured LA-2A Gray model.
+//
+// The model has two controls of its own, Peak Reduction and Gain, which
+// the face's knobs write one for one (the hardware's 0–100 scale is the
+// model's 0–1). Everything else the compressor holds (lookahead, the
+// side-chain EQ, the stack…) is the Pro's: kept when set there, and marked
+// on this face.
+format 1
+id fts.comp.la2a-gray
+name "LA-2A"
+version 1.0.0
+author FastTrackStudios
+license CC-BY-4.0
+description "The opto leveler's face: Peak Reduction, Gain and the VU, on the measured LA-2A Gray model."
+kind face
+effect comp
+algorithm la2a
+schema 1
+document face.frame
+size (906 258)
+
+controls {
+    "opto/peak_reduction" {
+        label "Peak Reduction"
+        range (0 100)
+        default 23.2
+        writes ({param la2a_peak_reduction, law @linear{slope 0.01, at 0}})
+    }
+    "opto/gain" {
+        label Gain
+        range (0 100)
+        default 28.6
+        writes ({param la2a_gain, law @linear{slope 0.01, at 0}})
+    }
+    "opto/limit" {
+        label "Compress / Limit"
+        range (0 1)
+        default 0
+        labels (Compress Limit)
+        unbound "the measured LA-2A Gray model was captured in Compress; it has no Limit mode yet"
+    }
+    "opto/power" {
+        label Power
+        range (0 1)
+        default 1
+        bypass true
+    }
+    "opto/meter" {
+        label Meter
+        range (0 2)
+        default 1
+        labels ("Output +10" "Gain Reduction" "Output +4")
+        local true
+    }
+    "opto/sc_view" {
+        label "Sidechain View"
+        range (0 1)
+        default 0
+        labels (Off On)
+        local true
+    }
+}
+
+meters {
+    "opto/gr" gain_reduction
+    "opto/out" output
+}
+
+// The profile's macro positions: the profile writes them, nobody dials them.
+ignores (macro1 macro2)

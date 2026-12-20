@@ -1947,6 +1947,7 @@ actions! {
         SetBlockUnloaded "set_block_unloaded" Changes,
         SetBlockWet "set_block_wet" Changes,
         SetBlockAlgorithm "set_block_algorithm" Changes,
+        SetBlockFace "set_block_face" Changes,
         SetBlockParameter "set_block_parameter" Changes,
         ResetBlockParameter "reset_block_parameter" Changes,
         SetBlockState "set_block_state" Changes,

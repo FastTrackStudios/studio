@@ -74,6 +74,11 @@ pub fn set_wet(owner: Owner, layer: &str, block: &str, wet: f64) -> SignalEdit {
     effects(owner, ChainAction::SetBlockWet { layer: layer.into(), block: block.into(), wet })
 }
 
+/// The block shown through face package `face`, or its Pro (`None`).
+pub fn set_face(owner: Owner, layer: &str, block: &str, face: Option<String>) -> SignalEdit {
+    effects(owner, ChainAction::SetBlockFace { layer: layer.into(), block: block.into(), face })
+}
+
 /// A face's control moved: parameter `parameter` (by its `parameters` id)
 /// to plain `value`.
 pub fn set_parameter(owner: Owner, layer: &str, block: &str, parameter: &ParameterId, value: f64) -> SignalEdit {

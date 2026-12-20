@@ -1,0 +1,168 @@
+use std::path::{Path, PathBuf};
+
+use super::*;
+
+fn factory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("factory")
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("face-library-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a scratch folder");
+    folder
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy(&entry.path(), &target)
+        } else {
+            std::fs::copy(entry.path(), target).map(|_| ()).unwrap()
+        }
+    }
+}
+
+#[test]
+fn the_factory_faces_load_without_a_refusal() {
+    let library = Library::open(vec![(factory(), Origin::Factory)], effect_schemas::all());
+    assert!(library.refused().is_empty(), "{:#?}", library.refused());
+    let la2a = library.find("fts.comp.la2a-gray").expect("the LA-2A face");
+    assert_eq!(la2a.origin, Origin::Factory);
+    assert_eq!(library.faces("comp", "la2a").count(), 1);
+    assert!(
+        la2a.catalog
+            .param(&frame::surface::proto::ParamAddr::new("opto/peak_reduction"))
+            .is_some()
+    );
+}
+
+#[test]
+fn a_bad_package_is_refused_and_the_rest_still_load() {
+    let local = scratch("bad");
+    copy(&factory().join("comp/la2a-gray"), &local.join("mine"));
+    let manifest = local.join("mine").join(manifest::FILE);
+    let text = std::fs::read_to_string(&manifest)
+        .unwrap()
+        .replace("fts.comp.la2a-gray", "me.comp.la2a")
+        .replace("param la2a_gain", "param la2a_volume");
+    std::fs::write(&manifest, text).unwrap();
+    std::fs::create_dir_all(local.join("junk")).unwrap();
+    std::fs::write(local.join("junk").join(manifest::FILE), "{{{ not styx").unwrap();
+
+    let library = Library::open(
+        vec![(factory(), Origin::Factory), (local.clone(), Origin::Local)],
+        effect_schemas::all(),
+    );
+    assert!(library.find("fts.comp.la2a-gray").is_some());
+    assert!(library.find("me.comp.la2a").is_none());
+    let reasons: Vec<String> = library.refused().iter().map(ToString::to_string).collect();
+    assert_eq!(reasons.len(), 2, "{reasons:#?}");
+    assert!(reasons.iter().any(|r| r.contains("no parameter \"la2a_volume\"")), "{reasons:#?}");
+    assert!(reasons.iter().any(|r| r.starts_with("junk refused")), "{reasons:#?}");
+}
+
+#[test]
+fn a_document_binding_a_control_the_mapping_lacks_is_refused() {
+    let local = scratch("unmapped");
+    copy(&factory().join("comp/la2a-gray"), &local.join("mine"));
+    let manifest = local.join("mine").join(manifest::FILE);
+    let text = std::fs::read_to_string(&manifest)
+        .unwrap()
+        .replace("fts.comp.la2a-gray", "me.comp.la2a");
+    // The document still has its Sidechain View switch; the mapping drops it.
+    let text = text.replace("    \"opto/sc_view\" {\n        label \"Sidechain View\"\n        range (0 1)\n        default 0\n        labels (Off On)\n        local true\n    }\n", "");
+    std::fs::write(&manifest, text).unwrap();
+    let library = Library::open(vec![(local, Origin::Local)], effect_schemas::all());
+    let all: Vec<String> = library.refused().iter().map(ToString::to_string).collect();
+    assert!(all.iter().any(|r| r.contains("opto/sc_view")), "{all:#?}");
+}
+
+#[test]
+fn a_persons_package_replaces_the_factorys_and_reloads_when_saved() {
+    let local = scratch("fork");
+    copy(&factory().join("comp/la2a-gray"), &local.join("la2a-mine"));
+    let manifest = local.join("la2a-mine").join(manifest::FILE);
+    let original = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, original.replace("name \"LA-2A\"", "name \"My LA-2A\"")).unwrap();
+
+    let mut library = Library::open(
+        vec![(factory(), Origin::Factory), (local.clone(), Origin::Local)],
+        effect_schemas::all(),
+    );
+    let la2a = library.find("fts.comp.la2a-gray").unwrap();
+    assert_eq!(la2a.origin, Origin::Local);
+    assert_eq!(la2a.face.manifest().name, "My LA-2A");
+    assert!(!library.reload_if_changed());
+
+    // Saved with a mistake: refused, and the factory's is back.
+    std::fs::write(&manifest, original.replace("default 23.2", "default 230")).unwrap();
+    bump(&manifest);
+    assert!(library.reload_if_changed());
+    assert_eq!(library.find("fts.comp.la2a-gray").unwrap().origin, Origin::Factory);
+    assert_eq!(library.refused().len(), 1);
+
+    // Fixed: the person's again.
+    std::fs::write(&manifest, original.replace("name \"LA-2A\"", "name \"Fixed\"")).unwrap();
+    bump(&manifest);
+    assert!(library.reload_if_changed());
+    assert_eq!(library.find("fts.comp.la2a-gray").unwrap().face.manifest().name, "Fixed");
+    assert!(library.refused().is_empty());
+}
+
+/// A file's time moved on, so a write within the clock's resolution is
+/// still seen as a change.
+fn bump(path: &Path) {
+    let file = std::fs::File::options().append(true).open(path).unwrap();
+    let later = std::fs::metadata(path).unwrap().modified().unwrap() + std::time::Duration::from_secs(2);
+    file.set_modified(later).unwrap();
+}
+
+#[test]
+fn a_missing_folder_holds_nothing() {
+    let library = Library::open(vec![(PathBuf::from("/nonexistent/faces"), Origin::Local)], effect_schemas::all());
+    assert!(library.packages().is_empty());
+    assert!(library.refused().is_empty());
+}
+
+#[test]
+fn the_local_folder_is_the_environments_or_the_data_folders() {
+    assert_eq!(local_folder(Some("/x".into()), Some("/d".into())), Some(PathBuf::from("/x")));
+    assert_eq!(local_folder(None, Some("/d".into())), Some(PathBuf::from("/d/studio/Faces")));
+}
+
+#[test]
+fn every_factory_file_is_carried_in_the_binary() {
+    fn walk(root: &Path, folder: &Path, out: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(root, &path, out)
+            } else {
+                out.push(path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"))
+            }
+        }
+    }
+    let mut on_disk = Vec::new();
+    walk(&factory(), &factory(), &mut on_disk);
+    on_disk.sort();
+    let mut carried: Vec<String> = factory::FILES.iter().map(|(path, _)| (*path).to_string()).collect();
+    carried.sort();
+    assert_eq!(carried, on_disk, "list each factory file in src/factory.rs");
+}
+
+#[test]
+fn the_carried_factory_unpacks_and_loads() {
+    let cache = scratch("unpacked");
+    let at = cache.join("faces-factory-test");
+    for (path, bytes) in factory::FILES {
+        let file = at.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, bytes).unwrap();
+    }
+    let library = Library::open(vec![(at, Origin::Factory)], effect_schemas::all());
+    assert!(library.refused().is_empty(), "{:#?}", library.refused());
+    assert!(library.pro("comp").is_some());
+}

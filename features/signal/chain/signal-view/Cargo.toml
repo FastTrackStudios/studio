@@ -11,6 +11,8 @@ kind = "ui"
 
 [dependencies]
 signal-view-model.workspace = true
+effect-panel = { workspace = true, features = ["window"] }
+effect-face.workspace = true
 signal.workspace = true
 effect-chains.workspace = true
 face.workspace = true
