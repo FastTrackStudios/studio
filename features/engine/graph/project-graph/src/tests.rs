@@ -1185,3 +1185,18 @@ fn midi_learn_receives_a_copy_without_taking_notes_from_the_instrument_or_click(
     }
     assert!(graph.has_node(&Role::Click(TrackId(2))));
 }
+
+/// A key reaches the plug-ins whose sidechain reads the channels it lands
+/// on (`sidechain:5-6`, as the import marks them from their pins); a key
+/// that names no channels hears any. The Coco mix's Bass folder: a Pro-MB
+/// reading 3–4 and one reading 5–6, the vocal folder's key into 5–6.
+#[test]
+fn a_key_reaches_the_plug_ins_whose_sidechain_reads_its_channels() {
+    let into = |start: u32| routing::Channels { start, count: 2 };
+    assert!(super::listens("sidechain:5-6", into(4)), "5-6 into 5-6");
+    assert!(!super::listens("sidechain:3-4", into(4)), "3-4 doesn't hear 5-6");
+    assert!(super::listens("sidechain:3-4", into(2)), "3-4 into 3-4");
+    assert!(super::listens("sidechain:3-6", into(4)), "3-6 overlaps 5-6");
+    assert!(super::listens("sidechain", into(4)), "no channels named: any");
+    assert!(super::listens("Trig", into(2)), "a Signal layer's key: as before");
+}

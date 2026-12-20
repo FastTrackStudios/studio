@@ -1067,11 +1067,25 @@ fn a_plug_in_whose_sidechain_reaper_feeds_from_channels_3_and_4_listens_for_a_ke
     let (state, _) = opened(&four);
     let blocks = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
     let keys: Vec<Option<&str>> = blocks.iter().map(|block| block.key.as_deref()).collect();
-    assert_eq!(keys, [Some("sidechain"), None, Some("sidechain"), None]);
+    assert_eq!(keys, [Some("sidechain:3-4"), None, Some("sidechain:3-4"), None]);
     // On a stereo track nothing reaches a sidechain.
     let (stereo, _) = opened(&one_chain(&chain));
     let blocks = &stereo.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
     assert!(blocks.iter().all(|block| block.key.is_none()));
+}
+
+/// Each keyed plug-in says which channels its sidechain reads: the Coco
+/// mix's Bass folder (6 channels) has a Pro-MB reading 3 and 4 and one
+/// reading 5 and 6, where the vocal folder's key lands. A key into 5 and 6
+/// keys only the second (the graph's `listens`).
+#[test]
+fn a_keyed_plug_in_says_which_channels_its_sidechain_reads() {
+    let chain = [vst3_on_pins("Pro-MB", &[1, 2, 4, 8], 1), vst3_on_pins("Pro-MB", &[1, 2, 16, 32], 2)].join("\n");
+    let six = one_chain(&chain).replace("    NAME Kick\n", "    NAME Kick\n    NCHAN 6\n");
+    let (state, _) = opened(&six);
+    let blocks = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
+    let keys: Vec<Option<&str>> = blocks.iter().map(|block| block.key.as_deref()).collect();
+    assert_eq!(keys, [Some("sidechain:3-4"), Some("sidechain:5-6")]);
 }
 
 mod not_carried;

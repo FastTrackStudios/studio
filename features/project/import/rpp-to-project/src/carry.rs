@@ -490,7 +490,8 @@ pub(crate) fn chain(
     // Blocks played as Signal's, and their values by name.
     let mut named = Vec::new();
     // Plug-ins whose sidechain hears the track's channels 3 and up.
-    let mut keyed: Vec<BlockId> = Vec::new();
+    // Each keyed block, and the channels (from 3, 1-based) its sidechain reads, when known.
+    let mut keyed: Vec<(BlockId, Option<(u32, u32)>)> = Vec::new();
     for (plugin, in_bypassed, carried) in flattened(nodes, inputs.channels, place, notes) {
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
@@ -536,7 +537,7 @@ pub(crate) fn chain(
             (effect, slot_state(plugin))
         };
         if routed {
-            keyed.push(id);
+            keyed.push((id, key_channels(plugin, carried)));
         }
         let default_name = if native { "Studio EQ" } else { &plugin.name };
         slots.push(Slot {
@@ -583,8 +584,11 @@ pub(crate) fn chain(
         chain: effect_chains::slots::chain_of(&effect_chains::owner_name(chain), &slots).expect("every effect id was parsed above"),
     };
     for block in owned.chain.lanes.iter_mut().flat_map(|layer| &mut layer.blocks) {
-        if keyed.iter().any(|id| block.id == id.0.to_string()) {
-            block.key = Some(SIDECHAIN.into());
+        if let Some((_, channels)) = keyed.iter().find(|(id, _)| block.id == id.0.to_string()) {
+            block.key = Some(match channels {
+                Some((first, last)) => format!("{SIDECHAIN}:{first}-{last}"),
+                None => SIDECHAIN.into(),
+            });
         }
     }
     for (id, values) in named {
@@ -598,7 +602,20 @@ pub(crate) fn chain(
 
 /// What a block whose sidechain hears its track's channels 3 and up says
 /// it listens to (`signal::Block::key`): a send into those channels keys it.
+/// `sidechain:5-6` when its pins say which (1-based): a send into channels
+/// it doesn't read doesn't key it.
 const SIDECHAIN: &str = "sidechain";
+
+/// The channels, from 3 on and 1-based, that `plugin`'s sidechain pins (past
+/// its first two) read, of the `carried` that reach it: the lowest and the
+/// highest. `None` when its pins don't say (a CLAP, a JS). The Coco mix's
+/// Bass folder (6 channels) has one Pro-MB reading 3–4 and one reading 5–6,
+/// where the vocal folder's key lands: only the second ducks.
+fn key_channels(plugin: &FxPlugin, carried: u32) -> Option<(u32, u32)> {
+    let pins = plugin.input_pins()?;
+    let read: Vec<u32> = (2..carried.min(64)).filter(|&channel| pins.iter().skip(2).any(|pin| pin & (1 << channel) != 0)).collect();
+    Some((read.first()? + 1, read.last()? + 1))
+}
 
 /// Whether REAPER feeds `plugin`'s sidechain from its track's channels 3
 /// and up: a pin past its first two mapped (its header's pin maps) to one
