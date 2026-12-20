@@ -68,6 +68,7 @@
 4	features/dsp/dynamics/dynamics-view/src/ui/comp_graph.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 2	features/dsp/dynamics/dynamics-view/src/ui/control_view.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 4	features/dsp/dynamics/dynamics-view/src/ui/stack_strip.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
+11	features/dsp/eq/eq-view/src/registered/panel.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 7	features/dsp/eq/eq-view/src/ui/eq_graph.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 12	features/dsp/eq/eq-view/src/ui/eq_graph_popup.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 2	features/engine/plugin-hosting/plugin-core/src/canvas/controls/knob.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
