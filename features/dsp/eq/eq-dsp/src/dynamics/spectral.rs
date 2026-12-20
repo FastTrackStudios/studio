@@ -487,6 +487,7 @@ pub struct SpectralEngine {
     out_write: usize,
     out_len: usize,
     fill: usize,
+    preroll: usize,
     // Scratch (preallocated).
     frame: Vec<f64>,
     spec: [Vec<Complex<f64>>; 2],
@@ -502,7 +503,9 @@ impl SpectralEngine {
     /// `block` must be a power of two (512 / 1024 / 2048 / 4096).
     #[must_use]
     pub fn new(sample_rate: f64, block: usize) -> Self {
-        Self::with_capacity(sample_rate, block, 24)
+        let mut engine = Self::with_capacity(sample_rate, block, 24);
+        engine.reset();
+        engine
     }
 
     pub(crate) fn with_capacity(sample_rate: f64, block: usize, capacity: usize) -> Self {
@@ -545,6 +548,7 @@ impl SpectralEngine {
             out_write: 0,
             out_len: 0,
             fill: 0,
+            preroll: 0,
             frame: vec![0.0; block],
             spec: [vec![Complex::new(0.0, 0.0); bins], vec![Complex::new(0.0, 0.0); bins]],
             key_spec: [vec![Complex::new(0.0, 0.0); bins], vec![Complex::new(0.0, 0.0); bins]],
@@ -581,6 +585,9 @@ impl SpectralEngine {
         let changed = prev_len != regions.len() || self.regions.iter().zip(regions).any(|(a, b)| a != b);
         if !changed {
             return;
+        }
+        if regions.is_empty() && prev_len != 0 {
+            self.reset();
         }
         self.regions.clear();
         for r in regions.iter().take(self.regions.capacity()) {
@@ -764,6 +771,13 @@ impl SpectralEngine {
         self.fill = self.fill.saturating_add(1);
         if self.fill == self.block {
             self.process_frame();
+            // The first three output hops describe negative time. Keep their
+            // overlap contributions but never emit their pre-ringing.
+            if self.preroll > 0 {
+                self.out_read = self.out_write;
+                self.out_len = 0;
+                self.preroll = self.preroll.saturating_sub(self.hop);
+            }
             for buf in &mut self.in_buf {
                 buf.copy_within(self.hop.., 0);
             }
@@ -1193,7 +1207,10 @@ impl SpectralEngine {
         self.out_write = 0;
         self.out_len = 0;
         self.key_active = false;
-        self.fill = 0;
+        // Start a new stream with silent history. The first real sample then
+        // participates in all four Hann windows, including their nonzero peaks.
+        self.fill = self.block.saturating_sub(self.hop);
+        self.preroll = self.fill;
         for bin in &mut self.bins {
             *bin = Bin {
                 log2_hz: bin.log2_hz,

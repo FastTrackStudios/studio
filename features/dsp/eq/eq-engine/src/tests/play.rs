@@ -568,3 +568,36 @@ fn host_lanes_are_merged_in_frame_order_even_when_delivered_parameter_by_paramet
         assert!((v - expected).abs() < 1e-6, "{i}: {v} != {expected}");
     }
 }
+
+#[test]
+fn surround_speakers_without_spectral_bands_stay_aligned_to_center() {
+    let mut values = Values::default();
+    for (field, value) in [(id::BAND_ON, 1.), (id::BAND_SPECTRAL, 1.), (id::BAND_DYN_RANGE, -6.)] {
+        values.0[eq::band_position(2, field).unwrap()] = value;
+    }
+    let (controller, mut processor) = Eq::multichannel(crate::Layout::Surround51, values, RATE, FRAMES);
+    assert!(controller.select_speakers(2, 1 << 2));
+    let mut rig = Rig::new(&processor, &Format { channels: 6, ..FORMAT });
+    let mut peaks = [(0f32, 0u32); 6];
+    for n in 0..20 {
+        rig.clear_inputs(FRAMES);
+        if n == 0 {
+            for ch in 0..6 {
+                rig.input::<Audio>(0).unwrap().channel_mut(ch)[0] = 0.25;
+            }
+        }
+        architect::rt::assert_no_alloc(|| rig.run(&mut processor, &Block::new(u64::from(n * FRAMES), FRAMES, RATE)));
+        for (ch, peak) in peaks.iter_mut().enumerate() {
+            for (i, sample) in rig.output::<Audio>(0).unwrap().channel(ch).iter().enumerate() {
+                if sample.abs() > peak.0 {
+                    *peak = (sample.abs(), n * FRAMES + i as u32);
+                }
+            }
+        }
+    }
+    assert_eq!(processor.latency(), 4095);
+    for (ch, (level, at)) in peaks.into_iter().enumerate() {
+        assert!(level > 0.01, "silent speaker {ch}");
+        assert_eq!(at, processor.latency(), "speaker {ch}");
+    }
+}
