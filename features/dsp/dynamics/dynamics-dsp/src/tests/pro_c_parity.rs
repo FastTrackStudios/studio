@@ -113,7 +113,7 @@ fn static_curves_match_formula_for_every_style_mode_knee_ratio_and_range() {
         let spec = style_spec(style);
         for mode in DynamicsMode::ALL {
             for knee_db in [0.0, 6.0, 18.0] {
-                for ratio in [1.0, 2.0, 4.0, 10.0, f64::INFINITY] {
+                for ratio in [1.0, 1.5, 2.0, 4.0, 10.0, f64::INFINITY] {
                     for range_db in [6.0, 24.0, 60.0] {
                         let controls = ProCControls {
                             style,
@@ -143,20 +143,20 @@ fn static_curves_match_formula_for_every_style_mode_knee_ratio_and_range() {
                                     let down = reference_mode_reduction_db(
                                         DynamicsMode::DownwardComp,
                                         level_db,
-                                        threshold_db + 5.0,
-                                        ratio,
+                                        threshold_db + 4.0,
+                                        if ratio < 2.0 { 4.0 / (5.0 - ratio) } else { ratio / 1.5 },
                                         eff_knee,
                                         f64::INFINITY,
                                     );
                                     let up = reference_mode_reduction_db(
                                         DynamicsMode::UpwardComp,
                                         level_db,
-                                        threshold_db - 5.0,
+                                        threshold_db - 5.8,
                                         ratio,
                                         eff_knee,
                                         f64::INFINITY,
                                     );
-                                    (0.8 * down).min(range_db) + (0.45 * up).max(-0.75 * range_db)
+                                    down.min(range_db) + (0.46 * up).max(-0.6 * range_db)
                                 }
                                 _ => reference_mode_reduction_db(mode, level_db, threshold_db, ratio, eff_knee, range_db),
                             };
@@ -815,6 +815,12 @@ fn thread_cpu_ns() -> Option<u64> {
 #[test]
 #[ignore = "manual CPU benchmark"]
 fn bench_pro_c_cpu_cost() {
+    for style in [CompressionStyle::Vocal, CompressionStyle::Pumping, CompressionStyle::Ttm] {
+        bench_style(style);
+    }
+}
+
+fn bench_style(style: CompressionStyle) {
     use std::time::Instant;
 
     let block_size = 128;
@@ -828,7 +834,7 @@ fn bench_pro_c_cpu_cost() {
         OversampleFactor::X8,
     ] {
         let mut controls = ProCControls {
-            style: CompressionStyle::Vocal,
+            style,
             threshold_db: -18.0,
             ratio: 4.0,
             knee_db: 6.0,
@@ -882,7 +888,7 @@ fn bench_pro_c_cpu_cost() {
         let ns_per_frame = (secs * 1e9) / (blocks * block_size) as f64;
         let cpu_pct = (secs / audio_seconds) * 100.0;
         println!(
-            "Pro-C CPU ({factor:?}, 48kHz, 128f): {us_per_block:.2} us/block CPU | {wall_us:.2} us/block elapsed | {ns_per_frame:.1} ns/frame | {cpu_pct:.3}% of 1 core (sink={sink:.2})"
+            "Pro-C CPU ({style:?}, {factor:?}, 48kHz, 128f): {us_per_block:.2} us/block CPU | {wall_us:.2} us/block elapsed | {ns_per_frame:.1} ns/frame | {cpu_pct:.3}% of 1 core (sink={sink:.2})"
         );
         assert!(sink.is_finite());
     }
@@ -1060,4 +1066,47 @@ fn pumping_releases_from_the_detected_peak_before_range_limiting() {
             assert!((reduction - expected.min(range_db)).abs() < 0.65, "{ms} ms, {range_db} dB range, got {reduction}");
         }
     }
+}
+
+#[test]
+fn ttm_matches_measured_band_levels_and_preserves_parallel_phase() {
+    // Reference tone sweep, 48 kHz, -24 dB threshold, 4:1, 6 dB knee.
+    for (hz, expected) in [
+        (60.0, [-3.79, 6.89]),
+        (100.0, [-4.24, 5.80]),
+        (500.0, [-2.12, 8.68]),
+        (2500.0, [-4.24, 7.09]),
+        (8000.0, [-2.21, 11.56]),
+    ] {
+        for (input_db, reference) in [(-36.0, expected[0]), (-6.0, expected[1])] {
+            let measured = ttm_tone_reduction(hz, input_db, 4.0, 1.0);
+            assert!((measured - reference).abs() < 0.9, "{hz} Hz at {input_db} dBFS, got {measured}");
+        }
+        let parallel = ttm_tone_reduction(hz, -12.0, 1.0, 0.5);
+        assert!(parallel.abs() < 0.01, "{hz} Hz cancelled by {parallel} dB");
+    }
+}
+
+fn ttm_tone_reduction(hz: f64, input_db: f64, ratio: f64, mix: f64) -> f64 {
+    let controls = ProCControls {
+        style: CompressionStyle::Ttm,
+        threshold_db: -24.0,
+        attack_ms: 10.0,
+        release_ms: 100.0,
+        range_db: 12.0,
+        ratio,
+        ..Default::default()
+    };
+    let mut proc = make_processor(controls, mix, 1.0, 480);
+    let amplitude = db_gain(input_db);
+    let mut power = 0.0;
+    for block in 0..50 {
+        let mut left = core::array::from_fn::<_, 480, _>(|i| amplitude * (2.0 * PI * hz * (block * 480 + i) as f64 / SR).sin());
+        let mut right = left;
+        proc.process_stereo(&mut left, &mut right).unwrap();
+        if block >= 40 {
+            power += left.iter().map(|x| x * x).sum::<f64>();
+        }
+    }
+    10.0 * (0.5 * amplitude * amplitude * 4800.0 / power).log10()
 }

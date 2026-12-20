@@ -477,39 +477,32 @@ impl DynamicsCurve {
     }
 }
 
-impl GainComputer for DynamicsCurve {
-    fn reduction_db(&self, level_db: f64) -> f64 {
-        let mut total = match (self.mode, self.curve_behavior) {
-            (DynamicsMode::DownwardComp, StyleCurveBehavior::Upward) => {
-                // Leave headroom around the threshold before lifting detail.
-                Self::evaluate_mode_reduction_db(
-                    DynamicsMode::UpwardComp, level_db, self.threshold_db - 3.0, self.ratio, self.knee_db, self.range_db,
-                )
-            }
-            (DynamicsMode::DownwardComp, StyleCurveBehavior::DualTtm) => {
-                // Separate knees preserve the centre of a phrase. The lower
-                // branch has a gentler slope and less range than the upper.
-                let down = Self::evaluate_mode_reduction_db(
-                    DynamicsMode::DownwardComp,
-                    level_db,
-                    self.threshold_db + 5.0,
-                    self.ratio,
-                    self.knee_db,
-                    f64::INFINITY,
-                );
-                let up = Self::evaluate_mode_reduction_db(
-                    DynamicsMode::UpwardComp,
-                    level_db,
-                    self.threshold_db - 5.0,
-                    self.ratio,
-                    self.knee_db,
-                    f64::INFINITY,
-                );
-                (0.8 * down).min(self.range_db) + (0.45 * up).max(-0.75 * self.range_db)
-            }
-            (mode, _) => Self::evaluate_mode_reduction_db(mode, level_db, self.threshold_db, self.ratio, self.knee_db, self.range_db),
+impl DynamicsCurve {
+    /// Low and middle bands ease into downward compression. The treble
+    /// starts earlier and uses the full ratio. All bands share the lower
+    /// knee so a quiet high harmonic still gets lifted. The display shows
+    /// the middle band's curve.
+    pub(crate) fn band_reduction_db(&self, level_db: f64, band: usize) -> f64 {
+        let ratio = self.ratio.max(1.0);
+        let down_ratio = if band == 2 {
+            ratio
+        } else if ratio < 2.0 {
+            (1.0 - 0.25 * (ratio - 1.0)).recip()
+        } else {
+            ratio / 1.5
         };
+        let down = Self::evaluate_mode_reduction_db(
+            DynamicsMode::DownwardComp, level_db,
+            self.threshold_db + [1.8, 4.0, -0.8][band], down_ratio, self.knee_db, self.range_db,
+        );
+        let up = Self::evaluate_mode_reduction_db(
+            DynamicsMode::UpwardComp, level_db, self.threshold_db - 5.8,
+            ratio, self.knee_db, f64::INFINITY,
+        );
+        self.with_auxiliary_gain(level_db, down + (0.46 * up).max(-0.6 * self.range_db))
+    }
 
+    fn with_auxiliary_gain(&self, level_db: f64, mut total: f64) -> f64 {
         // Auxiliary downward expander (used by legacy profiles/presets; zero cost when ratio <= 1.0).
         if self.aux_expander_ratio > 1.0001 && level_db < self.aux_expander_threshold_db {
             let below = self.aux_expander_threshold_db - level_db;
@@ -523,6 +516,26 @@ impl GainComputer for DynamicsCurve {
         }
 
         total
+    }
+
+}
+
+impl GainComputer for DynamicsCurve {
+    fn reduction_db(&self, level_db: f64) -> f64 {
+        let total = match (self.mode, self.curve_behavior) {
+            (DynamicsMode::DownwardComp, StyleCurveBehavior::Upward) => {
+                // Leave headroom around the threshold before lifting detail.
+                Self::evaluate_mode_reduction_db(
+                    DynamicsMode::UpwardComp, level_db, self.threshold_db - 3.0, self.ratio, self.knee_db, self.range_db,
+                )
+            }
+            (DynamicsMode::DownwardComp, StyleCurveBehavior::DualTtm) => {
+                return self.band_reduction_db(level_db, 1);
+            }
+            (mode, _) => Self::evaluate_mode_reduction_db(mode, level_db, self.threshold_db, self.ratio, self.knee_db, self.range_db),
+        };
+
+        self.with_auxiliary_gain(level_db, total)
     }
 
     fn quiet_db(&self) -> Option<f64> {

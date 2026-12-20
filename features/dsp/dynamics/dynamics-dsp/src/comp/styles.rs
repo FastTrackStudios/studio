@@ -273,12 +273,12 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
     // 11: TTM (To The Max) — simultaneous downward and upward compression.
     StyleSpec {
         style: CompressionStyle::Ttm,
-        detector_rms_bias: 0.2,
+        detector_rms_bias: 0.0,
         rms_window_ms: 10.0,
-        peak_response: PeakResponse::Exponential,
+        peak_response: PeakResponse::LinearDb,
         peak_decay_ms: 3.0,
-        attack_scale: 0.25,
-        release_scale: 1.5,
+        attack_scale: 0.055,
+        release_scale: 0.03,
         knee_offset_db: 4.0,
         auto_release_transient_mult: 0.45,
         auto_release_sustained_mult: 1.35,

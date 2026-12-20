@@ -8,6 +8,8 @@
 //! processor-construction time; parameter changes (`apply`), `reset`, and
 //! `process_*` allocate nothing.
 
+mod bands;
+
 use ::comp::{CompressionStyle, MAX_LOOKAHEAD_MS, SC_EQ_BANDS};
 use dsp_core::audio::biquad::{Biquad as EqBiquad, FilterType as EqFilterType};
 use dsp_core::num;
@@ -322,6 +324,17 @@ impl Default for ProCControls {
 }
 
 impl ProCControls {
+    fn uses_three_bands(&self) -> bool {
+        !self.ducking && self.mode == DynamicsMode::DownwardComp
+            && style_spec(self.style).curve_behavior == super::styles::StyleCurveBehavior::DualTtm
+    }
+
+    // The crossover sum is the parallel reference. Fade out the entire
+    // crossover at the dry endpoint to retain an exact unfiltered bypass.
+    fn outer_mix(&self, mix: f64) -> f64 {
+        if self.uses_three_bands() { (mix * 100.0).min(1.0) } else { mix }
+    }
+
     /// Effective [`DynamicsCurve`] resulting from these controls and their
     /// style's data-driven [`StyleSpec`].
     #[must_use]
@@ -962,6 +975,7 @@ impl ProCSmoothState {
 /// plus pre-allocated lookahead, oversampling, sidechain EQ, M/S, and metering.
 pub struct CompressorProcessor {
     channels: [ChannelModel; 2],
+    bands: Option<Box<bands::ThreeBands>>,
     config: CompressorConfig,
     spec: ProcessSpec,
     lookahead: LookaheadRing,
@@ -998,6 +1012,13 @@ impl CompressorProcessor {
         };
         Self {
             channels: core::array::from_fn(|_| prepared.channel.clone()),
+            bands: match prepared.config.model {
+                Model::ProC(c) => {
+                    let rate = prepared.spec.sample_rate * prepared.oversample_factor.ratio() as f64;
+                    Some(Box::new(bands::ThreeBands::new(rate, &c)))
+                }
+                _ => None,
+            },
             config: prepared.config,
             spec: prepared.spec,
             lookahead,
@@ -1046,6 +1067,12 @@ impl CompressorProcessor {
                 let effective_sr = self.spec.sample_rate * prepared.oversample_factor.ratio() as f64;
                 let spec = style_spec(c.style);
                 let curve = c.effective_curve();
+                if c.uses_three_bands() && let Some(bands) = &mut self.bands {
+                    if !matches!(self.config.model, Model::ProC(previous) if previous.uses_three_bands()) {
+                        bands.reset();
+                    }
+                    bands.configure(effective_sr, &c);
+                }
                 self.oversampler.set_factor(prepared.oversample_factor);
                 self.dry_alignment.set_delay(prepared.oversampling_latency_samples());
                 self.lookahead.set_delay(prepared.lookahead_samples);
@@ -1107,6 +1134,9 @@ impl CompressorProcessor {
     pub fn reset(&mut self) {
         for channel in &mut self.channels {
             channel.reset();
+        }
+        if let Some(bands) = &mut self.bands {
+            bands.reset();
         }
         self.lookahead.clear();
         self.dry_alignment.clear();
@@ -1186,6 +1216,38 @@ impl CompressorProcessor {
         self.out_gain_memo.1
     }
 
+    fn process_linked(
+        &mut self,
+        proc_audio: [f64; 2],
+        key_mag: [f64; 2],
+        link: f64,
+        mode: StereoLinkMode,
+        out_gain_only: f64,
+    ) -> ([f64; 2], [f64; 2]) {
+        match mode {
+            StereoLinkMode::Stereo => {
+                let linked = key_mag[0].max(key_mag[1]);
+                let det0 = link.mul_add(linked - key_mag[0], key_mag[0]);
+                let det1 = link.mul_add(linked - key_mag[1], key_mag[1]);
+                let w0 = self.channels[0].process(proc_audio[0], det0);
+                let w1 = self.channels[1].process(proc_audio[1], det1);
+                ([w0, w1], [self.channels[0].reduction(), self.channels[1].reduction()])
+            }
+            StereoLinkMode::MidOnly => {
+                // Compress Mid only; Side passes through uncompressed (with manual output gain).
+                let w0 = self.channels[0].process(proc_audio[0], key_mag[0]);
+                let w1 = proc_audio[1] * out_gain_only;
+                ([w0, w1], [self.channels[0].reduction(), 0.0])
+            }
+            StereoLinkMode::SideOnly => {
+                // Compress Side only; Mid passes through uncompressed (with manual output gain).
+                let w0 = proc_audio[0] * out_gain_only;
+                let w1 = self.channels[1].process(proc_audio[1], key_mag[1]);
+                ([w0, w1], [0.0, self.channels[1].reduction()])
+            }
+        }
+    }
+
     fn process_proc_core_frame(&mut self, audio_in: [f64; 2], key_in: [f64; 2], c: &ProCControls, external_key: bool) -> [f64; 2] {
         let Some(mut sm) = self.smooth else {
             return audio_in;
@@ -1255,27 +1317,17 @@ impl CompressorProcessor {
         }
 
         let out_gain_only = self.cached_out_gain(out_db);
-        let (wet_proc, gr_db) = match c.stereo_link_mode {
-            StereoLinkMode::Stereo => {
-                let linked = key_mag[0].max(key_mag[1]);
-                let det0 = link.mul_add(linked - key_mag[0], key_mag[0]);
-                let det1 = link.mul_add(linked - key_mag[1], key_mag[1]);
-                let w0 = self.channels[0].process(proc_audio[0], det0);
-                let w1 = self.channels[1].process(proc_audio[1], det1);
-                ([w0, w1], [self.channels[0].reduction(), self.channels[1].reduction()])
-            }
-            StereoLinkMode::MidOnly => {
-                // Compress Mid only; Side passes through uncompressed (with manual output gain).
-                let w0 = self.channels[0].process(proc_audio[0], key_mag[0]);
-                let w1 = proc_audio[1] * out_gain_only;
-                ([w0, w1], [self.channels[0].reduction(), 0.0])
-            }
-            StereoLinkMode::SideOnly => {
-                // Compress Side only; Mid passes through uncompressed (with manual output gain).
-                let w0 = proc_audio[0] * out_gain_only;
-                let w1 = self.channels[1].process(proc_audio[1], key_mag[1]);
-                ([w0, w1], [0.0, self.channels[1].reduction()])
-            }
+        let (wet_proc, gr_db) = if c.uses_three_bands() && let Some(bands) = &mut self.bands {
+            let settings = bands::BandMix {
+                mode: c.stereo_link_mode,
+                link: if c.stereo_link_mode == StereoLinkMode::Stereo { link } else { 0.0 },
+                feedback,
+                trim: out_gain_only,
+                mix,
+            };
+            bands.process(proc_audio, proc_sc, &mut self.channels, settings)
+        } else {
+            self.process_linked(proc_audio, key_mag, link, c.stereo_link_mode, out_gain_only)
         };
 
         let wet_lr = if use_ms {
@@ -1286,7 +1338,7 @@ impl CompressorProcessor {
 
         // At higher rates the dry signal stays outside the FIR filters.
         // Blend after decimation so that 0% wet nulls with delayed dry.
-        let mix = if c.oversampling == OversampleFactor::Off { mix } else { 1.0 };
+        let mix = if c.oversampling == OversampleFactor::Off { c.outer_mix(mix) } else { 1.0 };
         let output = [
             mix.mul_add(wet_lr[0] - dry_lr[0], dry_lr[0]),
             mix.mul_add(wet_lr[1] - dry_lr[1], dry_lr[1]),
@@ -1440,7 +1492,7 @@ impl CompressorProcessor {
                                 };
                                 let out = self.process_proc_core_frame(audio, key, &c, use_external);
                                 if i % factor == factor - 1 && !c.sc_audition && let Some(sm) = self.smooth {
-                                    blend[i / factor] = sm.mix;
+                                    blend[i / factor] = c.outer_mix(sm.mix);
                                     let gain = self.cached_in_gain(sm.input_gain_db);
                                     dry[i / factor][0] *= gain;
                                     dry[i / factor][1] *= gain;
