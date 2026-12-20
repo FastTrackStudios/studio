@@ -177,7 +177,7 @@ impl Duration {
                 .iter()
                 .rev()
                 .flat_map(|v| [Self::dotted(*v), Self::new(*v)])
-                .find(|d| d.ticks() <= ticks && at % if d.dots > 0 { beat.max(1) } else { d.ticks() } == 0);
+                .find(|d| d.ticks() <= ticks && at.is_multiple_of(if d.dots > 0 { beat.max(1) } else { d.ticks() }));
             let Some(d) = fit else {
                 out.extend(Self::split(ticks));
                 break;
