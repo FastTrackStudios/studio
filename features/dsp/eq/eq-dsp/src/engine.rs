@@ -502,10 +502,10 @@ impl FtsEq {
             let q = slot.q.clamp(0.025, 40.0);
             let shape = slot.shape;
             let scale = |percent: f64| 8.0_f64.powf((percent.clamp(0.0, 100.0) - 50.0) / 50.0);
-            let (attack_ms, release_ms) = slot.spectral.times_ms.unwrap_or_else(|| (
-                3.0 * scale(slot.dynamics.attack_pct),
-                80.0 * scale(slot.dynamics.release_pct),
-            ));
+            let (attack_ms, release_ms) = slot
+                .spectral
+                .times_ms
+                .unwrap_or_else(|| (3.0 * scale(slot.dynamics.attack_pct), 80.0 * scale(slot.dynamics.release_pct)));
             self.spectral_regions.push(crate::dynamics::spectral::SpectralRegion {
                 freq_hz: freq,
                 q,
@@ -609,12 +609,7 @@ impl FtsEq {
         } else {
             0
         };
-        u32::try_from(
-            phase_latency
-                .saturating_add(spectral_latency)
-                .saturating_add(character_latency),
-        )
-        .unwrap_or(u32::MAX)
+        u32::try_from(phase_latency.saturating_add(spectral_latency).saturating_add(character_latency)).unwrap_or(u32::MAX)
     }
     pub fn prepare(&mut self, sample_rate: f64, block_size: u32) {
         self.sample_rate = sample_rate.max(1.0);
@@ -706,7 +701,12 @@ impl FtsEq {
 
 impl FtsEq {
     /// Set one band's static configuration.
-    pub fn set_band(&mut self, band: usize, cfg: BandConfig) {
+    pub fn set_band(&mut self, band: usize, mut cfg: BandConfig) {
+        // This legacy preset entry point stored the upper cut steps rounded.
+        // Studio uses set_canonical_band and accepts intermediate slopes.
+        if matches!(cfg.shape, 3 | 4) && cfg.slope >= 6. {
+            cfg.slope = cfg.slope.round();
+        }
         if let Some(cache) = self.canonical_cache.get_mut(band) {
             *cache = None;
         }
@@ -926,7 +926,9 @@ impl FtsEq {
         if let Some(lp) = &mut self.linear_phase {
             lp.rebuild_from_chain(&self.eq);
         }
-        if self.transient_mode && let Some(lp) = &mut self.linear_phase_b {
+        if self.transient_mode
+            && let Some(lp) = &mut self.linear_phase_b
+        {
             lp.rebuild_from_chain(&self.eq_b);
         }
     }

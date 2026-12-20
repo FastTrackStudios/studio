@@ -229,13 +229,10 @@ impl Filter {
                 };
                 let (order, fraction) = match slope {
                     CutSlope::Brickwall => (crate::design::slope::BRICKWALL_ORDER, 0.0),
-                    CutSlope::DbPerOctave(db) if db.is_finite() && (0.0..=36.0).contains(&db) => {
+                    CutSlope::DbPerOctave(db) if db.is_finite() && (0.0..=96.0).contains(&db) => {
                         let poles = db / 6.0;
                         (dsp_core::num::f64_to_index(poles.floor()), poles.fract())
                     }
-                    CutSlope::DbPerOctave(48.0) => (8, 0.0),
-                    CutSlope::DbPerOctave(72.0) => (12, 0.0),
-                    CutSlope::DbPerOctave(96.0) => (16, 0.0),
                     CutSlope::DbPerOctave(_) => return Err(Error::InvalidSlope),
                 };
                 return Ok((shape, frequency_hz, 0.0, q, order, fraction));

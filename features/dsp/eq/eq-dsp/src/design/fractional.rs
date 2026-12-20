@@ -269,3 +269,28 @@ mod tests {
         );
     }
 }
+
+/// Bounded shapes need two bounded endpoints. Interpolate normalized SOS
+/// coefficients, padding missing sections with pole-zero cancellation. The
+/// Schur-stable region of a real monic second-order denominator is convex.
+/// All-pass padding starts with a cancelling pair at Nyquist so reversing
+/// the denominator remains an exact unit-magnitude numerator throughout.
+pub(crate) fn interpolate(lower: &mut InlineVec<Coeffs>, upper: &[Coeffs], fraction: f64, allpass: bool) {
+    let identity = |c: Coeffs| {
+        if allpass {
+            [1., 2., 1., 1., 2., 1.]
+        } else {
+            [1., c[1], c[2], 1., c[1], c[2]]
+        }
+    };
+    for i in 0..lower.len().max(upper.len()) {
+        let a = lower.get(i).copied().unwrap_or_else(|| identity(upper[i]));
+        let b = upper.get(i).copied().unwrap_or_else(|| identity(a));
+        let section = std::array::from_fn(|j| a[j] + fraction * (b[j] - a[j]));
+        if let Some(slot) = lower.get_mut(i) {
+            *slot = section;
+        } else {
+            lower.push(section);
+        }
+    }
+}

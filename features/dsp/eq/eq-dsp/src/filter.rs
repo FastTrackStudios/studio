@@ -141,19 +141,7 @@ impl PreparedFilter {
         if !gain.is_finite() {
             return Err(Error::InvalidGain);
         }
-        let mut raw = if order == 0 {
-            crate::inline::InlineVec::new()
-        } else {
-            crate::design::design_filter(shape, hz, q, gain, sample_rate, order)
-        };
-        if fraction > 0.0 {
-            raw.extend(crate::design::fractional::sections(
-                hz,
-                fraction,
-                sample_rate,
-                shape == FilterType::Highpass,
-            ));
-        }
+        let raw = crate::design::sloped_filter(shape, hz, q, gain, sample_rate, order, fraction);
         let mut result = Self::from_sections(sample_rate, &raw)?;
         result.direct_form_one = shape == FilterType::Peak;
         Ok(result)

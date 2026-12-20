@@ -15,7 +15,7 @@ pub struct CanonicalBandConfig {
     /// Canonical shape index (see [`crate::design::slope::FilterShape`]).
     pub shape: u32,
     /// Slope, in Pro-Q's units: **continuous**, `slope * 6` dB/oct up to 36,
-    /// then the 48 / 72 / 96 / Brickwall steps. The integer part picks the
+    /// then interpolated between 48 / 72 / 96, with Brickwall at 10. The integer part picks the
     /// filter order and the remainder is realized as a pole-zero ladder, so a
     /// band can genuinely sit at 7.5 or 15.25 dB/oct — 137 bands in the
     /// factory library do.
@@ -134,9 +134,9 @@ pub fn encode_band(band: crate::BandConfig) -> Result<(CanonicalBandConfig, Cano
         FilterType::BandPassVariant => 12,
     };
     let slope = match order {
-        0..=6 => dsp_core::num::count_to_f64(order) + fraction,
-        8 => 7.0,
-        12 => 8.0,
+        0..=5 => dsp_core::num::count_to_f64(order) + fraction,
+        6..=7 => 6. + (dsp_core::num::count_to_f64(order) - 6. + fraction) / 2.,
+        8..=15 => 7. + (dsp_core::num::count_to_f64(order) - 8. + fraction) / 4.,
         16 => 9.0,
         crate::design::slope::BRICKWALL_ORDER => 10.0,
         _ => return Err(crate::Error::InvalidSlope),
@@ -192,16 +192,25 @@ pub use crate::engine::FtsEq as CanonicalEq;
 /// Resolve continuous canonical slope control at the host boundary.
 pub(crate) fn resolve_slope(shape: crate::design::slope::FilterShape, raw: f64) -> crate::engine::ResolvedSlope {
     use crate::design::slope::FilterShape;
-    let raw = raw.max(0.0);
-    let laddered = matches!(shape, FilterShape::LowCut | FilterShape::HighCut) && raw < 6.0;
-    let (index, fraction) = if laddered {
-        (dsp_core::num::f64_to_index(raw.floor()), raw.fract())
-    } else {
-        (dsp_core::num::f64_to_index(raw.round()), 0.0)
-    };
+    let raw = raw.clamp(shape.min_slope().param_index() as f64, 10.);
+    let index = dsp_core::num::f64_to_index(raw.floor());
+    if index >= 9 {
+        return crate::engine::ResolvedSlope {
+            order: shape.effective_order(dsp_core::num::f64_to_index(raw.round())),
+            fraction: 0.,
+        };
+    }
+    let order = shape.effective_order(index);
+    if matches!(shape, FilterShape::LowCut | FilterShape::HighCut) {
+        let poles = order as f64 + raw.fract() * (shape.effective_order(index + 1) - order) as f64;
+        return crate::engine::ResolvedSlope {
+            order: dsp_core::num::f64_to_index(poles.floor()),
+            fraction: poles.fract(),
+        };
+    }
     crate::engine::ResolvedSlope {
-        order: shape.effective_order(index),
-        fraction,
+        order,
+        fraction: raw.fract(),
     }
 }
 

@@ -619,3 +619,31 @@ fn a_dynamic_band_filters_like_the_static_one() {
         }
     }
 }
+
+#[test]
+fn continuous_shape_designs_stay_stable_and_allpass_preserves_level() {
+    use crate::host::{FilterShape, resolve_slope};
+    // The ten standard shapes and the alternate bandpass. The two
+    // experimental shelves have separate rejection tests for unstable poles.
+    for shape in (0..=9).chain([12]) {
+        let shape = FilterShape::from_canonical_index(shape);
+        for raw in [1.25, 2.45, 3.7, 5.2, 6.35, 7.75, 8.9] {
+            let slope = resolve_slope(shape, raw);
+            let prepared = crate::PreparedFilter::design(shape.to_filter_type(), 1700., 6., 0.85, slope.order, slope.fraction, 48000.)
+                .unwrap_or_else(|e| panic!("{shape:?} {raw}: {e:?}"));
+            for hz in [30., 800., 2700., 16000.] {
+                let db = prepared.magnitude_db(hz).unwrap();
+                assert!(db.is_finite(), "{shape:?} {raw}");
+                if shape == FilterShape::AllPass {
+                    assert!(db.abs() < 1e-6, "{raw} {db}");
+                }
+            }
+        }
+    }
+    for db in [39., 45., 52.5, 60., 81., 95.5] {
+        let band = crate::BandConfig::low_pass(1200., crate::CutSlope::DbPerOctave(db));
+        let (config, _) = crate::host::encode_band(band).unwrap();
+        let slope = resolve_slope(FilterShape::HighCut, config.slope);
+        assert!(((slope.order as f64 + slope.fraction) * 6. - db).abs() < 1e-8);
+    }
+}
