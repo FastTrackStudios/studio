@@ -326,6 +326,7 @@ mod tests {
             spectrum: spectrum.into(),
         });
         let face = FaceProps {
+            session: None,
             parameters: params,
             values,
             form: FormFactor::Panel,
@@ -370,6 +371,7 @@ mod gestures {
             VirtualDom::new(|| {
                 let mut value = use_signal(|| -42.);
                 let face = FaceProps {
+                    session: None,
                     processor: FACES.processor.into(),
                     parameters: deesser::parameters(),
                     values: vec![value()],
