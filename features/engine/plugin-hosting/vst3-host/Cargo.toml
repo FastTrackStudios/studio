@@ -19,6 +19,8 @@ parameters.workspace = true
 vst3.workspace = true
 # A module's library, loaded (ISC).
 libloading.workspace = true
+# Which of two bundles holding the same class is kept: their versions (MIT).
+plist.workspace = true
 # Its sound in the graph: the processor contract, the shared ports and
 # song position, the media and the transport's timeline.
 plugin-audio.workspace = true

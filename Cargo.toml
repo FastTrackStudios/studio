@@ -623,6 +623,8 @@ rtrb = "0.4"
 vst3 = "0.3"
 # Loading a plug-in's library (ISC).
 libloading = "0.8"
+# A bundle's Info.plist, for its version (MIT).
+plist = "1.10"
 # A sandboxed plug-in's blocks, in memory both processes map (plugin-sandbox).
 memmap2 = "0.9"
 tokio = { version = "1", default-features = false }

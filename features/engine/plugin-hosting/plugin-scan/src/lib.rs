@@ -38,10 +38,19 @@ use std::{
 use plugin_host::{Format, ScanFailure, ScanReport};
 use serde::{Deserialize, Serialize};
 
-/// How many helpers read bundles at once: each is its own process, mostly
-/// waiting on the disk and on the plug-in's own start-up, so more than the
-/// cores pays.
-pub const HELPERS: usize = 8;
+/// How many helpers read bundles at once by default: each is its own
+/// process, mostly waiting on the disk and on the plug-in's own start-up,
+/// so more than the cores pays. The `FTS_PLUGIN_HELPERS` setting changes it
+/// ([`helpers_at_once`]).
+pub const HELPERS: usize = plugin_host::HELPERS_AT_ONCE;
+
+/// How many plug-in processes may be starting at once: the
+/// [`plugin_host::HELPERS_SETTING`] setting (`FTS_PLUGIN_HELPERS`), else
+/// [`plugin_host::HELPERS_AT_ONCE`]. Read when a scan starts.
+pub fn helpers_at_once() -> usize {
+    plugin_host::helpers_from(std::env::var(plugin_host::HELPERS_SETTING).ok().as_deref())
+}
+
 /// While a scan goes on, the cache is written at most this often.
 pub const SAVE_EVERY: Duration = Duration::from_secs(2);
 
@@ -281,7 +290,7 @@ impl ScanCatalog {
         let read = Mutex::new(Vec::new());
         let saved = Mutex::new(Instant::now());
         self.note(|watch| watch.scanning += 1);
-        let helpers = HELPERS.min(lock(&queue).len()).max(1);
+        let helpers = helpers_at_once().min(lock(&queue).len()).max(1);
         std::thread::scope(|scope| {
             for _ in 0..helpers {
                 scope.spawn(|| {
@@ -424,8 +433,23 @@ fn names_one_of(bundle: &Path, wanted: &[Wanted]) -> bool {
     })
 }
 
+/// Which helper's reports a cache holds. Raised whenever the helper reads a
+/// bundle differently, so what an older one reported (a failure above all)
+/// is read again: a cache of another revision, or from before there were
+/// revisions, is dropped whole. 2: VST3 bundles are entered by
+/// `bundleEntry` on macOS (FabFilter's Pro-L 2 aborted the helper before).
+const CACHE_REVISION: u32 = 2;
+
+/// The cache's file: the revision it was written under, and every bundle's.
+#[derive(Serialize, Deserialize)]
+struct CacheFile<K> {
+    revision: u32,
+    bundles: K,
+}
+
 fn load_cache(path: &Path) -> Option<BTreeMap<PathBuf, Kept>> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    let file: CacheFile<BTreeMap<PathBuf, Kept>> = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    (file.revision == CACHE_REVISION).then_some(file.bundles)
 }
 
 /// Written beside itself and moved into place, so a reader (another
@@ -437,7 +461,8 @@ fn save_cache(path: &Path, kept: &BTreeMap<PathBuf, Kept>) -> std::io::Result<()
     let mut writing = path.as_os_str().to_owned();
     writing.push(format!(".{}.tmp", std::process::id()));
     let writing = PathBuf::from(writing);
-    std::fs::write(&writing, serde_json::to_vec(kept).map_err(std::io::Error::other)?)?;
+    let file = CacheFile { revision: CACHE_REVISION, bundles: kept };
+    std::fs::write(&writing, serde_json::to_vec(&file).map_err(std::io::Error::other)?)?;
     std::fs::rename(&writing, path)
 }
 
@@ -507,6 +532,25 @@ mod tests {
             timeout: Duration::from_secs(5),
         });
         assert!(again.scan(Format::Clap).failed.is_empty(), "the cache carried over: the failing helper never ran");
+    }
+
+    #[test]
+    fn a_cache_from_another_helper_revision_is_read_again() {
+        let folder = bundles("revision", 1);
+        let cache = folder.join("cache.json");
+        // What an older helper kept: the bundle crashed it.
+        catalog(helper("crashing", "kill -ABRT $$"), &folder, Some(cache.clone())).scan(Format::Clap);
+        let kept = std::fs::read_to_string(&cache).unwrap();
+        assert!(kept.contains(&format!("\"revision\":{CACHE_REVISION}")), "{kept}");
+        for older in [kept.replace(&format!("\"revision\":{CACHE_REVISION}"), "\"revision\":1"), {
+            // From before there were revisions: the bundles alone.
+            let file: serde_json::Value = serde_json::from_str(&kept).unwrap();
+            file["bundles"].to_string()
+        }] {
+            std::fs::write(&cache, older).unwrap();
+            let report = catalog(helper("fixed", &format!("echo '{PREFIX}{EMPTY}'")), &folder, Some(cache.clone())).scan(Format::Clap);
+            assert!(report.failed.is_empty(), "the older failure was dropped and the bundle read again");
+        }
     }
 
     /// `count` bundles `B0.clap`… in a fresh folder named for `name`.

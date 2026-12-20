@@ -193,6 +193,9 @@ impl SandboxHost {
     /// Start a child for `plugin` and load it there; its blocks are watched
     /// by `watch` (a reloaded instance keeps its sound's).
     fn start(&self, plugin: Descriptor, watch: Arc<Watch>) -> Result<Arc<Child>, PluginError> {
+        // At most `starting::helpers_at_once` children starting at once,
+        // each until its plug-in has loaded (or failed to).
+        let _starting = starting::Slot::take();
         let id = plugin.id.to_string();
         let failed = |why: io::Error| PluginError::LoadFailed {
             id: id.clone(),
@@ -572,5 +575,46 @@ impl plugin_host::TimelineFeed for SandboxHost {
 
     fn playback_claimed(&self, instance: InstanceId) -> Result<bool, PluginError> {
         self.ask(instance, &Request::PlaybackClaimed)
+    }
+}
+
+/// The children starting now, across every host in the process: at most
+/// [`helpers_at_once`](starting::helpers_at_once) (`FTS_PLUGIN_HELPERS`).
+mod starting {
+    use std::sync::{Condvar, Mutex, PoisonError};
+
+    /// How many plug-in processes may be starting at once: the
+    /// [`plugin_host::HELPERS_SETTING`] setting (`FTS_PLUGIN_HELPERS`), else
+    /// [`plugin_host::HELPERS_AT_ONCE`]. Read as each child starts.
+    pub(super) fn helpers_at_once() -> usize {
+        plugin_host::helpers_from(std::env::var(plugin_host::HELPERS_SETTING).ok().as_deref())
+    }
+
+    // layout:allow(static) the children starting across every host in the process: the limit is the operating system's, not one host's
+    static STARTING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+    /// One child's place among those starting, given back when dropped.
+    pub(super) struct Slot(());
+
+    impl Slot {
+        /// A place, waited for while the most are starting.
+        pub(super) fn take() -> Slot {
+            let (count, freed) = &STARTING;
+            let most = helpers_at_once();
+            let mut count = count.lock().unwrap_or_else(PoisonError::into_inner);
+            while *count >= most {
+                count = freed.wait(count).unwrap_or_else(PoisonError::into_inner);
+            }
+            *count += 1;
+            Slot(())
+        }
+    }
+
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            let (count, freed) = &STARTING;
+            *count.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+            freed.notify_one();
+        }
     }
 }

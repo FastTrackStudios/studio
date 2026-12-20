@@ -639,3 +639,35 @@ pub use self::{editor_window::*, listing::*, placement::*, song::*, timeline::*,
 
 #[cfg(test)]
 mod tests;
+
+/// The setting for how many plug-in processes may be starting at once
+/// (the scan's helpers reading bundles, and sandboxes starting up, each
+/// until its plug-in has loaded): read by the hosts that start them.
+/// Each start is a new process that macOS's Gatekeeper checks: on a Mac
+/// also building and testing, eight at once with thousands of starts left
+/// the system unresponsive long enough for its watchdog to panic it
+/// (Voyager, 2026-12-19); 2 there.
+pub const HELPERS_SETTING: &str = "FTS_PLUGIN_HELPERS";
+
+/// How many by default ([`HELPERS_SETTING`] unset).
+pub const HELPERS_AT_ONCE: usize = 8;
+
+/// How many for [`HELPERS_SETTING`]'s text: a whole number, at least 1;
+/// anything else (or nothing) [`HELPERS_AT_ONCE`].
+pub fn helpers_from(setting: Option<&str>) -> usize {
+    setting.and_then(|text| text.trim().parse::<usize>().ok()).filter(|n| *n >= 1).unwrap_or(HELPERS_AT_ONCE)
+}
+
+#[cfg(test)]
+mod helpers_tests {
+    use super::{HELPERS_AT_ONCE, helpers_from};
+
+    #[test]
+    fn the_setting_is_a_whole_number_at_least_one_else_the_default() {
+        assert_eq!(helpers_from(Some("2")), 2);
+        assert_eq!(helpers_from(Some(" 3 ")), 3);
+        for nothing in [None, Some(""), Some("0"), Some("-1"), Some("two")] {
+            assert_eq!(helpers_from(nothing), HELPERS_AT_ONCE, "{nothing:?}");
+        }
+    }
+}

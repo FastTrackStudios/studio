@@ -190,14 +190,31 @@ fn class(factory: &ComPtr<IPluginFactory>, second: Option<&ComPtr<IPluginFactory
     })
 }
 
+/// The names macOS's module entry and exit go by: the VST3 SDK's
+/// (`bundleEntry`, `bundleExit`, what every plug-in built with it exports),
+/// then the capitalised spelling some older ones used. Only `BundleEntry`
+/// was looked for until 2026-12, so no plug-in on macOS was ever entered:
+/// most coped, but FabFilter's Pro-L 2 learns its own path there, and
+/// without it looked for its resources in the host's folder and aborted
+/// ("Resource 'transparent.limiter' not found").
+const MACOS_ENTRY: [&[u8]; 2] = [b"bundleEntry\0", b"BundleEntry\0"];
+const MACOS_EXIT: [&[u8]; 2] = [b"bundleExit\0", b"BundleExit\0"];
+
+/// The first of `names` the library exports.
+fn export<'l, T>(library: &'l libloading::Library, names: &[&'static [u8]]) -> Option<(libloading::Symbol<'l, T>, &'static str)> {
+    names.iter().find_map(|name| {
+        // SAFETY: the caller names exports whose signature is `T`.
+        let symbol = unsafe { library.get::<T>(name) }.ok()?;
+        Some((symbol, std::str::from_utf8(&name[..name.len() - 1]).unwrap_or("its entry")))
+    })
+}
+
 /// The platform's module entry, if the library has one, given `argument`
-/// (macOS's `BundleEntry`: the bundle's `CFBundleRef`; Linux's
+/// (macOS's `bundleEntry`: the bundle's `CFBundleRef`; Linux's
 /// `ModuleEntry`: nothing).
 fn enter(library: &libloading::Library, argument: *mut c_void) -> Result<(), String> {
-    let name: &[u8] = if cfg!(target_os = "windows") {
+    let name: &'static [u8] = if cfg!(target_os = "windows") {
         b"InitDll\0"
-    } else if cfg!(target_os = "macos") {
-        b"BundleEntry\0"
     } else {
         b"ModuleEntry\0"
     };
@@ -211,11 +228,11 @@ fn enter(library: &libloading::Library, argument: *mut c_void) -> Result<(), Str
             _ => Ok(()),
         };
     }
-    // SAFETY: the entry export's signature, as VST3 defines it.
-    let entry: Result<libloading::Symbol<'_, Entry>, _> = unsafe { library.get(name) };
-    match entry {
-        // SAFETY: called once, before the factory is asked for.
-        Ok(entry) if !unsafe { entry(argument) } => Err(format!("{} refused", String::from_utf8_lossy(&name[..name.len() - 1]))),
+    let names: &[&'static [u8]] = if cfg!(target_os = "macos") { &MACOS_ENTRY } else { &[name] };
+    match export::<Entry>(library, names) {
+        // SAFETY: the entry export's signature, as VST3 defines it, called
+        // once, before the factory is asked for.
+        Some((entry, name)) if !unsafe { entry(argument) } => Err(format!("{name} refused")),
         _ => Ok(()),
     }
 }
@@ -224,16 +241,15 @@ impl Drop for Module {
     fn drop(&mut self) {
         // The factory goes before the module is left.
         self.factory = None;
-        let name: &[u8] = if cfg!(target_os = "windows") {
+        let name: &'static [u8] = if cfg!(target_os = "windows") {
             b"ExitDll\0"
-        } else if cfg!(target_os = "macos") {
-            b"BundleExit\0"
         } else {
             b"ModuleExit\0"
         };
-        // SAFETY: the exit export's signature, called once, after every
-        // object the module made is gone (the host drops instances first).
-        if let Ok(exit) = unsafe { self.library.get::<Exit>(name) } {
+        let names: &[&'static [u8]] = if cfg!(target_os = "macos") { &MACOS_EXIT } else { &[name] };
+        // The exit export's signature, called once, after every object the
+        // module made is gone (the host drops instances first).
+        if let Some((exit, _)) = export::<Exit>(&self.library, names) {
             // SAFETY: as above.
             let _ = unsafe { exit() };
         }
