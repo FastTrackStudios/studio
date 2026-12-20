@@ -7,7 +7,7 @@
    3 account-conformance
    0 account-fake
    7 account-local
-  84 action-call
+  85 action-call
   30 action-list
   11 action-surface
   21 actions
@@ -15,12 +15,12 @@
    1 alignment
    0 alignment-dsp
   29 amp-sim
-  16 amp-sim-dsp
+  17 amp-sim-dsp
   10 amp-sim-engine
   19 amp-sim-view
    9 analysis
    0 analysis-dsp
-   7 app-frame
+   8 app-frame
   29 arrangement-canvas
    0 arrangement-raw
    4 arrangement-table
@@ -185,11 +185,11 @@
   28 jobs
    2 jobs-conformance
    2 jobs-fake
-  78 key-bindings
+  79 key-bindings
   21 key-profiles
    4 key-sequence
   32 keyboard-focus
-  12 keyflow-annotate
+  13 keyflow-annotate
    0 keyflow-app
    1 keyflow-desktop-assembly
   52 keyflow-lang
@@ -295,7 +295,7 @@
    9 old-session
    1 old-signal-import
  122 palette
- 217 parameters
+ 218 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -317,11 +317,11 @@
   33 plugin-core
   25 plugin-editor
   21 plugin-faces
- 146 plugin-host
+ 147 plugin-host
    7 plugin-host-conformance
    5 plugin-host-fake
   44 plugin-input
-  22 plugin-instance
+  23 plugin-instance
   13 plugin-processors
    8 plugin-router
   10 plugin-sandbox
@@ -368,10 +368,10 @@
  116 routing
   28 rpp
   13 rpp-to-project
-  22 sample-stream
+  23 sample-stream
   23 sampler
-  11 sampler-bank
-  14 sampler-dsp
+  12 sampler-bank
+  15 sampler-dsp
   10 sampler-engine
    0 sampler-pack-builder
    0 sandboxed-plugin
@@ -414,7 +414,7 @@
   13 show-position
    0 showcase
    6 showcase-kit
- 131 signal
+ 132 signal
    0 signal-app
    3 signal-arrangement-view
    1 signal-assembly
@@ -435,7 +435,7 @@
    4 signal-performance-fake
    9 signal-performance-store
   11 signal-rig-link
-  17 signal-support
+  18 signal-support
   18 signal-view
   20 signal-view-model
    0 signal-web
@@ -531,7 +531,7 @@
   13 tuner-dsp
   37 unison
   10 unison-engine
-  32 value-drag
+  33 value-drag
    0 valverig-nam
   55 video
   30 video-decoder
