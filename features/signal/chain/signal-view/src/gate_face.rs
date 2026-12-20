@@ -21,6 +21,12 @@ pub(crate) static FACES: ProcessorFaces = ProcessorFaces {
 };
 
 fn draw(face: FaceProps) -> Element {
+    rsx! { GateFace { face } }
+}
+
+#[component]
+fn GateFace(face: FaceProps) -> Element {
+    let grab = use_signal(|| None::<hardware::Grab>);
     let drum = hardware::plain_of(&face, id::STYLE, 0.0) >= 0.5;
     let trim = if drum { hardware::plain_of(&face, id::OUTPUT, 0.0) } else { 0.0 };
     let controls: &[&str] = if drum {
@@ -51,10 +57,10 @@ fn draw(face: FaceProps) -> Element {
     rsx! {
         div { "data-form": "{face.form.id()}", style: "width:{width}px;box-sizing:border-box;padding:12px;background:#20242a;border:1px solid #383f47;border-radius:7px;color:#eff2f4;font-family:sans-serif;display:flex;flex-direction:column;gap:10px;",
             Meter { bypassed: face.bypassed, trim }
-            div { style:"display:flex;gap:5px;flex-wrap:wrap;",
+            hardware::KnobSurface { grab, on_change: face.on_change, style:"display:flex;gap:5px;flex-wrap:wrap;",
                 for &name in controls {
                     if let Some((parameter, value)) = hardware::value_of(&face, name) {
-                        Control { key:"{name}", name, parameter, value, change:face.on_change }
+                        Control { key:"{name}", name, parameter, value, grab, change:face.on_change }
                     }
                 }
             }
@@ -109,51 +115,34 @@ fn Meter(bypassed: bool, trim: f64) -> Element {
 }
 
 #[component]
-fn Control(name: &'static str, parameter: Parameter, value: f64, change: EventHandler<(ParameterId, f64)>) -> Element {
-    let mut editing = use_signal(|| None::<String>);
-    let mut grab = use_signal(|| None::<(f64, f64)>);
+fn Control(
+    name: &'static str,
+    parameter: Parameter,
+    value: f64,
+    grab: Signal<Option<hardware::Grab>>,
+    change: EventHandler<(ParameterId, f64)>,
+) -> Element {
     let position = parameter.normalize(value).get();
     let switch = matches!(parameter.unit, Unit::Choice(_) | Unit::Toggle);
-    let send = move |v| change.call((ParameterId::name(name), v));
-    let reset = parameter.default;
     let next = if value >= parameter.max { parameter.min } else { value + 1.0 };
-    let drag = parameter.clone();
-    let field = editing.read().clone();
+    let label = parameter.name.clone();
+    let text = parameter.text(value);
+    let readout = rsx! {
+        div { style:"padding:6px 4px;cursor:pointer;text-align:center;user-select:none;",
+            onclick:move |e| if switch && !e.modifiers().alt() { change.call((ParameterId::name(name),next)); },
+            div { style:"font-size:10px;color:#acb5c0;", "{label}" }
+            div { style:"font-size:12px;font-weight:600;margin-top:3px;", "{text}" }
+        }
+        div { style:"height:2px;width:{position*100.0}%;background:#69d5bc;" }
+    };
     rsx! {
-        div { "data-gate-control":"{name}", "data-value":"{value}", title:"Drag vertically or click a switch. Double-click to reset. Alt+double-click to type.",
+        div { "data-gate-control":"{name}", "data-value":"{value}",
             style:"flex:1 0 68px;min-width:68px;background:#15191e;border-radius:4px;overflow:hidden;",
-            if let Some(draft) = field {
-                input { "data-gate-entry":"{name}", autofocus:true, placeholder:"{parameter.text(value)}",
-                    onmounted:move |e| async move {
-                        let _ = e.set_focus(true).await; // Hosts without programmatic focus still allow a click.
-                    }, value:"{draft}", style:"width:100%;height:44px;box-sizing:border-box;background:#101317;color:white;border:1px solid #69d5bc;",
-                    oninput:move |e| editing.set(Some(e.value())),
-                    onblur:move |_| editing.set(None),
-                    onkeydown:move |e| {
-                        e.stop_propagation();
-                        match e.key() {
-                            Key::Named(NamedKey::Enter) => if let Ok(v)=parameter.parse(&draft) {send(v);editing.set(None);},
-                            Key::Named(NamedKey::Escape) => editing.set(None),
-                            _ => {}
-                        }
-                    }
-                }
-            } else {
-                div { style:"padding:6px 4px;cursor:pointer;text-align:center;user-select:none;",
-                    onmousedown:move |e| grab.set(Some((e.client_coordinates().y,position))),
-                    onmouseup:move |_| grab.set(None),
-                    onmouseleave:move |_| grab.set(None),
-                    onmousemove:move |e| {
-                        if !switch && let Some((y,start))=*grab.peek() {
-                            send(hardware::turned(&drag,parameters::Normalized::new(start),y-e.client_coordinates().y));
-                        }
-                    },
-                    onclick:move |e| if switch && !e.modifiers().alt() { send(next); },
-                    ondoubleclick:move |e| if e.modifiers().alt() {editing.set(Some(String::new()));} else {send(reset);},
-                    div { style:"font-size:10px;color:#acb5c0;", "{parameter.name}" }
-                    div { style:"font-size:12px;font-weight:600;margin-top:3px;", "{parameter.text(value)}" }
-                }
-                div { style:"height:2px;width:{position*100.0}%;background:#69d5bc;" }
+            hardware::KnobControl {
+                parameter, plain:value, grab, on_change:change, label, text, readout,
+                size: 56.0, accent:"#69d5bc", style:"width:100%;", start_empty:true, click_only:switch,
+                entry_style: "width:100%;height:44px;box-sizing:border-box;background:#101317;color:white;border:1px solid #69d5bc;",
+                {None::<VNode>}
             }
         }
     }
@@ -210,6 +199,18 @@ mod tests {
     }
 
     #[test]
+    fn dragging_over_another_tile_keeps_the_original_parameter() {
+        let mut window = Headless::new(VirtualDom::new(example), (752, 116), 0.0);
+        let at = window.middle("[data-gate-control=threshold]").unwrap();
+        let to = (at.0 + 80.0, at.1 - 16.0);
+        window.down(at, 10.0);
+        window.move_to(to, true, 20.0);
+        window.up(to, 30.0);
+        assert!(window.middle("[data-gate-control=threshold][data-value=-21]").is_some());
+        assert!(window.middle("[data-gate-control=reduction][data-value=-20]").is_some());
+    }
+
+    #[test]
     fn double_click_resets_and_alt_double_click_edits_the_threshold() {
         let mut window = Headless::new(VirtualDom::new(example), (752, 116), 0.0);
         if let Some(dir) = std::env::var_os("GATE_SCREENSHOTS") {
@@ -229,7 +230,7 @@ mod tests {
             window.up(at, 1000.0);
         }
         window.hold(Modifiers::empty());
-        let entry = window.middle("[data-gate-entry=threshold]").expect("value entry");
+        let entry = window.middle("[data-knob-input=threshold]").expect("value entry");
         if let Some(dir) = std::env::var_os("GATE_SCREENSHOTS") {
             headless_window::write_png(&std::path::Path::new(&dir).join("entry.png"), &window.pixels()).unwrap();
         }

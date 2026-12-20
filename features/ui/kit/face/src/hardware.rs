@@ -373,6 +373,11 @@ pub fn KnobControl(
     size: f64,
     accent: &'static str,
     readout: Element,
+    entry_style: Option<String>,
+    #[props(default)]
+    start_empty: bool,
+    #[props(default)]
+    click_only: bool,
     children: Element,
 ) -> Element {
     let mut editing = use_signal(|| false);
@@ -385,7 +390,8 @@ pub fn KnobControl(
     let param_commit = parameter.clone();
     let param_blur = parameter.clone();
     let default_val = parameter.default;
-    let text_for_edit = text.clone();
+    let text_for_edit = if start_empty { String::new() } else { text.clone() };
+    let input_style = entry_style.unwrap_or_else(|| format!("width:{}px; font-size:9px; padding:0 2px; text-align:center; background:#121317; color:{INK}; border:1px solid {accent}; border-radius:2px; outline:none;", size + 12.0));
     let is_editing = *editing.read();
     rsx! {
         div {
@@ -394,7 +400,7 @@ pub fn KnobControl(
             title: "{label}: {text} (double-click to reset, Alt+double-click to type)",
             style: "{style}",
             onmousedown: move |event: MouseEvent| {
-                if !*editing.read() {
+                if !click_only && !*editing.read() {
                     grab.set(Some(Grab { parameter: parameter.clone(), y: event.client_coordinates().y, from: position }));
                 }
             },
@@ -415,9 +421,14 @@ pub fn KnobControl(
                     "data-knob-input": "{key}",
                     autofocus: true,
                     value: "{draft}",
-                    style: "width:{size + 12.0}px; font-size:9px; padding:0 2px; text-align:center; background:#121317; color:{INK}; border:1px solid {accent}; border-radius:2px; outline:none;",
+                    style: "{input_style}",
+                    placeholder: "{text}",
+                    onmounted: move |event| async move {
+                        let _ = event.set_focus(true).await;
+                    },
                     oninput: move |event| draft.set(event.value()),
                     onkeydown: move |event: KeyboardEvent| {
+                        event.stop_propagation();
                         match event.key() {
                             Key::Named(NamedKey::Enter) => {
                                 if let Some(parsed) = parse_input(&param_commit, &draft.read()) {
