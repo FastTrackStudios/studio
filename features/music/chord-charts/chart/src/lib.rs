@@ -445,7 +445,7 @@ impl ChartPage {
                 if !found.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. })) {
                     return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on });
                 }
-                match found.slots.iter().filter(|slot| slot.at < at).last() {
+                match found.slots.iter().rfind(|slot| slot.at < at) {
                     Some(slot) if matches!(slot.kind, SlotKind::Chord { .. }) => Ok(()),
                     _ => Err(ChartRefusal::NothingToCarry { bar: *bar, beat: *on }),
                 }
