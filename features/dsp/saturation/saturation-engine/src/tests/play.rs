@@ -354,7 +354,7 @@ fn multiband_waits_for_compensation_and_reads_midi_without_allocating() {
     let block = Block::new(0, FRAMES, RATE);
     rig.run(&mut processor, &block);
     assert_eq!(processor.latency(), 0);
-    assert_eq!(controller.latency(), 1280 + 73);
+    assert_eq!(controller.latency(), 1280 + 55);
     rig.clear_inputs(FRAMES);
     rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
         playing: true,

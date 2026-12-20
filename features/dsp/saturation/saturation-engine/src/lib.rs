@@ -345,6 +345,13 @@ impl Saturation {
         Saturation::assemble(Values::default(), playing, stage, max_frames, false)
     }
 
+    /// The live panel subscribes by project block id.
+    pub fn insert(rate: SampleRate, max_frames: u32, slot: &str) -> (SaturationController, SaturationProcessor) {
+        let (controller, mut processor) = Self::new(rate, max_frames);
+        processor.bands.monitor(slot);
+        (controller, processor)
+    }
+
     /// Build the same slot for an offline export, honoring its HQ selection.
     #[must_use]
     pub fn offline(rate: SampleRate, max_frames: u32) -> (SaturationController, SaturationProcessor) {

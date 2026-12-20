@@ -1124,3 +1124,92 @@ fn last_slot_moves_a_pad_that_delays_a_midi_envelope() {
     assert!(p.meters().mod_sources[2] > 0.95);
     assert_eq!(before, allocation_count());
 }
+
+#[test]
+fn live_spectrum_separates_bands_and_captures_repeated_cc_without_allocating() {
+    use crate::multiband::monitor::{Analyzer, BINS};
+    let mut cfg = MultibandConfig::new().with_band_count(2);
+    cfg.crossovers_hz[0] = 1000.;
+    cfg.bands.fill(BandConfig::clean());
+    cfg.oversampling = OversamplingFactor::Off;
+    let mut p = MultibandProcessor::new(&cfg.prepare(ProcessSpec::new(SR, 256).unwrap()).unwrap()).unwrap();
+    let mut analyzer = Analyzer::default();
+    p.monitor("meter-test");
+    assert!(analyzer.poll("meter-test", 2).unwrap().1.is_none());
+    let mut l = [0.; 2048];
+    let mut r = l;
+    for (i, (a, b)) in l.iter_mut().zip(&mut r).enumerate() {
+        let phase = TAU * i as f64 / 2048.;
+        *a = 0.5 * (phase * 8.).sin();
+        *b = 0.5 * (phase * 256.).sin();
+    }
+    let before = allocation_count();
+    p.push_midi(MidiModEvent::Controller { number: 71, value: 0.5 });
+    p.process_stereo(&mut l, &mut r).unwrap();
+    assert_eq!(allocation_count(), before);
+    let (cc, data) = analyzer.poll("meter-test", 2).unwrap();
+    let data = data.unwrap();
+    assert_eq!(cc & 255, 71);
+    let bin = |hz: f64| ((hz / 20.).log10() * BINS as f64 / 3.) as usize;
+    let (lo, hi) = (bin(187.5), bin(6000.));
+    assert!(data[0][lo] > data[1][lo] + 20.);
+    assert!(data[1][hi] > data[0][hi] + 20.);
+    p.push_midi(MidiModEvent::Controller { number: 71, value: 1. });
+    assert_ne!(analyzer.poll("meter-test", 2).unwrap().0, cc);
+}
+
+#[test]
+fn bypass_sleep_does_not_replay_a_previous_wet_tail() {
+    let mut cfg = MultibandConfig::new();
+    let spec = ProcessSpec::new(SR, 256).unwrap();
+    let mut p = MultibandProcessor::new(&cfg.prepare(spec).unwrap()).unwrap();
+    let mut l = [0.25; 256];
+    let mut r = l;
+    p.process_stereo(&mut l, &mut r).unwrap();
+    cfg.bands[0].bypass = true;
+    p.automate(&cfg);
+    for _ in 0..25 {
+        l.fill(0.25);
+        r.fill(0.25);
+        p.process_stereo(&mut l, &mut r).unwrap();
+    }
+    assert_eq!(l[255], 0.25);
+    l.fill(0.);
+    r.fill(0.);
+    p.process_stereo(&mut l, &mut r).unwrap();
+    cfg.bands[0].bypass = false;
+    p.automate(&cfg);
+    l.fill(0.);
+    r.fill(0.);
+    p.process_stereo(&mut l, &mut r).unwrap();
+    assert!(l.iter().all(|x| x.abs() < 1e-7));
+}
+
+#[test]
+#[ignore = "release timing, run alone"]
+fn bench_sleeping_bands() {
+    for (name, bypassed, amplitude) in [("bypass", true, 0.4), ("silence", false, 0.)] {
+        let mut cfg = MultibandConfig::new().with_band_count(6);
+        cfg.oversampling = OversamplingFactor::X4;
+        for band in &mut cfg.bands {
+            band.bypass = bypassed;
+        }
+        let mut p = MultibandProcessor::new(&cfg.prepare(ProcessSpec::new(SR, 256).unwrap()).unwrap()).unwrap();
+        let input: [f64; 256] = core::array::from_fn(|i| amplitude * (TAU * i as f64 / 256.).sin());
+        let mut l;
+        let mut r;
+        for _ in 0..210 {
+            l = input;
+            r = input;
+            p.process_stereo(&mut l, &mut r).unwrap();
+        }
+        let start = Instant::now();
+        for _ in 0..200 {
+            l = input;
+            r = input;
+            p.process_stereo(&mut l, &mut r).unwrap();
+            std::hint::black_box(&l);
+        }
+        eprintln!("[cpu] {name} 6 bands 4x {:.1} us", start.elapsed().as_secs_f64() * 5000.);
+    }
+}

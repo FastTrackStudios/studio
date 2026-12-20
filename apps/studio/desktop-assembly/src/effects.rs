@@ -485,7 +485,10 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
         }),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
-        "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames), latency),
+        "saturation" => made!(
+            saturation_engine::Saturation::insert(making.rate, making.max_frames, &block.id),
+            latency
+        ),
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
         "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),

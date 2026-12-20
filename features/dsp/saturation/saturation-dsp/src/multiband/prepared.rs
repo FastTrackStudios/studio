@@ -131,6 +131,7 @@ pub struct MultibandProcessor {
     peak_global: f64,
     peak_bands: [f64; MAX_BANDS],
 
+    monitor: Option<super::monitor::Writer>,
     // Live meters
     in_peak_meter: f32,
     out_peak_meter: f32,
@@ -181,6 +182,7 @@ impl MultibandProcessor {
             mod_countdown: 0,
             peak_global: 0.0,
             peak_bands: [0.0; MAX_BANDS],
+            monitor: None,
             in_peak_meter: 0.0,
             out_peak_meter: 0.0,
         };
@@ -248,8 +250,16 @@ impl MultibandProcessor {
         self.modulation.set_transport(transport);
     }
 
+    /// Register the live insert during host preparation.
+    pub fn monitor(&mut self, slot: &str) {
+        self.monitor = Some(super::monitor::Writer::register(slot, self.sample_rate));
+    }
+
     /// Feed a MIDI modulation event (Note On/Off, ModWheel, Aftertouch, PitchBend).
     pub fn push_midi(&mut self, event: MidiModEvent) {
+        if let (Some(writer), MidiModEvent::Controller { number, .. }) = (&self.monitor, event) {
+            writer.midi(number);
+        }
         self.modulation.push_midi(event);
     }
 
@@ -407,17 +417,22 @@ impl MultibandProcessor {
 
         // Process each active band and sum.
         let mut wet_sum = [0.0_f64; 2];
-        for (b, &bf) in band_frames.iter().enumerate().take(self.band_count) {
+        for (b, frame) in band_frames.iter_mut().enumerate().take(self.band_count) {
+            let bf = *frame;
             let bp = bf[0].abs().max(bf[1].abs());
             if bp > self.peak_bands[b] {
                 self.peak_bands[b] = bp;
             }
             let style = style_at(self.band_configs[b].style_index);
             let out_b = self.bands[b].process_frame(bf, style);
+            *frame = out_b;
             wet_sum[0] += out_b[0];
             wet_sum[1] += out_b[1];
         }
 
+        if let Some(monitor) = &mut self.monitor {
+            monitor.frame(&band_frames);
+        }
         // Global auto-gain (smooth RMS ratio matching wet sum to aligned dry).
         let in_sq = 0.5 * (dry_aligned[0] * dry_aligned[0] + dry_aligned[1] * dry_aligned[1]);
         let out_sq = 0.5 * (wet_sum[0] * wet_sum[0] + wet_sum[1] * wet_sum[1]);

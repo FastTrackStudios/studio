@@ -13,6 +13,7 @@ mod color;
 pub mod config;
 pub mod crossover;
 pub mod modulation;
+pub mod monitor;
 pub mod oversampler;
 pub mod prepared;
 pub mod shaper;

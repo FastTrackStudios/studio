@@ -56,12 +56,12 @@ pub(crate) fn one_pole_coeff(time_ms: f64, sample_rate: f64) -> f64 {
 
 #[inline]
 pub(crate) fn db_to_lin(db: f64) -> f64 {
-    libm::pow(10.0, db * 0.05)
+    (db * (core::f64::consts::LOG2_10 * 0.05)).exp2()
 }
 
 #[inline]
 pub(crate) fn lin_to_db(lin: f64) -> f64 {
-    20.0 * libm::log10(lin.max(1e-12))
+    20.0 * lin.max(1e-12).log10()
 }
 
 /// First-order DC-blocking high-pass (~10 Hz) per stereo channel.
@@ -321,67 +321,105 @@ fn eval_stage_static(profile: &StyleProfile, v: f64, drive_eff: f64) -> f64 {
     shape_one(biased) - shape_one(bias)
 }
 
-/// Evaluate a single nonlinear waveshaper stage with 1st-order ADAA on the
-/// hard-clipping corner (`knee_hardness > 0` or `SideShaper::Hard`) to
-/// suppress high-order folded harmonics. When ADAA is active, the soft branch
-/// is evaluated at the same half-sample midpoint to avoid zero-crossing steps.
-#[inline]
-fn eval_stage_adaa(profile: &StyleProfile, v: f64, prev_biased: &mut f64, drive_eff: f64, droop: f64) -> f64 {
-    let h = f64::from(profile.headroom).clamp(0.1, 16.0);
-    let skew = f64::from(profile.skew).clamp(-0.9, 0.9);
-    let deadband = f64::from(profile.crossover_deadband) * 0.16 * drive_eff;
-
-    let v_db = if deadband > 1e-6 {
-        if v.abs() <= deadband { 0.0 } else { v - v.signum() * deadband }
-    } else {
-        v
-    };
-
-    let bias = f64::from(profile.asymmetry) * 0.65 * drive_eff;
-    let biased = v_db + bias;
-    let prev = *prev_biased;
-    *prev_biased = biased;
-
-    let knee = f64::from(profile.knee_hardness).clamp(0.0, 1.0);
-    let uses_hard = knee > 0.0 || matches!(profile.positive, SideShaper::Hard) || matches!(profile.negative, SideShaper::Hard);
-
-    let shape_static = |val: f64| -> f64 {
-        let scale = if (val >= 0.0) == (skew >= 0.0) { h * (1.0 - skew.abs()) } else { h }.max(1e-3);
-        let side = if val >= 0.0 { profile.positive } else { profile.negative };
-        let soft = f64::from(side.shape((val / scale) as f32)) * scale;
-        if knee > 0.0 {
-            let hard = val.clamp(-h, h);
-            soft + (hard - soft) * knee
-        } else {
-            soft
+/// The side scales and clipping law are constant for a profile. Bias and
+/// crossover deadband change at base rate, before the upsampling cascade.
+#[derive(Clone, Copy)]
+struct Curve {
+    h: f64,
+    scales: [f64; 2],
+    sides: [SideShaper; 2],
+    knee: f64,
+    hard: bool,
+    bias: f64,
+    dead: f64,
+}
+impl Curve {
+    fn new(p: &StyleProfile, drive: f64) -> Self {
+        let h = f64::from(p.headroom).clamp(0.1, 16.);
+        let skew = f64::from(p.skew).clamp(-0.9, 0.9);
+        let knee = f64::from(p.knee_hardness).clamp(0., 1.);
+        let sides = [p.negative, p.positive];
+        Self {
+            h,
+            scales: [h * (1. + skew.min(0.)), h * (1. - skew.max(0.))],
+            sides,
+            knee,
+            hard: knee > 0. || sides.contains(&SideShaper::Hard),
+            bias: f64::from(p.asymmetry) * 0.65 * drive,
+            dead: f64::from(p.crossover_deadband) * 0.16 * drive,
         }
-    };
+    }
 
-    let shaped = if !uses_hard {
-        shape_static(biased)
-    } else if knee >= 0.999 {
-        adaa_clip(biased, prev, h)
-    } else {
-        let mid = 0.5 * (biased + prev);
-        let scale = if (mid >= 0.0) == (skew >= 0.0) { h * (1.0 - skew.abs()) } else { h }.max(1e-3);
-        let side = if mid >= 0.0 { profile.positive } else { profile.negative };
-        let soft = if matches!(side, SideShaper::Hard) {
-            adaa_clip(biased, prev, scale)
+    #[inline(always)]
+    fn soft(&self, x: f64) -> f64 {
+        let i = usize::from(x >= 0.);
+        let scale = self.scales[i];
+        f64::from(self.sides[i].shape((x / scale) as f32)) * scale
+    }
+
+    #[inline]
+    fn reference(&self, sag: f64) -> f64 {
+        let x = self.bias + if self.dead > 1e-6 { (sag - self.dead).max(0.) } else { sag };
+        if x == 0. {
+            return 0.;
+        }
+        let y = self.soft(x);
+        y + (x.clamp(-self.h, self.h) - y) * self.knee
+    }
+
+    #[inline(always)]
+    fn stage(&self, v: f64, prev: &mut f64) -> f64 {
+        let x = self.bias
+            + if self.dead > 1e-6 {
+                (v.abs() - self.dead).max(0.).copysign(v)
+            } else {
+                v
+            };
+        let old = core::mem::replace(prev, x);
+        if !self.hard {
+            return self.soft(x);
+        }
+        if self.knee >= 0.999 {
+            return adaa_clip(x, old, self.h);
+        }
+        let mid = 0.5 * (x + old);
+        let i = usize::from(mid >= 0.);
+        let y = if self.sides[i] == SideShaper::Hard {
+            adaa_clip(x, old, self.scales[i])
         } else {
-            f64::from(side.shape((mid / scale) as f32)) * scale
+            self.soft(mid)
         };
-        if knee > 0.0 {
-            let hard = adaa_clip(biased, prev, h);
-            soft + (hard - soft) * knee
+        if self.knee == 0. {
+            y
         } else {
-            soft
+            y + (adaa_clip(x, old, self.h) - y) * self.knee
         }
-    };
+    }
+}
 
-    // The stage and the sag reference have identical DC offsets. Cancel
-    // them algebraically and evaluate only the biased sag reference.
-    let reference = if deadband > 1e-6 { (droop - deadband).max(0.) } else { droop };
-    shaped - shape_static(bias + reference)
+#[derive(Default)]
+struct Coefficients {
+    rate: f64,
+    style: Option<&'static StyleProfile>,
+    bias: f64,
+    sag_rel: f64,
+    sag_att: f64,
+    hyst: f64,
+    miller: f64,
+}
+impl Coefficients {
+    fn follow(&mut self, style: &'static StyleProfile, rate: f64) {
+        if self.rate == rate && self.style.is_some_and(|s| core::ptr::eq(s, style)) {
+            return;
+        }
+        self.rate = rate;
+        self.style = Some(style);
+        self.bias = db_to_lin(f64::from(style.auto_gain_bias_db));
+        self.sag_rel = one_pole_coeff(f64::from(style.sag_ms).max(2.), rate);
+        self.sag_att = one_pole_coeff(1.5, rate);
+        self.hyst = one_pole_coeff(0.25, rate);
+        self.miller = (1. - libm::exp(-TAU * 11_000. / rate)).clamp(0.01, 0.99);
+    }
 }
 
 /// Apply wavefolding (sinusoidal -> sharp triangular) when `profile.fold_amount > 0`.
@@ -536,6 +574,8 @@ pub struct BandShaper {
     dry_pos: usize,
 
     // Metering accumulators (updated per block)
+    coefficients: Coefficients,
+    sleeping: bool,
     quiet_frames: usize,
     meter: BandMeter,
 }
@@ -599,6 +639,8 @@ impl BandShaper {
             ag_coeff: one_pole_coeff(120.0, sr),
             dry_delay: [[0.0; MAX_OVERSAMPLER_LATENCY]; 2],
             dry_pos: 0,
+            coefficients: Default::default(),
+            sleeping: false,
             quiet_frames: 0,
             meter: BandMeter::default(),
         }
@@ -619,11 +661,14 @@ impl BandShaper {
     }
 
     #[must_use]
-    pub const fn meter(&self) -> BandMeter {
-        self.meter
+    pub fn meter(&self) -> BandMeter {
+        BandMeter {
+            auto_gain_db: lin_to_db(self.ag_gain) as f32,
+            ..self.meter
+        }
     }
 
-    pub fn reset(&mut self) {
+    fn clear_wet(&mut self) {
         self.oversampler.reset();
         self.pre_tilt.reset();
         self.tone_filter.reset();
@@ -645,6 +690,10 @@ impl BandShaper {
         self.ag_in_sq = 1e-4;
         self.ag_out_sq = 1e-4;
         self.ag_gain = 1.0;
+    }
+    pub fn reset(&mut self) {
+        self.clear_wet();
+        self.sleeping = false;
         self.dry_delay = [[0.0; MAX_OVERSAMPLER_LATENCY]; 2];
         self.dry_pos = 0;
         self.quiet_frames = 0;
@@ -759,10 +808,15 @@ impl BandShaper {
             self.quiet_frames = 0;
         }
         if active < 1e-6 || audible < 1e-6 || self.quiet_frames > self.sample_rate as usize {
+            if !self.sleeping {
+                self.clear_wet();
+                self.sleeping = true;
+            }
             let out = if active < 1e-6 { delayed_dry.map(|x| x * audible) } else { [0.; 2] };
             self.update_meter(input, out, drive_base);
             return out;
         }
+        self.sleeping = false;
         let env_db = if dynamics.abs() < 1e-8 { 0. } else { lin_to_db(self.dyn_env) };
 
         // Dynamics modulates drive relative to -18 dBFS nominal level:
@@ -787,9 +841,14 @@ impl BandShaper {
         let gain_min = f64::from(style.drive_gain_min);
         let gain_max = f64::from(style.drive_gain_max);
         let drives = super::color::balance([eff_drive; 2], drive_pan);
-        let gains = drives.map(|d| gain_min + (gain_max - gain_min) * d.powf(1.35));
-        let bias = db_to_lin(f64::from(style.auto_gain_bias_db));
-        let compensation = gains.map(|gain| bias / gain.max(1.).sqrt());
+        self.coefficients.follow(style, os_sr);
+        let c = &self.coefficients;
+        let gain = |d: f64| gain_min + (gain_max - gain_min) * d.powf(1.35);
+        let left = gain(drives[0]);
+        let centered = drives[0] == drives[1];
+        let gains = [left, if centered { left } else { gain(drives[1]) }];
+        let compensation = gains.map(|g| c.bias / g.max(1.).sqrt());
+        let curves = drives.map(|d| Curve::new(style, d));
         let feedback_limit = if self.unrestricted { 2.5 } else { 1.15 };
 
         let frequency = self.fb_freq_hz.next();
@@ -798,13 +857,8 @@ impl BandShaper {
         }
 
         let sag_amt = f64::from(style.sag_amount) * eff_drive;
-        let sag_rel = one_pole_coeff(f64::from(style.sag_ms).max(2.0), os_sr);
-        let sag_att = one_pole_coeff(1.5, os_sr);
+        let (sag_rel, sag_att, hyst_coeff, miller_coeff) = (c.sag_rel, c.sag_att, c.hyst, c.miller);
         let hyst = f64::from(style.hysteresis) * eff_drive;
-        let hyst_coeff = one_pole_coeff(0.25, os_sr);
-        // Inter-stage Miller capacitance lowpass (~11 kHz) models real multi-stage
-        // tube/amp inter-stage rolloff and prevents ultrasonic aliasing buildup.
-        let miller_coeff = (1.0 - libm::exp(-TAU * 11_000.0 / os_sr)).clamp(0.01, 0.99);
         let ring_hz = f64::from(style.ring_mod_hz) * (1.0 + 2.2 * eff_drive);
         let ring_inc = ring_hz / os_sr;
         let ring_mix = f64::from(style.ring_mod_mix) * eff_drive;
@@ -909,15 +963,21 @@ impl BandShaper {
 
             let stages = style.stages.clamp(1, 3) as usize;
             let mut y = [0.0; 2];
+            let reference = curves[0].reference(sag_droop);
 
             let driven = (wide::f64x2::from(x) * wide::f64x2::from(gains) * (sag_gain * brk_gate)).to_array();
             for ch in 0..2 {
                 let eff_drive = drives[ch];
+                let offset = if centered || ch == 0 {
+                    reference
+                } else {
+                    curves[1].reference(sag_droop)
+                };
                 let mut v = driven[ch];
 
                 // Magnetic core / tape hysteresis memory coupling.
                 if hyst > 1e-5 {
-                    let flux_target = libm::tanh(v * 0.85);
+                    let flux_target = (v * 0.85).tanh();
                     flux_state[ch] += (flux_target - flux_state[ch]) * hyst_coeff;
                     v += flux_state[ch] * hyst * 0.55;
                 }
@@ -931,7 +991,7 @@ impl BandShaper {
                         v = *m;
                     }
                     let stage_gain = if st == 0 { 1.0 } else { 1.35 };
-                    v = eval_stage_adaa(style, v * stage_gain + sag_droop, &mut prev_stage_x[ch][st], eff_drive, sag_droop);
+                    v = curves[ch].stage(v * stage_gain + sag_droop, &mut prev_stage_x[ch][st]) - offset;
                 }
 
                 // Wavefolding.
@@ -1013,9 +1073,8 @@ impl BandShaper {
         let decay = 0.996_f32;
         self.meter.input_peak = (self.meter.input_peak * decay).max(in_p);
         self.meter.output_peak = (self.meter.output_peak * decay).max(out_p);
-        self.meter.input_rms = libm::sqrt(self.ag_in_sq.max(0.0)) as f32;
+        self.meter.input_rms = self.ag_in_sq.max(0.).sqrt() as f32;
         self.meter.output_rms = ((out[0] * out[0] + out[1] * out[1]) * 0.5).sqrt() as f32;
         self.meter.effective_drive = eff_drive as f32;
-        self.meter.auto_gain_db = lin_to_db(self.ag_gain) as f32;
     }
 }
