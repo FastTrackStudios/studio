@@ -93,6 +93,12 @@ impl Keyflow {
 
     /// `line` run on the window; the reply.
     pub fn command(self, line: &str) -> Result<String, String> {
+        // Run in the window's scope, which owns the signals read and
+        // written: from the app's root they'd be used outside their owner.
+        dioxus::core::Runtime::current().in_scope(self.scope, || self.run_command(line))
+    }
+
+    fn run_command(self, line: &str) -> Result<String, String> {
         match Command::read(line)? {
             Command::Do(name) => {
                 let action = Action::named(&name).ok_or_else(|| format!("no action {name} (`actions` lists them)"))?;

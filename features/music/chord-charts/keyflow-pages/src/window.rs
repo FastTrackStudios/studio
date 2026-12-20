@@ -117,7 +117,7 @@ pub fn KeyflowWindow(
                     event.stop_propagation();
                 }
             },
-            Frame { title, phone, grounds: Grounds::KEYFLOW,
+            Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 inside: rsx! { SpaceTabs {} },
                 control_bar: rsx! { ControlBar {} },
                 layout,
@@ -132,10 +132,29 @@ pub fn KeyflowWindow(
     }
 }
 
+/// The shell's keys in Keyflow: its defaults, but for Mod+K and Mod+1…9,
+/// which are the chart's (Ctrl+K retypes the chord in note input, Ctrl+3
+/// a triplet). Keyflow has no shell tabs for them to go to, and the
+/// shell's search box found nothing in it.
+pub(crate) struct ShellKeys;
+
+impl app_shell::Keymap for ShellKeys {
+    fn command(&self, chord: &app_shell::KeyChord) -> Option<app_shell::Command> {
+        let primary = chord.ctrl || chord.meta;
+        if primary && !chord.alt && (chord.key.eq_ignore_ascii_case("k") || chord.key.parse::<u8>().is_ok()) {
+            return None;
+        }
+        app_shell::DefaultKeymap.command(chord)
+    }
+}
+
 /// A key pressed in the window ([`Keyflow::press`]). True when one ran.
 fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     let held = event.modifiers();
-    keyflow.key_down(&event.key().to_string(), held.ctrl() || held.meta(), held.alt(), held.shift())
+    let (name, ctrl, alt, shift) = (event.key().to_string(), held.ctrl() || held.meta(), held.alt(), held.shift());
+    let ran = keyflow.key_down(&name, ctrl, alt, shift);
+    tracing::debug!(keyflow.key = %name, keyflow.code = ?event.code(), ctrl, alt, shift, ran, "keyflow: a key");
+    ran
 }
 
 /// The spaces as the strip's tabs, right of the traffic lights.

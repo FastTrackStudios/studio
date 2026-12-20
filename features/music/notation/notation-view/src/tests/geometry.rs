@@ -244,7 +244,10 @@ fn a_bars_selection_takes_in_only_what_is_drawn_in_that_bar() {
                 if element.kind.as_ref() == "chord" {
                     continue;
                 }
-                let inside = middle.0 >= rect.x - 2.0 && middle.0 <= rect.x + rect.w + 2.0 && (middle.1 - (rect.y + rect.h / 2.0)).abs() < 80.0;
+                // A dynamic or a text at a line's start is drawn before its
+                // first bar (left of the clef): the bar it comes before.
+                let before = ["dynamic", "text"].contains(&element.kind.as_ref()) && middle.0 < rect.x && middle.0 >= rect.x - 50.0;
+                let inside = (before || middle.0 >= rect.x - 2.0) && middle.0 <= rect.x + rect.w + 2.0 && (middle.1 - (rect.y + rect.h / 2.0)).abs() < 80.0;
                 if !inside {
                     strays.push(format!("{name}: bar {number} takes {id} ({}) drawn at {middle:?}, outside {rect:?}", element.kind));
                 }
@@ -314,4 +317,27 @@ fn a_charts_pages_written_as_svg() {
     for (n, page) in engraved.pages.iter().enumerate() {
         std::fs::write(Path::new(folder).join(format!("page-{}.svg", n + 1)), &page.svg).expect("written");
     }
+}
+
+#[test]
+fn a_selection_of_every_note_of_a_beam_draws_the_beam() {
+    use crate::gesture::{Selected, elements_of};
+    let engraved = engrave("Song\n\nVS 1\n>C_8 >C_8 >C_8 >C_8 C_2\n", 1, Room::FULL).expect("it engraves");
+    let colour = peniko::Color::from_rgb8(0, 120, 215);
+    let taken = elements_of(&engraved.geometry, Selected::Bar(1));
+    let ids: Vec<&str> = taken.iter().map(String::as_str).collect();
+    let together = crate::engraving::highlight(&engraved, &ids, colour).expect("the bar drawn").commands.len();
+    // One at a time, no beam is all chosen: the bar's beam is what's more.
+    let alone: usize = ids.iter().filter_map(|id| crate::engraving::highlight(&engraved, &[id], colour)).map(|scene| scene.commands.len()).sum();
+    assert!(together > alone, "the bar's elements together draw {together} paints, one by one {alone}: no beam");
+}
+
+#[test]
+fn a_bars_selection_takes_its_accents() {
+    use crate::gesture::{Selected, elements_of};
+    let engraved = engrave("Song\n\nVS 2\n>Dm_2 ~ Dm_8 >C/D_4 >Dm_8 ~\nDm\n", 1, Room::FULL).expect("it engraves");
+    let marks: Vec<String> = engraved.geometry.anchors.iter().filter(|a| a.kind.as_ref() == "mark").map(|a| format!("{} bar {} at {:?}", a.id, a.num("bar"), a.rect)).collect();
+    let taken = elements_of(&engraved.geometry, Selected::Bar(1));
+    let accents = taken.iter().filter(|id| id.starts_with("mark:")).count();
+    assert_eq!(accents, 3, "bar 1 takes {taken:?}; the marks: {marks:#?}");
 }

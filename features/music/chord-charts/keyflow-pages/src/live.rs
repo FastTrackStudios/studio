@@ -79,7 +79,7 @@ impl Live {
                 Some(Other {
                     author: device.author,
                     name: person.name.clone(),
-                    hue: session.hue_of(person.id),
+                    hue: clear_of_selection(session.hue_of(person.id)),
                     chart: device.presence.chart,
                 })
             })
@@ -90,8 +90,27 @@ impl Live {
     #[must_use]
     pub fn my_hue(&self) -> Option<u16> {
         let session = self.host.session();
-        session.person(self.me.person).map(|person| session.hue_of(person.id))
+        session.person(self.me.person).map(|person| clear_of_selection(session.hue_of(person.id)))
     }
+}
+
+/// The hue of our own selection's blue (rgb 0, 120, 215).
+const SELECTION_HUE: i32 = 206;
+/// How far from it a person's colour is kept.
+const SELECTION_CLEARANCE: i32 = 40;
+
+/// `hue` moved out of the band around our own selection's blue, to its
+/// nearer edge: someone drawn in it would look like what we've selected
+/// (Session's second person is 222°).
+#[must_use]
+pub fn clear_of_selection(hue: u16) -> u16 {
+    let hue = i32::from(hue % 360);
+    let off = hue - SELECTION_HUE;
+    if off.abs() >= SELECTION_CLEARANCE {
+        return hue as u16;
+    }
+    let moved = if off < 0 { SELECTION_HUE - SELECTION_CLEARANCE } else { SELECTION_HUE + SELECTION_CLEARANCE };
+    moved as u16
 }
 
 /// Someone else on the chart.

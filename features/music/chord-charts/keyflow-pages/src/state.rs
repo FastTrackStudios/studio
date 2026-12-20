@@ -107,6 +107,9 @@ pub struct Keyflow {
     pub pointer: Signal<Option<session::chart_presence::ChartPointer>>,
     pub pointed: Signal<Option<session::chart_presence::ChartPointer>>,
     keys: Signal<WindowKeys>,
+    /// The window's scope, which owns every signal here: what an agent's
+    /// command (run from the app's root) is run in.
+    pub(crate) scope: dioxus::core::ScopeId,
 }
 
 /// Makes a chart's shared document when it's opened (the app's assembly):
@@ -180,6 +183,7 @@ impl Keyflow {
             pointer: Signal::new(None),
             pointed: Signal::new(None),
             keys: Signal::new(WindowKeys::default()),
+            scope: dioxus::core::current_scope_id(),
         }
     }
 

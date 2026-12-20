@@ -262,18 +262,54 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
 #[must_use]
 pub fn highlight(engraved: &Engraved, ids: &[&str], color: peniko::Color) -> Option<anyrender::Scene> {
     let mut root = engraver::scene::SceneNode::new();
+    let mut notes = std::collections::HashSet::new();
     for id in ids {
         let Some(path) = engraved.paths.get(*id) else { continue };
         if let Some((node, parent)) = node_at(&engraved.scene, path) {
+            notes_in(node, &mut notes);
             let mut placed = engraver::scene::SceneNode::new().with_transform(parent);
             placed.children.push(node.clone());
             root.children.push(placed);
         }
     }
+    // A beam (and the stems it draws) every one of whose notes is chosen.
+    if !notes.is_empty() {
+        beams_of(&engraved.scene, kurbo::Affine::IDENTITY, &notes, &mut root);
+    }
     if root.children.is_empty() {
         return None;
     }
     engraving_canvas::record(&root, Some(engraver::renderer::theme::InkMap::solid(color))).ok()
+}
+
+/// The notes in `node` (it, or what it holds), by their semantic ids.
+fn notes_in(node: &engraver::scene::SceneNode, notes: &mut std::collections::HashSet<u64>) {
+    if let Some(id) = &node.id
+        && id.element_type == engraver::scene::id::ElementType::Note
+    {
+        notes.insert(id.id);
+    }
+    for child in &node.children {
+        notes_in(child, notes);
+    }
+}
+
+/// Each beam under `node` (placed by `parent`) all of whose notes are in
+/// `notes`, added to `root` where it's drawn.
+fn beams_of(node: &engraver::scene::SceneNode, parent: kurbo::Affine, notes: &std::collections::HashSet<u64>, root: &mut engraver::scene::SceneNode) {
+    if let Some(beamed) = node.metadata.get(metadata_keys::BEAMED) {
+        let mut joined = beamed.split(',').map(|id| id.parse::<u64>().ok());
+        if joined.all(|id| id.is_some_and(|id| notes.contains(&id))) {
+            let mut placed = engraver::scene::SceneNode::new().with_transform(parent);
+            placed.children.push(node.clone());
+            root.children.push(placed);
+        }
+        return;
+    }
+    let inner = parent * node.transform;
+    for child in &node.children {
+        beams_of(child, inner, notes, root);
+    }
 }
 
 /// A sheet of the layout: where it sits in the scene and its size, points.

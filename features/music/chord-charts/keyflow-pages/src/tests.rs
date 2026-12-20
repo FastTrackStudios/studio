@@ -736,3 +736,27 @@ mod live {
         assert_eq!(rebase("F♯ G", "F♯ G A", "F♯m G"), "F♯m G A");
     }
 }
+
+#[test]
+fn a_persons_colour_is_kept_clear_of_our_selections_blue() {
+    use crate::live::clear_of_selection;
+    // Session's second person (222°) would look like our selection (206°).
+    assert_eq!(clear_of_selection(222), 246);
+    assert_eq!(clear_of_selection(190), 166);
+    assert_eq!(clear_of_selection(206), 246);
+    // The others are left as they are.
+    for hue in [0, 84, 166, 246, 307, 359] {
+        assert_eq!(clear_of_selection(hue), hue);
+    }
+}
+
+#[test]
+fn ctrl_k_and_ctrl_digits_are_the_charts_not_the_shells() {
+    use app_shell::{Command, KeyChord, Keymap};
+    let keys = crate::window::ShellKeys;
+    let ctrl = |key: &str| KeyChord { key: key.to_owned(), ctrl: true, shift: false, alt: false, meta: false };
+    assert_eq!(keys.command(&ctrl("k")), None);
+    assert_eq!(keys.command(&ctrl("3")), None);
+    // The shell keeps the rest.
+    assert_eq!(keys.command(&ctrl("w")), Some(Command::CloseTab));
+}
