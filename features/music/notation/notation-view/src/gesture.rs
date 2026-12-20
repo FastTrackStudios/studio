@@ -401,7 +401,9 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
         }
         (A::TypeChord, Selected::Beat { .. }) => start(selected, Entry::Chord, ""),
         (A::TypeChord, Selected::Bar(bar)) => start(Selected::Beat { bar, beat: 1 }, Entry::Chord, ""),
-        // Typed afresh, as a name is (where in the bar first: `:2.5 words`).
+        // Typed afresh, as a name is (where in the bar first: `:2.5 words`),
+        // on the beat selected when it isn't the first.
+        (A::TypeWords, Selected::Beat { bar, beat }) if beat > 1 => start(Selected::Bar(bar), Entry::Words, &format!(":{beat} ")),
         (A::TypeWords, Selected::Bar(bar) | Selected::Beat { bar, .. }) => start(Selected::Bar(bar), Entry::Words, ""),
         (A::TypeKeyChange, Selected::Bar(bar) | Selected::Beat { bar, .. }) => start(Selected::Bar(bar), Entry::Key, ""),
         (A::TypeCue, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. }) => start(Selected::Bar(bar), Entry::Cue, ""),
@@ -493,7 +495,12 @@ pub fn status(editing: &Editing) -> String {
         Selected::Section(n) => format!("Section {n}"),
     };
     match &editing.typing {
-        Some(typed) => format!("{place} · {}: {}▏", typed.entry.name(), typed.text),
+        Some(typed) => {
+            let text = if typed.selected { format!("[{}]", typed.text) } else { typed.text.clone() };
+            // Where in the bar the words start, if not on beat 1.
+            let hint = if typed.entry == Entry::Words { " · `:2.5 ` first puts them on the and of 2" } else { "" };
+            format!("{place} · {}: {text}▏{hint}", typed.entry.name())
+        }
         None => place,
     }
 }

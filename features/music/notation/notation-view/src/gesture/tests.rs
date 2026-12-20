@@ -184,6 +184,12 @@ fn ctrl_a_selects_what_is_typed_and_the_next_key_replaces_it() {
 }
 
 #[test]
+fn words_typed_on_a_later_beat_start_there() {
+    let started = key(&page(), &beat(2, 3), "l", CTRL).editing;
+    assert_eq!(started.typing.map(|t| t.text), Some(":3 ".to_owned()));
+}
+
+#[test]
 fn delete_rests_a_beat_and_removes_a_bar() {
     let page = page();
     assert_eq!(key(&page, &beat(2, 1), "Delete", plain()).action, Some(ChartAction::SetRest { bar: 2, beat: 1 }));
