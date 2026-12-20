@@ -93,7 +93,7 @@ impl Default for ModSlotConfig {
 /// Accumulated per-block/per-step modulation offsets across all destinations.
 #[derive(Clone, Copy, Debug)]
 pub struct ModOffsets {
-    pub controls: [[f64; 6]; MAX_MOD_SOURCES],
+    pub controls: [[f64; 11]; MAX_MOD_SOURCES],
     pub axes: [f64; 2 * saturation::multiband::PADS],
     pub color: [[f64; 6]; MAX_BANDS],
     pub input_pan: f64,
@@ -118,6 +118,10 @@ pub struct ModOffsets {
 /// Additional controls shared by the editor and the prepared modulation bank.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SourceOptions {
+    pub offset: f64,
+    pub balance: f64,
+    pub slopes: [f64; 3],
+    pub period: usize,
     pub steps: [f64; 16],
     pub glide: [f64; 16],
     pub shapes: [u8; 16],
@@ -137,6 +141,10 @@ pub struct SourceOptions {
 }
 impl SourceOptions {
     const INITIAL: Self = Self {
+        offset: 0.,
+        balance: 0.5,
+        slopes: [0.5; 3],
+        period: 0,
         steps: saturation::multiband::STEP_DEFAULTS,
         glide: [0.; 16],
         shapes: [0; 16],
@@ -159,6 +167,8 @@ impl SourceOptions {
             .iter()
             .chain(&self.glide)
             .chain(&self.variation)
+            .chain(&self.slopes)
+            .chain(&[self.balance, self.offset])
             .chain(&[
                 self.random,
                 self.delay_ms,
@@ -193,6 +203,7 @@ fn response(value: f64, curve: usize) -> f64 {
 #[derive(Clone, Debug)]
 struct SourceState {
     phase: f64,
+    last_beat: Option<f64>,
     last_step_bucket: u64,
     rng_state: u64,
     sh_value: f64,
@@ -223,6 +234,7 @@ impl SourceState {
     fn new(seed: u64) -> Self {
         Self {
             phase: 0.0,
+            last_beat: None,
             last_step_bucket: u64::MAX,
             rng_state: seed.max(1) ^ 0x9E37_79B9_7F4A_7C15,
             sh_value: 0.0,
@@ -248,18 +260,7 @@ impl SourceState {
             self.sh_value = self.next_rand_bipolar();
         }
         let current = (o.steps[i] + (o.random + o.variation[i]) * self.sh_value).clamp(-1., 1.);
-        let glide = o.glide[i].clamp(0., 1.);
-        if glide == 0. {
-            return current;
-        }
-        let t = ((position - i as f64 - 1. + glide) / glide).clamp(0., 1.);
-        let weight = match o.shapes[i] {
-            1 => t * t,
-            2 => t.sqrt(),
-            3 => 0.5 - 0.5 * libm::cos(t * TAU * 0.5),
-            _ => t,
-        };
-        current + (o.steps[(i + 1) % length] - current) * weight
+        step_value(current, o.steps[(i + 1) % length], position - i as f64, o.glide[i], o.shapes[i])
     }
 
     fn start(&mut self, delay_ms: f64) {
@@ -280,7 +281,7 @@ impl SourceState {
                 }
             }
             EgStage::Attack => {
-                let attack = 0.5 * libm::pow(1000., cfg.attack);
+                let attack = 0.5 * libm::pow(1000., cfg.attack) * slope_time(o.slopes[0], self.eg_value / peak);
                 self.eg_value += (peak * 1.05 - self.eg_value) * one_pole_coeff(attack, rate);
                 if self.eg_value >= peak {
                     self.eg_value = peak;
@@ -294,14 +295,19 @@ impl SourceState {
                 }
             }
             EgStage::Decay => {
-                self.eg_value += (sustain - self.eg_value) * one_pole_coeff(o.decay_ms.max(0.01), rate);
+                self.eg_value +=
+                    (sustain - self.eg_value) * one_pole_coeff(o.decay_ms.max(0.01) * slope_time(o.slopes[1], self.eg_value / peak), rate);
                 if (self.eg_value - sustain).abs() < 1e-4 {
                     self.eg_stage = EgStage::Sustain;
                 }
             }
             EgStage::Sustain => self.eg_value = sustain,
             EgStage::DecayRelease => {
-                self.eg_value *= 1. - one_pole_coeff(5. * libm::pow(400., cfg.release), rate);
+                self.eg_value *= 1.
+                    - one_pole_coeff(
+                        5. * libm::pow(400., cfg.release) * slope_time(o.slopes[2], self.eg_value / peak),
+                        rate,
+                    );
                 if self.eg_value < 1e-4 {
                     self.eg_value = 0.;
                     self.eg_stage = EgStage::Idle;
@@ -431,6 +437,7 @@ impl ModulationEngine {
                     {
                         st.phase = 0.;
                         st.origin = self.transport.position_qn;
+                        st.last_beat = None;
                         st.last_step_bucket = u64::MAX;
                     }
                 }
@@ -515,34 +522,63 @@ impl ModulationEngine {
         for i in 0..MAX_MOD_SOURCES {
             // Delay feedback by one control tick, independent of route order.
             let mut cfg = self.sources_cfg[i];
-            let [delay, hold, decay, sustain, threshold, random] = self.previous.controls[i];
+            let [
+                delay,
+                hold,
+                decay,
+                sustain,
+                threshold,
+                random,
+                offset,
+                balance,
+                attack,
+                decay_shape,
+                release,
+            ] = self.previous.controls[i];
             let o = &mut cfg.options;
             o.delay_ms = (o.delay_ms + 2000. * delay).clamp(0., 2000.);
             o.hold_ms = (o.hold_ms + 2000. * hold).clamp(0., 2000.);
             o.decay_ms = (o.decay_ms + 2000. * decay).clamp(0., 2000.);
             o.sustain = (o.sustain + sustain).clamp(0., 1.);
             o.threshold_db = (o.threshold_db + 72. * threshold).clamp(-72., 0.);
+            o.offset = (o.offset + offset).clamp(-1., 1.);
+            o.balance = (o.balance + balance).clamp(0.001, 0.999);
+            for (s, delta) in o.slopes.iter_mut().zip([attack, decay_shape, release]) {
+                *s = (*s + delta).clamp(0., 1.);
+            }
             o.random = (o.random + random).clamp(0., 1.);
             cfg.attack = (cfg.attack + self.previous.attack[i]).clamp(0.0, 1.0);
             cfg.release = (cfg.release + self.previous.release[i]).clamp(0.0, 1.0);
-            cfg.rate_hz *= self.previous.rate_octaves[i].clamp(-8.0, 8.0).exp2();
+            let ratio = (cfg.options.offset + self.previous.rate_octaves[i]).clamp(-8., 8.).exp2();
+            cfg.rate_hz *= ratio;
             let st = &mut self.states[i];
             let val = match cfg.kind {
                 ModSourceKind::Xlfo => {
                     let phase = if cfg.sync {
                         let note = MusicalTime::ALL[cfg.note_index.min(MusicalTime::COUNT - 1)];
-                        let cycle_qn = note.quarter_notes().max(1e-4);
+                        let cycle_qn = note.quarter_notes().max(1e-4) * (1usize << cfg.options.period.min(4)) as f64 / ratio;
                         if self.transport.playing {
                             let start = if cfg.options.trigger == 0 { 0. } else { st.origin };
-                            let raw = (self.transport.position_qn - start) / cycle_qn + cfg.attack;
+                            // Integrate a moving rate from the previous beat. Multiplying
+                            // absolute song time by a modulated ratio causes phase jumps.
+                            let beat = self.transport.position_qn;
+                            let elapsed = st.last_beat.replace(beat).map(|prev| beat - prev);
+                            let next = match elapsed {
+                                Some(delta) if (0. ..=beats_step * 2. + 1e-8).contains(&delta) => st.phase + delta / cycle_qn,
+                                _ => (beat - start) / cycle_qn,
+                            };
+                            st.phase = next - next.floor();
+                            let raw = st.phase + cfg.attack;
                             raw - libm::floor(raw)
                         } else {
+                            st.last_beat = None;
                             st.phase += beats_step / cycle_qn;
                             st.phase -= libm::floor(st.phase);
                             let raw = st.phase + cfg.attack;
                             raw - libm::floor(raw)
                         }
                     } else {
+                        st.last_beat = None;
                         let hz = cfg.rate_hz.clamp(0.02, 40.0);
                         st.phase += hz * dt_samples / self.sample_rate;
                         st.phase -= libm::floor(st.phase);
@@ -550,6 +586,12 @@ impl ModulationEngine {
                         raw - libm::floor(raw)
                     };
 
+                    let pivot = cfg.options.balance;
+                    let phase = if phase < pivot {
+                        0.5 * phase / pivot
+                    } else {
+                        0.5 + 0.5 * (phase - pivot) / (1. - pivot)
+                    };
                     let wave = XlfoWave::from_index(cfg.mode);
                     let raw_out = match wave {
                         XlfoWave::Sine => libm::sin(phase * TAU),
@@ -670,7 +712,7 @@ impl ModulationEngine {
                 ModTarget::SourceAttack(i) if i < MAX_MOD_SOURCES => offsets.attack[i] += delta,
                 ModTarget::SourceRelease(i) if i < MAX_MOD_SOURCES => offsets.release[i] += delta,
                 ModTarget::RouteDepth(i) if i < MAX_MOD_SLOTS => offsets.depth[i] += delta,
-                ModTarget::SourceControl { source, control } if source < MAX_MOD_SOURCES && control < 6 => {
+                ModTarget::SourceControl { source, control } if source < MAX_MOD_SOURCES && control < 11 => {
                     offsets.controls[source][control] += delta
                 }
                 ModTarget::PadAxis(i) if i < offsets.axes.len() => offsets.axes[i] += delta,
@@ -703,7 +745,7 @@ impl ModulationEngine {
 impl Default for ModOffsets {
     fn default() -> Self {
         Self {
-            controls: [[0.; 6]; MAX_MOD_SOURCES],
+            controls: [[0.; 11]; MAX_MOD_SOURCES],
             axes: [0.; 2 * saturation::multiband::PADS],
             color: [[0.; 6]; MAX_BANDS],
             input_pan: 0.,
@@ -727,10 +769,58 @@ impl Default for ModOffsets {
     }
 }
 
+fn slope_time(slope: f64, level: f64) -> f64 {
+    ((slope - 0.5) * 6. * (2. * level.clamp(0., 1.) - 1.)).exp2()
+}
+
 fn detector(mode: usize, input: f64, key: f64, bands: &[f64; MAX_BANDS]) -> f64 {
     match mode {
         1..=MAX_BANDS => bands[mode - 1],
         8 => key,
         _ => input,
+    }
+}
+
+/// Base shape shared by playback and the XLFO editor. Randomness is added
+/// to the current step by the running oscillator, before interpolation.
+pub fn step_value(current: f64, next: f64, position: f64, glide: f64, shape: u8) -> f64 {
+    let glide = glide.clamp(0., 1.);
+    if glide == 0. {
+        return current;
+    }
+    let t = ((position - 1. + glide) / glide).clamp(0., 1.);
+    let weight = match shape {
+        1 => t * t,
+        2 => t.sqrt(),
+        3 => 0.5 - 0.5 * libm::cos(t * TAU * 0.5),
+        _ => t,
+    };
+    current + (next - current) * weight
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn source_shape_and_rate_modulation_are_continuous_late_in_a_song() {
+        let mut engine = ModulationEngine::new(48000.);
+        let mut sources = core::array::from_fn(ModSourceConfig::default_for_slot);
+        sources[0].sync = true;
+        sources[0].note_index = 6;
+        sources[0].options.period = 1;
+        sources[0].options.balance = 0.25;
+        engine.configure(&sources, &[ModSlotConfig::default(); MAX_MOD_SLOTS]);
+        engine.set_transport(TransportInfo {
+            tempo_bpm: 120.,
+            position_qn: 501.5,
+            playing: true,
+        });
+        engine.advance(48, 0., &[0.; MAX_BANDS]);
+        assert_eq!(engine.states[0].phase, 0.75);
+        engine.previous.controls[0][6] = 1.;
+        engine.advance(48, 0., &[0.; MAX_BANDS]);
+        assert!((engine.states[0].phase - 0.752).abs() < 1e-8);
+        assert!(slope_time(0.8, 0.75) > slope_time(0.2, 0.75));
+        assert_eq!(step_value(-1., 1., 0.75, 0.5, 1), -0.5);
     }
 }

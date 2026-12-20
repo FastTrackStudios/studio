@@ -431,7 +431,7 @@ impl MultibandProcessor {
         }
 
         if let Some(monitor) = &mut self.monitor {
-            monitor.frame(&band_frames);
+            monitor.frame(&band_frames, &self.modulation.source_values());
         }
         // Global auto-gain (smooth RMS ratio matching wet sum to aligned dry).
         let in_sq = 0.5 * (dry_aligned[0] * dry_aligned[0] + dry_aligned[1] * dry_aligned[1]);

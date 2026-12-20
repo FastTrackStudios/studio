@@ -420,9 +420,22 @@ impl ModTarget {
     const DEPTHS: usize = Self::SOURCES + 3 * MAX_MOD_SOURCES;
     const COLORS: usize = Self::DEPTHS + MAX_MOD_SLOTS;
     const OPTIONS: usize = Self::COLORS + 6 * MAX_BANDS + 2;
-    pub const SOURCE_CONTROLS: [&str; 6] = ["Delay", "Hold", "Decay", "Sustain", "Threshold", "Randomness"];
-    const AXES: usize = Self::OPTIONS + MAX_MOD_SOURCES * Self::SOURCE_CONTROLS.len();
-    pub const COUNT: usize = Self::AXES + 2 * PADS;
+    pub const SOURCE_CONTROLS: [&str; 11] = [
+        "Delay",
+        "Hold",
+        "Decay",
+        "Sustain",
+        "Threshold",
+        "Randomness",
+        "Rate offset",
+        "Balance",
+        "Attack slope",
+        "Decay slope",
+        "Release slope",
+    ];
+    const AXES: usize = Self::OPTIONS + MAX_MOD_SOURCES * 6;
+    const SHAPES: usize = Self::AXES + 2 * PADS;
+    pub const COUNT: usize = Self::SHAPES + 5 * MAX_MOD_SOURCES;
 
     /// Convert a flat target index (`0..ModTarget::COUNT`) into a [`ModTarget`].
     #[must_use]
@@ -458,7 +471,11 @@ impl ModTarget {
                 source: (i - Self::OPTIONS) / 6,
                 control: (i - Self::OPTIONS) % 6,
             },
-            i if i < Self::COUNT => Self::PadAxis(i - Self::AXES),
+            i if i < Self::SHAPES => Self::PadAxis(i - Self::AXES),
+            i if i < Self::COUNT => Self::SourceControl {
+                source: (i - Self::SHAPES) / 5,
+                control: 6 + (i - Self::SHAPES) % 5,
+            },
             _ => Self::None,
         }
     }
@@ -468,6 +485,7 @@ impl ModTarget {
     pub const fn to_index(self) -> usize {
         match self {
             Self::None => 0,
+            Self::SourceControl { source, control } if control >= 6 => Self::SHAPES + source * 5 + control - 6,
             Self::SourceControl { source, control } => Self::OPTIONS + 6 * source + control,
             Self::PadAxis(i) => Self::AXES + i,
             Self::InputPan => Self::OPTIONS - 2,
@@ -580,7 +598,9 @@ pub const SOURCE_STRIDE: usize = 28;
 pub const XY: usize = SOURCE_OPTIONS + SOURCE_STRIDE * MAX_MOD_SOURCES;
 pub const PADS: usize = 6;
 pub const STEP_OPTIONS: usize = XY + 3 * PADS;
-pub const MULTIBAND_PARAMETER_COUNT: usize = STEP_OPTIONS + MAX_MOD_SOURCES * 48;
+pub const SOURCE_SHAPE: usize = STEP_OPTIONS + MAX_MOD_SOURCES * 48;
+pub const SHAPE_STRIDE: usize = 7;
+pub const MULTIBAND_PARAMETER_COUNT: usize = SOURCE_SHAPE + MAX_MOD_SOURCES * SHAPE_STRIDE;
 
 /// Build a 1-indexed multiband band / crossover / mod parameter id (e.g. `mb_drive_1`).
 #[must_use]
@@ -893,6 +913,29 @@ pub fn multiband_parameters() -> Vec<Parameter> {
                 0.,
             ));
         }
+    }
+    for i in 0..MAX_MOD_SOURCES {
+        for (j, id) in ["offset", "balance", "attack_shape", "decay_shape", "release_shape"]
+            .iter()
+            .enumerate()
+        {
+            let label = ModTarget::SOURCE_CONTROLS[6 + j];
+            let (low, default) = if j == 0 { (-1., 0.) } else { (0., 0.5) };
+            out.push(Parameter::new(
+                pid(&format!("mod_{id}"), i),
+                format!("Mod {} {label}", i + 1),
+                Unit::Percent,
+                low,
+                1.,
+                default,
+            ));
+        }
+        out.push(Parameter::choice(
+            pid("mod_period", i),
+            format!("Mod {} Period", i + 1),
+            &["×1", "×2", "×4", "×8", "×16"],
+        ));
+        out.push(Parameter::toggle(pid("mod_snap", i), format!("Mod {} Snap", i + 1), false));
     }
     out
 }

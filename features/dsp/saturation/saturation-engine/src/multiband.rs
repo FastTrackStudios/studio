@@ -63,10 +63,15 @@ impl Values {
             }),
             mod_sources: core::array::from_fn(|i| {
                 let s = &v[sources + i * MOD_SOURCE_PARAMETERS..];
+                let shape = &v[SOURCE_SHAPE + i * SHAPE_STRIDE..];
                 let step = &v[STEP_OPTIONS + 48 * i..];
                 let o = &v[SOURCE_OPTIONS + i * SOURCE_STRIDE..];
                 ModSourceConfig {
                     options: SourceOptions {
+                        offset: shape[0],
+                        balance: shape[1],
+                        slopes: [shape[2], shape[3], shape[4]],
+                        period: shape[5] as usize,
                         steps: core::array::from_fn(|j| o[j]),
                         glide: core::array::from_fn(|j| step[j * 3]),
                         shapes: core::array::from_fn(|j| step[j * 3 + 1] as u8),

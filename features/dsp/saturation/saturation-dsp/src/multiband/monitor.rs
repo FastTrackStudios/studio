@@ -10,7 +10,7 @@ use std::sync::{
 };
 
 use realfft::{RealFftPlanner, RealToComplex};
-use saturation::MAX_BANDS;
+use saturation::{MAX_BANDS, MAX_MOD_SOURCES};
 
 const N: usize = 2048;
 const IDLE: u32 = 0;
@@ -29,6 +29,7 @@ struct Window {
     rate: f64,
     state: AtomicU32,
     controller: AtomicU32,
+    levels: [AtomicU32; MAX_MOD_SOURCES],
 }
 
 pub(super) struct Writer {
@@ -43,6 +44,7 @@ impl Writer {
             rate,
             state: AtomicU32::new(IDLE),
             controller: AtomicU32::new(0),
+            levels: Default::default(),
         });
         let mut slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
         slots.retain(|_, v| v.strong_count() != 0);
@@ -56,7 +58,7 @@ impl Writer {
     }
 
     #[inline]
-    pub(super) fn frame(&mut self, bands: &[[f64; 2]; MAX_BANDS]) {
+    pub(super) fn frame(&mut self, bands: &[[f64; 2]; MAX_BANDS], sources: &[f64; MAX_MOD_SOURCES]) {
         if self.data.state.load(Acquire) != REQUEST {
             return;
         }
@@ -67,6 +69,9 @@ impl Writer {
         }
         self.cursor += 1;
         if self.cursor == N {
+            for (level, value) in self.data.levels.iter().zip(sources) {
+                level.store((*value as f32).to_bits(), Relaxed);
+            }
             self.cursor = 0;
             self.data.state.store(READY, Release);
         }
@@ -76,6 +81,7 @@ impl Writer {
 pub struct Analyzer {
     plan: Arc<dyn RealToComplex<f32>>,
     input: Vec<f32>,
+    pub levels: [f32; MAX_MOD_SOURCES],
     window: Vec<f32>,
     out: Vec<realfft::num_complex::Complex32>,
     scratch: Vec<realfft::num_complex::Complex32>,
@@ -88,6 +94,7 @@ impl Default for Analyzer {
             scratch: plan.make_scratch_vec(),
             plan,
             input: vec![0.; N],
+            levels: [0.; MAX_MOD_SOURCES],
             window: (0..N)
                 .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())
                 .collect(),
@@ -107,6 +114,7 @@ impl Analyzer {
         }
         let mut bands = [[-100.; BINS]; MAX_BANDS];
         if state == READY && data.state.compare_exchange(READY, READING, Acquire, Relaxed).is_ok() {
+            self.levels = core::array::from_fn(|i| f32::from_bits(data.levels[i].load(Relaxed)));
             for (i, band) in bands.iter_mut().enumerate().take(count) {
                 for ch in 0..2 {
                     let start = (i * 2 + ch) * N;
