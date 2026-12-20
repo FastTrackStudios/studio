@@ -159,6 +159,8 @@ pub struct Eq {
     parameters: Vec<Parameter>,
     previous: Settings,
     pending: Option<Edit>,
+    /// The slot sends one lane at a time, before this block runs.
+    lane_edits: Vec<Edit>,
     midi_input: bool,
     #[control]
     routing: Option<Arc<surround::Routing>>,
@@ -256,6 +258,7 @@ impl Eq {
             eq::parameters(),
             settings,
             None,
+            Vec::with_capacity(frames * eq::PARAMETER_COUNT),
             false,
             None,
             None,
@@ -404,6 +407,10 @@ impl Processor for EqProcessor {
         self.receive_settings();
         self.granted = Some(frames);
         self.follow();
+    }
+
+    fn automate(&mut self, at: u64, index: u32, value: f64) {
+        self.queue_lane(at, index as usize, value);
     }
 
     /// One block. Real-time safe.

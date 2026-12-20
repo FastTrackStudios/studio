@@ -40,6 +40,8 @@ pub struct Schedule {
 /// Atomic state is shared with the control side. Zero means unassigned.
 pub struct Automation {
     pub(crate) generation: AtomicU64,
+    end_frame: AtomicU64,
+    delay: AtomicUsize,
     learn: AtomicUsize,
     map: Box<[AtomicUsize]>,
     applied: Box<[AtomicU64]>,
@@ -49,6 +51,8 @@ impl Automation {
     pub(crate) fn new() -> Self {
         Self {
             generation: AtomicU64::new(0),
+            end_frame: AtomicU64::new(0),
+            delay: AtomicUsize::new(0),
             learn: AtomicUsize::new(0),
             map: (0..2048).map(|_| AtomicUsize::new(0)).collect(),
             applied: (0..eq::PARAMETER_COUNT).map(|_| AtomicU64::new(f64::NAN.to_bits())).collect(),
@@ -174,7 +178,20 @@ impl EqProcessor {
         self.previous = *next;
     }
 
-    fn automate(&mut self, index: usize, plain: f64) {
+    pub(crate) fn queue_lane(&mut self, frame: u64, index: usize, value: f64) {
+        if !automatable(index) || !value.is_finite() || self.lane_edits.len() == self.lane_edits.capacity() {
+            return;
+        }
+        let plain = self.parameters[index].plain(Normalized::new(value));
+        self.lane_edits.push(Edit {
+            frame,
+            index,
+            plain,
+            generation: self.lane_edits.len() as u64,
+        });
+    }
+
+    fn apply_event(&mut self, index: usize, plain: f64) {
         let before = self.taken.0[index];
         self.taken.0[index] = plain;
         if latency_of(&self.taken, self.spectral, self.rate) != latency_of(&self.playing, self.spectral, self.rate) {
@@ -182,10 +199,19 @@ impl EqProcessor {
             return;
         }
         self.events.applied[index].store(plain.to_bits(), Ordering::Release);
-        self.follow();
+        if index == 1 && self.surround.is_none() {
+            self.playing.0[index] = plain;
+            self.stage.output_gain = eq_dsp::stage::output_gain(plain);
+        } else {
+            self.follow();
+        }
     }
 
     pub(crate) fn render(&mut self, block: &Block, frames: usize, keyed: bool, midi: &[midi::MidiEvent]) {
+        // The ordinal breaks ties in submission order. Unstable sort uses
+        // no scratch allocation and the vector is reserved at construction.
+        self.lane_edits.sort_unstable_by_key(|e| (e.frame, e.generation));
+        let mut lane = 0;
         let mut cursor = 0;
         let mut messages = midi.iter().peekable();
         // Bound queue consumption even when a producer is continuously writing.
@@ -206,7 +232,11 @@ impl EqProcessor {
                 .pending
                 .map_or(frames, |e| e.frame.saturating_sub(block.start).min(frames as u64) as usize);
             let cc = messages.peek().map_or(frames, |m| m.offset as usize);
-            let end = next.min(cc).max(cursor);
+            let position = self
+                .lane_edits
+                .get(lane)
+                .map_or(frames, |e| e.frame.saturating_sub(block.start).min(frames as u64) as usize);
+            let end = next.min(cc).min(position).max(cursor);
             if end > cursor {
                 let key = self.key.as_ref().filter(|_| keyed).map(|[l, r]| (&l[cursor..end], &r[cursor..end]));
                 if let Some(bus) = &mut self.surround {
@@ -220,16 +250,25 @@ impl EqProcessor {
             if cursor == frames {
                 break;
             }
-            if next <= cc {
+            if position <= next.min(cc) {
+                let event = self.lane_edits[lane];
+                self.apply_event(event.index, event.plain);
+                lane += 1;
+            } else if next <= cc {
                 if let Some(edit) = self.pending.take() {
-                    self.automate(edit.index, edit.plain);
+                    self.apply_event(edit.index, edit.plain);
                 }
             } else if let Some(message) = messages.next()
                 && let Some((index, plain)) = self.events.cc(message.bytes, &self.parameters)
             {
-                self.automate(index, plain);
+                self.apply_event(index, plain);
             }
         }
+        self.lane_edits.clear();
+        self.events.delay.store(self.declared as usize, Ordering::Release);
+        self.events
+            .end_frame
+            .store(block.start.saturating_add(frames as u64), Ordering::Release);
     }
 }
 
@@ -240,12 +279,21 @@ impl EqController {
         let writer = self.values.clone();
         let events = self.control_events.lock().clone();
         let (learn, forget, applied, learning) = (events.clone(), events.clone(), events.clone(), events.clone());
+        let timing = events.clone();
+        let rate = self.control_latency_info.lock().1;
         let names = self.routing.clone();
         let masks = names.clone();
         let select = names.clone();
         sharing::attach_controls(
             id,
             sharing::InstanceControls {
+                timing: Box::new(move || {
+                    (
+                        timing.end_frame.load(Ordering::Acquire),
+                        timing.delay.load(Ordering::Acquire) as u32,
+                        rate,
+                    )
+                }),
                 speakers: Box::new(move || names.lock().as_ref().map_or(&[][..], |r| r.names)),
                 mask: Box::new(move |band| masks.lock().as_ref()?.mask(band)),
                 select: Box::new(move |band, mask| select.lock().as_ref().is_some_and(|r| r.select(band, mask))),

@@ -510,3 +510,61 @@ fn only_the_selected_height_speaker_is_filtered() {
         }
     }
 }
+
+#[test]
+fn seeking_cancels_future_edits_and_a_lane_survives_unrelated_controls() {
+    let (controller, mut processor) = Eq::new(RATE, FRAMES);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let output = eq::position(id::OUTPUT).unwrap();
+    let params = eq::parameters();
+    controller.schedule(10000, output, params[output].normalize(3.)).unwrap();
+    rig.clear_inputs(FRAMES);
+    rig.run(&mut processor, &Block::new(0, FRAMES, RATE));
+    controller.cancel_automation();
+    controller.schedule(5, output, params[output].normalize(-6.)).unwrap();
+    rig.run(&mut processor, &Block::new(0, FRAMES, RATE));
+    controller.set(&ParameterId::name("freq_1"), Normalized::new(0.3)).unwrap();
+    rig.run(&mut processor, &Block::new(10000, FRAMES, RATE));
+    assert!((controller.values().0[output] + 6.).abs() < 1e-6);
+    let remote = eq_dsp::analyzer::sharing::controls(controller.analyzer().id()).unwrap();
+    assert_eq!((remote.timing)(), (10256, 0, 48000.));
+    controller.set_index(output as u32, params[output].normalize(0.)).unwrap();
+    rig.run(&mut processor, &Block::new(10256, FRAMES, RATE));
+    assert!(controller.values().0[output].abs() < 1e-6);
+}
+
+#[test]
+fn a_full_automation_queue_reports_backpressure() {
+    let (controller, _processor) = Eq::new(RATE, FRAMES);
+    let output = eq::position(id::OUTPUT).unwrap();
+    for frame in 0..1024 {
+        controller.schedule(frame, output, Normalized::new(0.5)).unwrap();
+    }
+    assert_eq!(controller.schedule(1024, output, Normalized::new(0.5)), Err(EqError::Busy));
+}
+
+#[test]
+fn host_lanes_are_merged_in_frame_order_even_when_delivered_parameter_by_parameter() {
+    let (_, mut processor) = Eq::new(RATE, FRAMES);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let output = eq::position(id::OUTPUT).unwrap();
+    let invert = eq::position(id::PHASE_INVERT).unwrap();
+    let parameters = eq::parameters();
+    rig.clear_inputs(FRAMES);
+    rig.input::<Audio>(0).unwrap().channel_mut(0).fill(1.);
+    architect::rt::assert_no_alloc(|| {
+        for i in 0..256 {
+            let db = -(i as f64) / 32.;
+            processor.automate(500 + i, output as u32, parameters[output].normalize(db).get());
+        }
+        processor.automate(537, invert as u32, 1.);
+        processor.automate(624, invert as u32, 0.);
+        processor.automate(630, u32::MAX, 0.);
+        rig.run(&mut processor, &Block::new(500, FRAMES, RATE));
+    });
+    for (i, &v) in rig.output::<Audio>(0).unwrap().channel(0).iter().enumerate() {
+        let sign = if (37..124).contains(&i) { -1. } else { 1. };
+        let expected = sign * eq_dsp::stage::output_gain(-(i as f64) / 32.) as f32;
+        assert!((v - expected).abs() < 1e-6, "{i}: {v} != {expected}");
+    }
+}
