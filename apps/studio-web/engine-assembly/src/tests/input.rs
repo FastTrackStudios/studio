@@ -80,7 +80,12 @@ fn saturation_insert_follows_settings_bypass_replacement_and_removal() {
     slot.params.insert("mb_enabled".into(), 1.);
     slot.params.insert("mb_mute_1".into(), 1.);
     slot.params.insert("mb_oversample".into(), 2.);
-    engine.load(with(slot.clone())).unwrap();
+    slot.state = Some(r#"{"b":true,"other":{"mb_enabled":1.0},"saved":{"Verse":{"mb_mute_1":1.0}}}"#.into());
+    let song = with(slot.clone());
+    let saved = serde_json::to_vec(&song).unwrap();
+    let restored: project::ProjectState = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(restored.effects, song.effects);
+    engine.load(restored).unwrap();
     loudest(&mut engine, 2, 100);
     assert!(loudest(&mut engine, 2, 10) < 1e-4);
     slot.bypass = true;

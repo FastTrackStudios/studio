@@ -94,8 +94,14 @@ page (main thread)                 Workers (2)                    AudioWorklet (
     makes it), fed by the worklet's 8 input channels;
   - Synced/Follow (`src/follow.rs`): `transport-sync`'s clock estimator and
     follower, against the engine's own clock (frames rendered).
-  - Effects are passed by (on the web, a rig is Signal's, below). MIDI,
+  - Plain insert chains run saturation, EQ, compressor, gate, limiter,
+    modulation, delay and reverb with slot automation, wet level, bypass
+    and latency compensation. External plug-ins and layered Signal chains
+    pass through. Signal rigs use the separate worklet below. MIDI,
     lighting and video items are not made yet.
+  - The saturation spectrum and MIDI learn use the desktop engine's local
+    slot connection. The playback worklet reads saved settings without
+    streaming analyzer data or controller messages to the page.
 - **The module:** `web/engine/build.sh` builds `dist/studio-web-engine.wasm`
   with no imports, so the worklet instantiates it with `{}` and needs no
   wasm-bindgen glue. The build runs in its own workspace (`web/engine/`),
