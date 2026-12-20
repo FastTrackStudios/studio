@@ -5,8 +5,8 @@
 //! project, `graph-engine` runs it) with the same processors: the
 //! transport, the click, a player per track for its audio items, each
 //! track's trim, pre-FX and fader, its sends, the master and the meters.
-//! Not made here yet: effects (passed by, as `project_graph::Makes::players`
-//! leaves them out), MIDI, lighting and video items, inputs. Signal's DSP
+//! Plain chains run supported native inserts. External plug-ins, MIDI items,
+//! lighting and video are passed by. Signal’s DSP
 //! runs in its own worklet (its agent's part).
 //!
 //! What's different is where things run and where media comes from:
@@ -29,6 +29,7 @@
 
 mod automate;
 mod follow;
+mod inserts;
 pub mod media;
 #[cfg(target_arch = "wasm32")]
 mod abi;
@@ -138,6 +139,7 @@ pub struct WebEngine {
     master_meter: StripMeterController,
     nodes: BTreeMap<Role, NodeId>,
     applied: Description<Role>,
+    inserts: BTreeMap<project_graph::Effect, inserts::Insert>,
     uncommitted: bool,
     faders: BTreeMap<TrackId, Fader>,
     pre_faders: BTreeMap<TrackId, Fader>,
@@ -223,6 +225,7 @@ impl WebEngine {
             master_meter,
             nodes,
             applied,
+            inserts: BTreeMap::new(),
             uncommitted: false,
             faders: BTreeMap::new(),
             pre_faders: BTreeMap::new(),
@@ -327,12 +330,43 @@ impl WebEngine {
     /// desktop's `Mix::follow_heard` does for what this engine makes.
     fn follow(&mut self) -> Result<(), GraphError> {
         let plays = self.plays();
-        let next = made_here(&project_graph::describe(&self.project, &Makes::players(&plays)));
+        // A processor replacement can reuse a slot id. Disconnect the old
+        // node before installing the new one in the same graph commit.
+        let replaced: Vec<_> = self
+            .inserts
+            .iter()
+            .filter_map(|(id, insert)| {
+                let run = project_graph::effects::find(&self.project.effects, *id)?;
+                (insert.kind != run.block.kind).then_some(Role::Effect(*id))
+            })
+            .collect();
+        if !replaced.is_empty() {
+            let kept = filter_roles(&self.applied, |role| !replaced.contains(role));
+            self.change(&self.applied.diff(&kept))?;
+            self.applied = kept;
+            self.uncommitted = true;
+        }
+        let makes = Makes {
+            players: &plays,
+            effect: &inserts::takes,
+            key_in: &inserts::takes_key,
+            midi_out: &|_| false,
+        };
+        let next = made_here(&project_graph::describe(&self.project, &makes));
         let changes = self.applied.diff(&next);
         if !changes.is_empty() {
             self.change(&changes)?;
             self.applied = next;
             self.uncommitted = true;
+        }
+        for (id, insert) in &mut self.inserts {
+            if let Some(latency) = insert.follow(&self.project, *id) {
+                let node = self.nodes[&Role::Effect(*id)];
+                if self.graph.latency_of(node) != Some(latency) {
+                    self.graph.set_latency(node, latency)?;
+                    self.uncommitted = true;
+                }
+            }
         }
         if self.uncommitted {
             match self.graph.commit() {
@@ -379,6 +413,7 @@ impl WebEngine {
                 self.graph.remove(node)?;
             }
             match *role {
+                Role::Effect(id) => drop(self.inserts.remove(&id)),
                 Role::Fader(track) => drop(self.faders.remove(&track)),
                 Role::PreFx(track) => drop(self.pre_faders.remove(&track)),
                 Role::Trim(track) => drop(self.trims.remove(&track)),
@@ -410,6 +445,13 @@ impl WebEngine {
         let rate = self.rate;
         let fader = |settings| StripFader::new(settings, rate);
         match role {
+            Role::Effect(id) => {
+                let run = project_graph::effects::find(&self.project.effects, id).expect("described effect");
+                let (insert, processor) = inserts::new(rate, &run);
+                let node = self.graph.add(processor)?;
+                self.inserts.insert(id, insert);
+                Ok(node)
+            }
             Role::Fader(track) => {
                 let (controller, processor) = fader(strip_fader::Settings::SILENT);
                 self.faders.insert(track, Fader::new(controller));
@@ -534,12 +576,16 @@ fn made_here(described: &Description<Role>) -> Description<Role> {
                 | Role::Fader(_)
                 | Role::PreFx(_)
                 | Role::Trim(_)
+                | Role::Effect(_)
                 | Role::Meter(_)
                 | Role::Send(_)
                 | Role::Input(_)
                 | Role::Player { kind: audio_item::KIND, .. }
         )
     };
+    filter_roles(described, made)
+}
+fn filter_roles(described: &Description<Role>, made: impl Fn(&Role) -> bool) -> Description<Role> {
     let mut kept = Description::new();
     for role in described.nodes().iter().filter(|role| made(role)) {
         kept.node_ordered(*role);
