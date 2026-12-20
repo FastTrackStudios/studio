@@ -1547,6 +1547,8 @@ actions! {
         TypeKeyChange "type_key_change" Changes,
         TypeWords "type_words" Changes,
         TypeCue "type_cue" Changes,
+        ToggleChordMark "toggle_chord_mark" Changes,
+        ToggleSpelling "toggle_spelling" Changes,
         TogglePush "toggle_push" Changes,
         InsertBar "insert_bar" Changes,
         RenameSection "rename_section" Changes,

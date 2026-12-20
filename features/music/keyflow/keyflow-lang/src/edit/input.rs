@@ -643,7 +643,7 @@ impl InputState {
                 }
                 self.enter(score, EventKind::Rest)
             }
-            Op::Tie if self.target == Target::Chords => Outcome::refuse("A tie joins notes: switch to entering notes"),
+            Op::Tie if self.target == Target::Chords => self.tie_chord(score),
             Op::Tie => self.tie(score),
             Op::Semitone(up) => {
                 if self.mode == Mode::Duration {
@@ -849,6 +849,82 @@ impl InputState {
         self.cursor = end;
         self.accidental = None;
         Outcome::bars(vec![at.bar])
+    }
+
+    /// `/` on the selected chord symbol: written in beat slashes (`Dm //`)
+    /// or in its note value (`Dm_2`), whichever it isn't, its length kept:
+    /// the charts write a hit bar's chords both ways.
+    pub fn toggle_spelling(&mut self, score: &mut Score) -> Outcome {
+        use super::chords::{Spelling, Written};
+        let Some((bar, i)) = self.selected_chord(score) else {
+            return Outcome::refuse("Nothing selected to change");
+        };
+        let chords = &mut score.chords[bar];
+        let at = chords.starts()[i];
+        let ticks = chords.events[i].duration.ticks()
+            + chords.events[i + 1..].iter().take_while(|e| matches!(e.slot, Slot::Hold)).map(|e| e.duration.ticks()).sum::<u32>();
+        let slot = chords.events[i].slot.clone();
+        let had = chords.written.iter().find(|w| w.slot == slot && w.at == at && w.ticks == ticks).cloned();
+        let beat = chords.beat;
+        let slashes = (beat > 0 && ticks.is_multiple_of(beat) && ticks / beat <= 16).then(|| Spelling::Slashes { count: u8::try_from(ticks / beat).unwrap_or(1), dotted: false });
+        // What it's written as now: its own way, else as the bar writes a
+        // new chord (in values when the bar has hits).
+        let hits = beat > 0 && chords.folded().iter().any(|(_, t)| t % beat != 0);
+        let now_value = match had.as_ref().map(|w| w.spelling) {
+            Some(Spelling::Value) => true,
+            Some(_) => false,
+            None => hits,
+        };
+        let next = if now_value {
+            match slashes {
+                Some(slashes) => slashes,
+                None => return Outcome::refuse("It isn't whole beats long: it can't be written in slashes"),
+            }
+        } else {
+            Spelling::Value
+        };
+        let (before, after, tied) = had.map_or((String::new(), String::new(), false), |w| (w.before, w.after, w.tied));
+        chords.written.retain(|w| w.at != at);
+        chords.written.push(Written { slot, at, ticks, spelling: next, before, after, tied });
+        Outcome::bars(vec![bar])
+    }
+
+    /// T on chord symbols: the chord before the cursor held on, the same
+    /// chord entered again at the chosen length and the one before tied
+    /// into it (`Dm_2 ~ Dm_8`), over the barline too.
+    fn tie_chord(&mut self, score: &mut Score) -> Outcome {
+        let at = self.cursor;
+        // The chord sounding before the cursor: in its bar, else the last
+        // of the bar before.
+        let before = |bar: &ChordBar, upto: u32| {
+            bar.starts().iter().zip(&bar.events).rev().filter(|(start, _)| **start < upto).find_map(|(start, e)| match &e.slot {
+                Slot::Chord(t) => Some((*start, t.clone())),
+                _ => None,
+            })
+        };
+        let found = match score.chords.get(at.bar).and_then(|bar| before(bar, at.tick)) {
+            Some((start, token)) => Some((at.bar, start, token)),
+            None if at.bar > 0 => score.chords.get(at.bar - 1).and_then(|bar| before(bar, bar.length)).map(|(start, token)| (at.bar - 1, start, token)),
+            None => None,
+        };
+        let Some((tied_bar, start, token)) = found else {
+            return Outcome::refuse("No chord before the cursor to tie from");
+        };
+        // The same chord, its marks (an accent, a push) left on the first.
+        let bare = token.trim_start_matches(['>', '.', '\'']).to_owned();
+        let mut outcome = self.enter_chord(score, &Slot::Chord(bare));
+        if outcome.refused.is_some() {
+            return outcome;
+        }
+        if let Some(bar) = score.chords.get_mut(tied_bar)
+            && !bar.tied_at.contains(&start)
+        {
+            bar.tied_at.push(start);
+        }
+        if !outcome.changed.contains(&tied_bar) {
+            outcome.changed.push(tied_bar);
+        }
+        outcome
     }
 
     /// The selected chord symbol's text changed by `to` (`None`: it cannot
@@ -1263,8 +1339,44 @@ impl InputState {
     /// duration (a quarter makes three triplet eighths), and the duration
     /// made its value, so the next three entries fill it.
     fn triplet(&mut self, score: &mut Score) -> Outcome {
-        if !matches!(self.mode, Mode::NoteName | Mode::Duration) || self.target != Target::Notes {
-            return Outcome::refuse("A triplet is made in note input, on notes (N, then Y for notes)");
+        if !matches!(self.mode, Mode::NoteName | Mode::Duration) {
+            return Outcome::refuse("A triplet is made in note input (N)");
+        }
+        // Chord symbols: the next three chords are the triplet's (a half
+        // makes three triplet quarters: `Am_4t Am_4t Am_4t`).
+        if self.target == Target::Chords {
+            let Some(unit) = (self.duration.value.index() as usize).checked_sub(1).map(|i| Value::ALL[i]) else {
+                return Outcome::refuse("A triplet of 128ths is too short to write");
+            };
+            let at = self.cursor;
+            let total = Duration::new(self.duration.value).ticks();
+            let Some(bar) = score.chords.get_mut(at.bar) else {
+                return Outcome::refuse("The cursor is past the last bar");
+            };
+            if let Some(why) = &bar.locked {
+                return Outcome::refuse(format!("Bar {}'s chords cannot be edited here: {why}", at.bar + 1));
+            }
+            if at.tick + total > bar.length {
+                return Outcome::refuse("The triplet would run over the barline");
+            }
+            // The group's room made: three triplets of what sounds there now
+            // (a triplet rest doesn't read back), each the next chord's to take.
+            let sounding = bar
+                .starts()
+                .iter()
+                .zip(&bar.events)
+                .rev()
+                .find(|(start, e)| **start <= at.tick && !matches!(e.slot, Slot::Hold))
+                .map(|(_, e)| e.slot.clone())
+                .unwrap_or(Slot::Rest);
+            bar.overwrite(at.tick, total, &sounding);
+            if let Some(i) = bar.starts().iter().position(|start| *start == at.tick) {
+                let held = super::chords::ChordEvent { slot: sounding, duration: Duration::triplet(unit) };
+                bar.events.splice(i..=i, [held.clone(), held.clone(), held]);
+            }
+            self.duration = Duration::triplet(unit);
+            self.selected = Some(at);
+            return Outcome::bars(vec![at.bar]);
         }
         let total = Duration::new(self.duration.value);
         let Some(unit) = (total.value.index() as usize).checked_sub(1).map(|i| Value::ALL[i]) else {
@@ -1585,6 +1697,82 @@ mod tests {
         i.apply(&mut s, Op::Target(Target::Notes));
         i.apply(&mut s, Op::Letter('E'));
         assert!(s.bars[1].events[0].pitch().is_some());
+    }
+
+    #[test]
+    fn a_tie_on_chord_symbols_holds_the_chord_on_and_a_hit_bar_is_written_in_values() {
+        let mut s = score(2);
+        let mut i = InputState {
+            mode: Mode::NoteName,
+            ..InputState::default()
+        };
+        i.apply(&mut s, Op::Duration(Half));
+        i.apply(&mut s, Op::Letter('d'));
+        i.apply(&mut s, Op::Duration(Eighth));
+        i.apply(&mut s, Op::Tie);
+        i.apply(&mut s, Op::Letter('c'));
+        assert_eq!(chords(&s.chords[0]), "D_2 ~ D_8 C_8 r4", "the bar has hits: values");
+        // Over the barline: the bar's last chord tied into the next's first.
+        let mut s = score(2);
+        let mut i = InputState {
+            mode: Mode::NoteName,
+            ..InputState::default()
+        };
+        i.apply(&mut s, Op::Duration(Whole));
+        i.apply(&mut s, Op::Letter('g'));
+        i.apply(&mut s, Op::Tie);
+        assert_eq!(chords(&s.chords[0]), "G ~");
+        assert_eq!(chords(&s.chords[1]), "G");
+        // No chord before the cursor: nothing to tie from.
+        let mut s = score(1);
+        let mut i = InputState {
+            mode: Mode::NoteName,
+            ..InputState::default()
+        };
+        assert!(i.apply(&mut s, Op::Tie).refused.is_some());
+    }
+
+    #[test]
+    fn a_slash_writes_the_selected_chord_in_its_value_or_back_in_slashes() {
+        // A bar as the chart has it written (each key's edit is written and
+        // read back): its chords' own ways kept.
+        let text = "Song\n#C 120bpm 4/4\n\nVS 1\nD // C //\n";
+        let (chart, _) = crate::text::chart::parse_document(text).expect("a chart");
+        let mut s = Score::from_text(text, &chart);
+        let mut i = InputState {
+            mode: Mode::NoteName,
+            ..InputState::default()
+        };
+        assert_eq!(chords(&s.chords[0]), "D // C //");
+        i.selected = Some(Pos { bar: 0, tick: 0 });
+        i.toggle_spelling(&mut s);
+        assert_eq!(chords(&s.chords[0]), "D_2 C //");
+        i.toggle_spelling(&mut s);
+        assert_eq!(chords(&s.chords[0]), "D // C //");
+    }
+
+    #[test]
+    fn a_triplet_on_chord_symbols_takes_the_next_three_chords() {
+        let mut s = score(1);
+        let mut i = InputState {
+            mode: Mode::NoteName,
+            ..InputState::default()
+        };
+        // Over a bar of one chord (what the triplet doesn't fill stays it).
+        i.apply(&mut s, Op::Duration(Whole));
+        i.apply(&mut s, Op::Letter('f'));
+        i.cursor = Pos { bar: 0, tick: 0 };
+        i.apply(&mut s, Op::Duration(Half));
+        assert!(i.apply(&mut s, Op::Triplet).refused.is_none());
+        for _ in 0..3 {
+            i.apply(&mut s, Op::Letter('a'));
+        }
+        i.apply(&mut s, Op::Duration(Half));
+        i.apply(&mut s, Op::Triplet);
+        for letter in ['g', 'g', 'e'] {
+            i.apply(&mut s, Op::Letter(letter));
+        }
+        assert_eq!(chords(&s.chords[0]), "A_4t A_4t A_4t G_4t G_4t E_4t");
     }
 
     #[test]

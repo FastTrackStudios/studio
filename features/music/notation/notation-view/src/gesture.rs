@@ -69,6 +69,8 @@ pub enum Entry {
     SectionName,
     /// A cue over the selected bar.
     Cue,
+    /// In note input, the selected chord symbol typed again.
+    Retype,
 }
 
 impl Entry {
@@ -79,6 +81,7 @@ impl Entry {
             Entry::Words => "words",
             Entry::SectionName => "section name",
             Entry::Cue => "cue",
+            Entry::Retype => "chord",
         }
     }
 }
@@ -91,7 +94,7 @@ pub struct Typing {
 }
 
 impl Typing {
-    fn new(entry: Entry, text: impl Into<String>) -> Option<Typing> {
+    pub fn new(entry: Entry, text: impl Into<String>) -> Option<Typing> {
         Some(Typing { entry, text: text.into() })
     }
 }
@@ -396,13 +399,12 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
         }
         (A::TypeChord, Selected::Beat { .. }) => start(selected, Entry::Chord, ""),
         (A::TypeChord, Selected::Bar(bar)) => start(Selected::Beat { bar, beat: 1 }, Entry::Chord, ""),
-        (A::TypeWords, Selected::Bar(bar) | Selected::Beat { bar, .. }) => {
-            let words = page.bar(bar).and_then(|b| b.lyric.clone()).unwrap_or_default();
-            start(Selected::Bar(bar), Entry::Words, &words)
-        }
+        // Typed afresh, as a name is (where in the bar first: `:2.5 words`).
+        (A::TypeWords, Selected::Bar(bar) | Selected::Beat { bar, .. }) => start(Selected::Bar(bar), Entry::Words, ""),
         (A::TypeKeyChange, Selected::Bar(bar) | Selected::Beat { bar, .. }) => start(Selected::Bar(bar), Entry::Key, ""),
         (A::TypeCue, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. }) => start(Selected::Bar(bar), Entry::Cue, ""),
-        (A::RenameSection, Selected::Section(n)) => start(selected, Entry::SectionName, page.sections.get(n as usize - 1).map_or("", |s| s.name.as_str())),
+        // Typed afresh (the old name is the page's to show): blank keeps it.
+        (A::RenameSection, Selected::Section(_)) => start(selected, Entry::SectionName, ""),
         // A letter or a degree on a beat: a chord symbol begun with it.
         (A::ChartLetter { letter } | A::AddToChord { letter }, Selected::Beat { .. }) if ('A'..='G').contains(&letter.to_ascii_uppercase()) => {
             start(selected, Entry::Chord, letter.to_ascii_uppercase().encode_utf8(&mut [0; 4]))
@@ -436,8 +438,9 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
         match (typed.entry, editing.selected) {
             (Entry::Chord, Selected::Beat { bar, beat }) => (!text.is_empty()).then(|| ChartAction::SetChord { bar, beat, chord: text.clone() }),
             (Entry::Key, _) => bar.filter(|_| !text.is_empty()).map(|bar| ChartAction::SetKey { bar, key: text.clone() }),
-            // Blank words take the words away.
-            (Entry::Words, _) => bar.map(|bar| ChartAction::SetLyric { bar, words: text.clone() }),
+            // Nothing typed keeps the words; a lone `-` takes them away.
+            (Entry::Words, _) if text.is_empty() => None,
+            (Entry::Words, _) => bar.map(|bar| ChartAction::SetLyric { bar, words: if text == "-" { String::new() } else { text.clone() } }),
             // Blank takes the cue away.
             (Entry::Cue, _) => bar.map(|bar| ChartAction::SetCue { bar, cue: text.clone() }),
             (Entry::SectionName, Selected::Section(section)) => (!text.is_empty()).then(|| ChartAction::NameSection { section, name: text.clone() }),

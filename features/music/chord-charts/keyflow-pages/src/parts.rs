@@ -413,10 +413,15 @@ fn TextPanel() -> Element {
             } else {
                 caret.min(range.start + lines.len())
             };
+            let caret = shifted.min(text.len());
             let spec = TransactionSpec::new()
                 .changes(Changes::replace(range, lines.as_str()))
-                .selection(Selection::caret(shifted.min(text.len())))
+                .selection(Selection::caret(caret))
                 .user_event("remote");
+            // The caret moved by the edit, not by the person: it selects
+            // nothing on the chart (an edit there would select where the
+            // old caret now falls).
+            from_chart.set(Some((caret, caret)));
             dispatch_spec(editor, spec, None);
         }
         debug_assert_eq!(len, had.len(), "the buffer's length is its text's");

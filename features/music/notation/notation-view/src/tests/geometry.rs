@@ -58,7 +58,7 @@ fn every_chord_symbol_is_at_the_bar_and_beat_the_chart_writes_it_on() {
         }
         assert!(wrong.is_empty(), "{name}: symbols with no chord written there: {wrong:#?}");
         unjudged.dedup();
-        let expected: &[u32] = if name == "steady-ground" { &[10, 24, 34, 45, 56] } else { &[] };
+        let expected: &[u32] = if name == "steady-ground" { &[10, 24, 34, 56] } else { &[] };
         assert_eq!(unjudged, expected, "{name}: bars whose page line doesn't fill them (take a bar off when keyflow measures it right)");
         assert!(engraved.geometry.of_kind("chord").count() > 0, "{name} has chord symbols");
     }
@@ -255,4 +255,63 @@ fn a_bars_selection_takes_in_only_what_is_drawn_in_that_bar() {
         }
     }
     assert!(strays.is_empty(), "{}", strays.join("\n"));
+}
+
+/// Two charts engraved the same (`ENGRAVED_SAME=<a.kf>:<b.kf>`): the same
+/// pages, and every element named on them (chord symbols with their bar
+/// and beat, rests, ties, cues, marks, words) in the same place and size.
+/// What a chart rebuilt from scratch is held to against its original.
+#[test]
+#[ignore = "compares two charts named by ENGRAVED_SAME"]
+fn two_charts_engrave_the_same() {
+    let Some(pair) = std::env::var_os("ENGRAVED_SAME") else { return };
+    let pair = pair.to_string_lossy().into_owned();
+    let (a, b) = pair.split_once(':').expect("ENGRAVED_SAME=<a.kf>:<b.kf>");
+    let read = |path: &str| {
+        let text = std::fs::read_to_string(path).expect("the chart");
+        let engraved = engrave(&text, 1, Room::FULL).unwrap_or_else(|why| panic!("{path}: {why}"));
+        let mut named: Vec<String> = engraved
+            .geometry
+            .anchors
+            .iter()
+            .filter(|anchor| anchor.kind.as_ref() != "page")
+            .map(|anchor| {
+                let r = anchor.rect;
+                // Where and what is drawn; not the text it came from (a
+                // line's `x2` copies have none of their own).
+                format!("{} {} @{:.0},{:.0} {:.0}x{:.0}", anchor.id, anchor.kind, r.x, r.y, r.w, r.h)
+            })
+            .collect();
+        named.sort();
+        (engraved.pages.len(), named)
+    };
+    let (pages_a, named_a) = read(a);
+    let (pages_b, named_b) = read(b);
+    let only_a: Vec<&String> = named_a.iter().filter(|n| !named_b.contains(n)).collect();
+    let only_b: Vec<&String> = named_b.iter().filter(|n| !named_a.contains(n)).collect();
+    eprintln!("pages {pages_a} / {pages_b}; elements {} / {}; differ {} / {}", named_a.len(), named_b.len(), only_a.len(), only_b.len());
+    for n in only_a.iter().take(40) {
+        eprintln!("  only in {a}: {n}");
+    }
+    for n in only_b.iter().take(40) {
+        eprintln!("  only in {b}: {n}");
+    }
+    assert!(pages_a == pages_b && only_a.is_empty() && only_b.is_empty(), "the two charts engrave differently");
+}
+
+/// A chart's pages as Keyflow engraves them, written as SVG
+/// (`ENGRAVE_SVG=<chart.kf>:<folder>`, `page-1.svg`…): what a side by side
+/// of two charts is made from.
+#[test]
+#[ignore = "writes the pages of the chart ENGRAVE_SVG names"]
+fn a_charts_pages_written_as_svg() {
+    let Some(asked) = std::env::var_os("ENGRAVE_SVG") else { return };
+    let asked = asked.to_string_lossy().into_owned();
+    let (chart, folder) = asked.split_once(':').expect("ENGRAVE_SVG=<chart.kf>:<folder>");
+    let text = std::fs::read_to_string(chart).expect("the chart");
+    let engraved = engrave(&text, 1, Room::FULL).expect("it engraves");
+    std::fs::create_dir_all(folder).expect("the folder");
+    for (n, page) in engraved.pages.iter().enumerate() {
+        std::fs::write(Path::new(folder).join(format!("page-{}.svg", n + 1)), &page.svg).expect("written");
+    }
 }

@@ -505,6 +505,12 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
     let stamp = place.index + 1;
     // What a lane can't hold: its stamps' sign, a comment, a line break.
     let words: String = words.chars().filter(|c| !matches!(c, '@' | ';' | '\n' | '\r')).collect();
+    // Where in the bar, as the lane writes it: `:2.5 Staying in…` (the
+    // "and" of 2).
+    let (at, words) = match words.trim().strip_prefix(':').and_then(|rest| rest.split_once(' ')) {
+        Some((place, rest)) if !place.is_empty() && place.chars().all(|c| c.is_ascii_digit() || c == '.') => (format!(":{place}"), rest.to_owned()),
+        _ => (String::new(), words.clone()),
+    };
     let words = words.trim();
     match lane(text, block) {
         Some(range) => {
@@ -514,18 +520,11 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
                 if words.is_empty() {
                     return;
                 }
-                let new = Stamp { bar: stamp, at: String::new(), words };
-                // After the last stamp before it, on its line; else a line of
-                // its own before the first line after it.
+                let new = Stamp { bar: stamp, at: at.clone(), words };
+                // A line of its own (a lane's line is a sung line), after the
+                // last line with words before it.
                 let before = lines.iter().rposition(|(_, stamps)| stamps.iter().any(|s| s.bar < stamp));
-                match before {
-                    Some(line) => {
-                        let stamps = &mut lines[line].1;
-                        let at = stamps.iter().position(|s| s.bar > stamp).unwrap_or(stamps.len());
-                        stamps.insert(at, new);
-                    }
-                    None => lines.insert(0, (String::new(), vec![new])),
-                }
+                lines.insert(before.map_or(0, |line| line + 1), (String::new(), vec![new]));
             });
             Ok(splice(text, vec![(range, lane)]))
         }
@@ -533,7 +532,7 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
         None => {
             // A lane after the section's last bar.
             let last = places.iter().filter(|other| other.section == place.section).map(|other| other.line.1).max().unwrap_or(block.1);
-            Ok(splice(text, vec![((last, last), format!("[lyrics lrc]\n@{stamp} {words}\n"))]))
+            Ok(splice(text, vec![((last, last), format!("[lyrics lrc]\n@{stamp}{at} {words}\n"))]))
         }
     }
 }

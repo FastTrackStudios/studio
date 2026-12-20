@@ -484,7 +484,7 @@ kept from selected bars and dropped in from the palette: `chart::WriteBars`);
 the chart heard (`keyflow-desktop-assembly`: the transport, the chart's
 MIDI voiced for the piano by `chart_midi::piano`, the Salamander Grand
 pack, a reference recording, mixed); rhythm input that writes a bar back
-as it was written (1521 of the owner's 1608 bars, `features/music/INPUT.md`).
+as it was written (1523 of the owner's 1608 bars, `features/music/INPUT.md`).
 Every chart open in Keyflow is a copy of a Loro document
 (`keyflow-desktop-assembly::live`: `project-document`, `session-host` on
 `socket-carrier`, the folder's lock saying who hosts it): a song's is its
@@ -494,6 +494,15 @@ people typing merge character by character). Every edit is the
 document's action, so Ctrl+Z is the document's undo, each person's own;
 who else is on the chart (`session::Presence::chart`) is drawn in their
 colour on the page and in the text, with a row of who's here.
+A chart is built without its text: sections added by kind with their
+bar count and named with a note (`Chorus (down)`), the header (title,
+credit, count-in) in the Inspector, cues (Ctrl+E) and words with their
+place (`:2.5 …`, Ctrl+L) typed on the page, chords typed beat by beat
+(Space, Tab), copied and pasted bars, and hits in note input: ties,
+accents and staccatos, triplets, a chord retyped (C → C/D) and `/` for a
+chord's note value. JT's Recital's Drive To LA was built both ways (typed,
+and with the palette and the cursor) and engraves as its original does,
+element for element (`notation-view`'s `two_charts_engrave_the_same`).
 Not yet: atomic tokens (no element without a text form exists yet),
 Session's own duplicate and delete gestures (`session_chart::structure::edit`
 is the API), playback on the web, tuplets in note input.

@@ -73,3 +73,11 @@ fn a_section_renamed_with_a_note_keeps_its_kind_and_count() {
     let renamed = edited(&again, ChartAction::NameSection { section: 2, name: "Tag".into() });
     assert!(renamed.contains("\n[Tag] 2 (down)\n"), "{renamed}");
 }
+
+#[test]
+fn words_typed_with_a_place_are_stamped_there() {
+    let sung = edited(CHART, ChartAction::SetLyric { bar: 1, words: ":2 I know it's been some time".into() });
+    assert!(sung.contains("[lyrics lrc]\n@1:2 I know it's been some time\n"), "{sung}");
+    let more = edited(&sung, ChartAction::SetLyric { bar: 2, words: ":1.5 and more".into() });
+    assert!(more.contains("@1:2 I know it's been some time\n@2:1.5 and more\n"), "{more}");
+}

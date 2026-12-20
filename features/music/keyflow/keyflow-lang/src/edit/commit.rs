@@ -89,7 +89,14 @@ fn in_slashes(was: &str, chords: &ChordBar, beat: u32) -> Option<String> {
         return None;
     }
     let mut out = Vec::new();
+    let mut at = 0;
     for (slot, ticks) in chords.folded() {
+        // A chord set to be written in its value (`/` in note input) is.
+        let valued = chords.written.iter().any(|w| w.slot == slot && w.at == at && w.ticks == ticks && w.spelling == super::chords::Spelling::Value);
+        at += ticks;
+        if valued {
+            return None;
+        }
         let super::chords::Slot::Chord(token) = slot else {
             return None;
         };

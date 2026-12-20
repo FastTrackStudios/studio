@@ -7,7 +7,7 @@ use chord_chart::chart::types::{ChordInstance, Measure, RhythmElement};
 use chord_chart::chord::ChordRhythm;
 use chord_chart::time::{MusicalDuration, TimeSignature};
 
-use super::music::{Duration, TICKS_PER_WHOLE, bar_ticks};
+use super::music::{Duration, TICKS_PER_WHOLE, Value, bar_ticks};
 
 /// What a slot of a bar's chord line holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +46,9 @@ pub struct ChordBar {
     pub simile: bool,
     /// Its events as read.
     pub read: Vec<ChordEvent>,
+    /// Where chords entered here start that are tied into what follows
+    /// (`Dm_2 ~ Dm_8`), ticks: written `~` after them.
+    pub tied_at: Vec<u32>,
 }
 
 /// How a chord or rest of a bar was written, as it was read: where it
@@ -151,6 +154,7 @@ impl ChordBar {
             beat: TICKS_PER_WHOLE / u32::from(time.1.max(1)),
             written: Vec::new(),
             simile: false,
+            tied_at: Vec::new(),
             read: Vec::new(),
         }
     }
@@ -167,6 +171,7 @@ impl ChordBar {
             beat: TICKS_PER_WHOLE / u32::from(time.1.max(1)),
             written: Vec::new(),
             simile: measure.simile,
+            tied_at: Vec::new(),
             read: Vec::new(),
         };
         // How each was written: its spelling, its commands, its tie.
@@ -255,11 +260,16 @@ impl ChordBar {
         }
         for (slot, len) in slots.into_iter().filter(|s| s.1 > 0) {
             let parts = Duration::split(len);
-            if parts.len() != 1 {
+            // One value, or one triplet's (`Am_4t`).
+            let one = match parts.as_slice() {
+                [d] => Some(*d),
+                _ => Value::ALL.into_iter().map(Duration::triplet).find(|d| d.ticks() == len),
+            };
+            let Some(duration) = one else {
                 bar.locked = Some("a chord in it lasts no single note value".to_owned());
                 return bar;
-            }
-            bar.events.push(ChordEvent { slot, duration: parts[0] });
+            };
+            bar.events.push(ChordEvent { slot, duration });
         }
         bar.read = bar.events.clone();
         bar
@@ -305,8 +315,10 @@ impl ChordBar {
         let new = |out: &mut Vec<ChordEvent>, first: &mut Option<usize>| {
             if first.is_none() {
                 *first = Some(out.len());
-                // A chord over a length no one value has: the chord, then held.
-                let mut parts = Duration::split(len).into_iter();
+                // A chord over a length no one value has: the chord, then
+                // held; a triplet's value is one.
+                let triplet = Value::ALL.into_iter().map(Duration::triplet).find(|d| d.ticks() == len);
+                let mut parts = triplet.map_or_else(|| Duration::split(len), |d| vec![d]).into_iter();
                 if let Some(d) = parts.next() {
                     out.push(ChordEvent {
                         slot: slot.clone(),
@@ -372,19 +384,29 @@ impl ChordBar {
         // its chords were written in them, else slashes.
         let in_values = self.written.iter().any(|w| matches!(w.slot, Slot::Chord(_)) && w.spelling == Spelling::Value)
             && !self.written.iter().any(|w| matches!(w.spelling, Spelling::Slashes { .. }));
+        // A bar with hits (a length off the beat: `Dm_8`) writes its new
+        // chords in note values, as the charts write such bars (`Dm_2 ~
+        // Dm_8 >C_8`); a chord still where it was, shortened, keeps its
+        // slashes (`Gb // >Gb_8`).
+        let hits = self.beat > 0 && runs.iter().any(|(_, ticks)| ticks % self.beat != 0);
         let mut out: Vec<String> = Vec::new();
         let mut at = 0;
         for (slot, ticks) in runs {
             let was = self.written.iter().find(|w| w.slot == slot && w.at == at && w.ticks == ticks);
+            let slashed_before = self.written.iter().any(|w| w.slot == slot && w.at == at && matches!(w.spelling, Spelling::Bare | Spelling::Slashes { .. }));
             at += ticks;
             // As it was written, when it's where it was; else as Keyflow
             // writes a chart: the chord alone bare, whole beats in
             // slashes (note values in a bar written in them), a note
             // value for the rest.
+            // Tied into a hit (`Dm_2 ~ Dm_8`): in its note value, as the
+            // charts tie (a slashed chord isn't tied).
+            let tied_on = was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks));
             let spelt = match (was, &slot) {
+                (_, Slot::Chord(_)) if tied_on && hits && Duration::split(ticks).len() == 1 => Spelling::Value,
                 (Some(was), _) => was.spelling,
                 (None, Slot::Chord(_)) if alone && ticks == self.length => Spelling::Bare,
-                (None, Slot::Chord(_)) if !in_values && self.beat > 0 && ticks % self.beat == 0 && ticks / self.beat <= 16 => Spelling::Slashes {
+                (None, Slot::Chord(_)) if (slashed_before || !(in_values || hits)) && self.beat > 0 && ticks % self.beat == 0 && ticks / self.beat <= 16 => Spelling::Slashes {
                     count: u8::try_from(ticks / self.beat).unwrap_or(1),
                     dotted: false,
                 },
@@ -395,10 +417,12 @@ impl ChordBar {
                 Spelling::Slashes { count, dotted } => format!(" {}{}", "/".repeat(usize::from(count)), if dotted { "." } else { "" }),
                 Spelling::Value => {
                     let parts = Duration::split(ticks);
-                    let [d] = parts.as_slice() else {
-                        return Err("a chord in it would last no single note value".to_owned());
-                    };
-                    format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots)))
+                    match (parts.as_slice(), Value::ALL.into_iter().find(|v| Duration::triplet(*v).ticks() == ticks)) {
+                        ([d], _) => format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots))),
+                        // A triplet's value: `_4t`.
+                        (_, Some(v)) => format!("{}t", v.lilypond()),
+                        _ => return Err("a chord in it would last no single note value".to_owned()),
+                    }
                 }
             };
             let written = match (&slot, spelt) {
@@ -409,7 +433,7 @@ impl ChordBar {
                 (_, Spelling::Value) => format!("r{length}"),
             };
             let (before, after) = was.map_or(("", ""), |w| (w.before.as_str(), w.after.as_str()));
-            let tie = if was.is_some_and(|w| w.tied) { "~" } else { "" };
+            let tie = if was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks)) { "~" } else { "" };
             let words: Vec<&str> = [before, written.as_str(), tie, after].into_iter().filter(|w| !w.is_empty()).collect();
             out.push(words.join(" "));
         }
@@ -759,5 +783,17 @@ mod tests {
         let mut values = line("Bbmaj7_8 Ebmaj7_8 Am7_4 Dm7_2");
         values.overwrite(values.length / 2, values.length / 2, &Slot::Chord("F".into()));
         assert_eq!(values.to_text().unwrap(), "Bbmaj7_8 Ebmaj7_8 Am7_4 F_2");
+    }
+}
+
+#[cfg(test)]
+mod triplet_bars {
+    #[test]
+    fn a_bar_of_chord_triplets_reads_and_writes_back_the_same() {
+        let text = "Song\n#C 120bpm 4/4\n\nVS 1\n>Am_4t >Am_4t >Am_4t Am_2\n";
+        let (chart, _) = crate::text::chart::parse_document(text).expect("a chart");
+        let bar = super::ChordBar::from_measure(crate::edit::bars(&chart)[0]);
+        assert_eq!(bar.locked, None);
+        assert_eq!(bar.to_text().as_deref(), Ok(">Am_4t >Am_4t >Am_4t Am_2"));
     }
 }

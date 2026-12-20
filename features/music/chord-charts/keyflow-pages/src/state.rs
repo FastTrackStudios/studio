@@ -68,6 +68,9 @@ pub struct Keyflow {
     pub section_bars: Signal<u32>,
     /// Bars copied (Keyflow's syntax, `C | Am | F G`), to paste.
     pub clipboard: Signal<Option<String>>,
+    /// A selection made here (a section just added) that the page hasn't
+    /// said yet: what it says before it catches up is a frame old.
+    pub selecting: Signal<Option<notation_view::gesture::Selected>>,
     /// What the last action couldn't do, for the status line.
     pub said: Signal<Option<String>>,
     /// What the last action did that's worth saying (a snippet kept, an
@@ -160,6 +163,7 @@ impl Keyflow {
             has_reference: Signal::new(false),
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
+            selecting: Signal::new(None),
             tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
             editor: Signal::new(buffer),
             // Until the text is pressed: the page's keys work from the start.
@@ -366,6 +370,10 @@ impl Keyflow {
     /// articulation taken off.
     fn articulate(self, articulation: chart::Articulation) -> Result<(), String> {
         use notation_view::gesture::Selected;
+        // In note input: the input's selected chord.
+        if self.page.peek().input.mode.is_input() {
+            return self.keys().run(chart::ChartViewAction::ToggleChordMark { articulation });
+        }
         let (bar, beat) = match self.page.peek().selected {
             Selected::Beat { bar, beat } => (bar, beat),
             Selected::Bar(bar) => (bar, 1),
@@ -387,8 +395,15 @@ impl Keyflow {
         if let Some(why) = refused {
             return Err(why.to_string());
         }
-        // The new section selected, to name it or fill its bars.
-        let _ = self.keys().select(notation_view::gesture::Selected::Section(after + 1));
+        // The new section selected, to name it or fill its bars: on the
+        // page, and here at once (the page says so a frame later; a second
+        // add, or Enter, straight after must find it).
+        let selected = notation_view::gesture::Selected::Section(after + 1);
+        let _ = self.keys().select(selected);
+        let mut page = self.page;
+        page.write().selected = selected;
+        let mut selecting = self.selecting;
+        selecting.set(Some(selected));
         Ok(())
     }
 
@@ -593,6 +608,10 @@ impl Keyflow {
     /// own first, then the chart's (MuseScore's, the page's keymap). True
     /// when one ran.
     pub fn press(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        // A field open on the page (a chord, a name, words): the key is its.
+        if self.space() == SpaceId::Chart && self.keys.peek().type_key(name, notation_view::keys::Held { shift, ctrl, alt }) {
+            return true;
+        }
         if let Some(action) = Action::for_window_key(name, ctrl, alt, shift) {
             self.run(action);
             return true;

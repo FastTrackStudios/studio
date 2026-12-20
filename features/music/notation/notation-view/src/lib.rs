@@ -97,12 +97,17 @@ type RunAction = Rc<dyn Fn(ChartViewAction)>;
 /// What selects on the chart shown.
 type Select = Rc<dyn Fn(gesture::Selected)>;
 
+/// What types a key into the field the chart shown has open (a chord, a
+/// name, words): whether it took it.
+pub(crate) type TypeKey = Rc<dyn Fn(&str, keys::Held) -> bool>;
+
 /// The chart shown: what runs its actions, what selects on it, and
 /// whether it's editing.
 #[derive(Default)]
 struct Served {
     run: Option<RunAction>,
     select: Option<Select>,
+    type_key: Option<TypeKey>,
     editing: bool,
 }
 
@@ -146,8 +151,17 @@ impl WindowKeys {
         Ok(())
     }
 
-    fn serve(&self, run: &RunAction, select: &Select, editing: bool) {
-        *self.0.borrow_mut() = Served { run: Some(run.clone()), select: Some(select.clone()), editing };
+    /// `name` typed into the field the chart shown has open, as the page
+    /// takes it when it has the keyboard (a key pressed while a palette's
+    /// button has it). Whether it was typed: false with no field open.
+    #[must_use]
+    pub fn type_key(&self, name: &str, held: keys::Held) -> bool {
+        let type_key = self.0.borrow().type_key.clone();
+        type_key.is_some_and(|type_key| type_key(name, held))
+    }
+
+    fn serve(&self, run: &RunAction, select: &Select, type_key: &TypeKey, editing: bool) {
+        *self.0.borrow_mut() = Served { run: Some(run.clone()), select: Some(select.clone()), type_key: Some(type_key.clone()), editing };
     }
 
     /// The chart that served `run` gone: nothing shown runs them.
@@ -425,8 +439,22 @@ pub fn EngravedPage(
         let mut moved = moved;
         *moved.write() += 1;
     });
+    // What the window types into an open field when the page hasn't the keyboard.
+    let typing_keys = tools.clone();
+    let keying: TypeKey = Rc::new(move |name: &str, held: keys::Held| {
+        let action = {
+            let mut context = typing_keys.context.borrow_mut();
+            if !(context.is_typing() && keys::is_typing(held)) {
+                return false;
+            }
+            tools::typed(&mut context, name)
+        };
+        let mut apply = apply;
+        apply(action.into_iter().collect());
+        true
+    });
     if let Some(keys) = &keys {
-        keys.serve(&serving, &selecting, editing);
+        keys.serve(&serving, &selecting, &keying, editing);
         *runner.borrow_mut() = Some(serving);
     }
     let leaving = (keys.clone(), runner.clone());
@@ -507,6 +535,33 @@ pub fn EngravedPage(
         spawn(async move {
             // A view that can't scroll stays where it is.
             let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), ScrollBehavior::Instant).await;
+        });
+    }));
+    // Where the editing is (the note input's cursor, else the selection),
+    // kept in view as it moves: the page scrolls only when it's off it.
+    let editing_at: Option<(i64, i64)> = {
+        let context = tools.context.borrow();
+        let target = if context.input.mode().is_input() {
+            let (bar, _) = modes::place(context.input.state.cursor);
+            gesture::rect_of(&geometry, gesture::Selected::Bar(bar))
+        } else {
+            match selected {
+                gesture::Selected::Bars { from, .. } => gesture::rect_of(&geometry, gesture::Selected::Bar(from)),
+                other => gesture::rect_of(&geometry, other),
+            }
+        };
+        target.map(|rect| (rect.y as i64, (rect.y + rect.h) as i64))
+    };
+    use_effect(use_reactive!(|editing_at| {
+        let (Some((top, bottom)), Some(data)) = (editing_at, scroller.peek().clone()) else { return };
+        spawn(async move {
+            let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else { return };
+            let (shown_top, shown_bottom) = (offset.y, offset.y + view.size.height);
+            // In view (a margin for the chord symbols over it): stays put.
+            if (top as f64) - 60.0 >= shown_top && (bottom as f64) + 40.0 <= shown_bottom {
+                return;
+            }
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, (top as f64 - 120.0).max(0.0)), ScrollBehavior::Instant).await;
         });
     }));
     rsx! {

@@ -305,7 +305,20 @@ fn ChartCentre() -> Element {
                         pointer: other.pointer(),
                     })
                     .collect::<Vec<_>>(),
-                onstate: move |state: PageState| {
+                onstate: move |mut state: PageState| {
+                    // A selection made here the page hasn't caught up with:
+                    // its older word doesn't undo it.
+                    let mut selecting = keyflow.selecting;
+                    let pending = *selecting.peek();
+                    if let Some(made) = pending {
+                        if state.selected != made && state.selected == told.peek().selected {
+                            // The page's word from before: ours stands.
+                            state.selected = made;
+                        } else {
+                            // Caught up, or something new chosen since.
+                            selecting.set(None);
+                        }
+                    }
                     // Something selected on the page: the keyboard is the
                     // page's again (the text lets go as it loses focus too).
                     if told.peek().selected != state.selected {

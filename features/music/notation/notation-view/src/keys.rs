@@ -34,7 +34,10 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
     // A character's Shift is in it (`N`, `+`); a named key's is held.
     let shift = held.shift && letter.is_none();
     if letter.is_some() {
-        return character(letter?, held.ctrl, held.alt);
+        // With Ctrl a letter's case says nothing (a window may report
+        // Ctrl+K as `K`): the binding is the lower case's.
+        let letter = letter?;
+        return character(if held.ctrl { letter.to_ascii_lowercase() } else { letter }, held.ctrl, held.alt);
     }
     let way = |forward: bool| if forward { 1 } else { -1 };
     let forward = key == "ArrowRight";
@@ -86,6 +89,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('l', true, false) => Some(A::TypeWords),
         ('e', true, false) => Some(A::TypeCue),
         ('\'', false, false) => Some(A::TogglePush),
+        ('/', false, false) => Some(A::ToggleSpelling),
         (_, false, false) => note.map(|letter| if c.is_uppercase() { A::AddToChord { letter } } else { A::ChartLetter { letter } }),
         _ => None,
     }
@@ -138,12 +142,19 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),
         A::AddToChord { letter } => Some(Op::AddToChord(letter.to_ascii_uppercase())),
         // Normal mode's, whatever the mode: the selection's.
-        A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::TogglePush | A::InsertBar | A::RenameSection => None,
+        A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::ToggleChordMark { .. } | A::ToggleSpelling | A::TogglePush | A::InsertBar | A::RenameSection => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_ctrl_letter_is_its_binding_whatever_its_case() {
+        let ctrl = super::Held { ctrl: true, ..super::Held::default() };
+        assert_eq!(super::action_for("K", ctrl), super::action_for("k", ctrl));
+        assert_eq!(super::action_for("k", ctrl), Some(super::A::TypeChord));
+    }
+
     use super::*;
 
     const NONE: Held = Held { shift: false, ctrl: false, alt: false };

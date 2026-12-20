@@ -208,15 +208,17 @@ fn k_types_a_key_from_the_bar_on() {
 }
 
 #[test]
-fn ctrl_l_types_a_bar_s_words_starting_from_what_it_has() {
+fn ctrl_l_types_a_bar_s_words_afresh() {
     let page = page();
     let started = key(&page, &bar_selected(3), "l", CTRL);
-    assert_eq!(started.editing.typing, Some(Typing { entry: Entry::Words, text: "Raise it".into() }));
-    let typed = [" ", "h", "i"].iter().fold(started.editing, |e, k| key(&page, &e, k, plain()).editing);
-    assert_eq!(typed.typing.as_ref().map(|t| t.text.as_str()), Some("Raise it hi"), "a space is a space in words");
-    assert_eq!(key(&page, &typed, "Enter", plain()).action, Some(ChartAction::SetLyric { bar: 3, words: "Raise it hi".into() }));
-    let cleared = Editing { selected: Selected::Bar(3), typing: Some(Typing { entry: Entry::Words, text: String::new() }) };
-    assert_eq!(key(&page, &cleared, "Enter", plain()).action, Some(ChartAction::SetLyric { bar: 3, words: String::new() }), "blank: no words");
+    assert_eq!(started.editing.typing, Some(Typing { entry: Entry::Words, text: String::new() }), "typed afresh, as a name is");
+    let typed = [":", "2", " ", "h", "i"].iter().fold(started.editing, |e, k| key(&page, &e, k, plain()).editing);
+    assert_eq!(typed.typing.as_ref().map(|t| t.text.as_str()), Some(":2 hi"), "a space is a space in words");
+    assert_eq!(key(&page, &typed, "Enter", plain()).action, Some(ChartAction::SetLyric { bar: 3, words: ":2 hi".into() }));
+    let blank = Editing { selected: Selected::Bar(3), typing: Some(Typing { entry: Entry::Words, text: String::new() }) };
+    assert_eq!(key(&page, &blank, "Enter", plain()).action, None, "nothing typed: the words kept");
+    let dash = Editing { selected: Selected::Bar(3), typing: Some(Typing { entry: Entry::Words, text: "-".into() }) };
+    assert_eq!(key(&page, &dash, "Enter", plain()).action, Some(ChartAction::SetLyric { bar: 3, words: String::new() }), "a lone dash: no words");
 }
 
 #[test]
@@ -227,7 +229,9 @@ fn a_section_is_selected_by_its_label_and_renamed_by_pressing_it_again_or_enter(
     let again = press(&geometry, &picked, &["section:2"], plain());
     assert_eq!(again.typing, Some(Typing { entry: Entry::SectionName, text: String::new() }));
     let entered = key(&page, &picked, "Enter", plain());
-    assert_eq!(entered.editing.typing, Some(Typing { entry: Entry::SectionName, text: "Chorus".into() }), "Enter starts from its name");
+    assert_eq!(entered.editing.typing, Some(Typing { entry: Entry::SectionName, text: String::new() }), "Enter starts afresh, as a press again does");
+    let blank = Editing { selected: Selected::Section(2), typing: Some(Typing { entry: Entry::SectionName, text: String::new() }) };
+    assert_eq!(key(&page, &blank, "Enter", plain()).action, None, "nothing typed: the name kept");
     let typed = Editing { selected: Selected::Section(2), typing: Some(Typing { entry: Entry::SectionName, text: "Big Chorus".into() }) };
     assert_eq!(key(&page, &typed, "Enter", plain()).action, Some(ChartAction::NameSection { section: 2, name: "Big Chorus".into() }));
     assert_eq!(key(&page, &picked, "ArrowLeft", plain()).editing.selected, Selected::Section(1));
