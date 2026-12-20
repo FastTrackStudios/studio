@@ -73,6 +73,7 @@ mod drive;
 pub mod last_set;
 #[cfg(feature = "window")]
 mod native;
+mod open_files;
 mod splash;
 
 use std::{
@@ -367,6 +368,9 @@ pub fn main_as(product: Product) -> ExitCode {
     // reads the environment while it's written.
     unsafe { std::env::set_var(PRODUCT_VAR, product.name()) };
     STARTED.get_or_init(Instant::now);
+    // Before any plug-in host is started (one is opened for each plug-in);
+    // said once telemetry is up.
+    let open_files = open_files::raise();
     let given: Vec<String> = std::env::args().skip(1).collect();
     // A command (`do`, `mcp`, `look`, …) takes no launch defaults.
     let command = given.first().is_some_and(|first| !first.starts_with("--") && !Path::new(first).exists());
@@ -423,6 +427,11 @@ pub fn main_as(product: Product) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    match open_files {
+        Ok((before, after)) if after > before => tracing::info!(before, after, "open-files limit raised"),
+        Ok(_) => {}
+        Err(why) => tracing::warn!(%why, "the open-files limit couldn't be raised: a song with many plug-ins may fail to open them"),
+    }
     #[cfg(feature = "phone")]
     crate::phone::started(_telemetry.exporting(), || _telemetry.flush());
     // Called as `studio-mcp` (a link to this program, beside it in the
@@ -1344,6 +1353,14 @@ fn until_next_tick(now: f64, hz: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_open_files_limit_is_raised_to_what_the_system_allows() {
+        assert_eq!(open_files::wanted(256, u64::MAX), Some(10_240), "macOS: unlimited hard, but no more than OPEN_MAX");
+        assert_eq!(open_files::wanted(1_024, 4_096), Some(4_096), "up to the hard limit");
+        assert_eq!(open_files::wanted(10_240, u64::MAX), None, "already there");
+        assert_eq!(open_files::wanted(65_536, 524_288), None, "never lowered");
+    }
 
     #[test]
     fn the_window_ticks_on_a_grid_whatever_a_tick_costs() {
