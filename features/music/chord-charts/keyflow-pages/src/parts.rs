@@ -554,20 +554,6 @@ fn TextPanel() -> Element {
     }
 }
 
-/// The chart's title line, who wrote it down and its count-in's bars, as
-/// its header writes them (blank when it has none).
-fn header_lines(text: &str) -> (String, String, String) {
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with(';')).collect();
-    let title = lines.first().copied().unwrap_or_default().to_owned();
-    let credit = lines
-        .iter()
-        .find(|line| line.to_lowercase().starts_with("transcribed by"))
-        .map(|line| line["transcribed by".len()..].trim().to_owned())
-        .unwrap_or_default();
-    let count = lines.iter().find_map(|line| line.strip_prefix("Count ")).map(|n| n.trim().to_owned()).unwrap_or_default();
-    (title, credit, count)
-}
-
 /// One header line, typed: Enter writes it to the chart, Escape leaves it.
 #[component]
 fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hint: &'static str) -> Element {
@@ -682,11 +668,12 @@ fn Inspector() -> Element {
             vec![("Section", section.name.clone()), ("Bars", section.bars.len().to_string())]
         }),
     };
-    let (title, credit, count) = header_lines(&keyflow.chart.read().text);
+    let chart_editing::Header { title, subtitle, credit, count } = chart_editing::header_of(&keyflow.chart.read().text);
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
             div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Chart" }
-            HeaderInput { field: chart::HeaderField::Title, label: "Title", value: title, hint: "Title (Subtitle) - Artist" }
+            HeaderInput { field: chart::HeaderField::Title, label: "Title", value: title, hint: "Title - Artist" }
+            HeaderInput { field: chart::HeaderField::Subtitle, label: "Subtitle", value: subtitle, hint: "under the title (blank: none)" }
             HeaderInput { field: chart::HeaderField::Credit, label: "Written by", value: credit, hint: "Transcribed By …" }
             HeaderInput { field: chart::HeaderField::CountIn, label: "Count-in", value: count, hint: "bars (0: none)" }
             div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Inspector" }

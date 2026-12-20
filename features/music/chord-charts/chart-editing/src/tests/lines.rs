@@ -65,6 +65,24 @@ fn the_header_lines_are_written_replaced_and_taken_off() {
 }
 
 #[test]
+fn a_subtitle_is_written_as_its_own_directive_with_the_title() {
+    let chart = "Fire (Nights Out)\nTranscribed By Cody Wright\n#D 120bpm 4/4\n\nVS 1\nG\n";
+    let header = crate::header_of(chart);
+    assert_eq!((header.title.as_str(), header.subtitle.as_str()), ("Fire", "Nights Out"));
+    let subtitled = edited(chart, ChartAction::SetHeader { field: HeaderField::Subtitle, value: "Nights Out".into() });
+    assert!(subtitled.starts_with("Fire\nTranscribed By Cody Wright\n\\title \"Fire\"\n\\subtitle \"Nights Out\"\n#D 120bpm 4/4\n"), "{subtitled}");
+    assert_eq!(crate::header_of(&subtitled), header, "read back the same");
+    let retitled = edited(&subtitled, ChartAction::SetHeader { field: HeaderField::Title, value: "Blaze".into() });
+    assert!(retitled.starts_with("Blaze\nTranscribed By Cody Wright\n\\title \"Blaze\"\n\\subtitle \"Nights Out\"\n"), "{retitled}");
+    let unsubtitled = edited(&retitled, ChartAction::SetHeader { field: HeaderField::Subtitle, value: String::new() });
+    assert_eq!(crate::header_of(&unsubtitled).subtitle, "");
+    assert!(!unsubtitled.contains("subtitle"), "{unsubtitled}");
+    // A title typed over one with its subtitle on the line keeps it.
+    let kept = edited(chart, ChartAction::SetHeader { field: HeaderField::Title, value: "Blaze - The Band".into() });
+    assert!(kept.starts_with("Blaze (Nights Out) - The Band\n"), "{kept}");
+}
+
+#[test]
 fn a_section_renamed_with_a_note_keeps_its_kind_and_count() {
     let noted = edited(CHART, ChartAction::NameSection { section: 2, name: "Chorus (band in)".into() });
     assert!(noted.contains("\nCH 2 (band in)\n"), "{noted}");

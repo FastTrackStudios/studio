@@ -23,6 +23,7 @@ mod page;
 mod snippet;
 mod text;
 
+pub use lines::{Header, header_of};
 pub use marks::bar_marks;
 pub use snippet::{bars_text, snippet_of};
 pub use page::page_of;
