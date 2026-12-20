@@ -418,6 +418,9 @@ pub struct Engine {
     settings: Mutex<device_settings::DeviceSettingsStoreRef>,
     /// Where play started, for a stop that returns there.
     play_started: Mutex<Option<f64>>,
+    /// A seek's pre-roll under way: the play it ends in, until it plays or
+    /// another transport action takes it back.
+    pub(crate) preroll: Arc<Mutex<parts::transport::Preroll>>,
     /// Where to land a setlist's song an outside player went to.
     pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
     pub(crate) land_on: Arc<Mutex<Option<u64>>>,
@@ -892,6 +895,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Mutex::new(None),
+        preroll: Arc::default(),
         switch_to: Arc::new(Mutex::new(None)),
         land_on: Arc::new(Mutex::new(None)),
         recording_by: Mutex::new(None),
@@ -985,6 +989,7 @@ impl Engine {
             | Action::SongChart(_)
             | Action::LightSafety(_)
             | Action::LightingDeclared(_)
+            | Action::SeekPreroll(_)
             | Action::Palette(_)
             | Action::Desk(_)
             | Action::VocalLeveling(_)

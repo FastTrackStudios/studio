@@ -84,6 +84,8 @@ pub struct Parts {
     pub live_tracks: LiveTracks,
     #[serde(default)]
     pub declared: show::Declarations,
+    #[serde(default)]
+    pub seek_preroll: crate::SeekPreroll,
     /// The items' timebase where neither they nor their track say.
     #[serde(default)]
     pub timebase: Timebase,
@@ -195,6 +197,7 @@ impl ProjectState {
             automation_items: AutomationItems::from_parts(parts.automation_items.pools().to_vec(), parts.automation_items.items().to_vec()),
             live_tracks: LiveTracks::from_tracks(parts.live_tracks.tracks()),
             declared: parts.declared,
+            seek_preroll: parts.seek_preroll,
         };
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
@@ -285,6 +288,7 @@ impl From<ProjectState> for Parts {
             automation_items: project.automation_items,
             live_tracks: project.live_tracks,
             declared: project.declared,
+            seek_preroll: project.seek_preroll,
         }
     }
 }

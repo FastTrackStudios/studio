@@ -464,6 +464,7 @@ impl ProjectState {
             ProjectAction::SongChart(action) => next.chart = self.chart.apply(action)?,
             ProjectAction::Safety(action) => next.safety = self.safety.apply(action)?,
             ProjectAction::Declared(action) => next.declared = self.declared.apply(action)?,
+            ProjectAction::SeekPreroll(action) => next.seek_preroll = self.seek_preroll.apply(action)?,
             ProjectAction::Palette(action) => next.show.palettes = self.show.palettes.apply(action)?,
             ProjectAction::Desk(action) => next.show.desk = self.show.desk.apply(action)?,
             ProjectAction::Levelers(action) => {
@@ -523,6 +524,7 @@ impl ProjectState {
             | ProjectAction::SongChart(_)
             | ProjectAction::Safety(_)
             | ProjectAction::Declared(_)
+            | ProjectAction::SeekPreroll(_)
             | ProjectAction::Palette(_)
             | ProjectAction::Desk(_)
             | ProjectAction::Levelers(_)

@@ -47,7 +47,9 @@
 //! transport waits (a **cue**). When the first playing block starts on
 //! the cued frame and the cue is ready, it's swapped in with no fade: the
 //! output is the full render from the first frame. (A cue not ready yet
-//! comes in as a seek's does.)
+//! comes in as a seek's does.) A loop is cued the same way: told the loop
+//! ([`DocumentPlayer::set_loop`]), the player has its start built while a
+//! pass plays, and every wrap is the full render from the loop's start.
 //!
 //! ## Realtime
 //!
@@ -224,6 +226,10 @@ pub struct DocumentPlayer {
     policy: SeekPolicy,
     /// Frames of fade-in left, and its length.
     fade: (u32, u32),
+    /// The loop the transport plays round (frames, end exclusive).
+    looping: Option<(i64, i64)>,
+    /// The loop's start, asked of the worker while a pass plays.
+    loop_cue: Option<i64>,
     live_scratch: Vec<f32>,
 }
 
@@ -251,6 +257,8 @@ impl DocumentPlayer {
             incoming: None,
             policy: SeekPolicy::EXACT,
             fade: (0, 0),
+            looping: None,
+            loop_cue: None,
             live_scratch: vec![0.0; max_block.max(1) * 2],
         }
     }
@@ -306,6 +314,14 @@ impl DocumentPlayer {
         &self.scheduler
     }
 
+    /// The loop the transport plays round, in frames (end exclusive), or
+    /// `None`: each block's, before [`process`](Self::process). While a
+    /// pass plays the loop's start is built on the worker, so the wrap is
+    /// exact.
+    pub fn set_loop(&mut self, looping: Option<(i64, i64)>) {
+        self.looping = looping.filter(|(start, end)| start < end);
+    }
+
     /// Whether the start from where the stopped playhead stands has been
     /// built (a cue), or needs none (its replay runs inline): Play will
     /// be the full render from its first frame.
@@ -343,6 +359,11 @@ impl DocumentPlayer {
         }
         if want {
             self.take_edit(t);
+        }
+        if want {
+            self.cue_loop(t);
+        } else {
+            self.loop_cue = None;
         }
         let played = if want && self.deferring(t, frames) {
             out.fill(0.0);
@@ -466,6 +487,11 @@ impl DocumentPlayer {
         if self.pending.is_some_and(|p| p.why == Why::Edit) {
             return false; // the old schedule plays on
         }
+        // The wrap of a loop whose start was asked for: taken as a cue.
+        if self.pending.is_none() && self.loop_cue == Some(t.pos_frame) {
+            self.loop_cue = None;
+            self.pending = Some(Pending { at: t.pos_frame, next: t.pos_frame, why: Why::Cue });
+        }
         if let Some(p) = self.pending.filter(|p| p.why == Why::Cue) {
             if p.next == t.pos_frame && self.scheduler.would_relocate(t) {
                 // Play, where it was cued: silent until it's swapped in.
@@ -530,6 +556,36 @@ impl DocumentPlayer {
             return;
         }
         self.request_at(sched, t.pos_frame, t.pos_frame, Why::Cue);
+    }
+
+    /// While a pass of a loop plays on: have the loop's start built, when
+    /// its replay is too long to run inline at the wrap.
+    fn cue_loop(&mut self, t: &BlockTransport) {
+        let Some((start, end)) = self.looping else {
+            self.loop_cue = None;
+            return;
+        };
+        if self.pending.is_some() || self.incoming.is_some() || t.pos_frame == start || !(start..end).contains(&t.pos_frame) {
+            return;
+        }
+        if self.loop_cue == Some(start) {
+            return;
+        }
+        let (Some(sched), Some(_)) = (self.adopted.clone(), &self.worker) else {
+            return;
+        };
+        if self.scheduler.replay_frames(start) <= self.policy.inline_max_frames {
+            return;
+        }
+        self.recycle_stale(&sched, start);
+        let Some(worker) = &self.worker else {
+            return;
+        };
+        if let Ok(mut slot) = worker.exchange.request.try_lock() {
+            *slot = Some((sched, start));
+            worker.thread.unpark();
+            self.loop_cue = Some(start);
+        }
     }
 
     /// A bank the worker built for anything but `sched` at `at`: taken

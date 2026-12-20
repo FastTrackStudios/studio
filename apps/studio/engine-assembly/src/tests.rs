@@ -62,6 +62,7 @@ mod playback_position;
 mod plugins;
 mod signal_clap;
 mod preloaded;
+mod seek_preroll;
 mod prepare;
 mod presets;
 mod project;

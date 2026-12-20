@@ -974,6 +974,7 @@ pub fn to_text(project: &ProjectState) -> String {
         automation_items,
         live_tracks,
         declared,
+        seek_preroll,
     } = Parts::from(project.clone());
     let mut out = String::new();
     let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
@@ -1079,6 +1080,10 @@ pub fn to_text(project: &ProjectState) -> String {
     // The lighting check's declared findings, when there are any.
     if declared != show::Declarations::default() {
         let _ = writeln!(out, "lighting-declared {}", mirror::json(&mirror::exact_form(&declared)));
+    }
+    // The seek pre-roll, when it isn't the default.
+    if seek_preroll != project::SeekPreroll::default() {
+        let _ = writeln!(out, "seek-preroll {}", mirror::json(&mirror::exact_form(&seek_preroll)));
     }
     list(&mut out, "levelers", levelers.tracks().map(|(track, leveler)| on_track(track, leveler)));
     list(&mut out, "automation-pools", automation_items.pools().iter().map(|p| mirror::json(&mirror::exact_form(p))));

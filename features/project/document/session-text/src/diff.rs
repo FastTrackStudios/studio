@@ -2095,6 +2095,9 @@ impl Plan {
         for action in self.state.declared.actions_to(&to.declared) {
             self.push(action);
         }
+        for action in self.state.seek_preroll.actions_to(&to.seek_preroll) {
+            self.push(action);
+        }
         // The show's palettes, by their own steps.
         for action in self.state.show.palettes.actions_to(&to.show.palettes) {
             self.push(action);

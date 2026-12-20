@@ -184,6 +184,12 @@ impl SandboxHost {
         Ok(self.child(instance)?.watch.late())
     }
 
+    /// Blocks that passed dry because a child was late, every instance's
+    /// (those still hosted) together.
+    pub fn late_total(&self) -> u64 {
+        lock(&self.0.children).values().map(|child| child.watch.late()).sum()
+    }
+
     /// Start a child for `plugin` and load it there; its blocks are watched
     /// by `watch` (a reloaded instance keeps its sound's).
     fn start(&self, plugin: Descriptor, watch: Arc<Watch>) -> Result<Arc<Child>, PluginError> {

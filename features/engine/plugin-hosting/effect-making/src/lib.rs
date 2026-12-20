@@ -33,6 +33,11 @@ pub struct Hosting {
     /// How its plug-ins are being found, when that goes on in the
     /// background (a VST3 scan): `None`, they're all known from the start.
     pub catalog: Option<Arc<dyn plugin_host::PluginCatalog>>,
+    /// Blocks its sandbox passed dry because a plug-in's process answered
+    /// after the block's deadline, all told: `None`, nothing runs in a
+    /// sandbox. What a person hearing a dropout (or a real-time test) is
+    /// told.
+    pub late_answers: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
 }
 
 

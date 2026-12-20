@@ -33,6 +33,7 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
             reloading: None,
             feed: None,
             catalog: None,
+            late_answers: None,
         }
     });
     let config = Config {

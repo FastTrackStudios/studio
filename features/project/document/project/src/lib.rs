@@ -48,7 +48,10 @@ pub mod lanes;
 mod apply;
 mod building;
 mod parts;
+mod seek_preroll;
 mod undo;
+
+pub use self::seek_preroll::{MAX_SEEK_PREROLL_MS, SeekPreroll, SeekPrerollAction, SeekPrerollError};
 
 pub use parts::{Parts};
 pub use building::{strip_actions, list_building_actions};
@@ -141,6 +144,9 @@ pub struct ProjectState {
     /// Findings of the lighting check declared meant (a dark count-in),
     /// kept with the show (#1149).
     pub declared: Declarations,
+    /// Whether a seek while playing waits for the sampler to rebuild
+    /// before sound resumes, and for how long.
+    pub seek_preroll: crate::SeekPreroll,
 }
 
 /// A track, its channel strip and its look, as a description has them:
@@ -178,7 +184,7 @@ impl ProjectState {
     /// never wrongly keeps it.
     #[must_use]
     pub fn same_as(&self, other: &ProjectState) -> bool {
-        let ProjectState { tracks, items, tempo, marks, routing, mixer, effects, automation, compings, recording, groups, snapshots, timebases, editing, fixtures, patch, show, track_marks, points_of_interest, mix_variants, comp_holds, key, chart, levelers, automation_items, live_tracks, safety, declared } = self;
+        let ProjectState { tracks, items, tempo, marks, routing, mixer, effects, automation, compings, recording, groups, snapshots, timebases, editing, fixtures, patch, show, track_marks, points_of_interest, mix_variants, comp_holds, key, chart, levelers, automation_items, live_tracks, safety, declared, seek_preroll } = self;
         items.shares(&other.items)
             && *tracks == other.tracks
             && *tempo == other.tempo
@@ -207,6 +213,7 @@ impl ProjectState {
             && *live_tracks == other.live_tracks
             && *safety == other.safety
             && *declared == other.declared
+            && *seek_preroll == other.seek_preroll
     }
 }
 
@@ -382,6 +389,8 @@ pub enum ProjectAction {
     LiveTracks(LiveTrackAction),
     /// The lighting check's declared findings (`lighting_declared.*`).
     Declared(DeclaredAction),
+    /// The seek pre-roll (`seek_preroll.*`).
+    SeekPreroll(crate::SeekPrerollAction),
     History(HistoryAction),
 }
 
@@ -459,7 +468,8 @@ from_actions!(
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
-    Declared(DeclaredAction)
+    Declared(DeclaredAction),
+    SeekPreroll(crate::SeekPrerollAction)
 );
 
 /// What a group comped as one holds, changed: the action's own fields
@@ -561,6 +571,8 @@ pub enum ProjectError {
     Safety(#[from] SafetyError),
     #[error(transparent)]
     Declared(#[from] DeclaredError),
+    #[error(transparent)]
+    SeekPreroll(#[from] crate::SeekPrerollError),
     #[error(transparent)]
     Palette(#[from] PaletteError),
     #[error(transparent)]

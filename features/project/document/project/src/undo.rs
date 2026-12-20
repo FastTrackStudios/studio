@@ -198,6 +198,7 @@ impl ProjectAction {
                 _ => "Lighting safety",
             },
             ProjectAction::Declared(_) => "Declared findings",
+            ProjectAction::SeekPreroll(_) => "Seek pre-roll",
             ProjectAction::Palette(_) => "Palettes",
             ProjectAction::Desk(_) => "Desk",
             ProjectAction::Levelers(_) => "Vocal leveling",

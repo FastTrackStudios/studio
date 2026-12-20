@@ -281,7 +281,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
                 host: Arc::new(sandbox.clone()),
                 sound: Arc::new(sandbox.clone()),
                 reloading: Some(Arc::new(sandbox.clone())),
-                feed: Some(Arc::new(sandbox)),
+                feed: Some(Arc::new(sandbox.clone())),
             },
             formats: vec![Format::Clap, Format::Vst3, Format::Au],
         }),
@@ -294,6 +294,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         reloading: Some(Arc::new(architect::Traced(router.clone()))),
         feed: Some(Arc::new(architect::Traced(router))),
         catalog: scanning,
+        late_answers: Some(Arc::new(move || sandbox.late_total())),
     }
 }
 
@@ -337,6 +338,7 @@ pub fn clap(host: &clap_host::ClapHost) -> Hosting {
         reloading: Some(Arc::new(architect::Traced(host.clone()))),
         feed: Some(Arc::new(host.clone())),
         catalog: None,
+        late_answers: None,
     }
 }
 

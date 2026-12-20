@@ -125,6 +125,8 @@ const CHART_CONTENTS: &str = "chart-contents";
 const SAFETY: &str = "light-safety";
 /// The lighting check's declared findings (`lighting_declared.*`), one value.
 const DECLARED: &str = "lighting-declared";
+/// The seek pre-roll (`seek_preroll.*`), one value.
+const SEEK_PREROLL: &str = "seek-preroll";
 /// The show's typed palettes and schemes (`palette.*`), one value.
 const PALETTES: &str = "palettes";
 /// The show's desk (`desk.*`) as one value: a document from before its
@@ -879,6 +881,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         ),
         live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
         declared: song_value(doc, DECLARED).unwrap_or_default(),
+        seek_preroll: song_value(doc, SEEK_PREROLL).unwrap_or_default(),
     }
 }
 
@@ -1320,7 +1323,8 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     let items = |project: &ProjectState| keyed(project.automation_items.items().iter().map(|item| (item.id.0, item)));
     write_records(&doc.get_map(AUTOMATION_ITEMS), &items(before), &items(after))?;
     write_song_value(doc, LIVE_TRACKS, &before.live_tracks, &after.live_tracks)?;
-    write_song_value(doc, DECLARED, &before.declared, &after.declared)
+    write_song_value(doc, DECLARED, &before.declared, &after.declared)?;
+    write_song_value(doc, SEEK_PREROLL, &before.seek_preroll, &after.seek_preroll)
 }
 
 /// The patch: its fixtures by number, its groups and focus points in their
@@ -2755,6 +2759,16 @@ mod declared_findings {
         let mut again = LoroProject::new(3);
         again.import_all(&[project.snapshot()]).unwrap();
         assert!(again.state().declared.declared.is_empty());
+    }
+
+    /// The seek pre-roll is the project's: another copy has it.
+    #[test]
+    fn the_seek_preroll_is_kept() {
+        let mut project = LoroProject::new(1);
+        project.execute_all(&[project::SeekPrerollAction::SetForPlayback { on: false }.into(), project::SeekPrerollAction::SetLength { ms: 200 }.into()]).unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        assert_eq!(copy.state().seek_preroll, project::SeekPreroll { playback: false, live_input: false, ms: 200 });
     }
 }
 

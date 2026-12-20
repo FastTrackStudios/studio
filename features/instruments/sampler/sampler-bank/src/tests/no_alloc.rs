@@ -521,6 +521,9 @@ fn the_document_player_allocates_nothing_through_prefires_live_input_edits_and_b
     let flips = AtomicUsize::new(0);
     let done = AtomicBool::new(false);
     let mut player = player(&fx, true, Some(MIXED));
+    // A loop round the long replays: its start is asked of the worker
+    // while the playhead is inside it.
+    player.set_loop(Some((20_000, 60_000)));
     let mut host = Host::new(0);
     let published = Published::Flipping(&schedules, &flipped);
     let tally = std::thread::scope(|scope| {
