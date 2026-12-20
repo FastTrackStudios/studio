@@ -21,6 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let contract = eq::parameters();
     let mut settings = Vec::new();
+    let mut slots = Vec::new();
     let mut bands = 0;
     let mut dynamic = 0;
     let mut spectral = 0;
@@ -85,6 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
+            slots.push(source.id.as_str());
             settings.push(values);
         }
     }
@@ -100,13 +102,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             compare(values, path, reference)?;
         } else {
-            exercise(&settings, path)?;
+            exercise(&settings, &slots, path)?;
         }
     }
     Ok(())
 }
 
-fn exercise(settings: &[Values], path: std::ffi::OsString) -> Result<(), Box<dyn std::error::Error>> {
+fn exercise(settings: &[Values], slots: &[&str], path: std::ffi::OsString) -> Result<(), Box<dyn std::error::Error>> {
     let mut reader = hound::WavReader::open(path)?;
     let spec = reader.spec();
     assert_eq!(spec.channels, 2);
@@ -114,7 +116,7 @@ fn exercise(settings: &[Values], path: std::ffi::OsString) -> Result<(), Box<dyn
     let mut samples = [0.0; 512];
     let mut frames = 0_u64;
     let mut processors: Vec<_> = settings.iter().map(|v| stage::stage(v, spec.sample_rate, 256)).collect();
-    let mut peak = 0.0_f64;
+    let mut peaks = vec![0.0_f64; settings.len()];
     loop {
         let mut count = 0;
         for (dst, sample) in samples.iter_mut().zip(audio.by_ref()) {
@@ -129,15 +131,21 @@ fn exercise(settings: &[Values], path: std::ffi::OsString) -> Result<(), Box<dyn
         let frame = &samples;
         let l: [f64; 256] = std::array::from_fn(|i| frame[2 * i]);
         let r: [f64; 256] = std::array::from_fn(|i| frame[2 * i + 1]);
-        for processor in &mut processors {
+        for (processor, peak) in processors.iter_mut().zip(&mut peaks) {
             let (mut left, mut right) = (l, r);
             processor.process_keyed(&mut left, &mut right, Some((&l, &r)));
             for sample in left.into_iter().chain(right) {
                 assert!(sample.is_finite());
-                peak = peak.max(sample.abs());
+                *peak = peak.max(sample.abs());
             }
         }
     }
+    for (slot, peak) in slots.iter().zip(&peaks) {
+        if *peak > 1.0 {
+            println!("Slot {slot} peaked at {:+.2} dBFS on the shared test input", 20.0 * peak.log10());
+        }
+    }
+    let peak = peaks.into_iter().fold(0.0_f64, f64::max);
     println!(
         "{} stereo frames per insert at {} Hz, maximum absolute output {peak:.5}",
         frames, spec.sample_rate
