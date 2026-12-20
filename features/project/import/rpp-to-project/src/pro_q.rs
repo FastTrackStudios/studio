@@ -284,6 +284,33 @@ mod tests {
     }
 
     #[test]
+    fn a_disconnected_external_detector_uses_only_a_unique_audio_receive() {
+        let mut bytes = state();
+        let key = 12 + (2 * STRIDE + 15) * 4;
+        bytes[key..key + 4].copy_from_slice(&1_f32.to_le_bytes());
+        let send = "AUXRECV 0 0 1 0 0 0 0 0 2 -1:U 0 -1 ''\n";
+        for (channels, count, recovered) in [(4, 1, true), (4, 0, false), (4, 2, false), (2, 1, false)] {
+            let text = format!(
+                "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Trigger\n>\n<TRACK\nNAME Bus\nNCHAN {channels}\n{}<FXCHAIN\nBYPASS 0 0 0\n<CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\n<STATE\n{}\n>\n>\nFXID {{1}}\n>\n>\n>\n",
+                send.repeat(count),
+                STANDARD.encode(&bytes)
+            );
+            let file = rpp::parse_project_text(&text).unwrap();
+            let opened = open_with_studio_eq(&file);
+            let project = ProjectState::default().apply_all(&opened.actions).unwrap();
+            let bus = project.effects.chain(effect_chains::Owner::Track(track::TrackId(2))).unwrap();
+            assert_eq!(bus.lanes[0].blocks[0].key.as_deref(), recovered.then_some("sidechain"));
+            assert_eq!(
+                opened
+                    .not_carried
+                    .iter()
+                    .any(|entry| matches!(entry.what, What::EqKeyRecovered { source: 1, .. })),
+                recovered
+            );
+        }
+    }
+
+    #[test]
     fn replacement_is_opt_in_and_unknown_lanes_keep_the_original_state() {
         for lane in [556, 3] {
             let text = format!(

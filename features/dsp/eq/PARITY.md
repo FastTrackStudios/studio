@@ -35,11 +35,11 @@ Launch the desktop engine with `FTS_IMPORT_STUDIO_EQ=1` and open the REAPER proj
 
 The importer recognizes VST3, CLAP and VST2 by plug-in identity and decodes FFBS version 1 with 576 or 600 parameters. It preserves band positions, placement, slopes, output trim, phase, character, dynamics, spectral controls and supported external detector routes. The source's normalized output-level envelope maps to Studio's output gain. The import report identifies each replacement, unmapped external detectors and any insert kept because the state, routing or automation needs review. Parallel inserts, unsupported parameter envelopes and unrecognized layouts require review. Existing REAPER import limits still apply, including container routing and wet/dry settings.
 
-The `rpp-to-project` example `audit_eq` takes a project path and optionally a stereo float WAV. It compares ordinary and converted project actions, checks the resulting insert order, bypass, other processors and output envelope points, and can feed every EQ the same audio independently. With a single EQ and a third path for a matching reference WAV it reports the latency-compensated residual. The `studio_eq_project` example reads REAPER text on stdin and emits Studio JSON on stdout after checking the saved effects and automation.
+The `rpp-to-project` example `audit_eq` takes a project path and optionally a stereo float WAV. It compares ordinary and converted project actions, checks the resulting insert order, bypass, other processors and output envelope points, and can feed every EQ the same audio independently. With a single EQ and a third path for a matching reference WAV it reports the latency-compensated residual. The `studio_eq_project` example reads REAPER text on stdin and emits Studio JSON on stdout after checking the saved effects and automation. Pass `--original` to export the same project with hosted inserts.
 
 | Read-only check | Result |
 | --- | --- |
-| Multitrack project | 49 of 49 inserts translated, 140 enabled bands, 40 dynamic including one spectral, five output automation points. Three detectors requested an external key. Two had explicit routing and one had disconnected source pins. |
+| Multitrack project | 49 of 49 inserts translated, 140 enabled bands, 40 dynamic including one spectral, five output automation points. All three external detectors have a key. Two had explicit routing. The third uses the only active stereo receive on channels 3/4. Ambiguous or absent receives remain flagged. |
 | Earlier project version | 33 of 33 translated, 77 enabled bands |
 | Two flat CLAP reference renders | Exact cancellation |
 | VST3 low cut | −151.96 dB residual relative to reference RMS |

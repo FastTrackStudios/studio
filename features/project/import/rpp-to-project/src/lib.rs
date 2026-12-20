@@ -95,6 +95,8 @@ pub enum What {
     ProQ4 { slot: u64, kept: Option<String> },
     /// An enabled detector asks for an external signal on disconnected pins.
     EqKeyUnmapped { slot: u64 },
+    /// A unique stereo receive supplies a previously disconnected detector.
+    EqKeyRecovered { slot: u64, source: u64 },
     /// A pan mode REAPER has and the mixer doesn't (`project/mixer`).
     PanMode { mode: i32 },
     /// A pan law out of the mixer's range (`project/mixer`): the project's
@@ -198,7 +200,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     let (master_chain, master_envelopes) = carry::chain(
         Chain::Master,
         file.fx_chains.iter().flat_map(|chain| &chain.nodes).cloned().collect::<Vec<_>>().as_slice(),
-        2,
+        carry::Inputs { channels: 2, key_source: None },
         rate,
         &mut numbers,
         &Place::Master,
@@ -240,7 +242,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             let (mut owned, envelopes) = carry::chain(
                 Chain::Track(id),
                 &chain.nodes,
-                from.channel_count,
+                carry::Inputs::for_track(id, from.channel_count, &sends),
                 rate,
                 &mut numbers,
                 &place,

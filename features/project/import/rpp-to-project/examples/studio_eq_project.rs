@@ -1,13 +1,19 @@
 //! Read a REAPER project from stdin and emit a Studio project on stdout.
 //! Keep the original project intact. Write beside it for relative media
-//! references, or supply absolute paths in the input stream.
+//! references, or supply absolute paths in the input stream. Pass --original
+//! for a comparison copy with the source plug-ins intact.
 use std::io::{Read, Write};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut text = String::new();
     std::io::stdin().read_to_string(&mut text)?;
     let file = rpp::parse_project_text(&text)?;
-    let imported = rpp_to_project::open_with_studio_eq(&file);
+    let mut args = std::env::args_os().skip(1);
+    let imported = match (args.next(), args.next()) {
+        (None, None) => rpp_to_project::open_with_studio_eq(&file),
+        (Some(flag), None) if flag == "--original" => rpp_to_project::open(&file),
+        _ => return Err("usage: studio_eq_project [--original]".into()),
+    };
     for note in &imported.not_carried {
         eprintln!("{note}");
     }

@@ -434,6 +434,28 @@ fn slot_state(plugin: &FxPlugin) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Only recover a disconnected detector when one live stereo receive
+/// unambiguously supplies the track's second pair.
+#[derive(Default)]
+pub(crate) struct Inputs {
+    pub channels: u32,
+    pub key_source: Option<TrackId>,
+}
+
+impl Inputs {
+    pub fn for_track(id: TrackId, channels: u32, sends: &[Send]) -> Self {
+        let mut sources = sends.iter().filter(|send| {
+            send.from != id && send.audio.is_some() && !send.muted && send.gain > 0.0
+                && matches!(send.to, Destination::Track { track, channels } if track == id && channels.start >= 2)
+        });
+        let key_source = sources.next().filter(|send| {
+            matches!(send.to, Destination::Track { channels: Channels { start: 2, count: 2 }, .. })
+                && sources.next().is_none()
+        }).map(|send| send.from);
+        Self { channels, key_source }
+    }
+}
+
 /// A chain's effects as a signal chain of one layer (REAPER's is one
 /// effect after another), and their parameter envelopes. Each block's
 /// state is the plugin's block as REAPER wrote it, raw. A container
@@ -445,7 +467,7 @@ fn slot_state(plugin: &FxPlugin) -> Option<String> {
 pub(crate) fn chain(
     chain: Chain,
     nodes: &[FxChainNode],
-    channels: u32,
+    inputs: Inputs,
     rate: f64,
     numbers: &mut Numbers,
     place: &Place,
@@ -457,7 +479,7 @@ pub(crate) fn chain(
     let mut named = Vec::new();
     // Plug-ins whose sidechain hears the track's channels 3 and up.
     let mut keyed: Vec<BlockId> = Vec::new();
-    for (plugin, in_bypassed, carried) in flattened(nodes, channels, place, notes) {
+    for (plugin, in_bypassed, carried) in flattened(nodes, inputs.channels, place, notes) {
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
         }
@@ -486,10 +508,15 @@ pub(crate) fn chain(
             result.ok()
         });
         let native = values.is_some();
-        let routed = hears_a_key(plugin, carried) || (native && crate::pro_q::clap_key(plugin, carried));
+        let mut routed = hears_a_key(plugin, carried) || (native && crate::pro_q::clap_key(plugin, carried));
         let (effect, state) = if let Some(values) = values {
             if !routed && crate::pro_q::uses_key(&values) {
-                notes.add(place, What::EqKeyUnmapped { slot: id.0 });
+                if let Some(source) = inputs.key_source.filter(|_| carried >= 4) {
+                    routed = true;
+                    notes.add(place, What::EqKeyRecovered { slot: id.0, source: source.0 });
+                } else {
+                    notes.add(place, What::EqKeyUnmapped { slot: id.0 });
+                }
             }
             named.push((id, values));
             (EffectId::new("fts:eq"), None)
