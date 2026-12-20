@@ -842,6 +842,9 @@ pub struct SampleEngine {
     /// a fast declick reads as an artificial onset). Set around the transition
     /// spawn; the `start_hold` provides the silent pre-roll before it.
     transition_fade: Option<(usize, usize, usize)>,
+    /// Frames the next voice's amp envelopes start along their timeline:
+    /// a live transition's skipped lead-in (set around its spawn only).
+    spawn_env_skip: usize,
 
     /// Notes currently held down: MIDI note → velocity. Shared across lines
     /// (keys are physical); per-line press order lives in `LegatoLine::order`.
@@ -1320,6 +1323,7 @@ impl SampleEngine {
             marcato_kbqnb: false,
             suppress_random_tune: false,
             transition_fade: None,
+            spawn_env_skip: 0,
             sord_filter: BiquadFilter::lowpass(sord.cutoff_hz, sord.q, sample_rate),
             // Pre-size note-keyed maps to the full MIDI range so note-on never
             // reallocates them on the audio thread.

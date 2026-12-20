@@ -314,8 +314,8 @@ fn an_instances_live_legato_interval_decides_whether_a_leap_joins_its_line() {
 /// second behind. The timeline lands every transition on its grid; each key
 /// plays the live version, arriving its live length after the key. Each is
 /// read in its own window (the timeline's tone runs up to 333 ms before its
-/// note, a key's 40 ms after it: they never overlap), since the live spike
-/// is quieter (it arrives inside the crossfade into its sustain).
+/// note, a key's 40 ms after it: they never overlap), so neither is read
+/// against the other's level.
 #[test]
 fn live_input_played_along_with_the_timeline_plays_the_live_version_beside_it() {
     let patch = Patch::new("along");
@@ -412,11 +412,35 @@ fn a_host_that_marks_live_events_gets_the_keys_live_and_the_track_once() {
     }
     let mut claimed = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
     let reference = run(&mut claimed, Some(&schedule), true, &keys, frames);
-    assert_eq!(
-        legato::arrivals(&reference),
-        grid().iter().map(|g| *g as usize).collect::<Vec<_>>(),
-        "the reference plays the track on its grid"
-    );
+    // The reference: the track on its grid, each key its live length after it.
+    let length = i64::from(LIVE_TRANSITION_MS) * i64::from(RATE) / 1000;
+    let mut expected: Vec<usize> = grid().iter().flat_map(|g| [*g, g + behind + length]).map(|f| f as usize).collect();
+    expected.sort_unstable();
+    assert_eq!(legato::arrivals(&reference), expected, "the reference plays the track and the keys");
     let differ = audio.iter().zip(&reference).filter(|(a, b)| a != b).count();
     assert_eq!(differ, 0, "{differ} samples differ from the claimed host's");
+}
+
+/// A live transition arrives at the level the timeline's does: the live
+/// version plays the last stretch of the same recording, and its amp
+/// envelope runs on the recording's clock (the legato envelope's 80 ms
+/// attack, started at a 40 ms live entry, had it arrive at half level).
+#[test]
+fn a_live_transition_arrives_as_loud_as_the_timelines() {
+    let patch = Patch::new("live-level");
+    let spec = patch.bank(true).instrument_spec(ID).expect("spec");
+    let schedule = Arc::new(annotate(&phrase(), &spec, RATE));
+    let spikes = |audio: &[f32]| -> Vec<f32> {
+        let left: Vec<f32> = audio.iter().step_by(2).copied().collect();
+        legato::arrivals(audio).into_iter().map(|a| left[a]).collect()
+    };
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let timeline = spikes(&run(&mut player, Some(&schedule), true, &[], 9 * QN as usize));
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let live = spikes(&run(&mut player, None, false, &played_live(), 9 * QN as usize));
+    assert_eq!(timeline.len(), 3, "{timeline:?}");
+    assert_eq!(live.len(), 3, "{live:?}");
+    for (t, l) in timeline.iter().zip(&live) {
+        assert!((l / t - 1.0).abs() < 1e-3, "the live arrival {l} against the timeline's {t}");
+    }
 }

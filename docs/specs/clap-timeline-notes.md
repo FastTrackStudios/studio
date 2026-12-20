@@ -356,7 +356,7 @@ the default:
 
 | field | default | what |
 |---|---|---|
-| `transition_ms` | the patch's fastest low-latency zone (`legato_engine.low_latency`), else 40 | key → arrival of a live legato transition. The transition sample is entered this long before its measured arrival; the rest of its lead-in is skipped. |
+| `transition_ms` | the patch's fastest low-latency zone (`legato_engine.low_latency`), else 40 | key → arrival of a live legato transition. The transition sample is entered this long before its measured arrival; the rest of its lead-in is skipped, and so is the amp envelope's attack (it runs on the recording's clock), so the arrival is as loud as the timeline's. |
 | `legato_interval_max` | the patch's `live_legato_interval_max`, 2 | how far (semitones) a live note may be from its line's note and still join it legato; wider is a fresh attack |
 | `transition_articulation` | the playback's | which legato set plays live (a library's fast or low-latency transitions) |
 | `attack_trim_ms` | 0 | skipped off the front of a fresh attack, live |
@@ -562,12 +562,13 @@ CC1 100.
 | playback (timeline) | 1000 ms | −247.5 ms | **+0.0 ms** |
 | | 2000 ms | −98.5 ms | **+0.0 ms** |
 | | 3000 ms | −98.5 ms | **+0.0 ms** |
-| live, on the virtual keyboard (live version) | key | +0.7 ms (the declick, heard from −80 dB) | **+40.0 ms** |
+| live, on the virtual keyboard (live version) | key | +0.0 ms | **+40.0 ms** |
 | live, historical reactive path (sampler test) | key | +1.4 ms | +133.0 ms |
-| live, an instance saved with `on transition 90` | key | +0.9 ms | **+90.0 ms** |
+| live, an instance saved with `on transition 90` | key | +0.0 ms | **+90.0 ms** |
 | live, an instance saved with `off` | key | +1.4 ms | +133.0 ms |
+| level: a live transition's arrival against the timeline's (sampler test) | | | **equal** (was half: the legato envelope's 80 ms attack ran from the 40 ms live entry) |
 | played along: the keys an octave up, 250 ms behind each note, while the timeline plays | key | | **+40.0 ms**; the timeline's still **+0.0 ms** on its grid |
-| played along in real time (the null device's clock, load ~17), `#[ignore]`d | key sent | +1.9 to +2.0 ms | 39.3 ms after it starts (40 less the declick); the timeline's **+0.0 ms** from its clicks, first pass |
+| played along in real time (the null device's clock, load ~23), `#[ignore]`d | key sent | +0.4 to +1.7 ms | **40.0 ms** after it starts; the timeline's **+0.0 ms** from its clicks (second pass: the first lost 32 blocks to the load) |
 
 - **Latency:** Signal reports 0, in both modes.
 - **Mid-start null:** a render started inside the slow transition (875 ms),
