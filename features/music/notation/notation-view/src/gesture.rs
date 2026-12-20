@@ -406,6 +406,9 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
         // Typed afresh (the old name is the page's to show): blank keeps it.
         (A::RenameSection, Selected::Section(_)) => start(selected, Entry::SectionName, ""),
         // A letter or a degree on a beat: a chord symbol begun with it.
+        // In a chart written in numbers, `b` (a plain letter key, so
+        // `B` here) begins a flat degree (`b7`).
+        (A::ChartLetter { letter: 'B' }, Selected::Beat { .. }) if page.in_numbers() => start(selected, Entry::Chord, "b"),
         (A::ChartLetter { letter } | A::AddToChord { letter }, Selected::Beat { .. }) if ('A'..='G').contains(&letter.to_ascii_uppercase()) => {
             start(selected, Entry::Chord, letter.to_ascii_uppercase().encode_utf8(&mut [0; 4]))
         }

@@ -271,7 +271,7 @@ pub fn Palette() -> Element {
     let mut tempo = keyflow.tempo_mark;
     let mut section_bars = keyflow.section_bars;
     let snippets: Vec<String> = keyflow.snippets().into_iter().map(|entry| entry.title).collect();
-    let numbers = crate::theory::written_in_numbers(&page);
+    let numbers = page.in_numbers();
     let shown_sections = matching(sections(key, numbers, tempo(), &snippets), &query());
     let nothing = matches!(state.selected, Selected::Nothing);
     // The selected bar's marks, lit: the first bar of a range.

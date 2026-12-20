@@ -241,7 +241,7 @@ impl ChordBar {
                 }
             }
             if measure.chords.is_empty() {
-                slots.push((Slot::Hold, length));
+                slots.push((if opens_on_rest { Slot::Rest } else { Slot::Hold }, length));
                 how.push((Spelling::Value, String::new(), String::new(), false));
             }
         } else {
@@ -281,6 +281,12 @@ impl ChordBar {
                 _ => Value::ALL.into_iter().map(Duration::triplet).find(|d| d.ticks() == len),
             };
             let Some(duration) = one else {
+                // A rest, or a chord held on, of no one value (a 5/4 bar's
+                // `r1`): one after another, as many as it takes.
+                if matches!(slot, Slot::Rest | Slot::Hold) {
+                    bar.events.extend(parts.into_iter().map(|duration| ChordEvent { slot: slot.clone(), duration }));
+                    continue;
+                }
                 bar.locked = Some("a chord in it lasts no single note value".to_owned());
                 return bar;
             };
@@ -470,13 +476,15 @@ impl ChordBar {
     }
 
     /// The bar as its written text would read back: held slots folded into
-    /// the chord before them (what [`ChordBar::to_text`] writes).
+    /// the chord before them (what [`ChordBar::to_text`] writes), and rests
+    /// side by side into one (it may write them as one).
     #[must_use]
     pub fn folded(&self) -> Vec<(Slot, u32)> {
         let mut runs: Vec<(Slot, u32)> = Vec::new();
         for e in &self.events {
             match (&e.slot, runs.last_mut()) {
                 (Slot::Hold, Some(last)) => last.1 += e.duration.ticks(),
+                (Slot::Rest, Some(last)) if last.0 == Slot::Rest => last.1 += e.duration.ticks(),
                 (slot, _) => runs.push((slot.clone(), e.duration.ticks())),
             }
         }
@@ -595,11 +603,11 @@ pub fn parts(token: &str) -> Option<(&str, &str, &str, &str)> {
         while bytes.get(end).is_some_and(|c| matches!(c, b'#' | b'b')) {
             end += 1;
         }
-        let digits = rest[end..].chars().take_while(char::is_ascii_digit).count();
-        if digits == 0 {
+        // A degree is one digit: `37` is the 3 with a seventh.
+        if !rest[end..].starts_with(|c: char| c.is_ascii_digit()) {
             return None;
         }
-        end += digits;
+        end += 1;
     }
     let (root, after) = rest.split_at(end);
     let (quality, bass) = after.find('/').map_or((after, ""), |i| after.split_at(i));
@@ -753,10 +761,21 @@ mod tests {
     }
 
     #[test]
+    fn a_rest_in_a_bar_its_meter_outgrew_fills_it() {
+        let chart = parse_chart("T - A\n#E 4/4\n\nVS 2\nC\nT5/4 r1\n").unwrap();
+        let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[1]);
+        assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Rest, 480)]));
+        bar.overwrite(0, 96, &Slot::Chord("6m".into()));
+        assert_eq!(bar.to_text().as_deref(), Ok("6m / r2. r4"));
+    }
+
+    #[test]
     fn a_palette_cell_sets_a_chord_s_quality_or_puts_a_mark_on_and_off() {
         assert_eq!(with_quality("G", "maj7").as_deref(), Some("Gmaj7"));
         assert_eq!(with_quality("'F#m7/A", "maj7").as_deref(), Some("'F#maj7/A"));
         assert_eq!(with_quality("b7m", "7").as_deref(), Some("b77"));
+        assert_eq!(with_quality(">37", "m7").as_deref(), Some(">3m7"));
+        assert_eq!(step_quality("37", true).as_deref(), Some("3m7"));
         assert_eq!(with_quality("Bbsus4", "").as_deref(), Some("Bb"));
         assert_eq!(with_mark("G", ">").as_deref(), Some(">G"));
         assert_eq!(with_mark(">G", ">").as_deref(), Some("G"));

@@ -360,6 +360,24 @@ impl ChartPage {
         self.sections.iter().flat_map(|section| section.bars.iter())
     }
 
+    /// Whether its chords are written in numbers (`1maj7`, `6m`, `b7`):
+    /// more of its chord symbols by degree than by letter.
+    #[must_use]
+    pub fn in_numbers(&self) -> bool {
+        let (mut degrees, mut letters) = (0, 0);
+        for slot in self.bars().flat_map(|bar| &bar.slots) {
+            if let SlotKind::Chord { symbol, .. } = &slot.kind {
+                let root = symbol.trim_start_matches(['>', '.', '\'', '!']);
+                if root.trim_start_matches(['#', 'b']).starts_with(|c: char| c.is_ascii_digit()) {
+                    degrees += 1;
+                } else if root.starts_with(|c: char| ('A'..='G').contains(&c)) {
+                    letters += 1;
+                }
+            }
+        }
+        degrees > letters
+    }
+
     /// Bar `number`, if there is one.
     pub fn bar(&self, number: u32) -> Option<&PageBar> {
         self.bars().find(|bar| bar.number == number)

@@ -131,6 +131,16 @@ fn a_root_letter_on_a_beat_starts_typing_with_it() {
 }
 
 #[test]
+fn in_a_chart_in_numbers_b_begins_a_flat_degree() {
+    let numbers = ChartPage {
+        sections: vec![PageSection { name: "Verse".into(), bars: vec![bar(1, vec![slot(0, "1maj7", false)]), bar(2, vec![slot(0, "6m", false)])] }],
+        ..page()
+    };
+    let typed = |page: &ChartPage| key(page, &beat(1, 1), "b", plain()).editing.typing.map(|t| t.text);
+    assert_eq!((typed(&numbers), typed(&page())), (Some("b".to_owned()), Some("B".to_owned())));
+}
+
+#[test]
 fn space_puts_and_goes_to_the_next_beat_and_tab_to_the_next_bar() {
     let page = page();
     let typing = Editing { selected: Selected::Beat { bar: 1, beat: 4 }, typing: chord("D7") };

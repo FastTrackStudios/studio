@@ -768,6 +768,6 @@ fn a_chart_in_numbers_has_its_chords_in_the_key_by_degree() {
     assert_eq!(names("E"), ["1", "2m", "3m", "4", "5", "6m", "7dim"]);
     assert_eq!(names("Am"), ["1m", "2dim", "b3", "4m", "5m", "b6", "b7"]);
     let page = |text: &str| chart_editing::page_of(text, &tempo_map::TempoMap::constant(87.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
-    assert!(crate::theory::written_in_numbers(&page("Hey!\n#E 87bpm 4/4\n\nVS 2\n1maj7\n6m // 4 //\n")));
-    assert!(!crate::theory::written_in_numbers(&page("Hey!\n#E 87bpm 4/4\n\nVS 2\nEmaj7\nC#m // A //\n")));
+    assert!(page("Hey!\n#E 87bpm 4/4\n\nVS 2\n1maj7\n6m // 4 //\n").in_numbers());
+    assert!(!page("Hey!\n#E 87bpm 4/4\n\nVS 2\nEmaj7\nC#m // A //\n").in_numbers());
 }

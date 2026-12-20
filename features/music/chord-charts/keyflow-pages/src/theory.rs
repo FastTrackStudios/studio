@@ -110,26 +110,6 @@ impl Key {
     }
 }
 
-/// Whether `page`'s chords are written in numbers (`1maj7`, `6m`, `b7`):
-/// more of its chord symbols by degree than by letter.
-#[must_use]
-pub fn written_in_numbers(page: &chart::ChartPage) -> bool {
-    let (mut degrees, mut letters) = (0, 0);
-    for bar in page.bars() {
-        for slot in &bar.slots {
-            if let chart::SlotKind::Chord { symbol, .. } = &slot.kind {
-                let root = symbol.trim_start_matches(['>', '.', '\'', '!']);
-                if root.trim_start_matches(['#', 'b']).starts_with(|c: char| c.is_ascii_digit()) {
-                    degrees += 1;
-                } else if root.starts_with(|c: char| ('A'..='G').contains(&c)) {
-                    letters += 1;
-                }
-            }
-        }
-    }
-    degrees > letters
-}
-
 /// A chord name as the page shows it: ♯ and ♭ for # and b after the letter.
 #[must_use]
 pub fn shown(chord: &str) -> String {

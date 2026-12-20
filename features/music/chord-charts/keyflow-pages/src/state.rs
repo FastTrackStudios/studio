@@ -368,7 +368,7 @@ impl Keyflow {
             .and_then(crate::theory::Key::read)
             .ok_or("the chart has no key")?;
         // Written as the chart writes its chords: by letter, or by degree.
-        let chords = if crate::theory::written_in_numbers(&page) { key.numbered() } else { key.chords() };
+        let chords = if page.in_numbers() { key.numbered() } else { key.chords() };
         let (chord, _) = chords
             .get(usize::from(degree.max(1) - 1))
             .cloned()
