@@ -48,6 +48,7 @@ pub fn unison() -> Pro {
         scene,
         size: (W, H),
         controls: sheet.controls,
+        views: sheet.views,
         meters: vec![(format!("{NS}/in"), "input"), (format!("{NS}/out"), "output")],
         files: Vec::new(),
         power: Some(POWER.into()),

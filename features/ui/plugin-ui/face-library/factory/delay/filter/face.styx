@@ -15,13 +15,6 @@ document face.frame
 size (960 164)
 
 controls {
-    "dly/time" {
-        label "Time"
-        range (20 2500)
-        default 349.99999999999994
-        unit "ms"
-        unbound "the echo picture's own time: the Time knob sets the engine's"
-    }
     "dly/feedback" {
         label "Feedback"
         range (0 0.95)
@@ -128,6 +121,10 @@ controls {
         default 0
         local true
     }
+}
+
+views {
+    "dly/time" { param time_l, range (20 2500) }
 }
 
 meters {

@@ -38,6 +38,7 @@ pub fn delay() -> Pro {
         scene,
         size: (W, H),
         controls: sheet.controls,
+        views: sheet.views,
         meters: vec![(format!("{NS}/in"), "input"), (format!("{NS}/out"), "output")],
         files: Vec::new(),
         power: Some(POWER.into()),
@@ -64,7 +65,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     // Time L is the picture's time, so its address is the picture's.
     let time_l = contract(sheet, delay::id::TIME_LEFT);
     sheet.map("time", delay::id::TIME_LEFT, time_l, "");
-    picture(b, page, (12.0, 160.0, 860.0, 220.0));
+    picture(b, sheet, page, (12.0, 160.0, 860.0, 220.0));
 
     let levels = kit::section(b, page, "Output", (884.0, 160.0, 304.0, 220.0));
     kit::levels(b, levels, NS, (18.0, 28.0, 160.0));
@@ -86,20 +87,27 @@ fn contract(sheet: &Sheet, id: &str) -> parameters::Parameter {
 }
 
 /// Frame's echo picture, its taps at Time L.
-fn picture(b: &mut Builder<'_>, page: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
+fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
+    // What the picture reads in its own units, from the parameters the
+    // knobs show in theirs.
+    let feedback = sheet.view("feedback_picture", delay::id::FEEDBACK, "@same", (0.0, 1.1));
+    let mix = sheet.view("mix_picture", delay::id::MIX, "@same", (0.0, 1.0));
+    let categories: Vec<(&str, &[&str])> = delay::profiles::CATEGORIES.iter().map(|c| (c.id, c.profiles)).collect();
+    let law = crate::family_law(delay::profiles::PROFILES.iter().map(|p| p.id), &categories, &["digital", "tape", "analog", "pitch", "rhythmic", "special"]);
+    let family = sheet.view("family_picture", delay::id::PROFILE, &law, (0.0, 5.0));
     let place = Place::new("Echoes").size(w).options(&[&format!("ns={NS}"), &format!("h={h}")]);
     let id = frame::surface::kit::place(b, page, "viz.delay_taps", &place).unwrap_or_else(|e| panic!("{e}"));
     kit::move_to(b, id, x, y);
     kit::rebind(b, id, |name| match name {
         "delay_ms" => Some(Input::At(format!("{NS}/time"))),
         "on" => Some(Input::At(POWER.into())),
-        "feedback" => Some(Input::Fixed(0.6)),
-        "mix" => Some(Input::Fixed(0.8)),
+        "feedback" => Some(Input::At(feedback.clone())),
+        "mix" => Some(Input::At(mix.clone())),
         // Free: the taps at the time itself.
         "tap_div_l" | "tap_div_r" => Some(Input::Fixed(7.0)),
         "bpm" => Some(Input::Fixed(120.0)),
         // The machine's family, which the shader colours by.
-        "family" => Some(Input::Fixed(0.0)),
+        "family" => Some(Input::At(family.clone())),
         _ => None,
     });
 }

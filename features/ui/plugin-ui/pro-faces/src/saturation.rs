@@ -60,6 +60,7 @@ pub fn saturation() -> Pro {
         scene,
         size: (W, H),
         controls: sheet.controls,
+        views: sheet.views,
         meters: Vec::new(),
         files: Vec::new(),
         power: Some(POWER.into()),

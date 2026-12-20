@@ -372,3 +372,13 @@ fn a_file_picker_says_where_its_file_goes() {
     let all = load(&text, &schema(), "amp").unwrap_err().to_string();
     assert!(all.contains("file amp/choose_capture: it goes into the block's asset or one field of its state"), "{all}");
 }
+
+#[test]
+fn a_view_shows_a_parameter_in_its_own_units_and_writes_nothing() {
+    let text = LA2A.replace("ignores (macro1)", "ignores (macro1)\nviews {\n    \"opto/pr_view\" { param la2a_peak_reduction, range (0 1) }\n    \"opto/family\" { param profile, law @lookup{values (5 5 3)}, range (0 9) }\n}");
+    let face = load(&text, &schema(), "views").unwrap();
+    let values: BTreeMap<String, f64> = face.values(&held(&[("la2a_peak_reduction", 0.4), ("profile", 2.0)])).into_iter().collect();
+    assert!((values["opto/pr_view"] - 0.4).abs() < 1e-9);
+    assert_eq!(values["opto/family"], 3.0);
+    assert!(matches!(face.edit("opto/pr_view", 0.9), Err(Refused::NoControl { .. })));
+}

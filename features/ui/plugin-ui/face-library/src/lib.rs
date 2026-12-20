@@ -292,6 +292,11 @@ fn binding_issues(scene: &Scene, catalog: &Catalog, face: &Face) -> Vec<String> 
         })
         .collect();
     let is_shown = |address: &str| shows(address, &shown, &text, &items);
+    for view in face.views() {
+        if !is_shown(&view.address) {
+            issues.push(format!("view {} is in the mapping, and nothing in the document shows it", view.address));
+        }
+    }
     for (key, _) in face.files() {
         if !is_shown(key) {
             issues.push(format!("file {key} is in the mapping, and no button in the document picks it"));
@@ -364,6 +369,12 @@ pub fn catalog(face: &Face) -> Catalog {
         .meters()
         .map(|(address, feed)| FeedInfo::new(address, feed, feed_kind(feed)))
         .collect();
+    // Each view: a param in its own units that the panel fills.
+    for view in face.views() {
+        let mut info = ParamInfo::new(view.address.clone(), view.address.clone(), Range::linear(view.range.0, view.range.1, Unit::None));
+        info.default = 0.0;
+        params.push(info);
+    }
     // Each file picker: the action its button invokes, and the text param
     // its file's name shows in.
     let mut actions = Vec::new();

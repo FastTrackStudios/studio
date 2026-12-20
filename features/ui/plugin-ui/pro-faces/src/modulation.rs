@@ -43,6 +43,7 @@ pub fn modulation() -> Pro {
         scene,
         size: (W, H),
         controls: sheet.controls,
+        views: sheet.views,
         meters: vec![(format!("{NS}/in"), "input"), (format!("{NS}/out"), "output")],
         files: Vec::new(),
         power: Some(POWER.into()),
@@ -82,7 +83,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
         rate,
         &crate::hardware::exponential(RATE_HZ.0, RATE_HZ.1),
     );
-    pictures(b, page, (12.0, 160.0, 860.0, 220.0));
+    pictures(b, sheet, page, (12.0, 160.0, 860.0, 220.0));
 
     let out = kit::section(b, page, "Output", (884.0, 160.0, 304.0, 220.0));
     kit::levels(b, out, NS, (18.0, 28.0, 160.0));
@@ -95,7 +96,10 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
 
 /// The picture of each family (frame's engine index for it), shown while
 /// one of its circuits is chosen. The wah's is the phaser's moving band.
-fn pictures(b: &mut Builder<'_>, page: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
+fn pictures(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
+    // What the pictures read in 0…1, from the parameters the knobs show in %.
+    let depth = sheet.view("depth_picture", modulation::id::DEPTH, "@same", (0.0, 1.0));
+    let mix = sheet.view("mix_picture", modulation::id::MIX, "@same", (0.0, 1.0));
     let engines = [("chorus", 0.0), ("flanger", 1.0), ("vibrato", 4.0), ("tremolo", 3.0), ("wah", 2.0)];
     for (family, engine) in engines {
         let members: Vec<f64> = CATEGORIES
@@ -113,11 +117,12 @@ fn pictures(b: &mut Builder<'_>, page: NodeId, (x, y, w, h): (f64, f64, f64, f64
         let place = Place::new("Motion").size(w).options(&[&format!("ns={NS}"), &format!("h={h}")]);
         let id = frame::surface::kit::place(b, shown, "viz.mod_lfo", &place).unwrap_or_else(|e| panic!("{e}"));
         kit::move_to(b, id, 0.0, 0.0);
+        let (depth, mix) = (depth.clone(), mix.clone());
         kit::rebind(b, id, move |name| match name {
             "rate" => Some(Input::At(format!("{NS}/{}", modulation::id::RATE))),
             "on" => Some(Input::At(POWER.into())),
-            "depth" => Some(Input::Fixed(0.6)),
-            "mix" => Some(Input::Fixed(0.5)),
+            "depth" => Some(Input::At(depth.clone())),
+            "mix" => Some(Input::At(mix.clone())),
             "engine" => Some(Input::Fixed(engine)),
             _ => None,
         });

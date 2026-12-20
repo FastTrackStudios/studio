@@ -43,6 +43,7 @@ pub fn reverb() -> Pro {
         scene,
         size: (W, H),
         controls: sheet.controls,
+        views: sheet.views,
         meters: vec![(format!("{NS}/in"), "input"), (format!("{NS}/out"), "output")],
         files: Vec::new(),
         power: Some(POWER.into()),
@@ -66,7 +67,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     let voices: Vec<&str> = reverb::profiles::PROFILES.iter().map(|p| p.voice).collect();
     kit::line_per_option(b, space, PROFILE, &voices, (12.0, 108.0, 1150.0), 9.0, DIM);
 
-    picture(b, page, (12.0, 184.0, 860.0, 200.0));
+    picture(b, sheet, page, (12.0, 184.0, 860.0, 200.0));
     let out = kit::section(b, page, "Output", (884.0, 184.0, 304.0, 200.0));
     kit::levels(b, out, NS, (18.0, 28.0, 140.0));
     kit::knob(b, sheet, out, reverb::id::MIX, "Mix", (170.0, 84.0), 52.0);
@@ -88,7 +89,15 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
 }
 
 /// Frame's decay picture, its decay the decay time.
-fn picture(b: &mut Builder<'_>, page: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
+fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
+    // What the picture reads in its own units (0…1), from the parameters
+    // the knobs show in %; and the space's family, which it draws by.
+    let density = sheet.view("density_picture", reverb::id::DIFFUSION, "@same", (0.0, 1.0));
+    let mix = sheet.view("mix_picture", reverb::id::MIX, "@same", (0.0, 1.0));
+    let damp = sheet.view("damp_picture", reverb::id::DAMPING, "@same", (0.0, 1.0));
+    let categories: Vec<(&str, &[&str])> = reverb::profiles::CATEGORIES.iter().map(|c| (c.id, c.profiles)).collect();
+    let law = crate::family_law(reverb::profiles::PROFILES.iter().map(|p| p.id), &categories, &["room", "hall", "plate", "spring", "ambient", "random", "special", "ir"]);
+    let family = sheet.view("family_picture", reverb::id::PROFILE, &law, (0.0, 7.0));
     let place = Place::new("Space").size(w).options(&[&format!("ns={NS}"), &format!("h={h}")]);
     let id = frame::surface::kit::place(b, page, "viz.reverb_space", &place).unwrap_or_else(|e| panic!("{e}"));
     kit::move_to(b, id, x, y);
@@ -96,11 +105,11 @@ fn picture(b: &mut Builder<'_>, page: NodeId, (x, y, w, h): (f64, f64, f64, f64)
         "decay" => Some(Input::At(format!("{NS}/{}", reverb::id::DECAY_TIME))),
         "predelay" => Some(Input::At(format!("{NS}/{}", reverb::id::PREDELAY))),
         "on" => Some(Input::At(POWER.into())),
-        "density" => Some(Input::Fixed(0.6)),
-        "mix" => Some(Input::Fixed(0.5)),
-        "damp" => Some(Input::Fixed(0.35)),
+        "density" => Some(Input::At(density.clone())),
+        "mix" => Some(Input::At(mix.clone())),
+        "damp" => Some(Input::At(damp.clone())),
         "bpm" => Some(Input::Fixed(120.0)),
-        "family" => Some(Input::Fixed(1.0)),
+        "family" => Some(Input::At(family.clone())),
         _ => None,
     });
 }

@@ -64,6 +64,12 @@ pub struct Manifest {
     /// analysis feeds (`gain_reduction`).
     #[facet(default)]
     pub meters: BTreeMap<String, String>,
+    /// What it shows but nobody turns, by its Frame address: a picture's
+    /// input in its own units (an echo picture's feedback 0…1 while the
+    /// knob shows %, its machine's family). The panel fills each from its
+    /// parameter, through its law; nothing writes back.
+    #[facet(default)]
+    pub views: BTreeMap<String, ViewSpec>,
     /// Its file pickers, by the Frame action their button invokes
     /// (`amp/choose_capture`): a file the block holds rather than a value
     /// (an amp's capture, a cabinet's impulse response). The chosen file's
@@ -114,6 +120,15 @@ pub struct ControlSpec {
     pub bypass: bool,
 }
 
+/// One view: the parameter it shows, through `law`, in `range`.
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct ViewSpec {
+    pub param: String,
+    #[facet(default)]
+    pub law: Law,
+    pub range: Vec<f64>,
+}
+
 /// One file picker.
 #[derive(Facet, Debug, Clone, PartialEq)]
 pub struct FileSpec {
@@ -161,4 +176,8 @@ pub enum Law {
     /// A choice's position `i` (0, 1, 2…) is the engine's `values[i]`; an
     /// engine value shows as the nearest.
     Table { values: Vec<f64> },
+    /// The engine's index `i` (an algorithm) shows as `values[i]` (its
+    /// family's number); a value written back is the first index showing it.
+    /// For a view: many algorithms share a family.
+    Lookup { values: Vec<f64> },
 }

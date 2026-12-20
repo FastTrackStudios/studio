@@ -200,6 +200,25 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
         });
     }
 
+    let mut views = Vec::new();
+    for (address, spec) in &manifest.views {
+        let at = |what: String| format!("view {address}: {what}");
+        let Some(range) = pair(&spec.range).filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo != hi) else {
+            refuse(at("its range is two different finite numbers".into()));
+            continue;
+        };
+        if schema.parameter(&spec.param).is_none() {
+            refuse(at(format!("{} has no parameter \"{}\"", schema.effect, spec.param)));
+            continue;
+        }
+        if manifest.controls.contains_key(address) || manifest.meters.contains_key(address) {
+            refuse(at("a control or a meter has its address too".into()));
+        }
+        match Checked::new(&spec.law) {
+            Ok(law) => views.push(crate::face::View { address: address.clone(), param: spec.param.clone(), law, range }),
+            Err(why) => refuse(at(why)),
+        }
+    }
     for (key, spec) in &manifest.files {
         let at = |what: String| format!("file {key}: {what}");
         if spec.asset == spec.state.is_some() {
@@ -262,7 +281,8 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
         controls,
         selects,
         extras,
-    ))
+    )
+    .with_views(views))
 }
 
 fn algorithm_names(schema: &Schema) -> String {
