@@ -497,25 +497,7 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         let held = panel_held(&block);
         let feeds = meters.read().as_ref().map(panel_feeds).unwrap_or_default();
         let (layer, id) = (layer.clone(), block.id.clone());
-        let on_change = move |changes: Vec<effect_panel::Change>| {
-            // A gesture's parameter writes go as one edit (one undo step);
-            // the view and the on/off as their own actions.
-            let mut writes = Vec::new();
-            let mut others = Vec::new();
-            for change in changes {
-                match change {
-                    effect_panel::Change::Parameter { id: parameter, value } => writes.push((ParameterId::name(parameter), value)),
-                    effect_panel::Change::Bypass(bypass) => others.push(edit::bypass_block(whose, &layer, &id, bypass)),
-                    effect_panel::Change::Face(face) => others.push(edit::set_face(whose, &layer, &id, face)),
-                }
-            }
-            for sent in others {
-                let _ = execute.call(sent);
-            }
-            if !writes.is_empty() {
-                let _ = execute.call(edit::panel(whose, &layer, &id, writes, None));
-            }
-        };
+        let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {
             div { style: "width:900px; height:620px;",
                 effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, on_change }
@@ -541,8 +523,28 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
     }
 }
 
+/// A panel's changes as the chain's edits: a gesture's parameter writes as
+/// one (one undo step), the view and the on/off as their own.
+pub(crate) fn send_panel_changes(execute: Callback<SignalEdit, Result<(), String>>, whose: ChainOwner, layer: &str, id: &str, changes: Vec<effect_panel::Change>) {
+    let mut writes = Vec::new();
+    for change in changes {
+        let sent = match change {
+            effect_panel::Change::Parameter { id: parameter, value } => {
+                writes.push((ParameterId::name(parameter), value));
+                continue;
+            }
+            effect_panel::Change::Bypass(bypass) => edit::bypass_block(whose, layer, id, bypass),
+            effect_panel::Change::Face(face) => edit::set_face(whose, layer, id, face),
+        };
+        let _ = execute.call(sent);
+    }
+    if !writes.is_empty() {
+        let _ = execute.call(edit::panel(whose, layer, id, writes, None));
+    }
+}
+
 /// A block's values as a panel reads them: by parameter id, its on/off too.
-fn panel_held(block: &BlockView) -> effect_face::Held {
+pub(crate) fn panel_held(block: &BlockView) -> effect_face::Held {
     let mut held: effect_face::Held = block
         .parameters
         .iter()

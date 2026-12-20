@@ -73,6 +73,25 @@ pub fn vocal() -> Fixture {
     on_track("vocal", "Vocal", chain)
 }
 
+/// The vocal chain with its compressor on the LA-2A's face (the LA-2A
+/// profile, Peak Reduction dialled up, a lookahead set in Pro and kept).
+pub fn vocal_la2a() -> Fixture {
+    let mut comp = block("6", "comp", "Comp");
+    comp.face = Some("fts.comp.la2a-gray".into());
+    comp.params.insert("profile".into(), 2.0);
+    comp.params.insert("la2a_peak_reduction".into(), 0.62);
+    comp.params.insert("la2a_gain".into(), 0.48);
+    comp.params.insert("lookahead".into(), 4.0);
+    let mut vocal = layer("Vocal", None, None, vec![block("5", "eq", "EQ"), comp, block("7", "saturation", "Warmth"), block("8", "delay", "Slap")]);
+    vocal.sends = vec![LayerSend::to("Verb", -12.0)];
+    let chain = Chain {
+        name: "Vocal".into(),
+        lanes: vec![vocal, layer("Verb", Some("rack_2u"), None, vec![block("9", "reverb", "Plate")])],
+        ..Chain::serial("Vocal", Vec::new())
+    };
+    on_track("vocal", "Vocal", chain)
+}
+
 /// A synth with its effects after it: modulation, delay, reverb.
 pub fn synth() -> Fixture {
     let chain = Chain {

@@ -736,6 +736,17 @@ impl Rig {
         self.say_refused(self.edit());
     }
 
+    /// Show block `block` through face package `face`, or its Pro (`None`):
+    /// the view only (a face's algorithm comes with it as parameters).
+    pub fn set_face(&self, block: &str, face: Option<String>) {
+        let mut signal = self.profile;
+        let mut profile = signal.write();
+        let Some(found) = profile.block_mut(block) else { return };
+        found.face = face;
+        drop(profile);
+        self.say_refused(self.edit());
+    }
+
     /// Move parameter `key` of `block` by `delta` of its range (a stepped one a step).
     pub fn nudge(&self, block: &str, parameter: &Parameter, delta: f64) {
         let key = signal::parameter_key(&parameter.id);

@@ -237,6 +237,10 @@ pub fn FxRow(
 fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Option<Element> {
     use super::{face_binding, faces, frame_face::FrameFace};
 
+    if let Some(panel) = packaged_editor(rig, block, parameters) {
+        return Some(panel);
+    }
+
     let picked = Picked::of(block);
     let face = faces::editor_face(&picked.kind, picked.pick(&block.name))?;
     let held = held(block, parameters);
@@ -267,6 +271,41 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
         }
     };
     Some(rsx! { FaceAndMore { key: "{block.id}", block: block.id.clone(), rest, face } })
+}
+
+/// A built-in effect with a Pro in the faces library: its panel, the Pro
+/// or the face the block chose, with the switch between them.
+#[cfg(not(target_arch = "wasm32"))]
+fn packaged_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Option<Element> {
+    let faces = try_consume_context::<effect_panel::window::Faces>()?;
+    let signal::BlockKind::Signal(effect) = &block.kind else { return None };
+    faces.library.read().ok()?.pro(effect)?;
+    // Everything the block holds (Signal's parameter list for a kind can be
+    // a subset: the profile isn't on it), its listed parameters' defaults
+    // where it holds none.
+    let mut held: effect_face::Held = block.params.clone().into_iter().collect();
+    for p in parameters {
+        if let parameters::ParameterId::Name(name) = &p.id {
+            held.entry(name.clone()).or_insert(p.default);
+        }
+    }
+    held.insert(effect_face::BYPASS.into(), if block.bypass { 0.0 } else { 1.0 });
+    let (rig, id) = (rig.clone(), block.id.clone());
+    let on_change = move |changes: Vec<effect_panel::Change>| {
+        for change in changes {
+            match change {
+                effect_panel::Change::Parameter { id: key, value } => rig.set_parameter(&id, &key, value),
+                effect_panel::Change::Bypass(bypass) => rig.set_bypass(&id, Some(bypass)),
+                effect_panel::Change::Face(face) => rig.set_face(&id, face),
+            }
+        }
+    };
+    let (effect, named) = (effect.clone(), effect.clone());
+    Some(rsx! {
+        div { key: "{block.id}", "data-fx-panel": "{named}", style: "width: 100%; height: 100%;",
+            effect_panel::window::EffectPanel { effect, held, face: block.face.clone(), on_change }
+        }
+    })
 }
 
 /// What picks a block's face: its kind, its algorithm's word, its

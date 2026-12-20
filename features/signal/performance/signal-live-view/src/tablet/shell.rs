@@ -51,6 +51,9 @@ pub fn Frame(
     #[props(default)] onkeydown: Option<EventHandler<KeyboardEvent>>,
     children: Element,
 ) -> Element {
+    // The effects' Pros and faces, for the FX row's editor.
+    #[cfg(not(target_arch = "wasm32"))]
+    effect_panel::window::use_faces_provider(|| face_library::standard(effect_schemas::all()));
     rsx! {
         div {
             tabindex: "0",

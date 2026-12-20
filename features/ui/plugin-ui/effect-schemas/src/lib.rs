@@ -14,6 +14,14 @@ use effect_face::{Algorithms, Schema};
 /// The compressor's schema version.
 pub const COMP_VERSION: u32 = 1;
 
+/// The EQ's schema version.
+pub const EQ_VERSION: u32 = 1;
+
+/// The EQ's analysis feeds: its analyser's spectra (`eq-engine` pushes
+/// the stage's input before it, its output after it, and the key when
+/// it has one).
+const EQ_FEEDS: &[&str] = &["spectrum", "spectrum_input", "spectrum_sidechain"];
+
 /// The analysis feeds every dynamics effect's meters can show.
 const DYNAMICS_FEEDS: &[&str] = &[
     "gain_reduction",
@@ -44,10 +52,59 @@ pub fn comp() -> Schema {
     }
 }
 
+/// The gate's schema version.
+pub const GATE_VERSION: u32 = 1;
+
+/// The gate (`gate`): its style (Classic, Drum) as its algorithm.
+#[must_use]
+pub fn gate() -> Schema {
+    Schema {
+        effect: "gate".into(),
+        version: GATE_VERSION,
+        parameters: gate::parameters(),
+        algorithm: Some(Algorithms {
+            param: gate::id::STYLE.into(),
+            values: gate::STYLE_NAMES.iter().enumerate().map(|(at, name)| (name.to_lowercase(), at as f64)).collect(),
+        }),
+        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
+/// The de-esser's schema version.
+pub const DEESSER_VERSION: u32 = 1;
+
+/// The de-esser (`de-esser`): one algorithm; the spectrum it listens to
+/// besides the dynamics feeds.
+#[must_use]
+pub fn deesser() -> Schema {
+    Schema {
+        effect: "de-esser".into(),
+        version: DEESSER_VERSION,
+        parameters: deesser::parameters(),
+        algorithm: None,
+        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).chain(["spectrum".to_string()]).collect(),
+    }
+}
+
+/// The EQ (`eq`): one stage's parameters, its models as its algorithms.
+#[must_use]
+pub fn eq() -> Schema {
+    Schema {
+        effect: "eq".into(),
+        version: EQ_VERSION,
+        parameters: eq::parameters(),
+        algorithm: Some(Algorithms {
+            param: eq::id::MODEL.into(),
+            values: eq::MODELS.iter().enumerate().map(|(at, m)| (m.id.to_string(), at as f64)).collect(),
+        }),
+        feeds: EQ_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
 /// Every built-in effect's schema.
 #[must_use]
 pub fn all() -> Vec<Schema> {
-    vec![comp()]
+    vec![comp(), gate(), deesser(), eq()]
 }
 
 #[cfg(test)]
@@ -59,5 +116,14 @@ mod tests {
         let schema = comp();
         assert_eq!(schema.algorithm_value("la2a"), Some(("profile", 2.0)));
         assert!(schema.parameter("la2a_peak_reduction").is_some());
+    }
+
+    #[test]
+    fn the_eq_picks_its_hardware_models_by_the_model() {
+        let schema = eq();
+        assert_eq!(schema.algorithm_value("parametric"), Some(("model", 0.0)));
+        assert_eq!(schema.algorithm_value("neve_1073"), Some(("model", 2.0)));
+        assert_eq!(schema.parameters.len(), eq::PARAMETER_COUNT);
+        assert!(schema.parameter("freq_24").is_some());
     }
 }

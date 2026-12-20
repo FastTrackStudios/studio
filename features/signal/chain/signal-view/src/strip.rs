@@ -65,12 +65,54 @@ fn StripFace(fx: EmbeddedFx) -> Element {
         let _ = execute.call(edit::set_parameter(owner, &change_layer, &change_id, &parameter, value));
     });
     let slot = block.id.clone();
+    let change_layer_for_panel = layer.clone();
     let apply = use_callback(move |(changes, state)| {
         let _ = execute.call(edit::panel(owner, &layer, &slot, changes, state));
     });
     let on_bypass = use_callback(move |bypass: bool| {
         let _ = execute.call(edit::bypass_block(owner, &bypass_layer, &bypass_id, bypass));
     });
+    // A built-in effect with a Pro: the strip names the view and the
+    // algorithm it runs, and a wide slot on a face draws the face itself.
+    let packaged = try_use_context::<effect_panel::window::Faces>().and_then(|faces| {
+        let effect = block.processor.strip_prefix("fts:")?.to_string();
+        faces.library.read().ok()?.pro(&effect)?;
+        Some(effect)
+    });
+    if let Some(effect) = packaged {
+        let held = crate::panel_held(&block);
+        let (layer, id) = (change_layer_for_panel.clone(), block.id.clone());
+        let on_panel = move |changes: Vec<effect_panel::Change>| crate::send_panel_changes(execute, owner, &layer, &id, changes);
+        // On a face: the face, at any width (the compact face would offer
+        // controls the algorithm ignores). On the Pro: the compact face.
+        let wide = block.view.is_some();
+        return rsx! {
+            div { "data-strip-face": "{block.id}", style: "width:{fx.width}px; height:{fx.height}px; display:flex; flex-direction:column; overflow:hidden;",
+                effect_panel::window::ViewLabel { effect: effect.clone(), held: held.clone(), face: block.view.clone() }
+                div { style: "flex:1; min-height:0; overflow:auto;",
+                    if wide {
+                        effect_panel::window::EffectView { effect, held, face: block.view.clone(), on_change: on_panel }
+                    } else {
+                        ProcessorFace {
+                            registry: faces.registry.clone(),
+                            processor: block.processor.clone(),
+                            face: FaceProps {
+                                session: Some(face::PanelSession { slot: block.id.clone(), state: block.state.clone(), apply }),
+                                processor: block.processor.clone(),
+                                parameters: block.parameters.clone(),
+                                values: block.values.clone(),
+                                form,
+                                name: block.name.clone(),
+                                bypassed: block.bypass,
+                                on_change,
+                                on_bypass: Some(on_bypass),
+                            },
+                        }
+                    }
+                }
+            }
+        };
+    }
     rsx! {
         div { "data-strip-face": "{block.id}", style: "width:{fx.width}px; height:{fx.height}px; overflow:auto;",
             ProcessorFace {

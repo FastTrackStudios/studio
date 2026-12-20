@@ -47,6 +47,10 @@ bytemuck.workspace = true
 
 # Natively: the grid as a Blitz custom widget.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+effect-panel = { workspace = true, features = ["window"] }
+effect-face.workspace = true
+face-library.workspace = true
+effect-schemas.workspace = true
 dioxus-native-dom.workspace = true
 # `system`: the computer's fonts, or the grid's labels draw nothing.
 parley = { version = "0.12", default-features = false, features = ["std", "bytemuck", "system"] }

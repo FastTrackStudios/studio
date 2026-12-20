@@ -194,7 +194,10 @@ fn the_meters_take_the_engines_feeds() {
 #[test]
 fn the_band_selector_shows_one_bands_controls_at_a_time() {
     let library = library();
-    let block = Block { held: Held::new(), face: None };
+    let block = Block {
+        held: Held::new(),
+        face: None,
+    };
     let mut pro = panel(&library, &block);
     let at = pro.centre_of("comp/mb_threshold_1").expect("band 1's threshold");
     assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_1"));
@@ -207,4 +210,168 @@ fn the_band_selector_shows_one_bands_controls_at_a_time() {
     pro.show(&block.held);
     assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_3"));
     shot(&mut pro, "comp-pro-band-3.png");
+}
+
+/// A new block of `effect` shows its Pro, and a hand on `knob` writes `param`.
+fn a_new_block_shows_its_pro_and_a_knob_writes(effect: &str, knob: &str, param: &str, shot_name: &str) {
+    let library = library();
+    let package = view::shown(&library, effect, None).expect("a Pro");
+    assert_eq!(package.face.id(), format!("fts.{effect}.pro"));
+    let mut pro = PanelSurface::new(Arc::clone(package));
+    pro.show(&Held::new());
+    let at = pro.centre_of(knob).unwrap_or_else(|| panic!("{knob} on the {effect} Pro"));
+    let changes = pro.drag(at, (at.0, at.1 - 40.0), 0.0);
+    assert!(
+        changes.iter().any(|c| matches!(c, Change::Parameter { id, .. } if id == param)),
+        "{changes:?}"
+    );
+    pro.feed("gain_reduction", &[-9.0], 0.0);
+    pro.feed("input", &[-14.0, -15.0], 0.0);
+    pro.feed("output", &[-18.0, -19.0], 0.0);
+    let history: Vec<f64> = (0..300).map(|i| -((f64::from(i) / 25.0).sin().abs() * 14.0)).collect();
+    pro.feed("gain_reduction_history", &history, 0.0);
+    let input: Vec<f64> = (0..300).map(|i| -40.0 + (f64::from(i) / 9.0).sin().abs() * 30.0).collect();
+    pro.feed("input_history", &input, 0.0);
+    let spectrum: Vec<f64> = (0..128)
+        .map(|i| -30.0 - f64::from(i) * 0.35 + (f64::from(i) / 5.0).sin() * 6.0)
+        .collect();
+    pro.feed("spectrum", &spectrum, 0.0);
+    shot(&mut pro, shot_name);
+}
+
+#[test]
+fn the_gate_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("gate", "gate/length", "length", "gate-pro.png");
+}
+
+#[test]
+fn the_de_esser_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("de-esser", "deesser/range", "range", "de-esser-pro.png");
+}
+
+#[test]
+fn a_narrow_place_names_the_view_and_the_algorithm() {
+    let library = library();
+    let held: Held = [("profile".to_string(), 2.0), ("lookahead".to_string(), 4.0)].into_iter().collect();
+    let on_face = view::label(&library, "comp", Some(LA2A), &held).unwrap();
+    assert_eq!(
+        on_face,
+        view::Label {
+            view: "LA-2A".into(),
+            algorithm: Some("LA-2A".into()),
+            pro_settings: 1
+        }
+    );
+    let on_pro = view::label(&library, "comp", None, &held).unwrap();
+    assert_eq!(on_pro.view, "Pro");
+    assert_eq!(on_pro.algorithm.as_deref(), Some("LA-2A"));
+    assert_eq!(on_pro.pro_settings, 0);
+}
+
+fn eq_pro(library: &Library, held: &Held) -> PanelSurface {
+    let package = view::shown(library, "eq", None).expect("the EQ's Pro");
+    let mut panel = PanelSurface::new(Arc::clone(package));
+    panel.show(held);
+    panel
+}
+
+/// Where a band at `hz` and `db` sits on the EQ Pro's graph: 1176 × 380
+/// at (12, 48), 20 Hz–20 kHz across, ±6 dB (the default range) down.
+fn on_graph(hz: f64, db: f64) -> (f64, f64) {
+    let u = (hz / 20.0).log10() / 3.0;
+    (12.0 + u * 1176.0, 48.0 + 190.0 - db / 6.0 * 190.0)
+}
+
+fn parameter(changes: &[Change], id: &str) -> Option<f64> {
+    changes.iter().rev().find_map(|c| match c {
+        Change::Parameter { id: at, value } if at == id => Some(*value),
+        _ => None,
+    })
+}
+
+/// A spectrum as the analyser sends it: dB per bin, low to high.
+fn pink(bins: usize) -> Vec<f64> {
+    (0..bins)
+        .map(|i| {
+            let u = i as f64 / bins as f64;
+            -28.0 - u * 30.0 + (u * 40.0).sin() * 4.0
+        })
+        .collect()
+}
+
+#[test]
+fn a_new_eq_shows_its_pro() {
+    let library = library();
+    let mut pro = eq_pro(&library, &Held::new());
+    assert_eq!(pro.package().face.id(), "fts.eq.pro");
+    pro.feed("spectrum", &pink(128), 0.0);
+    shot(&mut pro, "eq-pro.png");
+}
+
+#[test]
+fn a_hand_on_a_band_handle_moves_its_band() {
+    let library = library();
+    let mut held = Held::new();
+    // Band 1 starts a low shelf at 400 Hz, flat.
+    let at = on_graph(400.0, 0.0);
+    let mut pro = eq_pro(&library, &held);
+    let to = (at.0 + 120.0, at.1 - 60.0);
+    let moved = pro.drag(at, to, 0.0);
+    let freq = parameter(&moved, "freq_1").expect("band 1's frequency written");
+    let gain = parameter(&moved, "gain_1").expect("band 1's gain written");
+    assert!(freq > 600.0, "{moved:?}");
+    // 60 px of the 190 from 0 to +6 dB.
+    assert!((gain - 60.0 / 190.0 * 6.0).abs() < 0.2, "{moved:?}");
+    for change in &moved {
+        change.apply(&mut held, &mut None);
+    }
+    pro.show(&held);
+    pro.feed("spectrum", &pink(128), 0.0);
+    shot(&mut pro, "eq-pro-band-moved.png");
+}
+
+#[test]
+fn the_selected_bands_knobs_write_its_parameters() {
+    let library = library();
+    let held = Held::new();
+    let mut pro = eq_pro(&library, &held);
+    let knob = pro.centre_of("eq/dynthr_1").expect("band 1's dynamic threshold");
+    assert_eq!(pro.control_at(knob.0, knob.1).as_deref(), Some("eq/dynthr_1"));
+    let turned = pro.drag(knob, (knob.0, knob.1 - 60.0), 0.0);
+    let threshold = parameter(&turned, "dynthr_1").expect("written");
+    assert!(threshold > -18.0, "{turned:?}");
+    // The graph's Q is Pro-Q's; the contract holds √2 times it.
+    let q = pro.typed("eq/b1_q", "2").unwrap();
+    assert!((parameter(&q, "q_1").unwrap() - 2.0 * std::f64::consts::SQRT_2).abs() < 1e-9);
+    // The selector is the face's own: band 5's controls in the same place.
+    // The selector: 24 segments across 800 px at (22, 462) on the Pro.
+    let fifth = (22.0 + 800.0 / 24.0 * 4.5, 462.0 + 11.0);
+    assert_eq!(pro.control_at(fifth.0, fifth.1).as_deref(), Some("eq/band_view"));
+    assert!(pro.click(fifth, 0.0).is_empty());
+    pro.show(&held);
+    assert_eq!(pro.control_at(knob.0, knob.1).as_deref(), Some("eq/dynthr_5"));
+}
+
+#[test]
+fn the_eq_pro_shows_the_selected_hardware_models_controls() {
+    let library = library();
+    let held: Held = [
+        ("model".to_string(), 2.0),
+        ("on_3".to_string(), 1.0),
+        ("type_3".to_string(), 0.0),
+        ("freq_3".to_string(), 1_800.0),
+        ("gain_3".to_string(), -5.0),
+        ("q_3".to_string(), 2.0),
+        ("on_4".to_string(), 1.0),
+        ("type_4".to_string(), 3.0),
+        ("freq_4".to_string(), 60.0),
+        ("slope_4".to_string(), 4.0),
+    ]
+    .into_iter()
+    .collect();
+    let mut pro = eq_pro(&library, &held);
+    let neve = pro.centre_of("eq/neve_low_gain").expect("the Neve's low gain");
+    assert_eq!(pro.control_at(neve.0, neve.1).as_deref(), Some("eq/neve_low_gain"));
+    pro.feed("spectrum", &pink(128), 0.0);
+    shot(&mut pro, "eq-pro-neve.png");
 }

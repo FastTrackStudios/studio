@@ -7965,6 +7965,7 @@ dependencies = [
  "frame",
  "futures-timer",
  "kurbo 0.13.1",
+ "parameters",
  "tracing",
 ]
 
@@ -7973,7 +7974,10 @@ name = "effect-schemas"
 version = "26.12.3"
 dependencies = [
  "comp",
+ "deesser",
  "effect-face",
+ "eq",
+ "gate",
 ]
 
 [[package]]
@@ -8494,9 +8498,11 @@ version = "26.12.3"
 name = "face-library"
 version = "26.12.3"
 dependencies = [
+ "dirs",
  "effect-face",
  "effect-schemas",
  "frame",
+ "tracing",
 ]
 
 [[package]]
@@ -17411,9 +17417,12 @@ name = "pro-faces"
 version = "26.12.3"
 dependencies = [
  "comp",
+ "deesser",
  "effect-face",
  "effect-schemas",
+ "eq",
  "frame",
+ "gate",
  "parameters",
  "plugin-faces",
 ]
@@ -20920,6 +20929,10 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "effect-face",
+ "effect-panel",
+ "effect-schemas",
+ "face-library",
  "fontique 0.12.0",
  "frame",
  "futures-timer",

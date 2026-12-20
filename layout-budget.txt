@@ -85,7 +85,7 @@
    2 daw-convert-logic
    2 daw-convert-protools
    6 daw-convert-rpp
-  25 deesser
+  32 deesser
   11 deesser-dsp
   10 deesser-engine
   15 deesser-view
@@ -130,14 +130,14 @@
    7 editing-engine
    0 editing-fake
  108 effect-chains
-  19 effect-face
+  23 effect-face
   24 effect-library
    1 effect-library-conformance
    7 effect-library-folder
   13 effect-library-show
    9 effect-making
-  15 effect-panel
-  18 effect-schemas
+  19 effect-panel
+  22 effect-schemas
    9 effect-slot
   35 effect-stack
    0 engine
@@ -145,7 +145,7 @@
    7 engine-readings
   36 engraver
   31 engraving-canvas
-  72 eq
+  76 eq
   45 eq-dsp
   11 eq-engine
   22 eq-view
@@ -153,7 +153,7 @@
    8 event-report
   28 face
   31 face-form
-  16 face-library
+  20 face-library
   20 factory-settings
    0 fasttrackstudio
   28 finale-import
@@ -163,7 +163,7 @@
   46 fts-audio-ui
   60 fts-theme
    4 fx-bay
-  49 gate
+  56 gate
   11 gate-engine
    9 gdtf
    8 golden-prepare
