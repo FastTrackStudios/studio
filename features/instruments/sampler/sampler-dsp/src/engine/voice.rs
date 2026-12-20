@@ -1023,6 +1023,21 @@ impl FlexEnv {
         if self.depth < 1.0 { 1.0 - self.depth * (1.0 - lvl) } else { lvl }
     }
 
+    /// Started `frames` along its timeline, as if its voice had already
+    /// played them held: for a voice entered past the start of what the
+    /// envelope shapes (a live transition skips its lead-in, and the
+    /// envelope's attack belongs to that lead-in).
+    #[must_use]
+    pub(crate) fn advanced(mut self, frames: usize) -> Self {
+        for _ in 0..frames {
+            if self.settled() && self.kontakt.is_none() && self.kontakt_flex.is_none() {
+                break;
+            }
+            self.next(false);
+        }
+        self
+    }
+
     /// The walk is past the last segment: the level holds from here on.
     #[inline]
     fn settled(&self) -> bool {

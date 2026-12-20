@@ -498,7 +498,8 @@ fn keys_played_along_with_the_timeline_play_live_while_the_timeline_stays_on_its
     }
     // Each in its own window (the timeline's tone runs up to 333 ms before
     // its note, a key's 40 ms after it: they never overlap): the detector
-    // reads spikes against the loudest, and the keyboard plays no CC1.
+    // reads spikes against the loudest, and the keyboard plays no CC1, so
+    // its notes are quieter than the timeline's.
     let within = |from: usize, to: usize| -> Vec<usize> { legato::arrivals(&audio[from * 2..to * 2]).into_iter().map(|a| from + a).collect() };
     let length = LIVE_TRANSITION_MS as usize * RATE as usize / 1000;
     for (grid, key) in grid().into_iter().zip(keys.iter().skip(1)) {

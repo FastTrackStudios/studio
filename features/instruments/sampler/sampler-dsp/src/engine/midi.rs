@@ -2246,7 +2246,14 @@ impl SampleEngine {
         let restore = self.spawn_align_lead;
         self.spawn_align_lead = sched_lead.filter(|&l| l > 0);
         self.spawn_arrival_override_ms = Some(arrival_eff_ms);
+        // The live version skips the lead-in, and the amp envelope's attack
+        // with it: the envelope runs on the recording's clock, so the last
+        // stretch plays at the level the whole transition has there (an
+        // 80 ms legato attack from the entry put a 40 ms live arrival at
+        // half level).
+        self.spawn_env_skip = if live_lead.is_some() { (start_offset as f64 / rate.max(1e-9)).round() as usize } else { 0 };
         let ok = self.spawn_zone_voice_at(idx, to, VoiceKind::Legato, gain, None, pitch_offset, start_offset);
+        self.spawn_env_skip = 0;
         self.spawn_arrival_override_ms = None;
         self.spawn_align_lead = restore;
         self.transition_fade = None;
@@ -3361,13 +3368,13 @@ impl SampleEngine {
             // legato trim/bloom). Pure only disables the CC1 AMPLITUDE
             // DYNAMICS, not the utility fades / arrival timing.
             if let Some(flex) = flex_env.clone() {
-                voice = voice.with_flex_env(flex);
+                voice = voice.with_flex_env(flex.advanced(self.spawn_env_skip));
             }
             if let Some((env, cents)) = pitch_env.clone() {
                 voice = voice.with_pitch_env(env, cents);
             }
             if let Some(env2) = flex_env2.clone() {
-                voice = voice.with_flex_env2(env2);
+                voice = voice.with_flex_env2(env2.advanced(self.spawn_env_skip));
             }
             // A marcato transition's CC-driven body envelopes replace the
             // articulation's own.
