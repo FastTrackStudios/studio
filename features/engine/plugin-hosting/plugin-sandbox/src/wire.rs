@@ -14,7 +14,7 @@ use std::{
 };
 
 use parameters::{Normalized, ParameterId};
-use plugin_host::{Descriptor, InstanceAction, PluginError, State, TrackTimeline};
+use plugin_host::{Descriptor, InstanceAction, InstanceId, PluginError, State, TrackTimeline};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// What starts every request and answer line.
@@ -22,14 +22,27 @@ pub const PREFIX: &str = "FTS-SANDBOX/1 ";
 /// What starts every call and reply line (the child's calls of the engine).
 pub const CALL_PREFIX: &str = "FTS-SANDBOX-CALL/1 ";
 
-/// What the engine asks a child. The child hosts one instance; the
-/// instance is never named.
+/// A request for one of the child's instances, named by the engine's id
+/// for it (the child's host has its own).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Asked {
+    pub instance: InstanceId,
+    pub request: Request,
+}
+
+/// What the engine asks a child, of one of its instances. A child hosts
+/// every instance of one plug-in, so a process is made per plug-in, not
+/// per instance.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "snake_case")]
 pub enum Request {
     /// Load `plugin` (its descriptor, with the file it's in) and make the
-    /// instance. Always the first request.
+    /// instance. The first request for each instance; the plug-in's file is
+    /// opened by the first of them.
     Load { plugin: Descriptor },
+    /// Stop serving the instance's blocks and let it go. The child ends
+    /// when the engine closes its pipe, not when it has no instance.
+    Release,
     /// The instance as it is (`plugin_host::Instance`).
     Instance,
     /// A lifecycle step (the action's instance is ignored).

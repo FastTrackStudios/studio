@@ -44,6 +44,7 @@ fn a_sandboxed_plug_ins_editor_is_drawn_in_its_childs_window() {
         wait: plugin_sandbox::Wait::Offline,
         answer_within: Duration::from_secs(20),
         regions: std::env::temp_dir(),
+        most_processes: plugin_sandbox::MOST_PROCESSES,
         actions: None,
     });
     let instance = sandbox.instantiate(plugin.id.clone()).unwrap();

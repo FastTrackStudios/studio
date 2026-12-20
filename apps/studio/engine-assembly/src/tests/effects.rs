@@ -1063,6 +1063,34 @@ fn ask(engine: &Engine, name: &str, mut fields: serde_json::Value) -> Result<Opt
     engine.run(actions::Request { by: session::Author::LOCAL, action })
 }
 
+/// The one instance the engine made in `host`.
+fn the_one_instance(host: &FakeHost) -> plugin_host::InstanceId {
+    (0..16).map(plugin_host::InstanceId).find(|instance| host.instance(*instance).is_ok()).expect("the engine made an instance")
+}
+
+/// Asking what a plug-in changed is a round trip to a sandboxed one's
+/// process, every few milliseconds: only an instance whose editor is open
+/// is asked (a mix's hundreds were, and a render's copy doubled them).
+#[test]
+fn only_an_instance_whose_editor_is_open_is_asked_what_it_changed() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    let instance = the_one_instance(&host);
+    let gain = host.parameters(instance).unwrap()[0].id.clone();
+    let touched_then_ticked = || {
+        host.touch(instance, gain.clone(), parameters::Normalized::new(0.25)).unwrap();
+        engine.writing_tick();
+        !host.changes(instance).unwrap().is_empty()
+    };
+    assert!(touched_then_ticked(), "not asked while its editor is closed");
+    ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 10})).unwrap();
+    assert!(!touched_then_ticked(), "asked while its editor is open");
+    ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})).unwrap();
+    assert!(touched_then_ticked(), "not asked once it's closed again");
+}
+
 #[test]
 fn a_hosted_plug_ins_editor_opens_and_closes_by_its_slot() {
     let host = Arc::new(FakeHost::new());

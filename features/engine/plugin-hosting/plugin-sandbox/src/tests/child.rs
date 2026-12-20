@@ -17,13 +17,15 @@ use crate::{
     Latencies, SandboxedProcessor, Watch,
     child::{self, Opened},
     region::{Region, Shape},
-    wire::{self, Answer, Request},
+    wire::{self, Answer, Asked, Request},
 };
 use processor::{Format, Rig};
 use serde::de::DeserializeOwned;
 use time::{Block, SampleRate};
 
 const FRAMES: u32 = 128;
+/// The engine's id for the instance most tests make.
+const ONE: InstanceId = InstanceId(7);
 
 /// The engine's end of a child running on a thread.
 struct Engine {
@@ -55,7 +57,15 @@ impl Engine {
     }
 
     fn ask<T: DeserializeOwned>(&mut self, request: &Request) -> Result<T, PluginError> {
-        wire::send(self.to.as_mut().unwrap(), request).unwrap();
+        self.ask_of(ONE, request)
+    }
+
+    fn ask_of<T: DeserializeOwned>(&mut self, instance: InstanceId, request: &Request) -> Result<T, PluginError> {
+        let asked = Asked {
+            instance,
+            request: request.clone(),
+        };
+        wire::send(self.to.as_mut().unwrap(), &asked).unwrap();
         let answer: Answer = wire::receive(&mut self.from).unwrap().expect("an answer");
         answer.map(|value| serde_json::from_value(value).unwrap())
     }
@@ -76,7 +86,7 @@ fn the_engine_drives_the_child_s_instance_and_hears_its_sound() {
     let mut engine = Engine::start();
     assert_eq!(
         engine.ask::<()>(&Request::Parameters).unwrap_err(),
-        PluginError::NoSuchInstance { id: InstanceId(0) },
+        PluginError::NoSuchInstance { id: ONE },
         "nothing before it's loaded"
     );
     engine.ask::<()>(&Request::Load { plugin: gain_descriptor() }).unwrap();
@@ -135,5 +145,27 @@ fn a_second_load_is_refused_and_an_unknown_parameter_comes_back_as_the_host_s_er
         engine.ask::<Normalized>(&Request::Value { parameter: missing.clone() }),
         Err(PluginError::NoSuchParameter { id: missing })
     );
+    engine.close();
+}
+
+#[test]
+fn one_child_hosts_many_instances_of_its_plug_in_each_its_own() {
+    let mut engine = Engine::start();
+    let two = InstanceId(8);
+    engine.ask_of::<()>(ONE, &Request::Load { plugin: gain_descriptor() }).unwrap();
+    engine.ask_of::<()>(two, &Request::Load { plugin: gain_descriptor() }).unwrap();
+    let gain = engine.ask_of::<Vec<Parameter>>(ONE, &Request::Parameters).unwrap()[0].id.clone();
+    let set = |value| Request::SetValue {
+        parameter: gain.clone(),
+        value: Normalized::new(value),
+    };
+    engine.ask_of::<()>(ONE, &set(0.25)).unwrap();
+    engine.ask_of::<()>(two, &set(0.75)).unwrap();
+    let value = Request::Value { parameter: gain.clone() };
+    assert_eq!(engine.ask_of::<Normalized>(ONE, &value).unwrap(), Normalized::new(0.25));
+    assert_eq!(engine.ask_of::<Normalized>(two, &value).unwrap(), Normalized::new(0.75));
+    engine.ask_of::<()>(ONE, &Request::Release).unwrap();
+    assert_eq!(engine.ask_of::<Normalized>(ONE, &value), Err(PluginError::NoSuchInstance { id: ONE }), "released");
+    assert_eq!(engine.ask_of::<Normalized>(two, &value).unwrap(), Normalized::new(0.75), "the other is untouched");
     engine.close();
 }

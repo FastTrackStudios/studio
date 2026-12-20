@@ -192,7 +192,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
 
 /// Every format's host behind the router (`plugin-router`), for a mix:
 /// CLAP, VST3 and (on macOS) Audio Units each with a host in the engine,
-/// and the sandbox (`plugin-sandbox`, a `sandboxed-plugin` per instance)
+/// and the sandbox (`plugin-sandbox`, a `sandboxed-plugin` per plug-in)
 /// taking all three: a third-party plug-in in a mix runs in a sandbox of
 /// its own unless it's placed in the engine (or asks for a host extension
 /// the sandbox doesn't forward). VST3 plug-ins are found out of process
@@ -284,6 +284,9 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         answer_within: std::time::Duration::from_secs(10),
         regions: regions_folder(),
         actions: None,
+        // One process per plug-in in use, a render's copy of the mix sharing
+        // the mix's: past this, a plug-in plays a stand-in.
+        most_processes: plugin_sandbox::most_processes_from(std::env::var(plugin_sandbox::PROCESSES_SETTING).ok().as_deref()),
     });
     let router = PluginRouter::new(plugin_router::Setup {
         formats: in_the_engine,
