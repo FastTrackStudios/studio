@@ -29,6 +29,10 @@ controls {
     }
 }
 
+files {
+    "cab/choose" { label "Impulse response", accepts (wav), asset true }
+}
+
 meters {
     "cab/in" input
     "cab/out" output

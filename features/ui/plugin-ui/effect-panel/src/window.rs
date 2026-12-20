@@ -86,6 +86,9 @@ pub fn EffectPanel(
     held: Held,
     face: Option<String>,
     #[props(default)] feeds: Vec<(String, Vec<f64>)>,
+    /// The block's files (its asset, its state): what its file pickers show.
+    #[props(default)]
+    files: effect_face::Files,
     on_change: EventHandler<Vec<Change>>,
 ) -> Element {
     let faces = use_context::<Faces>();
@@ -114,6 +117,9 @@ pub fn EffectPanel(
     // FX row): the header's expand button.
     let mut expanded = use_signal(|| false);
     let mut touched: Signal<Option<String>> = use_signal(|| None);
+    // The file picker open, by its key, and what's typed to narrow it.
+    let mut picking: Signal<Option<String>> = use_signal(|| None);
+    let mut narrow: Signal<String> = use_signal(String::new);
 
     let switch_to = {
         let (faces, effect, held) = (faces.clone(), effect.clone(), held.clone());
@@ -154,10 +160,20 @@ pub fn EffectPanel(
         if let Some(address) = heard.entry {
             entry.set(Some((address, String::new())));
         }
-        if !heard.changes.is_empty() {
-            on_change.call(heard.changes);
+        let (picks, changes): (Vec<Change>, Vec<Change>) = heard.changes.into_iter().partition(|c| matches!(c, Change::Pick(_)));
+        if let Some(Change::Pick(key)) = picks.into_iter().last() {
+            narrow.set(String::new());
+            picking.set(Some(key));
+        }
+        if !changes.is_empty() {
+            on_change.call(changes);
         }
     };
+    let picker = picking.read().clone().and_then(|key| {
+        let (_, spec) = package.face.files().find(|(k, _)| *k == key)?;
+        Some((key, spec.label.clone(), spec.accepts.clone()))
+    });
+    let sources = try_use_context::<FileSources>();
     let bar = "display:flex; align-items:center; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
     let chip = |on: bool| {
         if on {
@@ -168,7 +184,7 @@ pub fn EffectPanel(
     };
     rsx! {
         div { "data-effect-panel": "{effect}", "data-face": "{shown_id}", "data-algorithm": "{algorithm}", "data-expanded": "{expanded}",
-            style: if expanded() { "position:fixed; left:0; top:0; width:100vw; height:100vh; z-index:1000; display:flex; flex-direction:column; background:#121419;" } else { "display:flex; flex-direction:column; width:100%; height:100%; background:#121419;" },
+            style: if expanded() { "position:fixed; left:0; top:0; width:100vw; height:100vh; z-index:1000; display:flex; flex-direction:column; background:#121419;" } else { "position:relative; display:flex; flex-direction:column; width:100%; height:100%; background:#121419;" },
             div { style: "{bar}",
                 for choice in choices {
                     {
@@ -225,7 +241,73 @@ pub fn EffectPanel(
                 // Keyed by the package and the library's read: another one is a
                 // new surface, not the last one kept (a key counts in a list).
                 for key in [key.clone()] {
-                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), on_heard }
+                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), files: files.clone(), on_heard }
+                }
+            }
+            if let Some((key, label, accepts)) = picker {
+                FilePicker {
+                    label,
+                    offered: sources.as_ref().map_or_else(|| crate::files::in_signal_home(&accepts), |s| (s.0)(&accepts)),
+                    chosen: package.face.file(&key, &files),
+                    narrow,
+                    on_pick: {
+                        let (package, files) = (package.clone(), files.clone());
+                        move |path: String| {
+                            if let Some(change) = view::choose_file(&package.face, &key, &path, &files) {
+                                on_change.call(vec![change]);
+                            }
+                            picking.set(None);
+                        }
+                    },
+                    on_close: move |_| picking.set(None),
+                }
+            }
+        }
+    }
+}
+
+/// Where a host's file pickers find files: the files with any of these
+/// extensions. Without one, the Signal home's.
+#[derive(Clone)]
+pub struct FileSources(pub Arc<Offering>);
+
+/// What finds the files with any of some extensions.
+pub type Offering = dyn Fn(&[String]) -> Vec<crate::files::Offered> + Send + Sync;
+
+/// The picker over the panel: the files on offer, narrowed by what's typed,
+/// the chosen one lit.
+#[component]
+fn FilePicker(label: String, offered: Vec<crate::files::Offered>, chosen: Option<String>, narrow: Signal<String>, on_pick: EventHandler<String>, on_close: EventHandler<()>) -> Element {
+    let typed = narrow.read().to_lowercase();
+    let shown: Vec<crate::files::Offered> = offered.iter().filter(|o| typed.is_empty() || o.name.to_lowercase().contains(&typed) || o.path.to_lowercase().contains(&typed)).cloned().collect();
+    let count = shown.len();
+    rsx! {
+        div { "data-file-picker": "{label}",
+            style: "position:absolute; left:0; top:0; right:0; bottom:0; z-index:20; display:flex; flex-direction:column; background:#121419f2; font-family:Fira Sans, DejaVu Sans, sans-serif; color:#d9dde5;",
+            div { style: "display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #2c313b;",
+                span { style: "font-size:12px; color:#38bdf8;", "Choose the {label}" }
+                input { "data-file-narrow": "", style: "flex:1; background:#14171c; color:#d9dde5; border:1px solid #2c313b; border-radius:4px; padding:3px 8px; font-size:12px;",
+                    placeholder: "Type to narrow", value: "{narrow}", oninput: move |e| narrow.set(e.value()) }
+                span { style: "font-size:11px; color:#8b93a3;", "{count} files" }
+                button { "data-file-close": "", style: "padding:2px 10px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#d9dde5;", onclick: move |_| on_close.call(()), "Cancel" }
+            }
+            div { style: "flex:1; min-height:0; overflow:auto; padding:6px 10px; display:flex; flex-direction:column; gap:2px;",
+                if shown.is_empty() {
+                    div { style: "font-size:12px; color:#8b93a3; padding:8px;", "No files here. Put them in the Signal home's library (rig-library)." }
+                }
+                for file in shown {
+                    {
+                        let lit = chosen.as_deref() == Some(file.path.as_str());
+                        let path = file.path.clone();
+                        rsx! {
+                            button { key: "{file.path}", "data-file": "{file.path}",
+                                style: if lit { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid #38bdf8; background:#38bdf830; color:#d9dde5; font-size:12px;" } else { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid transparent; background:#191c22; color:#d9dde5; font-size:12px;" },
+                                onclick: move |_| on_pick.call(path.clone()),
+                                span { "{file.name}" }
+                                span { style: "color:#5d6574; font-size:10px; overflow:hidden; white-space:nowrap;", "{file.path}" }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -243,7 +325,7 @@ impl PartialEq for Shared {
 }
 
 #[component]
-fn Drawn(package: Shared, held: Held, feeds: Vec<(String, Vec<f64>)>, on_heard: EventHandler<Heard>) -> Element {
+fn Drawn(package: Shared, held: Held, feeds: Vec<(String, Vec<f64>)>, #[props(default)] files: effect_face::Files, on_heard: EventHandler<Heard>) -> Element {
     let Shared(package) = package;
     let started = use_hook(Instant::now);
     let panel: Rc<RefCell<PanelSurface>> = use_hook(|| Rc::new(RefCell::new(PanelSurface::new(Arc::clone(&package)))));
@@ -256,6 +338,11 @@ fn Drawn(package: Shared, held: Held, feeds: Vec<(String, Vec<f64>)>, on_heard: 
     if shown.peek().as_ref() != Some(&held) {
         panel.borrow_mut().show(&held);
         shown.set(Some(held));
+    }
+    let mut files_shown: Signal<Option<effect_face::Files>> = use_signal(|| None);
+    if files_shown.peek().as_ref() != Some(&files) {
+        panel.borrow_mut().show_files(&files);
+        files_shown.set(Some(files));
     }
     let t = started.elapsed().as_secs_f64() * 1000.0;
     for (feed, values) in &feeds {

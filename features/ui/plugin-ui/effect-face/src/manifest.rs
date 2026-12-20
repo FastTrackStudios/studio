@@ -64,6 +64,12 @@ pub struct Manifest {
     /// analysis feeds (`gain_reduction`).
     #[facet(default)]
     pub meters: BTreeMap<String, String>,
+    /// Its file pickers, by the Frame action their button invokes
+    /// (`amp/choose_capture`): a file the block holds rather than a value
+    /// (an amp's capture, a cabinet's impulse response). The chosen file's
+    /// name is the text param `<key>/name`.
+    #[facet(default)]
+    pub files: BTreeMap<String, FileSpec>,
     /// Parameters no control shows that the face still doesn't count as
     /// "set in Pro" (a macro the profile writes, an id kept for old
     /// sessions). Only a face has them; a Pro shows every one.
@@ -106,6 +112,22 @@ pub struct ControlSpec {
     /// The block's on/off (a power switch): 1 is on.
     #[facet(default)]
     pub bypass: bool,
+}
+
+/// One file picker.
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct FileSpec {
+    pub label: String,
+    /// The extensions it offers, lowercase, without the dot (`nam`, `wav`).
+    pub accepts: Vec<String>,
+    /// The file is the block's asset (a capture player's capture, a
+    /// cabinet's impulse response).
+    #[facet(default)]
+    pub asset: bool,
+    /// The file is this field of the block's state, as JSON (the amp
+    /// simulator's `amp` and `cab`).
+    #[facet(default)]
+    pub state: Option<String>,
 }
 
 /// One engine parameter a control writes.

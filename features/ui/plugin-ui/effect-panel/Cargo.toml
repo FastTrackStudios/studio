@@ -22,6 +22,7 @@ dioxus-native-dom = { workspace = true, optional = true }
 futures-timer = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 effect-face.workspace = true
+studio-utils.workspace = true
 parameters.workspace = true
 face-library.workspace = true
 frame = { workspace = true, features = ["embed"] }

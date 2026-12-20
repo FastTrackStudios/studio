@@ -74,8 +74,20 @@ pub struct Pro {
     pub controls: Vec<ProControl>,
     /// Each meter's Frame stream id and the effect's feed it shows.
     pub meters: Vec<(String, &'static str)>,
+    /// Its file pickers: a file the block holds (an amp's capture).
+    pub files: Vec<ProFile>,
     /// The power switch's address, the block's on/off.
     pub power: Option<String>,
+}
+
+/// One file picker: the action its button invokes, its label, the
+/// extensions it offers, and where the file goes (`None` the block's
+/// asset, else that field of its state).
+pub struct ProFile {
+    pub key: String,
+    pub label: &'static str,
+    pub accepts: &'static [&'static str],
+    pub state: Option<&'static str>,
 }
 
 /// One control: its Frame address and the parameter it writes, as it is
@@ -221,6 +233,14 @@ pub fn manifest(pro: &Pro) -> String {
             let _ = writeln!(out, "        writes ({{param {}}})", c.id());
         }
         let _ = writeln!(out, "    }}");
+    }
+    if !pro.files.is_empty() {
+        let _ = writeln!(out, "}}\n\nfiles {{");
+        for file in &pro.files {
+            let accepts: Vec<&str> = file.accepts.to_vec();
+            let into = file.state.map_or_else(|| "asset true".to_string(), |field| format!("state {field}"));
+            let _ = writeln!(out, "    {} {{ label {}, accepts ({}), {into} }}", quoted(&file.key), quoted(file.label), accepts.join(" "));
+        }
     }
     let _ = writeln!(out, "}}\n\nmeters {{");
     for (address, feed) in &pro.meters {

@@ -9,6 +9,7 @@
 //!   block's [`view::Change`]s, double-click resets, typed values, meters
 //!   from the effect's analysis feeds.
 
+pub mod files;
 pub mod surface;
 pub mod view;
 #[cfg(feature = "window")]

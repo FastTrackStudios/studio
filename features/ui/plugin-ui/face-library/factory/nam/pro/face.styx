@@ -36,6 +36,10 @@ controls {
     }
 }
 
+files {
+    "nam/choose" { label "Capture", accepts (nam), asset true }
+}
+
 meters {
     "nam/in" input
     "nam/out" output

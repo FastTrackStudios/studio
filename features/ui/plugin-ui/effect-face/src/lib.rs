@@ -26,7 +26,7 @@ pub mod manifest;
 mod schema;
 
 pub use self::check::{Refusal, check};
-pub use self::face::{BYPASS, Control, Edit, Face, Held, Refused, Role};
+pub use self::face::{BYPASS, Control, Edit, Face, FileEdit, Files, Held, Refused, Role};
 pub use self::manifest::{Law, Manifest, PackageKind};
 pub use self::schema::{Algorithms, Schema};
 

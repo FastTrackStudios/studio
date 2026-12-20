@@ -39,6 +39,7 @@ pub fn comp() -> Pro {
             (format!("{NS}/in_history"), "input_history"),
             (format!("{NS}/gr_history"), "gain_reduction_history"),
         ],
+        files: Vec::new(),
         power: Some(POWER.into()),
     }
 }

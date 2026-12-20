@@ -19,6 +19,21 @@ pub type Edit = (String, f64);
 /// 0 bypassed. Not a parameter: the caller sends it as the block's bypass.
 pub const BYPASS: &str = "@on";
 
+/// Where a block's files are: its asset's path and its state, as a host
+/// has them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Files {
+    pub asset: Option<String>,
+    pub state: Option<String>,
+}
+
+/// A file chosen, as the block's change: its new asset, or its new state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileEdit {
+    Asset(Option<String>),
+    State(Option<String>),
+}
+
 /// How close a parameter must sit to its default to count as not set.
 const AT_DEFAULT: f64 = 1e-6;
 
@@ -143,6 +158,38 @@ impl Face {
     /// Its meters: each Frame address and the analysis feed it shows.
     pub fn meters(&self) -> impl Iterator<Item = (&str, &str)> {
         self.manifest.meters.iter().map(|(address, feed)| (address.as_str(), feed.as_str()))
+    }
+
+    /// Its file pickers, by their action's id.
+    pub fn files(&self) -> impl Iterator<Item = (&str, &crate::manifest::FileSpec)> {
+        self.manifest.files.iter().map(|(key, spec)| (key.as_str(), spec))
+    }
+
+    /// The path picker `key` shows on a block holding `files`, if it has one.
+    #[must_use]
+    pub fn file(&self, key: &str, files: &Files) -> Option<String> {
+        let spec = self.manifest.files.get(key)?;
+        if spec.asset {
+            return files.asset.clone().filter(|p| !p.is_empty());
+        }
+        let field = spec.state.as_ref()?;
+        let state: serde_json::Value = serde_json::from_str(files.state.as_deref()?).ok()?;
+        state.get(field)?.as_str().map(str::to_string).filter(|p| !p.is_empty())
+    }
+
+    /// The block's change for `path` chosen in picker `key`, on a block
+    /// holding `files`: its asset, or its state with that one field set (the
+    /// rest of the state kept).
+    #[must_use]
+    pub fn choose(&self, key: &str, path: &str, files: &Files) -> Option<FileEdit> {
+        let spec = self.manifest.files.get(key)?;
+        if spec.asset {
+            return Some(FileEdit::Asset(Some(path.to_string())));
+        }
+        let field = spec.state.as_ref()?;
+        let mut state: serde_json::Value = files.state.as_deref().and_then(|s| serde_json::from_str(s).ok()).filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
+        state[field.as_str()] = serde_json::Value::String(path.to_string());
+        Some(FileEdit::State(Some(state.to_string())))
     }
 
     /// The algorithm it shows: the parameter that picks it and its value.

@@ -65,6 +65,21 @@ meters { "opto/gr" gain_reduction }   // a Frame stream id → one of the effect
 ignores (macro1 macro2)               // parameters a face never counts as set in Pro
 ```
 
+**Files.** A package can pick a file the block holds (an amp's capture, a
+cabinet's impulse response) with a `files` entry: a Frame button bound to the
+action `<key>` opens the picker, and the file's name shows in the text param
+`<key>/name`. The file goes into the block's asset, or one field of its state:
+
+```styx
+files {
+    "nam/choose" { label Capture, accepts (nam), asset true }
+    "amp/choose_cab" { label Cabinet, accepts (wav), state cab }
+}
+```
+
+The picker offers every accepted file in the Signal home (or a host's own
+`FileSources`), narrowed as you type.
+
 A control does one thing: **writes** parameters (the first one is what it
 shows), is **local** (the face's own state: a meter's source), is the
 **bypass**, or is **unbound** with the reason. `log true` makes a knob's

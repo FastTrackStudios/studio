@@ -36,6 +36,11 @@ controls {
     }
 }
 
+files {
+    "amp/choose_amp" { label "Amp capture", accepts (nam), state amp }
+    "amp/choose_cab" { label "Cabinet", accepts (wav), state cab }
+}
+
 meters {
     "amp/in" input
     "amp/out" output

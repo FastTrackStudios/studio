@@ -22,7 +22,14 @@
             <Text name="value" id="c401420a-d524-5e9c-8c26-ed33671837bf" x=-54.4 y=67.7309090909091 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=600 letter-spacing=0.5527272727272727 text-align="center" />
             <Text name="legend" id="76f31b9d-393f-54a5-9650-4398f53821d6" x=-54.4 y=89.84 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=700 letter-spacing=0.5527272727272727 text-align="center">Level</Text>
           </Frame>
-          <Text name="The cabinet is an impulse response the block holds, played as it is and chosen on the block. Level trims after it." id="6eb6a893-6b80-59ee-bf71-4e141e0a7006" x=20 y=250 w=740 h=14 fill="#8b93a3" size=10>The cabinet is an impulse response the block holds, played as it is and chosen on the block. Level trims after it.</Text>
+          <Frame name="Impulse response" id="bc88243e-5070-5a9f-ad2a-a388ecf8cb2e" x=20 y=200 w=364 h=52 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"cab/choose/name"}}},"kind":"Readout","slots":[{"node":"ec4721a2-be93-5e62-9408-589089f4c01e","role":"Value"}]}}>
+            <Text name="legend" id="64db9acf-bfa0-5df5-b634-b0aa334f6155" x=10 y=5 w=160 h=11 fill="#5d6574" size=8>IMPULSE RESPONSE</Text>
+            <Text name="name" id="ec4721a2-be93-5e62-9408-589089f4c01e" x=10 y=30 w=244 h=17 fill="#d9dde5" size=12>None</Text>
+            <Frame name="Choose" id="cc0452a4-7320-5bc9-9671-44333fca7738" x=260 y=13 w=94 h=26 radius=4 fill="#1f232b" stroke="#38bdf8" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Action":{"id":"cab/choose"}}},"kind":{"Button":{"mode":"Trigger"}},"slots":[]}}>
+              <Text name="text" id="6991236d-a636-55a1-8f6d-14c6923fc318" y=6.5 w=94 h=13 fill="#d9dde5" size=9.5 text-align="center">Choose…</Text>
+            </Frame>
+          </Frame>
+          <Text name="The cabinet is an impulse response, played as it is: choose it above. Level trims after it." id="9733c590-03e6-53f0-b906-1cbdcf49783d" x=20 y=266 w=740 h=14 fill="#8b93a3" size=10>The cabinet is an impulse response, played as it is: choose it above. Level trims after it.</Text>
         </Frame>
         <Frame name="Levels" id="ca6ed99f-ce74-5235-b8e2-6f892ffd75bb" x=800 y=52 w=148 h=296 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
           <Text name="title" id="0409c563-86e7-51eb-923d-4573f5092f54" x=10 y=6 w=128 h=13 fill="#5d6574" size=9>LEVELS</Text>

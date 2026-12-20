@@ -34,7 +34,21 @@
             <Text name="value" id="b1e02be1-91fc-5945-9129-4e7a098ee7fa" x=-54.4 y=67.7309090909091 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=600 letter-spacing=0.5527272727272727 text-align="center" />
             <Text name="legend" id="7261b6d9-f3a1-5dd9-90cc-026bc9845d86" x=-54.4 y=89.84 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=700 letter-spacing=0.5527272727272727 text-align="center">Output</Text>
           </Frame>
-          <Text name="The amp is a NAM capture and its cabinet an impulse response: files the block holds, chosen on the block. Input drives the capture; output trims after it." id="a88d02c3-988e-58aa-9e8d-32b14b0b9911" x=20 y=250 w=740 h=14 fill="#8b93a3" size=10>The amp is a NAM capture and its cabinet an impulse response: files the block holds, chosen on the block. Input drives the capture; output trims after it.</Text>
+          <Frame name="Amp capture" id="06df5f28-7d67-5a85-b108-15b1199327ff" x=20 y=200 w=364 h=52 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"amp/choose_amp/name"}}},"kind":"Readout","slots":[{"node":"2d8c0cc7-957b-5952-a0f2-cdb00ac3f6a2","role":"Value"}]}}>
+            <Text name="legend" id="3792074f-2017-5597-97c6-4837314cef5a" x=10 y=5 w=160 h=11 fill="#5d6574" size=8>AMP CAPTURE</Text>
+            <Text name="name" id="2d8c0cc7-957b-5952-a0f2-cdb00ac3f6a2" x=10 y=30 w=244 h=17 fill="#d9dde5" size=12>None</Text>
+            <Frame name="Choose" id="9f6ebc23-e61b-51eb-aada-07902776b82a" x=260 y=13 w=94 h=26 radius=4 fill="#1f232b" stroke="#38bdf8" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Action":{"id":"amp/choose_amp"}}},"kind":{"Button":{"mode":"Trigger"}},"slots":[]}}>
+              <Text name="text" id="fc92f8b8-7ad1-5a10-ae7e-07ed3640a05f" y=6.5 w=94 h=13 fill="#d9dde5" size=9.5 text-align="center">Choose…</Text>
+            </Frame>
+          </Frame>
+          <Frame name="Cabinet" id="e1b55794-6f86-5811-88f5-ae29de199f92" x=396 y=200 w=364 h=52 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"amp/choose_cab/name"}}},"kind":"Readout","slots":[{"node":"44736ffa-5786-508f-9a50-6b29209bfdc0","role":"Value"}]}}>
+            <Text name="legend" id="c9002cee-f454-59be-a70f-e1a09c36c3e1" x=10 y=5 w=160 h=11 fill="#5d6574" size=8>CABINET</Text>
+            <Text name="name" id="44736ffa-5786-508f-9a50-6b29209bfdc0" x=10 y=30 w=244 h=17 fill="#d9dde5" size=12>None</Text>
+            <Frame name="Choose" id="5a1887f7-0141-5abf-ad91-cef69f7196b3" x=260 y=13 w=94 h=26 radius=4 fill="#1f232b" stroke="#38bdf8" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Action":{"id":"amp/choose_cab"}}},"kind":{"Button":{"mode":"Trigger"}},"slots":[]}}>
+              <Text name="text" id="f8cae0c6-731a-5e12-a5c3-8b3b4b0a5a61" y=6.5 w=94 h=13 fill="#d9dde5" size=9.5 text-align="center">Choose…</Text>
+            </Frame>
+          </Frame>
+          <Text name="The amp is a NAM capture and its cabinet an impulse response: choose each above. Input drives the capture; output trims after it." id="6827b854-ba36-51e9-ba87-ad0e5577e5db" x=20 y=266 w=740 h=14 fill="#8b93a3" size=10>The amp is a NAM capture and its cabinet an impulse response: choose each above. Input drives the capture; output trims after it.</Text>
         </Frame>
         <Frame name="Levels" id="2d2bfec4-bc4e-5e2c-b9d9-bee8df20ac3c" x=800 y=52 w=148 h=296 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
           <Text name="title" id="539cabcd-89ce-571b-ae95-9cf342182065" x=10 y=6 w=128 h=13 fill="#5d6574" size=9>LEVELS</Text>

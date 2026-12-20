@@ -80,6 +80,8 @@ pub enum FaceChoice {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlockView {
     pub state: Option<String>,
+    /// The file it plays (a capture, an impulse response), by its path.
+    pub asset: Option<String>,
     pub id: String,
     pub name: String,
     /// The processor, as the registry knows it (`fts:reverb`).
@@ -209,6 +211,7 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, For
                 let face = if own_face(&processor, block.shown_name(), shown) { FaceChoice::Own } else { FaceChoice::Generic };
                 let view = BlockView {
                     state: block.state.clone(),
+                    asset: block.asset.as_ref().map(|a| a.path.clone()),
                     id: block.id.clone(),
                     name: block.shown_name().to_owned(),
                     processor,

@@ -34,7 +34,14 @@
             <Text name="value" id="40905f9d-73ba-5a2a-aac3-668177522eb3" x=-54.4 y=67.7309090909091 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=600 letter-spacing=0.5527272727272727 text-align="center" />
             <Text name="legend" id="cd0844c7-d88a-5d8a-bc1c-d5a4a3de4ce4" x=-54.4 y=89.84 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=700 letter-spacing=0.5527272727272727 text-align="center">Output</Text>
           </Frame>
-          <Text name="The capture is a NAM file the block holds, chosen on the block. Input drives it; output trims after it." id="2fd833ec-b3a7-544f-ae80-c04c3b9d685b" x=20 y=250 w=740 h=14 fill="#8b93a3" size=10>The capture is a NAM file the block holds, chosen on the block. Input drives it; output trims after it.</Text>
+          <Frame name="Capture" id="ae1fb7b1-aff3-536b-be69-9bc75b04f37b" x=20 y=200 w=364 h=52 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"nam/choose/name"}}},"kind":"Readout","slots":[{"node":"c8249a15-7f8e-5f32-be70-89df3d6a2a91","role":"Value"}]}}>
+            <Text name="legend" id="5ef52bef-20dd-5ed9-a79f-895d7c8dc4e5" x=10 y=5 w=160 h=11 fill="#5d6574" size=8>CAPTURE</Text>
+            <Text name="name" id="c8249a15-7f8e-5f32-be70-89df3d6a2a91" x=10 y=30 w=244 h=17 fill="#d9dde5" size=12>None</Text>
+            <Frame name="Choose" id="d1267ae1-033b-5519-b951-5151416241e0" x=260 y=13 w=94 h=26 radius=4 fill="#1f232b" stroke="#38bdf8" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Action":{"id":"nam/choose"}}},"kind":{"Button":{"mode":"Trigger"}},"slots":[]}}>
+              <Text name="text" id="967f0c95-4998-52a8-92fb-e196abac2ce4" y=6.5 w=94 h=13 fill="#d9dde5" size=9.5 text-align="center">Choose…</Text>
+            </Frame>
+          </Frame>
+          <Text name="The capture is a NAM file: choose it above. Input drives it; output trims after it." id="a1952489-5cdc-5e1e-940c-56406f09628d" x=20 y=266 w=740 h=14 fill="#8b93a3" size=10>The capture is a NAM file: choose it above. Input drives it; output trims after it.</Text>
         </Frame>
         <Frame name="Levels" id="95b44453-ee99-5f89-9094-40ab2b48aef2" x=800 y=52 w=148 h=296 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
           <Text name="title" id="251074d5-df0b-58c2-b146-efd797132b68" x=10 y=6 w=128 h=13 fill="#5d6574" size=9>LEVELS</Text>

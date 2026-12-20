@@ -81,6 +81,20 @@ impl PanelSurface {
         self.embed.apply_values(normalized);
     }
 
+    /// The block's files now: each picker shows its file's name (or "None").
+    pub fn show_files(&mut self, files: &effect_face::Files) {
+        let texts: Vec<frame::surface::proto::TextValue> = self
+            .package
+            .face
+            .files()
+            .map(|(key, _)| frame::surface::proto::TextValue {
+                addr: ParamAddr::new(format!("{key}/name")),
+                text: self.package.face.file(key, files).map_or_else(|| "None".to_string(), |p| crate::view::file_name(&p)),
+            })
+            .collect();
+        self.embed.runtime_mut().apply_texts(texts);
+    }
+
     /// A frame of the effect's analysis feed `feed` (`gain_reduction`…),
     /// to every meter that shows it.
     pub fn feed(&mut self, feed: &str, values: &[f64], t: f64) {
@@ -118,6 +132,12 @@ impl PanelSurface {
     fn heard(&mut self, calls: Vec<EngineCall>) -> Vec<Change> {
         let mut out = Vec::new();
         for call in calls {
+            if let EngineCall::Invoke { action } = &call {
+                if self.package.face.files().any(|(key, _)| key == action.0) {
+                    out.push(Change::Pick(action.0.clone()));
+                }
+                continue;
+            }
             let EngineCall::SetParam { addr, value, .. } = call else { continue };
             let Some(info) = self.package.catalog.param(&addr) else { continue };
             let real = info.range.to_real(value);
