@@ -1,0 +1,21 @@
+// Moves every note up by slider1 semitones and says it is 32 frames late
+// (pdc_delay): the jsfx-host crate's test effect (GPL-3.0-or-later).
+desc:Test MIDI Transpose
+slider1:12<-24,24,1>Semitones
+in_pin:left input
+out_pin:left output
+
+@init
+pdc_delay = 32;
+pdc_bot_ch = 0;
+pdc_top_ch = 1;
+
+@block
+while (midirecv(offset, msg1, msg2, msg3)) (
+  status = msg1 & 0xF0;
+  (status == 0x90 || status == 0x80) ? msg2 = max(0, min(127, msg2 + slider1));
+  midisend(offset, msg1, msg2, msg3);
+);
+
+@sample
+spl0 = spl0;

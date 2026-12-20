@@ -11871,6 +11871,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "jsfx-host"
+version = "26.12.3"
+dependencies = [
+ "cc",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "keccak"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
