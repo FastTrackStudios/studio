@@ -64,6 +64,28 @@ pub fn GenericFace(props: FaceProps) -> Element {
 /// How wide a generic slider's track is, in points.
 pub const TRACK: f64 = 120.0;
 
+/// Capture motion and release over the entire control surface, including
+/// the space between knobs. Leaving it ends the gesture just like mouse-up.
+#[component]
+pub(crate) fn DragSurface(
+    pressed: Option<EventHandler<MouseEvent>>,
+    moved: EventHandler<MouseEvent>,
+    released: EventHandler<()>,
+    children: Element,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
+) -> Element {
+    rsx! {
+        div {
+            onmousedown: move |e| if let Some(start) = pressed { start.call(e); },
+            onmousemove: move |e| moved.call(e),
+            onmouseup: move |_| released.call(()),
+            onmouseleave: move |_| released.call(()),
+            ..attributes,
+            {children}
+        }
+    }
+}
+
 /// A slider along the parameter's taper: pressed, it jumps to where it was
 /// pressed; dragged, it follows the pointer along its track.
 #[component]
@@ -73,23 +95,23 @@ fn Slider(parameter: Parameter, plain: f64, on_change: EventHandler<(ParameterId
     let (pressed, moved) = (parameter.clone(), parameter.clone());
     let filled = position * TRACK;
     rsx! {
-        div {
+        DragSurface {
             class: "face-slider",
             "data-slider": "{id_text(&parameter.id)}",
             style: "position:relative; width:{TRACK}px; height:14px; background:#2a2a30; border-radius:7px; cursor:ew-resize;",
-            onmousedown: move |event: MouseEvent| {
-                let at = (event.element_coordinates().x / TRACK).clamp(0.0, 1.0);
-                grab.set(Some((event.client_coordinates().x, at)));
-                on_change.call((pressed.id.clone(), pressed.plain(Normalized::new(at))));
-            },
-            onmousemove: move |event: MouseEvent| {
+            moved: move |event: MouseEvent| {
                 if let Some((x, at)) = grab() {
                     let to = (at + (event.client_coordinates().x - x) / TRACK).clamp(0.0, 1.0);
                     on_change.call((moved.id.clone(), moved.plain(Normalized::new(to))));
                 }
             },
-            onmouseup: move |_| grab.set(None),
-            div { style: "position:absolute; left:0; top:0; width:{filled}px; height:14px; background:#7aa2f7; border-radius:7px;" }
+            released: move |_| grab.set(None),
+            pressed: move |event: MouseEvent| {
+                let at = (event.element_coordinates().x / TRACK).clamp(0.0, 1.0);
+                grab.set(Some((event.client_coordinates().x, at)));
+                on_change.call((pressed.id.clone(), pressed.plain(Normalized::new(at))));
+            },
+            div { style: "pointer-events:none; position:absolute; left:0; top:0; width:{filled}px; height:14px; background:#7aa2f7; border-radius:7px;" }
         }
     }
 }

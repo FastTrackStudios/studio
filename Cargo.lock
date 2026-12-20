@@ -5090,6 +5090,7 @@ dependencies = [
  "processor-conformance",
  "thiserror 2.0.21",
  "time 26.12.3",
+ "transport",
 ]
 
 [[package]]
@@ -7629,6 +7630,7 @@ dependencies = [
  "anyrender",
  "atomic_float",
  "blitz-dom",
+ "blitz-traits",
  "bytemuck",
  "comp",
  "dioxus",
@@ -7641,6 +7643,7 @@ dependencies = [
  "face-form",
  "fontique 0.12.0",
  "fts-audio-ui",
+ "headless-window",
  "kurbo 0.13.1",
  "limiter",
  "nice-plug",
@@ -7877,6 +7880,7 @@ dependencies = [
 name = "effect-making"
 version = "26.12.3"
 dependencies = [
+ "comp",
  "parameters",
  "plugin-host",
  "processor",

@@ -27,7 +27,9 @@ fn the_classic_eight_come_first_in_the_pre_stack_order() {
     assert_eq!(first, classic.map(ParameterId::name));
     assert_eq!(position(id::PROFILE), Some(33));
     assert_eq!(position(&band_id(id::SC_SHAPE, 0)), Some(36));
-    assert_eq!(position(&band_id(id::SC_Q, 5)), Some(PARAMETER_COUNT - 1));
+    assert_eq!(position(&band_id(id::SC_Q, 5)), Some(59));
+    assert_eq!(position(id::MODE), Some(60));
+    assert_eq!(position(id::HOLD_NOTE), Some(PARAMETER_COUNT - 1));
 }
 
 #[test]
@@ -39,16 +41,25 @@ fn the_profile_is_a_choice_of_every_profile_opening_on_control() {
 }
 
 #[test]
-fn styles_are_the_detector_models_by_id() {
-    for (at, _) in STYLE_LABELS.iter().enumerate() {
-        assert_eq!(CompressionStyle::from_id(at as i32).id(), at as i32);
+fn styles_cover_all_twelve_pro_c_styles_by_id() {
+    assert_eq!(STYLE_LABELS.len(), CompressionStyle::COUNT);
+    for (at, &label) in STYLE_LABELS.iter().enumerate() {
+        let style = CompressionStyle::from_id(at as i32);
+        assert_eq!(style.id(), at as i32);
+        assert_eq!(style.label(), label);
+        assert_eq!(CompressionStyle::ALL[at], style);
     }
-    assert_eq!(CompressionStyle::from_id(1), CompressionStyle::Fet);
-    assert_eq!(CompressionStyle::from_id(2), CompressionStyle::Vca);
-    assert_eq!(CompressionStyle::from_id(3), CompressionStyle::Optical);
-    // Reserved has an id, but no id reaches it.
-    assert_eq!(CompressionStyle::Reserved.id(), 4);
-    assert_eq!(CompressionStyle::from_id(4), CompressionStyle::Clean);
+    assert_eq!(CompressionStyle::from_id(99), CompressionStyle::Clean);
+    assert_eq!(format_ratio(RATIO_INFINITY_SENTINEL), "∞:1");
+    assert_eq!(format_ratio(f64::INFINITY), "∞:1");
+    assert_eq!(format_ratio(4.0), "4.0:1");
+    let all = parameters();
+    let atk_div = &all[position(id::ATTACK_NOTE).unwrap()];
+    assert_eq!(atk_div.text(f64::from(ATTACK_DEFAULT_NOTE)), "1/32");
+    let rel_div = &all[position(id::RELEASE_NOTE).unwrap()];
+    assert_eq!(rel_div.text(f64::from(RELEASE_DEFAULT_NOTE)), "1/8");
+    let hold_div = &all[position(id::HOLD_NOTE).unwrap()];
+    assert_eq!(hold_div.text(f64::from(HOLD_DEFAULT_NOTE)), "1/16");
 }
 
 #[test]

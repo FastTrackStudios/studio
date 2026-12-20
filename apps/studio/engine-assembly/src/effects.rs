@@ -320,6 +320,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     // starts longer).
     let most_latency = processor.latency().max(making.rate.hz());
     Ok(Made {
+        compressor_meters: None,
         processor,
         parameters: Box::new(move |values: &Values| {
             for (index, value) in slot_values(values) {

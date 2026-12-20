@@ -62,8 +62,8 @@ pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
 
 /// The built-ins that follow the transport: each has a `timeline` input of
 /// its own (a synced reverb decay or pre-delay, a synced delay time, a
-/// synced tremolo or wah).
-pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation"];
+/// synced tremolo or wah, a synced compressor attack/release/hold).
+pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation", "comp"];
 
 /// The built-ins that put out MIDI: each has a `midi` output, part of its
 /// track's MIDI (and so sent on by the track's MIDI sends).
@@ -71,7 +71,7 @@ pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
 
 /// The built-ins with a `key` input (a sidechain): a send into their
 /// track's channels 3 and up goes there.
-pub const TAKE_A_KEY: &[&str] = &["gate", "eq"];
+pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp"];
 
 /// Studio's built-in effects and instruments, and CLAP hosting.
 #[derive(Debug, Default, Clone, Copy)]
@@ -372,6 +372,7 @@ macro_rules! made {
         let (controller, processor) = $pair;
         let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
+            compressor_meters: None,
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
@@ -389,6 +390,7 @@ macro_rules! made {
         let kept = std::sync::Arc::clone(&controller);
         let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
+            compressor_meters: None,
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
@@ -411,6 +413,7 @@ macro_rules! made {
         let kept = std::sync::Arc::clone(&controller);
         let most_latency = controller.most_latency();
         return Ok(Made {
+            compressor_meters: None,
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 let _ = controller.set_all(slot_values(values));
@@ -425,9 +428,13 @@ macro_rules! made {
         });
     }};
     ($pair:expr, latency) => {{
+        made!($pair, latency, |_| None)
+    }};
+    ($pair:expr, latency, $reader:expr) => {{
         let (controller, processor) = $pair;
         let most_latency = controller.most_latency();
         return Ok(Made {
+            compressor_meters: ($reader)(&controller),
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
@@ -455,7 +462,10 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
             controller.analyzer().set_label(&label);
             made!((controller, processor.with_sidechain().with_midi()), latency)
         }
-        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency),
+        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency, |controller: &comp_engine::CompController| {
+            let meters = controller.meters();
+            Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
+        }),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
         "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames), latency),
@@ -497,6 +507,7 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
                 None => guide_instrument::Kit::synthesized(making.rate.hz()),
             };
             Ok(Made {
+                compressor_meters: None,
                 processor: Box::new(guide_instrument::GuideInstrument::new(kit)),
                 parameters: Box::new(|_: &Values| None),
                 most_latency: 0,

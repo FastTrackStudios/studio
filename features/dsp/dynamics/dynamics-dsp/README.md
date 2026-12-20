@@ -1,66 +1,67 @@
-# comp-dsp
+# dynamics-dsp (comp, gate, limiter)
 
 Build a compressor from model-specific controls, then give its prepared processor
 to the audio callback:
 
 ```rust
-use comp_dsp::{CompressorConfig, La2aControls, Model, ProcessSpec};
-let controls = La2aControls { peak_reduction: 0.67, gain: 0.286 };
-let prepared = CompressorConfig::new(Model::La2aGray(controls))
+use dynamics_dsp::comp::{CompressorConfig, Model, ProCControls, ProcessSpec};
+let controls = ProCControls::default();
+let prepared = CompressorConfig::new(Model::ProC(controls))
     .prepare(ProcessSpec::new(48_000.0, 512)?)?;
 let mut processor = prepared.processor();
 processor.process_stereo(&mut left, &mut right)?;
 let reduction_db = processor.gain_reduction_db();
 ```
 
-`Model::Generic(GenericControls)` supplies ordinary threshold, ratio, attack,
-release and makeup controls. It is a hard-knee feed-forward compressor with a
-peak detector. `Model::La2aGray` uses the measured native Peak Reduction/Gain
-positions and an optical cell. It does not pretend those knobs are linear
-threshold or makeup sliders. Compress mode is implemented; Limit and Emphasis
-are not fitted controls in this model.
+## Unified component model
 
-The reusable `components::Compressor<D, G, E, C>` composes a `LevelDetector`,
-`GainComputer`, `Envelope` and `Coloration`. Reduction is **positive dB** at both
-gain-computer and envelope boundaries. Audio gains use 20 log10, never a square
-root. `La2aGainComputer` and `OptoCell` can be reused independently. Different
-topologies, such as feedback detection, can reuse these components in their own
-processing order instead of being forced into this feed-forward kernel.
+Every compressor model runs on the shared `components::Compressor<D, G, E, C>`
+pipeline (`LevelDetector`, `GainComputer`, `Envelope`, `Coloration`). There is
+no separate legacy engine path.
 
-Processors own two independent channel histories. `stereo_link` blends each
-rectified sidechain toward the stereo peak; `mix` controls parallel compression.
-`process_frame_with_sidechain` accepts an external stereo detector source.
-Block lengths and maximum capacity are checked before samples or history change.
-`apply(&prepared)` installs controls for the same model without resetting its
-history or computing design coefficients on the callback. It rejects model/spec
-changes before mutation. Updates step at the block boundary: hosts can ramp
-controls or crossfade for smooth automation. Reset preserves configuration and
-clears stream state. Construction is outside
-the callback; built-in processing and reset allocate nothing. Activating a
-new model starts a new stream; a host chooses its model-change crossfade.
+- `Model::Generic(GenericControls)` — hard-knee feed-forward compressor with a
+  peak detector (`PeakDetector`, `HardKnee`, `AttackRelease`, `Transparent`).
+- `Model::La2aGray(La2aControls)` — measured optical unit with native Peak
+  Reduction / Gain positions (`La2aGainComputer` + `OptoCell`).
+- `Model::ProC(ProCControls)` — Studio’s Pro-C-style compressor uses
+  `PeakRmsDetector`, `DynamicsCurve`, `AdaptiveEnvelope`, and `CharacterStage`:
+  - **12 data-driven styles** (`Clean`, `Classic`, `Opto`, `Vocal`, `Mastering`,
+    `Bus`, `Punch`, `Pumping`, `Versatile`, `Smash`, `Upward`, `TTM`) via
+    `styles::StyleSpec`.
+  - **4 modes + adjustable soft knee**: downward compression, upward compression,
+    downward expansion, upward expansion, ratio up to `∞:1`, and range limit.
+  - **Envelope**: attack, hold, release, program-dependent auto-release (crest
+    factor + depth), and optical two-stage tail.
+  - **Lookahead (0–20 ms)** with exact sample latency and dry-path delay
+    compensation.
+  - **Oversampling (Off / 2x / 4x / 8x)** via linear-phase 23-tap Kaiser
+    polyphase halfband filters (`oversample::StereoOversampler`) with exact
+    reported base-rate latency (`0 / 11 / 17 / 20` samples).
+  - **Detection & routing**: peak/RMS blend, stereo link (`0–100%`, Mid-Only,
+    Side-Only), Mid/Side processing, sidechain EQ (HP, LP, 6-band parametric)
+    with audition, external sidechain input, and ducking.
+  - **Colour & output**: 7 ADAA character modes (`Tape`, `Tube`, `Trans`,
+    `Bright`, `Cubic`, `Clip`, `Asym`), Pro-C-style auto-gain, dry/wet mix,
+    and input/output gain.
 
-The existing Pro-C-style host engine is still available separately. Its amplitude
-gain bug is corrected here; it is not the implementation of the new generic
-model. Its extra upward/expander/lookahead paths have not been moved into the
-new model processor. Existing profile crates describe UI mappings; they are not
-measurement-validated implementations of every named unit.
+## Real-time contract
 
-The plugin's LA-2A profile now selects this model with native Peak Reduction/Gain
-parameters. The chain retains its sidechain EQ and lookahead, reports the selected
-model's reduction, and crossfades to/from the extended processor over 5 ms.
-Reserve lookahead storage during activation with `reserve_lookahead` before
-changing its length on the callback.
+- All dynamic storage (lookahead delay ring up to 20 ms and oversampling
+  scratch buffers up to 8x) is allocated once at prepare / processor-construction
+  time (`Config → Prepared → Processor`).
+- `apply(&prepared)`, `reset()`, `process_stereo`, and
+  `process_stereo_with_sidechain` perform zero heap allocations, locks, or
+  syscalls. The allocation tests count heap operations during processing and control changes.
+- Continuous gain and curve controls are smoothed per sample, including
+  slope transitions to and from `ratio = ∞`.
+- `CompChain` is a thin host facade over `CompressorProcessor` that supports
+  5 ms crossfading between `Model::ProC` and override models such as
+  `Model::La2aGray`.
 
-The LA-2A sources were ported from `a589b291`/`54315910`, with the measured static
-surface tests retained. The release fit now accounts for captured makeup gain and
-compression during the quiet -20 dBFS stimulus. Its depth-dependent stretched
-exponential includes accelerating recovery and a shallow long tail. End-to-end
-1 kHz trajectory error is below 0.9 dB at 48 kHz, including two knob positions
-withheld from fitting; regression tests also cover 96 kHz. The fixture extraction
-and fit scripts are in `tools/`, with source hashes embedded in the fixture.
-This does not establish accuracy at every frequency or on arbitrary programme.
-Pultec and compressor captures are under
-`/run/media/AudioHaven/Plugin Analysis`; the architecture/evidence record is in
-`docs/spec/model-dsp-refactor.md`. Bulk capture files are not build dependencies.
+## LA-2A measured fit
 
-Verify with `cargo nextest run -p comp-dsp` and `cargo clippy -p comp-dsp --lib`.
+The LA-2A sources retain the measured static surface and release-trajectory
+tests (`tests/capture_release.rs`, `tests/fixtures/la2a_release.csv`). End-to-end
+1 kHz trajectory error is below 0.9 dB at 48 kHz and verified at 96 kHz.
+
+Verify with `cargo test -p dynamics-dsp` and `cargo clippy -p dynamics-dsp --lib`.

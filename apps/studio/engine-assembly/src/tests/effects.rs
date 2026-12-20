@@ -719,6 +719,37 @@ fn two_tracks_stay_aligned_when_a_gate_moves_from_its_classic_style_to_drum_whil
 }
 
 #[test]
+fn compressor_ducks_from_channels_three_and_four_and_reports_only_its_own_trace() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    click_track(&engine, 2, 0.0);
+    let parameters = comp::parameters();
+    let setting = |id, plain| value_of(&parameters, comp::position(id).unwrap(), plain);
+    add(&engine, 2, with_values(slot(20, "fts:comp"), &[
+        setting(comp::id::DUCKING, 1.0),
+        setting(comp::id::THRESHOLD, -48.0),
+        setting(comp::id::ATTACK, 0.01),
+        setting(comp::id::RATIO, 10.0),
+    ]));
+    let route = |action| engine.project.execute(ProjectAction::Routing(action)).unwrap();
+    route(routing::RoutingAction::SetParentSend { track: TrackId(1), on: false });
+    let dry = from_the_start(&engine, 12_000);
+    assert!(engine.compressor_meters(20).unwrap().history.iter().all(|p| p.gr_db == 0.0));
+    let send = routing::Send {
+        tap: routing::Tap::PreFx,
+        to: routing::Destination::Track { track: TrackId(2), channels: routing::Channels { start: 2, count: 2 } },
+        ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
+    };
+    route(routing::RoutingAction::AddSend { send });
+    let ducked = from_the_start(&engine, 12_000);
+    let energy = |samples: &[f32]| samples.iter().map(|x| x * x).sum::<f32>();
+    assert!(energy(&ducked) < 0.5 * energy(&dry));
+    let trace = engine.compressor_meters(20).unwrap();
+    assert!(trace.history.iter().any(|p| p.gr_db > 10.0 && p.output_db < p.input_db));
+    assert!(engine.compressor_meters(21).is_none());
+}
+
+#[test]
 fn a_gate_keyed_by_a_send_into_its_tracks_channels_3_and_4_opens_on_the_key() {
     // Track 2 plays the click through a gate keyed by its sidechain; its
     // own click is under the gate's threshold, so only the key opens it.

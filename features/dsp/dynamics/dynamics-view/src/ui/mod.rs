@@ -52,6 +52,8 @@ pub mod stack_strip;
 #[cfg(feature = "comp-native")]
 pub(crate) use plugin_core::editor::param_adapter;
 #[cfg(feature = "comp-native")]
+use fts_audio_ui::hardware;
+#[cfg(feature = "comp-native")]
 pub mod param_map;
 #[cfg(feature = "comp-native")]
 pub mod params;

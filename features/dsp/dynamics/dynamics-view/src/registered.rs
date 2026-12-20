@@ -44,16 +44,17 @@ pub fn curve(input_db: f64, threshold_db: f64, ratio: f64, knee_db: f64, makeup_
 const FLOOR_DB: f64 = -60.0;
 
 fn picture(face: &FaceProps, width: f64, height: f64) -> Element {
-    let threshold = hardware::plain_of(face, id::THRESHOLD, -20.0);
-    let ratio = hardware::plain_of(face, id::RATIO, 4.0);
-    let knee = hardware::plain_of(face, id::KNEE, 6.0);
-    let makeup = hardware::plain_of(face, id::MAKEUP, 0.0);
+    let controls = crate::pro_c_panel::controls_from_face(face);
+    let curve = controls.effective_curve();
+    let makeup = crate::pro_c_panel::effective_makeup_db(&controls, &curve);
+    let threshold = controls.threshold_db;
     let to_x = |db: f64| 2.0 + (db - FLOOR_DB) / -FLOOR_DB * (width - 4.0);
     let to_y = |db: f64| height - 2.0 - ((db - FLOOR_DB) / -FLOOR_DB).clamp(0.0, 1.0) * (height - 4.0);
     let points: String = (0..=48)
         .map(|n| {
             let input = FLOOR_DB + f64::from(n) / 48.0 * -FLOOR_DB;
-            format!("{:.1},{:.1} ", to_x(input), to_y(curve(input, threshold, ratio, knee, makeup)))
+            let output = curve.static_output_db(input) + makeup;
+            format!("{:.1},{:.1} ", to_x(input), to_y(output))
         })
         .collect();
     rsx! {
@@ -66,7 +67,31 @@ fn picture(face: &FaceProps, width: f64, height: f64) -> Element {
 }
 
 fn comp(props: FaceProps) -> Element {
-    hardware::draw(props, &DESIGN)
+    // The compact face edits the same note divisions as the full panel.
+    static ATTACK_SYNC: Design = Design {
+        knobs: &[id::THRESHOLD, id::RATIO, id::ATTACK_NOTE, id::RELEASE, id::KNEE, id::MAKEUP, id::MIX],
+        ..DESIGN
+    };
+    static RELEASE_SYNC: Design = Design {
+        knobs: &[id::THRESHOLD, id::RATIO, id::ATTACK, id::RELEASE_NOTE, id::KNEE, id::MAKEUP, id::MIX],
+        ..DESIGN
+    };
+    static BOTH_SYNC: Design = Design {
+        knobs: &[id::THRESHOLD, id::RATIO, id::ATTACK_NOTE, id::RELEASE_NOTE, id::KNEE, id::MAKEUP, id::MIX],
+        ..DESIGN
+    };
+    let synced = |key| hardware::plain_of(&props, key, 0.0) >= 0.5;
+    let design = match (synced(id::ATTACK_SYNC), synced(id::RELEASE_SYNC)) {
+        (false, false) => &DESIGN,
+        (true, false) => &ATTACK_SYNC,
+        (false, true) => &RELEASE_SYNC,
+        (true, true) => &BOTH_SYNC,
+    };
+    hardware::draw(props, design)
+}
+
+fn panel(props: FaceProps) -> Element {
+    crate::pro_c_panel::draw_panel(props)
 }
 
 pub static FACES: ProcessorFaces = ProcessorFaces {
@@ -77,7 +102,7 @@ pub static FACES: ProcessorFaces = ProcessorFaces {
         (FormFactor::LaneTall, comp),
         (FormFactor::Block, comp),
         (FormFactor::Pedal, comp),
-        (FormFactor::Panel, comp),
+        (FormFactor::Panel, panel),
     ],
     named: &[],
 };

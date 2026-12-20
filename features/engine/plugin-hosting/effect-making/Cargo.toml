@@ -10,6 +10,7 @@ description = "What the engine asks of whoever makes its effects: the built-in e
 kind = "library"
 
 [dependencies]
+comp.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 processor.workspace = true

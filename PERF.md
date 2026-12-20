@@ -957,3 +957,30 @@ no refresh missed): the desktop asks winit for frames; only iOS paced
 them itself. Not measured here: the phone's own GPU at 3x (1206x2622),
 and compositing's gain on the stage's page (no layer forms on macOS, and
 the Simulator never composites).
+
+## Stereo compressor (2026-12-19, battleship)
+
+Each style processed 4,000 stereo blocks of 128 frames at 48 kHz after
+50 warmup blocks. The preset used 4 ms lookahead, auto release, Tube drive,
+a 100 Hz sidechain high-pass, a 3 kHz bell and 85% wet mix. Linux thread CPU
+time excludes time waiting to run. Elapsed time includes that wait. These
+are averages for one instance on a busy Ryzen 9 9950X3D.
+
+| Style | Oversampling | CPU µs/block | Elapsed µs/block | One core |
+|---|---|---:|---:|---:|
+| Vocal | Off | 40.62 | 44.01 | 1.523% |
+| Vocal | 2× | 87.11 | 92.12 | 3.266% |
+| Vocal | 4× | 174.64 | 186.30 | 6.549% |
+| Vocal | 8× | 352.09 | 373.72 | 13.203% |
+| Pumping | Off | 37.44 | 40.78 | 1.404% |
+| Pumping | 2× | 86.19 | 96.01 | 3.232% |
+| Pumping | 4× | 160.44 | 168.95 | 6.016% |
+| Pumping | 8× | 310.70 | 323.74 | 11.651% |
+| TTM | Off | 74.89 | 77.21 | 2.808% |
+| TTM | 2× | 167.41 | 177.23 | 6.278% |
+| TTM | 4× | 330.28 | 347.43 | 12.385% |
+| TTM | 8× | 666.11 | 710.36 | 24.979% |
+
+```sh
+direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test --release -p dynamics-dsp bench_pro_c_cpu_cost -- --ignored --nocapture
+```
