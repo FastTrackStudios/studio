@@ -7,9 +7,10 @@ to −3 dBFS sample peak with one gain for both channels. Mono sources fed
 both channels. Stereo link was 100%, knee 6 dB and mix 100%. Auto gain,
 auto release, lookahead, oversampling, character and sidechain EQ were off.
 
-The first two sets of excerpts were used during development. The table
-shows a third set measured after tuning. These are results for these
-passages and settings, not a tolerance guaranteed across all material.
+The first table revisits the original comparison passages with the
+current build. The second table uses fresh excerpts held out of the
+Pumping, TTM and Classic changes. Results apply to these passages and
+settings. Other levels, tempos and material can produce different errors.
 
 | Source | Threshold (dB) | Ratio | Attack (ms) | Release (ms) | Range (dB) |
 |---|---:|---:|---:|---:|---:|
@@ -29,19 +30,49 @@ can disappear from the overall number.
 |---|---|---:|---:|---:|
 | Lead | Vocal | 5.90 | 5.79 | 1.00 |
 | Lead | Clean | 2.96 | 2.43 | 1.12 |
-| Lead | Classic | 2.12 | 2.22 | 0.71 |
+| Lead | Classic | 2.63 | 2.22 | 0.95 |
 | Lead | Versatile | 2.98 | 2.71 | 0.65 |
 | Lead | Upward | −0.11 | −0.06 | 1.10 |
-| Lead | TTM | 1.63 | 0.88 | 2.69 |
+| Lead | TTM | 1.26 | 0.88 | 0.57 |
 | Bass | Opto | 4.05 | 3.97 | 0.81 |
 | Bass | Clean | 4.25 | 3.88 | 0.62 |
-| Bass | Classic | 3.61 | 3.01 | 1.82 |
+| Bass | Classic | 3.09 | 3.01 | 1.20 |
 | Kick | Punch | 2.52 | 3.09 | 0.35 |
-| Kick | Pumping | 3.34 | 4.13 | 3.24 |
+| Kick | Pumping | 3.85 | 4.13 | 0.52 |
 | Snare | Punch | 1.96 | 1.97 | 0.16 |
 | Stereo drums | Bus | 3.30 | 3.41 | 1.16 |
 | Stereo drums | Mastering | 2.93 | 3.04 | 0.53 |
 | Stereo drums | Clean | 2.09 | 2.34 | 1.07 |
+
+## Fresh passages after detector and crossover changes
+
+The baseline is commit `b0a472a9d`. Both builds processed exactly the
+same audio as the reference. Control columns give threshold in dB, ratio,
+attack and release in ms, and range in dB. The middle columns compare P95
+error before and after. The final two columns give overall reduction.
+
+| Source | Style | Controls | Before (dB) | Now (dB) | Studio (dB) | Pro-C 3 (dB) |
+|---|---|---|---:|---:|---:|---:|
+| Lead | Classic | −17 / 3 / 10 / 105 / 8 | 0.60 | 0.71 | 1.74 | 1.36 |
+| Lead | TTM | −17 / 3 / 10 / 105 / 8 | 2.80 | 0.71 | 0.77 | 0.35 |
+| Bass | Classic | −17 / 3 / 16 / 145 / 7 | 1.62 | 0.90 | 3.63 | 3.39 |
+| Bass | TTM | −17 / 3 / 16 / 145 / 7 | 2.22 | 0.44 | 1.97 | 2.21 |
+| Bass | Pumping | −17 / 3 / 16 / 145 / 7 | 1.49 | 0.20 | 5.69 | 5.70 |
+| Kick | Pumping | −24 / 4 / 12 / 100 / 7 | 3.52 | 0.25 | 4.62 | 5.12 |
+| Stereo drums | TTM | −15 / 2 / 15 / 120 / 5 | 6.72 | 0.94 | 0.66 | 0.65 |
+| Stereo drums | Pumping | −15 / 2 / 15 / 120 / 5 | 2.34 | 0.82 | 4.00 | 4.04 |
+
+Pumping now follows the peak before applying the range limit. Its
+release accelerates as the peak recedes. The kick's peak still lost
+3.67 dB in Studio and 4.41 dB in the reference. Classic improved on
+bass, with a small increase in error on lead.
+
+TTM uses separate gain cells below 88.2 Hz, between 88.2 Hz and 2.5 kHz,
+and above 2.5 kHz. These crossover estimates came from tone phase sweeps
+at unity ratio. The display shows the middle band's static curve. The
+internal parallel blend uses the phase-matched crossover sum. The last
+1% near fully dry fades to unfiltered bypass. An external parallel bus
+with unfiltered audio can still show phase cancellation.
 
 ## Mixing implications
 
@@ -74,5 +105,5 @@ Pipe interleaved little-endian stereo float32 samples into
 The arguments are style, threshold, ratio, knee, attack, release, range
 and sample rate. Read stereo float32 from stdout. For ducking, put
 `--keyed` before the style and interleave main L/R and key L/R on input.
-The example needs no external plug-in. The automated Punch burst test
-uses measured reference levels and runs without any session audio.
+The example needs no external plug-in. The automated Punch and Pumping burst tests and TTM tone sweep use
+measured reference levels and run without any session audio.
