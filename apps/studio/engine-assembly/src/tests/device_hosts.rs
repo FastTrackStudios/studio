@@ -41,6 +41,7 @@ fn sample(name: &str) -> Option<Value> {
         "midi_device.set_input_sync" => json!({"port": "in:Keys", "clock": true, "transport": true}),
         "midi_device.enable_output" => json!({"port": "out:Synth", "enabled": true}),
         "midi_device.set_output_sync" => json!({"port": "out:Synth", "clock": true, "transport": false}),
+        "midi_device.virtual_note" => json!({"note": 60, "velocity": 100, "channel": 1, "on": true}),
         "control_surface.add_surface" => json!({"surface": {"id": "other", "name": "Other", "controls": [], "bank_size": 8}}),
         "control_surface.remove_surface" => json!({"id": "desk"}),
         "control_surface.map_control" => json!({"surface": "desk", "mapping": {"control": "select1", "target": {"does": "run", "call": {"action": "transport.play"}}}}),
@@ -74,7 +75,7 @@ fn every_device_host_name_is_served() {
         .filter(|e| matches!(e.name.contract, "midi_device" | "control_surface" | "transport_link"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 26, "{names:?}");
+    assert_eq!(names.len(), 27, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let engine = offline();
@@ -89,6 +90,9 @@ fn every_device_host_name_is_served() {
             Ok(Some(_)) => {}
             // Refused by its own rule: it reached the link, so it's served.
             Err(Refusal::TransportLink(transport_link::LinkError::NotAWait { .. })) if name.ends_with("_ableton") => {}
+            // No ports open here, nothing to play into: the keyboard's own
+            // refusal (virtual_keyboard.rs plays it with the ports open).
+            Err(Refusal::MidiDevice(midi_device::MidiDeviceError::Driver(_))) if name == "midi_device.virtual_note" => {}
             Err(Refusal::Action(ActionError::NotServed { .. })) => problems.push(format!("{name}: not served")),
             other => problems.push(format!("{name}: {other:?}")),
         }

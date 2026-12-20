@@ -74,6 +74,7 @@ pub const WINDOWS_OWN: &[&str] = &[
     "timeline.fold_track",
     "timeline.set_track_height",
     "timeline.show_lanes",
+    "timeline.show_all_automation",
     "timeline.set_snap",
     "timeline.set_grid",
     "timeline.set_snap_relative",

@@ -20,6 +20,11 @@ impl Engine {
         use actions::{Action};
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
+            // The keymap as it stands (its files, your changes over them)
+            // is the window's: it answers these reads, never the engine.
+            Action::KeyBindings(_) if action.effect() == actions::Effect::Reads => Err(actions::Refusal::Action(actions::ActionError::WindowsOwn {
+                name: action.name().to_string(),
+            })),
             // This device's settings: kept in its file, answered by group.
             Action::KeyBindings(keys) => self
                 .change_settings(device_settings::DeviceAction::KeyBindings(keys.clone()))
