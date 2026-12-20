@@ -5,9 +5,10 @@
 //! the tail's character, the algorithms' own controls, and the two EQs:
 //! the decay rate's by frequency, and the one after the tail.
 //!
-//! The picture's decay is the decay time and its pre-delay the
-//! pre-delay; its density is fixed (the Pro shows diffusion in %, the
-//! picture reads 0…1) and so is its tempo (the host gives none).
+//! The picture's decay is the decay time and its pre-delay the pre-delay
+//! (each its note's length at the host's tempo when synced), its beat grid
+//! the host's tempo; density, mix and damping reach it through views (the
+//! Pro shows them in %, the picture reads 0…1).
 
 use frame::document::proto::{NodeId, Size, TextAlign};
 use frame::surface::kit::{Place, draw};
@@ -95,6 +96,11 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
     let density = sheet.view("density_picture", reverb::id::DIFFUSION, "@same", (0.0, 1.0));
     let mix = sheet.view("mix_picture", reverb::id::MIX, "@same", (0.0, 1.0));
     let damp = sheet.view("damp_picture", reverb::id::DAMPING, "@same", (0.0, 1.0));
+    // Sync is the decay mode's third choice (`DECAY_MODE_LABELS`).
+    let sync = reverb::DECAY_MODE_LABELS.iter().position(|l| *l == "Sync").expect("the decay has a Sync mode") as f64;
+    let decay = sheet.synced_view("decay_picture", reverb::id::DECAY_TIME, (0.0, reverb::MAX_DECAY_S), (reverb::id::DECAY_MODE, sync, reverb::id::DECAY_NOTE));
+    let predelay = sheet.synced_view("predelay_picture", reverb::id::PREDELAY, (0.0, 10_000.0), (reverb::id::PREDELAY_SYNC, 1.0, reverb::id::PREDELAY_NOTE));
+    let bpm = sheet.tempo_view();
     let categories: Vec<(&str, &[&str])> = reverb::profiles::CATEGORIES.iter().map(|c| (c.id, c.profiles)).collect();
     let law = crate::family_law(reverb::profiles::PROFILES.iter().map(|p| p.id), &categories, &["room", "hall", "plate", "spring", "ambient", "random", "special", "ir"]);
     let family = sheet.view("family_picture", reverb::id::PROFILE, &law, (0.0, 7.0));
@@ -102,13 +108,13 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
     let id = frame::surface::kit::place(b, page, "viz.reverb_space", &place).unwrap_or_else(|e| panic!("{e}"));
     kit::move_to(b, id, x, y);
     kit::rebind(b, id, |name| match name {
-        "decay" => Some(Input::At(format!("{NS}/{}", reverb::id::DECAY_TIME))),
-        "predelay" => Some(Input::At(format!("{NS}/{}", reverb::id::PREDELAY))),
+        "decay" => Some(Input::At(decay.clone())),
+        "predelay" => Some(Input::At(predelay.clone())),
         "on" => Some(Input::At(POWER.into())),
         "density" => Some(Input::At(density.clone())),
         "mix" => Some(Input::At(mix.clone())),
         "damp" => Some(Input::At(damp.clone())),
-        "bpm" => Some(Input::Fixed(120.0)),
+        "bpm" => Some(Input::At(bpm.clone())),
         "family" => Some(Input::At(family.clone())),
         _ => None,
     });

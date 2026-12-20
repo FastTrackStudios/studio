@@ -215,15 +215,35 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
             refuse(at("its range is two different finite numbers".into()));
             continue;
         };
-        if schema.parameter(&spec.param).is_none() {
+        if spec.param != crate::face::TEMPO && schema.parameter(&spec.param).is_none() {
             refuse(at(format!("{} has no parameter \"{}\"", schema.effect, spec.param)));
             continue;
         }
         if manifest.controls.contains_key(address) || manifest.meters.contains_key(address) {
             refuse(at("a control or a meter has its address too".into()));
         }
+        let synced = spec.synced.as_ref().and_then(|synced| {
+            let unit = schema.parameter(&spec.param).map(|p| p.unit.clone());
+            let mut fine = true;
+            if !matches!(unit, Some(Unit::Milliseconds | Unit::Seconds)) {
+                refuse(at(format!("only a time in ms or s can be synced, and {} isn't one", spec.param)));
+                fine = false;
+            }
+            for param in [&synced.when, &synced.note] {
+                if schema.parameter(param).is_none() {
+                    refuse(at(format!("{} has no parameter \"{param}\"", schema.effect)));
+                    fine = false;
+                }
+            }
+            fine.then(|| crate::face::Synced {
+                when: synced.when.clone(),
+                is: synced.is.unwrap_or(1.0),
+                note: synced.note.clone(),
+                seconds: unit == Some(Unit::Seconds),
+            })
+        });
         match Checked::new(&spec.law) {
-            Ok(law) => views.push(crate::face::View { address: address.clone(), param: spec.param.clone(), law, range }),
+            Ok(law) => views.push(crate::face::View { address: address.clone(), param: spec.param.clone(), law, range, synced }),
             Err(why) => refuse(at(why)),
         }
     }

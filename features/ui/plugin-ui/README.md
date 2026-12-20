@@ -93,6 +93,24 @@ views {
 `@lookup{values (…)}` maps an index (an algorithm) to a value (its family):
 many to one, for a view.
 
+**Tempo.** A view of `"@bpm"` shows the host's tempo (Session's song, Signal's
+song or tapped tempo; 120 when the host gives none), and a view of a time can
+follow a note value when the effect is synced:
+
+```styx
+views {
+    "delay/bpm_picture" { param "@bpm", range (20 400) }
+    "delay/time_picture" { param time_l, range (0 10000), synced {when time_sync, note div_l} }
+    "reverb/decay_picture" { param decay_time, range (0 120), synced {when decay_mode, is 2, note decay_div} }
+}
+```
+
+While `when` is at `is` (1 unless said), the view shows the note's length at
+the tempo, in the parameter's units. A note value typed on a time (`1/8.`,
+`1/8d`, `1/4t`) reads as its length at the tempo. A host gives its panels the
+tempo with `effect_panel::window::use_tempo(|| …)`, or puts it in the values
+it passes under `effect_face::TEMPO`.
+
 **Files.** A package can pick a file the block holds (an amp's capture, a
 cabinet's impulse response) with a `files` entry: a Frame button bound to the
 action `<key>` opens the picker, and the file's name shows in the text param

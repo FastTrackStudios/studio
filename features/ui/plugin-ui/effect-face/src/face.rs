@@ -19,6 +19,54 @@ pub type Edit = (String, f64);
 /// 0 bypassed. Not a parameter: the caller sends it as the block's bypass.
 pub const BYPASS: &str = "@on";
 
+/// The key the host's tempo travels under in [`Held`], quarter notes a
+/// minute: what a view of `"@bpm"`, a synced view and a note value typed on
+/// a time read. Not a parameter: a host puts it there (Session's song,
+/// Signal's rig), and [`DEFAULT_TEMPO`] stands in when it doesn't.
+pub const TEMPO: &str = "@bpm";
+
+/// The tempo a panel reads when its host gives none.
+pub const DEFAULT_TEMPO: f64 = 120.0;
+
+/// The note values a note-value parameter picks from, by index (each value
+/// straight, dotted and triplet, from the whole note): the order of the
+/// engines' `MusicalTime::ALL`.
+pub const NOTES: [&str; 21] = [
+    "1/1", "1/1.", "1/1T", "1/2", "1/2.", "1/2T", "1/4", "1/4.", "1/4T", "1/8", "1/8.", "1/8T", "1/16", "1/16.", "1/16T", "1/32", "1/32.",
+    "1/32T", "1/64", "1/64.", "1/64T",
+];
+
+/// The tempo `held` carries, else [`DEFAULT_TEMPO`].
+#[must_use]
+pub fn tempo(held: &Held) -> f64 {
+    held.get(TEMPO).copied().filter(|bpm| bpm.is_finite() && *bpm > 0.0).unwrap_or(DEFAULT_TEMPO)
+}
+
+/// Note value `index` (into [`NOTES`]) in quarter notes.
+#[must_use]
+pub fn note_beats(index: f64) -> f64 {
+    let index = index.round().clamp(0.0, (NOTES.len() - 1) as f64) as usize;
+    let straight = 4.0 / f64::from(1_u32 << (index / 3));
+    straight * [1.0, 1.5, 2.0 / 3.0][index % 3]
+}
+
+/// A note value as typed (`1/8`, `1/8.` or `1/8d` dotted, `1/8t`
+/// triplet, `1/4 dotted`), in quarter notes.
+#[must_use]
+pub fn typed_beats(text: &str) -> Option<f64> {
+    let t = text.trim().to_ascii_lowercase();
+    let (body, flavour) = if let Some(body) = t.strip_suffix("dotted").or_else(|| t.strip_suffix('.')).or_else(|| t.strip_suffix('d')) {
+        (body, 1.5)
+    } else if let Some(body) = t.strip_suffix("triplet").or_else(|| t.strip_suffix('t')) {
+        (body, 2.0 / 3.0)
+    } else {
+        (t.as_str(), 1.0)
+    };
+    let (one, of) = body.trim().split_once('/')?;
+    let (one, of): (f64, f64) = (one.trim().parse().ok()?, of.trim().parse().ok()?);
+    (one > 0.0 && of > 0.0 && one.is_finite() && of.is_finite()).then(|| 4.0 * one / of * flavour)
+}
+
 /// Where a block's files are: its asset's path and its state, as a host
 /// has them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -56,6 +104,19 @@ pub struct View {
     pub param: String,
     pub law: Checked,
     pub range: (f64, f64),
+    /// While the effect plays a note value instead, that note's length.
+    pub synced: Option<Synced>,
+}
+
+/// A view's time as a note value: while parameter `when` is at `is`, the
+/// length of note-value parameter `note` at the host's tempo, in seconds
+/// or (`seconds` false) milliseconds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Synced {
+    pub when: String,
+    pub is: f64,
+    pub note: String,
+    pub seconds: bool,
 }
 
 /// One control, checked.
@@ -225,9 +286,24 @@ impl Face {
     pub fn values(&self, held: &Held) -> Vec<(String, f64)> {
         let views = self.views.iter().map(|v| {
             let (lo, hi) = (v.range.0.min(v.range.1), v.range.0.max(v.range.1));
-            (v.address.clone(), v.law.to_face(self.schema.value(held, &v.param)).clamp(lo, hi))
+            (v.address.clone(), v.law.to_face(self.viewed(v, held)).clamp(lo, hi))
         });
         self.controls.iter().map(|c| (c.address.clone(), self.shown(c, held))).chain(views).collect()
+    }
+
+    /// What view `v` reads of `held`, in its parameter's units: the tempo,
+    /// a synced note's length, or the parameter.
+    fn viewed(&self, v: &View, held: &Held) -> f64 {
+        if v.param == TEMPO {
+            return tempo(held);
+        }
+        match &v.synced {
+            Some(s) if (self.schema.value(held, &s.when) - s.is).abs() < 0.5 => {
+                let seconds = note_beats(self.schema.value(held, &s.note)) * 60.0 / tempo(held);
+                if s.seconds { seconds } else { seconds * 1000.0 }
+            }
+            _ => self.schema.value(held, &v.param),
+        }
     }
 
     /// What control `c` shows: its first write's parameter read back
@@ -356,11 +432,12 @@ impl Face {
     /// The edits for `text` typed into control `address` (Alt+double-click,
     /// its readout, or Enter): read as its parameter would read it when it
     /// shows the parameter as it is, else as a number in its units or one of
-    /// its labels.
+    /// its labels. On a time (ms or s) a note value (`1/8.`) reads as its
+    /// length at `tempo` (quarter notes a minute, [`tempo`]).
     ///
     /// # Errors
     /// No such control, an unbound one, or text that isn't a value of it.
-    pub fn typed(&self, address: &str, text: &str) -> Result<Vec<Edit>, Refused> {
+    pub fn typed(&self, address: &str, text: &str, tempo: f64) -> Result<Vec<Edit>, Refused> {
         let c = self
             .control(address)
             .ok_or_else(|| Refused::NoControl { address: address.into() })?;
@@ -368,6 +445,11 @@ impl Face {
             label: c.label.clone(),
             text: text.into(),
         };
+        if let Some(beats) = typed_beats(text)
+            && let Some(per_second) = self.time_scale(c)
+        {
+            return self.edit(address, beats * 60.0 / tempo * per_second);
+        }
         if let Some((param, Checked::Same)) = c.writes.first()
             && c.labels.is_empty()
             && let Some(p) = self.schema.parameter(param)
@@ -382,5 +464,24 @@ impl Face {
         let number = t.strip_suffix(c.unit.as_str()).filter(|_| !c.unit.is_empty()).unwrap_or(t).trim();
         let value: f64 = number.parse().ok().filter(|v: &f64| v.is_finite()).ok_or_else(unreadable)?;
         self.edit(address, value)
+    }
+
+    /// A time control's units a second (1000 for ms, 1 for s): its
+    /// parameter's, when it shows the parameter as it is, else its own.
+    fn time_scale(&self, c: &Control) -> Option<f64> {
+        if let Some((param, Checked::Same)) = c.writes.first()
+            && let Some(p) = self.schema.parameter(param)
+        {
+            return match p.unit {
+                parameters::Unit::Milliseconds => Some(1000.0),
+                parameters::Unit::Seconds => Some(1.0),
+                _ => None,
+            };
+        }
+        match c.unit.trim() {
+            "ms" => Some(1000.0),
+            "s" => Some(1.0),
+            _ => None,
+        }
     }
 }

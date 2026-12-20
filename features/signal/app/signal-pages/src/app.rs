@@ -89,6 +89,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // Counted on each change to a song's sections: they're read again.
     let mut edits = use_signal(|| 0_u32);
     let mut position = use_signal(|| None::<f64>);
+    let mut tempo = use_signal(|| None::<f64>);
     let mut auto = use_signal(|| host.0.auto_patches());
     {
         let host = host.clone();
@@ -106,6 +107,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     }
                     if *position.peek() != tick.seconds {
                         position.set(tick.seconds);
+                    }
+                    if *tempo.peek() != tick.tempo {
+                        tempo.set(tick.tempo);
                     }
                     if *place.peek() != tick.place {
                         place.set(tick.place);
@@ -299,6 +303,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // in its top bar, the way back to the Overview at the foot bar's left.
     let screen = screen.map(|page| {
         let around = Around {
+            tempo: tempo(),
             way_out: Some(("Rigs", EventHandler::new(move |()| choosing.set(true)))),
             narrow,
             setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),

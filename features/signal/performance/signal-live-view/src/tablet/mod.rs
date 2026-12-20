@@ -178,7 +178,14 @@ pub struct Around {
     /// edit of them goes: the app's. None: no song on (edits go to the
     /// profile).
     pub overrides: Option<crate::adapter::SongOverridesNow>,
+    /// The song's tempo now, quarter notes a minute: the app's. What the FX
+    /// row's panels follow; none: the rig's own (tapped).
+    pub tempo: Option<f64>,
 }
+
+/// The song's tempo as the screen's root keeps it ([`Around::tempo`]).
+#[derive(Clone, Copy)]
+pub(crate) struct SongTempo(pub Signal<Option<f64>>);
 
 /// The keys in use, for the screen's tooltips ([`keys::hint`]).
 #[derive(Clone, Copy)]
@@ -355,6 +362,11 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     if *song.peek() != lent {
         song.set(lent);
     }
+    let mut tempo = use_context_provider(|| SongTempo(Signal::new(None))).0;
+    let lent = around.as_ref().and_then(|around| around.tempo);
+    if *tempo.peek() != lent {
+        tempo.set(lent);
+    }
     // The song on's overrides, laid on what the FX row shows; a new song
     // starts with edits going to the profile.
     let lent = around.as_ref().and_then(|around| around.overrides.clone());
@@ -463,7 +475,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept, own_keys) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig, keys: own_keys, overrides: _ }) => {
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig, keys: own_keys, overrides: _, tempo: _ }) => {
             if let Some(load) = load_rig {
                 provide_context(LoadRig(load));
             }

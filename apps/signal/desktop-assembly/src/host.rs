@@ -1463,6 +1463,7 @@ impl SignalHost for Desktop {
             seconds,
             cue: state.cue.clone(),
             place: state.place.and_then(|at| state.songs.get(at.song).map(|(entry, _)| (*entry, at.cue))),
+            tempo: state.tempo.as_ref().map(|tempo| tempo.bpm),
         }
     }
 }

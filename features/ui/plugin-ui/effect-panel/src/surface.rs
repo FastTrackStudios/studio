@@ -180,12 +180,13 @@ impl PanelSurface {
         self.package.face.reset(address).map(changes)
     }
 
-    /// `text` typed into control `address`.
+    /// `text` typed into control `address`: a note value on a time at the
+    /// tempo of the values last shown ([`effect_face::TEMPO`]).
     ///
     /// # Errors
     /// No such control, an unbound one, or text that isn't a value of it.
     pub fn typed(&self, address: &str, text: &str) -> Result<Vec<Change>, Refused> {
-        self.package.face.typed(address, text).map(changes)
+        self.package.face.typed(address, text, effect_face::tempo(&self.held)).map(changes)
     }
 
     /// Control `address`'s name and readout on the values last shown.

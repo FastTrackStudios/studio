@@ -90,6 +90,9 @@ pub struct ProView {
     pub param: String,
     pub law: String,
     pub range: (f64, f64),
+    /// While the effect plays a note value instead: the parameter that
+    /// says so, its value then, and the note-value parameter.
+    pub synced: Option<(String, f64, String)>,
 }
 
 /// The picture family each profile draws as: its category's place in
@@ -262,7 +265,12 @@ pub fn manifest(pro: &Pro) -> String {
     if !pro.views.is_empty() {
         let _ = writeln!(out, "}}\n\nviews {{");
         for view in &pro.views {
-            let _ = writeln!(out, "    {} {{ param {}, law {}, range ({} {}) }}", quoted(&view.address), view.param, view.law, number(view.range.0), number(view.range.1));
+            let param = if view.param.starts_with('@') { quoted(&view.param) } else { view.param.clone() };
+            let synced = view.synced.as_ref().map_or_else(String::new, |(when, is, note)| {
+                let is = if (*is - 1.0).abs() < f64::EPSILON { String::new() } else { format!(", is {}", number(*is)) };
+                format!(", synced {{when {when}{is}, note {note}}}")
+            });
+            let _ = writeln!(out, "    {} {{ param {param}, law {}, range ({} {}){synced} }}", quoted(&view.address), view.law, number(view.range.0), number(view.range.1));
         }
     }
     if !pro.files.is_empty() {

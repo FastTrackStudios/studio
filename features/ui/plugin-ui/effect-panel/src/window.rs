@@ -41,6 +41,36 @@ pub struct Faces {
     pub generation: Signal<u64>,
 }
 
+/// The tempo every panel below reads, quarter notes a minute, from its
+/// host (Session's song, Signal's rig): what their pictures' beat grids,
+/// their synced times and a note value typed on a time follow. `None` (or
+/// no host saying) is [`effect_face::DEFAULT_TEMPO`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tempo(pub Option<f64>);
+
+/// Give every panel below the host's tempo, `bpm()`: read in an effect, so
+/// it is kept current as what it reads changes without re-rendering the
+/// component that calls this.
+pub fn use_tempo(bpm: impl Fn() -> Option<f64> + 'static) {
+    let mut shared = use_context_provider(|| Signal::new(Tempo(None)));
+    use_effect(move || {
+        let now = Tempo(bpm());
+        if *shared.peek() != now {
+            shared.set(now);
+        }
+    });
+}
+
+/// `held` with the host's tempo in it ([`effect_face::TEMPO`]), unless its
+/// host put one there itself.
+fn use_held_tempo(mut held: Held) -> Held {
+    let tempo = try_use_context::<Signal<Tempo>>().and_then(|t| t.read().0);
+    if let Some(bpm) = tempo {
+        held.entry(effect_face::TEMPO.to_string()).or_insert(bpm);
+    }
+    held
+}
+
 /// Install `library` for every panel below, reading its folders again when
 /// a file in them changes.
 pub fn use_faces_provider(library: impl FnOnce() -> Library) -> Faces {
@@ -95,6 +125,7 @@ pub fn EffectPanel(
     on_change: EventHandler<Vec<Change>>,
 ) -> Element {
     let faces = use_context::<Faces>();
+    let held = use_held_tempo(held);
     let generation = *faces.generation.read();
     let mut entry: Signal<Option<(String, String)>> = use_signal(|| None);
     // Over the whole window, for a place too small for the view (an iPad's
@@ -155,7 +186,7 @@ pub fn EffectPanel(
         let package = package.clone();
         #[allow(unused_mut, reason = "the closure sets the entry signal")]
         move |(address, text): (String, String)| {
-            match package.face.typed(&address, &text) {
+            match package.face.typed(&address, &text, effect_face::tempo(&held_now)) {
                 Ok(edits) => on_change.call(view::changes(edits)),
                 Err(why) => tracing::info!(target: "faces", %why, "typed value refused"),
             }
@@ -566,6 +597,7 @@ pub fn EffectView(
     on_change: EventHandler<Vec<Change>>,
 ) -> Element {
     let faces = use_context::<Faces>();
+    let held = use_held_tempo(held);
     let generation = *faces.generation.read();
     let package = faces
         .library

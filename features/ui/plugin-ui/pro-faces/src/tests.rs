@@ -200,3 +200,32 @@ fn a_packaged_face_carries_its_own_title() {
     assert!(!text.contains(&format!("\"{source_root}\"")) || source_root == trio.title, "the source face's name stays out");
     assert!(text.contains(&format!("name=\"{}\"", trio.title)));
 }
+
+#[test]
+fn the_kits_notes_and_tempo_are_the_faces() {
+    assert_eq!(kit::NOTES, effect_face::NOTES);
+    assert_eq!(kit::TEMPO, effect_face::TEMPO);
+}
+
+#[test]
+fn the_delay_and_reverb_pictures_follow_the_hosts_tempo() {
+    let schemas = effect_schemas::all();
+    let face = |pro: &Pro| {
+        let schema = schemas.iter().find(|s| s.effect == pro.effect).expect("a schema");
+        effect_face::load(&manifest(pro), schema, pro.effect).unwrap_or_else(|why| panic!("{why}"))
+    };
+    let at = |face: &effect_face::Face, held: &effect_face::Held, address: &str| face.values(held).into_iter().find(|(a, _)| a == address).unwrap_or_else(|| panic!("no {address}")).1;
+    let held = |pairs: &[(&str, f64)]| pairs.iter().map(|(k, v)| ((*k).to_string(), *v)).collect::<effect_face::Held>();
+
+    let echo = face(&delay());
+    // Synced on a dotted eighth (its default) at 100 bpm: 450 ms, not the free time.
+    let synced = held(&[(::delay::id::TIME_SYNC, 1.0), (::delay::id::TIME_LEFT, 500.0), (effect_face::TEMPO, 100.0)]);
+    assert_eq!(at(&echo, &synced, "delay/bpm_picture"), 100.0);
+    assert!((at(&echo, &synced, "delay/time_picture") - 450.0).abs() < 1e-9);
+    assert_eq!(at(&echo, &held(&[(::delay::id::TIME_LEFT, 500.0)]), "delay/time_picture"), 500.0);
+
+    let space = face(&reverb());
+    let synced = held(&[(::reverb::id::DECAY_MODE, 2.0), (::reverb::id::DECAY_NOTE, 3.0), (effect_face::TEMPO, 60.0)]);
+    assert!((at(&space, &synced, "reverb/decay_picture") - 2.0).abs() < 1e-9, "a half note at 60 is 2 s");
+    assert_eq!(at(&space, &synced, "reverb/bpm_picture"), 60.0);
+}
