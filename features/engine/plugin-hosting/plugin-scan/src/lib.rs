@@ -38,10 +38,19 @@ use std::{
 use plugin_host::{Format, ScanFailure, ScanReport};
 use serde::{Deserialize, Serialize};
 
-/// How many helpers read bundles at once: each is its own process, mostly
-/// waiting on the disk and on the plug-in's own start-up, so more than the
-/// cores pays.
-pub const HELPERS: usize = 8;
+/// How many helpers read bundles at once by default: each is its own
+/// process, mostly waiting on the disk and on the plug-in's own start-up,
+/// so more than the cores pays. The `FTS_PLUGIN_HELPERS` setting changes it
+/// ([`helpers_at_once`]).
+pub const HELPERS: usize = plugin_host::HELPERS_AT_ONCE;
+
+/// How many plug-in processes may be starting at once: the
+/// [`plugin_host::HELPERS_SETTING`] setting (`FTS_PLUGIN_HELPERS`), else
+/// [`plugin_host::HELPERS_AT_ONCE`]. Read when a scan starts.
+pub fn helpers_at_once() -> usize {
+    plugin_host::helpers_from(std::env::var(plugin_host::HELPERS_SETTING).ok().as_deref())
+}
+
 /// While a scan goes on, the cache is written at most this often.
 pub const SAVE_EVERY: Duration = Duration::from_secs(2);
 
@@ -281,7 +290,7 @@ impl ScanCatalog {
         let read = Mutex::new(Vec::new());
         let saved = Mutex::new(Instant::now());
         self.note(|watch| watch.scanning += 1);
-        let helpers = HELPERS.min(lock(&queue).len()).max(1);
+        let helpers = helpers_at_once().min(lock(&queue).len()).max(1);
         std::thread::scope(|scope| {
             for _ in 0..helpers {
                 scope.spawn(|| {
