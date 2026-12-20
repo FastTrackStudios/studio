@@ -21,7 +21,7 @@ Compared with the [published Pro-Q 4 features](https://www.fabfilter.com/product
 | Multi-select, range selection, resizing, GPU graph, peak meters | Native editor | Present. Host controls scaling and full screen. |
 | Musical notes | Missing in the panel | Nearest-note snap at A4 = 440 Hz. A full piano keyboard remains missing. |
 | Undo, redo, A/B and copying between instances | Missing in the panel | Local history, A/B and text transfer for bands or a preset |
-| Parameter interpolation and automation | Static crossfades, block updates | Static crossfades retained. Linear edits crossfade over a partition. Sample-positioned edits require the host to split the block. |
+| Parameter interpolation and automation | Static crossfades, block updates | Static crossfades retained. Linear edits crossfade over a partition. The DSP accepts sample-offset prepared edits. The engine controller still publishes once per block. |
 | Surround and Atmos speaker selection | Missing | Missing. The processor accepts stereo. |
 | MIDI Learn, Pro Tools control surfaces, interactive help, commercial plug-in formats | Outside the stereo processor | No new host integrations or formats. Studio retains its own bindings and parameter IDs. |
 

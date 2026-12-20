@@ -53,8 +53,9 @@ history. Prepared static coefficient changes crossfade over 5 ms. Changing routi
 dynamics topology, output gain or latency is a separate host transition decision;
 these controls do not promise a full-engine crossfade.
 
-For sample-positioned automation, split a block at the event position and apply
-an already prepared update between sub-blocks. Dynamic SVF gain is sample-based.
+For sample-positioned automation, pass sorted frame offsets and borrowed
+preparations to `EqProcessor::process_automated`. It validates the full schedule
+before splitting the block and applying the edits. Dynamic SVF gain is sample-based.
 Shapes that modulate a static cascade retain the established block-rate detector
 redesign and 0.1 dB redesign threshold; their behavior depends on block partitioning.
 Their supported design scratch fits inline storage. A failed live cascade design

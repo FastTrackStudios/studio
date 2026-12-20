@@ -388,3 +388,22 @@ fn keyed_spectral_meter_tracks_the_band_and_rejects_short_keys_before_processing
     assert!(processor.live_gain_db(id).unwrap().unwrap() < 0.);
     assert!(l.iter().all(|v| v.abs() < 0.5));
 }
+
+#[test]
+fn sample_offsets_apply_in_order_and_bad_edits_are_atomic() {
+    let mut config = EqConfig::new();
+    let dry = config.prepare(spec()).unwrap();
+    config.output.phase_invert = true;
+    let inverted = config.prepare(spec()).unwrap();
+    let mut processor = EqProcessor::new(&dry).unwrap();
+    let (mut l, mut r) = ([1.; 64], [-1.; 64]);
+    allocator::assert_realtime(|| {
+        assert_eq!(processor.process_automated(&mut l, &mut r, &[(12, &inverted), (11, &dry)]), Err(Error::InvalidEventOffset));
+        assert_eq!(l, [1.; 64]);
+        processor.process_automated(&mut l, &mut r, &[(7, &inverted), (29, &dry)]).unwrap();
+    });
+    for (i, (&a, b)) in l.iter().zip(r).enumerate() {
+        assert_eq!(a, if (7..29).contains(&i) { -1. } else { 1. });
+        assert_eq!(a, -b);
+    }
+}

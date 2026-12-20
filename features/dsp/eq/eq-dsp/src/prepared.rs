@@ -251,6 +251,16 @@ impl EqProcessor {
         result.engine.prepare_linear_filters();
         Ok(result)
     }
+    fn check_update(&self, prepared: &PreparedEq) -> Result<(), Error> {
+        if self.spec != prepared.spec || prepared.config.capacity() > self.capacity {
+            return Err(Error::IncompatiblePreparation);
+        }
+        if self.installed && self.latency_samples() != prepared.latency_samples() {
+            return Err(Error::IncompatiblePreparation);
+        }
+        Ok(())
+    }
+
     /// Apply a validated configuration at a block boundary, retaining history
     /// for unchanged identities. Latency changes require a newly constructed
     /// processor so the host can renegotiate compensation before activation.
@@ -259,12 +269,7 @@ impl EqProcessor {
     /// # Errors
     /// Returns `IncompatiblePreparation` for a different sample rate, larger capacity/block specification, or changed latency. The processor is unchanged on failure.
     pub fn apply(&mut self, prepared: &PreparedEq) -> Result<(), Error> {
-        if self.spec != prepared.spec || prepared.config.capacity() > self.capacity {
-            return Err(Error::IncompatiblePreparation);
-        }
-        if self.installed && self.latency_samples() != prepared.latency_samples() {
-            return Err(Error::IncompatiblePreparation);
-        }
+        self.check_update(prepared)?;
         let config = &prepared.config;
         self.engine.set_phase_mode_raw(config.phase_mode);
         self.engine.set_proportional_q_raw(config.proportional_q);
@@ -304,6 +309,36 @@ impl EqProcessor {
         self.engine.process(left, right);
         Ok(())
     }
+    /// Install borrowed edits at frame offsets in a stereo block. Equal
+    /// offsets apply in order. An edit at the end affects the next block.
+    ///
+    /// # Errors
+    /// Invalid offsets, incompatible preparations or invalid channel lengths
+    /// reject the whole block before any history or audio changes.
+    pub fn process_automated(
+        &mut self,
+        left: &mut [f64],
+        right: &mut [f64],
+        edits: &[(usize, &PreparedEq)],
+    ) -> Result<(), Error> {
+        self.spec.check(left.len(), right.len())?;
+        let mut previous = 0;
+        for &(offset, edit) in edits {
+            if offset < previous || offset > left.len() {
+                return Err(Error::InvalidEventOffset);
+            }
+            self.check_update(edit)?;
+            previous = offset;
+        }
+        let mut start = 0;
+        for &(offset, edit) in edits {
+            self.process_stereo(&mut left[start..offset], &mut right[start..offset])?;
+            self.apply(edit)?;
+            start = offset;
+        }
+        self.process_stereo(&mut left[start..], &mut right[start..])
+    }
+
     /// Run the configured bands against a synchronous external key.
     ///
     /// # Errors
