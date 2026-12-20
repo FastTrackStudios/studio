@@ -47,7 +47,12 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet, layout: &Layout) 
     let levels = kit::section(b, page, "Levels", (800.0, 52.0, 148.0, 296.0));
     let input = format!("{}/in", layout.ns);
     let output = format!("{}/out", layout.ns);
-    let bars: [(&str, &str, Option<u8>, &str); 4] = [("IN", &input, Some(0), ACCENT), ("", &input, Some(1), ACCENT), ("OUT", &output, Some(0), AMBER), ("", &output, Some(1), AMBER)];
+    let bars: [(&str, &str, Option<u8>, &str); 4] = [
+        ("IN", &input, Some(0), ACCENT),
+        ("", &input, Some(1), ACCENT),
+        ("OUT", &output, Some(0), AMBER),
+        ("", &output, Some(1), AMBER),
+    ];
     let mut x = 22.0;
     for (name, stream, channel, color) in bars {
         kit::meter(b, levels, stream, channel, (x, 28.0, 12.0, 230.0), color, false);
@@ -58,7 +63,14 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet, layout: &Layout) 
     }
 }
 
-fn pro(effect: &'static str, name: &'static str, description: &'static str, schema: u32, layout: &Layout, parameters: Vec<parameters::Parameter>) -> Pro {
+fn pro(
+    effect: &'static str,
+    name: &'static str,
+    description: &'static str,
+    schema: u32,
+    layout: &Layout,
+    parameters: Vec<parameters::Parameter>,
+) -> Pro {
     let mut sheet = Sheet::new(layout.ns, parameters);
     let scene = plugin_faces::face::canvas(&format!("{name} Pro"), |b, root| build(b, root, &mut sheet, layout));
     let scene = plugin_faces::face::stable_ids(scene, &format!("fts.{effect}.pro"));
@@ -82,10 +94,22 @@ pub fn limiter() -> Pro {
         ns: "limiter",
         title: "LIMITER",
         section: "Limiting",
-        knobs: &[(limiter::id::INPUT, "Input"), (limiter::id::CEILING, "Ceiling"), (limiter::id::RELEASE, "Release"), (limiter::id::CHARACTER, "Character")],
+        knobs: &[
+            (limiter::id::INPUT, "Input"),
+            (limiter::id::CEILING, "Ceiling"),
+            (limiter::id::RELEASE, "Release"),
+            (limiter::id::CHARACTER, "Character"),
+        ],
         toggles: &[(limiter::id::TRUE_PEAK, "TRUE PEAK")],
     };
-    pro("limiter", "Limiter", "Every part of the limiter: input against the ceiling, release, the ceiling stage's character, true peak.", effect_schemas::LIMITER_VERSION, &layout, limiter::parameters())
+    pro(
+        "limiter",
+        "Limiter",
+        "Every part of the limiter: input against the ceiling, release, the ceiling stage's character, true peak.",
+        effect_schemas::LIMITER_VERSION,
+        &layout,
+        limiter::parameters(),
+    )
 }
 
 /// The transient designer's Pro.
@@ -105,5 +129,12 @@ pub fn transient() -> Pro {
         ],
         toggles: &[],
     };
-    pro("transient", "Transient", "Every part of the transient designer: the attack's and the sustain's gain and time, the keyed window, the output.", effect_schemas::TRANSIENT_VERSION, &layout, transient::parameters())
+    pro(
+        "transient",
+        "Transient",
+        "Every part of the transient designer: the attack's and the sustain's gain and time, the keyed window, the output.",
+        effect_schemas::TRANSIENT_VERSION,
+        &layout,
+        transient::parameters(),
+    )
 }

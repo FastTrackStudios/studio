@@ -84,6 +84,10 @@ pub const FILES: &[(&str, &[u8])] = &[
     ("eq/ssl-g/face.styx", include_bytes!("../factory/eq/ssl-g/face.styx")),
     ("gate/pro/face.frame", include_bytes!("../factory/gate/pro/face.frame")),
     ("gate/pro/face.styx", include_bytes!("../factory/gate/pro/face.styx")),
+    ("limiter/pro/face.frame", include_bytes!("../factory/limiter/pro/face.frame")),
+    ("limiter/pro/face.styx", include_bytes!("../factory/limiter/pro/face.styx")),
+    ("transient/pro/face.frame", include_bytes!("../factory/transient/pro/face.frame")),
+    ("transient/pro/face.styx", include_bytes!("../factory/transient/pro/face.styx")),
 ];
 
 /// The factory folder to read: `SOURCE` when it is there (a development
