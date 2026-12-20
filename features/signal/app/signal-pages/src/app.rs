@@ -633,8 +633,10 @@ fn Status(
                 span { "data-signal-link": link.kind(), "data-signal-source": source.clone().unwrap_or_default(), style: "color:{WARN}; font-weight:700;",
                     if narrow { "SYNC LOST" } else { "SYNC LOST · {link.words()}" }
                 }
-            } else if link != Link::None && !narrow {
-                span { "data-signal-link": link.kind(), "data-signal-source": source.clone().unwrap_or_default(), style: "color:{INK_3};",
+            } else if link != Link::None {
+                // At a phone's width not drawn (the step buttons need the
+                // room), still read by scripts and screen readers.
+                span { "data-signal-link": link.kind(), "data-signal-source": source.clone().unwrap_or_default(), style: if narrow { UNDRAWN.to_owned() } else { format!("color:{INK_3};") },
                     if let Some(source) = source.as_ref() { "Following {source} · {link.words()}" } else { "{link.words()}" }
                 }
             }
@@ -647,8 +649,8 @@ fn Status(
                     button { "data-signal-step": "back", title: "Section back (pedal 5 held)", style: "{STEP}", onclick: move |_| step.call(false), "◀" }
                     button { "data-signal-step": "on", title: "Section on (pedal 5)", style: "{STEP}", onclick: move |_| step.call(true), "▶" }
                 }
-            } else if let Some((title, on)) = following.filter(|_| !narrow) {
-                span { "data-signal-following": "{title}", style: "color:{INK}; overflow:hidden; text-overflow:ellipsis;",
+            } else if let Some((title, on)) = following {
+                span { "data-signal-following": "{title}", style: if narrow { UNDRAWN.to_owned() } else { format!("color:{INK}; overflow:hidden; text-overflow:ellipsis;") },
                     if on { "Session plays " } else { "Session is on " }
                     b { "{title}" }
                 }
@@ -656,6 +658,10 @@ fn Status(
         }
     }
 }
+
+/// A mark not drawn but kept in the page, for a script and a screen
+/// reader: what a phone's bar leaves out for want of room.
+const UNDRAWN: &str = "position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;";
 
 /// The mode, the link, the song Session plays, and the rig with Load or
 /// Unload: along the top of every page on a phone, and of the Overview.
@@ -671,8 +677,8 @@ fn ModeBar(
     on_step: Option<EventHandler<bool>>,
     rig: RigNow,
     on_load: EventHandler<bool>,
-    /// A phone's width: the status in short, no rig words (Load / Unload
-    /// and the page say it).
+    /// A phone's width: the status in short, the rig words not drawn (Load
+    /// / Unload and the page say it) but kept for scripts and screen readers.
     #[props(default)]
     narrow: bool,
 ) -> Element {
@@ -691,7 +697,11 @@ fn ModeBar(
             style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px 0 {12 + buttons}px; border-bottom:1px solid {RULE}; background:{SHEET}; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
             Status { mode, kind, words, link, source, following, cue, on_step, narrow }
             span { style: "flex:1; align-self:stretch;", onmousedown: move |_| signal_live_view::drag_window() }
-            if !narrow {
+            if narrow {
+                // Not drawn at a phone's width, still read: a script's and a
+                // screen reader's rig state.
+                span { "data-signal-rig": rig.kind(), style: UNDRAWN, "{rig_words}" }
+            } else {
                 span { "data-signal-rig": rig.kind(), style: "color:{INK_3}; overflow:hidden; text-overflow:ellipsis;", "{rig_words}" }
             }
             button {

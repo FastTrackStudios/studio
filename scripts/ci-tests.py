@@ -66,6 +66,12 @@ TIMED_OUT = re.compile(r"^ci-tests: TIMED OUT (\S+) after (\d+)s")
 # One test binary's time limit. The slowest binaries of the workspace take about 90 seconds.
 BINARY_TIMEOUT = 600
 
+# Binaries that need longer than the limit and aren't stuck. studio_engine's 513
+# tests ran past 600 s on main run 50673369509 with renders still finishing; its
+# allocation sweep over every built-in alone took 643 s at idle priority
+# (2026-12-20, battleship). The job's own limit is 120 minutes.
+SLOW_BINARIES = {"studio_engine": 2400}
+
 
 def binary_stem(deps_file: str) -> str:
     return deps_file.rsplit("-", 1)[0]
@@ -213,7 +219,7 @@ def run_watched(command: list[str], cwd: Path, timeout: float, poll: float = 1.0
         def watch() -> None:
             while not done.wait(poll):
                 current = running[0]
-                if current and time.monotonic() - current[1] > timeout:
+                if current and time.monotonic() - current[1] > max(timeout, SLOW_BINARIES.get(current[0], 0)):
                     running[0] = None
                     killed.append((current[0], int(time.monotonic() - current[1])))
                     kill_below(process.pid)
@@ -232,7 +238,8 @@ def run_watched(command: list[str], cwd: Path, timeout: float, poll: float = 1.0
         watcher.join()
         code = process.wait()
     for name, seconds in killed:
-        note = f"ci-tests: TIMED OUT {name} after {seconds}s (killed; the limit is {timeout:g}s a binary)"
+        limit = max(timeout, SLOW_BINARIES.get(name, 0))
+        note = f"ci-tests: TIMED OUT {name} after {seconds}s (killed; its limit is {limit:g}s)"
         print(note, flush=True)
         lines.append(note)
     return code, lines

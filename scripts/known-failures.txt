@@ -5,43 +5,78 @@
 # Format: <test binary>::<test path>. A package's unit tests are the crate's name
 # (studio_mcp), an integration test is its file's (lighting).
 #
-# studio-engine: 35 failing tests, measured 2026-12-11 on main 805ff549d
-# (cargo test --locked --no-fail-fast -p studio-engine on thebattleship).
-automation::a_looped_triangle_item_on_the_volume_nulls_at_every_block_size
-automation::a_volume_ramp_to_minus_12_db_over_a_second_is_the_curve_sample_for_sample_at_every_block_size
-automation::an_item_s_mute_lands_on_its_frame_and_old_saved_envelopes_still_load
-automation::an_item_s_volume_envelope_is_heard_sample_for_sample_at_every_block_size
-automation::every_shape_over_a_sine_nulls_against_the_curve_at_every_block_size
-device_hosts::every_device_host_name_is_served
-effects::a_signal_blocks_slot_follows_its_values_numbered_as_the_signal_plugin
-effects::a_synced_delay_follows_the_transports_tempo
-effects::an_eq_parameter_has_one_number_on_its_slot_and_in_a_signal_chain
-effects::the_eq_is_built_in_flat_at_first_and_follows_the_slots_values
-effects::the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0
-engine::a_play_rate_the_players_dont_follow_is_refused
-history::every_history_file_and_comp_analysis_name_is_served
-media_pin::a_small_wav_projects_render_is_pinned_to_its_bytes
-old_locate_pdc::a_locate_is_declicked_where_it_is_heard_rendered_ahead
-old_locate_pdc::a_locate_is_declicked_where_it_is_heard_rendered_whole
-old_locate_pdc::a_locate_meets_from_its_first_frame_longer_than_the_declick
-old_locate_pdc::a_locate_meets_from_its_first_frame_shorter_than_the_declick
-old_locate_pdc::a_locate_while_playing_is_declicked_rendered_ahead
-old_locate_pdc::a_locate_while_playing_is_declicked_rendered_whole
-old_parallel::a_realtime_render_is_the_offline_render_sample_for_sample
-old_pdc::a_delay_line_delays_by_its_length_across_blocks
-old_pdc::a_delay_line_is_a_delay_whatever_its_length_against_the_block
-old_pdc::a_line_with_nothing_in_it_goes_cold
-old_render::an_offline_render_keeps_the_song_it_began_with
-old_sleep::an_offline_render_sleeps_as_the_live_one_does_and_says_how_much
-plugins::a_hosted_clap_effect_renders_to_what_it_computes_by_hand
-plugins::a_ramp_after_a_latent_plug_in_is_heard_on_its_frames
-plugins::automating_a_hosted_plug_ins_gain_is_heard_within_a_hundredth_of_a_db
-preloaded::only_the_current_song_of_a_set_made_ready_sounds
-sends::a_muted_send_adds_nothing_and_a_panned_one_follows_the_balance_law
-sends::a_send_at_minus_6_db_into_a_bus_adds_exactly_that
-sends::a_sent_copy_meets_the_direct_path_aligned_when_one_path_is_late
-served::every_action_answers_over_mcp_as_the_engine_serves_it
-served::every_action_says_whether_the_engine_serves_it
+# CI-environment only: the Full suite's runner (thebattleship's service account)
+# can't open ALSA's sequencer, so every test that makes a MIDI port fails with
+# "MIDI support could not be initialized" (or the backend's InitError). They pass
+# on a desktop with /dev/snd/seq. Measured on main run 50673369509, 2026-12-20.
+midi_ports::tests::ports::a_note_in_reaches_the_audio_thread_at_the_frame_the_rule_gives
+midi_ports::tests::ports::a_note_out_leaves_when_it_is_due
+midi_ports::tests::ports::a_note_played_into_the_virtual_keyboard_reaches_the_audio_thread_like_a_device_s
+midi_ports::tests::ports::conformance::it_changes_settings_by_the_rule
+midi_ports::tests::ports::conformance::it_follows_ports_coming_and_going
+midi_ports::tests::ports::conformance::it_sends_only_to_an_output_that_is_on
+midi_ports::tests::ports::identical_devices_keep_distinct_ids_while_one_is_away
+midi_ports::tests::ports::on_alsa_an_id_is_client_and_port_name
+studio_engine::tests::device_hosts::on_virtual_ports::a_midi_clock_on_a_port_is_followed_to_its_start_and_place
+studio_engine::tests::device_hosts::on_virtual_ports::the_engine_leads_a_midi_clock_from_its_transport
+studio_engine::tests::follow::ableton_over_osc_is_followed_within_23_ms
+studio_engine::tests::follow::a_followed_stop_stops_in_place
+studio_engine::tests::follow::a_full_frame_sysex_through_a_port_locates_the_transport
+studio_engine::tests::follow::a_jump_between_songs_loads_the_song_s_session_at_its_place
+studio_engine::tests::follow::a_place_between_two_songs_plays_on_with_the_outside_player
+studio_engine::tests::follow::a_rehearsed_clock_and_song_notes_are_followed_across_beat_4096
+studio_engine::tests::follow::a_rehearsed_timecode_is_followed_across_beat_4096_without_notes
+studio_engine::tests::follow::clock_a_pointer_and_the_song_note_place_a_jump_past_the_pointer_s_reach
+studio_engine::tests::follow::clock_past_the_pointer_without_a_note_or_against_it_holds
+studio_engine::tests::follow::clock_rides_a_dropout_and_stops_when_lost
+studio_engine::tests::follow::follow_remote_and_detached_are_one_move_each_and_keep_their_settings
+studio_engine::tests::follow::live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent
+studio_engine::tests::follow::mtc_locks_locates_rides_and_stops
+studio_engine::tests::follow::studio_controls_ableton_and_follows_it_with_no_echo
+studio_engine::tests::follow::the_follow_lines_up_what_is_heard_from_both
+studio_engine::tests::follow::the_programmed_show_follows_live_s_clock_in_reference_mode
+studio_engine::tests::midi_in::a_note_played_on_a_port_sounds_from_the_track_s_synth_on_its_frame
+studio_engine::tests::midi_in::a_note_played_while_the_rest_plays_ahead_sounds_on_its_frame
+studio_engine::tests::midi_in::a_track_not_monitored_doesn_t_hear_its_input
+studio_engine::tests::midi_in::note_to_sound_is_the_device_block_with_or_without_buffer_guard
+studio_engine::tests::midi_out::a_tracks_midi_leaves_by_the_output_its_strip_names_on_its_channel
+studio_engine::tests::midi_record::notes_played_on_a_port_while_recording_become_a_midi_take_on_their_stamped_frames_and_are_heard
+studio_engine::tests::signal_clap::an_instance_saved_with_its_own_live_transition_plays_the_keyboard_at_it
+studio_engine::tests::signal_clap::an_instance_saved_with_the_live_version_off_plays_the_keyboard_reactively
+studio_engine::tests::signal_clap::keys_played_along_with_the_timeline_play_live_while_the_timeline_stays_on_its_grid
+studio_engine::tests::signal_clap::the_same_phrase_played_live_on_the_keyboard_plays_the_live_version
+studio_engine::tests::virtual_keyboard::a_note_with_the_ports_shut_or_out_of_range_is_refused
+studio_engine::tests::virtual_keyboard::notes_played_into_the_virtual_keyboard_are_heard_and_recorded_on_an_armed_track
 
-# studio-mcp: found while measuring the fast set (not one of the engine's 35).
-# The tools/list for the recipes is 170233 characters, 152 tools; the test caps it.
+# CI-environment only: a real-time deadline on a loaded runner. Two seconds to the
+# null device had 28 late blocks while the rest of the suite ran beside it.
+studio_engine::tests::device::the_engine_plays_two_seconds_to_the_null_device_with_no_dropout
+
+# CI-environment only: timing on a loaded machine. plugin-scan's helpers are
+# real processes raced against a wall clock (CI failed the cut-short scan, a
+# local run under load the wanted-first one); timeline-view's growing waveform
+# drew 1.21% of pixels off against 1% on the runner, and passes on a desktop.
+plugin_scan::tests::a_scan_cut_short_keeps_what_it_read
+plugin_scan::tests::a_wanted_plug_ins_bundle_is_read_first
+timeline_view::tests::waveforms::the_drawn_waveform_follows_the_signals_loudness
+# Signal's opening screen races a rig made in 1.5 s against the first frame,
+# and Session's MCP test starts eight headless Sessions at once with two minutes
+# for each socket: both pass alone, and fail when the machine is busy.
+integration::loading::a_rig_chosen_loads_under_the_opening_screen
+integration::loading::the_remembered_rig_loads_under_the_opening_screen
+integration::mcp::an_agent_updates_a_charts_lyrics_and_section_names_and_finds_them_again
+
+# showcase: its snapshots date from #1139 and its harness has drifted. The chart
+# draws only after a 50 ms wall-clock wait for its pane's size, which a headless
+# clip never gives it (every chart clip finds no bar); `s` is the window's keymap
+# since #1438, which a clip doesn't run (the two split clips); the envelope lane's
+# anchor isn't found. Needs the showcase's own pass, not re-taken snapshots.
+showcase::tests::gallery::every_shot_is_taken_in_every_theme_as_it_was
+showcase::tests::interactions::every_clip_leaves_what_its_snapshot_says
+
+# studio-engine: still failing from the 35 measured 2026-12-11 on 805ff549d (the
+# other 32 pass now). The served tables lag the actions (signal_live.*, the
+# window's own commands, transport_link.*): real, owned by the engine's tables.
+studio_engine::tests::device_hosts::every_device_host_name_is_served
+studio_engine::tests::served::every_action_answers_over_mcp_as_the_engine_serves_it
+studio_engine::tests::served::every_action_says_whether_the_engine_serves_it

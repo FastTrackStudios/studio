@@ -48,11 +48,21 @@ fn an_items_end_dragged_trims_it() {
 }
 
 #[test]
-fn s_splits_the_selected_item_at_the_edit_cursor() {
+fn s_goes_to_the_window_whose_split_cuts_the_selected_item_at_the_edit_cursor() {
     let mut view = opened();
     // The song opens with the bass's first item selected and the edit cursor at 4 s.
     let on_it = view.at(2.0, song::BASS);
-    view.click(on_it).key("s");
+    view.click(on_it);
+    view.applied();
+    // `s` is the keymap's (`command.split_at_cursor`, #1438): the view sends
+    // nothing for it and the window runs the command.
+    assert_eq!(view.key("s").applied(), [], "the view leaves s to the window");
+    let (project, timeline) = (view.project(), view.timeline());
+    let now = timeline_view_model::commands::Now { project: &project, timeline: &timeline, playing: false, looping: false, metronome: false, playhead: 0.0, loop_range: None };
+    for asked in timeline_view_model::commands::resolve(key_bindings::Command::SplitAtCursor, &now) {
+        let timeline_view_model::commands::Asked::Edit(edit) = asked else { panic!("a split is an edit: {asked:?}") };
+        view.run(edit).expect("the split applies");
+    }
     let parts: Vec<_> = view.project().items.all().iter().filter(|item| item.track == song::BASS && item.position < 8.0).map(|item| (item.position, item.end())).collect();
     assert_eq!(parts, [(0.0, 4.0), (4.0, 8.0)]);
 }

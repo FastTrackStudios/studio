@@ -26341,6 +26341,7 @@ dependencies = [
  "fts-audio-ui",
  "headless-window",
  "item",
+ "key-bindings",
  "media",
  "mixer",
  "peniko 0.6.1",

@@ -2,9 +2,14 @@
 //! play as they did, bit for bit: an `eq` block keyed by the old engine's
 //! ids (`band.7.freq`), the channel strip's and the E-Series' faces, a
 //! macro on an old id. Each is rendered on a fixed input and its output's
-//! bits hashed; the hashes were taken with the old engine
-//! (`plugin-processors`' `eq.canonical@1`, at `d5479c0e5`) and are kept
-//! here as they came out.
+//! bits hashed. The hashes were first taken with the old engine
+//! (`plugin-processors`' `eq.canonical@1`, at `d5479c0e5`). Since #1485 a
+//! loaded insert starts engaged where the old engine faded each band in
+//! from dry over ~5 ms, so the first ~2000 frames of each channel differ
+//! (and only those): the hashes and references are the new engine's, taken
+//! at `4884cb5d7`. That the rest is still the old engine's, bit for bit, is
+//! `plugin-processors`' `eq::legacy` test, which runs the old engine beside
+//! the new.
 //!
 //! What isn't bit for bit, measured the same way: a macro *setting* a
 //! continuous old id (a gain from -6 to 6 dB) moves the new parameter
@@ -15,8 +20,8 @@
 //! macro here is one.
 //!
 //! `RECORD=1 cargo test -p signal-dsp --lib tests::legacy_eq -- --nocapture`
-//! prints them again (only ever to compare by eye: the constants are the
-//! old engine's and never change).
+//! prints them again, to take after a change to the EQ that is meant to
+//! be heard.
 //!
 //! **Where it's bit for bit.** The hashes were taken on x86_64 Linux and
 //! are checked there. Elsewhere each render is compared with its golden
@@ -26,8 +31,8 @@
 //! `exp`), which on macOS differs from glibc in the last bit for some
 //! inputs, and a filter or a network carries that bit on, so the hashes
 //! never matched on a Mac (the parity walk, 2026-12-01). The references
-//! were recorded on macOS; on Linux the hash pins the old engine and the
-//! references are checked within tolerance of it too.
+//! were recorded on x86_64 Linux with the hashes, so a Mac checks them
+//! within tolerance.
 
 extern crate std;
 #[allow(unused_imports)]
@@ -237,12 +242,12 @@ fn an_old_parametric_block_renders_as_before() {
     check(
         "parametric (no algorithm)",
         &chain(old_parametric(None), Vec::new()),
-        0x590c_893b_73e1_2344,
+        0x962b_056c_d871_df52,
     );
     check(
         "parametric (named)",
         &chain(old_parametric(Some("parametric")), Vec::new()),
-        0x590c_893b_73e1_2344,
+        0x962b_056c_d871_df52,
     );
 }
 
@@ -251,14 +256,14 @@ fn a_macro_on_an_old_id_renders_as_before() {
     check(
         "parametric with a macro",
         &chain(old_parametric(None), vec![old_macro()]),
-        0x91fd_17f5_dcb4_6cd0,
+        0x4eb9_e661_cd36_451a,
     );
 }
 
 #[test]
 fn the_faces_render_as_before() {
-    check("channel strip", &chain(channel_strip(), Vec::new()), 0x7547_c228_6533_0c1c);
-    check("E-Series", &chain(e_series(), Vec::new()), 0x2ba0_39ae_9a86_3a4c);
+    check("channel strip", &chain(channel_strip(), Vec::new()), 0xe744_ea9a_9da1_c5e1);
+    check("E-Series", &chain(e_series(), Vec::new()), 0xd262_2b37_bc1c_be56);
 }
 
 /// An `eq` block holding no value plays the contract's defaults (two flat
@@ -305,7 +310,7 @@ fn the_kits_band_pass_renders_as_before() {
     let mut block = lane.blocks.iter().find(|b| b.id == "band_pass").expect("its band-pass").clone();
     block.id = "eq".into();
     block.phase = None;
-    check("the kit's band-pass", &chain(block, Vec::new()), 0xc112_d23a_b66a_0b75);
+    check("the kit's band-pass", &chain(block, Vec::new()), 0x9f99_b1f3_dd2e_e7ee);
 }
 
 /// A macro moving a face's control (read through the old table into the

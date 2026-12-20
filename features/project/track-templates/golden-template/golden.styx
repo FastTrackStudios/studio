@@ -1311,10 +1311,10 @@ mix {
             folder Compress
             returns (
                 @return{name Dry, fx (@fx{effect "FTS Comp", set {Style Clean, Ratio "2.0:1", Threshold "-10.0 dB", Attack "30.0 ms", Release "150 ms"}})}
-                @return{name Tight, fx (@fx{effect "FTS Comp", set {Style VCA, Ratio "4.0:1", Threshold "-25.0 dB", Attack "1.0 ms", Release "50 ms"}})}
-                @return{name Punch, fx (@fx{effect "FTS Comp", set {Style FET, Ratio "4.0:1", Threshold "-25.0 dB", Attack "10.0 ms", Release "80 ms"}})}
-                @return{name Smash, fx (@fx{effect "FTS Comp", set {Style FET, Ratio "20.0:1", Threshold "-40.0 dB", Attack "0.5 ms", Release "100 ms", Drive "30%"}})}
-                @return{name Crunch, fx (@fx{effect "FTS Comp", set {Style FET, Ratio "20.0:1", Threshold "-50.0 dB", Attack "0.1 ms", Release "60 ms", Drive "60%", Character Clip}})}
+                @return{name Tight, fx (@fx{effect "FTS Comp", set {Style Bus, Ratio "4.0:1", Threshold "-25.0 dB", Attack "1.0 ms", Release "50 ms"}})}
+                @return{name Punch, fx (@fx{effect "FTS Comp", set {Style Punch, Ratio "4.0:1", Threshold "-25.0 dB", Attack "10.0 ms", Release "80 ms"}})}
+                @return{name Smash, fx (@fx{effect "FTS Comp", set {Style Smash, Ratio "20.0:1", Threshold "-40.0 dB", Attack "0.5 ms", Release "100 ms", Drive "30%"}})}
+                @return{name Crunch, fx (@fx{effect "FTS Comp", set {Style Smash, Ratio "20.0:1", Threshold "-50.0 dB", Attack "0.1 ms", Release "60 ms", Drive "60%", Character Clip}})}
             )
         }
         fx {

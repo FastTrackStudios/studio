@@ -37,6 +37,7 @@ fts-audio-ui.workspace = true
 comping.workspace = true
 transport.workspace = true
 # The arrangement's gestures on the song fixture (src/tests/gestures.rs).
+key-bindings.workspace = true
 automation.workspace = true
 arrangement-canvas.workspace = true
 peniko.workspace = true
