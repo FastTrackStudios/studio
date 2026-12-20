@@ -199,10 +199,12 @@ fn ControlBar() -> Element {
     let keyflow: Keyflow = use_context();
     let page = keyflow.last_page.read().clone();
     let run = move |action: Action| EventHandler::new(move |()| keyflow.run(action));
+    // A chart with nothing written yet reads as a new chart would: 4/4.
+    let meter = if page.meter.0 == 0 || page.meter.1 == 0 { (4, 4) } else { page.meter };
     let song = Song {
         bpm: page.tempo.unwrap_or(120.0),
-        numerator: page.meter.0.into(),
-        denominator: page.meter.1.into(),
+        numerator: meter.0.into(),
+        denominator: meter.1.into(),
         key: page.key.as_deref().map(shown).unwrap_or_default(),
         note: NoteValue::Quarter,
     };
@@ -312,6 +314,7 @@ fn ChartCentre() -> Element {
                 keys: Some(keyflow.keys()),
                 hint,
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
+                empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),
                 others: keyflow
                     .others
                     .read()

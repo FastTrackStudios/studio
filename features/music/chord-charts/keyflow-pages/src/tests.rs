@@ -607,7 +607,7 @@ mod palette {
     #[test]
     fn every_cell_is_an_action_of_the_list() {
         let all = Action::all();
-        for section in sections(Key::read("D"), 120, &[]) {
+        for section in sections(Key::read("D"), false, 120, &[]) {
             for cell in &section.cells {
                 assert!(all.contains(&cell.action), "{} in {}", cell.action.id(), section.id);
             }
@@ -616,47 +616,47 @@ mod palette {
 
     #[test]
     fn the_chords_are_the_keys_and_another_typed() {
-        let chords = &sections(Key::read("D"), 120, &[])[0];
+        let chords = &sections(Key::read("D"), false, 120, &[])[0];
         let names: Vec<&str> = chords.cells.iter().map(|cell| cell.name.as_str()).collect();
         assert_eq!(names.len(), 8, "seven degrees and one typed: {names:?}");
         assert!(names[0].starts_with('D') && names[2].starts_with("F♯m"), "{names:?}");
-        assert_eq!(sections(None, 120, &[])[0].cells.len(), 1, "no key: only a chord typed");
+        assert_eq!(sections(None, false, 120, &[])[0].cells.len(), 1, "no key: only a chord typed");
     }
 
     #[test]
     fn a_search_keeps_the_cells_it_finds_and_the_palettes_they_are_in() {
-        let found = matching(sections(Key::read("D"), 120, &[]), "PUSH");
+        let found = matching(sections(Key::read("D"), false, 120, &[]), "PUSH");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, "rhythm");
         assert_eq!(found[0].cells.iter().map(|cell| cell.action).collect::<Vec<_>>(), [Action::Push]);
-        assert!(matching(sections(None, 120, &[]), "zzz").is_empty());
-        assert_eq!(matching(sections(None, 120, &[]), "  ").len(), sections(None, 120, &[]).len(), "an empty search finds everything");
-        assert!(!matching(sections(None, 120, &[]), "ctrl+d").is_empty(), "found by its key");
+        assert!(matching(sections(None, false, 120, &[]), "zzz").is_empty());
+        assert_eq!(matching(sections(None, false, 120, &[]), "  ").len(), sections(None, false, 120, &[]).len(), "an empty search finds everything");
+        assert!(!matching(sections(None, false, 120, &[]), "ctrl+d").is_empty(), "found by its key");
     }
 
     #[test]
     fn what_writes_at_the_selection_needs_one_and_the_tooltip_says_the_key() {
         assert!(needs_selection(Action::Degree(1)) && needs_selection(Action::SectionAgain));
         assert!(!needs_selection(Action::Dot) && !needs_selection(Action::Accidental(1)));
-        let rhythm = &sections(None, 120, &[])[1];
+        let rhythm = &sections(None, false, 120, &[])[1];
         let dot = rhythm.cells.iter().find(|cell| cell.action == Action::Dot).expect("the dot");
         assert_eq!(tooltip(dot), format!("{} (.)", Action::Dot.label()));
-        let chord = &sections(Key::read("C"), 120, &[])[0].cells[0];
+        let chord = &sections(Key::read("C"), false, 120, &[])[0].cells[0];
         assert!(!tooltip(chord).contains("palette"), "a cell with no key names none: {}", tooltip(chord));
     }
 
     #[test]
     fn every_mark_has_a_cell_and_a_name_of_its_own() {
-        let cells: Vec<Action> = sections(None, 120, &[]).into_iter().flat_map(|section| section.cells).map(|cell| cell.action).collect();
+        let cells: Vec<Action> = sections(None, false, 120, &[]).into_iter().flat_map(|section| section.cells).map(|cell| cell.action).collect();
         for mark in Mark::all() {
             assert!(cells.contains(&Action::Mark(mark)), "{} has no cell", mark.id());
             assert!(needs_selection(Action::Mark(mark)), "a mark goes on a bar");
         }
         assert_eq!(Action::Mark(Mark::Sign(Navigation::DalSegnoAlCoda)).id(), "mark.sign.ds-al-coda");
         assert_eq!(Action::named("mark.meter.6-8"), Some(Action::Mark(Mark::Meter(6, 8))));
-        let tempo = sections(None, 132, &[]).into_iter().find(|section| section.id == "tempo").expect("a tempo palette");
+        let tempo = sections(None, false, 132, &[]).into_iter().find(|section| section.id == "tempo").expect("a tempo palette");
         assert!(tempo.cells.iter().any(|cell| cell.face == crate::palette::Face::Text("♩ = 132".into())), "the tempo it writes, shown");
-        assert_eq!(matching(sections(None, 120, &[]), "al coda").iter().map(|s| s.id).collect::<Vec<_>>(), ["signs"]);
+        assert_eq!(matching(sections(None, false, 120, &[]), "al coda").iter().map(|s| s.id).collect::<Vec<_>>(), ["signs"]);
     }
 
     #[test]
@@ -674,7 +674,7 @@ mod palette {
     #[test]
     fn the_librarys_snippets_are_cells_that_drop_them_in_and_bars_are_kept_from_one() {
         let names = vec!["Turn".to_owned(), "Tag lick".to_owned()];
-        let snippets = sections(None, 120, &names).into_iter().find(|section| section.id == "snippets").expect("a snippets palette");
+        let snippets = sections(None, false, 120, &names).into_iter().find(|section| section.id == "snippets").expect("a snippets palette");
         let actions: Vec<Action> = snippets.cells.iter().map(|cell| cell.action).collect();
         assert_eq!(actions, [Action::InsertSnippet(1), Action::InsertSnippet(2), Action::SaveSnippet]);
         assert_eq!(snippets.cells[1].face, crate::palette::Face::Text("Tag lick".into()));
@@ -759,4 +759,15 @@ fn ctrl_k_and_ctrl_digits_are_the_charts_not_the_shells() {
     assert_eq!(keys.command(&ctrl("3")), None);
     // The shell keeps the rest.
     assert_eq!(keys.command(&ctrl("w")), Some(Command::CloseTab));
+}
+
+#[test]
+fn a_chart_in_numbers_has_its_chords_in_the_key_by_degree() {
+    use crate::theory::Key;
+    let names = |key: &str| Key::read(key).expect("a key").numbered().map(|(name, _)| name);
+    assert_eq!(names("E"), ["1", "2m", "3m", "4", "5", "6m", "7dim"]);
+    assert_eq!(names("Am"), ["1m", "2dim", "b3", "4m", "5m", "b6", "b7"]);
+    let page = |text: &str| chart_editing::page_of(text, &tempo_map::TempoMap::constant(87.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
+    assert!(crate::theory::written_in_numbers(&page("Hey!\n#E 87bpm 4/4\n\nVS 2\n1maj7\n6m // 4 //\n")));
+    assert!(!crate::theory::written_in_numbers(&page("Hey!\n#E 87bpm 4/4\n\nVS 2\nEmaj7\nC#m // A //\n")));
 }

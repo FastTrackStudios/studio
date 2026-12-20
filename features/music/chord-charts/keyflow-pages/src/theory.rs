@@ -87,6 +87,49 @@ impl Key {
     }
 }
 
+impl Key {
+    /// The chord on each degree as a chart written in numbers writes it
+    /// (`1`, `2m`, `7dim`; a minor key's flattened degrees `b3`, `b6`),
+    /// and its roman numeral.
+    #[must_use]
+    pub fn numbered(self) -> [(String, &'static str); 7] {
+        let lettered = self.chords();
+        let scale = if self.minor { MINOR } else { MAJOR };
+        std::array::from_fn(|degree| {
+            let (name, numeral) = &lettered[degree];
+            // The quality: what follows the root's letter and accidentals.
+            let quality = name.get(1..).unwrap_or("").trim_start_matches(['#', 'b']);
+            let sign = match scale[degree] - MAJOR[degree] {
+                -2 => "bb",
+                -1 => "b",
+                1 => "#",
+                _ => "",
+            };
+            (format!("{sign}{}{quality}", degree + 1), *numeral)
+        })
+    }
+}
+
+/// Whether `page`'s chords are written in numbers (`1maj7`, `6m`, `b7`):
+/// more of its chord symbols by degree than by letter.
+#[must_use]
+pub fn written_in_numbers(page: &chart::ChartPage) -> bool {
+    let (mut degrees, mut letters) = (0, 0);
+    for bar in page.bars() {
+        for slot in &bar.slots {
+            if let chart::SlotKind::Chord { symbol, .. } = &slot.kind {
+                let root = symbol.trim_start_matches(['>', '.', '\'', '!']);
+                if root.trim_start_matches(['#', 'b']).starts_with(|c: char| c.is_ascii_digit()) {
+                    degrees += 1;
+                } else if root.starts_with(|c: char| ('A'..='G').contains(&c)) {
+                    letters += 1;
+                }
+            }
+        }
+    }
+    degrees > letters
+}
+
 /// A chord name as the page shows it: ♯ and ♭ for # and b after the letter.
 #[must_use]
 pub fn shown(chord: &str) -> String {

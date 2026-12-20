@@ -105,6 +105,9 @@ pub struct Score {
     pub replays: Vec<Option<usize>>,
     /// The key signature's alteration of each letter, C to B.
     pub key: [i8; 7],
+    /// The key's tonic, when the chart's chords are written in numbers
+    /// (`1maj7 6m 4`): a chord entered is written as its degree.
+    pub numbers: Option<Pitch>,
 }
 
 impl Score {
@@ -114,7 +117,7 @@ impl Score {
         let all = bars(chart);
         let mut others: Vec<Vec<Bar>> = (0..4u8).map(|v| all.iter().map(|m| Bar::from_voice(m, v)).collect()).collect();
         let bars = std::mem::take(&mut others[0]);
-        let chords = all.iter().map(|m| ChordBar::from_measure(m)).collect();
+        let chords: Vec<ChordBar> = all.iter().map(|m| ChordBar::from_measure(m)).collect();
         let mut key = [0i8; 7];
         if let Some(k) = chart.initial_key.as_ref().or(chart.current_key.as_ref()) {
             for note in k.notes() {
@@ -147,6 +150,12 @@ impl Score {
                 })
             })
             .collect();
+        let tonic = chart.initial_key.as_ref().or(chart.current_key.as_ref()).map(|k| {
+            let root = k.root();
+            let alter = root.accidental.as_ref().map_or(0, chord_chart::primitives::Accidental::semitone_offset);
+            Pitch::new(root.letter.to_ascii_uppercase(), alter, 4)
+        });
+        let numbers = tonic.filter(|_| super::chords::written_in_numbers(&chords));
         Self {
             bars,
             voice: 0,
@@ -155,7 +164,15 @@ impl Score {
             read_only,
             replays,
             key,
+            numbers,
         }
+    }
+
+    /// A chord's root as this chart writes it: the letter (`F#`), or in a
+    /// chart written in numbers its degree in the key (`6`, `b7`).
+    #[must_use]
+    pub fn chord_root(&self, p: Pitch) -> String {
+        self.numbers.map_or_else(|| root(p), |tonic| super::chords::degree(tonic, p))
     }
 
     /// `voice`'s lines made the ones entered (`bars`), the others kept.
@@ -552,7 +569,7 @@ impl InputState {
                         let slot = if self.rest {
                             Slot::Rest
                         } else {
-                            Slot::Chord(root(self.armed(self.pitch)))
+                            Slot::Chord(score.chord_root(self.armed(self.pitch)))
                         };
                         self.enter_chord(score, &slot)
                     }
@@ -605,7 +622,7 @@ impl InputState {
                     let pitch = Pitch::new(letter, alter, self.pitch.octave);
                     return match self.mode {
                         Mode::NoteName => {
-                            let slot = if self.rest { Slot::Rest } else { Slot::Chord(root(pitch)) };
+                            let slot = if self.rest { Slot::Rest } else { Slot::Chord(score.chord_root(pitch)) };
                             self.enter_chord(score, &slot)
                         }
                         Mode::Duration => {
@@ -1644,6 +1661,7 @@ mod tests {
             read_only: vec![None; bars],
             replays: vec![None; bars],
             key: [0; 7],
+            numbers: None,
         }
     }
 
@@ -1697,6 +1715,28 @@ mod tests {
         i.apply(&mut s, Op::Target(Target::Notes));
         i.apply(&mut s, Op::Letter('E'));
         assert!(s.bars[1].events[0].pitch().is_some());
+    }
+
+    #[test]
+    fn in_a_chart_written_in_numbers_a_letter_enters_its_degree() {
+        let mut s = score(1);
+        s.numbers = Some(Pitch::new('E', 0, 4));
+        let mut i = InputState {
+            mode: Mode::NoteName,
+            ..InputState::default()
+        };
+        i.apply(&mut s, Op::Duration(Half));
+        i.apply(&mut s, Op::Accidental(1));
+        i.apply(&mut s, Op::Letter('c'));
+        i.apply(&mut s, Op::Letter('d'));
+        // In E: C# is 6, D is 7 flattened.
+        assert_eq!(chords(&s.chords[0]), "6 // b7 //");
+        let e = |letter: char, alter: i8| Pitch::new(letter, alter, 4);
+        assert_eq!(super::super::chords::degree(e('E', 0), e('G', 1)), "3");
+        assert_eq!(super::super::chords::degree(e('E', 0), e('G', 0)), "b3");
+        assert_eq!(super::super::chords::degree(e('E', 0), e('A', 1)), "#4");
+        assert_eq!(super::super::chords::degree(e('B', -1), e('E', -1)), "4");
+        assert_eq!(super::super::chords::degree(e('C', 0), e('C', 0)), "1");
     }
 
     #[test]

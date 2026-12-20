@@ -209,6 +209,18 @@ impl Keyflow {
         let said = match action.does() {
             Does::Page(view) => {
                 self.go(SpaceId::Chart);
+                // Naming the section of a bar or beat selected: the section
+                // selected first (the page names a selected section).
+                if action == Action::RenameSection
+                    && let Some(section) = self.selected_section()
+                    && !matches!(self.page.peek().selected, notation_view::gesture::Selected::Section(_))
+                {
+                    let selected = notation_view::gesture::Selected::Section(section);
+                    // A page not mounted yet has nothing to select: the
+                    // rename below says so itself.
+                    let _ = self.keys().select(selected);
+                    self.page.write().selected = selected;
+                }
                 self.keys.peek().run(view).err()
             }
             Does::Slots(slots) => self
@@ -355,8 +367,9 @@ impl Keyflow {
             .as_deref()
             .and_then(crate::theory::Key::read)
             .ok_or("the chart has no key")?;
-        let (chord, _) = key
-            .chords()
+        // Written as the chart writes its chords: by letter, or by degree.
+        let chords = if crate::theory::written_in_numbers(&page) { key.numbered() } else { key.chords() };
+        let (chord, _) = chords
             .get(usize::from(degree.max(1) - 1))
             .cloned()
             .ok_or("a degree is 1 to 7")?;
