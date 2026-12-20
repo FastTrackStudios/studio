@@ -101,13 +101,16 @@ pub struct AutomationItem {
 ///   ID 1
 ///   NAME "Chorus"
 ///   SRCLEN 8
-///   PT 0 0.5 0
-///   PT 8 0.8 0
+///   PPT 0 0.5 0 0 0
+///   PPT 8 0.8 5 0.4 0
 /// >
 /// ```
 ///
-/// Point times are seconds into the source; values are the envelope's own
-/// file values. Lines this type does not read (an LFO's settings) are kept
+/// REAPER writes a pool's points as `PPT` (position, value, shape, bezier
+/// tension, selected); `PT` lines are read too. Its length and point times
+/// are quarter notes into the source (REAPER 7: a 2 s pool at 120 bpm is
+/// `SRCLEN 4`, its points at 0.5 s and 1.5 s are 1 and 3); values are the
+/// envelope's own file values. Lines this type does not read (an LFO's settings) are kept
 /// in `other` and written back.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PooledEnvelope {
@@ -141,6 +144,11 @@ impl PooledEnvelope {
                     match EnvelopePoint::from_rpp_line(t) {
                         Ok(p) => pool.points.push(p),
                         Err(_) => pool.other.push(t.to_string()),
+                    }
+                } else if t.starts_with("PPT ") {
+                    match pooled_point(t) {
+                        Some(p) => pool.points.push(p),
+                        None => pool.other.push(t.to_string()),
                     }
                 } else if !t.is_empty() {
                     pool.other.push(t.to_string());
@@ -178,10 +186,31 @@ impl fmt::Display for PooledEnvelope {
             writeln!(f, "    {line}")?;
         }
         for p in &self.points {
-            writeln!(f, "    {}", p.to_string().trim_end())?;
+            let tension = p.bezier_tension.unwrap_or(0.0);
+            let selected = i32::from(p.selected.unwrap_or(false));
+            writeln!(f, "    PPT {:.6} {:.6} {} {:.6} {}", p.position, p.value, p.shape as i32, tension, selected)?;
         }
         writeln!(f, "  >")
     }
+}
+
+/// A pool's `PPT` line (position, value, shape, bezier tension, selected)
+/// as a point.
+fn pooled_point(line: &str) -> Option<EnvelopePoint> {
+    let mut fields = line.split_whitespace().skip(1);
+    let mut number = || fields.next().and_then(|field| field.parse::<f64>().ok());
+    let (position, value, shape) = (number()?, number()?, number()?);
+    let (tension, selected) = (number(), number());
+    Some(EnvelopePoint {
+        position,
+        value,
+        shape: EnvelopePointShape::from(shape as i64),
+        time_sig: None,
+        // REAPER writes every field; 0 is what a point with none says.
+        selected: selected.filter(|selected| *selected != 0.0).map(|_| true),
+        unknown_field_6: None,
+        bezier_tension: tension.filter(|tension| *tension != 0.0),
+    })
 }
 
 /// Extension-specific persistent data block within an envelope

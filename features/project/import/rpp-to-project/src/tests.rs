@@ -123,13 +123,13 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
     assert_eq!(
         said,
         [
-            format!("{place}: take pan 0.5: played centred"),
             format!("{place}: gain 8: held at 4"),
             format!("{place}: channel mode ReverseStereo: played as normal"),
         ]
     );
     assert_eq!((item.pitch, item.preserve_pitch, item.loop_source), (3.0, true, true));
     assert_eq!(item.fade_in.shape, item::FadeShape::FastStart, "REAPER's item fade shape 1");
+    assert_eq!(audio_item::AudioItem::from_data(&item.data).map(|audio| audio.pan), Some(0.5), "the take's pan, carried");
 }
 
 #[test]
@@ -289,7 +289,7 @@ fn a_containers_effects_play_in_its_place_and_bypassing_it_bypasses_them() {
 }
 
 #[test]
-fn a_tracks_and_the_masters_effects_switched_off_as_one_are_their_chains_bypass() {
+fn a_tracks_and_the_masters_effects_switched_off_as_one_are_their_chains_bypass_and_kept() {
     let chain = |fx: u32| format!("    FX {fx}\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <JS utility/volume \"\"\n        0 - -\n      >\n      FXID {{1}}\n    >");
     let file = format!(
         "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTER_FX 0\n  <MASTERFXLIST\n    SHOW 0\n    LASTSEL 0\n    DOCKED 0\n    BYPASS 0 0 0\n    <JS utility/volume \"\"\n      0 - -\n    >\n    FXID {{9}}\n  >\n  <TRACK\n    NAME Off\n{}\n  >\n  <TRACK\n    NAME On\n{}\n  >\n>\n",
@@ -302,6 +302,10 @@ fn a_tracks_and_the_masters_effects_switched_off_as_one_are_their_chains_bypass(
         [bypassed(Chain::Track(TrackId(1))), bypassed(Chain::Track(TrackId(2))), bypassed(Chain::Master)],
         [Some(true), Some(false), Some(true)]
     );
+    // The master's `<MASTERFXLIST>` is its chain, kept (it used to be read as nothing).
+    let master = state.effects.chain(Chain::Master).expect("the master's chain");
+    let kinds: Vec<String> = master.lanes.iter().flat_map(|layer| &layer.blocks).map(|block| block.kind.processor().to_string()).collect();
+    assert_eq!(kinds, ["js:utility/volume"]);
 }
 
 #[test]
@@ -780,17 +784,19 @@ fn a_track_recording_nothing_in_reaper_is_monitor_only_here() {
 // ── old data: envelopes REAPER keeps (automation 15, #1127) ──────────────
 
 /// Written by hand from REAPER's file format, `POOLEDENVINST`'s fields in
-/// the order `rpp` reads them (pool first); not yet checked against a file
-/// REAPER saved: a pool; track 1 in latch with a trim envelope and a pooled
-/// item on its volume; track 2 receiving track 1 with the send's volume
-/// enveloped.
+/// the order `rpp` reads them (pool first): a pool, in quarter notes and
+/// `PPT` points as REAPER 7 saves one (checked against a file it saved: a
+/// 2 s pool at 120 bpm is `SRCLEN 4`); track 1 in latch with a trim
+/// envelope and a pooled item on its volume; track 2 receiving track 1
+/// with the send's volume enveloped.
 const KEPT: &str = "<REAPER_PROJECT 0.1 \"7.0\" 0
+  TEMPO 120 4 4 0
   <POOLEDENV
     ID 3
     NAME \"Swell\"
-    SRCLEN 2
-    PT 0 0.25 0
-    PT 2 0.75 0
+    SRCLEN 4
+    PPT 0 0.25 0 0 0
+    PPT 4 0.75 0 0 0
   >
   <TRACK
     NAME \"Vox\"

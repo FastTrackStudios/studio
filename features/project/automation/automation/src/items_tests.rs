@@ -394,6 +394,12 @@ mod heard {
                 .unwrap(),
             ramped().apply(&auto, &SetAutomationItemMuted { id: AutomationItemId(1), muted: true }).unwrap(),
             ramped().apply(&auto, &SetAutomationItemLoops { id: AutomationItemId(1), loops: false }).unwrap(),
+            // Crossed into and out of over REAPER's 12 ms transition.
+            AutomationItems::default()
+                .apply(&auto, &AddPool { pool: Pool { id: PoolId(8), length: 1.0, points: vec![Point::new(0.0, -1.0), Point::new(0.6, 1.0)] } })
+                .unwrap()
+                .apply(&auto, &AddAutomationItem { item: AutomationItem { transition: 0.012, ..AutomationItem::new(AutomationItemId(1), PAN, PoolId(8), 2.0, 4.0) } })
+                .unwrap(),
         ];
         for (n, items) in cases.iter().enumerate() {
             let flat = flatten(pan, items);

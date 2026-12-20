@@ -4,10 +4,14 @@
 //! now: nothing it does reaches playback or the song.
 //!
 //! What's heard is set on the copy by the mixer's own rules: stems and a
-//! solo by solo; a point by soloing its track and making what comes after
-//! it plain (the master's and each folder above it at unity, centred, their
-//! effects out; and for a point before the fader, the track's fader too,
-//! and its effects from that point on). `Input` and `PreFx` are the same
+//! solo by solo; a point by soloing its track, muting what it and what's
+//! inside it send to anything outside it (a point is what the track puts
+//! into its parent, as REAPER's stem is: not its sends' returns, which a
+//! solo in place would let through), and making what comes after it plain
+//! (the master's and each folder above it at unity, centred, balance at
+//! 0 dB, full width, its fader's envelopes off, its effects out; and for a
+//! point before the fader, the track's fader too, and its effects from that
+//! point on). What feeds the track still plays into it (the solo's `Feed`). `Input` and `PreFx` are the same
 //! here: what's sent into a track and its children's sum aren't told apart
 //! yet. A block inside Signal isn't tapped.
 
@@ -69,14 +73,57 @@ fn plain_above(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAc
         at = state.tracks.get(folder).and_then(|t| t.parent);
     }
     for (strip, chain) in strips {
-        plain_fader(strip, actions);
+        plain_fader(state, strip, actions);
         effects_out(state, chain, 0, actions);
     }
 }
 
-fn plain_fader(strip: StripId, actions: &mut Vec<ProjectAction>) {
-    actions.push(ProjectAction::Mixer(MixerAction::SetVolume { id: strip, gain: 1.0 }));
-    actions.push(ProjectAction::Mixer(MixerAction::SetPan { id: strip, pan: 0.0 }));
+/// `strip`'s fader doing nothing: unity, centred, balance at 0 dB, full
+/// width, its polarity as it is, not muted, and the envelopes that move it
+/// (volume, trim, pan, width, mute) off.
+fn plain_fader(state: &ProjectState, strip: StripId, actions: &mut Vec<ProjectAction>) {
+    use parameters::{Holder, strip as of};
+    for action in [
+        MixerAction::SetVolume { id: strip, gain: 1.0 },
+        MixerAction::SetPan { id: strip, pan: 0.0 },
+        MixerAction::SetPanMode { id: strip, mode: Some(mixer::PanMode::Balance) },
+        MixerAction::SetPanLaw { id: strip, law: Some(1.0) },
+        MixerAction::SetWidth { id: strip, width: 1.0 },
+        MixerAction::SetPolarity { id: strip, inverted: false },
+        MixerAction::SetMute { id: strip, muted: false },
+    ] {
+        actions.push(ProjectAction::Mixer(action));
+    }
+    let holder = match strip {
+        StripId::Track(track) => Holder::Track(track.0),
+        StripId::Master(_) => Holder::Master,
+    };
+    let fader = [of::VOLUME, of::TRIM_VOLUME, of::PAN, of::WIDTH, of::MUTE];
+    for envelope in state.automation.envelopes() {
+        if envelope.target.holder == holder && fader.iter().any(|name| envelope.target.parameter == parameters::ParameterId::Name((*name).into())) {
+            actions.push(ProjectAction::Automation(automation::AutomationAction::SetEnvelopeBypassed { id: envelope.id, bypassed: true }));
+        }
+    }
+}
+
+/// Every send from `track` or a track inside it to a track outside it,
+/// muted: what a point hears is what the track puts into its parent.
+fn sends_out_muted(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAction>) {
+    let inside = |mut at: Option<TrackId>| {
+        while let Some(id) = at {
+            if id == track {
+                return true;
+            }
+            at = state.tracks.get(id).and_then(|t| t.parent);
+        }
+        false
+    };
+    for send in state.routing.sends() {
+        let leaves = send.to_track_id().is_none_or(|to| !inside(Some(to)));
+        if inside(Some(send.from)) && leaves && !send.muted {
+            actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute { id: send.id, muted: true }));
+        }
+    }
 }
 
 /// The effects of `chain` from place `from` (0: all) taken out: a plain
@@ -118,21 +165,22 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
                 return Err(format!("there's no track {}", track.0));
             }
             actions.push(ProjectAction::Mixer(MixerAction::SoloOnly { id: track }));
+            sends_out_muted(state, track, &mut actions);
             plain_above(state, track, &mut actions);
             let own = Chain::Track(track);
             match &point.at {
                 Tap::PostFader => {}
-                Tap::PostFx => plain_fader(StripId::Track(track), &mut actions),
+                Tap::PostFx => plain_fader(state, StripId::Track(track), &mut actions),
                 Tap::FxOut { place } => {
-                    plain_fader(StripId::Track(track), &mut actions);
+                    plain_fader(state, StripId::Track(track), &mut actions);
                     effects_out(state, own, *place as usize, &mut actions);
                 }
                 Tap::FxIn { place } => {
-                    plain_fader(StripId::Track(track), &mut actions);
+                    plain_fader(state, StripId::Track(track), &mut actions);
                     effects_out(state, own, place.saturating_sub(1) as usize, &mut actions);
                 }
                 Tap::Input | Tap::PreFx => {
-                    plain_fader(StripId::Track(track), &mut actions);
+                    plain_fader(state, StripId::Track(track), &mut actions);
                     effects_out(state, own, 0, &mut actions);
                 }
                 Tap::BlockPre { .. } | Tap::BlockPost { .. } => return Err("a block inside Signal isn't tapped yet".into()),

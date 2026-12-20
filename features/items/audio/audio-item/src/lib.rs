@@ -40,6 +40,7 @@ pub const MAX_GAIN: f64 = 4.0;
 pub const SOURCE: &str = "source";
 const GAIN: &str = "gain";
 const CHANNELS: &str = "channels";
+const PAN: &str = "pan";
 
 /// Which of its media's channels an item plays, onto the two sides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -81,6 +82,10 @@ pub struct AudioItem {
     /// Its own gain: 1 unchanged, 0 silent, up to [`MAX_GAIN`].
     pub gain: f64,
     pub channels: ChannelMode,
+    /// Its own pan, −1 left … 1 right, through the mixer's balance (a
+    /// REAPER take's pan: the far side turned down, the near side as it
+    /// is). 0 leaves both sides as they are.
+    pub pan: f64,
 }
 
 impl AudioItem {
@@ -90,12 +95,13 @@ impl AudioItem {
             source: MediaId(source.into()),
             gain: 1.0,
             channels: ChannelMode::Normal,
+            pan: 0.0,
         }
     }
 
     /// The fields, read from an item's data. `None` when there's no
     /// source, or a field is the wrong type or out of range. A missing gain
-    /// is 1 and missing channels are normal.
+    /// is 1, missing channels are normal, a missing pan is centred.
     pub fn from_data(data: &KindData) -> Option<AudioItem> {
         let source = match data.get(SOURCE)? {
             KindValue::Text(source) if !source.is_empty() => MediaId(source.clone()),
@@ -111,16 +117,26 @@ impl AudioItem {
             Some(KindValue::Text(name)) => ChannelMode::named(name)?,
             Some(_) => return None,
         };
-        Some(AudioItem { source, gain, channels })
+        let pan = match data.get(PAN) {
+            None => 0.0,
+            Some(KindValue::Number(pan)) if (-1.0..=1.0).contains(pan) => *pan,
+            Some(_) => return None,
+        };
+        Some(AudioItem { source, gain, channels, pan })
     }
 
     /// The fields as an item's data.
     pub fn to_data(&self) -> KindData {
-        KindData::from([
+        let mut data = KindData::from([
             (SOURCE.to_string(), KindValue::Text(self.source.0.clone())),
             (GAIN.to_string(), KindValue::Number(self.gain)),
             (CHANNELS.to_string(), KindValue::Text(self.channels.name().to_string())),
-        ])
+        ]);
+        // Centred is no field at all: what every item saved before it had.
+        if self.pan != 0.0 {
+            data.insert(PAN.to_string(), KindValue::Number(self.pan));
+        }
+        data
     }
 
     /// An audio item playing this, on `track` at `position` for `length` seconds.
@@ -322,9 +338,11 @@ mod tests {
         let audio = AudioItem {
             gain: 0.25,
             channels: ChannelMode::Mono,
+            pan: -0.3,
             ..AudioItem::new("a.wav")
         };
         assert_eq!(AudioItem::from_data(&audio.to_data()), Some(audio));
+        assert!(!AudioItem::new("a.wav").to_data().contains_key(PAN), "centred writes no pan");
         let only_source = KindData::from([(SOURCE.to_string(), KindValue::Text("a.wav".to_string()))]);
         assert_eq!(AudioItem::from_data(&only_source), Some(AudioItem::new("a.wav")), "defaults");
         let with = |key: &str, value| {

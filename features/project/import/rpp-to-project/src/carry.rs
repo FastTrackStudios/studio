@@ -212,6 +212,13 @@ pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Stri
         },
         input: record.and_then(|record| input(record.input)),
         solo_safe: from.mutesolo.as_ref().is_some_and(|mutesolo| mutesolo.solo_defeat),
+        // `PANMODE`: its own; -1 or none, the project's.
+        pan_mode: from.pan_mode.and_then(PanMode::from_reaper),
+        // `VOLPAN`'s fourth and fifth fields.
+        dual: from.volpan.as_ref().map_or_else(mixer::DualPan::default, |volpan| mixer::DualPan {
+            left: volpan.dual_left.clamp(-1.0, 1.0),
+            right: volpan.dual_right.clamp(-1.0, 1.0),
+        }),
         // `VOLPAN`'s third field; -1 is the project's.
         pan_law: from
             .volpan
@@ -544,7 +551,16 @@ pub(crate) fn chain(
             // A parameter's envelope runs 0 to its range's top (`range_max`).
             let scale = if from.range_max > 0.0 { from.range_max } else { 1.0 };
             envelopes.push(Envelope {
-                points: from.points.iter().map(|point| Point::new(point.time, point.value / scale)).collect(),
+                // `PT time value shape [time signature] [selected] [unknown] [tension]`.
+                points: from
+                    .points
+                    .iter()
+                    .map(|point| Point {
+                        shape: Shape::from_reaper(point.flags.first().map_or(0, |shape| *shape as i32)),
+                        tension: point.flags.get(4).copied().unwrap_or(0.0),
+                        ..Point::new(point.time, point.value / scale)
+                    })
+                    .collect(),
                 // REAPER's envelope mode is the track's in Studio: the
                 // most frequent of a track's becomes its mode.
                 saved_mode: Some(mode(from.mode)),
@@ -694,6 +710,18 @@ pub(crate) fn mode(number: i32) -> Mode {
     }
 }
 
+/// A point's value in an envelope named `name` (REAPER's chunk), as the
+/// project holds it: a mute's turned over (REAPER's 1 plays, ours mutes),
+/// a pan's too (REAPER's pan envelopes put 1 hard left, the knob's -1:
+/// a REAPER 7 render of a pan envelope at 0.4 is the knob at -0.4).
+fn carried_value(name: &str, value: f64) -> f64 {
+    match name {
+        "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
+        "PANENV" | "PANENV2" | "AUXPANENV" => -value,
+        _ => value,
+    }
+}
+
 /// A track's (or the master's) envelopes, by REAPER's chunk name
 /// (`convert_track_envelope`, `project_loader.rs:1096`): volume and pan
 /// before and after the effects, width, mute (its value turned over:
@@ -728,7 +756,6 @@ pub(crate) fn envelopes(
                 }
             },
         };
-        let mute = matches!(name, "MUTEENV" | "MUTEENV2" | "AUXMUTEENV");
         let id = numbers.envelope();
         carry_items(&envelope.automation_items, id, items);
         let default_shape = Shape::from_reaper(envelope.default_shape);
@@ -738,7 +765,7 @@ pub(crate) fn envelopes(
                 .iter()
                 .map(|point| Point {
                     at: point.position,
-                    value: if mute { 1.0 - point.value.clamp(0.0, 1.0) } else { point.value },
+                    value: carried_value(name, point.value),
                     shape: match point.shape {
                         EnvelopePointShape::Default => default_shape,
                         shape => Shape::from_reaper(shape as i32),
@@ -790,13 +817,12 @@ pub(crate) fn item_envelopes(item: item::ItemId, blocks: &[String], takes: usize
         // ACT 0: switched off; DEFSHAPE: the shape a point without its own takes.
         let field = |key: &str| block.lines().map(str::trim).find_map(|line| line.strip_prefix(key)?.split_whitespace().next()?.parse::<i32>().ok());
         let default_shape = Shape::from_reaper(field("DEFSHAPE ").unwrap_or(0));
-        let mute = name == "MUTEENV";
         envelopes.push(Envelope {
             points: points
                 .iter()
                 .map(|point| Point {
                     at: point.position,
-                    value: if mute { 1.0 - point.value.clamp(0.0, 1.0) } else { point.value },
+                    value: carried_value(name, point.value),
                     shape: match point.shape {
                         EnvelopePointShape::Default => default_shape,
                         shape => Shape::from_reaper(shape as i32),
@@ -830,20 +856,52 @@ pub(crate) fn carry_items(from: &[rpp::types::envelope::AutomationItem], envelop
             baseline: (item.baseline - item.amplitude / 2.0).clamp(0.0, 1.0),
             amplitude: item.amplitude.clamp(-1.0, 1.0),
             muted: item.muted,
+            transition: if item.transition_time.is_finite() { item.transition_time.max(0.0) } else { 0.0 },
             ..automation::AutomationItem::new(id, envelope, pool, item.position, item.length)
         });
     }
 }
 
-/// The project's pools (`<POOLEDENV>`), as automation pools by their id.
-pub(crate) fn pools(file: &ReaperProject) -> Vec<automation::Pool> {
+/// A pool's values as the envelopes its items sit on hold them. REAPER
+/// keeps a pool's points as positions 0 to 1 along the envelope's range;
+/// on a fader-scaled volume envelope that's the fader from -inf to +6 dB
+/// (REAPER 7: 0.8 plays 0.8327, 0.2 plays 0.0099, a fader position of
+/// 0.8 × 852.77 of 1000), so they're turned into the gains every other
+/// point of such an envelope holds. A pool on any other envelope (or on
+/// envelopes of different kinds) is kept as it is: not measured yet.
+pub(crate) fn pools_as_amplitudes(pools: &mut [automation::Pool], items: &[automation::AutomationItem], envelopes: &[Envelope]) {
+    let top = curve::gain_fader(2.0);
+    for pool in pools {
+        let mut on = items
+            .iter()
+            .filter(|item| item.pool == pool.id)
+            .filter_map(|item| envelopes.iter().find(|envelope| envelope.id == item.envelope));
+        let faded_volume = |envelope: &Envelope| {
+            envelope.scaling == curve::Scaling::Fader && envelope.target.parameter == parameters::ParameterId::Name(parameters::strip::VOLUME.into())
+        };
+        let Some(first) = on.next() else { continue };
+        if !faded_volume(first) || !on.all(faded_volume) {
+            continue;
+        }
+        for point in &mut pool.points {
+            point.value = curve::fader_gain(point.value.clamp(0.0, 1.0) * top);
+        }
+    }
+}
+
+/// The project's pools (`<POOLEDENV>`), as automation pools by their id,
+/// their times in seconds: REAPER keeps
+/// them in quarter notes, read at the project's tempo `bpm` (a pool whose
+/// items sit where the tempo has changed plays at that tempo here).
+pub(crate) fn pools(file: &ReaperProject, bpm: f64) -> Vec<automation::Pool> {
+    let seconds = |quarters: f64| if bpm > 0.0 { quarters * 60.0 / bpm } else { quarters };
     file.pooled_envelopes
         .iter()
         .map(|pool| automation::Pool {
             id: automation::PoolId(u64::try_from(pool.id).unwrap_or(0)),
-            length: pool.source_length,
+            length: seconds(pool.source_length),
             points: pool.points.iter().map(|point| Point {
-                at: point.position,
+                at: seconds(point.position),
                 value: point.value,
                 shape: match point.shape {
                     EnvelopePointShape::Default => Shape::Linear,

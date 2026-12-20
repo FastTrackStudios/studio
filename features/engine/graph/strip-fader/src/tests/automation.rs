@@ -101,10 +101,11 @@ fn a_fader_scaled_ramp_is_heard_as_reaper_renders_it() {
         volume_replaces: true,
         ..Lanes::default()
     };
-    let settings = Settings { gain: 1.0, pan: 0.0, inverted: false, silent: false };
+    let settings = Settings::UNITY;
     // REAPER 7's render of that ramp on a constant signal, at a quarter, half and three quarters.
     for (at, reaper) in [(0.25, 0.728_5), (0.5, 0.522_02), (0.75, 0.366_2)] {
-        let (left, right) = lanes.gains(&settings, at);
+        let gains = lanes.gains(&settings, at, f64::from(crate::BLOCK_FRAMES) / 48_000.0);
+        let (left, right) = (gains.ll, gains.rr);
         assert!((f64::from(left) - reaper).abs() < 2e-4 && left == right, "at {at}: {left} against REAPER's {reaper}");
     }
 }
@@ -138,7 +139,8 @@ fn a_volume_ramp_to_minus_12_db_over_a_second_is_the_curve_sample_for_sample_at_
 
 #[test]
 fn a_step_lands_on_its_frame_at_every_block_size() {
-    // Full until 0.5 s, then a quarter: frame 24,000.
+    // Full until 0.5 s, then a quarter from frame 24,000: ramped into over
+    // the 192 frames before it, as REAPER plays a square's step.
     let lanes = Lanes {
         volume: lane(&[(0.0, 1.0, Shape::Square), (0.5, 0.25, Shape::Linear)]),
         volume_replaces: true,
@@ -146,21 +148,29 @@ fn a_step_lands_on_its_frame_at_every_block_size() {
     };
     for size in BLOCKS {
         let [left, _] = play(unity(), lanes.clone(), size, 30_000, None);
-        assert_eq!(left[23_999], LEVEL, "blocks of {size}: still full the frame before");
-        assert_eq!(left[24_000], LEVEL * 0.25, "blocks of {size}: a quarter on the frame");
-        assert!(left[..24_000].iter().all(|s| *s == LEVEL) && left[24_000..].iter().all(|s| *s == LEVEL * 0.25));
+        assert!(left[..=23_808].iter().all(|s| *s == LEVEL), "blocks of {size}: full until the ramp");
+        assert!(left[23_809..24_000].windows(2).all(|w| w[1] < w[0]), "blocks of {size}: down through the ramp");
+        assert!(left[24_000..].iter().all(|s| *s == LEVEL * 0.25), "blocks of {size}: a quarter from the frame on");
     }
 }
 
 #[test]
-fn a_mute_envelope_mutes_from_its_frame() {
+fn a_mute_envelope_mutes_from_its_frame_over_a_4_ms_raised_cosine_and_back() {
     let lanes = Lanes {
-        mute: lane(&[(0.0, 0.0, Shape::Square), (0.25, 1.0, Shape::Linear)]),
+        mute: lane(&[(0.0, 0.0, Shape::Square), (0.25, 1.0, Shape::Square), (0.375, 0.0, Shape::Square)]),
         ..Lanes::default()
     };
     let [left, _] = play(unity(), lanes, 333, 24_000, None);
-    assert!(left[..12_000].iter().all(|s| *s == LEVEL));
-    assert!(left[12_000..].iter().all(|s| *s == 0.0));
+    let share = |k: usize| (1.0 - (std::f64::consts::PI * k as f64 / 192.0).cos()) / 2.0;
+    assert!(left[..12_000].iter().all(|s| *s == LEVEL), "full until the mute's point");
+    for k in 0..192 {
+        let want = (f64::from(LEVEL) * (1.0 - share(k))) as f32;
+        assert!((left[12_000 + k] - want).abs() < 1e-6, "into the mute, frame {k}: {} against {want}", left[12_000 + k]);
+        let want = (f64::from(LEVEL) * share(k)) as f32;
+        assert!((left[18_000 + k] - want).abs() < 1e-6, "out of it, frame {k}: {} against {want}", left[18_000 + k]);
+    }
+    assert!(left[12_192..18_000].iter().all(|s| *s == 0.0), "silent once the ramp is down");
+    assert!(left[18_192..].iter().all(|s| *s == LEVEL), "full once it's back");
 }
 
 #[test]
@@ -218,9 +228,10 @@ fn with_no_envelope_it_is_the_strips_mix() {
         gain: 0.7,
         pan: -0.3,
         inverted: true,
-        silent: false,
+        ..Settings::UNITY
     };
-    let mix = settings.mix();
+    // At balance and 0 dB, each side by the strip's `Mix` (the balance law).
+    let mix = mixer::Mix::of(-0.7, -0.3);
     let [left, right] = play(settings, Lanes::default(), 480, 2_000, None);
     assert!(left.iter().all(|s| *s == LEVEL * mix.left) && right.iter().all(|s| *s == LEVEL * mix.right));
 }
@@ -325,7 +336,7 @@ fn two_hundred_runs_in_a_block_all_play_and_a_loop_wrap_restarts_the_cursor_with
     for (k, heard) in out.iter().enumerate() {
         let (offset, position) = events.iter().rev().find(|(offset, _)| *offset as usize <= k).copied().unwrap();
         let seconds = (position + (k as i64 - i64::from(offset))) as f64 / 48_000.0;
-        let (left, _) = ramp.gains(&unity(), seconds);
+        let left = ramp.gains(&unity(), seconds, f64::from(crate::BLOCK_FRAMES) / 48_000.0).ll;
         assert_eq!(heard.to_bits(), (LEVEL * left).to_bits(), "frame {k}");
     }
 }
@@ -351,6 +362,7 @@ fn cost_per_block() {
             mute: lane(&line.iter().map(|&(at, _, shape)| (at, 0.0, shape)).collect::<Vec<_>>()),
             volume_replaces: true,
             pan_replaces: false,
+            ..Lanes::default()
         };
         let blocks = 48_000 * 10 / size as usize;
         let (_controller, mut fader, mut rig) = rig(size, 8, lanes.clone());
@@ -365,7 +377,7 @@ fn cost_per_block() {
         let started = std::time::Instant::now();
         let mut sum = 0.0_f32;
         for frame in 0..blocks * size as usize {
-            sum += lanes.gains(&unity(), frame as f64 / 48_000.0).0;
+            sum += lanes.gains(&unity(), frame as f64 / 48_000.0, f64::from(crate::BLOCK_FRAMES) / 48_000.0).ll;
         }
         let search = started.elapsed().as_secs_f64() / blocks as f64;
         std::hint::black_box(sum);
@@ -407,4 +419,45 @@ fn a_held_value_plays_and_a_release_glides_back_over_the_return_without_allocati
     let mut trimmed = Vec::with_capacity(size);
     block(&mut rig, &mut fader, &Block::new(0, size as u32, RATE), &[(0, 0)], &mut trimmed);
     assert!(trimmed.iter().all(|v| (*v - unity * 0.25).abs() < 1e-7), "0.5 trimmed by 0.5");
+}
+
+/// Stereo pan mixes one side into the other: a left-only signal through a
+/// strip panned right at full width is REAPER's matrix (0.5 left, 0.25 right
+/// at pan 0.5).
+#[test]
+fn stereo_pan_mixes_the_sides_as_reapers_matrix() {
+    let settings = Settings {
+        pan: 0.5,
+        mode: mixer::PanMode::StereoPan,
+        ..Settings::UNITY
+    };
+    let format = Format { max_frames: 64, channels: 2, events: 8 };
+    let (_controller, mut fader) = StripFader::new(settings, RATE);
+    let mut rig = Rig::new(&fader, &format);
+    rig.clear_inputs(64);
+    let input = rig.input::<audio::Audio>(0).unwrap();
+    input.channel_mut(0).fill(1.0);
+    input.channel_mut(1).fill(0.0);
+    rig.run(&mut fader, &Block::new(0, 64, RATE));
+    let out = rig.output::<audio::Audio>(0).unwrap();
+    assert!(out.channel(0).iter().all(|s| *s == 0.5) && out.channel(1).iter().all(|s| *s == 0.25), "{:?} {:?}", &out.channel(0)[..2], &out.channel(1)[..2]);
+}
+
+/// A width envelope multiplies the knob's width: at the knob's full width,
+/// an envelope at 0 makes the strip mono (each input half to each side).
+#[test]
+fn a_width_envelope_narrows_a_stereo_pan() {
+    let settings = Settings {
+        mode: mixer::PanMode::StereoPan,
+        ..Settings::UNITY
+    };
+    let lanes = Lanes {
+        width: Some(Lane {
+            points: vec![Point::new(0.0, 0.0), Point::new(10.0, 0.0)],
+            scaling: curve::Scaling::Amplitude,
+        }),
+        ..Lanes::default()
+    };
+    let gains = lanes.gains(&settings, 1.0, f64::from(crate::BLOCK_FRAMES) / 48_000.0);
+    assert_eq!((gains.ll, gains.lr, gains.rl, gains.rr), (0.5, 0.5, 0.5, 0.5));
 }

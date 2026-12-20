@@ -108,6 +108,9 @@ pub enum What {
     FxContainer { name: String, channels: i32 },
     /// An effect run in parallel with the one before it.
     ParallelFx { name: String },
+    /// A fade's curve on a shape whose bending isn't measured yet
+    /// ([`FadeShape::bends`]): played at curve 0.
+    FadeCurve { shape: FadeShape, curve: f64 },
     /// An effect of a format no host loads (REAPER's video processors):
     /// left out, its envelopes with it.
     NoHostFormat { name: String, effect: String },
@@ -145,8 +148,6 @@ pub enum What {
     Takes { count: usize },
     /// More than one fixed lane plays (`LANESOLO`): the first is chosen.
     SeveralLanesPlay { count: usize },
-    /// The take's own pan.
-    TakePan { pan: f64 },
     /// A channel mode the audio item doesn't have (reversed stereo, or a channel past the second).
     ChannelMode { mode: String },
     /// The item starts before its source and fades in: the silent start is
@@ -301,7 +302,8 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     parts.sends = sends;
     // Automation items, on the pools the project holds (an item whose pool
     // isn't there is left out, and noted).
-    let pools = carry::pools(file);
+    let mut pools = carry::pools(file, carry::tempo(file).bpm);
+    carry::pools_as_amplitudes(&mut pools, &items, &parts.envelopes);
     let kept = automation::AutomationItems::from_parts(pools, items.iter().copied());
     let lost = items.len() - kept.items().len();
     if lost > 0 {
@@ -478,6 +480,7 @@ fn carried_item(
     }
     let audio = AudioItem {
         gain: take_gain(from, take, place, notes),
+        pan: take_pan(take),
         channels: channel_mode(&take.channel_mode, place, notes),
         ..AudioItem::new(source.file_path.clone())
     };
@@ -563,6 +566,11 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
     item.offset = take.slip_offset;
     item.fade_in = fade(from.fade_in.as_ref());
     item.fade_out = fade(from.fade_out.as_ref());
+    for bent in [item.fade_in, item.fade_out] {
+        if bent.seconds > 0.0 && bent.curve != 0.0 && !bent.shape.bends(bent.curve) {
+            notes.add(place, What::FadeCurve { shape: bent.shape, curve: bent.curve });
+        }
+    }
     item.muted = from.mute.as_ref().is_some_and(|mute| mute.muted);
     // BEAT: -1 (or none) is the track's.
     item.timebase = from.beat.and_then(|beat| {
@@ -623,6 +631,7 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
     }
     let audio = AudioItem {
         gain: take_gain(from, take, place, notes),
+        pan: take_pan(take),
         channels: channel_mode(&take.channel_mode, place, notes),
         ..AudioItem::new(source.file_path.clone())
     };
@@ -636,15 +645,20 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
 /// its mix multiplies (`render/item_mix.rs:29`).
 fn take_gain(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -> f64 {
     let item_gain = from.volpan.as_ref().map_or(1.0, |volpan| volpan.item_trim);
-    let (take_gain, pan) = take.volpan.as_ref().map_or((1.0, 0.0), |volpan| (volpan.take_volume, volpan.take_pan));
-    if pan != 0.0 {
-        notes.add(place, What::TakePan { pan });
-    }
+    let take_gain = take.volpan.as_ref().map_or(1.0, |volpan| volpan.take_volume);
     let gain = item_gain * take_gain;
     if gain > audio_item::MAX_GAIN {
         notes.add(place, What::GainClamped { gain });
     }
     gain.clamp(0.0, audio_item::MAX_GAIN)
+}
+
+/// The take's pan (`TAKEVOLPAN`'s second field), −1 left … 1 right: the
+/// audio item's own, played through the mixer's balance as REAPER plays a
+/// take's pan (a REAPER 7 render of a take at −0.3 kept its left side and
+/// turned its right down to 0.7, −3.10 dB).
+fn take_pan(take: &Take) -> f64 {
+    take.volpan.as_ref().map_or(0.0, |volpan| volpan.take_pan.clamp(-1.0, 1.0))
 }
 
 /// `CHANMODE`, as the audio item's channel mode (`render/item_mix.rs:127-154`
@@ -673,10 +687,10 @@ fn take_rate(take: &Take, _place: &Place, _notes: &mut Notes) -> f64 {
     take.playrate.as_ref().map_or(1.0, |playrate| playrate.rate)
 }
 
-/// A fade: its length and its shape (`FADEIN`'s first field, REAPER's item
+/// A fade: its length, its shape (`FADEIN`'s first field, REAPER's item
 /// fade shape number; `1.1`, which REAPER writes on automatic crossfades,
-/// is equal power). Its curve, the sixth field (`D_FADEINDIR`), isn't
-/// carried: no file here bends one (features/project/import/README.md).
+/// is equal power) and its curve (the sixth field, `D_FADEINDIR`), which
+/// bends it as [`FadeShape::bent`] says.
 fn fade(fade: Option<&FadeSettings>) -> Fade {
     let Some(fade) = fade else { return Fade::NONE };
     // An automatic crossfade's length (field 3) is what plays when there
@@ -697,6 +711,7 @@ fn fade(fade: Option<&FadeSettings>) -> Fade {
     let tenth = if fade.shape_tenth { 0.1 } else { 0.0 };
     Fade {
         shape: FadeShape::from_reaper(f64::from(number) + tenth),
+        curve: if fade.curve.is_finite() { fade.curve.clamp(-1.0, 1.0) } else { 0.0 },
         ..Fade::linear(time)
     }
 }

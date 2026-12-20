@@ -16,13 +16,28 @@ use clack_extensions::params::{ParamInfo, ParamInfoFlags};
 use parameters::{Parameter, ParameterId, Unit};
 use plugin_host::{ParameterChange, Tail};
 
-/// A value for the plug-in: CLAP's parameter id, its plain value, and the
-/// clock position it lands on (0: the next block's first frame).
+/// A value for the plug-in: CLAP's parameter id, its plain value, the
+/// clock position it lands on (0: the next block's first frame), and
+/// whether an envelope is playing it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ParameterIn {
     pub id: u32,
     pub value: f64,
     pub at: u64,
+    /// From an envelope ([`Processor::automate`](processor::Processor::automate)),
+    /// not set (a control, the slot's own value): on a frame both land on,
+    /// the envelope's is sent last, so it's what the plug-in plays, as
+    /// REAPER's read automation overrides a set value.
+    pub automated: bool,
+}
+
+impl ParameterIn {
+    /// Where `self` goes among `waiting` (in time order): after everything
+    /// earlier; on its own frame, a set value after the set values there
+    /// and before the automation, automation after both.
+    pub(crate) fn place(&self, waiting: &[ParameterIn]) -> usize {
+        waiting.partition_point(|already| already.at < self.at || (already.at == self.at && (self.automated || !already.automated)))
+    }
 }
 
 /// What the plug-in sent out about its own parameters.
@@ -248,4 +263,35 @@ pub(crate) fn describe(info: &ParamInfo) -> Parameter {
     parameter.automatable = info.flags.contains(ParamInfoFlags::IS_AUTOMATABLE);
     parameter.own_text = true;
     parameter
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::ParameterIn;
+
+    fn value(at: u64, value: f64, automated: bool) -> ParameterIn {
+        ParameterIn { id: 0, value, at, automated }
+    }
+
+    /// Queued in the order they arrive, each placed as `place` says.
+    fn queue(arriving: &[ParameterIn]) -> Vec<f64> {
+        let mut waiting: Vec<ParameterIn> = Vec::new();
+        for v in arriving {
+            let at = v.place(&waiting);
+            waiting.insert(at, *v);
+        }
+        waiting.iter().map(|v| v.value).collect()
+    }
+
+    /// On a frame both land on, the envelope's value is sent last (the
+    /// plug-in plays it), however they arrived; set values keep their order;
+    /// time order comes first.
+    #[test]
+    fn on_a_shared_frame_automation_goes_last_and_set_values_keep_their_order() {
+        // The envelope's -12 dB queued, then the slot's own 0 dB set for the same frame.
+        assert_eq!(queue(&[value(0, -12.0, true), value(0, 0.0, false)]), [0.0, -12.0]);
+        assert_eq!(queue(&[value(0, 0.0, false), value(0, -12.0, true)]), [0.0, -12.0]);
+        assert_eq!(queue(&[value(5, 1.0, false), value(5, 2.0, false), value(5, 9.0, true), value(5, 3.0, false)]), [1.0, 2.0, 3.0, 9.0]);
+        assert_eq!(queue(&[value(9, 9.0, true), value(4, 4.0, false), value(4, 5.0, true), value(1, 1.0, true)]), [1.0, 4.0, 5.0, 9.0]);
+    }
 }

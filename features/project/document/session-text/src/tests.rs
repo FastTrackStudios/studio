@@ -414,6 +414,7 @@ fn extra_actions() -> Vec<ProjectAction> {
                 amplitude: 1.0,
                 combine: automation::Combine::Replace,
                 muted: false,
+                transition: 0.0,
             },
         }
         .into(),
@@ -586,6 +587,7 @@ fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Op
                     amplitude: 1.0,
                     combine: automation::Combine::Replace,
                     muted: false,
+                    transition: 0.0,
                 },
             }
             .into()

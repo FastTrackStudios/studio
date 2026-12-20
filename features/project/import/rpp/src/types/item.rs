@@ -399,7 +399,11 @@ pub struct FadeSettings {
     pub auto_time: f64,
     pub unknown_field_4: i32,      // field 4 - unknown
     pub unknown_field_5: i32,      // field 5 - unknown
-    pub unknown_field_6: i32,      // field 6 - unknown
+    /// Field 6: the curve (`D_FADEINDIR`/`D_FADEOUTDIR`), −1 to 1, 0 as the
+    /// shape is drawn; it bends the shape (REAPER writes −1 itself for its
+    /// two steep shapes, 3 and 4).
+    #[serde(default)]
+    pub curve: f64,
     pub unknown_field_7: i32,      // field 7 - unknown
 }
 
@@ -823,7 +827,7 @@ impl Item {
                     auto_time: if tokens.len() > 3 { Self::parse_float(&tokens[3])? } else { 0.0 },
                     unknown_field_4: if tokens.len() > 4 { Self::parse_int(&tokens[4])? } else { 0 },
                     unknown_field_5: if tokens.len() > 5 { Self::parse_int(&tokens[5])? } else { 0 },
-                    unknown_field_6: if tokens.len() > 6 { Self::parse_int(&tokens[6])? } else { 0 },
+                    curve: if tokens.len() > 6 { Self::parse_float(&tokens[6])? } else { 0.0 },
                     unknown_field_7: if tokens.len() > 7 { Self::parse_int(&tokens[7])? } else { 0 },
                 });
             }
@@ -835,7 +839,7 @@ impl Item {
                     auto_time: if tokens.len() > 3 { Self::parse_float(&tokens[3])? } else { 0.0 },
                     unknown_field_4: if tokens.len() > 4 { Self::parse_int(&tokens[4])? } else { 0 },
                     unknown_field_5: if tokens.len() > 5 { Self::parse_int(&tokens[5])? } else { 0 },
-                    unknown_field_6: if tokens.len() > 6 { Self::parse_int(&tokens[6])? } else { 0 },
+                    curve: if tokens.len() > 6 { Self::parse_float(&tokens[6])? } else { 0.0 },
                     unknown_field_7: if tokens.len() > 7 { Self::parse_int(&tokens[7])? } else { 0 },
                 });
             }
@@ -1870,7 +1874,7 @@ mod tests {
         assert_eq!(fade_in.auto_time, 0.0);
         assert_eq!(fade_in.unknown_field_4, 1);
         assert_eq!(fade_in.unknown_field_5, 0);
-        assert_eq!(fade_in.unknown_field_6, 0);
+        assert_eq!(fade_in.curve, 0.0);
         assert_eq!(fade_in.unknown_field_7, 0);
 
         assert!(item.fade_out.is_some());
@@ -1880,7 +1884,7 @@ mod tests {
         assert_eq!(fade_out.auto_time, 0.0);
         assert_eq!(fade_out.unknown_field_4, 1);
         assert_eq!(fade_out.unknown_field_5, 0);
-        assert_eq!(fade_out.unknown_field_6, 0);
+        assert_eq!(fade_out.curve, 0.0);
         assert_eq!(fade_out.unknown_field_7, 0);
 
         // Verify mute settings

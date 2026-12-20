@@ -96,8 +96,8 @@ type LanesOut = (rtrb::Producer<Box<Lanes>>, Collector<Box<Lanes>>);
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Lanes {
     lanes: Vec<Lane>,
-    /// Along a moving segment, tell the effect only every this many frames
-    /// (1: every frame the value changes). See [`Lanes::stepped`].
+    /// Tell the effect only on frames that are a multiple of this (1: every
+    /// frame the value changes). See [`Lanes::stepped`].
     step: u32,
 }
 
@@ -106,16 +106,21 @@ struct Lane {
     index: u32,
     points: Vec<Point>,
     cursor: curve::Cursor,
-    /// The value last told, the frame it was told on (the slot's own count),
-    /// and the segment it was on.
-    told: Option<(f64, u64, usize)>,
+    /// The value last told.
+    told: Option<f64>,
+    /// The timeline frame it expects next, playing: any other (playing
+    /// starting, a locate, a loop's wrap) is a jump, where its value is told
+    /// on the frame, whatever the step.
+    next: Option<i64>,
 }
 
-/// The step a hosted plug-in's ramp is told in ([`Lanes::stepped`]): one
-/// event every 32 frames (0.67 ms at 48 kHz) along a moving segment,
-/// valued at the step's middle, so a ramp is never further from the curve
-/// than half a step's travel; one at every point; none on a flat stretch.
-pub const HOSTED_STEP: u32 = 32;
+/// The step a hosted plug-in's envelopes are told in ([`Lanes::stepped`]):
+/// REAPER's, one value every 512 frames on the frame grid, the envelope's
+/// at the step's first frame. Measured on the null test's Pro-Q 4 band
+/// gain envelope (linear, slow start/end, bezier and square segments):
+/// −95 dBFS from REAPER's render with these steps, −79 with an event
+/// every 32 frames valued at its middle, −36 with an event every frame.
+pub const HOSTED_STEP: u32 = 512;
 
 impl Lanes {
     /// Envelopes on parameters by number (normalized values, the effect's
@@ -126,18 +131,17 @@ impl Lanes {
             lanes: lanes
                 .into_iter()
                 .filter(|(_, points)| !points.is_empty())
-                .map(|(index, points)| Lane { index, points, cursor: curve::Cursor::new(), told: None })
+                .map(|(index, points)| Lane { index, points, cursor: curve::Cursor::new(), told: None, next: None })
                 .collect(),
             step: 1,
         }
     }
 
-    /// Told in steps of `frames` along a moving segment (old Studio's
-    /// scheduler): an event where a segment starts (every point, every
-    /// jump), then every `frames` frames while the value moves, each valued
-    /// at the middle of the step it starts, and nothing where the value
-    /// holds. What a hosted plug-in is sent, so a ramp is at most one event
-    /// every `frames` frames, never one a frame.
+    /// Told in steps of `frames`, as REAPER automates a plug-in: on the
+    /// first frame heard, then only on frames that are a multiple of
+    /// `frames` (the slot's own count), each the envelope's value on that
+    /// frame (points and jumps between them wait for the next step), and
+    /// nothing where the value holds. What a hosted plug-in is sent.
     #[must_use]
     pub fn stepped(self, frames: u32) -> Lanes {
         Lanes { step: frames.max(1), ..self }
@@ -504,23 +508,19 @@ impl EffectSlot {
                     continue;
                 };
                 let frame = block.start + k as u64;
-                let segment = lane.cursor.segment();
-                let told = match lane.told {
-                    Some((told, _, _)) if told == value => continue,
-                    // Stepped: on the same segment, wait out the step.
-                    Some((_, when, on)) if step > 1 && on == segment && frame < when + step => continue,
-                    _ => {
-                        if step > 1 && at.playing && segment < lane.points.len() && segment > 0 {
-                            // The middle of the step, not past the segment's end.
-                            let middle = (seconds + (step as f64 / 2.0) / rate).min(lane.points[segment].at);
-                            curve::value_at(&lane.points, middle).unwrap_or(value)
-                        } else {
-                            value
-                        }
-                    }
-                };
-                effect.automate(frame, lane.index, told);
-                lane.told = Some((value, frame, segment));
+                // Playing from somewhere it wasn't heading: a value told while
+                // stopped (or before the jump) may never have reached what the
+                // plug-in plays, so it's told again on this frame.
+                let jumped = at.playing && lane.next != Some(position);
+                lane.next = at.playing.then_some(position + 1);
+                match lane.told {
+                    Some(told) if told == value && !jumped => continue,
+                    // Stepped: wait for the next step.
+                    Some(_) if frame % step != 0 && !jumped => continue,
+                    _ => {}
+                }
+                effect.automate(frame, lane.index, value);
+                lane.told = Some(value);
             }
         }
     }

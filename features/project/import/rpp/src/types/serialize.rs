@@ -506,7 +506,7 @@ impl RppSerialize for Item {
                 fi.auto_time,
                 fi.unknown_field_4,
                 fi.unknown_field_5,
-                fi.unknown_field_6,
+                fi.curve,
                 fi.unknown_field_7
             ));
         }
@@ -519,7 +519,7 @@ impl RppSerialize for Item {
                 fo.auto_time,
                 fo.unknown_field_4,
                 fo.unknown_field_5,
-                fo.unknown_field_6,
+                fo.curve,
                 fo.unknown_field_7
             ));
         }
@@ -673,6 +673,9 @@ impl RppSerialize for Track {
             out.push_str(&format!("{}LOCK {}\n", inner, b(self.locked)));
         }
         out.push_str(&format!("{}AUTOMODE {}\n", inner, automation_mode_to_i32(&self.automation_mode)));
+        if let Some(mode) = self.pan_mode {
+            out.push_str(&format!("{}PANMODE {}\n", inner, mode));
+        }
 
         if let Some(vp) = &self.volpan {
             // REAPER's TRACK-level VOLPAN takes 5 fields:
@@ -682,7 +685,7 @@ impl RppSerialize for Track {
             // emit `-1 1` as the defaults. The dawfile-reaper parser
             // (io.rs:226) reads only the first three and ignores
             // extras, so round-trip is lossless.
-            out.push_str(&format!("{}VOLPAN {} {} {} -1 1\n", inner, vp.volume, vp.pan, vp.pan_law));
+            out.push_str(&format!("{}VOLPAN {} {} {} {} {}\n", inner, vp.volume, vp.pan, vp.pan_law, vp.dual_left, vp.dual_right));
         }
         // Always emit MUTESOLO, even at the default (`0 0 0`). REAPER tolerates
         // its absence, but matching the official PT Reaper Converter (which

@@ -13,9 +13,10 @@
 //! (#1145).
 //!
 //! Automation items play into their envelope's curve (`automation::flatten`,
-//! on the control side): what a lane draws is what a fader plays. Not
-//! played yet: width (the engine plays the balance law, not the mixer's pan
-//! modes, where width means something).
+//! on the control side): what a lane draws is what a fader plays. A track's
+//! fader plays its strip's pan mode, law, width and dual pan
+//! (`mixer::Mixer::panning`, REAPER's matrix) and its width envelope; sends,
+//! trims and the pre-FX node pan by the balance law at 0 dB.
 
 use automation::{Mode, Target};
 use parameters::{Holder, ParameterId};
@@ -105,14 +106,20 @@ fn lanes(
     pan: Option<Target>,
     pan_pre_fx: Option<Target>,
     mute: Option<Target>,
+    width: Option<Target>,
 ) -> Lanes {
     let get = |target: Option<Target>| target.and_then(|target| lane(project, target));
-    let (volume, pan) = (get(volume), get(pan));
+    let (volume, pan, width) = (get(volume).map(|(lane, _)| (lane, false)), get(pan), get(width));
     Lanes {
-        volume_replaces: volume.as_ref().is_some_and(|(_, replaces)| *replaces),
+        // REAPER 7 plays a track's fader times its volume envelope in every
+        // mode, read included (a render of a track at 0.7 under a read-mode
+        // envelope is 0.7 times it): the envelope never replaces the fader.
+        volume_replaces: false,
         pan_replaces: pan.as_ref().is_some_and(|(_, replaces)| *replaces),
+        width_replaces: width.as_ref().is_some_and(|(_, replaces)| *replaces),
         volume: volume.map(|(lane, _)| lane),
         pan: pan.map(|(lane, _)| lane),
+        width: width.map(|(lane, _)| lane),
         trim,
         pan_pre_fx: get(pan_pre_fx).map(|(lane, _)| lane),
         mute: get(mute).map(|(lane, _)| lane),
@@ -164,6 +171,7 @@ pub(crate) fn effect_lanes(project: &ProjectState, block: u64, ids: &[ParameterI
 /// out of what's soloed (`mixer::Mixer::mix`'s rule).
 pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings {
     let strip = project.mixer.strip(track);
+    let panning = project.mixer.panning(&strip);
     Settings {
         gain: strip.gain,
         pan: strip.pan,
@@ -171,6 +179,10 @@ pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings
         silent: project.tracks.get(track).is_none()
             || strip.muted
             || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
+        mode: panning.mode,
+        law: panning.law,
+        width: panning.width,
+        dual: panning.dual,
     }
 }
 
@@ -179,9 +191,7 @@ pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings
 pub(crate) fn trim_settings(project: &ProjectState, track: TrackId) -> Settings {
     Settings {
         gain: 10f64.powf(project.mixer.strip(track).trim / 20.0),
-        pan: 0.0,
-        inverted: false,
-        silent: false,
+        ..Settings::UNITY
     }
 }
 
@@ -196,17 +206,13 @@ pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
         Some(Target::Pan(track)),
         None,
         Some(Target::Mute(track)),
+        Some(Target::Width(track)),
     )
 }
 
 /// What a track's pre-FX node is set to: unity, centred, its envelopes the
 /// only thing it plays.
-pub(crate) const PRE_FX: Settings = Settings {
-    gain: 1.0,
-    pan: 0.0,
-    inverted: false,
-    silent: false,
-};
+pub(crate) const PRE_FX: Settings = Settings::UNITY;
 
 /// A track's pre-FX volume and pan envelopes, as its pre-FX node plays
 /// them: each multiplies (volume) or adds (pan) whatever the mode, as they
@@ -223,16 +229,21 @@ pub(crate) fn pre_fx_lanes(project: &ProjectState, track: TrackId) -> Lanes {
 /// The master's fader's settings.
 pub(crate) fn master_settings(project: &ProjectState) -> Settings {
     let strip = &project.mixer.master;
+    let panning = project.mixer.panning(strip);
     Settings {
         gain: strip.gain,
         pan: strip.pan,
         inverted: strip.inverted,
         silent: strip.muted,
+        mode: panning.mode,
+        law: panning.law,
+        width: panning.width,
+        dual: panning.dual,
     }
 }
 
 pub(crate) fn master_lanes(project: &ProjectState) -> Lanes {
-    lanes(project, Some(Target::MasterVolume), trim(project, Holder::Master), Some(Target::MasterPan), None, None)
+    lanes(project, Some(Target::MasterVolume), trim(project, Holder::Master), Some(Target::MasterPan), None, None, None)
 }
 
 /// A send's level and pan as a fader applies them, by the old engine's
@@ -249,6 +260,7 @@ pub(crate) fn send_settings(project: &ProjectState, id: SendId) -> Settings {
         pan: send.pan,
         inverted: send.inverted,
         silent: send.muted || project.mixer.pass(&project.tracks, &project.routing, send.from) == mixer::Pass::Off,
+        ..Settings::UNITY
     }
 }
 
@@ -260,6 +272,7 @@ pub(crate) fn send_lanes(project: &ProjectState, id: SendId) -> Lanes {
         Some(Target::SendPan(id)),
         None,
         Some(Target::SendMute(id)),
+        None,
     )
 }
 

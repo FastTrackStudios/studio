@@ -753,7 +753,7 @@ impl ItemBuilder {
             auto_time: 0.0,
             unknown_field_4: 1,
             unknown_field_5: 0,
-            unknown_field_6: 0,
+            curve: 0.0,
             unknown_field_7: 0,
         });
         self
@@ -768,7 +768,7 @@ impl ItemBuilder {
             auto_time: 0.0,
             unknown_field_4: 1,
             unknown_field_5: 0,
-            unknown_field_6: 0,
+            curve: 0.0,
             unknown_field_7: 0,
         });
         self
@@ -1270,6 +1270,8 @@ impl TrackBuilder {
             volume: 1.0,
             pan: 0.0,
             pan_law: -1.0,
+            dual_left: -1.0,
+            dual_right: 1.0,
         })
     }
 

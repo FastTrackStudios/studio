@@ -39,7 +39,8 @@ impl BlockType {
             "ITEM" => BlockType::Item,
             "VOLENV" | "VOLENV2" | "VOLENV3" | "PANENV" | "PANENV2" | "MUTEENV" | "MUTEENV2" | "WIDTHENV" | "WIDTHENV2" | "AUXVOLENV"
             | "AUXPANENV" | "AUXMUTEENV" | "PARMENV" | "TRIMVOLENV" => BlockType::Envelope,
-            "FXCHAIN" => BlockType::FxChain,
+            // The master's chain is a `<MASTERFXLIST>`, a track's an `<FXCHAIN>`.
+            "FXCHAIN" | "MASTERFXLIST" => BlockType::FxChain,
             "SOURCE" => BlockType::Source,
             "TAKE" => BlockType::Take,
             "TEMPOENVEX" => BlockType::TempoEnvEx,

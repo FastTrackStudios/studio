@@ -251,15 +251,17 @@ fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through()
     assert_eq!(from_the_start(&engine, 48_000), dry(48_000));
 }
 
-/// Automation of a hosted plug-in's parameter is heard on its frames, in
-/// steps: a steady level through the gain-and-delay effect, its Gain moved
-/// from -12 dB to 0 dB over a second by an envelope (read), comes out
-/// within 0.01 dB of the level times the plug-in's gain at each frame's
-/// value (a CLAP event every 32 frames, valued at the step's middle), once
-/// its 64 frames of delay are through. The envelope names the gain by its
-/// stable id (`0`, its CLAP id).
+/// Automation of a hosted plug-in's parameter is heard in REAPER's steps:
+/// a steady level through the gain-and-delay effect, its Gain moved from
+/// -12 dB to 0 dB over a second by an envelope (read), comes out as the
+/// level times the plug-in's gain at the envelope's value on the first
+/// frame of each 512-frame step (`effect_slot::HOSTED_STEP`), from the
+/// first frame played on (the envelope's value, not the slot's own, where
+/// both land on the frame playing starts), once its 64 frames of delay are
+/// through. The envelope
+/// names the gain by its stable id (`0`, its CLAP id).
 #[test]
-fn automating_a_hosted_plug_ins_gain_is_heard_within_a_hundredth_of_a_db() {
+fn automating_a_hosted_plug_ins_gain_is_heard_in_reapers_steps_from_the_first_frame() {
     use automation::{AutomationAction, Envelope, EnvelopeId};
 use curve::Point;
     const LEVEL: f32 = 0.5;
@@ -293,15 +295,16 @@ use curve::Point;
     };
     engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).unwrap();
     let heard = from_the_start(&engine, 48_000);
+    let step = effect_slot::HOSTED_STEP as usize;
     #[expect(clippy::needless_range_loop, reason = "n is the frame: it indexes what was heard and sets the expected value")]
     for n in sound::DELAY as usize..48_000 {
-        let value = from + (to - from) * (n as f64 / RATE);
-        let db = -60.0 + 72.0 * value;
-        let expected = LEVEL * sound::gain_factor(db, false);
-        // Told in steps of 32 frames, each at its step's middle
-        // (`effect_slot::HOSTED_STEP`): within 0.01 dB of the curve on every frame.
-        let off_db = 20.0 * (f64::from(heard[n]) / f64::from(expected)).log10();
-        assert!(off_db.abs() <= 0.01, "frame {n}: {} against {expected}, {off_db} dB off", heard[n]);
+        // The effect delays the sound and gains it on the way out: frame n
+        // is gained by the value told on its own step's first frame.
+        let told = n - n % step;
+        let value = from + (to - from) * (told as f64 / RATE);
+        let expected = LEVEL * sound::gain_factor(-60.0 + 72.0 * value, false);
+        let off = (f64::from(heard[n]) / f64::from(expected) - 1.0).abs();
+        assert!(off < 1e-6, "frame {n}: {} against {expected} (the value told at frame {told})", heard[n]);
     }
 }
 

@@ -40,7 +40,8 @@ pub enum Shape {
     FastStart,
     /// Most of the move late.
     FastEnd,
-    /// Bent by the point's tension: a fast start below 0, a fast end above.
+    /// Bent by the point's tension: a fast start below 0, a fast end above
+    /// (see [`bezier`]).
     Bezier,
 }
 
@@ -79,9 +80,123 @@ impl Shape {
             Shape::SlowStartEnd => f * f * (3.0 - 2.0 * f),
             Shape::FastStart => 1.0 - (1.0 - f) * (1.0 - f) * (1.0 - f),
             Shape::FastEnd => f * f * f,
-            Shape::Bezier => maths::powf(f, maths::powf(4.0, tension.clamp(-1.0, 1.0))),
+            Shape::Bezier => bezier(f, tension),
         }
     }
+}
+
+/// How many straight pieces REAPER draws a bezier segment with: evenly
+/// spaced along the curve's own parameter.
+pub const BEZIER_PIECES: u32 = 256;
+
+impl Shape {
+    /// Whether a strip's fader draws this shape in blocks
+    /// ([`value_at_in_blocks`]): slow start/end, fast start and fast end.
+    /// Linear and square are straight already; a bezier is its own pieces.
+    #[must_use]
+    pub fn drawn_in_blocks(self) -> bool {
+        matches!(self, Shape::SlowStartEnd | Shape::FastStart | Shape::FastEnd)
+    }
+}
+
+/// The segment from `a` to `b` at `at`, exactly.
+fn on_segment(a: &Point, b: &Point, at: f64) -> f64 {
+    let span = b.at - a.at;
+    if span <= 0.0 {
+        return b.value;
+    }
+    a.value + (b.value - a.value) * a.shape.ease((at - a.at) / span, a.tension)
+}
+
+/// How long before a square segment's end a strip's fader ramps to the next
+/// point's value, seconds: REAPER 7 draws the step as a straight line over
+/// the 192 frames before it at 48 kHz (volume and pan, on the 512-frame grid,
+/// to 4e-8). A step between two frames is ramped to its exact time here;
+/// REAPER's lands within a frame of it (3.8e-4 apart inside the ramp).
+pub const STEP_RAMP_SECONDS: f64 = 0.004;
+
+/// The segment from `a` to `b` at `at`, as a strip's fader plays it with
+/// blocks `block` seconds long (0: exactly, and no ramp into a square's
+/// step): a shape [`drawn_in_blocks`](Shape::drawn_in_blocks)
+/// is a straight line through each block, from its value where the block
+/// (or the segment) starts to its value where the block (or the segment)
+/// ends, blocks counted from time 0. REAPER 7 plays a track's envelopes so:
+/// exact at every 512th frame from the start, straight between (measured on
+/// a slow start/end, a fast start and a fast end over 1 s, 3 s, and from
+/// 0.3 s). Every other shape, and `block` 0, exactly.
+fn on_segment_in_blocks(a: &Point, b: &Point, at: f64, block: f64) -> f64 {
+    // A square's step, ramped into over the frames before it.
+    if block > 0.0 && a.shape == Shape::Square && b.at > a.at {
+        let ramp = STEP_RAMP_SECONDS.min(b.at - a.at);
+        let from = b.at - ramp;
+        if at > from {
+            return a.value + (b.value - a.value) * (at - from) / ramp;
+        }
+        return a.value;
+    }
+    if block <= 0.0 || !a.shape.drawn_in_blocks() || b.at <= a.at {
+        return on_segment(a, b, at);
+    }
+    let q = at / block;
+    // Flooring with no `floor` (no_std): truncate, then step back below 0.
+    let whole = q as i64 as f64;
+    let n = if whole > q { whole - 1.0 } else { whole };
+    let (lo, hi) = ((n * block).max(a.at), ((n + 1.0) * block).min(b.at));
+    if hi <= lo {
+        return on_segment(a, b, at);
+    }
+    let (from, to) = (on_segment(a, b, lo), on_segment(a, b, hi));
+    from + (to - from) * (at - lo) / (hi - lo)
+}
+
+/// [`value_at`], each segment drawn as a strip's fader draws it in blocks
+/// `block` seconds long ([`on_segment_in_blocks`]).
+pub fn value_at_in_blocks(points: &[Point], at: f64, block: f64) -> Option<f64> {
+    let after = points.partition_point(|point| point.at <= at);
+    let before = after.checked_sub(1).map(|n| &points[n]);
+    match (before, points.get(after)) {
+        (None, next) => next.map(|point| point.value),
+        (Some(point), None) => Some(point.value),
+        (Some(a), Some(b)) => Some(on_segment_in_blocks(a, b, at, block)),
+    }
+}
+
+/// A bezier segment's progress `f` of the way along it, as REAPER 7 plays
+/// it: the cubic from (0, 0) to (1, 1), time along x, whose control points
+/// the tension `t` places at (¼ + ¾t, ⅛(1 − t)) and (¾ + ¼t, ⅞(1 − t)) for
+/// a tension of 0 or more, and mirrored for less, (¼(1 + t), ⅛ − ⅞t) and
+/// (¾(1 + t), ⅞ − ⅛t); drawn as [`BEZIER_PIECES`] straight pieces between
+/// points evenly spaced along the curve. Measured from REAPER's renders of
+/// a pan envelope at eleven tensions from −1 to 1 and other values and
+/// directions (the progress is the tension's alone): within 1e-6 at
+/// tensions up to ±0.5, its renders' own precision.
+pub fn bezier(f: f64, tension: f64) -> f64 {
+    let t = if tension.is_nan() { 0.0 } else { tension.clamp(-1.0, 1.0) };
+    let (x1, y1, x2, y2) = if t >= 0.0 {
+        (0.25 + 0.75 * t, 0.125 * (1.0 - t), 0.75 + 0.25 * t, 0.875 * (1.0 - t))
+    } else {
+        (0.25 * (1.0 + t), 0.125 - 0.875 * t, 0.75 * (1.0 + t), 0.875 - 0.125 * t)
+    };
+    let cubic = |s: f64, c1: f64, c2: f64| {
+        let r = 1.0 - s;
+        3.0 * r * r * s * c1 + 3.0 * r * s * s * c2 + s * s * s
+    };
+    let f = f.clamp(0.0, 1.0);
+    let pieces = f64::from(BEZIER_PIECES);
+    let at = |k: u32| cubic(f64::from(k) / pieces, x1, x2);
+    // The piece holding `f`: x rises along the curve, so a bisection over
+    // its points finds it.
+    let (mut lo, mut hi) = (0_u32, BEZIER_PIECES);
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2;
+        if at(mid) <= f { lo = mid } else { hi = mid }
+    }
+    let (xa, xb) = (at(lo), at(hi));
+    let (ya, yb) = (cubic(f64::from(lo) / pieces, y1, y2), cubic(f64::from(hi) / pieces, y1, y2));
+    if xb <= xa {
+        return yb;
+    }
+    ya + (yb - ya) * (f - xa) / (xb - xa)
 }
 
 /// One point of an envelope.

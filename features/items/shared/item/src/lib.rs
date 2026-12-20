@@ -252,6 +252,43 @@ impl FadeShape {
         }
     }
 
+    /// [`level`](Self::level) bent by `curve` (−1 to 1), as REAPER bends
+    /// it: the shape's level mixed with its curve's extreme, `|curve|` of
+    /// the way, the extreme `x⁴` for a curve above 0 and `1 − (1 − x)⁴`
+    /// below for linear, fast end and the two steep shapes (`x²` and
+    /// `1 − (1 − x)²` for fast end), and `x⁴` for fast start above 0.
+    /// Measured from REAPER 7's renders of a constant signal through each
+    /// shape at curves −1, −0.5, −0.25, 0.25, 0.5 and 1: each matches to
+    /// 3e-8 (a 32-bit float's step). Fast start below 0, the two slow
+    /// shapes and equal power bend another way, not yet measured: they
+    /// play at curve 0 ([`bends`](Self::bends) says which).
+    pub fn bent(self, x: f64, curve: f64) -> f64 {
+        let level = self.level(x);
+        let curve = if curve.is_nan() { 0.0 } else { curve.clamp(-1.0, 1.0) };
+        if curve == 0.0 || !self.bends(curve) {
+            return level;
+        }
+        let x = x.clamp(0.0, 1.0);
+        let power = |t: f64, n: i32| t.powi(n);
+        let extreme = match (self, curve > 0.0) {
+            (FadeShape::FastEnd, true) => power(x, 2),
+            (FadeShape::FastEnd, false) => 1.0 - power(1.0 - x, 2),
+            (_, true) => power(x, 4),
+            (_, false) => 1.0 - power(1.0 - x, 4),
+        };
+        (1.0 - curve.abs()) * level + curve.abs() * extreme
+    }
+
+    /// Whether `curve` bends this shape as REAPER does here (see
+    /// [`bent`](Self::bent)); one it doesn't plays at curve 0.
+    pub fn bends(self, curve: f64) -> bool {
+        match self {
+            FadeShape::Linear | FadeShape::FastEnd | FadeShape::FastStartSteep | FadeShape::FastEndSteep => true,
+            FadeShape::FastStart => curve >= 0.0,
+            FadeShape::SlowStartEnd | FadeShape::SlowStartEndSteep | FadeShape::EqualPower => curve == 0.0,
+        }
+    }
+
     /// A fade in's level `x` of the way through it (0 to 1), as REAPER
     /// plays the shape at curve 0; a fade out is the same curve read from
     /// its end (`level(1 - x)`). Measured from REAPER 7's renders of a
@@ -679,11 +716,13 @@ impl Item {
     }
 }
 
-/// A fade in frames, as a player draws it: how long, and its shape.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// A fade in frames, as a player draws it: how long, its shape and its
+/// curve ([`Fade::curve`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct FadeFrames {
     pub frames: i64,
     pub shape: FadeShape,
+    pub curve: f64,
 }
 
 impl FadeFrames {
@@ -691,6 +730,16 @@ impl FadeFrames {
         FadeFrames {
             frames,
             shape: FadeShape::Linear,
+            curve: 0.0,
+        }
+    }
+
+    /// `fade` as `frames` frames long.
+    pub const fn of(fade: &Fade, frames: i64) -> FadeFrames {
+        FadeFrames {
+            frames,
+            shape: fade.shape,
+            curve: fade.curve,
         }
     }
 }
@@ -703,11 +752,13 @@ impl FadeFrames {
 pub fn fade_level(at: i64, length: i64, fade_in: FadeFrames, fade_out: FadeFrames) -> f64 {
     let mut level = 1.0;
     if at < fade_in.frames {
-        level *= fade_in.shape.level(at as f64 / fade_in.frames as f64);
+        level *= fade_in.shape.bent(at as f64 / fade_in.frames as f64, fade_in.curve);
     }
     let left = length - at;
     if left < fade_out.frames {
-        level *= fade_out.shape.level(left as f64 / fade_out.frames as f64);
+        // A fade out's curve bends it the other way: REAPER's `D_FADEOUTDIR`
+        // at 1 holds a fade out up longer, as −1 does a fade in.
+        level *= fade_out.shape.bent(left as f64 / fade_out.frames as f64, -fade_out.curve);
     }
     level
 }

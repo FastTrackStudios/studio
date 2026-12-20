@@ -202,6 +202,7 @@ impl ClapHost {
             id,
             value: described.plain(value),
             at,
+            automated: false,
         };
         if link.send(value) {
             link.remember(id, value.value);
