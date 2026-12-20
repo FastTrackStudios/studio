@@ -287,14 +287,20 @@ pub fn one_block(name: &str) -> signal::Chain {
 
 /// Plug-in `id` with its `state`, when the host has it; else, for a VST2
 /// (no host here plays one), the VST3 of the same plug-in with the VST2's
-/// chunk as its state ([`plugin_host::stand_in`]); else why not.
-fn found_or_stood_in(host: &plugin_host::PluginHostRef, id: PluginId, state: Option<Vec<u8>>) -> Result<(PluginId, Option<plugin_host::State>), plugin_host::PluginError> {
+/// chunk as its state ([`plugin_host::stand_in`]); else why not. A VST3
+/// not found yet while the plug-ins are being scanned may still be: the
+/// slot is made again as the scan finds more ([`PluginError::Scanning`]).
+///
+/// [`PluginError::Scanning`]: plugin_host::PluginError::Scanning
+fn found_or_stood_in(hosting: &Hosting, id: PluginId, state: Option<Vec<u8>>) -> Result<(PluginId, Option<plugin_host::State>), plugin_host::PluginError> {
+    let host = &hosting.host;
     let missing = match host.describe(id.clone()) {
         Ok(_) => return Ok((id, state.map(plugin_host::State))),
         Err(missing) => missing,
     };
     let Some(found) = plugin_host::stand_in(&id, state.as_deref(), &host.plugins()) else {
-        return Err(missing);
+        let scanning = id.format == Format::Vst && hosting.catalog.as_deref().is_some_and(plugin_host::PluginCatalog::scanning);
+        return Err(if scanning { plugin_host::PluginError::Scanning { id: id.to_string() } } else { missing });
     };
     tracing::info!(vst2 = %id, vst3 = %found.id, "a VST2 played by its VST3");
     host.describe(found.id.clone())?;
@@ -310,7 +316,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     let host_error = |error| Unmade::Host { error };
     let host = &hosting.host;
     let bytes = state.and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok());
-    let (id, state) = found_or_stood_in(host, id, bytes).map_err(host_error)?;
+    let (id, state) = found_or_stood_in(hosting, id, bytes).map_err(host_error)?;
     let instance = host.instantiate(id).map_err(host_error)?;
     if let Some(state) = state {
         // A state the plug-in refuses leaves it at its defaults.
