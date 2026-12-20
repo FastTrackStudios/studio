@@ -129,6 +129,10 @@ fn static_curves_match_formula_for_every_style_mode_knee_ratio_and_range() {
 
                         for &level_db in &levels {
                             let expected = match (mode, spec.curve_behavior) {
+                                (DynamicsMode::DownwardComp, _) if style == CompressionStyle::Classic => {
+                                    let limit = 0.92 * range_db * (1.0 - 1.0 / ratio);
+                                    reference_mode_reduction_db(mode, level_db, threshold_db, ratio, eff_knee, limit)
+                                }
                                 (DynamicsMode::DownwardComp, StyleCurveBehavior::Upward) => {
                                     reference_mode_reduction_db(
                                         DynamicsMode::UpwardComp,
@@ -1109,4 +1113,32 @@ fn ttm_tone_reduction(hz: f64, input_db: f64, ratio: f64, mix: f64) -> f64 {
         }
     }
     10.0 * (0.5 * amplitude * amplitude * 4800.0 / power).log10()
+}
+
+#[test]
+fn ttm_dry_is_exact_and_reset_clears_every_band() {
+    for oversampling in [OversampleFactor::Off, OversampleFactor::X2, OversampleFactor::X4, OversampleFactor::X8] {
+        let controls = ProCControls {
+            style: CompressionStyle::Ttm,
+            oversampling,
+            lookahead_ms: 1.0,
+            ..Default::default()
+        };
+        let mut dry = make_processor(controls, 0.0, 1.0, 256);
+        let mut wet = make_processor(controls, 1.0, 1.0, 256);
+        let signal = core::array::from_fn::<_, 256, _>(|i| (i as f64 * 0.51).sin());
+        let mut left = signal;
+        let mut right = signal.map(|x| -x);
+        dry.process_stereo(&mut left, &mut right).unwrap();
+        let latency = dry.latency_samples();
+        assert_eq!(left[latency..], signal[..256 - latency]);
+        assert!(left.iter().zip(right).all(|(a, b)| *a == -b));
+        wet.process_stereo(&mut left, &mut right).unwrap();
+        wet.reset();
+        left.fill(0.0);
+        right.fill(0.0);
+        wet.process_stereo(&mut left, &mut right).unwrap();
+        assert_eq!(left, [0.0; 256]);
+        assert_eq!(right, left);
+    }
 }

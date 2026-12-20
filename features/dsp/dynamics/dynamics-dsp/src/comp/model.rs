@@ -346,13 +346,20 @@ impl ProCControls {
         } else {
             spec.curve_behavior
         };
+        // Classic limits the excursion into the knee before the ratio is
+        // applied. The feedback cell reaches about 92% of that excursion.
+        // Keep the displayed curve, makeup estimate and audio in agreement.
+        let mut range_db = self.range_db.clamp(0.0, 120.0);
+        if self.style == CompressionStyle::Classic && !self.ducking && mode == DynamicsMode::DownwardComp {
+            range_db *= 0.92 * (1.0 - self.ratio.max(1.0).recip());
+        }
         DynamicsCurve {
             mode,
             curve_behavior: behavior,
             threshold_db: self.threshold_db,
             ratio: self.ratio.max(1.0),
             knee_db: (self.knee_db + spec.knee_offset_db).clamp(0.0, 72.0),
-            range_db: self.range_db.clamp(0.0, 120.0),
+            range_db,
             aux_expander_threshold_db: self.aux_expander_threshold_db,
             aux_expander_ratio: self.aux_expander_ratio,
             aux_upward_threshold_db: self.aux_upward_threshold_db,
