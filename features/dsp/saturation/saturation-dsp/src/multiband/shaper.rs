@@ -503,7 +503,7 @@ pub struct BandShaper {
     last_tone_db: f64,
     last_tone_hz: f64,
     fb_svf: FastSvfBandpass,
-    fb_freq_hz: f64,
+    fb_freq_hz: Smooth,
     dc_block: DcBlocker,
 
     // Dynamic & analog memory states (run at oversampled rate where appropriate)
@@ -573,7 +573,7 @@ impl BandShaper {
             last_tone_db: 0.0,
             last_tone_hz: 1_000.0,
             fb_svf,
-            fb_freq_hz: 1_000.0,
+            fb_freq_hz: Smooth::new(1000., 7., sr),
             dc_block: DcBlocker::new(sr),
             dyn_env: 0.0,
             dyn_att: one_pole_coeff(8.0, sr),
@@ -647,6 +647,7 @@ impl BandShaper {
 
     /// Snap parameter smoothers to initial values (used right after construction).
     pub fn snap_params(&mut self, p: &BandRuntimeParams) {
+        self.fb_freq_hz.snap(p.fb_freq_hz);
         self.pan.snap(p.pan);
         self.drive_pan.snap(p.drive_pan);
         self.drive_s.snap(p.drive.clamp(0.0, 1.0));
@@ -706,7 +707,8 @@ impl BandShaper {
             );
         }
 
-        self.fb_freq_hz = p.fb_freq_hz.clamp(10.0, (self.sample_rate * 0.44).max(200.0));
+        self.fb_freq_hz
+            .set_target(p.fb_freq_hz.clamp(10.0, (self.sample_rate * 0.44).max(200.0)));
     }
 
     /// Process one stereo frame of this band.
@@ -779,8 +781,9 @@ impl BandShaper {
         let compensation = gains.map(|gain| bias / gain.max(1.).sqrt());
         let feedback_limit = if self.unrestricted { 2.5 } else { 1.15 };
 
+        let frequency = self.fb_freq_hz.next();
         if feedback > 1e-5 {
-            self.fb_svf.configure(self.fb_freq_hz, os_sr);
+            self.fb_svf.configure(frequency, os_sr);
         }
 
         let sag_amt = f64::from(style.sag_amount) * eff_drive;

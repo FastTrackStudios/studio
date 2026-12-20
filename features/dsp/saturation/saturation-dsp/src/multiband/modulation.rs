@@ -40,7 +40,7 @@ pub struct ModSourceConfig {
     pub rate_hz: f64,
     /// Sub-mode selector:
     /// - XLFO: [`XlfoWave`] (`0..7`)
-    /// - MIDI: [`MidiSourceKind`] (`0..5`)
+    /// - MIDI: [`MidiSourceKind`] (`0..6`)
     /// - EG: `0` = MIDI trigger, `1..=6` = Band audio trigger (or global when `0` + audio)
     /// - EF: `0` = Global input, `1..=6` = Band 1..6 input
     pub mode: usize,
@@ -93,6 +93,8 @@ impl Default for ModSlotConfig {
 /// Accumulated per-block/per-step modulation offsets across all destinations.
 #[derive(Clone, Copy, Debug)]
 pub struct ModOffsets {
+    pub controls: [[f64; 6]; MAX_MOD_SOURCES],
+    pub axes: [f64; 2 * saturation::multiband::PADS],
     pub color: [[f64; 6]; MAX_BANDS],
     pub input_pan: f64,
     pub output_pan: f64,
@@ -260,8 +262,8 @@ impl SourceState {
         current + (o.steps[(i + 1) % length] - current) * weight
     }
 
-    fn start(&mut self, o: SourceOptions) {
-        self.timer = o.delay_ms;
+    fn start(&mut self, delay_ms: f64) {
+        self.timer = delay_ms.clamp(0., 2000.);
         self.eg_stage = EgStage::Delay;
     }
 
@@ -419,11 +421,11 @@ impl ModulationEngine {
                 self.midi.velocity = vel;
                 // Center at Middle C (MIDI 60), ±24 semitones -> ±1.0.
                 self.midi.pitch = ((f64::from(note) - 60.0) / 24.0).clamp(-1.0, 1.0);
-                for (cfg, st) in self.sources_cfg.iter().zip(&mut self.states) {
+                for (i, (cfg, st)) in self.sources_cfg.iter().zip(&mut self.states).enumerate() {
                     if cfg.kind == ModSourceKind::EnvelopeGenerator && cfg.mode == 0 {
                         st.eg_gate = true;
                         st.eg_velocity = vel;
-                        st.start(cfg.options);
+                        st.start(cfg.options.delay_ms + 2000. * self.previous.controls[i][0]);
                     } else if cfg.kind == ModSourceKind::Xlfo
                         && (cfg.options.trigger == 1 || (cfg.options.trigger == 2 && self.midi.active_notes == 1))
                     {
@@ -513,6 +515,14 @@ impl ModulationEngine {
         for i in 0..MAX_MOD_SOURCES {
             // Delay feedback by one control tick, independent of route order.
             let mut cfg = self.sources_cfg[i];
+            let [delay, hold, decay, sustain, threshold, random] = self.previous.controls[i];
+            let o = &mut cfg.options;
+            o.delay_ms = (o.delay_ms + 2000. * delay).clamp(0., 2000.);
+            o.hold_ms = (o.hold_ms + 2000. * hold).clamp(0., 2000.);
+            o.decay_ms = (o.decay_ms + 2000. * decay).clamp(0., 2000.);
+            o.sustain = (o.sustain + sustain).clamp(0., 1.);
+            o.threshold_db = (o.threshold_db + 72. * threshold).clamp(-72., 0.);
+            o.random = (o.random + random).clamp(0., 1.);
             cfg.attack = (cfg.attack + self.previous.attack[i]).clamp(0.0, 1.0);
             cfg.release = (cfg.release + self.previous.release[i]).clamp(0.0, 1.0);
             cfg.rate_hz *= self.previous.rate_octaves[i].clamp(-8.0, 8.0).exp2();
@@ -586,7 +596,7 @@ impl ModulationEngine {
                             st.audio_trig_armed = false;
                             st.eg_velocity = (sig * 1.4).clamp(0.25, 1.);
                             st.eg_gate = true;
-                            st.start(cfg.options);
+                            st.start(cfg.options.delay_ms);
                         } else if !st.audio_trig_armed && sig < threshold * 0.4 {
                             st.audio_trig_armed = true;
                             st.eg_gate = false;
@@ -648,11 +658,10 @@ impl ModulationEngine {
             let src_val = if slot.source < MAX_MOD_SOURCES {
                 self.values[slot.source]
             } else {
+                let axis = slot.source - MAX_MOD_SOURCES;
                 self.pads
-                    .get(slot.source - MAX_MOD_SOURCES)
-                    .copied()
-                    .unwrap_or_default()
-                    .clamp(-1., 1.)
+                    .get(axis)
+                    .map_or(0., |base| (base + self.previous.axes[axis]).clamp(-1., 1.))
             };
             let delta = src_val * depth;
             match slot.target {
@@ -661,6 +670,10 @@ impl ModulationEngine {
                 ModTarget::SourceAttack(i) if i < MAX_MOD_SOURCES => offsets.attack[i] += delta,
                 ModTarget::SourceRelease(i) if i < MAX_MOD_SOURCES => offsets.release[i] += delta,
                 ModTarget::RouteDepth(i) if i < MAX_MOD_SLOTS => offsets.depth[i] += delta,
+                ModTarget::SourceControl { source, control } if source < MAX_MOD_SOURCES && control < 6 => {
+                    offsets.controls[source][control] += delta
+                }
+                ModTarget::PadAxis(i) if i < offsets.axes.len() => offsets.axes[i] += delta,
                 ModTarget::InputPan => offsets.input_pan += delta,
                 ModTarget::OutputPan => offsets.output_pan += delta,
                 ModTarget::Color { band, control } if band < MAX_BANDS && control < 6 => offsets.color[band][control] += delta,
@@ -690,6 +703,8 @@ impl ModulationEngine {
 impl Default for ModOffsets {
     fn default() -> Self {
         Self {
+            controls: [[0.; 6]; MAX_MOD_SOURCES],
+            axes: [0.; 2 * saturation::multiband::PADS],
             color: [[0.; 6]; MAX_BANDS],
             input_pan: 0.,
             output_pan: 0.,

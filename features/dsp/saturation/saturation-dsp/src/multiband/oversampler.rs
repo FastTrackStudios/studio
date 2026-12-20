@@ -193,7 +193,7 @@ impl HalfbandStage {
     }
 }
 
-/// Mono 1×/2×/4×/8×/16× linear-phase oversampler with zero heap allocation.
+/// Mono 1×/2×/4×/8×/16×/32× linear-phase oversampler with zero heap allocation.
 #[derive(Clone, Debug)]
 pub struct MonoOversampler {
     factor: OversamplingFactor,

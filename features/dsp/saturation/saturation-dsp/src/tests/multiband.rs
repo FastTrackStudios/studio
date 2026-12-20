@@ -1092,3 +1092,35 @@ fn last_pad_axis_modulates_drive_while_xlfo_glides_between_steps() {
     assert!((p.meters().mod_sources[0] - 0.25).abs() < 0.005);
     assert!((p.meters().bands[0].effective_drive - 0.55).abs() < 0.001);
 }
+
+#[test]
+fn last_slot_moves_a_pad_that_delays_a_midi_envelope() {
+    let mut cfg = MultibandConfig::new();
+    cfg.pads[0] = 0.5;
+    cfg.mod_slots[49] = ModSlotConfig {
+        source: 8,
+        target: ModTarget::PadAxis(11),
+        depth: 1.,
+    };
+    cfg.mod_slots[48] = ModSlotConfig {
+        source: 19,
+        target: ModTarget::SourceControl { source: 2, control: 0 },
+        depth: 0.02,
+    };
+    cfg.mod_sources[2].attack = 0.;
+    let mut p = MultibandProcessor::new(&cfg.prepare(ProcessSpec::new(SR, 256).unwrap()).unwrap()).unwrap();
+    let mut l = [0.; 256];
+    let mut r = l;
+    let before = allocation_count();
+    p.process_stereo(&mut l, &mut r).unwrap();
+    p.push_midi(MidiModEvent::NoteOn { note: 60, velocity: 1. });
+    for _ in 0..3 {
+        p.process_stereo(&mut l, &mut r).unwrap();
+    }
+    assert_eq!(p.meters().mod_sources[2], 0.);
+    for _ in 0..2 {
+        p.process_stereo(&mut l, &mut r).unwrap();
+    }
+    assert!(p.meters().mod_sources[2] > 0.95);
+    assert_eq!(before, allocation_count());
+}

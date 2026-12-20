@@ -389,6 +389,11 @@ impl BandModParam {
 pub enum ModTarget {
     #[default]
     None,
+    SourceControl {
+        source: usize,
+        control: usize,
+    },
+    PadAxis(usize),
     InputPan,
     OutputPan,
     Color {
@@ -414,7 +419,10 @@ impl ModTarget {
     const SOURCES: usize = 1 + 3 + MAX_CROSSOVERS + MAX_BANDS * BandModParam::COUNT;
     const DEPTHS: usize = Self::SOURCES + 3 * MAX_MOD_SOURCES;
     const COLORS: usize = Self::DEPTHS + MAX_MOD_SLOTS;
-    pub const COUNT: usize = Self::COLORS + 6 * MAX_BANDS + 2;
+    const OPTIONS: usize = Self::COLORS + 6 * MAX_BANDS + 2;
+    pub const SOURCE_CONTROLS: [&str; 6] = ["Delay", "Hold", "Decay", "Sustain", "Threshold", "Randomness"];
+    const AXES: usize = Self::OPTIONS + MAX_MOD_SOURCES * Self::SOURCE_CONTROLS.len();
+    pub const COUNT: usize = Self::AXES + 2 * PADS;
 
     /// Convert a flat target index (`0..ModTarget::COUNT`) into a [`ModTarget`].
     #[must_use]
@@ -440,12 +448,17 @@ impl ModTarget {
                 }
             }
             i if i < Self::COLORS => Self::RouteDepth(i - Self::DEPTHS),
-            i if i < Self::COUNT - 2 => Self::Color {
+            i if i < Self::OPTIONS - 2 => Self::Color {
                 band: (i - Self::COLORS) / 6,
                 control: (i - Self::COLORS) % 6,
             },
-            i if i == Self::COUNT - 2 => Self::InputPan,
-            i if i == Self::COUNT - 1 => Self::OutputPan,
+            i if i == Self::OPTIONS - 2 => Self::InputPan,
+            i if i == Self::OPTIONS - 1 => Self::OutputPan,
+            i if i < Self::AXES => Self::SourceControl {
+                source: (i - Self::OPTIONS) / 6,
+                control: (i - Self::OPTIONS) % 6,
+            },
+            i if i < Self::COUNT => Self::PadAxis(i - Self::AXES),
             _ => Self::None,
         }
     }
@@ -455,8 +468,10 @@ impl ModTarget {
     pub const fn to_index(self) -> usize {
         match self {
             Self::None => 0,
-            Self::InputPan => Self::COUNT - 2,
-            Self::OutputPan => Self::COUNT - 1,
+            Self::SourceControl { source, control } => Self::OPTIONS + 6 * source + control,
+            Self::PadAxis(i) => Self::AXES + i,
+            Self::InputPan => Self::OPTIONS - 2,
+            Self::OutputPan => Self::OPTIONS - 1,
             Self::Color { band, control } => Self::COLORS + band * 6 + control,
             Self::GlobalMix => 1,
             Self::GlobalInput => 2,
@@ -475,6 +490,8 @@ impl ModTarget {
     pub fn label(self) -> String {
         match self {
             Self::None => String::from("Off"),
+            Self::SourceControl { source, control } => format!("Source {} {}", source + 1, Self::SOURCE_CONTROLS[control]),
+            Self::PadAxis(i) => format!("Pad {} {}", 1 + i / 2, if i % 2 == 0 { "X" } else { "Y" }),
             Self::InputPan => String::from("Input balance"),
             Self::OutputPan => String::from("Output balance"),
             Self::Color { band, control } => format!("Band {} {}", band + 1, COLOR_LABELS[control]),
