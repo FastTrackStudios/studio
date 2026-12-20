@@ -348,3 +348,19 @@ fn a_song_s_analysis_takes_a_track_by_name_or_by_id() {
     assert!(crate::AnalyzeSong { per_beat: Some(3), ..Default::default() }.check().is_err());
     assert!(!crate::AnalyzeSong::default().curves(), "the whole song: summaries only");
 }
+
+fn over(range: crate::Range) -> ListenAction {
+    let request = RenderRequest { range, ..RenderRequest::default() };
+    ListenAction::StartRender(RenderMix { request, bypass_signal: false, exact: true, full: false })
+}
+
+#[test]
+fn a_render_over_the_time_selection_renders_the_span_selected() {
+    let selected = over(crate::Range::TimeSelection).with_time_selection(Some((81.8, 105.8)));
+    assert_eq!(selected, over(crate::Range::Span { from: 81.8, to: 105.8 }));
+    // None selected (or nothing between its ends): still asked, so refused as no selection.
+    assert_eq!(over(crate::Range::TimeSelection).with_time_selection(None), over(crate::Range::TimeSelection));
+    assert_eq!(over(crate::Range::TimeSelection).with_time_selection(Some((4.0, 4.0))), over(crate::Range::TimeSelection));
+    // Any other range is left as it was.
+    assert_eq!(over(crate::Range::EachRegion).with_time_selection(Some((1.0, 2.0))), over(crate::Range::EachRegion));
+}

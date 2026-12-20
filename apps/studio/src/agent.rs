@@ -726,11 +726,15 @@ fn http_one(server: &studio_mcp::Server, mut stream: std::net::TcpStream) -> std
 }
 
 /// `field=value` arguments as an object: each value JSON where it reads as
-/// JSON, else text.
+/// JSON, else text; a JSON object given whole adds its fields.
 pub fn fields(args: &[String]) -> Value {
     let mut fields = serde_json::Map::new();
     for arg in args {
-        if let Some((name, value)) = arg.split_once('=') {
+        // A JSON object given as it is (`studio do x '{"a": 1}'`): its fields,
+        // as `--json` gives them, not dropped for having no `=`.
+        if let Ok(Value::Object(given)) = serde_json::from_str::<Value>(arg) {
+            fields.extend(given);
+        } else if let Some((name, value)) = arg.split_once('=') {
             fields.insert(name.to_owned(), serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_owned())));
         }
     }

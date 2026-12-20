@@ -3,6 +3,7 @@ mod app;
 mod bays;
 mod chart_keys;
 mod your_tools;
+mod agent_do;
 mod dock_actions;
 mod gestures;
 #[cfg(feature = "showcase")]

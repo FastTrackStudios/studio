@@ -151,3 +151,29 @@ fn stepping_goes_round_the_files() {
     use crate::step;
     assert_eq!((step(0, 18, 1), step(17, 18, 1), step(0, 18, -1), step(4, 18, -1), step(0, 0, 1)), (1, 0, 17, 3, 0));
 }
+
+#[test]
+fn escape_closes_the_window_and_no_other_key_asks_anything() {
+    assert_eq!(crate::key_ask(&Key::Named(NamedKey::Escape)), Some(Ask::Close));
+    for other in [Key::Character("d".into()), Key::Character(" ".into()), Key::Named(NamedKey::Enter), Key::Named(NamedKey::Backspace)] {
+        assert_eq!(crate::key_ask(&other), None, "{other:?}");
+    }
+}
+
+#[test]
+fn the_setup_lists_past_renders_only_when_one_was_kept() {
+    fn setup_with(past: Vec<RenderReport>) -> String {
+        #[allow(non_snake_case)]
+        fn Host(past: Vec<RenderReport>) -> Element {
+            rsx! { RenderWindow { page: Page::Setup, report: None, past, selected: 0, tracks: Vec::new(), close_when_done: false, back_when_done: true, on: move |_: Ask| {} } }
+        }
+        let mut dom = VirtualDom::new_with_props(Host, past);
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+    let unsaved = report(Phase::Finished, vec![file(true)]);
+    assert!(!setup_with(vec![unsaved.clone()]).contains("Past renders"), "a render not kept beside its files: no heading over nothing");
+    let kept = RenderReport { saved: Some("Renders/Mix.render.json".into()), ..unsaved };
+    let html = setup_with(vec![kept]);
+    assert!(html.contains("Past renders") && html.contains("data-render-past=\"0\""), "the one kept, listed");
+}

@@ -1235,11 +1235,9 @@ pub fn EqGraph(
                     });
                     if is_double && mouse.names(held_of(pressed)) {
                         let _span = plugin_input::span(&plugin, "double_click.name", Source::Mouse).entered();
-                        // Double-click a node to NAME it. Resetting a control
-                        // to its default by double-clicking belongs on knobs
-                        // and the panel below — on the graph the node is the
-                        // band itself, and the useful thing to do to a band
-                        // you have just double-clicked is say what it is for.
+                        // Alt+double-click a node to name it: typing is on
+                        // Alt+double-click, as on every value control (a
+                        // plain double-click resets its gain, below).
                         last_click.set(None);
                         set_focused(Some(idx));
                         // Clear through `on_band_change`, not just in the
@@ -1261,6 +1259,23 @@ pub fn EqGraph(
                         }
                         editing_label.set(Some(idx));
                         label_autofocus.set(false);
+                        evt.stop_propagation();
+                        return;
+                    }
+                    // Double-click a node: its gain back to 0 dB, its
+                    // frequency kept (every value control's double-click;
+                    // Alt+double-click names it, above).
+                    if is_double && mouse.resets(held_of(pressed)) {
+                        let _span = plugin_input::span(&plugin, "double_click.reset_gain", Source::Mouse).entered();
+                        last_click.set(None);
+                        set_focused(Some(idx));
+                        let reset = bands.write().get_mut(idx).map(|band| {
+                            band.gain = 0.0;
+                            band.clone()
+                        });
+                        if let (Some(band), Some(cb)) = (reset, &on_band_change) {
+                            cb.call((idx, band));
+                        }
                         evt.stop_propagation();
                         return;
                     }

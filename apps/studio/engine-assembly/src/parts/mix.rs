@@ -1319,7 +1319,7 @@ impl Mix {
                         } else {
                             tracing::warn!(node = ?id, effect = %block.kind.processor(), %why, "effect unavailable: its sound passes through");
                         }
-                        (effects::unavailable(effects::takes(&block, &self.built_ins, hosting)), EffectNode {
+                        (effects::unavailable(effects::takes(&block, &self.built_ins, hosting), effects::key_in(&block, &self.built_ins, hosting)), EffectNode {
                             made: block,
                             controller: None,
                             parameters: Box::new(|_| None),

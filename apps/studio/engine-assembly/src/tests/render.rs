@@ -223,6 +223,10 @@ fn sample(name: &str) -> Option<serde_json::Value> {
         "listen.read_track_peaks" => json!({"track": 1, "span": span}),
         "listen.set_listen_cache_limit" => json!({"limit_mb": 10}),
         "listen.open_live_tap" | "listen.close_live_tap" => json!({"point": {"track": 1}}),
+        "listen.start_render" => json!({"request": {}}),
+        "listen.read_render" | "listen.list_renders" | "listen.export_render_page" => json!({}),
+        "listen.cancel_render" => json!({"id": 1}),
+        "listen.open_render" => json!({"path": "Renders/Kept.render.json"}),
         "listen.read_live_taps" | "listen.read_listen_cache" | "listen.forget_listen_cache" | "listen.measure_sections" | "listen.analyze_song" => json!({}),
         // The engine's, not the render engine's: it needs a setlist store (tests/setlist_analysis.rs).
         "listen.analyze_setlist" => return Some(json!(null)),
@@ -234,9 +238,14 @@ fn sample(name: &str) -> Option<serde_json::Value> {
 fn every_listening_name_is_answered_or_waits_with_its_reason() {
     use actions::{Action, ActionError, Refusal, Request};
     let names: Vec<String> = actions::CATALOG.iter().filter(|e| e.name.contract == "listen").map(|e| e.name.to_string()).collect();
-    assert_eq!(names.len(), 17);
+    assert_eq!(names.len(), 23);
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());
+    // A report kept beside the song's files, for `listen.open_render` to
+    // open: one started here, written as a finished render keeps it.
+    let started = engine.listening.start_render(render::RenderMix { request: render::RenderRequest::default(), bypass_signal: false, exact: false, full: false }).unwrap();
+    std::fs::create_dir_all(dir.path().join("Song/Renders")).unwrap();
+    std::fs::write(dir.path().join("Song/Renders/Kept.render.json"), serde_json::to_string(&started).unwrap()).unwrap();
     let mut problems = Vec::new();
     for name in &names {
         let Some(mut value) = sample(name) else {
@@ -482,4 +491,57 @@ fn a_render_told_to_stop_moves_the_engine_on_no_further() {
     // Asked throughout, it renders it all, as `render_wav` does.
     let all = engine.render_wav_while(3 * u64::from(RATE), || true).expect("rendered");
     assert_eq!(all.len(), engine.render_wav(3 * u64::from(RATE)).expect("rendered").len());
+}
+
+/// A REAPER project opened from its file (no session folder: its media
+/// beside it) renders what it plays through the render service's copy
+/// too, the master and a stem, over a span as over the whole song.
+#[test]
+fn a_reaper_file_opened_renders_its_media_through_the_render_service() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("Media")).unwrap();
+    // Forty seconds: longer than the store loads whole, so it streams, as a stem does.
+    let tone: Vec<f32> = (0..40 * 48_000).map(|n| 0.5 * (n as f32 * 0.05).sin()).collect();
+    write(&dir.path().join("Media/ramp.wav"), &tone);
+    let item = "    <ITEM\n      POSITION 1\n      LENGTH 1\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n";
+    let file = dir.path().join("Song.RPP");
+    std::fs::write(&file, format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"T1\"\n    REC 0 0 1 0 0 0 0 0\n{item}  >\n>\n")).unwrap();
+    let engine = offline();
+    engine.open(&file).unwrap();
+    let track = engine.project.state().tracks.all()[0].id;
+    // The loudest sample of each side: a mono file plays on both, as REAPER plays it.
+    let loudest = |files: Vec<render::RenderedFile>| -> [f32; 2] {
+        let path = Path::new(&files[0].path);
+        let path = if path.is_absolute() { path.to_path_buf() } else { dir.path().join(path) };
+        samples(&path).chunks(2).fold([0.0f32; 2], |most, frame| [most[0].max(frame[0].abs()), most[1].max(frame[1].abs())])
+    };
+    let span = render::Range::Span { from: 0.5, to: 2.5 };
+    let [left, right] = loudest(render_mix(&engine, render::RenderRequest { range: span, ..render::RenderRequest::default() }));
+    assert!(left > 0.3 && right > 0.3, "the master heard its item on both sides: {left}, {right}");
+    let stem = render::RenderRequest { range: span, source: render::Source::Stems { tracks: [track].into_iter().collect() }, ..render::RenderRequest::default() };
+    let [left, right] = loudest(render_mix(&engine, stem));
+    assert!(left > 0.3 && right > 0.3, "the stem heard its item on both sides: {left}, {right}");
+}
+
+/// A drum folder heard only through a send into its bus, as a mix of
+/// stems is routed: the send carries both sides of its mono media.
+#[test]
+fn a_track_heard_through_a_send_into_a_bus_is_heard_on_both_sides() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("Media")).unwrap();
+    let tone: Vec<f32> = (0..48_000).map(|n| 0.5 * (n as f32 * 0.05).sin()).collect();
+    write(&dir.path().join("Media/kick.wav"), &tone);
+    let item = "    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"Media/kick.wav\"\n      >\n    >\n";
+    let file = dir.path().join("Song.RPP");
+    let tracks = format!(
+        "  <TRACK\n    NAME Drums\n    ISBUS 1 1\n    MAINSEND 0 0\n  >\n  <TRACK\n    NAME Kick\n    ISBUS 2 -1\n    MAINSEND 1 0\n{item}  >\n  <TRACK\n    NAME \"MIX BUS\"\n    ISBUS 1 1\n  >\n  <TRACK\n    NAME \"INST BUS\"\n    ISBUS 1 1\n  >\n  <TRACK\n    NAME \"DRUM BUS\"\n    ISBUS 2 -2\n    AUXRECV 0 0 1 0 0 0 0 0 0 -1:U 31 -1 ''\n    MAINSEND 1 0\n  >\n"
+    );
+    std::fs::write(&file, format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n{tracks}>\n")).unwrap();
+    let engine = offline();
+    engine.open(&file).unwrap();
+    let files = render_mix(&engine, render::RenderRequest { range: render::Range::Span { from: 0.0, to: 1.0 }, ..render::RenderRequest::default() });
+    let path = Path::new(&files[0].path);
+    let path = if path.is_absolute() { path.to_path_buf() } else { dir.path().join(path) };
+    let [left, right] = samples(&path).chunks(2).fold([0.0f32; 2], |most, frame| [most[0].max(frame[0].abs()), most[1].max(frame[1].abs())]);
+    assert!(left > 0.3 && (left - right).abs() < 1e-4, "both sides through the send: {left}, {right}");
 }

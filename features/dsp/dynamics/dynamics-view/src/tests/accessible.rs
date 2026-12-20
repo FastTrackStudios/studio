@@ -14,3 +14,13 @@ fn the_threshold_is_a_slider_where_its_line_is_drawn() {
     assert!((middle - drawn).abs() < 0.01, "its middle on the line, {middle} vs {drawn}");
     assert!(accessible(&view, (0.0, 0.0)).is_empty(), "not laid out yet: nothing");
 }
+
+#[test]
+fn a_press_grabs_the_threshold_line_the_slope_above_it_or_nothing_below() {
+    use crate::ui::comp_graph_svg::{Grab, THRESHOLD_GRAB_PX, grab};
+    let line = 60.0;
+    assert_eq!(grab(line, line), Some(Grab::Threshold));
+    assert_eq!(grab(line - THRESHOLD_GRAB_PX + 1.0, line), Some(Grab::Threshold), "near it");
+    assert_eq!(grab(line - THRESHOLD_GRAB_PX - 1.0, line), Some(Grab::Ratio), "the compressed region");
+    assert_eq!(grab(line + THRESHOLD_GRAB_PX + 1.0, line), None, "below: nothing to grab or reset");
+}

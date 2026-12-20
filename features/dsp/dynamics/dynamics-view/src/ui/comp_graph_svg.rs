@@ -17,6 +17,30 @@ use std::fmt::Write;
 /// thresholds live sits mid-window.
 pub const RANGE_DB: f32 = 60.0;
 
+/// How near the threshold line a press grabs it, px.
+pub const THRESHOLD_GRAB_PX: f64 = 16.0;
+
+/// What a press at `y` on the graph takes hold of, the threshold line
+/// drawn at `threshold_y`: the line itself (within [`THRESHOLD_GRAB_PX`]),
+/// the slope above it (the compressed region: its ratio), or nothing below.
+/// Dragging moves what's grabbed; double-clicking resets it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grab {
+    Threshold,
+    Ratio,
+}
+
+#[must_use]
+pub fn grab(y: f64, threshold_y: f64) -> Option<Grab> {
+    if (y - threshold_y).abs() < THRESHOLD_GRAB_PX {
+        Some(Grab::Threshold)
+    } else if y < threshold_y {
+        Some(Grab::Ratio)
+    } else {
+        None
+    }
+}
+
 /// Soft-knee transfer function — same math as audio-gui's
 /// `compress_transfer` / `CompSurface`.
 ///

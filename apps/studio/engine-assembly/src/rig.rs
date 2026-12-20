@@ -166,7 +166,7 @@ pub fn make_block(built_ins: BuiltInsRef) -> MakeBlock {
             tracing::warn!(block = %block.id, capture = block.state.as_deref().unwrap_or(""), "the capture isn't on this machine; the block passes through");
             return Ok(Made {
                 compressor_meters: None,
-                processor: effects::unavailable(project_graph::Takes::Audio),
+                processor: effects::unavailable(project_graph::Takes::Audio, false),
                 parameters: Box::new(|_: &Values| None),
                 most_latency: 0,
                 collect: Box::new(|| {}),

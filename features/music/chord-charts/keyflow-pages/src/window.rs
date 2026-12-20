@@ -203,6 +203,8 @@ fn ControlBar() -> Element {
     let meter = if page.meter.0 == 0 || page.meter.1 == 0 { (4, 4) } else { page.meter };
     let song = Song {
         bpm: page.tempo.unwrap_or(120.0),
+        // The chart's written tempo is its own: a double click keeps it.
+        home_bpm: app_frame::song::home_bpm(page.tempo.unwrap_or(120.0)),
         numerator: meter.0.into(),
         denominator: meter.1.into(),
         key: page.key.as_deref().map(shown).unwrap_or_default(),

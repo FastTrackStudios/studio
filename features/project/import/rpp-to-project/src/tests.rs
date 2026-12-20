@@ -497,6 +497,15 @@ fn groups_vcas_and_the_mixers_settings_are_carried() {
 }
 
 #[test]
+fn every_master_hardware_output_is_carried_in_order() {
+    // Outputs 1/2, then 33/34 muted: both kept, 1/2 first, as REAPER lists them.
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTERHWOUT 0 0 1 0 0 0 0 -1\n  MASTERHWOUT 32 0 1 0 1 0 0 -1\n>\n";
+    let (state, _) = opened(file);
+    let outputs: Vec<(u32, bool)> = state.mixer.master_outputs.iter().map(|output| (output.outputs.start, output.muted)).collect();
+    assert_eq!(outputs, [(0, false), (32, true)]);
+}
+
+#[test]
 fn the_reference_sessions_still_open_whole() {
     for text in [MULTITRACK, DRUM_KIT, WALTZ] {
         let (state, _) = opened(text);

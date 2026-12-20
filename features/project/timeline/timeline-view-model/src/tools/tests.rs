@@ -656,3 +656,19 @@ fn a_pan_dragged_over_the_ruler_or_the_track_panel_follows_the_pointer_without_a
     // Left 750 px, into the track panel (unscrolled: 50 px left of the lanes): 750 px along.
     assert_eq!(pan.input(&geometry, &Input::Move { at: Point { x: -50.0, y: 100.0 }, held: none }), Out::Preview { actions: view(1050.0, 70.0), readout: None });
 }
+
+#[test]
+fn a_knob_double_clicked_is_reset_and_nothing_is_held() {
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
+    let none = tool::Held::default();
+    let strip = {
+        let scene = scene.borrow();
+        mixer_view_model::strips(&scene.project, Some(&scene.timeline)).into_iter().find(|strip| strip.id == mixer::StripId::Track(GUITAR)).expect("the guitar's strip")
+    };
+    let reset = mixer_view_model::gesture::reset(mixer_view_model::hit::Drag::Volume, &strip).expect("a fader resets");
+    assert_eq!(panel.input(&panel_geometry(), &press_n(Point { x: -110.0, y: 14.0 }, none, 2)), Out::Commit(vec![Act::Edit(reset.into())]));
+    assert_eq!(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: -16.0 }, held: none }), Out::Nothing, "no drag left held");
+    let profile = profile(&Bindings::default());
+    assert_eq!(profile.pick_on(&panel_geometry(), Point { x: -110.0, y: 14.0 }, none, &tool::Trigger::press(tool::Button::Left, 2)), Some(PANEL), "the panel tool takes it");
+}

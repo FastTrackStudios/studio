@@ -318,13 +318,24 @@ pub fn Knob(
                                 revision += 1;
                             }
                         },
+                        // A double-click resets; Alt+double-click (or one
+                        // on the readout below) types a value.
                         ondoubleclick: {
-                            move |_| {
-                                text_edit.set(TextEditState {
-                                    active: true,
-                                    param_ptr: Some(param_ptr),
-                                    text: String::new(),
-                                });
+                            let ctx = ctx.clone();
+                            move |evt: MouseEvent| {
+                                if evt.modifiers().alt() {
+                                    text_edit.set(TextEditState {
+                                        active: true,
+                                        param_ptr: Some(param_ptr),
+                                        text: String::new(),
+                                    });
+                                    return;
+                                }
+                                let default = unsafe { param_ptr.default_normalized_value() };
+                                ctx.begin_set_raw(param_ptr);
+                                ctx.set_normalized_raw(param_ptr, default);
+                                ctx.end_set_raw(param_ptr);
+                                revision += 1;
                             }
                         },
                     }

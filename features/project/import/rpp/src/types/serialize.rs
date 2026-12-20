@@ -1186,7 +1186,7 @@ fn write_properties(p: &super::project::ProjectProperties, out: &mut String, inn
             v.field14
         ]);
     }
-    if let Some((a, c, d, e, f, g, h, i)) = p.master_hw_out { l(out, "MASTERHWOUT", parts![a, c, d, e, f, g, h, i]); }
+    for &(a, c, d, e, f, g, h, i) in &p.master_hw_out { l(out, "MASTERHWOUT", parts![a, c, d, e, f, g, h, i]); }
     if let Some((a, c)) = p.master_nch { l(out, "MASTER_NCH", parts![a, c]); }
     if let Some((a, c, d, e, f)) = p.master_volume { l(out, "MASTER_VOLUME", parts![a, c, d, e, f]); }
     if let Some(v) = p.master_pan_mode { l(out, "MASTER_PANMODE", parts![v]); }

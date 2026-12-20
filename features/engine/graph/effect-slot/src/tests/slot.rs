@@ -196,6 +196,28 @@ fn an_unavailable_effect_passes_its_sound_through_exactly() {
     assert_eq!(rig.output::<Audio>(0).unwrap().channel(0), (0..256).map(|n| input(n, 0)).collect::<Vec<_>>());
 }
 
+/// In place of a plug-in with a sidechain that a send keys: it has the
+/// `key` input the graph wires the send into (without it the project's
+/// whole graph can't be built), hears nothing on it, and passes its sound
+/// through as any stand-in does.
+#[test]
+fn a_keyed_stand_in_takes_its_key_and_passes_its_sound_through() {
+    for midi_in in [false, true] {
+        let mut node = Unavailable::keyed(midi_in);
+        let names: Vec<(&str, bool)> = node.ports().iter().map(|port| (port.name, port.direction == processor::Direction::Input)).collect();
+        assert!(names.contains(&("key", true)) && names.contains(&("in", true)), "{names:?}");
+        let mut rig = Rig::new(&node, &FORMAT);
+        rig.clear_inputs(256);
+        let key = node.ports().iter().filter(|port| port.direction == processor::Direction::Input).position(|port| port.name == "key").unwrap();
+        for (k, sample) in rig.input::<Audio>(0).unwrap().channel_mut(0).iter_mut().enumerate() {
+            *sample = input(k, 0);
+        }
+        rig.input::<Audio>(key).unwrap().channel_mut(0).fill(0.9);
+        rig.run(&mut node, &Block::new(0, 256, RATE));
+        assert_eq!(rig.output::<Audio>(0).unwrap().channel(0), (0..256).map(|n| input(n, 0)).collect::<Vec<_>>(), "midi in: {midi_in}");
+    }
+}
+
 #[test]
 fn processing_allocates_nothing_while_another_thread_bypasses_and_sets_the_wet() {
     let (controller, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
