@@ -125,6 +125,12 @@ fn phrase_track(engine: &Engine) {
 
 /// [`phrase_track`], with program changes `(qn, program)` in the item.
 fn phrase_track_with(engine: &Engine, programs: &[(f64, u8)]) {
+    phrase_track_shaped(engine, programs, Some(100));
+}
+
+/// The phrase's track with program changes, and CC1 at `cc1` from the
+/// start (`None`: no controller, the sampler's default).
+fn phrase_track_shaped(engine: &Engine, programs: &[(f64, u8)], cc1: Option<u8>) {
     let mut content = MidiItem::new();
     let tick = |qn: f64| (qn * Q as f64).round() as i64;
     for (i, (pitch, start, length, velocity)) in PHRASE.iter().enumerate() {
@@ -132,17 +138,19 @@ fn phrase_track_with(engine: &Engine, programs: &[(f64, u8)]) {
             .notes
             .insert(NoteId(i as u64), Note::new(tick(*start), tick(*length), *pitch, *velocity));
     }
-    content.events.insert(
-        EventId(1),
-        Event {
-            at: 0,
-            body: Body::Channel {
-                channel: 0,
-                message: Message::Controller { controller: 1, value: 100 },
-                shape: CurveShape::default(),
+    if let Some(value) = cc1 {
+        content.events.insert(
+            EventId(1),
+            Event {
+                at: 0,
+                body: Body::Channel {
+                    channel: 0,
+                    message: Message::Controller { controller: 1, value },
+                    shape: CurveShape::default(),
+                },
             },
-        },
-    );
+        );
+    }
     for (n, (qn, program)) in programs.iter().enumerate() {
         content.events.insert(
             EventId(10 + n as u64),
@@ -968,4 +976,95 @@ mod real_time {
         }
         assert!(right, "played along in real time: {report:#?}");
     }
+}
+
+/// The Session half of the null test against REAPER (`docs/specs/clap-timeline-notes.md`,
+/// "Session against REAPER"): into `SIGNAL_NULL_DIR`, the proof patch
+/// (`patch/`), and Signal playing the phrase with no controller (CC1 at the
+/// sampler's default, as the virtual keyboard can send none):
+/// - `session-bounce.wav`: from the track's timeline, as Session bounces it
+///   (the playback version);
+/// - `session-keys.wav`: the same notes played live on the virtual keyboard,
+///   each on its exact frame (blocks of 240 put every note on a block's
+///   start), as a host without the timeline extension sends them.
+#[test]
+#[ignore = "writes the Session half of the REAPER null test into SIGNAL_NULL_DIR"]
+fn reaper_null_session_half() {
+    let out = std::path::PathBuf::from(std::env::var("SIGNAL_NULL_DIR").expect("SIGNAL_NULL_DIR names the folder"));
+    let written = legato::write(&out.join("patch")).expect("the proof patch writes");
+    let patch = Patch { _folder: tempfile::tempdir().unwrap(), spec: written.spec };
+    let frames = 9 * QN;
+
+    // From the timeline: warmed until the patch answers, then from the top.
+    let engine = engine_with_blocks(BLOCK);
+    phrase_track_shaped(&engine, &[], None);
+    signal_on(&engine, 1, &patch);
+    engine.report();
+    let mut bounce = Vec::new();
+    for _ in 0..50 {
+        bounce = render_wav(&engine, frames);
+        if legato::arrivals(&samples(&bounce)).len() == 3 {
+            break;
+        }
+    }
+    assert_eq!(legato::arrivals(&samples(&bounce)).len(), 3, "the bounce plays the phrase");
+    std::fs::write(out.join("session-bounce.wav"), &bounce).unwrap();
+    drop(engine);
+
+    // On the keyboard, stopped: every note on a block's start.
+    const KEYS_BLOCK: u32 = 240;
+    let engine = engine_with_blocks(KEYS_BLOCK);
+    let _ = engine.transport.execute(TransportAction::Stop);
+    let clock = Clock::manual(0);
+    engine.open_midi(Arc::new(MidiPorts::new("signal clap tests", clock.clone()).expect("the MIDI driver answers")));
+    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(2), "Keys") }.into()).unwrap();
+    signal_on(&engine, 2, &patch);
+    engine
+        .project
+        .execute_all(vec![
+            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(2), input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: None }) }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring: Monitoring::On }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed: true }),
+        ])
+        .unwrap();
+    let mut now_us = 0u64;
+    let mut block = |engine: &Engine| -> Vec<f32> {
+        now_us += u64::from(KEYS_BLOCK) * 1_000_000 / u64::from(RATE);
+        clock.set(now_us);
+        let mut samples = Vec::new();
+        engine.render_into(u64::from(KEYS_BLOCK), &mut samples).unwrap();
+        samples
+    };
+    // Warm: a key until the patch answers, then silence to let it ring out.
+    for _ in 0..60 {
+        key(&engine, 60, 90, true);
+        let heard: Vec<f32> = (0..20).flat_map(|_| block(&engine)).collect();
+        key(&engine, 60, 90, false);
+        for _ in 0..800 {
+            block(&engine);
+        }
+        if heard.iter().any(|s| *s != 0.0) {
+            break;
+        }
+    }
+    let at = |qn: f64| (qn * QN as f64).round() as usize / KEYS_BLOCK as usize;
+    let mut events: Vec<(usize, u8, u8, bool)> = Vec::new();
+    for (pitch, start, length, velocity) in PHRASE {
+        events.push((at(start), pitch, velocity, true));
+        events.push((at(start + length), pitch, velocity, false));
+    }
+    let mut keys: Vec<f32> = Vec::with_capacity(frames * 2);
+    for b in 0..frames / KEYS_BLOCK as usize {
+        for (_, pitch, velocity, on) in events.iter().filter(|e| e.0 == b) {
+            key(&engine, *pitch, *velocity, *on);
+        }
+        keys.extend(block(&engine));
+    }
+    assert_eq!(legato::arrivals(&keys).len(), 3, "the keys play the phrase");
+    let spec = hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut writer = hound::WavWriter::create(out.join("session-keys.wav"), spec).unwrap();
+    for sample in keys {
+        writer.write_sample(sample).unwrap();
+    }
+    writer.finalize().unwrap();
 }

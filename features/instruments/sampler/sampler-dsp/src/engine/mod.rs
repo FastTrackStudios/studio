@@ -743,6 +743,10 @@ pub struct SampleEngine {
     /// The instance's own word on the live version, over the patch's
     /// ([`set_live_override`](SampleEngine::set_live_override)).
     live_override: crate::spec::LiveOverride,
+    /// Offline (no deadline): a sample not yet resident is decoded where the
+    /// note needs it, instead of the note dropped while it warms
+    /// ([`set_decode_on_miss`](SampleEngine::set_decode_on_miss)).
+    decode_on_miss: bool,
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off** — a released
     /// held note fades naturally with no recorded release-tail sample. When
@@ -1292,6 +1296,7 @@ impl SampleEngine {
             play_mode: PlayMode::StrictLive,
             live_profile: false,
             live_override: crate::spec::LiveOverride::default(),
+            decode_on_miss: false,
             // CSS "Releases" — REAL persistent value `$4p5kj = 1` (ON). The
             // recorded release tail plays on note-off (spec §6 quoted the
             // compiled default 0; the shipped preset ships it enabled).
@@ -2261,6 +2266,19 @@ impl SampleEngine {
     /// the patch's and its articulations'. Allocates nothing.
     pub fn set_live_override(&mut self, over: crate::spec::LiveOverride) {
         self.live_override = over;
+    }
+
+    /// Offline renders only: a note whose sample isn't resident yet decodes
+    /// it on the calling thread and sounds, rather than drop silently while
+    /// it warms. Live it stays off (decoding blocks; the audio thread has a
+    /// deadline).
+    pub fn set_decode_on_miss(&mut self, on: bool) {
+        self.decode_on_miss = on;
+    }
+
+    /// The sample at `path`: resident, or (with decode-on-miss) decoded now.
+    pub(crate) fn sample_for(&self, path: &std::path::Path) -> Option<Arc<SampleData>> {
+        self.cache.get_loaded(path).or_else(|| if self.decode_on_miss { self.cache.get(path).ok() } else { None })
     }
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off**. When on, a

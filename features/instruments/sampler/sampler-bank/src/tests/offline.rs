@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use test_plugins::legato::{self, RATE};
 
-use crate::{BlockTransport, DocCc, DocNote, DocumentPlayer, Input, SamplerBank, TrackDocument, annotate};
+use crate::{BlockTransport, DocCc, DocNote, DocumentPlayer, Input, LiveEvent, SamplerBank, TrackDocument, annotate};
 
 const ID: &str = "proof";
 const QN: f64 = RATE as f64 / 2.0;
@@ -30,10 +30,16 @@ impl Patch {
     }
 
     fn bank(&self) -> SamplerBank {
+        let mut bank = self.cold_bank();
+        bank.preload_instrument(ID).expect("preload");
+        bank
+    }
+
+    /// Loaded, nothing decoded: as a plug-in has it just after activating.
+    fn cold_bank(&self) -> SamplerBank {
         let mut bank = SamplerBank::new(RATE);
         bank.load_instrument(ID, &self.spec, Some(&self.folder), "", "")
             .expect("the proof patch loads");
-        bank.preload_instrument(ID).expect("preload");
         bank.set_live_profile(ID, true);
         bank
     }
@@ -136,4 +142,77 @@ fn any_block_size_renders_the_same_bits() {
             "blocks {blocks:?}: {count} samples differ from 256's, the first at frame {at:?}"
         );
     }
+}
+
+/// The part as a host without the timeline extension sends it (REAPER):
+/// every note an event at its frame, played live.
+fn as_events() -> Vec<(usize, LiveEvent)> {
+    let mut events = Vec::new();
+    for n in part().notes {
+        events.push((
+            (n.start_qn * QN).round() as usize,
+            LiveEvent::NoteOn {
+                note: n.pitch,
+                velocity: n.vel,
+            },
+        ));
+        events.push(((n.end_qn * QN).round() as usize, LiveEvent::NoteOff { note: n.pitch }));
+    }
+    for c in part().ccs {
+        events.push(((c.qn * QN).round() as usize, LiveEvent::Cc { cc: c.cc, value: c.val }));
+    }
+    events.sort_by_key(|(at, e)| (*at, !matches!(e, LiveEvent::Cc { .. }), matches!(e, LiveEvent::NoteOn { .. })));
+    events
+}
+
+/// The part's events played through `player` from frame 0, while the host
+/// plays, in blocks of 512.
+fn render_events(mut player: DocumentPlayer) -> Vec<f32> {
+    let events = as_events();
+    let frames = (12.0 * QN) as usize;
+    let mut audio = Vec::with_capacity(frames * 2);
+    let mut buf = vec![0.0f32; MAX_BLOCK * 2];
+    let mut pos = 0usize;
+    while pos < frames {
+        let n = 512.min(frames - pos);
+        let block: Vec<(u32, LiveEvent)> = events
+            .iter()
+            .filter(|(at, _)| (pos..pos + n).contains(at))
+            .map(|(at, e)| ((at - pos) as u32, *e))
+            .collect();
+        let t = BlockTransport {
+            playing: true,
+            pos_frame: pos as i64,
+            tempo_bpm: Some(120.0),
+        };
+        player.process(None, &t, Input::Track, &block, &mut buf[..n * 2]);
+        audio.extend_from_slice(&buf[..n * 2]);
+        pos += n;
+    }
+    audio
+}
+
+/// A host renders the moment it has activated the plug-in, before any
+/// sample is resident (REAPER's bounce lost the first note and the first
+/// transition this way). Offline, a cold patch plays every note, the same
+/// bits as a patch decoded in advance; live, the first notes still drop
+/// while they warm (decoding would miss the deadline).
+#[test]
+fn an_offline_render_of_a_cold_patch_plays_every_note() {
+    let patch = Patch::new("cold");
+    let warm = render_events(DocumentPlayer::new(ID, patch.bank(), Some(patch.bank()), MAX_BLOCK).with_live_version());
+    // Live, the leap of five is a fresh attack (past the live interval of 2).
+    assert_eq!(legato::arrivals(&warm).len(), 4, "the part's four live transitions");
+    let mut offline = DocumentPlayer::new(ID, patch.cold_bank(), Some(patch.cold_bank()), MAX_BLOCK).with_live_version();
+    offline.set_offline(true);
+    let (at, count) = differences(&warm, &render_events(offline));
+    assert_eq!(
+        count, 0,
+        "offline, cold: {count} samples differ from the warm render, the first at frame {at:?}"
+    );
+    let live = render_events(DocumentPlayer::new(ID, patch.cold_bank(), Some(patch.cold_bank()), MAX_BLOCK).with_live_version());
+    assert!(
+        legato::arrivals(&live).len() < 4,
+        "live, cold: the first notes drop while they warm"
+    );
 }

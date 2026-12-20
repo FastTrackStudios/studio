@@ -2823,7 +2823,7 @@ impl SampleEngine {
             "zoned spawn"
         );
 
-        let Some(data) = self.cache.get_loaded(path) else {
+        let Some(data) = self.sample_for(path) else {
             self.cache_misses.set(self.cache_misses.get().saturating_add(1));
             self.record_cache_miss(path);
             // This is a note the player pressed that produced NO SOUND, and
@@ -3604,7 +3604,7 @@ impl SampleEngine {
             // the next hit can silence it; an explicit zone choke wins.
             let choke_group = zone_choke_group(z).or(self.engine_choke_group);
             // Borrowed for the lookup; copied only to report a miss.
-            let Some(data) = self.cache.get_loaded(&self.patch.zone_paths[pick]) else {
+            let Some(data) = self.sample_for(&self.patch.zone_paths[pick]) else {
                 let path = self.patch.zone_paths[pick].clone();
                 self.cache_misses.set(self.cache_misses.get().saturating_add(1));
                 self.record_cache_miss(&path);

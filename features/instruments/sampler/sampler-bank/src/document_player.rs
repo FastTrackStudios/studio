@@ -233,6 +233,8 @@ pub struct DocumentPlayer {
     /// The instance's word on the live version, once it has given one
     /// ([`set_live_version`](Self::set_live_version)): on, and its override.
     live_version: Option<(bool, sampler_dsp::LiveOverride)>,
+    /// The host renders offline: banks decode a missing sample in place.
+    offline: bool,
     live_scratch: Vec<f32>,
 }
 
@@ -262,6 +264,7 @@ impl DocumentPlayer {
             fade: (0, 0),
             looping: None,
             live_version: None,
+            offline: false,
             loop_cue: None,
             live_scratch: vec![0.0; max_block.max(1) * 2],
         }
@@ -331,6 +334,13 @@ impl DocumentPlayer {
     /// live bank takes it now, the document's as it plays live input (no
     /// timeline playing); the timeline's own notes never play live. On the
     /// audio thread, allocating nothing.
+    /// Offline (the host renders with no deadline): every bank decodes a
+    /// sample a note needs that isn't resident yet, rather than drop the
+    /// note while it warms. Applied to whichever bank plays, at each block.
+    pub fn set_offline(&mut self, offline: bool) {
+        self.offline = offline;
+    }
+
     pub fn set_live_version(&mut self, on: bool, over: sampler_dsp::LiveOverride) {
         self.live_version = Some((on, over));
         if let Some(live) = self.live.as_deref_mut() {
@@ -387,6 +397,13 @@ impl DocumentPlayer {
         out: &mut [f32],
     ) -> Played {
         let frames = out.len() / 2;
+        if self.offline {
+            // A bank the worker built doesn't know: told each block.
+            self.doc.set_decode_on_miss(&self.id, true);
+            if let Some(live) = self.live.as_deref_mut() {
+                live.set_decode_on_miss(&self.id, true);
+            }
+        }
         self.return_spare();
         self.adopt_schedule(published, t);
         let want = t.playing && self.adopted.is_some();

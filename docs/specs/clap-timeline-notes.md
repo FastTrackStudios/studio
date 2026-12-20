@@ -590,6 +590,43 @@ CC1 100.
 - **Loop:** looping QN 3–5, the second and third passes equal the first
   exactly.
 
+### Session against REAPER
+
+Signal's half of the instrument null test: the proof phrase rendered by
+Signal's CLAP in REAPER 7.86 (`-renderproject` in a REAPER of its own, the
+dummy audio device, blocks of 64 and of 1024), nulled sample for sample
+against Session. `scripts/signal-reaper-null/run.sh` does all of it; Session's
+half is `reaper_null_session_half` (ignored).
+
+| | frames identical | residual |
+|---|---|---|
+| REAPER, blocks of 64 against blocks of 1024 | 264000 of 264000 | none |
+| REAPER against Session playing the same notes as events (the virtual keyboard, each on its frame) | 216000 of 216000, lag 0 | none |
+| REAPER against Session's bounce from the timeline | 188640 of 216000, lag 0 | −0.9 dB: only around the three transitions |
+
+REAPER doesn't offer this extension, so Signal there plays every note as
+live input: the **live version**, each transition starting at its note and
+arriving 40 ms later. Session's bounce plays the **playback version**, each
+transition prefired 98 to 247 ms so it arrives on the grid. They match
+everywhere else, bit for bit. A REAPER render nulls against Session's only
+once REAPER serves the timeline (a REAPER extension offering
+`fts_host_timeline_notes_t`); until then the live version is what a host
+without it gets, and it is identical in both.
+
+Two things Signal did differently under REAPER, both fixed:
+- **REAPER renders the moment it activates the plug-in, and activates it
+  twice** (realtime, then offline). Signal loaded its patch on a thread per
+  activation and played silence until one finished; the first load then put
+  its player in place under the second, so each render lost different notes
+  (blocks of 128 and 1024 were silent throughout). Now only the latest load's
+  player plays, and an offline render waits for it.
+- **A note whose sample wasn't decoded yet was dropped while it warmed**, so
+  the first use of each sample file (the first note, the first transition)
+  was silent. Offline, a missing sample is now decoded where the note needs
+  it (`SampleEngine::set_decode_on_miss`, set by `DocumentPlayer::set_offline`).
+  `an_offline_render_of_a_cold_patch_plays_every_note`: a cold patch renders
+  the same bits as one decoded in advance; live, the first notes still drop.
+
 **In Session's window.** A real library, Cinematic Studio Strings 1st
 Violins, with its recorded legato transitions:
 - **The phrase:** played by Signal's CLAP from the track's timeline (track
