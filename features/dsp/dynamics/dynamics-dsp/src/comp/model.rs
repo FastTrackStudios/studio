@@ -1228,7 +1228,9 @@ impl CompressorProcessor {
             (dry_lr, sc_lr, self.feedback)
         };
 
-        // Blend feed-forward sidechain and feedback path.
+        // An external key must remain independent of the program level, even
+        // when the selected style normally listens to its own output.
+        let feedback = if external_key { 0.0 } else { feedback };
         let key_mag = [
             proc_sc[0].abs().mul_add(1.0 - feedback, proc_fb[0].abs() * feedback),
             proc_sc[1].abs().mul_add(1.0 - feedback, proc_fb[1].abs() * feedback),
@@ -1285,7 +1287,15 @@ impl CompressorProcessor {
             mix.mul_add(wet_lr[1] - dry_lr[1], dry_lr[1]),
         ];
 
-        self.feedback = output;
+        // Tap the gain cell before makeup, colour and parallel blending. This
+        // keeps the detector independent of the output fader at every rate.
+        if feedback > 0.0 {
+            let a = proc_audio[0] * db_gain(-gr_db[0]);
+            let b = proc_audio[1] * db_gain(-gr_db[1]);
+            self.feedback = if use_ms { [a + b, a - b] } else { [a, b] };
+        } else {
+            self.feedback = [0.0; 2];
+        }
         self.meter.input_db = [amp_to_db(dry_lr[0].abs()), amp_to_db(dry_lr[1].abs())];
         self.meter.output_db = [amp_to_db(output[0].abs()), amp_to_db(output[1].abs())];
         self.meter.reduction_db = gr_db;

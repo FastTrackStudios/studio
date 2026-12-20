@@ -887,3 +887,59 @@ fn bench_pro_c_cpu_cost() {
         assert!(sink.is_finite());
     }
 }
+
+#[test]
+fn silent_external_key_cannot_hear_the_program_even_in_feedback_styles() {
+    for style in CompressionStyle::ALL {
+        for ducking in [false, true] {
+            let controls = ProCControls {
+                style,
+                ducking,
+                sc_source: SidechainSource::External,
+                threshold_db: -32.0,
+                feedback: 0.6,
+                ..Default::default()
+            };
+            let mut loud = make_processor(controls, 1.0, 1.0, 128);
+            let mut quiet = make_processor(controls, 1.0, 1.0, 128);
+            for block in 0..48 {
+                let key = if block < 24 { [0.0; 128] } else { [0.25; 128] };
+                for (proc, level) in [(&mut loud, 0.8), (&mut quiet, 0.001)] {
+                    proc.process_stereo_with_sidechain(&mut [level; 128], &mut [level; 128], &key, &key).unwrap();
+                }
+                assert_eq!(loud.gain_reduction_db(), quiet.gain_reduction_db(), "{style:?} ducking={ducking} block={block}");
+                if ducking && block < 24 {
+                    assert_eq!(loud.gain_reduction_db(), [0.0; 2], "{style:?}");
+                }
+            }
+            if ducking {
+                assert!(loud.gain_reduction_db()[0] > 6.0, "{style:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn feedback_compression_is_independent_of_parallel_mix_and_makeup() {
+    for oversampling in [OversampleFactor::Off, OversampleFactor::X2] {
+        let controls = ProCControls {
+            style: CompressionStyle::Classic,
+            oversampling,
+            ..Default::default()
+        };
+        let mut wet = make_processor(controls, 1.0, 1.0, 128);
+        let mut parallel = make_processor(controls, 0.25, 1.0, 128);
+        let mut boosted = make_processor(ProCControls { output_gain_db: 9.0, ..controls }, 1.0, 1.0, 128);
+        for block in 0..48 {
+            let input = core::array::from_fn::<_, 128, _>(|i| 0.7 * (2.0 * PI * 110.0 * (128 * block + i) as f64 / SR).sin());
+            for proc in [&mut wet, &mut parallel, &mut boosted] {
+                let mut left = input;
+                let mut right = input;
+                proc.process_stereo(&mut left, &mut right).unwrap();
+            }
+            for other in [&parallel, &boosted] {
+                assert!((wet.gain_reduction_db()[0] - other.gain_reduction_db()[0]).abs() < 1e-9, "{oversampling:?} block={block}");
+            }
+        }
+    }
+}
