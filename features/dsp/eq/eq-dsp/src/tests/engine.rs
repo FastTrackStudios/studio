@@ -659,6 +659,8 @@ fn dynamic_slopes_match_the_settled_static_cascade_without_allocating() {
             ..bell(100.0, -12.0, 2.2)
         };
         for eq in [&mut fixed, &mut moving] {
+            eq.set_transient_mode(shape == 2);
+            eq.set_auto_gain(shape == 0);
             eq.prepare(SR, 256);
             eq.set_band(0, band);
         }
