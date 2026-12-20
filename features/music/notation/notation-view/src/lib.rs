@@ -450,9 +450,9 @@ pub fn EngravedPage(
     let keying: TypeKey = Rc::new(move |name: &str, held: keys::Held| {
         let action = {
             let mut context = typing_keys.context.borrow_mut();
-            if !(context.is_typing() && keys::is_typing(held)) {
+            let Some(name) = keys::field_key(name, held).filter(|_| context.is_typing()) else {
                 return false;
-            }
+            };
             tools::typed(&mut context, name)
         };
         let mut apply = apply;
@@ -587,7 +587,7 @@ pub fn EngravedPage(
                 let (name, held) = (event.key().to_string(), held_of(&event.modifiers()));
                 // The window's keymap decides every key but a field's typing:
                 // it goes on to the window (`WindowKeys`).
-                if window_keys && !(keyed.0.context.borrow().is_typing() && crate::keys::is_typing(tools::held_of(held))) {
+                if window_keys && !(keyed.0.context.borrow().is_typing() && crate::keys::field_key(&name, tools::held_of(held)).is_some()) {
                     return;
                 }
                 let before = keyed.0.state();

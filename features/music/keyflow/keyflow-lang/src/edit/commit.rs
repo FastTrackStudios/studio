@@ -81,8 +81,12 @@ fn with_tie(was: &str, new: String) -> String {
 
 /// `chords` in beat slashes (`Gmaj7 ////`, `C // Bdim //`: a chord, then a
 /// slash a beat), when the bar `was` written so (slashes, no values) and
-/// each chord is a whole number of beats.
+/// each chord is a whole number of beats and none is tied (a slashed chord
+/// isn't: [`ChordBar::to_text`] writes a tie in values).
 fn in_slashes(was: &str, chords: &ChordBar, beat: u32) -> Option<String> {
+    if !chords.tied_at.is_empty() {
+        return None;
+    }
     let words: Vec<&str> = was.split_whitespace().collect();
     let slashed = words.iter().any(|w| !w.is_empty() && w.chars().all(|c| c == '/'));
     if !slashed || words.iter().any(|w| w.contains('_')) || beat == 0 {

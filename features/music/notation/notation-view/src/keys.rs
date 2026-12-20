@@ -105,6 +105,23 @@ pub fn is_typing(held: Held) -> bool {
     !held.ctrl && !held.alt
 }
 
+/// What a field open on the page reads `name` with `held` as: the key
+/// itself when it's typed ([`is_typing`]), [`SELECT_ALL`] for Ctrl+A (⌘A),
+/// else None (the keymap's).
+#[must_use]
+pub fn field_key(name: &str, held: Held) -> Option<&str> {
+    if is_typing(held) {
+        Some(name)
+    } else if held.ctrl && !held.alt && name.eq_ignore_ascii_case("a") {
+        Some(SELECT_ALL)
+    } else {
+        None
+    }
+}
+
+/// Ctrl+A in a field: what's typed selected, so the next key replaces it.
+pub const SELECT_ALL: &str = "SelectAll";
+
 /// What `action` is in the note input modes, in `mode`; None when it isn't
 /// theirs there (Normal mode's own: the selection's). Into and out of the
 /// modes, and a chord's quality, are in any mode.

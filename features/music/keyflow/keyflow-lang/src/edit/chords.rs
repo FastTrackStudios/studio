@@ -445,7 +445,11 @@ impl ChordBar {
             // charts tie (a slashed chord isn't tied).
             let tied_on = was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks));
             let spelt = match (was, &slot) {
-                (_, Slot::Chord(_)) if tied_on && hits && Duration::split(ticks).len() == 1 => Spelling::Value,
+                (was, Slot::Chord(_))
+                    if tied_on && (hits || was.is_some_and(|w| matches!(w.spelling, Spelling::Slashes { .. }))) && Duration::split(ticks).len() == 1 =>
+                {
+                    Spelling::Value
+                }
                 (Some(was), _) => was.spelling,
                 (None, Slot::Chord(_)) if alone && ticks == self.length => Spelling::Bare,
                 (None, Slot::Chord(_)) if (slashed_before || !(in_values || hits)) && self.beat > 0 && ticks % self.beat == 0 && ticks / self.beat <= 16 => Spelling::Slashes {
