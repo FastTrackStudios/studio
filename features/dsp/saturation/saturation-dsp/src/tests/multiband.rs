@@ -824,7 +824,13 @@ fn bench_cpu_cost_per_band() {
     let budget_us = (block_size as f64) / SR * 1_000_000.0; // 5333.3 µs per block
 
     for mode in [CrossoverMode::MinimumPhase, CrossoverMode::LinearPhase] {
-        for os in [OversamplingFactor::Off, OversamplingFactor::X4, OversamplingFactor::X8] {
+        for os in [
+            OversamplingFactor::Off,
+            OversamplingFactor::X4,
+            OversamplingFactor::X8,
+            OversamplingFactor::X16,
+            OversamplingFactor::X32,
+        ] {
             for band_count in 1..=MAX_BANDS {
                 let mut cfg = MultibandConfig::new();
                 cfg.band_count = band_count;
@@ -1052,4 +1058,37 @@ fn sequence_cc_and_delayed_envelope_follow_their_own_controls() {
     assert!((v[0] - 0.3).abs() < 0.001);
     assert!((v[2] - 0.4).abs() < 0.001);
     assert!((v[4] - 0.25).abs() < 0.001);
+}
+
+#[test]
+fn last_pad_axis_modulates_drive_while_xlfo_glides_between_steps() {
+    let mut cfg = MultibandConfig::new();
+    cfg.pads[11] = 0.5;
+    cfg.mod_slots[0] = ModSlotConfig {
+        source: saturation::MAX_MOD_SOURCES + 11,
+        target: ModTarget::Band {
+            band: 0,
+            param: BandModParam::Drive,
+        },
+        depth: 0.4,
+    };
+    let src = &mut cfg.mod_sources[0];
+    src.mode = 6;
+    src.attack = 0.;
+    src.release = 0.;
+    src.options.length = 2;
+    src.options.steps[..2].copy_from_slice(&[0., 1.]);
+    src.options.glide[0] = 1.;
+    src.options.shapes[0] = 1;
+    let mut p = MultibandProcessor::new(&cfg.prepare(ProcessSpec::new(SR, 256).unwrap()).unwrap()).unwrap();
+    p.set_transport(TransportInfo {
+        position_qn: 0.,
+        tempo_bpm: 120.,
+        playing: true,
+    });
+    let mut l = [0.; 6000];
+    let mut r = l;
+    p.process_stereo(&mut l, &mut r).unwrap();
+    assert!((p.meters().mod_sources[0] - 0.25).abs() < 0.005);
+    assert!((p.meters().bands[0].effective_drive - 0.55).abs() < 0.001);
 }

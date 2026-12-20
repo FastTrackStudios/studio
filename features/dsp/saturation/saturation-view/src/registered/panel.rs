@@ -104,10 +104,41 @@ fn curve(style: usize, drive: f64) -> String {
     points
 }
 
+fn pad_position(x: f64, y: f64) -> [f64; 2] {
+    [(x / 180.).clamp(0., 1.), (1. - y / 112.).clamp(0., 1.)]
+}
+
+fn pad_editor(face: &FaceProps, pad: usize) -> Element {
+    let at = XY + pad * 3;
+    let left = plain(face, at) * 100.;
+    let top = (1. - plain(face, at + 1)) * 100.;
+    let ids = [face.parameters[BASE + at].id.clone(), face.parameters[BASE + at + 1].id.clone()];
+    let change = face.on_change;
+    let update = move |x, y| {
+        for (id, v) in ids.iter().zip(pad_position(x, y)) {
+            change.call((id.clone(), v));
+        }
+    };
+    let drag = update.clone();
+    let reset = update.clone();
+    rsx! {
+        div{class:"sat-pad",key:"{pad}", title:"Drag to set X and Y. Double-click to centre.",
+            onmousedown:move|event|{let p=event.element_coordinates();update(p.x,p.y);},
+            onmousemove:move|event|if !event.held_buttons().is_empty(){let p=event.element_coordinates();drag(p.x,p.y);},
+            ondoubleclick:move |_|reset(90.,56.),
+            span{style:"left:{left}%;top:{top}%"}
+        }
+        {field(face,at,"X")}{field(face,at+1,"Y")}{field(face,at+2,"Bipolar")}
+    }
+}
+
 #[component]
 fn Editor(face: FaceProps) -> Element {
     let mut selected = use_signal(|| 0usize);
     let mut source = use_signal(|| 0usize);
+    let mut step = use_signal(|| 0usize);
+    let mut pad = use_signal(|| 0usize);
+    let mut show_pads = use_signal(|| false);
     let mut route = use_signal(|| 0usize);
     if face.parameters.len() < saturation::PARAMETER_COUNT {
         return super::drive(face);
@@ -172,9 +203,25 @@ fn Editor(face: FaceProps) -> Element {
                         }}
                     }
                     div {class:"sat-row",{source_fields(&face,s)}}
+                    div {class:"sat-row",
+                        button {class:if show_pads(){"lit"}else{""},onclick:move |_|show_pads.toggle(),"X/Y pads"}
+                        if show_pads(){
+                            div {class:"sat-tabs",for i in 0..PADS{
+                                button{class:if i==pad(){"lit"}else{""},onclick:move |_|pad.set(i),"{i+1}"}
+                            }}
+                            {pad_editor(&face,pad())}
+                        }
+                    }
                     if plain(&face,s)==0. && plain(&face,s+4)==6.{
-                        {let o=SOURCE_OPTIONS+source()*SOURCE_STRIDE;rsx!{
-                            div {class:"sat-row",{field(&face,o+16,"Length")}{field(&face,o+27,"Randomness")}}
+                        {let o=SOURCE_OPTIONS+source()*SOURCE_STRIDE;
+                        let length=plain(&face,o+16).round() as usize;
+                        let selected=step().min(length-1);
+                        let at=STEP_OPTIONS+source()*48+selected*3;
+                        rsx!{
+                            div {class:"sat-row",{field(&face,o+16,"Length")}{field(&face,o+27,"Randomness")}
+                            div {class:"sat-field",span{"Edit step"}select{value:"{selected}",onchange:move |e|if let Ok(v)=e.value().parse(){step.set(v);},
+                            for i in 0..length{option{value:"{i}",selected:i==selected,"Step {i+1}"}}}}
+                            {field(&face,at,"Step glide")}{field(&face,at+1,"Curve")}{field(&face,at+2,"Variation")}}
                             div {class:"sat-row sat-steps",for i in 0..plain(&face,o+16).round() as usize{{field(&face,o+i,&format!("Step {}",i+1))}}}
                         }}
                     }
@@ -248,6 +295,13 @@ mod tests {
         assert_eq!(split.parse("3.5 kHz").unwrap(), 3500.0);
         assert_eq!(params[MB_BAND_PARAMETERS + MB_GLOBAL_PARAMETERS + 1].parse("54%").unwrap(), 0.54);
         assert!(split.parse("NaN").is_err());
+    }
+
+    #[test]
+    fn pads_center_and_clamp_outside_the_surface() {
+        assert_eq!(pad_position(90., 56.), [0.5; 2]);
+        assert_eq!(pad_position(-5., -5.), [0., 1.]);
+        assert_eq!(pad_position(200., 180.), [1., 0.]);
     }
 
     fn fixture<const N: usize>() -> Element {

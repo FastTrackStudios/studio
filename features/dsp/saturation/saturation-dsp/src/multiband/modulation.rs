@@ -117,6 +117,9 @@ pub struct ModOffsets {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SourceOptions {
     pub steps: [f64; 16],
+    pub glide: [f64; 16],
+    pub shapes: [u8; 16],
+    pub variation: [f64; 16],
     pub length: usize,
     pub random: f64,
     pub trigger: usize,
@@ -133,6 +136,9 @@ pub struct SourceOptions {
 impl SourceOptions {
     const INITIAL: Self = Self {
         steps: saturation::multiband::STEP_DEFAULTS,
+        glide: [0.; 16],
+        shapes: [0; 16],
+        variation: [0.; 16],
         length: 16,
         random: 0.,
         trigger: 0,
@@ -149,6 +155,8 @@ impl SourceOptions {
     pub(super) fn finite(self) -> bool {
         self.steps
             .iter()
+            .chain(&self.glide)
+            .chain(&self.variation)
             .chain(&[
                 self.random,
                 self.delay_ms,
@@ -227,6 +235,29 @@ impl SourceState {
             audio_trig_armed: true,
             ef_env: 0.0,
         }
+    }
+
+    fn sequence(&mut self, phase: f64, o: &SourceOptions) -> f64 {
+        let length = o.length.clamp(1, 16);
+        let position = phase * length as f64;
+        let i = (position as usize).min(length - 1);
+        if self.last_step_bucket != i as u64 {
+            self.last_step_bucket = i as u64;
+            self.sh_value = self.next_rand_bipolar();
+        }
+        let current = (o.steps[i] + (o.random + o.variation[i]) * self.sh_value).clamp(-1., 1.);
+        let glide = o.glide[i].clamp(0., 1.);
+        if glide == 0. {
+            return current;
+        }
+        let t = ((position - i as f64 - 1. + glide) / glide).clamp(0., 1.);
+        let weight = match o.shapes[i] {
+            1 => t * t,
+            2 => t.sqrt(),
+            3 => 0.5 - 0.5 * libm::cos(t * TAU * 0.5),
+            _ => t,
+        };
+        current + (o.steps[(i + 1) % length] - current) * weight
     }
 
     fn start(&mut self, o: SourceOptions) {
@@ -328,6 +359,7 @@ impl Default for MidiState {
 #[derive(Clone, Debug)]
 pub struct ModulationEngine {
     sample_rate: f64,
+    pub(super) pads: [f64; 2 * saturation::multiband::PADS],
     sources_cfg: [ModSourceConfig; MAX_MOD_SOURCES],
     slots_cfg: [ModSlotConfig; MAX_MOD_SLOTS],
     states: [SourceState; MAX_MOD_SOURCES],
@@ -344,6 +376,7 @@ impl ModulationEngine {
     pub fn new(sample_rate: f64) -> Self {
         Self {
             sample_rate: sample_rate.max(8_000.0),
+            pads: [0.; 2 * saturation::multiband::PADS],
             sources_cfg: core::array::from_fn(ModSourceConfig::default_for_slot),
             slots_cfg: [ModSlotConfig::default(); MAX_MOD_SLOTS],
             states: core::array::from_fn(|i| SourceState::new((i + 1) as u64)),
@@ -536,15 +569,7 @@ impl ModulationEngine {
                             }
                             st.sh_value
                         }
-                        XlfoWave::Step16 => {
-                            let length = cfg.options.length.clamp(1, 16);
-                            let idx = ((phase * length as f64) as usize).min(length - 1);
-                            if st.last_step_bucket != idx as u64 {
-                                st.last_step_bucket = idx as u64;
-                                st.sh_value = st.next_rand_bipolar();
-                            }
-                            (cfg.options.steps[idx] + cfg.options.random * st.sh_value).clamp(-1., 1.)
-                        }
+                        XlfoWave::Step16 => st.sequence(phase, &cfg.options),
                     };
 
                     // Release acts as XLFO glide / slew smoothness (0..1 -> 0.2..80 ms).
@@ -620,7 +645,15 @@ impl ModulationEngine {
             if slot.target == ModTarget::None || depth.abs() < 1e-6 {
                 continue;
             }
-            let src_val = self.values[slot.source.min(MAX_MOD_SOURCES - 1)];
+            let src_val = if slot.source < MAX_MOD_SOURCES {
+                self.values[slot.source]
+            } else {
+                self.pads
+                    .get(slot.source - MAX_MOD_SOURCES)
+                    .copied()
+                    .unwrap_or_default()
+                    .clamp(-1., 1.)
+            };
             let delta = src_val * depth;
             match slot.target {
                 ModTarget::None => {}

@@ -48,6 +48,7 @@ pub struct PreparedMultiband {
     pub(crate) global_auto_gain: bool,
     pub(crate) stereo: StereoConfig,
     pub(crate) bands: [BandConfig; MAX_BANDS],
+    pub(crate) pads: [f64; 2 * saturation::multiband::PADS],
     pub(crate) mod_sources: [ModSourceConfig; MAX_MOD_SOURCES],
     pub(crate) mod_slots: [ModSlotConfig; MAX_MOD_SLOTS],
 }
@@ -184,6 +185,7 @@ impl MultibandProcessor {
             out_peak_meter: 0.0,
         };
 
+        proc.modulation.pads = prepared.pads;
         proc.modulation.configure(&prepared.mod_sources, &prepared.mod_slots);
         proc.snap_band_params();
         Ok(proc)
@@ -210,6 +212,7 @@ impl MultibandProcessor {
         self.stereo = prepared.stereo;
         self.global_auto_gain = prepared.global_auto_gain;
         self.band_configs = prepared.bands;
+        self.modulation.pads = prepared.pads;
         self.modulation.configure(&prepared.mod_sources, &prepared.mod_slots);
 
         self.push_targets_with_modulation();
@@ -235,6 +238,7 @@ impl MultibandProcessor {
         let hz = self.crossover.set_cutoffs(config.crossovers_hz);
         self.band_centers_hz = compute_band_centers(self.band_count, &hz[..self.band_count - 1], self.sample_rate);
         self.crossover.modulate_cutoffs(&self.mod_offsets.crossover_octaves);
+        self.modulation.pads = config.pads;
         self.modulation.configure(&config.mod_sources, &config.mod_slots);
         self.push_targets_with_modulation();
     }

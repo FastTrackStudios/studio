@@ -56,12 +56,21 @@ impl Values {
                     bypass: b[11] >= 0.5,
                 }
             }),
+            pads: core::array::from_fn(|i| {
+                let at = XY + i / 2 * 3;
+                let value = v[at + i % 2];
+                if v[at + 2] >= 0.5 { 2. * value - 1. } else { value }
+            }),
             mod_sources: core::array::from_fn(|i| {
                 let s = &v[sources + i * MOD_SOURCE_PARAMETERS..];
+                let step = &v[STEP_OPTIONS + 48 * i..];
                 let o = &v[SOURCE_OPTIONS + i * SOURCE_STRIDE..];
                 ModSourceConfig {
                     options: SourceOptions {
                         steps: core::array::from_fn(|j| o[j]),
+                        glide: core::array::from_fn(|j| step[j * 3]),
+                        shapes: core::array::from_fn(|j| step[j * 3 + 1] as u8),
+                        variation: core::array::from_fn(|j| step[j * 3 + 2]),
                         length: o[16].round() as usize,
                         cc: o[17].round() as u8,
                         delay_ms: o[18],

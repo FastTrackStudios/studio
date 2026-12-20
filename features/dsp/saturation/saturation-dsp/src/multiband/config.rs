@@ -189,6 +189,7 @@ pub struct MultibandConfig {
     pub global_auto_gain: bool,
     pub stereo: StereoConfig,
     pub bands: [BandConfig; MAX_BANDS],
+    pub pads: [f64; 2 * saturation::multiband::PADS],
     pub mod_sources: [ModSourceConfig; MAX_MOD_SOURCES],
     pub mod_slots: [ModSlotConfig; MAX_MOD_SLOTS],
 }
@@ -209,6 +210,7 @@ impl Default for MultibandConfig {
             global_auto_gain: false,
             stereo: StereoConfig::default(),
             bands: [BandConfig::default(); MAX_BANDS],
+            pads: [0.; 2 * saturation::multiband::PADS],
             mod_sources: core::array::from_fn(ModSourceConfig::default_for_slot),
             mod_slots: [ModSlotConfig::default(); MAX_MOD_SLOTS],
         }
@@ -235,6 +237,7 @@ impl MultibandConfig {
             .mod_sources
             .iter()
             .any(|s| !s.options.finite() || !s.rate_hz.is_finite() || !s.attack.is_finite() || !s.release.is_finite())
+            || !self.pads.iter().all(|x| x.is_finite())
             || self.mod_slots.iter().any(|s| !s.depth.is_finite())
         {
             return Err(MultibandError::InvalidParameter);
@@ -289,6 +292,7 @@ impl MultibandConfig {
             global_auto_gain: self.global_auto_gain,
             stereo: self.stereo,
             bands,
+            pads: self.pads,
             mod_sources: self.mod_sources,
             mod_slots: self.mod_slots,
         })

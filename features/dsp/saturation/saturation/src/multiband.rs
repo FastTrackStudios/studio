@@ -560,7 +560,10 @@ pub const STEP_DEFAULTS: [f64; 16] = [
     1.0, -0.4, 0.2, -0.6, 0.8, -0.2, 0.5, -0.8, 0.9, -0.3, 0.4, -0.5, 0.7, 0.1, -0.7, 0.3,
 ];
 pub const SOURCE_STRIDE: usize = 28;
-pub const MULTIBAND_PARAMETER_COUNT: usize = SOURCE_OPTIONS + SOURCE_STRIDE * MAX_MOD_SOURCES;
+pub const XY: usize = SOURCE_OPTIONS + SOURCE_STRIDE * MAX_MOD_SOURCES;
+pub const PADS: usize = 6;
+pub const STEP_OPTIONS: usize = XY + 3 * PADS;
+pub const MULTIBAND_PARAMETER_COUNT: usize = STEP_OPTIONS + MAX_MOD_SOURCES * 48;
 
 /// Build a 1-indexed multiband band / crossover / mod parameter id (e.g. `mb_drive_1`).
 #[must_use]
@@ -583,8 +586,9 @@ pub fn multiband_parameters() -> Vec<Parameter> {
     let style_names: Vec<&str> = STYLES.iter().map(|s| s.name).collect();
     let target_strings = ModTarget::all_labels();
     let target_refs: Vec<&str> = target_strings.iter().map(String::as_str).collect();
-    let source_labels: [&str; MAX_MOD_SOURCES] = [
-        "Source 1", "Source 2", "Source 3", "Source 4", "Source 5", "Source 6", "Source 7", "Source 8",
+    let source_labels: [&str; MAX_MOD_SOURCES + PADS * 2] = [
+        "Source 1", "Source 2", "Source 3", "Source 4", "Source 5", "Source 6", "Source 7", "Source 8", "Pad 1 X", "Pad 1 Y", "Pad 2 X",
+        "Pad 2 Y", "Pad 3 X", "Pad 3 Y", "Pad 4 X", "Pad 4 Y", "Pad 5 X", "Pad 5 Y", "Pad 6 X", "Pad 6 Y",
     ];
     let mut mode_labels = XlfoWave::LABELS.to_vec();
     mode_labels.extend(["Input", "Side chain"]);
@@ -839,6 +843,39 @@ pub fn multiband_parameters() -> Vec<Parameter> {
             1.,
             0.,
         ));
+    }
+    for i in 0..PADS {
+        for axis in ["X", "Y"] {
+            out.push(Parameter::new(
+                pid(&format!("pad_{axis}"), i),
+                format!("Pad {} {axis}", i + 1),
+                Unit::Percent,
+                0.,
+                1.,
+                0.5,
+            ));
+        }
+        out.push(Parameter::toggle(pid("pad_bipolar", i), format!("Pad {} Bipolar", i + 1), true));
+    }
+    for i in 0..MAX_MOD_SOURCES {
+        for j in 0..16 {
+            let name = format!("Mod {} Step {}", i + 1, j + 1);
+            let id = |base: &str| pid(&format!("mod_{base}_{}", j + 1), i);
+            out.push(Parameter::new(id("glide"), format!("{name} Glide"), Unit::Percent, 0., 1., 0.));
+            out.push(Parameter::choice(
+                id("shape"),
+                format!("{name} Shape"),
+                &["Linear", "Square", "Square root", "Sine"],
+            ));
+            out.push(Parameter::new(
+                id("variation"),
+                format!("{name} Variation"),
+                Unit::Percent,
+                0.,
+                1.,
+                0.,
+            ));
+        }
     }
     out
 }
