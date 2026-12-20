@@ -36,6 +36,7 @@ mod socket_session;
 #[cfg(feature = "showcase")]
 mod threads;
 mod together;
+mod settings_page;
 mod toolbars;
 mod two_studios;
 mod render_window;
