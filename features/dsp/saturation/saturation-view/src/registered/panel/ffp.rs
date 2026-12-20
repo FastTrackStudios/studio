@@ -26,10 +26,12 @@ fn fields(bytes: &[u8]) -> Result<(Vec<f64>, bool)> {
     }
     let word = |i| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
     let count = word(8) as usize;
-    match (&bytes[..4], word(4), count) {
-        (b"FS2a", 3 | 4, 951) | (b"FS2a", 2, 943) | (b"FSat", 4, 893) => {}
+    let version = match (&bytes[..4], word(4), count) {
+        (b"FS2a", 3 | 4, 951) | (b"FS2a", 2, 943) | (b"FSat", 4, 893) => word(4),
+        // Both CLAP and VST3 save v4 destinations in component state v1.
+        (b"FFBS", 1, 951) => 4,
         _ => return Err("Unsupported preset. Choose a Saturn 2 .ffp file"),
-    }
+    };
     let data = bytes.get(12..12 + 4 * count).ok_or("Truncated preset")?;
     let mut v: Vec<_> = data
         .chunks_exact(4)
@@ -51,7 +53,7 @@ fn fields(bytes: &[u8]) -> Result<(Vec<f64>, bool)> {
             }
         }
     }
-    if word(4) < 4 || count == 893 {
+    if version < 4 || count == 893 {
         // Phase offset was added as a fifth XLFO destination in v4.
         for i in 0..index(v[700], 50)? {
             let t = &mut v[705 + i * 5];
@@ -397,6 +399,19 @@ mod tests {
         assert_eq!(value(ROUTES + 4), ModTarget::RouteDepth(0).to_index() as f64);
         assert_eq!(value(MB_GLOBAL_PARAMETERS + 1), 0.30);
     }
+    #[test]
+    fn saved_component_keeps_current_modulation_destinations() {
+        let params = saturation::parameters();
+        let mut bytes = fixture();
+        let preset = decode(&bytes, &params).unwrap();
+        bytes[..4].copy_from_slice(b"FFBS");
+        bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
+        let component = decode(&bytes, &params).unwrap();
+        assert_eq!(component.edits, preset.edits);
+        bytes[4] = 2;
+        assert!(decode(&bytes, &params).is_err());
+    }
+
     #[test]
     fn earlier_layouts_keep_route_depth_and_source_numbers() {
         let params = saturation::parameters();
