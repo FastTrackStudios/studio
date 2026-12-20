@@ -66,6 +66,12 @@ pub struct Shared {
     /// The loaded patch's spec (for annotation), once loaded.
     spec: Mutex<Option<LibrarySpec>>,
     loaded: AtomicBool,
+    /// The loader thread is done, loaded or not (a patch that doesn't open
+    /// never sets `loaded`): what an offline render waits for.
+    load_ended: AtomicBool,
+    /// Which load is the latest: a host may activate twice in a row (REAPER
+    /// does, realtime then offline), and only the last load's player plays.
+    load_generation: AtomicU64,
     rate: AtomicU32,
     host: AtomicPtr<clap_host>,
     client: Mutex<Option<HostTimelineNotesClient>>,
@@ -113,6 +119,8 @@ impl Shared {
             published: AtomicU64::new(0),
             spec: Mutex::new(None),
             loaded: AtomicBool::new(false),
+            load_ended: AtomicBool::new(true),
+            load_generation: AtomicU64::new(0),
             rate: AtomicU32::new(0),
             host: AtomicPtr::new(std::ptr::null_mut()),
             client: Mutex::new(None),
@@ -270,7 +278,9 @@ impl Shared {
 
     /// The patch's three banks and its spec, loaded off the audio thread,
     /// then the player swapped in.
-    fn load(&self, path: PathBuf, rate: u32, max_block: usize, policy: SeekPolicy) {
+    /// `generation` is this load's: a newer one started since (the host
+    /// activated again) wins, and this one stops before its player plays.
+    fn load(&self, path: PathBuf, rate: u32, max_block: usize, policy: SeekPolicy, generation: u64) {
         let file = match PatchFile::open(&path) {
             Ok(file) => file,
             Err(e) => {
@@ -324,6 +334,9 @@ impl Shared {
                 // thread takes later changes).
                 let setting = crate::live::LiveSetting::unpack(self.status.live.load(Ordering::Acquire));
                 player.set_live_version(setting.on, setting.over);
+                // Offline: a sample not resident yet is decoded where a note
+                // needs it, never dropped while it warms.
+                player.set_offline(policy == SeekPolicy::EXACT);
                 player
             }
             Err(e) => {
@@ -331,7 +344,15 @@ impl Shared {
                 return;
             }
         };
-        let old = lock(&self.player).replace(player);
+        let current = || self.load_generation.load(Ordering::Acquire) == generation;
+        let old = {
+            let mut slot = lock(&self.player);
+            if !current() {
+                tracing::info!(patch = %path.display(), "a newer load replaced this one");
+                return;
+            }
+            slot.replace(player)
+        };
         drop(old);
         if let Some(spec) = spec.as_ref() {
             let own = spec.live_policy(None);
@@ -371,8 +392,10 @@ impl Shared {
         drop(lock(&self.retired_rig).take());
         *self.status.patch.lock().unwrap_or_else(PoisonError::into_inner) = path.display().to_string();
         self.rate.store(rate, Ordering::Release);
-        self.loaded.store(true, Ordering::Release);
-        tracing::info!(patch = %path.display(), rate, "patch ready");
+        if current() {
+            self.loaded.store(true, Ordering::Release);
+        }
+        tracing::info!(patch = %path.display(), rate, max_block, "patch ready");
         self.annotate();
     }
 }
@@ -538,6 +561,7 @@ impl Plugin for SignalClap {
         // a long rebuild goes to the worker behind a short fade.
         let offline = buffer.process_mode == ProcessMode::Offline;
         self.offline = offline;
+        tracing::info!(offline, max_block, rate, "activated");
         let policy = if offline { SeekPolicy::EXACT } else { SeekPolicy::live(rate) };
         if let Some(path) = self.patch_path()
             && self.loaded.as_ref() != Some(&(path.clone(), rate, offline))
@@ -545,12 +569,18 @@ impl Plugin for SignalClap {
             self.loaded = Some((path.clone(), rate, offline));
             self.held = [vec![0.0; max_block], vec![0.0; max_block]];
             self.shared.loaded.store(false, Ordering::Release);
+            self.shared.load_ended.store(false, Ordering::Release);
+            let generation = self.shared.load_generation.fetch_add(1, Ordering::AcqRel) + 1;
             let shared = Arc::clone(&self.shared);
-            let spawned = std::thread::Builder::new()
-                .name("signal-clap-loader".into())
-                .spawn(move || shared.load(path, rate, max_block, policy));
+            let spawned = std::thread::Builder::new().name("signal-clap-loader".into()).spawn(move || {
+                shared.load(path, rate, max_block, policy, generation);
+                if shared.load_generation.load(Ordering::Acquire) == generation {
+                    shared.load_ended.store(true, Ordering::Release);
+                }
+            });
             if let Err(e) = spawned {
                 tracing::error!(error = %e, "no loader thread");
+                self.shared.load_ended.store(true, Ordering::Release);
             }
         }
         self.shared.activate_timeline();
@@ -571,6 +601,14 @@ impl Plugin for SignalClap {
         // Live input came: the keyboard is warmed off this thread.
         if !self.marked.is_empty() || (!self.events.is_empty() && (self.shared.claimed() || !t_playing(context))) {
             self.shared.live_asked.store(true, Ordering::Release);
+        }
+        // Offline there is no deadline: a render waits for the patch rather
+        // than play its first notes into silence (a host renders at once
+        // after activating; REAPER's bounce lost every note the load took).
+        if self.offline {
+            while !self.shared.load_ended.load(Ordering::Acquire) {
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
         }
         if !self.shared.loaded.load(Ordering::Acquire) {
             silence(output, frames);

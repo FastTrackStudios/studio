@@ -878,6 +878,11 @@ impl SamplerBank {
         self.with_block(id, |b| b.set_live_override(over));
     }
 
+    /// Offline: an instrument decodes a missing sample where a note needs it.
+    pub fn set_decode_on_miss(&mut self, id: &str, on: bool) {
+        self.with_block(id, |b| b.set_decode_on_miss(on));
+    }
+
     /// An instrument's current play-mode policy.
     #[must_use]
     pub fn play_mode(&self, id: &str) -> Option<sampler_dsp::engine::PlayMode> {

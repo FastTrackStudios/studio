@@ -387,6 +387,12 @@ impl SamplerBlock {
         self.engine.set_live_override(over);
     }
 
+    /// Offline: decode a missing sample where a note needs it — see
+    /// [`SampleEngine::set_decode_on_miss`].
+    pub fn set_decode_on_miss(&mut self, on: bool) {
+        self.engine.set_decode_on_miss(on);
+    }
+
     /// Current play-mode policy — see [`SampleEngine::play_mode`].
     pub fn play_mode(&self) -> sampler_dsp::engine::PlayMode {
         self.engine.play_mode()
