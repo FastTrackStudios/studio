@@ -25,6 +25,8 @@ song-structure.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# A tempo changed in Session, in a test.
+tempo-map.workspace = true
 # Songs with items and tracks, for the structure tests.
 item.workspace = true
 track.workspace = true

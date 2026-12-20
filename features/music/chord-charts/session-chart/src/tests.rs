@@ -467,3 +467,13 @@ fn a_songs_bars_keep_their_marks_through_the_typed_chart() {
     }
     assert_eq!(document.chords().count(), 7, "the chords are the chords they were");
 }
+
+#[test]
+fn a_songs_chart_heads_with_the_songs_tempo() {
+    let song = song();
+    let faster = song
+        .apply_all(&[ProjectAction::Tempo(tempo_map::TempoAction::SetTempoAt { at: 0.0, bpm: 150.0 })])
+        .expect("the tempo changes");
+    let text = text_of(&faster, &open(&faster).expect("a chart"));
+    assert_eq!(text.lines().nth(1), Some("#G 150bpm 4/4"), "{text}");
+}

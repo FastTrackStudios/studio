@@ -19879,6 +19879,7 @@ dependencies = [
  "session-text",
  "song-chart",
  "song-structure",
+ "tempo-map",
  "thiserror 2.0.21",
  "track",
 ]

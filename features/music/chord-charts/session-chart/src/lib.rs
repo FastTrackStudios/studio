@@ -97,6 +97,12 @@ pub fn text_of(project: &ProjectState, document: &ChartDocument) -> String {
     // The writer names a section by its region: an unbound one is named by
     // its place, through a region id of its own for the writing.
     let mut unbound = document.clone();
+    // The song's tempo is the song's: the chart's header says what it plays
+    // at (Session's tempo changed, the chart's follows).
+    if unbound.header.tempo.is_some() {
+        let opening = project.tempo.points().first().filter(|point| point.at <= 0.0).map_or(project.tempo.bpm, |point| point.bpm);
+        unbound.header.tempo = Some(opening);
+    }
     let mut named: Vec<(MarkId, Option<String>)> = Vec::new();
     for (n, (section, (region, name))) in unbound.sections.iter_mut().zip(names).enumerate() {
         let id = if region.0 == 0 { MarkId(u64::MAX - n as u64) } else { region };
