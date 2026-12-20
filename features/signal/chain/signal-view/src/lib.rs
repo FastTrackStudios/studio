@@ -480,8 +480,9 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         let _ = execute.call(edit::set_parameter(whose, &change_layer, &change_id, &parameter, value));
     });
     let slot = block.id.clone();
+    let panel_layer = layer.clone();
     let apply = use_callback(move |(changes, state)| {
-        let _ = execute.call(edit::panel(whose, &layer, &slot, changes, state));
+        let _ = execute.call(edit::panel(whose, &panel_layer, &slot, changes, state));
     });
     let on_bypass = use_callback(move |bypass: bool| {
         let _ = execute.call(edit::bypass_block(whose, &bypass_layer, &bypass_id, bypass));
@@ -497,13 +498,22 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         let feeds = meters.read().as_ref().map(panel_feeds).unwrap_or_default();
         let (layer, id) = (layer.clone(), block.id.clone());
         let on_change = move |changes: Vec<effect_panel::Change>| {
+            // A gesture's parameter writes go as one edit (one undo step);
+            // the view and the on/off as their own actions.
+            let mut writes = Vec::new();
+            let mut others = Vec::new();
             for change in changes {
-                let sent = match change {
-                    effect_panel::Change::Parameter { id: parameter, value } => edit::set_parameter(whose, &layer, &id, &ParameterId::name(parameter), value),
-                    effect_panel::Change::Bypass(bypass) => edit::bypass_block(whose, &layer, &id, bypass),
-                    effect_panel::Change::Face(face) => edit::set_face(whose, &layer, &id, face),
-                };
+                match change {
+                    effect_panel::Change::Parameter { id: parameter, value } => writes.push((ParameterId::name(parameter), value)),
+                    effect_panel::Change::Bypass(bypass) => others.push(edit::bypass_block(whose, &layer, &id, bypass)),
+                    effect_panel::Change::Face(face) => others.push(edit::set_face(whose, &layer, &id, face)),
+                }
+            }
+            for sent in others {
                 let _ = execute.call(sent);
+            }
+            if !writes.is_empty() {
+                let _ = execute.call(edit::panel(whose, &layer, &id, writes, None));
             }
         };
         return rsx! {
