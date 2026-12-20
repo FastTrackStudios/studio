@@ -56,6 +56,7 @@ fn a_vst3_host_finds_its_plugins_through_the_scan() {
         windows: None,
         find: Some(Arc::new(move || catalog.scan(Format::Vst3))),
         main_loop: None,
+        offline: false,
     });
     let id = PluginId::new(Format::Vst3, test_plugins::VST3_GAIN_DELAY);
     let found = host.describe(id.clone()).unwrap();

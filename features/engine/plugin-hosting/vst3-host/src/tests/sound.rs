@@ -29,13 +29,18 @@ const BUFFERS: Buffers = Buffers {
 };
 
 fn host() -> Vst3Host {
-    Vst3Host::new(Setup {
+    Vst3Host::new(host_setup())
+}
+
+fn host_setup() -> Setup {
+    Setup {
         folders: vec![test_plugins::vst3().folder.clone()],
         editors: false,
         windows: None,
         find: None,
         main_loop: None,
-    })
+        offline: false,
+    }
 }
 
 fn gain_delay() -> PluginId {
@@ -209,4 +214,23 @@ fn a_block_never_allocates_while_values_are_set_from_another_thread() {
     stop.store(true, Ordering::Relaxed);
     sender.join().unwrap();
     assert!(sent.load(Ordering::Relaxed) >= 2_000, "values were sent meanwhile, in {blocks} blocks");
+}
+
+/// An offline host sets its plug-ins up to render offline (VST3's
+/// `kOffline`), as REAPER does when it renders; a live one in real time.
+/// The test plug-in's probe (in its component's state) says which it was
+/// told. Told `kRealtime` while REAPER said `kOffline`, the Coco mix's
+/// KClip3 and keyed Pro-Q 4 rendered other algorithms.
+#[test]
+fn an_offline_host_sets_its_plug_ins_up_to_render_offline() {
+    use plugin_host::PluginHost as _;
+    for offline in [false, true] {
+        let host = Vst3Host::new(Setup { offline, ..host_setup() });
+        let instance = host.instantiate(gain_delay()).unwrap();
+        host.execute(InstanceAction::Activate { instance, rate: RATE, max_frames: 64 }).unwrap();
+        let state = host.save_state(instance).unwrap();
+        let (component, _) = state.vst3_parts().expect("a VST3's state");
+        let probe = f64::from_le_bytes(component[8..16].try_into().unwrap());
+        assert_eq!(probe, if offline { 1.0 } else { 0.0 }, "offline: {offline}");
+    }
 }

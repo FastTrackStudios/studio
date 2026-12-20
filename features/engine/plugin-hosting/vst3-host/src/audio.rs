@@ -279,6 +279,8 @@ pub struct Vst3Processor {
     latency: u32,
     rate: f64,
     steady: i64,
+    /// Processing in VST3's `kOffline` mode.
+    offline: bool,
 }
 
 // SAFETY: its raw pointers point into its own buffers, and its COM objects
@@ -295,6 +297,8 @@ pub(crate) struct Making {
     pub max_frames: u32,
     pub rate: f64,
     pub latency: u32,
+    /// Processing in VST3's `kOffline` mode.
+    pub offline: bool,
 }
 
 fn buses_of(ports: &[plugin_host::AudioPort], frames: usize) -> (Vec<Bus>, Option<usize>) {
@@ -341,6 +345,7 @@ impl Vst3Processor {
             // SAFETY: zeroed is a valid `ProcessContext` (plain data).
             context: unsafe { std::mem::zeroed() },
             values: making.values,
+            offline: making.offline,
             waiting: Vec::with_capacity(WAITING),
             parameters: making.parameters,
             follow: Follow::default(),
@@ -439,7 +444,7 @@ impl Vst3Processor {
         let events = self.notes.as_com_ref::<IEventList>().map_or(std::ptr::null_mut(), |events| events.as_ptr());
         let context: *mut ProcessContext = if self.context.state == 0 { std::ptr::null_mut() } else { &mut self.context };
         let mut data = ProcessData {
-            processMode: ProcessModes_::kRealtime as int32,
+            processMode: if self.offline { ProcessModes_::kOffline } else { ProcessModes_::kRealtime } as int32,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as int32,
             numSamples: frames as int32,
             numInputs: self.in_buses.len() as int32,

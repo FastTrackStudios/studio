@@ -260,7 +260,15 @@ impl IAudioProcessorTrait for Component {
         DELAY as u32
     }
 
-    unsafe fn setupProcessing(&self, _: *mut ProcessSetup) -> tresult {
+    unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
+        // Set up to render offline (VST3's `kOffline`): the probe says so, for
+        // a host's tests (its state carries it); otherwise it's left as it is.
+        // SAFETY: the host's setup, alive for the call (or null).
+        if let Some(setup) = unsafe { setup.as_ref() }
+            && setup.processMode == ProcessModes_::kOffline as i32
+        {
+            self.set(PROBE, 1.0);
+        }
         kResultOk
     }
 

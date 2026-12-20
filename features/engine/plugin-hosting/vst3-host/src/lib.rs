@@ -91,6 +91,12 @@ pub struct Setup {
     /// The process's main loop, where the host's main thread runs when
     /// set (macOS's, where views live); `None` gives it a thread of its own.
     pub main_loop: Option<Arc<dyn MainLoop>>,
+    /// The engine renders offline: every plug-in is set up and processes in
+    /// VST3's `kOffline` mode, as REAPER renders. Some choose other
+    /// algorithms then (a clipper's oversampling, a dynamic EQ's detection):
+    /// told `kRealtime` while REAPER said `kOffline`, the Coco mix's KClip3
+    /// and keyed Pro-Q 4 came out 57 to 82 dB from REAPER's render.
+    pub offline: bool,
 }
 
 /// How often the main thread runs open editors' timers and descriptors
@@ -440,6 +446,7 @@ impl PluginHost for Vst3Host {
         }
         let descriptor = self.describe(id.clone())?;
         let instance = InstanceId(self.0.next.fetch_add(1, Ordering::Relaxed));
+        let offline = self.0.setup.offline;
         self.call(move |state| {
             if let Some(Health::Blocked { why }) = state.health.get(&id) {
                 return Err(PluginError::Blocked { id: id.to_string(), why: why.clone() });
@@ -448,7 +455,8 @@ impl PluginHost for Vst3Host {
             let bundle = PathBuf::from(descriptor.path.clone().unwrap_or_default());
             let class = state.found.get(&id).map(|(_, class)| *class).ok_or(PluginError::NoSuchPlugin { id: id.to_string() })?;
             let module = module_of(state, &bundle).map_err(failed)?;
-            let made = Made::new(module, &class).map_err(failed)?;
+            let mut made = Made::new(module, &class).map_err(failed)?;
+            made.offline = offline;
             state.instances.insert(
                 instance,
                 Hosted {
@@ -650,6 +658,7 @@ impl Reloading for Vst3Host {
         }
         let copy = copy_bundle(&bundle).map_err(|_| ReloadError::NotABundle { path: path.clone() })?;
         let windows = self.0.setup.windows.clone();
+        let offline = self.0.setup.offline;
         self.call(move |state| {
             let of_bundle: Vec<InstanceId> = state.instances.iter().filter(|(_, hosted)| hosted.bundle == bundle).map(|(id, _)| *id).collect();
             if of_bundle.is_empty() {
@@ -665,7 +674,7 @@ impl Reloading for Vst3Host {
                 state_bytes: 0,
             };
             for instance in of_bundle {
-                match remake(state, instance, &module, windows.as_ref()) {
+                match remake(state, instance, &module, windows.as_ref(), offline) {
                     Ok(bytes) => {
                         report.reloaded += 1;
                         report.state_bytes += bytes;
@@ -680,10 +689,11 @@ impl Reloading for Vst3Host {
 
 /// `instance` made again from `module`, with its state and lifecycle (an
 /// open editor opened again, in a new window).
-fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>, windows: Option<&Arc<dyn EditorWindows>>) -> Result<u64, String> {
+fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>, windows: Option<&Arc<dyn EditorWindows>>, offline: bool) -> Result<u64, String> {
     let hosted = state.instances.get_mut(&instance).ok_or("gone")?;
     let saved = hosted.made.save();
-    let made = Made::new(Rc::clone(module), &hosted.class)?;
+    let mut made = Made::new(Rc::clone(module), &hosted.class)?;
+    made.offline = offline;
     made.load(&saved)?;
     if let Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames } = hosted.lifecycle {
         made.activate(rate, max_frames)?;
@@ -757,6 +767,7 @@ impl Vst3Host {
                 max_frames,
                 rate: f64::from(rate),
                 latency: hosted.made.latency().0,
+                offline: hosted.made.offline,
             }))
         })
     }

@@ -221,6 +221,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         windows: Some(Arc::new(plugin_window::OnDemand::default())),
         find: Some(Arc::new(move || finding.scan(Format::Vst3))),
         main_loop: None,
+        offline: matches!(rendering, effect_making::Rendering::Offline),
     });
     let scanning = background.then(|| {
         let wanting = scan.clone();

@@ -17,6 +17,7 @@ fn host_with(editors: bool) -> Vst3Host {
         windows: None,
         find: None,
         main_loop: None,
+        offline: false,
     })
 }
 
@@ -27,6 +28,7 @@ fn host_with_windows(windows: &Arc<FakeWindows>) -> Vst3Host {
         windows: Some(Arc::clone(windows) as Arc<dyn EditorWindows>),
         find: None,
         main_loop: None,
+        offline: false,
     })
 }
 
@@ -145,6 +147,7 @@ fn in_a_main_loop_the_host_runs_its_plug_ins_and_editors_there() {
         windows: Some(Arc::clone(&windows) as Arc<dyn EditorWindows>),
         find: None,
         main_loop: Some(Arc::clone(&main_loop) as Arc<dyn plugin_host::MainLoop>),
+        offline: false,
     });
     let instance = host.instantiate(gain_delay()).unwrap();
     host.open_editor(instance).unwrap();
