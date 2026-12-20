@@ -69,7 +69,8 @@ impl ChartTool {
             // A field open in note input (a chord retyped): what's typed.
             (None, Some(_)) if context.input.mode().is_input() && context.editing.typing.is_some() => {
                 let typing = context.editing.typing.as_ref().expect("checked");
-                format!("Typing the {}: {} · Enter writes it, Esc leaves it", typing.entry.name(), typing.text)
+                let typed = if typing.selected { format!("[{}] (selected: typing replaces it)", typing.text) } else { typing.text.clone() };
+                format!("Typing the {}: {typed} · Enter writes it, Esc leaves it", typing.entry.name())
             }
             (None, Some(model)) if context.input.mode().is_input() => modes::status(model, &context.input),
             _ => format!("Normal mode · {}", gesture::status(&context.editing)),
@@ -89,7 +90,8 @@ impl ChartTool {
     /// into what's being typed, else its action ([`keys::action_for`]).
     pub fn key(&mut self, name: &str, held: Held) -> Out<ChartAction> {
         let mut context = self.context.borrow_mut();
-        let action = if context.is_typing() && keys::is_typing(held) {
+        let field = keys::field_key(name, held).filter(|_| context.is_typing());
+        let action = if let Some(name) = field {
             typed(&mut context, name)
         } else {
             match keys::action_for(name, held) {

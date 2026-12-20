@@ -22,7 +22,7 @@ use chord_chart::chart::types::{ChartSection, Measure};
 use chord_chart::sections::SectionType;
 
 use super::chords::{ChordBar, Slot, transpose};
-use super::music::{Bar, Duration, Event, EventKind, Pitch, TICKS_PER_WHOLE, Value};
+use super::music::{Bar, Duration, Event, EventKind, MARKS, Pitch, TICKS_PER_WHOLE, Value};
 
 /// Whether a section's bars are bars of the chart as the engraver lays it
 /// out: a count-in is drawn in the title header as a countdown (`-1 0`)
@@ -553,6 +553,12 @@ impl InputState {
                 {
                     self.pitch = p;
                 }
+                // Note input starts on chord symbols, what a chart is made
+                // of; Y for notes. Left on notes, the next bar's chords
+                // went into its melody unseen.
+                if self.mode == Mode::Normal && matches!(mode, Mode::NoteName | Mode::Duration) {
+                    self.target = Target::Chords;
+                }
                 self.mode = mode;
                 Outcome::default()
             }
@@ -870,8 +876,13 @@ impl InputState {
 
     /// `/` on the selected chord symbol: written in beat slashes (`Dm //`)
     /// or in its note value (`Dm_2`), whichever it isn't, its length kept:
-    /// the charts write a hit bar's chords both ways.
+    /// the charts write a hit bar's chords both ways. On notes, a slash
+    /// entered at the cursor instead.
     pub fn toggle_spelling(&mut self, score: &mut Score) -> Outcome {
+        // On notes: a slash at the chosen length (`/4.`), as 0 is a rest.
+        if self.target == Target::Notes {
+            return self.enter(score, EventKind::Slash);
+        }
         use super::chords::{Spelling, Written};
         let Some((bar, i)) = self.selected_chord(score) else {
             return Outcome::refuse("Nothing selected to change");
@@ -894,6 +905,8 @@ impl InputState {
         };
         let next = if now_value {
             match slashes {
+                // The bar's one chord, the whole bar: bare, as charts write it.
+                Some(_) if at == 0 && ticks == chords.length => Spelling::Bare,
                 Some(slashes) => slashes,
                 None => return Outcome::refuse("It isn't whole beats long: it can't be written in slashes"),
             }
@@ -1227,7 +1240,7 @@ impl InputState {
     fn enter(&mut self, score: &mut Score, kind: EventKind) -> Outcome {
         let kind = match kind {
             EventKind::Note(p) => EventKind::Note(self.armed(p)),
-            EventKind::Rest => EventKind::Rest,
+            kind @ (EventKind::Rest | EventKind::Slash) => kind,
         };
         let at = self.cursor;
         if at.bar >= score.bars.len() {
@@ -1316,7 +1329,24 @@ impl InputState {
     /// (an accent, a staccato, a push) put on, or off when it is on.
     pub fn toggle_mark(&mut self, score: &mut Score, mark: &str) -> Outcome {
         self.follow_replay(score);
-        self.target = Target::Chords;
+        // On notes: the selected note's accent or staccato (`->`, `-.`).
+        if self.target == Target::Notes {
+            let name = match mark {
+                ">" => "accent",
+                "." => "staccato",
+                _ => return Outcome::refuse("A push is a chord symbol's: enter the note earlier instead"),
+            };
+            let Some((bar, i)) = self.selected_event(score) else {
+                return Outcome::refuse("Nothing selected to mark");
+            };
+            let event = &mut score.bars[bar].events[i];
+            if event.pitch().is_none() {
+                return Outcome::refuse(format!("A rest or a slash takes no {name}"));
+            }
+            let bit = MARKS.iter().position(|m| *m == name).expect("accent and staccato are marks");
+            event.marks ^= 1 << bit;
+            return Outcome::bars(vec![bar]);
+        }
         // A push sounds the chord an eighth or a sixteenth before the beat
         // it is written on; on a bar's first chord, in the bar before,
         // which would change that bar's last chord.
@@ -1675,6 +1705,7 @@ mod tests {
                         format!("{}{d}{}", p.name(), if e.tie { "~" } else { "" })
                     }
                     EventKind::Rest => format!("r{d}"),
+                    EventKind::Slash => format!("/{d}"),
                 }
             })
             .collect()
@@ -1770,6 +1801,85 @@ mod tests {
             ..InputState::default()
         };
         assert!(i.apply(&mut s, Op::Tie).refused.is_some());
+    }
+
+    #[test]
+    fn a_slash_on_notes_is_the_chord_carrying_on() {
+        let text = "Song\n#D 120bpm 4/4\n\nVS 1\n<< D ; m{ /4. A:316 B:316 r2 } >>\n";
+        let (chart, _) = crate::text::chart::parse_document(text).expect("a chart");
+        let mut s = Score::from_text(text, &chart);
+        assert_eq!(notes(&s.bars[0]), ["/4.", "A316", "B316", "r2"], "read, not locked");
+        let mut i = InputState {
+            mode: Mode::NoteName,
+            target: Target::Notes,
+            ..InputState::default()
+        };
+        i.cursor = Pos { bar: 0, tick: 192 };
+        i.apply(&mut s, Op::Duration(Quarter));
+        let out = i.toggle_spelling(&mut s);
+        assert_eq!(out.refused, None);
+        assert_eq!(notes(&s.bars[0]), ["/4.", "A316", "B316", "/4", "r4"]);
+        let written = crate::edit::commit::write_bars(text, &chart, &s, &out.changed).expect("written");
+        assert!(written.contains("m{ /4. A:316 B:316 /4 r4 }"), "{written}");
+    }
+
+    #[test]
+    fn an_accent_on_notes_marks_the_note_entered() {
+        let mut s = score(1);
+        let mut i = input(Mode::NoteName);
+        i.target = Target::Notes;
+        i.apply(&mut s, Op::Letter('G'));
+        assert_eq!(i.toggle_mark(&mut s, ">").refused, None);
+        assert_eq!(s.bars[0].to_melody().split_whitespace().nth(1), Some("G:44->"));
+        assert_eq!(i.target, Target::Notes, "still entering notes");
+        i.toggle_mark(&mut s, ">");
+        assert_eq!(s.bars[0].to_melody().split_whitespace().nth(1), Some("G:44"));
+    }
+
+    #[test]
+    fn note_input_starts_on_chord_symbols() {
+        let mut s = score(1);
+        let mut i = input(Mode::NoteName);
+        i.apply(&mut s, Op::Target(Target::Notes));
+        i.apply(&mut s, Op::Escape);
+        i.apply(&mut s, Op::Mode(Mode::NoteName));
+        assert_eq!(i.target, Target::Chords);
+    }
+
+    #[test]
+    fn a_whole_bar_chord_goes_back_to_bare() {
+        let text = "Song\n#C 120bpm 4/4\n\nVS 1\nD\n";
+        let (chart, _) = crate::text::chart::parse_document(text).expect("a chart");
+        let mut s = Score::from_text(text, &chart);
+        let mut i = InputState {
+            mode: Mode::NoteName,
+            ..InputState::default()
+        };
+        i.selected = Some(Pos { bar: 0, tick: 0 });
+        i.toggle_spelling(&mut s);
+        assert_eq!(chords(&s.chords[0]), "D_1");
+        i.toggle_spelling(&mut s);
+        assert_eq!(chords(&s.chords[0]), "D");
+    }
+
+    #[test]
+    fn a_tie_into_the_chord_already_there_is_written() {
+        // `D // D //`, an eighth tied in on beat 3: the same chord, held
+        // on into an eighth, which the bar didn't say before.
+        let text = "Song\n#C 120bpm 4/4\n\nVS 1\nD // D //\n";
+        let (chart, _) = crate::text::chart::parse_document(text).expect("a chart");
+        let mut s = Score::from_text(text, &chart);
+        let mut i = InputState {
+            mode: Mode::NoteName,
+            ..InputState::default()
+        };
+        i.cursor = Pos { bar: 0, tick: 192 };
+        i.apply(&mut s, Op::Duration(Eighth));
+        let out = i.apply(&mut s, Op::Tie);
+        assert_eq!(out.refused, None);
+        let written = crate::edit::commit::write_bars(text, &chart, &s, &out.changed).expect("written");
+        // Held on to the bar's end: the D on beat 3 is the tied one's now.
+        assert_eq!(written.lines().last(), Some("D_2 ~ D //"), "{written}");
     }
 
     #[test]
@@ -2111,11 +2221,9 @@ mod tests {
     #[test]
     fn by_duration_the_pitch_comes_first_and_the_duration_key_enters_it() {
         let mut s = score(1);
-        let mut i = InputState {
-            target: Target::Notes,
-            ..InputState::default()
-        };
+        let mut i = InputState::default();
         i.apply(&mut s, Op::Mode(Mode::Duration));
+        i.apply(&mut s, Op::Target(Target::Notes));
         i.apply(&mut s, Op::Letter('A'));
         assert!(s.bars[0].events.iter().all(|e| e.pitch().is_none()), "a letter enters nothing");
         i.apply(&mut s, Op::Semitone(true)); // a step up: B

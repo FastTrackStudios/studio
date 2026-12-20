@@ -379,6 +379,8 @@ impl Pitch {
 pub enum EventKind {
     Note(Pitch),
     Rest,
+    /// A slash (`/4.`): the chord carries on, in rhythm, no pitch.
+    Slash,
 }
 
 /// The articulations a melody note can carry, by name, as the melody
@@ -426,7 +428,7 @@ impl Event {
     pub const fn pitch(&self) -> Option<Pitch> {
         match self.kind {
             EventKind::Note(p) => Some(p),
-            EventKind::Rest => None,
+            EventKind::Rest | EventKind::Slash => None,
         }
     }
 }
@@ -608,7 +610,7 @@ impl Bar {
         for e in &self.events {
             let len = e.duration.ticks();
             // A triplet group's rests stay as the group has them.
-            if e.pitch().is_none() && e.marks == 0 && !e.duration.triplet {
+            if e.kind == EventKind::Rest && e.marks == 0 && !e.duration.triplet {
                 run = Some(match run {
                     Some((s, _, m)) => (s, tick + len, m),
                     None => (tick, tick + len, 0),
@@ -673,6 +675,9 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
             .position(|m| m == name)
             .ok_or_else(|| format!("its `{name}` mark is not one note input keeps yet"))?;
         marks |= 1 << bit;
+    }
+    if note.pitch == "/" {
+        return Ok(Event { marks, kind: EventKind::Slash, ..Event::rest(duration) });
     }
     if note.is_rest() || note.pitch == "s" {
         return Ok(Event {
@@ -779,6 +784,7 @@ fn melody_note(event: &Event) -> MelodyNote {
     let d = event.duration;
     let mut note = match event.kind {
         EventKind::Rest => MelodyNote::rest(d.value.lilypond()),
+        EventKind::Slash => MelodyNote::new("/", d.value.lilypond()),
         EventKind::Note(p) => {
             let accidental = match p.alter {
                 2 => "##",

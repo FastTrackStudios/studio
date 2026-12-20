@@ -91,11 +91,13 @@ impl Entry {
 pub struct Typing {
     pub entry: Entry,
     pub text: String,
+    /// All of it selected (Ctrl+A): the next key typed replaces it.
+    pub selected: bool,
 }
 
 impl Typing {
     pub fn new(entry: Entry, text: impl Into<String>) -> Option<Typing> {
-        Some(Typing { entry, text: text.into() })
+        Some(Typing { entry, text: text.into(), selected: false })
     }
 }
 
@@ -358,7 +360,7 @@ fn beat_from(page: &ChartPage, bar: u32, beat: u32, by: i32) -> Selected {
 /// [`run`]).
 pub fn key(page: &ChartPage, editing: &Editing, key: &str, held: Held) -> Outcome {
     if let Some(typed) = &editing.typing
-        && crate::keys::is_typing(held)
+        && let Some(key) = crate::keys::field_key(key, held)
     {
         return typing(page, editing, typed, key);
     }
@@ -466,11 +468,16 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
         ("Tab", Entry::Chord, Selected::Beat { bar, .. }) => {
             Outcome { editing: Editing { selected: Selected::Beat { bar: bar_from(page, bar, 1), beat: 1 }, typing: Typing::new(Entry::Chord, "") }, action: put() }
         }
+        (crate::keys::SELECT_ALL, _, _) => {
+            Outcome::view(Editing { selected: editing.selected, typing: Some(Typing { selected: true, ..typed.clone() }) })
+        }
+        ("Backspace", _, _) if typed.selected => keep(String::new()),
         ("Backspace", _, _) => {
             let mut text = typed.text.clone();
             text.pop();
             keep(text)
         }
+        (one, _, _) if one.chars().count() == 1 && typed.selected => keep(one.to_owned()),
         (one, _, _) if one.chars().count() == 1 => keep(format!("{}{one}", typed.text)),
         _ => Outcome::view(editing.clone()),
     }
