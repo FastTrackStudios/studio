@@ -125,10 +125,35 @@ pub fn transient() -> Schema {
     Schema { effect: "transient".into(), version: TRANSIENT_VERSION, parameters: transient::parameters(), algorithm: None, feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect() }
 }
 
+/// The saturator's schema version.
+pub const SATURATION_VERSION: u32 = 1;
+
+/// The saturator (`saturation`): its profiles (the "Space") as its
+/// algorithms, by their persisted ids. No feeds: its engine publishes no
+/// analysis (the multiband monitor's band spectra and source levels are
+/// read through `saturation-dsp`'s own slot, not the block's feeds).
+#[must_use]
+pub fn saturation() -> Schema {
+    Schema {
+        effect: "saturation".into(),
+        version: SATURATION_VERSION,
+        parameters: saturation::parameters(),
+        algorithm: Some(Algorithms {
+            param: saturation::id::PROFILE.into(),
+            values: saturation::profiles::PROFILES
+                .iter()
+                .enumerate()
+                .map(|(at, p)| (p.id.to_string(), at as f64))
+                .collect(),
+        }),
+        feeds: Vec::new(),
+    }
+}
+
 /// Every built-in effect's schema.
 #[must_use]
 pub fn all() -> Vec<Schema> {
-    vec![comp(), gate(), deesser(), eq(), limiter(), transient()]
+    vec![comp(), gate(), deesser(), eq(), limiter(), transient(), saturation()]
 }
 
 #[cfg(test)]
@@ -149,5 +174,15 @@ mod tests {
         assert_eq!(schema.algorithm_value("neve_1073"), Some(("model", 2.0)));
         assert_eq!(schema.parameters.len(), eq::PARAMETER_COUNT);
         assert!(schema.parameter("freq_24").is_some());
+    }
+
+    #[test]
+    fn the_saturator_picks_its_profile_by_its_id() {
+        let schema = saturation();
+        assert_eq!(schema.algorithm_value("triode"), Some(("profile", 0.0)));
+        assert_eq!(schema.algorithm_value("tape"), Some(("profile", 2.0)));
+        assert_eq!(schema.parameters.len(), saturation::PARAMETER_COUNT);
+        assert!(schema.parameter("mod_target_50").is_some());
+        assert!(schema.feeds.is_empty());
     }
 }

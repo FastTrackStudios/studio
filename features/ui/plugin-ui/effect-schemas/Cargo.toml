@@ -17,3 +17,4 @@ deesser.workspace = true
 eq.workspace = true
 limiter.workspace = true
 transient.workspace = true
+saturation.workspace = true

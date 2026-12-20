@@ -15,6 +15,7 @@ mod gate;
 mod eq;
 mod kit;
 mod small;
+mod saturation;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -27,11 +28,12 @@ pub use self::deesser::deesser;
 pub use self::gate::gate;
 pub use self::eq::eq;
 pub use self::small::{limiter, transient};
+pub use self::saturation::saturation;
 
 /// Every effect's Pro.
 #[must_use]
 pub fn all() -> Vec<Pro> {
-    vec![comp(), gate(), deesser(), eq(), limiter(), transient()]
+    vec![comp(), gate(), deesser(), eq(), limiter(), transient(), saturation()]
 }
 
 /// One effect's Pro, ready to write.
@@ -92,10 +94,10 @@ impl ProControl {
             && !matches!(self.parameter.unit, Unit::Ratio)
     }
 
-    /// A 0–1 share shown as 0–100 %.
+    /// A 0–1 share shown as 0–100 % (or a −1…1 one as ±100 %).
     #[must_use]
     pub fn percent(&self) -> bool {
-        matches!(self.parameter.unit, Unit::Percent) && self.parameter.max <= 1.0 && self.parameter.min >= 0.0
+        matches!(self.parameter.unit, Unit::Percent) && self.parameter.max <= 1.0 && self.parameter.min >= -1.0
     }
 
     fn unit(&self) -> &'static str {

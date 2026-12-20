@@ -86,6 +86,8 @@ pub const FILES: &[(&str, &[u8])] = &[
     ("gate/pro/face.styx", include_bytes!("../factory/gate/pro/face.styx")),
     ("limiter/pro/face.frame", include_bytes!("../factory/limiter/pro/face.frame")),
     ("limiter/pro/face.styx", include_bytes!("../factory/limiter/pro/face.styx")),
+    ("saturation/pro/face.frame", include_bytes!("../factory/saturation/pro/face.frame")),
+    ("saturation/pro/face.styx", include_bytes!("../factory/saturation/pro/face.styx")),
     ("transient/pro/face.frame", include_bytes!("../factory/transient/pro/face.frame")),
     ("transient/pro/face.styx", include_bytes!("../factory/transient/pro/face.styx")),
 ];
