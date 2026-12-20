@@ -876,12 +876,26 @@ impl InputState {
 
     /// `/` on the selected chord symbol: written in beat slashes (`Dm //`)
     /// or in its note value (`Dm_2`), whichever it isn't, its length kept:
-    /// the charts write a hit bar's chords both ways. On notes, a slash
-    /// entered at the cursor instead.
+    /// the charts write a hit bar's chords both ways. On a rest, a space
+    /// (`s4`) or back. On notes, a slash entered at the cursor instead.
     pub fn toggle_spelling(&mut self, score: &mut Score) -> Outcome {
         // On notes: a slash at the chosen length (`/4.`), as 0 is a rest.
         if self.target == Target::Notes {
             return self.enter(score, EventKind::Slash);
+        }
+        // On a rest: a space instead (`s4`, silent and not drawn, left to
+        // the melody over the bar), or back; the whole silence it's in.
+        if let Some((bar, i)) = self.selected_chord(score)
+            && let silence @ (Slot::Rest | Slot::Space) = score.chords[bar].events[i].slot.clone()
+        {
+            let other = if silence == Slot::Rest { Slot::Space } else { Slot::Rest };
+            let events = &mut score.chords[bar].events;
+            let first = (0..i).rev().take_while(|&j| events[j].slot == silence).last().unwrap_or(i);
+            let last = (i..events.len()).take_while(|&j| events[j].slot == silence).last().unwrap_or(i);
+            for event in &mut events[first..=last] {
+                event.slot = other.clone();
+            }
+            return Outcome::bars(vec![bar]);
         }
         use super::chords::{Spelling, Written};
         let Some((bar, i)) = self.selected_chord(score) else {
@@ -1557,6 +1571,7 @@ impl InputState {
                 let what = match &e.slot {
                     Slot::Chord(t) => format!("Chord symbol {t}"),
                     Slot::Rest => "No chord".to_owned(),
+                    Slot::Space => "No chord, not drawn (space)".to_owned(),
                     Slot::Hold => "The chord before, held".to_owned(),
                 };
                 return format!("{what} · {} · bar {}, beat {}", e.duration.name().to_lowercase(), bar + 1, beat(at));
@@ -1844,6 +1859,25 @@ mod tests {
         i.apply(&mut s, Op::Escape);
         i.apply(&mut s, Op::Mode(Mode::NoteName));
         assert_eq!(i.target, Target::Chords);
+    }
+
+    #[test]
+    fn a_slash_on_a_rest_makes_it_a_space_for_the_melody_over_it() {
+        let text = "Song\n#D 120bpm 4/4\n\nVS 1\n<< >D_8 >D_8 r4 r2 ; m{ /8 /8 r8 A:316 B:316 A:38 G:38 F#:38 D:38 } >>\n";
+        let (chart, _) = crate::text::chart::parse_document(text).expect("a chart");
+        let mut s = Score::from_text(text, &chart);
+        let mut i = InputState { mode: Mode::NoteName, ..InputState::default() };
+        i.selected = Some(Pos { bar: 0, tick: 192 });
+        let out = i.toggle_spelling(&mut s);
+        let written = crate::edit::commit::write_bars(text, &chart, &s, &out.changed).expect("written");
+        assert!(written.contains("<< >D_8 >D_8 s4 s2 ; m{"), "{written}");
+        // Read back as written, and a space in it back to a rest.
+        let (chart, _) = crate::text::chart::parse_document(&written).expect("a chart");
+        let mut s = Score::from_text(&written, &chart);
+        assert_eq!(chords(&s.chords[0]), ">D_8 >D_8 s4 s2");
+        i.selected = Some(Pos { bar: 0, tick: 96 });
+        i.toggle_spelling(&mut s);
+        assert_eq!(chords(&s.chords[0]), ">D_8 >D_8 r4 r2");
     }
 
     #[test]

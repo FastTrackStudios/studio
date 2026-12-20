@@ -165,10 +165,10 @@ impl Duration {
     }
 
     /// `ticks` from `at` as written durations on the beat grid: each the
-    /// longest that starts on a multiple of its own length (a dotted one, on
-    /// a `beat`), so a rest shows its beats (a 5/4 bar's after a
-    /// quarter is `r2. r4`, never `r8. r2. r16`; after the and of 2,
-    /// `r8 r2`, not `r4. r4`).
+    /// longest that starts on a multiple of its own length (a dotted one,
+    /// where the next longer plain value could, and on a `beat`), so a rest
+    /// shows its beats: after beat 1 of 4/4, `r4 r2` (beat 3 seen), not
+    /// `r2.` or `r4. r8 r4`; after the and of 2, `r8 r2`; never `r8. r2. r16`.
     #[must_use]
     pub fn split_from(mut at: u32, mut ticks: u32, beat: u32) -> Vec<Self> {
         let mut out = Vec::new();
@@ -177,7 +177,10 @@ impl Duration {
                 .iter()
                 .rev()
                 .flat_map(|v| [Self::dotted(*v), Self::new(*v)])
-                .find(|d| d.ticks() <= ticks && at.is_multiple_of(if d.dots > 0 { beat.max(1) } else { d.ticks() }));
+                .find(|d| {
+                    let plain = Self::new(d.value).ticks();
+                    d.ticks() <= ticks && if d.dots > 0 { at.is_multiple_of(2 * plain) && at.is_multiple_of(beat.max(1)) } else { at.is_multiple_of(plain) }
+                });
             let Some(d) = fit else {
                 out.extend(Self::split(ticks));
                 break;

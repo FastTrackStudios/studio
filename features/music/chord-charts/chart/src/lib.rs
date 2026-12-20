@@ -235,6 +235,8 @@ impl Articulation {
 pub enum HeaderField {
     /// The title line: `Title (Subtitle) - Artist`.
     Title,
+    /// The line under the title (`\subtitle "Live"`), blank for none.
+    Subtitle,
     /// Who wrote the chart down: `Transcribed By …`.
     Credit,
     /// The count-in's bars before the first (0: none).

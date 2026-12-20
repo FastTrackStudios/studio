@@ -17,6 +17,9 @@ pub enum Slot {
     Chord(String),
     /// No chord: a rest.
     Rest,
+    /// No chord and nothing drawn (`s4`): a silence left to the melody
+    /// written over the bar.
+    Space,
     /// The chord before still sounding (the bar starts on it).
     Hold,
 }
@@ -257,7 +260,7 @@ impl ChordBar {
                         how.push((Spelling::Value, String::new(), String::new(), false));
                     }
                     RhythmElement::Space(s) => {
-                        slots.push((Slot::Hold, ticks_of(&s.duration, time)));
+                        slots.push((Slot::Space, ticks_of(&s.duration, time)));
                         how.push((Spelling::Value, String::new(), String::new(), false));
                     }
                 }
@@ -416,7 +419,7 @@ impl ChordBar {
         let mut start = 0;
         for (slot, ticks) in runs {
             match written.last_mut() {
-                Some(last) if slot == Slot::Rest && last.0 == Slot::Rest => last.1 += ticks,
+                Some(last) if matches!(slot, Slot::Rest | Slot::Space) && last.0 == slot => last.1 += ticks,
                 _ => written.push((slot, ticks)),
             }
         }
@@ -426,7 +429,7 @@ impl ChordBar {
                 let at = start;
                 start += ticks;
                 match slot {
-                    Slot::Rest => Duration::split_from(at, ticks, self.beat).into_iter().map(|d| (Slot::Rest, d.ticks())).collect(),
+                    Slot::Rest | Slot::Space => Duration::split_from(at, ticks, self.beat).into_iter().map(|d| (slot.clone(), d.ticks())).collect(),
                     slot => vec![(slot, ticks)],
                 }
             })
@@ -471,12 +474,14 @@ impl ChordBar {
                     }
                 }
             };
+            // A silence: a rest, or a space not drawn.
+            let silence = if slot == Slot::Space { "s" } else { "r" };
             let written = match (&slot, spelt) {
                 (Slot::Chord(t), Spelling::Value) => format!("{t}_{length}"),
                 (Slot::Chord(t), _) => format!("{t}{length}"),
-                (_, Spelling::Bare) => "r".to_owned(),
-                (_, Spelling::Slashes { .. }) => format!("r{}", Duration::split(ticks).first().map_or(String::new(), |d| format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots))))),
-                (_, Spelling::Value) => format!("r{length}"),
+                (_, Spelling::Bare) => silence.to_owned(),
+                (_, Spelling::Slashes { .. }) => format!("{silence}{}", Duration::split(ticks).first().map_or(String::new(), |d| format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots))))),
+                (_, Spelling::Value) => format!("{silence}{length}"),
             };
             let (before, after) = was.map_or(("", ""), |w| (w.before.as_str(), w.after.as_str()));
             let tie = if was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks)) { "~" } else { "" };
@@ -495,7 +500,7 @@ impl ChordBar {
         for e in &self.events {
             match (&e.slot, runs.last_mut()) {
                 (Slot::Hold, Some(last)) => last.1 += e.duration.ticks(),
-                (Slot::Rest, Some(last)) if last.0 == Slot::Rest => last.1 += e.duration.ticks(),
+                (Slot::Rest | Slot::Space, Some(last)) if last.0 == e.slot => last.1 += e.duration.ticks(),
                 (slot, _) => runs.push((slot.clone(), e.duration.ticks())),
             }
         }
@@ -734,6 +739,7 @@ pub fn beats_read(measure: &Measure) -> Option<String> {
         .map(|(slot, ticks)| match slot {
             Slot::Chord(t) => format!("{t} {}", beats(*ticks)),
             Slot::Rest => format!("no chord {}", beats(*ticks)),
+            Slot::Space => format!("no chord, not drawn, {}", beats(*ticks)),
             Slot::Hold => format!("the chord before {}", beats(*ticks)),
         })
         .collect();
@@ -779,7 +785,7 @@ mod tests {
         assert_eq!(bar.to_text().as_deref(), Ok("r1 r4"), "a 5/4 bar's silence");
         let mut bar = ChordBar::empty((4, 4));
         bar.overwrite(0, 96, &Slot::Chord("G".into()));
-        assert_eq!(bar.to_text().as_deref(), Ok("G / r2."));
+        assert_eq!(bar.to_text().as_deref(), Ok("G / r4 r2"), "beat 3 seen");
         bar.overwrite(96, 48, &Slot::Chord("C".into()));
         assert_eq!(bar.to_text().as_deref(), Ok("G_4 C_8 r8 r2"), "the and of 2's rest, then beat 3's");
     }
@@ -790,7 +796,7 @@ mod tests {
         let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[1]);
         assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Rest, 480)]));
         bar.overwrite(0, 96, &Slot::Chord("6m".into()));
-        assert_eq!(bar.to_text().as_deref(), Ok("6m / r2. r4"));
+        assert_eq!(bar.to_text().as_deref(), Ok("6m / r4 r2 r4"));
     }
 
     #[test]

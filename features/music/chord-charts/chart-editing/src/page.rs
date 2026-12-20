@@ -115,7 +115,8 @@ fn slots(line: &ChordBar, measure: &chord_chart::Measure) -> Vec<Slot> {
                     let symbol = names.next().unwrap_or_else(|| token.trim_start_matches(['\'', '>', '.', '!', '^']).to_owned());
                     SlotKind::Chord { symbol, pushed }
                 }
-                Line::Rest => SlotKind::Rest,
+                // A space is no chord too; only its drawing differs.
+                Line::Rest | Line::Space => SlotKind::Rest,
                 Line::Hold => SlotKind::Hold,
             };
             let slot = Slot { at, length, kind };

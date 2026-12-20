@@ -1,13 +1,60 @@
 //! The chart edits that write lines of their own rather than a bar's
 //! chords: a bar's cue (a text cue before its chords, an instrument's on
 //! the line above), a new section (its header and its empty bars), and
-//! the header's lines (the title, who wrote the chart down, the count-in).
+//! the header's lines (the title and subtitle, who wrote the chart down,
+//! the count-in).
 
 use chart::{ChartRefusal, HeaderField};
 use chord_chart::Chart;
 use keyflow_lang::edit::ChordBar;
 
 use crate::text::{block, header, header_name, places, sections, splice};
+
+/// A chart's header as its fields show it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Header {
+    /// The title line, its subtitle taken out (`Fire - Nights Out`).
+    pub title: String,
+    /// `\subtitle`'s, else the title line's `(…)`.
+    pub subtitle: String,
+    /// Who wrote the chart down.
+    pub credit: String,
+    /// The count-in's bars, as written.
+    pub count: String,
+}
+
+/// The header of the chart `text`, as its fields show it.
+#[must_use]
+pub fn header_of(text: &str) -> Header {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with(';')).collect();
+    let (name, had, rest) = title_parts(lines.first().copied().unwrap_or_default());
+    let subtitle = lines.iter().find_map(|line| directive(line, "\\subtitle")).or(had).unwrap_or_default();
+    let credit = lines
+        .iter()
+        .find(|line| line.to_lowercase().starts_with("transcribed by"))
+        .map(|line| line["transcribed by".len()..].trim().to_owned())
+        .unwrap_or_default();
+    let count = lines.iter().find_map(|line| line.strip_prefix("Count ")).map(|n| n.trim().to_owned()).unwrap_or_default();
+    Header { title: format!("{name}{rest}"), subtitle: subtitle.to_owned(), credit, count }
+}
+
+/// A title line's parts: its name, its `(Subtitle)` if it has one, and
+/// what follows the name (` - Artist`).
+fn title_parts(line: &str) -> (&str, Option<&str>, &str) {
+    let line = line.trim();
+    let (named, rest) = line.split_at(line.find(" - ").unwrap_or(line.len()));
+    match (named.find('('), named.rfind(')')) {
+        (Some(open), Some(close)) if open < close => (named[..open].trim_end(), Some(named[open + 1..close].trim()), rest),
+        _ => (named.trim_end(), None, rest),
+    }
+}
+
+/// The value of the header directive `name` (`\subtitle`) if `line` is
+/// it: `\subtitle "Live"` is `Live`.
+fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    let value = line.trim().strip_prefix(name)?;
+    value.starts_with([' ', '\t']).then(|| value.trim().trim_matches('"'))
+}
 
 /// Bar `bar`'s cue set to `cue` (blank: its cues gone). `@drums Fill` is
 /// the drums' (`@drums "Fill"`, on the line above the bar); anything else
@@ -140,10 +187,52 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
     match field {
         HeaderField::Title => {
             let title = title.ok_or(ChartRefusal::NoChart)?;
+            let value = value.replace('"', "");
             if value.is_empty() {
                 return Err(ChartRefusal::NoName);
             }
-            Ok(splice(text, vec![(range(title), format!("{value}\n"))]))
+            let (_, had, _) = title_parts(title.1);
+            let (name, typed, rest) = title_parts(&value);
+            let subtitled = head.iter().any(|(_, line)| directive(line, "\\subtitle").is_some());
+            // A subtitle on the line stays there unless one was typed.
+            let line = match (typed, had) {
+                (None, Some(had)) if !subtitled => format!("{name} ({had}){rest}"),
+                _ => value.clone(),
+            };
+            let mut edits = vec![(range(title), format!("{line}\n"))];
+            if let Some(named) = head.iter().find(|(_, line)| directive(line, "\\title").is_some()) {
+                edits.push((range(named), format!("\\title \"{name}\"\n")));
+            }
+            Ok(splice(text, edits))
+        }
+        HeaderField::Subtitle => {
+            let title = title.ok_or(ChartRefusal::NoChart)?;
+            let value = value.replace('"', "");
+            let (name, _, rest) = title_parts(title.1);
+            // Said once: in `\subtitle`, not also in the line's `(…)`.
+            let mut edits = vec![(range(title), format!("{name}{rest}\n"))];
+            let named = head.iter().find(|(_, line)| directive(line, "\\title").is_some());
+            let subtitled = head.iter().find(|(_, line)| directive(line, "\\subtitle").is_some());
+            let new = format!("\\subtitle \"{value}\"\n");
+            match (subtitled, value.is_empty()) {
+                (Some(line), true) => edits.push((range(line), String::new())),
+                (Some(line), false) => edits.push((range(line), new)),
+                (None, true) => {}
+                // With the title as a directive too, as charts write it:
+                // under the title line and who wrote it down.
+                (None, false) => match named {
+                    Some(line) => {
+                        let at = range(line).1;
+                        edits.push(((at, at), new));
+                    }
+                    None => {
+                        let credit = head.iter().find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
+                        let at = range(credit.copied().unwrap_or(title)).1;
+                        edits.push(((at, at), format!("\\title \"{name}\"\n{new}")));
+                    }
+                },
+            }
+            Ok(splice(text, edits))
         }
         HeaderField::Credit => {
             let credit = head.iter().find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));

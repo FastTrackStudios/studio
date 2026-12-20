@@ -515,7 +515,8 @@ pub fn written_chords(text: &str, tempo: Option<&TempoMap>) -> Result<Vec<TimedC
                     Some(last) if sounding => last.end = end,
                     _ => {}
                 },
-                Slot::Rest => sounding = false,
+                // A space (`s4`) is silent too, only not drawn.
+                Slot::Rest | Slot::Space => sounding = false,
             }
         }
     }
