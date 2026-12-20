@@ -134,10 +134,34 @@ pub fn room(form: FormFactor) -> Room {
 
 /// A knob being dragged: which, where the pointer was, and its position then.
 #[derive(Debug, Clone, PartialEq)]
-struct Grab {
-    id: ParameterId,
+pub struct Grab {
+    parameter: Parameter,
     y: f64,
     from: Normalized,
+}
+
+/// A face's shared drag area. The knob supplies its own parameter and
+/// start position so motion can continue over other controls.
+#[component]
+pub fn KnobSurface(
+    grab: Signal<Option<Grab>>,
+    on_change: EventHandler<(ParameterId, f64)>,
+    children: Element,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
+) -> Element {
+    let drag = move |event: MouseEvent| {
+        let Some(held) = grab.peek().clone() else { return };
+        let up = held.y - event.client_coordinates().y;
+        let value = turned(&held.parameter, held.from, up);
+        on_change.call((held.parameter.id, value));
+    };
+    crate::generic::DragSurface(crate::generic::DragSurfaceProps {
+        pressed: None,
+        moved: EventHandler::new(drag),
+        released: EventHandler::new(move |_| grab.set(None)),
+        attributes,
+        children,
+    })
 }
 
 #[component]
@@ -145,11 +169,10 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
     crate::generic::count(|renders| &renders.faces);
     let design = design.0;
     let room = room(face.form);
-    let mut grab = use_signal(|| None::<Grab>);
+    let grab = use_signal(|| None::<Grab>);
     let knobs: Vec<(Parameter, f64)> = design.knobs.iter().filter_map(|id| value_of(&face, id)).take(room.knobs).collect();
     let switches: Vec<(Parameter, f64)> = if room.switches { design.switches.iter().filter_map(|id| value_of(&face, id)).collect() } else { Vec::new() };
     let on_change = face.on_change;
-    let parameters = face.parameters.clone();
     let lit = !face.bypassed;
     let width = room.width.map_or_else(|| "100%".to_owned(), |width| format!("{width}px"));
     let knob_row = rsx! {
@@ -193,13 +216,6 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
     };
     // A rack unit is one row; the panel has room to wrap.
     let rack_wrap = if matches!(face.form, FormFactor::Panel) { "wrap" } else { "nowrap" };
-    let release = move |_| grab.set(None);
-    let drag = move |event: MouseEvent| {
-        let Some(held) = grab.peek().clone() else { return };
-        let Some(parameter) = parameters.iter().find(|parameter| parameter.id == held.id) else { return };
-        let up = held.y - event.client_coordinates().y;
-        on_change.call((held.id.clone(), turned(parameter, held.from, up)));
-    };
     let body = match face.form {
         FormFactor::Pedal | FormFactor::Series500 { .. } => rsx! {
             div { style: "display:flex; justify-content:space-between; align-items:center; width:100%;", {label} {lamp} }
@@ -249,14 +265,12 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
     let corner = if matches!(face.form, FormFactor::Pedal) { 10 } else { 4 };
     let padding = if column { 8 } else { 0 };
     rsx! {
-        div {
+        KnobSurface {
+            grab, on_change,
             class: "face face-hardware",
             "data-form": face.form.id(),
             "data-design": design.label,
             style: "display:flex; flex-direction:{direction}; align-items:center; gap:6px; width:{width}; height:{height}; box-sizing:border-box; padding:{padding}px; background:{design.finish}; color:{design.ink}; border:1px solid #000; border-radius:{corner}px; box-shadow:inset 0 1px 0 #ffffff22; font-family:Fira Sans, DejaVu Sans, sans-serif; user-select:none; overflow:hidden;",
-            onmousemove: drag,
-            onmouseup: release,
-            onmouseleave: release,
             {body}
         }
     }
@@ -313,16 +327,58 @@ pub fn parse_input(parameter: &Parameter, text: &str) -> Option<f64> {
 #[component]
 fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: &'static str, grab: Signal<Option<Grab>>, on_change: EventHandler<(ParameterId, f64)>) -> Element {
     crate::generic::count(|renders| &renders.controls);
-    let mut editing = use_signal(|| false);
-    let mut draft = use_signal(String::new);
     let position = parameter.normalize(plain);
     let angle = SWEEP.0 + position.get() * (SWEEP.1 - SWEEP.0);
     let (x, y) = at(angle, 30.0);
     let track = arc(SWEEP.0, SWEEP.1, 42.0);
     let value = arc(SWEEP.0, angle, 42.0);
     let text = parameter.text(plain);
+    let small = size < 30.0;
+    let readout = rsx! {
+        if !small {
+            span { style: "font-size:9px; color:{ink}; opacity:0.65; white-space:nowrap;", "{text}" }
+        }
+    };
+    let label = parameter.name.clone();
+    rsx! {
+        KnobControl {
+            parameter, plain, grab, on_change, text, readout, accent, size,
+            label: label.clone(),
+            style: "display:flex; flex-direction:column; align-items:center; width:{size + 16.0}px; cursor:ns-resize;",
+            if !small {
+                span { style: "font-size:9px; color:{ink}; opacity:0.8; white-space:nowrap; overflow:hidden; max-width:{size + 16.0}px;", "{label}" }
+            }
+            svg { width: "{size}", height: "{size}", view_box: "0 0 100 100",
+                path { d: "{track}", stroke: TRACK, stroke_width: "8", fill: "none", stroke_linecap: "round" }
+                path { d: "{value}", stroke: accent, stroke_width: "8", fill: "none", stroke_linecap: "round" }
+                circle { cx: "50", cy: "50", r: "34", fill: "#18191d", stroke: "#000", stroke_width: "2" }
+                line { x1: "50", y1: "50", x2: "{x:.2}", y2: "{y:.2}", stroke: INK, stroke_width: "7", stroke_linecap: "round" }
+            }
+        }
+    }
+}
+
+/// The interaction shared by a hardware knob and custom panel artwork.
+/// The face supplies the dial and formatted readout. The kit owns the
+/// gesture, accessible title, reset and text editor.
+#[component]
+pub fn KnobControl(
+    parameter: Parameter,
+    plain: f64,
+    grab: Signal<Option<Grab>>,
+    on_change: EventHandler<(ParameterId, f64)>,
+    label: String,
+    text: String,
+    style: String,
+    size: f64,
+    accent: &'static str,
+    readout: Element,
+    children: Element,
+) -> Element {
+    let mut editing = use_signal(|| false);
+    let mut draft = use_signal(String::new);
+    let position = parameter.normalize(plain);
     let key = id_text(&parameter.id);
-    let id = parameter.id.clone();
     let id_dbl = parameter.id.clone();
     let id_commit = parameter.id.clone();
     let id_blur = parameter.id.clone();
@@ -330,17 +386,16 @@ fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: 
     let param_blur = parameter.clone();
     let default_val = parameter.default;
     let text_for_edit = text.clone();
-    let small = size < 30.0;
     let is_editing = *editing.read();
     rsx! {
         div {
             "data-knob": "{key}",
             "data-value": "{text}",
-            title: "{parameter.name}: {text} (double-click to reset, Alt+double-click to type)",
-            style: "display:flex; flex-direction:column; align-items:center; width:{size + 16.0}px; cursor:ns-resize;",
+            title: "{label}: {text} (double-click to reset, Alt+double-click to type)",
+            style: "{style}",
             onmousedown: move |event: MouseEvent| {
                 if !*editing.read() {
-                    grab.set(Some(Grab { id: id.clone(), y: event.client_coordinates().y, from: position }));
+                    grab.set(Some(Grab { parameter: parameter.clone(), y: event.client_coordinates().y, from: position }));
                 }
             },
             ondoubleclick: move |event: MouseEvent| {
@@ -353,15 +408,7 @@ fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: 
                     on_change.call((id_dbl.clone(), default_val));
                 }
             },
-            if !small {
-                span { style: "font-size:9px; color:{ink}; opacity:0.8; white-space:nowrap; overflow:hidden; max-width:{size + 16.0}px;", "{parameter.name}" }
-            }
-            svg { width: "{size}", height: "{size}", view_box: "0 0 100 100",
-                path { d: "{track}", stroke: TRACK, stroke_width: "8", fill: "none", stroke_linecap: "round" }
-                path { d: "{value}", stroke: accent, stroke_width: "8", fill: "none", stroke_linecap: "round" }
-                circle { cx: "50", cy: "50", r: "34", fill: "#18191d", stroke: "#000", stroke_width: "2" }
-                line { x1: "50", y1: "50", x2: "{x:.2}", y2: "{y:.2}", stroke: INK, stroke_width: "7", stroke_linecap: "round" }
-            }
+            {children}
             if is_editing {
                 input {
                     r#type: "text",
@@ -393,8 +440,8 @@ fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: 
                         }
                     },
                 }
-            } else if !small {
-                span { style: "font-size:9px; color:{ink}; opacity:0.65; white-space:nowrap;", "{text}" }
+            } else {
+                {readout}
             }
         }
     }

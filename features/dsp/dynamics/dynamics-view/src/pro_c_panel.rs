@@ -27,8 +27,10 @@ use dynamics_dsp::comp::{
     SidechainSource, StereoLinkMode,
 };
 use face::FaceProps;
-use face::hardware::{parse_input, plain_of, turned, value_of};
-use parameters::{Normalized, Parameter, ParameterId};
+use face::hardware::{Grab, KnobControl, KnobSurface, plain_of, value_of};
+#[cfg(test)]
+use face::hardware::parse_input;
+use parameters::{Parameter, ParameterId};
 
 /// Panel canvas dimensions (px).
 pub const PANEL_WIDTH: f64 = 980.0;
@@ -60,14 +62,6 @@ use comp::TracePoint;
 /// The selected slot's measurements, supplied by the chain editor.
 #[derive(Clone, Copy)]
 pub struct LiveMeters(pub ReadSignal<Option<MeterReadings>>);
-
-/// Active vertical drag gesture on a rotary knob.
-#[derive(Debug, Clone, PartialEq)]
-struct DragGrab {
-    id: ParameterId,
-    y: f64,
-    from: Normalized,
-}
 
 /// Build [`ProCControls`] from the plain parameter values on `face`.
 #[must_use]
@@ -176,7 +170,7 @@ pub fn draw_panel(face: FaceProps) -> Element {
 /// harness); shows silence when disconnected.
 #[component]
 pub fn ProCPanel(face: FaceProps, #[props(default)] meters: Option<MeterReadings>) -> Element {
-    let mut grab = use_signal(|| None::<DragGrab>);
+    let grab = use_signal(|| None::<Grab>);
     let controls = controls_from_face(&face);
     let curve = controls.effective_curve();
     let makeup_total = effective_makeup_db(&controls, &curve);
@@ -192,7 +186,6 @@ pub fn ProCPanel(face: FaceProps, #[props(default)] meters: Option<MeterReadings
     let on_change = face.on_change;
     let on_bypass = face.on_bypass;
     let bypassed = face.bypassed;
-    let parameters_drag = face.parameters.clone();
 
     let atk_synced = plain_of(&face, id::ATTACK_SYNC, 0.0) >= 0.5;
     let rel_synced = plain_of(&face, id::RELEASE_SYNC, 0.0) >= 0.5;
@@ -211,16 +204,6 @@ pub fn ProCPanel(face: FaceProps, #[props(default)] meters: Option<MeterReadings
         if controls.ms_mode { "M/S" } else { "L/R" },
         controls.lookahead_ms
     );
-
-    let release_drag = move |_| grab.set(None);
-    let move_drag = move |event: MouseEvent| {
-        let Some(held) = grab.peek().clone() else { return };
-        let Some(param) = parameters_drag.iter().find(|p| p.id == held.id) else {
-            return;
-        };
-        let up = held.y - event.client_coordinates().y;
-        on_change.call((held.id.clone(), turned(param, held.from, up)));
-    };
 
     let lamp_bg = if bypassed { "#2c2f38" } else { ACCENT };
     let lamp_glow = if bypassed { "none" } else { "0 0 8px #f7b955" };
@@ -266,14 +249,12 @@ pub fn ProCPanel(face: FaceProps, #[props(default)] meters: Option<MeterReadings
     let last_in_db = readings.history.last().map_or(-120.0, |p| f64::from(p.input_db));
 
     rsx! {
-        div {
+        KnobSurface {
+            grab, on_change,
             class: "face face-pro-c",
             "data-form": face.form.id(),
             "data-design": "Pro-C",
             style: "display:flex; flex-direction:column; gap:8px; width:{PANEL_WIDTH}px; height:{PANEL_HEIGHT}px; max-width:100%; box-sizing:border-box; padding:10px 12px; background:{BG_SHELL}; color:{INK}; border:1px solid {BORDER}; border-radius:8px; font-family:Fira Sans, DejaVu Sans, sans-serif; user-select:none; overflow:auto;",
-            onmousemove: move_drag,
-            onmouseup: release_drag,
-            onmouseleave: release_drag,
 
             // ── 1. Header Strip ─────────────────────────────────────────
             div {
@@ -1040,13 +1021,6 @@ fn arc_path(from: f64, to: f64, radius: f64) -> String {
     format!("M {x0:.2} {y0:.2} A {radius} {radius} 0 {large} 1 {x1:.2} {y1:.2}")
 }
 
-fn param_key(id: &ParameterId) -> String {
-    match id {
-        ParameterId::Name(name) => name.clone(),
-        ParameterId::Number(num) => num.to_string(),
-    }
-}
-
 /// Rotary knob with drag, double-click reset, and Alt+double-click inline typing.
 #[component]
 fn ProCKnob(
@@ -1055,12 +1029,9 @@ fn ProCKnob(
     label_override: Option<String>,
     size: f64,
     accent: &'static str,
-    grab: Signal<Option<DragGrab>>,
+    grab: Signal<Option<Grab>>,
     on_change: EventHandler<(ParameterId, f64)>,
 ) -> Element {
-    let mut editing = use_signal(|| false);
-    let mut draft = use_signal(String::new);
-
     let position = parameter.normalize(plain);
     let angle = SWEEP_START + position.get() * (SWEEP_END - SWEEP_START);
     let (px, py) = arc_point(angle, 29.0);
@@ -1069,43 +1040,18 @@ fn ProCKnob(
 
     let value_text = format_param_value(&parameter, plain);
     let title_label = label_override.unwrap_or_else(|| parameter.name.clone());
-    let key = param_key(&parameter.id);
-
-    let id_down = parameter.id.clone();
-    let id_dbl = parameter.id.clone();
-    let id_enter = parameter.id.clone();
-    let id_blur = parameter.id.clone();
-    let param_enter = parameter.clone();
-    let param_blur = parameter.clone();
-    let default_val = parameter.default;
-    let draft_seed = value_text.clone();
-    let is_editing = *editing.read();
-
+    let readout = rsx! {
+        span {
+            style: "font-size:9px; font-family:DejaVu Sans Mono, monospace; color:{INK}; opacity:0.88; white-space:nowrap;",
+            "{value_text}"
+        }
+    };
     rsx! {
-        div {
-            "data-knob": "{key}",
-            "data-value": "{value_text}",
-            title: "{title_label}: {value_text} (double-click to reset, Alt+double-click to type)",
+        KnobControl {
+            parameter, plain, grab, on_change, accent, size, readout,
+            label: title_label.clone(),
+            text: value_text,
             style: "display:flex; flex-direction:column; align-items:center; gap:2px; width:{size + 22.0}px; cursor:ns-resize;",
-            onmousedown: move |event: MouseEvent| {
-                if !*editing.read() {
-                    grab.set(Some(DragGrab {
-                        id: id_down.clone(),
-                        y: event.client_coordinates().y,
-                        from: position,
-                    }));
-                }
-            },
-            ondoubleclick: move |event: MouseEvent| {
-                grab.set(None);
-                if event.modifiers().alt() {
-                    draft.set(draft_seed.clone());
-                    editing.set(true);
-                } else {
-                    editing.set(false);
-                    on_change.call((id_dbl.clone(), default_val));
-                }
-            },
             span {
                 style: "font-size:9px; font-weight:600; color:{INK_MUTED}; white-space:nowrap; overflow:hidden; max-width:{size + 22.0}px;",
                 "{title_label}"
@@ -1115,41 +1061,6 @@ fn ProCKnob(
                 path { d: "{value_arc}", stroke: "{accent}", stroke_width: "8", fill: "none", stroke_linecap: "round" }
                 circle { cx: "50", cy: "50", r: "33", fill: "#1f232c", stroke: "#0b0d12", stroke_width: "2.2" }
                 line { x1: "50", y1: "50", x2: "{px:.2}", y2: "{py:.2}", stroke: "{INK}", stroke_width: "6.5", stroke_linecap: "round" }
-            }
-            if is_editing {
-                input {
-                    r#type: "text",
-                    "data-knob-input": "{key}",
-                    autofocus: true,
-                    value: "{draft}",
-                    style: "width:{size + 18.0}px; font-size:9px; font-family:DejaVu Sans Mono, monospace; padding:1px 2px; text-align:center; background:{BG_SCOPE}; color:{INK}; border:1px solid {accent}; border-radius:2px; outline:none;",
-                    oninput: move |event| draft.set(event.value()),
-                    onkeydown: move |event: KeyboardEvent| match event.key() {
-                        Key::Named(NamedKey::Enter) => {
-                            if let Some(parsed) = parse_input(&param_enter, &draft.read()) {
-                                on_change.call((id_enter.clone(), parsed));
-                            }
-                            editing.set(false);
-                        }
-                        Key::Named(NamedKey::Escape) => {
-                            editing.set(false);
-                        }
-                        _ => {}
-                    },
-                    onblur: move |_| {
-                        if *editing.read() {
-                            if let Some(parsed) = parse_input(&param_blur, &draft.read()) {
-                                on_change.call((id_blur.clone(), parsed));
-                            }
-                            editing.set(false);
-                        }
-                    },
-                }
-            } else {
-                span {
-                    style: "font-size:9px; font-family:DejaVu Sans Mono, monospace; color:{INK}; opacity:0.88; white-space:nowrap;",
-                    "{value_text}"
-                }
             }
         }
     }
@@ -1308,16 +1219,17 @@ mod tests {
         assert_eq!(parse_input(&rel_note, "1/4T"), Some(8.0));
     }
 
-    #[test]
-    fn double_click_resets_and_alt_double_click_opens_typed_input_in_headless_window() {
-        use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex};
 
-        let events: Arc<Mutex<Vec<(ParameterId, f64)>>> = Arc::new(Mutex::new(Vec::new()));
+    type Changes = Arc<Mutex<Vec<(ParameterId, f64)>>>;
+
+    fn panel_window() -> (headless_window::Headless, Changes) {
+        let events = Changes::default();
         let events_for_app = Arc::clone(&events);
 
         #[derive(Clone)]
         struct Props {
-            events: Arc<Mutex<Vec<(ParameterId, f64)>>>,
+            events: Changes,
         }
         impl PartialEq for Props {
             fn eq(&self, other: &Self) -> bool {
@@ -1334,11 +1246,33 @@ mod tests {
             rsx! { ProCPanel { face, meters: None } }
         }
 
-        let mut window = headless_window::Headless::new(
+        let window = headless_window::Headless::new(
             VirtualDom::new_with_props(app, Props { events: events_for_app }),
             (PANEL_WIDTH as u32, PANEL_HEIGHT as u32),
             0.0,
         );
+        (window, events)
+    }
+
+    #[test]
+    fn dragging_outside_the_knob_stops_on_release() {
+        let (mut window, events) = panel_window();
+        // Drag off the knob, release over the panel and keep moving. Only
+        // the pressed motion should reach the parameter.
+        let (x, y) = window.middle("[data-knob=threshold]").unwrap();
+        window.down((x, y), 1.0);
+        window.move_to((x + 80.0, y + 16.0), true, 2.0);
+        window.up((x + 80.0, y + 16.0), 3.0);
+        window.move_to((x, y), false, 4.0);
+        let changes = std::mem::take(&mut *events.lock().unwrap());
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].0, ParameterId::name(id::THRESHOLD));
+        assert!((changes[0].1 + 12.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn double_click_resets_and_alt_double_click_opens_typed_input_in_headless_window() {
+        let (mut window, events) = panel_window();
         let double_click = |window: &mut headless_window::Headless, key, now| {
             let at = window.middle(key).expect("knob rendered");
             for _ in 0..2 {
