@@ -106,7 +106,8 @@ pub fn run(model: &Model, input: &Input, action: ChartViewAction) -> Option<Step
         if !input.mode().is_input() {
             return None;
         }
-        let sign = articulation.sign().to_string();
+        // A command after the chord (a fermata, a stop) is the page's.
+        let sign = articulation.sign()?.to_string();
         return Some(edit(model, input, |state, score| state.toggle_mark(score, &sign)));
     }
     let op = op_for(action, input.mode())?;

@@ -371,6 +371,8 @@ impl Action {
             Action::Cue,
             Action::Articulate(Articulation::Accent),
             Action::Articulate(Articulation::Staccato),
+            Action::Articulate(Articulation::Fermata),
+            Action::Articulate(Articulation::Stop),
             Action::AddBar,
             Action::RemoveBar,
             Action::RenameSection,
@@ -424,6 +426,8 @@ impl Action {
             Action::Cue => "chart.cue".into(),
             Action::Articulate(Articulation::Accent) => "chord.accent".into(),
             Action::Articulate(Articulation::Staccato) => "chord.staccato".into(),
+            Action::Articulate(Articulation::Fermata) => "chord.fermata".into(),
+            Action::Articulate(Articulation::Stop) => "chord.stop".into(),
             Action::AddSection(kind) => format!("section.add-{}", kind.face().trim_end_matches('…').to_lowercase()),
             Action::CopyBars => "bars.copy".into(),
             Action::PasteBars => "bars.paste".into(),
@@ -483,8 +487,14 @@ impl Action {
             Action::Cue => "Cue".into(),
             Action::Articulate(Articulation::Accent) => "Accent".into(),
             Action::Articulate(Articulation::Staccato) => "Staccato".into(),
+            Action::Articulate(Articulation::Fermata) => "Fermata".into(),
+            Action::Articulate(Articulation::Stop) => "Band stops".into(),
             Action::AddSection(SectionKind::Other) => "A section of your own (name it)".into(),
-            Action::AddSection(kind) => format!("Add a {}", kind.name().to_lowercase()),
+            Action::AddSection(kind) => {
+                let name = kind.name().to_lowercase();
+                let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+                format!("Add {article} {name}")
+            }
             Action::CopyBars => "Copy the bars".into(),
             Action::PasteBars => "Paste the bars".into(),
             Action::AddBar => "Add a bar".into(),
@@ -543,6 +553,7 @@ impl Action {
             Action::Cue => "Ctrl+E",
             Action::Articulate(Articulation::Accent) => "Shift+V",
             Action::Articulate(Articulation::Staccato) => "Shift+S",
+            Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
             Action::AddSection(_) => "palette",
             Action::CopyBars => "Ctrl+C",
             Action::PasteBars => "Ctrl+V",

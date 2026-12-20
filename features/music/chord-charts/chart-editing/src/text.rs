@@ -82,7 +82,22 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             let found = starts.iter().position(|start| *start == at).filter(|i| matches!(line.events[*i].slot, Line::Chord(_)));
             let Some(i) = found else { return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *beat }) };
             let Line::Chord(token) = &line.events[i].slot else { unreachable!("found a chord") };
-            line.events[i].slot = Line::Chord(articulated(token, *articulation, *on));
+            match articulation.command() {
+                // Written after the chord: its commands, as the bar keeps them.
+                Some(command) => {
+                    let written = line.written.iter_mut().find(|w| w.at == at && matches!(w.slot, Line::Chord(_)));
+                    let Some(written) = written else { return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *beat }) };
+                    // A stop reads back as written before the chord too, so it comes off both.
+                    let without = |words: &str| words.split_whitespace().filter(|word| *word != command).collect::<Vec<_>>().join(" ");
+                    written.before = without(&written.before);
+                    let mut after = without(&written.after);
+                    if *on {
+                        after = if after.is_empty() { command.to_string() } else { format!("{after} {command}") };
+                    }
+                    written.after = after;
+                }
+                None => line.events[i].slot = Line::Chord(articulated(token, *articulation, *on)),
+            }
             Ok(())
         })?,
         ChartAction::AddSection { after, name, bars } => crate::lines::add_section(text, &chart, *after, name, *bars)?,
@@ -109,7 +124,15 @@ pub fn articulations_at(text: &str, bar: u32, beat: u32) -> Vec<Articulation> {
     });
     let Some(token) = token else { return Vec::new() };
     let marks: String = token.chars().take_while(|c| matches!(c, '>' | '.' | '\'')).collect();
-    Articulation::ALL.into_iter().filter(|a| marks.contains(a.sign())).collect()
+    let commands = line.written.iter().find(|w| w.at == at && matches!(w.slot, Line::Chord(_))).map_or(String::new(), |w| format!("{} {}", w.before, w.after));
+    Articulation::ALL
+        .into_iter()
+        .filter(|a| match (a.sign(), a.command()) {
+            (Some(sign), _) => marks.contains(sign),
+            (None, Some(command)) => commands.split_whitespace().any(|word| word == command),
+            (None, None) => false,
+        })
+        .collect()
 }
 
 /// Chord `token` (as written: `>'G`, `.C_4`) with `articulation` on or
@@ -117,7 +140,7 @@ pub fn articulations_at(text: &str, bar: u32, beat: u32) -> Vec<Articulation> {
 fn articulated(token: &str, articulation: Articulation, on: bool) -> String {
     let marks: String = token.chars().take_while(|c| matches!(c, '>' | '.' | '\'')).collect();
     let bare = &token[marks.len()..];
-    let has = |sign: char| if sign == articulation.sign() { on } else { marks.contains(sign) };
+    let has = |sign: char| if Some(sign) == articulation.sign() { on } else { marks.contains(sign) };
     let mut out = String::new();
     for sign in ['>', '.'] {
         if has(sign) {
@@ -416,9 +439,12 @@ const KINDS: [(&str, &str); 10] = [
 /// kept: a plain number (`Verse 2`) is the count the chart keeps itself.
 pub(crate) fn header_name(name: &str) -> String {
     let name = name.trim();
+    let kind = |called: &str| KINDS.iter().find(|(long, short)| *long == called || short.eq_ignore_ascii_case(called)).map(|(_, short)| *short);
+    // A kind, or one before another (`PRE-CH`, `pre-verse`: the chart's
+    // own pre-sections).
     let kind_of = |called: &str| {
         let called = called.trim().to_lowercase();
-        KINDS.iter().find(|(long, short)| *long == called || short.eq_ignore_ascii_case(&called)).map(|(_, short)| *short)
+        kind(&called).map(str::to_owned).or_else(|| called.strip_prefix("pre-").and_then(kind).map(|before| format!("PRE-{before}")))
     };
     if let Some((called, number)) = name.rsplit_once(' ')
         && let Some(letter) = number.strip_prefix(|c: char| c.is_ascii_digit()).map(|rest| rest.trim_start_matches(|c: char| c.is_ascii_digit()))
@@ -429,7 +455,7 @@ pub(crate) fn header_name(name: &str) -> String {
         return format!("{kind} {}", number.to_uppercase());
     }
     let bare = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ');
-    kind_of(bare).map_or_else(|| format!("[{name}]"), str::to_owned)
+    kind_of(bare).unwrap_or_else(|| format!("[{name}]"))
 }
 
 fn name_section(text: &str, chart: &Chart, section: u32, name: &str) -> Result<String, ChartRefusal> {

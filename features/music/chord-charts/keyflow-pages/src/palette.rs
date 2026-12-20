@@ -87,6 +87,8 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Push, "'"),
         text(Action::Articulate(Articulation::Accent), ">"),
         text(Action::Articulate(Articulation::Staccato), "·"),
+        text(Action::Articulate(Articulation::Fermata), "𝄐"),
+        text(Action::Articulate(Articulation::Stop), "Stop"),
         text(Action::Input(InputMode::Note), "Notes"),
     ]);
     vec![
