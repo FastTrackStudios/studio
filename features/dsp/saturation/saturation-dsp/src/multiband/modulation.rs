@@ -21,6 +21,7 @@ pub enum MidiModEvent {
     NoteOn { note: u8, velocity: f32 },
     NoteOff { note: u8 },
     ModWheel(f32),
+    Controller { number: u8, value: f32 },
     Aftertouch(f32),
     PitchBend(f32),
 }
@@ -29,6 +30,7 @@ pub enum MidiModEvent {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModSourceConfig {
     pub kind: ModSourceKind,
+    pub options: SourceOptions,
     /// When `true` (XLFO), rate follows song BPM using [`Self::note_index`]
     /// into [`MusicalTime::ALL`] (never ms).
     pub sync: bool,
@@ -58,6 +60,7 @@ impl ModSourceConfig {
         };
         Self {
             kind,
+            options: SourceOptions::INITIAL,
             sync: true,
             note_index: saturation::DEFAULT_NOTE_INDEX,
             rate_hz: 1.0,
@@ -110,10 +113,71 @@ pub struct ModOffsets {
     pub band_level_db: [f64; MAX_BANDS],
 }
 
-/// 16-step musical accent sequence for [`XlfoWave::Step16`].
-const STEP16_PATTERN: [f64; 16] = [
-    1.0, -0.4, 0.2, -0.6, 0.8, -0.2, 0.5, -0.8, 0.9, -0.3, 0.4, -0.5, 0.7, 0.1, -0.7, 0.3,
-];
+/// Additional controls shared by the editor and the prepared modulation bank.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SourceOptions {
+    pub steps: [f64; 16],
+    pub length: usize,
+    pub random: f64,
+    pub trigger: usize,
+    pub cc: u8,
+    pub curve: usize,
+    pub delay_ms: f64,
+    pub hold_ms: f64,
+    pub decay_ms: f64,
+    pub sustain: f64,
+    pub threshold_db: f64,
+    pub neutral: bool,
+    pub transients: bool,
+}
+impl SourceOptions {
+    const INITIAL: Self = Self {
+        steps: saturation::multiband::STEP_DEFAULTS,
+        length: 16,
+        random: 0.,
+        trigger: 0,
+        cc: 1,
+        curve: 0,
+        delay_ms: 0.,
+        hold_ms: 0.,
+        decay_ms: 120.,
+        sustain: 1.,
+        threshold_db: -18.,
+        neutral: false,
+        transients: false,
+    };
+    pub(super) fn finite(self) -> bool {
+        self.steps
+            .iter()
+            .chain(&[
+                self.random,
+                self.delay_ms,
+                self.hold_ms,
+                self.decay_ms,
+                self.sustain,
+                self.threshold_db,
+            ])
+            .all(|x| x.is_finite())
+    }
+}
+impl Default for SourceOptions {
+    fn default() -> Self {
+        Self::INITIAL
+    }
+}
+
+fn response(value: f64, curve: usize) -> f64 {
+    let x = value.abs().min(1.);
+    value.signum()
+        * match curve {
+            1 => x * x,
+            2 => x.sqrt(),
+            3 => x * x * (3. - 2. * x),
+            4 => 1. - x,
+            5 => f64::from(x >= 0.5),
+            _ => x,
+        }
+}
 
 /// Runtime state for a single modulation source.
 #[derive(Clone, Debug)]
@@ -123,6 +187,9 @@ struct SourceState {
     rng_state: u64,
     sh_value: f64,
     smoothed: f64,
+    timer: f64,
+    origin: f64,
+    slow: f64,
     eg_stage: EgStage,
     eg_value: f64,
     eg_gate: bool,
@@ -134,7 +201,11 @@ struct SourceState {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum EgStage {
     Idle,
+    Delay,
     Attack,
+    Hold,
+    Decay,
+    Sustain,
     DecayRelease,
 }
 
@@ -146,6 +217,9 @@ impl SourceState {
             rng_state: seed.max(1) ^ 0x9E37_79B9_7F4A_7C15,
             sh_value: 0.0,
             smoothed: 0.0,
+            timer: 0.,
+            origin: 0.,
+            slow: 0.,
             eg_stage: EgStage::Idle,
             eg_value: 0.0,
             eg_gate: false,
@@ -153,6 +227,55 @@ impl SourceState {
             audio_trig_armed: true,
             ef_env: 0.0,
         }
+    }
+
+    fn start(&mut self, o: SourceOptions) {
+        self.timer = o.delay_ms;
+        self.eg_stage = EgStage::Delay;
+    }
+
+    fn envelope(&mut self, cfg: ModSourceConfig, rate: f64) -> f64 {
+        let o = cfg.options;
+        let peak = self.eg_velocity.clamp(0.05, 1.);
+        let sustain = peak * o.sustain.clamp(0., 1.);
+        self.timer -= 1000. / rate;
+        match self.eg_stage {
+            EgStage::Idle => self.eg_value = 0.,
+            EgStage::Delay => {
+                if self.timer <= 0. {
+                    self.eg_stage = EgStage::Attack;
+                }
+            }
+            EgStage::Attack => {
+                let attack = 0.5 * libm::pow(1000., cfg.attack);
+                self.eg_value += (peak * 1.05 - self.eg_value) * one_pole_coeff(attack, rate);
+                if self.eg_value >= peak {
+                    self.eg_value = peak;
+                    self.timer = o.hold_ms;
+                    self.eg_stage = EgStage::Hold;
+                }
+            }
+            EgStage::Hold => {
+                if self.timer <= 0. {
+                    self.eg_stage = if self.eg_gate { EgStage::Decay } else { EgStage::DecayRelease };
+                }
+            }
+            EgStage::Decay => {
+                self.eg_value += (sustain - self.eg_value) * one_pole_coeff(o.decay_ms.max(0.01), rate);
+                if (self.eg_value - sustain).abs() < 1e-4 {
+                    self.eg_stage = EgStage::Sustain;
+                }
+            }
+            EgStage::Sustain => self.eg_value = sustain,
+            EgStage::DecayRelease => {
+                self.eg_value *= 1. - one_pole_coeff(5. * libm::pow(400., cfg.release), rate);
+                if self.eg_value < 1e-4 {
+                    self.eg_value = 0.;
+                    self.eg_stage = EgStage::Idle;
+                }
+            }
+        }
+        if o.neutral { self.eg_value - sustain } else { self.eg_value }
     }
 
     fn next_rand_bipolar(&mut self) -> f64 {
@@ -210,6 +333,8 @@ pub struct ModulationEngine {
     states: [SourceState; MAX_MOD_SOURCES],
     values: [f64; MAX_MOD_SOURCES],
     previous: ModOffsets,
+    key: f64,
+    controllers: [f64; 128],
     midi: MidiState,
     transport: TransportInfo,
 }
@@ -224,6 +349,8 @@ impl ModulationEngine {
             states: core::array::from_fn(|i| SourceState::new((i + 1) as u64)),
             values: [0.0; MAX_MOD_SOURCES],
             previous: ModOffsets::default(),
+            key: 0.,
+            controllers: [0.; 128],
             midi: MidiState::default(),
             transport: TransportInfo {
                 position_qn: 0.0,
@@ -236,6 +363,10 @@ impl ModulationEngine {
     pub fn configure(&mut self, sources: &[ModSourceConfig; MAX_MOD_SOURCES], slots: &[ModSlotConfig; MAX_MOD_SLOTS]) {
         self.sources_cfg = *sources;
         self.slots_cfg = *slots;
+    }
+
+    pub(super) fn detect_key(&mut self, sample: f64) {
+        self.key = self.key.max(sample.abs());
     }
 
     pub fn set_transport(&mut self, transport: TransportInfo) {
@@ -259,14 +390,29 @@ impl ModulationEngine {
                     if cfg.kind == ModSourceKind::EnvelopeGenerator && cfg.mode == 0 {
                         st.eg_gate = true;
                         st.eg_velocity = vel;
-                        st.eg_stage = EgStage::Attack;
+                        st.start(cfg.options);
+                    } else if cfg.kind == ModSourceKind::Xlfo
+                        && (cfg.options.trigger == 1 || (cfg.options.trigger == 2 && self.midi.active_notes == 1))
+                    {
+                        st.phase = 0.;
+                        st.origin = self.transport.position_qn;
+                        st.last_step_bucket = u64::MAX;
                     }
                 }
             }
             MidiModEvent::NoteOff { .. } => {
                 self.handle_note_off();
             }
+            MidiModEvent::Controller { number, value } => {
+                if let Some(v) = self.controllers.get_mut(number as usize) {
+                    *v = f64::from(value.clamp(0., 1.));
+                }
+                if number == 1 {
+                    self.midi.mod_wheel = self.controllers[1];
+                }
+            }
             MidiModEvent::ModWheel(v) => {
+                self.controllers[1] = f64::from(v.clamp(0., 1.));
                 self.midi.mod_wheel = f64::from(v.clamp(0.0, 1.0));
             }
             MidiModEvent::Aftertouch(v) => {
@@ -298,6 +444,8 @@ impl ModulationEngine {
         }
         self.values = [0.0; MAX_MOD_SOURCES];
         self.previous = ModOffsets::default();
+        self.key = 0.;
+        self.controllers.fill(0.);
         self.midi = MidiState::default();
     }
 
@@ -342,7 +490,8 @@ impl ModulationEngine {
                         let note = MusicalTime::ALL[cfg.note_index.min(MusicalTime::COUNT - 1)];
                         let cycle_qn = note.quarter_notes().max(1e-4);
                         if self.transport.playing {
-                            let raw = self.transport.position_qn / cycle_qn + cfg.attack;
+                            let start = if cfg.options.trigger == 0 { 0. } else { st.origin };
+                            let raw = (self.transport.position_qn - start) / cycle_qn + cfg.attack;
                             raw - libm::floor(raw)
                         } else {
                             st.phase += beats_step / cycle_qn;
@@ -388,8 +537,13 @@ impl ModulationEngine {
                             st.sh_value
                         }
                         XlfoWave::Step16 => {
-                            let idx = ((phase * 16.0) as usize).min(15);
-                            STEP16_PATTERN[idx]
+                            let length = cfg.options.length.clamp(1, 16);
+                            let idx = ((phase * length as f64) as usize).min(length - 1);
+                            if st.last_step_bucket != idx as u64 {
+                                st.last_step_bucket = idx as u64;
+                                st.sh_value = st.next_rand_bipolar();
+                            }
+                            (cfg.options.steps[idx] + cfg.options.random * st.sh_value).clamp(-1., 1.)
                         }
                     };
 
@@ -400,58 +554,26 @@ impl ModulationEngine {
                     st.smoothed
                 }
                 ModSourceKind::EnvelopeGenerator => {
-                    // Audio-triggered EG when mode >= 1 (mode 1..=6 -> band 0..5, or >6 -> global).
-                    if cfg.mode >= 1 {
-                        let sig = if cfg.mode <= MAX_BANDS {
-                            band_peaks[cfg.mode - 1]
-                        } else {
-                            global_peak
-                        };
-                        if st.audio_trig_armed && sig > 0.12 {
+                    if cfg.mode != 0 {
+                        let sig = detector(cfg.mode, global_peak, self.key, band_peaks);
+                        let threshold = libm::pow(10., cfg.options.threshold_db.clamp(-96., 0.) / 20.);
+                        if st.audio_trig_armed && sig > threshold {
                             st.audio_trig_armed = false;
-                            st.eg_velocity = (sig * 1.4).clamp(0.25, 1.0);
-                            st.eg_stage = EgStage::Attack;
-                            st.eg_gate = false;
-                        } else if !st.audio_trig_armed && sig < 0.05 {
+                            st.eg_velocity = (sig * 1.4).clamp(0.25, 1.);
+                            st.eg_gate = true;
+                            st.start(cfg.options);
+                        } else if !st.audio_trig_armed && sig < threshold * 0.4 {
                             st.audio_trig_armed = true;
-                        }
-                    }
-
-                    let att_ms = 0.5 * libm::pow(1000.0, cfg.attack.clamp(0.0, 1.0));
-                    let rel_ms = 5.0 * libm::pow(400.0, cfg.release.clamp(0.0, 1.0));
-                    let att_c = one_pole_coeff(att_ms, ctrl_sr);
-                    let rel_c = one_pole_coeff(rel_ms, ctrl_sr);
-
-                    match st.eg_stage {
-                        EgStage::Idle => {
-                            st.eg_value = 0.0;
-                        }
-                        EgStage::Attack => {
-                            let peak = st.eg_velocity.clamp(0.05, 1.0);
-                            st.eg_value += (peak * 1.05 - st.eg_value) * att_c;
-                            if st.eg_value >= peak {
-                                st.eg_value = peak;
-                                if !st.eg_gate {
-                                    st.eg_stage = EgStage::DecayRelease;
-                                }
-                            }
-                        }
-                        EgStage::DecayRelease => {
-                            st.eg_value += (0.0 - st.eg_value) * rel_c;
-                            if st.eg_value < 1e-4 {
-                                st.eg_value = 0.0;
-                                st.eg_stage = EgStage::Idle;
+                            st.eg_gate = false;
+                            if matches!(st.eg_stage, EgStage::Decay | EgStage::Sustain) {
+                                st.eg_stage = EgStage::DecayRelease;
                             }
                         }
                     }
-                    st.eg_value
+                    st.envelope(cfg, ctrl_sr)
                 }
                 ModSourceKind::EnvelopeFollower => {
-                    let sig = if cfg.mode == 0 {
-                        global_peak
-                    } else {
-                        band_peaks[(cfg.mode - 1).min(MAX_BANDS - 1)]
-                    };
+                    let sig = detector(cfg.mode, global_peak, self.key, band_peaks);
                     let att_ms = 0.5 * libm::pow(500.0, cfg.attack.clamp(0.0, 1.0));
                     let rel_ms = 5.0 * libm::pow(300.0, cfg.release.clamp(0.0, 1.0));
                     let c = if sig > st.ef_env {
@@ -460,7 +582,12 @@ impl ModulationEngine {
                         one_pole_coeff(rel_ms, ctrl_sr)
                     };
                     st.ef_env += (sig.clamp(0.0, 1.5) - st.ef_env) * c;
-                    st.ef_env.clamp(0.0, 1.0)
+                    st.slow += (st.ef_env - st.slow) * one_pole_coeff(60., ctrl_sr);
+                    if cfg.options.transients {
+                        ((st.ef_env - st.slow) * 3.).clamp(0., 1.)
+                    } else {
+                        st.ef_env.clamp(0., 1.)
+                    }
                 }
                 ModSourceKind::Midi => match MidiSourceKind::from_index(cfg.mode) {
                     MidiSourceKind::Velocity => self.midi.velocity_s,
@@ -468,15 +595,24 @@ impl ModulationEngine {
                     MidiSourceKind::ModWheel => self.midi.mod_wheel_s,
                     MidiSourceKind::Aftertouch => self.midi.aftertouch_s,
                     MidiSourceKind::PitchBend => self.midi.pitch_bend_s,
+                    MidiSourceKind::Controller => {
+                        st.smoothed += (self.controllers[cfg.options.cc.min(127) as usize] - st.smoothed) * midi_c;
+                        st.smoothed
+                    }
                 },
             };
-            self.values[i] = val;
+            self.values[i] = if cfg.kind == ModSourceKind::Midi {
+                response(val, cfg.options.curve)
+            } else {
+                val
+            };
         }
 
         if self.transport.playing {
             self.transport.position_qn += beats_step;
         }
 
+        self.key *= 0.5;
         // Evaluate 50-slot routing matrix.
         let mut offsets = ModOffsets::default();
         for (index, slot) in self.slots_cfg.iter().enumerate() {
@@ -540,5 +676,13 @@ impl Default for ModOffsets {
             band_mix: [0.; MAX_BANDS],
             band_level_db: [0.; MAX_BANDS],
         }
+    }
+}
+
+fn detector(mode: usize, input: f64, key: f64, bands: &[f64; MAX_BANDS]) -> f64 {
+    match mode {
+        1..=MAX_BANDS => bands[mode - 1],
+        8 => key,
+        _ => input,
     }
 }

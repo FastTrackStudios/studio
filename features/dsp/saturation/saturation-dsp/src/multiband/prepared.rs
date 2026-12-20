@@ -317,10 +317,20 @@ impl MultibandProcessor {
 
     /// Process stereo `f32` buffers in place with **zero heap allocation**.
     pub fn process_stereo_f32(&mut self, left: &mut [f32], right: &mut [f32]) -> Result<(), MultibandError> {
+        self.process_keyed(left, right, None)
+    }
+
+    /// Optional external detector input, independent of the audible signal.
+    pub fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: Option<[&[f32]; 2]>) -> Result<(), MultibandError> {
         if left.len() != right.len() {
             return Err(MultibandError::ChannelLengthMismatch);
         }
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            if let Some(channels) = key {
+                for ch in channels {
+                    self.modulation.detect_key(f64::from(ch.get(i).copied().unwrap_or_default()));
+                }
+            }
             let [out_l, out_r] = self.process_sample_pair([f64::from(*l), f64::from(*r)]);
             *l = out_l as f32;
             *r = out_r as f32;

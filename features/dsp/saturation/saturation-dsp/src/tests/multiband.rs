@@ -610,6 +610,7 @@ fn modulation_xlfo_musical_sync_eg_ef_and_midi() {
         cfg.oversampling = OversamplingFactor::Off;
         cfg.bands[0].drive = 0.5;
         cfg.mod_sources[0] = ModSourceConfig {
+            options: Default::default(),
             kind: ModSourceKind::Xlfo,
             sync: true,
             note_index: note_idx,
@@ -664,6 +665,7 @@ fn modulation_xlfo_musical_sync_eg_ef_and_midi() {
     cfg.oversampling = OversamplingFactor::Off;
     cfg.bands[0].drive = 0.2;
     cfg.mod_sources[2] = ModSourceConfig {
+        options: Default::default(),
         kind: ModSourceKind::EnvelopeGenerator,
         sync: false,
         note_index: 6,
@@ -673,6 +675,7 @@ fn modulation_xlfo_musical_sync_eg_ef_and_midi() {
         release: 0.25,
     };
     cfg.mod_sources[3] = ModSourceConfig {
+        options: Default::default(),
         kind: ModSourceKind::EnvelopeFollower,
         sync: false,
         note_index: 6,
@@ -682,6 +685,7 @@ fn modulation_xlfo_musical_sync_eg_ef_and_midi() {
         release: 0.2,
     };
     cfg.mod_sources[4] = ModSourceConfig {
+        options: Default::default(),
         kind: ModSourceKind::Midi,
         sync: false,
         note_index: 6,
@@ -992,4 +996,60 @@ fn mid_side_balance_and_master_bypass_preserve_timing() {
     r[0] = -0.5;
     p.process_stereo(&mut l, &mut r).unwrap();
     assert_eq!([l[p.latency()], r[p.latency()]], [0.7, -0.5]);
+}
+
+#[test]
+fn external_key_is_silent_until_routed_and_does_not_allocate() {
+    let mut cfg = MultibandConfig::new();
+    cfg.mod_sources[3].mode = 8;
+    cfg.mod_sources[3].attack = 0.;
+    let mut p = MultibandProcessor::new(&cfg.prepare(ProcessSpec::new(SR, 256).unwrap()).unwrap()).unwrap();
+    let mut l = [0_f32; 256];
+    let mut r = l;
+    let key = [0.7_f32; 256];
+    let before = allocation_count();
+    p.process_keyed(&mut l, &mut r, Some([&[], &key])).unwrap();
+    assert_eq!(before, allocation_count());
+    assert!(p.meters().mod_sources[3] > 0.65);
+    assert_eq!(l, [0.; 256]);
+    assert_eq!(r, [0.; 256]);
+}
+
+#[test]
+fn sequence_cc_and_delayed_envelope_follow_their_own_controls() {
+    use crate::multiband::ModulationEngine;
+    let mut cfg = MultibandConfig::new();
+    let seq = &mut cfg.mod_sources[0];
+    seq.mode = 6;
+    seq.attack = 0.;
+    seq.release = 0.;
+    seq.options.length = 2;
+    seq.options.steps[..2].copy_from_slice(&[-0.7, 0.3]);
+    let midi = &mut cfg.mod_sources[4];
+    midi.mode = 5;
+    midi.options.cc = 74;
+    midi.options.curve = 1;
+    let eg = &mut cfg.mod_sources[2];
+    eg.attack = 0.;
+    eg.options.delay_ms = 10.;
+    eg.options.decay_ms = 1.;
+    eg.options.sustain = 0.4;
+    let mut m = ModulationEngine::new(SR);
+    m.configure(&cfg.mod_sources, &cfg.mod_slots);
+    m.push_midi(MidiModEvent::Controller { number: 74, value: 0.5 });
+    m.push_midi(MidiModEvent::NoteOn { note: 60, velocity: 1. });
+    let before = allocation_count();
+    for _ in 0..20 {
+        m.advance(16, 0., &[0.; 6]);
+    }
+    assert_eq!(m.source_values()[2], 0.);
+    assert!((m.source_values()[0] + 0.7).abs() < 0.001);
+    for _ in 0..900 {
+        m.advance(16, 0., &[0.; 6]);
+    }
+    assert_eq!(allocation_count(), before);
+    let v = m.source_values();
+    assert!((v[0] - 0.3).abs() < 0.001);
+    assert!((v[2] - 0.4).abs() < 0.001);
+    assert!((v[4] - 0.25).abs() < 0.001);
 }

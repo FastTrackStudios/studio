@@ -27,7 +27,10 @@ fn control(face: &FaceProps, i: usize, label: &str, choices: Option<Vec<String>>
     if let Some(names) = choices {
         param.unit = Unit::Choice(names);
     }
-    let value = plain(face, i);
+    let value = match &param.unit {
+        Unit::Choice(names) if plain(face, i) as usize >= names.len() => 0.,
+        _ => plain(face, i),
+    };
     rsx! { Field { key:"{i}", param, value, label:label.to_owned(), change:face.on_change } }
 }
 
@@ -169,6 +172,12 @@ fn Editor(face: FaceProps) -> Element {
                         }}
                     }
                     div {class:"sat-row",{source_fields(&face,s)}}
+                    if plain(&face,s)==0. && plain(&face,s+4)==6.{
+                        {let o=SOURCE_OPTIONS+source()*SOURCE_STRIDE;rsx!{
+                            div {class:"sat-row",{field(&face,o+16,"Length")}{field(&face,o+27,"Randomness")}}
+                            div {class:"sat-row sat-steps",for i in 0..plain(&face,o+16).round() as usize{{field(&face,o+i,&format!("Step {}",i+1))}}}
+                        }}
+                    }
                     div {class:"sat-row",
                         div {class:"sat-field",span{"Route"} select {value:"{route()}",onchange:move |e|if let Ok(v)=e.value().parse(){route.set(v);},
                             for i in 0..MAX_MOD_SLOTS{option{value:"{i}",selected:route()==i,"Slot {i+1}"}}}}
@@ -185,8 +194,9 @@ fn Editor(face: FaceProps) -> Element {
 fn source_fields(face: &FaceProps, s: usize) -> Element {
     let kind = ModSourceKind::from_index(plain(face, s) as usize);
     let xlfo = kind == ModSourceKind::Xlfo;
+    let o = SOURCE_OPTIONS + (s - SOURCES) / MOD_SOURCE_PARAMETERS * SOURCE_STRIDE;
     let names = match kind {
-        ModSourceKind::Xlfo => None,
+        ModSourceKind::Xlfo => Some(XlfoWave::LABELS.iter().map(|n| n.to_string()).collect()),
         ModSourceKind::Midi => Some(MidiSourceKind::LABELS.iter().map(|n| n.to_string()).collect()),
         ModSourceKind::EnvelopeFollower | ModSourceKind::EnvelopeGenerator => {
             let first = if kind == ModSourceKind::EnvelopeFollower {
@@ -197,6 +207,7 @@ fn source_fields(face: &FaceProps, s: usize) -> Element {
             Some(
                 std::iter::once(first.to_owned())
                     .chain((1..=MAX_BANDS).map(|i| format!("Band {i}")))
+                    .chain(["Main input".into(), "Side chain".into()])
                     .collect(),
             )
         }
@@ -205,8 +216,16 @@ fn source_fields(face: &FaceProps, s: usize) -> Element {
         {field(face,s,"Source")}
         {control(face,s+4,if xlfo{"Waveform"}else{"Listen to"},names)}
         if xlfo{
-            {field(face,s+1,"Tempo sync")}
+            {field(face,o+24,"MIDI trigger")}{field(face,s+1,"Tempo sync")}
             if plain(face,s+1)>=0.5{{field(face,s+2,"Note")}}else{{field(face,s+3,"Rate")}}
+        }
+        if kind==ModSourceKind::Midi{
+            {field(face,o+25,"Response")}
+            if plain(face,s+4)==5.{{field(face,o+17,"CC number")}}
+        }
+        if kind==ModSourceKind::EnvelopeFollower{{field(face,o+23,"Transients")}}
+        if kind==ModSourceKind::EnvelopeGenerator{
+            {field(face,o+18,"Delay")}{field(face,o+19,"Hold")}{field(face,o+20,"Decay")}{field(face,o+21,"Sustain")}{field(face,o+22,"Threshold")}{field(face,o+26,"Neutral sustain")}
         }
         if kind!=ModSourceKind::Midi{
             {field(face,s+5,if xlfo{"Phase"}else{"Attack"})}
@@ -239,6 +258,13 @@ mod tests {
         v[1] = (N - 1) as f64;
         v[2] = if N == 6 { 1.0 } else { 0.0 };
         v[5] = 3.0;
+        if N == 6 {
+            v[SOURCES + 4] = 6.;
+            v[5] = 4.;
+            v[MASTER] = 1.;
+            v[SPLIT_SLOPES] = 1.;
+            v[COLOR + 2] = 2.5;
+        }
         v[8] = 0.82;
         for (i, style) in [1, 6, 13, 16, 20, 25].into_iter().enumerate() {
             let b = MB_GLOBAL_PARAMETERS + i * MB_BAND_PARAMETERS;

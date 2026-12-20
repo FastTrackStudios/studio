@@ -58,7 +58,23 @@ impl Values {
             }),
             mod_sources: core::array::from_fn(|i| {
                 let s = &v[sources + i * MOD_SOURCE_PARAMETERS..];
+                let o = &v[SOURCE_OPTIONS + i * SOURCE_STRIDE..];
                 ModSourceConfig {
+                    options: SourceOptions {
+                        steps: core::array::from_fn(|j| o[j]),
+                        length: o[16].round() as usize,
+                        cc: o[17].round() as u8,
+                        delay_ms: o[18],
+                        hold_ms: o[19],
+                        decay_ms: o[20],
+                        sustain: o[21],
+                        threshold_db: o[22],
+                        transients: o[23] >= 0.5,
+                        trigger: o[24] as usize,
+                        curve: o[25] as usize,
+                        neutral: o[26] >= 0.5,
+                        random: o[27],
+                    },
                     kind: ModSourceKind::from_index(s[0] as usize),
                     sync: s[1] >= 0.5,
                     note_index: s[2] as usize,
@@ -93,7 +109,7 @@ fn message([status, a, b]: [u8; 3]) -> Option<MidiModEvent> {
             velocity: unit(b),
         }),
         0x80 | 0x90 => Some(NoteOff { note: a }),
-        0xb0 if a == 1 => Some(ModWheel(unit(b))),
+        0xb0 => Some(Controller { number: a, value: unit(b) }),
         0xd0 => Some(Aftertouch(unit(a))),
         0xa0 => Some(Aftertouch(unit(b))),
         0xe0 => Some(PitchBend((f32::from(b) * 128.0 + f32::from(a) - 8192.0) / 8192.0)),
@@ -111,6 +127,7 @@ pub struct Clock {
 impl Clock {
     pub fn play(&mut self, dsp: &mut MultibandProcessor, inputs: &Inputs<'_>, rate: f64, left: &mut [f32], right: &mut [f32]) {
         let mut events = inputs.get::<Midi>(2).map_or(&[][..], |m| m.as_slice());
+        let key = inputs.get::<audio::Audio>(3).map(|k| [k.channel(0), k.channel(1)]);
         let frames = left.len();
         let mut cursor = 0;
         if let Some(timeline) = inputs.get::<Timeline>(1) {
@@ -124,17 +141,25 @@ impl Clock {
                     tempo_bpm: run.bpm,
                     playing: run.playing,
                 });
-                render(dsp, &mut events, left, right, &mut cursor, end);
+                render(dsp, key, &mut events, left, right, &mut cursor, end);
                 let elapsed = if run.playing { run.frames } else { 0 };
                 self.beats += f64::from(elapsed) * run.bpm / (60.0 * rate);
                 self.next = Some(run.position.0 + i64::from(elapsed));
             });
         }
-        render(dsp, &mut events, left, right, &mut cursor, frames);
+        render(dsp, key, &mut events, left, right, &mut cursor, frames);
     }
 }
 
-fn render(dsp: &mut MultibandProcessor, events: &mut &[MidiEvent], left: &mut [f32], right: &mut [f32], cursor: &mut usize, end: usize) {
+fn render(
+    dsp: &mut MultibandProcessor,
+    key: Option<[&[f32]; 2]>,
+    events: &mut &[MidiEvent],
+    left: &mut [f32],
+    right: &mut [f32],
+    cursor: &mut usize,
+    end: usize,
+) {
     while *cursor < end {
         while let Some((e, rest)) = events.split_first() {
             if e.offset as usize > *cursor {
@@ -146,8 +171,12 @@ fn render(dsp: &mut MultibandProcessor, events: &mut &[MidiEvent], left: &mut [f
             *events = rest;
         }
         let until = events.first().map_or(end, |e| end.min(e.offset as usize));
-        dsp.process_stereo_f32(&mut left[*cursor..until], &mut right[*cursor..until])
-            .expect("equal stereo slices");
+        dsp.process_keyed(
+            &mut left[*cursor..until],
+            &mut right[*cursor..until],
+            key.map(|pair| pair.map(|ch| ch.get(*cursor..until).unwrap_or_default())),
+        )
+        .expect("equal stereo slices");
         *cursor = until;
     }
 }

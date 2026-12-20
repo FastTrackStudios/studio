@@ -234,7 +234,7 @@ impl MultibandConfig {
         if self
             .mod_sources
             .iter()
-            .any(|s| !s.rate_hz.is_finite() || !s.attack.is_finite() || !s.release.is_finite())
+            .any(|s| !s.options.finite() || !s.rate_hz.is_finite() || !s.attack.is_finite() || !s.release.is_finite())
             || self.mod_slots.iter().any(|s| !s.depth.is_finite())
         {
             return Err(MultibandError::InvalidParameter);

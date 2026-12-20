@@ -313,6 +313,7 @@ const PORTS: &[Port] = &[
     Port::input::<Audio>("in"),
     Port::input::<transport::Timeline>("timeline"),
     Port::input::<midi::Midi>("midi"),
+    Port::input::<Audio>("key"),
     Port::output::<Audio>("out"),
 ];
 

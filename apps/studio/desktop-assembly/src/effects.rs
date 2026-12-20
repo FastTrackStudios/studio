@@ -72,7 +72,7 @@ pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
 
 /// The built-ins with a `key` input (a sidechain): a send into their
 /// track's channels 3 and up goes there.
-pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp", "de-esser"];
+pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp", "de-esser", "saturation"];
 
 /// Studio's built-in effects and instruments, and CLAP hosting.
 #[derive(Debug, Default, Clone, Copy)]

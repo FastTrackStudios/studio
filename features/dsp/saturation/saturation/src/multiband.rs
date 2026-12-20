@@ -314,10 +314,11 @@ pub enum MidiSourceKind {
     ModWheel = 2,
     Aftertouch = 3,
     PitchBend = 4,
+    Controller = 5,
 }
 
 impl MidiSourceKind {
-    pub const LABELS: &'static [&'static str] = &["Velocity", "Pitch", "Mod Wheel", "Aftertouch", "Pitch Bend"];
+    pub const LABELS: &'static [&'static str] = &["Velocity", "Pitch", "Mod Wheel", "Aftertouch", "Pitch Bend", "Control change"];
 
     #[must_use]
     pub const fn from_index(index: usize) -> Self {
@@ -326,6 +327,7 @@ impl MidiSourceKind {
             2 => Self::ModWheel,
             3 => Self::Aftertouch,
             4 => Self::PitchBend,
+            5 => Self::Controller,
             _ => Self::Velocity,
         }
     }
@@ -553,7 +555,12 @@ pub const SPLIT_SLOPES: usize = MASTER + 5;
 pub const COLOR: usize = SPLIT_SLOPES + MAX_CROSSOVERS;
 pub const COLOR_LABELS: [&str; 6] = ["Drive pan", "Level pan", "Bass", "Mid", "Treble", "Presence"];
 pub const SLOT_FLAGS: usize = COLOR + MAX_BANDS * 6;
-pub const MULTIBAND_PARAMETER_COUNT: usize = SLOT_FLAGS + 2 * MAX_MOD_SLOTS;
+pub const SOURCE_OPTIONS: usize = SLOT_FLAGS + 2 * MAX_MOD_SLOTS;
+pub const STEP_DEFAULTS: [f64; 16] = [
+    1.0, -0.4, 0.2, -0.6, 0.8, -0.2, 0.5, -0.8, 0.9, -0.3, 0.4, -0.5, 0.7, 0.1, -0.7, 0.3,
+];
+pub const SOURCE_STRIDE: usize = 28;
+pub const MULTIBAND_PARAMETER_COUNT: usize = SOURCE_OPTIONS + SOURCE_STRIDE * MAX_MOD_SOURCES;
 
 /// Build a 1-indexed multiband band / crossover / mod parameter id (e.g. `mb_drive_1`).
 #[must_use]
@@ -579,7 +586,8 @@ pub fn multiband_parameters() -> Vec<Parameter> {
     let source_labels: [&str; MAX_MOD_SOURCES] = [
         "Source 1", "Source 2", "Source 3", "Source 4", "Source 5", "Source 6", "Source 7", "Source 8",
     ];
-    let mode_labels: [&str; 7] = XlfoWave::LABELS.try_into().expect("7 XLFO waveform labels");
+    let mut mode_labels = XlfoWave::LABELS.to_vec();
+    mode_labels.extend(["Input", "Side chain"]);
 
     let mut out = Vec::with_capacity(MULTIBAND_PARAMETER_COUNT);
 
@@ -788,6 +796,49 @@ pub fn multiband_parameters() -> Vec<Parameter> {
     for i in 0..MAX_MOD_SLOTS {
         out.push(Parameter::toggle(pid("mod_bypass", i), format!("Slot {} Bypass", i + 1), false));
         out.push(Parameter::toggle(pid("mod_invert", i), format!("Slot {} Invert", i + 1), false));
+    }
+    for i in 0..MAX_MOD_SOURCES {
+        let n = i + 1;
+        let mut add = |key: &str, label: &str, unit, min, max, default| {
+            out.push(Parameter::new(pid(key, i), format!("Mod {n} {label}"), unit, min, max, default))
+        };
+        for (j, v) in STEP_DEFAULTS.into_iter().enumerate() {
+            add(
+                &format!("mod_step_{}", j + 1),
+                &format!("Step {}", j + 1),
+                Unit::Percent,
+                -1.,
+                1.,
+                v,
+            );
+        }
+        add("mod_length", "Steps", Unit::Number { decimals: 0 }, 1., 16., 16.);
+        add("mod_cc", "Controller", Unit::Number { decimals: 0 }, 0., 127., 1.);
+        add("mod_delay", "Delay", Unit::Milliseconds, 0., 2000., 0.);
+        add("mod_hold", "Hold", Unit::Milliseconds, 0., 2000., 0.);
+        add("mod_decay", "Decay", Unit::Milliseconds, 0., 2000., 120.);
+        add("mod_sustain", "Sustain", Unit::Percent, 0., 1., 1.);
+        add("mod_threshold", "Threshold", Unit::Decibels, -72., 0., -18.);
+        out.push(Parameter::toggle(pid("mod_transients", i), format!("Mod {n} Transients"), false));
+        out.push(Parameter::choice(
+            pid("mod_trigger", i),
+            format!("Mod {n} MIDI trigger"),
+            &["Off", "Retrigger", "Legato"],
+        ));
+        out.push(Parameter::choice(
+            pid("mod_curve", i),
+            format!("Mod {n} Response"),
+            &["Linear", "Square", "Square root", "S curve", "Inverse", "Switch"],
+        ));
+        out.push(Parameter::toggle(pid("mod_neutral", i), format!("Mod {n} Neutral sustain"), false));
+        out.push(Parameter::new(
+            pid("mod_random", i),
+            format!("Mod {n} Randomness"),
+            Unit::Percent,
+            0.,
+            1.,
+            0.,
+        ));
     }
     out
 }
