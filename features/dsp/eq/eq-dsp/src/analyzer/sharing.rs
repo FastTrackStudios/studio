@@ -17,10 +17,31 @@ use std::sync::Arc;
 /// Stable identifier for a plugin instance.
 pub type InstanceId = u64;
 
+/// Control-thread access to an engine instance. Callbacks capture only the
+/// parameter mailboxes, never the analyzer that owns this registration.
+pub struct InstanceControls {
+    pub values: Box<dyn Fn() -> crate::stage::Values + Send + Sync>,
+    pub set: Box<dyn Fn(usize, f64) -> bool + Send + Sync>,
+    pub learn: Box<dyn Fn(Option<usize>) -> bool + Send + Sync>,
+    pub forget: Box<dyn Fn(usize) + Send + Sync>,
+    pub learning: Box<dyn Fn() -> Option<usize> + Send + Sync>,
+}
+
+pub fn controls(id: InstanceId) -> Option<Arc<InstanceControls>> {
+    get(id)?.controls.lock().clone()
+}
+
+pub fn attach_controls(id: InstanceId, controls: InstanceControls) {
+    if let Some(entry) = get(id) {
+        *entry.controls.lock() = Some(Arc::new(controls));
+    }
+}
+
 /// A published spectrum slot, shared between a publisher and any readers.
 #[derive(Default)]
 pub struct SharedSpectrum {
     inner: Mutex<SharedInner>,
+    controls: Mutex<Option<Arc<InstanceControls>>>,
     pub(super) analyzer: Mutex<std::sync::Weak<super::Analyzer>>,
 }
 

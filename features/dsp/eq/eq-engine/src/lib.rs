@@ -16,7 +16,9 @@
 //! Hosts opt into the second audio input before graph construction.
 //! Analyzer FFTs and instance discovery run on the control side.
 
+mod automation;
 use audio::Audio;
+use automation::{Automation, Edit, Schedule, Settings};
 use eq::{BAND_PARAMETERS, BANDS, STAGE_PARAMETERS};
 use eq_dsp::analyzer::{Analyzer, AudioFeed, InstanceId, sharing};
 use parameters::{Normalized, Parameter, ParameterId};
@@ -130,6 +132,12 @@ pub fn places() -> Vec<(usize, &'static str)> {
 pub enum EqError {
     #[error("the EQ has no parameter {id:?}")]
     NoSuchParameter { id: ParameterId },
+    #[error("automation queue is full")]
+    Busy,
+    #[error("automation must be scheduled in frame order")]
+    OutOfOrder,
+    #[error("unknown parameter or change requires graph compensation")]
+    NotAutomatable,
 }
 
 /// The EQ.
@@ -137,11 +145,22 @@ pub enum EqError {
 pub struct Eq {
     /// Its parameters: set on the control side, taken at a block's start.
     #[value]
-    #[init(Values::default())]
-    values: Values,
+    #[init(Settings::new(Values::default()))]
+    values: Settings,
+    #[command(capacity = 1024)]
+    edits: Edit,
+    #[control]
+    schedule_state: Schedule,
+    #[control]
+    control_events: Arc<Automation>,
+    events: Arc<Automation>,
+    parameters: Vec<Parameter>,
+    previous: Settings,
+    pending: Option<Edit>,
+    midi_input: bool,
     /// What the control side has set, and the contract's parameters.
     #[control]
-    held: (Values, Vec<Parameter>),
+    held: (Settings, Vec<Parameter>),
     /// The spectral engine's latency and sample rate, for both sides to say a value's latency.
     #[control]
     control_latency_info: (u32, f64),
@@ -166,6 +185,17 @@ pub struct Eq {
     right: Vec<f64>,
 }
 
+const MIDI_PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<midi::Midi>("midi"),
+    Port::output::<Audio>("out"),
+];
+const BOTH_PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Audio>("sidechain"),
+    Port::input::<midi::Midi>("midi"),
+    Port::output::<Audio>("out"),
+];
 const KEYED_PORTS: &[Port] = &[
     Port::input::<Audio>("in"),
     Port::input::<Audio>("sidechain"),
@@ -212,8 +242,17 @@ impl Eq {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let (analyzer, feed) = Analyzer::new(id, rate as f32);
         analyzer.set_label(&format!("EQ {}", id - (1 << 63) + 1));
-        Eq::pair(
-            (values, eq::parameters()),
+        let events = Arc::new(Automation::new());
+        let settings = Settings::new(values);
+        let pair = Eq::pair(
+            Schedule::default(),
+            events.clone(),
+            events,
+            eq::parameters(),
+            settings,
+            None,
+            false,
+            (settings, eq::parameters()),
             (spectral, rate),
             analyzer,
             feed,
@@ -228,7 +267,9 @@ impl Eq {
             None,
             vec![0.0; frames],
             vec![0.0; frames],
-        )
+        );
+        pair.0.attach_controls(id);
+        pair
     }
 }
 
@@ -251,18 +292,16 @@ impl EqController {
     ///
     /// [`EqError::NoSuchParameter`] for an id the contract doesn't have.
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), EqError> {
-        let values = {
-            let held = self.held.lock();
-            let at = held
-                .1
-                .iter()
-                .position(|p| p.id == *id)
-                .ok_or_else(|| EqError::NoSuchParameter { id: id.clone() })?;
-            let mut values = held.0;
-            values.0[at] = held.1[at].plain(value);
-            values
-        };
-        self.apply(values);
+        let mut held = self.held.lock();
+        let at = held
+            .1
+            .iter()
+            .position(|p| p.id == *id)
+            .ok_or_else(|| EqError::NoSuchParameter { id: id.clone() })?;
+        let plain = held.1[at].plain(value);
+        held.0.update(at, plain);
+        self.control_events.lock().clear(at);
+        self.set_values(held.0);
         Ok(())
     }
 
@@ -302,14 +341,15 @@ impl EqController {
     /// The parameters as last set.
     #[must_use]
     pub fn values(&self) -> Values {
-        self.held.lock().0
+        let values = self.held.lock().0.values;
+        self.control_events.lock().read(values)
     }
 
     /// The latency the values as last set ask for: phase mode + spectral engine's.
     #[must_use]
     pub fn latency(&self) -> u32 {
         let (spectral, rate) = *self.control_latency_info.lock();
-        latency_of(&self.held.lock().0, spectral, rate)
+        latency_of(&self.values(), spectral, rate)
     }
 
     /// The most latency it can have: Linear Phase Maximum + Character 4× OS + spectral engine's.
@@ -324,10 +364,12 @@ impl EqController {
 
     fn apply(&self, values: Values) {
         let mut held = self.held.lock();
-        if held.0 != values {
-            held.0 = values;
-            self.set_values(values);
+        let events = self.control_events.lock();
+        for (i, v) in values.0.into_iter().enumerate() {
+            held.0.update(i, v);
+            events.clear(i);
         }
+        self.set_values(held.0);
     }
 }
 
@@ -337,7 +379,12 @@ impl Processor for EqProcessor {
     }
 
     fn ports(&self) -> &[Port] {
-        if self.key.is_some() { KEYED_PORTS } else { PORTS }
+        match (self.key.is_some(), self.midi_input) {
+            (true, true) => BOTH_PORTS,
+            (true, false) => KEYED_PORTS,
+            (false, true) => MIDI_PORTS,
+            _ => PORTS,
+        }
     }
 
     fn latency(&self) -> u32 {
@@ -347,18 +394,14 @@ impl Processor for EqProcessor {
     /// The graph compensates `frames` from this block: values whose
     /// latency that is play from now.
     fn compensate(&mut self, frames: u32) {
-        if self.values.updated() {
-            self.taken = *self.values.read();
-        }
+        self.receive_settings();
         self.granted = Some(frames);
         self.follow();
     }
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if self.values.updated() {
-            self.taken = *self.values.read();
-        }
+        self.receive_settings();
         self.follow();
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;
@@ -388,9 +431,19 @@ impl Processor for EqProcessor {
             }
             downmix(meter, kl, kr);
             self.feed.push_sidechain(meter);
-            Some((&*kl, &*kr))
+            Some(())
         });
-        self.stage.process_keyed(left, right, key);
+        let midi = if self.midi_input {
+            inputs
+                .get::<midi::Midi>(1 + usize::from(self.key.is_some()))
+                .map_or(&[][..], |m| m.as_slice())
+        } else {
+            &[]
+        };
+        self.render(block, frames, key.is_some(), midi);
+        let meter = &mut self.meter[..frames];
+        let left = &self.left[..frames];
+        let right = &self.right[..frames];
         downmix(meter, left, right);
         self.feed.push_post(meter);
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
@@ -410,6 +463,12 @@ fn downmix(meter: &mut [f32], left: &[f64], right: &[f64]) {
 }
 
 impl EqProcessor {
+    /// Enable a frame-stamped MIDI input before graph construction.
+    pub fn with_midi(mut self) -> Self {
+        self.midi_input = true;
+        self
+    }
+
     /// Call before the graph inspects ports. With this input wired, silence
     /// is a silent key, distinct from an absent key.
     pub fn with_sidechain(mut self) -> Self {

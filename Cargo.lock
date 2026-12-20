@@ -8229,6 +8229,7 @@ dependencies = [
  "dsp-core",
  "eq",
  "eq-dsp",
+ "midi",
  "parameters",
  "processor",
  "processor-conformance",

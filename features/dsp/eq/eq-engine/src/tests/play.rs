@@ -13,9 +13,9 @@ use std::{
     thread,
 };
 
+use crate::{Eq, EqError, Values};
 use audio::Audio;
 use eq::id;
-use crate::{Eq, EqError, Values};
 use parameters::{Normalized, ParameterId};
 use processor::{Format, Processor, Rig};
 use time::{Block, SampleRate};
@@ -57,7 +57,9 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("an eq parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("an eq parameter");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("a sound in");
@@ -138,8 +140,15 @@ fn it_plays_what_eq_dsp_plays_called_directly_through_parameter_and_model_change
     let direct = by_hand(80, &changes);
     assert!(engine[0].iter().any(|s| s.abs() > 1e-4), "it played");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -160,7 +169,10 @@ fn impulse_lands(eq: &mut crate::EqProcessor, blocks: usize) -> usize {
         heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
         block = block.next();
     }
-    let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+    let peak = heard
+        .iter()
+        .enumerate()
+        .fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
     peak.0 - (FRAMES as usize + 100)
 }
 
@@ -186,18 +198,33 @@ fn a_spectral_band_from_the_start_declares_its_stft_and_the_impulse_lands_there(
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Eq::new(RATE, FRAMES);
-    assert!(matches!(controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)), Err(EqError::NoSuchParameter { .. })));
+    assert!(matches!(
+        controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)),
+        Err(EqError::NoSuchParameter { .. })
+    ));
     assert!(controller.set_index(eq::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
-    controller.set_index(eq::position(id::OUTPUT).unwrap() as u32, Normalized::new(0.75)).unwrap();
+    controller
+        .set_index(eq::position(id::OUTPUT).unwrap() as u32, Normalized::new(0.75))
+        .unwrap();
     assert_eq!(controller.values().get(id::OUTPUT), 18.0);
 }
 
 #[test]
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Eq::new(RATE, FRAMES);
-    let (output, gain) = (eq::position(id::OUTPUT).unwrap() as u32, eq::band_position(0, id::BAND_GAIN).unwrap() as u32);
-    controller.set_all([(output, Normalized::new(1.0)), (gain, Normalized::new(1.0)), (9_999, Normalized::new(0.1))]);
-    assert_eq!((controller.values().get(id::OUTPUT), controller.values().band(0, id::BAND_GAIN)), (36.0, 30.0));
+    let (output, gain) = (
+        eq::position(id::OUTPUT).unwrap() as u32,
+        eq::band_position(0, id::BAND_GAIN).unwrap() as u32,
+    );
+    controller.set_all([
+        (output, Normalized::new(1.0)),
+        (gain, Normalized::new(1.0)),
+        (9_999, Normalized::new(0.1)),
+    ]);
+    assert_eq!(
+        (controller.values().get(id::OUTPUT), controller.values().band(0, id::BAND_GAIN)),
+        (36.0, 30.0)
+    );
     controller.set_all([(gain, Normalized::new(1.0))]);
     assert_eq!(controller.values().get(id::OUTPUT), 0.0, "the contract's default output");
 }
@@ -231,7 +258,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
                 }
             }
             rig.run(&mut eq, &block);
-            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            peak = rig
+                .output::<Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
             block = block.next();
         }
         peak
@@ -281,7 +310,11 @@ fn no_parameter_of_any_model_allocates_on_the_audio_thread() {
                 controller.set_all([model]);
                 let back = run(&mut rig, &mut eq);
                 if set + back > 0 {
-                    allocated.push(format!("{} {:?} = {value}: {set} then {back}", eq::MODELS[m].id, eq::parameters()[index as usize].id));
+                    allocated.push(format!(
+                        "{} {:?} = {value}: {set} then {back}",
+                        eq::MODELS[m].id,
+                        eq::parameters()[index as usize].id
+                    ));
                 }
             }
         }
@@ -357,7 +390,10 @@ fn a_routed_key_reaches_the_analyzer_without_leaking_into_the_mix() {
     drop(peer);
     assert!(!controller.instances().iter().any(|(id, _)| *id == peer_id));
     analyzer.set_settings(eq_dsp::analyzer::AnalyzerSettings {
-        show_external: true, show_collisions: true, freeze: true, ..Default::default()
+        show_external: true,
+        show_collisions: true,
+        freeze: true,
+        ..Default::default()
     });
     let mut block = Block::new(0, FRAMES, RATE);
     for _ in 0..32 {
@@ -375,4 +411,70 @@ fn a_routed_key_reaches_the_analyzer_without_leaking_into_the_mix() {
     let snap = analyzer.snapshot();
     assert!(snap.ext_db.iter().any(|v| *v > -60.0));
     assert!(snap.collision.iter().all(|v| *v == 0.0));
+}
+
+#[test]
+fn scheduled_edits_and_learned_cc_land_on_the_exact_sample() {
+    let (controller, processor) = Eq::new(RATE, FRAMES);
+    let mut processor = processor.with_sidechain().with_midi();
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let output = eq::position(id::OUTPUT).unwrap();
+    let params = eq::parameters();
+    let minus_six = params[output].normalize(-6.);
+    controller.schedule(1017, output, minus_six).unwrap();
+    assert_eq!(controller.schedule(1016, output, minus_six), Err(EqError::OutOfOrder));
+    controller.schedule(1256, output, params[output].normalize(0.)).unwrap();
+    assert!(controller.learn_midi(Some(output)));
+    for start in [1000, 1256] {
+        rig.clear_inputs(FRAMES);
+        rig.input::<Audio>(0).unwrap().channel_mut(0).fill(1.);
+        if start == 1000 {
+            let midi = rig.input::<midi::Midi>(2).unwrap();
+            midi.push(midi::MidiEvent {
+                offset: 75,
+                bytes: [0xb2, 7, 0],
+            });
+            midi.push(midi::MidiEvent {
+                offset: 80,
+                bytes: [0xb1, 7, 127],
+            });
+            midi.push(midi::MidiEvent {
+                offset: 145,
+                bytes: [0xb2, 7, 127],
+            });
+        }
+        architect::rt::assert_no_alloc(|| rig.run(&mut processor, &Block::new(start, FRAMES, RATE)));
+        for (i, &sample) in rig.output::<Audio>(0).unwrap().channel(0).iter().enumerate() {
+            let db = match (start, i) {
+                (1000, 17..75) => -6.,
+                (1000, 75..145) => params[output].min,
+                (1000, 145..) => params[output].max,
+                _ => 0.,
+            };
+            let expected = eq_dsp::stage::output_gain(db) as f32;
+            assert!((sample - expected).abs() < 1e-5, "{start} + {i}: {sample}, expected {expected}");
+        }
+    }
+    assert_eq!(
+        controller.schedule(2000, eq::position(id::PHASE_MODE).unwrap(), minus_six),
+        Err(EqError::NotAutomatable)
+    );
+}
+
+#[test]
+fn peer_edits_reach_the_processor_and_do_not_keep_it_registered() {
+    let (peer, mut processor) = Eq::new(RATE, FRAMES);
+    let id = peer.analyzer().id();
+    let remote = eq_dsp::analyzer::sharing::controls(id).unwrap();
+    let output = eq::position(id::OUTPUT).unwrap();
+    assert!(!(remote.set)(output, f64::NAN));
+    assert!((remote.set)(output, -6.));
+    assert_eq!((remote.values)().0[output], -6.);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    rig.clear_inputs(FRAMES);
+    rig.input::<Audio>(0).unwrap().channel_mut(0).fill(1.);
+    architect::rt::assert_no_alloc(|| rig.run(&mut processor, &Block::new(0, FRAMES, RATE)));
+    assert!((rig.output::<Audio>(0).unwrap().channel(0)[0] - 0.5011872).abs() < 1e-5);
+    drop(peer);
+    assert!(eq_dsp::analyzer::sharing::controls(id).is_none());
 }
