@@ -1,9 +1,10 @@
 # Studio EQ audit
 
-Compared with the [published Pro-Q 4 features](https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in). “Done” describes the Studio capability. The measurements below compare with analytic filters, not a null test against proprietary software.
+Compared with the [published Pro-Q 4 features](https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in). “Done” describes the Studio capability. The phase tests use analytic filters. Four isolated renders provide direct comparisons with Pro-Q 4.
 
 | Feature | Before | Current result |
 | --- | --- | --- |
+| REAPER insert replacement | Hosted plug-in state only | Opt-in Studio EQ import for supported VST2, VST3 and CLAP states. See the comparison below. |
 | 24 bands, bell, shelves, cuts, notch, band-pass, tilt, flat tilt, all-pass | Present | Done |
 | Continuous slopes | Cut ladder through 36 dB/oct, then steps | Studio cuts interpolate through 96 dB/oct with a separate brickwall setting. Bounded shapes interpolate adjacent cascades. The legacy raw preset setter retains stepped upper cuts. Experimental Shelf Alt and unstable Band Shelf designs still have validation limits. |
 | Stereo, left, right, mid, side | Present for ordinary bands | Done for spectral and solo as well |
@@ -27,6 +28,26 @@ Compared with the [published Pro-Q 4 features](https://www.fabfilter.com/product
 | Surround and immersive speaker selection | Missing | The engine supports 5.1, 7.1, 7.1.4 and 9.1.6 PCM with per-band speaker masks. A host must construct a matching bus. Studio’s standard insert is stereo. Atmos object metadata and rendering remain outside the EQ. |
 | MIDI Learn and help | Missing | The desktop graph copies controller messages to the EQ alongside the instrument. The instance editor learns and clears channel-specific CC mappings. Help covers the graph and capture workflows. Mappings last for the instance lifetime. |
 | Pro Tools control surfaces and commercial plug-in formats | Missing | No new commercial formats or proprietary hardware integration. |
+
+## Replacing Pro-Q 4 on import
+
+Launch the desktop engine with `FTS_IMPORT_STUDIO_EQ=1` and open the REAPER project. The setting affects every REAPER import in that process. Leave it unset for ordinary imports. Save the resulting Studio project separately. The importer only reads the source.
+
+The importer recognizes VST3, CLAP and VST2 by plug-in identity and decodes FFBS version 1 with 576 or 600 parameters. It preserves band positions, placement, slopes, output trim, phase, character, dynamics, spectral controls and supported external detector routes. The source's normalized output-level envelope maps to Studio's output gain. The import report identifies each replacement, unmapped external detectors and any insert kept because the state, routing or automation needs review. Parallel inserts, unsupported parameter envelopes and unrecognized layouts require review. Existing REAPER import limits still apply, including container routing and wet/dry settings.
+
+The `rpp-to-project` example `audit_eq` takes a project path and optionally a stereo float WAV. It compares ordinary and converted project actions, checks the resulting insert order, bypass, other processors and output envelope points, and can feed every EQ the same audio independently. With a single EQ and a third path for a matching reference WAV it reports the latency-compensated residual. The `studio_eq_project` example reads REAPER text on stdin and emits Studio JSON on stdout after checking the saved effects and automation.
+
+| Read-only check | Result |
+| --- | --- |
+| Multitrack project | 49 of 49 inserts translated, 140 enabled bands, 40 dynamic including one spectral, five output automation points. Three detectors requested an external key. Two had explicit routing and one had disconnected source pins. |
+| Earlier project version | 33 of 33 translated, 77 enabled bands |
+| Two flat CLAP reference renders | Exact cancellation |
+| VST3 low cut | −151.96 dB residual relative to reference RMS |
+| CLAP narrow band-pass with auto gain | −133.33 dB residual relative to reference RMS |
+
+The isolated comparisons used three seconds of identical stereo noise at 48 kHz and pre-existing REAPER renders. They exposed an initial dry fade and an auto-gain error on narrow pass bands. Loaded stages now start engaged and a second-order narrow pass uses its equivalent noise bandwidth for makeup gain. The latter is an approximation. These checks do not establish a whole-mix null or cover all dynamic, spectral, nonlinear and phase settings.
+
+The initial stability run processed 44,554,080 frames per insert with finite output. After the startup and auto-gain fixes, all 49 inserts ran on the same 30-second excerpt. Its input already peaked at +1.48 dBFS. The highest individual output was +6.05 dBFS. This stress test feeds a dry stereo mix to every processor and detector independently. It does not simulate the gain staging or sidechain sources of the original tracks.
 
 ## Measurements
 
