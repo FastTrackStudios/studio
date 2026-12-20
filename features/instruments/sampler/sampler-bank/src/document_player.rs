@@ -365,6 +365,27 @@ impl DocumentPlayer {
         events: &[(u32, LiveEvent)],
         out: &mut [f32],
     ) -> Played {
+        let live = match input {
+            Input::Live => events,
+            Input::Track => &[],
+        };
+        self.process_marked(published, t, events, live, out)
+    }
+
+    /// [`process`](Self::process) for a host that marks each live event
+    /// itself (CLAP's `CLAP_EVENT_IS_LIVE`) without having handed the
+    /// plug-in its playback: `events` are all of the block's MIDI, `live`
+    /// the ones marked live (sorted too). While the document plays, only
+    /// `live` play, on the live bank: the rest are the track's own notes,
+    /// which the document already plays. Otherwise every event plays.
+    pub fn process_marked(
+        &mut self,
+        published: Option<&Arc<Schedule>>,
+        t: &BlockTransport,
+        events: &[(u32, LiveEvent)],
+        live: &[(u32, LiveEvent)],
+        out: &mut [f32],
+    ) -> Played {
         let frames = out.len() / 2;
         self.return_spare();
         self.adopt_schedule(published, t);
@@ -399,11 +420,11 @@ impl DocumentPlayer {
             play_live(&mut self.doc, &self.id, events, out);
             Played::Live
         };
-        if played != Played::Live && input == Input::Live {
-            self.add_live(events, out);
-        } else if let Some(live) = self.live.as_deref_mut() {
+        if played != Played::Live {
+            self.add_live(live, out);
+        } else if let Some(bank) = self.live.as_deref_mut() {
             // Its tails ring on.
-            add_rendered(live, &[], &self.id, &mut self.live_scratch, out);
+            add_rendered(bank, &[], &self.id, &mut self.live_scratch, out);
         }
         played
     }

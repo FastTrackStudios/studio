@@ -400,6 +400,8 @@ pub struct SignalClap {
     /// Interleaved stereo the player writes, made at activation.
     scratch: Vec<f32>,
     events: Vec<(u32, LiveEvent)>,
+    /// The block's events the host marked live (`CLAP_EVENT_IS_LIVE`).
+    marked: Vec<(u32, LiveEvent)>,
     /// The schedule it plays: the published one when the annotator isn't
     /// swapping it this very moment, else the last block's.
     current: Option<Arc<Schedule>>,
@@ -442,6 +444,7 @@ impl Default for SignalClap {
             shared: Shared::new(),
             scratch: Vec::new(),
             events: Vec::with_capacity(MAX_EVENTS),
+            marked: Vec::with_capacity(MAX_EVENTS),
             current: None,
             loaded: None,
             rig: None,
@@ -564,9 +567,9 @@ impl Plugin for SignalClap {
         if frames == 0 || output.len() < 2 {
             return ProcessStatus::Normal;
         }
-        self.live_program = collect_events(context, &mut self.events, frames);
+        self.live_program = collect_events(context, &mut self.events, &mut self.marked, frames);
         // Live input came: the keyboard is warmed off this thread.
-        if !self.events.is_empty() && (self.shared.claimed() || !t_playing(context)) {
+        if !self.marked.is_empty() || (!self.events.is_empty() && (self.shared.claimed() || !t_playing(context))) {
             self.shared.live_asked.store(true, Ordering::Release);
         }
         if !self.shared.loaded.load(Ordering::Acquire) {
@@ -610,7 +613,13 @@ impl Plugin for SignalClap {
             player.set_live_version(setting.on, setting.over);
             self.applied_live = live;
         }
-        player.process(self.current.as_ref(), &t, input, &self.events, scratch);
+        if input == Input::Live {
+            player.process(self.current.as_ref(), &t, input, &self.events, scratch);
+        } else {
+            // Not claimed: the host's own mark says which events are live
+            // (the rest are the track's notes, which the document plays).
+            player.process_marked(self.current.as_ref(), &t, &self.events, &self.marked, scratch);
+        }
         for (i, [left, right]) in scratch.as_chunks::<2>().0.iter().enumerate() {
             output[0][i] = *left;
             output[1][i] = *right;
@@ -781,11 +790,19 @@ fn t_playing(context: &mut impl ProcessContext<SignalClap>) -> bool {
 
 /// The block's notes and CCs as the player takes them, in order; the last
 /// program change played live, if one was.
-fn collect_events(context: &mut impl ProcessContext<SignalClap>, out: &mut Vec<(u32, LiveEvent)>, frames: usize) -> Option<u8> {
+/// The block's events into `out`, and those the host marked live
+/// (`CLAP_EVENT_IS_LIVE`) into `marked` too; the last program change.
+pub(crate) fn collect_events(
+    context: &mut impl ProcessContext<SignalClap>,
+    out: &mut Vec<(u32, LiveEvent)>,
+    marked: &mut Vec<(u32, LiveEvent)>,
+    frames: usize,
+) -> Option<u8> {
     out.clear();
+    marked.clear();
     let mut program = None;
     let last = frames.saturating_sub(1) as u32;
-    while let Some(event) = context.next_event() {
+    while let Some((event, is_live)) = context.next_event_with_live() {
         let at = event.timing().min(last);
         let live = match event {
             // A wildcard key (CLAP allows one) names no single note: skipped.
@@ -808,6 +825,9 @@ fn collect_events(context: &mut impl ProcessContext<SignalClap>, out: &mut Vec<(
             && out.len() < out.capacity()
         {
             out.push((at, live));
+            if is_live && marked.len() < marked.capacity() {
+                marked.push((at, live));
+            }
         }
     }
     program
