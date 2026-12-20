@@ -178,6 +178,10 @@ pub struct Config {
     /// before its first block. A test marks the thread with it, to watch
     /// what that thread does (it never allocates).
     pub on_audio_thread: Option<fn()>,
+    /// Null output only: the frames of what it plays to keep, from its
+    /// first (`device_heard().tape()`); 0 none. A test listens to a play
+    /// in real time with it.
+    pub tape_frames: usize,
     /// Threads the graph's independent processors run on beside the
     /// real-time one (`graph_engine::graph_with_workers`): `None` as many
     /// as suit the machine (`graph_engine::workers_for_this_machine`),
@@ -225,6 +229,7 @@ impl Default for Config {
             capacity: 512,
             dmx: DmxOutput::Off,
             on_audio_thread: None,
+            tape_frames: 0,
             workers: None,
             realtime_workers: None,
             buffer_guard: None,
@@ -637,7 +642,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     };
     let mut device = match (config.output, config.loopback) {
         (Output::SoundCard, _) => Device::SoundCard(config.sound_card.map_or_else(SoundCard::new, |choice| SoundCard::choosing(choice.clone()))),
-        (Output::Null, _) => Device::Null(config.on_audio_thread.map_or_else(NullDevice::new, NullDevice::starting_with)),
+        (Output::Null, _) => Device::Null(config.on_audio_thread.map_or_else(NullDevice::new, NullDevice::starting_with).with_tape(config.tape_frames)),
         (Output::Offline, None) => Device::Offline(OfflineDevice::new()),
         (Output::Offline, Some(latency)) => Device::Offline(OfflineDevice::with_input(
             audio_device::fake::Microphone::loopback(latency.input_frames + latency.output_frames),

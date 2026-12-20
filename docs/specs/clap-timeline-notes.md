@@ -238,6 +238,14 @@ extension:
   playhead reaches where it was built (150 ms on), then a 5 ms fade-in.
   From the end of that fade the output is exact again. A host pre-roll of
   150 ms hides the gap.
+- **Realtime, from a stop:** no gap. A host keeps calling `process` while
+  stopped, with the stopped playhead's position, so the plug-in knows where
+  Play will start: the worker builds the start there while the transport
+  waits (a cue, `DocumentPlayer::cued`). When the first playing block starts
+  on that frame and the cue is ready, it's swapped in with no fade, and the
+  output is the full render from its first frame, as offline. A start
+  pressed before the cue is built (a few ms on the worker) comes in as a
+  seek's does.
 
 Session sets every CLAP to offline when its engine renders offline, in the
 engine or in the plug-in's sandbox (`clap_host::Setup::offline`,
@@ -555,6 +563,35 @@ cargo test -p sampler-bank two_inputs -- --nocapture
 cargo test -p studio-engine --lib signal_clap -- --nocapture --test-threads 1
 ```
 
+### In real time
+
+Offline renders prove the plug-in's arithmetic; a real-time play proves the
+path Session takes with a sound card: the engine on a real-time clock, the
+plug-in in its sandbox with a 3 ms deadline, Signal's live seek policy. The
+null output plays on its own clock and keeps a tape of what it played
+(`null_device::NullDevice::with_tape`, `Config::tape_frames`). Signal plays
+the phrase panned hard left; a click (a spike on every quarter note) plays
+from an audio item panned hard right, so each arrival is read against the
+timeline itself, whatever block a command landed in
+(`apps/studio/engine-assembly/src/tests/signal_clap.rs`, `real_time`):
+
+| Played in real time | Arrivals against their clicks |
+|---|---|
+| from the top | 3 of 3, +0.0 ms |
+| stopped inside the slow transition, Play a third of a second later (cued) | 3 of 3, +0.0 ms, sound from the first frame |
+| a seek while playing, 50 ms before QN 4's arrival | QN 4's not heard (inside the 150 ms the worker's build lands ahead of); QN 6's +0.0 ms |
+| a loop QN 3 to 5, three passes | 3 of 3, +0.0 ms |
+
+Before the cue, the start from inside the slow transition lost that
+transition in real time (the replay, 875 ms of audio, went to the worker,
+150 ms ahead, and the arrival was 125 ms in). The blocks: 2028 played, p50
+0.38 ms, p99 3.5 ms, one missed (the test runs at idle priority beside a
+build).
+
+```sh
+cargo test -p studio-engine --lib real_time -- --ignored --nocapture
+```
+
 ## Effect tails at a start
 
 (Owner, 2026-12-19: "delays and verbs would be nice so that they start inside
@@ -605,3 +642,8 @@ rebuilt exactly at a seek; Signal's rig after it is too, when this is on:
    of the whole song's render on the worker at every seek.
 3. **UACC.** Typed articulations select through CC58 today; a patch whose
    selector is UACC (CC32) should get its code instead.
+4. **A seek while playing.** Real time can't rebuild a long replay inline,
+   so an arrival in the first 150 ms after a seek while playing isn't
+   heard. A host that pre-rolls (or seeks while stopped, as a click on the
+   ruler usually is) hides it; should Session pre-roll a seek while
+   playing by 150 ms?

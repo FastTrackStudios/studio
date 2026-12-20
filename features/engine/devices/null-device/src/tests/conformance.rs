@@ -99,3 +99,40 @@ fn it_asks_for_blocks_at_real_time_not_as_fast_as_it_can() {
     assert_eq!(status.xruns, 0, "no block came more than a block late in two seconds");
     assert!(status.frames >= two_seconds);
 }
+
+/// Its tape holds what each block was handed, at its frame, per channel,
+/// and stops at its length: a ramp numbered by frame comes back as played.
+#[test]
+fn its_tape_keeps_what_it_played_frame_by_frame_up_to_its_length() {
+    let config = audio_device::Config {
+        rate: time::SampleRate::new(48_000).expect("a rate"),
+        block_frames: 128,
+        channels: 2,
+        inputs: 0,
+    };
+    let mut device = NullDevice::new().with_tape(1_000);
+    device
+        .open(
+            config,
+            Box::new(
+                move |block: &time::Block, _: u64, _: &audio::AudioBuffer, out: &mut audio::AudioBuffer| {
+                    let first = block.start as f32;
+                    for (n, sample) in out.channel_mut(0).iter_mut().enumerate() {
+                        *sample = first + n as f32;
+                    }
+                    for (n, sample) in out.channel_mut(1).iter_mut().enumerate() {
+                        *sample = -(first + n as f32);
+                    }
+                },
+            ),
+        )
+        .expect("it opens");
+    run(&mut device, 1_200);
+    let (channels, tape) = device.heard().tape().expect("a tape");
+    assert_eq!(channels, 2);
+    assert_eq!(tape.len(), 2_000, "its length, though it played more");
+    for (frame, pair) in tape.chunks_exact(2).enumerate() {
+        assert_eq!(pair, [frame as f32, -(frame as f32)], "frame {frame}");
+    }
+    assert!(NullDevice::new().heard().tape().is_none(), "no tape unless asked");
+}
