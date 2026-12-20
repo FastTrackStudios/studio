@@ -87,8 +87,8 @@ CPU use is low.
 
 ## Filters and dynamics
 
-`Filter` has shape-specific fields. `CutSlope` supports continuous 0..=36 dB/oct,
-48/72/96 dB/oct steps and Brickwall. `Steepness` describes bounded transitions.
+`Filter` has shape-specific fields. `CutSlope` supports continuous 0..=96 dB/oct
+and Brickwall. `Steepness` describes bounded transitions.
 Bell and notch reject first-order steepness. The full engine retains its supported
 10..=30000 Hz, Q 0.025..=40 and base gain -30..=30 dB domain; frequency must also be
 below Nyquist. The single-filter API validates its design directly.
@@ -110,6 +110,19 @@ the second input with `EqProcessor::with_sidechain` before building the graph.
 the display thread to consume audio, publish a spectrum and compare sources.
 The collision overlay compares post-EQ energy to a sidechain or peer, with
 frequency interpolation for different sample rates and FFT sizes.
+
+The Studio engine receives frame-stamped effect lanes through
+`Processor::automate`. `EqController::schedule` also accepts ordered changes
+on the absolute engine clock. Check for `Busy` and cancel pending events on
+seek with `cancel_automation`. Latency-changing controls require a graph
+update. Use `with_midi` to accept MIDI CCs and `learn_midi` to arm a target.
+The desktop assembly selects both the key and MIDI inputs.
+
+For multichannel PCM, use `eq_engine::Eq::multichannel`. The channel order is
+`Layout::speakers()`. A bit in `select_speakers(band, mask)` selects that
+speaker for a zero-based band index. Each stereo pair has independent filter
+history. Center and LFE run separately. A group without active spectral
+processing receives matching delay when another group uses it.
 
 In transient mode, dynamics currently support Bell/LowShelf/HighShelf on Both
 streams (applied after recombination); static bands can select either stream.
