@@ -208,3 +208,35 @@ fn the_band_selector_shows_one_bands_controls_at_a_time() {
     assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_3"));
     shot(&mut pro, "comp-pro-band-3.png");
 }
+
+/// A new block of `effect` shows its Pro, and a hand on `knob` writes `param`.
+fn a_new_block_shows_its_pro_and_a_knob_writes(effect: &str, knob: &str, param: &str, shot_name: &str) {
+    let library = library();
+    let package = view::shown(&library, effect, None).expect("a Pro");
+    assert_eq!(package.face.id(), format!("fts.{effect}.pro"));
+    let mut pro = PanelSurface::new(Arc::clone(package));
+    pro.show(&Held::new());
+    let at = pro.centre_of(knob).unwrap_or_else(|| panic!("{knob} on the {effect} Pro"));
+    let changes = pro.drag(at, (at.0, at.1 - 40.0), 0.0);
+    assert!(changes.iter().any(|c| matches!(c, Change::Parameter { id, .. } if id == param)), "{changes:?}");
+    pro.feed("gain_reduction", &[-9.0], 0.0);
+    pro.feed("input", &[-14.0, -15.0], 0.0);
+    pro.feed("output", &[-18.0, -19.0], 0.0);
+    let history: Vec<f64> = (0..300).map(|i| -((f64::from(i) / 25.0).sin().abs() * 14.0)).collect();
+    pro.feed("gain_reduction_history", &history, 0.0);
+    let input: Vec<f64> = (0..300).map(|i| -40.0 + (f64::from(i) / 9.0).sin().abs() * 30.0).collect();
+    pro.feed("input_history", &input, 0.0);
+    let spectrum: Vec<f64> = (0..128).map(|i| -30.0 - f64::from(i) * 0.35 + (f64::from(i) / 5.0).sin() * 6.0).collect();
+    pro.feed("spectrum", &spectrum, 0.0);
+    shot(&mut pro, shot_name);
+}
+
+#[test]
+fn the_gate_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("gate", "gate/length", "length", "gate-pro.png");
+}
+
+#[test]
+fn the_de_esser_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("de-esser", "deesser/range", "range", "de-esser-pro.png");
+}

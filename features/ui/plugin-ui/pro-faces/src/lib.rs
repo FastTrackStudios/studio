@@ -9,6 +9,8 @@
 //! library refuses a Pro that leaves one out).
 
 mod comp;
+mod deesser;
+mod gate;
 mod kit;
 
 use std::fmt::Write as _;
@@ -18,11 +20,13 @@ use frame::document::proto::Scene;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
 pub use self::comp::comp;
+pub use self::deesser::deesser;
+pub use self::gate::gate;
 
 /// Every effect's Pro.
 #[must_use]
 pub fn all() -> Vec<Pro> {
-    vec![comp()]
+    vec![comp(), gate(), deesser()]
 }
 
 /// One effect's Pro, ready to write.

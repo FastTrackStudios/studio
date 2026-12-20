@@ -44,10 +44,44 @@ pub fn comp() -> Schema {
     }
 }
 
+/// The gate's schema version.
+pub const GATE_VERSION: u32 = 1;
+
+/// The gate (`gate`): its style (Classic, Drum) as its algorithm.
+#[must_use]
+pub fn gate() -> Schema {
+    Schema {
+        effect: "gate".into(),
+        version: GATE_VERSION,
+        parameters: gate::parameters(),
+        algorithm: Some(Algorithms {
+            param: gate::id::STYLE.into(),
+            values: gate::STYLE_NAMES.iter().enumerate().map(|(at, name)| (name.to_lowercase(), at as f64)).collect(),
+        }),
+        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
+/// The de-esser's schema version.
+pub const DEESSER_VERSION: u32 = 1;
+
+/// The de-esser (`de-esser`): one algorithm; the spectrum it listens to
+/// besides the dynamics feeds.
+#[must_use]
+pub fn deesser() -> Schema {
+    Schema {
+        effect: "de-esser".into(),
+        version: DEESSER_VERSION,
+        parameters: deesser::parameters(),
+        algorithm: None,
+        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).chain(["spectrum".to_string()]).collect(),
+    }
+}
+
 /// Every built-in effect's schema.
 #[must_use]
 pub fn all() -> Vec<Schema> {
-    vec![comp()]
+    vec![comp(), gate(), deesser()]
 }
 
 #[cfg(test)]

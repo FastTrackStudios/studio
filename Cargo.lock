@@ -7973,7 +7973,9 @@ name = "effect-schemas"
 version = "26.12.3"
 dependencies = [
  "comp",
+ "deesser",
  "effect-face",
+ "gate",
 ]
 
 [[package]]
@@ -17411,9 +17413,11 @@ name = "pro-faces"
 version = "26.12.3"
 dependencies = [
  "comp",
+ "deesser",
  "effect-face",
  "effect-schemas",
  "frame",
+ "gate",
  "parameters",
  "plugin-faces",
 ]
