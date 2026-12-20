@@ -233,7 +233,7 @@ fn token_type_for(kind: HighlightKind) -> u32 {
         // type
         Quality => 3,
         // number
-        Extension | Tempo | MeasureCount | Duration => 4,
+        Extension | Tempo | MeasureCount | Duration | Tie => 4,
         // string
         Comment | CommentMarker | TextCue | Dynamic | Title | Artist => 5,
         // keyword
