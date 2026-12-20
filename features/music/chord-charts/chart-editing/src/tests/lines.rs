@@ -125,3 +125,24 @@ fn a_chord_taken_out_lets_the_one_before_carry_on() {
     assert_eq!(carried.lines().last(), Some("1 / 1 // '37 /"));
     assert_eq!(edit_text(&carried, &ChartAction::CarryOver { bar: 2, beat: 1 }), Err(ChartRefusal::NothingToCarry { bar: 2, beat: 1 }));
 }
+
+#[test]
+fn a_section_named_pre_and_its_kind_is_the_charts_own() {
+    let chart = "Song\n#D 120bpm 4/4\n\nPRE 1\nG\n";
+    let named = |name: &str| edited(chart, ChartAction::NameSection { section: 1, name: name.into() }).lines().nth(3).map(str::to_owned);
+    assert_eq!(named("PRE-CH").as_deref(), Some("PRE-CH 1"));
+    assert_eq!(named("Pre-Verse").as_deref(), Some("PRE-VS 1"));
+    assert_eq!(named("Pre-chorus").as_deref(), Some("PRE 1"));
+}
+
+#[test]
+fn a_fermata_and_a_stop_are_written_after_the_chord_and_taken_off_again() {
+    let chart = "Song\n#D 120bpm 4/4\n\nCH 2\n6m7\n4maj7_8 4maj7_8 4maj7_2.\n";
+    let stopped = edited(chart, ChartAction::SetArticulation { bar: 1, beat: 1, articulation: Articulation::Stop, on: true });
+    assert_eq!(stopped.lines().nth(4), Some("6m7 !STOP"));
+    assert_eq!(crate::articulations_at(&stopped, 1, 1), vec![Articulation::Stop]);
+    let held = edited(chart, ChartAction::SetArticulation { bar: 2, beat: 2, articulation: Articulation::Fermata, on: true });
+    assert_eq!(held.lines().last(), Some("4maj7_8 4maj7_8 4maj7_2. \\fermata"), "{held}");
+    let back = edited(&stopped, ChartAction::SetArticulation { bar: 1, beat: 1, articulation: Articulation::Stop, on: false });
+    assert_eq!(back.lines().nth(4), Some("6m7"));
+}

@@ -203,3 +203,11 @@ fn every_bar_of_the_vault_is_found_and_written_back_unchanged() {
     }
     assert!(failures.is_empty(), "{} bars did not write back", failures.len());
 }
+
+#[test]
+fn a_stop_after_a_chord_is_its_bars_and_typed_over_with_it() {
+    let source = "Song\n#D 120bpm 4/4\n\nCH 2\n6m7 !STOP\nG\n";
+    let chart = parse_chart(source).expect("reads");
+    let (text, _) = splice_syntax(source, &chart, 0, "6m7").expect("writes");
+    assert_eq!(text.lines().nth(4), Some("6m7"), "{text}");
+}

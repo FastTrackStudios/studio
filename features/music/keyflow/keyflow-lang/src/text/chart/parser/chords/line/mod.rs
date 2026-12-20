@@ -924,11 +924,14 @@ fn bar_spans(
         }
         let mut own = mark.before;
         // What goes on with the chord before it (its slashes, `G ////`; a
-        // tie, `Dm_8 ~`; a command, `\fermata`) is that chord's bar's, even
+        // tie, `Dm_8 ~`; a command, `\fermata`, `!STOP`) is that chord's bar's, even
         // when the chord filled the bar and so opened the next one: a token
         // that put nothing in the bar it opened on, after one that ended a
         // bar exactly.
-        let continues = token.chars().all(|c| matches!(c, '/' | '.')) || *token == "~" || token.starts_with('\\');
+        let continues = token.chars().all(|c| matches!(c, '/' | '.'))
+            || *token == "~"
+            || token.starts_with('\\')
+            || chord_chart::chart::commands::Command::parse_stop_token(token).is_some();
         let added_nothing = mark.after == mark.before && mark.beats_after < 0.001;
         let ended_bar = index
             .checked_sub(1)
