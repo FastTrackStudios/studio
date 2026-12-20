@@ -140,6 +140,8 @@ fn vst3_alone() -> Vst3Host {
         windows: editors.windows,
         find: None,
         main_loop: editors.main_loop,
+        // Told by the engine it serves: an offline render is VST3's `kOffline`.
+        offline: OFFLINE.get().copied().unwrap_or(false),
     })
 }
 

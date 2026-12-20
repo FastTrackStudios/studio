@@ -41,6 +41,8 @@ pub(crate) struct Made {
     _handler: ComWrapper<ComponentHandler>,
     /// Its module, kept loaded while it lives.
     _module: Rc<Module>,
+    /// Set up for `kOffline` processing (the host's [`Setup::offline`](crate::Setup::offline)).
+    pub offline: bool,
 }
 
 /// Make an object of class `id` from `module`'s factory, as interface `I`.
@@ -88,6 +90,7 @@ impl Made {
             _host: host,
             _handler: handler,
             _module: module,
+            offline: false,
         };
         let state = made.component_state();
         made.give_controller(&state);
@@ -196,7 +199,7 @@ impl Made {
         // refusal keeps its own (it said them as its buses).
         unsafe { self.processor.setBusArrangements(ins.as_mut_ptr(), ins.len() as i32, outs.as_mut_ptr(), outs.len() as i32) };
         let mut setup = ProcessSetup {
-            processMode: ProcessModes_::kRealtime as i32,
+            processMode: if self.offline { ProcessModes_::kOffline } else { ProcessModes_::kRealtime } as i32,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             maxSamplesPerBlock: max_frames as i32,
             sampleRate: f64::from(rate),
