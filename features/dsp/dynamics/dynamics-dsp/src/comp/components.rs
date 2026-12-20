@@ -598,6 +598,23 @@ impl Envelope for crate::comp::opto::OptoCell {
     }
 }
 
+/// A second follower of the fast gain cell, in dB. A short transient
+/// barely charges it. A sustained key leaves a longer recovery floor.
+#[derive(Debug, Clone, Copy)]
+struct SustainedReduction {
+    charge: f64,
+    decay: f64,
+    db: f64,
+}
+
+impl SustainedReduction {
+    fn follow(&mut self, fast: f64) -> f64 {
+        let weight = if fast > self.db { self.charge } else { self.decay };
+        self.db += weight * (fast - self.db);
+        fast.max(self.db)
+    }
+}
+
 /// Unified Pro-C 3 envelope component with attack, hold, release,
 /// program-dependent auto-release (crest-factor & modulation depth), style
 /// scaling, and optional optical two-stage release tail.
@@ -622,6 +639,7 @@ pub struct AdaptiveEnvelope {
     base_attack_coeff: f64,
     base_release_coeff: f64,
     slow_tail_coeff: f64,
+    sustained: Option<SustainedReduction>,
     crest_coeff: f64,
 
     // The fast pole and optical memory evolve independently.
@@ -654,6 +672,7 @@ impl AdaptiveEnvelope {
             base_attack_coeff: 0.0,
             base_release_coeff: 0.0,
             slow_tail_coeff: 0.0,
+            sustained: None,
             crest_coeff: 0.0,
             reduction_db: 0.0,
             attack_on_rising_level: false,
@@ -709,7 +728,20 @@ impl AdaptiveEnvelope {
         }
     }
 
-    fn blended_reduction(&self) -> f64 {
+    pub(super) fn use_sustained_recovery(&mut self, enabled: bool) {
+        // A full low-frequency burst takes several fast time constants
+        // to build up. Preserve the follower through parameter changes.
+        self.sustained = enabled.then(|| SustainedReduction {
+            charge: 1.0 - self.coeff_ms(self.release_ms * 6.0),
+            decay: 1.0 - self.coeff_ms(self.release_ms * (10.0 / 3.0)),
+            db: self.sustained.map_or(0.0, |tail| tail.db),
+        });
+    }
+
+    fn blended_reduction(&mut self) -> f64 {
+        if let Some(tail) = &mut self.sustained {
+            return tail.follow(self.reduction_db);
+        }
         let weight = self.opto_release_blend * 0.35;
         weight.mul_add(self.slow_tail_db - self.reduction_db, self.reduction_db)
     }
@@ -828,6 +860,9 @@ impl Envelope for AdaptiveEnvelope {
     fn reset(&mut self) {
         self.reduction_db = 0.0;
         self.slow_tail_db = 0.0;
+        if let Some(tail) = &mut self.sustained {
+            tail.db = 0.0;
+        }
         self.hold_remaining = 0;
         self.crest_peak_power = 0.0;
         self.crest_rms_power = 0.0;

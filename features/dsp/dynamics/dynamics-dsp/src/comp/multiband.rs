@@ -2,6 +2,8 @@
 //! Internal detectors hear their band. An external detector gets the full
 //! external bus, through its own high- and low-pass filters.
 mod dynamic;
+#[cfg(test)]
+mod low_key_tests;
 use super::{CompressorConfig, CompressorProcessor, MeterSnapshot, Model, ProCControls, ProcessSpec, SidechainSource};
 use multiband_dsp::BandSplitter;
 use multiband_dsp::{LINEAR_DELAY, Phase};
@@ -73,6 +75,39 @@ pub struct MultiBandCompressor {
     pub meter: MeterSnapshot,
 }
 
+/// An open-bottom external key should pass fundamentals up to the
+/// cutoff without the droop of two coincident real poles. Use the
+/// shared EQ's two Butterworth sections for a fourth-order low pass.
+fn prepare_low_key(c: &mut ProCControls) -> bool {
+    let hz = c.sidechain_lp_hz;
+    if c.sc_source != SidechainSource::External
+        || c.sidechain_hp_hz > 20.0
+        || hz <= 20.0
+        || hz >= 19_500.0
+        || c.sc_eq.iter().any(super::SidechainBand::is_active)
+        || c.style != comp::CompressionStyle::Clean
+        || c.mode != super::DynamicsMode::DownwardComp
+        || c.auto_release
+    {
+        return false;
+    }
+    c.sidechain_lp_hz = 20.0; // Bypass the ordinary low pass.
+    // Pole pairs of the fourth-order Butterworth prototype, Q = 1 / (2 cos θ).
+    const SECTION_Q: [f64; 2] = [0.541_196_100_146_197, 1.306_562_964_876_377];
+    for (band, q) in c.sc_eq.iter_mut().zip(SECTION_Q) {
+        *band = super::SidechainBand {
+            shape: 4,
+            freq_hz: hz,
+            q,
+            gain_db: 0.0,
+        };
+    }
+    // Hold for two cycles at the corner so slower fundamentals do not
+    // repeatedly open the envelope. Cap the added hold at 20 ms.
+    c.hold_ms = c.hold_ms.max((2000.0 / hz).min(20.0));
+    true
+}
+
 impl MultiBandCompressor {
     #[must_use]
     pub fn new(rate: f64) -> Self {
@@ -139,10 +174,12 @@ impl MultiBandCompressor {
             let mut c = b.controls;
             c.lookahead_ms = cfg.lookahead_ms;
             c.oversampling = super::OversampleFactor::Off;
+            let sustained = i == 0 && prepare_low_key(&mut c);
             let mut model = CompressorConfig::new(Model::ProC(c));
             model.mix = if b.bypass { 0. } else { cfg.mix * b.mix };
             if let Ok(prepared) = model.prepare(self.spec) {
                 let _ = self.processors[i].apply(&prepared);
+                self.processors[i].use_sustained_recovery(sustained);
             }
             self.target[i] = if b.mute || (solo && !b.solo) { 0. } else { 1. };
         }

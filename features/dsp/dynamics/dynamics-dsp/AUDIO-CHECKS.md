@@ -235,12 +235,12 @@ overlap. They do not read a proprietary gain meter.
 Both inserts use dynamic phase, 100% mix and 1 ms lookahead. The audio
 was aligned by the reported delays of 960 frames for Pro-MB and 48 for
 Studio. The split points surround each active region. Bypassed bands
-pass the remaining spectrum. The Bass key filter spans 30–137.87 Hz.
+pass the remaining spectrum. The Bass key uses a 137.87 Hz low-pass with no high-pass.
 The other keys follow their respective passbands.
 
-| Band | Threshold | Ratio | Range | Knee | Saved attack / release | Studio attack / release |
+| Band | Threshold | Saved ratio | Range | Knee | Saved attack / release | Studio attack / release |
 |---|---:|---:|---:|---:|---:|---:|
-| Bass 30–120 Hz | −50.16 dB | 8 | 6 dB | 6 dB | 0% / 15% | 0.1 / 215 ms |
+| Bass 30–120 Hz | −50.16 dB | 8 | 6 dB | 6 dB | 0% / 15% | 0.8 / 30 ms |
 | Instruments 400–1000 Hz | −69.53 dB | 4 | 2 dB | 12 dB | 10% / 30% | 4 / 140 ms |
 | Instruments 1800–5000 Hz | −69.53 dB | 4 | 3 dB | 12 dB | 10% / 30% | 4 / 140 ms |
 
@@ -251,13 +251,37 @@ in dB over windows within 40 dB of that band's peak input energy.
 
 | Start (s) | Band | Pro-MB | Studio | Mean error | P95 error |
 |---:|---|---:|---:|---:|---:|
-| 280 | Bass 30–120 | 1.903 | 1.315 | 0.652 | 1.752 |
+| 280 | Bass 30–120 | 1.903 | 1.845 | 0.177 | 0.461 |
 | 280 | Instruments 400–1000 | 1.272 | 1.277 | 0.073 | 0.188 |
 | 280 | Instruments 1800–5000 | 1.864 | 1.934 | 0.136 | 0.326 |
-| 80 | Bass 30–120 | 0.926 | 0.870 | 0.289 | 1.047 |
+| 80 | Bass 30–120 | 0.926 | 0.933 | 0.079 | 0.301 |
 | 80 | Instruments 400–1000 | 1.149 | 1.208 | 0.061 | 0.078 |
 | 80 | Instruments 1800–5000 | 1.946 | 1.951 | 0.123 | 0.219 |
 
-The Bass release was tuned on these excerpts. The louder passage still
-ducks less than the reference. Check bass against the kick in context
-before committing to the translated setting.
+### Bass key and recovery
+
+The saved 30 Hz lower limit represents an open edge in this insert.
+The reference attenuated a 15 Hz carrier by nearly the full 6 dB.
+With a 20 Hz key at −41.94 dBFS peak, the 60 Hz carrier dropped by
+4.25 dB in Pro-MB and only 0.04 dB with the original Studio settings.
+Use one split at 120 Hz and bypass the upper band. Keep measuring
+30–120 Hz so the comparison covers the same bins as before.
+
+At 280 s the original translation gave 1.315 dB overall reduction and
+1.752 dB P95 error. Removing only the key high-pass brought those to
+1.833 and 1.354 dB. Removing only the 30 Hz audio split gave 1.432
+and 1.692 dB. The key filter accounted for most of the missing depth.
+
+Recovery also depended on key duration. At 100 ms after a 20 ms burst
+the reference still attenuated by 0.56 dB, versus 2.73 dB for a 600 ms
+burst. The old translation gave 3.36 and 3.41 dB. The lowest Clean
+band now uses a fourth-order Butterworth low-pass and a slow follower
+alongside the fast release for an external low-pass-only key with
+manual release. The audition copy maps the saved 8:1 to 3:1 to match
+the measured response. This ratio change applies only to this insert.
+
+The original 80 s excerpt had 1.047 dB P95 error. Across twelve
+eight-second Bass excerpts the highest revised P95 was 0.552 dB
+at 360 s. Four additional excerpts held out of tuning at 40, 200,
+680 and 760 s gave 0.301, 0.335, 0.389 and 0.396 dB respectively.
+The two instrumental bands retained their previous results.

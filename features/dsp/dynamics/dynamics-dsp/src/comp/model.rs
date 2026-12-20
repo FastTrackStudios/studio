@@ -1113,6 +1113,14 @@ impl CompressorProcessor {
         Ok(())
     }
 
+    pub(super) fn use_sustained_recovery(&mut self, enabled: bool) {
+        for channel in &mut self.channels {
+            if let ChannelModel::ProC(core) = channel {
+                core.envelope.use_sustained_recovery(enabled);
+            }
+        }
+    }
+
     /// Update the active lookahead delay in samples inside the pre-allocated ring.
     /// Allocates nothing. Used by hosts syncing latency changes to graph grants.
     pub fn set_lookahead_samples(&mut self, samples: usize) {
