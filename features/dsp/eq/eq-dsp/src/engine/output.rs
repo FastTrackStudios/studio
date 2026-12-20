@@ -130,11 +130,36 @@ impl FtsEq {
             num += 10.0f64.powf(db / 10.0);
             den += 1.0;
         }
-        self.auto_gain_db = if den > 0.0 && num > 0.0 {
+        let grid_db = if den > 0.0 && num > 0.0 {
             (-10.0 * (num / den).log10()).clamp(-30.0, 30.0)
         } else {
             0.0
         };
+        self.auto_gain_db = self.narrow_pass_gain(grid_db);
+    }
+
+    /// A single narrow band-pass can fall between the 1/12 octave samples.
+    /// For the second-order prototype the equivalent noise bandwidth is
+    /// π/2 times its -3 dB bandwidth. Blend back to the ordinary grid as
+    /// the pass band widens from one grid interval to two. This is an
+    /// approximation, checked against a low-frequency isolated render.
+    fn narrow_pass_gain(&self, grid_db: f64) -> f64 {
+        let mut active = self.bands.iter().filter(|b| b.used && b.enabled);
+        let Some(band) = active.next() else { return grid_db };
+        if active.next().is_some()
+            || band.shape != crate::design::slope::FilterShape::BandPass
+            || band.placement != crate::Placement::Stereo
+            || band.slope.order != 2
+            || band.slope.fraction != 0.0
+            || band.dynamics.range_db != 0.0
+        {
+            return grid_db;
+        }
+        let width = core::f64::consts::SQRT_2 / band.q.clamp(0.025, 40.0);
+        let cells = width / (2.0_f64.powf(1.0 / 12.0) - 1.0);
+        let power = core::f64::consts::PI * band.freq_hz * width / self.sample_rate;
+        let db = (-10.0 * power.log10()).clamp(0.0, 30.0);
+        grid_db + (db - grid_db) * (2.0 - cells).clamp(0.0, 1.0)
     }
 
     /// Turn Pro-Q's Auto Gain on or off.

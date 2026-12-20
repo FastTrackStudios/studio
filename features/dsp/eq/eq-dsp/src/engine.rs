@@ -977,6 +977,19 @@ impl FtsEq {
         self.scratch_sl.fill(0.0);
         self.scratch_sr.fill(0.0);
     }
+
+    /// A loaded insert starts fully engaged. A dry fade at transport start
+    /// would send unfiltered samples through the filter's makeup gain.
+    pub(crate) fn reset_insert(&mut self) {
+        self.reset();
+        for chain in [&mut self.eq, &mut self.eq_b, &mut self.eq_os, &mut self.eq_os_b] {
+            for index in 0..chain.num_bands() {
+                if let Some(band) = chain.band_mut(index) {
+                    band.snap_bypass();
+                }
+            }
+        }
+    }
 }
 
 mod output;

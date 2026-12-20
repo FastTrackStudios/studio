@@ -163,7 +163,7 @@ impl Stage {
     /// Clear every processor's state (filters, ramps, detectors), keeping
     /// its settings.
     pub fn reset(&mut self) {
-        self.parametric.reset();
+        self.parametric.reset_insert();
         self.neve.reset();
         self.pultec.reset();
         self.api.reset();
@@ -199,7 +199,7 @@ impl Stage {
 pub fn stage(values: &Values, rate: impl Into<u32>, max_frames: u32) -> Stage {
     let mut stage = Stage::new(rate, max_frames);
     sync(&mut stage, values);
-    stage.parametric.reset();
+    stage.parametric.reset_insert();
     stage.parametric.prepare_linear_filters();
     stage
 }

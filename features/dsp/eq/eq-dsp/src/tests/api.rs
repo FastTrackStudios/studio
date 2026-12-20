@@ -407,3 +407,24 @@ fn sample_offsets_apply_in_order_and_bad_edits_are_atomic() {
         assert_eq!(a, -b);
     }
 }
+
+#[test]
+fn a_loaded_narrow_pass_filters_the_first_sample_before_makeup_gain() {
+    use eq::id;
+    let mut values = stage::Values::default();
+    for (key, value) in [(id::BAND_SHAPE, 6.0), (id::BAND_FREQ, 60.0), (id::BAND_Q, 28.0 * eq::Q_SCALE)] {
+        values.0[eq::band_position(0, key).unwrap()] = value;
+    }
+    values.0[eq::band_position(1, id::BAND_ON).unwrap()] = 0.0;
+    values.0[eq::position(id::AUTO_GAIN).unwrap()] = 1.0;
+    let mut insert = stage::stage(&values, 48_000_u32, 256);
+    for _ in 0..2 {
+        let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+        l[0] = 1.0;
+        insert.process(&mut l, &mut r);
+        assert_eq!(insert.parametric.auto_gain_db(), 30.0);
+        assert!(l[0] > 0.0 && l[0] < 0.02, "first sample {}", l[0]);
+        assert_eq!(r, [0.0; 256]);
+        insert.reset();
+    }
+}
