@@ -188,7 +188,10 @@ impl DynBand {
         // -1.33 dB and a -24 dB band at -3.85, and a quadratic knee of
         // `range / 2` puts them at -1.5 and -3.0 — where a fixed knee has the
         // deep band arriving far too late and the shallow one too early.
-        self.detector.params.knee_db = range * 0.5;
+        // Automatic thresholds move with the crest. A broader knee avoids
+        // switching off abruptly on the trailing edge of a quiet hit.
+        let adaptive = self.detector.params.auto && self.detector.params.adaptive;
+        self.detector.params.knee_db = range * if adaptive { 0.85 } else { 0.5 };
         // Pure (calibrated) RMS, not a peak blend.
         //
         // A band-limited detector's whole job is to report the energy in its
@@ -201,7 +204,8 @@ impl DynBand {
         // RMS at the peak, which is why the tone curves matched while the
         // noise curves did not.
         self.detector.params.rms_mix = 1.0;
-        self.gain_smooth_coeff = 1.0 - (-1.0 / (GAIN_SMOOTH_MS * 0.001 * sample_rate)).exp();
+        let smooth_ms = if adaptive { 1.0 } else { GAIN_SMOOTH_MS };
+        self.gain_smooth_coeff = 1.0 - (-1.0 / (smooth_ms * 0.001 * sample_rate)).exp();
         let shape = match self.params.shape {
             DynShape::Bell => SvfShape::Bell,
             DynShape::LowShelf => SvfShape::LowShelf,
@@ -215,10 +219,12 @@ impl DynBand {
             self.applied_gain_db,
         );
         self.side_bp.set_sample_rate(sample_rate);
+        // Bursts in adjacent bands must not set the peak reference of
+        // a narrow boost. Listen over 70% of the bell bandwidth.
         self.side_bp.set(
             SvfShape::Bandpass,
             self.params.freq_hz,
-            svf_q(self.params.q, DynShape::Bell) / 1.05,
+            svf_q(self.params.q, DynShape::Bell) / 0.7,
             0.0,
         );
         // Band-linked trigger: bandpass-ish selectivity via a bell-Q
