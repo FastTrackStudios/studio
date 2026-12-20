@@ -1100,10 +1100,13 @@ CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p C
 
 An in-memory VST3 probe measured all 28 Saturn 2 styles at 48 kHz.
 The calibration grid used 200 Hz, peak amplitudes 0.05 and 0.25 and
-drive at 20%, 50% and 80%. The native grid scanned every profile in
-five-point drive increments. The importer interpolates a monotonic drive
-map and a level correction per source style. Several styles share a
-native curve. Only conversion changes these values.
+drive at 20%, 50% and 80%. The original native grid scanned 28 profiles
+in five-point drive increments. Ten additional profiles fit H1–H8 by
+varying the positive and negative knees, bias, skew, headroom, drive
+gain and stage count. The six additional amp trims average the level
+corrections at 200 and 800 Hz. Each imported style selects a different
+native profile. The importer interpolates drive and level between the
+three measured points. Existing saved profile numbers stay unchanged.
 
 A separate 112-case check used 400 Hz, peak amplitudes 0.10 and 0.18,
 and 35% and 65% drive. Both sides used zero dynamics. Saturn ran in
@@ -1113,8 +1116,14 @@ the same selected native profile with unmodified drive and zero trim.
 
 | Median absolute error against the VST3 | Baseline | Converted |
 |---|---:|---:|
-| Fundamental level | 7.96 dB | 1.06 dB |
-| H2–H8 power relative to H1, floored at −72 dB | 6.96 dB | 4.37 dB |
+| Fundamental level | 6.63 dB | 0.91 dB |
+| H2–H8 power relative to H1, floored at −72 dB | 5.54 dB | 3.29 dB |
+
+With shared profiles the same validation set gave 1.06 dB level and
+4.37 dB distortion error after conversion. Across the 40 cases for
+the ten new profiles, the corresponding medians went from 1.78 to
+0.55 dB and from 3.23 to 1.53 dB. Individual amp responses can still
+differ by more than 6 dB at 400 Hz.
 
 Separately, 77 locally installed files (71 Saturn 2 and 6 legacy)
 decoded to native controls. Each prepared at 48 kHz and rendered 8,192
@@ -1128,6 +1137,7 @@ text file and a local preset directory to the test. Neither presets nor
 audio are part of the repository.
 
 ```sh
+uv run --no-project --with numpy --with pedalboard --python 3.12 features/dsp/saturation/saturation-dsp/tools/preset_probe.py "$SATURN_VST3" --amp-midrange > /tmp/sat-amp800
 uv run --no-project --with numpy --with pedalboard --python 3.12 features/dsp/saturation/saturation-dsp/tools/preset_probe.py "$SATURN_VST3" --validation > /tmp/sat-validation
 SATURN_VALIDATION=/tmp/sat-validation SATURN_PRESETS="$PRESET_DIR" CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-view --features faces -- --include-ignored --nocapture --test-threads=1
 CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release preset_calibration_grid -- --ignored --nocapture
