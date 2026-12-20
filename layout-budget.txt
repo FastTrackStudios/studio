@@ -193,6 +193,7 @@
   28 jobs
    2 jobs-conformance
    2 jobs-fake
+   0 jsfx-host
   80 key-bindings
   21 key-profiles
    4 key-sequence

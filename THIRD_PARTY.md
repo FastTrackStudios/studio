@@ -4,6 +4,22 @@ Code in this repository that came from another project, under that project's
 licence, and content the apps ship that someone else made. Each ported file
 also says so in its header, with the commit it came from and what was changed.
 
+## ysfx and WDL's EEL2
+
+- **What:** a JSFX host (ysfx) and the language JSFX are written in (EEL2,
+  from Cockos' WDL), compiled to native code as REAPER compiles it. Session
+  runs REAPER's JSFX effects with them (`jsfx-host`).
+- **Licence:** ysfx, Apache License 2.0; WDL and EEL2, Cockos' zlib-style
+  licence; the EEL2 x86-64 GAS port, its own (`sources/eel2-gas/LICENSE.txt`);
+  dr_libs, public domain or MIT No Attribution. Each kept beside its code in
+  [`features/engine/plugin-hosting/jsfx-host/ysfx/`](features/engine/plugin-hosting/jsfx-host/ysfx/).
+- **Copyright:** ysfx, 2021 Jean Pierre Cimalando and contributors; WDL, 2005
+  and later Cockos Incorporated.
+- **Source:** <https://github.com/JoepVanlier/ysfx> at `5c3452fee` (2026-08-19),
+  dr_libs at `f13cbcfd0`. Trimmed to what runs a JSFX without graphics, every
+  file unchanged ([`FTS-PATCH.md`](features/engine/plugin-hosting/jsfx-host/ysfx/FTS-PATCH.md)).
+- **Not here:** the JSFX. Session loads them from REAPER's Effects folder.
+
 ## KONTRA
 
 - **What:** an open sampler that plays Kontakt instruments; its fork worked out

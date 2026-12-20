@@ -1,0 +1,19 @@
+[package]
+name = "jsfx-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "REAPER's JSFX effects run by ysfx on WDL's EEL2, as REAPER runs them: sliders, MIDI, latency and state (sliders and @serialize)"
+
+[package.metadata.style]
+kind = "impl"
+
+[lib]
+doctest = false
+
+[dependencies]
+thiserror.workspace = true
+
+[build-dependencies]
+cc = "1.12"
