@@ -28,3 +28,34 @@ fn every_pro_draws_every_parameter_and_checks() {
         effect_face::load(&manifest(&pro), &schema, pro.effect).unwrap_or_else(|why| panic!("{why}"));
     }
 }
+
+#[test]
+fn the_eq_pro_draws_every_parameter_once() {
+    let pro = eq();
+    let schema = effect_schemas::eq();
+    let drawn: Vec<&str> = pro.controls.iter().filter(|c| !c.local).map(ProControl::id).collect();
+    let missing: Vec<&str> = schema.ids().filter(|id| !drawn.contains(id)).collect();
+    assert!(missing.is_empty(), "not drawn: {missing:?}");
+    assert_eq!(drawn.len(), schema.parameters.len());
+}
+
+#[test]
+fn the_eq_pros_manifest_checks() {
+    let pro = eq();
+    let face = effect_face::load(&manifest(&pro), &effect_schemas::eq(), "pro").unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(face.kind(), effect_face::PackageKind::Pro);
+    // The graph's band 3 writes the contract's band 3, its Q through the √2.
+    let q = face.control("eq/b3_q").expect("band 3's Q on the graph");
+    assert_eq!(q.writes[0].0, "q_3");
+    assert!((q.writes[0].1.to_engine(1.0) - ::eq::Q_SCALE).abs() < 1e-9);
+    assert!(face.control("eq/dynthr_24").is_some());
+}
+
+#[test]
+fn the_eq_graphs_shapes_are_the_contracts_first() {
+    let pro = eq();
+    let shape = pro.controls.iter().find(|c| c.address == "eq/b1_shape").expect("band 1's shape");
+    let (shown, _) = shape.shown.as_ref().expect("in the graph's units");
+    let Unit::Choice(names) = &shown.unit else { panic!("a choice") };
+    assert_eq!(names.as_slice(), &::eq::SHAPES[..names.len()]);
+}

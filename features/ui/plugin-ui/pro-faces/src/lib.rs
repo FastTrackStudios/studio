@@ -11,6 +11,7 @@
 mod comp;
 mod deesser;
 mod gate;
+mod eq;
 mod kit;
 
 use std::fmt::Write as _;
@@ -22,11 +23,12 @@ use parameters::{Parameter, ParameterId, Taper, Unit};
 pub use self::comp::comp;
 pub use self::deesser::deesser;
 pub use self::gate::gate;
+pub use self::eq::eq;
 
 /// Every effect's Pro.
 #[must_use]
 pub fn all() -> Vec<Pro> {
-    vec![comp(), gate(), deesser()]
+    vec![comp(), gate(), deesser(), eq()]
 }
 
 /// One effect's Pro, ready to write.
@@ -45,13 +47,18 @@ pub struct Pro {
     pub power: Option<String>,
 }
 
-/// One control: its Frame address and the parameter it writes as it is.
+/// One control: its Frame address and the parameter it writes, as it is
+/// or (`shown`) in a component's own units through a law.
 pub struct ProControl {
     pub address: String,
     pub parameter: Parameter,
     /// A control of the face itself (which band the band controls show),
     /// not an engine parameter.
     pub local: bool,
+    /// How a component that has its own units shows the parameter (its
+    /// range, default and choices), and the law from them to the
+    /// parameter's: the EQ graph's Q, shape and slope.
+    pub shown: Option<(Parameter, String)>,
 }
 
 impl ProControl {
@@ -98,6 +105,7 @@ impl ProControl {
             Unit::Milliseconds => "ms",
             Unit::Seconds => "s",
             Unit::Ratio => ":1",
+            Unit::Other(ref text) if text == "%" => "%",
             _ => "",
         }
     }
@@ -145,6 +153,10 @@ pub fn manifest(pro: &Pro) -> String {
         );
     }
     for c in &pro.controls {
+        if let Some((shown, law)) = &c.shown {
+            mapped(&mut out, c, shown, law);
+            continue;
+        }
         let p = &c.parameter;
         let labels = c.labels();
         let (min, max) = if !labels.is_empty() {
@@ -184,6 +196,43 @@ pub fn manifest(pro: &Pro) -> String {
     }
     let _ = writeln!(out, "}}");
     out
+}
+
+/// A control in a component's own units (`shown`), writing its parameter
+/// through `law`.
+fn mapped(out: &mut String, c: &ProControl, shown: &Parameter, law: &str) {
+    let as_shown = ProControl {
+        address: c.address.clone(),
+        parameter: shown.clone(),
+        local: false,
+        shown: None,
+    };
+    let labels = as_shown.labels();
+    let (min, max) = if labels.is_empty() {
+        (shown.min, shown.max)
+    } else {
+        (0.0, (labels.len() - 1) as f64)
+    };
+    let _ = writeln!(out, "    {} {{", quoted(&c.address));
+    let _ = writeln!(out, "        label {}", quoted(&c.parameter.name));
+    let _ = writeln!(out, "        range ({} {})", number(min), number(max));
+    let _ = writeln!(out, "        default {}", number(shown.default));
+    if !labels.is_empty() {
+        let names: Vec<String> = labels.iter().map(|l| quoted(l)).collect();
+        let _ = writeln!(out, "        labels ({})", names.join(" "));
+    }
+    if as_shown.log() {
+        let _ = writeln!(out, "        log true");
+    }
+    if !as_shown.unit().is_empty() {
+        let _ = writeln!(out, "        unit {}", quoted(as_shown.unit()));
+    }
+    if law.is_empty() {
+        let _ = writeln!(out, "        writes ({{param {}}})", c.id());
+    } else {
+        let _ = writeln!(out, "        writes ({{param {}, law {law}}})", c.id());
+    }
+    let _ = writeln!(out, "    }}");
 }
 
 fn quoted(text: &str) -> String {

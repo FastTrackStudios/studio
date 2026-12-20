@@ -16,6 +16,7 @@ parameters.workspace = true
 comp.workspace = true
 gate.workspace = true
 deesser.workspace = true
+eq.workspace = true
 effect-schemas.workspace = true
 
 [dev-dependencies]

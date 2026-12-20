@@ -20,6 +20,8 @@ pub const FILES: &[(&str, &[u8])] = &[
     ("comp/pro/face.styx", include_bytes!("../factory/comp/pro/face.styx")),
     ("de-esser/pro/face.frame", include_bytes!("../factory/de-esser/pro/face.frame")),
     ("de-esser/pro/face.styx", include_bytes!("../factory/de-esser/pro/face.styx")),
+    ("eq/pro/face.frame", include_bytes!("../factory/eq/pro/face.frame")),
+    ("eq/pro/face.styx", include_bytes!("../factory/eq/pro/face.styx")),
     ("gate/pro/face.frame", include_bytes!("../factory/gate/pro/face.frame")),
     ("gate/pro/face.styx", include_bytes!("../factory/gate/pro/face.styx")),
 ];

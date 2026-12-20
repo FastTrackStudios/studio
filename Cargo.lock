@@ -7976,6 +7976,7 @@ dependencies = [
  "comp",
  "deesser",
  "effect-face",
+ "eq",
  "gate",
 ]
 
@@ -17419,6 +17420,7 @@ dependencies = [
  "deesser",
  "effect-face",
  "effect-schemas",
+ "eq",
  "frame",
  "gate",
  "parameters",

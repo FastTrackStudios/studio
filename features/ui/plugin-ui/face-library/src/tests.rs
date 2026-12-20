@@ -37,6 +37,28 @@ fn the_factory_faces_load_without_a_refusal() {
             .param(&frame::surface::proto::ParamAddr::new("opto/peak_reduction"))
             .is_some()
     );
+    let eq = library.pro("eq").expect("the EQ Pro");
+    assert_eq!(eq.face.id(), "fts.eq.pro");
+    assert!(eq.catalog.param(&frame::surface::proto::ParamAddr::new("eq/b24_freq")).is_some());
+}
+
+#[test]
+fn a_templated_control_shows_each_of_its_items() {
+    let shown = vec!["eq/b{n}_freq".to_string(), "eq/range".to_string()];
+    let text = "band {n} name: bind eq/b{n}_name";
+    let items = [(1, 24)];
+    assert!(super::shows("eq/range", &shown, text, &items));
+    assert!(super::shows("eq/b1_freq", &shown, text, &items));
+    assert!(super::shows("eq/b12_freq", &shown, text, &items));
+    assert!(super::shows("eq/b24_freq", &shown, text, &items));
+    // Named by a template in the document's text, a node's expression.
+    assert!(super::shows("eq/b3_name", &shown, text, &items));
+    // Past the template's items, or not the template's field.
+    assert!(!super::shows("eq/b25_freq", &shown, text, &items));
+    assert!(!super::shows("eq/b0_freq", &shown, text, &items));
+    assert!(!super::shows("eq/b3_gain", &shown, text, &items));
+    // No template, nothing it names.
+    assert!(!super::shows("eq/b1_freq", &shown, text, &[]));
 }
 
 #[test]

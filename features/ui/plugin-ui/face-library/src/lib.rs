@@ -21,7 +21,7 @@ pub mod factory;
 
 use effect_face::{Face, PackageKind, Refusal, Schema, manifest};
 use frame::document::proto::Scene;
-use frame::surface::proto::{Catalog, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
+use frame::surface::proto::{Catalog, ControlKind, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
 use frame::surface::runtime::Surface;
 
 /// Where a package came from.
@@ -280,7 +280,17 @@ fn binding_issues(scene: &Scene, catalog: &Catalog, face: &Face) -> Vec<String> 
     }
     // An address can be shown by a node's expression too (`bind:visible`).
     let text = frame::document::text::print(scene);
-    let is_shown = |address: &str| shown.iter().any(|s| s == address) || text.contains(address);
+    // And by a template (`ControlKind::Repeat`): `eq/b{n}_freq` shows
+    // `eq/b1_freq`…`eq/b24_freq`.
+    let items: Vec<(u32, u32)> = surface
+        .controls
+        .values()
+        .filter_map(|c| match c.kind {
+            ControlKind::Repeat { first, count, .. } => Some((first, count)),
+            _ => None,
+        })
+        .collect();
+    let is_shown = |address: &str| shows(address, &shown, &text, &items);
     for c in face.controls() {
         if !is_shown(&c.address) {
             issues.push(format!(
@@ -295,6 +305,30 @@ fn binding_issues(scene: &Scene, catalog: &Catalog, face: &Face) -> Vec<String> 
         }
     }
     issues
+}
+
+/// Whether `address` is one of `shown`, in the document's `text`, or one
+/// of the items (`(first, count)`, a template's `{n}` from `first`) a
+/// templated address among them names.
+fn shows(address: &str, shown: &[String], text: &str, items: &[(u32, u32)]) -> bool {
+    let named = |candidate: &str| shown.iter().any(|s| s == candidate) || text.contains(candidate);
+    if named(address) {
+        return true;
+    }
+    items.iter().any(|&(first, count)| {
+        (first..first.saturating_add(count)).any(|n| {
+            let digits = n.to_string();
+            address.match_indices(&digits).any(|(at, _)| {
+                // Whole numbers only: item 1 doesn't name `b12`'s 1.
+                let before = address[..at].chars().next_back();
+                let after = address[at + digits.len()..].chars().next();
+                if before.is_some_and(|c| c.is_ascii_digit()) || after.is_some_and(|c| c.is_ascii_digit()) {
+                    return false;
+                }
+                named(&format!("{}{{n}}{}", &address[..at], &address[at + digits.len()..]))
+            })
+        })
+    })
 }
 
 /// The catalog a face's document is played against: each control in its

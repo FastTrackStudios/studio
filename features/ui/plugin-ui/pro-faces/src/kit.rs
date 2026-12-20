@@ -53,15 +53,63 @@ impl Sheet {
             .unwrap_or_else(|| panic!("no parameter {id}"))
             .clone();
         assert!(!self.controls.iter().any(|c| c.id() == id), "{id} drawn twice");
-        self.controls.push(ProControl { address: self.address(id), parameter: parameter.clone(), local: false });
+        self.controls.push(ProControl {
+            address: self.address(id),
+            parameter: parameter.clone(),
+            local: false,
+            shown: None,
+        });
         parameter
+    }
+
+    /// Parameter `id`, recorded as drawn by a component's control at
+    /// `address` (under the namespace), which shows it as `shown` and
+    /// writes it through `law` (Frame's manifest text; empty is `@same`).
+    ///
+    /// # Panics
+    /// As [`Sheet::take`].
+    pub fn map(&mut self, address: &str, id: &str, shown: Parameter, law: &str) {
+        let parameter = self.take(id);
+        let address = self.address(address);
+        let last = self.controls.last_mut().expect("just taken");
+        last.address = address;
+        last.shown = Some((
+            Parameter {
+                name: parameter.name,
+                ..shown
+            },
+            law.into(),
+        ));
     }
 
     /// A control of the face's own, a choice of `labels`, recorded as drawn.
     pub fn local(&mut self, id: &str, name: &str, labels: &[&str]) -> Parameter {
-        let parameter = Parameter::choice(ParameterId::name(id), name, labels);
-        self.controls.push(ProControl { address: self.address(id), parameter: parameter.clone(), local: true });
+        self.local_as(id, Parameter::choice(ParameterId::name(id), name, labels))
+    }
+
+    /// A control of the face's own, `parameter`, recorded as drawn.
+    pub fn local_as(&mut self, id: &str, parameter: Parameter) -> Parameter {
+        self.controls.push(ProControl {
+            address: self.address(id),
+            parameter: parameter.clone(),
+            local: true,
+            shown: None,
+        });
         parameter
+    }
+
+    /// The parameter a control recorded at `address` shows.
+    ///
+    /// # Panics
+    /// An address nothing recorded.
+    pub fn shown(&self, address: &str) -> Parameter {
+        let address = self.address(address);
+        let c = self
+            .controls
+            .iter()
+            .find(|c| c.address == address)
+            .unwrap_or_else(|| panic!("nothing at {address}"));
+        c.shown.as_ref().map_or_else(|| c.parameter.clone(), |(p, _)| p.clone())
     }
 }
 
@@ -106,8 +154,29 @@ pub fn label(
 }
 
 /// A ring knob for parameter `id`, its shaft at `(cx, cy)`, `size` across.
-pub fn knob(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, short: &str, (cx, cy): (f64, f64), size: f64) -> NodeId {
+pub fn knob(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, short: &str, at: (f64, f64), size: f64) -> NodeId {
     let parameter = sheet.take(id);
+    ring(b, sheet, parent, &parameter, id, short, at, size)
+}
+
+/// A second ring knob on a control already recorded at `address` (one
+/// the EQ graph draws too: the selected band's frequency).
+pub fn knob_again(b: &mut Builder<'_>, sheet: &Sheet, parent: NodeId, address: &str, short: &str, at: (f64, f64), size: f64) -> NodeId {
+    let parameter = sheet.shown(address);
+    ring(b, sheet, parent, &parameter, address, short, at, size)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ring(
+    b: &mut Builder<'_>,
+    sheet: &Sheet,
+    parent: NodeId,
+    parameter: &Parameter,
+    id: &str,
+    short: &str,
+    (cx, cy): (f64, f64),
+    size: f64,
+) -> NodeId {
     let bipolar = parameter.min < 0.0 && parameter.max > 0.0 && matches!(parameter.unit, Unit::Decibels) && parameter.default == 0.0;
     let mut options = vec![format!("arc={ACCENT}")];
     if bipolar {
@@ -128,10 +197,14 @@ pub fn knob(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, sh
 }
 
 /// A lit chip for toggle parameter `id`.
-pub fn toggle(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, text: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
+pub fn toggle(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, text: &str, rect: (f64, f64, f64, f64)) -> NodeId {
     sheet.take(id);
-    let address = sheet.address(id);
-    chip(b, parent, text, (x, y, w, h), ButtonMode::Toggle, &address)
+    toggle_again(b, sheet, parent, id, text, rect)
+}
+
+/// A lit chip on a toggle already recorded at `address`.
+pub fn toggle_again(b: &mut Builder<'_>, sheet: &Sheet, parent: NodeId, address: &str, text: &str, rect: (f64, f64, f64, f64)) -> NodeId {
+    chip(b, parent, text, rect, ButtonMode::Toggle, &sheet.address(address))
 }
 
 /// The block's power switch at `address`.
@@ -164,13 +237,41 @@ pub fn segments(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str
     segments_of(b, &parameter, &sheet.address(id), parent, rect, short)
 }
 
+/// A segment per option of a choice already recorded at `address`.
+pub fn segments_again(
+    b: &mut Builder<'_>,
+    sheet: &Sheet,
+    parent: NodeId,
+    address: &str,
+    rect: (f64, f64, f64, f64),
+    short: &[&str],
+) -> NodeId {
+    let parameter = sheet.shown(address);
+    segments_of(b, &parameter, &sheet.address(address), parent, rect, short)
+}
+
 /// A segment per option of the face's own choice `id` (`labels`).
-pub fn local_segments(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, name: &str, labels: &[&str], rect: (f64, f64, f64, f64)) -> NodeId {
+pub fn local_segments(
+    b: &mut Builder<'_>,
+    sheet: &mut Sheet,
+    parent: NodeId,
+    id: &str,
+    name: &str,
+    labels: &[&str],
+    rect: (f64, f64, f64, f64),
+) -> NodeId {
     let parameter = sheet.local(id, name, labels);
     segments_of(b, &parameter, &sheet.address(id), parent, rect, &[])
 }
 
-fn segments_of(b: &mut Builder<'_>, parameter: &Parameter, address: &str, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), short: &[&str]) -> NodeId {
+fn segments_of(
+    b: &mut Builder<'_>,
+    parameter: &Parameter,
+    address: &str,
+    parent: NodeId,
+    (x, y, w, h): (f64, f64, f64, f64),
+    short: &[&str],
+) -> NodeId {
     let Unit::Choice(names) = &parameter.unit else {
         panic!("{address} isn't a choice")
     };
@@ -210,9 +311,21 @@ fn segments_of(b: &mut Builder<'_>, parameter: &Parameter, address: &str, parent
 }
 
 /// A chip that steps choice parameter `id` to its next option, printing it.
-pub fn cycle(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, legend: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
+pub fn cycle(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, legend: &str, rect: (f64, f64, f64, f64)) -> NodeId {
     sheet.take(id);
-    let address = sheet.address(id);
+    cycle_again(b, sheet, parent, id, legend, rect)
+}
+
+/// A cycling chip on a choice already recorded at `address`.
+pub fn cycle_again(
+    b: &mut Builder<'_>,
+    sheet: &Sheet,
+    parent: NodeId,
+    address: &str,
+    legend: &str,
+    (x, y, w, h): (f64, f64, f64, f64),
+) -> NodeId {
+    let address = sheet.address(address);
     let mut root = draw::frame(legend, x, y, w, h);
     root.fills = vec![draw::solid(WELL)];
     root.corner_radii = CornerRadii::uniform(4.0);
@@ -244,8 +357,20 @@ pub fn cycle(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, l
 
 /// Control `root` shown only while choice `address` is `value`.
 pub fn only_when(b: &mut Builder<'_>, root: NodeId, address: &str, value: f64) {
-    if let Some(control) = b.controls.get_mut(&root) {
-        control.show_if = Some(frame::surface::proto::Condition::any_of(address.to_string(), &[value]));
+    only_when_any(b, root, address, &[value]);
+}
+
+/// The controls in `root`'s subtree (a segmented row's cells too) shown
+/// only while choice `address` is one of `values`.
+pub fn only_when_any(b: &mut Builder<'_>, root: NodeId, address: &str, values: &[f64]) {
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        if let Some(control) = b.controls.get_mut(&id) {
+            control.show_if = Some(frame::surface::proto::Condition::any_of(address.to_string(), values));
+        }
+        if let Some(n) = b.scene.node(id) {
+            stack.extend(n.children.iter().copied());
+        }
     }
 }
 
