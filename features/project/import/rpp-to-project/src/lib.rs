@@ -45,6 +45,7 @@ use track::{Track, TrackId};
 mod carry;
 mod midi;
 mod notation;
+mod pro_q;
 mod section;
 mod words;
 
@@ -90,6 +91,10 @@ pub enum Place {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "what", rename_all = "snake_case")]
 pub enum What {
+    /// A requested substitution, including a reason when the source was kept.
+    ProQ4 { slot: u64, kept: Option<String> },
+    /// An enabled detector asks for an external signal on disconnected pins.
+    EqKeyUnmapped { slot: u64 },
     /// A pan mode REAPER has and the mixer doesn't (`project/mixer`).
     PanMode { mode: i32 },
     /// A pan law out of the mixer's range (`project/mixer`): the project's
@@ -160,7 +165,17 @@ pub enum What {
 /// The project in `file`, as the actions that build it, and everything it
 /// holds that they don't.
 pub fn open(file: &ReaperProject) -> Opened {
-    let mut notes = Notes::default();
+    open_with_eq(file, false)
+}
+
+/// Open a separate Studio document with supported Pro-Q 4 inserts translated.
+/// Each attempt appears in the import report. The source is only borrowed.
+pub fn open_with_studio_eq(file: &ReaperProject) -> Opened {
+    open_with_eq(file, true)
+}
+
+fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
+    let mut notes = Notes { studio_eq, ..Notes::default() };
     project_notes(file, &mut notes);
     let parents = parents(&file.tracks);
     let mut numbers = carry::Numbers::default();
@@ -311,6 +326,7 @@ fn track_id(n: usize) -> TrackId {
 
 #[derive(Default)]
 struct Notes {
+    studio_eq: bool,
     list: Vec<NotCarried>,
 }
 

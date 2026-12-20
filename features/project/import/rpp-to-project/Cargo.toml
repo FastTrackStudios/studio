@@ -11,6 +11,7 @@ kind = "library"
 
 [dependencies]
 curve.workspace = true
+eq.workspace = true
 # The reader every importer shares: what a `.RPP` holds, typed.
 rpp.workspace = true
 # The contracts the project is opened onto.
@@ -38,5 +39,7 @@ base64.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+eq-dsp.workspace = true
+hound.workspace = true
 signal.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
