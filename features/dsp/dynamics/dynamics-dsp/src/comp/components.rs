@@ -104,6 +104,8 @@ pub struct PeakRmsDetector {
     rms_window_ms: f64,
     peak_decay_ms: f64,
     pub rms_mix: f64,
+    pub(crate) suppress_silent_boost: bool,
+    silent_samples: usize,
     rms_coeff: f64,
     peak_coeff: f64,
     peak: f64,
@@ -118,6 +120,8 @@ impl PeakRmsDetector {
             rms_window_ms: rms_window_ms.max(0.5),
             peak_decay_ms: peak_decay_ms.max(0.0),
             rms_mix: rms_mix.clamp(0.0, 1.0),
+            suppress_silent_boost: false,
+            silent_samples: 0,
             rms_coeff: 0.0,
             peak_coeff: 0.0,
             peak: 0.0,
@@ -189,6 +193,15 @@ impl LevelDetector for PeakRmsDetector {
     #[inline]
     fn level_db_unless_under(&mut self, sample: f64, quiet: f64) -> Option<f64> {
         let amp = self.track_amplitude(sample);
+        // RMS memory can take hundreds of milliseconds to drain. Stop
+        // requesting upward gain after 5 ms of silence at the detector input,
+        // without treating individual zero crossings as gaps.
+        if self.suppress_silent_boost {
+            self.silent_samples = if sample.abs() < 1e-5 { self.silent_samples.saturating_add(1) } else { 0 };
+            if self.silent_samples as f64 >= self.sample_rate * 0.005 {
+                return None;
+            }
+        }
         if amp < quiet {
             None
         } else if amp <= 1e-6 {
@@ -201,6 +214,7 @@ impl LevelDetector for PeakRmsDetector {
     fn reset(&mut self) {
         self.peak = 0.0;
         self.rms_power = 0.0;
+        self.silent_samples = 0;
     }
 }
 
@@ -298,6 +312,11 @@ impl Default for DynamicsCurve {
 }
 
 impl DynamicsCurve {
+    pub(crate) fn lifts_quiet_audio(&self) -> bool {
+        self.mode == DynamicsMode::UpwardComp
+            || (self.mode == DynamicsMode::DownwardComp && self.curve_behavior != StyleCurveBehavior::Standard)
+    }
+
     /// Exact analytical reduction (positive = attenuate, negative = boost) in dB
     /// for a single [`DynamicsMode`] with threshold, ratio (including `∞`),
     /// quadratic soft knee width, and range limit.
@@ -407,26 +426,31 @@ impl GainComputer for DynamicsCurve {
     fn reduction_db(&self, level_db: f64) -> f64 {
         let mut total = match (self.mode, self.curve_behavior) {
             (DynamicsMode::DownwardComp, StyleCurveBehavior::Upward) => {
-                Self::evaluate_mode_reduction_db(DynamicsMode::UpwardComp, level_db, self.threshold_db, self.ratio, self.knee_db, self.range_db)
+                // Leave headroom around the threshold before lifting detail.
+                Self::evaluate_mode_reduction_db(
+                    DynamicsMode::UpwardComp, level_db, self.threshold_db - 3.0, self.ratio, self.knee_db, self.range_db,
+                )
             }
             (DynamicsMode::DownwardComp, StyleCurveBehavior::DualTtm) => {
+                // Separate knees preserve the centre of a phrase. The lower
+                // branch has a gentler slope and less range than the upper.
                 let down = Self::evaluate_mode_reduction_db(
                     DynamicsMode::DownwardComp,
                     level_db,
-                    self.threshold_db,
+                    self.threshold_db + 5.0,
                     self.ratio,
                     self.knee_db,
-                    self.range_db,
+                    f64::INFINITY,
                 );
                 let up = Self::evaluate_mode_reduction_db(
                     DynamicsMode::UpwardComp,
                     level_db,
-                    self.threshold_db,
+                    self.threshold_db - 5.0,
                     self.ratio,
                     self.knee_db,
-                    self.range_db,
+                    f64::INFINITY,
                 );
-                down + up
+                (0.8 * down).min(self.range_db) + (0.45 * up).max(-0.75 * self.range_db)
             }
             (mode, _) => Self::evaluate_mode_reduction_db(mode, level_db, self.threshold_db, self.ratio, self.knee_db, self.range_db),
         };
@@ -454,7 +478,9 @@ impl GainComputer for DynamicsCurve {
             (DynamicsMode::DownwardComp, StyleCurveBehavior::Standard) | (DynamicsMode::UpwardExp, _) => {
                 Some(self.threshold_db - self.knee_db.max(0.0) * 0.5)
             }
-            // Upward comp / downward exp / TTM act below threshold, so no quiet shortcut.
+            // A silent detector must not store a range-sized boost for the
+            // first note after a rest. Expansion still closes below this floor.
+            (DynamicsMode::UpwardComp, _) | (DynamicsMode::DownwardComp, _) => Some(-100.0),
             _ => None,
         }
     }
@@ -508,9 +534,8 @@ impl Envelope for crate::comp::opto::OptoCell {
 /// program-dependent auto-release (crest-factor & modulation depth), style
 /// scaling, and optional optical two-stage release tail.
 ///
-/// Works symmetrically for attenuation (`target_db > 0`) and upward boost
-/// (`target_db < 0`): moving away from 0 dB uses attack; returning toward
-/// 0 dB honors hold then uses release.
+/// Upward compression removes boost on attack and restores it on release.
+/// Expansion instead attacks as the magnitude of the gain change increases.
 #[derive(Debug, Clone)]
 pub struct AdaptiveEnvelope {
     sample_rate: f64,
@@ -531,7 +556,8 @@ pub struct AdaptiveEnvelope {
     slow_tail_coeff: f64,
     crest_coeff: f64,
 
-    // Runtime state.
+    // The fast pole and optical memory evolve independently.
+    pub(crate) attack_on_rising_level: bool,
     reduction_db: f64,
     slow_tail_db: f64,
     hold_remaining: usize,
@@ -562,6 +588,7 @@ impl AdaptiveEnvelope {
             slow_tail_coeff: 0.0,
             crest_coeff: 0.0,
             reduction_db: 0.0,
+            attack_on_rising_level: false,
             slow_tail_db: 0.0,
             hold_remaining: 0,
             crest_peak_power: 0.0,
@@ -612,6 +639,11 @@ impl AdaptiveEnvelope {
             self.adaptive_release_ms = rel.max(1.0);
             self.recompute_coefficients();
         }
+    }
+
+    fn blended_reduction(&self) -> f64 {
+        let weight = self.opto_release_blend * 0.35;
+        weight.mul_add(self.slow_tail_db - self.reduction_db, self.reduction_db)
     }
 
     fn recompute_coefficients(&mut self) {
@@ -672,20 +704,21 @@ impl Envelope for AdaptiveEnvelope {
     }
 
     #[inline]
-    fn reduction_db(&mut self, mut target_db: f64) -> f64 {
+    fn reduction_db(&mut self, target_db: f64) -> f64 {
         let current = self.reduction_db;
-        let abs_target = target_db.abs();
         let abs_current = current.abs();
-        let deepening = abs_target > abs_current && (target_db * current >= 0.0 || abs_current < 1e-12);
-
-        if deepening {
+        let is_attack = if self.attack_on_rising_level {
+            target_db > current
+        } else {
+            target_db.abs() > abs_current && (target_db * current >= 0.0 || abs_current < 1e-12)
+        };
+        if is_attack {
             self.hold_remaining = self.hold_samples;
-        } else if self.hold_remaining > 0 && abs_target < abs_current {
-            target_db = current;
+        } else if self.hold_remaining > 0 {
             self.hold_remaining -= 1;
+            return self.blended_reduction();
         }
 
-        let is_attack = target_db.abs() > current.abs() && (target_db * current >= 0.0 || current.abs() < 1e-12);
         let coeff = if is_attack {
             if self.inertia > 1e-6 {
                 self.coeff_ms(self.adaptive_attack_ms)
@@ -716,25 +749,12 @@ impl Envelope for AdaptiveEnvelope {
             self.base_release_coeff
         };
 
-        let fast = coeff.mul_add(current, (1.0 - coeff) * target_db);
-
-        if self.opto_release_blend <= 1e-6 {
-            self.reduction_db = fast;
-            self.slow_tail_db = fast;
-            return fast;
-        }
-
-        // Optical two-stage release: fast stage tracks attack and deep drops;
-        // slow tail holds a fraction of the peak reduction and decays gently.
+        self.reduction_db = coeff.mul_add(current, (1.0 - coeff) * target_db);
+        // Mixing the slow tail back into the fast pole each sample would
+        // eventually make even a tiny optical blend dominate the release.
         let slow_coeff = if is_attack { coeff } else { self.slow_tail_coeff };
         self.slow_tail_db = slow_coeff.mul_add(self.slow_tail_db, (1.0 - slow_coeff) * target_db);
-        let tail_weight = self.opto_release_blend * 0.35;
-        self.reduction_db = if is_attack {
-            fast
-        } else {
-            fast.mul_add(1.0 - tail_weight, self.slow_tail_db * tail_weight)
-        };
-        self.reduction_db
+        self.blended_reduction()
     }
 
     fn reset(&mut self) {

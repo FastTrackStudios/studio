@@ -799,6 +799,7 @@ impl ChannelModel {
                 );
                 detector.reset();
                 let curve = c.effective_curve();
+                detector.suppress_silent_boost = curve.lifts_quiet_audio();
                 let mut envelope = AdaptiveEnvelope::new(effective_sr, c.attack_ms * spec.attack_scale, c.release_ms * spec.release_scale);
                 configure_envelope(&mut envelope, &c, spec, effective_sr);
                 let mut coloration = CharacterStage::new(effective_sr);
@@ -837,6 +838,7 @@ impl ChannelModel {
 }
 
 fn configure_envelope(env: &mut AdaptiveEnvelope, c: &ProCControls, spec: &StyleSpec, effective_sr: f64) {
+    env.attack_on_rising_level = c.effective_curve().lifts_quiet_audio();
     env.configure(
         effective_sr,
         c.attack_ms * spec.attack_scale,
@@ -1058,6 +1060,7 @@ impl CompressorProcessor {
                             spec.peak_decay_ms,
                             (c.rms_mix + spec.detector_rms_bias).clamp(0.0, 1.0),
                         );
+                        core.detector.suppress_silent_boost = curve.lifts_quiet_audio();
                         core.gain_computer.mode = curve.mode;
                         core.gain_computer.curve_behavior = curve.curve_behavior;
                         core.gain_computer.aux_expander_threshold_db = curve.aux_expander_threshold_db;

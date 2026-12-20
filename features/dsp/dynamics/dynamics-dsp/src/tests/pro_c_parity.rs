@@ -133,7 +133,7 @@ fn static_curves_match_formula_for_every_style_mode_knee_ratio_and_range() {
                                     reference_mode_reduction_db(
                                         DynamicsMode::UpwardComp,
                                         level_db,
-                                        threshold_db,
+                                        threshold_db - 3.0,
                                         ratio,
                                         eff_knee,
                                         range_db,
@@ -143,20 +143,20 @@ fn static_curves_match_formula_for_every_style_mode_knee_ratio_and_range() {
                                     let down = reference_mode_reduction_db(
                                         DynamicsMode::DownwardComp,
                                         level_db,
-                                        threshold_db,
+                                        threshold_db + 5.0,
                                         ratio,
                                         eff_knee,
-                                        range_db,
+                                        f64::INFINITY,
                                     );
                                     let up = reference_mode_reduction_db(
                                         DynamicsMode::UpwardComp,
                                         level_db,
-                                        threshold_db,
+                                        threshold_db - 5.0,
                                         ratio,
                                         eff_knee,
-                                        range_db,
+                                        f64::INFINITY,
                                     );
-                                    down + up
+                                    (0.8 * down).min(range_db) + (0.45 * up).max(-0.75 * range_db)
                                 }
                                 _ => reference_mode_reduction_db(mode, level_db, threshold_db, ratio, eff_knee, range_db),
                             };
@@ -941,5 +941,89 @@ fn feedback_compression_is_independent_of_parallel_mix_and_makeup() {
                 assert!((wet.gain_reduction_db()[0] - other.gain_reduction_db()[0]).abs() < 1e-9, "{oversampling:?} block={block}");
             }
         }
+    }
+}
+
+#[test]
+fn upward_gain_clears_between_phrases_and_on_loud_notes() {
+    for (style, mode) in [
+        (CompressionStyle::Upward, DynamicsMode::DownwardComp),
+        (CompressionStyle::Ttm, DynamicsMode::DownwardComp),
+        (CompressionStyle::Clean, DynamicsMode::UpwardComp),
+    ] {
+        let controls = ProCControls {
+            style,
+            mode,
+            threshold_db: -24.0,
+            attack_ms: 5.0,
+            release_ms: 100.0,
+            range_db: 60.0,
+            ..Default::default()
+        };
+        let mut proc = make_processor(controls, 1.0, 1.0, 480);
+        let mut feed = |sample: f64, blocks: usize| {
+            let mut last_block = [0.0; 480];
+            for _ in 0..blocks {
+                let mut left = [sample; 480];
+                proc.process_stereo(&mut left, &mut [sample; 480]).unwrap();
+                last_block = left;
+            }
+            last_block
+        };
+        assert!(feed(0.005, 100)[479] > 0.007, "{style:?} must lift quiet detail");
+        assert!(feed(0.5, 4)[479] < 0.501, "{style:?} kept boosting a loud note");
+        for rest in [10, 20, 30, 100] {
+            feed(0.0, rest);
+            assert!(feed(0.5, 1).iter().all(|&sample| sample < 0.501), "{style:?} accumulated boost during a rest");
+        }
+    }
+}
+
+#[test]
+fn optical_release_blends_two_independent_time_constants() {
+    use crate::comp::{AdaptiveEnvelope, Envelope};
+    for sr in [44_100.0, 96_000.0] {
+        let mut env = AdaptiveEnvelope::new(sr, 0.0, 100.0);
+        env.configure(sr, 0.0, 100.0, 0.0, false, 0.0, 0.0, 1.0, 1.0, 0.5, 0.0);
+        env.reduction_db(12.0);
+        let mut reduction = 0.0;
+        for _ in 0..(sr as usize / 10) {
+            reduction = env.reduction_db(0.0);
+        }
+        let expected = 12.0 * (0.825 * (-1.0_f64).exp() + 0.175 * (-0.2_f64).exp());
+        assert!((reduction - expected).abs() < 1e-8, "{sr} Hz, got {reduction}");
+    }
+}
+
+#[test]
+fn punch_tracks_measured_tone_burst_attack_and_recovery() {
+    // Independent Pro-C 3 reference, 1 kHz, -40 to -12.04 dBFS and back.
+    // Each reading is attenuation over a 20 ms window, not a meter sample.
+    let controls = ProCControls {
+        style: CompressionStyle::Punch,
+        threshold_db: -24.0,
+        attack_ms: 10.0,
+        release_ms: 100.0,
+        range_db: 12.0,
+        ..Default::default()
+    };
+    let mut proc = make_processor(controls, 1.0, 1.0, 960);
+    for window in 0..115 {
+        let amplitude = if (50..100).contains(&window) { 0.25 } else { 0.01 };
+        let mut left = core::array::from_fn::<_, 960, _>(|i| amplitude * (2.0 * PI * 1000.0 * i as f64 / SR).sin());
+        let mut right = left;
+        proc.process_stereo(&mut left, &mut right).unwrap();
+        let reference = match window {
+            50 => 4.87,
+            52 => 8.07,
+            74 => 8.12,
+            100 => 6.87,
+            104 => 1.86,
+            114 => 0.07,
+            _ => continue,
+        };
+        let power = left.iter().map(|x| x * x).sum::<f64>() / left.len() as f64;
+        let attenuation = 10.0 * (0.5 * amplitude * amplitude / power).log10();
+        assert!((attenuation - reference).abs() < 0.5, "window {window} measured {attenuation} dB");
     }
 }
