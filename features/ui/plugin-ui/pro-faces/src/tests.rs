@@ -95,8 +95,10 @@ fn every_hardware_face_maps_onto_its_engine() {
                 written_somewhere.push((hardware.rows.as_ptr() as usize, leaf));
             }
         }
+        // A face writes the engine, unless the engine has nothing it draws
+        // (the cabinet's mics: its one control, the level, is the Pro's).
         assert!(
-            checked.controls().iter().any(|c| !c.writes.is_empty()),
+            hardware.rows.is_empty() || checked.controls().iter().any(|c| !c.writes.is_empty()),
             "{}: writes nothing",
             hardware.name
         );
@@ -151,4 +153,43 @@ fn a_faces_level_in_db_is_the_mix_and_a_rate_in_hz_the_contracts_knob() {
     for hz in [0.05, 0.6, 2.0, 7.5] {
         assert!((rate.writes[0].1.to_engine(hz) - at(hz)).abs() < 0.01, "{hz} Hz");
     }
+}
+
+/// The transposer's key is the shift in semitones, as its document holds
+/// it (−12…12): E Concert is none, B a fifth up.
+#[test]
+fn the_transposers_keys_are_the_shift() {
+    let faces = plugin_faces::all();
+    let transpose = hardware::HARDWARE.iter().find(|h| h.name == "transpose").expect("the transposer");
+    let face = faces.iter().find(|f| f.file == transpose.file).expect("its face");
+    let checked = effect_face::load(&hardware::manifest(transpose, face).unwrap(), &effect_schemas::pitch(), "transpose").unwrap();
+    let key = checked.control("transpose/semitones").expect("its key");
+    assert_eq!(key.range, (-12.0, 12.0));
+    assert!((key.writes[0].1.to_engine(0.0)).abs() < 1e-9);
+    assert!((key.writes[0].1.to_engine(7.0) - 7.0).abs() < 1e-9);
+    assert_eq!(checked.selects(), Some(("algo", 3.0)), "on the Spectral engine");
+}
+
+/// An amp face names no algorithm: the amp is the capture, a file.
+#[test]
+fn an_amp_face_names_no_algorithm() {
+    let faces = plugin_faces::all();
+    for hardware in hardware::HARDWARE.iter().filter(|h| matches!(h.effect, "amp-sim" | "nam" | "cab")) {
+        let face = faces.iter().find(|f| f.file == hardware.file).expect("its face");
+        let text = hardware::manifest(hardware, face).unwrap();
+        assert!(!text.contains("\nalgorithm "), "{}", hardware.name);
+    }
+}
+
+#[test]
+fn a_packaged_face_carries_its_own_title() {
+    let faces = plugin_faces::all();
+    let dir = std::env::temp_dir().join(format!("pro-faces-titled-{}", std::process::id()));
+    let trio = hardware::HARDWARE.iter().find(|h| h.file.contains("trio")).expect("the trio amp");
+    hardware::write(trio, &faces, &dir).unwrap();
+    let text = std::fs::read_to_string(dir.join("face.frame")).unwrap();
+    let source = faces.iter().find(|f| f.file == trio.file).unwrap();
+    let source_root = source.scene.pages().first().and_then(|p| source.scene.node(*p)).and_then(|p| p.children.first()).and_then(|r| source.scene.node(*r)).map(|n| n.name.clone()).unwrap();
+    assert!(!text.contains(&format!("\"{source_root}\"")) || source_root == trio.title, "the source face's name stays out");
+    assert!(text.contains(&format!("name=\"{}\"", trio.title)));
 }

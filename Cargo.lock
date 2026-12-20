@@ -7973,6 +7973,7 @@ dependencies = [
 name = "effect-schemas"
 version = "26.12.3"
 dependencies = [
+ "amp-sim",
  "comp",
  "deesser",
  "delay",
@@ -7981,9 +7982,12 @@ dependencies = [
  "gate",
  "limiter",
  "modulation",
+ "nam",
+ "pitch",
  "reverb",
  "saturation",
  "transient",
+ "unison",
 ]
 
 [[package]]
@@ -17422,6 +17426,7 @@ dependencies = [
 name = "pro-faces"
 version = "26.12.3"
 dependencies = [
+ "amp-sim",
  "comp",
  "deesser",
  "delay",
@@ -17432,11 +17437,14 @@ dependencies = [
  "gate",
  "limiter",
  "modulation",
+ "nam",
  "parameters",
+ "pitch",
  "plugin-faces",
  "reverb",
  "saturation",
  "transient",
+ "unison",
 ]
 
 [[package]]

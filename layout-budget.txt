@@ -14,7 +14,7 @@
    5 agent-socket
    1 alignment
    0 alignment-dsp
-  29 amp-sim
+  32 amp-sim
   17 amp-sim-dsp
   10 amp-sim-engine
   19 amp-sim-view
@@ -289,7 +289,7 @@
   38 multiband
   36 multiband-dsp
   61 music-catalog
-  33 nam
+  37 nam
   10 nam-engine
    0 nam-library
    0 nam-plugin-chunk
@@ -315,7 +315,7 @@
    8 peak-store
   50 people
   23 performance-meter
-  61 pitch
+  64 pitch
    1 pitch-detection-dsp
   47 pitch-dsp
   10 pitch-engine
@@ -538,7 +538,7 @@
   27 transport-link
   11 transport-sync
   13 tuner-dsp
-  37 unison
+  41 unison
   10 unison-engine
   33 value-drag
    0 valverig-nam

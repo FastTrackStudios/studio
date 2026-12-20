@@ -388,7 +388,15 @@ fn the_hardware_face_selects_and_writes(effect: &str, id: &str, param: &str, val
     let package = view::shown(&library, effect, Some(id)).unwrap_or_else(|| panic!("{id}"));
     assert_eq!(package.face.id(), id);
     let (selector, chosen) = package.face.selects().expect("an algorithm");
-    assert_eq!(block.held[selector], chosen, "{id} selects its algorithm");
+    // A face whose algorithm is the effect's default (the pitch shifter's
+    // Spectral) leaves the block at it, writing nothing.
+    let schema = effect_schemas::all().into_iter().find(|s| s.effect == effect).expect("a schema");
+    let default = schema.parameter(selector).expect("the selector").default;
+    assert_eq!(
+        block.held.get(selector).copied().unwrap_or(default),
+        chosen,
+        "{id} selects its algorithm"
+    );
     let mut face = PanelSurface::new(Arc::clone(package));
     face.show(&block.held);
     assert!(
@@ -695,4 +703,81 @@ fn the_pro_veils_what_the_selected_algorithm_doesnt_read() {
     let mix = pro.centre_of("comp/mix").unwrap();
     assert_eq!(pro.control_at(mix.0, mix.1).as_deref(), Some("comp/mix"));
     shot(&mut pro, "comp-pro-la2a-veiled.png");
+}
+
+#[test]
+fn the_pitch_shifter_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("pitch", "pitch/semitones", "semitones", "pitch-pro.png");
+    a_new_block_shows_its_pro_and_a_knob_writes("pitch", "pitch/cents", "cents", "pitch-pro-fine.png");
+    pro_holding("pitch", &[("algo", 4.0), ("semitones", -12.0)], "pitch-pro-octave.png");
+}
+
+/// The ruler is the coarse shift: a hand dragged along it to the right
+/// raises the semitones.
+#[test]
+fn the_pitch_rulers_drag_is_the_shift() {
+    let library = library();
+    let package = view::shown(&library, "pitch", None).expect("a Pro");
+    let mut pro = PanelSurface::new(Arc::clone(package));
+    pro.show(&Held::new());
+    // The ruler's middle (no shift): the Shift section's (12, 148), the
+    // ruler's (20, 30) in it, 824 wide, its lane 6 down and 62 tall.
+    let at = (12.0 + 20.0 + 412.0, 148.0 + 30.0 + 37.0);
+    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("pitch/semitones"));
+    let changes = pro.drag(at, (at.0 + 200.0, at.1), 0.0);
+    let raised = parameter(&changes, "semitones").expect("the shift");
+    assert!(raised > 0.0, "{changes:?}");
+}
+
+#[test]
+fn the_unison_shows_its_pro() {
+    a_new_block_shows_its_pro_and_a_knob_writes("unison", "unison/detune", "detune", "unison-pro.png");
+    pro_holding("unison", &[("voices", 5.0), ("algo", 1.0)], "unison-pro-five.png");
+    pro_holding("unison", &[("voices", 8.0)], "unison-pro-eight.png");
+}
+
+#[test]
+fn the_amp_the_capture_and_the_cabinet_show_their_pros() {
+    a_new_block_shows_its_pro_and_a_knob_writes("amp-sim", "amp/input_db", "input_db", "amp-sim-pro.png");
+    a_new_block_shows_its_pro_and_a_knob_writes("nam", "nam/output_db", "output_db", "nam-pro.png");
+    a_new_block_shows_its_pro_and_a_knob_writes("cab", "cab/level", "level", "cab-pro.png");
+}
+
+#[test]
+fn the_pitch_faces_select_their_engine() {
+    the_hardware_face_selects_and_writes("pitch", "fts.pitch.transpose", "semitones", 0.0, "pitch-transpose.png");
+    the_hardware_face_selects_and_writes("pitch", "fts.pitch.dive-bomb", "semitones", 0.0, "pitch-dive-bomb.png");
+    the_hardware_face_selects_and_writes("pitch", "fts.pitch.voices", "mix", 0.0, "pitch-voices.png");
+    the_hardware_face_selects_and_writes("pitch", "fts.pitch.harmonizer", "semitones", 0.0, "pitch-harmonizer.png");
+    the_hardware_face_selects_and_writes("unison", "fts.unison.doubler", "wet", 0.0, "unison-doubler.png");
+}
+
+/// An amp's face has no algorithm to select (the capture is a file): it
+/// changes nothing on the block, and its Gain writes the capture's input.
+#[test]
+fn an_amp_face_selects_nothing_and_its_gain_is_the_input() {
+    let library = library();
+    for (effect, id, shot_name) in [
+        ("amp-sim", "fts.amp-sim.deluxe-reverb", "amp-sim-deluxe.png"),
+        ("nam", "fts.nam.trio", "nam-trio.png"),
+        ("cab", "fts.cab.2x12", "cab-2x12.png"),
+    ] {
+        let mut block = Block {
+            held: Held::new(),
+            face: None,
+        };
+        block.apply(&view::switch(&library, effect, Some(id), &block.held));
+        assert_eq!(block.face.as_deref(), Some(id));
+        assert!(block.held.is_empty(), "{id} changes no parameter: {:?}", block.held);
+        let package = view::shown(&library, effect, Some(id)).unwrap_or_else(|| panic!("{id}"));
+        assert!(package.face.selects().is_none(), "{id} selects nothing");
+        let mut face = PanelSurface::new(Arc::clone(package));
+        face.show(&block.held);
+        shot(&mut face, shot_name);
+    }
+    let package = view::shown(&library, "amp-sim", Some("fts.amp-sim.deluxe-reverb")).expect("the Deluxe");
+    let gain = package.face.control("deluxe/drive").expect("its Gain");
+    assert_eq!(gain.writes[0].0, "input_db");
+    assert!((gain.writes[0].1.to_engine(0.5) - 0.0).abs() < 1e-9, "noon is unity");
+    assert!((gain.writes[0].1.to_engine(1.0) - 24.0).abs() < 1e-9);
 }

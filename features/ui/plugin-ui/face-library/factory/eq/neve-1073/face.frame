@@ -1,6 +1,6 @@
 <Document id="85b21aae-5834-532b-9220-06d354f8515c">
   <Page name="Surface" id="2abe9df1-0ba3-50e5-bfd3-4efbf707fc02">
-    <Frame name="Class-A Preamp EQ" id="5b801859-77d1-5a28-a86e-23116eef3383" w=1150 h=252>
+    <Frame name="Neve 1073" id="5b801859-77d1-5a28-a86e-23116eef3383" w=1150 h=252>
       <Frame name="Faceplate" id="af6d9117-bfdd-597d-9908-7b275a417308" w=1150 h=252 radius=3.833333333333333 clip=true fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#56626f","position":0.0},{"color":"#4a5561","position":0.5},{"color":"#3e4854","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} stroke="#0000008c" stroke-weight=1.2777777777777777 stroke-align="inside" effects={[{"color":"#00000080","kind":"DropShadow","offset_y":5.111111111111111,"radius":23.0}]}>
         <Ellipse name="screw" id="7a5b770c-2b77-515f-aa7e-51b1c7cff748" x=14.5 y=18.5 w=15 h=15 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#f1f1ed","position":0.0},{"color":"#b9bab5","position":0.45},{"color":"#5d5e5a","position":1.0}],"transform":{"a":1.7,"b":0.0,"c":0.0,"d":1.7,"tx":-0.49,"ty":-0.55}}}}]} effects={[{"color":"#00000080","kind":"DropShadow","offset_x":0.6,"offset_y":1.2,"radius":1.6}]} />
         <Rectangle name="slot" id="5c32e6e4-a486-58c6-9a6b-f0ac8ab8964d" x=17.933088605721345 y=21.870504666295595 rotation=35 w=11.4 h=2.1 fill="#2b2b29d0" />

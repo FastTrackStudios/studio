@@ -1,6 +1,6 @@
 <Document id="8a174062-1d3e-5f5d-a6cc-6e25b964825d">
   <Page name="Surface" id="8771c652-c6f8-52bd-a3ea-fbbc3a21e901">
-    <Frame name="Proportional EQ" id="8a8741a3-9260-5414-a2ef-83c8f16b4049" w=380 h=950>
+    <Frame name="API 550A" id="8a8741a3-9260-5414-a2ef-83c8f16b4049" w=380 h=950>
       <Frame name="Faceplate" id="1ee535aa-8d0f-5711-8a35-38b19eb46ae5" w=380 h=950 radius=1.2666666666666666 clip=true fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#1f1f22","position":0.0},{"color":"#19191b","position":0.5},{"color":"#141416","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} stroke="#0000008c" stroke-align="inside" effects={[{"color":"#00000080","kind":"DropShadow","offset_y":1.6888888888888889,"radius":7.6}]}>
         <Ellipse name="screw hole" id="70ab4951-8bba-5b6c-950d-71d099cf6b56" x=177 y=13 w=26 h=26 fill="#050506" effects={[{"color":"#000000","kind":"InnerShadow","offset_y":1.0,"radius":3.0}]} />
         <Ellipse name="screw" id="deb1241a-8c70-57b2-8306-290647e40ea7" x=181.5 y=17.5 w=17 h=17 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#5b5c5f","position":0.0},{"color":"#101012","position":1.0}],"transform":{"a":1.7,"b":0.0,"c":0.0,"d":1.7,"tx":-0.47,"ty":-0.55}}}}]} />

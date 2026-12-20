@@ -16,9 +16,11 @@ mod gate;
 pub mod hardware;
 mod kit;
 mod modulation;
+mod pitch;
 mod reverb;
 mod saturation;
 mod small;
+mod unison;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -32,9 +34,11 @@ pub use self::delay::delay;
 pub use self::eq::eq;
 pub use self::gate::gate;
 pub use self::modulation::modulation;
+pub use self::pitch::pitch;
 pub use self::reverb::reverb;
 pub use self::saturation::saturation;
-pub use self::small::{limiter, transient};
+pub use self::small::{amp_sim, cab, limiter, nam, transient};
+pub use self::unison::unison;
 
 /// Every effect's Pro.
 #[must_use]
@@ -50,6 +54,11 @@ pub fn all() -> Vec<Pro> {
         delay(),
         reverb(),
         modulation(),
+        pitch(),
+        unison(),
+        amp_sim(),
+        nam(),
+        cab(),
     ]
 }
 
@@ -117,7 +126,7 @@ impl ProControl {
         matches!(self.parameter.unit, Unit::Percent) && self.parameter.max <= 1.0 && self.parameter.min >= -1.0
     }
 
-    fn unit(&self) -> &'static str {
+    fn unit(&self) -> &str {
         if self.percent() {
             return "%";
         }
@@ -127,7 +136,8 @@ impl ProControl {
             Unit::Milliseconds => "ms",
             Unit::Seconds => "s",
             Unit::Ratio => ":1",
-            Unit::Other(ref text) if text == "%" => "%",
+            Unit::Semitones => "st",
+            Unit::Other(ref text) if matches!(text.as_str(), "%" | "ct") => text,
             _ => "",
         }
     }

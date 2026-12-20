@@ -1,6 +1,6 @@
 <Document id="1f584360-4a3d-5f36-9dcd-4be45d814ed5">
   <Page name="Surface" id="b4e89f69-5012-53fa-8418-2299da6faa66">
-    <Frame name="Program Equalizer" id="84995167-80e5-51f6-ae52-487f71f2cf01" w=1060 h=292>
+    <Frame name="Pultec EQP-1A" id="84995167-80e5-51f6-ae52-487f71f2cf01" w=1060 h=292>
       <Frame name="Faceplate" id="36ba729b-8464-58d0-a04f-c12250e6ad34" w=1060 h=292 radius=3.533333333333333 clip=true fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#6d8a9a","position":0.0},{"color":"#617e8e","position":0.5},{"color":"#546f7e","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} stroke="#0000008c" stroke-weight=1.1777777777777778 stroke-align="inside" effects={[{"color":"#00000080","kind":"DropShadow","offset_y":4.711111111111111,"radius":21.2}]}>
         <Rectangle name="rack slot" id="1d6675bd-271b-5b16-b3dc-c4ca3d86984b" x=4 y=58 w=18 h=16 radius=8 fill="#15191c" effects={[{"color":"#000000cc","kind":"InnerShadow","offset_y":1.5,"radius":3.0}]} />
         <Rectangle name="rack slot" id="40a587ff-d138-564b-9322-37ac94924f45" x=4 y=216 w=18 h=16 radius=8 fill="#15191c" effects={[{"color":"#000000cc","kind":"InnerShadow","offset_y":1.5,"radius":3.0}]} />

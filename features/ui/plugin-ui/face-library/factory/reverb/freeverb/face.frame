@@ -1,6 +1,6 @@
 <Document id="f2ae1170-c79a-5963-8af1-27557519ad68">
   <Page name="Surface" id="daf7618b-0411-5996-8db4-ec41f6a7c6fa">
-    <Frame name="FreeVerb" id="da5dedf7-8f94-5daf-bf76-b9d2898d28b7" w=960 h=164>
+    <Frame name="Freeverb" id="da5dedf7-8f94-5daf-bf76-b9d2898d28b7" w=960 h=164>
       <Frame name="Panel" id="43af7d95-b2e7-5f2a-b93a-381eca66355b" w=960 h=164 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#eceaef","position":0.0},{"color":"#dcd9e1","position":0.6},{"color":"#c9c5d0","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} stroke-weight=0 effects={[{"color":"#ffffff2a","kind":"InnerShadow","offset_y":1.0,"radius":0.0},{"color":"#00000050","kind":"InnerShadow","offset_y":-2.0,"radius":3.0}]}>
         <Ellipse name="screw" id="551344e2-2599-56cc-b977-cbb5708b88a0" x=3.6 y=9.6 w=4.8 h=4.8 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#d9d7de","position":0.0},{"color":"#5d5a63","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.4,"ty":-0.45000000000000007}}}}]} resize-x="left" />
         <Vector name="slot" id="c56c305d-3b2d-5abe-9ee5-7d5d6c82287b" x=4.4 y=11 w=3.1999999999999993 h=2 stroke="#2a282e" stroke-weight=0.7 stroke-cap="round" stroke-join="round" resize-x="left" geometry="M 0.000 0.000 L 3.200 2.000 " />

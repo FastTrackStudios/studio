@@ -1,6 +1,6 @@
 <Document id="a039ab74-72af-51ea-a9ff-3bf2aeb0aa50">
   <Page name="Surface" id="da117970-ce26-5242-926c-c9ebd66c768d">
-    <Frame name="Twin Valve Limiter" id="2f79979d-22be-5c5b-8d60-e6d388cdea50" w=1060 h=410>
+    <Frame name="Fairchild 670" id="2f79979d-22be-5c5b-8d60-e6d388cdea50" w=1060 h=410>
       <Frame name="Cabinet front" id="62495051-365f-57dd-89b7-497bbd4106df" w=1060 h=410 radius=3.533333333333333 clip=true fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#d6d6d2","position":0.0},{"color":"#cacac6","position":0.5},{"color":"#bdbdb9","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} stroke="#0000008c" stroke-align="inside" effects={[{"color":"#00000080","kind":"DropShadow","offset_y":4.711111111111111,"radius":21.2}]}>
         <Ellipse name="screw" id="b6d738ec-3ef4-5849-852a-3d9acfe68eef" x=1029.5 y=54.5 w=11 h=11 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#ffffffd9","position":0.0},{"color":"#c6c6c0","position":0.35},{"color":"#00000099","position":1.0}],"transform":{"a":1.7,"b":0.0,"c":0.0,"d":1.7,"tx":-0.49,"ty":-0.55}}}}]} stroke="#00000066" stroke-weight=0.6 stroke-align="inside" effects={[{"color":"#00000059","kind":"DropShadow","offset_x":0.4,"offset_y":0.8,"radius":1.2}]} />
         <Rectangle name="screw slot" id="608d5dbd-c90c-516e-bc54-3573a500caba" x=1032.0401925655979 y=58.161831087397545 rotation=20 w=6.82 h=1.4300000000000002 fill="#0000008c" />

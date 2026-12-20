@@ -23,6 +23,10 @@ saturation.workspace = true
 delay.workspace = true
 reverb.workspace = true
 modulation.workspace = true
+pitch.workspace = true
+unison.workspace = true
+amp-sim.workspace = true
+nam.workspace = true
 effect-schemas.workspace = true
 
 [dev-dependencies]

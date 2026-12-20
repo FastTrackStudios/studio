@@ -1,6 +1,6 @@
 <Document id="019ec711-397b-535d-a89f-ebd4dd6b5eb6">
   <Page name="Surface" id="7527c2a8-4b98-5c59-8b3e-62f7197baa39">
-    <Frame name="Console Channel EQ" id="b8a6de92-0676-5249-bfa1-5073d67129c5" w=1080 h=344>
+    <Frame name="SSL G" id="b8a6de92-0676-5249-bfa1-5073d67129c5" w=1080 h=344>
       <Frame name="Faceplate" id="1b89a11c-0dbd-5dfd-b8ac-bc2548d894fa" w=1080 h=344 radius=3.5999999999999996 clip=true fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#5e5c58","position":0.0},{"color":"#504f4b","position":0.5},{"color":"#43423f","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} stroke="#0000008c" stroke-weight=1.2 stroke-align="inside" effects={[{"color":"#00000080","kind":"DropShadow","offset_y":4.8,"radius":21.599999999999998}]}>
         <Text name="silk" id="ec0943c0-efd0-530b-a5ce-ca21ffdd6110" x=26 y=17.84 w=84.47999999999999 h=17 fill="#f1f0ea" size=12 weight=800 letter-spacing=0.96 case="upper">Filters</Text>
         <Frame name="consoleeq/lpf kHz" id="6cdf0d25-db37-5959-8c6f-62a44cde5e17" x=111 y=73 w=46 h=46 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"consoleeq/lpf"}}},"kind":{"Knob":{"sweep_degrees":300.0}},"slots":[{"node":"7d00c1d8-eb69-5d07-8785-f976f6d53a13","role":"Needle"},{"node":"5ada72ab-b152-5b8a-8f78-af0c00ab58c8","role":"Label"}]}}>

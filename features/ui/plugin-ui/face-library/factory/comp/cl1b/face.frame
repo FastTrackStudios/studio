@@ -1,6 +1,6 @@
 <Document id="39f3f59c-ae72-5c3c-98b3-d319e307f2ec">
   <Page name="Surface" id="43a6b765-89a0-5c2f-b39b-d75bab327e44">
-    <Frame name="Opto Compressor" id="f6a8294b-fecf-5b00-a427-7dc91ccd6610" w=1000 h=270>
+    <Frame name="CL 1B" id="f6a8294b-fecf-5b00-a427-7dc91ccd6610" w=1000 h=270>
       <Frame name="Opto compressor panel" id="2358204f-e891-5d4b-a942-257170f61168" w=1000 h=270 radius=3.3333333333333335 clip=true fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#0f6aa6","position":0.0},{"color":"#0a5d95","position":0.5},{"color":"#084f80","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} stroke="#0000008c" stroke-align="inside" effects={[{"color":"#00000080","kind":"DropShadow","offset_y":4.444444444444445,"radius":20.0}]}>
         <Frame name="plate light" id="a485f0f0-d2fd-5fd7-9908-8e7188a947c3" w=1000 h=270 absolute=true shader={{"params":{"p0":0.0,"p1":0.3,"p2":1.0,"radius":3.3333333333333335,"softness":0.5,"strength":0.36,"tint_b":0.97,"tint_g":0.99,"tint_r":1.0},"shader":"asset:c699bc2b612983434a1d07f599ed470945b49a46a06a9ffcf9041e2aaa05338f"}} />
         <Rectangle name="rack slot" id="ce74e759-e9ee-5992-a49d-916b365d86f5" x=6.623376623376622 y=69.86363636363636 w=20 h=13 radius=6.5 fill="#0d0d0f" effects={[{"color":"#000000cc","kind":"InnerShadow","offset_y":1.0,"radius":2.0},{"color":"#ffffff26","kind":"DropShadow","offset_y":0.8,"radius":0.0}]} />

@@ -1,0 +1,63 @@
+<Document id="bc99bd52-626a-5e65-9e63-7b3efb86aa2f">
+  <Page name="Surface" id="26ff440b-31a5-50ff-8672-be242789ef0e">
+    <Frame name="Amp Pro" id="feef6dcc-0343-5a22-b1b8-6e26d7add78f" w=960 h=360>
+      <Frame name="Pro" id="4adce69b-991a-5e48-a853-52af351366ab" w=960 h=360 fill="#121419">
+        <Text name="AMP" id="f3a34458-7a32-569b-bdc0-c0b4f5b8c66b" x=16 y=15 w=200 h=17 fill="#38bdf8" size=12>AMP</Text>
+        <Text name="POWER" id="bb3bde9c-0950-5e79-a1a0-85e77fe44d45" x=826 y=17 w=56 h=12 fill="#5d6574" size=8.5 text-align="right">POWER</Text>
+        <Frame name="ON" id="e220b11c-4714-5d4f-a512-487ddbd6e6fb" x=890 y=10 w=58 h=28 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"amp/on"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"686bdeb0-3ce6-5096-be48-6540962d1d08","role":"Led"}]}}>
+          <Rectangle name="lit" id="686bdeb0-3ce6-5096-be48-6540962d1d08" w=58 h=28 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+          <Text name="text" id="c987dd18-e4e2-5cd0-93fa-a49b80321d6c" y=7.5 w=58 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+        </Frame>
+        <Frame name="Trims" id="3d98ebe8-b060-598f-bcd8-9b3cd9b210f6" x=12 y=52 w=780 h=296 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+          <Text name="title" id="378f5eac-0d39-597e-90e3-22e92c10348d" x=10 y=6 w=760 h=13 fill="#5d6574" size=9>TRIMS</Text>
+          <Frame name="Input Gain" id="fe4c74f2-4e45-54c7-b95f-787bcadd780d" x=153.4 y=88 w=83.2 h=110.98181818181818 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"amp/input_db"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"4d002984-49c8-5dfa-aac8-e493ed74233d","role":"ValueArc"},{"node":"84ee8a35-6b0f-50d2-8a26-9e5c8a7441d6","role":"Needle"},{"node":"18062553-6012-5397-b2f0-8a43cdcf93fd","role":"Value"},{"node":"4bfc756c-82ca-5b80-9b7e-780c1f2c7485","role":"Label"}]}}>
+            <Frame name="knob" id="f7bd3e1e-3bfb-5186-b688-0992ba48aad5" x=9.6 w=64 h=64>
+              <Vector name="track" id="cc75c591-c682-54ee-afdd-9128d0b77320" w=64 h=64 fill="#3a3b40" geometry="M 9.373 54.627 A 32.000 32.000 0 1 1 54.627 54.627 L 51.460 51.460 A 27.520 27.520 0 1 0 12.540 51.460 Z" />
+              <Ellipse name="value arc" id="4d002984-49c8-5dfa-aac8-e493ed74233d" w=64 h=64 fill="#38bdf8" />
+              <Ellipse name="cap" id="54e2d408-b6ca-53e9-b86b-4f21ea38733a" x=7.68 y=7.68 w=48.64 h=48.64 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=1.1636363636363638 stroke-align="inside" />
+              <Frame name="body" id="84ee8a35-6b0f-50d2-8a26-9e5c8a7441d6" w=64 h=64>
+                <Rectangle name="pointer" id="c89fa816-7b96-5387-9163-1fee110a15e8" x=30.69090909090909 y=10.298181818181817 w=2.618181818181818 h=21.701818181818183 radius=1.309090909090909 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="18062553-6012-5397-b2f0-8a43cdcf93fd" x=-54.4 y=67.7309090909091 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=600 letter-spacing=0.5527272727272727 text-align="center" />
+            <Text name="legend" id="4bfc756c-82ca-5b80-9b7e-780c1f2c7485" x=-54.4 y=89.84 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=700 letter-spacing=0.5527272727272727 text-align="center">Input</Text>
+          </Frame>
+          <Frame name="Output Gain" id="e38d1cb0-0f8e-55e4-a55e-ba4ca1359fcd" x=543.4 y=88 w=83.2 h=110.98181818181818 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"amp/output_db"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"08746ee0-9e12-5848-9af6-334d7466d5cf","role":"ValueArc"},{"node":"bcc60cf0-cbcd-59e3-851a-726a8cd11ca9","role":"Needle"},{"node":"b1e02be1-91fc-5945-9129-4e7a098ee7fa","role":"Value"},{"node":"7261b6d9-f3a1-5dd9-90cc-026bc9845d86","role":"Label"}]}}>
+            <Frame name="knob" id="18f1977f-d7e3-5a32-9a7b-b7c09d736c3e" x=9.6 w=64 h=64>
+              <Vector name="track" id="efd55d04-5b4d-514f-9aa8-5649f1a0bf55" w=64 h=64 fill="#3a3b40" geometry="M 9.373 54.627 A 32.000 32.000 0 1 1 54.627 54.627 L 51.460 51.460 A 27.520 27.520 0 1 0 12.540 51.460 Z" />
+              <Ellipse name="value arc" id="08746ee0-9e12-5848-9af6-334d7466d5cf" w=64 h=64 fill="#38bdf8" />
+              <Ellipse name="cap" id="6b9b0253-ffcf-50c5-87e5-2e0e4725c811" x=7.68 y=7.68 w=48.64 h=48.64 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=1.1636363636363638 stroke-align="inside" />
+              <Frame name="body" id="bcc60cf0-cbcd-59e3-851a-726a8cd11ca9" w=64 h=64>
+                <Rectangle name="pointer" id="dfcdf1e1-2443-5a84-8216-01fcc8e0a821" x=30.69090909090909 y=10.298181818181817 w=2.618181818181818 h=21.701818181818183 radius=1.309090909090909 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="b1e02be1-91fc-5945-9129-4e7a098ee7fa" x=-54.4 y=67.7309090909091 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=600 letter-spacing=0.5527272727272727 text-align="center" />
+            <Text name="legend" id="7261b6d9-f3a1-5dd9-90cc-026bc9845d86" x=-54.4 y=89.84 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=700 letter-spacing=0.5527272727272727 text-align="center">Output</Text>
+          </Frame>
+          <Text name="The amp is a NAM capture and its cabinet an impulse response: files the block holds, chosen on the block. Input drives the capture; output trims after it." id="a88d02c3-988e-58aa-9e8d-32b14b0b9911" x=20 y=250 w=740 h=14 fill="#8b93a3" size=10>The amp is a NAM capture and its cabinet an impulse response: files the block holds, chosen on the block. Input drives the capture; output trims after it.</Text>
+        </Frame>
+        <Frame name="Levels" id="2d2bfec4-bc4e-5e2c-b9d9-bee8df20ac3c" x=800 y=52 w=148 h=296 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+          <Text name="title" id="539cabcd-89ce-571b-ae95-9cf342182065" x=10 y=6 w=128 h=13 fill="#5d6574" size=9>LEVELS</Text>
+          <Frame name="amp/in" id="4c9f32f6-3bf1-57ce-be50-98cd288981d8" x=22 y=28 w=12 h=230 radius=2 clip=true fill="#14171c" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"channel":0,"id":"amp/in"}}},"kind":{"Meter":{"orientation":"Vertical"}},"slots":[{"node":"872234f0-c641-57ea-ba01-812300d8458d","role":"Fill"},{"node":"82c4a7f9-ee51-5388-99ed-de08318be4c3","role":"PeakHold"}]}}>
+            <Rectangle name="fill" id="872234f0-c641-57ea-ba01-812300d8458d" w=12 h=230 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#38bdf8","position":0.0},{"color":"#38bdf8","position":0.8},{"color":"#f87171","position":1.0}],"transform":{"a":1.0,"b":5.551115123125783e-17,"c":-5.551115123125783e-17,"d":1.0,"tx":-2.7755575615628914e-17,"ty":0.0}}}}]} />
+            <Rectangle name="peak" id="82c4a7f9-ee51-5388-99ed-de08318be4c3" w=12 h=2 fill="#d9dde5" />
+          </Frame>
+          <Text name="IN" id="bceaac2c-ce31-559b-9918-261c928fa51e" x=18 y=264 w=40 h=11 fill="#8b93a3" size=8>IN</Text>
+          <Frame name="amp/in" id="977c0b32-3629-5fcb-ad1d-a73531710547" x=38 y=28 w=12 h=230 radius=2 clip=true fill="#14171c" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"channel":1,"id":"amp/in"}}},"kind":{"Meter":{"orientation":"Vertical"}},"slots":[{"node":"661231fc-f2af-548e-84a7-fbc28171ce69","role":"Fill"},{"node":"c51b9abc-2411-53e9-b3f7-b8400f694549","role":"PeakHold"}]}}>
+            <Rectangle name="fill" id="661231fc-f2af-548e-84a7-fbc28171ce69" w=12 h=230 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#38bdf8","position":0.0},{"color":"#38bdf8","position":0.8},{"color":"#f87171","position":1.0}],"transform":{"a":1.0,"b":5.551115123125783e-17,"c":-5.551115123125783e-17,"d":1.0,"tx":-2.7755575615628914e-17,"ty":0.0}}}}]} />
+            <Rectangle name="peak" id="c51b9abc-2411-53e9-b3f7-b8400f694549" w=12 h=2 fill="#d9dde5" />
+          </Frame>
+          <Frame name="amp/out" id="50cb646a-70b5-5e30-b9f5-e04f170d5976" x=78 y=28 w=12 h=230 radius=2 clip=true fill="#14171c" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"channel":0,"id":"amp/out"}}},"kind":{"Meter":{"orientation":"Vertical"}},"slots":[{"node":"7c6065e1-3766-5541-8c56-e1d8e61988cb","role":"Fill"},{"node":"45b07ade-2c46-5705-aa3e-43326f3058bf","role":"PeakHold"}]}}>
+            <Rectangle name="fill" id="7c6065e1-3766-5541-8c56-e1d8e61988cb" w=12 h=230 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#f7b955","position":0.0},{"color":"#f7b955","position":0.8},{"color":"#f87171","position":1.0}],"transform":{"a":1.0,"b":5.551115123125783e-17,"c":-5.551115123125783e-17,"d":1.0,"tx":-2.7755575615628914e-17,"ty":0.0}}}}]} />
+            <Rectangle name="peak" id="45b07ade-2c46-5705-aa3e-43326f3058bf" w=12 h=2 fill="#d9dde5" />
+          </Frame>
+          <Text name="OUT" id="a25e3554-2bca-587d-84a6-83f562aed261" x=74 y=264 w=40 h=11 fill="#8b93a3" size=8>OUT</Text>
+          <Frame name="amp/out" id="4c8e7211-7f7d-563a-a8d3-660e75cf26ed" x=94 y=28 w=12 h=230 radius=2 clip=true fill="#14171c" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"channel":1,"id":"amp/out"}}},"kind":{"Meter":{"orientation":"Vertical"}},"slots":[{"node":"d31b8b0f-0f63-5ce4-b582-67e7ca1adc62","role":"Fill"},{"node":"99d32e72-bc7d-5de1-889d-af8f28847f39","role":"PeakHold"}]}}>
+            <Rectangle name="fill" id="d31b8b0f-0f63-5ce4-b582-67e7ca1adc62" w=12 h=230 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#f7b955","position":0.0},{"color":"#f7b955","position":0.8},{"color":"#f87171","position":1.0}],"transform":{"a":1.0,"b":5.551115123125783e-17,"c":-5.551115123125783e-17,"d":1.0,"tx":-2.7755575615628914e-17,"ty":0.0}}}}]} />
+            <Rectangle name="peak" id="99d32e72-bc7d-5de1-889d-af8f28847f39" w=12 h=2 fill="#d9dde5" />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

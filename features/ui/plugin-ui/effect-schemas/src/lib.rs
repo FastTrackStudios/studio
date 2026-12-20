@@ -245,6 +245,110 @@ pub fn modulation() -> Schema {
     }
 }
 
+/// The pitch shifter's schema version.
+pub const PITCH_VERSION: u32 = 1;
+
+/// The pitch shifter's engines' ids, in `pitch::ENGINES`' order (a
+/// package names one; persisted: never change, only append). The contract
+/// names its engines by position and display name only, so the ids are
+/// kept here.
+pub const PITCH_ENGINE_IDS: [&str; 7] = ["psola", "wsola", "granular", "spectral", "poly_octave", "octave_divider", "pll"];
+
+/// The pitch shifter (`pitch`): its engines (`algo`: PSOLA, WSOLA,
+/// Granular, Spectral and the three octave-only ones) as its algorithms.
+/// No analysis of its own; the levels in and out are the chain's.
+#[must_use]
+pub fn pitch() -> Schema {
+    Schema {
+        effect: "pitch".into(),
+        version: PITCH_VERSION,
+        parameters: pitch::parameters(),
+        algorithm: Some(Algorithms {
+            param: pitch::id::ENGINE.into(),
+            values: PITCH_ENGINE_IDS
+                .iter()
+                .enumerate()
+                .map(|(at, id)| ((*id).to_string(), at as f64))
+                .collect(),
+        }),
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
+/// The unison's schema version.
+pub const UNISON_VERSION: u32 = 1;
+
+/// The unison (`unison`): the engine its voices shift with (`algo`:
+/// PSOLA, WSOLA, Granular, the pitch shifter's first three, by the same
+/// ids) as its algorithms. No analysis of its own.
+#[must_use]
+pub fn unison() -> Schema {
+    Schema {
+        effect: "unison".into(),
+        version: UNISON_VERSION,
+        parameters: unison::parameters(),
+        algorithm: Some(Algorithms {
+            param: unison::id::ENGINE.into(),
+            values: PITCH_ENGINE_IDS[..unison::ENGINES.len()]
+                .iter()
+                .enumerate()
+                .map(|(at, id)| ((*id).to_string(), at as f64))
+                .collect(),
+        }),
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
+/// The amp simulator's schema version.
+pub const AMP_SIM_VERSION: u32 = 1;
+
+/// The amp simulator (`amp-sim`): its amp capture's trims. No algorithm:
+/// the amp and its cabinet are files the block's state names
+/// (`amp_sim::Rig`), not a parameter. No analysis of its own.
+#[must_use]
+pub fn amp_sim() -> Schema {
+    Schema {
+        effect: "amp-sim".into(),
+        version: AMP_SIM_VERSION,
+        parameters: amp_sim::parameters(),
+        algorithm: None,
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
+/// The capture player's schema version.
+pub const NAM_VERSION: u32 = 1;
+
+/// The capture player (`nam`): a NAM capture's trims, the capture a file
+/// its block names. No algorithm, no analysis of its own.
+#[must_use]
+pub fn nam() -> Schema {
+    Schema {
+        effect: "nam".into(),
+        version: NAM_VERSION,
+        parameters: nam::parameters(),
+        algorithm: None,
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
+/// The cabinet's schema version.
+pub const CAB_VERSION: u32 = 1;
+
+/// The cabinet on its own (`cab`, `amp_sim::cab`): its level after the
+/// impulse response, the response a file its block names. No algorithm,
+/// no analysis of its own.
+#[must_use]
+pub fn cab() -> Schema {
+    Schema {
+        effect: "cab".into(),
+        version: CAB_VERSION,
+        parameters: amp_sim::cab::parameters(),
+        algorithm: None,
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
 /// Every built-in effect's schema.
 #[must_use]
 pub fn all() -> Vec<Schema> {
@@ -259,6 +363,11 @@ pub fn all() -> Vec<Schema> {
         delay(),
         reverb(),
         modulation(),
+        pitch(),
+        unison(),
+        amp_sim(),
+        nam(),
+        cab(),
     ]
 }
 
@@ -304,5 +413,32 @@ mod tests {
         for schema in [delay(), reverb(), modulation()] {
             assert_eq!(schema.feeds, ["input", "output"], "{}: only the chain's levels", schema.effect);
         }
+    }
+
+    #[test]
+    fn the_pitch_shifter_and_the_unison_pick_their_engine_by_its_id() {
+        assert_eq!(PITCH_ENGINE_IDS.len(), ::pitch::ENGINES.len());
+        assert_eq!(pitch().algorithm_value("spectral"), Some(("algo", 3.0)));
+        assert_eq!(
+            ::pitch::engine(pitch().algorithm_value("octave_divider").expect("an engine").1),
+            ::pitch::Algorithm::FreqDivider
+        );
+        assert_eq!(pitch().parameters.len(), ::pitch::PARAMETER_COUNT);
+        assert_eq!(unison().algorithm_value("granular"), Some(("algo", 2.0)));
+        assert_eq!(unison().algorithm_value("spectral"), None, "the voices have three engines");
+        for (at, engine) in ::unison::ENGINES.iter().enumerate() {
+            assert_eq!(::pitch::ENGINES[at], *engine, "the unison's engines are the shifter's first");
+        }
+    }
+
+    #[test]
+    fn the_amp_the_capture_and_the_cabinet_are_their_trims() {
+        for schema in [amp_sim(), nam(), cab()] {
+            assert!(schema.algorithm.is_none(), "{}: its model is a file", schema.effect);
+            assert_eq!(schema.feeds, ["input", "output"]);
+        }
+        assert!(amp_sim().parameter("input_db").is_some());
+        assert_eq!(nam().parameters.len(), ::nam::PARAMETER_COUNT);
+        assert_eq!(cab().parameters.len(), 1);
     }
 }
