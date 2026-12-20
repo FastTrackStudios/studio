@@ -1,7 +1,8 @@
 //! The hardware faces (`plugin-faces`: the 1176s, the CL 1B, the Fairchild,
 //! the vari-mu, the SSL bus, the dbx 160, the Distressor, the EQ's Pultec,
 //! Neve, API and SSL, the rig's delay machines and reverb algorithms, and
-//! its chorus, flanger, phaser, tremolo, vibrato, rotary and wah) as face
+//! its chorus, flanger, phaser, tremolo, vibrato, rotary and wah, the
+//! pitch faces, the doubler, the amps and the cabinet) as face
 //! packages: each one's Frame document with a manifest mapping its controls
 //! to the engine through the laws `block-faces`' bindings used, the
 //! algorithm it shows, and its meters. A face declares only the controls
@@ -54,6 +55,8 @@ pub struct Hardware {
     pub name: &'static str,
     pub title: &'static str,
     pub effect: &'static str,
+    /// The algorithm it selects; empty for an effect that has one (the
+    /// amps, the cabinet: their model is a file).
     pub algorithm: &'static str,
     /// The face in `plugin_faces::all()`, by its file.
     pub file: &'static str,
@@ -300,6 +303,27 @@ const MOTION: &[(&str, &str, Law)] = &[("rate", "rate", MOD_RATE), ("depth", "de
 /// The wah's treadle, the pedal wah's Position (its first knob).
 const WAH: &[(&str, &str, Law)] = &[("position", "knoba", Law::Same)];
 
+/// The pitch faces (the bindings' `PITCH_VOICES`, `TRANSPOSE`, `HARMONY`):
+/// the first voice's shift (and the voices' mix, or the fine shift).
+const PITCH_VOICES: &[(&str, &str, Law)] = &[("semitones", "semitones", Law::Same), ("mix", "mix", Law::Same)];
+const TRANSPOSE: &[(&str, &str, Law)] = &[("semitones", "semitones", Law::Same), ("cents", "cents", Law::Same)];
+const HARMONY: &[(&str, &str, Law)] = &[("semitones", "semitones", Law::Same)];
+/// The doubler on the unison (the bindings' `UNISON`): its detune (its
+/// knob stops at 30 of the engine's 50 cents), delay, width the voices'
+/// spread, mix the voices'.
+const DOUBLER: &[(&str, &str, Law)] = &[
+    ("detune", "detune", Law::Same),
+    ("delay", "delay", Law::Same),
+    ("width", "spread", Law::Same),
+    ("mix", "wet", Law::Same),
+];
+/// An amp's face on a capture (the bindings' `AMP`): GAIN (0…1) the
+/// capture's input, −24…+24 dB; LEVEL its output in dB.
+const AMP: &[(&str, &str, Law)] = &[
+    ("drive", "input_db", Law::Linear { slope: 48.0, at: -24.0 }),
+    ("level", "output_db", Law::Same),
+];
+
 const MACHINE: &[(&str, &str)] = &[
     (
         "style",
@@ -321,6 +345,21 @@ const MODE: &[(&str, &str)] = &[(
     "mode",
     "each mode is its own face (Tremolo, Stereo Tremolo, Harmonic Tremolo): choose that face",
 )];
+
+/// An amp's face on `effect` (the amp simulator or the capture player).
+const fn amp(name: &'static str, title: &'static str, effect: &'static str, file: &'static str, description: &'static str) -> Hardware {
+    hw(name, title, effect, "", file, AMP, description)
+}
+
+/// An amp face's description: `$amp`, then what every amp face says of itself.
+macro_rules! amp_face {
+    ($amp:literal) => {
+        concat!(
+            $amp,
+            " Gain drives the capture's input (−24…+24 dB), Level trims its output. The face is how the amp looks: its sound is the capture the block holds, which the face doesn't choose."
+        )
+    };
+}
 
 /// Every hardware face that becomes a package.
 pub const HARDWARE: &[Hardware] = &[
@@ -830,6 +869,154 @@ pub const HARDWARE: &[Hardware] = &[
         MODE,
         "The wah pedal: the treadle is the filter's position.",
     ),
+    rig(
+        "voices",
+        "Pitch Voices",
+        "pitch",
+        "spectral",
+        "33-pitch-voices",
+        PITCH_VOICES,
+        &[],
+        "The pitch shifter's voices on the Spectral engine (chords stay whole): voice A is the shift, Mix the shifted share.",
+    ),
+    rig(
+        "transpose",
+        "Transpose",
+        "pitch",
+        "spectral",
+        "36-transpose",
+        TRANSPOSE,
+        &[],
+        "The transposer on the Spectral engine (chords stay whole): the key it plays in, and the fine shift.",
+    ),
+    rig(
+        "dive-bomb",
+        "Dive Bomb",
+        "pitch",
+        "psola",
+        "37-dive-bomb",
+        TRANSPOSE,
+        &[],
+        "The dive bomb on the PSOLA engine (one note, followed cleanly): the treadle is the shift, ±2 octaves.",
+    ),
+    rig(
+        "harmonizer",
+        "Harmonizer",
+        "pitch",
+        "psola",
+        "33-harmonizer-phone",
+        HARMONY,
+        &[],
+        "The harmonizer on the PSOLA engine (a line, followed cleanly): voice A's interval is the shift.",
+    ),
+    rig(
+        "doubler",
+        "Doubler",
+        "unison",
+        "psola",
+        "35-doubler",
+        DOUBLER,
+        &[],
+        "The studio doubler on the PSOLA engine: detune (to 30 cents), delay, width as the voices' spread, mix as the voices'. Its voices are the Pro's (two, a new unison's).",
+    ),
+    amp(
+        "dumble-sss",
+        "Dumble SSS",
+        "amp-sim",
+        "20-amp-dumble-sss",
+        amp_face!("The boutique clean head."),
+    ),
+    amp(
+        "dumble-ods",
+        "Dumble ODS",
+        "amp-sim",
+        "21-amp-dumble-ods",
+        amp_face!("The overdrive special."),
+    ),
+    amp(
+        "vibroverb",
+        "'64 Vibroverb",
+        "amp-sim",
+        "22-amp-vibroverb",
+        amp_face!("The blackface Vibroverb."),
+    ),
+    amp("two-rock", "Two-Rock", "amp-sim", "23-amp-tworock", amp_face!("The Two-Rock head.")),
+    amp(
+        "deluxe-reverb",
+        "Deluxe Reverb",
+        "amp-sim",
+        "24-amp-deluxe",
+        amp_face!("The blackface Deluxe Reverb."),
+    ),
+    amp(
+        "twin-reverb",
+        "Twin Reverb",
+        "amp-sim",
+        "25-amp-twin",
+        amp_face!("The blackface Twin Reverb."),
+    ),
+    amp("ac30", "Vox AC30", "amp-sim", "26-amp-ac30", amp_face!("The AC30.")),
+    amp(
+        "trio",
+        "Amp Trio",
+        "amp-sim",
+        "27-amp-jm-trio",
+        amp_face!("Three amps side by side (a Vibroverb, a Dumble and a Two-Rock), one blended capture."),
+    ),
+    amp(
+        "dumble-sss",
+        "Dumble SSS",
+        "nam",
+        "20-amp-dumble-sss",
+        amp_face!("The boutique clean head."),
+    ),
+    amp(
+        "dumble-ods",
+        "Dumble ODS",
+        "nam",
+        "21-amp-dumble-ods",
+        amp_face!("The overdrive special."),
+    ),
+    amp(
+        "vibroverb",
+        "'64 Vibroverb",
+        "nam",
+        "22-amp-vibroverb",
+        amp_face!("The blackface Vibroverb."),
+    ),
+    amp("two-rock", "Two-Rock", "nam", "23-amp-tworock", amp_face!("The Two-Rock head.")),
+    amp(
+        "deluxe-reverb",
+        "Deluxe Reverb",
+        "nam",
+        "24-amp-deluxe",
+        amp_face!("The blackface Deluxe Reverb."),
+    ),
+    amp(
+        "twin-reverb",
+        "Twin Reverb",
+        "nam",
+        "25-amp-twin",
+        amp_face!("The blackface Twin Reverb."),
+    ),
+    amp("ac30", "Vox AC30", "nam", "26-amp-ac30", amp_face!("The AC30.")),
+    amp(
+        "trio",
+        "Amp Trio",
+        "nam",
+        "27-amp-jm-trio",
+        amp_face!("Three amps side by side (a Vibroverb, a Dumble and a Two-Rock), one blended capture."),
+    ),
+    rig(
+        "2x12",
+        "2x12 Cabinet",
+        "cab",
+        "",
+        "54-cab-2x12",
+        &[],
+        &[],
+        "The 2×12 cabinet, its two mics drawn where they sit. The engine plays the block's impulse response as it is: its one control, the level, is the Pro's.",
+    ),
 ];
 
 /// The face `file` among `faces`.
@@ -844,8 +1031,24 @@ fn face<'a>(faces: &'a [Face], file: &str) -> Option<&'a Face> {
 pub fn write(hardware: &Hardware, faces: &[Face], folder: &Path) -> Result<(), String> {
     let face = face(faces, hardware.file).ok_or_else(|| format!("no face {}", hardware.file))?;
     std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    frame::document::io::save_surface(folder.join("face.frame"), &face.scene).map_err(|e| format!("face.frame: {e}"))?;
+    frame::document::io::save_surface(folder.join("face.frame"), &titled(&face.scene, hardware.title))
+        .map_err(|e| format!("face.frame: {e}"))?;
     std::fs::write(folder.join("face.styx"), manifest(hardware, face)?).map_err(|e| format!("face.styx: {e}"))
+}
+
+/// `scene` with its root frame named `title`: a package carries its own
+/// name, never what its source face was called in the workshop.
+fn titled(scene: &frame::document::proto::Scene, title: &str) -> frame::document::proto::Scene {
+    let mut scene = scene.clone();
+    let root = scene
+        .pages()
+        .first()
+        .and_then(|page| scene.node(*page))
+        .and_then(|page| page.children.first().copied());
+    if let Some(node) = root.and_then(|root| scene.node_mut(root)) {
+        title.clone_into(&mut node.name);
+    }
+    scene
 }
 
 /// The face's designed size: its root frame's.
@@ -886,13 +1089,14 @@ pub fn manifest(hardware: &Hardware, face: &Face) -> Result<String, String> {
     );
     let _ = writeln!(
         out,
-        "description {}\nkind face\neffect {}\nalgorithm {}\nschema 1\ndocument face.frame\nsize ({} {})",
+        "description {}\nkind face\neffect {}",
         quoted(&description(hardware, face, &shown)),
         hardware.effect,
-        hardware.algorithm,
-        number(w),
-        number(h)
     );
+    if !hardware.algorithm.is_empty() {
+        let _ = writeln!(out, "algorithm {}", hardware.algorithm);
+    }
+    let _ = writeln!(out, "schema 1\ndocument face.frame\nsize ({} {})", number(w), number(h));
     let _ = writeln!(out, "\ncontrols {{");
     for info in face.params.iter().filter(|info| shown.is_shown(&info.addr.0)) {
         control(&mut out, hardware, info);

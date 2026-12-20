@@ -1,6 +1,7 @@
-//! The Pros of the effects with a handful of controls: the limiter and the
-//! transient designer. Each is its knobs, large, with the block's levels in
-//! and out (the chain's taps either side of it: neither engine meters
+//! The Pros of the effects with a handful of controls: the limiter, the
+//! transient designer, the amp simulator, the capture player and the
+//! cabinet. Each is its knobs, large, with the block's levels in and out
+//! (the chain's taps either side of it: none of these engines meters
 //! itself).
 
 use frame::document::proto::{NodeId, Size, TextAlign};
@@ -18,6 +19,8 @@ struct Layout {
     knobs: &'static [(&'static str, &'static str)],
     toggles: &'static [(&'static str, &'static str)],
     section: &'static str,
+    /// A line under the knobs: what the Pro can't set (a file the block holds).
+    note: &'static str,
 }
 
 const W: f64 = 960.0;
@@ -42,6 +45,9 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet, layout: &Layout) 
     }
     for (at, (id, legend)) in layout.toggles.iter().enumerate() {
         kit::toggle(b, sheet, main, id, legend, (20.0 + at as f64 * 150.0, 244.0, 136.0, 32.0));
+    }
+    if !layout.note.is_empty() {
+        kit::label(b, main, layout.note, (20.0, 250.0, 740.0), 10.0, DIM, TextAlign::Left);
     }
 
     let levels = kit::section(b, page, "Levels", (800.0, 52.0, 148.0, 296.0));
@@ -101,6 +107,7 @@ pub fn limiter() -> Pro {
             (limiter::id::CHARACTER, "Character"),
         ],
         toggles: &[(limiter::id::TRUE_PEAK, "TRUE PEAK")],
+        note: "",
     };
     pro(
         "limiter",
@@ -128,6 +135,7 @@ pub fn transient() -> Pro {
             (transient::id::OUTPUT, "Output"),
         ],
         toggles: &[],
+        note: "",
     };
     pro(
         "transient",
@@ -136,5 +144,68 @@ pub fn transient() -> Pro {
         effect_schemas::TRANSIENT_VERSION,
         &layout,
         transient::parameters(),
+    )
+}
+
+/// The amp simulator's Pro: its capture's trims.
+#[must_use]
+pub fn amp_sim() -> Pro {
+    let layout = Layout {
+        ns: "amp",
+        title: "AMP",
+        section: "Trims",
+        knobs: &[(amp_sim::id::INPUT, "Input"), (amp_sim::id::OUTPUT, "Output")],
+        toggles: &[],
+        note: "The amp is a NAM capture and its cabinet an impulse response: files the block holds, chosen on the block. Input drives the capture; output trims after it.",
+    };
+    pro(
+        "amp-sim",
+        "Amp",
+        "Every part of the amp simulator: the input into its capture and the output after it. The amp and its cabinet are files the block holds, not parameters.",
+        effect_schemas::AMP_SIM_VERSION,
+        &layout,
+        amp_sim::parameters(),
+    )
+}
+
+/// The capture player's Pro: its trims.
+#[must_use]
+pub fn nam() -> Pro {
+    let layout = Layout {
+        ns: "nam",
+        title: "CAPTURE",
+        section: "Trims",
+        knobs: &[(nam::id::INPUT, "Input"), (nam::id::OUTPUT, "Output")],
+        toggles: &[],
+        note: "The capture is a NAM file the block holds, chosen on the block. Input drives it; output trims after it.",
+    };
+    pro(
+        "nam",
+        "Capture",
+        "Every part of the capture player: the input into the capture and the output after it. The capture is a file the block holds, not a parameter.",
+        effect_schemas::NAM_VERSION,
+        &layout,
+        nam::parameters(),
+    )
+}
+
+/// The cabinet's Pro: its level.
+#[must_use]
+pub fn cab() -> Pro {
+    let layout = Layout {
+        ns: "cab",
+        title: "CABINET",
+        section: "Level",
+        knobs: &[(amp_sim::cab::id::LEVEL, "Level")],
+        toggles: &[],
+        note: "The cabinet is an impulse response the block holds, played as it is and chosen on the block. Level trims after it.",
+    };
+    pro(
+        "cab",
+        "Cabinet",
+        "Every part of the cabinet: the level after its impulse response. The response is a file the block holds, not a parameter.",
+        effect_schemas::CAB_VERSION,
+        &layout,
+        amp_sim::cab::parameters(),
     )
 }

@@ -150,6 +150,7 @@ controls {
         label "Interval"
         range (-12 12)
         default 12
+        unit "st"
         writes ({param shimint})
     }
     "reverb/springs" {

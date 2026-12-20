@@ -192,7 +192,8 @@ fn ring(
         .bind(Binding::param(sheet.address(id)))
         .options(&options);
     // A whole number (a step count, a controller) reads without decimals.
-    if matches!(parameter.unit, Unit::Number { decimals: 0 }) {
+    let stepped_semitones = matches!(parameter.unit, Unit::Semitones) && parameter.step_count().is_some();
+    if matches!(parameter.unit, Unit::Number { decimals: 0 }) || stepped_semitones {
         place = place.format(frame::feed::proto::ValueFormat {
             decimals: Some(0),
             ..Default::default()
