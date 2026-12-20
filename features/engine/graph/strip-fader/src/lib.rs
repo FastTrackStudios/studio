@@ -175,14 +175,17 @@ impl Lane {
     }
 }
 
-/// What a track's VCA leads do to its volume (`group::Groups::vca`): their
-/// faders' gains multiplied, times their volume envelopes' (`lane`: one
-/// lead's as it is, several leads' multiplied into one), whatever the
-/// track's mode. A hand on the track's own fader leaves it as it is.
+/// What a track's VCA leads do to it (`group::Groups::vca`), as REAPER 7
+/// plays it: their faders' gains multiplied, times their volume envelopes'
+/// (`lane`: one lead's as it is, several leads' multiplied into one),
+/// whatever the track's mode; and their mute envelopes (`mute`), heard as
+/// a mute on top of the track's own. A hand on the track's own fader
+/// leaves it as it is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vca {
     pub gain: f64,
     pub lane: Option<Lane>,
+    pub mute: Option<Lane>,
 }
 
 /// How many frames a block of a strip's automation is: a curved segment is
@@ -196,6 +199,7 @@ pub struct Cursors {
     volume: curve::Cursor,
     trim: curve::Cursor,
     vca: curve::Cursor,
+    vca_mute: curve::Cursor,
     pan: curve::Cursor,
     pan_pre_fx: curve::Cursor,
     mute: curve::Cursor,
@@ -267,10 +271,8 @@ impl Lanes {
         let envelope = |lane: &Option<Lane>| lane.as_ref().and_then(|lane| lane.value(seconds, block));
         let mut values = [&self.volume, &self.trim, &self.pan, &self.pan_pre_fx, &self.mute, &self.width].map(envelope);
         values[1] = self.with_vca(values[1], |lane| lane.value(seconds, block));
-        values[4] = self.mute.as_ref().map(|lane| {
-            let after = lane.points.partition_point(|point| point.at <= seconds);
-            mute_level(lane, after, seconds)
-        });
+        let level = |lane: &Lane| mute_level(lane, lane.points.partition_point(|point| point.at <= seconds), seconds);
+        values[4] = both_muting(self.mute.as_ref().map(level), self.vca_mute().map(level));
         self.mixed(settings, values).0
     }
 
@@ -289,17 +291,25 @@ impl Lanes {
         };
         let trim = at(&self.trim, &mut cursors.trim);
         let vca = &mut cursors.vca;
+        let level = |lane: &Lane, cursor: &mut curve::Cursor| {
+            let _ = cursor.value(&lane.points, seconds);
+            mute_level(lane, cursor.segment(), seconds)
+        };
+        let own_mute = self.mute.as_ref().map(|lane| level(lane, &mut cursors.mute));
+        let vca_mute = self.vca_mute().map(|lane| level(lane, &mut cursors.vca_mute));
         [
             at(&self.volume, &mut cursors.volume),
             self.with_vca(trim, |lane| vca.value_in_blocks(&lane.points, seconds, block).map(|value| lane.scaling.gain(value))),
             at(&self.pan, &mut cursors.pan),
             at(&self.pan_pre_fx, &mut cursors.pan_pre_fx),
-            self.mute.as_ref().map(|lane| {
-                let _ = cursors.mute.value(&lane.points, seconds);
-                mute_level(lane, cursors.mute.segment(), seconds)
-            }),
+            both_muting(own_mute, vca_mute),
             at(&self.width, &mut cursors.width),
         ]
+    }
+
+    /// The VCA leads' mute envelope, if they have one.
+    fn vca_mute(&self) -> Option<&Lane> {
+        self.vca.as_ref().and_then(|vca| vca.mute.as_ref())
     }
 
     /// The trim's value `trim` with the VCA leads' volume multiplied in,
@@ -362,6 +372,15 @@ fn mute_level(lane: &Lane, after: usize, seconds: f64) -> f64 {
         return now;
     }
     was + (now - was) * (1.0 - (core::f64::consts::PI * into).cos()) / 2.0
+}
+
+/// How muted two mute levels ([`mute_level`]) have the strip together:
+/// each takes its share of what the other leaves. `None` with neither.
+fn both_muting(own: Option<f64>, leads: Option<f64>) -> Option<f64> {
+    match (own, leads) {
+        (Some(own), Some(leads)) => Some(1.0 - (1.0 - own) * (1.0 - leads)),
+        (own, leads) => own.or(leads),
+    }
 }
 
 /// How many envelope sets may be on their way at once.

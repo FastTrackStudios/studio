@@ -434,45 +434,80 @@ fn a_loop_wrap_jumps_on_the_frame() {
     }
 }
 
-/// Track 1 playing [`render_in`]'s steady level and following a VCA led by
-/// track 2 (silent itself), track 2's fader at `gain` and its volume moved
-/// by `points` (read): the first `frames` played, left.
-fn under_a_vca(dir: &Path, gain: f64, points: &[Point], frames: u64) -> Vec<f32> {
-    use group::{GroupAction, GroupId};
+/// What a VCA's lead (track 2, silent itself) is set to, for [`under_a_vca`].
+#[derive(Default)]
+struct Lead {
+    gain: Option<f64>,
+    pan: Option<f64>,
+    muted: bool,
+    volume: Vec<Point>,
+    mute: Vec<Point>,
+    /// Track 1 follows before its effects.
+    pre_fx: bool,
+    /// An `fts:` effect on track 1.
+    effect: Option<&'static str>,
+}
+
+/// Track 1 playing two seconds of a steady `level`, following a VCA led by
+/// track 2 as `lead` sets it, in an engine of 128 frames: the first
+/// `frames` played, left and right.
+fn under_a_vca(dir: &Path, level: f32, lead: &Lead, frames: u64) -> (Vec<f32>, Vec<f32>) {
+    use group::{GroupAction, GroupId, Modifier};
     use mixer::{MixerAction, StripId};
     let engine = playing(128);
-    let path = dir.join("steady.wav");
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: RATE,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
-    };
-    let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
-    for _ in 0..2 * RATE {
-        writer.write_sample(LEVEL).expect("write");
+    let path = dir.join(format!("steady-{level}.wav"));
+    if !path.exists() {
+        let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+        for _ in 0..2 * RATE {
+            writer.write_sample(level).expect("write");
+        }
+        writer.finalize().expect("finish the wav");
     }
-    writer.finalize().expect("finish the wav");
     for (id, name) in [(1, "Follower"), (2, "Lead")] {
         run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(id), name) }));
     }
     let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0);
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
+    if let Some(effect) = lead.effect {
+        let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+        let block = signal::Block::new(String::from("10"), signal::BlockKind::from_processor(&processor, String::new()));
+        let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+        run(&engine, ProjectAction::Effects(effect_chains::EffectsAction { owner: effect_chains::Owner::Track(TrackId(1)), action }));
+    }
     let group = GroupId(1);
-    run(&engine, ProjectAction::Group(GroupAction::CreateGroup { id: group, name: "VCA".into(), linked: Some(Default::default()) }));
-    run(&engine, ProjectAction::Group(GroupAction::AssignVca { id: group, track: TrackId(2), lead: true }));
-    run(&engine, ProjectAction::Group(GroupAction::AssignVca { id: group, track: TrackId(1), lead: false }));
-    run(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain }));
-    if !points.is_empty() {
-        let envelope = Envelope {
-            points: points.to_vec(),
-            ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(2)))
-        };
-        run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+    let lead_strip = StripId::Track(TrackId(2));
+    let mut actions = vec![
+        ProjectAction::Group(GroupAction::CreateGroup { id: group, name: "VCA".into(), linked: Some(Default::default()) }),
+        ProjectAction::Group(GroupAction::AssignVca { id: group, track: TrackId(2), lead: true }),
+        ProjectAction::Group(GroupAction::AssignVca { id: group, track: TrackId(1), lead: false }),
+    ];
+    if lead.pre_fx {
+        actions.push(ProjectAction::Group(GroupAction::SetModifier { id: group, track: TrackId(1), modifier: Modifier::VcaPreFx, on: true }));
+    }
+    actions.extend(lead.gain.map(|gain| ProjectAction::Mixer(MixerAction::SetVolume { id: lead_strip, gain })));
+    actions.extend(lead.pan.map(|pan| ProjectAction::Mixer(MixerAction::SetPan { id: lead_strip, pan })));
+    if lead.muted {
+        actions.push(ProjectAction::Mixer(MixerAction::SetMute { id: lead_strip, muted: true }));
+    }
+    for (n, (points, target)) in [(&lead.volume, Target::Volume(TrackId(2))), (&lead.mute, Target::Mute(TrackId(2)))].into_iter().enumerate() {
+        if !points.is_empty() {
+            let envelope = Envelope { points: points.clone(), ..Envelope::new(EnvelopeId(n as u64 + 1), target) };
+            actions.push(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+        }
+    }
+    for action in actions {
+        run(&engine, action);
     }
     let wav = engine.render_wav(frames).unwrap();
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
-    reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
+    let samples: Vec<f32> = reader.samples::<f32>().map(|sample| sample.expect("a sample")).collect();
+    (samples.iter().step_by(2).copied().collect(), samples.iter().skip(1).step_by(2).copied().collect())
+}
+
+/// The level in the middle of `heard`.
+fn middle(heard: &[f32]) -> f32 {
+    heard[heard.len() / 2]
 }
 
 #[test]
@@ -480,13 +515,52 @@ fn a_vca_lead_s_fader_and_volume_envelope_both_reach_its_follower() {
     // REAPER 7, measured: a follower of a lead at 0.5 plays at 0.5, and
     // under a lead whose volume envelope is at 0.5 at 0.5 again; both, 0.25.
     let dir = tempfile::tempdir().expect("a folder");
-    let level = |heard: &[f32]| heard[heard.len() / 2];
-    let fader = under_a_vca(dir.path(), 2.0, &[], 4_800);
-    assert!((level(&fader) - LEVEL * 2.0).abs() < 1e-5, "the lead's fader: {}", level(&fader));
-    let envelope = under_a_vca(dir.path(), 1.0, &[Point::new(0.0, 0.5)], 4_800);
-    assert!((level(&envelope) - LEVEL * 0.5).abs() < 1e-5, "the lead's envelope: {}", level(&envelope));
-    let both = under_a_vca(dir.path(), 0.5, &[Point::new(0.0, 0.5)], 4_800);
-    assert!((level(&both) - LEVEL * 0.25).abs() < 1e-5, "both: {}", level(&both));
+    let level = |lead: Lead| middle(&under_a_vca(dir.path(), LEVEL, &lead, 4_800).0);
+    let fader = level(Lead { gain: Some(2.0), ..Lead::default() });
+    assert!((fader - LEVEL * 2.0).abs() < 1e-5, "the lead's fader: {fader}");
+    let envelope = level(Lead { volume: vec![Point::new(0.0, 0.5)], ..Lead::default() });
+    assert!((envelope - LEVEL * 0.5).abs() < 1e-5, "the lead's envelope: {envelope}");
+    let both = level(Lead { gain: Some(0.5), volume: vec![Point::new(0.0, 0.5)], ..Lead::default() });
+    assert!((both - LEVEL * 0.25).abs() < 1e-5, "both: {both}");
+}
+
+#[test]
+fn a_vca_lead_s_pan_and_mute_button_leave_its_follower_as_it_was() {
+    // REAPER 7, measured: a lead panned hard left, or muted (silent
+    // itself), leaves its follower centred and playing.
+    let dir = tempfile::tempdir().expect("a folder");
+    let alone = under_a_vca(dir.path(), LEVEL, &Lead::default(), 4_800);
+    let panned = under_a_vca(dir.path(), LEVEL, &Lead { pan: Some(-1.0), ..Lead::default() }, 4_800);
+    assert_eq!((middle(&panned.0), middle(&panned.1)), (middle(&alone.0), middle(&alone.1)), "the lead's pan");
+    let muted = under_a_vca(dir.path(), LEVEL, &Lead { muted: true, ..Lead::default() }, 4_800);
+    assert_eq!(middle(&muted.0), middle(&alone.0), "the lead's mute button");
+    assert!(middle(&alone.0) > 0.1, "it plays");
+}
+
+#[test]
+fn a_vca_lead_s_mute_envelope_mutes_its_follower() {
+    // REAPER 7, measured: a lead's mute envelope muting from 1 s silences
+    // its follower from 1 s.
+    let dir = tempfile::tempdir().expect("a folder");
+    let mute = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.0) }, Point { shape: Shape::Square, ..Point::new(0.05, 1.0) }];
+    let (heard, _) = under_a_vca(dir.path(), LEVEL, &Lead { mute, ..Lead::default() }, 4_800);
+    assert!((heard[1_000] - LEVEL).abs() < 1e-6, "before: {}", heard[1_000]);
+    assert!(heard[3_000..].iter().all(|s| *s == 0.0), "after: {}", heard[3_000]);
+}
+
+#[test]
+fn a_pre_fx_vca_follower_takes_its_lead_s_volume_before_its_effects() {
+    // REAPER 7, measured through a distortion: a pre-FX follower of a lead
+    // at 0.5 is the source at half into the effect, not the effect halved.
+    let dir = tempfile::tempdir().expect("a folder");
+    let through = |level: f32, lead: Lead| under_a_vca(dir.path(), level, &Lead { effect: Some("fts:saturation"), ..lead }, 4_800).0;
+    let pre = through(0.9, Lead { gain: Some(0.5), pre_fx: true, ..Lead::default() });
+    let quieter = through(0.45, Lead::default());
+    let post = through(0.9, Lead { gain: Some(0.5), ..Lead::default() });
+    let differs = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(middle(&pre).abs() > 0.01, "it plays");
+    assert!(differs(&pre, &quieter) <= 1e-6, "pre-FX: {}", differs(&pre, &quieter));
+    assert!(differs(&post, &quieter) > 1e-3, "post-FX isn't the same through a saturation: {}", differs(&post, &quieter));
 }
 
 #[test]
@@ -502,4 +576,18 @@ fn several_vca_leads_envelopes_play_as_their_product() {
         assert!((played - gain).abs() < 1e-9, "at {at}: {played}");
     }
     assert!(crate::automate::multiplied(Vec::new()).is_none());
+}
+
+#[test]
+fn several_vca_leads_mute_envelopes_mute_wherever_one_does() {
+    use strip_fader::Lane;
+    let steps = |points: &[(f64, f64)]| Lane { points: points.iter().map(|(at, value)| Point { shape: Shape::Square, ..Point::new(*at, *value) }).collect(), scaling: curve::Scaling::Amplitude };
+    let early = steps(&[(0.0, 1.0), (1.0, 0.0)]);
+    let late = steps(&[(0.0, 0.0), (2.0, 1.0)]);
+    assert_eq!(crate::automate::any_muting(vec![early.clone()]), Some(early.clone()), "one lead's as it is");
+    let both = crate::automate::any_muting(vec![early, late]).expect("a lane");
+    for (at, muted) in [(0.5, true), (1.5, false), (2.5, true)] {
+        let value = curve::value_at(&both.points, at).expect("a value");
+        assert_eq!(value > 0.5, muted, "at {at}");
+    }
 }

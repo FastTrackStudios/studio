@@ -168,22 +168,19 @@ pub(crate) fn effect_lanes(project: &ProjectState, block: u64, ids: &[ParameterI
     lanes
 }
 
-/// A track's fader's settings: its strip, its VCA leads' pans added
-/// (`group::Groups::vca`; their volume is its lanes', [`track_lanes`]),
-/// silent while it or a lead is muted or it's left out of what's soloed
-/// (`group::Groups::mix`'s rule).
+/// A track's fader's settings: its strip, silent while it's muted or left
+/// out of what's soloed (`mixer::Mixer::mix`'s rule). Its VCA leads reach
+/// it through its lanes ([`track_lanes`]): their pans and mute buttons
+/// don't (`group::Groups::vca`).
 pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings {
     let strip = project.mixer.strip(track);
     let panning = project.mixer.panning(&strip);
-    let vca = project.groups.vca(&project.mixer, track);
-    let pan = strip.pan + vca.pan;
     Settings {
         gain: strip.gain,
-        pan: if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) },
+        pan: strip.pan,
         inverted: strip.inverted,
         silent: project.tracks.get(track).is_none()
             || strip.muted
-            || vca.muted
             || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
         mode: panning.mode,
         law: panning.law,
@@ -201,12 +198,12 @@ pub(crate) fn trim_settings(project: &ProjectState, track: TrackId) -> Settings 
     }
 }
 
-/// A track's fader's envelopes: its volume, trim, pan and mute, and its
-/// VCA leads' volume ([`vca`]). Its pre-FX volume and pan play on a node
-/// of their own, before its effects ([`pre_fx_lanes`]).
+/// A track's fader's envelopes: its volume, trim, pan and mute, and what
+/// its VCA leads do there ([`vca`]). Its pre-FX volume and pan play on a
+/// node of their own, before its effects ([`pre_fx_lanes`]).
 pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
     Lanes {
-        vca: vca(project, track),
+        vca: vca(project, track, Stage::Fader),
         ..lanes(
             project,
             Some(Target::Volume(track)),
@@ -219,19 +216,49 @@ pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
     }
 }
 
-/// What `track`'s VCA leads do to its volume: their faders' gains, and
-/// their volume envelopes that play (REAPER plays a lead's fader times its
-/// envelope on every follower, as on itself). `None` without a lead.
-fn vca(project: &ProjectState, track: TrackId) -> Option<Vca> {
+/// Where on a track a VCA's volume is played: its fader, or its pre-FX
+/// node (a follower with the pre-FX modifier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Fader,
+    PreFx,
+}
+
+/// What `track`'s VCA leads do at `stage`, as REAPER 7 plays it
+/// (measured): their faders' gains and the volume envelopes that play, at
+/// the fader, or before the effects for a pre-FX follower; and their mute
+/// envelopes, at the fader. `None` where they do nothing there.
+fn vca(project: &ProjectState, track: TrackId, stage: Stage) -> Option<Vca> {
     let leads = project.groups.vca_leads(track);
     if leads.is_empty() {
         return None;
     }
-    let envelopes: Vec<Lane> = leads.iter().filter_map(|lead| lane(project, Target::Volume(*lead))).map(|(lane, _)| lane).collect();
-    Some(Vca {
-        gain: project.groups.vca(&project.mixer, track).gain,
-        lane: multiplied(envelopes),
-    })
+    let rule = project.groups.vca(&project.mixer, track);
+    let envelopes = |target: fn(TrackId) -> Target| -> Vec<Lane> { leads.iter().filter_map(|lead| lane(project, target(*lead))).map(|(lane, _)| lane).collect() };
+    let volume_here = rule.pre_fx == (stage == Stage::PreFx);
+    let vca = Vca {
+        gain: if volume_here { rule.gain } else { 1.0 },
+        lane: if volume_here { multiplied(envelopes(Target::Volume)) } else { None },
+        mute: if stage == Stage::Fader { any_muting(envelopes(Target::Mute)) } else { None },
+    };
+    (vca.gain != 1.0 || vca.lane.is_some() || vca.mute.is_some()).then_some(vca)
+}
+
+/// One mute lane muting wherever any of `lanes` does: one lane as it is;
+/// several as steps at each of their points.
+pub(crate) fn any_muting(mut lanes: Vec<Lane>) -> Option<Lane> {
+    if lanes.len() < 2 {
+        return lanes.pop();
+    }
+    let mut times: Vec<f64> = lanes.iter().flat_map(|lane| lane.points.iter().map(|point| point.at)).collect();
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    let mutes = |lane: &Lane, at: f64| curve::value_at(&lane.points, at).is_some_and(|value| lane.scaling.gain(value) > 0.5);
+    let points = times
+        .into_iter()
+        .map(|at| curve::Point { at, value: if lanes.iter().any(|lane| mutes(lane, at)) { 1.0 } else { 0.0 }, shape: curve::Shape::Square, tension: 0.0 })
+        .collect();
+    Some(Lane { points, scaling: curve::Scaling::Amplitude })
 }
 
 /// How far apart [`multiplied`] samples several envelopes' product
@@ -263,7 +290,8 @@ pub(crate) fn multiplied(mut lanes: Vec<Lane>) -> Option<Lane> {
 /// only thing it plays.
 pub(crate) const PRE_FX: Settings = Settings::UNITY;
 
-/// A track's pre-FX volume and pan envelopes, as its pre-FX node plays
+/// A track's pre-FX volume and pan envelopes (and its VCA leads' volume, for
+/// a pre-FX follower: [`vca`]), as its pre-FX node plays
 /// them: each multiplies (volume) or adds (pan) whatever the mode, as they
 /// did at the fader.
 pub(crate) fn pre_fx_lanes(project: &ProjectState, track: TrackId) -> Lanes {
@@ -271,6 +299,7 @@ pub(crate) fn pre_fx_lanes(project: &ProjectState, track: TrackId) -> Lanes {
     Lanes {
         volume: get(Target::VolumePreFx(track)),
         pan: get(Target::PanPreFx(track)),
+        vca: vca(project, track, Stage::PreFx),
         ..Lanes::default()
     }
 }

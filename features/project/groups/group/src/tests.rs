@@ -265,17 +265,18 @@ fn vca() -> Groups {
 }
 
 #[test]
-fn a_vca_leads_level_and_pan_reach_its_followers_and_not_their_controls() {
+fn a_vca_leads_level_reaches_its_followers_and_not_its_pan_or_their_controls() {
+    // REAPER 7, measured: a lead panned hard left leaves its followers centred.
     let mixer = mixer(&[
         M::SetVolume { id: t(5).into(), gain: 0.5 },
         M::SetPan { id: t(5).into(), pan: 0.25 },
         M::SetVolume { id: t(1).into(), gain: 0.8 },
     ]);
     let groups = vca();
-    assert_eq!(groups.vca(&mixer, t(1)), Vca { gain: 0.5, pan: 0.25, muted: false, pre_fx: false });
+    assert_eq!(groups.vca(&mixer, t(1)), Vca { gain: 0.5, pre_fx: false });
     assert_eq!(groups.vca(&mixer, t(3)), Vca::NONE);
     let routing = Routing::default();
-    assert_eq!(groups.mix(&mixer, &tracks(), &routing, t(1)), Mix::of(0.4, 0.25));
+    assert_eq!(groups.mix(&mixer, &tracks(), &routing, t(1)), Mix::of(0.4, 0.0));
     assert_eq!(mixer.strip(t(1)).gain, 0.8, "the follower's fader doesn't move");
     // The matrix agrees with the mix at the default panning.
     let matrix = groups.matrix(&mixer, &tracks(), &routing, t(1));
@@ -284,10 +285,11 @@ fn a_vca_leads_level_and_pan_reach_its_followers_and_not_their_controls() {
 }
 
 #[test]
-fn a_muted_vca_lead_silences_its_followers() {
+fn a_vca_lead_s_mute_button_leaves_its_followers_playing() {
+    // REAPER 7, measured: a muted lead is silent itself; its followers play.
     let mixer = mixer(&[M::SetMute { id: t(5).into(), muted: true }]);
     let routing = Routing::default();
-    assert_eq!(vca().mix(&mixer, &tracks(), &routing, t(2)), Mix::SILENT);
+    assert_eq!(vca().mix(&mixer, &tracks(), &routing, t(2)), Mix::UNITY);
     assert_eq!(vca().mix(&mixer, &tracks(), &routing, t(3)), Mix::UNITY);
 }
 
