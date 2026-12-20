@@ -190,6 +190,13 @@ fn words_typed_on_a_later_beat_start_there() {
 }
 
 #[test]
+fn enter_on_a_bar_renames_its_section() {
+    let started = key(&page(), &beat(3, 1), "Enter", plain()).editing;
+    assert_eq!(started.selected, Selected::Section(page().section_of(3).expect("bar 3 is in a section")));
+    assert_eq!(started.typing.map(|t| t.entry), Some(Entry::SectionName));
+}
+
+#[test]
 fn delete_rests_a_beat_and_removes_a_bar() {
     let page = page();
     assert_eq!(key(&page, &beat(2, 1), "Delete", plain()).action, Some(ChartAction::SetRest { bar: 2, beat: 1 }));

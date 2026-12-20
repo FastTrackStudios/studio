@@ -409,6 +409,11 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
         (A::TypeCue, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. }) => start(Selected::Bar(bar), Entry::Cue, ""),
         // Typed afresh (the old name is the page's to show): blank keeps it.
         (A::RenameSection, Selected::Section(_)) => start(selected, Entry::SectionName, ""),
+        // On a bar: the section it's in, as a press on its name would.
+        (A::RenameSection, Selected::Bar(bar) | Selected::Beat { bar, .. }) => match page.section_of(bar) {
+            Some(section) => start(Selected::Section(section), Entry::SectionName, ""),
+            None => Outcome::view(kept),
+        },
         // A letter or a degree on a beat: a chord symbol begun with it.
         // In a chart written in numbers, `b` (a plain letter key, so
         // `B` here) begins a flat degree (`b7`).
