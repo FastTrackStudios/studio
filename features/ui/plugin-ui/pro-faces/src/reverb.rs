@@ -44,6 +44,7 @@ pub fn reverb() -> Pro {
         size: (W, H),
         controls: sheet.controls,
         meters: vec![(format!("{NS}/in"), "input"), (format!("{NS}/out"), "output")],
+        files: Vec::new(),
         power: Some(POWER.into()),
     }
 }

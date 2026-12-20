@@ -385,6 +385,29 @@ pub fn shown_when(
     id
 }
 
+/// A file picker at `(x, y, w, h)`: its label, the chosen file's name (the
+/// text param `<key>/name`) and a button invoking action `key`, which the
+/// panel answers with the files on offer.
+pub fn file_picker(b: &mut Builder<'_>, parent: NodeId, key: &str, label: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
+    let mut root = draw::frame(label, x, y, w, h);
+    root.fills = vec![draw::solid(WELL)];
+    root.corner_radii = CornerRadii::uniform(4.0);
+    let root = b.add(parent, draw::stroked(root, LINE, 1.0));
+    let legend = b.add(root, draw::text("legend", &label.to_uppercase(), 10.0, 5.0, 160.0, 8.0, FAINT, TextAlign::Left));
+    let name = b.add(root, draw::text("name", "None", 10.0, h - 22.0, w - 120.0, 12.0, TEXT, TextAlign::Left));
+    let shown = Control::new(ControlKind::Readout).bound(Binding::param(format!("{key}/name"))).slot(SlotRole::Value, name.0);
+    b.controls.insert(root, shown);
+    let _ = legend;
+    let mut chip = draw::frame("Choose", w - 104.0, (h - 26.0) / 2.0, 94.0, 26.0);
+    chip.fills = vec![draw::solid(SECTION)];
+    chip.corner_radii = CornerRadii::uniform(4.0);
+    let chip = b.add(root, draw::stroked(chip, ACCENT, 1.0));
+    b.add(chip, draw::text("text", "Choose…", 0.0, 6.5, 94.0, 9.5, TEXT, TextAlign::Center));
+    let press = Control::new(ControlKind::Button { mode: ButtonMode::Trigger }).bound(Binding::action(key.to_string()));
+    b.controls.insert(chip, press);
+    root
+}
+
 /// A veil over `(x, y, w, h)` saying `why`, shown while choice `address`
 /// is one of `values` (or, `negated`, while it is none of them): over the
 /// controls the selected algorithm doesn't read, dimmed and taking the

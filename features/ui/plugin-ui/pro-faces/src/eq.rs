@@ -68,6 +68,7 @@ pub fn eq() -> Pro {
             (format!("{NS}/spectrum_pre"), "spectrum_input"),
             (format!("{NS}/sidechain"), "spectrum_sidechain"),
         ],
+        files: Vec::new(),
         power: Some(POWER.into()),
     }
 }

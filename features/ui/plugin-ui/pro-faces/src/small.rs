@@ -19,8 +19,12 @@ struct Layout {
     knobs: &'static [(&'static str, &'static str)],
     toggles: &'static [(&'static str, &'static str)],
     section: &'static str,
-    /// A line under the knobs: what the Pro can't set (a file the block holds).
+    /// A line under the knobs.
     note: &'static str,
+    /// Its file pickers: the action's name after the namespace, the label,
+    /// the extensions, and the state field the file goes in (`None`: the
+    /// block's asset).
+    files: &'static [(&'static str, &'static str, &'static [&'static str], Option<&'static str>)],
 }
 
 const W: f64 = 960.0;
@@ -46,8 +50,11 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet, layout: &Layout) 
     for (at, (id, legend)) in layout.toggles.iter().enumerate() {
         kit::toggle(b, sheet, main, id, legend, (20.0 + at as f64 * 150.0, 244.0, 136.0, 32.0));
     }
+    for (at, (key, label, _, _)) in layout.files.iter().enumerate() {
+        kit::file_picker(b, main, &format!("{}/{key}", layout.ns), label, (20.0 + at as f64 * 376.0, 200.0, 364.0, 52.0));
+    }
     if !layout.note.is_empty() {
-        kit::label(b, main, layout.note, (20.0, 250.0, 740.0), 10.0, DIM, TextAlign::Left);
+        kit::label(b, main, layout.note, (20.0, 266.0, 740.0), 10.0, DIM, TextAlign::Left);
     }
 
     let levels = kit::section(b, page, "Levels", (800.0, 52.0, 148.0, 296.0));
@@ -89,6 +96,11 @@ fn pro(
         size: (W, H),
         controls: sheet.controls,
         meters: vec![(format!("{}/in", layout.ns), "input"), (format!("{}/out", layout.ns), "output")],
+        files: layout
+            .files
+            .iter()
+            .map(|(key, label, accepts, state)| crate::ProFile { key: format!("{}/{key}", layout.ns), label, accepts, state: *state })
+            .collect(),
         power: Some(format!("{}/on", layout.ns)),
     }
 }
@@ -108,6 +120,7 @@ pub fn limiter() -> Pro {
         ],
         toggles: &[(limiter::id::TRUE_PEAK, "TRUE PEAK")],
         note: "",
+        files: &[],
     };
     pro(
         "limiter",
@@ -136,6 +149,7 @@ pub fn transient() -> Pro {
         ],
         toggles: &[],
         note: "",
+        files: &[],
     };
     pro(
         "transient",
@@ -156,7 +170,8 @@ pub fn amp_sim() -> Pro {
         section: "Trims",
         knobs: &[(amp_sim::id::INPUT, "Input"), (amp_sim::id::OUTPUT, "Output")],
         toggles: &[],
-        note: "The amp is a NAM capture and its cabinet an impulse response: files the block holds, chosen on the block. Input drives the capture; output trims after it.",
+        note: "The amp is a NAM capture and its cabinet an impulse response: choose each above. Input drives the capture; output trims after it.",
+        files: &[("choose_amp", "Amp capture", &["nam"], Some("amp")), ("choose_cab", "Cabinet", &["wav"], Some("cab"))],
     };
     pro(
         "amp-sim",
@@ -177,7 +192,8 @@ pub fn nam() -> Pro {
         section: "Trims",
         knobs: &[(nam::id::INPUT, "Input"), (nam::id::OUTPUT, "Output")],
         toggles: &[],
-        note: "The capture is a NAM file the block holds, chosen on the block. Input drives it; output trims after it.",
+        note: "The capture is a NAM file: choose it above. Input drives it; output trims after it.",
+        files: &[("choose", "Capture", &["nam"], None)],
     };
     pro(
         "nam",
@@ -198,7 +214,8 @@ pub fn cab() -> Pro {
         section: "Level",
         knobs: &[(amp_sim::cab::id::LEVEL, "Level")],
         toggles: &[],
-        note: "The cabinet is an impulse response the block holds, played as it is and chosen on the block. Level trims after it.",
+        note: "The cabinet is an impulse response, played as it is: choose it above. Level trims after it.",
+        files: &[("choose", "Impulse response", &["wav"], None)],
     };
     pro(
         "cab",

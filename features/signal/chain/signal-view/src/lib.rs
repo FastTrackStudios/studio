@@ -512,7 +512,7 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {
             div { style: "width:900px; height:620px;",
-                effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, on_change }
+                effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change }
             }
         };
     }
@@ -547,6 +547,10 @@ pub(crate) fn send_panel_changes(execute: Callback<SignalEdit, Result<(), String
             }
             effect_panel::Change::Bypass(bypass) => edit::bypass_block(whose, layer, id, bypass),
             effect_panel::Change::Face(face) => edit::set_face(whose, layer, id, face),
+            effect_panel::Change::Asset(path) => edit::set_asset(whose, layer, id, path),
+            effect_panel::Change::State(state) => edit::set_state(whose, layer, id, state),
+            // The panel's own question: it never reaches a host.
+            effect_panel::Change::Pick(_) => continue,
         };
         let _ = execute.call(sent);
     }

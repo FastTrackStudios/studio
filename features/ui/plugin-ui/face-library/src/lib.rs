@@ -21,7 +21,7 @@ pub mod factory;
 
 use effect_face::{Face, PackageKind, Refusal, Schema, manifest};
 use frame::document::proto::Scene;
-use frame::surface::proto::{Catalog, ControlKind, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
+use frame::surface::proto::{ActionInfo, Catalog, EntryId, ControlKind, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
 use frame::surface::runtime::Surface;
 
 /// Where a package came from.
@@ -273,7 +273,8 @@ fn binding_issues(scene: &Scene, catalog: &Catalog, face: &Face) -> Vec<String> 
             match &binding.source {
                 Source::Param { addr } => shown.push(addr.0.clone()),
                 Source::Stream { id, .. } => shown.push(id.0.clone()),
-                Source::Action { .. } | Source::Collection { .. } => {}
+                Source::Action { id } => shown.push(id.0.clone()),
+                Source::Collection { .. } => {}
             }
         }
         shown.extend(control.extra_params().into_iter().map(|a| a.0.clone()));
@@ -291,6 +292,11 @@ fn binding_issues(scene: &Scene, catalog: &Catalog, face: &Face) -> Vec<String> 
         })
         .collect();
     let is_shown = |address: &str| shows(address, &shown, &text, &items);
+    for (key, _) in face.files() {
+        if !is_shown(key) {
+            issues.push(format!("file {key} is in the mapping, and no button in the document picks it"));
+        }
+    }
     for c in face.controls() {
         if !is_shown(&c.address) {
             issues.push(format!(
@@ -335,7 +341,7 @@ fn shows(address: &str, shown: &[String], text: &str, items: &[(u32, u32)]) -> b
 /// own units, each meter its feed.
 #[must_use]
 pub fn catalog(face: &Face) -> Catalog {
-    let params = face
+    let mut params: Vec<ParamInfo> = face
         .controls()
         .iter()
         .map(|c| {
@@ -358,11 +364,21 @@ pub fn catalog(face: &Face) -> Catalog {
         .meters()
         .map(|(address, feed)| FeedInfo::new(address, feed, feed_kind(feed)))
         .collect();
+    // Each file picker: the action its button invokes, and the text param
+    // its file's name shows in.
+    let mut actions = Vec::new();
+    for (key, spec) in face.files() {
+        actions.push(ActionInfo { id: EntryId::new(key), name: spec.label.clone(), group: None });
+        let mut name = ParamInfo::new(format!("{key}/name"), spec.label.clone(), Range::linear(0.0, 1.0, Unit::None));
+        name.kind = ParamKind::Text;
+        params.push(name);
+    }
     Catalog {
         id: face.id().to_string(),
         version: face.manifest().schema,
         params,
         streams,
+        actions,
         ..Catalog::default()
     }
 }

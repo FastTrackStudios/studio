@@ -39,6 +39,7 @@ pub fn gate() -> Pro {
             (format!("{NS}/out"), "output"),
             (format!("{NS}/gr"), "gain_reduction"),
         ],
+        files: Vec::new(),
         power: Some(POWER.into()),
     }
 }

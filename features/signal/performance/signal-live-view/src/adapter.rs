@@ -747,6 +747,26 @@ impl Rig {
         self.say_refused(self.edit());
     }
 
+    /// Block `block`'s file (a capture, an impulse response) at `path`, or none.
+    pub fn set_asset(&self, block: &str, path: Option<String>) {
+        let mut signal = self.profile;
+        let mut profile = signal.write();
+        let Some(found) = profile.block_mut(block) else { return };
+        found.asset = path.map(signal::AssetRef::path);
+        drop(profile);
+        self.say_refused(self.edit());
+    }
+
+    /// Block `block`'s state (an amp simulator's files, as JSON).
+    pub fn set_state(&self, block: &str, state: Option<String>) {
+        let mut signal = self.profile;
+        let mut profile = signal.write();
+        let Some(found) = profile.block_mut(block) else { return };
+        found.state = state;
+        drop(profile);
+        self.say_refused(self.edit());
+    }
+
     /// Move parameter `key` of `block` by `delta` of its range (a stepped one a step).
     pub fn nudge(&self, block: &str, parameter: &Parameter, delta: f64) {
         let key = signal::parameter_key(&parameter.id);

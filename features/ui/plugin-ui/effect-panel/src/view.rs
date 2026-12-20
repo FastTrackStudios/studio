@@ -19,6 +19,14 @@ pub enum Change {
     Bypass(bool),
     /// Show the block through this face package, or its Pro (`None`).
     Face(Option<String>),
+    /// The block's file, its asset (a capture, an impulse response):
+    /// `set_block_asset`.
+    Asset(Option<String>),
+    /// The block's state, as JSON (the amp simulator's files): `set_block_state`.
+    State(Option<String>),
+    /// A file picker's button pressed: the panel asks which file (not a
+    /// change to the block; the host shows the picker).
+    Pick(String),
 }
 
 impl Change {
@@ -32,6 +40,7 @@ impl Change {
                 held.insert(BYPASS.into(), if *bypassed { 0.0 } else { 1.0 });
             }
             Change::Face(id) => id.clone_into(face),
+            Change::Asset(_) | Change::State(_) | Change::Pick(_) => {}
         }
     }
 }
@@ -172,4 +181,21 @@ pub fn label(library: &Library, effect: &str, face: Option<&str>, held: &Held) -
         algorithm,
         pro_settings: pro_settings(&package.face, held).len(),
     })
+}
+
+/// The block's change for `path` chosen in `face`'s picker `key`, on a block
+/// holding `files`.
+#[must_use]
+pub fn choose_file(face: &Face, key: &str, path: &str, files: &effect_face::Files) -> Option<Change> {
+    Some(match face.choose(key, path, files)? {
+        effect_face::FileEdit::Asset(asset) => Change::Asset(asset),
+        effect_face::FileEdit::State(state) => Change::State(state),
+    })
+}
+
+/// A file's name as a picker shows it: its stem (`Deluxe Reverb`).
+#[must_use]
+pub fn file_name(path: &str) -> String {
+    let name = path.rsplit(['/', '\\', ':']).next().unwrap_or(path);
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_string()
 }

@@ -327,3 +327,48 @@ fn a_reversed_dial_runs_high_to_low() {
     let values: BTreeMap<String, f64> = face.values(&held(&[("la2a_peak_reduction", 0.3)])).into_iter().collect();
     assert!((values["opto/peak_reduction"] - 30.0).abs() < 1e-9);
 }
+
+const AMP: &str = r#"
+format 1
+id fts.amp.pro
+name Amp
+version 1.0.0
+author FastTrackStudios
+kind pro
+effect comp
+schema 1
+document face.frame
+size (900 300)
+files {
+    "amp/choose_capture" { label Capture, accepts (nam), state amp }
+    "amp/choose_cab" { label Cabinet, accepts (wav), state cab }
+    "nam/choose" { label Capture, accepts (nam), asset true }
+}
+"#;
+
+fn files_face() -> Face {
+    let mut manifest = read(AMP).unwrap();
+    manifest.kind = PackageKind::Face;
+    manifest.algorithm = Some("control".into());
+    check(&manifest, &schema()).unwrap()
+}
+
+#[test]
+fn a_file_picker_writes_the_blocks_asset_or_its_state() {
+    let face = files_face();
+    let held = Files { asset: None, state: Some(r#"{"amp":"a.nam","cab":"old.wav"}"#.into()) };
+    assert_eq!(face.file("amp/choose_capture", &held).as_deref(), Some("a.nam"));
+    assert_eq!(face.file("nam/choose", &held), None);
+    let Some(FileEdit::State(Some(state))) = face.choose("amp/choose_capture", "b.nam", &held) else { panic!() };
+    let state: serde_json::Value = serde_json::from_str(&state).unwrap();
+    assert_eq!(state["amp"], "b.nam");
+    assert_eq!(state["cab"], "old.wav", "the rest of the state kept");
+    assert_eq!(face.choose("nam/choose", "c.nam", &held), Some(FileEdit::Asset(Some("c.nam".into()))));
+}
+
+#[test]
+fn a_file_picker_says_where_its_file_goes() {
+    let text = AMP.replace("state amp }", "}").replace("kind pro", "kind face\nalgorithm control");
+    let all = load(&text, &schema(), "amp").unwrap_err().to_string();
+    assert!(all.contains("file amp/choose_capture: it goes into the block's asset or one field of its state"), "{all}");
+}

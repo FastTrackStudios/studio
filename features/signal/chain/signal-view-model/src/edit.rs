@@ -74,6 +74,16 @@ pub fn set_wet(owner: Owner, layer: &str, block: &str, wet: f64) -> SignalEdit {
     effects(owner, ChainAction::SetBlockWet { layer: layer.into(), block: block.into(), wet })
 }
 
+/// The block's file (a capture, an impulse response) at `path`, or none.
+pub fn set_asset(owner: Owner, layer: &str, block: &str, path: Option<String>) -> SignalEdit {
+    effects(owner, ChainAction::SetBlockAsset { layer: layer.into(), block: block.into(), asset: path.map(signal::AssetRef::path) })
+}
+
+/// The block's state (an amp simulator's files, as JSON).
+pub fn set_state(owner: Owner, layer: &str, block: &str, state: Option<String>) -> SignalEdit {
+    effects(owner, ChainAction::SetBlockState { layer: layer.into(), block: block.into(), state })
+}
+
 /// The block shown through face package `face`, or its Pro (`None`).
 pub fn set_face(owner: Owner, layer: &str, block: &str, face: Option<String>) -> SignalEdit {
     effects(owner, ChainAction::SetBlockFace { layer: layer.into(), block: block.into(), face })

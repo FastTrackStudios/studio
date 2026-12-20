@@ -297,13 +297,16 @@ fn packaged_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -
                 effect_panel::Change::Parameter { id: key, value } => rig.set_parameter(&id, &key, value),
                 effect_panel::Change::Bypass(bypass) => rig.set_bypass(&id, Some(bypass)),
                 effect_panel::Change::Face(face) => rig.set_face(&id, face),
+                effect_panel::Change::Asset(path) => rig.set_asset(&id, path),
+                effect_panel::Change::State(state) => rig.set_state(&id, state),
+                effect_panel::Change::Pick(_) => {}
             }
         }
     };
     let (effect, named) = (effect.clone(), effect.clone());
     Some(rsx! {
         div { key: "{block.id}", "data-fx-panel": "{named}", style: "width: 100%; height: 100%;",
-            effect_panel::window::EffectPanel { effect, held, face: block.face.clone(), on_change }
+            effect_panel::window::EffectPanel { effect, held, face: block.face.clone(), files: effect_face::Files { asset: block.asset.as_ref().map(|a| a.path.clone()), state: block.state.clone() }, on_change }
         }
     })
 }

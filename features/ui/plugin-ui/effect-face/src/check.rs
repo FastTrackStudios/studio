@@ -200,6 +200,18 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
         });
     }
 
+    for (key, spec) in &manifest.files {
+        let at = |what: String| format!("file {key}: {what}");
+        if spec.asset == spec.state.is_some() {
+            refuse(at("it goes into the block's asset or one field of its state: one of the two".into()));
+        }
+        if spec.accepts.is_empty() || !spec.accepts.iter().all(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())) {
+            refuse(at("it accepts one or more lowercase extensions, without the dot (nam, wav)".into()));
+        }
+        if manifest.controls.contains_key(key) {
+            refuse(at("a control has its address too".into()));
+        }
+    }
     for (address, feed) in &manifest.meters {
         if !schema.feeds.iter().any(|known| known == feed) {
             refuse(format!(
