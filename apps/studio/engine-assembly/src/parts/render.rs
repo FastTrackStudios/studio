@@ -227,7 +227,14 @@ impl Engine {
     /// [`render_wav`](Self::render_wav).
     pub fn render_wav_while(&self, frames: u64, mut wanted: impl FnMut() -> bool) -> Result<Vec<u8>, RenderError> {
         self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)?;
-        self.commit()?;
+        // As `render_part`: changes still waiting for the real-time side
+        // (offline, it takes them only as it renders) are taken by the
+        // blocks rendered now. Eight edits in a row filled the queue, and a
+        // render refused as Busy would never empty it.
+        match self.commit() {
+            Ok(()) | Err(GraphError::Busy { .. }) => {}
+            Err(other) => return Err(other.into()),
+        }
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::Offline(offline) = &mut *device else {
             return Err(RenderError::NotOffline);

@@ -119,20 +119,12 @@ fn with_keys(mut pass: Vec<Pass>, parents: &[Option<usize>], keys: &[Vec<usize>]
 ///   path isn't soloed itself: what else feeds the same bus stays silent;
 /// - whatever sends into a soloed track (again and again: a stem into a
 ///   bus into a soloed mix bus) plays into it and only into it
-///   ([`Pass::Feed`]). What's inside such a feeder plays into it as usual.
+///   ([`Pass::Feed`]), and so does whatever sends into a track inside a
+///   soloed folder (soloing a mix bus whose buses are inside it: the stems
+///   sending to those buses feed it). What's inside such a feeder plays
+///   into it as usual.
 fn mask(parents: &[Option<usize>], sends: &[Vec<usize>], soloed: &[bool]) -> Vec<Pass> {
     let n = parents.len();
-    let mut feeds = vec![false; n];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for i in 0..n {
-            if !soloed[i] && !feeds[i] && sends[i].iter().any(|&to| soloed[to] || feeds[to]) {
-                feeds[i] = true;
-                changed = true;
-            }
-        }
-    }
     // Folders are a tree (`Tracks` keeps them one), so this ends.
     let inside = |j: usize, of: &[bool]| {
         let mut at = j;
@@ -144,7 +136,20 @@ fn mask(parents: &[Option<usize>], sends: &[Vec<usize>], soloed: &[bool]) -> Vec
         }
         false
     };
-    let mut on: Vec<bool> = (0..n).map(|j| soloed[j] || inside(j, soloed)).collect();
+    // Soloed, or inside what's soloed: what sends there feeds the solo.
+    let held: Vec<bool> = (0..n).map(|j| soloed[j] || inside(j, soloed)).collect();
+    let mut feeds = vec![false; n];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for i in 0..n {
+            if !held[i] && !feeds[i] && sends[i].iter().any(|&to| held[to] || feeds[to]) {
+                feeds[i] = true;
+                changed = true;
+            }
+        }
+    }
+    let mut on = held;
     let mut queue: VecDeque<usize> = (0..n).filter(|&i| on[i]).collect();
     while let Some(i) = queue.pop_front() {
         for to in parents[i].into_iter().chain(sends[i].iter().copied()) {
@@ -217,6 +222,18 @@ mod tests {
         assert_eq!(having(&mask, Pass::On), vec![5, 7]);
         assert_eq!(having(&mask, Pass::Feed), vec![1, 2]);
         assert_eq!(mask[0], Pass::Off);
+    }
+
+    /// The Coco mix's MIX BUS: the buses are inside it, the stems send to
+    /// the buses. Soloed, it hears every stem through its own buses (its
+    /// stem was silent, every stem left Off: they send to a bus inside the
+    /// solo, not to the solo itself).
+    #[test]
+    fn a_soloed_folder_of_buses_hears_what_sends_into_its_buses() {
+        let mask = solo(&[7]);
+        assert_eq!(having(&mask, Pass::On), vec![5, 6, 7]);
+        assert_eq!(having(&mask, Pass::Feed), vec![1, 2, 4]);
+        assert_eq!((mask[0], mask[3]), (Pass::Off, Pass::Off), "the instrument folders don't play beside it");
     }
 
     #[test]

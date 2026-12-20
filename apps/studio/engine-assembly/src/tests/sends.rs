@@ -216,3 +216,71 @@ fn a_sent_copy_meets_the_direct_path_aligned_when_one_path_is_late() {
         assert!((heard[k] - expected).abs() < 1e-6, "frame {k}: {} against {expected}", heard[k]);
     }
 }
+
+/// A point is what its track puts out, however far its sound goes to reach
+/// the master: the click inside a folder whose parent send is off, the
+/// folder reaching the mix by a −6 dB send to a bus, the bus at half gain
+/// under a trim envelope. The Coco mix's stems go so (a folder, a BASS BUS,
+/// an INST BUS, a MIX BUS): their points carried each bus's trim ride
+/// (−1.2 dB in a verse), because only the folders above a track were made
+/// plain. A key the folder sends first (into a track's channels 3 and 4)
+/// isn't the way, and another track keying the folder and sending into
+/// the bus (the vocal folder that put the lead vocal in a backing vocal's
+/// point) isn't in it. The click's post-fader point is the click as it is.
+#[test]
+fn a_point_is_what_its_track_puts_out_however_its_folder_reaches_the_master() {
+    use automation::{AutomationAction, Envelope, EnvelopeId};
+    use render::Listening as _;
+    let dry = dry();
+    let engine = engine();
+    bus(&engine, 2);
+    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(3), "Folder") }.into()).unwrap();
+    let mut content = MidiItem::new();
+    for beat in 0..2 {
+        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+    }
+    let mut item = content.item(ItemId(1), TrackId(1), 0.0, 1.0);
+    MidiRole::Click.write_into(&mut item.data);
+    let click = Track { parent: Some(TrackId(3)), ..Track::new(TrackId(1), "Click") };
+    engine.project.execute_all(vec![TrackAction::AddTrack { track: click }.into(), ItemAction::AddItem { item }.into()]).unwrap();
+    parent_send_off(&engine, 3);
+    // First, a key: the folder into a ducked track's channels 3 and 4 (the
+    // Coco mix's vocal folder keys eight tracks before its send to its bus).
+    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(4), "Ducked") }.into()).unwrap();
+    let key = routing::Destination::Track { track: TrackId(4), channels: routing::Channels { start: 2, count: 2 } };
+    send(&engine, Send::new(SendId(0), TrackId(3), key));
+    send(&engine, Send { gain: minus_6_db(), ..Send::to_track(SendId(1), TrackId(3), TrackId(2)) });
+    // Another sound, keying the folder (so the solo has it feed) and sent
+    // into the bus on the click's way: none of it is the click's point.
+    let mut other = MidiItem::new();
+    other.notes.insert(NoteId(10), Note::new(Q / 2, TRIGGER_LENGTH, click::BEAT, 127));
+    let mut other = other.item(ItemId(2), TrackId(5), 0.0, 1.0);
+    MidiRole::Click.write_into(&mut other.data);
+    engine.project.execute_all(vec![TrackAction::AddTrack { track: Track::new(TrackId(5), "Other") }.into(), ItemAction::AddItem { item: other }.into()]).unwrap();
+    let key_folder = routing::Destination::Track { track: TrackId(3), channels: routing::Channels { start: 2, count: 2 } };
+    send(&engine, Send::new(SendId(5), TrackId(5), key_folder));
+    send(&engine, Send::to_track(SendId(6), TrackId(5), TrackId(2)));
+    act(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain: 0.5 }));
+    let trim = parameters::Address::new(parameters::Holder::Track(2), parameters::ParameterId::Name(parameters::strip::TRIM_VOLUME.into()));
+    let envelope = Envelope { points: vec![curve::Point::new(0.0, 0.25)], ..Envelope::new(EnvelopeId(1), trim) };
+    act(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+    // Played, the click comes out of the bus well down.
+    let heard = play(&engine);
+    assert!(heard.iter().zip(&dry).any(|(heard, dry)| (heard - dry).abs() > 0.05), "the route changes the click as played");
+    let folder = tempfile::tempdir().unwrap();
+    let files = engine
+        .listening
+        .render_points(render::RenderPoints {
+            points: vec![render::Point::post_fader(TrackId(1))],
+            span: render::Span::new(0.0, FRAMES as f64 / 48_000.0),
+            folder: Some(folder.path().display().to_string()),
+            exact: true,
+        })
+        .unwrap();
+    let mut reader = hound::WavReader::open(&files[0].path).expect("the point's file");
+    let point: Vec<f32> = reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect();
+    assert_eq!(point.len(), dry.len());
+    for (k, (point, dry)) in point.iter().zip(&dry).enumerate() {
+        assert!((point - dry).abs() < 1e-6, "frame {k}: the point heard {point}, the click is {dry}");
+    }
+}
