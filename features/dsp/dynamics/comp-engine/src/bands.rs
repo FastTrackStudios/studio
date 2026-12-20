@@ -2,10 +2,8 @@
 //! computes the spectrum from a rolling window, outside the audio callback.
 use super::{AtomicU32, AtomicUsize, MAKEUP, MIX, Ordering, Stage, Values};
 use comp::{BAND_PARAMS, BAND_START, CompressionStyle, WIDEBAND};
-use dynamics_dsp::comp::{
-    CompressionBand, DynamicsMode, ProCControls, SidechainSource,
-    multiband::{MultibandConfig, Phase},
-};
+use dynamics_dsp::comp::{CompressionBand, DynamicsMode, ProCControls, SidechainSource, multiband::MultibandConfig};
+use multiband_dsp::Phase;
 
 #[must_use]
 pub fn multiband_config(values: &Values) -> MultibandConfig {

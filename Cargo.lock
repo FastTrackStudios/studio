@@ -5085,6 +5085,7 @@ dependencies = [
  "comp",
  "dsp-core",
  "dynamics-dsp",
+ "multiband-dsp",
  "parameters",
  "processor",
  "processor-conformance",

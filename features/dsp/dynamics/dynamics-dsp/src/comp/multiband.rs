@@ -4,7 +4,7 @@
 mod dynamic;
 use super::{CompressorConfig, CompressorProcessor, MeterSnapshot, Model, ProCControls, ProcessSpec, SidechainSource};
 use multiband_dsp::BandSplitter;
-pub use multiband_dsp::{LINEAR_DELAY, Phase};
+use multiband_dsp::{LINEAR_DELAY, Phase};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CompressionBand {

@@ -1243,7 +1243,8 @@ fn every_band_tracks_the_wideband_curve_attack_and_release() {
 
 #[test]
 fn six_band_processing_and_changes_allocate_nothing() {
-    use crate::comp::multiband::{MultiBandCompressor, MultibandConfig, Phase};
+    use crate::comp::multiband::{MultiBandCompressor, MultibandConfig};
+    use multiband_dsp::Phase;
     let mut bank = MultiBandCompressor::new(SR);
     let mut cfg = MultibandConfig {
         count: 6,
@@ -1265,7 +1266,8 @@ fn six_band_processing_and_changes_allocate_nothing() {
 #[test]
 #[ignore = "manual six-band CPU benchmark"]
 fn bench_six_bands() {
-    use crate::comp::multiband::{MultiBandCompressor, MultibandConfig, Phase};
+    use crate::comp::multiband::{MultiBandCompressor, MultibandConfig};
+    use multiband_dsp::Phase;
     let input: [_; 128] = core::array::from_fn(|i| [(0.1 * i as f64).sin() * 0.6, (0.2 * i as f64).cos() * 0.5]);
     for phase in [Phase::Linear, Phase::Dynamic, Phase::Minimum] {
         let mut bank = MultiBandCompressor::new(SR);

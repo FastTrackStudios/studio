@@ -26,11 +26,12 @@ pub use bands::multiband_config;
 use comp::{CompressionStyle, PARAMETER_COUNT, SC_EQ_BANDS, id};
 use dsp_core::audio::AudioConfig;
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
-use dynamics_dsp::comp::multiband::{LINEAR_DELAY, MultiBandCompressor};
+use dynamics_dsp::comp::multiband::MultiBandCompressor;
 use dynamics_dsp::comp::{
     CharacterMode, CompChain, CompressorConfig, DynamicsMode, La2aControls, MeterSnapshot, Model, OversampleFactor, ProCControls,
     ProcessSpec, SidechainBand, SidechainSource, StereoLinkMode,
 };
+use multiband_dsp::LINEAR_DELAY;
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
