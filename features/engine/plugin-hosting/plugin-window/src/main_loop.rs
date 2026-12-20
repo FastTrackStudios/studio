@@ -82,8 +82,26 @@ fn event_loop() -> Result<EventLoop<Ask>, winit::error::EventLoopError> {
         use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
         // A child's windows, not an app in the Dock.
         builder.with_activation_policy(ActivationPolicy::Accessory);
+        never_ask_to_reopen_windows();
     }
     builder.build()
+}
+
+/// AppKit asks, in a modal alert on the main thread, whether to reopen
+/// the windows of an app that last ended in a crash; a child stopped with
+/// its engine counts. Asked so, a child never answers the engine, and
+/// every plug-in after it times out (Voyager, 2026-12-20: each load 10 s,
+/// then "it crashed"). Registered, not saved: it lasts this process only.
+#[cfg(target_os = "macos")]
+fn never_ask_to_reopen_windows() {
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSDictionary, NSNumber, NSString, NSUserDefaults};
+    let key = NSString::from_str("ApplePersistenceIgnoreState");
+    let yes = NSNumber::new_bool(true);
+    let value: &AnyObject = &yes;
+    let defaults = NSDictionary::<NSString, AnyObject>::from_slices(&[&*key], &[value]);
+    // SAFETY: the dictionary is the `NSString` to object one it asks for.
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
 }
 
 // layout:allow(static) the main thread's own: the loop while it steps a host, and its windows

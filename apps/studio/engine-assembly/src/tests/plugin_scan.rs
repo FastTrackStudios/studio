@@ -2,8 +2,9 @@
 //! project opens at once, a slot whose plug-in the scan hasn't found yet
 //! passes its sound through, asks for its plug-in first and is made as soon
 //! as it's found; a render waits for the scan, and is refused, naming the
-//! slots, when the scan doesn't end in time. The scan here is a fake one,
-//! let go by the test.
+//! slots, when the scan doesn't end in time. A VST2 whose VST3 the scan
+//! hasn't found yet waits the same. The scan here is a fake one, let go by
+//! the test.
 
 use super::studio_parts;
 use std::{
@@ -82,19 +83,36 @@ impl PluginCatalog for Scan {
     }
 }
 
-/// The fake host, its plug-ins not found until `scan` is done.
+/// The fake host, its plug-ins not found until `scan` is done, as the VST3
+/// host finds them: a VST2, which it doesn't play, is no plug-in at all;
+/// once found, the fake's gain is also a VST3.
 struct Scanning {
     host: Arc<FakeHost>,
     scan: Arc<Scan>,
 }
 
 impl Scanning {
-    fn found(&self, id: &PluginId) -> Result<(), PluginError> {
-        match self.scan.scanning() {
+    fn found(&self, id: PluginId) -> Result<PluginId, PluginError> {
+        match self.scan.scanning() && id.format != Format::Vst {
             true => Err(PluginError::Scanning { id: id.to_string() }),
-            false => Ok(()),
+            false => Ok(as_the_fakes(id)),
         }
     }
+}
+
+/// The gain's VST3 is the fake's gain.
+fn as_the_fakes(id: PluginId) -> PluginId {
+    let gain = plugin_host_fake::gain();
+    match id.format == Format::Vst3 && id.id == gain.id {
+        true => gain,
+        false => id,
+    }
+}
+
+/// The gain as a VST3.
+fn gain_vst3(plugins: &[Descriptor]) -> Option<Descriptor> {
+    let gain = plugins.iter().find(|plugin| plugin.id == plugin_host_fake::gain())?;
+    Some(Descriptor { id: PluginId::new(Format::Vst3, gain.id.id.clone()), ..gain.clone() })
 }
 
 impl PluginHost for Scanning {
@@ -102,15 +120,18 @@ impl PluginHost for Scanning {
         self.host.scan(formats)
     }
     fn plugins(&self) -> Vec<Descriptor> {
-        self.host.plugins()
+        if self.scan.scanning() {
+            return Vec::new();
+        }
+        let mut plugins = self.host.plugins();
+        plugins.extend(gain_vst3(&plugins));
+        plugins
     }
     fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError> {
-        self.found(&id)?;
-        self.host.describe(id)
+        self.host.describe(self.found(id)?)
     }
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
-        self.found(&id)?;
-        self.host.instantiate(id)
+        self.host.instantiate(self.found(id)?)
     }
     fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
         self.host.release(instance)
@@ -162,7 +183,15 @@ impl PluginHost for Scanning {
 /// An offline engine hosting the fake behind `scan`, with a track holding
 /// the fake's gain (named as REAPER names a plug-in).
 fn engine(scan: &Arc<Scan>) -> Engine {
+    engine_holding(scan, &plugin_host_fake::gain(), "CLAP: Gain (Example)")
+}
+
+/// An offline engine hosting the fake behind `scan`, with a track holding
+/// `processor`, named `name`.
+fn engine_holding(scan: &Arc<Scan>, processor: &PluginId, name: &str) -> Engine {
     let host = Arc::new(FakeHost::new());
+    // What the scan will have found: hidden by `Scanning` until it's done.
+    host.scan(vec![Format::Clap]);
     let sound = Arc::clone(&host);
     let hosting = Hosting {
         host: Arc::new(Scanning { host, scan: Arc::clone(scan) }) as plugin_host::PluginHostRef,
@@ -174,9 +203,8 @@ fn engine(scan: &Arc<Scan>) -> Engine {
     };
     let engine = studio_parts::start_hosting(Config { output: Output::Offline, ..Config::default() }, Some(hosting)).expect("the offline output always opens");
     engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(1), "Vox") }.into()).unwrap();
-    let processor = plugin_host_fake::gain();
-    let mut block = Block::new("10".to_string(), signal::BlockKind::from_processor(&processor, String::new()));
-    block.name = "CLAP: Gain (Example)".into();
+    let mut block = Block::new("10".to_string(), signal::BlockKind::from_processor(processor, String::new()));
+    block.name = name.into();
     let action = ChainAction::AddBlock { layer: MAIN.into(), block, at: None };
     engine.project.execute(ProjectAction::Effects(EffectsAction { owner: Owner::Track(TrackId(1)), action })).unwrap();
     engine
@@ -198,6 +226,19 @@ fn a_slot_waits_on_the_scan_asks_for_its_plug_in_and_is_made_when_it_is_found() 
     assert_eq!(*scan.wanted.lock().unwrap(), ["CLAP: Gain (Example)"], "its plug-in asked for first");
     scan.finish();
     // The engine's own thread makes it once the scan says so.
+    let began = std::time::Instant::now();
+    while !ready(&engine) && began.elapsed() < Duration::from_secs(10) {
+        std::thread::yield_now();
+    }
+    assert!(ready(&engine), "{:?}", engine.effects().into_iter().map(|report| report.status).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_vst2_waits_on_the_scan_and_is_made_by_its_vst3_when_it_is_found() {
+    let scan = Arc::new(Scan::default());
+    let engine = engine_holding(&scan, &PluginId::new(Format::Vst, "Gain.vst"), "VST: Gain (Example)");
+    assert!(waiting(&engine), "no VST3 found yet: waiting, its sound passing through");
+    scan.finish();
     let began = std::time::Instant::now();
     while !ready(&engine) && began.elapsed() < Duration::from_secs(10) {
         std::thread::yield_now();
