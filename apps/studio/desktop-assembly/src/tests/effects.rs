@@ -3,6 +3,15 @@
 use effect_making::{BuiltIns as _, Making, Unmade};
 use crate::effects::*;
 
+#[test]
+fn eq_and_saturation_listen_to_midi_without_taking_the_instrument_slot() {
+    let effects = StudioEffects::<false>;
+    for name in ["eq", "saturation"] {
+        assert_eq!(effects.takes(name), Some(project_graph::Takes::AudioWithMidiTap));
+        assert!(effects.key_in(name));
+    }
+}
+
 /// A built-in has a `timeline` input exactly when it's said to follow the
 /// transport (one that has it and isn't listed would never hear the tempo;
 /// one listed without it would be refused by the graph), and a `midi`
