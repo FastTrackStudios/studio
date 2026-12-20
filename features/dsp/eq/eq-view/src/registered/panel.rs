@@ -163,7 +163,7 @@ fn note_hz(hz: f64) -> f64 {
     440. * (((hz / 440.).log2() * 12.).round() / 12.).exp2()
 }
 
-fn control(face: &FaceProps, name: &str, snap: bool) -> Element {
+pub(super) fn control(face: &FaceProps, name: &str, snap: bool) -> Element {
     let Some((parameter, plain)) = hardware::value_of(face, name) else {
         return rsx! {};
     };

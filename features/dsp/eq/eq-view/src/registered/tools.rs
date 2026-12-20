@@ -137,6 +137,7 @@ pub(super) fn Monitor(
                     }
                 }
             }
+            if let Some(instance)=source() { InstanceEditor {key:"{instance}-{selected}",instance,band:selected()} }
             button { onclick: move |_| frozen.toggle(), if frozen() { "Resume" } else { "Freeze" } }
             button { onclick: move |_| grabbing.toggle(), if grabbing() { "Finish grab" } else { "Grab peaks" } }
             details { style:"flex-basis:100%",
@@ -207,5 +208,69 @@ mod tests {
         let curve = fitting::difference(&s, 1.);
         assert!(curve[0].1 < 0. && curve.last().unwrap().1 > 0.);
         assert_eq!(fitting::sketch(&[(320., 107.)])[0].1, 4.);
+    }
+}
+
+/// The monitor target is explicit. Its controls write to that engine mailbox,
+/// independently of the open panel's local preset and undo history.
+#[component]
+fn InstanceEditor(instance: u64, band: usize) -> Element {
+    let mut target = use_signal(|| eq::band_position(band, id::BAND_GAIN).unwrap_or_default());
+    let mut refresh = use_signal(|| 0u32);
+    let mut status = use_signal(String::new);
+    let _ = refresh();
+    #[cfg(not(target_arch = "wasm32"))]
+    use_future(move || async move {
+        loop {
+            futures_timer::Delay::new(std::time::Duration::from_millis(150)).await;
+            refresh.with_mut(|r| *r = r.wrapping_add(1));
+        }
+    });
+    let Some(remote) = sharing::controls(instance) else {
+        return rsx! {};
+    };
+    let parameters = eq::parameters();
+    let values = (remote.values)().0.to_vec();
+    let editing = remote.clone();
+    let face = FaceProps {
+        parameters,
+        values,
+        form: FormFactor::Panel,
+        name: String::new(),
+        processor: PROCESSOR.into(),
+        bypassed: false,
+        on_bypass: None,
+        on_change: EventHandler::new(move |(id, v)| {
+            if let Some(i) = eq::parameters().iter().position(|p| p.id == id) {
+                (editing.set)(i, v);
+                refresh.with_mut(|r| *r = r.wrapping_add(1));
+            }
+        }),
+    };
+    let waiting = (remote.learning)().is_some();
+    let learn = remote.clone();
+    rsx! {
+        details {style:"flex-basis:100%",
+            summary {style:"cursor:pointer","Edit monitored EQ · Band {band+1} / MIDI Learn"}
+            div {style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;margin:10px 0",
+                for field in eq::BAND_IDS { {panel::control(&face,&eq::band_id(field,band),false)} }
+                {panel::control(&face,id::OUTPUT,false)}
+            }
+            label { "MIDI target "
+                select { onchange:move |e| if let Ok(i)=e.value().parse(){target.set(i);status.set(String::new());},
+                    for (i,p) in face.parameters.iter().enumerate() {
+                        option { value:"{i}",selected:i==target(),"{p.name}" }
+                    }
+                }
+            }
+            button {onclick:move |_| {
+                let ok=(learn.learn)((!waiting).then_some(target()));
+                status.set(if ok {String::new()} else {"This control requires latency compensation".into()});
+                refresh.with_mut(|r|*r=r.wrapping_add(1));
+            }, if waiting {"Cancel learn"} else {"Learn CC"} }
+            button {onclick:move |_| {(remote.forget)(target());(remote.learn)(None);status.set("Mapping cleared".into());}, "Forget CC"}
+            if waiting { " Move a MIDI controller on the routed MIDI input." }
+            "{status}"
+        }
     }
 }
