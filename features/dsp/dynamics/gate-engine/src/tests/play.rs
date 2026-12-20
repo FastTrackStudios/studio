@@ -220,10 +220,11 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters() {
 #[test]
 fn no_parameter_of_any_mode_allocates_on_the_audio_thread() {
     let mut allocated = Vec::new();
-    for mode in 0..Mode::ALL.len() {
+    for (style, mode) in [0.0, 1.0].into_iter().flat_map(|style| (0..Mode::ALL.len()).map(move |mode| (style, mode))) {
         for index in 0..gate::PARAMETER_COUNT as u32 {
             for value in [0.0, 0.37, 1.0] {
                 let mut values = Values::default();
+                values.0[gate::position(id::STYLE).unwrap()] = style;
                 values.0[gate::position(id::MODE).unwrap()] = mode as f64;
                 let (controller, mut gate) = Gate::with_values(values, RATE);
                 let mut rig = Rig::new(&gate, &FORMAT);
@@ -240,7 +241,7 @@ fn no_parameter_of_any_mode_allocates_on_the_audio_thread() {
                     }
                 });
                 if calls > 0 {
-                    allocated.push(format!("{:?} {:?} = {value}: {calls}", Mode::ALL[mode], gate::parameters()[index as usize].id));
+                    allocated.push(format!("style {style}, {:?} {:?} = {value}: {calls}", Mode::ALL[mode], gate::parameters()[index as usize].id));
                 }
             }
         }
@@ -376,4 +377,33 @@ fn the_drum_style_keyed_by_the_sidechain_plays_the_drum_gate_keyed() {
         }
         block = block.next();
     }
+}
+
+/// Run with cargo test --release -p gate-engine drum_cpu -- --ignored --nocapture.
+#[test]
+#[ignore = "wall-clock benchmark"]
+fn drum_cpu() {
+    use std::{hint::black_box, time::Instant};
+
+    let mut values = drum();
+    values.0[gate::position(id::MODE).unwrap()] = 3.0;
+    values.0[gate::position(id::SIDECHAIN).unwrap()] = 1.0;
+    let (_controller, mut gate) = Gate::with_values(values, RATE);
+    let mut rig = Rig::new(&gate, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    rig.clear_inputs(FRAMES);
+    for port in 0..2 {
+        for channel in 0..2 {
+            for (n, sample) in rig.input::<Audio>(port).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                *sample = input(n + port * 100, channel);
+            }
+        }
+    }
+    let start = Instant::now();
+    for _ in 0..18_750 {
+        rig.run(black_box(&mut gate), &block);
+        block = block.next();
+    }
+    let elapsed = start.elapsed().as_secs_f64();
+    eprintln!("100 s stereo keyed toms, 48 kHz, 256 frames: {elapsed:.3} s, {:.1} ns/frame", elapsed * 1e9 / 4_800_000.0);
 }
