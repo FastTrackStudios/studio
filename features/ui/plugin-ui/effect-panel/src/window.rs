@@ -413,3 +413,47 @@ impl Widget for Painted {
         scene
     }
 }
+
+/// A block's view drawn alone, scaled to its box, with no header: a mixer
+/// strip's slot, a rack row. Its gestures are the panel's.
+#[component]
+pub fn EffectView(effect: String, held: Held, face: Option<String>, #[props(default)] feeds: Vec<(String, Vec<f64>)>, on_change: EventHandler<Vec<Change>>) -> Element {
+    let faces = use_context::<Faces>();
+    let generation = *faces.generation.read();
+    let package = faces.library.read().ok().and_then(|l| view::shown(&l, &effect, face.as_deref()).cloned());
+    let Some(package) = package else { return rsx! {} };
+    let key = format!("{}@{generation}", package.face.id());
+    let on_heard = move |heard: Heard| {
+        if !heard.changes.is_empty() {
+            on_change.call(heard.changes);
+        }
+    };
+    rsx! {
+        div { "data-effect-view": "{effect}", "data-face": "{package.face.id()}", style: "width:100%; height:100%;",
+            for key in [key.clone()] {
+                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), on_heard }
+            }
+        }
+    }
+}
+
+/// One line naming a block's view and the algorithm it runs, and the Pro
+/// settings a face keeps: what a narrow place says when it can't draw the
+/// view.
+#[component]
+pub fn ViewLabel(effect: String, held: Held, face: Option<String>) -> Element {
+    let faces = use_context::<Faces>();
+    let _generation = *faces.generation.read();
+    let Some(label) = faces.library.read().ok().and_then(|l| view::label(&l, &effect, face.as_deref(), &held)) else { return rsx! {} };
+    let algorithm = label.algorithm.clone().unwrap_or_default();
+    let shown = if label.algorithm.is_none() || label.view == algorithm { label.view.clone() } else if label.view == "Pro" { format!("{algorithm} · Pro") } else { format!("{} · {algorithm}", label.view) };
+    rsx! {
+        div { "data-view-label": "{label.view}", "data-algorithm": "{algorithm}",
+            style: "display:flex; align-items:center; gap:4px; height:16px; padding:0 6px; font-size:10px; color:#d9dde5; background:#121419; border-bottom:1px solid #2c313b; font-family:Fira Sans, DejaVu Sans, sans-serif; white-space:nowrap; overflow:hidden;",
+            span { "{shown}" }
+            if label.pro_settings > 0 {
+                span { title: "{label.pro_settings} Pro settings kept", style: "width:6px; height:6px; border-radius:3px; background:#f7b955;" }
+            }
+        }
+    }
+}

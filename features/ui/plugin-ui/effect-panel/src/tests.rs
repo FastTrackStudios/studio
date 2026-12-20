@@ -240,3 +240,15 @@ fn the_gate_shows_its_pro() {
 fn the_de_esser_shows_its_pro() {
     a_new_block_shows_its_pro_and_a_knob_writes("de-esser", "deesser/range", "range", "de-esser-pro.png");
 }
+
+#[test]
+fn a_narrow_place_names_the_view_and_the_algorithm() {
+    let library = library();
+    let held: Held = [("profile".to_string(), 2.0), ("lookahead".to_string(), 4.0)].into_iter().collect();
+    let on_face = view::label(&library, "comp", Some(LA2A), &held).unwrap();
+    assert_eq!(on_face, view::Label { view: "LA-2A".into(), algorithm: Some("LA-2A".into()), pro_settings: 1 });
+    let on_pro = view::label(&library, "comp", None, &held).unwrap();
+    assert_eq!(on_pro.view, "Pro");
+    assert_eq!(on_pro.algorithm.as_deref(), Some("LA-2A"));
+    assert_eq!(on_pro.pro_settings, 0);
+}

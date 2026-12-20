@@ -139,3 +139,27 @@ pub fn pro_settings(face: &Face, held: &Held) -> Vec<String> {
 pub fn clear_pro_settings(face: &Face, held: &Held) -> Vec<Change> {
     changes(face.clear_pro_settings(held))
 }
+
+/// What a narrow place (a mixer strip, a rack row) says of a block's view
+/// when it can't draw it all: the view's name, the algorithm it runs (its
+/// label, `LA-2A`) and how many Pro settings a face is keeping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Label {
+    pub view: String,
+    pub algorithm: Option<String>,
+    pub pro_settings: usize,
+}
+
+/// The [`Label`] of a block of `effect` holding `held`, shown through `face`.
+#[must_use]
+pub fn label(library: &Library, effect: &str, face: Option<&str>, held: &Held) -> Option<Label> {
+    let package = shown(library, effect, face)?;
+    let schema = package.face.schema();
+    let algorithm = schema.algorithm.as_ref().and_then(|algorithms| {
+        let parameter = schema.parameter(&algorithms.param)?;
+        let parameters::Unit::Choice(names) = &parameter.unit else { return None };
+        names.get(schema.value(held, &algorithms.param).round().max(0.0) as usize).cloned()
+    });
+    let view = if package.face.kind() == PackageKind::Pro { "Pro".to_string() } else { package.face.manifest().name.clone() };
+    Some(Label { view, algorithm, pro_settings: pro_settings(&package.face, held).len() })
+}
