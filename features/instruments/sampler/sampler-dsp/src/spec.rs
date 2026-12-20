@@ -3965,6 +3965,29 @@ pub struct LivePolicy<'a> {
     pub destination_fade_ms: Option<u32>,
 }
 
+/// An instance's own word on its live version, over the patch's and its
+/// articulations' (a plug-in's saved setting): each field set wins.
+/// Plain values, so it's set on the audio thread with nothing allocated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LiveOverride {
+    /// Key → arrival of a live legato transition (ms).
+    pub transition_ms: Option<u32>,
+    /// How far (semitones) a live note joins its line legato.
+    pub legato_interval_max: Option<u8>,
+}
+
+impl LivePolicy<'_> {
+    /// This policy with `over`'s fields in place of its own.
+    #[must_use]
+    pub fn overridden(self, over: LiveOverride) -> Self {
+        LivePolicy {
+            transition_ms: over.transition_ms.unwrap_or(self.transition_ms),
+            legato_interval_max: over.legato_interval_max.unwrap_or(self.legato_interval_max),
+            ..self
+        }
+    }
+}
+
 impl LibrarySpec {
     /// The live version of articulation `artic` (`None`: the patch's own):
     /// its fields, then the patch's, then the defaults.

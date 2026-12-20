@@ -230,6 +230,9 @@ pub struct DocumentPlayer {
     looping: Option<(i64, i64)>,
     /// The loop's start, asked of the worker while a pass plays.
     loop_cue: Option<i64>,
+    /// The instance's word on the live version, once it has given one
+    /// ([`set_live_version`](Self::set_live_version)): on, and its override.
+    live_version: Option<(bool, sampler_dsp::LiveOverride)>,
     live_scratch: Vec<f32>,
 }
 
@@ -258,6 +261,7 @@ impl DocumentPlayer {
             policy: SeekPolicy::EXACT,
             fade: (0, 0),
             looping: None,
+            live_version: None,
             loop_cue: None,
             live_scratch: vec![0.0; max_block.max(1) * 2],
         }
@@ -322,6 +326,19 @@ impl DocumentPlayer {
         self.looping = looping.filter(|(start, end)| start < end);
     }
 
+    /// How live input plays: on the patch's live version (`on`, with the
+    /// instance's `over` its fields), or the historical reactive path. The
+    /// live bank takes it now, the document's as it plays live input (no
+    /// timeline playing); the timeline's own notes never play live. On the
+    /// audio thread, allocating nothing.
+    pub fn set_live_version(&mut self, on: bool, over: sampler_dsp::LiveOverride) {
+        self.live_version = Some((on, over));
+        if let Some(live) = self.live.as_deref_mut() {
+            live.set_live_profile(&self.id, on);
+            live.set_live_override(&self.id, over);
+        }
+    }
+
     /// Whether the start from where the stopped playhead stands has been
     /// built (a cue), or needs none (its replay runs inline): Play will
     /// be the full render from its first frame.
@@ -372,6 +389,13 @@ impl DocumentPlayer {
             self.apply_fade(out);
             Played::Document
         } else {
+            // The document's bank plays what comes live while no timeline
+            // does; it may be one the worker built, so it's told the
+            // instance's live version here, where it plays live.
+            if let Some((on, over)) = self.live_version {
+                self.doc.set_live_profile(&self.id, on);
+                self.doc.set_live_override(&self.id, over);
+            }
             play_live(&mut self.doc, &self.id, events, out);
             Played::Live
         };

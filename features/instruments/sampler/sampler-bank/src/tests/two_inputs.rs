@@ -231,3 +231,132 @@ fn live_input_without_the_live_version_arrives_late() {
         assert!(arrival - key <= i64::from(TRANSITION_ARRIVAL_MS + 100) * i64::from(RATE) / 1000);
     }
 }
+
+/// An instance's own live transition length (its saved setting) replaces
+/// the patch's: each transition still starts at the key, and arrives that
+/// long after it.
+#[test]
+fn an_instances_live_transition_length_replaces_the_patchs() {
+    let patch = Patch::new("live-override");
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    player.set_live_version(
+        true,
+        sampler_dsp::LiveOverride {
+            transition_ms: Some(90),
+            legato_interval_max: None,
+        },
+    );
+    let audio = run(&mut player, None, false, &played_live(), 9 * QN as usize);
+    let h = heard(&audio);
+    report("live (instance: 90 ms)", &h);
+    let live = 90 * i64::from(RATE) / 1000;
+    assert_eq!(h.arrivals.len(), 3, "{:?}", h.arrivals);
+    for ((key, start), arrival) in grid().iter().zip(&h.starts).zip(&h.arrivals) {
+        assert!(
+            (0..=DECLICK).contains(&(start - key)),
+            "the transition starts at the key: {start} for {key}"
+        );
+        assert!((arrival - key - live).abs() <= 1, "arrives {} ms after the key", ms(arrival - key));
+    }
+}
+
+/// The live version switched off for an instance: live input plays the
+/// historical reactive path, late.
+#[test]
+fn an_instance_with_the_live_version_off_plays_live_input_reactively() {
+    let patch = Patch::new("live-off");
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    player.set_live_version(false, sampler_dsp::LiveOverride::default());
+    let audio = run(&mut player, None, false, &played_live(), 9 * QN as usize);
+    let h = heard(&audio);
+    let live = i64::from(LIVE_TRANSITION_MS) * i64::from(RATE) / 1000;
+    assert_eq!(h.arrivals.len(), 3, "{:?}", h.arrivals);
+    for (key, arrival) in grid().iter().zip(&h.arrivals) {
+        assert!(arrival - key > 2 * live, "late: {} ms after the key", ms(arrival - key));
+    }
+}
+
+/// A leap of four semitones played live: past the patch's legato interval
+/// (2) it's a fresh attack, no transition; an instance that allows four
+/// joins it to its line.
+#[test]
+fn an_instances_live_legato_interval_decides_whether_a_leap_joins_its_line() {
+    let patch = Patch::new("live-interval");
+    let leap: Vec<(i64, LiveEvent)> = vec![
+        (0, LiveEvent::Cc { cc: 1, value: CC1 }),
+        (0, LiveEvent::NoteOn { note: 60, velocity: 100 }),
+        (QN, LiveEvent::NoteOn { note: 64, velocity: 100 }),
+        (QN + QN / 20, LiveEvent::NoteOff { note: 60 }),
+        (3 * QN, LiveEvent::NoteOff { note: 64 }),
+    ];
+    let transitions = |over: sampler_dsp::LiveOverride| {
+        let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+        player.set_live_version(true, over);
+        legato::arrivals(&run(&mut player, None, false, &leap, 4 * QN as usize)).len()
+    };
+    assert_eq!(
+        transitions(sampler_dsp::LiveOverride::default()),
+        0,
+        "the patch's 2: a fresh attack"
+    );
+    assert_eq!(
+        transitions(sampler_dsp::LiveOverride {
+            transition_ms: None,
+            legato_interval_max: Some(4)
+        }),
+        1,
+        "the instance's 4: legato"
+    );
+}
+
+/// Playing along: the phrase on the timeline, and the same phrase an octave
+/// up played live into the same player while it plays, a quarter of a
+/// second behind. The timeline lands every transition on its grid; each key
+/// plays the live version, arriving its live length after the key. Each is
+/// read in its own window (the timeline's tone runs up to 333 ms before its
+/// note, a key's 40 ms after it: they never overlap), since the live spike
+/// is quieter (it arrives inside the crossfade into its sustain).
+#[test]
+fn live_input_played_along_with_the_timeline_plays_the_live_version_beside_it() {
+    let patch = Patch::new("along");
+    let spec = patch.bank(true).instrument_spec(ID).expect("spec");
+    let schedule = Arc::new(annotate(&phrase(), &spec, RATE));
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let behind = QN / 2;
+    let keys: Vec<(i64, LiveEvent)> = played_live()
+        .into_iter()
+        .map(|(at, e)| {
+            let e = match e {
+                LiveEvent::NoteOn { note, velocity } => LiveEvent::NoteOn { note: note + 12, velocity },
+                LiveEvent::NoteOff { note } => LiveEvent::NoteOff { note: note + 12 },
+                other @ LiveEvent::Cc { .. } => other,
+            };
+            (at + behind, e)
+        })
+        .collect();
+    let audio = run(&mut player, Some(&schedule), true, &keys, 9 * QN as usize);
+    let within = |from: i64, to: i64| -> Vec<i64> {
+        legato::arrivals(&audio[from as usize * 2..to as usize * 2])
+            .into_iter()
+            .map(|a| from + a as i64)
+            .collect()
+    };
+    let length = i64::from(LIVE_TRANSITION_MS) * i64::from(RATE) / 1000;
+    for grid in grid() {
+        let timeline = within(grid - 4 * QN / 5, grid + QN / 5);
+        let key = grid + behind;
+        let live = within(key, key + 2 * QN / 5);
+        println!(
+            "playing along: the timeline's arrives {:?} ms from its note, the key's {:?} ms from the key",
+            timeline.iter().map(|a| ms(a - grid)).collect::<Vec<_>>(),
+            live.iter().map(|a| ms(a - key)).collect::<Vec<_>>()
+        );
+        assert_eq!(timeline.len(), 1, "one timeline transition before {grid}: {timeline:?}");
+        assert!((timeline[0] - grid).abs() <= 1, "on its grid: {timeline:?} for {grid}");
+        assert_eq!(live.len(), 1, "one live transition after {key}: {live:?}");
+        assert!(
+            (live[0] - (key + length)).abs() <= 1,
+            "its live length after the key: {live:?} for {key}"
+        );
+    }
+}

@@ -873,6 +873,11 @@ impl SamplerBank {
         self.with_block(id, |b| b.set_live_profile(on));
     }
 
+    /// An instrument's own word on its live version, over its patch's.
+    pub fn set_live_override(&mut self, id: &str, over: sampler_dsp::LiveOverride) {
+        self.with_block(id, |b| b.set_live_override(over));
+    }
+
     /// An instrument's current play-mode policy.
     #[must_use]
     pub fn play_mode(&self, id: &str) -> Option<sampler_dsp::engine::PlayMode> {

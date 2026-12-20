@@ -379,6 +379,40 @@ In Signal's engine the live version is the `live_profile` of
 the velocity zone's wait (100 ms in the low-latency zone), then the
 transition, arriving 133 ms after the key on the proof patch.
 
+### Each instance's live setting
+
+Each Signal instance keeps its own live setting, saved with the project
+(the plug-in's `live-version` field), over the patch's `LiveSpec`:
+
+| word | default | what |
+|---|---|---|
+| `on` / `off` | on | the live version, or the historical reactive path for live input |
+| `transition N` | the patch's (`transition_ms`, per articulation) | key → arrival, 10–300 ms |
+| `interval N` | the patch's (`legato_interval_max`, per articulation) | live legato within N semitones, 0–12 |
+
+For example `on transition 90 interval 4`. A field it doesn't set falls back
+to the patch's, articulation by articulation. It applies to live input
+however it's played: on the live bank while the timeline plays, on the
+document bank while stopped.
+
+The editor's **Played live** section shows it and changes it
+([drawn](img/signal-editor-live.png), [after two steps](img/signal-editor-live-stepped.png)):
+- a pill turns the live version on or off;
+- − and + step the transition by 10 ms and the interval by a semitone;
+- a value set by the patch reads "(patch)"; a double-click on a value puts
+  the patch's back.
+
+**A gap: the live flag when not claimed.** Signal can't read
+`CLAP_EVENT_IS_LIVE` on events it receives: nice-plug doesn't pass the
+flag on. Claimed, this doesn't matter (everything that arrives is live).
+Without the extension it doesn't either (everything plays live). It matters
+only to a host that offers the extension but refuses the claim: while the
+transport plays, Signal takes what arrives for the track's own notes, which
+the document already plays, and drops it, so a live note among them is
+dropped too. Signal asks to claim on every read, and Session grants it, so
+Session never hits it. The fix is in nice-plug: pass the flag on with each
+note event.
+
 ## Versions
 
 - The id carries the major version: `com.fasttrackstudio.timeline-notes.draft/1`
@@ -491,7 +525,7 @@ workarounds this replaces.
 | the sampler from the timeline, live input on the live version | built |
 | version 2's typed articulations and keyswitch notes, as the patch selects them | built |
 | Signal's rig after the sampler (`signal::Patches` in a patch file's `rig`): its patches built off the audio thread; a program change on the timeline switches patch on its frame with Signal's 8 ms fade, a live one at once; a seek plays the patch switched to by then (the opening one before the first switch) | built |
-| an editor: Signal on the family's frame (`app-frame`), the rig's patches (a click plays one), the timeline (the version the host offered, revision, notes, the claim), the playback version's schedule | built; opens and draws in Session on Linux (720×420, from the sandbox), and the effect-tails toggle flips on a click ([drawn](img/signal-editor-linux.png), [after a click](img/signal-editor-linux-tails-off.png)). Two causes of the black window, both fixed: the softbuffer window waited for a resize that never comes (nice-plug #7), and the frame laid out zero pixels tall in a document with no height |
+| an editor: Signal on the family's frame (`app-frame`), the rig's patches (a click plays one), the timeline (the version the host offered, revision, notes, the claim), the instance's live setting, the playback version's schedule | built; opens and draws in Session on Linux (720×660, from the sandbox; the live setting [drawn](img/signal-editor-live.png), its + clicked twice and its double-click reset seen there), and the effect-tails toggle flips on a click ([drawn](img/signal-editor-linux.png), [after a click](img/signal-editor-linux-tails-off.png)). Two causes of the black window, both fixed: the softbuffer window waited for a resize that never comes (nice-plug #7), and the frame laid out zero pixels tall in a document with no height |
 | effect tails at a start (a setting, on by default): at a seek the rig is rebuilt as a play-through would have it, its delays and reverbs ringing; offline replayed from the song's start (exact), live over Signal's tail length on a worker, crossfaded in 150 ms ahead | built |
 | decoding what's played, not the whole patch | built: the timeline's notes (each with the articulation in force) when it's read; the keyboard for live playing when live input first comes; a soloed mic's zones only. Cinematic Studio Strings 1st Violins: 4.1 GB a track before, 1.4 GB played back now (3.3 GB more once played live) |
 | the full Signal screen (`SignalLive`: macros, switches, the routing grid) in the editor | not yet: it needs the rig as a `LiveRig` and a `Profile` |
@@ -531,6 +565,10 @@ CC1 100.
 | | 3000 ms | −98.5 ms | **+0.0 ms** |
 | live, on the virtual keyboard (live version) | key | +0.7 ms (the declick, heard from −80 dB) | **+40.0 ms** |
 | live, historical reactive path (sampler test) | key | +1.4 ms | +133.0 ms |
+| live, an instance saved with `on transition 90` | key | +0.9 ms | **+90.0 ms** |
+| live, an instance saved with `off` | key | +1.4 ms | +133.0 ms |
+| played along: the keys an octave up, 250 ms behind each note, while the timeline plays | key | | **+40.0 ms**; the timeline's still **+0.0 ms** on its grid |
+| played along in real time (the null device's clock, load ~17), `#[ignore]`d | key sent | +1.9 to +2.0 ms | 39.3 ms after it starts (40 less the declick); the timeline's **+0.0 ms** from its clicks, first pass |
 
 - **Latency:** Signal reports 0, in both modes.
 - **Mid-start null:** a render started inside the slow transition (875 ms),
