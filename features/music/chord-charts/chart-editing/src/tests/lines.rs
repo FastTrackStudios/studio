@@ -1,7 +1,7 @@
 //! The edits that write lines of their own: cues, a new section, the
 //! header; and a chord's accent and staccato.
 
-use chart::{Articulation, ChartAction, HeaderField};
+use chart::{Articulation, ChartAction, ChartRefusal, HeaderField};
 
 use crate::edit_text;
 
@@ -116,4 +116,12 @@ fn rests_put_on_a_bar_with_a_pushed_chord_stay_rests() {
     let first = edited(chart, ChartAction::SetRest { bar: 2, beat: 1 });
     let second = edited(&first, ChartAction::SetRest { bar: 2, beat: 3 });
     assert_eq!((first.lines().last(), second.lines().last()), (Some("r2 '37 //"), Some("r1")));
+}
+
+#[test]
+fn a_chord_taken_out_lets_the_one_before_carry_on() {
+    let chart = "Song\n#E 87bpm 4/4\n\nCH 2\n6m\n1 / 1 / 1 / '37 /\n";
+    let carried = edited(chart, ChartAction::CarryOver { bar: 2, beat: 3 });
+    assert_eq!(carried.lines().last(), Some("1 / 1 // '37 /"));
+    assert_eq!(edit_text(&carried, &ChartAction::CarryOver { bar: 2, beat: 1 }), Err(ChartRefusal::NothingToCarry { bar: 2, beat: 1 }));
 }

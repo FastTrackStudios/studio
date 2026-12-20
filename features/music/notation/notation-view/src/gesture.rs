@@ -414,7 +414,13 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
         }
         (A::ChartDigit { digit }, Selected::Beat { .. }) if (1..=7).contains(&digit) => start(selected, Entry::Chord, &digit.to_string()),
         (A::ChartRemoveBar, Selected::Beat { bar, .. } | Selected::Bar(bar)) => edit(Editing { selected: Selected::Bar(bar), typing: None }, ChartAction::RemoveBar { bar }),
-        (A::ChartDelete, Selected::Beat { bar, beat }) => edit(kept, ChartAction::SetRest { bar, beat }),
+        // A chord after another in its bar is taken out, the one before
+        // carrying on over it; else (a bar's first, or a beat with no chord
+        // of its own: Delete again) a rest.
+        (A::ChartDelete, Selected::Beat { bar, beat }) => {
+            let carry = ChartAction::CarryOver { bar, beat };
+            edit(kept, if page.check(&carry).is_ok() { carry } else { ChartAction::SetRest { bar, beat } })
+        }
         (A::ChartDelete, Selected::Bar(bar)) => edit(kept, ChartAction::RemoveBar { bar }),
         (A::TogglePush, Selected::Beat { bar, beat }) => edit(kept, ChartAction::SetPush { bar, beat, pushed: !is_pushed(page, bar, beat) }),
         (A::InsertBar, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { to: bar, .. }) => {

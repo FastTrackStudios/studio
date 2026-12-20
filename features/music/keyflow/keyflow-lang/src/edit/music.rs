@@ -164,6 +164,31 @@ impl Duration {
         out
     }
 
+    /// `ticks` from `at` as written durations on the beat grid: each the
+    /// longest that starts on a multiple of its own length (a dotted one, on
+    /// a `beat`), so a rest shows its beats (a 5/4 bar's after a
+    /// quarter is `r2. r4`, never `r8. r2. r16`; after the and of 2,
+    /// `r8 r2`, not `r4. r4`).
+    #[must_use]
+    pub fn split_from(mut at: u32, mut ticks: u32, beat: u32) -> Vec<Self> {
+        let mut out = Vec::new();
+        while ticks > 0 {
+            let fit = Value::ALL
+                .iter()
+                .rev()
+                .flat_map(|v| [Self::dotted(*v), Self::new(*v)])
+                .find(|d| d.ticks() <= ticks && at.is_multiple_of(if d.dots > 0 { beat.max(1) } else { d.ticks() }));
+            let Some(d) = fit else {
+                out.extend(Self::split(ticks));
+                break;
+            };
+            out.push(d);
+            at += d.ticks();
+            ticks -= d.ticks();
+        }
+        out
+    }
+
     /// Its name, as a status line says it: `Dotted quarter`.
     #[must_use]
     pub fn name(self) -> String {

@@ -175,6 +175,7 @@ impl OpenChart {
             ChartAction::RemoveBar { bar } => self.place_of(*bar).map(|(region, at)| SongEdit::Resize { region, at, bars: -1 }),
             ChartAction::SetChord { .. }
             | ChartAction::SetRest { .. }
+            | ChartAction::CarryOver { .. }
             | ChartAction::SetPush { .. }
             | ChartAction::NameSection { .. }
             | ChartAction::MoveSection { .. }

@@ -163,6 +163,7 @@ impl Relays {
             ChartAction::AddSection { .. } => Relays { sections: true, key: true },
             ChartAction::SetChord { .. }
             | ChartAction::SetRest { .. }
+            | ChartAction::CarryOver { .. }
             | ChartAction::SetPush { .. }
             | ChartAction::SetLyric { .. }
             | ChartAction::SetBarMark { .. }

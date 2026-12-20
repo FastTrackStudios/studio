@@ -15,14 +15,17 @@ fn action(json: &str) -> Result<Action, ActionError> {
     Action::from_value(value(json))
 }
 
-/// Every `"action"` constant in a schema: the names its enum reads.
+/// Every `"action"` constant in a schema: the names its enum reads. Not
+/// its definitions: an action that carries another enum's (`song_chart`'s
+/// `edit_chart_document`, a `ChartDocumentAction`) has that enum's names
+/// there, and they aren't this contract's.
 fn consts(schema: &serde_json::Value, into: &mut BTreeSet<String>) {
     match schema {
         serde_json::Value::Object(fields) => {
             if let Some(name) = fields.get("properties").and_then(|p| p.get("action")).and_then(|a| a.get("const")).and_then(|c| c.as_str()) {
                 into.insert(name.into());
             }
-            fields.values().for_each(|value| consts(value, into));
+            fields.iter().filter(|(key, _)| !matches!(key.as_str(), "$defs" | "definitions")).for_each(|(_, value)| consts(value, into));
         }
         serde_json::Value::Array(values) => values.iter().for_each(|value| consts(value, into)),
         _ => {}

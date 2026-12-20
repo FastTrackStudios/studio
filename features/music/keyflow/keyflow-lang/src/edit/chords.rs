@@ -391,28 +391,14 @@ impl ChordBar {
         // A held slot lengthens the chord (or rest) before it: a chord
         // sounds until the next one.
         let mut runs: Vec<(Slot, u32)> = Vec::new();
-        let mut start = 0;
         for e in &self.events {
-            let ticks = e.duration.ticks();
             match (&e.slot, runs.last_mut()) {
-                (Slot::Hold, Some(last)) => last.1 += ticks,
+                (Slot::Hold, Some(last)) => last.1 += e.duration.ticks(),
                 (Slot::Hold, None) => {
                     return Err("this bar starts on the chord before it, which cannot be written alone yet".to_owned());
                 }
-                // Rests side by side are one rest where one value, on its
-                // own beat, says it (`r2 r2` is `r1`).
-                (Slot::Rest, Some(last))
-                    if last.0 == Slot::Rest && {
-                        let both = last.1 + ticks;
-                        let at = start - last.1;
-                        Duration::split(both).len() == 1 && at % both == 0
-                    } =>
-                {
-                    last.1 += ticks;
-                }
-                (slot, _) => runs.push((slot.clone(), ticks)),
+                (slot, _) => runs.push((slot.clone(), e.duration.ticks())),
             }
-            start += ticks;
         }
         let alone = runs.len() == 1;
         // The bar's own style, for a chord written anew: note values where
@@ -424,6 +410,27 @@ impl ChordBar {
         // Dm_8 >C_8`); a chord still where it was, shortened, keeps its
         // slashes (`Gb // >Gb_8`).
         let hits = self.beat > 0 && runs.iter().any(|(_, ticks)| ticks % self.beat != 0);
+        // Rests side by side are one silence, written on the beat grid
+        // (`r2 r2` is `r1`; a 5/4 bar's after a quarter, `r2. r4`).
+        let mut written: Vec<(Slot, u32)> = Vec::new();
+        let mut start = 0;
+        for (slot, ticks) in runs {
+            match written.last_mut() {
+                Some(last) if slot == Slot::Rest && last.0 == Slot::Rest => last.1 += ticks,
+                _ => written.push((slot, ticks)),
+            }
+        }
+        let runs: Vec<(Slot, u32)> = written
+            .into_iter()
+            .flat_map(|(slot, ticks)| {
+                let at = start;
+                start += ticks;
+                match slot {
+                    Slot::Rest => Duration::split_from(at, ticks, self.beat).into_iter().map(|d| (Slot::Rest, d.ticks())).collect(),
+                    slot => vec![(slot, ticks)],
+                }
+            })
+            .collect();
         let mut out: Vec<String> = Vec::new();
         let mut at = 0;
         for (slot, ticks) in runs {
@@ -758,6 +765,19 @@ mod tests {
         let rest = |n: u32| (Slot::Rest, n);
         assert_eq!(read("1 / 1 / r4 '37 /"), (vec![chord("1", 96), chord("1", 96), rest(96), chord("'37", 96)], Ok("1 / 1 / r4 '37 /".to_owned())));
         assert_eq!(read("1_2 r4 '37_4"), (vec![chord("1", 192), rest(96), chord("'37", 96)], Ok("1_2 r4 '37_4".to_owned())));
+    }
+
+    #[test]
+    fn rests_are_written_on_the_beat() {
+        let mut bar = ChordBar::empty((5, 4));
+        bar.overwrite(0, 72, &Slot::Chord("6".into()));
+        bar.overwrite(0, 72, &Slot::Rest);
+        assert_eq!(bar.to_text().as_deref(), Ok("r1 r4"), "a 5/4 bar's silence");
+        let mut bar = ChordBar::empty((4, 4));
+        bar.overwrite(0, 96, &Slot::Chord("G".into()));
+        assert_eq!(bar.to_text().as_deref(), Ok("G / r2."));
+        bar.overwrite(96, 48, &Slot::Chord("C".into()));
+        assert_eq!(bar.to_text().as_deref(), Ok("G_4 C_8 r8 r2"), "the and of 2's rest, then beat 3's");
     }
 
     #[test]
