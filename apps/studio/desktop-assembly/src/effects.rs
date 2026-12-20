@@ -71,7 +71,7 @@ pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
 
 /// The built-ins with a `key` input (a sidechain): a send into their
 /// track's channels 3 and up goes there.
-pub const TAKE_A_KEY: &[&str] = &["gate"];
+pub const TAKE_A_KEY: &[&str] = &["gate", "eq"];
 
 /// Studio's built-in effects and instruments, and CLAP hosting.
 #[derive(Debug, Default, Clone, Copy)]
@@ -126,7 +126,9 @@ impl BuiltIns for StudioEffects {
     }
 
     fn takes(&self, name: &str) -> Option<Takes> {
-        if INSTRUMENTS.contains(&name) {
+        if name == "eq" {
+            Some(Takes::AudioWithMidiTap)
+        } else if INSTRUMENTS.contains(&name) {
             Some(Takes::Midi)
         } else if ENGINES.contains(&name) {
             Some(Takes::Audio)
@@ -445,7 +447,12 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
     match name {
         "reverb" => made!(reverb_engine::Reverb::new(making.rate, making.max_frames), collect),
         "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
-        "eq" => made!(eq_engine::Eq::new(making.rate, making.max_frames), latency),
+        "eq" => {
+            let (controller, processor) = eq_engine::Eq::new(making.rate, making.max_frames);
+            let label = if block.name.is_empty() { format!("EQ {}", block.id) } else { block.name.clone() };
+            controller.analyzer().set_label(&label);
+            made!((controller, processor.with_sidechain().with_midi()), latency)
+        }
         "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),

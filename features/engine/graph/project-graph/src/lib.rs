@@ -243,15 +243,17 @@ pub enum Takes {
     Midi,
     /// Sound on `in` and MIDI on `midi`: a signal chain (`signal-engine`).
     AudioAndMidi,
+    /// An audio effect listening to a copy of MIDI for controller mappings.
+    AudioWithMidiTap,
 }
 
 impl Takes {
     pub const fn audio(self) -> bool {
-        matches!(self, Takes::Audio | Takes::AudioAndMidi)
+        matches!(self, Takes::Audio | Takes::AudioAndMidi | Takes::AudioWithMidiTap)
     }
 
     pub const fn midi(self) -> bool {
-        matches!(self, Takes::Midi | Takes::AudioAndMidi)
+        matches!(self, Takes::Midi | Takes::AudioAndMidi | Takes::AudioWithMidiTap)
     }
 }
 
@@ -494,7 +496,8 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             }
             None => after_trim,
         };
-        let instrument_placed = effects.iter().find(|placed| placed.takes.midi());
+        let taps = effects.iter().filter(|placed| placed.takes == Takes::AudioWithMidiTap).map(|placed| Role::Effect(placed.id));
+        let instrument_placed = effects.iter().find(|placed| placed.takes.midi() && placed.takes != Takes::AudioWithMidiTap);
         let instrument = instrument_placed.map(|placed| Role::Effect(placed.id));
         let live_port = instrument_placed.is_some_and(|placed| (makes.live_in)(&placed.block));
         let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
@@ -504,6 +507,9 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         let mut route_midi = |description: &mut Description<Role>, from: Role, output: &'static str| {
             sources.push((from, output));
             description.connect_ordered(from, output, Role::MidiOutlet(track.id), "in");
+            for tap in taps.clone() {
+                description.connect_ordered(from, output, tap, "midi");
+            }
             if let Some(instrument) = instrument {
                 description.connect_ordered(from, output, instrument, "midi");
             }
@@ -561,6 +567,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         // MIDI sent here plays what this track's own MIDI would: its first
         // instrument (else the click, when it holds the click), and its outlet.
         let mut received = vec![(Role::MidiOutlet(track.id), "in")];
+        received.extend(taps.map(|tap| (tap, "midi")));
         received.extend(instrument.map(|instrument| (instrument, "midi")));
         received.extend(click.map(|click| (click, "midi")));
         receivers.push((track.id, received));

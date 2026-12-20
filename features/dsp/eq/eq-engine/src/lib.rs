@@ -197,13 +197,13 @@ const MIDI_PORTS: &[Port] = &[
 ];
 const BOTH_PORTS: &[Port] = &[
     Port::input::<Audio>("in"),
-    Port::input::<Audio>("sidechain"),
+    Port::input::<Audio>("key"),
     Port::input::<midi::Midi>("midi"),
     Port::output::<Audio>("out"),
 ];
 const KEYED_PORTS: &[Port] = &[
     Port::input::<Audio>("in"),
-    Port::input::<Audio>("sidechain"),
+    Port::input::<Audio>("key"),
     Port::output::<Audio>("out"),
 ];
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];

@@ -112,6 +112,8 @@ fn takes(slot: &Block) -> Option<Takes> {
         None
     } else if id.starts_with("clap:synth") {
         Some(Takes::Midi)
+    } else if id == "clap:learn" {
+        Some(Takes::AudioWithMidiTap)
     } else if id.starts_with("clap:rig") {
         Some(Takes::AudioAndMidi)
     } else {
@@ -1162,4 +1164,23 @@ fn a_chain_that_reads_as_slots_is_plain() {
     }
     let named = signal::Chain::serial("chain", vec![Block::signal("13", "gain").param("gain", -6.0)]);
     assert!(effect_chains::slots::slots_of(&named).is_err() && effects::plain(&named).is_some(), "plain, though no slot holds a name");
+}
+
+#[test]
+fn midi_learn_receives_a_copy_without_taking_notes_from_the_instrument_or_click() {
+    let project = ProjectState::from(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        items: vec![midi_item(1, 1, None), midi_item(2, 2, Some(midi_conventions::Role::Click))],
+        effects: vec![
+            owned(Chain::Track(TrackId(1)), vec![slot(10, "clap:learn"), slot(11, "clap:synth"), slot(12, "clap:learn")]),
+            owned(Chain::Track(TrackId(2)), vec![slot(20, "clap:learn")]),
+        ],
+        ..Parts::default()
+    });
+    let graph = describe(&project, &Makes { players: EVERY, ..makes() });
+    for (track, id) in [(1, 10), (1, 11), (1, 12), (2, 20)] {
+        let player = Role::Player { track: TrackId(track), kind: "midi" };
+        assert!(graph.connections().contains(&Connection::new(player, "out", Role::Effect(Effect::Block(id)), "midi")));
+    }
+    assert!(graph.has_node(&Role::Click(TrackId(2))));
 }
