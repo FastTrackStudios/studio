@@ -38,7 +38,7 @@ view says so instead of drawing meters.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `fts:eq` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `fts:comp` | own | · | own | own | own | · | · | own | · | · | · | own |
-| `fts:gate` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:gate` | · | · | own | own | · | · | · | own | · | · | · | own |
 | `fts:limiter` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:transient` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:saturation` | own | · | own | own | own | · | · | own | · | · | · | own |

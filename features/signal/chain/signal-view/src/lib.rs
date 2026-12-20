@@ -29,6 +29,7 @@
 //! their own: a meter moving re-renders no face.
 
 pub mod builtin;
+mod gate_face;
 pub mod strip;
 
 use std::rc::Rc;
@@ -214,7 +215,7 @@ pub fn ChainEditor(
                 div { "data-selected": "{block.id}", "data-signal-selected": "{block.name}", style: "flex:0 0 auto; border-left:1px solid #333; padding-left:12px;",
                     // Keyed by processor: another processor's face is mounted
                     // afresh, not diffed into the last one's.
-                    BlockFace { key: "{block.processor}", whose, layer, block: block.clone(), registry: registry.clone(), form: FormFactor::Panel, focus, execute }
+                    BlockFace { key: "{block.processor}:{block.index}:{tapped}", tapped, whose, layer, block: block.clone(), registry: registry.clone(), form: FormFactor::Panel, focus, execute }
                 }
             }
         }
@@ -320,7 +321,7 @@ fn Lane(whose: ChainOwner, layer: LayerView, registry: Registry, focus: Signal<F
                             // processor (a replace, a preset loaded) is mounted
                             // afresh. Diffed in place, Blitz kept a removed text
                             // node in its parent's layout and panicked laying out.
-                            Block { key: "{block.id}:{block.processor}:{block.name}", whose, layer: name.clone(), block: block.clone(), registry: registry.clone(), focus, execute }
+                            Block { key: "{block.id}:{block.processor}:{block.name}", tapped, whose, layer: name.clone(), block: block.clone(), registry: registry.clone(), focus, execute }
                             if tapped { TapMeter { key: "m{block.index}", place: block.index + 1 } }
                         }
                     }
@@ -406,7 +407,7 @@ fn LaneMeter(layer: String) -> Element {
 }
 
 #[component]
-fn Block(whose: ChainOwner, layer: String, block: BlockView, registry: Registry, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+fn Block(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, registry: Registry, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
     let send = move |edit: SignalEdit| {
         let _ = execute.call(edit);
     };
@@ -448,7 +449,7 @@ fn Block(whose: ChainOwner, layer: String, block: BlockView, registry: Registry,
                 button { "data-save-block": "{id}", onclick: move |_| send(edit::save_preset(whose, PresetLevel::Block { layer: save_layer.clone(), block: save_id.clone() }, &format!("block-{}", fresh()), &save_name)), "Save" }
                 button { "data-remove-block": "{id}", onclick: move |_| send(edit::remove_block(whose, &remove_layer, &remove_id)), "×" }
             }
-            BlockFace { key: "{block.processor}", whose, layer: layer.clone(), block: block.clone(), registry, form: block.form, focus, execute }
+            BlockFace { key: "{block.processor}:{block.index}:{tapped}", tapped, whose, layer: layer.clone(), block: block.clone(), registry, form: block.form, focus, execute }
         }
     }
 }
@@ -456,7 +457,7 @@ fn Block(whose: ChainOwner, layer: String, block: BlockView, registry: Registry,
 /// A block's face in `form`: a control moved sends the parameter by its
 /// id, and is remembered as the last touched (for a macro's "assign").
 #[component]
-fn BlockFace(whose: ChainOwner, layer: String, block: BlockView, registry: Registry, form: FormFactor, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, registry: Registry, form: FormFactor, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
     let taps = try_use_context::<LiveTaps>();
     let selected = (form == FormFactor::Panel && block.processor == "fts:comp").then(|| block.id.clone());
     let meters = use_memo(use_reactive!(|selected| {
@@ -465,6 +466,7 @@ fn BlockFace(whose: ChainOwner, layer: String, block: BlockView, registry: Regis
         live.0.read().compressors.iter().find(|(slot, _)| slot == id).map(|(_, data)| data.clone())
     }));
     use_context_provider(|| dynamics_view::pro_c_panel::LiveMeters(meters.into()));
+    use_context_provider(|| gate_face::Tap(tapped.then_some(block.index as usize)));
     let (change_layer, change_id, bypass_layer, bypass_id) = (layer.clone(), block.id.clone(), layer.clone(), block.id.clone());
     let parameters = block.parameters.clone();
     let on_change = use_callback(move |(parameter, value): (ParameterId, f64)| {

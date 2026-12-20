@@ -63,6 +63,7 @@ pub fn registry() -> Registry {
     Registry::new()
         .with(&reverb_view::ui::forms::FACES)
         .with(&dynamics_view::registered::FACES)
+        .with(&crate::gate_face::FACES)
         .with(&eq_view::registered::FACES)
         .with(&delay_view::registered::FACES)
         .with(&saturation_view::registered::FACES)

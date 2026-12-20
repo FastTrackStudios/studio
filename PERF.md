@@ -984,3 +984,14 @@ are averages for one instance on a busy Ryzen 9 9950X3D.
 ```sh
 direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test --release -p dynamics-dsp bench_pro_c_cpu_cost -- --ignored --nocapture
 ```
+
+## Drum gate (2026-12-19, Battleship)
+
+`cargo test --release -p gate-engine drum_cpu -- --ignored --nocapture`
+processed 100 seconds of stereo audio with a stereo external key in 0.208 s
+(43.4 ns per stereo frame). Toms, 48 kHz, 256 frames per block, one
+processor in the test rig. Wall time at idle priority with other builds
+running. The test excludes setup and includes the rig's block calls.
+
+`cargo test --release -p gate-engine --lib` counted zero allocator calls
+during processing in both styles, across all four modes and every parameter.
