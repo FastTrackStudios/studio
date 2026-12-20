@@ -193,7 +193,7 @@ impl Tempo {
 }
 
 /// `T`'s bytes, as the C struct lays them out (native order).
-fn put<T: Copy>(out: &mut Vec<u8>, value: &T) {
+pub(crate) fn put<T: Copy>(out: &mut Vec<u8>, value: &T) {
     // SAFETY: `T` is one of this module's `#[repr(C)]` plain-data structs
     // (no padding holes: their layouts are asserted in `sys`), read as
     // bytes for the length of the value.
@@ -206,7 +206,7 @@ fn put<T: Copy>(out: &mut Vec<u8>, value: &T) {
 /// A `T` from the first `size_of::<T>()` bytes of `bytes`; the rest of an
 /// element a later version made longer is ignored. Zero-filled when the
 /// element is shorter than `T` (an older writer).
-fn take<T: Copy + Default>(bytes: &[u8]) -> T {
+pub(crate) fn take<T: Copy + Default>(bytes: &[u8]) -> T {
     let mut value = T::default();
     let n = bytes.len().min(size_of::<T>());
     // SAFETY: `T` is plain data (every bit pattern of its fields valid);
@@ -221,12 +221,12 @@ fn take<T: Copy + Default>(bytes: &[u8]) -> T {
     value
 }
 
-fn count(n: usize) -> u32 {
+pub(crate) fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// A section of `count` elements of `size` bytes from `at`, advancing it.
-fn section<'a>(
+pub(crate) fn section<'a>(
     bytes: &'a [u8],
     at: &mut usize,
     count: u32,

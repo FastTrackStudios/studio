@@ -29,6 +29,7 @@ fn a_sandboxed_plug_ins_editor_is_drawn_in_its_childs_window() {
         helper: Some(test_plugins::binary("clap-host", "clap-scan")),
         editors: clap_host::main_thread::Editors::default(),
         actions: None,
+        offline: false,
     });
     catalog.scan(vec![Format::Clap]);
     let plugin = catalog
@@ -38,7 +39,7 @@ fn a_sandboxed_plug_ins_editor_is_drawn_in_its_childs_window() {
         .or_else(|| catalog.plugins().into_iter().next())
         .expect("a CLAP plug-in in the folder");
     let sandbox = SandboxHost::new(Setup {
-        launch: Arc::new(Program { program: test_plugins::binary("sandboxed-plugin", "sandboxed-plugin") }),
+        launch: Arc::new(Program { program: test_plugins::binary("sandboxed-plugin", "sandboxed-plugin"), offline: false }),
         catalog: Arc::new(catalog),
         wait: plugin_sandbox::Wait::Offline,
         answer_within: Duration::from_secs(20),

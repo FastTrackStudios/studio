@@ -25,6 +25,7 @@ fn the_key_goes_into_the_sidechain_and_the_sound_into_the_main_input() {
         helper: Some(PathBuf::from(env!("CARGO_BIN_EXE_clap-scan"))),
         editors: clap_host::main_thread::Editors::default(),
         actions: None,
+        offline: false,
     });
     let plugin = PluginId::new(Format::Clap, test_plugins::SIDECHAIN);
     let instance = host.instantiate(plugin).unwrap();

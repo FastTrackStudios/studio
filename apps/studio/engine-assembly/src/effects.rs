@@ -98,6 +98,19 @@ pub fn key_in(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>)
             .is_some_and(|described| described.ports.key_input().is_some())
 }
 
+/// Whether `block`'s effect takes live notes apart from its track's
+/// (`plugin_audio::LIVE`): a hosted CLAP that takes notes, in the engine or
+/// in its sandbox (`timeline-notes.draft/1`: live notes are marked
+/// `CLAP_EVENT_IS_LIVE`). Live input then goes to that port.
+pub fn live_in(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>) -> bool {
+    let id = block.kind.processor();
+    id.format == Format::Clap
+        && by_its_processor(block, built_ins)
+        && hosting
+            .and_then(|hosting| hosting.host.describe(id).ok())
+            .is_some_and(|described| described.ports.midi_in)
+}
+
 /// A built-in's parameters, its contract's list: a parameter's place is its
 /// number on the block. `None` for a signal chain (numbered as the Signal
 /// plug-in exposes itself) or anything not built in.

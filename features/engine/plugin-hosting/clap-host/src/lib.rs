@@ -99,6 +99,10 @@ pub struct Setup {
     /// The engine's actions, offered to plug-ins (`host-actions/1`). `None`
     /// offers the extension with none (only the `timeline` topic).
     pub actions: Option<Arc<dyn clap_extensions::host::HostActions>>,
+    /// The engine renders offline (a bounce, a test): every plug-in is set
+    /// to CLAP's offline render mode once made, so it may do a block's
+    /// work with no deadline.
+    pub offline: bool,
 }
 
 /// The CLAP host. A clone is the same host; dropping the last clone (and
@@ -131,7 +135,7 @@ impl std::ops::Deref for ClapHost {
 impl ClapHost {
     pub fn new(setup: Setup) -> ClapHost {
         ClapHost(Arc::new(Inner {
-            main: MainThread::start(setup.editors.clone(), setup.actions.clone()),
+            main: MainThread::start(setup.editors.clone(), setup.actions.clone(), setup.offline),
             setup,
             links: Mutex::default(),
             found: Mutex::default(),
@@ -161,6 +165,7 @@ impl ClapHost {
     pub fn sound(&self, instance: InstanceId) -> Result<HostedProcessor, PluginError> {
         let back = self.main.sender();
         let making = self.main.call(move |state| {
+            let fts = Arc::clone(&state.hosted(instance)?.fts);
             let given = state.give_audio(instance)?;
             let (sender, receiver) = architect::rt::commands::<ParameterIn>(QUEUE);
             for value in &given.waiting {
@@ -181,6 +186,7 @@ impl ClapHost {
                 changes: producer,
                 tail: given.tail,
                 clap_notes: given.clap_notes,
+                fts,
                 back,
             })
         })?;

@@ -64,7 +64,7 @@
   39 chart-reader
   60 chord-chart
    3 chord-chart-view
-  13 clap-extensions
+  14 clap-extensions
   10 clap-host
    7 click-instrument
   62 color-palette
@@ -113,7 +113,7 @@
    7 drive-access-fake
   20 drum-hits
   33 drum-trigger
-  14 drum-trigger-dsp
+  15 drum-trigger-dsp
   10 drum-trigger-engine
    0 drum-trigger-view
   97 dsp-core
@@ -322,7 +322,7 @@
    5 plugin-host-fake
   44 plugin-input
   22 plugin-instance
-  12 plugin-processors
+  13 plugin-processors
    8 plugin-router
   10 plugin-sandbox
   10 plugin-scan
@@ -418,9 +418,10 @@
    0 signal-app
    3 signal-arrangement-view
    1 signal-assembly
+   0 signal-clap
    2 signal-conformance
   14 signal-cues
-  11 signal-dsp
+  12 signal-dsp
   10 signal-engine
    0 signal-fake
    0 signal-grid
@@ -494,7 +495,7 @@
   32 telemetry
    0 tempo-detect
  196 tempo-map
-   6 test-plugins
+   8 test-plugins
   58 theme
   21 theme-widget
  270 time
@@ -518,7 +519,7 @@
    4 track-manager
   31 track-template
   32 transient
-  14 transient-dsp
+  15 transient-dsp
   10 transient-engine
   85 transport
   19 transport-bar
@@ -553,7 +554,7 @@
    5 view-test
    0 visualizer-3d
   96 vocal-leveling
-  16 vocal-leveling-dsp
+  17 vocal-leveling-dsp
   10 vst3-host
   34 web-canvas
    9 web-carrier

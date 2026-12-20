@@ -228,6 +228,10 @@ pub struct Plays {
     pub outputs: &'static [Port],
 }
 
+/// An instrument's input for live notes apart from its track's
+/// (`plugin_audio::LIVE`; [`Makes::live_in`]).
+const LIVE_PORT: &str = "live";
+
 /// What an effect takes in, which says where it sits in a chain. Its
 /// output is always sound, on `out`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,6 +271,10 @@ pub struct Makes<'a> {
     /// Whether an effect has a `key` input (a gate's sidechain): a send
     /// into its track's channels 3 and up goes there.
     pub key_in: &'a dyn Fn(&Block) -> bool,
+    /// Whether an instrument takes live notes on a `live` input of their
+    /// own (a hosted CLAP: it marks them live): the track's live MIDI input
+    /// goes there instead of `midi`.
+    pub live_in: &'a dyn Fn(&Block) -> bool,
 }
 
 impl<'a> Makes<'a> {
@@ -277,6 +285,7 @@ impl<'a> Makes<'a> {
             effect: &|_| None,
             midi_out: &|_| false,
             key_in: &|_| false,
+            live_in: &|_| false,
         }
     }
 }
@@ -485,10 +494,9 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             }
             None => after_trim,
         };
-        let instrument = effects
-            .iter()
-            .find(|placed| placed.takes.midi())
-            .map(|placed| Role::Effect(placed.id));
+        let instrument_placed = effects.iter().find(|placed| placed.takes.midi());
+        let instrument = instrument_placed.map(|placed| Role::Effect(placed.id));
+        let live_port = instrument_placed.is_some_and(|placed| (makes.live_in)(&placed.block));
         let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
         let mut sources = Vec::new();
         // A track's MIDI from wherever it comes: its outlet, its first
@@ -525,7 +533,16 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         if hears_midi_live(project, track.id) {
             let live = Role::MidiInput(track.id);
             description.node_ordered(live).connect_ordered(Role::Transport, "timeline", live, "timeline");
-            route_midi(&mut description, live, "out");
+            match instrument.filter(|_| live_port) {
+                // Its own input: the instrument tells it from the track's.
+                Some(instrument) => {
+                    sources.push((live, "out"));
+                    description
+                        .connect_ordered(live, "out", Role::MidiOutlet(track.id), "in")
+                        .connect_ordered(live, "out", instrument, LIVE_PORT);
+                }
+                None => route_midi(&mut description, live, "out"),
+            }
         }
         if hears_audio_live(project, track.id) {
             let input = Role::Input(track.id);

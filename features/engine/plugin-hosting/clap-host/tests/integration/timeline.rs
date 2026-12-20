@@ -18,6 +18,7 @@ fn host() -> ClapHost {
         helper: Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_clap-scan"))),
         editors: clap_host::main_thread::Editors::default(),
         actions: None,
+        offline: false,
     })
 }
 
@@ -32,6 +33,7 @@ fn notes(count: usize) -> TrackTimeline {
                 key: 60 + n as u8,
                 velocity: 100,
                 release_velocity: 64,
+                ..TimelineNote::default()
             })
             .collect(),
         controls: Vec::new(),
@@ -43,6 +45,7 @@ fn notes(count: usize) -> TrackTimeline {
             denominator: 4,
             ramp: false,
         }],
+        ..TrackTimeline::default()
     }
 }
 

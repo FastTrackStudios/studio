@@ -44,12 +44,15 @@ pub trait Launch: Send + Sync {
 /// its stderr the engine's.
 pub struct Program {
     pub program: PathBuf,
+    /// The engine renders offline: the child tells its plug-in so.
+    pub offline: bool,
 }
 
 impl Launch for Program {
     fn launch(&self, _: &Descriptor) -> io::Result<Launched> {
         let mut child = Command::new(&self.program)
             .arg("serve")
+            .args(self.offline.then_some("--offline"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

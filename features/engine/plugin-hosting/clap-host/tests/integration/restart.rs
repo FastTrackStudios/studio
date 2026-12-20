@@ -28,6 +28,7 @@ fn host() -> ClapHost {
         helper: Some(PathBuf::from(env!("CARGO_BIN_EXE_clap-scan"))),
         editors: clap_host::main_thread::Editors::default(),
         actions: None,
+        offline: false,
     })
 }
 

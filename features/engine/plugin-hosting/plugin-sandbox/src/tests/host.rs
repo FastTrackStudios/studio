@@ -35,14 +35,21 @@ struct Threaded {
     thread: Option<JoinHandle<()>>,
     /// Hangs every answer while set: a plug-in stuck in a call.
     hang: Arc<AtomicBool>,
+    /// Killed: it reads as ended from then on, as a killed process can be
+    /// at once (the race a loaded machine shows).
+    killed: bool,
 }
 
 impl Process for Threaded {
     fn ended(&mut self) -> Option<String> {
+        if self.killed {
+            return Some("it was killed".into());
+        }
         self.thread.as_ref().is_some_and(JoinHandle::is_finished).then(|| "its thread ended".into())
     }
 
     fn kill(&mut self) {
+        self.killed = true;
         self.hang.store(false, Ordering::Release);
         self.input.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
@@ -127,6 +134,7 @@ impl Launch for ThreadLaunch {
                 input,
                 thread: Some(thread),
                 hang,
+                killed: false,
             }),
         })
     }
@@ -211,7 +219,16 @@ fn a_sandboxed_instance_s_sound_follows_its_values() {
     host.set_value(instance, gain.id.clone(), gain.normalize(-6.0)).unwrap();
     let mut sound = host.sound(instance, RATE as f32).unwrap();
     let mut rig = rig(&*sound);
-    let heard = block(&mut rig, &mut *sound, 0, 1.0);
+    // A child's thread can take longer than the deadline to start serving
+    // (its first blocks pass dry): given time, not one try.
+    let mut n = 0;
+    let mut heard = 1.0;
+    let started = Instant::now();
+    while heard == 1.0 && started.elapsed() < Duration::from_secs(5) {
+        heard = block(&mut rig, &mut *sound, n, 1.0);
+        n += 1;
+        std::thread::yield_now();
+    }
     assert!((heard - 0.501).abs() < 0.01, "-6 dB: {heard}");
     host.release(instance).unwrap();
 }
@@ -269,17 +286,30 @@ fn a_reloaded_instance_keeps_its_values_and_its_sound_keeps_playing() {
     host.set_value(instance, gain.id.clone(), gain.normalize(-6.0)).unwrap();
     let mut sound = host.sound(instance, RATE as f32).unwrap();
     let mut rig = rig(&*sound);
-    let before = block(&mut rig, &mut *sound, 0, 1.0);
+    let mut before = 1.0;
+    let mut n = 0;
+    let started = Instant::now();
+    while before == 1.0 && started.elapsed() < Duration::from_secs(5) {
+        before = block(&mut rig, &mut *sound, n, 1.0);
+        n += 1;
+        std::thread::yield_now();
+    }
+    assert!((before - 0.501).abs() < 0.01, "-6 dB before the reload: {before}");
     let path = host.describe(plugin_host_fake::gain()).unwrap().path.unwrap();
     let report = host.reload(path).unwrap();
     assert_eq!((report.instances, report.reloaded), (1, 1), "{:?}", report.failed);
     assert!(matches!(host.instance(instance).unwrap().lifecycle, Lifecycle::Processing { .. }));
+    // The new child's first blocks pass dry until it serves, and a dry
+    // block doesn't wait: given time, not a number of tries.
     let mut after = 0.0;
-    for n in 1..100 {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(5) {
         after = block(&mut rig, &mut *sound, n, 1.0);
+        n += 1;
         if after == before {
             break;
         }
+        std::thread::yield_now();
     }
     assert_eq!(after, before, "the same sound, from the new child, through the same processor");
 }

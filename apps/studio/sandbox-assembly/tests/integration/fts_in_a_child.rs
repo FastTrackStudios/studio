@@ -42,10 +42,12 @@ fn sandbox() -> SandboxHost {
         helper: Some(test_plugins::binary("clap-host", "clap-scan")),
         editors: clap_host::main_thread::Editors::default(),
         actions: None,
+        offline: false,
     });
     SandboxHost::new(Setup {
         launch: Arc::new(Program {
             program: test_plugins::binary("sandboxed-plugin", "sandboxed-plugin"),
+            offline: false,
         }),
         catalog: Arc::new(catalog),
         wait: Wait::Offline,
@@ -66,6 +68,7 @@ fn notes(count: usize) -> TrackTimeline {
                 key: 60,
                 velocity: 100,
                 release_velocity: 64,
+                ..TimelineNote::default()
             })
             .collect(),
         ..TrackTimeline::default()

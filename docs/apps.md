@@ -66,6 +66,17 @@ progress bar and the chart on the desktop's rig screen: the song strip
 around Session's `progress_view::ProgressBar` and the chart pane,
 `features/signal/app/signal-pages` (`song_strip.rs`, `chart_pane.rs`).)
 
+**Signal in Session is a CLAP plug-in (owner, 2026-12-19).** Signal keeps
+its own app, but Session doesn't compile it in: Session loads the Signal
+CLAP (`apps/signal/clap`) on a track, as any host could. It sees its track's
+timeline through `com.fasttrackstudio.timeline-notes.draft/1`, a CLAP extension
+Session implements on the host side and other hosts can too
+([`docs/specs/clap-timeline-notes.md`](specs/clap-timeline-notes.md)). It
+plays the timeline ahead of the transport (each legato transition started
+early, the note on the grid, no latency), and live input on each patch's
+live version. Built: the extension, Session's host side, the CLAP with the
+sampler (2026-12-19). Not yet: the rig's chain in the CLAP, its editor.
+
 **Signal's layout is old Signal's (owner, 2026-12-11).** On an iPad, a
 desktop and the web (any width past a phone's) Signal's view is the old
 Studio's Signal screen, from `legacy` (`guitar-ui/src/tablet`): a **top

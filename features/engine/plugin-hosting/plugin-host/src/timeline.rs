@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::{InstanceId, PluginError};
 
 /// One note, as the song plays it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct TimelineNote {
     pub start_qn: f64,
     pub end_qn: f64,
@@ -28,6 +28,54 @@ pub struct TimelineNote {
     pub velocity: u8,
     /// 64 when the source has none.
     pub release_velocity: u8,
+    /// Stable while the note is kept: the same note, edited, keeps it (its
+    /// item, its own id in the item, and the lap of a looped item). `None`:
+    /// the source has none.
+    #[serde(default)]
+    pub id: Option<i32>,
+    /// Its typed articulation (`staccato`, `legato`…), an index into
+    /// [`TrackTimeline::articulations`]: what the note's notation says,
+    /// beside the MIDI that selects it (`timeline-notes.draft/2`).
+    #[serde(default)]
+    pub articulation: Option<u16>,
+}
+
+/// What a note expression changes: CLAP's note expressions, in their order
+/// (`CLAP_NOTE_EXPRESSION_*`), with their units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpressionKind {
+    /// Linear gain, 0 to 4.
+    Volume,
+    /// 0 (left) to 1 (right).
+    Pan,
+    /// Semitones, −120 to 120.
+    Tuning,
+    /// 0 to 1.
+    Vibrato,
+    /// 0 to 1.
+    Expression,
+    /// 0 to 1.
+    Brightness,
+    /// 0 to 1.
+    Pressure,
+}
+
+/// One note's expression at `qn`: `note` is its index in
+/// [`TrackTimeline::notes`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TimelineExpression {
+    pub qn: f64,
+    pub note: u32,
+    pub kind: ExpressionKind,
+    pub value: f64,
+}
+
+/// A stretch the song will be played over (a region of the song).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TimelineRegion {
+    pub start_qn: f64,
+    pub end_qn: f64,
 }
 
 /// What a controller event is, with its value.
@@ -76,6 +124,18 @@ pub struct TrackTimeline {
     pub controls: Vec<TimelineControl>,
     /// By `qn`, the first at 0 (none: 120 bpm, 4/4).
     pub tempo: Vec<TempoPoint>,
+    /// The notes' expressions, by `qn`.
+    #[serde(default)]
+    pub expressions: Vec<TimelineExpression>,
+    /// The articulations the notes name ([`TimelineNote::articulation`]).
+    #[serde(default)]
+    pub articulations: Vec<alloc::string::String>,
+    /// The loop the transport plays round, while it does: `(start, end)`.
+    #[serde(default)]
+    pub loop_qn: Option<(f64, f64)>,
+    /// The song's regions, by start.
+    #[serde(default)]
+    pub regions: Vec<TimelineRegion>,
 }
 
 /// A host that gives its instances their track's timeline. Only CLAP's has

@@ -1,5 +1,11 @@
 # `com.fasttrackstudio.host-timeline/1`
 
+> **Superseded** by `com.fasttrackstudio.timeline-notes.draft/1`
+> (`docs/specs/clap-timeline-notes.md` in the studio repository): range
+> reads in QN and seconds, note expressions, the loop and regions, the
+> plug-in told which range changed, live events marked, CLAP's offline
+> render mode. Session still offers this one for older plug-ins.
+
 A CLAP host extension: the plugin reads its own track's **whole** MIDI
 content and the tempo map, ahead of the playhead. The C side is
 `include/fts/clap-ext.h` (`fts_host_timeline_t`), the Rust side is

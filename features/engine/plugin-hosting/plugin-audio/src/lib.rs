@@ -56,6 +56,11 @@ pub const KEY: &str = "key";
 pub const NOTES: &str = "midi";
 /// The transport's timeline: where the song is, each block.
 pub const TIMELINE: &str = "timeline";
+/// Live notes into the plug-in: a played keyboard, a monitored armed
+/// track. Beside [`NOTES`] (the track's own, from its items) on a plug-in
+/// that tells the two apart ([`ports_with_live`]: CLAP marks these
+/// `CLAP_EVENT_IS_LIVE`, `timeline-notes.draft/1`'s rule).
+pub const LIVE: &str = "live";
 /// The plug-in's main output.
 pub const SOUND_OUT: &str = "out";
 
@@ -88,6 +93,27 @@ const INSTRUMENT: &[Port] = &[
     Port::input::<Timeline>(TIMELINE),
     Port::output::<Audio>(SOUND_OUT),
 ];
+const EFFECT_WITH_NOTES_AND_LIVE: &[Port] = &[
+    Port::input::<Audio>(SOUND_IN),
+    Port::input::<Midi>(NOTES),
+    Port::input::<Timeline>(TIMELINE),
+    Port::output::<Audio>(SOUND_OUT),
+    Port::input::<Midi>(LIVE),
+];
+const KEYED_WITH_NOTES_AND_LIVE: &[Port] = &[
+    Port::input::<Audio>(SOUND_IN),
+    Port::input::<Audio>(KEY),
+    Port::input::<Midi>(NOTES),
+    Port::input::<Timeline>(TIMELINE),
+    Port::output::<Audio>(SOUND_OUT),
+    Port::input::<Midi>(LIVE),
+];
+const INSTRUMENT_WITH_LIVE: &[Port] = &[
+    Port::input::<Midi>(NOTES),
+    Port::input::<Timeline>(TIMELINE),
+    Port::output::<Audio>(SOUND_OUT),
+    Port::input::<Midi>(LIVE),
+];
 
 /// A plug-in's ports in the graph, from its own: sound in if it has a main
 /// input (or only one), a key in if it also has a sidechain
@@ -101,6 +127,20 @@ pub fn ports_for(ports: &Ports) -> &'static [Port] {
         (true, true, false) => KEYED,
         (true, true, true) => KEYED_WITH_NOTES,
         (false, ..) => INSTRUMENT,
+    }
+}
+
+/// [`ports_for`], with live notes in ([`LIVE`]) on a plug-in that takes
+/// notes: what a host that tells live notes from the track's gives (CLAP's,
+/// and the sandbox's for a CLAP). Its ports come in the same order as
+/// [`ports_for`]'s, the live one last.
+#[must_use]
+pub fn ports_with_live(ports: &Ports) -> &'static [Port] {
+    match (ports.main_input().is_some(), ports.key_input().is_some(), ports.midi_in) {
+        (true, false, true) => EFFECT_WITH_NOTES_AND_LIVE,
+        (true, true, true) => KEYED_WITH_NOTES_AND_LIVE,
+        (false, _, true) => INSTRUMENT_WITH_LIVE,
+        (_, _, false) => ports_for(ports),
     }
 }
 

@@ -7,6 +7,7 @@
 //! | `com.fasttrackstudio.host-events/1` | the host delivers subscribed events to the plugin | the plugin |
 //! | `com.fasttrackstudio.signal/1` | the host drives the plugin: actions, the chain as data, stable parameter ids, modulation sources | the Signal CLAP and each block's CLAP ([`plugin::SignalPlugin`]) |
 //! | `com.fasttrackstudio.host-automation/1` | the plugin reads and writes the host's lanes of its own parameters | Studio's engine ([`automation::HostAutomation`]) |
+//! | `com.fasttrackstudio.timeline-notes.draft/1` (draft) | both: the host gives the notes that will reach the plugin over any range, in QN and seconds, with the tempo map, loop and regions, and tells the plugin which range changed; live events are marked `CLAP_EVENT_IS_LIVE` ([`timeline_notes`], `include/fts/timeline-notes.h`, `docs/specs/clap-timeline-notes.md`) | Studio's engine per instance; Signal's sampler |
 //! | `com.fasttrackstudio.host-timeline/1` | the plugin reads its track's whole MIDI and tempo map ahead of the playhead, and may claim its playback ([`timeline`], `docs/host-timeline.md`) | Studio's engine per instance ([`host::HostTimeline`]); read by [`plugin::HostTimelineClient`] |
 //!
 //! - [`sys`]: the header's `#[repr(C)]` types.
@@ -25,6 +26,7 @@ pub mod plugin;
 pub mod stream;
 pub mod sys;
 pub mod timeline;
+pub mod timeline_notes;
 
 use std::fmt;
 
@@ -137,6 +139,7 @@ fn json_string(s: &str) -> String {
 mod tests {
     mod automation_roundtrip;
     mod roundtrip;
+    mod timeline_notes_roundtrip;
     mod timeline_roundtrip;
 
     use super::*;

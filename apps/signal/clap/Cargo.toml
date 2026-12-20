@@ -1,0 +1,51 @@
+[package]
+name = "signal-clap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal as a CLAP plug-in, what Session loads on a track: the sampler playing its track's timeline ahead of the transport (timeline-notes.draft/1), live input on the patch's live version"
+
+[package.metadata.style]
+kind = "app"
+
+[lib]
+# The bundle (`cdylib`), and a library for its tests.
+crate-type = ["cdylib", "lib"]
+doctest = false
+
+[dependencies]
+# The plug-in framework. A direct dependency: its derives and
+# `nice_export_clap!` expand to `::nice_plug::…` paths.
+nice-plug.workspace = true
+# The sampler: its bank, its document mode (the schedule, the player).
+sampler-bank.workspace = true
+sampler-dsp.workspace = true
+# timeline-notes.draft, both halves.
+clap-extensions.workspace = true
+# The rig: Signal's chains (data) and their blocks (DSP).
+signal.workspace = true
+signal-dsp.workspace = true
+serde_json.workspace = true
+# The editor: dioxus in nice-plug's window, on the family's frame.
+nice-plug-dioxus.workspace = true
+dioxus.workspace = true
+app-frame.workspace = true
+# Blitz's system fonts through a dlopened fontconfig (the workspace's way).
+fontique.workspace = true
+# The patch file (`patch.rs`).
+facet = { version = "0.50.0-rc.7", features = ["reflect"] }
+facet-styx = "5.0.0-rc.7"
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
+
+[dev-dependencies]
+# The proof legato patch (tests/replay.rs).
+test-plugins.workspace = true
+
+# Linux: wgpu renders offscreen and softbuffer copies the frame into the
+# window, because a wgpu surface on a plug-in's X11 window presents nothing
+# under XWayland (nice-plug-dioxus's note). `cpu-rendering` only adds
+# dependencies; no code reads it, and with it the editor stayed black.
+[target.'cfg(target_os = "linux")'.dependencies]
+nice-plug-dioxus = { workspace = true, features = ["softbuffer-blit"] }

@@ -135,6 +135,7 @@ fn makes() -> Makes<'static> {
         effect: &takes,
         midi_out: &midi_out,
         key_in: &key_in,
+        live_in: &|_| false,
     }
 }
 
@@ -500,6 +501,36 @@ fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the
     assert!(!described.has_node(&input(5)), "monitored but not armed: never heard, not in the graph");
     assert_eq!(into(&described, Role::Click(TrackId(3))), [Role::Player { track: TrackId(3), kind: "midi" }, input(3)], "the click hears it too");
     assert!(!described.has_node(&Role::ClockOut), "the engine adds the clock out");
+}
+
+/// An instrument that tells live notes from its track's (a hosted CLAP:
+/// `Makes::live_in`) takes the live input on its `live` input, the track's
+/// own items on `midi`; the outlet still hears both.
+#[test]
+fn live_input_goes_to_an_instruments_own_live_input_when_it_has_one() {
+    let strip = Strip {
+        input: Some(mixer::Input::Midi { device: None, channel: None }),
+        monitoring: mixer::Monitoring::On,
+        armed: true,
+        ..Strip::default()
+    };
+    let project = ProjectState::from(Parts {
+        tracks: vec![TrackEntry { strip, ..track(1, None) }],
+        items: vec![midi_item(1, 1, None)],
+        effects: vec![owned(Chain::Track(TrackId(1)), vec![slot(11, "clap:synth")])],
+        ..Parts::default()
+    });
+    let instrument = Role::Effect(Effect::Block(11));
+    let input = Role::MidiInput(TrackId(1));
+    let telling = Makes { players: EVERY, live_in: &|_| true, ..makes() };
+    let described = describe(&project, &telling);
+    assert!(described.connections().contains(&Connection::new(input, "out", instrument, "live")), "live on its own input");
+    assert!(!described.connections().contains(&Connection::new(input, "out", instrument, "midi")));
+    assert!(described.connections().contains(&Connection::new(player(1), "out", instrument, "midi")) || into(&described, instrument).contains(&Role::Player { track: TrackId(1), kind: "midi" }), "the track's items on midi");
+    assert!(into(&described, Role::MidiOutlet(TrackId(1))).contains(&input), "the outlet hears it");
+
+    let not_telling = describe(&project, &Makes { players: EVERY, ..makes() });
+    assert!(not_telling.connections().contains(&Connection::new(input, "out", instrument, "midi")), "else with the track's");
 }
 
 #[test]

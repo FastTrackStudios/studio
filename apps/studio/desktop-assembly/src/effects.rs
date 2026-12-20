@@ -172,6 +172,7 @@ impl BuiltIns for StudioEffects {
                 main_loop: None,
             },
             actions: None,
+            offline: rendering == effect_making::Rendering::Offline,
         });
         plugin_instance::hosted::install_loader(host.loader());
         Some(routed(&host, vst3_folders(), scan_cache(), rendering, true))
@@ -258,7 +259,10 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         purpose: plugin_host::Purpose::Mix,
     });
     let sandbox = plugin_sandbox::SandboxHost::new(plugin_sandbox::Setup {
-        launch: Arc::new(plugin_sandbox::launch::Program { program }),
+        launch: Arc::new(plugin_sandbox::launch::Program {
+            program,
+            offline: rendering == effect_making::Rendering::Offline,
+        }),
         catalog: Arc::new(catalog),
         wait: match rendering {
             effect_making::Rendering::Live => plugin_sandbox::Wait::Live {

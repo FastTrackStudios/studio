@@ -23,12 +23,17 @@
 //!   sidechain input besides its main one; its output is its main input
 //!   plus 10 times its sidechain.
 //!
+//! And one that isn't built here: **Signal** ([`signal`], `apps/signal/clap`),
+//! with [`legato`], a synthetic legato patch whose transitions' starts and
+//! arrivals can be read off the audio.
+//!
 //! Each declares its parameters and keeps them as its state; the two that
 //! work have an editor that opens no window. Each is an example of this
 //! package built as a `cdylib` (`plugins/`); [`bundles`] runs cargo for
 //! them, once per process, and lays each out as the platform's `.clap` (a
 //! bundle folder on macOS, the library renamed elsewhere).
 
+pub mod legato;
 pub mod sound;
 
 use std::{
@@ -257,6 +262,45 @@ fn info_plist(name: &str, id: &str) -> String {
 </plist>
 "#
     )
+}
+
+/// Signal's CLAP id (`apps/signal/clap`).
+pub const SIGNAL: &str = "com.fasttrackstudio.signal";
+
+/// Signal as a CLAP, built from `apps/signal/clap` and laid out as
+/// `Signal.clap` in a folder of its own (returned). Built once per
+/// process; a failed build panics with cargo's words.
+pub fn signal() -> &'static Path {
+    // layout:allow(static) a test process builds the plug-in once, whichever test asks first
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| build_signal().unwrap_or_else(|why| panic!("building Signal's CLAP: {why}")))
+}
+
+fn build_signal() -> Result<PathBuf, String> {
+    let built = cargo_build(&["-p", "signal-clap", "--lib"])?;
+    let library = built
+        .iter()
+        .find(|artifact| artifact.name == "signal_clap" && artifact.kind == "cdylib")
+        .map(|artifact| artifact.path.clone())
+        .ok_or("cargo built no library signal_clap")?;
+    let folder = library.parent().ok_or("the library has no folder")?.join("test-plugins").join("signal");
+    std::fs::create_dir_all(&folder).map_err(|why| format!("making {}: {why}", folder.display()))?;
+    let lock = std::fs::File::create(folder.join(".lock")).map_err(|why| format!("the bundle's lock: {why}"))?;
+    lock.lock().map_err(|why| format!("taking the bundle's lock: {why}"))?;
+    lay_out(&library, &folder, "Signal", SIGNAL)?;
+    Ok(folder)
+}
+
+/// Signal's saved state naming `patch`: what a project keeps for it, as
+/// nice-plug's CLAP state is framed (the JSON's length, 8 bytes little
+/// endian, then the JSON: its persisted fields, each JSON itself).
+#[must_use]
+pub fn signal_state(patch: &Path) -> Vec<u8> {
+    let field = serde_json::to_string(&patch.display().to_string()).expect("a path is a string");
+    let json = serde_json::to_vec(&serde_json::json!({ "version": "", "params": {}, "fields": { "patch": field } })).expect("plain data");
+    let mut state = (json.len() as u64).to_le_bytes().to_vec();
+    state.extend(json);
+    state
 }
 
 /// The VST3 gain-and-delay's class id, as the VST3 host writes it after

@@ -82,10 +82,13 @@ impl Served {
                 }
             }
         }
-        if let Some(notes) = self.wiring.notes.and_then(|port| self.rig.input::<Midi>(port)) {
-            region.notes().for_each(|note| {
+        // A live note to the processor's live port when it has one (a
+        // CLAP), else with the track's.
+        for (note, live) in region.notes() {
+            let port = if live { self.wiring.live.or(self.wiring.notes) } else { self.wiring.notes };
+            if let Some(notes) = port.and_then(|port| self.rig.input::<Midi>(port)) {
                 notes.push(note);
-            });
+            }
         }
         if let Some(timeline) = self.wiring.timeline.and_then(|port| self.rig.input::<Timeline>(port)) {
             region.runs().for_each(|run| {

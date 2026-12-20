@@ -733,6 +733,13 @@ pub struct SampleEngine {
     legato_expressive: bool,
     /// Automatic mode policy — see [`PlayMode`]. Default: `StrictLive`.
     play_mode: PlayMode,
+    /// The patch's live version ([`crate::spec::LiveSpec`]) plays what
+    /// `StrictLive` gets: a legato transition fires at the key, entered its
+    /// live length before its arrival, with no velocity delay; fresh
+    /// attacks trimmed. Off (the default): the historical reactive path.
+    /// A player whose live input never sees the future turns it on
+    /// ([`set_live_profile`](SampleEngine::set_live_profile)).
+    live_profile: bool,
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off** — a released
     /// held note fades naturally with no recorded release-tail sample. When
@@ -1277,6 +1284,7 @@ impl SampleEngine {
             legato_enabled: true,
             legato_expressive: false, // default: low-latency mode
             play_mode: PlayMode::StrictLive,
+            live_profile: false,
             // CSS "Releases" — REAL persistent value `$4p5kj = 1` (ON). The
             // recorded release tail plays on note-off (spec §6 quoted the
             // compiled default 0; the shipped preset ships it enabled).
@@ -1650,8 +1658,25 @@ impl SampleEngine {
             let paths = self.patch.sample_paths_playable(60);
             self.cache.preload(paths.iter().take(WASM_EAGER_ZONES).map(|p| p.as_path()))
         };
+        // A soloed mic plays its own zones only: the others' samples are
+        // never heard, so they aren't decoded (Cinematic Studio Strings'
+        // five mics were 4 GB a patch, four of them silent).
         #[cfg(not(target_arch = "wasm32"))]
-        let stats = self.cache.preload(self.patch.sample_paths().map(std::path::PathBuf::as_path));
+        let stats = match self.solo_mic.as_deref().filter(|_| self.patch.is_zoned()) {
+            Some(solo) => {
+                let zones = &self.patch.spec.zones;
+                let heard = self
+                    .patch
+                    .zone_paths
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| zones.get(*i).is_none_or(|z| z.mic.is_empty() || z.mic.eq_ignore_ascii_case(solo)))
+                    .map(|(_, path)| path.as_path());
+                let rest = self.patch.groove_paths.iter().chain(self.patch.wavetable_paths.iter()).map(std::path::PathBuf::as_path);
+                self.cache.preload(heard.chain(rest))
+            }
+            None => self.cache.preload(self.patch.sample_paths().map(std::path::PathBuf::as_path)),
+        };
         // Time Machine II zones get their pitch marks with their samples.
         #[cfg(not(target_arch = "wasm32"))]
         for i in 0..self.patch.spec.zones.len() {
@@ -2203,6 +2228,19 @@ impl SampleEngine {
     /// Current play-mode policy.
     pub fn play_mode(&self) -> PlayMode {
         self.play_mode
+    }
+
+    /// Play `StrictLive` input with the patch's live version
+    /// ([`crate::spec::LiveSpec`]): quick, zero-latency transitions and
+    /// trimmed attacks. Timeline (`Lookahead`) playback is untouched.
+    pub fn set_live_profile(&mut self, on: bool) {
+        self.live_profile = on;
+    }
+
+    /// The live version of `artic`, when live input is playing with it
+    /// (`StrictLive` and the live profile on).
+    pub(crate) fn live_policy<'a>(&'a self, artic: &str) -> Option<crate::spec::LivePolicy<'a>> {
+        (self.live_profile && self.play_mode == PlayMode::StrictLive).then(|| self.patch.spec.live_policy(Some(artic)))
     }
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off**. When on, a

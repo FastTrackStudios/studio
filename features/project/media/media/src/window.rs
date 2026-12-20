@@ -86,6 +86,21 @@ impl Shape {
             behind: rate,
         }
     }
+
+    /// A [waiting](Window::waiting) window's, rendering offline: a 50 ms
+    /// head and a second of ring, 50 ms of it behind. Its reads wait for the
+    /// reader, so it needn't read far ahead; a second is many blocks, even
+    /// at four times the speed. A window per item of a long song adds up:
+    /// [`seconds`](Shape::seconds)' came to 1 MB a channel, 3 GB over the
+    /// Coco mix's 2,900 items.
+    pub const fn offline(rate: u32) -> Shape {
+        let rate = rate as u64;
+        Shape {
+            head: rate / 20,
+            ring: rate,
+            behind: rate / 20,
+        }
+    }
 }
 
 /// Which way a window's clip reads its media.
@@ -136,7 +151,15 @@ pub struct Window {
     landing_from: AtomicU64,
     landing_end: AtomicU64,
     landing_generation: AtomicU64,
+    /// How a reader of a window rendered offline waits for frames its
+    /// reader hasn't read yet ([`Window::waiting`], [`Window::read_waiting`]);
+    /// `None` playing, where a read never waits.
+    rest: Option<fn()>,
 }
+
+/// How many times [`Window::read_waiting`] rests before it gives up (the
+/// reader stopped): with a rest of 100 µs, ten seconds.
+pub const MOST_RESTS: u32 = 100_000;
 
 /// Frames a landing holds: a quarter of a second at 48 kHz, longer than the
 /// reader takes to reach a window after a locate.
@@ -207,7 +230,44 @@ impl Window {
             landing_from: AtomicU64::new(0),
             landing_end: AtomicU64::new(0),
             landing_generation: AtomicU64::new(0),
+            rest: None,
         }
+    }
+
+    /// This window, read by a render that waits for its frames rather than
+    /// missing them: offline, where a block may take as long as it needs and
+    /// must come out the same however fast the disk is. `rest` pauses the
+    /// waiting reader a moment (a short sleep, on the side that has one).
+    /// It needs no landing ([`Window::land`] only wants the frame), so it
+    /// holds none.
+    #[must_use]
+    pub fn waiting(self, rest: fn()) -> Window {
+        Window { rest: Some(rest), landing: Box::new([]), ..self }
+    }
+
+    /// Whether a read waits for its frames ([`Window::waiting`]).
+    pub fn waits(&self) -> bool {
+        self.rest.is_some()
+    }
+
+    /// [`read`](Window::read); for a [waiting](Window::waiting) window whose
+    /// frames aren't here yet, the reader is asked for them (from `from`)
+    /// and the read tried again after each rest, at most [`MOST_RESTS`]
+    /// times. Playing (no rest), the same as `read`: real-time safe.
+    pub fn read_waiting(&self, from: u64, until: u64) -> Option<Reading<'_>> {
+        if let Some(reading) = self.read(from, until) {
+            return Some(reading);
+        }
+        let rest = self.rest?;
+        let at = if self.way.reversed { until.saturating_sub(1) } else { from };
+        for _ in 0..MOST_RESTS {
+            self.want(at);
+            rest();
+            if let Some(reading) = self.read(from, until) {
+                return Some(reading);
+            }
+        }
+        None
     }
 
     pub fn info(&self) -> MediaInfo {
@@ -295,6 +355,11 @@ impl Window {
     /// the reader starts its ring there. One writer at a time (the control
     /// side); readers see either the old landing or the new, never half.
     pub fn land(&self, source: &mut dyn Frames, frame: u64) {
+        if self.landing.is_empty() {
+            // A waiting window has none: its reads wait for the reader.
+            self.want(frame);
+            return;
+        }
         let mut scratch = vec![0.0; LANDING as usize * self.channels];
         // Positions before any wrap, as the window's: a looping window's
         // read round its file.

@@ -42,6 +42,13 @@
 //! bit. A host pre-roll at least `lead` long hides the gap entirely.
 //! Offline renders use [`SeekPolicy::EXACT`] (always inline).
 //!
+//! A start from a stopped transport needs no gap: the stopped blocks say
+//! where play will start, so the worker builds the bank there while the
+//! transport waits (a **cue**). When the first playing block starts on
+//! the cued frame and the cue is ready, it's swapped in with no fade: the
+//! output is the full render from the first frame. (A cue not ready yet
+//! comes in as a seek's does.)
+//!
 //! ## Realtime
 //!
 //! [`process`](DocumentPlayer::process) allocates nothing, takes no lock
@@ -184,6 +191,9 @@ enum Why {
     /// A new schedule (an edit) while playing: the old one plays on until
     /// the new one comes in at the same frame.
     Edit,
+    /// Where a stopped transport will start: built at that frame, swapped
+    /// in at the first playing block with no fade.
+    Cue,
 }
 
 /// A deferred reconstruction in flight.
@@ -271,6 +281,19 @@ impl DocumentPlayer {
         Ok(self)
     }
 
+    /// Live input plays the patch's live version (`LiveSpec`) on both
+    /// banks: what arrives with no future is quick and zero-latency, the
+    /// timeline keeps the full playback version. Without it, live input
+    /// plays the historical reactive legato.
+    #[must_use]
+    pub fn with_live_version(mut self) -> Self {
+        self.doc.set_live_profile(&self.id, true);
+        if let Some(live) = self.live.as_deref_mut() {
+            live.set_live_profile(&self.id, true);
+        }
+        self
+    }
+
     /// The document bank (offline tools, tests).
     #[must_use]
     pub fn document_bank(&self) -> &SamplerBank {
@@ -281,6 +304,21 @@ impl DocumentPlayer {
     #[must_use]
     pub fn scheduler(&self) -> &RealtimeScheduler {
         &self.scheduler
+    }
+
+    /// Whether the start from where the stopped playhead stands has been
+    /// built (a cue), or needs none (its replay runs inline): Play will
+    /// be the full render from its first frame.
+    #[must_use]
+    pub fn cued(&self) -> bool {
+        match (self.pending, &self.worker) {
+            (Some(p), Some(worker)) if p.why == Why::Cue => worker
+                .exchange
+                .done
+                .try_lock()
+                .is_ok_and(|done| done.as_ref().is_some_and(|d| d.2.at == p.at)),
+            _ => self.adopted.is_some(),
+        }
     }
 
     /// One block. `published` is the schedule to play (adopted here, at
@@ -298,7 +336,9 @@ impl DocumentPlayer {
         self.return_spare();
         self.adopt_schedule(published, t);
         let want = t.playing && self.adopted.is_some();
-        if !want {
+        if !t.playing {
+            self.cue(t);
+        } else if !want {
             self.pending = None;
         }
         if want {
@@ -426,6 +466,14 @@ impl DocumentPlayer {
         if self.pending.is_some_and(|p| p.why == Why::Edit) {
             return false; // the old schedule plays on
         }
+        if let Some(p) = self.pending.filter(|p| p.why == Why::Cue) {
+            if p.next == t.pos_frame && self.scheduler.would_relocate(t) {
+                // Play, where it was cued: silent until it's swapped in.
+                self.scheduler.hold(&mut self.doc);
+            } else {
+                self.pending = None;
+            }
+        }
         let jumped = self.pending.is_some_and(|p| p.next != t.pos_frame);
         if self.pending.is_none() || jumped {
             if !self.scheduler.would_relocate(t)
@@ -450,15 +498,55 @@ impl DocumentPlayer {
 
     /// Ask the worker for `sched`'s bank at `pos + lead`.
     fn request(&mut self, sched: Arc<Schedule>, pos: i64, why: Why) {
+        let at = pos + i64::try_from(self.policy.lead_frames).unwrap_or(i64::MAX / 2);
+        self.request_at(sched, at, pos, why);
+    }
+
+    /// Ask the worker for `sched`'s bank at `at`, the next block at `next`.
+    fn request_at(&mut self, sched: Arc<Schedule>, at: i64, next: i64, why: Why) {
         let Some(worker) = &self.worker else {
             return;
         };
-        let at = pos + i64::try_from(self.policy.lead_frames).unwrap_or(i64::MAX / 2);
         if let Ok(mut slot) = worker.exchange.request.try_lock() {
             *slot = Some((sched, at));
         }
         worker.thread.unpark();
-        self.pending = Some(Pending { at, next: pos, why });
+        self.pending = Some(Pending { at, next, why });
+    }
+
+    /// Stopped: have the start from the stopped playhead built, when its
+    /// replay is too long to run inline at Play.
+    fn cue(&mut self, t: &BlockTransport) {
+        let Some(sched) = self.adopted.clone().filter(|_| self.worker.is_some()) else {
+            self.pending = None;
+            return;
+        };
+        if self.scheduler.replay_frames(t.pos_frame) <= self.policy.inline_max_frames {
+            self.pending = None;
+            return;
+        }
+        self.recycle_stale(&sched, t.pos_frame);
+        if self.pending.is_some_and(|p| p.why == Why::Cue && p.at == t.pos_frame) {
+            return;
+        }
+        self.request_at(sched, t.pos_frame, t.pos_frame, Why::Cue);
+    }
+
+    /// A bank the worker built for anything but `sched` at `at`: taken
+    /// back (to go to the worker again), so it can build the one wanted.
+    fn recycle_stale(&mut self, sched: &Arc<Schedule>, at: i64) {
+        let Some(worker) = &self.worker else {
+            return;
+        };
+        if self.spare.is_some() {
+            return; // goes back first; never dropped here
+        }
+        let Ok(mut done) = worker.exchange.done.try_lock() else {
+            return;
+        };
+        if done.as_ref().is_some_and(|d| d.2.at != at || !Arc::ptr_eq(&d.1, sched)) {
+            self.spare = done.take().map(|d| d.0);
+        }
     }
 
     /// Swap in the worker's bank if it is the one this playhead needs.
@@ -487,7 +575,11 @@ impl DocumentPlayer {
         }
         self.spare = Some(bank);
         self.pending = None;
-        self.fade = (self.policy.fade_frames, self.policy.fade_frames);
+        // A cue taken on its frame starts as the full render does; anything
+        // later comes in out of silence, faded.
+        if p.why != Why::Cue || now != p.at {
+            self.fade = (self.policy.fade_frames, self.policy.fade_frames);
+        }
         true
     }
 

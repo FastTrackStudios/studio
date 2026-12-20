@@ -322,7 +322,7 @@ fn a_macro_is_turned_by_its_name_from_0_to_1() {
     assert_eq!(LiveAction::SetMacro { name: "delay".into(), value: 0.75 }.check(window, &none), Ok(Checked::Macro(1, 0.75)));
     assert!(matches!(LiveAction::SetMacro { name: "Width".into(), value: 0.5 }.check(window, &none), Err(LiveError::NoSuchMacro { macros, .. }) if macros == ["Gate", "Delay"]));
     assert!(matches!(LiveAction::SetMacro { name: "Gate".into(), value: 1.5 }.check(window, &none), Err(LiveError::MacroValue { .. })));
-    let asked: LiveAction = serde_json::from_str(r#"{"action": "set_macro", "name": "Delay", "value": 0.25}"#).unwrap();
+    let asked: LiveAction = serde_json::from_str(r#"{"action": "set_live_macro", "name": "Delay", "value": 0.25}"#).unwrap();
     assert_eq!(asked, LiveAction::SetMacro { name: "Delay".into(), value: 0.25 });
 }
 

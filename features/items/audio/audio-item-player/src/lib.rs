@@ -10,7 +10,10 @@
 //! item starts to the frame before it ends. It never reads the document,
 //! never touches a disk (the media is decoded already, shared by `Arc`, or
 //! a [`media::Window`] a reader thread keeps filled), and never allocates,
-//! frees, locks or waits.
+//! frees, locks or waits (but rendering offline, where a
+//! [waiting](media::Window::waiting) window waits for frames its reader
+//! hasn't read yet, so the render comes out the same however fast the disk
+//! is).
 //!
 //! A streamed clip says where it reads every block, playing or not (its
 //! first frame while the playhead is before it), so the reader fills there.
@@ -282,7 +285,8 @@ impl voice::Frames for ClipFrames<'_> {
         if let Feed::Streamed { window, reading } = &mut self.feed {
             let (from, until) = (from.max(floor).max(0), until.min(ceiling.saturating_add(1)));
             if from < until {
-                *reading = window.read(from as u64, until as u64);
+                // Offline, a waiting window waits for its frames (Window::read_waiting).
+                *reading = window.read_waiting(from as u64, until as u64);
                 if reading.is_none() {
                     window.missed();
                 }
@@ -400,7 +404,8 @@ impl Clip {
             (Source::Streamed(window), _) => {
                 let (lo, hi) = self.reads(k);
                 let source = |at: i64| u64::try_from(at).unwrap_or(0);
-                let Some(reading) = window.read(source(lo), source(hi)) else {
+                // Offline, a waiting window waits for its frames (Window::read_waiting).
+                let Some(reading) = window.read_waiting(source(lo), source(hi)) else {
                     window.missed();
                     return true;
                 };

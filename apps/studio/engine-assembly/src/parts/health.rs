@@ -220,7 +220,12 @@ impl Engine {
         // A plug-in that claimed (or gave back) its timeline's playback: its
         // track's notes stop (or start) going to it as events.
         let state = self.project.state();
-        if mix.read_claims(&state) {
+        // And the loop the transport plays round: in every timeline.
+        let transport = self.transport.state();
+        let seconds = |samples: time::Samples| samples.0 as f64 / f64::from(transport.rate.hz());
+        let looping = transport.loop_range.filter(|_| transport.looping).map(|range| (seconds(range.start), seconds(range.end)));
+        let looped = mix.set_looping(looping);
+        if mix.read_claims(&state) || looped {
             mix.follow(&state);
         }
         mix.graph.collect();
