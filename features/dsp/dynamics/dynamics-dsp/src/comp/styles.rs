@@ -93,11 +93,11 @@ pub const STYLE_SPECS: [StyleSpec; CompressionStyle::COUNT] = [
     // 1: Classic — vintage analog feedback compression with gentle knee.
     StyleSpec {
         style: CompressionStyle::Classic,
-        detector_rms_bias: 0.38,
-        rms_window_ms: 5.0,
+        detector_rms_bias: 0.42,
+        rms_window_ms: 6.0,
         peak_response: PeakResponse::Exponential,
         peak_decay_ms: 0.25,
-        attack_scale: 0.58,
+        attack_scale: 0.9,
         release_scale: 0.78,
         knee_offset_db: 0.0,
         auto_release_transient_mult: 0.55,
