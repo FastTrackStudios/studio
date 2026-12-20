@@ -221,7 +221,15 @@ impl FtsEq {
             // less average reduction than the plugin.
             // Attack time constants read off the plugin's step response on a
             // -12 dB band: 1.34 ms at 200 Hz, 0.77 at 1 kHz, 0.57 at 8 kHz.
-            let base_atk = (0.5 + 170.0 / freq.max(1.0)).clamp(0.3, 20.0);
+            let fixed_attack = (0.5 + 170.0 / freq.max(1.0)).clamp(0.3, 20.0);
+            // The narrow bandpass already delays the onset of a low bell.
+            // Applying the shelf's frequency law as well misses the first
+            // few cycles of short hits. The knob scales both in octaves.
+            let base_atk = match (auto, d.params.shape) {
+                (false, _) => fixed_attack,
+                (true, crate::dynamics::DynShape::Bell) => 4.0,
+                (true, _) => fixed_attack * 6.0,
+            };
             let base_rel = BASE_RELEASE_MS;
             d.detector.params.attack_ms = base_atk * 8.0f64.powf((atk.clamp(0.0, 100.0) - 50.0) / 50.0);
             d.detector.params.release_ms = base_rel * 8.0f64.powf((rel.clamp(0.0, 100.0) - 50.0) / 50.0);
@@ -253,6 +261,18 @@ mod attack_law_tests {
     /// `attack_pct`, and read back the attack time the real routing law
     /// produced.
     fn attack_ms_for(freq_hz: f64, attack_pct: f64) -> f64 {
+        bell_attack(freq_hz, attack_pct, false)
+    }
+
+    #[test]
+    fn automatic_bell_keeps_the_same_attack_across_octaves() {
+        for hz in [125.0, 600.0, 6000.0] {
+            assert!((bell_attack(hz, 50.0, true) - 4.0).abs() < 1e-9);
+            assert!((bell_attack(hz, 100.0, true) - 32.0).abs() < 1e-9);
+        }
+    }
+
+    fn bell_attack(freq_hz: f64, attack_pct: f64, auto: bool) -> f64 {
         let mut eq = FtsEq::new(SAMPLE_RATE);
         eq.set_band(
             0,
@@ -272,6 +292,7 @@ mod attack_law_tests {
             BandDynamics {
                 range_db: -6.0, // pulled off rest so the band goes dynamic
                 threshold_db: -18.0,
+                auto,
                 attack_pct,
                 ..BandDynamics::default()
             },

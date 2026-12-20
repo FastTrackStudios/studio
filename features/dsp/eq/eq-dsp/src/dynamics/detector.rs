@@ -201,6 +201,8 @@ pub struct Detector {
     prog_ms_state: f64,
     /// Follower states: plain AR and the peak-hold ("punch") variant.
     ar_state: f64,
+    sustain: f64,
+    sustain_coeff: f64,
     hold_state: f64,
     attack_coeff: f64,
     release_coeff: f64,
@@ -243,7 +245,7 @@ fn programme_threshold(steady: f64, median: f64, upper: f64, crest_db: f64, span
     // Repeated bursts after a loud event progressively regain range.
     // A fixed 4 dB cap starves deep boosts. Leave a small margin near
     // the crest and stop lowering the threshold on very quiet material.
-    let target = crest_db.max(-46.0) + 0.25 - 0.94 * span;
+    let target = crest_db.max(-47.0) - 0.25 - 0.83 * span;
     let audible = ((upper + 72.0) / 12.0).clamp(0.0, 1.0);
     (weight * confidence * audible).mul_add(target - steady, steady)
 }
@@ -261,6 +263,8 @@ impl Detector {
             ms_coeff: 0.0,
             prog_ms_state: 0.0,
             ar_state: 0.0,
+            sustain: 0.0,
+            sustain_coeff: 0.0,
             hold_state: 0.0,
             attack_coeff: 1.0,
             release_coeff: 1.0,
@@ -277,16 +281,14 @@ impl Detector {
     /// per sample.
     pub fn update(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
-        // The adaptive path measures short hits over 2 ms. Smooth the
-        // resulting drive more on attack and recover between bursts more
-        // quickly than with the 10 ms fixed-threshold detector.
-        let (attack, release, rms) = if self.params.auto && self.params.adaptive {
-            (4.0 * self.params.attack_ms, self.params.release_ms * (160.0 / 300.0), 2.0)
+        let rms = if self.params.auto && self.params.adaptive {
+            2.0
         } else {
-            (self.params.attack_ms, self.params.release_ms, self.params.rms_ms)
+            self.params.rms_ms
         };
-        self.attack_coeff = ar_coeff(attack.max(0.05), sample_rate);
-        self.release_coeff = ar_coeff(release.max(0.05), sample_rate);
+        self.sustain_coeff = ar_coeff(60.0, sample_rate);
+        self.attack_coeff = ar_coeff(self.params.attack_ms.max(0.05), sample_rate);
+        self.release_coeff = ar_coeff(self.params.release_ms.max(0.05), sample_rate);
         self.ms_coeff = ar_coeff(rms.max(0.1), sample_rate);
         // The histogram is pushed at ~1 kHz, so the handover advances once per
         // push rather than once per sample.
@@ -426,12 +428,12 @@ impl Detector {
         };
         let drive = (shaped / self.params.span_db.max(0.5)).clamp(0.0, 1.0);
 
-        // Plain AR follower.
-        let coeff = if drive > self.ar_state {
-            self.attack_coeff
+        let release = if self.params.auto && self.params.adaptive {
+            self.programme_release(drive)
         } else {
             self.release_coeff
         };
+        let coeff = if drive > self.ar_state { self.attack_coeff } else { release };
         self.ar_state += (drive - self.ar_state) * coeff;
 
         // Punch variant: release-tracked peak hold, then attack-smoothed.
@@ -442,10 +444,26 @@ impl Detector {
         (punched - self.ar_state).mul_add(s, self.ar_state).clamp(0.0, 1.0)
     }
 
+    // Measured on 20 ms bursts and sustained tones: a short hit recovers
+    // quickly at first, then leaves a tail at the ordinary release rate.
+    // The slow follower catches up during a held note, so that note gets
+    // the full release even when the band is driven to its limit.
+    fn programme_release(&mut self, drive: f64) -> f64 {
+        let coeff = if drive > self.sustain {
+            self.sustain_coeff
+        } else {
+            self.release_coeff
+        };
+        self.sustain += coeff * (drive - self.sustain);
+        let transient = (self.ar_state - self.sustain).max(0.0);
+        (self.release_coeff * (1.0 + 6.0 * transient)).min(1.0)
+    }
+
     pub const fn reset(&mut self) {
         self.ms_state = 0.0;
         self.prog_ms_state = 0.0;
         self.ar_state = 0.0;
+        self.sustain = 0.0;
         self.hold_state = 0.0;
         self.push_countdown = 0;
         self.auto_conf = 0.0;
@@ -490,6 +508,34 @@ mod tests {
         }
         let drop = start - detector.effective_threshold().0;
         assert!((1.9..2.2).contains(&drop), "crest fell {drop} dB");
+    }
+
+    #[test]
+    fn auto_recovers_faster_after_a_short_hit_than_after_a_held_note() {
+        fn remaining(on_frames: usize) -> f64 {
+            let mut detector = Detector::new(SR);
+            detector.params.auto = true;
+            detector.params.adaptive = true;
+            detector.params.threshold_db = 0.0;
+            detector.params.attack_ms = 4.0;
+            detector.params.release_ms = 300.0;
+            detector.params.rms_mix = 1.0;
+            detector.update(SR);
+            for _ in 0..on_frames {
+                detector.tick(0.1, 0.1);
+            }
+            let peak = detector.ar_state;
+            assert!(peak > 0.2, "peak {peak}");
+            for _ in 0..4_800 {
+                detector.tick(0.0, 0.0);
+            }
+            detector.ar_state / peak
+        }
+        // Reference ratios roughly 100 ms into the release at 1 kHz.
+        let hit = remaining(960);
+        let held = remaining(24_000);
+        assert!((0.3..0.55).contains(&hit), "20 ms hit retained {hit}");
+        assert!((0.65..0.85).contains(&held), "held note retained {held}");
     }
 
     #[test]
