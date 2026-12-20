@@ -217,7 +217,7 @@ fn silent_in_session(id: &PluginId) -> bool {
 fn silent_no_op() -> Made {
     Made {
         compressor_meters: None,
-        processor: Box::new(SilentNoOp(Unavailable::new(true, false))),
+        processor: Box::new(SilentNoOp::new()),
         parameters: Box::new(|_: &effect_making::Values| None),
         most_latency: 0,
         collect: Box::new(|| {}),
@@ -227,7 +227,14 @@ fn silent_no_op() -> Made {
 
 /// [`silent_no_op`]'s processor: [`Unavailable`]'s pass-through, named for
 /// what it is (it isn't a plug-in that failed).
-struct SilentNoOp(Unavailable);
+pub(crate) struct SilentNoOp(Unavailable);
+
+impl SilentNoOp {
+    /// In place of an instrument on a track: its sound in, the same out.
+    pub(crate) const fn new() -> SilentNoOp {
+        SilentNoOp(Unavailable::new(true, false))
+    }
+}
 
 impl Processor for SilentNoOp {
     fn name(&self) -> &'static str {

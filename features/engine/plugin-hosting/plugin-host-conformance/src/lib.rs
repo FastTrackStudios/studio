@@ -166,8 +166,53 @@ pub fn it_reloads_a_bundle_keeping_each_instance<H: PluginHost + Reloading>(new:
 
 /// Every promise above as a `#[test]` of its own, in a module called
 /// `conformance`. Give it a way to make a host and a plug-in it has.
+///
+/// A host whose plug-ins have no editor and no bundle to rebuild (REAPER's
+/// JSFX: a file's text, compiled when an instance is made, and run without
+/// graphics) says so, `suite!(<a way to make one>, <a plug-in it has>,
+/// no_editor_no_bundles)`: every other promise is run, and those two are
+/// the ones it can't keep (an editor it hasn't is
+/// `PluginError::NoEditor`).
 #[macro_export]
 macro_rules! suite {
+    ($new:expr, $plugin:expr, no_editor_no_bundles) => {
+        /// The plug-in host's promises (`plugin-host-conformance`), one test
+        /// each, but for an editor and a bundle's reload: it has neither.
+        #[allow(unused_imports)]
+        mod conformance {
+            use super::*;
+
+            #[test]
+            fn it_finds_and_describes_what_it_has() {
+                $crate::it_finds_and_describes_what_it_has($new, $plugin);
+            }
+
+            #[test]
+            fn it_runs_an_instance_by_the_lifecycle_rule() {
+                $crate::it_runs_an_instance_by_the_lifecycle_rule($new, $plugin);
+            }
+
+            #[test]
+            fn it_keeps_its_parameters() {
+                $crate::it_keeps_its_parameters($new, $plugin);
+            }
+
+            #[test]
+            fn it_reports_only_changes_the_plugin_made() {
+                $crate::it_reports_only_changes_the_plugin_made($new, $plugin);
+            }
+
+            #[test]
+            fn it_loads_what_it_saved() {
+                $crate::it_loads_what_it_saved($new, $plugin);
+            }
+
+            #[test]
+            fn it_keeps_a_blocked_plugin_out() {
+                $crate::it_keeps_a_blocked_plugin_out($new, $plugin);
+            }
+        }
+    };
     ($new:expr, $plugin:expr) => {
         /// The plug-in host's promises (`plugin-host-conformance`), one test each.
         #[allow(unused_imports)]

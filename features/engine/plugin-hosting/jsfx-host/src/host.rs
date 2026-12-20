@@ -381,8 +381,10 @@ impl PluginHost for JsfxHost {
     }
 }
 
-impl plugin_audio::PluginSound for JsfxHost {
-    fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, PluginError> {
+impl JsfxHost {
+    /// `instance`'s sound at `rate`: refused unless it's active and no
+    /// other sound plays it.
+    pub(crate) fn sound_of(&self, instance: InstanceId, rate: f64) -> Result<crate::sound::JsfxSound, PluginError> {
         self.with(instance, |hosted| {
             let (Lifecycle::Processing { max_frames, .. } | Lifecycle::Active { max_frames, .. }) = hosted.lifecycle else {
                 return Err(PluginError::NotActive);
@@ -391,13 +393,13 @@ impl plugin_audio::PluginSound for JsfxHost {
                 return Err(PluginError::AlreadyProcessing);
             }
             hosted.sounding = true;
-            Ok(Box::new(crate::sound::JsfxSound::new(
-                Arc::clone(&hosted.fx),
-                &hosted.ports,
-                Arc::clone(&hosted.parameters),
-                f64::from(rate),
-                max_frames,
-            )) as Box<dyn processor::Processor>)
+            Ok(crate::sound::JsfxSound::new(Arc::clone(&hosted.fx), &hosted.ports, Arc::clone(&hosted.parameters), rate, max_frames))
         })
+    }
+}
+
+impl plugin_audio::PluginSound for JsfxHost {
+    fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, PluginError> {
+        Ok(Box::new(self.sound_of(instance, f64::from(rate))?))
     }
 }

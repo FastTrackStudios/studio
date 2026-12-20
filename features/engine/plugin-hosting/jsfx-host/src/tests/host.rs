@@ -24,39 +24,32 @@ fn js(id: &str) -> PluginId {
     PluginId::new(Format::Js, id)
 }
 
-mod conformance {
+plugin_host_conformance::suite!(host, js("gain"), no_editor_no_bundles);
+
+/// Its sound in the graph keeps the processor contract's promises.
+mod sound {
     use super::*;
 
-    #[test]
-    fn it_finds_and_describes_what_it_has() {
-        plugin_host_conformance::it_finds_and_describes_what_it_has(host, js("gain"));
+    fn gain() -> crate::sound::JsfxSound {
+        let host = host();
+        let instance = host.instantiate(js("gain")).unwrap();
+        host.execute(InstanceAction::Activate {
+            instance,
+            rate: RATE,
+            max_frames: processor_conformance::FORMAT.max_frames,
+        })
+        .unwrap();
+        host.execute(InstanceAction::StartProcessing { instance }).unwrap();
+        host.sound_of(instance, f64::from(RATE)).unwrap()
     }
 
-    #[test]
-    fn it_runs_an_instance_by_the_lifecycle_rule() {
-        plugin_host_conformance::it_runs_an_instance_by_the_lifecycle_rule(host, js("gain"));
-    }
+    processor_conformance::suite!(gain);
+}
 
-    #[test]
-    fn it_reports_only_changes_the_plugin_made() {
-        plugin_host_conformance::it_reports_only_changes_the_plugin_made(host, js("gain"));
-    }
-
-    #[test]
-    fn it_keeps_its_parameters() {
-        plugin_host_conformance::it_keeps_its_parameters(host, js("gain"));
-    }
-
-    #[test]
-    fn it_loads_what_it_saved() {
-        plugin_host_conformance::it_loads_what_it_saved(host, js("gain"));
-        plugin_host_conformance::it_loads_what_it_saved(host, js("counter"));
-    }
-
-    #[test]
-    fn it_keeps_a_blocked_plugin_out() {
-        plugin_host_conformance::it_keeps_a_blocked_plugin_out(host, js("gain"));
-    }
+/// The counter's state (its @serialize data) round-trips through the host too.
+#[test]
+fn a_serializing_jsfx_loads_what_it_saved() {
+    plugin_host_conformance::it_loads_what_it_saved(host, js("counter"));
 }
 
 /// Activated, processing, and its sound made, as the engine makes a slot's.

@@ -153,3 +153,8 @@ fn reapers_own_synth_and_sampler_are_silent_no_ops() {
     assert_eq!(statuses, ["Ready { name: \"silent no-op\", latency: 0 }"; 2]);
     assert_eq!(through, dry, "the track's sound, as it is");
 }
+
+/// The silent no-op keeps the processor contract's promises.
+mod silent {
+    processor_conformance::suite!(crate::effects::SilentNoOp::new);
+}

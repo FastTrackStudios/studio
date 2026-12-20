@@ -26,6 +26,7 @@ transport.workspace = true
 
 [dev-dependencies]
 plugin-host-conformance.workspace = true
+processor-conformance.workspace = true
 
 [build-dependencies]
 cc = "1.12"
