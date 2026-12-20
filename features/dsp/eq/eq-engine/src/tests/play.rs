@@ -478,3 +478,35 @@ fn peer_edits_reach_the_processor_and_do_not_keep_it_registered() {
     drop(peer);
     assert!(eq_dsp::analyzer::sharing::controls(id).is_none());
 }
+
+#[test]
+fn only_the_selected_height_speaker_is_filtered() {
+    let layout = crate::Layout::Atmos714;
+    let mut values = Values::default();
+    for (field, value) in [(id::BAND_ON, 1.), (id::BAND_GAIN, 9.), (id::BAND_FREQ, 1500.)] {
+        values.0[eq::band_position(2, field).unwrap()] = value;
+    }
+    let (controller, mut processor) = Eq::multichannel(layout, values, RATE, FRAMES);
+    assert_eq!(controller.speakers()[8], "Ltf");
+    assert!(!controller.select_speakers(2, 1 << 12));
+    assert!(controller.select_speakers(2, 1 << 8));
+    let mut rig = Rig::new(&processor, &Format { channels: 12, ..FORMAT });
+    for block in 0..8 {
+        rig.clear_inputs(FRAMES);
+        for ch in 0..12 {
+            for (i, sample) in rig.input::<Audio>(0).unwrap().channel_mut(ch).iter_mut().enumerate() {
+                *sample = 0.1 * (i as f32 * std::f32::consts::TAU / 32.).sin();
+            }
+        }
+        architect::rt::assert_no_alloc(|| rig.run(&mut processor, &Block::new(block * 256, FRAMES, RATE)));
+    }
+    let out = rig.output::<Audio>(0).unwrap();
+    for ch in 0..12 {
+        let peak = out.channel(ch).iter().map(|v| v.abs()).fold(0., f32::max);
+        if ch == 8 {
+            assert!(peak > 0.23, "{peak}");
+        } else {
+            assert!((peak - 0.1).abs() < 0.001, "{ch} {peak}");
+        }
+    }
+}

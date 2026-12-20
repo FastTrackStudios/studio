@@ -17,6 +17,7 @@
 //! Analyzer FFTs and instance discovery run on the control side.
 
 mod automation;
+mod surround;
 use audio::Audio;
 use automation::{Automation, Edit, Schedule, Settings};
 use eq::{BAND_PARAMETERS, BANDS, STAGE_PARAMETERS};
@@ -27,6 +28,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
+pub use surround::Layout;
 use time::{Block, SampleRate};
 
 /// Every parameter's plain value, in the contract's order (`eq-dsp`'s
@@ -158,6 +160,9 @@ pub struct Eq {
     previous: Settings,
     pending: Option<Edit>,
     midi_input: bool,
+    #[control]
+    routing: Option<Arc<surround::Routing>>,
+    surround: Option<surround::Surround>,
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Settings, Vec<Parameter>),
@@ -252,6 +257,8 @@ impl Eq {
             settings,
             None,
             false,
+            None,
+            None,
             (settings, eq::parameters()),
             (spectral, rate),
             analyzer,
@@ -406,7 +413,13 @@ impl Processor for EqProcessor {
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
-        let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
+        if input.channels() == 0 {
+            return;
+        }
+        let frames = (block.frames as usize).min(self.left.len()).min(out.frames()).min(input.frames());
+        if let Some(bus) = &mut self.surround {
+            bus.load(input, frames);
+        }
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
             for (into, from) in buffer[..frames].iter_mut().zip(input.channel(channel.min(last))) {
@@ -416,7 +429,16 @@ impl Processor for EqProcessor {
         let meter = &mut self.meter[..frames];
         let left = &mut self.left[..frames];
         let right = &mut self.right[..frames];
-        downmix(meter, left, right);
+        if self.surround.is_some() {
+            meter.fill(0.);
+            for ch in 0..input.channels() {
+                for (v, x) in meter.iter_mut().zip(input.channel(ch)) {
+                    *v += *x / input.channels() as f32;
+                }
+            }
+        } else {
+            downmix(meter, left, right);
+        }
         self.feed.push_pre(meter);
         let key = self.key.as_mut().and_then(|[kl, kr]| {
             let source = inputs.get::<Audio>(1)?;
@@ -442,6 +464,11 @@ impl Processor for EqProcessor {
         };
         self.render(block, frames, key.is_some(), midi);
         let meter = &mut self.meter[..frames];
+        if let Some(bus) = &self.surround {
+            bus.write(out, frames, meter);
+            self.feed.push_post(meter);
+            return;
+        }
         let left = &self.left[..frames];
         let right = &self.right[..frames];
         downmix(meter, left, right);

@@ -20,6 +20,9 @@ pub type InstanceId = u64;
 /// Control-thread access to an engine instance. Callbacks capture only the
 /// parameter mailboxes, never the analyzer that owns this registration.
 pub struct InstanceControls {
+    pub speakers: Box<dyn Fn() -> &'static [&'static str] + Send + Sync>,
+    pub mask: Box<dyn Fn(usize) -> Option<u16> + Send + Sync>,
+    pub select: Box<dyn Fn(usize, u16) -> bool + Send + Sync>,
     pub values: Box<dyn Fn() -> crate::stage::Values + Send + Sync>,
     pub set: Box<dyn Fn(usize, f64) -> bool + Send + Sync>,
     pub learn: Box<dyn Fn(Option<usize>) -> bool + Send + Sync>,

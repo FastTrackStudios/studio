@@ -256,6 +256,17 @@ fn InstanceEditor(instance: u64, band: usize) -> Element {
                 for field in eq::BAND_IDS { {panel::control(&face,&eq::band_id(field,band),false)} }
                 {panel::control(&face,id::OUTPUT,false)}
             }
+            if let Some(mask)=(remote.mask)(band) {
+                div {style:"display:flex;flex-wrap:wrap;gap:5px;margin:10px 0",
+                    span {"Speakers "}
+                    for (i,name) in (remote.speakers)().iter().enumerate() {
+                        {let handle=remote.clone(); let bit=1u16<<i; rsx! {
+                            button {style:if mask&bit!=0 {"background:#39796d"} else {""},aria_pressed:if mask&bit!=0 {"true"} else {"false"},
+                                onclick:move |_| { (handle.select)(band,mask^bit); refresh.with_mut(|r|*r=r.wrapping_add(1)); },"{name}"}
+                        }}
+                    }
+                }
+            }
             label { "MIDI target "
                 select { onchange:move |e| if let Ok(i)=e.value().parse(){target.set(i);status.set(String::new());},
                     for (i,p) in face.parameters.iter().enumerate() {

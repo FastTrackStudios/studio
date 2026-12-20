@@ -209,8 +209,12 @@ impl EqProcessor {
             let end = next.min(cc).max(cursor);
             if end > cursor {
                 let key = self.key.as_ref().filter(|_| keyed).map(|[l, r]| (&l[cursor..end], &r[cursor..end]));
-                self.stage
-                    .process_keyed(&mut self.left[cursor..end], &mut self.right[cursor..end], key);
+                if let Some(bus) = &mut self.surround {
+                    bus.render(self.playing, self.declared, cursor..end, key);
+                } else {
+                    self.stage
+                        .process_keyed(&mut self.left[cursor..end], &mut self.right[cursor..end], key);
+                }
                 cursor = end;
             }
             if cursor == frames {
@@ -236,9 +240,15 @@ impl EqController {
         let writer = self.values.clone();
         let events = self.control_events.lock().clone();
         let (learn, forget, applied, learning) = (events.clone(), events.clone(), events.clone(), events.clone());
+        let names = self.routing.clone();
+        let masks = names.clone();
+        let select = names.clone();
         sharing::attach_controls(
             id,
             sharing::InstanceControls {
+                speakers: Box::new(move || names.lock().as_ref().map_or(&[][..], |r| r.names)),
+                mask: Box::new(move |band| masks.lock().as_ref()?.mask(band)),
+                select: Box::new(move |band, mask| select.lock().as_ref().is_some_and(|r| r.select(band, mask))),
                 values: Box::new(move || applied.read(read.lock().0.values)),
                 set: Box::new(move |index, plain| {
                     if !plain.is_finite() {
