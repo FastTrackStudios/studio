@@ -285,6 +285,22 @@ pub fn one_block(name: &str) -> signal::Chain {
     }
 }
 
+/// Plug-in `id` with its `state`, when the host has it; else, for a VST2
+/// (no host here plays one), the VST3 of the same plug-in with the VST2's
+/// chunk as its state ([`plugin_host::stand_in`]); else why not.
+fn found_or_stood_in(host: &plugin_host::PluginHostRef, id: PluginId, state: Option<Vec<u8>>) -> Result<(PluginId, Option<plugin_host::State>), plugin_host::PluginError> {
+    let missing = match host.describe(id.clone()) {
+        Ok(_) => return Ok((id, state.map(plugin_host::State))),
+        Err(missing) => missing,
+    };
+    let Some(found) = plugin_host::stand_in(&id, state.as_deref(), &host.plugins()) else {
+        return Err(missing);
+    };
+    tracing::info!(vst2 = %id, vst3 = %found.id, "a VST2 played by its VST3");
+    host.describe(found.id.clone())?;
+    Ok((found.id, found.state))
+}
+
 /// Hosted plug-in `id`, made with `state` (its own bytes, base64, as
 /// `signal::Block::state` keeps them) loaded before it starts. A state
 /// that isn't base64 (REAPER's text of a plug-in no host here reads) or
@@ -293,10 +309,12 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     use base64::Engine as _;
     let host_error = |error| Unmade::Host { error };
     let host = &hosting.host;
-    host.describe(id.clone()).map_err(host_error)?;
+    let bytes = state.and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok());
+    let (id, state) = found_or_stood_in(host, id, bytes).map_err(host_error)?;
     let instance = host.instantiate(id).map_err(host_error)?;
-    if let Some(bytes) = state.and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok()) {
-        let _ = host.load_state(instance, plugin_host::State(bytes));
+    if let Some(state) = state {
+        // A state the plug-in refuses leaves it at its defaults.
+        let _ = host.load_state(instance, state);
     }
     let started = host
         .execute(InstanceAction::Activate {

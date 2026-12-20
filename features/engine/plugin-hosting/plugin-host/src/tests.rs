@@ -355,3 +355,79 @@ fn a_vst3_state_gives_back_its_component_and_controller() {
     assert_eq!(State(alloc::vec![9, 0, 0, 0, 1]).vst3_parts(), None);
     assert_eq!(State(state.0[..6].to_vec()).vst3_parts(), None, "cut short");
 }
+
+// ── a VST2 played by its VST3 ───────────────────────────────────────────
+
+fn installed(format: Format, id: &str, vendor: &str, name: &str) -> Descriptor {
+    Descriptor {
+        id: PluginId::new(format, id),
+        name: name.into(),
+        vendor: vendor.into(),
+        ..described(format, &[])
+    }
+}
+
+/// Pro-C 3 and Seventh Heaven as VST3s (Seventh Heaven's class id is its
+/// VST2's, wrapped: `VST7H_1seventh h`), and Pro-C 3's CLAP.
+fn shelf() -> alloc::vec::Vec<Descriptor> {
+    alloc::vec![
+        installed(Format::Clap, "com.FabFilter.Pro-C.3", "FabFilter", "Pro-C 3"),
+        installed(Format::Vst3, "B0A765D64EFE42FA8C7EFA87BF5DA0A9", "FabFilter", "Pro-C 3"),
+        installed(Format::Vst3, "56535437485F31736576656E74682068", "LiquidSonics", "Seventh Heaven"),
+        installed(Format::Vst3, "ED57BD725C60467EA64DD2F400758B6F", "FabFilter", "Pro-Q 4"),
+    ]
+}
+
+/// A FabFilter chunk: `FFBS`, version 1, two values, then its preset.
+fn fabfilter_chunk() -> alloc::vec::Vec<u8> {
+    let mut chunk = b"FFBS\x01\x00\x00\x00\x02\x00\x00\x00".to_vec();
+    chunk.extend_from_slice(&0.5f32.to_le_bytes());
+    chunk.extend_from_slice(&(-3.0f32).to_le_bytes());
+    chunk.extend_from_slice(b"FC3p\x03\x00\x00\x00\x0d\x00\x00\x00Drumbus Magic");
+    chunk
+}
+
+#[test]
+fn a_vst2_is_played_by_the_vst3_named_as_it_is_alone_or_after_its_maker() {
+    let pro_c = stand_in(&PluginId::new(Format::Vst, "FabFilter Pro-C 3.vst"), None, &shelf()).expect("Pro-C 3's VST3");
+    assert_eq!(pro_c, StandIn { id: PluginId::new(Format::Vst3, "B0A765D64EFE42FA8C7EFA87BF5DA0A9"), state: None }, "the VST3, not the CLAP");
+    let heaven = stand_in(&PluginId::new(Format::Vst, "Seventh Heaven.vst"), None, &shelf()).expect("Seventh Heaven's VST3");
+    assert_eq!(heaven.id.id, "56535437485F31736576656E74682068");
+    assert_eq!(stand_in(&PluginId::new(Format::Vst, "FabFilter Pro-C 2.vst"), None, &shelf()), None, "no Pro-C 2 is installed");
+    assert_eq!(stand_in(&PluginId::new(Format::Vst3, "FabFilter Pro-C 3.vst3"), None, &shelf()), None, "only a VST2 is stood in for");
+    assert_eq!(stand_in(&PluginId::new(Format::Vst, "Pro-Q 4.dll"), None, &shelf()).map(|found| found.id.id), Some("ED57BD725C60467EA64DD2F400758B6F".into()));
+}
+
+#[test]
+fn a_fabfilter_chunk_is_split_into_its_vst3_values_and_preset() {
+    let chunk = fabfilter_chunk();
+    let found = stand_in(&PluginId::new(Format::Vst, "FabFilter Pro-C 3.vst"), Some(&chunk), &shelf()).expect("Pro-C 3's VST3");
+    let state = found.state.expect("its state");
+    let (component, controller) = state.vst3_parts().expect("a VST3's state");
+    assert_eq!(&component[..20], &chunk[..20], "its values, as they were");
+    assert_eq!(&component[20..], b"FFpr\x01\x00\x00\x00\x00\x00\x00\x00", "closed as the VST3 closes them");
+    assert_eq!(controller, &chunk[20..], "its preset, the controller's");
+}
+
+#[test]
+fn a_chunk_too_short_for_its_values_is_given_as_it_is() {
+    let short = b"FFBS\x01\x00\x00\x00\xff\x00\x00\x00".to_vec();
+    let state = vst3_state(&short, "B0A765D64EFE42FA8C7EFA87BF5DA0A9");
+    assert_eq!(state.vst3_parts(), Some((&short[..], &[][..])));
+}
+
+#[test]
+fn a_wrapped_vst2s_chunk_is_its_wrappers_bank() {
+    let chunk = b"opaque".to_vec();
+    let state = vst3_state(&chunk, "56535437485F31736576656E74682068");
+    let (component, controller) = state.vst3_parts().expect("a VST3's state");
+    assert!(controller.is_empty());
+    // As Seventh Heaven's VST3 saved itself in the Coco mix: its header,
+    // the bank's, its id; then 128 kept bytes, the chunk's length, the chunk.
+    assert_eq!(&component[..16], b"VstW\x00\x00\x00\x08\x00\x00\x00\x01\x00\x00\x00\x00");
+    assert_eq!(&component[16..24], b"CcnK\x00\x00\x00\x9e", "152 bytes and the chunk's 6");
+    assert_eq!(&component[24..36], b"FBCh\x00\x00\x00\x027H_1");
+    assert_eq!(component.len(), 176 + chunk.len());
+    assert_eq!(&component[172..176], &6u32.to_be_bytes());
+    assert_eq!(&component[176..], b"opaque");
+}

@@ -47,12 +47,26 @@ pub fn library_of(bundle: &Path) -> PathBuf {
     let stem = bundle.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let contents = bundle.join("Contents");
     if cfg!(target_os = "macos") {
-        contents.join("MacOS").join(stem)
+        mac_library(bundle)
     } else if cfg!(target_os = "windows") {
         contents.join("x86_64-win").join(format!("{stem}.vst3"))
     } else {
         contents.join(format!("{}-linux", std::env::consts::ARCH)).join(format!("{stem}.so"))
     }
+}
+
+/// A macOS bundle's library: `Contents/MacOS/` and the executable its
+/// `Info.plist` names (`CFBundleExecutable`), else the bundle's own name.
+/// A bundle may name it otherwise: every iZotope Ozone 12 bundle's is
+/// `PluginHooksVST3`, and none of them opened by its own name.
+pub(crate) fn mac_library(bundle: &Path) -> PathBuf {
+    let contents = bundle.join("Contents");
+    let named = plist::Value::from_file(contents.join("Info.plist"))
+        .ok()
+        .and_then(|info| info.as_dictionary()?.get("CFBundleExecutable")?.as_string().map(str::to_owned))
+        .filter(|name| !name.is_empty() && !name.contains('/'));
+    let stem = || bundle.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    contents.join("MacOS").join(named.unwrap_or_else(stem))
 }
 
 /// One class a factory makes.
