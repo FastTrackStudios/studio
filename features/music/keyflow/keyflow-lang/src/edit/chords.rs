@@ -219,14 +219,29 @@ impl ChordBar {
             if starts.first().is_some_and(|first| *first > 0) {
                 how.push((Spelling::Value, String::new(), String::new(), false));
             }
+            // A rest between two chords (`1 // r4 '37 /`, the push taking
+            // its eighth from it): the chord before stops where it starts.
+            let rests: Vec<u32> = measure
+                .rhythm_elements
+                .iter()
+                .filter_map(|r| match r {
+                    RhythmElement::Rest(rest) => Some(ticks_of(&rest.position.total_duration, time) % length.max(1)),
+                    RhythmElement::Chord(_) | RhythmElement::Space(_) => None,
+                })
+                .collect();
             for (i, c) in measure.chords.iter().enumerate() {
                 let end = starts.get(i + 1).copied().unwrap_or(length);
-                slots.push((Slot::Chord(token(&c.original_token)), end - starts[i]));
+                let stops = rests.iter().copied().find(|r| *r > starts[i] && *r < end).unwrap_or(end);
+                slots.push((Slot::Chord(token(&c.original_token)), stops - starts[i]));
                 let (before, after) = commands(c);
                 how.push((spelling(&c.rhythm), before, after, tied(&c.rhythm)));
+                if stops < end {
+                    slots.push((Slot::Rest, end - stops));
+                    how.push((Spelling::Value, String::new(), String::new(), false));
+                }
             }
             if measure.chords.is_empty() {
-                slots.push((Slot::Hold, length));
+                slots.push((if opens_on_rest { Slot::Rest } else { Slot::Hold }, length));
                 how.push((Spelling::Value, String::new(), String::new(), false));
             }
         } else {
@@ -266,6 +281,12 @@ impl ChordBar {
                 _ => Value::ALL.into_iter().map(Duration::triplet).find(|d| d.ticks() == len),
             };
             let Some(duration) = one else {
+                // A rest, or a chord held on, of no one value (a 5/4 bar's
+                // `r1`): one after another, as many as it takes.
+                if matches!(slot, Slot::Rest | Slot::Hold) {
+                    bar.events.extend(parts.into_iter().map(|duration| ChordEvent { slot: slot.clone(), duration }));
+                    continue;
+                }
                 bar.locked = Some("a chord in it lasts no single note value".to_owned());
                 return bar;
             };
@@ -370,14 +391,28 @@ impl ChordBar {
         // A held slot lengthens the chord (or rest) before it: a chord
         // sounds until the next one.
         let mut runs: Vec<(Slot, u32)> = Vec::new();
+        let mut start = 0;
         for e in &self.events {
+            let ticks = e.duration.ticks();
             match (&e.slot, runs.last_mut()) {
-                (Slot::Hold, Some(last)) => last.1 += e.duration.ticks(),
+                (Slot::Hold, Some(last)) => last.1 += ticks,
                 (Slot::Hold, None) => {
                     return Err("this bar starts on the chord before it, which cannot be written alone yet".to_owned());
                 }
-                (slot, _) => runs.push((slot.clone(), e.duration.ticks())),
+                // Rests side by side are one rest where one value, on its
+                // own beat, says it (`r2 r2` is `r1`).
+                (Slot::Rest, Some(last))
+                    if last.0 == Slot::Rest && {
+                        let both = last.1 + ticks;
+                        let at = start - last.1;
+                        Duration::split(both).len() == 1 && at % both == 0
+                    } =>
+                {
+                    last.1 += ticks;
+                }
+                (slot, _) => runs.push((slot.clone(), ticks)),
             }
+            start += ticks;
         }
         let alone = runs.len() == 1;
         // The bar's own style, for a chord written anew: note values where
@@ -441,13 +476,15 @@ impl ChordBar {
     }
 
     /// The bar as its written text would read back: held slots folded into
-    /// the chord before them (what [`ChordBar::to_text`] writes).
+    /// the chord before them (what [`ChordBar::to_text`] writes), and rests
+    /// side by side into one (it may write them as one).
     #[must_use]
     pub fn folded(&self) -> Vec<(Slot, u32)> {
         let mut runs: Vec<(Slot, u32)> = Vec::new();
         for e in &self.events {
             match (&e.slot, runs.last_mut()) {
                 (Slot::Hold, Some(last)) => last.1 += e.duration.ticks(),
+                (Slot::Rest, Some(last)) if last.0 == Slot::Rest => last.1 += e.duration.ticks(),
                 (slot, _) => runs.push((slot.clone(), e.duration.ticks())),
             }
         }
@@ -455,9 +492,62 @@ impl ChordBar {
     }
 }
 
+/// Whether `bars`' chords are written in numbers (`1maj7`, `6m`, `b7`):
+/// more of them by degree than by letter.
+#[must_use]
+pub fn written_in_numbers(bars: &[ChordBar]) -> bool {
+    let (mut degrees, mut letters) = (0, 0);
+    for event in bars.iter().flat_map(|bar| &bar.events) {
+        if let Slot::Chord(token) = &event.slot
+            && let Some((_, root, _, _)) = parts(token)
+        {
+            if root.chars().any(|c| c.is_ascii_digit()) {
+                degrees += 1;
+            } else {
+                letters += 1;
+            }
+        }
+    }
+    degrees > letters
+}
+
+/// `p` as a degree of the major scale on `tonic`, flat or sharp where
+/// it isn't the scale's: in E, `C#` is `6`, `D` is `b7`, `G` is `b3`.
+#[must_use]
+pub fn degree(tonic: super::music::Pitch, p: super::music::Pitch) -> String {
+    const LETTERS: &str = "CDEFGAB";
+    const SEMITONES: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+    let index = |letter: char| LETTERS.find(letter.to_ascii_uppercase()).unwrap_or(0);
+    let (from, to) = (index(tonic.letter), index(p.letter));
+    let step = (to + 7 - from) % 7;
+    let semis = |i: usize, alter: i8| SEMITONES[i] + i32::from(alter);
+    let actual = (semis(to, p.alter) - semis(from, tonic.alter)).rem_euclid(12);
+    let mut off = actual - SEMITONES[step];
+    if off > 6 {
+        off -= 12;
+    } else if off < -6 {
+        off += 12;
+    }
+    let sign = match off {
+        o if o < 0 => "b".repeat(o.unsigned_abs() as usize),
+        o => "#".repeat(o as usize),
+    };
+    format!("{sign}{}", step + 1)
+}
+
 /// A chord token without its written length: `F#m_4` → `F#m`.
 fn token(original: &str) -> String {
-    original.split('_').next().unwrap_or(original).to_owned()
+    let bare = original.split('_').next().unwrap_or(original);
+    // A degree and a seventh written together (`37`) are read split
+    // (`3:7`): written back as they're written.
+    let marks = bare.len() - bare.trim_start_matches(['>', '.', '\'', '!', '^']).len();
+    let (front, rest) = bare.split_at(marks);
+    let degree = rest.len() - rest.trim_start_matches(['b', '#']).trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let accidentals = rest.len() - rest.trim_start_matches(['b', '#']).len();
+    match rest[degree..].strip_prefix(':') {
+        Some(after) if degree > accidentals && after.starts_with(|c: char| c.is_ascii_digit()) => format!("{front}{}{after}", &rest[..degree]),
+        _ => bare.to_owned(),
+    }
 }
 
 /// `token`'s root moved a semitone (`up`: spelled with sharps), its
@@ -513,11 +603,11 @@ pub fn parts(token: &str) -> Option<(&str, &str, &str, &str)> {
         while bytes.get(end).is_some_and(|c| matches!(c, b'#' | b'b')) {
             end += 1;
         }
-        let digits = rest[end..].chars().take_while(char::is_ascii_digit).count();
-        if digits == 0 {
+        // A degree is one digit: `37` is the 3 with a seventh.
+        if !rest[end..].starts_with(|c: char| c.is_ascii_digit()) {
             return None;
         }
-        end += digits;
+        end += 1;
     }
     let (root, after) = rest.split_at(end);
     let (quality, bass) = after.find('/').map_or((after, ""), |i| after.split_at(i));
@@ -658,10 +748,34 @@ mod tests {
     }
 
     #[test]
+    fn a_rest_before_a_pushed_chord_is_read_as_a_rest() {
+        let read = |text: &str| {
+            let chart = parse_chart(&format!("T - A\n#E 4/4\n\nVS 1\n{text}\n")).unwrap();
+            let bar = ChordBar::from_measure(&chart.sections[0].measures()[0]);
+            (bar.folded(), bar.to_text())
+        };
+        let chord = |t: &str, n: u32| (Slot::Chord(t.to_owned()), n);
+        let rest = |n: u32| (Slot::Rest, n);
+        assert_eq!(read("1 / 1 / r4 '37 /"), (vec![chord("1", 96), chord("1", 96), rest(96), chord("'37", 96)], Ok("1 / 1 / r4 '37 /".to_owned())));
+        assert_eq!(read("1_2 r4 '37_4"), (vec![chord("1", 192), rest(96), chord("'37", 96)], Ok("1_2 r4 '37_4".to_owned())));
+    }
+
+    #[test]
+    fn a_rest_in_a_bar_its_meter_outgrew_fills_it() {
+        let chart = parse_chart("T - A\n#E 4/4\n\nVS 2\nC\nT5/4 r1\n").unwrap();
+        let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[1]);
+        assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Rest, 480)]));
+        bar.overwrite(0, 96, &Slot::Chord("6m".into()));
+        assert_eq!(bar.to_text().as_deref(), Ok("6m / r2. r4"));
+    }
+
+    #[test]
     fn a_palette_cell_sets_a_chord_s_quality_or_puts_a_mark_on_and_off() {
         assert_eq!(with_quality("G", "maj7").as_deref(), Some("Gmaj7"));
         assert_eq!(with_quality("'F#m7/A", "maj7").as_deref(), Some("'F#maj7/A"));
         assert_eq!(with_quality("b7m", "7").as_deref(), Some("b77"));
+        assert_eq!(with_quality(">37", "m7").as_deref(), Some(">3m7"));
+        assert_eq!(step_quality("37", true).as_deref(), Some("3m7"));
         assert_eq!(with_quality("Bbsus4", "").as_deref(), Some("Bb"));
         assert_eq!(with_mark("G", ">").as_deref(), Some(">G"));
         assert_eq!(with_mark(">G", ">").as_deref(), Some("G"));

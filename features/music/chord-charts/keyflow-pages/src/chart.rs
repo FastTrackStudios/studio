@@ -304,6 +304,10 @@ impl OpenChart {
     /// What doesn't read in the text, by line, errors first.
     #[must_use]
     pub fn problems(&self) -> Vec<Problem> {
+        // A chart not written yet (a new one) has nothing wrong with it.
+        if self.text.trim().is_empty() {
+            return Vec::new();
+        }
         let mut problems: Vec<Problem> = analyze(&self.text)
             .diagnostics
             .into_iter()

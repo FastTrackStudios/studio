@@ -59,14 +59,15 @@ fn marks(marks: impl IntoIterator<Item = Mark>, tempo: u32) -> Vec<Cell> {
     marks.into_iter().map(|mark| text(Action::Mark(mark), &mark.face(tempo))).collect()
 }
 
-/// The palettes for a chart in `key` (none: no chords-in-the-key cells),
-/// its tempo change at `tempo`, the library's `snippets` by name.
+/// The palettes for a chart in `key` (none: no chords-in-the-key cells;
+/// `numbers`: its chords written as degrees), its tempo change at
+/// `tempo`, the library's `snippets` by name.
 #[must_use]
-pub fn sections(key: Option<Key>, tempo: u32, snippets: &[String]) -> Vec<Section> {
+pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]) -> Vec<Section> {
     let all = Mark::all();
     let of = |keep: fn(&Mark) -> bool| marks(all.iter().copied().filter(keep), tempo);
     let mut chords: Vec<Cell> = key
-        .map(Key::chords)
+        .map(|key| if numbers { key.numbered() } else { key.chords() })
         .into_iter()
         .flatten()
         .enumerate()
@@ -270,7 +271,8 @@ pub fn Palette() -> Element {
     let mut tempo = keyflow.tempo_mark;
     let mut section_bars = keyflow.section_bars;
     let snippets: Vec<String> = keyflow.snippets().into_iter().map(|entry| entry.title).collect();
-    let shown_sections = matching(sections(key, tempo(), &snippets), &query());
+    let numbers = page.in_numbers();
+    let shown_sections = matching(sections(key, numbers, tempo(), &snippets), &query());
     let nothing = matches!(state.selected, Selected::Nothing);
     // The selected bar's marks, lit: the first bar of a range.
     let marked = match state.selected {

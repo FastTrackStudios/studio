@@ -23,6 +23,14 @@ use crate::page::{drawn, drawn_bars};
 /// [`ChartRefusal`]: what the action names isn't in the chart, a bar's
 /// line can't be written alone, or the text it makes doesn't read.
 pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusal> {
+    // Nothing written yet: a section added starts the chart.
+    if text.trim().is_empty()
+        && let ChartAction::AddSection { name, bars, .. } = action
+    {
+        let started = crate::lines::first_section(name, *bars)?;
+        parse_chart(&started).map_err(ChartRefusal::does_not_read)?;
+        return Ok(started);
+    }
     let chart = parse_chart(text).map_err(ChartRefusal::does_not_read)?;
     let edited = match action {
         ChartAction::SetChord { bar, beat, chord } => chord_line(text, &chart, *bar, *beat, |line, at| {
@@ -394,10 +402,24 @@ const KINDS: [(&str, &str); 10] = [
 
 /// How a header writes a section called `name`: a kind the chart has
 /// (`Verse 2` is a verse: `VS`), else the name in brackets.
+/// A split section's number, with its letter (`Chorus 2A` is `CH 2A`)
+/// kept: a plain number (`Verse 2`) is the count the chart keeps itself.
 pub(crate) fn header_name(name: &str) -> String {
     let name = name.trim();
-    let bare = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ').to_lowercase();
-    KINDS.iter().find(|(called, _)| *called == bare).map_or_else(|| format!("[{name}]"), |(_, kind)| (*kind).to_owned())
+    let kind_of = |called: &str| {
+        let called = called.trim().to_lowercase();
+        KINDS.iter().find(|(long, short)| *long == called || short.eq_ignore_ascii_case(&called)).map(|(_, short)| *short)
+    };
+    if let Some((called, number)) = name.rsplit_once(' ')
+        && let Some(letter) = number.strip_prefix(|c: char| c.is_ascii_digit()).map(|rest| rest.trim_start_matches(|c: char| c.is_ascii_digit()))
+        && letter.len() == 1
+        && letter.chars().all(|c| c.is_ascii_alphabetic())
+        && let Some(kind) = kind_of(called)
+    {
+        return format!("{kind} {}", number.to_uppercase());
+    }
+    let bare = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ');
+    kind_of(bare).map_or_else(|| format!("[{name}]"), str::to_owned)
 }
 
 fn name_section(text: &str, chart: &Chart, section: u32, name: &str) -> Result<String, ChartRefusal> {
@@ -485,6 +507,25 @@ fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, Cha
     let places = places(text, chart)?;
     let place = places.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
     let token = key_token(key);
+    if bar == 1 {
+        // The chart's first bar: its key is the chart's, on the header's
+        // key line (`#C 120bpm 4/4`), and no key change on its section.
+        let (start, end) = header(text, chart, place.section)?;
+        let mut at = 0;
+        for line in text[..start].split_inclusive('\n') {
+            let words: Vec<&str> = line.trim_end_matches('\n').split(' ').collect();
+            if !line.trim_start().starts_with(';') && words.iter().any(|word| is_key_token(word)) {
+                let written: Vec<&str> = words.iter().map(|word| if is_key_token(word) { token.as_str() } else { word }).collect();
+                let section = text[start..end].trim_end_matches('\n');
+                let kept: Vec<&str> = section.split(' ').filter(|word| !is_key_token(word)).collect();
+                return Ok(splice(
+                    text,
+                    vec![((at, at + line.len()), format!("{}\n", written.join(" "))), ((start, end), format!("{}\n", kept.join(" ")))],
+                ));
+            }
+            at += line.len();
+        }
+    }
     if place.index == 0 {
         // A section's first bar: the key goes on its header, last.
         let (start, end) = header(text, chart, place.section)?;

@@ -93,17 +93,34 @@ pub fn add_section(text: &str, chart: &Chart, after: u32, name: &str, bars: u32)
             (block(text, chart, s)?.1, meter_of(s))
         }
     };
+    let new = section_text(name, &note, bars, meter)?;
+    // A blank line between sections, either side.
+    let before = &text[..at];
+    let lead = if before.is_empty() || before.ends_with("\n\n") { "" } else if before.ends_with('\n') { "\n" } else { "\n\n" };
+    let trail = if text[at..].trim().is_empty() || text[at..].starts_with('\n') { "" } else { "\n" };
+    Ok(splice(text, vec![((at, at), format!("{lead}{new}{trail}"))]))
+}
+
+/// A chart's first section, in a chart with nothing written yet: under
+/// the header a new chart starts with (an untitled chart in C at 120 in
+/// 4/4, as Keyflow's new chart), the title and the rest set after.
+pub fn first_section(name: &str, bars: u32) -> Result<String, ChartRefusal> {
+    let (name, note) = match name.trim().split_once('(') {
+        Some((name, note)) => (name.trim(), format!(" ({}", note.trim())),
+        None => (name.trim(), String::new()),
+    };
+    Ok(format!("Untitled\n#C 120bpm 4/4\n\n{}", section_text(name, &note, bars, (4, 4))?))
+}
+
+/// A section's header (`name bars (note)`) and its bars, each empty.
+fn section_text(name: &str, note: &str, bars: u32, meter: (u8, u8)) -> Result<String, ChartRefusal> {
     let empty = ChordBar::empty(meter).to_text().map_err(|why| ChartRefusal::CannotEdit { bar: 0, why })?;
     let mut new = format!("{} {bars}{note}\n", header_name(name));
     for _ in 0..bars {
         new.push_str(&empty);
         new.push('\n');
     }
-    // A blank line between sections, either side.
-    let before = &text[..at];
-    let lead = if before.is_empty() || before.ends_with("\n\n") { "" } else if before.ends_with('\n') { "\n" } else { "\n\n" };
-    let trail = if text[at..].trim().is_empty() || text[at..].starts_with('\n') { "" } else { "\n" };
-    Ok(splice(text, vec![((at, at), format!("{lead}{new}{trail}"))]))
+    Ok(new)
 }
 
 /// The header line `field` written as `value` (blank: taken off; the title

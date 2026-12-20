@@ -81,3 +81,39 @@ fn words_typed_with_a_place_are_stamped_there() {
     let more = edited(&sung, ChartAction::SetLyric { bar: 2, words: ":1.5 and more".into() });
     assert!(more.contains("@1:2 I know it's been some time\n@2:1.5 and more\n"), "{more}");
 }
+
+#[test]
+fn a_section_added_to_a_chart_with_nothing_written_starts_it() {
+    let started = edited("", ChartAction::AddSection { after: 0, name: "Intro".into(), bars: 2 });
+    assert_eq!(started, "Untitled\n#C 120bpm 4/4\n\nIN 2\nr1\nr1\n");
+    // Whitespace alone is nothing written too.
+    assert_eq!(edited("\n  \n", ChartAction::AddSection { after: 0, name: "Verse".into(), bars: 1 }), "Untitled\n#C 120bpm 4/4\n\nVS 1\nr1\n");
+}
+
+#[test]
+fn the_first_bars_key_is_the_charts_on_its_header_line() {
+    let chart = "Hey!\n#C 120bpm 4/4\n\nCount 1\n\nIN 2\nr1\nr1\n";
+    let keyed = edited(chart, ChartAction::SetKey { bar: 1, key: "E".into() });
+    assert_eq!(keyed, "Hey!\n#E 120bpm 4/4\n\nCount 1\n\nIN 2\nr1\nr1\n");
+    // A key change once written on the first section is taken off.
+    let changed = "Hey!\n#C 120bpm 4/4\n\nIN 2 #E\nr1\nr1\n";
+    assert_eq!(edited(changed, ChartAction::SetKey { bar: 1, key: "Ab".into() }), "Hey!\nbAb 120bpm 4/4\n\nIN 2\nr1\nr1\n");
+}
+
+#[test]
+fn a_split_sections_number_and_letter_are_kept() {
+    let chart = "Song\n#E 87bpm 4/4\n\nCH 2\nr1\n\nCH 1\nr1\n";
+    assert_eq!(edited(chart, ChartAction::NameSection { section: 1, name: "Chorus 2A".into() }), "Song\n#E 87bpm 4/4\n\nCH 2A 2\nr1\n\nCH 1\nr1\n");
+    assert_eq!(edited(chart, ChartAction::NameSection { section: 2, name: "CH 2b".into() }), "Song\n#E 87bpm 4/4\n\nCH 2\nr1\n\nCH 2B 1\nr1\n");
+    // A plain number is the chart's own count; a short kind is its kind.
+    assert_eq!(edited(chart, ChartAction::NameSection { section: 1, name: "Verse 3".into() }), "Song\n#E 87bpm 4/4\n\nVS 2\nr1\n\nCH 1\nr1\n");
+    assert_eq!(edited(chart, ChartAction::NameSection { section: 1, name: "vs".into() }), "Song\n#E 87bpm 4/4\n\nVS 2\nr1\n\nCH 1\nr1\n");
+}
+
+#[test]
+fn rests_put_on_a_bar_with_a_pushed_chord_stay_rests() {
+    let chart = "Song\n#E 87bpm 4/4\n\nCH 2\n6m\n1 // '37 //\n";
+    let first = edited(chart, ChartAction::SetRest { bar: 2, beat: 1 });
+    let second = edited(&first, ChartAction::SetRest { bar: 2, beat: 3 });
+    assert_eq!((first.lines().last(), second.lines().last()), (Some("r2 '37 //"), Some("r1")));
+}

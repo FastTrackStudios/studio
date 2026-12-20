@@ -288,6 +288,10 @@ pub fn EngravedPage(
     /// what an app shows everyone else.
     #[props(default)]
     onpoint: Option<EventHandler<Option<(u32, f64, f64)>>>,
+    /// What's said while nothing is written yet; none: "No chart for this
+    /// song." (Keyflow's new chart says how to start one.)
+    #[props(default)]
+    empty: Option<String>,
 ) -> Element {
     let look = ::theme::current::use_look();
     // The selections' overlays, by what they were made for.
@@ -358,7 +362,7 @@ pub fn EngravedPage(
         *last.borrow_mut() = None;
     }
     let problem = match ready.read().as_deref().filter(|drawn| *drawn.song == *song) {
-        _ if text.trim().is_empty() => Some("No chart for this song.".to_owned()),
+        _ if text.trim().is_empty() => Some(empty.clone().unwrap_or_else(|| "No chart for this song.".to_owned())),
         Some(pictures::Drawn { engraved: Ok(engraved), pictures, .. }) => {
             let mut last = last.borrow_mut();
             if last.as_ref().is_none_or(|shown| !Arc::ptr_eq(&shown.engraved, engraved)) {
@@ -378,6 +382,8 @@ pub fn EngravedPage(
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
         (Some(why), _) => why,
+        // Nothing written yet isn't something that doesn't read.
+        (None, Some(why)) if text.trim().is_empty() => why.clone(),
         (None, Some(why)) => format!("Doesn't read: {why}"),
         (None, None) => ChartTool::status(&tools.context.borrow()),
     };
