@@ -647,3 +647,47 @@ fn continuous_shape_designs_stay_stable_and_allpass_preserves_level() {
         assert!(((slope.order as f64 + slope.fraction) * 6. - db).abs() < 1e-8);
     }
 }
+
+#[test]
+fn dynamic_slopes_match_the_settled_static_cascade_without_allocating() {
+    for (shape, slope, probe) in [(1, 3.0, 150.0), (0, 2.44, 75.0), (2, 4.0, 75.0)] {
+        let mut fixed = FtsEq::new(SR);
+        let mut moving = FtsEq::new(SR);
+        let band = BandConfig {
+            shape,
+            slope,
+            ..bell(100.0, -12.0, 2.2)
+        };
+        for eq in [&mut fixed, &mut moving] {
+            eq.set_transient_mode(shape == 2);
+            eq.set_auto_gain(shape == 0);
+            eq.prepare(SR, 256);
+            eq.set_band(0, band);
+        }
+        moving.set_band_dynamics(
+            0,
+            BandDynamics {
+                range_db: 6.0,
+                threshold_db: -90.0,
+                auto: false,
+                ..BandDynamics::default()
+            },
+        );
+        let input = tone(probe, 0.3, 48_000);
+        let mut left = [0.0; 256];
+        let mut right = left;
+        dsp_core::golden::assert_no_alloc(|| {
+            for chunk in input.as_chunks::<256>().0 {
+                left.copy_from_slice(chunk);
+                right.copy_from_slice(chunk);
+                moving.process(&mut left, &mut right);
+            }
+        });
+        fixed.set_band(0, BandConfig { gain_db: -6.0, ..band });
+        let reference = render(&mut fixed, &input);
+        let output = render(&mut moving, &input);
+        let error: f64 = output.iter().zip(&reference).map(|(a, b)| (a - b).powi(2)).sum();
+        let power: f64 = reference.iter().map(|x| x * x).sum();
+        assert!(error / power < 0.001, "shape {shape}, slope {slope}: {}", error / power);
+    }
+}

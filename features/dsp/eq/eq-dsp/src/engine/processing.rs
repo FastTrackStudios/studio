@@ -11,6 +11,56 @@ impl FtsEq {
         self.process_keyed(buf_l, buf_r, None);
     }
 
+    /// Run each detector once on the unsplit input. Both streams that
+    /// carry the band must receive the same gain before processing.
+    fn modulate_cascades(&mut self, left: &[f64], right: &[f64], keyed: bool) {
+        let natural = self.phase_mode == crate::PhaseMode::NaturalPhase;
+        let mut changed = false;
+        for (index, (detector, slot)) in self.dyn_bands.iter_mut().zip(&mut self.bands).enumerate() {
+            if !slot.dyn_modulated {
+                continue;
+            }
+            let side = if slot.side.key && keyed { &self.key_ref } else { &self.side_ref };
+            for ((l, r), s) in left.iter().zip(right).zip(side) {
+                detector.observe(*l, *r, *s);
+            }
+            let gain = detector.live_gain_db();
+            if (gain - slot.dyn_modulated_gain).abs() < 0.1 {
+                continue;
+            }
+            slot.dyn_modulated_gain = gain;
+            let chains = if natural {
+                [&mut self.eq_os, &mut self.eq_os_b]
+            } else {
+                [&mut self.eq, &mut self.eq_b]
+            };
+            for (chain, linear) in chains.into_iter().zip([&mut self.linear_phase, &mut self.linear_phase_b]) {
+                if let Some(band) = chain.band_mut(index)
+                    && band.enabled
+                {
+                    band.gain_db = gain;
+                    chain.update_band(index);
+                    if !natural && let Some(lp) = linear {
+                        lp.mark_dirty();
+                    }
+                    changed = true;
+                }
+            }
+        }
+        // Modulated bands live in the static response grid. Update its
+        // existing storage only when the cascade actually changed.
+        if changed && self.auto_gain {
+            let (chain, rate) = if natural {
+                (&self.eq_os, self.sample_rate * 4.0)
+            } else {
+                (&self.eq, self.sample_rate)
+            };
+            for (db, hz) in self.auto_grid_static_db.iter_mut().zip(&self.auto_grid_hz) {
+                *db = chain.magnitude_db(*hz, rate);
+            }
+        }
+    }
+
     /// Process one block in place, with an external side-chain `key` (left,
     /// right) for the bands set to listen to it. `None`, or a key shorter
     /// than the block, and every band hears its own input.
@@ -44,13 +94,19 @@ impl FtsEq {
         {
             return;
         }
-        // The compensation follows the curve the chain is applying right now,
-        // so it is recomputed once a block — the grid itself is cached.
-        if self.auto_gain {
-            self.update_auto_gain();
-        }
         if self.phase_mode == crate::PhaseMode::NaturalPhase && self.natural_dirty {
             self.sync_natural_chains();
+        }
+        // Snapshot the input for the detectors before anything touches it.
+        let n_in = buf_l.len().min(buf_r.len());
+        for (slot, (l, r)) in self.side_ref.iter_mut().zip(buf_l.iter().zip(buf_r.iter())).take(n_in) {
+            *slot = 0.5 * (l + r);
+        }
+        if any_dyn {
+            self.modulate_cascades(buf_l, buf_r, keyed);
+        }
+        if self.auto_gain {
+            self.update_auto_gain();
         }
         // Delta listening compares against the dry signal delayed by the active
         // path latency (phase mode + spectral).
@@ -91,11 +147,6 @@ impl FtsEq {
         let dry_pos = &mut self.dry_pos;
         if matches!(listen, Some((_, 2))) {
             self.dry_touched = true;
-        }
-        // Snapshot the input for the detectors before anything touches it.
-        let n_in = buf_l.len().min(buf_r.len());
-        for (slot, (l, r)) in self.side_ref.iter_mut().zip(buf_l.iter().zip(buf_r.iter())).take(n_in) {
-            *slot = 0.5 * (l + r);
         }
         let side_ref = &self.side_ref;
         let key_ref = &self.key_ref;
@@ -197,37 +248,6 @@ impl FtsEq {
                         };
                     }
                 } else {
-                    // Bands whose dynamics ride the static design run their
-                    // detectors over the block first, then the design is
-                    // rebuilt at the gain they arrived at. Once per block, and
-                    // only when the gain has actually moved — a redesign is
-                    // not free, and a tenth of a decibel is inaudible.
-                    for (bi, (d, slot)) in dyn_bands.iter_mut().zip(slots.iter_mut()).enumerate() {
-                        if !slot.dyn_modulated {
-                            continue;
-                        }
-                        for ((l, r), s) in left.iter().zip(right.iter()).zip(heard(slot.side.key)) {
-                            d.observe(*l, *r, *s);
-                        }
-                        let g = d.live_gain_db();
-                        if !(g - slot.dyn_modulated_gain).abs().lt(&0.1) {
-                            slot.dyn_modulated_gain = g;
-                            if phase_mode == crate::PhaseMode::NaturalPhase {
-                                if let Some(band) = eq_os.band_mut(bi) {
-                                    band.gain_db = g;
-                                }
-                                eq_os.update_band(bi);
-                            } else {
-                                if let Some(band) = eq.band_mut(bi) {
-                                    band.gain_db = g;
-                                }
-                                eq.update_band(bi);
-                                if let Some(lp) = linear_phase.as_mut() {
-                                    lp.mark_dirty();
-                                }
-                            }
-                        }
-                    }
                     match phase_mode {
                         crate::PhaseMode::ZeroLatency => eq.process(left, right),
                         crate::PhaseMode::NaturalPhase => {

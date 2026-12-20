@@ -55,14 +55,12 @@ impl FtsEq {
             _ => None,
         };
         let spectral = slot.spectral.on && range.abs() > 1.0e-3;
-        let go_dynamic = enabled && !spectral && range.abs() > 1.0e-3 && dyn_shape.is_some();
+        // A single SVF can only realize a second-order band. Other slopes
+        // need the same cascade as the static curve, including fractional poles.
+        let dynamic = enabled && !spectral && range.abs() > 1.0e-3;
+        let go_dynamic = dynamic && dyn_shape.is_some() && slot.slope.order == 2 && slot.slope.fraction <= 1.0e-6;
         slot.dyn_active = go_dynamic;
-        // A dynamic band whose shape has no SVF equivalent — Flat Tilt is the
-        // one the factory library uses — keeps its exact static design and has
-        // that design's gain ridden by the detector instead. Measured against
-        // the plugin, a dynamic Flat Tilt is simply the static Flat Tilt curve
-        // scaled by the drive, and the static one already matches to 0.00 dB.
-        let modulated = enabled && !spectral && range.abs() > 1.0e-3 && dyn_shape.is_none();
+        let modulated = dynamic && !go_dynamic;
         slot.dyn_modulated = modulated;
         if !modulated {
             slot.dyn_modulated_gain = f64::NAN;

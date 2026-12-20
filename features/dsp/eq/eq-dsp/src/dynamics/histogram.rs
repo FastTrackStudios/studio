@@ -77,6 +77,16 @@ impl LoudnessHistogram {
         Some(DB_MAX)
     }
 
+    /// The 99.8th percentile needs at least 500 observations to represent
+    /// anything beyond the single largest observation. Fade it in over
+    /// another 250 effective observations to avoid a threshold step.
+    pub(super) fn programme_levels(&self) -> Option<(f64, f64, f64)> {
+        let median = self.percentile(0.5)?;
+        let upper = self.percentile(0.998)?;
+        let confidence = ((self.total - 500.0) / 250.0).clamp(0.0, 1.0);
+        Some((median, upper, confidence))
+    }
+
     /// Learned (threshold, knee): threshold = P50; knee = half the
     /// P10..P90 spread, floored at 5 dB.
     #[must_use]

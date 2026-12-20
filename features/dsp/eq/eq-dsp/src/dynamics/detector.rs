@@ -189,6 +189,8 @@ impl Default for DetectorParams {
 pub struct Detector {
     pub params: DetectorParams,
     hist: LoudnessHistogram,
+    // Cached at histogram cadence. Parameter changes can reuse the same levels.
+    levels: Option<(f64, f64, f64)>,
     /// RMS accumulator (one-pole mean-square — window-free, cheap).
     ms_state: f64,
     ms_coeff: f64,
@@ -228,12 +230,28 @@ fn ar_coeff(ms: f64, sample_rate: f64) -> f64 {
     }
 }
 
+/// The median of a sparse part can be the noise between hits. A threshold
+/// there pins almost every hit at full range. Preserve the sustained-tone
+/// calibration for narrow level distributions, then follow the upper tail
+/// (roughly two milliseconds per second of the detector's RMS envelope).
+fn programme_threshold(steady: f64, median: f64, upper: f64, span: f64, confidence: f64) -> f64 {
+    let spread = upper - median;
+    let weight = ((spread - 1.0) / 1.5).clamp(0.0, 1.0);
+    // Leave up to 4 dB of travel below the loudest events. As the gap
+    // exceeds 24 dB the median increasingly represents bleed or silence.
+    let travel = span.min(4.0) * ((42.0 - spread) / 18.0).clamp(0.0, 1.0);
+    // Keep the absolute anchor when even the upper tail is near silence.
+    let audible = ((upper + 72.0) / 12.0).clamp(0.0, 1.0);
+    (weight * confidence * audible).mul_add(upper - travel - steady, steady)
+}
+
 impl Detector {
     #[must_use]
     pub fn new(sample_rate: f64) -> Self {
         let mut d = Self {
             params: DetectorParams::default(),
             hist: LoudnessHistogram::new(),
+            levels: None,
             ms_state: 0.0,
             ms_coeff: 0.0,
             prog_ms_state: 0.0,
@@ -278,29 +296,15 @@ impl Detector {
     pub fn effective_threshold(&self) -> (f64, f64) {
         if self.params.auto {
             if self.params.adaptive
-                && let Some((thr, _)) = self.hist.learned()
+                && let Some((thr, upper, confidence)) = self.levels
             {
                 // The knob re-centres as an offset around the learned
                 // value. The knee stays tied to the range, as it is
                 // everywhere else.
                 let tracking = thr - (self.params.span_db - AUTO_HEADROOM_DB).max(0.0);
                 let absolute = AUTO_FULL_RANGE_AT_DB - self.params.span_db;
-                // A weighted blend of the two, not a maximum.
-                //
-                // A maximum is the tidier story — above the anchor the
-                // band holds its engagement, below it gives range up — and
-                // it fits two isolated probes better: the nine recorded
-                // trajectories go from 0.62 dB worst to 0.37, and a 20 Hz
-                // high shelf on noise stops climbing with level the way
-                // the plugin's does. It measures WORSE across the library,
-                // which is the only test that counts here: 35 presets
-                // improved, 69 got worse, and the median went 0.52 dB to
-                // 0.72. The maximum collapses the engagement to nothing
-                // once the programme drops under the anchor, where the
-                // plugin only gives up a decibel or so, and most of the
-                // library's dynamic bands are band-limited enough to sit
-                // near that edge.
-                let learned = AUTO_TRACKING.mul_add(tracking, (1.0 - AUTO_TRACKING) * absolute);
+                let steady = AUTO_TRACKING.mul_add(tracking, (1.0 - AUTO_TRACKING) * absolute);
+                let learned = programme_threshold(steady, thr, upper, self.params.span_db, confidence);
                 // A cold band sits a little SHY of where it will end up —
                 // the plugin walks up into its engagement, it does not
                 // fall back into it. So the handover is a threshold that
@@ -372,6 +376,7 @@ impl Detector {
             if self.push_countdown == 0 {
                 self.push_countdown = self.histogram_push_countdown();
                 self.hist.push(level_db);
+                self.levels = self.hist.programme_levels();
                 self.auto_conf += (1.0 - self.auto_conf) * self.auto_conf_coeff;
             }
             self.push_countdown = self.push_countdown.saturating_sub(1);
@@ -423,6 +428,7 @@ impl Detector {
         self.push_countdown = 0;
         self.auto_conf = 0.0;
         self.hist.reset();
+        self.levels = None;
     }
 }
 
@@ -432,6 +438,35 @@ mod tests {
     use dsp_core::num;
 
     const SR: f64 = 48000.0;
+
+    #[test]
+    fn auto_preserves_sustained_levels_and_does_not_chase_bleed() {
+        for (median, upper, confidence) in [(-25.0, -24.5, 1.0), (-95.0, -80.0, 1.0), (-70.0, -12.0, 0.0)] {
+            assert_eq!(programme_threshold(-30.0, median, upper, 4.0, confidence), -30.0);
+        }
+    }
+
+    #[test]
+    fn auto_ignores_the_floor_between_hits_and_resets_its_history() {
+        let mut d = Detector::new(SR);
+        d.params.auto = true;
+        d.params.adaptive = true;
+        d.params.threshold_db = 0.0;
+        d.params.span_db = 4.0;
+        d.params.rms_mix = 1.0;
+        d.update(SR);
+        let cold = d.effective_threshold();
+        // A 20 ms burst twice a second, with quiet bleed between hits.
+        for i in 0..480_000 {
+            let amplitude = if i % 24_000 < 960 { 0.1 } else { 0.0001 };
+            let sample = amplitude * (core::f64::consts::TAU * 100.0 * f64::from(i) / SR).sin();
+            d.tick(sample, sample);
+        }
+        let (threshold, _) = d.effective_threshold();
+        assert!((-24.0..-18.0).contains(&threshold), "threshold {threshold}");
+        d.reset();
+        assert_eq!(d.effective_threshold(), cold);
+    }
 
     #[test]
     fn rides_up_on_loud_and_releases() {
