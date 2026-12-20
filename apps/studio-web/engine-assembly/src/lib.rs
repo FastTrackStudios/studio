@@ -351,6 +351,7 @@ impl WebEngine {
             effect: &inserts::takes,
             key_in: &inserts::takes_key,
             midi_out: &|_| false,
+            live_in: &|_| false,
         };
         let next = made_here(&project_graph::describe(&self.project, &makes));
         let changes = self.applied.diff(&next);
