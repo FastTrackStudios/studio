@@ -601,3 +601,17 @@ fn surround_speakers_without_spectral_bands_stay_aligned_to_center() {
         assert_eq!(at, processor.latency(), "speaker {ch}");
     }
 }
+
+#[test]
+fn loaded_slot_prepares_named_and_numbered_values_before_the_first_callback() {
+    let params = std::collections::BTreeMap::from([
+        ("1".to_owned(), 0.75),
+        (band(id::BAND_SPECTRAL, 2), 1.0),
+        (band(id::BAND_ON, 2), 1.0),
+        (band(id::BAND_DYN_RANGE, 2), -6.0),
+    ]);
+    let (controller, processor) = Eq::from_slot(&params, RATE, FRAMES);
+    assert_eq!(processor.latency(), 4095);
+    assert_eq!(controller.values().get(id::OUTPUT), 18.0);
+    assert!((controller.values().band(2, id::BAND_DYN_RANGE) + 6.0).abs() < 1e-9);
+}

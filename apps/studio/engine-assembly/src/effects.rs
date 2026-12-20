@@ -219,7 +219,8 @@ fn place(contract: &[parameters::Parameter], key: &str, value: f64) -> Option<(u
 pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
     let plain = block.algorithm.is_none()
         // A hosted plug-in's key is its sidechain, not a layer to listen to.
-        && (block.key.is_none() || block.kind.processor().format != Format::BuiltIn)
+        && (block.key.is_none() || block.kind.processor().format != Format::BuiltIn
+            || (block.key.as_deref() == Some("sidechain") && block.kind.processor().id == "eq"))
         && block.asset.is_none()
         && block.requires.is_none()
         && block.fallback.is_none()

@@ -222,6 +222,24 @@ impl Eq {
         Eq::with_values(Values::default(), rate, max_frames)
     }
 
+    /// Prepare an insert before the first callback. Numeric slot keys store
+    /// normalized values, while named Signal controls store plain units.
+    #[must_use]
+    pub fn from_slot(params: &std::collections::BTreeMap<String, f64>, rate: SampleRate, max_frames: u32) -> (EqController, EqProcessor) {
+        let mut values = Values::default();
+        for (i, parameter) in eq::parameters().iter().enumerate() {
+            let ParameterId::Name(key) = &parameter.id else { continue };
+            let position = params
+                .get(key)
+                .map(|&value| parameter.normalize(value))
+                .or_else(|| params.get(&i.to_string()).copied().map(Normalized::new));
+            if let Some(position) = position {
+                values.0[i] = parameter.plain(position);
+            }
+        }
+        Self::with_values(values, rate, max_frames)
+    }
+
     /// An EQ with `values` set from the start: its latency is theirs.
     #[must_use]
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (EqController, EqProcessor) {

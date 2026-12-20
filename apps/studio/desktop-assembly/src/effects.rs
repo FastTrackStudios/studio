@@ -448,7 +448,7 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
         "reverb" => made!(reverb_engine::Reverb::new(making.rate, making.max_frames), collect),
         "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
         "eq" => {
-            let (controller, processor) = eq_engine::Eq::new(making.rate, making.max_frames);
+            let (controller, processor) = eq_engine::Eq::from_slot(&block.params, making.rate, making.max_frames);
             let label = if block.name.is_empty() { format!("EQ {}", block.id) } else { block.name.clone() };
             controller.analyzer().set_label(&label);
             made!((controller, processor.with_sidechain().with_midi()), latency)
