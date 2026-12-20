@@ -7975,10 +7975,13 @@ version = "26.12.3"
 dependencies = [
  "comp",
  "deesser",
+ "delay",
  "effect-face",
  "eq",
  "gate",
  "limiter",
+ "modulation",
+ "reverb",
  "saturation",
  "transient",
 ]
@@ -17421,14 +17424,17 @@ version = "26.12.3"
 dependencies = [
  "comp",
  "deesser",
+ "delay",
  "effect-face",
  "effect-schemas",
  "eq",
  "frame",
  "gate",
  "limiter",
+ "modulation",
  "parameters",
  "plugin-faces",
+ "reverb",
  "saturation",
  "transient",
 ]

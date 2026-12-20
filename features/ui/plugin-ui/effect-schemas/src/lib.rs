@@ -66,7 +66,11 @@ pub fn gate() -> Schema {
         parameters: gate::parameters(),
         algorithm: Some(Algorithms {
             param: gate::id::STYLE.into(),
-            values: gate::STYLE_NAMES.iter().enumerate().map(|(at, name)| (name.to_lowercase(), at as f64)).collect(),
+            values: gate::STYLE_NAMES
+                .iter()
+                .enumerate()
+                .map(|(at, name)| (name.to_lowercase(), at as f64))
+                .collect(),
         }),
         feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
@@ -84,7 +88,11 @@ pub fn deesser() -> Schema {
         version: DEESSER_VERSION,
         parameters: deesser::parameters(),
         algorithm: None,
-        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).chain(["spectrum".to_string()]).collect(),
+        feeds: DYNAMICS_FEEDS
+            .iter()
+            .map(|f| (*f).to_string())
+            .chain(["spectrum".to_string()])
+            .collect(),
     }
 }
 
@@ -113,7 +121,13 @@ pub const LIMITER_VERSION: u32 = 1;
 /// The limiter (`limiter`).
 #[must_use]
 pub fn limiter() -> Schema {
-    Schema { effect: "limiter".into(), version: LIMITER_VERSION, parameters: limiter::parameters(), algorithm: None, feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect() }
+    Schema {
+        effect: "limiter".into(),
+        version: LIMITER_VERSION,
+        parameters: limiter::parameters(),
+        algorithm: None,
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
 }
 
 /// The transient designer's schema version.
@@ -122,7 +136,13 @@ pub const TRANSIENT_VERSION: u32 = 1;
 /// The transient designer (`transient`).
 #[must_use]
 pub fn transient() -> Schema {
-    Schema { effect: "transient".into(), version: TRANSIENT_VERSION, parameters: transient::parameters(), algorithm: None, feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect() }
+    Schema {
+        effect: "transient".into(),
+        version: TRANSIENT_VERSION,
+        parameters: transient::parameters(),
+        algorithm: None,
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
 }
 
 /// The saturator's schema version.
@@ -150,10 +170,96 @@ pub fn saturation() -> Schema {
     }
 }
 
+/// The delay's schema version.
+pub const DELAY_VERSION: u32 = 1;
+
+/// The delay (`delay`): one stage's parameters, its profiles (the
+/// "Space": Digital, Tape, Bucket Brigade…) as its algorithms, by their
+/// persisted ids. Its engine publishes no analysis: the levels into and
+/// out of its block are the chain's taps.
+#[must_use]
+pub fn delay() -> Schema {
+    Schema {
+        effect: "delay".into(),
+        version: DELAY_VERSION,
+        parameters: delay::parameters(),
+        algorithm: Some(Algorithms {
+            param: delay::id::PROFILE.into(),
+            values: delay::profiles::PROFILES
+                .iter()
+                .enumerate()
+                .map(|(at, p)| (p.id.to_string(), at as f64))
+                .collect(),
+        }),
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
+/// The reverb's schema version.
+pub const REVERB_VERSION: u32 = 1;
+
+/// The reverb (`reverb`): one stage's parameters (its post EQ's and its
+/// decay EQ's bands among them), its profiles (Concert Hall, Plate,
+/// Spring…) as its algorithms, by their persisted ids. No analysis of its
+/// own; the levels in and out are the chain's.
+#[must_use]
+pub fn reverb() -> Schema {
+    Schema {
+        effect: "reverb".into(),
+        version: REVERB_VERSION,
+        parameters: reverb::parameters(),
+        algorithm: Some(Algorithms {
+            param: reverb::id::PROFILE.into(),
+            values: reverb::profiles::PROFILES
+                .iter()
+                .enumerate()
+                .map(|(at, p)| (p.id.to_string(), at as f64))
+                .collect(),
+        }),
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
+/// The modulation effect's schema version.
+pub const MODULATION_VERSION: u32 = 1;
+
+/// The modulation effect (`modulation`): its circuits (eleven choruses,
+/// two flangers, three vibratos, three tremolos, three wahs) as its
+/// algorithms, by their persisted ids. No analysis of its own; the levels
+/// in and out are the chain's.
+#[must_use]
+pub fn modulation() -> Schema {
+    Schema {
+        effect: "modulation".into(),
+        version: MODULATION_VERSION,
+        parameters: modulation::parameters(),
+        algorithm: Some(Algorithms {
+            param: modulation::id::PROFILE.into(),
+            values: modulation::profiles::PROFILES
+                .iter()
+                .enumerate()
+                .map(|(at, p)| (p.id.to_string(), at as f64))
+                .collect(),
+        }),
+        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+    }
+}
+
 /// Every built-in effect's schema.
 #[must_use]
 pub fn all() -> Vec<Schema> {
-    vec![comp(), gate(), deesser(), eq(), limiter(), transient(), saturation()]
+    vec![
+        comp(),
+        gate(),
+        deesser(),
+        eq(),
+        limiter(),
+        transient(),
+        saturation(),
+        delay(),
+        reverb(),
+        modulation(),
+    ]
 }
 
 #[cfg(test)]
@@ -184,5 +290,19 @@ mod tests {
         assert_eq!(schema.parameters.len(), saturation::PARAMETER_COUNT);
         assert!(schema.parameter("mod_target_50").is_some());
         assert!(schema.feeds.is_empty());
+    }
+
+    #[test]
+    fn the_delay_reverb_and_modulation_pick_their_profiles_by_their_ids() {
+        assert_eq!(delay().algorithm_value("tape"), Some(("profile", 2.0)));
+        assert_eq!(delay().parameters.len(), ::delay::PARAMETER_COUNT);
+        assert_eq!(reverb().algorithm_value("hall_concert"), Some(("profile", 1.0)));
+        assert_eq!(reverb().parameters.len(), ::reverb::PARAMETER_COUNT);
+        assert!(reverb().parameter("drate_8").is_some());
+        assert_eq!(modulation().algorithm_value("flanger"), Some(("profile", 11.0)));
+        assert_eq!(modulation().parameters.len(), ::modulation::PARAMETER_COUNT);
+        for schema in [delay(), reverb(), modulation()] {
+            assert_eq!(schema.feeds, ["input", "output"], "{}: only the chain's levels", schema.effect);
+        }
     }
 }

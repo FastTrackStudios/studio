@@ -20,6 +20,9 @@ eq.workspace = true
 limiter.workspace = true
 transient.workspace = true
 saturation.workspace = true
+delay.workspace = true
+reverb.workspace = true
+modulation.workspace = true
 effect-schemas.workspace = true
 
 [dev-dependencies]

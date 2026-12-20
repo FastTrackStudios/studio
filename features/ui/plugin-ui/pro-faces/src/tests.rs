@@ -21,7 +21,10 @@ fn the_compressor_pros_manifest_checks() {
 #[test]
 fn every_pro_draws_every_parameter_and_checks() {
     for pro in all() {
-        let schema = effect_schemas::all().into_iter().find(|s| s.effect == pro.effect).expect("a schema");
+        let schema = effect_schemas::all()
+            .into_iter()
+            .find(|s| s.effect == pro.effect)
+            .expect("a schema");
         let drawn: Vec<&str> = pro.controls.iter().filter(|c| !c.local).map(ProControl::id).collect();
         let missing: Vec<&str> = schema.ids().filter(|id| !drawn.contains(id)).collect();
         assert!(missing.is_empty(), "{}: not drawn: {missing:?}", pro.effect);
@@ -63,15 +66,89 @@ fn the_eq_graphs_shapes_are_the_contracts_first() {
 #[test]
 fn every_hardware_face_maps_onto_its_engine() {
     let faces = plugin_faces::all();
+    let mut written_somewhere: Vec<(usize, &str)> = Vec::new();
     for hardware in hardware::HARDWARE {
-        let face = faces.iter().find(|f| f.file == hardware.file).unwrap_or_else(|| panic!("no face {}", hardware.file));
-        let schema = effect_schemas::all().into_iter().find(|s| s.effect == hardware.effect).expect("a schema");
+        let face = faces
+            .iter()
+            .find(|f| f.file == hardware.file)
+            .unwrap_or_else(|| panic!("no face {}", hardware.file));
+        let schema = effect_schemas::all()
+            .into_iter()
+            .find(|s| s.effect == hardware.effect)
+            .expect("a schema");
         let text = hardware::manifest(hardware, face).unwrap_or_else(|why| panic!("{why}"));
         let checked = effect_face::load(&text, &schema, hardware.name).unwrap_or_else(|why| panic!("{why}"));
-        // Every row's control is on the face and writes its parameter.
+        let shown = hardware::shown(face);
+        // Every row whose control the document shows writes its parameter.
         for (leaf, param, _) in hardware.rows {
-            let written = checked.controls().iter().any(|c| c.address.ends_with(&format!("/{leaf}")) && c.writes.iter().any(|(p, _)| p == param));
-            assert!(written, "{}: {leaf} writes {param}", hardware.name);
+            let address = face
+                .params
+                .iter()
+                .map(|p| p.addr.0.as_str())
+                .find(|a| a.ends_with(&format!("/{leaf}")));
+            let written = checked
+                .controls()
+                .iter()
+                .any(|c| c.address.ends_with(&format!("/{leaf}")) && c.writes.iter().any(|(p, _)| p == param));
+            if address.is_some_and(|a| shown.is_shown(a)) {
+                assert!(written, "{}: {leaf} writes {param}", hardware.name);
+                written_somewhere.push((hardware.rows.as_ptr() as usize, leaf));
+            }
         }
+        assert!(
+            checked.controls().iter().any(|c| !c.writes.is_empty()),
+            "{}: writes nothing",
+            hardware.name
+        );
+    }
+    // No row is dead: some face that uses its table shows its control.
+    for hardware in hardware::HARDWARE {
+        for (leaf, _, _) in hardware.rows {
+            let key = (hardware.rows.as_ptr() as usize, *leaf);
+            assert!(written_somewhere.contains(&key), "{}: no face shows {leaf}", hardware.name);
+        }
+    }
+}
+
+/// A modulation face's Color, Feedback, Width and Position write the
+/// selected circuit's knob in that role.
+#[test]
+fn the_modulation_faces_write_the_knob_in_each_role() {
+    use ::modulation::profiles::{Character, PROFILES};
+    for hardware in hardware::HARDWARE.iter().filter(|h| h.effect == "modulation") {
+        let profile = PROFILES.iter().find(|p| p.id == hardware.algorithm).expect("a circuit");
+        for (leaf, param, _) in hardware.rows {
+            let Some(slot) = ["knoba", "knobb", "knobc", "knobd"].iter().position(|k| k == param) else {
+                continue;
+            };
+            let role = match *leaf {
+                "color" => Character::Colour,
+                "feedback" => Character::Feedback,
+                "width" => Character::Width,
+                "position" => Character::Position,
+                other => panic!("{other} has no role"),
+            };
+            assert_eq!(profile.voicing.knobs[slot].role, role, "{}: {leaf} is {param}", hardware.name);
+        }
+    }
+}
+
+#[test]
+fn a_faces_level_in_db_is_the_mix_and_a_rate_in_hz_the_contracts_knob() {
+    let faces = plugin_faces::all();
+    let tape = hardware::HARDWARE.iter().find(|h| h.name == "tape").expect("the tape echo");
+    let face = faces.iter().find(|f| f.file == tape.file).expect("its face");
+    let checked = effect_face::load(&hardware::manifest(tape, face).unwrap(), &effect_schemas::delay(), "tape").unwrap();
+    let level = checked.control("dly/level").expect("its level");
+    assert!((level.writes[0].1.to_engine(0.0) - 1.0).abs() < 1e-9, "0 dB is all wet");
+    assert!((level.writes[0].1.to_engine(-6.0) - 0.501).abs() < 1e-3);
+    assert!((level.writes[0].1.to_engine(12.0) - 1.0).abs() < 1e-9, "past all wet is all wet");
+    let chorus = hardware::HARDWARE.iter().find(|h| h.name == "chorus").expect("the chorus");
+    let face = faces.iter().find(|f| f.file == chorus.file).expect("its face");
+    let checked = effect_face::load(&hardware::manifest(chorus, face).unwrap(), &effect_schemas::modulation(), "chorus").unwrap();
+    let rate = checked.control("mod/rate").expect("its rate");
+    let at = |hz: f64| (hz / 0.05_f64).ln() / 400_f64.ln();
+    for hz in [0.05, 0.6, 2.0, 7.5] {
+        assert!((rate.writes[0].1.to_engine(hz) - at(hz)).abs() < 0.01, "{hz} Hz");
     }
 }
