@@ -130,7 +130,7 @@ pub fn bar_starts(tempo: &tempo_map::TempoMap, until: f64) -> Vec<f64> {
 pub fn bar_beats(tempo: &tempo_map::TempoMap, starts: &[f64]) -> Vec<u32> {
     starts
         .iter()
-        .map(|at| u32::from(tempo.signature_at(Seconds(*at + 1e-9)).numerator))
+        .map(|at| tempo.signature_at(Seconds(*at + 1e-9)).numerator)
         .collect()
 }
 pub fn tempo_marks(project: &ProjectState) -> Vec<TempoMark> {
