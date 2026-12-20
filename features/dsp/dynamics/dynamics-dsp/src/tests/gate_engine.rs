@@ -193,7 +193,12 @@ fn sidechain_key_replaces_the_input_for_detection() {
 fn tom_bleed_has_the_measured_low_band_phase() {
     // At 97 Hz with a closed gate the reference shifts the low band by
     // about 0.625 radians. A 1 kHz split gives only 0.306 radians.
-    let settings = Settings { mode: Mode::Toms, threshold_db: -20.0, reduction_db: -20.0, ..Settings::default() };
+    let settings = Settings {
+        mode: Mode::Toms,
+        threshold_db: -20.0,
+        reduction_db: -20.0,
+        ..Settings::default()
+    };
     let mut gate = DrumGate::new(SR, 2, settings);
     let input: Vec<_> = sine(96_000, 97.0, 0.001).collect();
     let out = run(&mut gate, &input);
@@ -206,4 +211,43 @@ fn tom_bleed_has_the_measured_low_band_phase() {
     }
     let lag = -cos.atan2(sin);
     assert!((lag - 0.625).abs() < 0.01, "{lag}");
+}
+
+#[test]
+fn keyed_bursts_reproduce_the_rescue_gate_timing_and_tail() {
+    // A 25 ms burst at 240 Hz on the key, a constant 0.05 on the main bus.
+    // Offsets are relative to the burst, with the audio delay removed.
+    for (mode, threshold_db, length_ms, opens_ms, holds_ms, gain_at_50_ms) in [
+        (Mode::Kick, -28.0, 250.0, -2.94, 74.44, 0.39494),
+        (Mode::SnareBottom, -47.97, 300.0, -3.10, 99.88, 0.45937),
+    ] {
+        let settings = Settings {
+            mode,
+            threshold_db,
+            length_ms,
+            reduction_db: -20.0,
+            debleed: 25.0,
+            ..Settings::default()
+        };
+        let mut gate = DrumGate::new(SR, 1, settings);
+        let mut key = vec![0.0; 48_000];
+        for (sample, tone) in key[9_600..10_800].iter_mut().zip(sine(1_200, 240.0, 0.7)) {
+            *sample = tone;
+        }
+        let gain: Vec<_> = key
+            .into_iter()
+            .map(|k| {
+                let mut frame = [0.05];
+                gate.process_frame(&mut frame, Some(&[k]));
+                frame[0] / 0.05
+            })
+            .collect();
+        let aligned = &gain[gate.latency()..];
+        let first = aligned.iter().position(|&g| g > 0.99).unwrap();
+        let last = aligned.iter().rposition(|&g| g > 0.99).unwrap();
+        assert!((num::count_to_f64(first) / 48.0 - 200.0 - opens_ms).abs() < 0.1);
+        assert!((num::count_to_f64(last) / 48.0 - 225.0 - holds_ms).abs() < 0.1);
+        assert!((aligned[last + 2_400] - gain_at_50_ms).abs() < 0.001);
+        assert!((aligned[last + 16_800] - 0.1).abs() < 0.0001);
+    }
 }
