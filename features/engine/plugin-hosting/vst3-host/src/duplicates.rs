@@ -37,7 +37,7 @@ pub(crate) fn preferred(candidate: &Descriptor, kept: &Descriptor) -> bool {
 fn bundle_version(bundle: &Path) -> Option<Vec<u64>> {
     let info = plist::Value::from_file(bundle.join("Contents").join("Info.plist")).ok()?;
     let info = info.as_dictionary()?;
-    let text = ["CFBundleShortVersionString", "CFBundleVersion"].iter().find_map(|key| info.get(*key)?.as_string())?;
+    let text = ["CFBundleShortVersionString", "CFBundleVersion"].iter().find_map(|key| info.get(key)?.as_string())?;
     version_numbers(text)
 }
 
