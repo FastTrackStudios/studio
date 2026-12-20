@@ -12,8 +12,9 @@
 //! - [`frame::Frame`] draws it, inside app-shell's `AppShell`.
 //! - [`slots`]: which toolbar and panels a space declares, the parts an app
 //!   registers, and every swap, show and hide as a pure function.
-//! - [`bar`], [`transport`], [`tabs`], [`title`]: the parts the bars are
-//!   built of (Logic's pills, the transport, a tab, the strip's drag).
+//! - [`bar`], [`transport`], [`song`], [`tabs`], [`title`]: the parts the
+//!   bars are built of (Logic's pills, the transport, the tempo, meter and
+//!   key, a tab, the strip's drag).
 //! - [`look`]: the bars' sizes and colours.
 //!
 //! Session's layout is one configuration (its bars, its dock in the
@@ -24,6 +25,7 @@ pub mod bar;
 pub mod frame;
 pub mod look;
 pub mod slots;
+pub mod song;
 pub mod tabs;
 pub mod title;
 pub mod transport;

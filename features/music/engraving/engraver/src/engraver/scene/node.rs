@@ -25,6 +25,9 @@ pub mod metadata_keys {
     pub const PAGE: &str = "page";
     /// System index
     pub const SYSTEM: &str = "system";
+    /// The notes a beam joins (their semantic ids, comma-separated): a
+    /// selection of all of them draws the beam and its stems too.
+    pub const BEAMED: &str = "beamed";
     /// Measure index
     pub const MEASURE: &str = "measure";
     /// Beat index

@@ -3,6 +3,7 @@
 //! Every button and key goes through [`Keyflow::run`].
 
 use app_frame::slots::Spaces;
+use project::Project as _;
 use dioxus::prelude::*;
 use notation_view::{PageState, WindowKeys};
 
@@ -17,6 +18,26 @@ pub struct Entry {
     /// Where it came from (a file's path), as Home shows it.
     pub from: String,
     pub text: String,
+    /// The song, when it's a session's chart.
+    pub song: Option<Box<project::ProjectState>>,
+    /// A snippet: a few bars kept to drop into charts (a `.snippet.kf`).
+    pub snippet: bool,
+}
+
+impl Entry {
+    /// The chart it opens.
+    #[must_use]
+    pub fn opened(&self) -> OpenChart {
+        let chart = match &self.song {
+            Some(song) => OpenChart::of_song(self.title.clone(), (**song).clone()),
+            None => OpenChart::new(self.title.clone(), self.text.clone()),
+        };
+        OpenChart {
+            from: self.from.clone(),
+            snippet: self.snippet,
+            ..chart
+        }
+    }
 }
 
 /// What the window holds, for its parts.
@@ -28,41 +49,141 @@ pub struct Keyflow {
     pub page: Signal<PageState>,
     /// The `?` sheet, open or not.
     pub help: Signal<bool>,
+    /// The Text panel's hints on (off at first: they get in the way).
+    pub hints: Signal<bool>,
+    /// What plays the chart (the app's piano); none: silent.
+    pub player: Signal<Option<crate::playback::Player>>,
+    /// Where the playhead is, seconds, while playing; -1 stopped.
+    pub playhead: Signal<f64>,
+    /// Where playing starts again, seconds: where it last stopped, or a
+    /// bar pressed while stopped.
+    pub resume: Signal<f64>,
+    /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
+    pub mix: Signal<f32>,
+    /// Whether the chart has a reference recording to mix with.
+    pub has_reference: Signal<bool>,
+    /// The tempo the palette's tempo change writes, beats a minute.
+    pub tempo_mark: Signal<u32>,
+    /// How many bars a section the palette adds has.
+    pub section_bars: Signal<u32>,
+    /// Bars copied (Keyflow's syntax, `C | Am | F G`), to paste.
+    pub clipboard: Signal<Option<String>>,
+    /// A selection made here (a section just added) that the page hasn't
+    /// said yet: what it says before it catches up is a frame old.
+    pub selecting: Signal<Option<notation_view::gesture::Selected>>,
     /// What the last action couldn't do, for the status line.
     pub said: Signal<Option<String>>,
+    /// What the last action did that's worth saying (a snippet kept, an
+    /// edit that needs a look): news, not a refusal.
+    pub note: Signal<Option<String>>,
     pub library: Signal<Vec<Entry>>,
+    /// Where the pointer rests in the Text panel's text (a byte), as its
+    /// hover last said: what the chart outlines.
+    pub text_hover: Signal<Option<usize>>,
+    /// The Text panel's buffer: the chart's text, its caret and selection.
+    pub editor: Signal<chord_chart_view::view::editor_state::EditorState>,
+    /// Whether the Text panel has the keyboard (its editor writes it; a
+    /// press on the page clears it): then only the window's Ctrl and Alt
+    /// keys are Keyflow's, every other key is the text's.
+    pub text_focused: Signal<bool>,
     /// The page of the chart's text as it last read: what every part
     /// shows while the text is mid-edit and doesn't read.
     pub last_page: Signal<chart::ChartPage>,
     /// The chart's text, told when it changes (to save it).
     pub saved: Option<EventHandler<OpenChart>>,
+    /// The chart's shared document and who else is on it; none: a chart
+    /// edited here alone, with no undo (a test's, a build with no document).
+    pub live: Signal<Option<crate::live::Live>>,
+    /// What makes a chart's [`Live`](crate::live::Live) when it's opened.
+    pub opener: Signal<Option<Opener>>,
+    /// The document's changes the window has read the chart at.
+    pub seen: Signal<u64>,
+    /// While typing in the Text panel: when the last key was. The keys of
+    /// one burst are one undo.
+    pub typing: Signal<Option<web_time::Instant>>,
+    /// Everyone else on the chart, as last heard.
+    pub others: Signal<Vec<crate::live::Other>>,
+    /// Our pointer over the page, and what of it was last said.
+    pub pointer: Signal<Option<session::chart_presence::ChartPointer>>,
+    pub pointed: Signal<Option<session::chart_presence::ChartPointer>>,
     keys: Signal<WindowKeys>,
+    /// The window's scope, which owns every signal here: what an agent's
+    /// command (run from the app's root) is run in.
+    pub(crate) scope: dioxus::core::ScopeId,
 }
+
+/// Makes a chart's shared document when it's opened (the app's assembly):
+/// a chart alone its own, a song's its song's, joined when someone has it open.
+#[derive(Clone)]
+pub struct Opener(pub std::rc::Rc<Opens>);
+
+/// What makes a chart's document: none, it couldn't be had.
+pub type Opens = dyn Fn(&Entry) -> Option<crate::live::Live>;
+
+impl PartialEq for Opener {
+    fn eq(&self, other: &Opener) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Typing this long after the last key is a new undo step.
+pub const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(1000);
 
 impl Keyflow {
     /// The window's state, made once in its root, over `library`, opening
     /// `open` (or the library's first chart) on the chart space.
-    pub fn new(library: Vec<Entry>, open: Option<Entry>, saved: Option<EventHandler<OpenChart>>) -> Keyflow {
+    pub fn new(
+        library: Vec<Entry>,
+        open: Option<Entry>,
+        saved: Option<EventHandler<OpenChart>>,
+        player: Option<crate::playback::Player>,
+        opener: Option<Opener>,
+    ) -> Keyflow {
         let first = open.or_else(|| library.first().cloned());
-        let chart = first.as_ref().map_or_else(
-            || OpenChart::new("Untitled", ""),
-            |entry| OpenChart::new(entry.title.clone(), entry.text.clone()),
-        );
+        let live = first.as_ref().zip(opener.as_ref()).and_then(|(entry, opener)| (opener.0)(entry));
+        let chart = first.as_ref().map_or_else(|| OpenChart::new("Untitled", ""), Entry::opened);
         let last_page = chart.page().unwrap_or_default();
         let mut spaces = Spaces::of(parts::spaces());
         if first.is_some() {
             spaces.go(SpaceId::Chart.id());
         }
+        let buffer = chord_chart_view::view::editor_state::EditorState::new(chart.text.clone());
+        // The text's hints off until asked for (`text.hints`).
+        chord_chart_view::lang::set_section_hints_enabled(false);
+        chord_chart_view::lang::set_overlays_enabled(false);
         Keyflow {
             chart: Signal::new(chart),
             spaces: Signal::new(spaces),
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
+            hints: Signal::new(false),
             said: Signal::new(None),
+            note: Signal::new(None),
+            player: Signal::new(player),
+            playhead: Signal::new(-1.0),
+            resume: Signal::new(0.0),
+            mix: Signal::new(0.5),
+            has_reference: Signal::new(false),
+            section_bars: Signal::new(8),
+            clipboard: Signal::new(None),
+            selecting: Signal::new(None),
+            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
+            editor: Signal::new(buffer),
+            // Until the text is pressed: the page's keys work from the start.
+            text_focused: Signal::new(false),
+            text_hover: Signal::new(None),
             library: Signal::new(library),
             last_page: Signal::new(last_page),
             saved,
+            seen: Signal::new(live.as_ref().map_or(0, crate::live::Live::changed)),
+            live: Signal::new(live),
+            opener: Signal::new(opener),
+            typing: Signal::new(None),
+            others: Signal::new(Vec::new()),
+            pointer: Signal::new(None),
+            pointed: Signal::new(None),
             keys: Signal::new(WindowKeys::default()),
+            scope: dioxus::core::current_scope_id(),
         }
     }
 
@@ -84,6 +205,7 @@ impl Keyflow {
 
     /// `action` done: the toolbar's, the palette's, a key's, an agent's.
     pub fn run(mut self, action: Action) {
+        self.note.set(None);
         let said = match action.does() {
             Does::Page(view) => {
                 self.go(SpaceId::Chart);
@@ -101,15 +223,127 @@ impl Keyflow {
                     None
                 }
                 Action::Degree(degree) => self.write_degree(degree).err(),
+                Action::Mark(mark) => self.mark(mark).err(),
+                Action::Articulate(articulation) => self.articulate(articulation).err(),
+                Action::AddSection(kind) => self.add_section(kind).err(),
+                Action::CopyBars => match self.copy_bars() {
+                    Ok(kept) => {
+                        self.note.set(Some(kept));
+                        None
+                    }
+                    Err(why) => Some(why),
+                },
+                Action::PasteBars => self.paste_bars().err(),
+                Action::SaveSnippet => match self.save_snippet() {
+                    Ok(kept) => {
+                        self.note.set(Some(kept));
+                        None
+                    }
+                    Err(why) => Some(why),
+                },
+                Action::InsertSnippet(n) => self.insert_snippet(n).err(),
+                Action::SectionAgain | Action::RemoveSection | Action::SectionEarlier | Action::SectionLater | Action::UnlinkSection => {
+                    self.change_structure(action)
+                }
                 Action::Help => {
                     self.help.toggle();
                     None
                 }
-                Action::Play | Action::Stop => Some("Playback comes with the piano (step 3)".to_owned()),
+                Action::Hints => {
+                    let on = !*self.hints.peek();
+                    chord_chart_view::lang::set_section_hints_enabled(on);
+                    chord_chart_view::lang::set_overlays_enabled(on);
+                    let mut hints = self.hints;
+                    hints.set(on);
+                    // The editor redrawn: its decorations read the switches.
+                    let mut editor = self.editor;
+                    editor.write();
+                    None
+                }
+                Action::Mix(step) => {
+                    // Read, and let go, before it's set.
+                    let now = *self.mix.peek();
+                    self.set_mix(now + 0.1 * f32::from(step));
+                    None
+                }
+                Action::Play => self.play(),
+                Action::Stop => self.stop(),
+                Action::NewChart => match self.new_chart() {
+                    Ok(made) => {
+                        self.note.set(Some(made));
+                        None
+                    }
+                    Err(why) => Some(why),
+                },
+                Action::Undo => self.history(project::HistoryAction::Undo),
+                Action::Redo => self.history(project::HistoryAction::Redo),
                 _ => None,
             },
         };
         self.said.set(said);
+    }
+
+    /// The selected section's page number (from 1): a section label
+    /// selected, else the section of the selected bar or beat.
+    fn selected_section(self) -> Option<u32> {
+        use notation_view::gesture::Selected;
+        let page = self.last_page.peek().clone();
+        match self.page.peek().selected {
+            Selected::Section(n) => Some(n),
+            Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. } => page
+                .sections
+                .iter()
+                .position(|s| s.bars.iter().any(|b| b.number == bar))
+                .map(|at| u32::try_from(at + 1).unwrap_or(u32::MAX)),
+            Selected::Nothing => None,
+        }
+    }
+
+    /// A section action done to the song (its structure, its audio moved
+    /// whole); what it couldn't do, or what needs a look, said back.
+    fn change_structure(self, action: Action) -> Option<String> {
+        use session_chart::structure::SongEdit;
+        let Some(section) = self.selected_section() else {
+            return Some("Select a section, or a bar in it".to_owned());
+        };
+        let (region, before, after) = {
+            let chart = self.chart.peek();
+            let region = |n: u32| chart.region_of(n);
+            (region(section), region(section.saturating_sub(1)), region(section + 2))
+        };
+        let Some(region) = region else {
+            return Some("This chart isn't a song's: open its session to change its structure".to_owned());
+        };
+        let edit = match action {
+            Action::SectionAgain => SongEdit::Duplicate { region },
+            Action::RemoveSection => SongEdit::Remove { region },
+            Action::SectionEarlier => match before {
+                Some(before) => SongEdit::Move {
+                    region,
+                    before: Some(before),
+                },
+                None => return Some("It's the first section already".to_owned()),
+            },
+            Action::SectionLater => SongEdit::Move { region, before: after },
+            _ => SongEdit::Unlink { region },
+        };
+        let mut said = None;
+        let before_revision = self.chart.peek().revision;
+        let mut note = None;
+        self.change(|chart| {
+            said = match chart.structure(&edit) {
+                Ok(looks) if looks.is_empty() => None,
+                Ok(looks) => {
+                    note = Some(format!("Needs a look: {}", looks.join("; ")));
+                    None
+                }
+                Err(why) => Some(why),
+            };
+        });
+        let mut told = self.note;
+        told.set(note);
+        let _ = before_revision; // the change saves itself when it changed the chart
+        said
     }
 
     /// The key's chord on `degree` written on the selected beat (the
@@ -136,10 +370,252 @@ impl Keyflow {
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
+    /// The selected beat's chord given `articulation`, or (it has it) its
+    /// articulation taken off.
+    fn articulate(self, articulation: chart::Articulation) -> Result<(), String> {
+        use notation_view::gesture::Selected;
+        // In note input: the input's selected chord.
+        if self.page.peek().input.mode.is_input() {
+            return self.keys().run(chart::ChartViewAction::ToggleChordMark { articulation });
+        }
+        let (bar, beat) = match self.page.peek().selected {
+            Selected::Beat { bar, beat } => (bar, beat),
+            Selected::Bar(bar) => (bar, 1),
+            _ => return Err("Press the beat of the chord to mark".to_owned()),
+        };
+        let on = !chart_editing::articulations_at(&self.chart.peek().text, bar, beat).contains(&articulation);
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetArticulation { bar, beat, articulation, on }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// A section of `kind` after the selected one (the last with none
+    /// selected), of the palette's bar count, and selected: Enter names it.
+    fn add_section(self, kind: crate::actions::SectionKind) -> Result<(), String> {
+        let after = self.selected_section().unwrap_or_else(|| u32::try_from(self.last_page.peek().sections.len()).unwrap_or(0));
+        let bars = *self.section_bars.peek();
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::AddSection { after, name: kind.name().to_owned(), bars }).err());
+        if let Some(why) = refused {
+            return Err(why.to_string());
+        }
+        // The new section selected, to name it or fill its bars: on the
+        // page, and here at once (the page says so a frame later; a second
+        // add, or Enter, straight after must find it).
+        let selected = notation_view::gesture::Selected::Section(after + 1);
+        let _ = self.keys().select(selected);
+        let mut page = self.page;
+        page.write().selected = selected;
+        let mut selecting = self.selecting;
+        selecting.set(Some(selected));
+        Ok(())
+    }
+
+    /// The selected bars kept, to paste: what's kept, said back.
+    fn copy_bars(self) -> Result<String, String> {
+        let (from, to) = self.selected_bars().ok_or("Select the bars to copy")?;
+        let text = self.chart.peek().text.clone();
+        let snippet = chart_editing::snippet_of(&text, from, to, "Copied").map_err(|why| why.to_string())?;
+        let bars = chart_editing::bars_text(&snippet).map_err(|why| why.to_string())?;
+        let mut clipboard = self.clipboard;
+        clipboard.set(Some(bars));
+        Ok(if from == to { format!("Copied bar {from}") } else { format!("Copied bars {from}–{to}") })
+    }
+
+    /// The bars kept written over the bars from the selected one.
+    fn paste_bars(self) -> Result<(), String> {
+        let bars = self.clipboard.peek().clone().ok_or("Copy some bars first (Ctrl+C)")?;
+        let (bar, _) = self.selected_bars().ok_or("Select the bar to paste at")?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::WriteBars { bar, bars }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// `mark` on the selected bar, or off it when it's there. A range of
+    /// bars repeated: its start and its end.
+    fn mark(self, mark: crate::actions::Mark) -> Result<(), String> {
+        use chart::{BarMark, ChartAction};
+        use notation_view::gesture::Selected;
+        let (from, to) = match self.page.peek().selected {
+            Selected::Beat { bar, .. } | Selected::Bar(bar) => (bar, bar),
+            Selected::Bars { from, to } => (from.min(to), from.max(to)),
+            Selected::Section(_) | Selected::Nothing => return Err("Select a bar to mark".to_owned()),
+        };
+        let written = mark.bar_mark(*self.tempo_mark.peek());
+        let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
+        let on = !mark.on(&chart_editing::bar_marks(&self.chart.peek().text, bar));
+        let mut actions = vec![ChartAction::SetBarMark { bar, mark: written.clone(), on }];
+        if on && from != to {
+            match written {
+                BarMark::RepeatStart => actions.push(ChartAction::SetBarMark { bar: to, mark: BarMark::RepeatEnd { times: 2 }, on }),
+                BarMark::RepeatEnd { .. } => actions.push(ChartAction::SetBarMark { bar: from, mark: BarMark::RepeatStart, on }),
+                BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } => {}
+            }
+        }
+        let mut refused = None;
+        self.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// Play from the selected bar, else from where it last stopped; while
+    /// playing, stop (the playhead stays). Why it can't be heard (no sound
+    /// card, the piano still loading) is a note: it plays all the same.
+    fn play(self) -> Option<String> {
+        let Some(player) = self.player.peek().clone() else {
+            return Some("No sound here: Keyflow's piano plays in the desktop app".to_owned());
+        };
+        if *self.playhead.peek() >= 0.0 {
+            return self.stop();
+        }
+        let from = self
+            .selected_bars()
+            .and_then(|(bar, _)| self.last_page.peek().bar(bar).and_then(|bar| bar.plays.first().map(|(start, _)| *start)))
+            .unwrap_or(*self.resume.peek());
+        player.0.play(from);
+        let (mut playhead, mut note) = (self.playhead, self.note);
+        playhead.set(from);
+        // Playing all the same (the page follows): news, not a refusal.
+        note.set(player.0.silent());
+        None
+    }
+
+    /// Stop; the playhead stays where it stopped, to play on from there.
+    fn stop(self) -> Option<String> {
+        let player = self.player.peek().clone()?;
+        player.0.stop();
+        let (mut playhead, mut resume) = (self.playhead, self.resume);
+        let at = *playhead.peek();
+        if at >= 0.0 {
+            resume.set(at);
+        }
+        playhead.set(-1.0);
+        None
+    }
+
+    /// The mix set (held to 0..=1) and heard from the next block.
+    pub fn set_mix(self, piano: f32) {
+        let piano = (piano.clamp(0.0, 1.0) * 100.0).round() / 100.0;
+        let mut mix = self.mix;
+        mix.set(piano);
+        if let Some(player) = self.player.peek().clone() {
+            player.0.mix(piano);
+        }
+    }
+
+    /// A bar pressed on the page, `seconds` the time it plays: played from
+    /// there while playing, else played from there next.
+    pub fn seek(self, seconds: f64) {
+        let mut resume = self.resume;
+        resume.set(seconds);
+        if *self.playhead.peek() >= 0.0
+            && let Some(player) = self.player.peek().clone()
+        {
+            player.0.play(seconds);
+        }
+    }
+
+    /// The library's snippets, in its order: what the palette offers,
+    /// numbered from 1.
+    #[must_use]
+    pub fn snippets(&self) -> Vec<Entry> {
+        self.library.read().iter().filter(|entry| entry.snippet).cloned().collect()
+    }
+
+    /// The selected bars, first to last.
+    fn selected_bars(self) -> Option<(u32, u32)> {
+        use notation_view::gesture::Selected;
+        match self.page.peek().selected {
+            Selected::Beat { bar, .. } | Selected::Bar(bar) => Some((bar, bar)),
+            Selected::Bars { from, to } => Some((from.min(to), from.max(to))),
+            Selected::Section(_) | Selected::Nothing => None,
+        }
+    }
+
+    /// The selected bars kept as a snippet, saved next to the chart and
+    /// offered in the palette from now on. What it was called, said back.
+    fn save_snippet(self) -> Result<String, String> {
+        let (from, to) = self.selected_bars().ok_or("Select the bars to keep as a snippet")?;
+        let chart = self.chart.peek().clone();
+        if chart.snippet {
+            return Err("This is a snippet already".to_owned());
+        }
+        let folder = std::path::Path::new(&chart.from)
+            .parent()
+            .filter(|folder| !chart.from.is_empty() && !folder.as_os_str().is_empty())
+            .map(std::path::Path::to_path_buf)
+            .ok_or("Open a chart from a file: its snippets are kept next to it")?;
+        let bars = if from == to { format!("bar {from}") } else { format!("bars {from}–{to}") };
+        let name = format!("{} {bars}", chart.title);
+        let text = chart_editing::snippet_of(&chart.text, from, to, &name).map_err(|why| why.to_string())?;
+        let taken: Vec<String> = self.library.peek().iter().map(|entry| entry.from.clone()).collect();
+        let path = (1..)
+            .map(|n| folder.join(snippet_file(&name, n)))
+            .find(|path| !taken.contains(&path.display().to_string()) && !path.exists())
+            .expect("a name not taken yet");
+        let entry = Entry { title: name.clone(), from: path.display().to_string(), text, song: None, snippet: true };
+        if let Some(saved) = self.saved {
+            saved.call(OpenChart { revision: 1, ..entry.opened() });
+        }
+        let mut library = self.library;
+        library.write().push(entry);
+        Ok(format!("Kept as a snippet: {name}"))
+    }
+
+    /// A new chart beside the library's charts, opened: what it's called,
+    /// said back.
+    fn new_chart(self) -> Result<String, String> {
+        let folder = {
+            let open = self.chart.peek().from.clone();
+            let library = self.library.peek();
+            std::iter::once(open)
+                .chain(library.iter().map(|entry| entry.from.clone()))
+                .filter(|from| !from.is_empty())
+                .find_map(|from| std::path::Path::new(&from).parent().map(std::path::Path::to_path_buf))
+                .ok_or("Open a chart from a folder first: a new chart is kept beside it")?
+        };
+        let taken: Vec<String> = self.library.peek().iter().map(|entry| entry.from.clone()).collect();
+        let (title, path) = (1..)
+            .map(|n| {
+                let title = if n == 1 { "Untitled".to_owned() } else { format!("Untitled {n}") };
+                let path = folder.join(format!("{}.kf", title.to_lowercase().replace(' ', "-")));
+                (title, path)
+            })
+            .find(|(_, path)| !taken.contains(&path.display().to_string()) && !path.exists())
+            .expect("a name not taken yet");
+        let entry = Entry {
+            title: title.clone(),
+            from: path.display().to_string(),
+            text: new_chart_text(&title),
+            song: None,
+            snippet: false,
+        };
+        if let Some(saved) = self.saved {
+            saved.call(OpenChart { revision: 1, ..entry.opened() });
+        }
+        let mut library = self.library;
+        library.write().push(entry.clone());
+        self.open(&entry);
+        Ok(format!("New chart: {title}"))
+    }
+
+    /// Snippet `n` (from 1) written over the bars from the selected one.
+    fn insert_snippet(self, n: u8) -> Result<(), String> {
+        let snippet = self.snippets().into_iter().nth(usize::from(n.max(1) - 1)).ok_or_else(|| format!("There's no snippet {n}"))?;
+        let (bar, _) = self.selected_bars().ok_or("Select the bar to drop the snippet at")?;
+        let bars = chart_editing::bars_text(&snippet.text).map_err(|why| why.to_string())?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::WriteBars { bar, bars }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
     /// A key pressed in the window, named as the window names it: Keyflow's
     /// own first, then the chart's (MuseScore's, the page's keymap). True
     /// when one ran.
     pub fn press(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        // A field open on the page (a chord, a name, words): the key is its.
+        if self.space() == SpaceId::Chart && self.keys.peek().type_key(name, notation_view::keys::Held { shift, ctrl, alt }) {
+            return true;
+        }
         if let Some(action) = Action::for_window_key(name, ctrl, alt, shift) {
             self.run(action);
             return true;
@@ -159,6 +635,17 @@ impl Keyflow {
         }
     }
 
+    /// A key pressed on the keyboard ([`Keyflow::press`]), unless it's
+    /// the Text panel's: while it has the keyboard, Enter, a space or a
+    /// letter is text, never the page's or the transport's; only Ctrl and
+    /// Alt keys are the window's.
+    pub fn key_down(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        if *self.text_focused.peek() && !ctrl && !alt {
+            return false;
+        }
+        self.press(name, ctrl, alt, shift)
+    }
+
     fn go(&mut self, space: SpaceId) {
         if self.space() != space {
             self.spaces.write().go(space.id());
@@ -168,29 +655,314 @@ impl Keyflow {
     /// The page read again from the chart's text; kept as it was when the
     /// text doesn't read.
     fn read_page(mut self) {
-        if let Ok(page) = self.chart.peek().page()
+        // Read, and let go, before the title is written.
+        let read = self.chart.peek().page();
+        if let Ok(page) = read
             && *self.last_page.peek() != page
         {
+            self.retitle(&page.title);
             self.last_page.set(page);
+        }
+    }
+
+    /// The chart called what its text calls it (a new chart, its title
+    /// typed): the status line and Home's row say so.
+    fn retitle(mut self, title: &str) {
+        let title = title.trim();
+        if title.is_empty() || self.chart.peek().title == title {
+            return;
+        }
+        let from = self.chart.peek().from.clone();
+        self.chart.write().title = title.to_owned();
+        let mut library = self.library;
+        if let Some(entry) = library.write().iter_mut().find(|entry| !from.is_empty() && entry.from == from) {
+            entry.title = title.to_owned();
         }
     }
 
     /// `entry` opened on the chart space.
     pub fn open(mut self, entry: &Entry) {
-        self.chart.set(OpenChart::new(entry.title.clone(), entry.text.clone()));
+        self.stop_typing();
+        let live = self.opener.peek().clone().and_then(|opener| (opener.0)(entry));
+        self.seen.set(live.as_ref().map_or(0, crate::live::Live::changed));
+        self.live.set(live);
+        self.others.set(Vec::new());
+        self.chart.set(entry.opened());
         self.last_page.set(self.chart.peek().page().unwrap_or_default());
         self.go(SpaceId::Chart);
     }
 
     /// The chart changed by `change`, and told to `saved`.
-    pub fn change(mut self, change: impl FnOnce(&mut OpenChart)) {
-        let before = self.chart.peek().revision;
+    /// The chart's tempo or meter as the control bar's display asks: its
+    /// header line rewritten. A song's are its tempo map's, Session's.
+    pub fn set_header(self, tempo: Option<f64>, meter: Option<(u16, u16)>) {
+        let said = if self.chart.peek().song.is_some() {
+            Some("The song's tempo and meter are its tempo map's: change them in Session".to_owned())
+        } else {
+            // Read, then let go before the change writes.
+            let rewritten = crate::chart::with_header(&self.chart.peek().text, tempo, meter);
+            match rewritten {
+                Some(text) => {
+                    self.change(|chart| chart.type_text(text));
+                    None
+                }
+                None => Some("The chart has no title line to put a tempo under".to_owned()),
+            }
+        };
+        let mut told = self.said;
+        told.set(said);
+    }
+
+    /// Section `section` (from 1) made `bars` bars long: bars added at its
+    /// end or taken from it, as one step.
+    pub fn resize_section(self, section: u32, bars: u32) {
+        let numbers: Vec<u32> = self.last_page.peek().sections.get(section.saturating_sub(1) as usize).map(|s| s.bars.iter().map(|b| b.number).collect()).unwrap_or_default();
+        let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else { return };
+        let have = numbers.len() as u32;
+        let bars = bars.clamp(1, 64);
+        let mut refused = None;
+        self.change(|chart| {
+            let mut apply = |action: chart::ChartAction| {
+                if refused.is_none() {
+                    refused = chart.apply(&action).err();
+                }
+            };
+            if bars > have {
+                for n in 0..bars - have {
+                    apply(chart::ChartAction::AddBar { after: last + n });
+                }
+            } else {
+                for n in (bars..have).rev() {
+                    apply(chart::ChartAction::RemoveBar { bar: first + n });
+                }
+            }
+        });
+        let mut told = self.said;
+        told.set(refused.map(|why| why.to_string()));
+    }
+
+    /// A header line written (the Inspector's title, credit, count-in).
+    pub fn set_header_line(self, field: chart::HeaderField, value: String) {
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetHeader { field, value }).err());
+        let mut told = self.said;
+        told.set(refused.map(|why| why.to_string()));
+    }
+
+    /// The chart's key from its first bar, as typed in the display (`F#m`).
+    pub fn set_key(self, key: String) {
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetKey { bar: 1, key }).err());
+        let mut told = self.said;
+        told.set(refused.map(|why| why.to_string()));
+    }
+
+    pub fn change(self, change: impl FnOnce(&mut OpenChart)) {
+        self.change_as(false, change);
+    }
+
+    /// The Text panel's typing: a burst of keys is one undo step.
+    pub fn type_in(self, text: String) {
+        self.change_as(true, |chart| chart.type_text(text));
+    }
+
+    /// The chart changed by `change`, the change done to the shared
+    /// document as its actions (one undo step, or part of the typing's),
+    /// and told to `saved`.
+    fn change_as(mut self, typed: bool, change: impl FnOnce(&mut OpenChart)) {
+        // What arrived from someone else first: an edit made on a chart a
+        // moment old would undo theirs.
+        if !typed {
+            self.follow_arrived();
+        }
+        let (before, had) = {
+            let chart = self.chart.peek();
+            (chart.revision, chart.text.clone())
+        };
         change(&mut self.chart.write());
+        let live = self.live.peek().clone();
+        if let Some(live) = live {
+            let actions = {
+                let mut chart = self.chart.write();
+                let mut actions = chart.take_actions();
+                if chart.song.is_none() && chart.text != had {
+                    use song_chart::SongChartAction;
+                    // Typed over the text as it was: someone else's edit
+                    // that arrived meanwhile is kept, ours made on it.
+                    let now = live.project.latest().project.chart.text.unwrap_or_default();
+                    if typed && now != had {
+                        chart.text = crate::live::rebase(&had, &chart.text, &now);
+                    }
+                    let chart_action = if chart.text.trim().is_empty() {
+                        SongChartAction::ClearChart
+                    } else {
+                        SongChartAction::SetChart { text: chart.text.clone() }
+                    };
+                    actions = vec![project::ProjectAction::SongChart(chart_action)];
+                }
+                actions
+            };
+            if !actions.is_empty() {
+                if typed {
+                    self.start_typing(&live);
+                } else {
+                    self.stop_typing();
+                }
+                let refused = live.project.execute_all(actions).err();
+                // What the document made of it is the chart now (a refusal: as it was).
+                self.follow(&live);
+                if let Some(why) = refused {
+                    self.said.set(Some(why.to_string()));
+                }
+            }
+        }
         self.read_page();
-        if self.chart.peek().revision != before
-            && let Some(saved) = self.saved
-        {
+        if self.chart.peek().revision != before {
+            self.save();
+        }
+    }
+
+    /// The chart told to `saved`, when this copy writes its file.
+    fn save(self) {
+        let writes = self.live.peek().as_ref().is_none_or(|live| live.saves);
+        if writes && let Some(saved) = self.saved {
             saved.call(self.chart.peek().clone());
         }
     }
+
+    /// The chart read again from the document, as it is now.
+    fn follow(mut self, live: &crate::live::Live) {
+        let state = live.project.latest().project;
+        self.chart.write().follow(&state);
+        self.seen.set(live.changed());
+    }
+
+    /// The document changed from elsewhere (someone else's edit, or the
+    /// song arriving): the chart read again. True when it changed.
+    pub fn follow_arrived(self) -> bool {
+        let Some(live) = self.live.peek().clone() else { return false };
+        if live.changed() == *self.seen.peek() {
+            return false;
+        }
+        let before = self.chart.peek().revision;
+        self.follow(&live);
+        let changed = self.chart.peek().revision != before;
+        if changed {
+            self.read_page();
+            self.save();
+        }
+        changed
+    }
+
+    /// A key typed: the typing's undo step begun, or carried on.
+    fn start_typing(mut self, live: &crate::live::Live) {
+        if self.typing.peek().is_none() {
+            live.project.begin_group();
+        }
+        self.typing.set(Some(web_time::Instant::now()));
+    }
+
+    /// The typing's undo step ended (anything else done, a pause).
+    pub fn stop_typing(mut self) {
+        if self.typing.peek().is_some() {
+            self.typing.set(None);
+            if let Some(live) = self.live.peek().as_ref() {
+                live.project.end_group();
+            }
+        }
+    }
+
+    /// The typing's step ended when the last key was a while ago.
+    pub fn pause_typing(self) {
+        let last = *self.typing.peek();
+        if last.is_some_and(|last| last.elapsed() >= TYPING_PAUSE) {
+            self.stop_typing();
+        }
+    }
+
+    /// Our last step undone, or the last undone done again: the document's
+    /// own undo, each person's own steps.
+    fn history(self, history: project::HistoryAction) -> Option<String> {
+        let Some(live) = self.live.peek().clone() else {
+            return Some("No undo here: this chart has no document".to_owned());
+        };
+        self.stop_typing();
+        let before = self.chart.peek().revision;
+        let refused = live.project.execute(project::ProjectAction::History(history)).err();
+        self.follow(&live);
+        self.read_page();
+        if self.chart.peek().revision != before {
+            self.save();
+        }
+        refused.map(|why| why.to_string())
+    }
+
+    /// Where we are in the chart (the page's selection, the text's
+    /// caret), said to everyone else on it.
+    pub fn say_where(mut self) {
+        let Some(live) = self.live.peek().clone() else { return };
+        let selected = crate::live::selection_of(self.page.peek().selected);
+        let caret = {
+            let range = self.editor.peek().selection.primary();
+            Some(session::chart_presence::TextRange {
+                from: u32::try_from(range.from()).unwrap_or(u32::MAX),
+                to: u32::try_from(range.to()).unwrap_or(u32::MAX),
+            })
+        };
+        let pointer = *self.pointer.peek();
+        self.pointed.set(pointer);
+        live.say(session::chart_presence::ChartPresence { selected, caret, pointer });
+    }
+
+    /// Our pointer over the page (the bar it's nearest, how far across and
+    /// down it), or off it: kept, and said with the next presence
+    /// ([`Keyflow::say_pointer`]).
+    pub fn point(self, at: Option<(u32, f64, f64)>) {
+        let at = at.map(|(bar, across, down)| session::chart_presence::ChartPointer {
+            bar,
+            across: (across * 1000.0).round() as i32,
+            down: (down * 1000.0).round() as i32,
+        });
+        let mut pointer = self.pointer;
+        if *pointer.peek() != at {
+            pointer.set(at);
+        }
+    }
+
+    /// Our pointer said, when it moved since it was last said: at the
+    /// window's pace, never a frame each mouse move.
+    pub fn say_pointer(self) {
+        if *self.pointer.peek() != *self.pointed.peek() {
+            self.say_where();
+        }
+    }
+
+    /// Who else is on the chart, heard again; set when it changed.
+    pub fn hear_others(mut self) {
+        let Some(live) = self.live.peek().clone() else { return };
+        let others = live.others();
+        if *self.others.peek() != others {
+            self.others.set(others);
+        }
+    }
+}
+
+/// A new chart's text: its title, C major at 120 in 4/4, and a verse of
+/// four empty bars (a bar's rest) to write over.
+#[must_use]
+pub fn new_chart_text(title: &str) -> String {
+    format!("{title}\n#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n")
+}
+
+/// A snippet's file name: its name in lower case, words joined by `-`
+/// (`harbor-lights-bars-3-6.snippet.kf`), numbered when taken.
+#[must_use]
+pub fn snippet_file(name: &str, n: u32) -> String {
+    let slug: Vec<String> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let slug = if slug.is_empty() { "snippet".to_owned() } else { slug.join("-") };
+    if n <= 1 { format!("{slug}.snippet.kf") } else { format!("{slug}-{n}.snippet.kf") }
 }

@@ -94,10 +94,20 @@ pub struct WindowKeys(Rc<RefCell<Served>>);
 /// What runs a chart view's action on the chart shown.
 type RunAction = Rc<dyn Fn(ChartViewAction)>;
 
-/// The chart shown: what runs its actions, and whether it's editing.
+/// What selects on the chart shown.
+type Select = Rc<dyn Fn(gesture::Selected)>;
+
+/// What types a key into the field the chart shown has open (a chord, a
+/// name, words): whether it took it.
+pub(crate) type TypeKey = Rc<dyn Fn(&str, keys::Held) -> bool>;
+
+/// The chart shown: what runs its actions, what selects on it, and
+/// whether it's editing.
 #[derive(Default)]
 struct Served {
     run: Option<RunAction>,
+    select: Option<Select>,
+    type_key: Option<TypeKey>,
     editing: bool,
 }
 
@@ -128,8 +138,30 @@ impl WindowKeys {
         Ok(())
     }
 
-    fn serve(&self, run: &RunAction, editing: bool) {
-        *self.0.borrow_mut() = Served { run: Some(run.clone()), editing };
+    /// `selected` selected on the chart shown, as a press there would
+    /// (an app's own panel naming a bar or a beat: the text's caret).
+    ///
+    /// # Errors
+    ///
+    /// No chart is shown to select on.
+    pub fn select(&self, selected: gesture::Selected) -> Result<(), String> {
+        let select = self.0.borrow().select.clone();
+        let select = select.ok_or_else(|| "no chart is shown in this window".to_owned())?;
+        select(selected);
+        Ok(())
+    }
+
+    /// `name` typed into the field the chart shown has open, as the page
+    /// takes it when it has the keyboard (a key pressed while a palette's
+    /// button has it). Whether it was typed: false with no field open.
+    #[must_use]
+    pub fn type_key(&self, name: &str, held: keys::Held) -> bool {
+        let type_key = self.0.borrow().type_key.clone();
+        type_key.is_some_and(|type_key| type_key(name, held))
+    }
+
+    fn serve(&self, run: &RunAction, select: &Select, type_key: &TypeKey, editing: bool) {
+        *self.0.borrow_mut() = Served { run: Some(run.clone()), select: Some(select.clone()), type_key: Some(type_key.clone()), editing };
     }
 
     /// The chart that served `run` gone: nothing shown runs them.
@@ -151,6 +183,8 @@ pub struct PageState {
     pub selected: gesture::Selected,
     /// What the status line says.
     pub status: String,
+    /// What the pointer is over on the chart.
+    pub hovered: gesture::Selected,
 }
 
 /// The chart view's tools and what they work over, made once.
@@ -228,6 +262,10 @@ pub fn EngravedPage(
     /// as wide as the screen).
     #[props(default)]
     bleed: bool,
+    /// A snippet, not a chart: engraved content-sized across `width`, no
+    /// page and no title ([`engraving::Room::Snippet`]).
+    #[props(default)]
+    snippet: bool,
     /// The keys decided by the window's keymap ([`WindowKeys`]); none: the
     /// page's own.
     #[props(default)]
@@ -237,8 +275,23 @@ pub fn EngravedPage(
     /// app's own bars light what's chosen and insert where it is.
     #[props(default)]
     onstate: Option<EventHandler<PageState>>,
+    /// Something an app's own panel points at (the text under the pointer
+    /// in its Text panel): outlined on the page.
+    #[props(default)]
+    hint: Option<gesture::Selected>,
+    /// Everyone else on the chart: what each has selected, outlined in
+    /// their colour with their name.
+    #[props(default)]
+    others: Vec<Someone>,
+    /// Told where the pointer is over the page as it moves (the bar it's
+    /// nearest and how far across and down it, 0 to 1), none as it leaves:
+    /// what an app shows everyone else.
+    #[props(default)]
+    onpoint: Option<EventHandler<Option<(u32, f64, f64)>>>,
 ) -> Element {
     let look = ::theme::current::use_look();
+    // The selections' overlays, by what they were made for.
+    let highlights = use_hook(|| Rc::new(RefCell::new(None::<Highlights>)));
     let tools = use_hook(Tools::new);
     // Bumped after every input: what the tool draws and says is read again.
     let mut moved = use_signal(|| 0_u64);
@@ -278,6 +331,9 @@ pub fn EngravedPage(
         (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: MARGIN }),
         // A stand waits to be measured (a page engraved for no room is thrown away).
         (true, None) => None,
+        (false, _) if snippet => Some(Fit::Room(engraving::Room::Snippet {
+            width: width.map_or(engraving::A4_WIDTH, |width| ((f64::from(width) - 2.0 * MARGIN) / engraving::SCALE).max(engraving::READING_WIDTH)),
+        })),
         (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| if bleed {
             // The printed page, never reflowed: a phone shows the page's own
             // four bars a line, the page shrunk to the screen's width.
@@ -334,6 +390,7 @@ pub fn EngravedPage(
         input: tools.context.borrow().input.state.clone(),
         selected,
         status: status.clone(),
+        hovered: tools.context.borrow().hovered,
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -369,8 +426,35 @@ pub fn EngravedPage(
         let mut apply = apply;
         apply(commit.into_iter().collect());
     });
+    // What an app's own panel selects with: the selection set, and what the
+    // tools draw read again.
+    let choosing = tools.clone();
+    let selecting: Select = Rc::new(move |selected| {
+        {
+            let mut context = choosing.context.borrow_mut();
+            if context.editing.selected != selected {
+                context.editing = gesture::Editing { selected, typing: None };
+            }
+        }
+        let mut moved = moved;
+        *moved.write() += 1;
+    });
+    // What the window types into an open field when the page hasn't the keyboard.
+    let typing_keys = tools.clone();
+    let keying: TypeKey = Rc::new(move |name: &str, held: keys::Held| {
+        let action = {
+            let mut context = typing_keys.context.borrow_mut();
+            if !(context.is_typing() && keys::is_typing(held)) {
+                return false;
+            }
+            tools::typed(&mut context, name)
+        };
+        let mut apply = apply;
+        apply(action.into_iter().collect());
+        true
+    });
     if let Some(keys) = &keys {
-        keys.serve(&serving, editing);
+        keys.serve(&serving, &selecting, &keying, editing);
         *runner.borrow_mut() = Some(serving);
     }
     let leaving = (keys.clone(), runner.clone());
@@ -382,6 +466,64 @@ pub fn EngravedPage(
     let window_keys = keys.is_some();
     let keyed = (tools.clone(), geometry.clone());
     let pressing = (tools.clone(), geometry.clone(), page.clone());
+    let hovering = (tools.clone(), geometry.clone());
+    let leaving_page = (tools.clone(), ());
+    let hinted = hint.and_then(|hint| gesture::rect_of(&geometry, hint));
+    // Each other person's selection: their name over its first bar (or
+    // beat, or section); what they've selected is drawn in their colour.
+    let theirs: Vec<(Rect, Someone)> = others
+        .iter()
+        .filter_map(|someone| {
+            let first = match someone.selected {
+                gesture::Selected::Bars { from, to } => gesture::Selected::Bar(from.min(to)),
+                selected => selected,
+            };
+            // Over the chord symbols, for a bar (its box is the staff's).
+            let lift = if matches!(first, gesture::Selected::Bar(_)) { NAME_OVER_BAR } else { 0.0 };
+            gesture::rect_of(&geometry, first).map(|rect| (Rect { y: rect.y - lift, ..rect }, someone.clone()))
+        })
+        .collect();
+    // A selected section's label, ours and everyone else's, ringed in the
+    // selecter's colour.
+    let rings: Vec<(Rect, String)> = std::iter::once((selected, None))
+        .chain(others.iter().map(|someone| (someone.selected, Some(someone.colour.clone()))))
+        .filter_map(|(selection, colour)| match selection {
+            gesture::Selected::Section(_) => gesture::rect_of(&geometry, selection).map(|rect| (rect, colour.unwrap_or_else(|| "rgb(0, 120, 215)".to_owned()))),
+            _ => None,
+        })
+        .collect();
+    // What's selected, ours and everyone else's, drawn again as itself in
+    // the selecter's colour: a page's overlay each, made again only when a
+    // selection, a colour or the engraving changes.
+    #[cfg(not(target_arch = "wasm32"))]
+    let marked: Vec<Option<Picture>> = match &shown {
+        Some(shown) => {
+            let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(selected, None)];
+            wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
+            let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone());
+            let mut cache = highlights.borrow_mut();
+            if cache.as_ref().is_none_or(|(had, _)| *had != key) {
+                let pictures = highlighted(&look, &shown.engraved, &geometry, &wanted);
+                *cache = Some((key, pictures));
+            }
+            cache.as_ref().map(|(_, pictures)| pictures.clone()).unwrap_or_default()
+        }
+        None => Vec::new(),
+    };
+    #[cfg(target_arch = "wasm32")]
+    let marked: Vec<Option<Picture>> = Vec::new();
+    // Ours is drawn as itself: the tool's box for it isn't.
+    let marks = if marked.iter().any(Option::is_some) { marks.into_iter().filter(|(_, mark)| mark.page != "notation.selection").collect() } else { marks };
+    // Everyone else's pointer, placed on the bar it's over here.
+    let pointers: Vec<((f64, f64), Someone)> = others
+        .iter()
+        .filter_map(|someone| {
+            let (bar, across, down) = someone.pointer?;
+            let rect = geometry.of_kind("bar").find(|anchor| anchor.num("number") as u32 == bar)?.rect;
+            Some(((rect.x + across * rect.w, rect.y + down * rect.h), someone.clone()))
+        })
+        .collect();
+    let pointing = geometry.clone();
     let releasing = (tools.clone(), geometry.clone());
     let doubling = (tools.clone(), geometry.clone());
     // The bar playing and the beat sounding in it, lit in the playback
@@ -393,6 +535,33 @@ pub fn EngravedPage(
         spawn(async move {
             // A view that can't scroll stays where it is.
             let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), ScrollBehavior::Instant).await;
+        });
+    }));
+    // Where the editing is (the note input's cursor, else the selection),
+    // kept in view as it moves: the page scrolls only when it's off it.
+    let editing_at: Option<(i64, i64)> = {
+        let context = tools.context.borrow();
+        let target = if context.input.mode().is_input() {
+            let (bar, _) = modes::place(context.input.state.cursor);
+            gesture::rect_of(&geometry, gesture::Selected::Bar(bar))
+        } else {
+            match selected {
+                gesture::Selected::Bars { from, .. } => gesture::rect_of(&geometry, gesture::Selected::Bar(from)),
+                other => gesture::rect_of(&geometry, other),
+            }
+        };
+        target.map(|rect| (rect.y as i64, (rect.y + rect.h) as i64))
+    };
+    use_effect(use_reactive!(|editing_at| {
+        let (Some((top, bottom)), Some(data)) = (editing_at, scroller.peek().clone()) else { return };
+        spawn(async move {
+            let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else { return };
+            let (shown_top, shown_bottom) = (offset.y, offset.y + view.size.height);
+            // In view (a margin for the chord symbols over it): stays put.
+            if (top as f64) - 60.0 >= shown_top && (bottom as f64) + 40.0 <= shown_bottom {
+                return;
+            }
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, (top as f64 - 120.0).max(0.0)), ScrollBehavior::Instant).await;
         });
     }));
     rsx! {
@@ -427,8 +596,17 @@ pub fn EngravedPage(
             },
             // Only while it says something: editing (an input mode, something
             // selected), or why an edit was refused or the chart doesn't read.
-            if !reading && !quiet && (editing || refused.read().is_some() || problem.is_some()) {
-                StatusLine { text: if song.is_empty() { status.clone() } else { format!("{song} · {status}") } }
+            // Always there on an editing page, said or not: a line that came
+            // and went with a selection moved the page under the pointer
+            // (the next press landed a line higher).
+            if !reading && !quiet {
+                StatusLine {
+                    text: if editing || refused.read().is_some() || problem.is_some() {
+                        if song.is_empty() { status.clone() } else { format!("{song} · {status}") }
+                    } else {
+                        song.clone()
+                    },
+                }
             }
             div {
                 style: "flex:1 1 0; min-height:0; display:flex; flex-direction:row;",
@@ -490,6 +668,25 @@ pub fn EngravedPage(
                             Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
                         }
                     }
+                    if let Some(shown) = &shown {
+                        for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(marked.iter()).enumerate() {
+                            if let Some(picture) = picture {
+                                Sheet { key: "marked-{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
+                            }
+                        }
+                    }
+                    if let Some(rect) = hinted {
+                        Hint { rect }
+                    }
+                    for (n, (rect, colour)) in rings.into_iter().enumerate() {
+                        Ring { key: "ring-{n}", rect, colour }
+                    }
+                    for (n, (rect, someone)) in theirs.into_iter().enumerate() {
+                        Theirs { key: "{n}", rect, someone }
+                    }
+                    for (at, someone) in pointers {
+                        Pointer { key: "pointer-{someone.name}", at, someone }
+                    }
                     if let Some(now) = now {
                         Lit { rect: now.bar_rect }
                         if let Some(beat) = now.beat {
@@ -525,6 +722,29 @@ pub fn EngravedPage(
                             apply(effects.commit);
                         },
                         onclick: move |event: MouseEvent| event.stop_propagation(),
+                        // Over something: what it is, told (`PageState::hovered`).
+                        onmousemove: move |event: MouseEvent| {
+                            let c = event.element_coordinates();
+                            if let Some(onpoint) = onpoint {
+                                onpoint.call(gesture::pointer_at(&pointing, Point { x: c.x, y: c.y }));
+                            }
+                            let before = hovering.0.context.borrow().hovered;
+                            let _ = hovering.0.host.borrow_mut().input(&hovering.1, &Raw::Move { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) }); // hover changes nothing
+                            if hovering.0.context.borrow().hovered != before {
+                                *moved.write() += 1;
+                            }
+                        },
+                        onmouseleave: move |_| {
+                            if let Some(onpoint) = onpoint {
+                                onpoint.call(None);
+                            }
+                            let mut context = leaving_page.0.context.borrow_mut();
+                            if context.hovered != gesture::Selected::Nothing {
+                                context.hovered = gesture::Selected::Nothing;
+                                drop(context);
+                                *moved.write() += 1;
+                            }
+                        },
                         // The second press of a double-click: what's there typed again.
                         ondoubleclick: move |event: MouseEvent| {
                             event.stop_propagation();
@@ -791,6 +1011,139 @@ impl blitz_dom::Widget for Page {
 
 /// The bar playing, lit (`notation.playing`): drawn again only when the
 /// bar does.
+/// Someone else on the chart: what they've selected, where their pointer
+/// is, and their colour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Someone {
+    pub name: String,
+    /// Their colour as CSS (`hsl(…)`), for their name and pointer.
+    pub colour: String,
+    /// Their hue, 0 to 359: what they've selected is drawn in it.
+    pub hue: u16,
+    pub selected: gesture::Selected,
+    /// Their pointer: the bar it's over and how far across and down it, 0
+    /// to 1 (the same place on any screen, at any zoom).
+    pub pointer: Option<(u32, f64, f64)>,
+}
+
+/// Someone else's selection: their name over it (what they've selected is
+/// drawn in their colour on the page).
+#[component]
+fn Theirs(rect: Rect, someone: Someone) -> Element {
+    let colour = &someone.colour;
+    rsx! {
+        div {
+            "data-overlay": "notation-someone",
+            "data-someone": "{someone.name}",
+            style: "position:absolute; left:{rect.x}px; top:{rect.y - 18.0}px; padding:1px 5px; border-radius:3px 3px 3px 0; \
+                    background:{colour}; color:#0B0B0F; font:600 11px system-ui, sans-serif; white-space:nowrap; pointer-events:none;",
+            "{someone.name}"
+        }
+    }
+}
+
+/// Someone else's pointer over the chart: an arrow in their colour with
+/// their name beside it, as Session draws everyone's pointer.
+#[component]
+fn Pointer(at: (f64, f64), someone: Someone) -> Element {
+    let colour = &someone.colour;
+    let (x, y) = at;
+    rsx! {
+        div {
+            "data-overlay": "notation-pointer",
+            "data-someone": "{someone.name}",
+            style: "position:absolute; left:{x}px; top:{y}px; pointer-events:none;",
+            svg {
+                width: "14",
+                height: "18",
+                view_box: "0 0 14 18",
+                style: "position:absolute; left:0; top:0; overflow:visible;",
+                path { d: "M1 1 L1 15 L5 11 L8 17 L10.5 16 L7.5 10 L13 10 Z", fill: "{colour}", stroke: "#0B0B0F", stroke_width: "1.2", stroke_linejoin: "round" }
+            }
+            div {
+                style: "position:absolute; left:14px; top:14px; padding:1px 5px; border-radius:3px; background:{colour}; color:#0B0B0F; \
+                        font:600 11px system-ui, sans-serif; white-space:nowrap;",
+                "{someone.name}"
+            }
+        }
+    }
+}
+
+/// What the selections' overlays were made for (the engraving, and each
+/// selection with its selecter's hue, ours none), and each page's overlay.
+type Highlights = ((usize, Vec<(gesture::Selected, Option<u16>)>), Vec<Option<Picture>>);
+
+/// How far above a bar's staff someone's name goes: over its chord symbols.
+const NAME_OVER_BAR: f64 = 34.0;
+
+/// Our colour for what's selected: the engraver's selection blue.
+const OUR_SELECTION: peniko::Color = peniko::Color::from_rgb8(0, 120, 215);
+
+/// Each page's overlay of `wanted` (a selection, and whose: none ours, else
+/// the selecter's hue), every selected element drawn again in its colour.
+#[cfg(not(target_arch = "wasm32"))]
+fn highlighted(look: &Look, engraved: &Engraved, geometry: &Geometry, wanted: &[(gesture::Selected, Option<u16>)]) -> Vec<Option<Picture>> {
+    let mut commands = Vec::new();
+    for (selected, hue) in wanted {
+        let ids = gesture::elements_of(geometry, *selected);
+        if ids.is_empty() {
+            continue;
+        }
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let colour = hue.map_or(OUR_SELECTION, person_ink);
+        if let Some(scene) = engraving::highlight(engraved, &ids, colour) {
+            commands.extend(scene.commands);
+        }
+    }
+    if commands.is_empty() {
+        return Vec::new();
+    }
+    let scene = anyrender::Scene { commands, ..anyrender::Scene::default() };
+    engraved.pages.iter().map(|sheet| Some(pictures::overlay(look, sheet, &scene))).collect()
+}
+
+/// Someone's colour as ink on paper: their hue, deep enough to read on white.
+fn person_ink(hue: u16) -> peniko::Color {
+    let (h, s, l) = (f64::from(hue % 360) / 60.0, 0.75, 0.45);
+    let c = (1.0 - (2.0 * l - 1.0_f64).abs()) * s;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let byte = |v: f64| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+    peniko::Color::from_rgb8(byte(r), byte(g), byte(b))
+}
+
+/// A selected section's label, ringed in the selecter's colour.
+#[component]
+fn Ring(rect: Rect, colour: String) -> Element {
+    rsx! {
+        div {
+            "data-overlay": "notation-ring",
+            style: "position:absolute; left:{rect.x - 3.0}px; top:{rect.y - 3.0}px; width:{rect.w + 6.0}px; height:{rect.h + 6.0}px; \
+                    border:2px solid {colour}; border-radius:7px; pointer-events:none;",
+        }
+    }
+}
+
+/// What an app's own panel points at, outlined.
+#[component]
+fn Hint(rect: Rect) -> Element {
+    rsx! {
+        div {
+            "data-overlay": "notation-hint",
+            style: "position:absolute; left:{rect.x - 2.0}px; top:{rect.y - 2.0}px; width:{rect.w + 4.0}px; height:{rect.h + 4.0}px; \
+                    border:2px dashed rgba(232, 71, 154, 0.9); border-radius:4px; pointer-events:none;",
+        }
+    }
+}
+
 #[component]
 fn Lit(rect: Rect) -> Element {
     let look = ::theme::current::use_look();

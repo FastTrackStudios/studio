@@ -104,7 +104,7 @@ fn a_meter_change_is_written_where_the_tempo_map_has_one() {
 
 #[test]
 fn a_chart_with_no_sections_shows_the_generated_one() {
-    let chart = SongChart { text: Some("Just a title\n".into()) };
+    let chart = SongChart { text: Some("Just a title\n".into()), document: None };
     let (regions, tempo) = ([region(1, 0.0, 4.0, "Intro")], TempoMap::default());
     let read = shown(&chart, &song(&regions, &tempo));
     assert_eq!(read.summary.source, ChartSource::Generated);

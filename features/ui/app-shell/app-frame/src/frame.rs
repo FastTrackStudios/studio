@@ -51,6 +51,10 @@ pub fn Frame(
     #[props(default = Layout::CENTRE_ONLY)] layout: Layout,
     #[props(default)] registry: Registry,
     over: Option<Element>,
+    /// The window's own keys (the shell's tabs, its search box); none:
+    /// the shell's defaults.
+    #[props(default)]
+    keymap: app_shell::ui::KeymapHandle,
     children: Element,
 ) -> Element {
     let top_bar = phone.then(|| rsx! {});
@@ -63,7 +67,7 @@ pub fn Frame(
     let sides = left.is_some() || right.is_some();
     let (left_w, right_w) = (layout.left.width, layout.right.width);
     rsx! {
-        AppShell { title, window, top_bar, theme: theme(grounds),
+        AppShell { title, window, top_bar, keymap, theme: theme(grounds),
             if let Some(inside) = inside {
                 {inside}
             }

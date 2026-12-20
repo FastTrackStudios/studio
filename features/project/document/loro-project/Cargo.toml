@@ -33,6 +33,9 @@ signal.workspace = true
 group.workspace = true
 mix-snapshot.workspace = true
 marker.workspace = true
+# The chart as typed data: a record a section, bar and chord.
+chart-document.workspace = true
+song-chart.workspace = true
 mixer.workspace = true
 routing.workspace = true
 automation.workspace = true

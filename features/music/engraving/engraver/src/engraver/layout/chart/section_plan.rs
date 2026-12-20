@@ -170,7 +170,8 @@ impl ChartLayoutEngine {
     pub(super) fn plan_section<'c>(&self, chart: &'c Chart, section_idx: usize, breaking: &SectionBreaking<'_>) -> SectionPlan<'c> {
         let chart_section = &chart.sections[section_idx];
         let time_signature = chart
-            .time_signature
+            .initial_time_signature
+            .or(chart.time_signature)
             .map(|ts| (ts.numerator as u8, ts.denominator as u8))
             .unwrap_or((4u8, 4u8));
 

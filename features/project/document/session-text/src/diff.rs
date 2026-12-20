@@ -2070,10 +2070,23 @@ impl Plan {
         self.points(to);
         self.comp_holds(to);
         self.key(to);
-        if self.state.chart != to.chart {
-            match &to.chart.text {
-                Some(text) => self.push(SongChartAction::SetChart { text: text.clone() }),
-                None => self.push(SongChartAction::ClearChart),
+        let (from, want) = (self.state.chart.clone(), &to.chart);
+        if from != *want {
+            // Clearing takes both the text and the typed chart: what stays
+            // is set again after it.
+            let cleared = (from.text.is_some() && want.text.is_none()) || (from.document.is_some() && want.document.is_none());
+            if cleared {
+                self.push(SongChartAction::ClearChart);
+            }
+            if let Some(text) = &want.text
+                && (cleared || from.text != want.text)
+            {
+                self.push(SongChartAction::SetChart { text: text.clone() });
+            }
+            if let Some(document) = &want.document
+                && (cleared || from.document != want.document)
+            {
+                self.push(SongChartAction::SetDocument { document: document.clone() });
             }
         }
         for action in self.state.safety.actions_to(&to.safety) {

@@ -3,9 +3,10 @@
 //! transport and the chart's tempo, meter and key; the centre Home or the
 //! engraved chart.
 
-use app_frame::bar::{Divider, Group};
+use app_frame::bar::{Pill, pill_button};
 use app_frame::frame::{Frame, use_strip};
 use app_frame::look::{DIM, FAINT, Grounds, INK, RIM};
+use app_frame::song::{Asks, NoteValue, Song, SongDisplay};
 use app_frame::tabs::TabFace;
 use app_frame::title::{TitleDrag, TitleSpace};
 use app_frame::transport::{Presses, Shown, TransportPill};
@@ -24,18 +25,79 @@ use crate::theory::shown;
 /// - `library`: the charts Home offers.
 /// - `open`: the chart to open on (else the library's first; none: Home).
 /// - `saved`: told the chart each time it changes (the app writes it).
+/// - `player`: what plays the chart (the app's piano); none: silent.
 #[component]
 pub fn KeyflowWindow(
     title: String,
     library: Vec<Entry>,
     open: Option<Entry>,
     saved: Option<EventHandler<OpenChart>>,
+    #[props(default)] player: Option<crate::playback::Player>,
+    /// Makes each chart's shared document as it's opened; none: charts
+    /// edited here alone, with no undo.
+    #[props(default)]
+    opener: Option<crate::state::Opener>,
     #[props(default)] phone: bool,
     /// Told the window's state once, as it opens: what an agent's commands
     /// run on ([`Keyflow::command`]).
     ready: Option<EventHandler<Keyflow>>,
 ) -> Element {
-    let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved));
+    let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone(), opener.clone()));
+    // The shared document, read at the screen's pace: someone else's edit
+    // (or the song arriving) followed, who's here heard, a typing burst
+    // ended by a pause.
+    use_future(move || async move {
+        loop {
+            futures_timer::Delay::new(std::time::Duration::from_millis(50)).await;
+            keyflow.follow_arrived();
+            keyflow.hear_others();
+            keyflow.pause_typing();
+            keyflow.say_pointer();
+        }
+    });
+    // Where we are (the page's selection, the text's caret), said to
+    // everyone else on the chart as it changes.
+    use_effect(move || {
+        let _selected = keyflow.page.read().selected;
+        let _caret = keyflow.editor.read().selection.primary();
+        keyflow.say_where();
+    });
+    // The player hears the chart as it is, edit by edit.
+    use_effect(move || {
+        let chart = keyflow.chart.read().clone();
+        if let Some(player) = keyflow.player.peek().clone() {
+            match crate::playback::heard(&chart) {
+                Ok(heard) => {
+                    let mut has_reference = keyflow.has_reference;
+                    if *has_reference.peek() != !heard.references.is_empty() {
+                        has_reference.set(!heard.references.is_empty());
+                    }
+                    player.0.follow(&heard);
+                }
+                Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
+            }
+        }
+    });
+    // The playhead, read at the screen's pace while playing.
+    use_future(move || async move {
+        loop {
+            futures_timer::Delay::new(std::time::Duration::from_millis(33)).await;
+            let Some(player) = keyflow.player.peek().clone() else { continue };
+            let mut playhead = keyflow.playhead;
+            if *playhead.peek() < 0.0 {
+                continue;
+            }
+            match player.0.position() {
+                Some(at) => playhead.set(at),
+                // Stopped by itself (the end): where it stopped is kept.
+                None => {
+                    let mut resume = keyflow.resume;
+                    resume.set(*playhead.peek());
+                    playhead.set(-1.0);
+                }
+            }
+        }
+    });
     use_context_provider(|| keyflow);
     use_hook(move || {
         if let Some(ready) = ready {
@@ -55,7 +117,7 @@ pub fn KeyflowWindow(
                     event.stop_propagation();
                 }
             },
-            Frame { title, phone, grounds: Grounds::KEYFLOW,
+            Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 inside: rsx! { SpaceTabs {} },
                 control_bar: rsx! { ControlBar {} },
                 layout,
@@ -70,10 +132,29 @@ pub fn KeyflowWindow(
     }
 }
 
+/// The shell's keys in Keyflow: its defaults, but for Mod+K and Mod+1…9,
+/// which are the chart's (Ctrl+K retypes the chord in note input, Ctrl+3
+/// a triplet). Keyflow has no shell tabs for them to go to, and the
+/// shell's search box found nothing in it.
+pub(crate) struct ShellKeys;
+
+impl app_shell::Keymap for ShellKeys {
+    fn command(&self, chord: &app_shell::KeyChord) -> Option<app_shell::Command> {
+        let primary = chord.ctrl || chord.meta;
+        if primary && !chord.alt && (chord.key.eq_ignore_ascii_case("k") || chord.key.parse::<u8>().is_ok()) {
+            return None;
+        }
+        app_shell::DefaultKeymap.command(chord)
+    }
+}
+
 /// A key pressed in the window ([`Keyflow::press`]). True when one ran.
 fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     let held = event.modifiers();
-    keyflow.press(&event.key().to_string(), held.ctrl() || held.meta(), held.alt(), held.shift())
+    let (name, ctrl, alt, shift) = (event.key().to_string(), held.ctrl() || held.meta(), held.alt(), held.shift());
+    let ran = keyflow.key_down(&name, ctrl, alt, shift);
+    tracing::debug!(keyflow.key = %name, keyflow.code = ?event.code(), ctrl, alt, shift, ran, "keyflow: a key");
+    ran
 }
 
 /// The spaces as the strip's tabs, right of the traffic lights.
@@ -109,37 +190,88 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     }
 }
 
-/// The transport, then the chart's tempo, meter and key.
+/// The control bar, as Session's: the palette's switch at the left, the
+/// transport and the chart's tempo, meter and key (the family's display,
+/// `app_frame::song`) in the middle, the Text and Inspector switches at
+/// the right.
 #[component]
 fn ControlBar() -> Element {
     let keyflow: Keyflow = use_context();
     let page = keyflow.last_page.read().clone();
-    let tempo = page.tempo.map_or_else(|| "–".to_owned(), |bpm| format!("{bpm:.0}"));
-    let key = page.key.clone().unwrap_or_else(|| "–".into());
     let run = move |action: Action| EventHandler::new(move |()| keyflow.run(action));
+    let song = Song {
+        bpm: page.tempo.unwrap_or(120.0),
+        numerator: page.meter.0.into(),
+        denominator: page.meter.1.into(),
+        key: page.key.as_deref().map(shown).unwrap_or_default(),
+        note: NoteValue::Quarter,
+    };
+    let layout = keyflow.spaces.read().current().layout;
+    let (palette, text, inspector) = (
+        layout.left.shown,
+        layout.right.showing() == Some(parts::TEXT),
+        layout.right.showing() == Some(parts::INSPECTOR),
+    );
+    let ink = |on: bool| if on { "#ffffff" } else { INK };
+    let palette_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(palette), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(palette), stroke_width: "1.4" } };
+    let text_glyph = rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
+    let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
+    let titled = |action: Action| format!("{} ({})", action.label(), action.key());
     rsx! {
-        TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center; gap:6px; min-width:0;",
+        TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:6px; padding:0 8px; box-sizing:border-box; min-width:0;",
+            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start; min-width:0;",
+                Pill {
+                    {pill_button("palette", titled(Action::Palette), palette.then_some(ACCENT), palette_glyph, run(Action::Palette))}
+                }
+            }
             TransportPill {
-                shown: Shown::default(),
+                shown: Shown { playing: (keyflow.playhead)() >= 0.0, ..Shown::default() },
                 presses: Presses { back: run(Action::Stop), play: run(Action::Play), stop: run(Action::Stop), record: None, forward: run(Action::Stop) },
             }
-            Group { mark: "song",
-                Cell { name: "BPM", value: tempo }
-                Divider {}
-                Cell { name: "METER", value: format!("{}/{}", page.meter.0, page.meter.1) }
-                Divider {}
-                Cell { name: "KEY", value: shown(&key) }
+            SongDisplay {
+                song,
+                asks: Asks {
+                    note: None,
+                    tempo: EventHandler::new(move |bpm: f64| keyflow.set_header(Some(bpm), None)),
+                    meter: EventHandler::new(move |meter: (u16, u16)| keyflow.set_header(None, Some(meter))),
+                    key: EventHandler::new(move |key: String| keyflow.set_key(key)),
+                },
+            }
+            MixPill {}
+            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0;",
+                People {}
+                Pill {
+                    {pill_button("text", titled(Action::TextPanel), text.then_some(ACCENT), text_glyph, run(Action::TextPanel))}
+                    {pill_button("inspector", titled(Action::Inspector), inspector.then_some(ACCENT), inspector_glyph, run(Action::Inspector))}
+                }
             }
         }
     }
 }
 
+/// Who's on the chart: everyone else, a coloured circle with their
+/// initials each (their name on hover). What it's joined to is said in
+/// the status line.
 #[component]
-fn Cell(name: &'static str, value: String) -> Element {
+fn People() -> Element {
+    let keyflow: Keyflow = use_context();
+    let others = keyflow.others.read().clone();
+    if others.is_empty() {
+        return rsx! {};
+    }
+    let count = others.len();
     rsx! {
-        div { style: "display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; padding:0 12px;",
-            span { style: "font-size:15px; line-height:16px; font-weight:600; font-variant-numeric:tabular-nums; color:{INK};", "{value}" }
-            span { style: "font-size:9px; line-height:10px; letter-spacing:0.08em; color:{FAINT};", "{name}" }
+        div { "data-people": "{count}", style: "display:flex; align-items:center; gap:4px;",
+            for other in others {
+                div {
+                    key: "{other.author.person.0}-{other.author.device.0}",
+                    "data-someone": "{other.name}",
+                    title: "{other.name}",
+                    style: "width:24px; height:24px; border-radius:12px; display:flex; align-items:center; justify-content:center; \
+                            background:{other.colour(1.0)}; color:#0B0B0F; font:700 10px system-ui, sans-serif;",
+                    "{other.initials()}"
+                }
+            }
         }
     }
 }
@@ -159,6 +291,13 @@ fn ChartCentre() -> Element {
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     });
     let mut told = keyflow.page;
+    // What the pointer rests on in the Text panel, outlined on the chart.
+    let hint = keyflow.text_hover.read().and_then(|at| {
+        let text = keyflow.chart.peek().text.clone();
+        let places = chart_document_text::places(&text).ok()?;
+        let hinted = crate::link::selected_at(&places, &page, at);
+        (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
+    });
     rsx! {
         div { "data-slot-centre": "chart", style: "position:absolute; inset:0; display:flex; background:#0A0609;",
             EngravedPage {
@@ -167,8 +306,46 @@ fn ChartCentre() -> Element {
                 execute,
                 revision: chart.revision,
                 song: chart.title.clone(),
+                playhead: (keyflow.playhead)(),
+                onseek: move |seconds: f64| keyflow.seek(seconds),
+                snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
-                onstate: move |state: PageState| {
+                hint,
+                onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
+                others: keyflow
+                    .others
+                    .read()
+                    .iter()
+                    .map(|other| notation_view::Someone {
+                        name: other.name.clone(),
+                        colour: other.colour(0.95),
+                        hue: other.hue,
+                        selected: other.selected(),
+                        pointer: other.pointer(),
+                    })
+                    .collect::<Vec<_>>(),
+                onstate: move |mut state: PageState| {
+                    // A selection made here the page hasn't caught up with:
+                    // its older word doesn't undo it.
+                    let mut selecting = keyflow.selecting;
+                    let pending = *selecting.peek();
+                    if let Some(made) = pending {
+                        if state.selected != made && state.selected == told.peek().selected {
+                            // The page's word from before: ours stands.
+                            state.selected = made;
+                        } else {
+                            // Caught up, or something new chosen since.
+                            selecting.set(None);
+                        }
+                    }
+                    // Something selected on the page: the keyboard is the
+                    // page's again (the text lets go as it loses focus too).
+                    if told.peek().selected != state.selected {
+                        let mut typing = keyflow.text_focused;
+                        if *typing.peek() {
+                            typing.set(false);
+                        }
+                    }
                     if *told.peek() != state {
                         told.set(state);
                     }
@@ -178,35 +355,98 @@ fn ChartCentre() -> Element {
     }
 }
 
+/// The mix between the piano and the reference recording: a track with
+/// the piano at its left and the reference at its right, pressed where it
+/// should sit (the keys `[` and `]` step it).
+#[component]
+fn MixPill() -> Element {
+    const TRACK: f64 = 64.0;
+    let keyflow: Keyflow = use_context();
+    let mix = f64::from((keyflow.mix)());
+    let has = (keyflow.has_reference)();
+    let knob = (1.0 - mix) * TRACK;
+    let title = if has {
+        format!("Mix: piano {:.0}%, reference {:.0}% (press where it sits; [ and ] step it)", mix * 100.0, (1.0 - mix) * 100.0)
+    } else {
+        "No reference recording to mix with: a session's reference track, or the chart's \\media".to_owned()
+    };
+    let opacity = if has { "1" } else { "0.45" };
+    rsx! {
+        div { "data-mix": "{mix:.2}", title: "{title}", style: "flex:none; display:flex; align-items:center; gap:6px; height:30px; padding:0 10px; border-radius:15px; border:1px solid {app_frame::look::RIM}; background:{app_frame::look::PILL}; opacity:{opacity}; font-size:10px; font-weight:700; letter-spacing:0.06em; color:{app_frame::look::DIM};",
+            span { "PIANO" }
+            div {
+                style: "position:relative; width:{TRACK}px; height:14px; cursor:pointer;",
+                onclick: move |event: MouseEvent| {
+                    let at = event.element_coordinates().x;
+                    keyflow.set_mix((1.0 - at / TRACK) as f32);
+                },
+                div { style: "position:absolute; left:0; right:0; top:6px; height:2px; border-radius:1px; background:{app_frame::look::RIM};" }
+                div { style: "position:absolute; left:{TRACK / 2.0 - 0.5}px; top:3px; width:1px; height:8px; background:{app_frame::look::FAINT};" }
+                div { style: "position:absolute; left:{knob - 5.0}px; top:2px; width:10px; height:10px; border-radius:5px; background:{ACCENT};" }
+            }
+            span { "REF" }
+        }
+    }
+}
+
 /// Home: joining a session, then the library's charts.
 #[component]
 fn Home() -> Element {
     let keyflow: Keyflow = use_context();
-    let library = keyflow.library.read().clone();
+    let (snippets, library): (Vec<Entry>, Vec<Entry>) = keyflow.library.read().iter().cloned().partition(|entry| entry.snippet);
     rsx! {
         div { "data-home": "", style: "position:absolute; inset:0; overflow:auto; padding:32px 40px; background:#0A0609; color:{INK};",
             div { style: "max-width:720px; display:flex; flex-direction:column; gap:24px;",
                 div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#171016;",
-                    div { style: "font-size:16px; font-weight:700;", "Join a session" }
-                    div { style: "margin-top:4px; color:{DIM};", "Follow the chart Session is playing, or edit it together. Coming with the shared session." }
+                    div { style: "font-size:16px; font-weight:700;", "Edit together" }
+                    div { style: "margin-top:4px; color:{DIM};",
+                        "Open a song Session has open, or a chart open in another Keyflow: you edit the same chart, each with your own undo, and see where everyone is."
+                    }
                 }
                 div {
-                    div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Library" }
+                    div { style: "display:flex; align-items:center; margin-bottom:8px;",
+                        div { style: "flex:1; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Library" }
+                        button {
+                            "data-action": "chart.new",
+                            style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px; cursor:pointer;",
+                            onclick: move |_| keyflow.run(Action::NewChart),
+                            "New chart"
+                        }
+                    }
                     if library.is_empty() {
                         div { style: "color:{DIM};", "No charts yet" }
                     }
                     for (n, entry) in library.into_iter().enumerate() {
-                        div {
-                            key: "{n}",
-                            "data-library-chart": "{entry.title}",
-                            style: "display:flex; align-items:baseline; gap:12px; padding:10px 12px; border-radius:8px; cursor:pointer; border-bottom:1px solid {RIM};",
-                            onclick: move |_| keyflow.open(&entry),
-                            span { style: "font-size:14px; font-weight:600;", "{entry.title}" }
-                            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{entry.from}" }
-                        }
+                        LibraryRow { key: "{n}", entry }
+                    }
+                }
+                div {
+                    div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Snippets" }
+                    if snippets.is_empty() {
+                        div { style: "color:{DIM};", "None yet: select bars in a chart and press Ctrl+Shift+S to keep them" }
+                    }
+                    for (n, entry) in snippets.into_iter().enumerate() {
+                        LibraryRow { key: "{n}", entry }
                     }
                 }
             }
+        }
+    }
+}
+
+/// One chart or snippet of the library, opened when pressed.
+#[component]
+fn LibraryRow(entry: Entry) -> Element {
+    let keyflow: Keyflow = use_context();
+    let kind = if entry.snippet { "snippet" } else { "chart" };
+    rsx! {
+        div {
+            "data-library-chart": "{entry.title}",
+            "data-library-kind": "{kind}",
+            style: "display:flex; align-items:baseline; gap:12px; padding:10px 12px; border-radius:8px; cursor:pointer; border-bottom:1px solid {RIM};",
+            onclick: move |_| keyflow.open(&entry),
+            span { style: "font-size:14px; font-weight:600;", "{entry.title}" }
+            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{entry.from}" }
         }
     }
 }
@@ -226,7 +466,8 @@ fn HelpSheet() -> Element {
             onclick: move |_| help.set(false),
             div { style: "width:640px; max-height:80%; overflow:auto; padding:18px; border-radius:12px; background:#171016; border:1px solid {RIM}; color:{INK}; \
                           display:grid; grid-template-columns:1fr 1fr; column-gap:24px; row-gap:2px;",
-                for action in Action::all() {
+                // The snippets' numbers are one line: `snippet.1` to `.9`.
+                for action in Action::all().into_iter().filter(|action| !matches!(action, Action::InsertSnippet(n) if *n > 1)) {
                     div { key: "{action.id()}", style: "display:flex; justify-content:space-between; gap:8px; padding:3px 0; font-size:12px; border-bottom:1px solid {RIM};",
                         span { "{action.label()}" }
                         span { style: "color:{ACCENT}; font-family:ui-monospace, monospace;", "{action.key()}" }

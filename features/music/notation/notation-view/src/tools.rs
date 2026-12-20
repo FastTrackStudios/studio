@@ -43,6 +43,8 @@ pub struct Context {
     pub input: NoteInput,
     /// What the last input couldn't do, or should be told.
     pub said: Option<String>,
+    /// What the pointer is over.
+    pub hovered: Selected,
 }
 
 /// The context's handle.
@@ -64,6 +66,11 @@ impl ChartTool {
     pub fn status(context: &Context) -> String {
         match (&context.said, &context.model) {
             (Some(said), _) => said.clone(),
+            // A field open in note input (a chord retyped): what's typed.
+            (None, Some(_)) if context.input.mode().is_input() && context.editing.typing.is_some() => {
+                let typing = context.editing.typing.as_ref().expect("checked");
+                format!("Typing the {}: {} · Enter writes it, Esc leaves it", typing.entry.name(), typing.text)
+            }
             (None, Some(model)) if context.input.mode().is_input() => modes::status(model, &context.input),
             _ => format!("Normal mode · {}", gesture::status(&context.editing)),
         }
@@ -115,6 +122,17 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
         return step.action;
     }
     let typing = context.editing.typing.clone()?;
+    // A chord retyped in note input: Enter writes it, its length kept.
+    if typing.entry == gesture::Entry::Retype
+        && key == "Enter"
+        && let Some(model) = context.model.clone()
+    {
+        let step = modes::retype(&model, &context.input, typing.text.trim());
+        context.input = step.input;
+        context.said = step.said;
+        context.editing.typing = None;
+        return step.action;
+    }
     let out = gesture::typing(&context.page, &context.editing, &typing, key);
     context.editing = out.editing;
     context.said = None;
@@ -138,6 +156,15 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         entering.state.selected = Some(at);
     }
     let model = context.model.clone();
+    // Ctrl+K in note input: the selected chord symbol typed again.
+    if action == ChartViewAction::TypeChord
+        && context.input.mode().is_input()
+        && let Some(model) = model.as_deref()
+    {
+        let had = modes::selected_symbol(model, &context.input).unwrap_or_default();
+        context.editing.typing = gesture::Typing::new(gesture::Entry::Retype, &had);
+        return None;
+    }
     if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::run(model, &entering, action)) {
         context.input = step.input;
         context.said = step.said;
@@ -235,6 +262,8 @@ impl Tool for ChartTool {
                 Out::Cancel
             }
             Input::Hover { anchors, .. } => {
+                let under: Vec<&str> = anchors.iter().map(|id| id.as_str()).collect();
+                self.context.borrow_mut().hovered = gesture::picked(geometry, &under);
                 if anchors.iter().any(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))) {
                     Out::Cursor("pointer".into())
                 } else {

@@ -1062,6 +1062,16 @@ pub fn to_text(project: &ProjectState) -> String {
     if let Some(text) = &chart.text {
         let _ = writeln!(out, "chart {}", chart_text(text));
     }
+    // The chart as typed data: its header, then each section (a region of
+    // the song, by id) a line with its bars and chords, each fact a field.
+    if let Some(document) = &chart.document {
+        let _ = writeln!(out, "chart-header {}", mirror::json(&mirror::exact_form(&document.header)));
+        list(&mut out, "chart-sections", document.sections.iter().map(|section| mirror::json(&mirror::exact_form(section))));
+        // What linked sections share, a content a line.
+        if !document.contents.is_empty() {
+            list(&mut out, "chart-contents", document.contents.iter().map(|content| mirror::json(&mirror::exact_form(content))));
+        }
+    }
     // Only when it isn't the default: a session with none reads as before.
     if safety != light_safety::SafetyRules::default() {
         let _ = writeln!(out, "light-safety {}", mirror::json(&mirror::exact_form(&safety)));

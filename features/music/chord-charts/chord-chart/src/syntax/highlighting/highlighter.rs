@@ -43,6 +43,11 @@ impl Highlighter {
             return Self::highlight_config_directive(line);
         }
 
+        // A dynamic or a hairpin, a line before its bar (`dyn mf`).
+        if let Some(spans) = Self::try_highlight_dynamic_line(line) {
+            return spans;
+        }
+
         // Check for metadata lines (title, tempo, key, time signature)
         if let Some(spans) = Self::try_highlight_metadata_line(line) {
             return spans;
@@ -108,8 +113,9 @@ impl Highlighter {
     fn try_highlight_metadata_line(line: &str) -> Option<Vec<HighlightSpan>> {
         let trimmed = line.trim();
 
-        // Title line: starts with a quote or contains " - " for artist
-        if trimmed.starts_with('"') || trimmed.contains(" - ") {
+        // Title line: contains " - " for the artist. A line that only opens
+        // with a quote is a cue and its bar (`"Band in" G`), not a title.
+        if trimmed.contains(" - ") {
             return Some(Self::highlight_title_line(line));
         }
 
@@ -214,14 +220,20 @@ impl Highlighter {
     fn try_highlight_section_line(line: &str) -> Option<Vec<HighlightSpan>> {
         let trimmed = line.trim();
 
-        // Custom section with brackets
-        if trimmed.starts_with('[') && trimmed.contains(']') {
+        // Custom section with brackets; an ending (`[1] C`) opens a bar.
+        let first_word = trimmed.split_whitespace().next()?;
+        if trimmed.starts_with('[') && trimmed.contains(']') && !is_repeat_token(first_word, false) {
             return Some(Self::highlight_custom_section(line));
         }
 
         // Standard section markers
-        let first_word = trimmed.split_whitespace().next()?;
         let first_word_lower = first_word.to_lowercase();
+        // A letter alone is a chord (`C`, a bar of C) unless a bar count
+        // follows it (`C 8`): the parser reads it so.
+        let counted = trimmed.split_whitespace().nth(1).is_some_and(|next| next.chars().all(|c| c.is_ascii_digit()));
+        if first_word_lower.len() == 1 && !counted {
+            return None;
+        }
 
         // Check if it's a section keyword
         let is_section = matches!(
@@ -443,8 +455,92 @@ impl Highlighter {
         None
     }
 
+    /// A `dyn mf` / `hairpin < 1..4` line: its keyword and what follows.
+    fn try_highlight_dynamic_line(line: &str) -> Option<Vec<HighlightSpan>> {
+        let trimmed = line.trim();
+        let keyword = trimmed.split_whitespace().next()?;
+        if !matches!(keyword, "dyn" | "dynamic" | "hairpin") {
+            return None;
+        }
+        let start = line.len() - line.trim_start().len();
+        Some(vec![
+            HighlightSpan::from_range(start, keyword.len(), HighlightKind::Command),
+            HighlightSpan::from_range(start + keyword.len(), trimmed.len() - keyword.len(), HighlightKind::Dynamic),
+        ])
+    }
+
+    /// The marks of a chord line (cues, tempo and meter changes, repeat
+    /// signs, endings, barlines, keys, a comment), each its own kind: the
+    /// chord pass read them as chords (`T3/4` as a bar count, a bass slash
+    /// and a degree; a cue's quotes as unknown). Returns their spans and the
+    /// line with them blanked (byte for byte), for the chord pass.
+    fn marks(line: &str) -> (Vec<HighlightSpan>, String) {
+        let mut spans = Vec::new();
+        let mut blanked = line.to_string();
+        let bytes = line.as_bytes();
+        let mut at = 0;
+        let blank = |spans: &mut Vec<HighlightSpan>, blanked: &mut String, from: usize, len: usize, kind: HighlightKind| {
+            spans.push(HighlightSpan::from_range(from, len, kind));
+            blanked.replace_range(from..from + len, &" ".repeat(len));
+        };
+        while at < bytes.len() {
+            if bytes[at].is_ascii_whitespace() {
+                at += 1;
+                continue;
+            }
+            // A comment runs to the line's end.
+            if bytes[at] == b';' {
+                blank(&mut spans, &mut blanked, at, 1, HighlightKind::CommentMarker);
+                if at + 1 < bytes.len() {
+                    blank(&mut spans, &mut blanked, at + 1, bytes.len() - at - 1, HighlightKind::Comment);
+                }
+                break;
+            }
+            // A quoted cue, whole: `"…"`, `^"…"`, `_"…"`.
+            let quote = match bytes[at] {
+                b'"' => Some(at),
+                b'^' | b'_' if bytes.get(at + 1) == Some(&b'"') => Some(at + 1),
+                _ => None,
+            };
+            if let Some(open) = quote {
+                let end = line[open + 1..].find('"').map_or(bytes.len(), |close| open + 1 + close + 1);
+                blank(&mut spans, &mut blanked, at, end - at, HighlightKind::TextCue);
+                at = end;
+                continue;
+            }
+            let end = line[at..].find(char::is_whitespace).map_or(bytes.len(), |n| at + n);
+            let word = &line[at..end];
+            let last = line[end..].trim().is_empty();
+            if let Some(bpm) = word.strip_prefix("->") {
+                blank(&mut spans, &mut blanked, at, 2, HighlightKind::TempoArrow);
+                if !bpm.is_empty() {
+                    blank(&mut spans, &mut blanked, at + 2, bpm.len(), HighlightKind::Tempo);
+                }
+            } else if is_meter_token(word) {
+                blank(&mut spans, &mut blanked, at, word.len(), HighlightKind::TimeSignature);
+            } else if word == "|" {
+                blank(&mut spans, &mut blanked, at, 1, HighlightKind::MeasureSeparator);
+            } else if is_repeat_token(word, last) {
+                blank(&mut spans, &mut blanked, at, word.len(), HighlightKind::Repeat);
+            } else if is_key_token(word) {
+                blank(&mut spans, &mut blanked, at, word.len(), HighlightKind::Key);
+            }
+            at = end;
+        }
+        (spans, blanked)
+    }
+
     /// Highlight a chord line (the most common case).
     fn highlight_chord_line(line: &str) -> Vec<HighlightSpan> {
+        let (marks, blanked) = Self::marks(line);
+        let mut spans = Self::highlight_chords(&blanked);
+        spans.extend(marks);
+        spans.sort_by_key(|span| span.span.start);
+        spans
+    }
+
+    /// The chords of a chord line (its marks already taken out).
+    fn highlight_chords(line: &str) -> Vec<HighlightSpan> {
         let mut spans = Vec::new();
         let mut lexer = Lexer::new(line.to_string());
         let tokens = lexer.tokenize();
@@ -706,9 +802,9 @@ impl Highlighter {
                     spans.push(HighlightSpan::from_range(token.pos, 1, HighlightKind::Dot));
                 }
 
-                // Tilde (memory recall)
+                // Tilde: a tie (the chord held on into the next)
                 TokenType::Tilde => {
-                    spans.push(HighlightSpan::from_range(token.pos, 1, HighlightKind::MemoryRecall));
+                    spans.push(HighlightSpan::from_range(token.pos, 1, HighlightKind::Tie));
                 }
 
                 // Asterisk (repeat marker or multiplication)
@@ -982,6 +1078,37 @@ impl Highlighter {
     }
 }
 
+/// A meter written in a bar: `T3/4`, `!T7/8`.
+fn is_meter_token(word: &str) -> bool {
+    word.strip_prefix('!').unwrap_or(word).strip_prefix('T').is_some_and(|rest| {
+        rest.split_once('/')
+            .is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()))
+    })
+}
+
+/// A repeat's sign or ending: `|:`, `:|`, `:|x3`, `[1]`, `[1,2]`, `%`, and
+/// `x2` at the line's end (the line played again).
+fn is_repeat_token(word: &str, last: bool) -> bool {
+    let times = |rest: &str| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit());
+    word == "|:"
+        || word == "%"
+        || word.strip_prefix(":|").is_some_and(|rest| rest.is_empty() || rest.strip_prefix('x').is_some_and(times))
+        || (word.starts_with('[') && word.ends_with(']') && word.len() > 2 && word[1..word.len() - 1].chars().all(|c| c.is_ascii_digit() || c == ',' || c == ':'))
+        || (last && word.strip_prefix('x').is_some_and(times))
+}
+
+/// A key change written in a bar: `#A`, `bEb`, `#F#m`.
+fn is_key_token(word: &str) -> bool {
+    let mut chars = word.chars();
+    if !matches!(chars.next(), Some('#' | 'b')) {
+        return false;
+    }
+    let key = chars.as_str();
+    let key = key.strip_suffix('m').unwrap_or(key);
+    let mut letters = key.chars();
+    matches!(letters.next(), Some('A'..='G')) && matches!(letters.as_str(), "" | "#" | "b")
+}
+
 fn is_section_keyword(word: &str) -> bool {
     matches!(
         word.trim().to_ascii_lowercase().as_str(),
@@ -1022,6 +1149,72 @@ fn is_section_keyword(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each span's text and kind, for asserting.
+    fn read(line: &str) -> Vec<(String, HighlightKind)> {
+        Highlighter::highlight_line(line)
+            .into_iter()
+            .map(|span| (line[span.span.start..span.span.start + span.span.len].to_string(), span.kind))
+            .collect()
+    }
+
+    fn has(line: &str, text: &str, kind: HighlightKind) -> bool {
+        read(line).iter().any(|(t, k)| t == text && *k == kind)
+    }
+
+    #[test]
+    fn a_tie_is_a_tie_not_a_recall() {
+        assert!(has("G_4. A_8 ~ A_2", "~", HighlightKind::Tie), "{:?}", read("G_4. A_8 ~ A_2"));
+        assert!(has("D % G %", "%", HighlightKind::Repeat) || has("D % G %", "%", HighlightKind::MemoryRecall));
+    }
+
+    #[test]
+    fn a_tied_lines_note_values_are_marked_whole() {
+        let line = "G_4. A_8 ~ A_2 Asus4";
+        let spans = Highlighter::highlight_line(line);
+        // Every character of a chord and its value is in some span: none is
+        // left unmarked between them (what the editor drew as a gap).
+        for word in ["G_4.", "A_8", "A_2"] {
+            let at = line.find(word).expect("the word");
+            for (i, c) in word.char_indices() {
+                let byte = at + i;
+                assert!(spans.iter().any(|s| s.span.start <= byte && byte < s.span.start + s.span.len), "{c:?} of {word} unmarked: {:?}", read(line));
+            }
+        }
+    }
+
+    #[test]
+    fn a_bars_marks_are_their_own_kinds_and_its_chords_stay_chords() {
+        let line = "|: Em | [1] D :|x3 [2] C | T3/4 ->132 G %";
+        assert!(has(line, "|:", HighlightKind::Repeat), "{:?}", read(line));
+        assert!(has(line, "[1]", HighlightKind::Repeat) && has(line, ":|x3", HighlightKind::Repeat) && has(line, "%", HighlightKind::Repeat));
+        assert!(has(line, "|", HighlightKind::MeasureSeparator));
+        assert!(has(line, "T3/4", HighlightKind::TimeSignature));
+        assert!(has(line, "->", HighlightKind::TempoArrow) && has(line, "132", HighlightKind::Tempo));
+        for root in ["E", "D", "C", "G"] {
+            assert!(has(line, root, HighlightKind::Root), "{root}: {:?}", read(line));
+        }
+        assert!(!read(line).iter().any(|(_, k)| *k == HighlightKind::Unknown), "nothing unknown: {:?}", read(line));
+    }
+
+    #[test]
+    fn a_letter_alone_is_a_chord_and_an_ending_opens_a_bar() {
+        assert!(has("C", "C", HighlightKind::Root), "{:?}", read("C"));
+        assert!(has("B 8", "B", HighlightKind::Section), "{:?}", read("B 8"));
+        assert!(has("[1] C :|", "[1]", HighlightKind::Repeat) && has("[1] C :|", "C", HighlightKind::Root), "{:?}", read("[1] C :|"));
+        assert!(has("[Tag] 4", "[", HighlightKind::SectionBracket) || read("[Tag] 4").iter().any(|(_, k)| *k == HighlightKind::Section));
+    }
+
+    #[test]
+    fn a_cue_a_key_a_comment_and_a_repeated_line_are_read() {
+        assert!(has("^\"D.S. al Coda\" Am", "^\"D.S. al Coda\"", HighlightKind::TextCue));
+        assert!(has("^\"D.S. al Coda\" Am", "A", HighlightKind::Root));
+        assert!(has("\"Band in\" G", "\"Band in\"", HighlightKind::TextCue), "a cue line isn't a title: {:?}", read("\"Band in\" G"));
+        assert!(has("E | #A D", "#A", HighlightKind::Key), "{:?}", read("E | #A D"));
+        assert!(has("G C ; back to the top", " back to the top", HighlightKind::Comment));
+        assert!(has("Am F x2", "x2", HighlightKind::Repeat));
+        assert!(has("dyn mf", " mf", HighlightKind::Dynamic) && has("dyn mf", "dyn", HighlightKind::Command));
+    }
 
     #[test]
     fn test_highlight_simple_chord() {

@@ -105,6 +105,9 @@ pub enum HighlightKind {
     /// Triplet marker (t)
     Triplet,
 
+    /// A tie (`~`): the chord held on into the next.
+    Tie,
+
     /// Duration dots (.)
     Dot,
 
@@ -194,6 +197,7 @@ impl HighlightKind {
             Self::Bass => "kf-bass",
             Self::BassSlash => "kf-bass-slash",
             Self::Duration => "kf-duration",
+            Self::Tie => "kf-tie",
             Self::SlashRhythm => "kf-slash-rhythm",
             Self::Rest => "kf-rest",
             Self::Space => "kf-space",
@@ -240,6 +244,7 @@ impl HighlightKind {
             Self::Bass => "bass note",
             Self::BassSlash => "bass slash",
             Self::Duration => "duration",
+            Self::Tie => "tie",
             Self::SlashRhythm => "slash rhythm",
             Self::Rest => "rest",
             Self::Space => "space",
@@ -294,7 +299,7 @@ impl HighlightKind {
     pub const fn is_rhythm(&self) -> bool {
         matches!(
             self,
-            Self::Duration | Self::SlashRhythm | Self::Rest | Self::Space | Self::Push | Self::Pull | Self::Triplet | Self::Dot
+            Self::Duration | Self::Tie | Self::SlashRhythm | Self::Rest | Self::Space | Self::Push | Self::Pull | Self::Triplet | Self::Dot
         )
     }
 

@@ -121,3 +121,45 @@ fn a_chart_views_action_is_named_as_a_key_binding_writes_it() {
     let named: ChartViewAction = serde_json::from_str(r#"{"action":"note_input_by_name"}"#).expect("reads");
     assert_eq!(named, ChartViewAction::NoteInputByName);
 }
+
+#[test]
+fn a_bar_is_marked_with_what_a_chart_can_write_and_nothing_else() {
+    let page = page();
+    let mark = |bar, mark| page.check(&ChartAction::SetBarMark { bar, mark, on: true });
+    assert_eq!(mark(2, BarMark::Dynamic { level: "mf".into() }), Ok(()));
+    assert_eq!(mark(9, BarMark::RepeatStart), Err(ChartRefusal::NoSuchBar { bar: 9 }));
+    assert!(matches!(mark(1, BarMark::Dynamic { level: "loud".into() }), Err(ChartRefusal::NotAMark { .. })));
+    assert_eq!(mark(1, BarMark::Tempo { bpm: 140 }), Ok(()));
+    assert!(matches!(mark(1, BarMark::Tempo { bpm: 5 }), Err(ChartRefusal::NotAMark { .. })));
+    assert_eq!(mark(1, BarMark::Meter { numerator: 7, denominator: 8, once: false }), Ok(()));
+    assert!(matches!(mark(1, BarMark::Meter { numerator: 3, denominator: 5, once: true }), Err(ChartRefusal::NotAMark { .. })));
+    assert!(matches!(mark(1, BarMark::RepeatEnd { times: 1 }), Err(ChartRefusal::NotAMark { .. })));
+    assert!(matches!(mark(1, BarMark::Ending { number: 0 }), Err(ChartRefusal::NotAMark { .. })));
+    assert_eq!(mark(3, BarMark::Navigation { sign: Navigation::DalSegnoAlCoda }), Ok(()));
+}
+
+#[test]
+fn a_road_sign_is_read_back_from_its_words() {
+    for sign in Navigation::ALL {
+        assert_eq!(Navigation::from_words(sign.words()), Some(sign));
+    }
+    assert_eq!(Navigation::from_words("Let ring"), None);
+}
+
+#[test]
+fn bars_are_written_from_a_bar_that_is_there() {
+    let page = page();
+    assert_eq!(page.check(&ChartAction::WriteBars { bar: 2, bars: "C | Am".into() }), Ok(()));
+    assert_eq!(page.check(&ChartAction::WriteBars { bar: 9, bars: "C".into() }), Err(ChartRefusal::NoSuchBar { bar: 9 }));
+    assert_eq!(page.check(&ChartAction::WriteBars { bar: 1, bars: "  ".into() }), Err(ChartRefusal::NothingToWrite));
+}
+
+#[test]
+fn a_chord_may_be_typed_with_its_marks() {
+    for chord in ["'G", ">C/D", ">.Gb", "''F#m7"] {
+        assert!(crate::is_chord(chord), "{chord}");
+    }
+    for not in ["'", ">", ">.'", "'H"] {
+        assert!(!crate::is_chord(not), "{not}");
+    }
+}

@@ -58,7 +58,7 @@ fn every_chord_symbol_is_at_the_bar_and_beat_the_chart_writes_it_on() {
         }
         assert!(wrong.is_empty(), "{name}: symbols with no chord written there: {wrong:#?}");
         unjudged.dedup();
-        let expected: &[u32] = if name == "steady-ground" { &[10, 24, 34, 45, 56] } else { &[] };
+        let expected: &[u32] = if name == "steady-ground" { &[10, 24, 34, 56] } else { &[] };
         assert_eq!(unjudged, expected, "{name}: bars whose page line doesn't fill them (take a bar off when keyflow measures it right)");
         assert!(engraved.geometry.of_kind("chord").count() > 0, "{name} has chord symbols");
     }
@@ -180,4 +180,164 @@ fn a_stands_page_and_the_next_pages_first_line_fill_the_height() {
     assert!(page.width * zoom <= width - 2.0 * margin, "never wider than the pane");
     let narrow = standing_zoom(&full, 600.0, height, margin);
     assert!((full.pages[0].width * narrow - (600.0 - 2.0 * margin)).abs() < 1.0, "a narrow pane: fitted to its width");
+}
+
+#[test]
+fn what_the_pointer_is_over_is_picked_and_outlined_where_it_is_drawn() {
+    use crate::gesture::{Selected, picked, rect_of};
+    let (_, text) = fixtures().into_iter().next().expect("a fixture chart");
+    let engraved = engrave(&text, 1, Room::FULL).unwrap();
+    let geometry = &engraved.geometry;
+    let chords: Vec<_> = geometry.of_kind("chord").cloned().collect();
+    assert!(!chords.is_empty());
+    for chord in &chords {
+        let over = picked(geometry, &[chord.id.as_str()]);
+        assert!(matches!(over, Selected::Beat { .. }), "a chord is its beat: {over:?}");
+        assert!(rect_of(geometry, over).is_some(), "{over:?} is drawn somewhere");
+    }
+    let bar = geometry.of_kind("bar").next().expect("a bar");
+    let over = picked(geometry, &[bar.id.as_str()]);
+    assert_eq!(rect_of(geometry, over), Some(bar.rect), "a bar outlined by its own box");
+    assert_eq!(picked(geometry, &[]), Selected::Nothing);
+    assert_eq!(rect_of(geometry, Selected::Bar(9999)), None, "a bar not on the page");
+}
+
+/// A snippet is engraved its own size: one sheet as tall as its music,
+/// no title over it, and each bar's box on its staff (the bars were a
+/// scratch page's height off, and the boxes over the chord symbols).
+#[test]
+fn a_snippet_is_one_sheet_its_musics_size_with_its_bars_on_it() {
+    let text = "Turn - Snippet\n#D 92bpm 4/4\n\nVS 4\nBm7 // A //\nG // 'D //\nEm7\nA7sus\n";
+    let engraved = engrave(text, 1, Room::Snippet { width: 595.0 }).expect("engraves");
+    assert_eq!(engraved.pages.len(), 1, "one sheet");
+    let sheet = &engraved.pages[0];
+    assert!(sheet.height < 250.0, "as tall as its music, not a scratch page: {}", sheet.height);
+    assert!(!sheet.svg.contains("Turn"), "no title over it");
+    let bars: Vec<_> = engraved.geometry.of_kind("bar").collect();
+    assert_eq!(bars.len(), 4);
+    for bar in bars {
+        let (top, bottom) = (bar.rect.y, bar.rect.y + bar.rect.h);
+        assert!(top >= sheet.top && bottom <= sheet.top + sheet.height, "bar {} at {top}..{bottom}, the sheet {}..{}", bar.num("number"), sheet.top, sheet.top + sheet.height);
+        // Its staff, not its chord symbols: the staff's lines are drawn
+        // across its box (the music sits in the sheet's lower part, under
+        // the symbols).
+        assert!(top > sheet.top + 20.0, "bar {} sits under its chord symbols: {top}", bar.num("number"));
+    }
+}
+
+#[test]
+fn a_bars_selection_takes_in_only_what_is_drawn_in_that_bar() {
+    use crate::gesture::{Selected, elements_of};
+    let mut strays = Vec::new();
+    for (name, text) in fixtures() {
+        let engraved = engrave(&text, 1, Room::FULL).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let geometry = &engraved.geometry;
+        for bar in geometry.of_kind("bar") {
+            let number = bar.num("number") as u32;
+            let rect = bar.rect;
+            let taken = elements_of(geometry, Selected::Bar(number));
+            for id in &taken {
+                let element = geometry.get(id).expect("an anchor");
+                let middle = (element.rect.x + element.rect.w / 2.0, element.rect.y + element.rect.h / 2.0);
+                // A chord pushed over the barline is drawn in the bar before:
+                // its bar is the chart's (counted below).
+                if element.kind.as_ref() == "chord" {
+                    continue;
+                }
+                // A dynamic or a text at a line's start is drawn before its
+                // first bar (left of the clef): the bar it comes before.
+                let before = ["dynamic", "text"].contains(&element.kind.as_ref()) && middle.0 < rect.x && middle.0 >= rect.x - 50.0;
+                let inside = (before || middle.0 >= rect.x - 2.0) && middle.0 <= rect.x + rect.w + 2.0 && (middle.1 - (rect.y + rect.h / 2.0)).abs() < 80.0;
+                if !inside {
+                    strays.push(format!("{name}: bar {number} takes {id} ({}) drawn at {middle:?}, outside {rect:?}", element.kind));
+                }
+            }
+            let chords = geometry.of_kind("chord").filter(|c| c.num("bar") as u32 == number).count();
+            let taken_chords = taken.iter().filter(|id| id.starts_with("chord:")).count();
+            assert_eq!(taken_chords, chords, "{name}: bar {number}'s chord symbols");
+        }
+    }
+    assert!(strays.is_empty(), "{}", strays.join("\n"));
+}
+
+/// Two charts engraved the same (`ENGRAVED_SAME=<a.kf>:<b.kf>`): the same
+/// pages, and every element named on them (chord symbols with their bar
+/// and beat, rests, ties, cues, marks, words) in the same place and size.
+/// What a chart rebuilt from scratch is held to against its original.
+#[test]
+#[ignore = "compares two charts named by ENGRAVED_SAME"]
+fn two_charts_engrave_the_same() {
+    let Some(pair) = std::env::var_os("ENGRAVED_SAME") else { return };
+    let pair = pair.to_string_lossy().into_owned();
+    let (a, b) = pair.split_once(':').expect("ENGRAVED_SAME=<a.kf>:<b.kf>");
+    let read = |path: &str| {
+        let text = std::fs::read_to_string(path).expect("the chart");
+        let engraved = engrave(&text, 1, Room::FULL).unwrap_or_else(|why| panic!("{path}: {why}"));
+        let mut named: Vec<String> = engraved
+            .geometry
+            .anchors
+            .iter()
+            .filter(|anchor| anchor.kind.as_ref() != "page")
+            .map(|anchor| {
+                let r = anchor.rect;
+                // Where and what is drawn; not the text it came from (a
+                // line's `x2` copies have none of their own).
+                format!("{} {} @{:.0},{:.0} {:.0}x{:.0}", anchor.id, anchor.kind, r.x, r.y, r.w, r.h)
+            })
+            .collect();
+        named.sort();
+        (engraved.pages.len(), named)
+    };
+    let (pages_a, named_a) = read(a);
+    let (pages_b, named_b) = read(b);
+    let only_a: Vec<&String> = named_a.iter().filter(|n| !named_b.contains(n)).collect();
+    let only_b: Vec<&String> = named_b.iter().filter(|n| !named_a.contains(n)).collect();
+    eprintln!("pages {pages_a} / {pages_b}; elements {} / {}; differ {} / {}", named_a.len(), named_b.len(), only_a.len(), only_b.len());
+    for n in only_a.iter().take(40) {
+        eprintln!("  only in {a}: {n}");
+    }
+    for n in only_b.iter().take(40) {
+        eprintln!("  only in {b}: {n}");
+    }
+    assert!(pages_a == pages_b && only_a.is_empty() && only_b.is_empty(), "the two charts engrave differently");
+}
+
+/// A chart's pages as Keyflow engraves them, written as SVG
+/// (`ENGRAVE_SVG=<chart.kf>:<folder>`, `page-1.svg`…): what a side by side
+/// of two charts is made from.
+#[test]
+#[ignore = "writes the pages of the chart ENGRAVE_SVG names"]
+fn a_charts_pages_written_as_svg() {
+    let Some(asked) = std::env::var_os("ENGRAVE_SVG") else { return };
+    let asked = asked.to_string_lossy().into_owned();
+    let (chart, folder) = asked.split_once(':').expect("ENGRAVE_SVG=<chart.kf>:<folder>");
+    let text = std::fs::read_to_string(chart).expect("the chart");
+    let engraved = engrave(&text, 1, Room::FULL).expect("it engraves");
+    std::fs::create_dir_all(folder).expect("the folder");
+    for (n, page) in engraved.pages.iter().enumerate() {
+        std::fs::write(Path::new(folder).join(format!("page-{}.svg", n + 1)), &page.svg).expect("written");
+    }
+}
+
+#[test]
+fn a_selection_of_every_note_of_a_beam_draws_the_beam() {
+    use crate::gesture::{Selected, elements_of};
+    let engraved = engrave("Song\n\nVS 1\n>C_8 >C_8 >C_8 >C_8 C_2\n", 1, Room::FULL).expect("it engraves");
+    let colour = peniko::Color::from_rgb8(0, 120, 215);
+    let taken = elements_of(&engraved.geometry, Selected::Bar(1));
+    let ids: Vec<&str> = taken.iter().map(String::as_str).collect();
+    let together = crate::engraving::highlight(&engraved, &ids, colour).expect("the bar drawn").commands.len();
+    // One at a time, no beam is all chosen: the bar's beam is what's more.
+    let alone: usize = ids.iter().filter_map(|id| crate::engraving::highlight(&engraved, &[id], colour)).map(|scene| scene.commands.len()).sum();
+    assert!(together > alone, "the bar's elements together draw {together} paints, one by one {alone}: no beam");
+}
+
+#[test]
+fn a_bars_selection_takes_its_accents() {
+    use crate::gesture::{Selected, elements_of};
+    let engraved = engrave("Song\n\nVS 2\n>Dm_2 ~ Dm_8 >C/D_4 >Dm_8 ~\nDm\n", 1, Room::FULL).expect("it engraves");
+    let marks: Vec<String> = engraved.geometry.anchors.iter().filter(|a| a.kind.as_ref() == "mark").map(|a| format!("{} bar {} at {:?}", a.id, a.num("bar"), a.rect)).collect();
+    let taken = elements_of(&engraved.geometry, Selected::Bar(1));
+    let accents = taken.iter().filter(|id| id.starts_with("mark:")).count();
+    assert_eq!(accents, 3, "bar 1 takes {taken:?}; the marks: {marks:#?}");
 }

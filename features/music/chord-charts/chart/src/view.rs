@@ -112,6 +112,15 @@ pub enum ChartViewAction {
     TypeKeyChange,
     /// Words typed for the selected bar (Ctrl+L).
     TypeWords,
+    /// A cue typed for the selected bar (Ctrl+E): words for the band, or
+    /// `@drums Fill` an instrument's.
+    TypeCue,
+    /// In note input, the selected chord accented or short, or not (Shift+V,
+    /// Shift+S): what's on comes off.
+    ToggleChordMark { articulation: crate::Articulation },
+    /// In note input, the selected chord written in beat slashes or in its
+    /// note value, whichever it isn't (/).
+    ToggleSpelling,
     /// The chord on the selected beat pushed an eighth early, or back (').
     TogglePush,
     /// A bar added after the selected one (Insert).

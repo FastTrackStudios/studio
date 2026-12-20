@@ -543,6 +543,8 @@ impl Studio {
             playhead: None,
             gesture: self.gesture.clone(),
             midi: self.midi_selection.clone(),
+            // Studio has no chart page of its own: Keyflow's are theirs.
+            chart: session::chart_presence::ChartPresence::default(),
         }
     }
 

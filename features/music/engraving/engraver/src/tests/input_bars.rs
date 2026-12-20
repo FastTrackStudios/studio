@@ -123,7 +123,8 @@ fn a_chart_with_no_count_in_numbers_its_bars_the_same_way() {
 /// The repro: to the pre-chorus's first bar (engraved bar 4, the fifth
 /// drawn), a sharp armed, D entered as a chord root: that bar is the one
 /// written, and nothing in the verse. (A chord sounds until the next one:
-/// D# over the first beat of a bar of Dm holds through it, `D#_1`.)
+/// D# over the first beat of a bar of Dm holds through it: the bar,
+/// written bare as the chart wrote Dm, `D#`.)
 #[test]
 fn a_chord_entered_at_the_cursor_is_written_in_the_bar_the_cursor_is_drawn_in() {
     let chart = parse_chart(COUNT_IN).unwrap();
@@ -142,7 +143,7 @@ fn a_chord_entered_at_the_cursor_is_written_in_the_bar_the_cursor_is_drawn_in() 
     let text = write_bars(COUNT_IN, &chart, &score, &out.changed).expect("written");
 
     let changed: Vec<_> = COUNT_IN.lines().zip(text.lines()).filter(|(a, b)| a != b).collect();
-    assert_eq!(changed, [("Dm", "D#_1")], "the pre-chorus's first bar:\n{text}");
+    assert_eq!(changed, [("Dm", "D#")], "the pre-chorus's first bar:\n{text}");
 
     // The cursor (and the selection) was drawn in box `bar#4`: the bar
     // that box shows is the one written.

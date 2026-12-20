@@ -46,12 +46,24 @@ fn an_action_runs_on_the_chart_shown_and_is_refused_with_none() {
     let ran = Rc::new(RefCell::new(Vec::new()));
     let into = ran.clone();
     let serving: Rc<dyn Fn(A)> = Rc::new(move |action| into.borrow_mut().push(action));
-    keys.serve(&serving, true);
+    let selecting: Rc<dyn Fn(Selected)> = Rc::new(|_| {});
+    let typed = Rc::new(RefCell::new(String::new()));
+    let into_typed = typed.clone();
+    let typing: crate::TypeKey = Rc::new(move |name: &str, _| {
+        into_typed.borrow_mut().push_str(name);
+        true
+    });
+    assert!(!keys.type_key("x", crate::keys::Held::default()), "no chart shown: nothing typed");
+    keys.serve(&serving, &selecting, &typing, true);
     assert!(keys.is_editing());
+    assert!(keys.type_key("C", crate::keys::Held::default()), "a field open takes a key");
+    assert_eq!(*typed.borrow(), "C");
     keys.run(A::StepChart { by: 1 }).expect("a chart is shown");
     assert_eq!(*ran.borrow(), vec![A::StepChart { by: 1 }]);
+    keys.select(Selected::Bar(2)).expect("a chart is shown to select on");
     keys.leave(&serving);
     assert!(keys.run(A::InsertBar).is_err(), "the chart gone");
+    assert!(keys.select(Selected::Bar(2)).is_err(), "nothing to select on");
 }
 
 #[test]

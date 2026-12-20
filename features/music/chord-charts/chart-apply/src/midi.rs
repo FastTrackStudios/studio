@@ -31,7 +31,6 @@ use song_key::Key;
 use tempo_map::TempoMap;
 use time::Seconds;
 
-
 /// The chart's folder, first after the Guide: its row the whole chart, its
 /// tracks its parts (#1139).
 pub const FOLDER: &str = "Chart";
@@ -75,7 +74,11 @@ fn written_beats(chord: &ChordInstance, chart: &Chart) -> f64 {
 /// bar, key)` in time order: the last change at or before it, else the
 /// opening key.
 fn key_at<'c>(chart: &'c Chart, keys: &[(usize, &'c chord_chart::Key)], k: usize) -> Option<&'c chord_chart::Key> {
-    keys.iter().rev().find(|(at, _)| *at <= k).map(|(_, key)| *key).or(chart.initial_key.as_ref())
+    keys.iter()
+        .rev()
+        .find(|(at, _)| *at <= k)
+        .map(|(_, key)| *key)
+        .or(chart.initial_key.as_ref())
 }
 
 /// Every chord of `chart` on its bars as played, in quarter notes on
@@ -94,12 +97,19 @@ pub fn voiced(chart: &Chart, played: &[BarTime], tempo: &TempoMap, keys: &[(usiz
         let key = key_at(chart, keys, k);
         let mut beat = 0.0;
         for chord in &measure.chords {
-            let beats = if written > 0.0 { written_beats(chord, chart).max(0.0) } else { even };
+            let beats = if written > 0.0 {
+                written_beats(chord, chart).max(0.0)
+            } else {
+                even
+            };
             let beats = if beats > 0.0 { beats } else { even };
             let room = length - beat;
             let beats = if std::ptr::eq(chord, last) && room > 0.0 { room } else { beats };
             let silent = matches!(chord.full_symbol.as_str(), "r" | "s");
-            let shift = chord.push_pull.as_ref().map_or(0.0, |(push, amount)| if *push { -amount.to_beats() } else { amount.to_beats() });
+            let shift = chord
+                .push_pull
+                .as_ref()
+                .map_or(0.0, |(push, amount)| if *push { -amount.to_beats() } else { amount.to_beats() });
             if !silent && let Some(root) = chord.root.resolve(key) {
                 if shift != 0.0
                     && let Some(before) = out.last_mut()

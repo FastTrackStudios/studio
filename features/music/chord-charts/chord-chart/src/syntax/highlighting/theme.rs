@@ -254,7 +254,7 @@ impl Theme {
             HighlightKind::Extension => &self.extension,
             HighlightKind::Modifier => &self.modifier,
             HighlightKind::Bass | HighlightKind::BassSlash => &self.bass,
-            HighlightKind::Duration | HighlightKind::Triplet | HighlightKind::Dot => &self.duration,
+            HighlightKind::Duration | HighlightKind::Tie | HighlightKind::Triplet | HighlightKind::Dot => &self.duration,
             HighlightKind::SlashRhythm => &self.slash_rhythm,
             HighlightKind::Rest | HighlightKind::Space => &self.rest,
             HighlightKind::Push | HighlightKind::Pull => &self.push_pull,

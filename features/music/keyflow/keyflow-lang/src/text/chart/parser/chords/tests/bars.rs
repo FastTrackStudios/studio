@@ -101,3 +101,19 @@ fn bars_split_independently() {
     assert_eq!(measures[2].chords[0].full_symbol, "F");
     assert_eq!(measures[2].chords[0].duration.to_beats(ts), 4.0);
 }
+
+/// A tempo, a meter, an ending or a key written in a bar between barlines
+/// takes no beats: each bar keeps its one chord, and the mark is read.
+#[test]
+fn a_mark_between_barlines_takes_no_beats_and_is_read() {
+    let chart = crate::text::chart::parse_chart("T - X\n#G 100bpm 4/4\n\nVS 4\nG | ->120 C | [1] D | #A E\n").expect("it reads");
+    let measures = chart.sections[0].measures();
+    assert_eq!(measures.len(), 4, "four bars of one chord");
+    assert!(measures.iter().all(|m| m.chords.len() == 1), "{:?}", measures.iter().map(|m| m.chords.len()).collect::<Vec<_>>());
+    assert_eq!(chart.tempo_changes.len(), 1, "the tempo change is read");
+    assert_eq!(chart.tempo_changes[0].position.total_duration.measure, 1, "on the second bar");
+    assert_eq!(chart.tempo_changes[0].to_tempo.bpm, 120.0);
+    assert_eq!(measures[2].volta_start.as_ref().map(|v| v.numbers.clone()), Some(vec![1]));
+    let meter = crate::text::chart::parse_chart("T - X\n#G 100bpm 4/4\n\nVS 2\nG | T3/4 C\n").expect("it reads");
+    assert_eq!(meter.sections[0].measures()[1].time_signature, (3, 4));
+}

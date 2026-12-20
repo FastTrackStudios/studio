@@ -198,6 +198,9 @@ fn an_agents_line_reads_as_its_command() {
     );
     assert_eq!(Command::read("state"), Ok(Command::State));
     assert!(Command::read("do").is_err());
+    assert_eq!(Command::read("select 9-12"), Ok(Command::SelectBars { from: 9, to: 12 }));
+    assert_eq!(Command::read("select 3 2"), Ok(Command::Select { bar: 3, beat: Some(2) }));
+    assert!(Command::read("select 9-x").is_err());
     assert!(Command::read("dance").is_err());
     assert!(
         crate::remote::listed()
@@ -224,14 +227,27 @@ mod window {
 
     const SIZE: (u32, u32) = (1440, 900);
 
+    thread_local! {
+        // The window's state, as the root was told it: what a test reads back.
+        static OPENED: std::cell::Cell<Option<crate::state::Keyflow>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// The chart's text as the window holds it.
+    fn text_of(window: &mut Headless) -> String {
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        window.in_runtime(|| keyflow.chart.peek().text.clone())
+    }
+
     #[component]
     fn Root() -> Element {
         let entry = Entry {
             title: "Steady".into(),
             from: "steady.kf".into(),
             text: super::CHART.into(),
+            song: None,
+            snippet: false,
         };
-        rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry) } }
+        rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
     }
 
     fn window() -> Headless {
@@ -286,10 +302,461 @@ mod window {
             window.press("ArrowRight", at);
         }
         click(&mut window, "[data-palette=chord.degree-7]", &mut at);
-        let shown = window.tree().snapshot();
-        assert!(
-            shown.contains("G_2 F#dim_2"),
-            "the vii chord on bar 1, beat 3, in the text:\n{shown}"
+        let text = text_of(&mut window);
+        assert!(text.contains("G // F#dim //"), "the vii chord on bar 1, beat 3, in slashes as the bar is written:\n{text}");
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let buffer = window.in_runtime(|| keyflow.editor.peek().doc.to_string());
+        assert_eq!(buffer, text, "the Text panel's buffer follows an edit made on the chart");
+    }
+
+    #[test]
+    fn a_chord_selected_on_the_chart_selects_its_text() {
+        let mut window = window();
+        let mut at = 0.0;
+        // → takes bar 1's first beat: its chord, `G`.
+        for _ in 0..1 {
+            at += 50.0;
+            window.press("ArrowRight", at);
+        }
+        at += 50.0;
+        window.settle(at);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let (text, range) = window.in_runtime(|| {
+            let buffer = keyflow.editor.peek();
+            (buffer.doc.to_string(), buffer.selection.primary())
+        });
+        assert_eq!(&text[range.from()..range.to()], "G", "the chord's source selected in the text");
+    }
+
+    #[test]
+    fn the_caret_in_the_text_selects_its_chord_on_the_chart() {
+        use chord_chart_view::view::editor_state::Selection;
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let at = super::CHART.find("Em").expect("an Em in the chart");
+        // The caret put inside the Em, as a click there would.
+        window.in_runtime(|| {
+            let mut editor = keyflow.editor;
+            editor.write().selection = Selection::caret(at + 1);
+        });
+        window.settle(100.0);
+        window.settle(200.0);
+        let selected = window.in_runtime(|| keyflow.page.peek().selected);
+        assert_eq!(
+            selected,
+            notation_view::gesture::Selected::Beat { bar: 3, beat: 1 },
+            "the Em is bar 3's"
         );
     }
+
+    #[test]
+    fn text_typed_in_the_editor_is_the_chart_and_its_page() {
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let typed = super::CHART.replace("Em", "Em7");
+        // Typed in the Text panel: its buffer changed, as a keypress changes it.
+        window.in_runtime(|| {
+            let mut editor = keyflow.editor;
+            let mut buffer = editor.write();
+            *buffer = chord_chart_view::view::editor_state::EditorState::new(typed.clone());
+        });
+        window.settle(100.0);
+        window.settle(200.0);
+        assert_eq!(text_of(&mut window), typed, "the chart is what was typed");
+        let symbols = window.in_runtime(|| {
+            keyflow
+                .last_page
+                .peek()
+                .bars()
+                .flat_map(|bar| {
+                    bar.slots.iter().filter_map(|slot| match &slot.kind {
+                        chart::SlotKind::Chord { symbol, .. } => Some(symbol.clone()),
+                        _ => None,
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+        assert!(symbols.contains(&"Em7".to_string()), "and the page engraved from it: {symbols:?}");
+    }
+
+    #[test]
+    fn hovering_one_side_shows_it_on_the_other() {
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        // The page engraved (on a thread of its own) and its anchors published.
+        window.settle_until_quiet(100.0, std::time::Duration::from_millis(300), std::time::Duration::from_secs(20));
+        // The pointer over a chord on the chart: it's what's hovered.
+        let chord = window
+            .middle("[data-kind=chord][data-bar=3]")
+            .expect("bar 3's chord is on the page");
+        window.move_to(chord, false, 150.0);
+        window.settle(200.0);
+        let hovered = window.in_runtime(|| keyflow.page.peek().hovered);
+        assert!(
+            matches!(hovered, notation_view::gesture::Selected::Beat { bar: 3, .. }),
+            "{hovered:?}"
+        );
+        // The pointer resting on the text's Em: outlined on the chart.
+        let at = super::CHART.find("Em").expect("an Em");
+        window.in_runtime(|| {
+            let state = chord_chart_view::view::editor_state::EditorState::new(super::CHART.to_string());
+            crate::parts::text_hover(&state, at + 1);
+        });
+        window.settle(300.0);
+        window.settle(400.0);
+        assert!(
+            window.middle("[data-overlay=notation-hint]").is_some(),
+            "the hovered chord outlined on the chart"
+        );
+    }
+}
+
+/// A song charted as Session charts one: its sections the song's regions.
+fn song() -> project::ProjectState {
+    let text = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG\nC // D //\nEm\nD\n\nCH 2\nC\nD\n";
+    let mut next = 100;
+    let applied = chart_apply::apply(text, "Steady", &project::ProjectState::default(), &mut || {
+        next += 1;
+        next
+    })
+    .expect("the chart lays out");
+    project::ProjectState::default().apply_all(&applied.actions).expect("the song")
+}
+
+#[test]
+fn a_songs_chart_opens_typed_and_an_edit_lands_in_the_song_its_regions_kept() {
+    let song = song();
+    let regions = |song: &project::ProjectState| song.marks.regions().iter().map(|r| r.id).collect::<Vec<_>>();
+    let mut chart = OpenChart::of_song("Steady", song.clone());
+    assert!(chart.text.contains("\nVS 4\n"), "{}", chart.text);
+    assert_eq!(chart.page().expect("reads").sections.len(), 2);
+    chart
+        .apply(&ChartAction::SetChord {
+            bar: 1,
+            beat: 1,
+            chord: "Gmaj7".into(),
+        })
+        .expect("bar 1");
+    let edited = chart.song.clone().expect("still the song's");
+    assert!(
+        chart.text.contains("Gmaj7"),
+        "the text written from the typed chart: {}",
+        chart.text
+    );
+    let document = edited.chart.document.clone().expect("typed now");
+    assert_eq!(document.chords().next().map(|(_, c)| c.symbol.clone()), Some("Gmaj7".into()));
+    assert_eq!(regions(&edited), regions(&song), "the regions are the same regions");
+    assert_eq!(chart.tempo(), song.tempo, "its bars on the song's tempo map");
+}
+
+#[test]
+fn text_typed_for_a_songs_chart_lands_when_it_reads_and_stays_as_typed() {
+    let mut chart = OpenChart::of_song("Steady", song());
+    let typed = chart.text.replacen("\nEm\n", "\nEm7\n", 1);
+    chart.type_text(typed.clone());
+    assert_eq!(chart.text, typed, "kept as typed");
+    let symbols: Vec<String> = chart
+        .song
+        .as_ref()
+        .and_then(|s| s.chart.document.clone())
+        .expect("typed")
+        .chords()
+        .map(|(_, c)| c.symbol.clone())
+        .collect();
+    assert!(symbols.contains(&"Em7".to_string()), "{symbols:?}");
+    let before = chart.song.clone();
+    chart.type_text(format!("{typed}\nCH 2\n(((\n"));
+    assert_eq!(chart.song, before, "text that doesn't read leaves the song as it was");
+}
+
+#[test]
+fn a_session_entry_opens_as_its_songs_chart_saved_where_it_came_from() {
+    use crate::state::Entry;
+    let entry = Entry {
+        title: "Steady".into(),
+        from: "/songs/Steady/Steady.session".into(),
+        text: String::new(),
+        song: Some(Box::new(song())),
+        snippet: false,
+    };
+    let opened = entry.opened();
+    assert_eq!(opened.from, "/songs/Steady/Steady.session");
+    assert!(opened.song.is_some(), "the song's chart, not text alone");
+}
+
+#[test]
+fn the_chart_and_its_text_select_each_other() {
+    use crate::link::{range_of, selected_at};
+    use notation_view::gesture::Selected;
+    let text = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
+    let chart = OpenChart::new("Steady", text);
+    let page = chart.page().expect("reads");
+    let places = chart_document_text::places(text).expect("placed");
+    let written = |selected| range_of(&places, &page, selected).map(|(start, end)| &text[start..end]);
+    assert_eq!(written(Selected::Beat { bar: 2, beat: 1 }), Some("C"));
+    assert_eq!(written(Selected::Beat { bar: 2, beat: 2 }), Some("C"), "beat 2 still sounds the C");
+    assert_eq!(written(Selected::Beat { bar: 2, beat: 3 }), Some("D"));
+    assert_eq!(written(Selected::Bar(2)), Some("C // D //"));
+    assert_eq!(written(Selected::Bars { from: 1, to: 2 }), Some("G\nC // D //"));
+    assert_eq!(written(Selected::Section(2)), Some("CH 1"));
+    assert_eq!(written(Selected::Nothing), None);
+    let at = |needle: &str| text.find(needle).expect("in the text");
+    assert_eq!(
+        selected_at(&places, &page, at("D //")),
+        Selected::Beat { bar: 2, beat: 3 },
+        "the caret on the D: its beat"
+    );
+    assert_eq!(
+        selected_at(&places, &page, at("// D") + 1),
+        Selected::Bar(2),
+        "on the slashes: the bar"
+    );
+    assert_eq!(selected_at(&places, &page, at("CH 1")), Selected::Section(2));
+    assert_eq!(selected_at(&places, &page, 0), Selected::Nothing, "the title is no bar");
+    assert_eq!(
+        selected_at(&places, &page, at("Em")),
+        Selected::Beat { bar: 3, beat: 1 },
+        "a chord filling its bar: the chord"
+    );
+    // Round trip: each chord's beat selects its own text again.
+    for place in places
+        .iter()
+        .filter(|p| matches!(p.what, chart_document_text::Placed::Chord { .. }))
+    {
+        let selected = selected_at(&places, &page, place.start);
+        assert_eq!(range_of(&places, &page, selected), Some((place.start, place.end)), "{selected:?}");
+    }
+}
+
+#[test]
+fn an_edit_on_the_chart_rewrites_only_the_lines_it_touches() {
+    use crate::link::changed_lines;
+    let old = "T - A\n#G 92bpm 4/4\n\nVS 3\nG\nC\nD\n";
+    let new = old.replace("\nC\n", "\nCmaj7\n");
+    let (range, lines) = changed_lines(old, &new).expect("one line changed");
+    assert_eq!((&old[range.clone()], lines.as_str()), ("C\n", "Cmaj7\n"), "that line alone");
+    let mut patched = old.to_string();
+    patched.replace_range(range, &lines);
+    assert_eq!(patched, new);
+    let added = format!("{old}E\n");
+    assert_eq!(
+        changed_lines(old, &added).map(|(r, l)| (r.start, l)),
+        Some((old.len(), "E\n".to_string())),
+        "a bar added: a line inserted"
+    );
+    assert_eq!(changed_lines(old, old), None);
+}
+
+#[test]
+fn a_bar_typed_into_a_songs_section_moves_the_song_after_it() {
+    let song = song();
+    let regions = |song: &project::ProjectState| {
+        let mut r: Vec<_> = song.marks.regions().iter().filter(|r| r.lane == Some(1)).map(|r| (r.id, r.start, r.end)).collect();
+        r.sort_by(|a, b| a.1.total_cmp(&b.1));
+        r
+    };
+    let before = regions(&song);
+    let mut chart = OpenChart::of_song("Steady", song);
+    let typed = chart.text.replacen("\nEm\n", "\nEm\nEm\n", 1).replacen("VS 4", "VS 5", 1);
+    chart.type_text(typed);
+    let after = regions(chart.song.as_ref().expect("the song"));
+    assert_eq!(after.iter().map(|r| r.0).collect::<Vec<_>>(), before.iter().map(|r| r.0).collect::<Vec<_>>(), "the same regions");
+    assert!(after[0].2 > before[0].2, "the verse a bar longer");
+    assert!((after[1].1 - before[1].1 - (after[0].2 - before[0].2)).abs() < 1e-6, "the chorus moved on by that bar");
+}
+
+#[test]
+fn what_needs_a_look_is_said_short() {
+    let note = crate::chart::short_note(["crosses the start of CH".to_string(), "crosses the start of CH".to_string(), "is locked".to_string()]);
+    assert_eq!(note, ["crosses the start of CH (2 items)", "is locked"]);
+}
+
+#[test]
+fn the_header_line_takes_a_tempo_and_a_meter_as_typed() {
+    use crate::chart::with_header;
+    let chart = "Song - Band\nbDm 160bpm 4/4\n\nVS 2\nDm\nC\n";
+    assert_eq!(
+        with_header(chart, Some(96.0), None).as_deref(),
+        Some("Song - Band\nbDm 96bpm 4/4\n\nVS 2\nDm\nC\n")
+    );
+    assert_eq!(
+        with_header(chart, None, Some((6, 8))).as_deref(),
+        Some("Song - Band\nbDm 160bpm 6/8\n\nVS 2\nDm\nC\n")
+    );
+    assert_eq!(
+        with_header("Song\n\nVS 1\nG\n", Some(120.0), Some((3, 4))).as_deref(),
+        Some("Song\n120bpm 3/4\n\nVS 1\nG\n"),
+        "a chart with no header line gets one"
+    );
+    assert_eq!(
+        with_header("Song\nTranscribed By Me\n#D 92bpm 4/4\n\nVS 1\nG\n", Some(104.0), None).as_deref(),
+        Some("Song\nTranscribed By Me\n#D 104bpm 4/4\n\nVS 1\nG\n"),
+        "under a line between it and the title"
+    );
+    assert_eq!(with_header("", Some(120.0), None), None);
+}
+
+mod palette {
+    use crate::actions::Action;
+    use crate::actions::Mark;
+    use crate::palette::{lit, matching, needs_selection, sections, tooltip};
+    use chart::{BarMark, Navigation};
+    use keyflow_lang::edit::InputState;
+    use crate::theory::Key;
+
+    #[test]
+    fn every_cell_is_an_action_of_the_list() {
+        let all = Action::all();
+        for section in sections(Key::read("D"), 120, &[]) {
+            for cell in &section.cells {
+                assert!(all.contains(&cell.action), "{} in {}", cell.action.id(), section.id);
+            }
+        }
+    }
+
+    #[test]
+    fn the_chords_are_the_keys_and_another_typed() {
+        let chords = &sections(Key::read("D"), 120, &[])[0];
+        let names: Vec<&str> = chords.cells.iter().map(|cell| cell.name.as_str()).collect();
+        assert_eq!(names.len(), 8, "seven degrees and one typed: {names:?}");
+        assert!(names[0].starts_with('D') && names[2].starts_with("F♯m"), "{names:?}");
+        assert_eq!(sections(None, 120, &[])[0].cells.len(), 1, "no key: only a chord typed");
+    }
+
+    #[test]
+    fn a_search_keeps_the_cells_it_finds_and_the_palettes_they_are_in() {
+        let found = matching(sections(Key::read("D"), 120, &[]), "PUSH");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "rhythm");
+        assert_eq!(found[0].cells.iter().map(|cell| cell.action).collect::<Vec<_>>(), [Action::Push]);
+        assert!(matching(sections(None, 120, &[]), "zzz").is_empty());
+        assert_eq!(matching(sections(None, 120, &[]), "  ").len(), sections(None, 120, &[]).len(), "an empty search finds everything");
+        assert!(!matching(sections(None, 120, &[]), "ctrl+d").is_empty(), "found by its key");
+    }
+
+    #[test]
+    fn what_writes_at_the_selection_needs_one_and_the_tooltip_says_the_key() {
+        assert!(needs_selection(Action::Degree(1)) && needs_selection(Action::SectionAgain));
+        assert!(!needs_selection(Action::Dot) && !needs_selection(Action::Accidental(1)));
+        let rhythm = &sections(None, 120, &[])[1];
+        let dot = rhythm.cells.iter().find(|cell| cell.action == Action::Dot).expect("the dot");
+        assert_eq!(tooltip(dot), format!("{} (.)", Action::Dot.label()));
+        let chord = &sections(Key::read("C"), 120, &[])[0].cells[0];
+        assert!(!tooltip(chord).contains("palette"), "a cell with no key names none: {}", tooltip(chord));
+    }
+
+    #[test]
+    fn every_mark_has_a_cell_and_a_name_of_its_own() {
+        let cells: Vec<Action> = sections(None, 120, &[]).into_iter().flat_map(|section| section.cells).map(|cell| cell.action).collect();
+        for mark in Mark::all() {
+            assert!(cells.contains(&Action::Mark(mark)), "{} has no cell", mark.id());
+            assert!(needs_selection(Action::Mark(mark)), "a mark goes on a bar");
+        }
+        assert_eq!(Action::Mark(Mark::Sign(Navigation::DalSegnoAlCoda)).id(), "mark.sign.ds-al-coda");
+        assert_eq!(Action::named("mark.meter.6-8"), Some(Action::Mark(Mark::Meter(6, 8))));
+        let tempo = sections(None, 132, &[]).into_iter().find(|section| section.id == "tempo").expect("a tempo palette");
+        assert!(tempo.cells.iter().any(|cell| cell.face == crate::palette::Face::Text("♩ = 132".into())), "the tempo it writes, shown");
+        assert_eq!(matching(sections(None, 120, &[]), "al coda").iter().map(|s| s.id).collect::<Vec<_>>(), ["signs"]);
+    }
+
+    #[test]
+    fn a_mark_the_selected_bar_has_is_lit() {
+        let input = InputState::default();
+        let marks = [BarMark::Dynamic { level: "mf".into() }, BarMark::Tempo { bpm: 90 }, BarMark::RepeatEnd { times: 3 }];
+        let mf = chart::DYNAMICS.iter().position(|d| *d == "mf").expect("mf") as u8;
+        assert!(lit(Action::Mark(Mark::Dynamic(mf)), &input, &marks));
+        assert!(!lit(Action::Mark(Mark::Dynamic(mf + 1)), &input, &marks));
+        assert!(lit(Action::Mark(Mark::Tempo), &input, &marks), "any tempo: the cell's own may differ");
+        assert!(lit(Action::Mark(Mark::RepeatEnd(3)), &input, &marks) && !lit(Action::Mark(Mark::RepeatEnd(2)), &input, &marks));
+        assert!(!lit(Action::Mark(Mark::RepeatStart), &input, &[]));
+    }
+
+    #[test]
+    fn the_librarys_snippets_are_cells_that_drop_them_in_and_bars_are_kept_from_one() {
+        let names = vec!["Turn".to_owned(), "Tag lick".to_owned()];
+        let snippets = sections(None, 120, &names).into_iter().find(|section| section.id == "snippets").expect("a snippets palette");
+        let actions: Vec<Action> = snippets.cells.iter().map(|cell| cell.action).collect();
+        assert_eq!(actions, [Action::InsertSnippet(1), Action::InsertSnippet(2), Action::SaveSnippet]);
+        assert_eq!(snippets.cells[1].face, crate::palette::Face::Text("Tag lick".into()));
+        assert!(needs_selection(Action::InsertSnippet(1)) && needs_selection(Action::SaveSnippet));
+        assert_eq!(Action::named("snippet.2"), Some(Action::InsertSnippet(2)));
+        assert_eq!(Action::for_window_key("S", true, false, true), Some(Action::SaveSnippet));
+    }
+}
+
+#[test]
+fn a_snippets_file_is_its_name_in_words_numbered_when_taken() {
+    assert_eq!(crate::state::snippet_file("Harbor Lights bars 3–6", 1), "harbor-lights-bars-3-6.snippet.kf");
+    assert_eq!(crate::state::snippet_file("Harbor Lights bars 3–6", 2), "harbor-lights-bars-3-6-2.snippet.kf");
+    assert_eq!(crate::state::snippet_file("…", 1), "snippet.snippet.kf");
+}
+
+mod live {
+    use crate::live::rebase;
+
+    #[test]
+    fn my_typing_is_made_again_after_their_edit_earlier_in_the_text() {
+        let base = "VS 2\nG\nC\n";
+        let theirs = "VS 2\nG D\nC\n";
+        let mine = "VS 2\nG\nC Em\n";
+        assert_eq!(rebase(base, mine, theirs), "VS 2\nG D\nC Em\n");
+    }
+
+    #[test]
+    fn my_typing_before_their_edit_keeps_both() {
+        let base = "VS 2\nG\nC\n";
+        let theirs = "VS 2\nG\nC Em\n";
+        let mine = "VS 2\nG D\nC\n";
+        assert_eq!(rebase(base, mine, theirs), "VS 2\nG D\nC Em\n");
+    }
+
+    #[test]
+    fn nothing_arrived_is_mine_and_nothing_typed_is_theirs() {
+        assert_eq!(rebase("a", "ab", "a"), "ab");
+        assert_eq!(rebase("a", "a", "ac"), "ac");
+    }
+
+    #[test]
+    fn two_people_typing_at_one_place_keep_both_mine_after() {
+        assert_eq!(rebase("VS G C", "VS Gm C", "VS G7 C"), "VS G7m C");
+    }
+
+    #[test]
+    fn two_changes_to_one_stretch_keep_mine_as_typed() {
+        assert_eq!(rebase("VS G C", "VS Am C", "VS Bb C"), "VS Am C");
+    }
+
+    #[test]
+    fn a_deletion_of_theirs_moves_my_typing_back() {
+        assert_eq!(rebase("A B C D", "A B C D E", "A D"), "A D E");
+    }
+
+    #[test]
+    fn characters_beyond_ascii_split_on_their_boundaries() {
+        assert_eq!(rebase("F♯ G", "F♯ G A", "F♯m G"), "F♯m G A");
+    }
+}
+
+#[test]
+fn a_persons_colour_is_kept_clear_of_our_selections_blue() {
+    use crate::live::clear_of_selection;
+    // Session's second person (222°) would look like our selection (206°).
+    assert_eq!(clear_of_selection(222), 246);
+    assert_eq!(clear_of_selection(190), 166);
+    assert_eq!(clear_of_selection(206), 246);
+    // The others are left as they are.
+    for hue in [0, 84, 166, 246, 307, 359] {
+        assert_eq!(clear_of_selection(hue), hue);
+    }
+}
+
+#[test]
+fn ctrl_k_and_ctrl_digits_are_the_charts_not_the_shells() {
+    use app_shell::{Command, KeyChord, Keymap};
+    let keys = crate::window::ShellKeys;
+    let ctrl = |key: &str| KeyChord { key: key.to_owned(), ctrl: true, shift: false, alt: false, meta: false };
+    assert_eq!(keys.command(&ctrl("k")), None);
+    assert_eq!(keys.command(&ctrl("3")), None);
+    // The shell keeps the rest.
+    assert_eq!(keys.command(&ctrl("w")), Some(Command::CloseTab));
 }

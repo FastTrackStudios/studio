@@ -1,0 +1,20 @@
+[package]
+name = "chart-document"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The chart as typed data: its sections (the song's regions), bars and chords, each chord's push and marks a field of its own, and every edit to it with its rule"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+# A section is a region of the song: named by its id.
+marker.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

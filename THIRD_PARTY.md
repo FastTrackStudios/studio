@@ -1,8 +1,8 @@
-# Third-party code
+# Third-party code and content
 
 Code in this repository that came from another project, under that project's
-licence. Each ported file also says so in its header, with the commit it came
-from and what was changed.
+licence, and content the apps ship that someone else made. Each ported file
+also says so in its header, with the commit it came from and what was changed.
 
 ## KONTRA
 
@@ -58,3 +58,23 @@ them:
 | The windowed sinc tables' cutoffs and Kaiser betas (0.9/5.6, 1.03/9.0, 0.82/6.6) | `resample::sinc_tables` | `46eab28de` |
 | The classic EQ's knob chain (468.7109, 6.156954, the fast log2/exp2 constants) | `inserts::bell` | `6b09e303e`, `eb9e0f2e0` |
 | Time Machine II's speed law and score floor | `tm2`, `stretch_ratio` | `af3e76604`, `f91081890` |
+
+## Salamander Grand Piano
+
+- **What:** a Yamaha C5 recorded by Alexander Holm, sampled in minor thirds
+  from A0 at 16 velocity layers. Keyflow plays charts on it.
+- **Licence:** Creative Commons Attribution 3.0 Unported, a copy in
+  [`licenses/CC-BY-3.0-Salamander-Grand-Piano.txt`](licenses/CC-BY-3.0-Salamander-Grand-Piano.txt).
+  The attribution: *Salamander Grand Piano V3 by Alexander Holm, CC-BY 3.0,
+  trimmed and re-encoded by FastTrackStudio.*
+- **Copyright:** Alexander Holm (axeldenstore at gmail dot com).
+- **Source:** <https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html>,
+  `SalamanderGrandPianoV3+20161209_44khz16bit.tar.xz`.
+- **What's taken:** its 30 keys at five of the velocity layers (3, 7, 10, 13,
+  16), each sample cut to its first six seconds with a half-second fade, as
+  Ogg Vorbis (quality 0.5) in one `.signalpack` of 14 MB. No release or
+  pedal samples. The pack isn't in this repository: it's made by
+  `features/instruments/sampler/sampler-pack-builder/salamander/trim.py` and
+  `sampler-bank`'s `sfz_to_signalpack` example, and installed at
+  `<data>/FastTrackStudio/content/Salamander Grand.signalpack` (Keyflow's
+  `KEYFLOW_PIANO` names another place).

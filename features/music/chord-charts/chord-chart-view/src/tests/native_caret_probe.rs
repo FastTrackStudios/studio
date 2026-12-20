@@ -6,10 +6,10 @@
 use dioxus::prelude::*;
 use dioxus_test::render;
 use crate::view::{
-    KeyflowEditor, PANE_CSS, editor_state::EditorState, editor_view::EDITOR_CSS,
+    KeyflowEditor, PANE_CSS, editor_view::EDITOR_CSS,
 };
 
-const HOST: &str = ".kf-pane-head { display: none; } .editor-root { --editor-caret: #ff0000; } .editor-frame { --editor-caret: #ff0000; }";
+const HOST: &str = ".kf-pane-foot { display: none; } .editor-root { --editor-caret: #ff0000; } .editor-frame { --editor-caret: #ff0000; }";
 
 #[component]
 fn Harness() -> Element {
@@ -41,7 +41,9 @@ fn red_pixels(path: &std::path::Path) -> usize {
     let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).expect("frame");
     buf[..info.buffer_size()]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[0] > 180 && p[1] < 90 && p[2] < 90)
         .count()
 }
@@ -67,11 +69,15 @@ fn colours(path: &std::path::Path) -> (usize, usize) {
     let info = reader.next_frame(&mut buf).expect("frame");
     let px = &buf[..info.buffer_size()];
     let red = px
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[0] > 180 && p[1] < 90 && p[2] < 90)
         .count();
     let blue = px
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| i32::from(p[2]) - i32::from(p[0]) > 60 && p[2] > p[1])
         .count();
     (red, blue)

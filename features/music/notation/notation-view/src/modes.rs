@@ -99,8 +99,30 @@ pub fn run(model: &Model, input: &Input, action: ChartViewAction) -> Option<Step
         };
         return Some(apply(model, input, Op::Target(other)));
     }
+    if action == ChartViewAction::ToggleSpelling {
+        return input.mode().is_input().then(|| edit(model, input, |state, score| state.toggle_spelling(score)));
+    }
+    if let ChartViewAction::ToggleChordMark { articulation } = action {
+        if !input.mode().is_input() {
+            return None;
+        }
+        let sign = articulation.sign().to_string();
+        return Some(edit(model, input, |state, score| state.toggle_mark(score, &sign)));
+    }
     let op = op_for(action, input.mode())?;
     Some(apply(model, input, op))
+}
+
+/// In note input, the selected chord symbol retyped as `typed` (`C` as
+/// `C/D`), its length kept.
+pub fn retype(model: &Model, input: &Input, typed: &str) -> Step {
+    edit(model, input, |state, score| state.set_chord(score, typed))
+}
+
+/// The selected chord symbol, as written: what retyping it starts from.
+#[must_use]
+pub fn selected_symbol(model: &Model, input: &Input) -> Option<String> {
+    input.state.selected_symbol(&model.score)
 }
 
 /// `key` typed in the syntax mode ([`crate::keys::is_typing`]), or None
@@ -118,9 +140,15 @@ pub fn press(model: &Model, input: &Input, at: Pos) -> Option<Step> {
 /// `op` applied: the state moved, and the bars it changed written into the
 /// text as one action.
 pub fn apply(model: &Model, input: &Input, op: Op) -> Step {
+    edit(model, input, |state, score| state.apply(score, op))
+}
+
+/// The input's state changed by `change`, and the bars it changed written
+/// into the text as one action.
+fn edit(model: &Model, input: &Input, change: impl FnOnce(&mut keyflow_lang::edit::InputState, &mut keyflow_lang::edit::Score) -> keyflow_lang::edit::Outcome) -> Step {
     let mut state = input.state.clone();
     let mut score = model.score.clone();
-    let outcome = state.apply(&mut score, op);
+    let outcome = change(&mut state, &mut score);
     let typed = if state.mode == Mode::Syntax { input.typed.clone() } else { String::new() };
     if let Some(why) = outcome.refused {
         return Step { input: Input { state, typed }, action: None, said: Some(why) };

@@ -187,6 +187,14 @@ impl ProjectState {
             ItemAction::SplitItem { id, .. } => Some(self.comping(Owner::Item(*id))),
             _ => None,
         };
+        // A move along its own track leaves every item and track there, so
+        // nothing hangs on one that's gone (a leveler lets go of an item
+        // moved to another track): no settling, which after each of a
+        // structure edit's 20,000 moves was most of it.
+        let along_its_track = match action {
+            ItemAction::MoveItem { id, track, .. } => self.items.get(*id).is_some_and(|item| item.track == *track),
+            _ => false,
+        };
         self.items.apply_in_place(action)?;
         match action {
             ItemAction::AddItem { item } => self.check_item_lanes(item.id)?,
@@ -200,8 +208,10 @@ impl ProjectState {
             _ => {}
         }
         // An item edit leaves the tracks as they were.
-        let tracks = self.tracks.clone();
-        *self = core::mem::take(self).settle(&tracks);
+        if !along_its_track {
+            let tracks = self.tracks.clone();
+            *self = core::mem::take(self).settle(&tracks);
+        }
         let named = item_ids(action);
         self.pin_items(None, |id| named.contains(&id));
         Ok(())

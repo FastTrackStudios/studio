@@ -156,6 +156,14 @@ pub enum ChartAction {
     SetKey { bar: u32, key: String },
     /// `words` sung from bar `bar` (blank: none).
     SetLyric { bar: u32, words: String },
+    /// A mark on bar `bar` (a dynamic, a tempo or meter change, a repeat
+    /// sign, an ending, a D.S.), or taken off it (`on` false). A mark of the
+    /// same kind already there is replaced: a bar has one dynamic, one tempo.
+    SetBarMark { bar: u32, mark: BarMark, on: bool },
+    /// `bars` (Keyflow's syntax, bars between `|`: `C | Am | F G`) written
+    /// over the chart's bars from bar `bar` on, as a paste does; bars past
+    /// the chart's end are added after it. A snippet dropped in.
+    WriteBars { bar: u32, bars: String },
     /// The whole chart as `text`, in Keyflow (`.kf`): what the text mode
     /// sends when what was typed reads. The chart item's MIDI is written
     /// from it, one step; a song with no chart gets one. Whether the text
@@ -163,7 +171,132 @@ pub enum ChartAction {
     /// rule passes it and `chart-editing` refuses it with
     /// [`ChartRefusal::DoesNotRead`] at its line and column.
     SetChartText { text: String },
+    /// A cue over bar `bar` (blank: none): words for the band (`Tracks
+    /// only`), or an instrument's (`@drums Fill`: the instrument, then its
+    /// words).
+    SetCue { bar: u32, cue: String },
+    /// The chord written on `beat` of `bar` accented, short or held, or not
+    /// (`on` false).
+    SetArticulation { bar: u32, beat: u32, articulation: Articulation, on: bool },
+    /// A new section called `name` (`Chorus`, `Break`, `Chorus (down)`: a
+    /// note in brackets after it), of `bars` empty bars, after section
+    /// `after` (0: before the first).
+    AddSection { after: u32, name: String, bars: u32 },
+    /// One of the chart's header lines written (blank: taken off).
+    SetHeader { field: HeaderField, value: String },
 }
+
+/// What a chord is played with: a mark over or under it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Articulation {
+    /// `>`: played harder.
+    Accent,
+    /// `.`: cut short.
+    Staccato,
+}
+
+impl Articulation {
+    pub const ALL: [Articulation; 2] = [Articulation::Accent, Articulation::Staccato];
+
+    /// How a chart writes it, before the chord (`>C`, `.C`).
+    #[must_use]
+    pub fn sign(self) -> char {
+        match self {
+            Articulation::Accent => '>',
+            Articulation::Staccato => '.',
+        }
+    }
+}
+
+/// A line of a chart's header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderField {
+    /// The title line: `Title (Subtitle) - Artist`.
+    Title,
+    /// Who wrote the chart down: `Transcribed By …`.
+    Credit,
+    /// The count-in's bars before the first (0: none).
+    CountIn,
+}
+
+/// What a bar is marked with, as a palette offers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mark", rename_all = "snake_case")]
+pub enum BarMark {
+    /// How loud from here (`ppp` to `fff`, `sf`, `sfz`, `fp`).
+    Dynamic { level: String },
+    /// The tempo from this bar, in beats a minute.
+    Tempo { bpm: u32 },
+    /// The meter from this bar on, or this bar only (`once`).
+    Meter { numerator: u8, denominator: u8, once: bool },
+    /// A repeat starts at this bar.
+    RepeatStart,
+    /// A repeat ends with this bar, played `times` in all.
+    RepeatEnd { times: u8 },
+    /// This bar is ending `number` (1st, 2nd…) of a repeat.
+    Ending { number: u8 },
+    /// A road sign over the bar.
+    Navigation { sign: Navigation },
+}
+
+/// The road signs of a chart: where the band jumps, and where it lands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Navigation {
+    Segno,
+    Coda,
+    ToCoda,
+    DalSegno,
+    DalSegnoAlCoda,
+    DalSegnoAlFine,
+    DaCapo,
+    DaCapoAlCoda,
+    DaCapoAlFine,
+    Fine,
+}
+
+impl Navigation {
+    pub const ALL: [Navigation; 10] = [
+        Navigation::Segno,
+        Navigation::Coda,
+        Navigation::ToCoda,
+        Navigation::DalSegno,
+        Navigation::DalSegnoAlCoda,
+        Navigation::DalSegnoAlFine,
+        Navigation::DaCapo,
+        Navigation::DaCapoAlCoda,
+        Navigation::DaCapoAlFine,
+        Navigation::Fine,
+    ];
+
+    /// As it's printed over the bar.
+    #[must_use]
+    pub fn words(self) -> &'static str {
+        match self {
+            Navigation::Segno => "Segno",
+            Navigation::Coda => "Coda",
+            Navigation::ToCoda => "To Coda",
+            Navigation::DalSegno => "D.S.",
+            Navigation::DalSegnoAlCoda => "D.S. al Coda",
+            Navigation::DalSegnoAlFine => "D.S. al Fine",
+            Navigation::DaCapo => "D.C.",
+            Navigation::DaCapoAlCoda => "D.C. al Coda",
+            Navigation::DaCapoAlFine => "D.C. al Fine",
+            Navigation::Fine => "Fine",
+        }
+    }
+
+    /// The sign printed as `words`, if it's one.
+    #[must_use]
+    pub fn from_words(words: &str) -> Option<Navigation> {
+        Navigation::ALL.into_iter().find(|sign| sign.words() == words)
+    }
+}
+
+/// The dynamics a bar can be marked with, softest first.
+pub const DYNAMICS: [&str; 11] = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sf", "sfz", "fp"];
 
 /// Why a chart edit was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
@@ -183,6 +316,10 @@ pub enum ChartRefusal {
     NotAChord { chord: String },
     #[error("`{key}` isn't a key: a letter A to G, a sharp or flat, m for minor")]
     NotAKey { key: String },
+    #[error("that mark can't be written: {why}")]
+    NotAMark { why: String },
+    #[error("there are no bars to write")]
+    NothingToWrite,
     #[error("a section needs a name")]
     NoName,
     #[error("bar {bar} is its section's only bar")]
@@ -321,8 +458,83 @@ impl ChartPage {
                 Ok(())
             }
             ChartAction::SetLyric { bar: number, .. } => bar(*number).map(|_| ()),
+            ChartAction::SetBarMark { bar: number, mark, .. } => {
+                bar(*number)?;
+                check_mark(mark)
+            }
+            ChartAction::WriteBars { bar: number, bars } => {
+                bar(*number)?;
+                if bars.trim().is_empty() {
+                    return Err(ChartRefusal::NothingToWrite);
+                }
+                Ok(())
+            }
             ChartAction::SetChartText { .. } => unreachable!("passed above"),
+            ChartAction::SetCue { bar: number, cue } => {
+                bar(*number)?;
+                if cue.contains(['\n', '"', ';']) {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a cue is one line, with no quote or ;") });
+                }
+                Ok(())
+            }
+            ChartAction::SetArticulation { bar, beat: on, .. } => {
+                let found = beat(*bar, *on)?;
+                let at = (on - 1) * found.beat_ticks();
+                if found.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. })) {
+                    Ok(())
+                } else {
+                    Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on })
+                }
+            }
+            ChartAction::AddSection { after, name, bars } => {
+                if *after > 0 {
+                    section(*after)?;
+                }
+                if name.trim().is_empty() || name.contains(['[', ']', '\n']) {
+                    return Err(ChartRefusal::NoName);
+                }
+                if !(1..=64).contains(bars) {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a section is 1 to 64 bars") });
+                }
+                Ok(())
+            }
+            ChartAction::SetHeader { field, value } => {
+                if value.contains('\n') {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a header line is one line") });
+                }
+                if *field == HeaderField::CountIn && !value.trim().is_empty() && !value.trim().parse::<u8>().is_ok_and(|bars| bars <= 8) {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a count-in is 0 to 8 bars") });
+                }
+                Ok(())
+            }
         }
+    }
+}
+
+/// Whether `mark` can be written: a dynamic the chart knows, a tempo of 10
+/// to 999, a meter of 1 to 32 beats of a whole to a 64th, a repeat played
+/// 2 to 9 times, an ending 1 to 9.
+///
+/// # Errors
+///
+/// [`ChartRefusal::NotAMark`], saying why.
+pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
+    let refuse = |why: &str| Err(ChartRefusal::NotAMark { why: String::from(why) });
+    match mark {
+        BarMark::Dynamic { level } if !DYNAMICS.contains(&level.as_str()) => refuse("a dynamic is ppp to fff, sf, sfz or fp"),
+        BarMark::Tempo { bpm } if !(10..=999).contains(bpm) => refuse("a tempo is 10 to 999 beats a minute"),
+        BarMark::Meter { numerator, denominator, .. } if !(1..=32).contains(numerator) || !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64) => {
+            refuse("a meter is 1 to 32 beats of a whole, half, quarter… to a 64th")
+        }
+        BarMark::RepeatEnd { times } if !(2..=9).contains(times) => refuse("a repeat is played 2 to 9 times"),
+        BarMark::Ending { number } if !(1..=9).contains(number) => refuse("an ending is numbered 1 to 9"),
+        BarMark::Dynamic { .. }
+        | BarMark::Tempo { .. }
+        | BarMark::Meter { .. }
+        | BarMark::RepeatStart
+        | BarMark::RepeatEnd { .. }
+        | BarMark::Ending { .. }
+        | BarMark::Navigation { .. } => Ok(()),
     }
 }
 
@@ -330,7 +542,9 @@ impl ChartPage {
 /// a sharp or flat) or a degree 1 to 7, what follows it letters, digits
 /// and the marks a chord symbol uses, a bass after one slash.
 pub fn is_chord(chord: &str) -> bool {
-    let chord = chord.trim();
+    // Its marks before it, as a chart writes them: an accent, a staccato,
+    // a push (`>'G`).
+    let chord = chord.trim().trim_start_matches(['>', '.', '\'']);
     let mut chars = chord.chars();
     let root = matches!(chars.next(), Some('A'..='G' | '1'..='7'));
     let rest_ok = chord.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));

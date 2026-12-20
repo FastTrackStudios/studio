@@ -24,6 +24,8 @@ show.workspace = true
 mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
+# The chart as typed data: its `chart-header` and `chart-sections`.
+chart-document.workspace = true
 light-safety.workspace = true
 # The show's palettes checked as their own actions rebuild them.
 palette.workspace = true

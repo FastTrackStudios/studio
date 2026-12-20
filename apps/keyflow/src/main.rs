@@ -24,6 +24,7 @@ use std::process::ExitCode;
 
 use dioxus::prelude::*;
 use keyflow_pages::chart::OpenChart;
+use keyflow_pages::playback::Player;
 use keyflow_pages::state::Entry;
 use keyflow_pages::window::KeyflowWindow;
 
@@ -75,6 +76,8 @@ type Launch = (Vec<Entry>, Option<Entry>, String);
 /// arguments). A plain static, not a thread-local: dx's hot-patches link
 /// this binary's code as a shared object, where a thread-local can't be
 /// reached (`R_X86_64_TPOFF32`).
+// layout:allow(static) the file last saved and its revision: saves are written one at a time, never an older over a newer
+static SAVED: std::sync::Mutex<(String, u64)> = std::sync::Mutex::new((String::new(), 0));
 // layout:allow(static) the library and the chart to open, handed from `main` to the window, taken once
 static LAUNCH: std::sync::Mutex<Option<Launch>> = std::sync::Mutex::new(None);
 
@@ -89,7 +92,15 @@ fn library(asked: &[PathBuf]) -> (Vec<Entry>, Option<Entry>) {
                 .into_iter()
                 .flatten()
                 .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-                .filter(|path| path.extension().is_some_and(|ext| ext == "kf"))
+                .flat_map(|path| {
+                    // A song's folder: its session, `<song>/<song>.session`.
+                    let session = path.file_name().map(|name| path.join(name).with_extension("session"));
+                    match session {
+                        Some(session) if path.is_dir() && session.is_file() => vec![session],
+                        _ => vec![path],
+                    }
+                })
+                .filter(|path| path.extension().is_some_and(|ext| ext == "kf" || ext == "session"))
                 .collect();
             charts.sort();
             library.extend(charts.iter().filter_map(|chart| entry(chart)));
@@ -105,11 +116,35 @@ fn library(asked: &[PathBuf]) -> (Vec<Entry>, Option<Entry>) {
 }
 
 fn entry(path: &Path) -> Option<Entry> {
+    let stem = || path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     match std::fs::read_to_string(path) {
+        // A session: its song, and the chart it has (none: not a chart).
+        Ok(text) if path.extension().is_some_and(|ext| ext == "session") => match session_text::from_text(&text) {
+            Ok(song) => {
+                let document = session_chart::open(&song)?;
+                let title = Some(document.header.title.trim().to_owned())
+                    .filter(|title| !title.is_empty())
+                    .unwrap_or_else(stem);
+                Some(Entry {
+                    title,
+                    from: path.display().to_string(),
+                    text: session_chart::text_of(&song, &document),
+                    song: Some(Box::new(song)),
+                    snippet: false,
+                })
+            }
+            Err(why) => {
+                tracing::warn!(keyflow.path = %path.display(), %why, "keyflow: a session that doesn't read");
+                None
+            }
+        },
         Ok(text) => Some(Entry {
-            title: title_of(&text).unwrap_or_else(|| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()),
+            title: title_of(&text).unwrap_or_else(stem),
             from: path.display().to_string(),
             text,
+            song: None,
+            // `<name>.snippet.kf`: a few bars kept to drop into charts.
+            snippet: path.file_name().is_some_and(|name| name.to_string_lossy().ends_with(".snippet.kf")),
         }),
         Err(why) => {
             tracing::warn!(keyflow.path = %path.display(), %why, "keyflow: a chart that doesn't read");
@@ -130,7 +165,13 @@ fn title_of(text: &str) -> Option<String> {
 
 /// The main window: Keyflow's, saving each edit to the chart's file.
 fn window() -> Element {
-    let (library, open, control) = use_hook(|| LAUNCH.lock().expect("no one holds it while the window opens").take().unwrap_or_default());
+    let (library, open, control) = use_hook(|| {
+        LAUNCH
+            .lock()
+            .expect("no one holds it while the window opens")
+            .take()
+            .unwrap_or_default()
+    });
     // An agent's commands, run on the window's state once it's there.
     let mut state = use_signal(|| None::<keyflow_pages::state::Keyflow>);
     let commands = use_coroutine(move |mut asked: UnboundedReceiver<remote::Asked>| async move {
@@ -145,17 +186,76 @@ fn window() -> Element {
         }
     });
     use_hook(move || remote::serve(&control, commands.tx()));
-    let froms: Vec<(String, String)> = library.iter().map(|entry| (entry.title.clone(), entry.from.clone())).collect();
-    let saved = EventHandler::new(move |chart: OpenChart| {
-        // The file the chart came from, by its title: Home's charts are files.
-        if let Some((_, from)) = froms.iter().find(|(title, _)| *title == chart.title)
-            && let Err(why) = std::fs::write(from, &chart.text)
-        {
-            tracing::warn!(keyflow.path = %from, %why, "keyflow: the chart wasn't saved");
+    // Made once: the window keeps the handler it's given, so one made at
+    // every render would be gone by the next edit.
+    let saved = use_callback(move |chart: OpenChart| {
+        // A session's chart saves the song, its typed chart in it; a chart
+        // alone, its text. Written off the window's thread: a whole
+        // session is a big file.
+        tracing::info!(keyflow.path = %chart.from, keyflow.revision = chart.revision, keyflow.song = chart.song.is_some(), "keyflow: saving");
+        if chart.from.is_empty() {
+            return;
         }
+        // A chart alone left with no text is never written over its file.
+        if chart.song.is_none() && chart.text.trim().is_empty() {
+            tracing::warn!(keyflow.path = %chart.from, "keyflow: an empty chart isn't saved");
+            return;
+        }
+        std::thread::spawn(move || {
+            // One write at a time, and never an older revision over a newer.
+            let mut last = SAVED.lock().expect("a save that panicked holds no lock");
+            if last.0 == chart.from && last.1 > chart.revision {
+                return;
+            }
+            let written = match &chart.song {
+                Some(song) => session_text::to_text(song),
+                None => chart.text.clone(),
+            };
+            match std::fs::write(&chart.from, written) {
+                Ok(()) => {
+                    *last = (chart.from.clone(), chart.revision);
+                    tracing::info!(keyflow.path = %chart.from, keyflow.revision = chart.revision, "keyflow: saved");
+                }
+                Err(why) => tracing::warn!(keyflow.path = %chart.from, %why, "keyflow: the chart wasn't saved"),
+            }
+        });
+    });
+    // The piano on the sound card: opened once, with the window.
+    let player = use_hook(|| {
+        let pack = keyflow_desktop_assembly::piano_pack();
+        Player(std::rc::Rc::new(keyflow_desktop_assembly::piano(&pack)))
+    });
+    // Each chart's shared document, as it's opened: hosted here, or joined
+    // when Session or another Keyflow has it open.
+    let opener = use_hook(|| {
+        let person = keyflow_desktop_assembly::live::Person::here();
+        keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry| live(entry, &person)))
     });
     rsx! {
-        KeyflowWindow { title: "Keyflow", library, open, saved, ready: move |keyflow| state.set(Some(keyflow)) }
+        KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, ready: move |keyflow| state.set(Some(keyflow)) }
+    }
+}
+
+/// `entry`'s shared document: a song's its song's, a chart alone's its
+/// own, made from what was read from its file. None: it couldn't be had
+/// (edited here alone, said in the log).
+fn live(entry: &Entry, person: &keyflow_desktop_assembly::live::Person) -> Option<keyflow_pages::live::Live> {
+    if entry.from.is_empty() {
+        return None;
+    }
+    let path = Path::new(&entry.from);
+    let folder = keyflow_desktop_assembly::live::host_folder(path, entry.song.is_some());
+    let seed = || match &entry.song {
+        Some(song) => session_text::import(&session_text::to_text(song), &project::ProjectState::default()).unwrap_or_default(),
+        None if entry.text.trim().is_empty() => Vec::new(),
+        None => vec![project::ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text: entry.text.clone() })],
+    };
+    match keyflow_desktop_assembly::live::live(path, &folder, seed, person) {
+        Ok(live) => Some(live),
+        Err(why) => {
+            tracing::warn!(keyflow.path = %entry.from, %why, "keyflow: the chart has no shared document");
+            None
+        }
     }
 }
 

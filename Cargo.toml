@@ -87,6 +87,8 @@ carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
 carrier-fake = { path = "features/session/carriers/carrier-fake" }
 changes = { path = "features/control/changes/changes" }
+chart-document = { path = "features/music/chord-charts/chart-document" }
+chart-document-text = { path = "features/music/chord-charts/chart-document-text" }
 factory-settings = { path = "features/control/settings/factory-settings" }
 changes-conformance = { path = "features/control/changes/changes-conformance" }
 changes-fake = { path = "features/control/changes/changes-fake" }
@@ -207,6 +209,7 @@ ignition-engine = { path = "features/lighting/ignition/ignition-engine" }
 ignition-library = { path = "features/lighting/ignition/ignition-library" }
 ignition-link = { path = "features/lighting/ignition/ignition-link" }
 input-select = { path = "features/ui/kit/input-select" }
+keyflow-desktop-assembly = { path = "apps/keyflow/desktop-assembly" }
 keyflow-pages = { path = "features/music/chord-charts/keyflow-pages" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
 launcher-home = { path = "features/places/launcher/launcher-home" }
@@ -235,6 +238,7 @@ reference-lane = { path = "features/session/song-base/reference-lane" }
 render-page = { path = "features/project/render/render-page" }
 render-view = { path = "features/project/render/render-view" }
 sampler-pack-builder = { path = "features/instruments/sampler/sampler-pack-builder" }
+session-chart = { path = "features/music/chord-charts/session-chart" }
 setlist-planner = { path = "features/setlists/planning/setlist-planner" }
 setlist-send = { path = "features/setlists/sending/setlist-send" }
 show-follow = { path = "features/session/transport-link/show-follow" }
@@ -247,6 +251,7 @@ signal-pages = { path = "features/signal/app/signal-pages" }
 song-arrangement = { path = "features/project/timeline/song-arrangement" }
 song-base = { path = "features/session/song-base/song-base" }
 song-base-project = { path = "features/session/song-base/song-base-project" }
+song-structure = { path = "features/project/structure/song-structure" }
 song-template = { path = "features/project/track-templates/song-template" }
 stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
@@ -798,16 +803,16 @@ baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" 
 # (Widget::accessible_children), a drawn switch on or off (toggled);
 # docs/agents/accessibility.md.
 # Blitz branch fix/pointer-capture: a default-prevented press holds the pointer, cursor changes reach the window, overlay layers not repainted every frame; iOS draws its frames at the screen's refresh (a CADisplayLink: scroll, fling, page updates, transitions); composited layers clipped right under a safe-area inset; FTS_BENCH plays a scripted finger and records frame costs.
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
 # AT-SPI's GetRoleName, which the crates.io release lacks: the Blitz fork's
 # vendored copy (vendor/accesskit_unix/FTS-PATCH.md there).
-accesskit_unix = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
+accesskit_unix = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
 # Vendor branch fix/frame-grab-per-device: the frame grab (a shot is the
 # presented frame) plus a rasterizer per window device, on fts/shared-encodings.
 anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "2365ad99a4ef4e7520c57f485f7c74ad7f135eb4" }
@@ -817,13 +822,13 @@ wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" 
 raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 
 [patch."https://github.com/FastTrackStudios/blitz"]
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "504dafb16582c0fcb0d2ae01c4560015d915d1dc" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "f68b41fdda2d3d533b0d9960f0985363be5ef066" }
 
 [patch."https://github.com/FastTrackStudios/vendor"]
 # Branch `feat/live-input`: `handle_ui_event_in_runtime`, the mouse's events

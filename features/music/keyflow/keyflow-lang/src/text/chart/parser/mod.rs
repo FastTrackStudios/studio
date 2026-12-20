@@ -2154,6 +2154,14 @@ G D Em
     /// The three ways are tried in order, and anything written wins over all
     /// of them.
     #[test]
+    fn a_numbered_recall_names_one_written_section_and_bars_override_it() {
+        let chart = parse_chart("T - A\n4/4\n\nCH 2\nA\nB\n\nVS 1\nC\n\nCH 2\nD\nE\n\nCH 2 = CH 1\nbar 2: F\n").expect("parse");
+        assert_eq!(symbols(&chart, 3), ["A", "F"], "the first chorus, its bar 2 this time's own");
+        let latest = parse_chart("T - A\n4/4\n\nCH 2\nA\nB\n\nCH 2\nD\nE\n\nCH 2 = CH\n").expect("parse");
+        assert_eq!(symbols(&latest, 2), ["D", "E"], "`= CH` is still the latest");
+    }
+
+    #[test]
     fn written_chords_beat_recall_and_recall_beats_the_default() {
         let chart = parse_chart("T - A\n4/4\n\n\\progression G G G G\n\nVS 4\nA A A A\n\nCH 4\n\nBR 4 = VS\nOUT 4\n").expect("parse");
         assert_eq!(symbols(&chart, 0), ["A", "A", "A", "A"], "written wins");

@@ -299,6 +299,7 @@ impl ChartLayoutEngine {
                 cue_nodes,
                 bar_end: measure_x + this_measure_width,
                 line_end: content_x + content_width,
+                tempo: super::annotations::tempo_change_at(chart, chart_section, measure_idx),
             },
             &mut system_skyline,
             text_metrics,

@@ -8,7 +8,7 @@
 //! its line, its section's bar count and its lyric lane's bar numbers; a
 //! section is its header line and the lines down to the next one.
 
-use chart::{ChartAction, ChartRefusal, TICKS_PER_WHOLE};
+use chart::{Articulation, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
 use chord_chart::Chart;
 use keyflow_lang::edit::{ChordBar, Slot as Line};
 use keyflow_lang::edit::commit::splice_syntax;
@@ -50,13 +50,66 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
         ChartAction::SetLyric { bar, words } => set_lyric(text, &chart, *bar, words)?,
+        ChartAction::SetBarMark { bar, mark, on } => crate::marks::set_bar_mark(text, &chart, *bar, mark, *on)?,
+        ChartAction::WriteBars { bar, bars } => splice_syntax(text, &chart, bar.saturating_sub(1) as usize, bars)
+            .map(|(text, _)| text)
+            .map_err(|why| ChartRefusal::CannotEdit { bar: *bar, why })?,
         ChartAction::SetChartText { text } => {
             reads(text)?;
             text.clone()
         }
+        ChartAction::SetCue { bar, cue } => crate::lines::set_cue(text, &chart, *bar, cue)?,
+        ChartAction::SetArticulation { bar, beat, articulation, on } => chord_line(text, &chart, *bar, *beat, |line, at| {
+            let starts = line.starts();
+            let found = starts.iter().position(|start| *start == at).filter(|i| matches!(line.events[*i].slot, Line::Chord(_)));
+            let Some(i) = found else { return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *beat }) };
+            let Line::Chord(token) = &line.events[i].slot else { unreachable!("found a chord") };
+            line.events[i].slot = Line::Chord(articulated(token, *articulation, *on));
+            Ok(())
+        })?,
+        ChartAction::AddSection { after, name, bars } => crate::lines::add_section(text, &chart, *after, name, *bars)?,
+        ChartAction::SetHeader { field, value } => crate::lines::set_header(text, &chart, *field, value)?,
     };
     parse_chart(&edited).map_err(ChartRefusal::does_not_read)?;
     Ok(edited)
+}
+
+/// The articulations the chord written on `beat` of `bar` has (none when
+/// no chord is written there, or the text doesn't read): what the palette
+/// lights and its toggle reads.
+#[must_use]
+pub fn articulations_at(text: &str, bar: u32, beat: u32) -> Vec<Articulation> {
+    let Ok(chart) = parse_chart(text) else { return Vec::new() };
+    let bars = drawn_bars(&chart);
+    let Some(measure) = bars.get(bar.wrapping_sub(1) as usize) else { return Vec::new() };
+    let line = ChordBar::from_measure(measure);
+    let meter = if measure.time_signature.0 == 0 { (4, 4) } else { measure.time_signature };
+    let at = beat_at(meter, beat);
+    let token = line.starts().iter().zip(&line.events).find_map(|(start, event)| match &event.slot {
+        Line::Chord(token) if *start == at => Some(token.clone()),
+        _ => None,
+    });
+    let Some(token) = token else { return Vec::new() };
+    let marks: String = token.chars().take_while(|c| matches!(c, '>' | '.' | '\'')).collect();
+    Articulation::ALL.into_iter().filter(|a| marks.contains(a.sign())).collect()
+}
+
+/// Chord `token` (as written: `>'G`, `.C_4`) with `articulation` on or
+/// off: its marks written accent, staccato, then push, as charts write them.
+fn articulated(token: &str, articulation: Articulation, on: bool) -> String {
+    let marks: String = token.chars().take_while(|c| matches!(c, '>' | '.' | '\'')).collect();
+    let bare = &token[marks.len()..];
+    let has = |sign: char| if sign == articulation.sign() { on } else { marks.contains(sign) };
+    let mut out = String::new();
+    for sign in ['>', '.'] {
+        if has(sign) {
+            out.push(sign);
+        }
+    }
+    // The push's apostrophes, as many as it had.
+    out.extend(marks.chars().filter(|c| *c == '\''));
+    out.push_str(bare);
+    out
 }
 
 /// Bar `number`'s chord line changed by `change` (given where beat `beat`
@@ -100,14 +153,14 @@ fn beat_at(meter: (u8, u8), beat: u32) -> u32 {
 
 /// Where each drawn bar is: its section (index into `chart.sections`), its
 /// index in it, and the byte range of its line.
-struct Place {
+pub(crate) struct Place {
     section: usize,
     index: usize,
-    line: (usize, usize),
+    pub(crate) line: (usize, usize),
 }
 
 /// Every drawn bar's place, in order.
-fn places(text: &str, chart: &Chart) -> Result<Vec<Place>, ChartRefusal> {
+pub(crate) fn places(text: &str, chart: &Chart) -> Result<Vec<Place>, ChartRefusal> {
     let mut out = Vec::new();
     for (s, section) in chart.sections.iter().enumerate() {
         if !drawn(section) {
@@ -133,18 +186,18 @@ fn line_of(text: &str, at: usize) -> (usize, usize) {
 }
 
 /// Section `s`'s header line (byte range), from its span.
-fn header(text: &str, chart: &Chart, s: usize) -> Result<(usize, usize), ChartRefusal> {
+pub(crate) fn header(text: &str, chart: &Chart, s: usize) -> Result<(usize, usize), ChartRefusal> {
     let span = chart.sections[s].source_span.as_ref().ok_or_else(|| ChartRefusal::does_not_read("a section has no header"))?;
     Ok(line_of(text, span.start))
 }
 
 /// The drawn sections, as indexes into `chart.sections`.
-fn sections(chart: &Chart) -> Vec<usize> {
+pub(crate) fn sections(chart: &Chart) -> Vec<usize> {
     chart.sections.iter().enumerate().filter(|(_, section)| drawn(section)).map(|(s, _)| s).collect()
 }
 
 /// Section `s`'s lines (byte range): its header to the next section's.
-fn block(text: &str, chart: &Chart, s: usize) -> Result<(usize, usize), ChartRefusal> {
+pub(crate) fn block(text: &str, chart: &Chart, s: usize) -> Result<(usize, usize), ChartRefusal> {
     let (start, _) = header(text, chart, s)?;
     let end = match chart.sections.get(s + 1) {
         Some(_) => header(text, chart, s + 1)?.0,
@@ -272,7 +325,7 @@ fn lane(text: &str, block: (usize, usize)) -> Option<(usize, usize)> {
 }
 
 /// `text` with each range replaced by its text (ranges not overlapping).
-fn splice(text: &str, mut edits: Vec<((usize, usize), String)>) -> String {
+pub(crate) fn splice(text: &str, mut edits: Vec<((usize, usize), String)>) -> String {
     edits.sort_by_key(|((start, _), _)| std::cmp::Reverse(*start));
     let mut out = text.to_owned();
     for ((start, end), with) in edits {
@@ -341,7 +394,7 @@ const KINDS: [(&str, &str); 10] = [
 
 /// How a header writes a section called `name`: a kind the chart has
 /// (`Verse 2` is a verse: `VS`), else the name in brackets.
-fn header_name(name: &str) -> String {
+pub(crate) fn header_name(name: &str) -> String {
     let name = name.trim();
     let bare = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ').to_lowercase();
     KINDS.iter().find(|(called, _)| *called == bare).map_or_else(|| format!("[{name}]"), |(_, kind)| (*kind).to_owned())
@@ -353,7 +406,34 @@ fn name_section(text: &str, chart: &Chart, section: u32, name: &str) -> Result<S
     let (start, end) = header(text, chart, s)?;
     let line = &text[start..end];
     let old_name_end = if line.starts_with('[') { line.find(']').map_or(0, |n| n + 1) } else { line.find([' ', '\n']).unwrap_or(line.len()) };
-    let renamed = format!("{}{}", header_name(name), &line[old_name_end..]);
+    let rest = &line[old_name_end..];
+    // `Chorus (down)`: the name, and a note after the bar count (the old
+    // note replaced); a name with no note keeps the section's.
+    let renamed = match name.trim().split_once('(') {
+        Some((bare, note)) => {
+            let note = note.trim().trim_end_matches(')').trim();
+            let mut words: Vec<String> = Vec::new();
+            let mut in_note = false;
+            for word in rest.trim_end_matches('\n').split(' ').filter(|w| !w.is_empty()) {
+                if word.starts_with('(') {
+                    in_note = true;
+                }
+                if !in_note {
+                    words.push(word.to_owned());
+                }
+                if in_note && word.ends_with(')') {
+                    in_note = false;
+                }
+            }
+            // After the count (the first word), before a key.
+            let at = usize::from(!words.is_empty());
+            if !note.is_empty() {
+                words.insert(at, format!("({note})"));
+            }
+            format!("{} {}\n", header_name(bare), words.join(" "))
+        }
+        None => format!("{}{rest}", header_name(name)),
+    };
     Ok(splice(text, vec![((start, end), renamed)]))
 }
 
@@ -425,6 +505,12 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
     let stamp = place.index + 1;
     // What a lane can't hold: its stamps' sign, a comment, a line break.
     let words: String = words.chars().filter(|c| !matches!(c, '@' | ';' | '\n' | '\r')).collect();
+    // Where in the bar, as the lane writes it: `:2.5 Staying in…` (the
+    // "and" of 2).
+    let (at, words) = match words.trim().strip_prefix(':').and_then(|rest| rest.split_once(' ')) {
+        Some((place, rest)) if !place.is_empty() && place.chars().all(|c| c.is_ascii_digit() || c == '.') => (format!(":{place}"), rest.to_owned()),
+        _ => (String::new(), words.clone()),
+    };
     let words = words.trim();
     match lane(text, block) {
         Some(range) => {
@@ -434,18 +520,11 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
                 if words.is_empty() {
                     return;
                 }
-                let new = Stamp { bar: stamp, at: String::new(), words };
-                // After the last stamp before it, on its line; else a line of
-                // its own before the first line after it.
+                let new = Stamp { bar: stamp, at: at.clone(), words };
+                // A line of its own (a lane's line is a sung line), after the
+                // last line with words before it.
                 let before = lines.iter().rposition(|(_, stamps)| stamps.iter().any(|s| s.bar < stamp));
-                match before {
-                    Some(line) => {
-                        let stamps = &mut lines[line].1;
-                        let at = stamps.iter().position(|s| s.bar > stamp).unwrap_or(stamps.len());
-                        stamps.insert(at, new);
-                    }
-                    None => lines.insert(0, (String::new(), vec![new])),
-                }
+                lines.insert(before.map_or(0, |line| line + 1), (String::new(), vec![new]));
             });
             Ok(splice(text, vec![(range, lane)]))
         }
@@ -453,7 +532,7 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
         None => {
             // A lane after the section's last bar.
             let last = places.iter().filter(|other| other.section == place.section).map(|other| other.line.1).max().unwrap_or(block.1);
-            Ok(splice(text, vec![((last, last), format!("[lyrics lrc]\n@{stamp} {words}\n"))]))
+            Ok(splice(text, vec![((last, last), format!("[lyrics lrc]\n@{stamp}{at} {words}\n"))]))
         }
     }
 }

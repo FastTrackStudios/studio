@@ -28,14 +28,22 @@ extern crate alloc;
 
 use alloc::{string::String, vec::Vec};
 
+use chart_document::{ChartDocument, ChartDocumentAction, ChartDocumentError};
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The song's chart, as Keyflow text. None: nobody has charted it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// The song's chart: as Keyflow text, and as typed data once it's typed
+/// (the owner, 2026-12-18: the typed document is the chart; `.kf` text is
+/// an entry method). None of either: nobody has charted it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SongChart {
     #[serde(default)]
     pub text: Option<String>,
+    /// The chart as typed data: its sections the song's regions, each
+    /// chord's facts fields of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<ChartDocument>,
 }
 
 impl SongChart {
@@ -46,22 +54,43 @@ impl SongChart {
                 if text.trim().is_empty() {
                     return Err(SongChartError::EmptyChart);
                 }
-                Ok(SongChart { text: Some(text.clone()) })
+                Ok(SongChart {
+                    text: Some(text.clone()),
+                    document: self.document.clone(),
+                })
             }
-            SongChartAction::ClearChart => Ok(SongChart { text: None }),
+            SongChartAction::SetDocument { document } => Ok(SongChart {
+                text: self.text.clone(),
+                document: Some(document.clone()),
+            }),
+            SongChartAction::EditDocument { edit } => {
+                let document = self.document.as_ref().ok_or(SongChartError::NoDocument)?;
+                Ok(SongChart {
+                    text: self.text.clone(),
+                    document: Some(document.apply(edit).map_err(SongChartError::Document)?),
+                })
+            }
+            SongChartAction::ClearChart => Ok(SongChart::default()),
         }
     }
 }
 
 /// Everything anyone can do to the song's chart. As JSON
 /// `{"action": "set_chart", "text": "..."}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum SongChartAction {
     /// The chart is `text` (what the chart editor commits as typing
     /// pauses; old `CHART_APPLY`, with the tempo and sections in the same
     /// step). Blank text is refused: that's `clear_chart`.
     SetChart { text: String },
+    /// The chart as typed data is `document` (a chart typed from its text,
+    /// a chart opened in Keyflow).
+    #[serde(rename = "set_chart_document")]
+    SetDocument { document: ChartDocument },
+    /// `edit` done to the typed chart: one field of one thing.
+    #[serde(rename = "edit_chart_document")]
+    EditDocument { edit: ChartDocumentAction },
     /// The song has no chart of its own: it shows one generated from its
     /// markers.
     ClearChart,
@@ -73,6 +102,10 @@ pub enum SongChartAction {
 pub enum SongChartError {
     #[error("a chart with no text: clear the chart instead")]
     EmptyChart,
+    #[error("the chart isn't typed yet: there's nothing to edit")]
+    NoDocument,
+    #[error("{0}")]
+    Document(ChartDocumentError),
 }
 
 /// Whose the chart a song shows is.
@@ -180,9 +213,39 @@ mod tests {
 
     #[test]
     fn clear_chart_leaves_none() {
-        let chart = SongChart { text: Some("VS 8".to_string()) };
+        let chart = SongChart {
+            text: Some("VS 8".to_string()),
+            document: Some(ChartDocument::default()),
+        };
         assert_eq!(chart.apply(&SongChartAction::ClearChart).unwrap(), SongChart::default());
         assert_eq!(SongChart::default().apply(&SongChartAction::ClearChart).unwrap(), SongChart::default());
+    }
+
+    #[test]
+    fn the_typed_chart_is_set_and_edited_field_by_field() {
+        use chart_document::Header;
+        let document = ChartDocument {
+            header: Header { title: "Steady".to_string(), ..Header::default() },
+            ..ChartDocument::default()
+        };
+        let set = SongChart::default().apply(&SongChartAction::SetDocument { document: document.clone() }).unwrap();
+        assert_eq!(set.document.as_ref(), Some(&document));
+        let header = Header { title: "Steady Ground".to_string(), ..Header::default() };
+        let edited = set.apply(&SongChartAction::EditDocument { edit: ChartDocumentAction::SetHeader { header } }).unwrap();
+        assert_eq!(edited.document.map(|d| d.header.title), Some("Steady Ground".to_string()));
+        let texted = set.apply(&SongChartAction::SetChart { text: "VS 8".to_string() }).unwrap();
+        assert_eq!(texted.document.as_ref(), Some(&document), "the text set leaves the typed chart");
+    }
+
+    #[test]
+    fn an_edit_with_no_typed_chart_or_one_its_rule_refuses_is_refused() {
+        let action = ChartDocumentAction::RemoveSection { section: chart_document::SectionId(1) };
+        assert_eq!(SongChart::default().apply(&SongChartAction::EditDocument { edit: action.clone() }), Err(SongChartError::NoDocument));
+        let typed = SongChart { text: None, document: Some(ChartDocument::default()) };
+        assert_eq!(
+            typed.apply(&SongChartAction::EditDocument { edit: action }),
+            Err(SongChartError::Document(ChartDocumentError::NoSuchSection { section: chart_document::SectionId(1) }))
+        );
     }
 
     fn bars() -> alloc::vec::Vec<ChartBar> {
@@ -207,6 +270,8 @@ mod tests {
 
     #[test]
     fn actions_and_reads_read_as_json() {
+        let edit: SongChartAction = serde_json::from_str(r#"{"action": "edit_chart_document", "edit": {"action": "remove_bar", "bar": 3}}"#).unwrap();
+        assert_eq!(edit, SongChartAction::EditDocument { edit: ChartDocumentAction::RemoveBar { bar: chart_document::BarId(3) } });
         let action: SongChartAction = serde_json::from_str(r#"{"action": "clear_chart"}"#).unwrap();
         assert_eq!(action, SongChartAction::ClearChart);
         assert_eq!(serde_json::to_string(&ChartSource::Generated).unwrap(), r#""generated""#);

@@ -17,11 +17,16 @@
 //! The chord band in the arrangement, the chart view and a named action
 //! all come here, so an edit is the same edit wherever it's made.
 
+mod lines;
+mod marks;
 mod page;
+mod snippet;
 mod text;
 
+pub use marks::bar_marks;
+pub use snippet::{bars_text, snippet_of};
 pub use page::page_of;
-pub use text::{edit_text, reads};
+pub use text::{articulations_at, edit_text, reads};
 
 use chart::{ChartAction, ChartPage, ChartRefusal};
 use item::{Item, ItemAction, ItemId};
@@ -153,7 +158,17 @@ impl Relays {
             ChartAction::SetKey { .. } => Relays { sections: false, key: true },
             // A whole new text may change anything its bars and keys say.
             ChartAction::SetChartText { .. } => Relays { sections: true, key: true },
-            ChartAction::SetChord { .. } | ChartAction::SetRest { .. } | ChartAction::SetPush { .. } | ChartAction::SetLyric { .. } => Relays::default(),
+            // Bars written past the end are new bars.
+            ChartAction::WriteBars { .. } => Relays { sections: true, key: true },
+            ChartAction::AddSection { .. } => Relays { sections: true, key: true },
+            ChartAction::SetChord { .. }
+            | ChartAction::SetRest { .. }
+            | ChartAction::SetPush { .. }
+            | ChartAction::SetLyric { .. }
+            | ChartAction::SetBarMark { .. }
+            | ChartAction::SetCue { .. }
+            | ChartAction::SetArticulation { .. }
+            | ChartAction::SetHeader { .. } => Relays::default(),
         }
     }
 }

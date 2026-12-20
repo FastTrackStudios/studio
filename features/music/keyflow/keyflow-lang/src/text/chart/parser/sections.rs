@@ -515,6 +515,18 @@ impl<'a> ChartParser<'a> {
                 None => true,
             }
         });
+        // `bar 3: G // D //` under a header that recalls another section
+        // (`CH 8 = CH 1`): this occurrence's own bar 3, the rest recalled.
+        let mut overrides: Vec<(usize, String)> = Vec::new();
+        if same_as.is_some() {
+            content_lines.retain(|line| match override_line(line) {
+                Some(found) => {
+                    overrides.push(found);
+                    false
+                }
+                None => true,
+            });
+        }
         let mut actual_content_lines = Vec::new();
         let mut has_section_settings = false;
 
@@ -575,6 +587,14 @@ impl<'a> ChartParser<'a> {
                     && template.len() > count
                 {
                     template.truncate(count);
+                }
+                // This occurrence's own bars over the recalled ones.
+                for (bar, content) in &overrides {
+                    if let Some(own) = self.parse_section_measures(&[content.as_str()], &section_type, None)?.into_iter().next()
+                        && let Some(slot) = bar.checked_sub(1).and_then(|at| template.get_mut(at))
+                    {
+                        *slot = own;
+                    }
                 }
                 // Note: if template is shorter, padding is handled below like for explicit content
                 template
@@ -764,3 +784,13 @@ impl<'a> ChartParser<'a> {
 }
 
 // endregion: --- Section Parsing
+
+/// `bar 3: G // D //` (any case): the bar it overrides (from 1) and what
+/// it's written as.
+fn override_line(line: &str) -> Option<(usize, String)> {
+    let trimmed = line.trim();
+    let rest = trimmed.get(..4).filter(|word| word.eq_ignore_ascii_case("bar ")).map(|_| &trimmed[4..])?;
+    let (number, content) = rest.split_once(':')?;
+    let bar = number.trim().parse::<usize>().ok().filter(|bar| *bar > 0)?;
+    Some((bar, content.trim().to_owned()))
+}

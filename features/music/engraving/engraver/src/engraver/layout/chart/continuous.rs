@@ -44,7 +44,8 @@ impl ChartLayoutEngine {
         // Time signature — computed early because the count-in snippet needs the
         // meter for its beat geometry. (Reused below for the measure passes.)
         let time_signature = chart
-            .time_signature
+            .initial_time_signature
+            .or(chart.time_signature)
             .map(|ts| (ts.numerator as u8, ts.denominator as u8))
             .unwrap_or((4u8, 4u8));
 
@@ -241,7 +242,8 @@ impl ChartLayoutEngine {
 
                 // Render system prefix (clef, key signature, and time signature)
                 let ts = chart
-                    .time_signature
+                    .initial_time_signature
+                    .or(chart.time_signature)
                     .map(|ts| (ts.numerator as u8, ts.denominator as u8))
                     .unwrap_or((4u8, 4u8));
 
@@ -268,7 +270,8 @@ impl ChartLayoutEngine {
                 // Start measures after prefix
                 let mut measure_x = content_x + prefix_width;
                 let time_signature = chart
-                    .time_signature
+                    .initial_time_signature
+                    .or(chart.time_signature)
                     .map(|ts| (ts.numerator as u8, ts.denominator as u8))
                     .unwrap_or((4u8, 4u8));
 

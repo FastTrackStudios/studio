@@ -126,7 +126,14 @@ pub fn kind_of(node: &SceneNode) -> Option<Kind> {
     match node.get_element_type() {
         Some("chord") => return Some(Kind::Chord),
         Some("chord_tie" | "push_tie") => return Some(Kind::Tie),
-        _ => {}
+        // The chart's own marks name themselves by their element type
+        // (`set_element_type("accent")`): an accent, a cue, a dynamic.
+        Some(named) => {
+            if let Some((_, kind)) = MARKED.iter().find(|(key, _)| *key == named) {
+                return Some(*kind);
+            }
+        }
+        None => {}
     }
     if let Some((_, kind)) = MARKED.iter().find(|(key, _)| node.has_metadata(key)) {
         return Some(*kind);

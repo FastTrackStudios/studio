@@ -14,7 +14,7 @@ use crate::engraver::layout::tlayout::{
 };
 use crate::engraver::quantize::{QuantizeConfig, QuantizedDuration, detect_tuplet_groups};
 use crate::engraver::scene::id::{ElementType, SemanticId};
-use crate::engraver::scene::node::SceneNode;
+use crate::engraver::scene::node::{SceneNode, metadata_keys};
 use crate::engraver::scene::paint::PaintCommand;
 
 use super::mode::NotationMode;
@@ -1368,7 +1368,10 @@ impl MeasureBuilder {
                     // Layout beam
                     let beam_config = BeamLayoutConfig::default();
                     let beam_result = layout_beam(&beam_notes, spatium, &beam_config);
-                    let beam_node = SceneNode::anonymous_leaf(beam_result.commands);
+                    // The beam (with the stems it draws) names the notes it
+                    // joins: a selection of all of them draws it too.
+                    let beamed: Vec<String> = notes.iter().map(|info| info.id.to_string()).collect();
+                    let beam_node = SceneNode::anonymous_leaf(beam_result.commands).with_metadata(metadata_keys::BEAMED, beamed.join(","));
                     root.add_child(beam_node);
                 }
             }

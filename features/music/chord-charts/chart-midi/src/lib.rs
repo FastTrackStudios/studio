@@ -36,6 +36,7 @@ use spelling::Spelling;
 /// A chart's melodies: by the melody's number, then each part's name, its notes (tick, text).
 type Melodies = BTreeMap<usize, BTreeMap<String, Vec<(i64, String)>>>;
 
+pub mod piano;
 pub mod shape;
 
 /// The names of the notation events a chart's MIDI carries (custom events

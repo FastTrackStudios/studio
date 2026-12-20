@@ -10,8 +10,9 @@ description = "Keyflow's screens: Home and the chart, in the family's window: th
 kind = "ui"
 
 [features]
-# A window on screen: the title bar's empty parts move it.
-window = ["app-frame/window"]
+# A window on screen: the title bar's empty parts move it; the Text panel's
+# editor on Blitz (its painted caret, its own text input).
+window = ["app-frame/window", "chord-chart-view/native"]
 
 [dependencies]
 dioxus.workspace = true
@@ -24,8 +25,36 @@ chart-editing.workspace = true
 notation-view.workspace = true
 keyflow-lang.workspace = true
 tempo-map.workspace = true
+chord-chart.workspace = true
+# A song's chart: opened from its session as typed data, edited there.
+project.workspace = true
+marker.workspace = true
+session-chart.workspace = true
+# The chart's shared document (a song's, or a chart's own) and who else is
+# on it: every edit the document's action, undo each person's own.
+song-chart.workspace = true
+session.workspace = true
+web-time.workspace = true
+# The Text panel: the editor with Keyflow's colours, squiggles and hover.
+chord-chart-view = { workspace = true, default-features = false, features = ["view"] }
+# The chart's text placed: what the chart and the Text panel select each other by.
+chart-document-text.workspace = true
+# Hearing the chart: laid out as a song, its MIDI voiced for the piano.
+chart-apply.workspace = true
+chart-midi.workspace = true
+item.workspace = true
+midi-item.workspace = true
+# The reference recordings played along: a song's reference tracks' audio items.
+song-base.workspace = true
+audio-item.workspace = true
+track.workspace = true
+# The playhead read at the screen's pace while the chart plays.
+futures-timer.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
 # The window laid out by Blitz with no screen, pressed and read back: every gesture tested.
 headless-window.workspace = true
+# A song charted as Session charts one, for the tests.
+chart-apply.workspace = true

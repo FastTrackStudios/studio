@@ -10,7 +10,7 @@ use notation_view::gesture::Selected;
 
 use crate::actions::{Action, InputMode, NOTE_VALUES, SpaceId, value_name};
 use crate::state::Keyflow;
-use crate::theory::{Key, shown};
+use crate::theory::shown;
 
 /// Keyflow's accent (docs/apps.md, "Keyflow"): magenta, with its hover.
 pub const ACCENT: &str = "#E8479A";
@@ -36,7 +36,7 @@ pub fn registry() -> Registry {
             id: PALETTE,
             name: "Palette",
             kind: PartKind::Panel,
-            draw: Palette,
+            draw: crate::palette::Palette,
         },
         Part {
             id: TEXT,
@@ -59,7 +59,7 @@ pub fn registry() -> Registry {
     ])
 }
 
-/// Home (join a session, then the library) and the chart.
+/// Home (editing together, then the library) and the chart.
 #[must_use]
 pub fn spaces() -> Vec<Space> {
     vec![
@@ -157,7 +157,7 @@ impl Glyph {
         }
     }
 
-    fn drawn(self, ink: &'static str) -> Element {
+    pub(crate) fn drawn(self, ink: &'static str) -> Element {
         use keyflow_lang::edit::Value;
         let body = match self {
             Glyph::Note(Value::Whole) => rsx! {
@@ -194,12 +194,9 @@ impl Glyph {
 fn Toolbar() -> Element {
     let keyflow: Keyflow = use_context();
     let state = keyflow.page.read().input.clone();
-    let page = page_now(keyflow);
     let mode = state.mode;
     // The next note's choices light only while notes are being entered.
     let input = mode.is_input();
-    let key = page.key.clone().unwrap_or_else(|| "–".into());
-    let (top, bottom) = page.meter;
     rsx! {
         div { "data-toolbar": "keyflow", style: "display:flex; align-items:center; gap:8px; width:100%; min-width:0; color:{INK};",
             ToolPill {
@@ -223,133 +220,412 @@ fn Toolbar() -> Element {
                 Tool { action: Action::Accidental(0), label: "♮", lit: input && state.accidental == Some(0) }
                 Tool { action: Action::Accidental(1), label: "♯", lit: input && state.accidental == Some(1) }
             }
-            div { style: "flex:1 1 0;" }
-            ToolPill {
-                Tool { action: Action::KeyChange, label: format!("Key {}", shown(&key)), lit: false, wide: true }
-                div { title: "The chart's meter", style: "padding:0 10px; font-size:13px; font-weight:600; color:{INK}; font-variant-numeric:tabular-nums;", "{top}/{bottom}" }
-            }
-            ToolPill {
-                Tool { action: Action::Palette, label: "Palette", lit: keyflow.spaces.read().current().layout.left.shown, wide: true }
-                Tool { action: Action::TextPanel, label: "Text", lit: keyflow.spaces.read().current().layout.right.showing() == Some(TEXT), wide: true }
-                Tool { action: Action::Inspector, label: "Inspector", lit: keyflow.spaces.read().current().layout.right.showing() == Some(INSPECTOR), wide: true }
-            }
         }
     }
 }
 
 // ── The palette ─────────────────────────────────────────────────────────
 
-/// A palette entry: what it says, under it a hint, and the action it sends.
-#[component]
-fn Entry(action: Action, label: String, #[props(default)] hint: String) -> Element {
-    let keyflow: Keyflow = use_context();
-    rsx! {
-        div {
-            "data-palette": "{action.id()}",
-            title: "{action.label()} ({action.key()})",
-            style: "display:flex; flex-direction:column; justify-content:center; min-height:30px; padding:4px 8px; border-radius:6px; border:1px solid {RIM}; background:{PILL}; cursor:pointer;",
-            onclick: move |_| keyflow.run(action),
-            span { style: "font-size:14px; font-weight:600; color:{INK};", "{label}" }
-            if !hint.is_empty() {
-                span { style: "font-size:10px; color:{FAINT};", "{hint}" }
-            }
-        }
-    }
-}
-
-#[component]
-fn Heading(text: &'static str) -> Element {
-    rsx! { div { style: "margin:12px 0 6px; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "{text}" } }
-}
-
-/// What to put in the chart, at the selection: the chords in the key,
-/// rhythm, the structure, and words.
-#[component]
-fn Palette() -> Element {
-    let keyflow: Keyflow = use_context();
-    let page = page_now(keyflow);
-    let chords = page.key.as_deref().and_then(Key::read).map(Key::chords);
-    let selected = keyflow.page.read().selected;
-    let at = match selected {
-        Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
-        Selected::Bar(bar) => format!("Bar {bar}"),
-        Selected::Bars { from, to } => format!("Bars {from}–{to}"),
-        Selected::Section(n) => format!("Section {n}"),
-        Selected::Nothing => "Press a beat to insert there".into(),
-    };
-    rsx! {
-        div { "data-panel": "palette", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
-            div { style: "font-size:11px; color:{DIM};", "{at}" }
-            Heading { text: "Chords in the key" }
-            if let Some(chords) = chords {
-                div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
-                    for (n, (name, numeral)) in chords.into_iter().enumerate() {
-                        Entry { key: "{n}", action: Action::Degree(n as u8 + 1), label: shown(&name), hint: numeral }
-                    }
-                }
-            } else {
-                div { style: "font-size:12px; color:{FAINT};", "The chart has no key" }
-            }
-            div { style: "margin-top:4px; display:grid; grid-template-columns:1fr; gap:4px;",
-                Entry { action: Action::TypeChord, label: "Another chord…", hint: "typed on the beat" }
-            }
-            Heading { text: "Rhythm" }
-            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
-                Entry { action: Action::Push, label: "Push", hint: "an eighth early" }
-                Entry { action: Action::Rest, label: "Rest", hint: "on the beat" }
-                Entry { action: Action::Tie, label: "Tie", hint: "to the next" }
-                Entry { action: Action::Input(InputMode::Note), label: "Notes", hint: "rhythm by note" }
-            }
-            Heading { text: "Structure" }
-            div { style: "display:grid; grid-template-columns:1fr 1fr; gap:4px;",
-                Entry { action: Action::AddBar, label: "Add a bar", hint: "after it" }
-                Entry { action: Action::RemoveBar, label: "Remove", hint: "the bar" }
-                Entry { action: Action::RenameSection, label: "Section", hint: "name it" }
-                Entry { action: Action::KeyChange, label: "Key change", hint: "from the bar" }
-            }
-            Heading { text: "Text" }
-            div { style: "display:grid; grid-template-columns:1fr; gap:4px;",
-                Entry { action: Action::Words, label: "Words", hint: "for the bar" }
-            }
-        }
-    }
-}
-
 // ── The right panel ─────────────────────────────────────────────────────
 
-/// The chart as Keyflow text, typed in and engraved as it's typed, with
-/// what doesn't read listed by line under it.
+/// Keyflow's colours for the Text panel: its near-black, its magenta for
+/// the chords, the rest the house theme's.
+fn text_theme() -> chord_chart_view::lang::HighlightTheme {
+    use chord_chart::syntax::highlighting::Color;
+    let hex = |hex: &str| Color::from_hex(hex).expect("a colour written here");
+    let mut theme = chord_chart_view::lang::HighlightTheme::default_dark();
+    theme.name = "Keyflow".into();
+    theme.background = hex("#0A0609");
+    theme.foreground = hex("#E5E7EB");
+    for chord in [&mut theme.root, &mut theme.scale_degree, &mut theme.roman_numeral] {
+        chord.color = hex(ACCENT);
+        chord.bold = true;
+    }
+    theme.section.color = hex("#F4C352");
+    theme.push_pull.color = hex(ACCENT_HOVER);
+    // The marks, each its own colour on the near-black, apart from the
+    // chords: repeats and endings cyan, tempo and meter sky, keys green,
+    // cues lavender, dynamics coral, barlines quiet.
+    theme.memory_recall.color = hex("#5EEAD4");
+    theme.memory_recall.bold = true;
+    for meter in [&mut theme.tempo, &mut theme.time_signature] {
+        meter.color = hex("#7DD3FC");
+    }
+    theme.key.color = hex("#86EFAC");
+    theme.command.color = hex("#C4B5FD");
+    theme.command.italic = true;
+    theme.dynamic.color = hex("#FDA4AF");
+    theme.dynamic.italic = true;
+    theme.measure_separator.color = hex("#8B7A86");
+    theme
+}
+
+/// Someone's colour as a class: their hue to the nearest ten degrees. The
+/// text's marks take a class only (the window's editor draws no style a
+/// mark carries), and the window reads only a sheet written in the source
+/// (one made as it runs is never read): 36 classes, in [`TEXT_CSS`].
+fn hue_class(hue: u16) -> u16 {
+    (hue + 5) / 10 % 36 * 10
+}
+
+/// Keyflow's look over the editor's own sheet: its ground, its rule, its
+/// caret and selection, the chart's selection marked in the text.
+const TEXT_CSS: &str = "
+.kf-code-editor { background: #120C11; color: #E5E7EB; height: 100%; display: flex; flex-direction: column; }
+.kf-code-editor .kf-pane-foot { background: #120C11; border-top: 1px solid #33282F; }
+.kf-code-editor-pane, .kf-code-editor-frame { background: #0A0609; flex: 1 1 0; min-height: 0; }
+/* The editor keeps 60px at the left for line numbers it draws with a CSS
+   counter, which the window doesn't paint: an empty margin. The text
+   starts near the edge instead. */
+.kf-code-editor .editor-root { padding-left: 12px; }
+/* Chart text is read as written: `->` stays two signs, not an arrow. */
+.kf-code-editor .editor-root, .kf-code-editor .editor-root * { font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; }
+.kf-code-editor .editor-root .cm-line::before { display: none; }
+.kf-chart-picked { background: rgba(232, 71, 154, 0.28); border-radius: 2px; outline: 1px solid #E8479A; }
+.kf-chart-hovered { background: rgba(232, 71, 154, 0.14); border-radius: 2px; text-decoration: underline dashed #E8479A; }
+/* Everyone else's caret and selection, by their hue to ten degrees (`hue_class`):
+   underlined in their colour (the window paints no background on a word). */
+.kf-peer-0 { text-decoration: underline solid hsl(0, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-0, .kf-peer-caret-end-0 { text-decoration: underline overline solid hsl(0, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-10 { text-decoration: underline solid hsl(10, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-10, .kf-peer-caret-end-10 { text-decoration: underline overline solid hsl(10, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-20 { text-decoration: underline solid hsl(20, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-20, .kf-peer-caret-end-20 { text-decoration: underline overline solid hsl(20, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-30 { text-decoration: underline solid hsl(30, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-30, .kf-peer-caret-end-30 { text-decoration: underline overline solid hsl(30, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-40 { text-decoration: underline solid hsl(40, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-40, .kf-peer-caret-end-40 { text-decoration: underline overline solid hsl(40, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-50 { text-decoration: underline solid hsl(50, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-50, .kf-peer-caret-end-50 { text-decoration: underline overline solid hsl(50, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-60 { text-decoration: underline solid hsl(60, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-60, .kf-peer-caret-end-60 { text-decoration: underline overline solid hsl(60, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-70 { text-decoration: underline solid hsl(70, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-70, .kf-peer-caret-end-70 { text-decoration: underline overline solid hsl(70, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-80 { text-decoration: underline solid hsl(80, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-80, .kf-peer-caret-end-80 { text-decoration: underline overline solid hsl(80, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-90 { text-decoration: underline solid hsl(90, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-90, .kf-peer-caret-end-90 { text-decoration: underline overline solid hsl(90, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-100 { text-decoration: underline solid hsl(100, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-100, .kf-peer-caret-end-100 { text-decoration: underline overline solid hsl(100, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-110 { text-decoration: underline solid hsl(110, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-110, .kf-peer-caret-end-110 { text-decoration: underline overline solid hsl(110, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-120 { text-decoration: underline solid hsl(120, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-120, .kf-peer-caret-end-120 { text-decoration: underline overline solid hsl(120, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-130 { text-decoration: underline solid hsl(130, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-130, .kf-peer-caret-end-130 { text-decoration: underline overline solid hsl(130, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-140 { text-decoration: underline solid hsl(140, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-140, .kf-peer-caret-end-140 { text-decoration: underline overline solid hsl(140, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-150 { text-decoration: underline solid hsl(150, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-150, .kf-peer-caret-end-150 { text-decoration: underline overline solid hsl(150, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-160 { text-decoration: underline solid hsl(160, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-160, .kf-peer-caret-end-160 { text-decoration: underline overline solid hsl(160, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-170 { text-decoration: underline solid hsl(170, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-170, .kf-peer-caret-end-170 { text-decoration: underline overline solid hsl(170, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-180 { text-decoration: underline solid hsl(180, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-180, .kf-peer-caret-end-180 { text-decoration: underline overline solid hsl(180, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-190 { text-decoration: underline solid hsl(190, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-190, .kf-peer-caret-end-190 { text-decoration: underline overline solid hsl(190, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-200 { text-decoration: underline solid hsl(200, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-200, .kf-peer-caret-end-200 { text-decoration: underline overline solid hsl(200, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-210 { text-decoration: underline solid hsl(210, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-210, .kf-peer-caret-end-210 { text-decoration: underline overline solid hsl(210, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-220 { text-decoration: underline solid hsl(220, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-220, .kf-peer-caret-end-220 { text-decoration: underline overline solid hsl(220, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-230 { text-decoration: underline solid hsl(230, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-230, .kf-peer-caret-end-230 { text-decoration: underline overline solid hsl(230, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-240 { text-decoration: underline solid hsl(240, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-240, .kf-peer-caret-end-240 { text-decoration: underline overline solid hsl(240, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-250 { text-decoration: underline solid hsl(250, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-250, .kf-peer-caret-end-250 { text-decoration: underline overline solid hsl(250, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-260 { text-decoration: underline solid hsl(260, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-260, .kf-peer-caret-end-260 { text-decoration: underline overline solid hsl(260, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-270 { text-decoration: underline solid hsl(270, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-270, .kf-peer-caret-end-270 { text-decoration: underline overline solid hsl(270, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-280 { text-decoration: underline solid hsl(280, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-280, .kf-peer-caret-end-280 { text-decoration: underline overline solid hsl(280, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-290 { text-decoration: underline solid hsl(290, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-290, .kf-peer-caret-end-290 { text-decoration: underline overline solid hsl(290, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-300 { text-decoration: underline solid hsl(300, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-300, .kf-peer-caret-end-300 { text-decoration: underline overline solid hsl(300, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-310 { text-decoration: underline solid hsl(310, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-310, .kf-peer-caret-end-310 { text-decoration: underline overline solid hsl(310, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-320 { text-decoration: underline solid hsl(320, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-320, .kf-peer-caret-end-320 { text-decoration: underline overline solid hsl(320, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-330 { text-decoration: underline solid hsl(330, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-330, .kf-peer-caret-end-330 { text-decoration: underline overline solid hsl(330, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-340 { text-decoration: underline solid hsl(340, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-340, .kf-peer-caret-end-340 { text-decoration: underline overline solid hsl(340, 80%, 62%); text-decoration-thickness: 2px; }
+.kf-peer-350 { text-decoration: underline solid hsl(350, 80%, 62%); text-decoration-thickness: 3px; }
+.kf-peer-caret-350, .kf-peer-caret-end-350 { text-decoration: underline overline solid hsl(350, 80%, 62%); text-decoration-thickness: 2px; }
+";
+
+thread_local! {
+    // layout:allow(static) where the Text panel's hover is told: the editor's hover is a plain fn, so it reaches the window's signal through this
+    static TEXT_HOVER: std::cell::Cell<Option<Signal<Option<usize>>>> = const { std::cell::Cell::new(None) };
+}
+
+/// The editor's hover: Keyflow's own tooltip, and where the pointer is
+/// told to the window (the chart outlines what it's over).
+pub(crate) fn text_hover(
+    state: &chord_chart_view::view::editor_state::EditorState,
+    at: usize,
+) -> Option<chord_chart_view::view::editor_state::HoverTooltip> {
+    if let Some(mut told) = TEXT_HOVER.with(std::cell::Cell::get)
+        && *told.peek() != Some(at)
+    {
+        told.set(Some(at));
+    }
+    chord_chart_view::lang::keyflow_hover(state, at)
+}
+
+/// The chart as Keyflow text in the editor: Keyflow's colours, what
+/// doesn't read squiggled where it is (and listed under it by line), hover
+/// on a chord or a directive; and the chart and the text selecting each
+/// other (what's selected on the chart is its source in the text; the caret
+/// in the text selects what it's in on the chart).
 #[component]
 fn TextPanel() -> Element {
+    use chord_chart_view::view::editor_state::{Changes, Range, Selection, TransactionSpec};
+    use chord_chart_view::view::editor_view::{DecorationSource, dispatch_spec};
     let keyflow: Keyflow = use_context();
-    let text = keyflow.chart.read().text.clone();
+    let editor = keyflow.editor;
+    let initial = use_hook(|| keyflow.chart.peek().text.clone());
     let problems = keyflow.chart.read().problems();
     let count = problems.len();
-    rsx! {
-        div { "data-panel": "text", style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
-            div { style: "flex:none; padding:8px 10px; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Text" }
-            textarea {
-                "data-chart-text": "",
-                spellcheck: "false",
-                style: "flex:1 1 0; min-height:0; margin:0 8px; padding:8px; resize:none; box-sizing:border-box; border-radius:6px; border:1px solid {RIM}; \
-                        background:#0A0609; color:{INK}; font-family:ui-monospace, monospace; font-size:12px; line-height:1.5; white-space:pre; overflow:auto;",
-                value: "{text}",
-                // The text's own keys stay in it (Space is a space here).
-                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
-                oninput: move |event: FormEvent| keyflow.change(|chart| chart.type_text(event.value())),
-                // Blitz fills a text area from its content, the DOM from `value`.
-                "{text}"
-            }
-            div { "data-text-problems": "{count}", style: "flex:none; max-height:30%; overflow:auto; padding:6px 10px 10px; font-size:12px;",
-                if count == 0 {
-                    span { style: "color:{FAINT};", "Reads" }
+    // What each side last set the other to: neither answers its own echo.
+    let mut from_chart = use_signal(|| None::<(usize, usize)>);
+    let mut from_text = use_signal(|| None::<notation_view::gesture::Selected>);
+    use_hook(move || TEXT_HOVER.with(|cell| cell.set(Some(keyflow.text_hover))));
+
+    // The chart's text into the buffer when the chart changed elsewhere (an
+    // edit on the page, the palette, a chart opened).
+    use_effect(move || {
+        let text = keyflow.chart.read().text.clone();
+        let (len, had) = {
+            let buffer = editor.peek();
+            (buffer.doc.len(), buffer.doc.to_string())
+        };
+        // Only the lines that changed: the caret and the rest stay.
+        if let Some((range, lines)) = crate::link::changed_lines(&had, &text) {
+            let caret = editor.peek().selection.primary().head;
+            let shifted = if caret >= range.end {
+                caret + lines.len() - (range.end - range.start)
+            } else {
+                caret.min(range.start + lines.len())
+            };
+            let caret = shifted.min(text.len());
+            let spec = TransactionSpec::new()
+                .changes(Changes::replace(range, lines.as_str()))
+                .selection(Selection::caret(caret))
+                .user_event("remote");
+            // The caret moved by the edit, not by the person: it selects
+            // nothing on the chart (an edit there would select where the
+            // old caret now falls).
+            from_chart.set(Some((caret, caret)));
+            dispatch_spec(editor, spec, None);
+        }
+        debug_assert_eq!(len, had.len(), "the buffer's length is its text's");
+    });
+    // Chart → text: what's selected on the chart, selected in the text.
+    use_effect(move || {
+        let selected = keyflow.page.read().selected;
+        if *from_text.peek() == Some(selected) {
+            return;
+        }
+        let text = keyflow.chart.read().text.clone();
+        let page = keyflow.last_page.peek().clone();
+        let Ok(places) = chart_document_text::places(&text) else { return };
+        let Some((start, end)) = crate::link::range_of(&places, &page, selected) else {
+            return;
+        };
+        let now = editor.peek().selection.primary();
+        if (now.from(), now.to()) != (start, end) && end <= editor.peek().doc.len() {
+            from_chart.set(Some((start, end)));
+            let spec = TransactionSpec::new()
+                .selection(Selection::single(Range { anchor: start, head: end }))
+                .user_event("select.chart");
+            dispatch_spec(editor, spec, None);
+        }
+    });
+    // Text → chart: where the caret is, selected on the chart.
+    use_effect(move || {
+        let range = editor.read().selection.primary();
+        if *from_chart.peek() == Some((range.from(), range.to())) {
+            return;
+        }
+        let text = editor.peek().doc.to_string();
+        let page = keyflow.last_page.peek().clone();
+        let Ok(places) = chart_document_text::places(&text) else { return };
+        let selected = crate::link::selected_at(&places, &page, range.head);
+        if selected != keyflow.page.peek().selected && selected != notation_view::gesture::Selected::Nothing {
+            from_text.set(Some(selected));
+            // No chart shown (Home): nothing to select on.
+            let _ = keyflow.keys().select(selected);
+        }
+    });
+    // Someone else moved: the text's marks made again (the editor makes
+    // them only when its buffer changes).
+    use_effect(move || {
+        let _others = keyflow.others.read();
+        let mut buffer = editor;
+        buffer.write();
+    });
+    // The chart's selection marked in the text, whatever the caret does.
+    let marked = use_hook(move || {
+        DecorationSource::new(move |state| {
+            let text = state.doc.to_string();
+            let page = keyflow.last_page.peek().clone();
+            let (selected, hovered) = {
+                let page = keyflow.page.read();
+                (page.selected, page.hovered)
+            };
+            let Ok(places) = chart_document_text::places(&text) else {
+                return Vec::new();
+            };
+            let mark = |selected, class: &str| {
+                crate::link::range_of(&places, &page, selected)
+                    .filter(|(_, end)| *end <= text.len())
+                    .map(|(start, end)| chord_chart_view::view::editor_state::DecoratedRange::mark(start..end, class))
+            };
+            // Everyone else's caret and selection in the text, in their colour.
+            let others = keyflow.others.read().clone();
+            let theirs = others.iter().flat_map(|other| {
+                let Some(caret) = other.chart.caret else { return Vec::new() };
+                let (from, to) = (caret.from as usize, caret.to as usize);
+                let (from, to) = (from.min(to).min(text.len()), from.max(to).min(text.len()));
+                let hue = hue_class(other.hue);
+                let marked = |range: std::ops::Range<usize>, class: String| chord_chart_view::view::editor_state::DecoratedRange::mark(range, class);
+                if from == to {
+                    // A caret: the character after it, its left edge drawn;
+                    // at a line's end, the one before it, its right edge.
+                    let (range, class) = match text[from..].chars().next() {
+                        Some(next) if next != '\n' => (from..from + next.len_utf8(), format!("kf-peer-caret-{hue}")),
+                        _ => {
+                            let before = text[..from].chars().next_back().filter(|c| *c != '\n').map_or(0, char::len_utf8);
+                            (from - before..from, format!("kf-peer-caret-end-{hue}"))
+                        }
+                    };
+                    return if range.is_empty() { Vec::new() } else { vec![marked(range, class)] };
                 }
+                vec![marked(from..to, format!("kf-peer-{hue}"))]
+            });
+            // What's hovered on the chart, then what's selected over it.
+            let theirs: Vec<_> = theirs.collect();
+            mark(hovered, "kf-chart-hovered")
+                .into_iter()
+                .chain(theirs)
+                .chain(mark(selected, "kf-chart-picked"))
+                .collect()
+        })
+    });
+    // One sheet (the window reads a sheet once, as it's put in): Keyflow's
+    // look and everyone's colours.
+    rsx! {
+        style { dangerous_inner_html: TEXT_CSS }
+        div { "data-panel": "text", style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
+            div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column; overflow:hidden;",
+                chord_chart_view::view::KeyflowEditor {
+                    initial,
+                    state: Some(editor),
+                    on_change: move |text: String| keyflow.type_in(text),
+                    extra_decorations: Some(marked.clone()),
+                    highlight_theme: Some(text_theme()),
+                    hover: Some(chord_chart_view::view::Hover(text_hover)),
+                    focused: Some(keyflow.text_focused),
+                    // Whether the text reads, in the editor's foot beside Vim.
+                    note: if count == 0 { "Reads".to_owned() } else if count == 1 { "1 problem".to_owned() } else { format!("{count} problems") },
+                }
+            }
+            div { "data-text-problems": "{count}", style: if count == 0 { "display:none;" } else { "flex:none; max-height:30%; overflow:auto; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};" },
                 for (n, problem) in problems.into_iter().enumerate() {
                     div { key: "{n}", style: "display:flex; gap:8px; padding:2px 0;",
                         span { style: "flex:none; color:{FAINT}; font-variant-numeric:tabular-nums;", "Line {problem.line}" }
                         span { style: if problem.error { "color:#FD7273;" } else { "color:#F4C352;" }, "{problem.message}" }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The chart's title line, who wrote it down and its count-in's bars, as
+/// its header writes them (blank when it has none).
+fn header_lines(text: &str) -> (String, String, String) {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with(';')).collect();
+    let title = lines.first().copied().unwrap_or_default().to_owned();
+    let credit = lines
+        .iter()
+        .find(|line| line.to_lowercase().starts_with("transcribed by"))
+        .map(|line| line["transcribed by".len()..].trim().to_owned())
+        .unwrap_or_default();
+    let count = lines.iter().find_map(|line| line.strip_prefix("Count ")).map(|n| n.trim().to_owned()).unwrap_or_default();
+    (title, credit, count)
+}
+
+/// One header line, typed: Enter writes it to the chart, Escape leaves it.
+#[component]
+fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hint: &'static str) -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut typed = use_signal(|| None::<String>);
+    let shown = typed().unwrap_or_else(|| value.clone());
+    rsx! {
+        div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
+            span { style: "flex:none; width:70px; color:{DIM};", "{label}" }
+            input {
+                "data-header": "{label}",
+                r#type: "text",
+                value: "{shown}",
+                placeholder: "{hint}",
+                style: "flex:1 1 0; min-width:0; height:24px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px;",
+                oninput: move |event| typed.set(Some(event.value())),
+                // Its keys are its own; Enter writes the line.
+                onkeydown: move |event| {
+                    event.stop_propagation();
+                    match event.key().to_string().as_str() {
+                        "Enter" => {
+                            if let Some(text) = typed.peek().clone() {
+                                keyflow.set_header_line(field, text);
+                            }
+                            typed.set(None);
+                        }
+                        "Escape" => typed.set(None),
+                        _ => {}
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// The selected section's bar count, typed: Enter makes it that many bars
+/// (added at its end, or taken from it), one step.
+#[component]
+fn SectionBars(section: u32, bars: u32) -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut typed = use_signal(|| None::<String>);
+    let shown = typed().unwrap_or_else(|| bars.to_string());
+    rsx! {
+        div { style: "display:flex; align-items:center; gap:10px; padding:3px 0 6px; font-size:13px;",
+            span { style: "flex:none; width:70px; color:{DIM};", "Its bars" }
+            input {
+                "data-section-bars": "{section}",
+                r#type: "text",
+                value: "{shown}",
+                style: "width:56px; height:24px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px;",
+                oninput: move |event| typed.set(Some(event.value())),
+                onkeydown: move |event| {
+                    event.stop_propagation();
+                    match event.key().to_string().as_str() {
+                        "Enter" => {
+                            if let Some(count) = typed.peek().as_deref().and_then(|t| t.trim().parse::<u32>().ok()) {
+                                keyflow.resize_section(section, count);
+                            }
+                            typed.set(None);
+                        }
+                        "Escape" => typed.set(None),
+                        _ => {}
+                    }
+                },
             }
         }
     }
@@ -400,9 +676,19 @@ fn Inspector() -> Element {
             vec![("Section", section.name.clone()), ("Bars", section.bars.len().to_string())]
         }),
     };
+    let (title, credit, count) = header_lines(&keyflow.chart.read().text);
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
-            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Inspector" }
+            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Chart" }
+            HeaderInput { field: chart::HeaderField::Title, label: "Title", value: title, hint: "Title (Subtitle) - Artist" }
+            HeaderInput { field: chart::HeaderField::Credit, label: "Written by", value: credit, hint: "Transcribed By …" }
+            HeaderInput { field: chart::HeaderField::CountIn, label: "Count-in", value: count, hint: "bars (0: none)" }
+            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Inspector" }
+            if let Selected::Section(n) = selected
+                && let Some(section) = page.sections.get(n.saturating_sub(1) as usize)
+            {
+                SectionBars { section: n, bars: section.bars.len() as u32 }
+            }
             for (n, (name, value)) in rows.into_iter().enumerate() {
                 div { key: "{n}", style: "display:flex; gap:10px; padding:4px 0; border-bottom:1px solid {RIM}; font-size:13px;",
                     span { style: "flex:none; width:70px; color:{DIM};", "{name}" }
@@ -420,10 +706,8 @@ fn Inspector() -> Element {
 fn Status() -> Element {
     let keyflow: Keyflow = use_context();
     let state = keyflow.page.read().clone();
-    let page = page_now(keyflow);
     let errors = keyflow.chart.read().problems().into_iter().filter(|problem| problem.error).count();
-    let said = keyflow.said.read().clone().unwrap_or(state.status);
-    let key = format!("Key {}", shown(&page.key.unwrap_or_default()));
+    let said = keyflow.said.read().clone().or_else(|| keyflow.note.read().clone()).unwrap_or(state.status);
     let mode = mode_name(state.input.mode);
     let errors = if errors == 1 {
         "1 error".to_owned()
@@ -435,8 +719,9 @@ fn Status() -> Element {
         div { "data-keyflow-status": "", style: "display:flex; align-items:center; gap:14px; width:100%; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden;",
             span { style: "color:{ACCENT}; font-weight:700;", "{mode}" }
             span { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis;", "{said}" }
-            span { "{key}" }
-            span { "{page.meter.0}/{page.meter.1}" }
+            if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.joined.clone()) {
+                span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
+            }
             span { style: "{error_ink}", "{errors}" }
             span { style: "color:{FAINT};", "? for keys" }
         }
