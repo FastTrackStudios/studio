@@ -307,6 +307,7 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
             screen: Rc::new(RefCell::new(None)),
             screenset: screenset.clone(),
             presents: false,
+            keeps_time: true,
             themes: None,
             keymaps: None,
             control: None,

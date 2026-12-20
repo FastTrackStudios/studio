@@ -84,6 +84,12 @@ pub struct Platform {
     /// The host counts the frames the window presents ([`Screen::presented`],
     /// a redraw on the desktop); without, each tick is a frame (headless).
     pub presents: bool,
+    /// Its frames pass the offline engine's time ([`Hub::keep_time`]): a
+    /// window's do; a copy drawn for a look doesn't. Each of a drawn copy's
+    /// frames rendered the live mix again, so a look at a mix slower than
+    /// real time never settled and held the window's thread (Voyager,
+    /// 2026-12-20: 52 minutes, the render asked for behind it never begun).
+    pub keeps_time: bool,
     /// The folder theme packs a person adds are kept in (the config's
     /// `themes`), if there is one.
     pub themes: Option<std::path::PathBuf>,
@@ -2009,7 +2015,7 @@ impl Screen {
                 let _span = tracing::info_span!("engine.receive").entered();
                 hub.receive(now);
             }
-            {
+            if self.platform.keeps_time {
                 let _span = tracing::info_span!("engine.keep_time").entered();
                 hub.keep_time(now);
             }

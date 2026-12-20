@@ -547,6 +547,7 @@ mod drawn {
             screen: Rc::new(RefCell::new(None)),
             screenset: "Session".into(),
             presents: false,
+            keeps_time: true,
             themes: None,
             keymaps: None,
             control: None,

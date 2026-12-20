@@ -218,6 +218,7 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
         screen: std::rc::Rc::new(std::cell::RefCell::new(None)),
         screenset: "Edit".to_owned(),
         presents: false,
+        keeps_time: true,
         themes: None,
         keymaps: None,
         control: None,

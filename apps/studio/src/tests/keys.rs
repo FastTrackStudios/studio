@@ -292,6 +292,7 @@ mod drawn {
             screen: slot.clone(),
             screenset: "Session".into(),
             presents: false,
+            keeps_time: true,
             themes: None,
             keymaps: None,
             control: None,

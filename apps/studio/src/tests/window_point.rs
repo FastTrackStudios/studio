@@ -72,6 +72,7 @@ fn drawn(studio: Rc<RefCell<Studio>>, screenset: &str) -> (headless_window::Head
         screen: slot.clone(),
         screenset: screenset.into(),
         presents: false,
+        keeps_time: true,
         themes: None,
         keymaps: None,
         control: None,
