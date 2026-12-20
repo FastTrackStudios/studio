@@ -188,3 +188,22 @@ fn sidechain_key_replaces_the_input_for_detection() {
     }
     assert!(gate.gain() > 0.99, "a loud key must open the gate");
 }
+
+#[test]
+fn tom_bleed_has_the_measured_low_band_phase() {
+    // At 97 Hz with a closed gate the reference shifts the low band by
+    // about 0.625 radians. A 1 kHz split gives only 0.306 radians.
+    let settings = Settings { mode: Mode::Toms, threshold_db: -20.0, reduction_db: -20.0, ..Settings::default() };
+    let mut gate = DrumGate::new(SR, 2, settings);
+    let input: Vec<_> = sine(96_000, 97.0, 0.001).collect();
+    let out = run(&mut gate, &input);
+    let mut sin = 0.0;
+    let mut cos = 0.0;
+    for (i, sample) in out.iter().skip(gate.latency() + 24_000).take(48_000).enumerate() {
+        let angle = 2.0 * std::f64::consts::PI * 97.0 * num::count_to_f64(i + 24_000) / SR;
+        sin += sample * angle.sin();
+        cos += sample * angle.cos();
+    }
+    let lag = -cos.atan2(sin);
+    assert!((lag - 0.625).abs() < 0.01, "{lag}");
+}

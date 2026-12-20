@@ -8,7 +8,7 @@
 //! - **Modes** are fixed bundles: look-ahead (5 ms, or 1.5 ms for snare
 //!   top), the detector's key filter (kick: 5th-order low-pass at 1 kHz;
 //!   snare/toms: plus a 5th-order high-pass at 130 Hz) and the de-bleed
-//!   crossover (500 Hz kick/snare bottom, 1 kHz snare top/toms).
+//!   crossover (500 Hz kick/snare bottom/toms, 1 kHz snare top).
 //! - **Main gate**: stereo-linked peak detector on the key (instant attack,
 //!   10 ms release), opens instantly at threshold (Ghost lowers it 20 dB),
 //!   holds 50 ms, then releases along `R + (1 − R)(1 − t/Length)⁵`.

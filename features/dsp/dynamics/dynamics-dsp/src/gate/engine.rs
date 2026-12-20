@@ -37,8 +37,8 @@ pub trait Voicing {
 impl Voicing for Mode {
     fn crossover_hz(self) -> f64 {
         match self {
-            Mode::Kick | Mode::SnareBottom => 500.0,
-            Mode::SnareTop | Mode::Toms => 1000.0,
+            Mode::Kick | Mode::SnareBottom | Mode::Toms => 500.0,
+            Mode::SnareTop => 1000.0,
         }
     }
 

@@ -140,7 +140,7 @@ pub enum Mode {
     SnareTop,
     /// 5 ms look-ahead, key band-pass 130 Hz–1 kHz, crossover 500 Hz.
     SnareBottom,
-    /// 5 ms look-ahead, key band-pass 130 Hz–1 kHz, crossover 1 kHz.
+    /// 5 ms look-ahead, key band-pass 130 Hz–1 kHz, crossover 500 Hz.
     Toms,
 }
 
