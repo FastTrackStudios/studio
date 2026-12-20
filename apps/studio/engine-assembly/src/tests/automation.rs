@@ -433,3 +433,73 @@ fn a_loop_wrap_jumps_on_the_frame() {
         assert_eq!(heard[48_000 + 12_000], high, "at {block}: and the step again");
     }
 }
+
+/// Track 1 playing [`render_in`]'s steady level and following a VCA led by
+/// track 2 (silent itself), track 2's fader at `gain` and its volume moved
+/// by `points` (read): the first `frames` played, left.
+fn under_a_vca(dir: &Path, gain: f64, points: &[Point], frames: u64) -> Vec<f32> {
+    use group::{GroupAction, GroupId};
+    use mixer::{MixerAction, StripId};
+    let engine = playing(128);
+    let path = dir.join("steady.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+    for _ in 0..2 * RATE {
+        writer.write_sample(LEVEL).expect("write");
+    }
+    writer.finalize().expect("finish the wav");
+    for (id, name) in [(1, "Follower"), (2, "Lead")] {
+        run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(id), name) }));
+    }
+    let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0);
+    run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
+    let group = GroupId(1);
+    run(&engine, ProjectAction::Group(GroupAction::CreateGroup { id: group, name: "VCA".into(), linked: Some(Default::default()) }));
+    run(&engine, ProjectAction::Group(GroupAction::AssignVca { id: group, track: TrackId(2), lead: true }));
+    run(&engine, ProjectAction::Group(GroupAction::AssignVca { id: group, track: TrackId(1), lead: false }));
+    run(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain }));
+    if !points.is_empty() {
+        let envelope = Envelope {
+            points: points.to_vec(),
+            ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(2)))
+        };
+        run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+    }
+    let wav = engine.render_wav(frames).unwrap();
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+    reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
+}
+
+#[test]
+fn a_vca_lead_s_fader_and_volume_envelope_both_reach_its_follower() {
+    // REAPER 7, measured: a follower of a lead at 0.5 plays at 0.5, and
+    // under a lead whose volume envelope is at 0.5 at 0.5 again; both, 0.25.
+    let dir = tempfile::tempdir().expect("a folder");
+    let level = |heard: &[f32]| heard[heard.len() / 2];
+    let fader = under_a_vca(dir.path(), 2.0, &[], 4_800);
+    assert!((level(&fader) - LEVEL * 2.0).abs() < 1e-5, "the lead's fader: {}", level(&fader));
+    let envelope = under_a_vca(dir.path(), 1.0, &[Point::new(0.0, 0.5)], 4_800);
+    assert!((level(&envelope) - LEVEL * 0.5).abs() < 1e-5, "the lead's envelope: {}", level(&envelope));
+    let both = under_a_vca(dir.path(), 0.5, &[Point::new(0.0, 0.5)], 4_800);
+    assert!((level(&both) - LEVEL * 0.25).abs() < 1e-5, "both: {}", level(&both));
+}
+
+#[test]
+fn several_vca_leads_envelopes_play_as_their_product() {
+    use strip_fader::Lane;
+    let half = Lane { points: vec![Point::new(0.0, 0.5)], scaling: curve::Scaling::Amplitude };
+    let ramp = Lane { points: vec![Point::new(0.0, 1.0), Point::new(1.0, 0.0)], scaling: curve::Scaling::Amplitude };
+    let alone = crate::automate::multiplied(vec![ramp.clone()]).expect("one lane");
+    assert_eq!(alone, ramp, "one lead's envelope plays as it is");
+    let both = crate::automate::multiplied(vec![half, ramp]).expect("a product");
+    for (at, gain) in [(0.0, 0.5), (0.25, 0.375), (0.5, 0.25), (1.0, 0.0)] {
+        let played = curve::value_at(&both.points, at).expect("a value");
+        assert!((played - gain).abs() < 1e-9, "at {at}: {played}");
+    }
+    assert!(crate::automate::multiplied(Vec::new()).is_none());
+}
