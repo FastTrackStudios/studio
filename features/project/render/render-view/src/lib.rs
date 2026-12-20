@@ -175,7 +175,7 @@ fn SetupPage(tracks: Vec<TrackId>, past: Vec<RenderReport>, on: EventHandler<Ask
             }
             div { style: "color:{FAINT};", "{render::format_line(request.format)} · $project, $track, $tracknumber, $region name the files" }
         }
-        if !past.is_empty() {
+        if past.iter().any(|report| report.saved.is_some()) {
             div { style: "display:flex; flex-direction:column; gap:2px; padding:10px 12px; border:1px solid {RIM}; border-radius:8px; background:{PANEL}; overflow:auto; min-height:0;",
                 span { style: "color:{FAINT}; margin-bottom:4px;", "Past renders" }
                 for (n, report) in past.into_iter().filter(|report| report.saved.is_some()).take(8).enumerate() {

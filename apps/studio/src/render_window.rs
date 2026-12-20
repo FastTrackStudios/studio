@@ -159,13 +159,9 @@ pub fn RenderHere() -> Element {
             }
         });
     }
-    let now = sheet();
-    if !now.open {
-        return rsx! {};
-    }
-    let tracks = stem_tracks(&screen);
-    let shown = report();
-    // The renders from before, read as the setup shows.
+    // The renders from before, read each time the setup shows (a hook, so
+    // before the closed sheet's early return: hooks run in the same order
+    // every render).
     let mut past = use_signal(Vec::<RenderReport>::new);
     let listing = screen.clone();
     use_effect(move || {
@@ -180,6 +176,12 @@ pub fn RenderHere() -> Element {
             past.set(listed);
         }
     });
+    let now = sheet();
+    if !now.open {
+        return rsx! {};
+    }
+    let tracks = stem_tracks(&screen);
+    let shown = report();
     let on = {
         let screen = screen.clone();
         let shown = shown.clone();

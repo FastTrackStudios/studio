@@ -110,6 +110,10 @@ pub fn Knob(
     /// crammed into the bottom sliver of a 0.1–200 ms knob.
     #[props(default)]
     log: bool,
+    /// What a double-click resets it to, in real units (none: the middle
+    /// of the sweep).
+    #[props(default)]
+    reset_to: Option<f32>,
 ) -> Element {
     // Drag state: (start_y, start_normalized) while a drag is live — only
     // for the local shield, when no app-root drag bus is above.
@@ -197,9 +201,9 @@ pub fn Knob(
                     let step = if e.delta().strip_units().y < 0.0 { 0.02 } else { -0.02 };
                     apply(val + step);
                 },
-                ondoubleclick: move |_| {
-                    // Reset to the range midpoint (no default plumbed yet).
-                    apply(0.5);
+                ondoubleclick: move |_| match reset_to {
+                    Some(reset_to) => on_change.call(reset_to.clamp(min, max)),
+                    None => apply(0.5),
                 },
 
                 // Knob body — 3D circle with lighting (audio-gui styling).
