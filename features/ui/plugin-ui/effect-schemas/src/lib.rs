@@ -20,7 +20,9 @@ pub const EQ_VERSION: u32 = 1;
 /// The EQ's analysis feeds: its analyser's spectra (`eq-engine` pushes
 /// the stage's input before it, its output after it, and the key when
 /// it has one).
-const EQ_FEEDS: &[&str] = &["spectrum", "spectrum_input", "spectrum_sidechain"];
+/// The EQ engine's spectra, and the levels into and out of its block (the
+/// chain's taps, which the host feeds for any block).
+const EQ_FEEDS: &[&str] = &["spectrum", "spectrum_input", "spectrum_sidechain", "input", "output"];
 
 /// The analysis feeds every dynamics effect's meters can show.
 const DYNAMICS_FEEDS: &[&str] = &[

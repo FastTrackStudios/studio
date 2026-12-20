@@ -59,3 +59,19 @@ fn the_eq_graphs_shapes_are_the_contracts_first() {
     let Unit::Choice(names) = &shown.unit else { panic!("a choice") };
     assert_eq!(names.as_slice(), &::eq::SHAPES[..names.len()]);
 }
+
+#[test]
+fn every_hardware_face_maps_onto_its_engine() {
+    let faces = plugin_faces::all();
+    for hardware in hardware::HARDWARE {
+        let face = faces.iter().find(|f| f.file == hardware.file).unwrap_or_else(|| panic!("no face {}", hardware.file));
+        let schema = effect_schemas::all().into_iter().find(|s| s.effect == hardware.effect).expect("a schema");
+        let text = hardware::manifest(hardware, face).unwrap_or_else(|why| panic!("{why}"));
+        let checked = effect_face::load(&text, &schema, hardware.name).unwrap_or_else(|why| panic!("{why}"));
+        // Every row's control is on the face and writes its parameter.
+        for (leaf, param, _) in hardware.rows {
+            let written = checked.controls().iter().any(|c| c.address.ends_with(&format!("/{leaf}")) && c.writes.iter().any(|(p, _)| p == param));
+            assert!(written, "{}: {leaf} writes {param}", hardware.name);
+        }
+    }
+}

@@ -9,6 +9,7 @@
 //! library refuses a Pro that leaves one out).
 
 mod comp;
+pub mod hardware;
 mod deesser;
 mod gate;
 mod eq;

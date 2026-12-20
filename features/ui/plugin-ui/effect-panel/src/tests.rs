@@ -375,3 +375,30 @@ fn the_eq_pro_shows_the_selected_hardware_models_controls() {
     pro.feed("spectrum", &pink(128), 0.0);
     shot(&mut pro, "eq-pro-neve.png");
 }
+
+/// Switching to a hardware face selects its algorithm, and its controls
+/// write the engine.
+fn the_hardware_face_selects_and_writes(effect: &str, id: &str, param: &str, value: f64, shot_name: &str) {
+    let library = library();
+    let mut block = Block { held: Held::new(), face: None };
+    block.apply(&view::switch(&library, effect, Some(id), &block.held));
+    let package = view::shown(&library, effect, Some(id)).unwrap_or_else(|| panic!("{id}"));
+    assert_eq!(package.face.id(), id);
+    let (selector, chosen) = package.face.selects().expect("an algorithm");
+    assert_eq!(block.held[selector], chosen, "{id} selects its algorithm");
+    let mut face = PanelSurface::new(Arc::clone(package));
+    face.show(&block.held);
+    assert!(face.package().face.controls().iter().any(|c| c.writes.iter().any(|(p, _)| p == param)), "{id} writes {param}");
+    let _ = value;
+    shot(&mut face, shot_name);
+}
+
+#[test]
+fn the_1176_selects_its_profile() {
+    the_hardware_face_selects_and_writes("comp", "fts.comp.1176", "ratio", 4.0, "comp-1176.png");
+}
+
+#[test]
+fn the_pultec_selects_its_model() {
+    the_hardware_face_selects_and_writes("eq", "fts.eq.pultec", "pultec_low_boost", 0.0, "eq-pultec.png");
+}
