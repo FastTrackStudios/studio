@@ -983,6 +983,43 @@ are averages for one instance on a busy Ryzen 9 9950X3D.
 
 ```sh
 direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test --release -p dynamics-dsp bench_pro_c_cpu_cost -- --ignored --nocapture
+```
+
+## Drum gate (2026-12-19, Battleship)
+
+`cargo test --release -p gate-engine drum_cpu -- --ignored --nocapture`
+processed 100 seconds of stereo audio with a stereo external key in 0.208 s
+(43.4 ns per stereo frame). Toms, 48 kHz, 256 frames per block, one
+processor in the test rig. Wall time at idle priority with other builds
+running. The test excludes setup and includes the rig's block calls.
+
+`cargo test --release -p gate-engine --lib` counted zero allocator calls
+during processing in both styles, across all four modes and every parameter.
+
+## De-esser, stereo at 48 kHz
+
+Run `cargo run --release -p deesser-dsp --example measure`. On Battleship
+(Ryzen 9 9950X3D, Rust 1.99.1, idle priority), one run over 480,000 stereo
+frames of two high tones with Single Vocal and 5 ms lookahead measured
+124.50 ns/frame wide-band and 128.17 ns/frame split-band. Split-band with
+2×, 4× and 8× oversampling measured 183.58, 273.54 and 417.38 ns/frame.
+These are elapsed times for DSP alone and exclude the host and display.
+
+## Six-band stereo compressor (2026-12-19, battleship)
+
+Release build, 48 kHz, 128 frames, 50 warmup blocks and 4,000 timed
+blocks. All six Clean bands process stereo. Thread CPU time excludes
+waiting for other work on this shared machine.
+
+```sh
+direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p dynamics-dsp --release --locked bench_six_bands -- --ignored --nocapture
+```
+
+| Phase | µs per block | One core |
+|---|---:|---:|
+| Minimum | 118.63 | 4.449% |
+| Dynamic | 149.11 | 5.592% |
+| Linear | 130.60 | 4.897% |
 
 ## Multiband saturation (2026-12-19)
 
@@ -1059,38 +1096,39 @@ CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p C
 CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release multiband -- --nocapture --test-threads=1
 ```
 
-## Drum gate (2026-12-19, Battleship)
+### Saturn preset conversion
 
-`cargo test --release -p gate-engine drum_cpu -- --ignored --nocapture`
-processed 100 seconds of stereo audio with a stereo external key in 0.208 s
-(43.4 ns per stereo frame). Toms, 48 kHz, 256 frames per block, one
-processor in the test rig. Wall time at idle priority with other builds
-running. The test excludes setup and includes the rig's block calls.
+An in-memory VST3 probe measured all 28 Saturn 2 styles at 48 kHz.
+The calibration grid used 200 Hz, peak amplitudes 0.05 and 0.25 and
+drive at 20%, 50% and 80%. The native grid scanned every profile in
+five-point drive increments. The importer interpolates a monotonic drive
+map and a level correction per source style. Several styles share a
+native curve. Only conversion changes these values.
 
-`cargo test --release -p gate-engine --lib` counted zero allocator calls
-during processing in both styles, across all four modes and every parameter.
+A separate 112-case check used 400 Hz, peak amplitudes 0.10 and 0.18,
+and 35% and 65% drive. Both sides used zero dynamics. Saturn ran in
+Good mode and Studio at 4× with auto gain disabled. The first 12,000
+samples settled before measuring the next 12,000. The baseline used
+the same selected native profile with unmodified drive and zero trim.
 
-## De-esser, stereo at 48 kHz
+| Median absolute error against the VST3 | Baseline | Converted |
+|---|---:|---:|
+| Fundamental level | 7.96 dB | 1.06 dB |
+| H2–H8 power relative to H1, floored at −72 dB | 6.96 dB | 4.37 dB |
 
-Run `cargo run --release -p deesser-dsp --example measure`. On Battleship
-(Ryzen 9 9950X3D, Rust 1.99.1, idle priority), one run over 480,000 stereo
-frames of two high tones with Single Vocal and 5 ms lookahead measured
-124.50 ns/frame wide-band and 128.17 ns/frame split-band. Split-band with
-2×, 4× and 8× oversampling measured 183.58, 273.54 and 417.38 ns/frame.
-These are elapsed times for DSP alone and exclude the host and display.
+Separately, 77 locally installed files (71 Saturn 2 and 6 legacy)
+decoded to native controls. Each prepared at 48 kHz and rendered 8,192
+stereo frames of a two-tone input with finite output. All 923 active
+slot records mapped, including slot-depth targets. This verifies loading
+and rendering. It does not measure equivalence of whole presets,
+transient response, modulation timing or musical material.
 
-## Six-band stereo compressor (2026-12-19, battleship)
-
-Release build, 48 kHz, 128 frames, 50 warmup blocks and 4,000 timed
-blocks. All six Clean bands process stereo. Thread CPU time excludes
-waiting for other work on this shared machine.
+Run the probe on a machine with a licensed VST3. Supply the resulting
+text file and a local preset directory to the test. Neither presets nor
+audio are part of the repository.
 
 ```sh
-direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p dynamics-dsp --release --locked bench_six_bands -- --ignored --nocapture
+uv run --no-project --with numpy --with pedalboard --python 3.12 features/dsp/saturation/saturation-dsp/tools/preset_probe.py "$SATURN_VST3" --validation > /tmp/sat-validation
+SATURN_VALIDATION=/tmp/sat-validation SATURN_PRESETS="$PRESET_DIR" CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-view --features faces -- --include-ignored --nocapture --test-threads=1
+CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release preset_calibration_grid -- --ignored --nocapture
 ```
-
-| Phase | µs per block | One core |
-|---|---:|---:|
-| Minimum | 118.63 | 4.449% |
-| Dynamic | 149.11 | 5.592% |
-| Linear | 130.60 | 4.897% |

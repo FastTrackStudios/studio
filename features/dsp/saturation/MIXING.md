@@ -17,6 +17,37 @@ click **Save** to add it to the slot's preset list. Saving again under the
 same name replaces it. Both comparisons and named settings travel with
 that project slot. Deleting a preset leaves the current sound alone.
 
+## Bring in a Saturn 2 sound
+
+1. Copy A to B so you can compare with the original insert.
+2. Click **Import .ffp**. On desktop, select an installed preset or paste
+   the path to a file and click **Read file**. Studio looks in the user's
+   `Documents/FabFilter/Presets/Saturn 2` and
+   `Library/Audio/Presets/FabFilter/Saturn 2` folders. The web face uses
+   a file picker.
+3. Review the route count and any conversion warnings. **Load into
+   current side** replaces the multiband settings in one edit. To keep a
+   named copy as well, check the name and click **Save**. The project
+   stores Studio controls, so reopening it needs neither the original
+   file nor the plug-in.
+4. Check level first, then compare the drive and modulation on a loop.
+   A drive percentage can change substantially during conversion. Studio
+   selects a native curve and translates drive and level using measured
+   harmonics. The translations are approximate, especially for amps,
+   nonlinear feedback and time-varying effects. Check hot outputs before
+   turning up monitors.
+
+The importer reads Saturn 2 programs with the `FS2a` header (versions
+2–4) and a subset of older `FSat` version 4 programs. It rejects unknown
+layouts and presets needing more than eight independent XLFO, envelope
+and MIDI sources combined. Six XY pads are separate. An unavailable
+source or destination leaves its route empty and is counted in the
+preview. Individual range limits are also reported. The conversion maps
+Good and Superb to 4× live with 8× or 32× HQ offline. Off stays off.
+Custom controller names, slider presentation, MIDI hardware bindings,
+audition state and host automation are outside the import. Studio does
+not write FabFilter files or read host-specific preset containers.
+
 ## Set the bands
 
 - Drag the colored handles over the output spectrum to move splits.
@@ -38,6 +69,18 @@ selects the new route with 25% depth, or selects the existing connection.
 Adjust depth and polarity in the route row. For a pad, open **X/Y pads**
 and drag **Route X** or **Route Y**. The destination menu also works
 without dragging.
+
+Active routes show their source, destination and signed depth. Click a
+route to show the source and its destination band. Click × to clear it.
+The green sliders under a destination adjust each route's depth. Click
+the source label next to one to edit that connection.
+Source meters follow the live insert. Choose **16-Step** and drag across
+the graph to draw the XLFO. **Snap** quantizes edits to eighths of the
+bipolar scale. The step controls below the graph also allow precise
+entry. **Balance** changes the length of the first half of the cycle.
+**Period** extends a synced duration by up to 16×. **Rate offset** spans
+one octave either way. Envelope attack, decay and release slopes can be
+edited separately and modulated.
 
 To map a controller, route MIDI to the track, select a source, click
 **MIDI learn** and move a CC knob. Route that source to one or more
