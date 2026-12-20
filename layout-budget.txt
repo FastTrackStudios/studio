@@ -7,7 +7,7 @@
    3 account-conformance
    0 account-fake
    7 account-local
-  85 action-call
+  86 action-call
   30 action-list
   11 action-surface
   21 actions
@@ -193,10 +193,10 @@
   28 jobs
    2 jobs-conformance
    2 jobs-fake
-  79 key-bindings
+  80 key-bindings
   21 key-profiles
    4 key-sequence
-  32 keyboard-focus
+  33 keyboard-focus
   13 keyflow-annotate
    0 keyflow-app
    1 keyflow-desktop-assembly
@@ -328,7 +328,7 @@
  147 plugin-host
    7 plugin-host-conformance
    5 plugin-host-fake
-  44 plugin-input
+  45 plugin-input
   23 plugin-instance
   13 plugin-processors
    8 plugin-router
