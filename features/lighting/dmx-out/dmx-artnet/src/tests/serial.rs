@@ -137,6 +137,8 @@ enum Heard {
     Opened,
     Frame(Vec<u8>),
     Failed,
+    /// Looked for while unplugged: the link has let the port go by then.
+    Missing,
 }
 
 struct Converter {
@@ -178,10 +180,11 @@ impl Port for ConverterPort {
 
 impl Ports for Converter {
     fn open(&self, _: &UsbDevice) -> io::Result<(Box<dyn Port>, String)> {
+        let heard = self.heard.lock().unwrap().clone();
         if !self.plugged.load(Ordering::SeqCst) {
+            let _ = heard.send(Heard::Missing);
             return Err(io::Error::from_raw_os_error(libc::ENOENT));
         }
-        let heard = self.heard.lock().unwrap().clone();
         let _ = heard.send(Heard::Opened);
         Ok((
             Box::new(ConverterPort {
@@ -240,6 +243,9 @@ fn the_service_sends_to_a_usb_port_on_its_own_thread_and_rides_out_an_unplug() {
 
     plugged.store(false, Ordering::SeqCst);
     hear(&rx, 2, |h| *h == Heard::Failed);
+    // The write failed; the port is let go (its status set) before it's
+    // looked for again, so once it's been looked for the status says so.
+    hear(&rx, 2, |h| *h == Heard::Missing);
     // The show keeps running: frames are still offered, and nothing waits.
     out.send(Frame {
         at: 1.0,
