@@ -103,6 +103,9 @@ impl FtsEq {
             *slot = 0.5 * (l + r);
         }
         if any_dyn {
+            for (slot, (l, r)) in self.difference_ref.iter_mut().zip(buf_l.iter().zip(buf_r.iter())) {
+                *slot = 0.5 * (l - r);
+            }
             self.modulate_cascades(buf_l, buf_r, keyed);
         }
         if self.auto_gain {
@@ -271,8 +274,13 @@ impl FtsEq {
                     if !slot.dyn_active {
                         continue;
                     }
-                    for ((l, r), s) in left.iter_mut().zip(right.iter_mut()).zip(heard(slot.side.key)) {
-                        d.tick(l, r, *s);
+                    for (((l, r), s), diff) in left
+                        .iter_mut()
+                        .zip(right.iter_mut())
+                        .zip(heard(slot.side.key))
+                        .zip(&self.difference_ref)
+                    {
+                        d.tick_linked(l, r, *s, *diff);
                     }
                 }
                 // Per-band spectral dynamics (engaged only while at

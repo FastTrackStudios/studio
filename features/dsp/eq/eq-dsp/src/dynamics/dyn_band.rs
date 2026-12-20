@@ -132,7 +132,7 @@ pub struct DynBand {
     pub params: DynBandParams,
     pub detector: Detector,
     filter: Svf,
-    /// Side-chain band filter (mono — detector sees the mono sum).
+    /// Linked adaptive bells use a unity-peak bandpass at the band Q.
     side_bp: Svf,
     side_hp: Svf,
     side_lp: Svf,
@@ -215,6 +215,12 @@ impl DynBand {
             self.applied_gain_db,
         );
         self.side_bp.set_sample_rate(sample_rate);
+        self.side_bp.set(
+            SvfShape::Bandpass,
+            self.params.freq_hz,
+            svf_q(self.params.q, DynShape::Bell) / 1.05,
+            0.0,
+        );
         // Band-linked trigger: bandpass-ish selectivity via a bell-Q
         // pair of cut filters is overkill — a resonant band-limited
         // path from HP+LP at the band edges tracks Pro-Q's "band
@@ -247,7 +253,8 @@ impl DynBand {
                 // Placed geometrically the pair is symmetric on a log axis at
                 // every Q, which is what a constant-Q trigger region is.
                 let qq = svf_q(self.params.q, DynShape::Bell).max(0.02);
-                let alpha = SIDE_WIDTH / (2.0 * qq);
+                let width = if self.detector.params.adaptive { 1.4 } else { SIDE_WIDTH };
+                let alpha = width / (2.0 * qq);
                 let ratio = (1.0 + alpha * alpha).sqrt() + alpha;
                 match self.params.shape {
                     // A shelf listens to everything it shelves, not to a band
@@ -323,6 +330,29 @@ impl DynBand {
     /// `modulate_only` band's owner reads to drive its static design.
     #[inline]
     pub fn observe(&mut self, left: f64, right: f64, side: f64) {
+        let d = self.drive(left, right, side, 0.5 * (left - right));
+        let target = self.params.base_gain_db + d * self.params.range_db;
+        self.applied_gain_db += (target - self.applied_gain_db) * self.gain_smooth_coeff;
+    }
+
+    #[inline]
+    pub fn tick(&mut self, left: &mut f64, right: &mut f64, side: f64) {
+        self.tick_linked(left, right, side, 0.5 * (*left - *right));
+    }
+
+    pub(crate) fn tick_linked(&mut self, left: &mut f64, right: &mut f64, side: f64, difference: f64) {
+        if !self.params.enabled {
+            return;
+        }
+        if self.params.modulate_only {
+            self.observe(*left, *right, side);
+            return;
+        }
+        let d = self.drive(*left, *right, side, difference);
+        self.apply(left, right, d, false);
+    }
+
+    fn drive(&mut self, left: f64, right: f64, side: f64, difference: f64) -> f64 {
         let component = match self.params.placement {
             _ if self.params.keyed => side,
             Placement::Stereo => side,
@@ -331,49 +361,28 @@ impl DynBand {
             Placement::Mid => 0.5 * (left + right),
             Placement::Side => 0.5 * (left - right),
         };
-        let filtered_side = if self.params.side_mode == SideMode::Wide {
+        let level = if self.params.side_mode == SideMode::Wide {
             side
         } else {
-            let hp = self.side_hp2.tick(0, self.side_hp.tick(0, component));
-            let lp = self.side_lp2.tick(0, self.side_lp.tick(0, hp));
-            lp * self.side_makeup
+            let mid = self.filtered(0, component);
+            if self.detector.params.adaptive && self.params.placement == Placement::Stereo && !self.params.keyed {
+                // M² + S² = (L² + R²)/2. Summing the waveforms alone
+                // discards out-of-phase energy before level detection.
+                let lateral = self.filtered(1, difference);
+                mid.mul_add(mid, lateral * lateral).sqrt()
+            } else {
+                mid
+            }
         };
-        let d = self.detector.tick(filtered_side, side);
-        let target = self.params.base_gain_db + d * self.params.range_db;
-        self.applied_gain_db += (target - self.applied_gain_db) * self.gain_smooth_coeff;
+        self.detector.tick(level, side)
     }
 
-    #[inline]
-    pub fn tick(&mut self, left: &mut f64, right: &mut f64, side: f64) {
-        if !self.params.enabled {
-            return;
+    fn filtered(&mut self, channel: usize, x: f64) -> f64 {
+        if self.detector.params.adaptive && self.params.shape == DynShape::Bell && self.params.side_mode == SideMode::BandLinked {
+            return self.side_bp.tick(channel, x);
         }
-        if self.params.modulate_only {
-            self.observe(*left, *right, side);
-            return;
-        }
-        // The stereo component this band works on — the detector
-        // listens to the SAME component (a Side band triggers on side
-        // energy, a Mid band on center energy), except in Wide/external
-        // configurations where the caller-provided signal wins.
-        let component = match self.params.placement {
-            _ if self.params.keyed => side,
-            Placement::Stereo => side,
-            Placement::Left => *left,
-            Placement::Right => *right,
-            Placement::Mid => 0.5 * (*left + *right),
-            Placement::Side => 0.5 * (*left - *right),
-        };
-        // Side path: band-limit, detect.
-        let filtered_side = if self.params.side_mode == SideMode::Wide {
-            side
-        } else {
-            let hp = self.side_hp2.tick(0, self.side_hp.tick(0, component));
-            let lp = self.side_lp2.tick(0, self.side_lp.tick(0, hp));
-            lp * self.side_makeup
-        };
-        let d = self.detector.tick(filtered_side, side);
-        self.apply(left, right, d, false);
+        let hp = self.side_hp2.tick(channel, self.side_hp.tick(channel, x));
+        self.side_lp2.tick(channel, self.side_lp.tick(channel, hp)) * self.side_makeup
     }
 
     /// Process one stereo sample in place at drive `drive` (0..1) given by
@@ -450,6 +459,24 @@ mod driven_tests {
 
     fn sine(n: usize, hz: f64, sr: f64) -> impl Iterator<Item = f64> {
         (0..n).map(move |i| (core::f64::consts::TAU * hz * dsp_core::num::count_to_f64(i) / sr).sin() * 0.5)
+    }
+
+    #[test]
+    fn linked_auto_detects_equal_power_with_either_stereo_polarity() {
+        let mut band = DynBand::new(48_000.0);
+        band.params.range_db = 14.0;
+        band.params.freq_hz = 600.0;
+        band.detector.params.auto = true;
+        band.detector.params.adaptive = true;
+        band.detector.params.threshold_db = 0.0;
+        band.update(48_000.0);
+        let mut inverted = band.clone();
+        for sample in sine(48_000, 600.0, 48_000.0) {
+            band.observe(sample, sample, sample);
+            inverted.observe(sample, -sample, 0.0);
+        }
+        assert!(band.live_gain_db() > 1.0);
+        assert!((band.live_gain_db() - inverted.live_gain_db()).abs() < 1e-9);
     }
 
     /// Driven at zero, a band at 0 dB base is a null; driven at one, it sits

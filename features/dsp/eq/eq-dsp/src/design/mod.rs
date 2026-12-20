@@ -139,10 +139,15 @@ pub fn design_filter(filter_type: FilterType, freq_hz: f64, q: f64, gain_db: f64
 
 /// Shared by the prepared response and the live filter bank.
 pub(crate) fn sloped_filter(kind: FilterType, hz: f64, q: f64, gain: f64, rate: f64, order: usize, fraction: f64) -> InlineVec<Coeffs> {
+    // Interpolating coefficients across unequal cascades moves the poles
+    // and can turn a broad cut into a much deeper one. Bell gains add in
+    // dB, so share the requested gain between the two complete designs.
+    let split = kind == FilterType::Peak && fraction > 1e-6;
+    let lower_gain = if split { gain * (1.0 - fraction) } else { gain };
     let mut sections = if order == 0 {
         InlineVec::new()
     } else {
-        design_filter(kind, hz, q, gain, rate, order)
+        design_filter(kind, hz, q, lower_gain, rate, order)
     };
     if fraction <= 1e-6 {
         return sections;
@@ -156,6 +161,10 @@ pub(crate) fn sloped_filter(kind: FilterType, hz: f64, q: f64, gain: f64, rate: 
             12 => 16,
             _ => order + 1,
         };
+        if split {
+            sections.extend(design_filter(kind, hz, q, gain * fraction, rate, next));
+            return sections;
+        }
         let upper = design_filter(kind, hz, q, gain, rate, next);
         fractional::interpolate(&mut sections, &upper, fraction, kind == FilterType::Allpass);
     }

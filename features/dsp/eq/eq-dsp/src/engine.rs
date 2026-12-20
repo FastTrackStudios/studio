@@ -240,6 +240,8 @@ pub struct FtsEq {
     /// sat 49 dB low because those shelves were listening downstream of the
     /// cut.
     side_ref: Vec<f64>,
+    /// Dry side component for stereo-linked RMS, before any EQ.
+    difference_ref: Vec<f64>,
     /// The external key's mono sum for this block, when one is routed —
     /// what a keyed band's detector hears instead of `side_ref`.
     key_ref: Vec<f64>,
@@ -356,10 +358,11 @@ impl CharacterShaper {
             let d2 = drive * drive;
             CHARACTER_SUBTLE_EVEN * d2 - CHARACTER_SUBTLE_ODD * d2 * drive
         };
-        let blocked = self.dc_r.mul_add(self.dc_y1, nl - self.dc_x1);
-        self.dc_x1 = nl;
+        let feed = if warm { x + nl } else { nl };
+        let blocked = self.dc_r.mul_add(self.dc_y1, feed - self.dc_x1);
+        self.dc_x1 = feed;
         self.dc_y1 = blocked;
-        x + blocked
+        if warm { blocked } else { x + blocked }
     }
 }
 
@@ -466,6 +469,7 @@ impl FtsEq {
             scratch_sl: Vec::new(),
             scratch_sr: Vec::new(),
             side_ref: Vec::new(),
+            difference_ref: Vec::new(),
             key_ref: Vec::new(),
         }
     }
@@ -677,6 +681,7 @@ impl FtsEq {
         self.scratch_sl = vec![0.0; block];
         self.scratch_sr = vec![0.0; block];
         self.side_ref = vec![0.0; block];
+        self.difference_ref = vec![0.0; block];
         self.key_ref = vec![0.0; block];
         let grid_capacity = num::f64_to_index(((self.sample_rate * 0.45 / 20.0).log2() * 12.0).ceil().max(0.0)).saturating_add(2);
         self.auto_grid_hz.reserve(grid_capacity);

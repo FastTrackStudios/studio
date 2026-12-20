@@ -532,6 +532,24 @@ fn a_fractional_bell_does_not_tilt_the_spectrum() {
     }
 }
 
+#[test]
+fn fractional_bell_preserves_depth_and_shoulders() {
+    let mut eq = FtsEq::new(SR);
+    eq.prepare(SR, 256);
+    eq.set_band(
+        0,
+        BandConfig {
+            slope: 2.4414,
+            ..bell(167.77, -11.067, 0.7533)
+        },
+    );
+    // Measured with dynamics and character disabled.
+    for (hz, reference) in [(80.0, -6.38), (168.0, -11.07), (300.0, -7.82)] {
+        let db = eq.static_magnitude_db(hz);
+        assert!((db - reference).abs() < 0.4, "{hz} Hz: {db} dB");
+    }
+}
+
 /// A shelf with a fractional slope still settles at its gain.
 #[test]
 fn a_fractional_shelf_still_plateaus() {
