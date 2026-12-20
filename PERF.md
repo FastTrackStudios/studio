@@ -968,10 +968,10 @@ are averages for one instance on a busy Ryzen 9 9950X3D.
 
 | Oversampling | CPU µs/block | Elapsed µs/block | One core |
 |---|---:|---:|---:|
-| Off | 47.94 | 54.49 | 1.798% |
-| 2× | 96.62 | 104.60 | 3.623% |
-| 4× | 199.13 | 215.02 | 7.467% |
-| 8× | 390.99 | 450.30 | 14.662% |
+| Off | 40.48 | 41.95 | 1.518% |
+| 2× | 87.71 | 89.96 | 3.289% |
+| 4× | 184.02 | 189.90 | 6.901% |
+| 8× | 372.19 | 382.96 | 13.957% |
 
 ```sh
 direnv exec . env CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test --release -p dynamics-dsp bench_pro_c_cpu_cost -- --ignored --nocapture
