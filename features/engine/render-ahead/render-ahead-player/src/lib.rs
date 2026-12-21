@@ -332,6 +332,11 @@ pub struct Control {
     pub jump_heard: AtomicU64,
     /// The jumps the render ahead has taken in (their editions cut).
     pub jumps_taken: AtomicU64,
+    /// The render ahead's thread runs, and the rounds it has gone (each
+    /// renders a chunk or rests): what an offline wait on it counts, not
+    /// the clock.
+    pub running: AtomicBool,
+    pub rounds: AtomicU64,
 }
 
 impl Default for Control {
@@ -352,6 +357,8 @@ impl Default for Control {
             jump_to: AtomicU64::new(0),
             jump_heard: AtomicU64::new(0),
             jumps_taken: AtomicU64::new(0),
+            running: AtomicBool::new(false),
+            rounds: AtomicU64::new(0),
         }
     }
 }
@@ -525,6 +532,14 @@ impl Player {
     #[must_use]
     pub const fn played(&self) -> u64 {
         self.at
+    }
+
+    /// The rounds the render ahead's thread has gone, while it runs (none:
+    /// it never started, or has stopped): what an offline wait on it
+    /// measures its patience in.
+    #[must_use]
+    pub fn ahead_rounds(&self) -> Option<u64> {
+        self.control.running.load(Ordering::Acquire).then(|| self.control.rounds.load(Ordering::Acquire))
     }
 
     /// The run being played.

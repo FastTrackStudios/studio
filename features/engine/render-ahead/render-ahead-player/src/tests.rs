@@ -334,6 +334,47 @@ fn played_ahead(offset: &Arc<AtomicU64>) -> (Player, AheadThread, Arc<Counters>)
     (p, thread, counters)
 }
 
+/// What an offline block's wait on the render ahead counts: its thread's
+/// rounds, there and going on while it runs, gone once it stops.
+#[test]
+fn the_render_aheads_rounds_are_there_while_its_thread_runs() {
+    let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
+    let (p, rings) = Player::new(control.clone(), counters.clone(), 128, 16);
+    assert_eq!(p.ahead_rounds(), None, "no thread yet");
+    let ramp = Box::new(Ramp(Arc::new(AtomicU64::new(0))));
+    let thread = AheadThread::start(ramp, rings, control, counters, Prefs::at(48_000), 48_000, Box::new(|| {}));
+    let first = p.ahead_rounds().expect("running from its start");
+    wait_until(|| p.ahead_rounds().is_some_and(|now| now > first));
+    drop(thread);
+    assert_eq!(p.ahead_rounds(), None, "stopped");
+}
+
+/// Tracks ahead whose render panics.
+struct Broken;
+
+impl Ahead for Broken {
+    fn render(&mut self, _at: f64, _frames: usize, _feed: &mut Feed) {
+        panic!("a render ahead that breaks (on purpose)");
+    }
+    fn print(&mut self) -> u64 {
+        0
+    }
+    fn wrap(&self) -> Option<Wrap> {
+        None
+    }
+}
+
+/// A render ahead that panics is gone at once: a wait on it ends, rather
+/// than lasting forever.
+#[test]
+fn a_render_ahead_that_panics_has_no_rounds() {
+    let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
+    let (mut p, rings) = Player::new(control.clone(), counters.clone(), 128, 16);
+    let _thread = AheadThread::start(Box::new(Broken), rings, control, counters, Prefs::at(48_000), 48_000, Box::new(|| {}));
+    assert_eq!(p.window(0.0, 128, None), Heard::Took(None), "a run's first block: it renders");
+    wait_until(|| p.ahead_rounds().is_none());
+}
+
 /// On its own thread the render ahead keeps ahead of the playhead, and
 /// every block hears exactly the frames for where it is: no gap, one run.
 #[test]

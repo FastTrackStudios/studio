@@ -102,9 +102,11 @@ impl AheadThread {
             prefs,
             rate,
         };
+        control.running.store(true, Ordering::Release);
         let thread = std::thread::Builder::new()
             .name("render ahead".into())
             .spawn(move || {
+                let _running = Running(Arc::clone(&worker.control));
                 priority();
                 worker.run();
             })
@@ -128,6 +130,16 @@ impl Drop for AheadThread {
             thread.thread().unpark();
             let _ = thread.join();
         }
+    }
+}
+
+/// Clears [`Control::running`] when the thread ends, by returning or by a
+/// panic: a wait on it then ends too.
+struct Running(Arc<Control>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.running.store(false, Ordering::Release);
     }
 }
 
@@ -159,6 +171,7 @@ impl Worker {
         let mut hidden_until = 0u64;
         let (mut window, mut window_frames, mut window_ns) = (Instant::now(), 0u64, 0u64);
         loop {
+            self.control.rounds.fetch_add(1, Ordering::Release);
             if self.control.stop.load(Ordering::Acquire) {
                 return;
             }
