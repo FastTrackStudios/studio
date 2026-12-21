@@ -476,20 +476,21 @@ impl Inputs {
 /// (REAPER 7's), an effect run in parallel with the one before, and an
 /// effect of a format no host loads (`video`) are noted.
 ///
-/// REAPER's own JS effects that Signal has a block for play as that block
-/// ([`reaper_js`]), at `rate` (the project's, for a time in milliseconds).
+/// A JS effect, REAPER's own included, is the JSFX itself, hosted
+/// (`jsfx-host`) with its sliders and `@serialize` data as its state: no
+/// Signal block stands in for one (a Signal `gain` in single precision is
+/// not REAPER's volume JSFX in double).
 pub(crate) fn chain(
     chain: Chain,
     nodes: &[FxChainNode],
     inputs: Inputs,
-    rate: f64,
     numbers: &mut Numbers,
     place: &Place,
     notes: &mut Notes,
 ) -> (effect_chains::OwnedChain, Vec<Envelope>) {
     let mut slots = Vec::new();
     let mut envelopes = Vec::new();
-    // Blocks played as Signal's, and their values by name.
+    // Blocks played as Studio's own (a Pro-Q as the Studio EQ), and their values by name.
     let mut named = Vec::new();
     // Plug-ins whose sidechain hears the track's channels 3 and up.
     // Each keyed block, and the channels (from 3, 1-based) its sidechain reads, when known.
@@ -497,19 +498,6 @@ pub(crate) fn chain(
     for (plugin, in_bypassed, carried) in flattened(nodes, inputs.channels, place, notes) {
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
-        }
-        if let Some(block) = reaper_js(plugin, rate) {
-            let id = numbers.slot();
-            slots.push(Slot {
-                enabled: !plugin.bypassed && !in_bypassed,
-                offline: plugin.offline,
-                ..Slot::new(id, EffectId::new(block.effect), plugin.custom_name.clone().unwrap_or_else(|| plugin.name.clone()))
-            });
-            named.push((id, block.values.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()));
-            if !plugin.param_envelopes.is_empty() {
-                notes.add(place, What::Envelopes { count: plugin.param_envelopes.len() });
-            }
-            continue;
         }
         let effect = effect_id(plugin);
         if plugin_host::PluginId::parse(&effect.0).is_err() {
@@ -631,55 +619,6 @@ fn key_channels(plugin: &FxPlugin, carried: u32) -> Option<(u32, u32)> {
 fn hears_a_key(plugin: &FxPlugin, carried: u32) -> bool {
     let key_channels = (2..carried.min(64)).fold(0u64, |mask, channel| mask | 1 << channel);
     plugin.input_pins().is_some_and(|pins| pins.iter().skip(2).any(|pin| pin & key_channels != 0))
-}
-
-/// A REAPER JS effect as the Signal block that does its job.
-struct SignalBlock {
-    effect: &'static str,
-    values: Vec<(&'static str, f64)>,
-}
-
-/// REAPER's own JS effects that a Signal block plays exactly as REAPER
-/// does (their code read, from REAPER's `Effects` folder); any other
-/// setting of them, like every other JS effect, is the JSFX itself, hosted
-/// (`jsfx-host`), so none is played approximately:
-///
-/// - `utility/volume_pan_sample_accurate_auto` (sliders: volume dB, pan
-///   −100…100, pan law dB), centred: Signal's `gain`, its level the volume
-///   and the law's cut when the law is below 0 dB. Panned, REAPER turns
-///   the far side down in a straight line, which `gain` (constant power)
-///   doesn't: the JSFX.
-/// - `delay/time_adjustment` (delay ms, wet dB, dry dB, more samples), the
-///   delay alone (wet 0 dB, dry −120 dB or below): Signal's `align`, a
-///   whole-sample shift either way, `ms × rate / 1000 + samples` truncated
-///   as REAPER does. Mixed with its dry sound: the JSFX.
-fn reaper_js(plugin: &FxPlugin, rate: f64) -> Option<SignalBlock> {
-    if plugin.plugin_type != PluginType::Js {
-        return None;
-    }
-    let sliders: Vec<f64> = plugin
-        .state_data
-        .first()
-        .map(|line| line.split_whitespace().map(|slider| slider.parse().unwrap_or(0.0)).collect())
-        .unwrap_or_default();
-    let slider = |n: usize| sliders.get(n).copied().unwrap_or(0.0);
-    match plugin.file.as_str() {
-        "utility/volume_pan_sample_accurate_auto" if slider(1) == 0.0 => {
-            let (volume, law) = (slider(0), slider(2));
-            Some(SignalBlock {
-                effect: "fts:gain",
-                values: vec![("gain", volume + law.min(0.0)), ("pan", 0.0)],
-            })
-        }
-        "delay/time_adjustment" if slider(1) == 0.0 && slider(2) <= -120.0 => {
-            let (ms, samples) = (slider(0), slider(3));
-            Some(SignalBlock {
-                effect: "fts:align",
-                values: vec![("delay_samples", (ms * rate * 0.001 + samples).trunc())],
-            })
-        }
-        _ => None,
-    }
 }
 
 /// REAPER's automation mode number (0 trim/read … 4 latch, 5 latch preview).
