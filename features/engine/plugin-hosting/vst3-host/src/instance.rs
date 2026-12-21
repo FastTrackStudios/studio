@@ -37,6 +37,10 @@ pub(crate) struct Made {
     pub told: Arc<Told>,
     pub parameters: Vec<(ParamID, Parameter)>,
     pub ports: Ports,
+    /// The buses' arrangements it was given in and out, once it's run wider
+    /// than it came ([`Made::set_main_channels`]); stereo (mono for a mono
+    /// bus) else.
+    arrangements: Option<(Vec<SpeakerArrangement>, Vec<SpeakerArrangement>)>,
     _host: ComWrapper<HostApplication>,
     _handler: ComWrapper<ComponentHandler>,
     /// Its module, kept loaded while it lives.
@@ -87,6 +91,7 @@ impl Made {
             told,
             parameters: Vec::new(),
             ports,
+            arrangements: None,
             _host: host,
             _handler: handler,
             _module: module,
@@ -189,15 +194,59 @@ impl Made {
         (said == kResultOk).then(|| Normalized::new(value))
     }
 
+    /// Run its main input and output `channels` wide, as REAPER runs a
+    /// plug-in on a track of that many: its sidechain as wide too where it
+    /// takes that, else as it is. Inactive only. Whether it took them; its
+    /// ports say them after ([`Made::ports`]).
+    pub fn set_main_channels(&mut self, channels: u16) -> bool {
+        let main = |ports: &[AudioPort]| ports.iter().position(|port| port.main).or((!ports.is_empty()).then_some(0));
+        let Some(main_in) = main(&self.ports.audio_in) else { return false };
+        let main_out = main(&self.ports.audio_out);
+        let ins = arrangements_of(&self.ports.audio_in);
+        let outs = arrangements_of(&self.ports.audio_out);
+        for wide in wide_arrangements(channels) {
+            for key_too in [true, false] {
+                let (mut tried_in, mut tried_out) = (ins.clone(), outs.clone());
+                for (bus, arrangement) in tried_in.iter_mut().enumerate() {
+                    if bus == main_in || (key_too && self.ports.audio_in[bus].channels > 1) {
+                        *arrangement = wide;
+                    }
+                }
+                if let Some(out) = main_out {
+                    tried_out[out] = wide;
+                }
+                if !self.arrange(&mut tried_in, &mut tried_out) {
+                    continue;
+                }
+                let ports = ports_of(&self.component);
+                let width = |ports: &[AudioPort], at: Option<usize>| at.and_then(|at| ports.get(at)).map(|port| port.channels);
+                if width(&ports.audio_in, Some(main_in)) == Some(channels) && main_out.is_none_or(|_| width(&ports.audio_out, main_out) == Some(channels)) {
+                    self.ports = ports;
+                    self.arrangements = Some((tried_in, tried_out));
+                    return true;
+                }
+            }
+        }
+        // None it took: as it came.
+        let (mut ins, mut outs) = (ins, outs);
+        self.arrange(&mut ins, &mut outs);
+        false
+    }
+
+    /// Its buses arranged so: whether it took them.
+    fn arrange(&self, ins: &mut [SpeakerArrangement], outs: &mut [SpeakerArrangement]) -> bool {
+        // SAFETY: a live processor reading our arrangements, as counted.
+        unsafe { self.processor.setBusArrangements(ins.as_mut_ptr(), ins.len() as i32, outs.as_mut_ptr(), outs.len() as i32) == kResultOk }
+    }
+
     /// Make it ready to process at `rate`, in blocks up to `max_frames`.
     pub fn activate(&self, rate: u32, max_frames: u32) -> Result<(), String> {
-        let arrangement = |ports: &[AudioPort]| -> Vec<SpeakerArrangement> {
-            ports.iter().map(|port| if port.channels == 1 { SpeakerArr::kMono } else { SpeakerArr::kStereo }).collect()
-        };
-        let (mut ins, mut outs) = (arrangement(&self.ports.audio_in), arrangement(&self.ports.audio_out));
-        // SAFETY: a live processor reading our arrangements, as counted. A
-        // refusal keeps its own (it said them as its buses).
-        unsafe { self.processor.setBusArrangements(ins.as_mut_ptr(), ins.len() as i32, outs.as_mut_ptr(), outs.len() as i32) };
+        let (mut ins, mut outs) = self
+            .arrangements
+            .clone()
+            .unwrap_or_else(|| (arrangements_of(&self.ports.audio_in), arrangements_of(&self.ports.audio_out)));
+        // A refusal keeps its own (it said them as its buses).
+        self.arrange(&mut ins, &mut outs);
         let mut setup = ProcessSetup {
             processMode: if self.offline { ProcessModes_::kOffline } else { ProcessModes_::kRealtime } as i32,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
@@ -302,6 +351,27 @@ impl Drop for Made {
             }
             self.component.terminate();
         }
+    }
+}
+
+/// Stereo for each bus, mono for a mono one: the arrangement a bus is
+/// given unless its main runs wider.
+fn arrangements_of(ports: &[AudioPort]) -> Vec<SpeakerArrangement> {
+    ports.iter().map(|port| if port.channels == 1 { SpeakerArr::kMono } else { SpeakerArr::kStereo }).collect()
+}
+
+/// The arrangements of `channels` speakers to offer, likeliest first:
+/// stereo and mono as VST3 names them; four as quadraphonic (L R Ls Rs),
+/// then as the first four speakers; any other count as its first speakers.
+fn wide_arrangements(channels: u16) -> Vec<SpeakerArrangement> {
+    /// VST3's speakers L, R, Ls and Rs (`kQuadro`).
+    const QUADRO: SpeakerArrangement = 0b11_0011;
+    let first = |count: u16| if count >= 64 { SpeakerArrangement::MAX } else { (1 << count) - 1 };
+    match channels {
+        1 => vec![SpeakerArr::kMono],
+        2 => vec![SpeakerArr::kStereo],
+        4 => vec![QUADRO, first(4)],
+        count => vec![first(count)],
     }
 }
 
