@@ -120,14 +120,39 @@ struct Lane {
     /// starting, a locate, a loop's wrap) is a jump, where its value is told
     /// on the frame, whatever the step.
     next: Option<i64>,
+    /// Its first point not yet reached ([`Lane::corner_at`]).
+    corner: usize,
+}
+
+impl Lane {
+    /// Whether one of its points falls on timeline frame `position` (the
+    /// first frame at or after the point), at `rate` frames a second,
+    /// played from `jumped` somewhere else or not. Points are passed in
+    /// order as it plays; a jump looks again.
+    fn corner_at(&mut self, position: i64, rate: f64, jumped: bool) -> bool {
+        let frame_of = |point: &Point| (point.at * rate).ceil() as i64;
+        let points = &self.points;
+        if jumped || self.corner.checked_sub(1).and_then(|before| points.get(before)).is_some_and(|point| frame_of(point) >= position) {
+            self.corner = points.partition_point(|point| frame_of(point) < position);
+        }
+        while points.get(self.corner).is_some_and(|point| frame_of(point) < position) {
+            self.corner += 1;
+        }
+        points.get(self.corner).is_some_and(|point| frame_of(point) == position)
+    }
 }
 
 /// The step a hosted plug-in's envelopes are told in ([`Lanes::stepped`]):
 /// REAPER's, one value every 512 frames on the frame grid, the envelope's
-/// at the step's first frame. Measured on the null test's Pro-Q 4 band
-/// gain envelope (linear, slow start/end, bezier and square segments):
-/// −95 dBFS from REAPER's render with these steps, −79 with an event
-/// every 32 frames valued at its middle, −36 with an event every frame.
+/// at the step's first frame, and one more on each envelope point's frame
+/// (the first at or after it), valued there. Measured on the null test's
+/// Pro-Q 4 band gain envelope (linear, slow start/end, bezier and square
+/// segments): −95 dBFS from REAPER's render with the steps alone, −79
+/// with an event every 32 frames valued at its middle, −36 with an event
+/// every frame. On its Output Level ramped between points off the grid:
+/// −87.5 with the steps alone, −125.4 with the points too (steps of 256,
+/// 1,024 or on each step's last frame, or a point's frame rounded down or
+/// to nearest, all worse).
 pub const HOSTED_STEP: u32 = 512;
 
 impl Lanes {
@@ -139,7 +164,7 @@ impl Lanes {
             lanes: lanes
                 .into_iter()
                 .filter(|(_, points)| !points.is_empty())
-                .map(|(index, points)| Lane { index, points, cursor: curve::Cursor::new(), told: None, next: None })
+                .map(|(index, points)| Lane { index, points, cursor: curve::Cursor::new(), told: None, next: None, corner: 0 })
                 .collect(),
             step: 1,
         }
@@ -147,8 +172,8 @@ impl Lanes {
 
     /// Told in steps of `frames`, as REAPER automates a plug-in: on the
     /// first frame heard, then only on frames that are a multiple of
-    /// `frames` (the slot's own count), each the envelope's value on that
-    /// frame (points and jumps between them wait for the next step), and
+    /// `frames` (the slot's own count) and on each point's frame (the
+    /// first at or after it), each the envelope's value on that frame, and
     /// nothing where the value holds. What a hosted plug-in is sent.
     #[must_use]
     pub fn stepped(self, frames: u32) -> Lanes {
@@ -532,10 +557,13 @@ impl EffectSlot {
                 // plug-in plays, so it's told again on this frame.
                 let jumped = at.playing && lane.next != Some(position);
                 lane.next = at.playing.then_some(position + 1);
+                // Stepped, each point is told on its frame too, as REAPER
+                // sends a VST3 one where an envelope turns.
+                let corner = step > 1 && at.playing && lane.corner_at(position, rate, jumped);
                 match lane.told {
                     Some(told) if told == value && !jumped => continue,
                     // Stepped: wait for the next step.
-                    Some(_) if !frame.is_multiple_of(step) && !jumped => continue,
+                    Some(_) if !frame.is_multiple_of(step) && !jumped && !corner => continue,
                     _ => {}
                 }
                 if lane.index == BYPASS_LANE {

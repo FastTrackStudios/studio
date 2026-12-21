@@ -361,12 +361,12 @@ mod automation {
     }
 
     #[test]
-    fn stepped_a_ramp_is_told_once_per_step_on_the_grid_valued_on_that_frame() {
+    fn stepped_a_ramp_is_told_once_per_step_on_the_grid_and_on_its_points_valued_on_those_frames() {
         let told = told(Lanes::new([(3, ramp())]).stepped(HOSTED_STEP), 40);
-        // 4,800 frames of ramp, a step every 512 frames: frames 0, 512, … 4,608, then 5,120
-        // (the first step past the ramp's end), then nothing on the flat stretch.
+        // 4,800 frames of ramp, a step every 512 frames: frames 0, 512, … 4,608, then 4,800
+        // (its last point's frame), then nothing on the flat stretch.
         let frames: Vec<u64> = told.iter().map(|(frame, _, _)| *frame).collect();
-        let expected: Vec<u64> = (0..=10).map(|k| k * u64::from(HOSTED_STEP)).collect();
+        let expected: Vec<u64> = (0..=9).map(|k| k * u64::from(HOSTED_STEP)).chain([4_800]).collect();
         assert_eq!(frames, expected);
         for (frame, _, value) in &told {
             assert_eq!(*value, curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap(), "frame {frame}: the envelope's value on the step's frame");
@@ -374,11 +374,22 @@ mod automation {
         assert_eq!(told.last().map(|(_, _, value)| *value), Some(1.0), "it ends on the last point's value");
     }
 
+    /// A jump is told on its point's frame, off the grid, as REAPER sends
+    /// a VST3 one (Pro-Q 4's Output Level, square points off the grid:
+    /// −175 dBFS from REAPER's render).
     #[test]
-    fn stepped_a_jump_waits_for_the_next_step() {
+    fn stepped_a_jump_is_told_on_its_frame() {
         let step = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.2) }, Point::new(0.01, 0.9)];
         let told = told(Lanes::new([(1, step)]).stepped(HOSTED_STEP), 4);
-        assert_eq!(told, [(0, 1, 0.2), (512, 1, 0.9)], "the first value, then the jump (frame 480) on the next step");
+        assert_eq!(told, [(0, 1, 0.2), (480, 1, 0.9)], "the first value, then the jump on its frame (480)");
+    }
+
+    /// A point between frames is told on the first frame after it.
+    #[test]
+    fn stepped_a_point_between_frames_is_told_on_the_frame_after_it() {
+        let step = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.2) }, Point::new(700.4 / 48_000.0, 0.9)];
+        let told = told(Lanes::new([(1, step)]).stepped(HOSTED_STEP), 4);
+        assert_eq!(told, [(0, 1, 0.2), (701, 1, 0.9)]);
     }
 
     /// A value told while stopped may never reach what the plug-in plays
