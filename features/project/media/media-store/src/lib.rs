@@ -9,7 +9,9 @@
 //! Resampling: `rubato`'s FFT resampler (0.16.2, today's Studio's version),
 //! because `dsp-core` has no general resampler (it oversamples by 2 and 4
 //! only). Its delay is taken off, and the result is exactly
-//! `frames × engine rate ÷ file rate` frames long, rounded.
+//! `frames × engine rate ÷ file rate` frames long, rounded. A long WAV at
+//! another rate streams through the same resampler, read as it plays
+//! ([`resampled`]): the same frames, never decoded whole.
 
 use std::{
     collections::HashMap,
@@ -22,6 +24,7 @@ use media::{Availability, Decoded, Frames, MediaError, MediaId, MediaInfo, Shape
 use rubato::{FftFixedIn, Resampler};
 use time::SampleRate;
 
+pub mod resampled;
 pub mod stream;
 
 /// Which files a store reads while they play, and how.
@@ -137,10 +140,12 @@ impl FileStore {
 }
 
 impl FileStore {
-    /// The file `id` names, opened to stream, when it's streamed while it
-    /// plays (streaming on, a WAV at the store's rate, longer than
-    /// [`Streaming::longer_than`]); `None`, and it's loaded whole.
-    fn streams(&self, id: &MediaId) -> Option<(Streaming, PathBuf, stream::WavFrames)> {
+    /// The file `id` names, opened to stream at the store's rate, and its
+    /// own rate, when it's streamed while it plays (streaming on, a WAV
+    /// longer than [`Streaming::longer_than`]; at another rate, resampled
+    /// as it's read, [`resampled::Resampled`]); `None`, and it's loaded
+    /// whole.
+    fn streams(&self, id: &MediaId) -> Option<(Streaming, PathBuf, Box<dyn Frames>, u32)> {
         let streaming = self.streaming?;
         let path = self.path(id);
         if self.whole.lock().unwrap_or_else(PoisonError::into_inner).contains(&path) {
@@ -151,11 +156,25 @@ impl FileStore {
             return None;
         }
         let source = is_riff_wave(&path).then(|| stream::WavFrames::open(&path).ok()).flatten();
-        let Some(source) = source.filter(|source| source.rate() == self.rate && source.frames() >= streaming.longer_than) else {
+        let at_rate = |source: &stream::WavFrames| source.frames() * u64::from(self.rate) / u64::from(source.rate().max(1));
+        let Some(source) = source.filter(|source| at_rate(source) >= streaming.longer_than) else {
             self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path);
             return None;
         };
-        Some((streaming, path, source))
+        let own_rate = source.rate();
+        let source: Box<dyn Frames> = if own_rate == self.rate {
+            Box::new(source)
+        } else {
+            match resampled::Resampled::new(source, self.rate) {
+                Ok(resampled) => Box::new(resampled),
+                Err(why) => {
+                    tracing::warn!(path = %path.display(), %why, "can't stream it at the engine's rate: loaded whole");
+                    self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path);
+                    return None;
+                }
+            }
+        };
+        Some((streaming, path, source, own_rate))
     }
 
     /// Make `id` ready to play, as playing it would: loaded whole when it
@@ -194,20 +213,20 @@ impl FileStore {
 
     /// `id`'s window opened at `from`, read by the reader from then on.
     fn open_window(&self, id: &MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
-        let (streaming, _, mut source) = self.streams(id)?;
+        let (streaming, _, mut source, own_rate) = self.streams(id)?;
         let info = MediaInfo {
-            source_rate: self.rate,
+            source_rate: own_rate,
             rate: self.rate,
             channels: u16::try_from(source.channels()).unwrap_or(u16::MAX),
             frames: source.frames(),
         };
-        let window = Window::open_way(info, &mut source, from, streaming.shape, way);
+        let window = Window::open_way(info, source.as_mut(), from, streaming.shape, way);
         let window = Arc::new(if streaming.waits { window.waiting(rest_a_moment) } else { window });
         let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         if reader.is_none() {
             *reader = Some(stream::Reader::start(streaming.rest).ok()?);
         }
-        reader.as_ref()?.add(window.clone(), Box::new(source));
+        reader.as_ref()?.add(window.clone(), source);
         Some(window)
     }
 
