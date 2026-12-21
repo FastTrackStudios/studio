@@ -191,17 +191,31 @@ pub enum Ran {
     Crashed(String),
 }
 
+/// How many times a helper that's "text file busy" is started again.
+const BUSY_TRIES: usize = 1_000;
+
+/// `command` started. A program just written is "text file busy" while any
+/// process forked before its file was closed still holds it open (until that
+/// process runs what it forked for, which is at once): started again until
+/// it isn't, a bounded number of times.
+fn start(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let mut tries = 0;
+    loop {
+        match command.spawn() {
+            Err(why) if why.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < BUSY_TRIES => {
+                tries += 1;
+                std::thread::yield_now();
+            }
+            started => return started,
+        }
+    }
+}
+
 /// Read `bundle` with the helper, bounded by `timeout` and [`OUTPUT_CAP`].
 pub fn read_bundle(program: &Path, format: Format, bundle: &Path, timeout: Duration) -> Ran {
-    let child = Command::new(program)
-        .arg("scan")
-        .arg(format.prefix())
-        .arg(bundle)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let mut child = match child {
+    let mut command = Command::new(program);
+    command.arg("scan").arg(format.prefix()).arg(bundle).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = match start(&mut command) {
         Ok(child) => child,
         Err(why) => return Ran::Crashed(format!("the scan helper didn't start: {why}")),
     };
