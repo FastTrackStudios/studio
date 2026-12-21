@@ -22,6 +22,8 @@ time.workspace = true
 effect-chains.workspace = true
 # Envelopes and automation items, written as REAPER's chunks (`rpp` writes them).
 automation.workspace = true
+# Sends and hardware outputs, written as `AUXRECV` and `HWOUT`.
+routing.workspace = true
 parameters.workspace = true
 curve.workspace = true
 rpp.workspace = true

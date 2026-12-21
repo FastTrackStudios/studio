@@ -70,7 +70,10 @@ fn what_it_cannot_write_is_listed() {
         said.iter().any(|what| matches!(what, What::Kind { kind } if kind == "midi")),
         "{said:?}"
     );
-    assert!(said.iter().any(|what| matches!(what, What::Sends { count: 1 })), "{said:?}");
+    assert!(
+        !said.iter().any(|what| matches!(what, What::Sends { .. })),
+        "a receive is written: {said:?}"
+    );
 }
 
 /// A folder whose tracks don't follow it can't be written as REAPER nests
@@ -199,16 +202,22 @@ fn pooled_items_survive_a_round_trip() {
     );
 }
 
-#[test]
-fn an_envelope_it_cannot_write_yet_is_listed() {
-    let text = r#"<REAPER_PROJECT 0.1 "7.0/test" 0
+/// Two tracks into a bus: a receive of each kind REAPER's line holds
+/// (taps, mono, polarity, a mono run, four channels into 3/4, MIDI from one
+/// channel onto another, MIDI only), one with its volume, pan and mute
+/// envelopes, and a hardware output.
+const SENDS: &str = r#"<REAPER_PROJECT 0.1 "7.0/test" 0
   TEMPO 120 4 4 0
   <TRACK
     NAME "Vox"
+    HWOUT 2 0 0.25 0 0 0 0 -1 -1
+  >
+  <TRACK
+    NAME "Keys"
   >
   <TRACK
     NAME "Bus"
-    AUXRECV 0 0 1 0 0 0 0 0 0 -1:U 0 -1 ''
+    AUXRECV 0 0 0.5 -0.25 0 0 0 0 0 -1 -1 -1 ''
     <AUXVOLENV
       EGUID {33333333-3333-3333-3333-333333333333}
       ACT 1 -1
@@ -217,14 +226,109 @@ fn an_envelope_it_cannot_write_yet_is_listed() {
       ARM 0
       DEFSHAPE 0 -1 -1
       PT 0 0.5 0
+      PT 4 1 0
+    >
+    <AUXPANENV
+      EGUID {44444444-4444-4444-4444-444444444444}
+      ACT 1 -1
+      VIS 1 1 1
+      LANEHEIGHT 0 0
+      ARM 0
+      DEFSHAPE 0 -1 -1
+      PT 0 0.5 0
+    >
+    <AUXMUTEENV
+      EGUID {55555555-5555-5555-5555-555555555555}
+      ACT 1 -1
+      VIS 1 1 1
+      LANEHEIGHT 0 0
+      ARM 0
+      DEFSHAPE 1 -1 -1
+      PT 0 1 1
+      PT 2 0 1
+    >
+    AUXRECV 1 1 1 0 1 1 1 1024 4096 -1 35 -1 ''
+    AUXRECV 1 3 1 0 0 0 0 -1 2 -1 0 -1 ''
+    <VOLENV2
+      EGUID {66666666-6666-6666-6666-666666666666}
+      ACT 1 -1
+      VIS 1 1 1
+      LANEHEIGHT 0 0
+      ARM 0
+      DEFSHAPE 0 -1 -1
+      PT 0 1 0
     >
   >
 >
 "#;
-    let project = read(text);
-    assert_eq!(project.automation.envelopes().len(), 1, "the send's envelope read");
+
+#[test]
+fn a_send_envelope_lands_on_the_send_and_comes_back() {
+    let first = read(SENDS);
+    assert_eq!(first.routing.sends().len(), 4, "three receives and a hardware output");
+    let first_send = first
+        .routing
+        .sends()
+        .iter()
+        .find(|send| send.from == track::TrackId(1) && send.to_track_id().is_some())
+        .expect("Vox into Bus")
+        .id;
+    for target in [
+        automation::Target::SendVolume(first_send),
+        automation::Target::SendPan(first_send),
+        automation::Target::SendMute(first_send),
+    ] {
+        assert!(first.automation.on(&target.address()).is_some(), "{target:?} read");
+    }
+    let written = write(&first);
+    assert_eq!(written.not_written, [], "every send is written:\n{}", written.text);
+    let second = read(&written.text);
+    assert_eq!(second.routing, first.routing, "the same sends:\n{}", written.text);
+    assert_eq!(
+        second.automation, first.automation,
+        "the same envelopes, on the same sends:\n{}",
+        written.text
+    );
+    assert_eq!(second, first, "read, written and read again, the same project");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+#[test]
+fn a_send_reapers_lines_cannot_hold_is_listed() {
+    use routing::{Channels, Routing, Send, SendId};
+    use track::{Track, TrackId};
+    let mut project = ProjectState::from_parts([Track::new(TrackId(1), "Vox"), Track::new(TrackId(2), "Bus")], []);
+    let odd = Send {
+        audio: Some(Channels { start: 0, count: 3 }),
+        ..Send::to_track(SendId(1), TrackId(1), TrackId(2))
+    };
+    let mono_out = Send {
+        mono: true,
+        ..Send::to_hardware(SendId(2), TrackId(1))
+    };
+    let plain = Send::to_track(SendId(3), TrackId(1), TrackId(2));
+    project.routing = Routing::from_parts([odd, mono_out, plain], [], &project.tracks);
     let written = write(&project);
-    assert!(!written.text.contains("AUXVOLENV"), "a send's envelope waits for the sends");
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(said.iter().any(|what| matches!(what, What::Envelopes { count: 1 })), "{said:?}");
+    assert!(said.iter().any(|what| matches!(what, What::Sends { count: 2 })), "{said:?}");
+    assert_eq!(written.text.matches("AUXRECV").count(), 1, "the one it can hold:\n{}", written.text);
+    assert!(!written.text.contains("HWOUT"), "{}", written.text);
+}
+
+#[test]
+fn an_envelope_it_cannot_write_yet_is_listed() {
+    use automation::{Envelope, EnvelopeId, Target};
+    use routing::{Routing, Send, SendId};
+    use track::{Track, TrackId};
+    let mut project = ProjectState::from_parts([Track::new(TrackId(1), "Vox")], []);
+    project.routing = Routing::from_parts([Send::to_hardware(SendId(1), TrackId(1))], [], &project.tracks);
+    let envelope = Envelope::new(EnvelopeId(1), Target::SendVolume(SendId(1)).address());
+    project.automation = automation::Automation::from_envelopes([envelope]);
+    let written = write(&project);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(
+        said.iter().any(|what| matches!(what, What::Envelopes { count: 1 })),
+        "a hardware output's envelope: {said:?}"
+    );
+    assert!(written.text.contains("HWOUT"), "its output is written");
 }

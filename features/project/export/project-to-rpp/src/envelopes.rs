@@ -16,7 +16,8 @@
 //!   first tempo, a fader-scaled volume pool's gains as fader positions,
 //!   the baseline as REAPER's centre).
 //!
-//! Not yet: a send's (needs the sends written), an effect parameter's
+//! A send's envelopes are written with its send (`sends`). Not yet: a
+//! hardware output's, an effect parameter's
 //! (needs the effects), an item's or the master's, and envelopes timed in
 //! beats; each is listed.
 
@@ -59,8 +60,8 @@ pub(crate) fn chunk_of(track: TrackId, envelope: &Envelope) -> Option<String> {
 /// turn-overs undone (each is its own inverse).
 fn written_value(chunk: &str, value: f64) -> f64 {
     match chunk {
-        "MUTEENV" | "MUTEENV2" => 1.0 - value.clamp(0.0, 1.0),
-        "PANENV" | "PANENV2" => -value,
+        "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
+        "PANENV" | "PANENV2" | "AUXPANENV" => -value,
         _ => value,
     }
 }
