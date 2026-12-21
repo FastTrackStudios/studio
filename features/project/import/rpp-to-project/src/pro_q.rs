@@ -26,24 +26,36 @@ pub(super) fn clap_key(plugin: &FxPlugin, carried: u32) -> bool {
     clap_key_channels(plugin, carried).is_some()
 }
 
-/// The channels (zero-based, 2 and up, of the `carried`) a CLAP's pins past
-/// its first two read, by its `<IN_PINS` overrides: the lowest and the
-/// highest. `None` when none reads one (or it has no overrides).
+/// The channels (zero-based, 2 and up, of the `carried`) a CLAP's sidechain
+/// reads in REAPER: the lowest and the highest; `None` when it reads none.
+///
+/// REAPER numbers a CLAP's input pins port after port, so a stereo main's
+/// are 0 and 1 and its sidechain's 2 and 3 (pins past those are none of its
+/// ports'). A pin `<IN_PINS` doesn't list reads its own channel, REAPER's
+/// default; a listed one reads the channels after it (none: nothing). The
+/// Coco mix: Overheads' CLAP Pro-Q 4 lists pins 4 to 7 empty (none of its
+/// own) and hears the snare on channels 3 and 4 through pins 2 and 3; the
+/// BGVs' lists pins 2 and 3 empty and hears no key at all.
 pub(super) fn clap_key_channels(plugin: &FxPlugin, carried: u32) -> Option<(u32, u32)> {
     if plugin.plugin_type != PluginType::Clap || carried <= 2 {
         return None;
     }
+    let mut overrides: Vec<(u32, Vec<u32>)> = Vec::new();
     let mut lines = plugin.state_data.iter().map(|line| line.trim());
-    if !lines.any(|line| line == "<IN_PINS") {
-        return None;
-    }
-    let read: Vec<u32> = lines
-        .take_while(|line| *line != ">")
-        .filter_map(|line| {
+    if lines.any(|line| line == "<IN_PINS") {
+        for line in lines.take_while(|line| *line != ">") {
             let mut fields = line.split_whitespace();
-            (fields.next() == Some("PIN") && fields.next()?.parse::<u32>().ok()? >= 2).then_some(fields)
-        })
-        .flat_map(|fields| fields.filter_map(|n| n.parse::<u32>().ok()).filter(|channel| (2..carried).contains(channel)).collect::<Vec<_>>())
+            if fields.next() != Some("PIN") {
+                continue;
+            }
+            let Some(pin) = fields.next().and_then(|pin| pin.parse::<u32>().ok()) else { continue };
+            overrides.push((pin, fields.filter_map(|channel| channel.parse::<u32>().ok()).collect()));
+        }
+    }
+    let read: Vec<u32> = [2, 3]
+        .into_iter()
+        .flat_map(|pin| overrides.iter().find(|(at, _)| *at == pin).map_or_else(|| vec![pin], |(_, channels)| channels.clone()))
+        .filter(|channel| (2..carried).contains(channel))
         .collect();
     Some((*read.iter().min()?, *read.iter().max()?))
 }
@@ -310,13 +322,17 @@ mod tests {
         }
     }
 
+    /// A CLAP Pro-Q 4 with no pin overrides on a 4-channel bus hears its
+    /// key on channels 3 and 4 by REAPER's default (its sidechain pins 2
+    /// and 3), whatever sends into them: nothing to recover. On a stereo
+    /// bus it hears none, and none is recovered.
     #[test]
-    fn a_disconnected_external_detector_uses_only_a_unique_audio_receive() {
+    fn a_claps_detector_hears_its_default_pins_and_nothing_is_recovered() {
         let mut bytes = state();
         let key = 12 + (2 * STRIDE + 15) * 4;
         bytes[key..key + 4].copy_from_slice(&1_f32.to_le_bytes());
         let send = "AUXRECV 0 0 1 0 0 0 0 0 2 -1:U 0 -1 ''\n";
-        for (channels, count, recovered) in [(4, 1, true), (4, 0, false), (4, 2, false), (2, 1, false)] {
+        for (channels, count, keyed) in [(4, 1, true), (4, 0, true), (4, 2, true), (2, 1, false)] {
             let text = format!(
                 "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Trigger\n>\n<TRACK\nNAME Bus\nNCHAN {channels}\n{}<FXCHAIN\nBYPASS 0 0 0\n<CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\n<STATE\n{}\n>\n>\nFXID {{1}}\n>\n>\n>\n",
                 send.repeat(count),
@@ -326,22 +342,40 @@ mod tests {
             let opened = open_with_studio_eq(&file);
             let project = ProjectState::default().apply_all(&opened.actions).unwrap();
             let bus = project.effects.chain(effect_chains::Owner::Track(track::TrackId(2))).unwrap();
-            assert_eq!(bus.lanes[0].blocks[0].key.as_deref(), recovered.then_some("sidechain"));
-            assert_eq!(
-                opened
-                    .not_carried
-                    .iter()
-                    .any(|entry| matches!(entry.what, What::EqKeyRecovered { source: 1, .. })),
-                recovered
-            );
+            assert_eq!(bus.lanes[0].blocks[0].key.as_deref(), keyed.then_some("sidechain:3-4"), "{channels} channels, {count} sends");
+            assert!(!opened.not_carried.iter().any(|entry| matches!(entry.what, What::EqKeyRecovered { .. })));
         }
+    }
+
+    /// A CLAP's sidechain pins in REAPER are its third and fourth (2 and 3),
+    /// each reading its own channel unless `<IN_PINS` says otherwise: the
+    /// Coco mix's Overheads (pins 4 to 7 listed empty, none of its own)
+    /// hears channels 3 and 4; its BGVs (pins 2 and 3 listed empty) hears
+    /// none; with no overrides on a 4-channel track, 3 and 4; on a stereo
+    /// track, none.
+    #[test]
+    fn a_claps_sidechain_reads_its_pins_2_and_3_by_reapers_default() {
+        let clap = |pins: &str| {
+            let text = format!("<FXCHAIN\n<CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\n{pins}<STATE\nAAAA\n>\n>\n>");
+            match rpp::types::fx_chain::FxChain::parse(&text).unwrap().nodes.remove(0) {
+                rpp::types::fx_chain::FxChainNode::Plugin(plugin) => plugin,
+                rpp::types::fx_chain::FxChainNode::Container(_) => panic!("a plugin"),
+            }
+        };
+        let overheads = clap("<IN_PINS\nPIN 4\nPIN 5\nPIN 6\nPIN 7\n>\n");
+        let bgvs = clap("<IN_PINS\nPIN 2\nPIN 3\nPIN 4 2\nPIN 5 3\n>\n");
+        let plain = clap("");
+        assert_eq!(clap_key_channels(&overheads, 4), Some((2, 3)));
+        assert_eq!(clap_key_channels(&bgvs, 4), None);
+        assert_eq!(clap_key_channels(&plain, 4), Some((2, 3)));
+        assert_eq!(clap_key_channels(&plain, 2), None);
     }
 
     #[test]
     fn replacement_is_opt_in_and_unknown_lanes_keep_the_original_state() {
         for lane in [556, 3] {
             let text = format!(
-                "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Test\nNCHAN 4\n<FXCHAIN\nBYPASS 1 0 0\n<CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\n<IN_PINS\nPIN 2\nPIN 3\nPIN 4 2\nPIN 5 3\n>\n<STATE\n{}\n>\n>\nFXID {{1}}\n<PARMENV {lane}:{lane} 0 1 0.5\nACT 1 -1\nPT 1 0.535 0\n>\nWAK 0 0\n>\n>\n>\n",
+                "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Test\nNCHAN 4\n<FXCHAIN\nBYPASS 1 0 0\n<CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\n<IN_PINS\nPIN 4\nPIN 5\nPIN 6\nPIN 7\n>\n<STATE\n{}\n>\n>\nFXID {{1}}\n<PARMENV {lane}:{lane} 0 1 0.5\nACT 1 -1\nPT 1 0.535 0\n>\nWAK 0 0\n>\n>\n>\n",
                 STANDARD.encode(state())
             );
             let file = rpp::parse_project_text(&text).unwrap();
@@ -352,8 +386,8 @@ mod tests {
             let old = &regular.effects.chain(owner).unwrap().lanes[0].blocks[0];
             let new = &converted.effects.chain(owner).unwrap().lanes[0].blocks[0];
             assert!(old.state.is_some() && new.bypass);
-            // Not replaced, the CLAP still hears the key its pins read (the
-            // Coco mix's BGVs folder: a CLAP Pro-Q 4 keyed by the lead vocal).
+            // Not replaced, the CLAP still hears the key its sidechain pins
+            // read (2 and 3, by REAPER's default: the Coco mix's Overheads).
             assert_eq!(old.key.as_deref(), Some("sidechain:3-4"));
             if lane == 556 {
                 assert_eq!(new.kind.processor().to_string(), "fts:eq");
