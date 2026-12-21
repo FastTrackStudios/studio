@@ -226,6 +226,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Redo
         | Action::TextPanel
         | Action::Inspector
+        | Action::CloseSheet
         | Action::Hints
         | Action::Mix(_)
         | Action::Help
@@ -276,6 +277,8 @@ pub fn Palette() -> Element {
     let mut section_bars = keyflow.section_bars;
     let snippets: Vec<String> = keyflow.snippets().into_iter().map(|entry| entry.title).collect();
     let numbers = page.in_numbers();
+    let (minimum, gap) = if keyflow.phone() { (crate::arrangement::TOUCH as u32 + 4, 6) } else { (0, 3) };
+    let (search_h, search_font, header_pad) = if keyflow.phone() { (crate::arrangement::TOUCH, 16, 12) } else { (26.0, 12, 4) };
     let shown_sections = matching(sections(key, numbers, tempo(), &snippets), &query());
     let nothing = matches!(state.selected, Selected::Nothing);
     // The selected bar's marks, lit: the first bar of a range.
@@ -298,7 +301,7 @@ pub fn Palette() -> Element {
                     r#type: "text",
                     placeholder: "Search palettes",
                     value: "{query}",
-                    style: "flex:1 1 0; min-width:0; height:26px; box-sizing:border-box; padding:0 8px; border-radius:6px; border:1px solid {RIM}; background:{PILL}; color:{INK}; font-size:12px;",
+                    style: "flex:1 1 0; min-width:0; height:{search_h}px; box-sizing:border-box; padding:0 8px; border-radius:6px; border:1px solid {RIM}; background:{PILL}; color:{INK}; font-size:{search_font}px;",
                     oninput: move |event| query.set(event.value()),
                     // The field's keys are its own, never the window's.
                     onkeydown: move |event| {
@@ -320,7 +323,7 @@ pub fn Palette() -> Element {
                     rsx! {
                         div { key: "{id}", "data-palette-section": "{id}", "data-open": "{open}", style: "margin-top:6px;",
                             div {
-                                style: "display:flex; align-items:center; gap:6px; padding:4px 2px; cursor:pointer; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};",
+                                style: "display:flex; align-items:center; gap:6px; padding:{header_pad}px 2px; cursor:pointer; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};",
                                 onclick: move |_| {
                                     let mut now = shut.write();
                                     match now.iter().position(|had| *had == id) {
@@ -376,7 +379,7 @@ pub fn Palette() -> Element {
                                 }
                             }
                             if open {
-                                div { style: "display:grid; grid-template-columns:repeat(auto-fill, minmax({section.width}px, 1fr)); gap:3px;",
+                                div { style: "display:grid; grid-template-columns:repeat(auto-fill, minmax({section.width.max(minimum)}px, 1fr)); gap:{gap}px;",
                                     for each in section.cells {
                                         CellFace { key: "{each.action.id()}", lit: lit(each.action, &state.input, &marked), dimmed: nothing && needs_selection(each.action), cell: each }
                                     }
@@ -398,12 +401,14 @@ fn CellFace(cell: Cell, lit: bool, dimmed: bool) -> Element {
     let (bg, ink, rim) = if lit { (ACCENT, "#ffffff", ACCENT) } else { (PILL, INK, RIM) };
     let opacity = if dimmed { "0.45" } else { "1" };
     let title = if dimmed { format!("{} — select a beat first", tooltip(&cell)) } else { tooltip(&cell) };
+    // A thumb's height on a phone.
+    let height = if keyflow.phone() { crate::arrangement::TOUCH + 4.0 } else { 34.0 };
     rsx! {
         div {
             "data-palette": "{action.id()}",
             "data-lit": "{lit}",
             title: "{title}",
-            style: "height:34px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 4px; \
+            style: "height:{height}px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 4px; \
                     border-radius:6px; border:1px solid {rim}; background:{bg}; color:{ink}; opacity:{opacity}; cursor:pointer; white-space:nowrap; overflow:hidden;",
             onclick: move |_| keyflow.run(action),
             match &cell.face {

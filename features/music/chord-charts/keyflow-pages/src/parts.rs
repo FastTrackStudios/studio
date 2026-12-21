@@ -671,7 +671,10 @@ fn Inspector() -> Element {
     let chart_editing::Header { title, subtitle, credit, count } = chart_editing::header_of(&keyflow.chart.read().text);
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
-            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Chart" }
+            if keyflow.phone() {
+                crate::phone::SongFields {}
+            }
+            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Chart" }
             HeaderInput { field: chart::HeaderField::Title, label: "Title", value: title, hint: "Title - Artist" }
             HeaderInput { field: chart::HeaderField::Subtitle, label: "Subtitle", value: subtitle, hint: "under the title (blank: none)" }
             HeaderInput { field: chart::HeaderField::Credit, label: "Written by", value: credit, hint: "Transcribed By …" }

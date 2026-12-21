@@ -151,6 +151,8 @@ pub enum Action {
     TextPanel,
     /// The right panel showing the inspector, or hidden.
     Inspector,
+    /// The sheet over the chart closed (a phone's palette, Text or Inspector).
+    CloseSheet,
     /// The Text panel's hints (`VS` → `Verse 1a`, `5` → `G`) shown or
     /// hidden; hidden at first.
     Hints,
@@ -397,6 +399,7 @@ impl Action {
             Action::Palette,
             Action::TextPanel,
             Action::Inspector,
+            Action::CloseSheet,
             Action::Hints,
             Action::Help,
             Action::Play,
@@ -453,6 +456,7 @@ impl Action {
             Action::Palette => "panel.palette".into(),
             Action::TextPanel => "panel.text".into(),
             Action::Inspector => "panel.inspector".into(),
+            Action::CloseSheet => "panel.close".into(),
             Action::Hints => "text.hints".into(),
             Action::Help => "window.help".into(),
             Action::Play => "transport.play".into(),
@@ -520,6 +524,7 @@ impl Action {
             Action::Palette => "Palette".into(),
             Action::TextPanel => "Text".into(),
             Action::Inspector => "Inspector".into(),
+            Action::CloseSheet => "Close the panel".into(),
             Action::Hints => "Hints in the text".into(),
             Action::Help => "Keys".into(),
             Action::Play => "Play".into(),
@@ -576,6 +581,7 @@ impl Action {
             Action::Palette => "Ctrl+B",
             Action::TextPanel => "Ctrl+Alt+T",
             Action::Inspector => "Ctrl+I",
+            Action::CloseSheet => "Escape",
             Action::Hints => "Ctrl+Alt+H",
             Action::Help => "?",
             Action::Play => "Space",
@@ -634,6 +640,7 @@ impl Action {
             | Action::SaveSnippet
             | Action::InsertSnippet(_)
             | Action::NewChart
+            | Action::CloseSheet
             | Action::Articulate(_)
             | Action::AddSection(_)
             | Action::CopyBars

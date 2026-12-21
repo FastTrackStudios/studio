@@ -14,10 +14,12 @@
 //! Every button and key is an [`actions::Action`], one list.
 
 pub mod actions;
+pub mod arrangement;
 pub mod chart;
 pub mod link;
 pub mod live;
 pub mod palette;
+pub mod phone;
 pub mod playback;
 pub mod parts;
 pub mod remote;

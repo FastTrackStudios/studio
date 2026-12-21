@@ -17,6 +17,7 @@ use notation_view::{EngravedPage, PageState};
 use crate::actions::{Action, SpaceId};
 use crate::chart::OpenChart;
 use crate::parts::{self, ACCENT};
+use crate::phone::PhoneColumn;
 use crate::state::{Entry, Keyflow};
 use crate::theory::shown;
 
@@ -37,7 +38,10 @@ pub fn KeyflowWindow(
     /// edited here alone, with no undo.
     #[props(default)]
     opener: Option<crate::state::Opener>,
-    #[props(default)] phone: bool,
+    /// The window's size as the platform first knows it, logical px (a
+    /// browser's inner size): what it's arranged by until it's measured.
+    #[props(default)]
+    size: Option<(f64, f64)>,
     /// Told the window's state once, as it opens: what an agent's commands
     /// run on ([`Keyflow::command`]).
     ready: Option<EventHandler<Keyflow>>,
@@ -99,18 +103,44 @@ pub fn KeyflowWindow(
         }
     });
     use_context_provider(|| keyflow);
+    // How big the window is, as it's laid out and as it changes (a phone
+    // turned, a window resized): what it's arranged by, never the platform.
+    use_hook(move || {
+        let mut viewport = keyflow.viewport;
+        viewport.set(size);
+    });
     use_hook(move || {
         if let Some(ready) = ready {
             ready.call(keyflow);
         }
     });
-    let layout = keyflow.spaces.read().current().layout;
+    let layout = keyflow.shown_layout();
     let space = keyflow.space();
+    let phone = keyflow.phone();
     rsx! {
         div {
             "data-keyflow-window": "{space.id()}",
+            "data-arrangement": if phone { "phone" } else { "docked" },
             style: "position:absolute; inset:0; display:flex; outline:none; background:{Grounds::KEYFLOW.seam}; color:{INK}; font-family:system-ui, sans-serif; font-size:13px;",
             tabindex: "-1",
+            onresize: move |event: ResizeEvent| {
+                if let Ok(size) = event.get_content_box_size() {
+                    keyflow.measured(size.width, size.height);
+                }
+            },
+            onmounted: move |event: MountedEvent| {
+                // Measured as it's laid out, and kept so: a resize isn't
+                // always told (headless, or as a window manager places it).
+                spawn(async move {
+                    loop {
+                        if let Ok(rect) = event.get_client_rect().await {
+                            keyflow.measured(rect.size.width, rect.size.height);
+                        }
+                        let wait = if keyflow.viewport.peek().is_none() { 50 } else { 500 };
+                        futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
+                    }
+                });
+            },
             onkeydown: move |event: KeyboardEvent| {
                 if key_down(keyflow, &event) {
                     event.prevent_default();
@@ -123,9 +153,18 @@ pub fn KeyflowWindow(
                 layout,
                 registry: parts::registry(),
                 over: rsx! { HelpSheet {} },
-                match space {
-                    SpaceId::Home => rsx! { Home {} },
-                    SpaceId::Chart => rsx! { ChartCentre {} },
+                if phone {
+                    PhoneColumn {
+                        match space {
+                            SpaceId::Home => rsx! { Home {} },
+                            SpaceId::Chart => rsx! { ChartCentre {} },
+                        }
+                    }
+                } else {
+                    match space {
+                        SpaceId::Home => rsx! { Home {} },
+                        SpaceId::Chart => rsx! { ChartCentre {} },
+                    }
                 }
             }
         }
@@ -210,7 +249,7 @@ fn ControlBar() -> Element {
         key: page.key.as_deref().map(shown).unwrap_or_default(),
         note: NoteValue::Quarter,
     };
-    let layout = keyflow.spaces.read().current().layout;
+    let layout = keyflow.shown_layout();
     let (palette, text, inspector) = (
         layout.left.shown,
         layout.right.showing() == Some(parts::TEXT),
@@ -305,6 +344,7 @@ fn ChartCentre() -> Element {
     rsx! {
         div { "data-slot-centre": "chart", style: "position:absolute; inset:0; display:flex; background:#0A0609;",
             EngravedPage {
+                width: keyflow.chart_room(),
                 text: chart.text.clone(),
                 page,
                 execute,

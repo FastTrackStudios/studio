@@ -564,7 +564,11 @@ pub fn EngravedPage(
         };
         target.map(|rect| (rect.y as i64, (rect.y + rect.h) as i64))
     };
-    use_effect(use_reactive!(|editing_at| {
+    // The view's own height too: a sheet that opens over the page's foot
+    // (a phone's palette) must not leave the selection under it.
+    let view_height = pane().map(|(_, height)| height.round() as i64);
+    use_effect(use_reactive!(|(editing_at, view_height)| {
+        let _ = view_height;
         let (Some((top, bottom)), Some(data)) = (editing_at, scroller.peek().clone()) else { return };
         spawn(async move {
             let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else { return };

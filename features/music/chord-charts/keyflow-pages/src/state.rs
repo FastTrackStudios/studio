@@ -49,6 +49,11 @@ pub struct Keyflow {
     pub page: Signal<PageState>,
     /// The `?` sheet, open or not.
     pub help: Signal<bool>,
+    /// The window's size as last measured, logical px; none before the
+    /// first measure. How it's arranged follows it ([`crate::arrangement`]).
+    pub viewport: Signal<Option<(f64, f64)>>,
+    /// The sheet over the chart on a phone's arrangement, if one is open.
+    pub sheet: Signal<Option<crate::arrangement::Sheet>>,
     /// The Text panel's hints on (off at first: they get in the way).
     pub hints: Signal<bool>,
     /// What plays the chart (the app's piano); none: silent.
@@ -156,6 +161,8 @@ impl Keyflow {
             spaces: Signal::new(spaces),
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
+            viewport: Signal::new(None),
+            sheet: Signal::new(None),
             hints: Signal::new(false),
             said: Signal::new(None),
             note: Signal::new(None),
@@ -223,15 +230,16 @@ impl Keyflow {
                 }
                 self.keys.peek().run(view).err()
             }
-            Does::Slots(slots) => self
-                .spaces
-                .write()
-                .apply(slots, &parts::registry())
-                .err()
-                .map(|why| why.to_string()),
+            Does::Slots(slots) => self.show_panel(action, slots),
             Does::Own => match action {
                 Action::Space(space) => {
                     self.go(space);
+                    let open = *self.sheet.peek();
+                    self.sheet.set(crate::arrangement::sheet_after(open, action));
+                    None
+                }
+                Action::CloseSheet => {
+                    self.sheet.set(None);
                     None
                 }
                 Action::Degree(degree) => self.write_degree(degree).err(),
@@ -627,6 +635,11 @@ impl Keyflow {
     pub fn press(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
         // A field open on the page (a chord, a name, words): the key is its.
         if self.space() == SpaceId::Chart && self.keys.peek().type_key(name, notation_view::keys::Held { shift, ctrl, alt }) {
+            return true;
+        }
+        // Escape closes the sheet over the chart (a phone's panel) first.
+        if name == "Escape" && self.sheet.peek().is_some() {
+            self.run(Action::CloseSheet);
             return true;
         }
         if let Some(action) = Action::for_window_key(name, ctrl, alt, shift) {
