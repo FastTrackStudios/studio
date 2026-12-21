@@ -593,7 +593,7 @@ impl Desktop {
             Ok(Made { rig, device, block }) => {
                 tracing::info!(profile = %profile.name, %device, block, "signal: the rig plays");
                 remember_rig(&self.home, &profile.name);
-                state.auto.rig_reloaded();
+                state.auto.rig_made(&rig.playing());
                 state.playing = Some(Playing {
                     rig,
                     profile,
