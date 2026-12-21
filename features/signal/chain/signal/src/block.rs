@@ -21,6 +21,7 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
 
 use plugin_host::{Format, PluginId};
@@ -179,6 +180,40 @@ const fn one() -> f64 {
     1.0
 }
 
+/// How a plug-in's pins meet the channels of a chain wider than a pair
+/// (REAPER's pin connector): for each pin it names, a mask of the chain's
+/// channels it reads (an input) or writes (an output), bit `c` being channel
+/// `c + 1` (several: their sum; none: nothing). A pin it doesn't name keeps
+/// REAPER's default: pin `k` on channel `k + 1`. A plug-in's pins run port
+/// after port: its main input's, then its sidechain's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Pins {
+    /// (pin, channels) for the input pins it names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<(u32, u64)>,
+    /// (pin, channels) for the output pins it names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<(u32, u64)>,
+}
+
+impl Pins {
+    /// The channels input pin `pin` reads.
+    #[must_use]
+    pub fn input(&self, pin: u32) -> u64 {
+        Self::of(&self.inputs, pin)
+    }
+
+    /// The channels output pin `pin` writes.
+    #[must_use]
+    pub fn output(&self, pin: u32) -> u64 {
+        Self::of(&self.outputs, pin)
+    }
+
+    fn of(named: &[(u32, u64)], pin: u32) -> u64 {
+        named.iter().find(|(at, _)| *at == pin).map_or_else(|| if pin < 64 { 1 << pin } else { 0 }, |(_, channels)| *channels)
+    }
+}
+
 /// One block in a layer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Block {
@@ -246,6 +281,10 @@ pub struct Block {
     /// realtime block, and on an offline one never analysed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis: Option<Analysis>,
+    /// Its pins on a chain wider than a pair ([`Pins`]), as its DAW had
+    /// them. `None`: REAPER's default, every pin on its own channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pins: Option<Pins>,
 }
 
 impl Block {
@@ -270,6 +309,7 @@ impl Block {
             phase: None,
             module: None,
             analysis: None,
+            pins: None,
         }
     }
 

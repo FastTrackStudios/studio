@@ -495,6 +495,8 @@ pub(crate) fn chain(
     // Plug-ins whose sidechain hears the track's channels 3 and up.
     // Each keyed block, and the channels (from 3, 1-based) its sidechain reads, when known.
     let mut keyed: Vec<(BlockId, Option<(u32, u32)>)> = Vec::new();
+    // On a track wider than a pair, each plug-in's pins as REAPER named them.
+    let mut pinned: Vec<(BlockId, signal::Pins)> = Vec::new();
     for (plugin, in_bypassed, carried) in flattened(nodes, inputs.channels, place, notes) {
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
@@ -531,6 +533,11 @@ pub(crate) fn chain(
         };
         if routed {
             keyed.push((id, key_channels(plugin, carried)));
+        }
+        if carried > 2
+            && let Some((inputs, outputs)) = plugin.pin_maps()
+        {
+            pinned.push((id, signal::Pins { inputs, outputs }));
         }
         let default_name = if native { "Studio EQ" } else { &plugin.name };
         // REAPER's bypass envelope on the FX (`<n>:bypass`), playing: it
@@ -585,7 +592,16 @@ pub(crate) fn chain(
         owner: chain,
         chain: effect_chains::slots::chain_of(&effect_chains::owner_name(chain), &slots).expect("every effect id was parsed above"),
     };
+    // A track wider than a pair: its chain runs over its channels, each
+    // plug-in on the pins REAPER gave it.
+    if inputs.channels > 2 {
+        let width = u16::try_from(inputs.channels).unwrap_or(u16::MAX);
+        (owned.chain.inputs, owned.chain.outputs) = (width, width);
+    }
     for block in owned.chain.lanes.iter_mut().flat_map(|layer| &mut layer.blocks) {
+        if let Some((_, pins)) = pinned.iter().find(|(id, _)| block.id == id.0.to_string()) {
+            block.pins = Some(pins.clone());
+        }
         if let Some((_, channels)) = keyed.iter().find(|(id, _)| block.id == id.0.to_string()) {
             block.key = Some(match channels {
                 Some((first, last)) => format!("{SIDECHAIN}:{first}-{last}"),

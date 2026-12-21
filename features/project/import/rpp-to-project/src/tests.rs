@@ -1111,5 +1111,34 @@ fn a_keyed_plug_in_says_which_channels_its_sidechain_reads() {
     assert_eq!(keys, [Some("sidechain:3-4"), Some("sidechain:5-6")]);
 }
 
+/// On a track wider than a pair (REAPER's NCHAN), the chain says how many
+/// channels it runs over, and each plug-in keeps the pins REAPER's pin
+/// connector gave it: a VST3's header names every pin (the helper's two
+/// outputs on channels 1 and 2), a CLAP's `<IN_PINS` the ones it moved
+/// (the Coco mix's Overheads: pins 4 to 7 on nothing). On a stereo track
+/// neither is kept.
+#[test]
+fn a_wide_tracks_chain_keeps_its_width_and_each_plug_ins_pins() {
+    let clap = "      BYPASS 0 0 0\n      <CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\n        <IN_PINS\n          PIN 4\n          PIN 5\n          PIN 6\n          PIN 7\n        >\n        <STATE\n          AAAA\n        >\n      >\n      FXID {2}";
+    let chain = [vst3_on_pins("Pro-MB", &[1, 2, 4, 8], 1), clap.to_string()].join("\n");
+    let wide = one_chain(&chain).replace("    NAME Kick\n", "    NAME Kick\n    NCHAN 4\n");
+    let (state, _) = opened(&wide);
+    let owned = state.effects.chain(Chain::Track(TrackId(1))).expect("the chain");
+    assert_eq!((owned.inputs, owned.outputs), (4, 4));
+    let pins: Vec<Option<signal::Pins>> = owned.lanes[0].blocks.iter().map(|block| block.pins.clone()).collect();
+    assert_eq!(
+        pins,
+        [
+            Some(signal::Pins { inputs: vec![(0, 1), (1, 2), (2, 4), (3, 8)], outputs: vec![(0, 1), (1, 2)] }),
+            Some(signal::Pins { inputs: vec![(4, 0), (5, 0), (6, 0), (7, 0)], outputs: vec![] }),
+        ]
+    );
+    let pins = pins[1].clone().unwrap();
+    assert_eq!((pins.input(2), pins.input(4), pins.output(3)), (4, 0, 8), "an unnamed pin keeps its own channel");
+    let (stereo, _) = opened(&one_chain(&chain));
+    let owned = stereo.effects.chain(Chain::Track(TrackId(1))).expect("the chain");
+    assert_eq!((owned.inputs, owned.lanes[0].blocks[1].pins.clone()), (2, None));
+}
+
 mod not_carried;
 mod open_one;

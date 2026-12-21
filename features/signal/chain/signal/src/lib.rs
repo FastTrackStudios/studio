@@ -41,7 +41,7 @@ mod state;
 
 pub use self::action::{ChainAction, Level, SignalError};
 pub use self::address::{BlockParameter, SEPARATOR, parameter_id, parameter_key};
-pub use self::block::{AssetRef, Block, BlockKind, PluginFormat, PluginRef};
+pub use self::block::{AssetRef, Block, BlockKind, Pins, PluginFormat, PluginRef};
 pub use self::chain::{
     BlockPort, Chain, Layer, LayerSend, MAIN, Macro, MacroMode, MacroTarget, MidiHit, Module, Phase, PhaseTrim, Trigger,
 };
