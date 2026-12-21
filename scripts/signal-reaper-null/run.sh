@@ -12,10 +12,13 @@
 #    (it renders and exits). The owner's REAPER and projects are untouched.
 #    Each is rendered twice: without the timeline extension (Signal plays
 #    the live version) and with it in that REAPER's UserPlugins
-#    (docs/specs/reaper-timeline-notes.md: the playback version).
+#    (docs/specs/reaper-timeline-notes.md: the playback version). And once
+#    more with Signal as item FX (on the item's take, not the track), with
+#    the extension: the take's own timeline.
 # 3. Every render nulled against every other; exits 1 unless REAPER without
-#    the extension is Session playing the notes live, and REAPER with it is
-#    Session's bounce from the timeline, exactly.
+#    the extension is Session playing the notes live, and REAPER with it (on
+#    the track or on the item) is Session's bounce from the timeline,
+#    exactly.
 # 4. Live keys over the timeline: REAPER plays the item (with the extension)
 #    in real time on the dummy device while `live.lua` plays two keys on the
 #    Virtual MIDI Keyboard into the armed, monitored track and records the
@@ -114,6 +117,35 @@ RPP
     renders+=("$name=$d/reaper.wav")
   done
 done
+
+# Item FX: Signal on the item's take instead of the track.
+d="$out/reaper-item-fx"
+rm -rf "$d" && mkdir -p "$d/UserPlugins"
+cp "$extension" "$d/UserPlugins/reaper_fts_timeline.so"
+python3 -I - "$out/reaper-${blocks[0]}-extension-yes" "$d" <<'PY'
+import sys
+src, d = sys.argv[1], sys.argv[2]
+rpp = open(f'{src}/null.rpp').read().replace(src, d)
+start = rpp.index('    <FXCHAIN')
+end = rpp.index('    >\n', rpp.index('      WAK 0 0', start)) + len('    >\n')
+rpp = rpp[:start] + rpp[end:]
+take_fx = (
+    '      <TAKEFX\n'
+    '        BYPASS 0 0 0\n'
+    '        <CLAP "CLAP: Signal (FastTrackStudio)" com.fasttrackstudio.signal ""\n'
+    '        >\n'
+    '        WAK 0 0\n'
+    '      >\n'
+)
+source_end = rpp.index('      >\n', rpp.index('      <SOURCE MIDI')) + len('      >\n')
+rpp = rpp[:source_end] + take_fx + rpp[source_end:]
+open(f'{d}/null.rpp', 'w').write(rpp)
+PY
+cp "$out/reaper-${blocks[0]}-extension-yes/reaper.ini" "$d/reaper.ini"
+SIGNAL_CLAP_PATCH="$patch" timeout 120 reaper -newinst -cfgfile "$d/reaper.ini" -nosplash -ignoreerrors -renderproject "$d/null.rpp" >"$d/run.log" 2>&1
+echo "REAPER, Signal as item FX, extension yes: $(grep -a -o 'timeline-notes[^ ]* offered\|everything plays live' "$d/run.log" | tail -1)"
+renders+=("itemfx=$d/reaper.wav")
+exact+=("itemfx=bounce")
 
 python3 -I "$here/null.py" "${renders[@]}" "keys=$out/session-keys.wav" "bounce=$out/session-bounce.wav" --exact "${exact[@]}"
 

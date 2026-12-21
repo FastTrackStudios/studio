@@ -69,7 +69,7 @@ pub unsafe extern "C" fn ReaperPluginEntry(_instance: *mut c_void, rec: *const r
 
 /// `FTS_TimelineNotesForClap`: the `timeline-notes.draft/{version}`
 /// table for the plug-in whose host this is, or NULL when it sits nowhere
-/// with a timeline (not on a track). Main thread.
+/// with a timeline (neither on a track nor on a take). Main thread.
 ///
 /// # Safety
 ///
@@ -81,8 +81,9 @@ pub unsafe extern "C" fn timeline_notes_for_clap(host: *const clap_host, version
     }
     // SAFETY: the plug-in's own live host; REAPER's function for it
     // (6.80+), with that host.
-    let on_track = unsafe { crate::reaper::context_of(host) }.is_some_and(|context| !unsafe { context(host, 1) }.is_null());
-    if !on_track {
+    let placed = unsafe { crate::reaper::context_of(host) }
+        .is_some_and(|context| !unsafe { context(host, 1) }.is_null() || !unsafe { context(host, 2) }.is_null());
+    if !placed {
         return std::ptr::null();
     }
     let instance = Arc::clone(
@@ -151,8 +152,9 @@ impl Instance {
         let Some(context) = (unsafe { crate::reaper::context_of(host) }) else {
             return;
         };
-        // SAFETY: REAPER's function, its host, the main thread.
-        let (track, project) = unsafe { (context(host, 1), context(host, 3)) };
+        // SAFETY: REAPER's function, its host, the main thread. A plug-in on
+        // a take (item FX) has a take; on a track, a track.
+        let (track, take, project) = unsafe { (context(host, 1), context(host, 2), context(host, 3)) };
         // SAFETY: as above.
         let count = i64::from(unsafe { (api.GetProjectStateChangeCount)(project) });
         if !always && count == self.seen.load(Ordering::Acquire) {
@@ -160,8 +162,15 @@ impl Instance {
         }
         self.seen.store(count, Ordering::Release);
         // SAFETY: as above; the pointers checked before they're read.
-        let read = (!track.is_null() && unsafe { (api.ValidatePtr2)(project, track, c"MediaTrack*".as_ptr()) })
-            .then(|| unsafe { read_track(api, project, track) });
+        let read = unsafe {
+            if !take.is_null() && (api.ValidatePtr2)(project, take, c"MediaItem_Take*".as_ptr()) {
+                Some(read_take(api, project, take))
+            } else if !track.is_null() && (api.ValidatePtr2)(project, track, c"MediaTrack*".as_ptr()) {
+                Some(read_track(api, project, track))
+            } else {
+                None
+            }
+        };
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
         if *last != read {
             *last = read;
@@ -215,19 +224,45 @@ impl HostTimelineNotesLookup for Lookup {
     }
 }
 
-/// The track's MIDI items and the project's tempo map and loop, through
-/// REAPER, as [`read::timeline_of`] takes them.
+/// The track's MIDI items (each its active take) and the project's tempo
+/// map and loop, through REAPER, as [`read::timeline_of`] takes them.
 ///
 /// # Safety
 ///
 /// Main thread; `track` a valid track of `project`.
 unsafe fn read_track(api: &Api, project: Ptr, track: Ptr) -> NotesTimeline {
+    // SAFETY: REAPER's functions on its main thread, with pointers it gave.
+    let sources: Vec<(Ptr, Ptr)> = unsafe {
+        (0..(api.GetTrackNumMediaItems)(track))
+            .map(|i| (api.GetTrackMediaItem)(track, i))
+            .map(|item| (item, if item.is_null() { item } else { (api.GetActiveTake)(item) }))
+            .collect()
+    };
+    // SAFETY: as above.
+    unsafe { read_items(api, project, &sources) }
+}
+
+/// What a plug-in on a take (item FX) plays: that take's item alone, with
+/// the project's tempo map and loop.
+///
+/// # Safety
+///
+/// Main thread; `take` a valid take of `project`.
+unsafe fn read_take(api: &Api, project: Ptr, take: Ptr) -> NotesTimeline {
+    // SAFETY: REAPER's functions on its main thread, with pointers it gave.
+    unsafe { read_items(api, project, &[((api.GetMediaItemTake_Item)(take), take)]) }
+}
+
+/// `sources` (item and take), each read when the take is MIDI.
+///
+/// # Safety
+///
+/// Main thread; every pointer REAPER's, of `project`.
+unsafe fn read_items(api: &Api, project: Ptr, sources: &[(Ptr, Ptr)]) -> NotesTimeline {
     let mut items = Vec::new();
     // SAFETY: REAPER's functions on its main thread, with pointers it gave.
     unsafe {
-        for i in 0..(api.GetTrackNumMediaItems)(track) {
-            let item = (api.GetTrackMediaItem)(track, i);
-            let take = (api.GetActiveTake)(item);
+        for &(item, take) in sources {
             if item.is_null() || take.is_null() || !(api.TakeIsMIDI)(take) {
                 continue;
             }

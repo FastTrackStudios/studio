@@ -114,7 +114,10 @@ The same interface, found another way.
     Checked in REAPER: the phrase looped to twice its length reads 8 notes,
     and the second pass arrives exactly one source length (216000 frames)
     after the first.
-  - Not yet: item FX (a take's plug-in) gets no timeline.
+  - A plug-in on a take (item FX: `clap_get_reaper_context(host, 2)`) gets
+    that take's item alone, the project's tempo map and loop with it;
+    REAPER plays item FX on the project's timeline, so its schedule lines
+    up as a track's does.
 - **Signal:** finds it through `HostTimelineNotesClient::query`. Unclaimed,
   it asks its main thread every quarter second to check `revision`
   (`Task::CheckTimeline`), and an offline render waits until the timeline it
@@ -130,6 +133,7 @@ Session:
 | REAPER render | against | frames identical |
 |---|---|---|
 | with the extension, blocks of 64 and of 1024 | Session's bounce from the timeline | 216000 of 216000, lag 0 |
+| Signal as item FX, with the extension | Session's bounce from the timeline | 216000 of 216000, lag 0 |
 | without it, blocks of 64 and of 1024 | Session playing the notes as events | 216000 of 216000, lag 0 |
 
 And live keys over the timeline, in real time (`live.lua`, `live_check.py`):

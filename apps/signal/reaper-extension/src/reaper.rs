@@ -45,6 +45,7 @@ pub struct Api {
     pub GetActiveTake: unsafe extern "C" fn(item: Ptr) -> Ptr,
     pub GetMediaItemTakeInfo_Value: unsafe extern "C" fn(take: Ptr, parmname: *const c_char) -> f64,
     pub GetMediaItemTake_Source: unsafe extern "C" fn(take: Ptr) -> Ptr,
+    pub GetMediaItemTake_Item: unsafe extern "C" fn(take: Ptr) -> Ptr,
     /// The source's length: in QN when `length_is_qn` comes back true (MIDI),
     /// else in seconds.
     pub GetMediaSourceLength: unsafe extern "C" fn(source: Ptr, length_is_qn: *mut bool) -> f64,
@@ -126,6 +127,7 @@ impl Api {
             GetActiveTake: func!(c"GetActiveTake"),
             GetMediaItemTakeInfo_Value: func!(c"GetMediaItemTakeInfo_Value"),
             GetMediaItemTake_Source: func!(c"GetMediaItemTake_Source"),
+            GetMediaItemTake_Item: func!(c"GetMediaItemTake_Item"),
             GetMediaSourceLength: func!(c"GetMediaSourceLength"),
             TakeIsMIDI: func!(c"TakeIsMIDI"),
             MIDI_CountEvts: func!(c"MIDI_CountEvts"),
