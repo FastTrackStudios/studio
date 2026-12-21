@@ -660,7 +660,7 @@ fn start_on(start: &Start) -> Result<(Arc<Client>, std::process::Child), String>
     let mut child = command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(headless_log())
         .spawn()
         .map_err(|why| format!("starting a headless {app}: {why}"))?;
     let socket = agent_socket::runtime_path().join(format!("control-{}.sock", child.id()));
@@ -677,6 +677,21 @@ fn start_on(start: &Start) -> Result<(Arc<Client>, std::process::Child), String>
     }
     let _ = child.kill(); // It never answered: not left running.
     Err(format!("the headless {app} (process {}) didn't open its control socket within two minutes", child.id()))
+}
+
+/// Where a headless app's stderr goes: a file of its own in the folder
+/// `STUDIO_HEADLESS_LOG` names (a test's, to see why one was slow to
+/// start), or nowhere.
+fn headless_log() -> std::process::Stdio {
+    let Some(folder) = std::env::var_os("STUDIO_HEADLESS_LOG").map(PathBuf::from) else {
+        return std::process::Stdio::null();
+    };
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+    let file = folder.join(format!("headless-{}-{nanos}.log", std::process::id()));
+    match std::fs::create_dir_all(&folder).and_then(|()| std::fs::File::create(&file)) {
+        Ok(file) => file.into(),
+        Err(_) => std::process::Stdio::null(),
+    }
 }
 
 /// Streamable HTTP on `address`: each request answered by the server (the
