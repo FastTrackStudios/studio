@@ -202,17 +202,17 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
 /// (`js:`, `jsfx-host`) run in the engine, found in REAPER's `Effects`
 /// folders by their headers.
 ///
-/// With `background`, the VST3 scan starts now on a thread of its own and
-/// what it finds is usable as it's found (the hosting's
-/// [`catalog`](Hosting::catalog)); without, the first look-up of a VST3
-/// waits for the whole scan.
+/// With `background`, the CLAP and VST3 scans start now on a thread of
+/// their own (both remembered in `cache`) and what they find is usable as
+/// it's found (the hosting's [`catalog`](Hosting::catalog)); without, the
+/// first look-up of each format waits for its whole scan.
 pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Option<PathBuf>, rendering: effect_making::Rendering, background: bool) -> Hosting {
     use plugin_host::Format;
     use plugin_router::{Backend, PluginRouter, Sandbox};
     let program = helper("sandboxed-plugin");
     let scan = Arc::new(plugin_scan::ScanCatalog::new(plugin_scan::Setup {
         program: program.clone(),
-        folders: vec![(Format::Vst3, vst3_folders.clone())],
+        folders: vec![(Format::Vst3, vst3_folders.clone()), (Format::Clap, clap.folders().to_vec())],
         cache,
         timeout: std::time::Duration::from_secs(30),
     }));
@@ -226,11 +226,21 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         offline: matches!(rendering, effect_making::Rendering::Offline),
     });
     let scanning = background.then(|| {
-        let wanting = scan.clone();
-        vst3.scan_in_background(
-            Box::new(move |each| scan.scan_each(Format::Vst3, each)),
-            Box::new(move |name| wanting.want(name)),
-        ) as Arc<dyn plugin_host::PluginCatalog>
+        clap.begin_scan();
+        vst3.begin_scan();
+        let (clap_some, clap_whole, vst3_some, vst3_whole) = (clap.clone(), clap.clone(), vst3.clone(), vst3.clone());
+        scan.in_background(vec![
+            plugin_scan::Taking {
+                format: Format::Clap,
+                some: Box::new(move |found| drop(clap_some.adopt_some(found.clone()))),
+                whole: Box::new(move |found| drop(clap_whole.end_scan(found))),
+            },
+            plugin_scan::Taking {
+                format: Format::Vst3,
+                some: Box::new(move |found| drop(vst3_some.adopt_some(found.clone()))),
+                whole: Box::new(move |found| drop(vst3_whole.end_scan(found))),
+            },
+        ]) as Arc<dyn plugin_host::PluginCatalog>
     });
     let mut in_the_engine = vec![
         (

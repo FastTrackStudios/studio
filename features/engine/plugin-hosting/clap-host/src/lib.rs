@@ -118,6 +118,10 @@ pub struct Inner {
     links: Mutex<BTreeMap<InstanceId, Arc<Link>>>,
     found: Mutex<BTreeMap<PluginId, Descriptor>>,
     scanned: AtomicBool,
+    /// A scan in the background is going ([`ClapHost::begin_scan`]): a
+    /// plug-in not found yet is [`PluginError::Scanning`], not a scan of
+    /// its own.
+    scanning: AtomicBool,
     next: AtomicU64,
 }
 
@@ -140,6 +144,7 @@ impl ClapHost {
             links: Mutex::default(),
             found: Mutex::default(),
             scanned: AtomicBool::new(false),
+            scanning: AtomicBool::new(false),
             next: AtomicU64::new(1),
         }))
     }
@@ -235,6 +240,57 @@ impl ClapHost {
         self.scan_bundles_into(bundles, true)
     }
 
+    /// The folders it looks for `.clap`s in, in order: what a scan
+    /// elsewhere reads for it.
+    #[must_use]
+    pub fn folders(&self) -> &[PathBuf] {
+        &self.setup.folders
+    }
+
+    /// A scan in the background begins: from now until
+    /// [`end_scan`](Self::end_scan), what it finds is added as it comes
+    /// ([`adopt_some`](Self::adopt_some)), and a plug-in not found yet is
+    /// [`PluginError::Scanning`] rather than a scan of its own (which would
+    /// hold whoever asked for the whole scan).
+    pub fn begin_scan(&self) {
+        self.scanning.store(true, Ordering::Release);
+    }
+
+    /// Part of a scan in the background: added to what's known.
+    pub fn adopt_some(&self, found: ScanReport) -> ScanReport {
+        self.adopt(found, false)
+    }
+
+    /// The scan in the background ended with all of `found`: it's what's
+    /// known now.
+    pub fn end_scan(&self, found: ScanReport) -> ScanReport {
+        let found = self.adopt(found, true);
+        self.scanning.store(false, Ordering::Release);
+        found
+    }
+
+    /// What a scan elsewhere found, taken in (blocked plug-ins left out);
+    /// `whole` (every folder was read) replaces what was known.
+    fn adopt(&self, mut report: ScanReport, whole: bool) -> ScanReport {
+        let health = self.blocked();
+        let (kept, blocked): (Vec<Descriptor>, Vec<Descriptor>) = report
+            .found
+            .drain(..)
+            .filter(|descriptor| descriptor.id.format == Format::Clap)
+            .partition(|descriptor| !health.get(&descriptor.id).is_some_and(Health::is_blocked));
+        report.blocked.extend(blocked.into_iter().map(|descriptor| descriptor.id));
+        report.found = kept;
+        let mut found = lock(&self.found);
+        if whole {
+            found.retain(|id, _| id.format != Format::Clap || report.blocked.contains(id));
+            self.scanned.store(true, Ordering::Release);
+        }
+        for descriptor in &report.found {
+            found.insert(descriptor.id.clone(), descriptor.clone());
+        }
+        report
+    }
+
     /// Scan `bundles`; `whole` (every folder was) replaces what was known.
     fn scan_bundles_into(&self, bundles: &[PathBuf], whole: bool) -> ScanReport {
         let health = self.blocked();
@@ -283,15 +339,23 @@ impl ClapHost {
         report
     }
 
-    /// What's known of `id`, scanning first if nothing has been.
+    /// What's known of `id`, scanning first if nothing has been (and no
+    /// scan is going in the background).
     fn descriptor(&self, id: &PluginId) -> Result<Descriptor, PluginError> {
         if id.format != Format::Clap {
             return Err(PluginError::NoSuchPlugin { id: id.to_string() });
         }
-        if !self.scanned.load(Ordering::Acquire) {
+        let scanning = self.scanning.load(Ordering::Acquire);
+        if !self.scanned.load(Ordering::Acquire) && !scanning {
             self.scan_clap();
         }
-        lock(&self.found).get(id).cloned().ok_or_else(|| PluginError::NoSuchPlugin { id: id.to_string() })
+        lock(&self.found).get(id).cloned().ok_or_else(|| {
+            if scanning {
+                PluginError::Scanning { id: id.to_string() }
+            } else {
+                PluginError::NoSuchPlugin { id: id.to_string() }
+            }
+        })
     }
 }
 

@@ -31,7 +31,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Condvar, Mutex, MutexGuard, PoisonError, mpsc},
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -413,6 +413,69 @@ impl ScanCatalog {
     }
 }
 
+/// One format a scan in the background reads, and the host taking in what
+/// it finds.
+pub struct Taking {
+    pub format: Format,
+    /// Each bundle's report, as soon as it's known.
+    pub some: Box<dyn Fn(&ScanReport) + Send + Sync>,
+    /// The whole report, once every bundle of the format is read.
+    pub whole: Box<dyn FnOnce(ScanReport) + Send>,
+}
+
+/// Scans going on in the background ([`ScanCatalog::in_background`]), as
+/// the engine waits on them: its `plugin_host::PluginCatalog`.
+pub struct Background(Arc<ScanCatalog>);
+
+impl ScanCatalog {
+    /// Read each of `takers`' formats in turn, on a thread of its own, each
+    /// bundle's report handed to its format's taker as it's known and the
+    /// whole at the format's end. The catalog is scanning from now until
+    /// the last format has been taken in, so a host told it's scanning
+    /// before this is called never finds the catalog idle while its format
+    /// waits its turn.
+    pub fn in_background(self: &Arc<Self>, takers: Vec<Taking>) -> Arc<Background> {
+        self.note(|watch| watch.scanning += 1);
+        let slot = Arc::new(Mutex::new(Some(takers)));
+        let (catalog, taking) = (Arc::clone(self), Arc::clone(&slot));
+        let spawned = std::thread::Builder::new()
+            .name("plug-in scan".into())
+            .spawn(move || catalog.take_each(lock(&taking).take().unwrap_or_default()));
+        if spawned.is_err() {
+            // No thread: read here, rather than leave the hosts waiting on
+            // a scan that never runs.
+            self.take_each(lock(&slot).take().unwrap_or_default());
+        }
+        Arc::new(Background(Arc::clone(self)))
+    }
+
+    fn take_each(&self, takers: Vec<Taking>) {
+        for taker in takers {
+            let whole = self.scan_each(taker.format, &*taker.some);
+            (taker.whole)(whole);
+        }
+        self.note(|watch| watch.scanning -= 1);
+    }
+}
+
+impl plugin_host::PluginCatalog for Background {
+    fn generation(&self) -> u64 {
+        self.0.watch().generation
+    }
+
+    fn scanning(&self) -> bool {
+        self.0.watch().scanning > 0
+    }
+
+    fn wait(&self, generation: u64, timeout: Duration) -> u64 {
+        self.0.wait(generation, timeout).generation
+    }
+
+    fn want(&self, name: &str) {
+        self.0.want(name);
+    }
+}
+
 /// A plug-in's name as a project names it (`VST3: Pro-Q 4 (FabFilter)`,
 /// `Pro-C 3`): in lower case, without REAPER's format before it, its
 /// maker (in brackets after it) kept apart. A slot renamed in brackets
@@ -643,6 +706,42 @@ mod tests {
             assert!(cache.exists(), "nothing written while the scan went on");
             assert!(scanning.watch().scanning == 1, "written before the scan ended");
         });
+    }
+
+    /// In the background, each format is read in turn and handed to its
+    /// own taker (each bundle, then the whole), and the catalog is scanning
+    /// from the call until the last format is taken in.
+    #[test]
+    fn a_scan_in_the_background_reads_each_format_in_turn() {
+        use plugin_host::PluginCatalog as _;
+        let folder = bundles("background", 3);
+        for n in 0..2 {
+            std::fs::create_dir_all(folder.join(format!("V{n}.vst3"))).unwrap();
+        }
+        let catalog = Arc::new(ScanCatalog::new(Setup {
+            program: helper("background", &format!("echo '{PREFIX}{EMPTY}'")),
+            folders: vec![(Format::Clap, vec![folder.clone()]), (Format::Vst3, vec![folder.clone()])],
+            cache: None,
+            timeout: Duration::from_secs(10),
+        }));
+        let (told, heard) = mpsc::channel();
+        let taking = |format: Format| {
+            let (some, whole) = (told.clone(), told.clone());
+            Taking {
+                format,
+                some: Box::new(move |_| some.send((format, false)).unwrap()),
+                whole: Box::new(move |_| whole.send((format, true)).unwrap()),
+            }
+        };
+        let background = catalog.in_background(vec![taking(Format::Clap), taking(Format::Vst3)]);
+        assert!(background.scanning(), "scanning from the call on");
+        drop(told);
+        let heard: Vec<(Format, bool)> = heard.iter().collect();
+        let each = |format, bundles| std::iter::repeat_n((format, false), bundles).chain([(format, true)]);
+        assert_eq!(heard, each(Format::Clap, 3).chain(each(Format::Vst3, 2)).collect::<Vec<_>>());
+        background.wait(u64::MAX, Duration::from_secs(10));
+        assert!(!background.scanning(), "done once the last format is taken in");
+        assert_eq!(background.generation(), 5, "every bundle counted");
     }
 
     #[test]

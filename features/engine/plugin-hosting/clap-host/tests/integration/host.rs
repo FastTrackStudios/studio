@@ -532,3 +532,31 @@ fn in_a_main_loop_the_host_runs_its_plug_ins_there_and_keeps_its_promises() {
     assert!(steps > 0);
     assert_ne!(main_loop.thread(), Some(std::thread::current().id()));
 }
+
+/// A scan in the background: until it ends, a plug-in not found yet is
+/// still being looked for (never a scan of its own on the caller's
+/// thread); what it finds is known as it's found; its whole report is
+/// what's known at its end.
+#[test]
+fn a_scan_in_the_background_is_waited_on_not_run_by_a_look_up() {
+    let host = host();
+    host.begin_scan();
+    assert!(
+        matches!(host.describe(gain()), Err(PluginError::Scanning { .. })),
+        "not found yet, and not scanned for here"
+    );
+    let elsewhere = host_of(vec![test_plugins::bundles().good.clone()]).scan(vec![Format::Clap]);
+    assert!(elsewhere.found.iter().any(|found| found.id == gain()), "{elsewhere:?}");
+    host.adopt_some(elsewhere.clone());
+    assert_eq!(host.describe(gain()).map(|found| found.id), Ok(gain()), "known as it's found");
+    let without_gain = plugin_host::ScanReport {
+        found: elsewhere.found.into_iter().filter(|found| found.id != gain()).collect(),
+        ..plugin_host::ScanReport::default()
+    };
+    host.end_scan(without_gain);
+    assert!(
+        matches!(host.describe(gain()), Err(PluginError::NoSuchPlugin { .. })),
+        "the whole report is what's known, with no scan of its own after"
+    );
+    assert_eq!(host.describe(synth()).map(|found| found.id), Ok(synth()));
+}
