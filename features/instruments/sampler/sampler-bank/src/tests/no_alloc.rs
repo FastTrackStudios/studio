@@ -233,10 +233,13 @@ struct Mode {
     /// Wait a little after each block, as a device's clock does, so the
     /// worker gets its time.
     pace: bool,
+    /// A host that neither handed over its playback nor marks live input
+    /// (REAPER): the events told apart by what the document plays.
+    unclaimed: bool,
 }
 
-const TRACK: Mode = Mode { input: Input::Track, playing: true, events: false, pace: false };
-const LIVE: Mode = Mode { input: Input::Live, playing: true, events: true, pace: false };
+const TRACK: Mode = Mode { input: Input::Track, playing: true, events: false, pace: false, unclaimed: false };
+const LIVE: Mode = Mode { input: Input::Live, playing: true, events: true, pace: false, unclaimed: false };
 
 /// A running FNV-1a digest of every sample a test rendered: the proof that
 /// making the engine allocation-free left its output bit for bit as it was
@@ -308,7 +311,11 @@ impl Host {
             // The instance's live version, set each block as a plug-in
             // does when its setting changes (allocating nothing).
             player.set_live_version(!self.next.is_multiple_of(7), sampler_dsp::LiveOverride { transition_ms: Some(60), legato_interval_max: Some(3) });
-            tally.add(player.process(published.now(), &t, mode.input, events, &mut self.out));
+            tally.add(if mode.unclaimed {
+                player.process_unclaimed(published.now(), &t, events, &[], &mut self.out)
+            } else {
+                player.process(published.now(), &t, mode.input, events, &mut self.out)
+            });
             self.digest.add(&self.out);
             // A stopped transport's playhead stands still.
             if mode.playing {
@@ -396,7 +403,9 @@ fn a_schedule_with_legato_prefires_allocates_nothing() {
 }
 
 /// Live notes on the live bank beside the document, the track's own notes
-/// dropped, and a stopped transport playing them on the document's bank.
+/// dropped, the two told apart by what the document plays (a host that
+/// marks nothing), and a stopped transport playing them on the document's
+/// bank.
 #[test]
 fn live_input_beside_the_document_allocates_nothing() {
     let fx = Fixture::new("no-alloc-live");
@@ -404,14 +413,16 @@ fn live_input_beside_the_document_allocates_nothing() {
     let mut player = player(&fx, true, None);
     let mut host = Host::new(0);
     let published = Published::One(&schedule);
-    let (beside, dropped, stopped) = guarded("live input beside the document", || {
+    let (beside, dropped, unmarked, stopped) = guarded("live input beside the document", || {
         let beside = host.play(&mut player, published, LIVE, 800);
         host.seek(0);
         let dropped = host.play(&mut player, published, Mode { input: Input::Track, events: true, ..TRACK }, 200);
+        let unmarked = host.play(&mut player, published, Mode { input: Input::Track, unclaimed: true, ..LIVE }, 300);
         let stopped = host.play(&mut player, published, Mode { playing: false, ..LIVE }, 300);
-        (beside, dropped, stopped)
+        (beside, dropped, unmarked, stopped)
     });
-    assert_eq!((beside.document, dropped.document), (800, 200), "the document played under it: {beside:?} {dropped:?}");
+    let (beside, dropped, unmarked, stopped) = (beside, dropped, unmarked, stopped);
+    assert_eq!((beside.document, dropped.document, unmarked.document), (800, 200, 300), "the document played under it: {beside:?} {dropped:?} {unmarked:?}");
     assert_eq!(stopped.live, 300, "a stopped transport plays the events live: {stopped:?}");
     host.digest.record("live_input_beside_the_document_allocates_nothing");
 }
