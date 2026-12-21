@@ -417,3 +417,98 @@ fn a_plug_in_takes_version_2_when_offered_and_version_1_otherwise() {
     assert_eq!(client.version(), 1);
     assert_eq!(client.read(ReadRange::Qn(f64::NEG_INFINITY, f64::INFINITY)).unwrap(), song_v1());
 }
+
+// ── REAPER: the same table, through an extension's function ──────────────
+
+/// REAPER's `reaper_plugin_info_t`, holding only `GetFunc`.
+struct Reaper(crate::timeline_notes::reaper_plugin_info);
+// SAFETY: plain function pointers and nulls, read only.
+unsafe impl Sync for Reaper {}
+
+/// What the REAPER extension registers: the table for the plug-in's host.
+unsafe extern "C" fn for_clap(_host: *const clap_host, version: u32) -> *const crate::timeline_notes::fts_host_timeline_notes {
+    match version {
+        2 => HostTimelineNotes2Vtable::<ByHostData>::as_ptr().cast(),
+        1 => HostTimelineNotesVtable::<ByHostData>::as_ptr().cast(),
+        _ => std::ptr::null(),
+    }
+}
+
+unsafe extern "C" fn get_func(name: *const c_char) -> *mut c_void {
+    if unsafe { CStr::from_ptr(name) } == crate::timeline_notes::FTS_TIMELINE_NOTES_FOR_CLAP {
+        for_clap as *mut c_void
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
+unsafe extern "C" fn no_func(_name: *const c_char) -> *mut c_void {
+    std::ptr::null_mut()
+}
+
+static WITH_EXTENSION: Reaper = Reaper(crate::timeline_notes::reaper_plugin_info {
+    caller_version: 0x20E,
+    hwnd_main: std::ptr::null_mut(),
+    register: None,
+    get_func: Some(get_func),
+});
+
+static WITHOUT_EXTENSION: Reaper = Reaper(crate::timeline_notes::reaper_plugin_info {
+    caller_version: 0x20E,
+    hwnd_main: std::ptr::null_mut(),
+    register: None,
+    get_func: Some(no_func),
+});
+
+/// REAPER's CLAP host: none of our ids, its API under its own.
+unsafe extern "C" fn reaper_extension(_host: *const clap_host, id: *const c_char) -> *const c_void {
+    if unsafe { CStr::from_ptr(id) } == crate::timeline_notes::REAPER_EXTENSION {
+        std::ptr::from_ref(&WITH_EXTENSION.0).cast()
+    } else {
+        std::ptr::null()
+    }
+}
+
+unsafe extern "C" fn reaper_without(_host: *const clap_host, id: *const c_char) -> *const c_void {
+    if unsafe { CStr::from_ptr(id) } == crate::timeline_notes::REAPER_EXTENSION {
+        std::ptr::from_ref(&WITHOUT_EXTENSION.0).cast()
+    } else {
+        std::ptr::null()
+    }
+}
+
+/// In REAPER, whose CLAP host answers none of our ids, a plug-in finds the
+/// same table through the function the extension registered, and reads it
+/// as from any host (version 2 first); without the extension it finds none.
+#[test]
+fn in_reaper_a_plug_in_finds_the_timeline_through_the_extensions_function() {
+    let track = Arc::new(Track {
+        revision: AtomicU64::new(3),
+        timeline: Mutex::new(Some(song())),
+        claimed: AtomicBool::new(false),
+    });
+    let mut shared: Arc<dyn HostTimelineNotes> = track.clone();
+    let data: *mut c_void = std::ptr::from_mut(&mut shared).cast();
+    let make = |get: unsafe extern "C" fn(*const clap_host, *const c_char) -> *const c_void| clap_host {
+        clap_version: CLAP_VERSION,
+        host_data: data,
+        name: c"REAPER".as_ptr(),
+        vendor: c"Cockos".as_ptr(),
+        url: c"".as_ptr(),
+        version: c"7.86".as_ptr(),
+        get_extension: Some(get),
+        request_restart: Some(noop),
+        request_process: Some(noop),
+        request_callback: Some(noop),
+    };
+    let reaper = make(reaper_extension);
+    let client = unsafe { HostTimelineNotesClient::query(&reaper) }.expect("found through the extension");
+    assert_eq!(client.version(), 2);
+    assert_eq!(client.revision(), 3);
+    assert_eq!(client.read(ReadRange::Qn(f64::NEG_INFINITY, f64::INFINITY)).unwrap(), song());
+    let bare = make(reaper_without);
+    assert!(
+        unsafe { HostTimelineNotesClient::query(&bare) }.is_none(),
+        "REAPER without the extension: none"
+    );
+}

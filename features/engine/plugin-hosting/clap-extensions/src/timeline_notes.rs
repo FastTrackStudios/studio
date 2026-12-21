@@ -15,7 +15,7 @@
 //! [`NotesTimeline::decode`] its stream, [`NotesTimeline::range`] what a
 //! range read returns.
 
-use std::ffi::{CStr, c_void};
+use std::ffi::{CStr, c_char, c_void};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -34,6 +34,33 @@ pub const FTS_EXT_TIMELINE_NOTES: &CStr = c"com.fasttrackstudio.timeline-notes.d
 /// `FTS_EXT_TIMELINE_NOTES_2`: version 2's id: version 1, and each note's
 /// typed articulation.
 pub const FTS_EXT_TIMELINE_NOTES_2: &CStr = c"com.fasttrackstudio.timeline-notes.draft/2";
+
+/// REAPER's answer to a hosted CLAP's `get_extension` for its API
+/// (`reaper_plugin.h`): a [`reaper_plugin_info`].
+pub const REAPER_EXTENSION: &CStr = c"cockos.reaper_extension";
+/// What a REAPER extension registers (`API_FTS_TimelineNotesForClap`) to
+/// serve this interface in REAPER, whose CLAP host can't answer our id
+/// (`docs/specs/reaper-timeline-notes.md`): given the plug-in's own
+/// `clap_host` and a version, the same table a host's `get_extension`
+/// returns for that version, or NULL.
+pub const FTS_TIMELINE_NOTES_FOR_CLAP: &CStr = c"FTS_TimelineNotesForClap";
+/// [`FTS_TIMELINE_NOTES_FOR_CLAP`]'s signature.
+pub type TimelineNotesForClap = unsafe extern "C" fn(host: *const clap_host, version: u32) -> *const fts_host_timeline_notes;
+
+/// `reaper_plugin_info_t`, as far as `GetFunc` (`reaper_plugin.h`): what
+/// REAPER hands an extension at load and a CLAP plug-in for
+/// [`REAPER_EXTENSION`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+#[allow(non_camel_case_types)]
+pub struct reaper_plugin_info {
+    pub caller_version: i32,
+    pub hwnd_main: *mut c_void,
+    /// `Register(name, info)`: 1 when registered.
+    pub register: Option<unsafe extern "C" fn(name: *const c_char, info: *mut c_void) -> i32>,
+    /// `GetFunc(name)`: an API function, NULL when there is none.
+    pub get_func: Option<unsafe extern "C" fn(name: *const c_char) -> *mut c_void>,
+}
 /// `FTS_TIMELINE_NOTES_MAGIC`: "FTN1", little-endian.
 pub const FTS_TIMELINE_NOTES_MAGIC: u32 = 0x314E_5446;
 /// `FTS_TIMELINE_NOTES_MAGIC_2`: "FTN2", little-endian: a version 2 stream.
@@ -1013,6 +1040,41 @@ impl HostTimelineNotesClient {
                 let ext = unsafe { get(host, id.as_ptr()) }.cast::<fts_host_timeline_notes>();
                 (!ext.is_null()).then_some(Self { host, ext, version })
             })
+            // SAFETY: as above.
+            .or_else(|| unsafe { Self::query_reaper(host, get) })
+    }
+
+    /// REAPER, whose CLAP host doesn't answer our id: its API, and the
+    /// function an extension registered to serve the same table
+    /// ([`FTS_TIMELINE_NOTES_FOR_CLAP`]), version 2 then 1.
+    ///
+    /// # Safety
+    ///
+    /// As [`query`](Self::query); `get` is `host`'s `get_extension`.
+    unsafe fn query_reaper(
+        host: *const clap_host,
+        get: unsafe extern "C" fn(*const clap_host, *const c_char) -> *const c_void,
+    ) -> Option<Self> {
+        // SAFETY: the caller's contract; the id is NUL-terminated.
+        let rec = unsafe { get(host, REAPER_EXTENSION.as_ptr()) }.cast::<reaper_plugin_info>();
+        if rec.is_null() {
+            return None;
+        }
+        // SAFETY: REAPER's `reaper_plugin_info_t`, valid while it runs.
+        let get_func = unsafe { (*rec).get_func }?;
+        // SAFETY: REAPER's `GetFunc`; the name is NUL-terminated.
+        let found = unsafe { get_func(FTS_TIMELINE_NOTES_FOR_CLAP.as_ptr()) };
+        if found.is_null() {
+            return None;
+        }
+        // SAFETY: what the extension registered under this name has this
+        // signature (`docs/specs/reaper-timeline-notes.md`).
+        let for_clap = unsafe { std::mem::transmute::<*mut c_void, TimelineNotesForClap>(found) };
+        [2, 1].into_iter().find_map(|version| {
+            // SAFETY: the extension's function, with the plug-in's host.
+            let ext = unsafe { for_clap(host, version) };
+            (!ext.is_null()).then_some(Self { host, ext, version })
+        })
     }
 
     /// The version the host offered: 2 carries each note's typed
