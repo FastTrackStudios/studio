@@ -1,0 +1,195 @@
+//! A track's envelopes and automation items as REAPER writes them: the
+//! import's table (`rpp-to-project`'s README, #1127) read backwards, so
+//! what's written reads back as the same envelopes.
+//!
+//! - **Which chunk:** the track's volume, pan and width after its effects
+//!   (`VOLENV2`, `PANENV2`, `WIDTHENV2`) and before them (`VOLENV`,
+//!   `PANENV`, `WIDTHENV`), its mute (`MUTEENV`), its trim volume
+//!   (`VOLENV3`), and one kept by REAPER's name (`other/<CHUNK>`) under it.
+//! - **Values:** a mute and a pan turned back over (REAPER's mute 1 plays,
+//!   its pan 1 is hard left); a volume's gains as they are, `VOLTYPE 1`
+//!   where they're joined along the fader.
+//! - **State:** `ACT` (not bypassed), `VIS`, `ARM`, `LANEHEIGHT`,
+//!   `DEFSHAPE`; each point's shape and bezier tension.
+//! - **Automation items:** `POOLEDENVINST` on the envelope, the pools as
+//!   the project's `<POOLEDENV>` blocks (their times in quarter notes at the
+//!   first tempo, a fader-scaled volume pool's gains as fader positions,
+//!   the baseline as REAPER's centre).
+//!
+//! Not yet: a send's (needs the sends written), an effect parameter's
+//! (needs the effects), an item's or the master's, and envelopes timed in
+//! beats; each is listed.
+
+use automation::{Envelope, EnvelopeTime, Target};
+use parameters::{Address, Holder, strip};
+use project::ProjectState;
+use rpp::types::RppSerialize;
+use rpp::types::envelope::{AutomationItem as Placed, Envelope as Chunk, EnvelopePoint, EnvelopePointShape, PooledEnvelope};
+use track::TrackId;
+
+/// The chunk `envelope` is written as on track `track`, if it's one of the
+/// track's own that can be.
+pub(crate) fn chunk_of(track: TrackId, envelope: &Envelope) -> Option<String> {
+    if envelope.time != EnvelopeTime::Seconds {
+        return None;
+    }
+    if envelope.target == Address::new(Holder::Track(track.0), strip::TRIM_VOLUME) {
+        return Some("VOLENV3".into());
+    }
+    if envelope.target.holder != Holder::Track(track.0) {
+        return None;
+    }
+    Some(
+        match Target::from_address(&envelope.target)? {
+            Target::Volume(_) => "VOLENV2",
+            Target::VolumePreFx(_) => "VOLENV",
+            Target::Pan(_) => "PANENV2",
+            Target::PanPreFx(_) => "PANENV",
+            Target::Width(_) => "WIDTHENV2",
+            Target::WidthPreFx(_) => "WIDTHENV",
+            Target::Mute(_) => "MUTEENV",
+            Target::Other { name, .. } => return Some(name),
+            _ => return None,
+        }
+        .into(),
+    )
+}
+
+/// A point's value as REAPER's chunk `chunk` holds it: the import's
+/// turn-overs undone (each is its own inverse).
+fn written_value(chunk: &str, value: f64) -> f64 {
+    match chunk {
+        "MUTEENV" | "MUTEENV2" => 1.0 - value.clamp(0.0, 1.0),
+        "PANENV" | "PANENV2" => -value,
+        _ => value,
+    }
+}
+
+fn shape(shape: curve::Shape) -> EnvelopePointShape {
+    EnvelopePointShape::from(shape.to_reaper())
+}
+
+/// A point as a `PT` line holds it. A bezier tension is its seventh field,
+/// so the three before it are written too.
+fn point(at: f64, value: f64, point_shape: curve::Shape, tension: f64) -> EnvelopePoint {
+    let curved = tension != 0.0;
+    EnvelopePoint {
+        position: at,
+        value,
+        shape: shape(point_shape),
+        time_sig: curved.then_some(0),
+        selected: curved.then_some(false),
+        unknown_field_6: curved.then_some(0),
+        bezier_tension: curved.then_some(tension),
+    }
+}
+
+/// Seconds as quarter notes at `bpm`, as the import reads them back.
+fn quarters(seconds: f64, bpm: f64) -> f64 {
+    if bpm > 0.0 { seconds * bpm / 60.0 } else { seconds }
+}
+
+/// `envelope` as track chunk `name`, its automation items with it
+/// (numbered from `first_instance`), at the project's first tempo `bpm`.
+pub(crate) fn chunk(project: &ProjectState, envelope: &Envelope, name: &str, first_instance: &mut i32, bpm: f64) -> String {
+    let items = project.automation_items.on(envelope.id).map(|item| {
+        *first_instance += 1;
+        Placed {
+            pool_index: i32::try_from(item.pool.0).unwrap_or(i32::MAX),
+            position: item.at,
+            length: item.length,
+            start_offset: item.offset,
+            play_rate: item.rate,
+            selected: false,
+            // Ours is the curve's bottom, REAPER's its centre.
+            baseline: item.baseline + item.amplitude / 2.0,
+            amplitude: item.amplitude,
+            loop_enabled: item.loops,
+            position_qn: quarters(item.at, bpm),
+            length_qn: quarters(item.length, bpm),
+            instance_index: *first_instance,
+            muted: item.muted,
+            start_offset_qn: quarters(item.offset, bpm),
+            transition_time: item.transition,
+            volume_envelope_max: 0,
+        }
+    });
+    let written = Chunk {
+        envelope_type: name.to_owned(),
+        guid: format!("{{00000000-0000-0000-0000-{:012X}}}", envelope.id.0),
+        active: !envelope.bypassed,
+        visible: envelope.visible,
+        show_in_lane: true,
+        lane_height: envelope.height.map_or(0, |height| i32::try_from(height).unwrap_or(i32::MAX)),
+        armed: envelope.armed,
+        default_shape: envelope.default_shape.to_reaper(),
+        fader_scaled: envelope.scaling == curve::Scaling::Fader,
+        points: envelope
+            .points
+            .iter()
+            .map(|p| point(p.at, written_value(name, p.value), p.shape, p.tension))
+            .collect(),
+        automation_items: items.collect(),
+        extension_data: Vec::new(),
+        receive: None,
+    };
+    let mut text = String::new();
+    written.write_rpp(&mut text, "    ");
+    text
+}
+
+/// The project's automation pools as `<POOLEDENV>` blocks: times in
+/// quarter notes at `bpm`; a pool whose items all sit on fader-scaled
+/// volume envelopes holds fader positions (0 to 1 up to +6 dB), as REAPER
+/// keeps it and the import turns into gains.
+pub(crate) fn pools(project: &ProjectState, bpm: f64) -> String {
+    let top = curve::gain_fader(2.0);
+    let mut text = String::new();
+    for pool in project.automation_items.pools() {
+        let mut on = project
+            .automation_items
+            .items()
+            .iter()
+            .filter(|item| item.pool == pool.id)
+            .filter_map(|item| project.automation.get(item.envelope));
+        let faded_volume = |envelope: &Envelope| {
+            envelope.scaling == curve::Scaling::Fader && envelope.target.parameter == parameters::ParameterId::Name(strip::VOLUME.into())
+        };
+        let as_fader = on.next().is_some_and(|first| faded_volume(first) && on.all(faded_volume));
+        let block = PooledEnvelope {
+            id: i32::try_from(pool.id.0).unwrap_or(i32::MAX),
+            name: String::new(),
+            source_length: quarters(pool.length, bpm),
+            points: pool
+                .points
+                .iter()
+                .map(|p| {
+                    let value = if as_fader && top > 0.0 {
+                        curve::gain_fader(p.value) / top
+                    } else {
+                        p.value
+                    };
+                    point(quarters(p.at, bpm), value, p.shape, p.tension)
+                })
+                .collect(),
+            other: Vec::new(),
+        };
+        text.push_str(&block.to_string());
+    }
+    text
+}
+
+/// The `AUTOMODE` number of a track's mode (the import's table, backwards);
+/// none for one REAPER hasn't (`Off`: its envelopes are bypassed instead).
+pub(crate) fn automode(mode: automation::Mode) -> Option<i32> {
+    use automation::Mode;
+    Some(match mode {
+        Mode::TrimRead => 0,
+        Mode::Read => 1,
+        Mode::Touch => 2,
+        Mode::Write => 3,
+        Mode::Latch => 4,
+        Mode::LatchPreview => 5,
+        Mode::Off => return None,
+    })
+}

@@ -12,12 +12,18 @@
 //!   (`VOLPAN`, `MUTESOLO`, `IPHASE`) and whether it sends to its parent
 //!   (`MAINSEND`);
 //! - every audio item on it: position, length, its source's file and
-//!   offset, gain, fades, mute, snap offset, loop and colour.
+//!   offset, gain, fades, mute, snap offset, loop and colour;
+//! - its own envelopes (volume, pan, width, mute, trim, and any kept by
+//!   REAPER's name), their points, shapes and state, its automation items
+//!   and the pools they play, and its automation mode ([`envelopes`]).
 //!
-//! The rest is listed: effects, envelopes, sends, MIDI and video items,
-//! takes, lanes and comps, groups, and the other things in [`What`].
+//! The rest is listed: effects, other envelopes (a send's, an effect's,
+//! an item's, the master's, one timed in beats), sends, MIDI and video
+//! items, takes, lanes and comps, groups, and the other things in [`What`].
 
 use std::fmt::Write as _;
+
+mod envelopes;
 
 use audio_item::{AudioItem, ChannelMode};
 use item::{Fade, FadeShape, Item};
@@ -116,8 +122,11 @@ pub fn write(project: &ProjectState) -> Written {
     let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");
     tempo(project, &mut text, &mut notes);
     marks(project, &mut text);
+    let bpm = project.tempo.tempo_at(time::Seconds(0.0));
+    text.push_str(&envelopes::pools(project, bpm));
     project_notes(project, &mut notes);
     let tracks = project.tracks.all();
+    let mut instances = 0;
     let depths = depths(tracks);
     for (n, track) in tracks.iter().enumerate() {
         let place = Place::Track {
@@ -135,7 +144,7 @@ pub fn write(project: &ProjectState) -> Written {
         if next.is_some_and(|next| next.parent.is_some_and(|parent| !open.contains(&parent))) {
             notes.add(&place, What::FolderOrder);
         }
-        write_track(project, n, track, next, &depths, &mut text, &place, &mut notes);
+        write_track(project, n, track, next, &depths, &mut text, &place, &mut notes, &mut instances);
     }
     text.push_str(">\n");
     Written {
@@ -237,13 +246,15 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
     if effects > 0 {
         notes.add(&place, What::Effects { count: effects });
     }
-    if !project.automation.envelopes().is_empty() {
-        notes.add(
-            &place,
-            What::Envelopes {
-                count: project.automation.envelopes().len(),
-            },
-        );
+    // What a track's own envelopes aren't (`envelopes::chunk_of`).
+    let unwritten = project
+        .automation
+        .envelopes()
+        .iter()
+        .filter(|envelope| !project.tracks.all().iter().any(|track| envelopes::chunk_of(track.id, envelope).is_some()))
+        .count();
+    if unwritten > 0 {
+        notes.add(&place, What::Envelopes { count: unwritten });
     }
     if !project.routing.sends().is_empty() {
         notes.add(
@@ -274,7 +285,7 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
     }
 }
 
-#[allow(clippy::too_many_arguments, reason = "a track's place among the others, and where it's written")]
+#[allow(clippy::too_many_arguments, reason = "a track's place among the others, where it's written, and the count its automation items are numbered by")]
 fn write_track(
     project: &ProjectState,
     n: usize,
@@ -284,6 +295,7 @@ fn write_track(
     text: &mut String,
     place: &Place,
     notes: &mut Notes,
+    instances: &mut i32,
 ) {
     let depth = depths.get(&track.id).copied().unwrap_or(0);
     let next_depth = next.and_then(|next| depths.get(&next.id).copied()).unwrap_or(0);
@@ -331,6 +343,19 @@ fn write_track(
     };
     if strip != plain || project.timebases.track(track.id).is_some() || project.mixer.look(track.id).color.is_some() {
         notes.add(place, What::TrackSettings);
+    }
+    match envelopes::automode(project.automation.mode_of(automation::ModeOwner::Track(track.id))) {
+        Some(0) => {}
+        Some(mode) => {
+            let _ = writeln!(text, "    AUTOMODE {mode}");
+        }
+        None => notes.add(place, What::TrackSettings),
+    }
+    let bpm = project.tempo.tempo_at(time::Seconds(0.0));
+    for envelope in project.automation.envelopes() {
+        if let Some(name) = envelopes::chunk_of(track.id, envelope) {
+            text.push_str(&envelopes::chunk(project, envelope, &name, instances, bpm));
+        }
     }
     for item in project.items.all().iter().filter(|item| item.track == track.id) {
         write_item(item, project, n, text, notes);

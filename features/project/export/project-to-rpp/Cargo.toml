@@ -20,10 +20,14 @@ mixer.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 effect-chains.workspace = true
+# Envelopes and automation items, written as REAPER's chunks (`rpp` writes them).
+automation.workspace = true
+parameters.workspace = true
+curve.workspace = true
+rpp.workspace = true
 # "Not written", as JSON for the engine's answers.
 serde.workspace = true
 
 [dev-dependencies]
 # The round trip: the text read back by the REAPER import.
-rpp.workspace = true
 rpp-to-project.workspace = true
