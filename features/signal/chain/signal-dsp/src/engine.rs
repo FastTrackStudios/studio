@@ -92,6 +92,12 @@ impl<T> Ring<T> {
         value
     }
 
+    /// How many are queued now. Either side may ask; the answer may be
+    /// short by what the producer pushes meanwhile.
+    fn waiting(&self) -> usize {
+        self.tail.load(Ordering::Acquire).wrapping_sub(self.head.load(Ordering::Acquire))
+    }
+
     /// Consumer only: what the next pop would return, by reference.
     fn peek_is(&self, f: impl FnOnce(&T) -> bool) -> bool {
         let head = self.head.load(Ordering::Relaxed);
@@ -183,6 +189,12 @@ impl Controller {
             Command::Install(g) => g,
             _ => Box::new(Graph::empty()),
         })
+    }
+
+    /// Commands queued and not yet applied.
+    #[must_use]
+    pub fn queued(&self) -> usize {
+        self.link.commands.waiting()
     }
 
     /// Drop what the audio side has replaced.
@@ -336,7 +348,11 @@ impl Processor {
         let Some(link) = self.link.clone() else {
             return;
         };
-        loop {
+        // Only what was queued when the block began: a controller sending
+        // as fast as it can would otherwise keep the queue from ever
+        // emptying, and the block from ever ending. What comes meanwhile
+        // waits for the next block.
+        for _ in 0..link.commands.waiting() {
             // A command that hands something back waits for room to.
             if link.commands.peek_is(Command::retires) && link.retired.free() == 0 {
                 return;
