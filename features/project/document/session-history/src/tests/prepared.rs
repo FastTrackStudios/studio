@@ -81,6 +81,29 @@ fn a_prepared_song_whose_text_changed_opens_with_the_change() {
     assert_eq!(names(&session), ["B9"]);
 }
 
+/// A song's text written while it's being made ready (a set's lighting
+/// copied into it as the set's songs are read ahead): the copy made ready
+/// is of the text before, so it's stale, and opening reads the change. Its
+/// text stamped after the reading instead, the write went unseen.
+#[test]
+fn a_song_written_while_it_was_read_ahead_opens_with_the_change() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = two_songs(root.path());
+    let session = SessionHistory::new(2);
+    session.open(&a).unwrap();
+    let file = b.join("B.session");
+    // The reading's order, with the write between: stamped, read, written.
+    let stamped = crate::stamp(&file);
+    let (inner, _) = SessionHistory::read(&b, &session.inner().kept.files.clone()).unwrap();
+    let state = inner.doc.state();
+    // Another length: the stamp tells it from the text before by length alone.
+    let text = std::fs::read_to_string(&file).unwrap().replace("B1", "B99");
+    std::fs::write(&file, text).unwrap();
+    session.prepared().insert(SessionHistory::key(&b), crate::Prepared::read(inner, state, stamped));
+    assert!(matches!(session.open(&b).unwrap(), Opened::HistoryAndText { .. }), "read again, the copy is stale");
+    assert_eq!(names(&session), ["B99"]);
+}
+
 /// A song that isn't open, edited and saved while another plays: its own
 /// copy, one copy (the one a later open swaps in), its own undo; the open
 /// song and its followers never hear of it.
