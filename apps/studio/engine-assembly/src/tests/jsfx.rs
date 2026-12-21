@@ -200,3 +200,27 @@ fn a_wide_tracks_chain_hears_what_is_sent_into_its_channels_3_and_4() {
     assert!(worst(&alone, &tone) < 1e-6, "a stereo track: its sound alone");
     assert!(worst(&keyed, &|n| tone(n) + 10.0 * key(n)) < 1e-5, "its sidechain heard channels 3 and 4: {}", worst(&keyed, &|n| tone(n) + 10.0 * key(n)));
 }
+
+/// An engine rendering offline runs the effects of a track nobody hears, as
+/// REAPER renders every track: a render taps a stem with no master send,
+/// and the source of a sidechain only that stem hears. Live play parks
+/// them a second after they go quiet (`quiet`); a render running longer
+/// than that lost them partway.
+#[test]
+fn an_offline_engine_runs_the_effects_of_a_track_nobody_hears() {
+    let dir = tempfile::tempdir().unwrap();
+    let effects = dir.path().join("Effects");
+    std::fs::create_dir_all(effects.join("test")).unwrap();
+    std::fs::write(effects.join("test/level.jsfx"), LEVEL).unwrap();
+    std::fs::create_dir_all(dir.path().join("Media")).unwrap();
+    write_wav(&dir.path().join("Media/tone.wav"), &(0..48_000).map(|n| 0.5 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>());
+    let js = "      BYPASS 0 0 0\n      <JS test/level \"\"\n        -6 -\n      >\n      FXID {1}";
+    // Its master send off: nobody hears it.
+    std::fs::write(dir.path().join("Unheard.RPP"), project(js).replace("    FX 1\n", "    FX 1\n    MAINSEND 0 0\n")).unwrap();
+    let engine = engine(&effects);
+    engine.open(&dir.path().join("Unheard.RPP")).unwrap();
+    let unheard = || engine.mix.lock().unwrap().unheard.len();
+    assert_eq!(unheard(), 1, "its level is on a track nobody hears");
+    std::thread::sleep(crate::quiet::QUIET_AFTER + std::time::Duration::from_millis(500));
+    assert!(engine.mix.lock().unwrap().parked_effects.is_empty(), "and runs on, a while after");
+}
