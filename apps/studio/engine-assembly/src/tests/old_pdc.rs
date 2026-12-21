@@ -308,7 +308,8 @@ fn two_tracks_of_different_latency_meet_sample_aligned_at_their_folder() {
 /// latency taken off the front, so its click is at CLICK), so Snare (no
 /// latency) is where the master hears it, as Kick (behind its plug-in)
 /// is, and the folder holds both in one click. Tapped as soon as its
-/// place has it, Snare would be early by Kick's latency.
+/// place has it, Snare would be early by Kick's latency. The master that
+/// pass played is written too: the master a render of it alone makes.
 #[test]
 fn points_rendered_in_one_pass_are_in_time_with_the_master() {
     use render::Listening as _;
@@ -328,12 +329,17 @@ fn points_rendered_in_one_pass_are_in_time_with_the_master() {
             span: render::Span::new(0.0, frames / f64::from(old_support::RATE)),
             folder: Some(song.folder.join("Points").display().to_string()),
             exact: true,
+            master: Some("Master".into()),
         })
         .expect("the points render");
     let heard: Vec<Vec<(usize, f32)>> = files.iter().map(|file| hits(&left_of_file(std::path::Path::new(&file.path)))).collect();
-    let master = hits(&render_service(&song, render::Source::Master)[0]);
-    assert_eq!(master, vec![(CLICK, 1.0)]);
+    let rendered = render_service(&song, render::Source::Master).remove(0);
+    assert_eq!(hits(&rendered), vec![(CLICK, 1.0)]);
     assert_eq!(heard, [vec![(CLICK, 0.5)], vec![(CLICK, 0.5)], vec![(CLICK, 1.0)]], "each where the master hears it");
+    // The master that pass played: the master a render of it alone makes.
+    let master = left_of_file(&song.folder.join("Points").join("Master.wav"));
+    assert_eq!(master.len(), frames as usize);
+    assert!(master == rendered[..master.len()], "the pass's master is the master's render, sample for sample");
 }
 
 #[test]

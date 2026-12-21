@@ -180,13 +180,14 @@ pub const TAPPED_CHUNK: usize = 48_000;
 /// Each of `points` over `frames` from `from` seconds, all in one pass of
 /// the mix (each point tapped in time with it, as REAPER renders stems),
 /// each written as its path in `paths` (32-bit float stereo WAV, whole or
-/// not at all), at the mix's rate. `Ok(false)`: the mix can't tap them
-/// (it says why), and nothing was written.
+/// not at all), at the mix's rate; and the master that pass played, as
+/// `master` when it's given. `Ok(false)`: the mix can't tap them, and
+/// nothing was written.
 ///
 /// # Errors
 ///
 /// The mix or the disk failing.
-pub fn tapped(mix: &dyn Mixdown, points: &[render::Point], from: f64, frames: u64, paths: &[PathBuf]) -> Result<bool, ListenError> {
+pub fn tapped(mix: &dyn Mixdown, points: &[render::Point], from: f64, frames: u64, paths: &[PathBuf], master: Option<&Path>) -> Result<bool, ListenError> {
     // A mix that can't tap them (a point inside Signal, a mix with no
     // taps) has each rendered alone.
     let Ok(mut mixing) = mix.start_tapped(points, from, TAPPED_CHUNK) else { return Ok(false) };
@@ -199,6 +200,9 @@ pub fn tapped(mix: &dyn Mixdown, points: &[render::Point], from: f64, frames: u6
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
+    // The points' files, then the master's.
+    let paths: Vec<PathBuf> = paths.iter().cloned().chain(master.map(Path::to_path_buf)).collect();
+    let paths = paths.as_slice();
     let parts: Vec<PathBuf> = paths.iter().map(|path| path.with_extension("wav.part")).collect();
     let mut writers = Vec::with_capacity(paths.len());
     for (path, part) in paths.iter().zip(&parts) {
@@ -208,13 +212,17 @@ pub fn tapped(mix: &dyn Mixdown, points: &[render::Point], from: f64, frames: u6
         writers.push(hound::WavWriter::create(part, spec).map_err(|why| failed(path, why.to_string()))?);
     }
     let written = (|| -> Result<(), ListenError> {
-        let mut master = Vec::with_capacity(TAPPED_CHUNK * 2);
+        let mut played = Vec::with_capacity(TAPPED_CHUNK * 2);
         let mut left = frames;
         while left > 0 {
             let now = left.min(TAPPED_CHUNK as u64);
-            master.clear();
-            mixing.render(now, &mut master).map_err(|why| ListenError::Failed { why })?;
-            for ((writer, heard), path) in writers.iter_mut().zip(mixing.tapped(now as usize)).zip(paths) {
+            played.clear();
+            mixing.render(now, &mut played).map_err(|why| ListenError::Failed { why })?;
+            let mut heard_now = mixing.tapped(now as usize);
+            if master.is_some() {
+                heard_now.push(std::mem::take(&mut played));
+            }
+            for ((writer, heard), path) in writers.iter_mut().zip(heard_now).zip(paths) {
                 // A tap that heard less (it came in late) is silence before.
                 let missing = (now as usize * 2).saturating_sub(heard.len());
                 for sample in std::iter::repeat_n(0.0, missing).chain(heard) {

@@ -221,6 +221,7 @@ fn render_points_and_render_mix_are_checked() {
         span: span(),
         folder: None,
         exact: false,
+        master: None,
     };
     assert_eq!(ListenAction::RenderPoints(points.clone()).check(), Ok(()));
     let none = RenderPoints { points: vec![], ..points };

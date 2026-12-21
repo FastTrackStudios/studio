@@ -275,6 +275,7 @@ fn a_point_is_what_its_track_puts_out_however_its_folder_reaches_the_master() {
             span: render::Span::new(0.0, FRAMES as f64 / 48_000.0),
             folder: Some(folder.path().display().to_string()),
             exact: true,
+            master: None,
         })
         .unwrap();
     let mut reader = hound::WavReader::open(&files[0].path).expect("the point's file");
@@ -312,6 +313,7 @@ fn a_point_is_heard_when_its_folder_goes_nowhere() {
             span: render::Span::new(0.0, FRAMES as f64 / 48_000.0),
             folder: Some(folder.path().display().to_string()),
             exact: true,
+            master: None,
         })
         .unwrap();
     let mut reader = hound::WavReader::open(&files[0].path).expect("the point's file");
