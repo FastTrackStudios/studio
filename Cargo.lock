@@ -17221,6 +17221,7 @@ name = "plugin-scan"
 version = "26.12.3"
 dependencies = [
  "plugin-host",
+ "plugin-host-conformance",
  "serde",
  "serde_json",
 ]

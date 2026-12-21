@@ -327,7 +327,7 @@
   25 plugin-editor
   21 plugin-faces
  148 plugin-host
-   8 plugin-host-conformance
+   9 plugin-host-conformance
    5 plugin-host-fake
   45 plugin-input
   23 plugin-instance

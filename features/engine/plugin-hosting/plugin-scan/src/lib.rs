@@ -708,6 +708,22 @@ mod tests {
         });
     }
 
+    /// A catalog of a few bundles of each format, read in the background.
+    fn reading_in_the_background() -> Arc<dyn plugin_host::PluginCatalog> {
+        let folder = bundles("conformance", 4);
+        std::fs::create_dir_all(folder.join("V.vst3")).unwrap();
+        let catalog = Arc::new(ScanCatalog::new(Setup {
+            program: helper("conformance", &format!("echo '{PREFIX}{EMPTY}'")),
+            folders: vec![(Format::Clap, vec![folder.clone()]), (Format::Vst3, vec![folder])],
+            cache: None,
+            timeout: Duration::from_secs(10),
+        }));
+        let taking = |format| Taking { format, some: Box::new(|_| {}), whole: Box::new(|_| {}) };
+        catalog.in_background(vec![taking(Format::Clap), taking(Format::Vst3)])
+    }
+
+    plugin_host_conformance::suite!(catalog: reading_in_the_background);
+
     /// In the background, each format is read in turn and handed to its
     /// own taker (each bundle, then the whole), and the catalog is scanning
     /// from the call until the last format is taken in.
