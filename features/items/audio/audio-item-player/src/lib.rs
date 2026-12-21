@@ -85,7 +85,7 @@ use std::{
 
 use audio::{Audio, AudioBuffer};
 use audio_item::{AudioItem, ChannelMode, KIND};
-use item::{Fade, FadeFrames, Item, ItemId, ItemPlayer, KindPlayer, Song, fade_level};
+use item::{Fade, FadeFrames, Item, ItemId, ItemPlayer, KindPlayer, Song};
 use media::{Decoded, MediaId, MediaStore, MediaStoreRef, Source, Window};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate, Seconds};
@@ -189,6 +189,9 @@ pub struct Clip {
     pub from: i64,
     pub fade_in: FadeFrames,
     pub fade_out: FadeFrames,
+    /// Where its fades start and end, as REAPER places them on an item
+    /// that doesn't start or end on a frame.
+    pub fade_edges: item::FadeEdges,
     pub gain: f64,
     /// Its own pan ([`AudioItem::pan`]), through the mixer's balance.
     pub pan: f64,
@@ -488,7 +491,7 @@ impl Clip {
     /// Item frame `k`'s level on each side: its gain and fade, times its
     /// envelopes', worked out in `f64`, applied as `f32`.
     fn levels(&self, k: i64) -> (f32, f32) {
-        let level = self.gain * fade_level(k, self.length, self.fade_in, self.fade_out);
+        let level = self.gain * item::fade_level_placed(k, self.fade_edges, self.fade_in, self.fade_out);
         let (left, right) = match &self.curves {
             None => mixer::balance(self.pan),
             Some(curves) => curves.gains(k, self.pan),
@@ -644,6 +647,7 @@ pub fn clip_with<M: Into<Source>>(
         from: first_frame(item, rate),
         fade_in: fade_frames(&item.fade_in, frames),
         fade_out: fade_frames(&item.fade_out, frames),
+        fade_edges: item::FadeEdges::placed(item.position * per_second, item.length * per_second),
         gain: audio.gain,
         pan: audio.pan,
         channels: audio.channels,
