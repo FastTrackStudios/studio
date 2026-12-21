@@ -104,6 +104,7 @@ less every stand-in but that family's; 600–660 s; `contrib.py`):
 | Seventh Heaven, decays 0.45× | −14.9 / −13.0 dB | +0.0 to +2.0 dB | +0.38 |
 | Little AlterBoy | −19.2 / −19.1 dB | −0.2 to +1.2 dB above 250 Hz | +0.13 |
 | Decapitator | −19.9 / −18.9 dB | −0.5 to +1.1 dB above 250 Hz | +0.09 |
+| Decapitator, output −4 dB | −19.9 / −19.4 dB | −1.3 to +0.7 dB above 250 Hz | −0.03 |
 | KClip3 | −19.1 / −18.8 dB | −0.3 to +1.5 dB at 250 Hz–4 kHz; lows far under | +0.18 |
 | Silencer | −5.2 / −16.9 dB | −5 to −24 dB | +0.61 |
 
@@ -111,7 +112,9 @@ Tuned from it: Seventh Heaven's stand-ins were 3.5 dB too loud in every
 band, a level, not a colour; the reverb's post-EQ keeps its loudness by
 design and a return can't take a lower mix (the dry would leak in), so
 their decays went to 0.45× the first guess (shorter changed nothing
-more). The Soundtoys stand-ins land within a dB above 250 Hz. KClip3's
+more; a smaller space, size 0.3, made it 1.3 dB louder, a larger, 0.7,
+0.3 dB: the default 0.5 kept). Decapitator's output went from −3 to
+−4 dB. The Soundtoys stand-ins land within a dB above 250 Hz. KClip3's
 lows and Silencer's contribution can't be judged here: both sit before a
 Pro-C 3, which REAPER's renders compress through and Session's bypass.
 
