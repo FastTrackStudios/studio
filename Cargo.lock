@@ -21259,6 +21259,7 @@ dependencies = [
  "audio",
  "midi",
  "processor",
+ "processor-conformance",
  "time 26.12.3",
 ]
 

@@ -1,4 +1,4 @@
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{boxed::Box, vec};
 
 use audio::Audio;
 use processor::{Format, Inputs, Kind, Outputs, Port, PortBuffer, Processor};
@@ -32,13 +32,9 @@ impl Processor for Scaled {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames as usize;
-        let heard: Vec<Vec<f32>> = {
-            let audio = inputs.get::<Audio>(0).expect("in");
-            (0..audio.channels()).map(|c| audio.channel(c)[..frames].to_vec()).collect()
-        };
-        let out = outputs.get_mut::<Audio>(0).expect("out");
-        for (c, samples) in heard.iter().enumerate() {
-            for (into, from) in out.channel_mut(c)[..frames].iter_mut().zip(samples) {
+        let (Some(heard), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        for c in 0..heard.channels().min(out.channels()) {
+            for (into, from) in out.channel_mut(c)[..frames].iter_mut().zip(&heard.channel(c)[..frames]) {
                 *into = from * self.gain;
             }
         }
@@ -193,3 +189,6 @@ fn a_plug_in_that_puts_out_midi_isnt_watched() {
     }
     assert_eq!(watch.verdict(f64::from(RATE)), None);
 }
+
+// The processor contract's promises, kept by a watched plug-in.
+processor_conformance::suite!(|| Watched::new(Box::new(Scaled { gain: 0.5 }), SilenceWatch::new()));

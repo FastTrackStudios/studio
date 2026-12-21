@@ -1,5 +1,6 @@
-//! The audio thread's rule: watching a plug-in allocates nothing and takes
-//! no lock, a block that sounds and one that doesn't alike.
+//! The crate's one test program. The audio thread's rule: watching a
+//! plug-in allocates nothing and takes no lock, a block that sounds and one
+//! that doesn't alike.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

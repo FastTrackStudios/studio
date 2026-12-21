@@ -15,8 +15,10 @@ processor.workspace = true
 time.workspace = true
 
 [[test]]
-name = "no_alloc"
-path = "tests/no_alloc.rs"
+name = "integration"
+path = "tests/integration.rs"
 
 [dev-dependencies]
 midi.workspace = true
+# The processor contract's promises (src/tests.rs, `conformance`).
+processor-conformance.workspace = true
