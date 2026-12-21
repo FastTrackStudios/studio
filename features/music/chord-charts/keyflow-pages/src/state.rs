@@ -10,6 +10,7 @@ use notation_view::{PageState, WindowKeys};
 use crate::actions::{Action, Does, SpaceId};
 use crate::chart::OpenChart;
 use crate::parts;
+use crate::supply::{Opening, Saving, Supply};
 
 /// A chart the library offers on Home.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +23,10 @@ pub struct Entry {
     pub song: Option<Box<project::ProjectState>>,
     /// A snippet: a few bars kept to drop into charts (a `.snippet.kf`).
     pub snippet: bool,
+    /// Listed but not read: `text` and `song` are empty until the app's
+    /// [`Reader`](crate::supply::Reader) reads it, when it's opened. A library
+    /// on a disk reads every chart when it lists them and has none of these.
+    pub unread: bool,
 }
 
 impl Entry {
@@ -91,6 +96,13 @@ pub struct Keyflow {
     pub last_page: Signal<chart::ChartPage>,
     /// The chart's text, told when it changes (to save it).
     pub saved: Option<EventHandler<OpenChart>>,
+    /// What the app supplies besides the charts: how a listed song is read,
+    /// where a new chart goes, what Home says of the library.
+    pub supply: Signal<Option<Supply>>,
+    /// A listed song being read to open, or one that couldn't be.
+    pub opening: Signal<Opening>,
+    /// Whether the open chart's changes are kept (the app tells it as it writes).
+    pub saving: Signal<Saving>,
     /// The chart's shared document and who else is on it; none: a chart
     /// edited here alone, with no undo (a test's, a build with no document).
     pub live: Signal<Option<crate::live::Live>>,
@@ -138,8 +150,10 @@ impl Keyflow {
         saved: Option<EventHandler<OpenChart>>,
         player: Option<crate::playback::Player>,
         opener: Option<Opener>,
+        supply: Option<Supply>,
     ) -> Keyflow {
-        let first = open.or_else(|| library.first().cloned());
+        // A library that is only listed starts on Home: nothing in it is read yet.
+        let first = open.or_else(|| library.first().cloned()).filter(|entry| !entry.unread);
         let live = first.as_ref().zip(opener.as_ref()).and_then(|(entry, opener)| (opener.0)(entry));
         let chart = first.as_ref().map_or_else(|| OpenChart::new("Untitled", ""), Entry::opened);
         let last_page = chart.page().unwrap_or_default();
@@ -175,6 +189,9 @@ impl Keyflow {
             library: Signal::new(library),
             last_page: Signal::new(last_page),
             saved,
+            supply: Signal::new(supply),
+            opening: Signal::new(Opening::Idle),
+            saving: Signal::new(Saving::Idle),
             seen: Signal::new(live.as_ref().map_or(0, crate::live::Live::changed)),
             live: Signal::new(live),
             opener: Signal::new(opener),
@@ -565,7 +582,7 @@ impl Keyflow {
             .map(|n| folder.join(snippet_file(&name, n)))
             .find(|path| !taken.contains(&path.display().to_string()) && !path.exists())
             .expect("a name not taken yet");
-        let entry = Entry { title: name.clone(), from: path.display().to_string(), text, song: None, snippet: true };
+        let entry = Entry { title: name.clone(), from: path.display().to_string(), text, song: None, snippet: true, unread: false };
         if let Some(saved) = self.saved {
             saved.call(OpenChart { revision: 1, ..entry.opened() });
         }
@@ -574,9 +591,31 @@ impl Keyflow {
         Ok(format!("Kept as a snippet: {name}"))
     }
 
-    /// A new chart beside the library's charts, opened: what it's called,
-    /// said back.
+    /// A new chart, opened: what it's called, said back. Where it goes is the
+    /// app's ([`Supply::place`]), else beside the library's charts.
     fn new_chart(self) -> Result<String, String> {
+        let place = self.supply.peek().as_ref().and_then(|supply| supply.place.clone());
+        let entry = match place {
+            Some(place) => (place.0)(&self.library.peek())?,
+            None => self.place_beside()?,
+        };
+        let title = entry.title.clone();
+        if let Some(saved) = self.saved {
+            saved.call(OpenChart { revision: 1, ..entry.opened() });
+        }
+        // A library whose charts are read when they're opened lists this one so too: opened
+        // again it is read as kept, not as it began.
+        let reads = self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
+        let listed = if reads { Entry { text: String::new(), song: None, unread: true, ..entry.clone() } } else { entry.clone() };
+        let mut library = self.library;
+        library.write().push(listed);
+        self.open(&entry);
+        Ok(format!("New chart: {title}"))
+    }
+
+    /// A new chart's entry in the folder of the open chart or the library's
+    /// first, named by a name no file there has (a disk's way).
+    fn place_beside(self) -> Result<Entry, String> {
         let folder = {
             let open = self.chart.peek().from.clone();
             let library = self.library.peek();
@@ -595,20 +634,14 @@ impl Keyflow {
             })
             .find(|(_, path)| !taken.contains(&path.display().to_string()) && !path.exists())
             .expect("a name not taken yet");
-        let entry = Entry {
+        Ok(Entry {
             title: title.clone(),
             from: path.display().to_string(),
             text: new_chart_text(&title),
             song: None,
             snippet: false,
-        };
-        if let Some(saved) = self.saved {
-            saved.call(OpenChart { revision: 1, ..entry.opened() });
-        }
-        let mut library = self.library;
-        library.write().push(entry.clone());
-        self.open(&entry);
-        Ok(format!("New chart: {title}"))
+            unread: false,
+        })
     }
 
     /// Snippet `n` (from 1) written over the bars from the selected one.
@@ -693,8 +726,12 @@ impl Keyflow {
         }
     }
 
-    /// `entry` opened on the chart space.
+    /// `entry` opened on the chart space. A song listed but not read is read
+    /// first, with Home saying so, and opened when it has come.
     pub fn open(mut self, entry: &Entry) {
+        if entry.unread {
+            return self.read_to_open(entry.clone());
+        }
         self.stop_typing();
         let live = self.opener.peek().clone().and_then(|opener| (opener.0)(entry));
         self.seen.set(live.as_ref().map_or(0, crate::live::Live::changed));
@@ -705,7 +742,34 @@ impl Keyflow {
         self.go(SpaceId::Chart);
     }
 
-    /// The chart changed by `change`, and told to `saved`.
+    /// `entry`, listed but not read, read by the app's reader and then opened.
+    /// Why it couldn't be is said on Home, with the chart that was open still open.
+    fn read_to_open(self, entry: Entry) {
+        let mut opening = self.opening;
+        let title = entry.title.clone();
+        if matches!(*opening.peek(), Opening::Reading { .. }) {
+            return;
+        }
+        let reader = self.supply.peek().as_ref().and_then(|supply| supply.read.clone());
+        let Some(reader) = reader else {
+            opening.set(Opening::Failed { title, why: "nothing here can read it".to_owned() });
+            return;
+        };
+        opening.set(Opening::Reading { title: title.clone() });
+        let reading = (reader.0)(&entry);
+        // In the window's own scope: leaving Home doesn't stop it.
+        dioxus::core::spawn_forever(async move {
+            match reading.await {
+                // Not kept in the library: it stays listed, and opening it again reads what is kept now.
+                Ok(read) => {
+                    opening.set(Opening::Idle);
+                    self.open(&read);
+                }
+                Err(why) => opening.set(Opening::Failed { title, why }),
+            }
+        });
+    }
+
     /// The chart's tempo or meter as the control bar's display asks: its
     /// header line rewritten. A song's are its tempo map's, Session's.
     pub fn set_header(self, tempo: Option<f64>, meter: Option<(u16, u16)>) {

@@ -525,7 +525,7 @@ changes):
 |---|---|---|
 | `features/music/chord-charts/keyflow-pages` | ui | the screens: Home (join, setlists), a set's songs, the chart (`notation_view::EngravedPage` on the transposed text) with its part and transpose bar; the pure model under them (the library as values, what is open, a person's view, a join code, which song and place a followed show means) |
 | `apps/keyflow/desktop-assembly` (`keyflow-assembly`) | assembly | the library from its folders (`setlist-files`, `studio-config`), joining a Session (`lan-carrier` + `follower` on the show link) |
-| `apps/keyflow/web-assembly` (`keyflow-web-assembly`) | assembly | the browser's library: the made-up charts today (built 2026-12-21, nothing saved), then the account's vault |
+| `apps/keyflow/web-assembly` (`keyflow-web-assembly`) | assembly | the browser's library: the account's songs on Drive (listed, read when opened, made, saved; `keyflow-drive`'s rules), or the made-up charts as examples when nobody is signed in |
 | `apps/keyflow` (`keyflow-app`) | app | `keyflow` (desktop) and `keyflow-ios` (phone and iPad, feature `phone`), thin; its `Dioxus.toml` for `dx bundle` |
 
 Session's chart pane draws `keyflow_pages::ChartSheet`, so there is one

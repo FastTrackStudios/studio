@@ -11,6 +11,9 @@
 - Web, while working: `just keyflow-serve` (`dx serve`, http://localhost:8084).
 - Web, the site: `just web-app-keyflow` builds it; `node tests/web/keyflow-check.mjs <the built public folder or a URL> [shots folder]` opens it in headless Chrome at desktop and phone widths and saves a picture of each.
 
-**The web build today:** the made-up charts, engraved and editable. Changes last as long as the page: there is no account library, saving or playback yet. What is left before it can be used day to day is the checklist on issue #1598.
+**The web build today:** the signed-in account's charts, engraved and edited, kept as songs on Drive. Home lists the songs (each read when it is opened), New chart makes `Studio/Songs/<Title>/<Title>.session` (a name taken gets a number), and edits are written by themselves a moment after the last change, over the version read; the status line says Saving, Saved or Not saved and why, and leaving with changes not kept warns. A song changed elsewhere meanwhile is merged when the two changes don't overlap, else this page's version is kept as a second song, `<Title> (your changes)`, and the page says so. Nobody signed in, no `config.json`, or `?fixture`: the made-up charts, said to be examples, no network. Playback, import and the phone layout are what's left of the checklist on issue #1598.
+
+- The rules (list, read, make, save, merge, copy) are `features/music/chord-charts/keyflow-drive`, run over `drive-access-fake` in its tests; `web-assembly` hands them to the window (`keyflow_pages::supply`).
+- Browser check against a throwaway Drive node: `node tests/web/keyflow-check.mjs <public dir>` runs it when `drive-node` and `drive` are on the path (it makes a chart, edits it, reloads, and sees the edit).
 
 Docs: `docs/apps.md` (Keyflow), `features/music/FEATURES.md`, `features/music/INPUT.md`.

@@ -7491,6 +7491,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "drive-walk"
+version = "26.12.3"
+dependencies = [
+ "drive-access",
+ "futures-util",
+ "pollster",
+]
+
+[[package]]
 name = "drm"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12004,6 +12013,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyflow-drive"
+version = "26.12.3"
+dependencies = [
+ "chart",
+ "drive-access",
+ "drive-access-fake",
+ "drive-walk",
+ "pollster",
+ "project",
+ "session-chart",
+ "session-text",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "keyflow-lang"
 version = "26.12.3"
 dependencies = [
@@ -12070,15 +12095,26 @@ name = "keyflow-web-assembly"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "dioxus",
+ "drive-access",
+ "drive-access-fake",
+ "keyflow-drive",
  "keyflow-pages",
  "library-bundle",
+ "pollster",
  "project",
  "project-document",
  "session",
+ "session-chart",
  "session-host",
  "session-text",
  "song-chart",
  "tracing",
+ "track",
+ "wasm-bindgen",
+ "web-drive-access",
+ "web-page",
+ "web-sys",
  "web-time",
 ]
 
@@ -22876,6 +22912,7 @@ dependencies = [
  "device-link",
  "dioxus",
  "drive-access",
+ "drive-walk",
  "futures-channel",
  "futures-timer",
  "futures-util",
@@ -22915,6 +22952,7 @@ dependencies = [
  "view-shell",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "web-page",
  "web-sys",
  "web-time",
 ]
@@ -27111,6 +27149,19 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "web-page"
+version = "26.12.3"
+dependencies = [
+ "futures-timer",
+ "js-sys",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
