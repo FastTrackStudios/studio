@@ -1,0 +1,22 @@
+[package]
+name = "signal-reaper-extension"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A REAPER extension serving timeline-notes.draft to plug-ins REAPER hosts (Signal): their track's notes ahead of the transport, the same table Session's host serves"
+
+[package.metadata.style]
+kind = "app"
+
+[lib]
+# REAPER loads `reaper_*` libraries from its UserPlugins folder.
+name = "reaper_fts_timeline"
+# The extension (`cdylib`), and a library for its tests.
+crate-type = ["cdylib", "lib"]
+doctest = false
+
+[dependencies]
+# timeline-notes.draft: the table, the data, REAPER's info struct.
+clap-extensions.workspace = true
+clap-sys = "0.5"

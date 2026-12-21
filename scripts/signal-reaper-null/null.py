@@ -1,7 +1,9 @@
 """Null WAV renders against each other: each file's format, the lag that
 lines their first sounds up, and how many samples match exactly.
 
-    python3 -I null.py NAME=PATH NAME=PATH ...
+    python3 -I null.py NAME=PATH NAME=PATH ... [--exact A=B ...]
+
+With --exact, exits 1 unless each named pair nulls exactly at its lag.
 """
 import struct, sys, math
 
@@ -57,15 +59,23 @@ def compare(name_a, a, name_b, b):
     print(f'{name_a} vs {name_b}: lag {lag}, {len(pairs)} frames, {exact} exact ({100*exact/len(pairs):.3f}%), '
           f'first difference at frame {first}, max |diff| {abs(diff[worst]):.3e} ({db(abs(diff[worst])/peak):.1f} dB re peak), '
           f'residual {db(rms/sig) if sig else 0:.1f} dB re signal rms')
+    return exact == len(pairs)
 
 if __name__ == '__main__':
-    files = dict(arg.split('=', 1) for arg in sys.argv[1:])
+    args = sys.argv[1:]
+    exact = [a.split('=', 1) for a in args[args.index('--exact') + 1:]] if '--exact' in args else []
+    files = dict(arg.split('=', 1) for arg in (args[:args.index('--exact')] if '--exact' in args else args))
     loaded = {}
     for name, path in files.items():
         fmt, left = read(path)
         loaded[name] = left
         print(f'{name}: format tag {fmt[0]} {fmt[3]}-bit, {fmt[1]} ch, {fmt[2]} Hz, {len(left)} frames, peak {max(abs(v) for v in left):.4e}')
     names = list(loaded)
+    results = {}
     for i, a in enumerate(names):
         for b in names[i+1:]:
-            compare(a, loaded[a], b, loaded[b])
+            results[(a, b)] = results[(b, a)] = compare(a, loaded[a], b, loaded[b])
+    failed = [f'{a}={b}' for a, b in exact if not results[(a, b)]]
+    for pair in failed:
+        print(f'NOT EXACT: {pair}')
+    sys.exit(1 if failed else 0)
