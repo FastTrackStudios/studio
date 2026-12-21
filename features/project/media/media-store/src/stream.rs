@@ -5,13 +5,19 @@
 //! its player wants, a piece at a time, and sleeps a little when none
 //! needed anything. A window nobody plays any more (only the reader holds
 //! it) is dropped, its underruns kept in the total.
+//!
+//! The windows it reads are its own, never locked while it reads: a
+//! window given to it waits in a queue it empties at the top of each pass.
+//! (Locked through a whole pass, the list kept whoever gave it a window
+//! waiting for every read of every window, and longer, the lock not being
+//! fair: a second a track as a song with many long files opened.)
 
 use std::{
     fs::File,
     io::BufReader,
     path::Path,
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, PoisonError, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::JoinHandle,
@@ -31,9 +37,14 @@ pub const URGENT: u64 = 1_024;
 /// A window and where its frames come from.
 type Reading = (Arc<Window>, Box<dyn Frames>);
 
-/// What the reader thread and the store share.
+/// What the reader thread and the store share. Each lock is held only to
+/// push, take or look, never through a read.
 struct Shared {
-    windows: Mutex<Vec<Reading>>,
+    /// Windows given to the reader and not yet taken by it.
+    given: Mutex<Vec<Reading>>,
+    /// Every window the reader has been given and still holds, to count
+    /// what they hold and miss.
+    listed: Mutex<Vec<Weak<Window>>>,
     stop: AtomicBool,
     /// Underruns of the windows dropped since.
     gone: AtomicU64,
@@ -49,16 +60,17 @@ impl Reader {
     /// A reader thread that sleeps `rest` when nothing needed reading.
     pub fn start(rest: Duration) -> std::io::Result<Reader> {
         let shared = Arc::new(Shared {
-            windows: Mutex::new(Vec::new()),
+            given: Mutex::new(Vec::new()),
+            listed: Mutex::new(Vec::new()),
             stop: AtomicBool::new(false),
             gone: AtomicU64::new(0),
         });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("media reader".into()).spawn(move || {
-                let mut scratch = Vec::new();
+                let (mut windows, mut scratch) = (Vec::new(), Vec::new());
                 while !shared.stop.load(Ordering::Relaxed) {
-                    if pass(&shared, &mut scratch) == 0 {
+                    if pass(&shared, &mut windows, &mut scratch) == 0 {
                         std::thread::sleep(rest);
                     }
                 }
@@ -67,21 +79,30 @@ impl Reader {
         Ok(Reader { shared, thread: Some(thread) })
     }
 
-    /// Keep `window` filled from `source` from now on.
+    /// Keep `window` filled from `source` from now on. Never waits on a
+    /// read: the reader takes it at the top of its next pass.
     pub fn add(&self, window: Arc<Window>, source: Box<dyn Frames>) {
-        self.shared.windows.lock().unwrap_or_else(PoisonError::into_inner).push((window, source));
+        let mut listed = self.shared.listed.lock().unwrap_or_else(PoisonError::into_inner);
+        listed.retain(|window| window.strong_count() > 0);
+        listed.push(Arc::downgrade(&window));
+        drop(listed);
+        self.shared.given.lock().unwrap_or_else(PoisonError::into_inner).push((window, source));
     }
 
     /// The windows it fills, and the memory they hold for their frames.
     pub fn held(&self) -> (usize, usize) {
-        let windows = self.shared.windows.lock().unwrap_or_else(PoisonError::into_inner);
-        (windows.len(), windows.iter().map(|(window, _)| window.bytes()).sum())
+        let windows = self.listed();
+        (windows.len(), windows.iter().map(|window| window.bytes()).sum())
     }
 
     /// Every window's underruns, those dropped included.
     pub fn underruns(&self) -> u64 {
-        let windows = self.shared.windows.lock().unwrap_or_else(PoisonError::into_inner);
-        self.shared.gone.load(Ordering::Relaxed) + windows.iter().map(|(window, _)| window.underruns()).sum::<u64>()
+        self.shared.gone.load(Ordering::Relaxed) + self.listed().iter().map(|window| window.underruns()).sum::<u64>()
+    }
+
+    /// The windows the reader holds now.
+    fn listed(&self) -> Vec<Arc<Window>> {
+        self.shared.listed.lock().unwrap_or_else(PoisonError::into_inner).iter().filter_map(Weak::upgrade).collect()
     }
 }
 
@@ -94,10 +115,12 @@ impl Drop for Reader {
     }
 }
 
-/// One round of every window; the frames it read.
-fn pass(shared: &Shared, scratch: &mut Vec<f32>) -> u64 {
-    let mut windows = shared.windows.lock().unwrap_or_else(PoisonError::into_inner);
+/// One round of every window, those given since the last taken first;
+/// the frames it read.
+fn pass(shared: &Shared, windows: &mut Vec<Reading>, scratch: &mut Vec<f32>) -> u64 {
+    windows.append(&mut shared.given.lock().unwrap_or_else(PoisonError::into_inner));
     windows.retain(|(window, _)| {
+        // Only the reader, and whoever is counting them for a moment.
         let played = Arc::strong_count(window) > 1;
         if !played {
             shared.gone.fetch_add(window.underruns(), Ordering::Relaxed);

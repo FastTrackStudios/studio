@@ -383,25 +383,75 @@ impl media::MediaStore for Store {
     }
 }
 
-#[test]
-fn a_reversed_or_looping_item_is_streamed_its_own_way() {
-    // The store is asked for a window the item's way: reversed, looped,
-    // or forward.
-    use item::KindPlayer as _;
-    let store = Arc::new(Store { streams: std::sync::atomic::AtomicUsize::new(0), ways: std::sync::Mutex::new(Vec::new()) });
-    let kind = crate::AudioItems { media: store.clone(), rate: RATE, keep_pitch: Default::default() };
-    let (_processor, follower) = kind.player();
+fn counting_store() -> Arc<Store> {
+    Arc::new(Store { streams: std::sync::atomic::AtomicUsize::new(0), ways: std::sync::Mutex::new(Vec::new()) })
+}
+
+/// What the player schedules from `items`, following them with `store`'s
+/// windows; the processor whose schedule it is, to read it back.
+fn follow_with(store: &Arc<Store>, items: &[&Item]) -> AudioItemPlayerProcessor {
+    use item::ItemPlayer as _;
+    let (controller, processor) = AudioItemPlayer::pair();
+    let follower = crate::Follower {
+        controller,
+        media: store.clone(),
+        rate: RATE,
+        windows: Default::default(),
+        shared: Default::default(),
+        landings: Default::default(),
+        voices: Default::default(),
+        missing: Default::default(),
+    };
     let tempo = tempo_map::TempoMap::default();
     let timebases = timebase::Timebases::default();
-    let song = item::Song::new(&tempo, &timebases);
+    follower.follow(items, &item::Song::new(&tempo, &timebases));
+    processor
+}
+
+#[test]
+fn a_reversed_or_looping_item_is_streamed_its_own_way() {
+    // The store is asked for a window the item's way: reversed, or looped
+    // past the end of its file. A looped item that ends inside its file
+    // plays its file's window from the start, as a forward one does.
+    let store = counting_store();
     let mut reversed = warped(1.5, true, 0.0);
     reversed.reversed = true;
     let mut looped = item();
     looped.loop_source = true;
-    follower.follow(&[&reversed, &looped], &song);
-    assert_eq!(store.streams.load(Ordering::Relaxed), 2);
+    let mut round = item();
+    round.loop_source = true;
+    round.length = 12.0;
+    follow_with(&store, &[&reversed, &looped, &round]);
     let ways = store.ways.lock().unwrap().clone();
-    assert_eq!(ways, [media::Way { reversed: true, looped: false }, media::Way { reversed: false, looped: true }]);
+    assert_eq!(ways, [media::Way { reversed: true, looped: false }, media::Way::FORWARD, media::Way { reversed: false, looped: true }]);
+}
+
+/// REAPER loops every item it imports: the Coco mix's drum tracks were
+/// 268 looped slices of one take each, and each slice opened its own
+/// window and read a second of its file to start (a quarter of a second
+/// a track, every time the track was followed). Slices that end inside
+/// the take share its one window, and play as they did.
+#[test]
+fn looped_slices_of_one_take_share_its_window_and_play_unlooped() {
+    let store = counting_store();
+    let slices: Vec<Item> = (0..268)
+        .map(|n| {
+            let mut slice = AudioItem::new("long.wav").item(ItemId(n), TrackId(1), 0.03 * n as f64, 0.03);
+            slice.offset = 0.03 * n as f64;
+            slice.loop_source = true;
+            slice
+        })
+        .collect();
+    let mut processor = follow_with(&store, &slices.iter().collect::<Vec<_>>());
+    assert_eq!(store.streams.load(Ordering::Relaxed), 1, "one window for the take");
+    let schedule = processor.schedule.read();
+    assert_eq!(schedule.len(), 268);
+    assert!(schedule.iter().all(|clip| !clip.looped), "never reaching the take's end, none loops");
+    let first = |clip: &crate::Clip| match &clip.media {
+        Source::Streamed(window) => Arc::as_ptr(window),
+        Source::Resident(_) => panic!("streamed"),
+    };
+    assert!(schedule.iter().all(|clip| first(clip) == first(&schedule[0])), "every slice reads the one window");
 }
 
 /// A window `way` for `item`, from its first frame as it plays.

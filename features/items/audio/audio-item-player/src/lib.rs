@@ -684,6 +684,18 @@ fn how(item: &Item, per_second: f64, voice: Option<&Arc<Voice>>, pitch: Option<(
     }
 }
 
+/// Whether `item`, looped, plays only frames of its media's first `frames`
+/// (at `rate`), so it never starts its media again: at its own speed, no
+/// stretch markers, with a frame to spare for reading between frames.
+fn ends_inside(item: &Item, rate: SampleRate, frames: u64) -> bool {
+    if !item.stretch_markers.is_empty() || item.reversed || !item.rate.is_finite() || item.rate <= 0.0 {
+        return false;
+    }
+    let first = first_frame(item, rate);
+    let read = (item.length * item.rate * f64::from(rate.hz())).ceil() as i64;
+    first >= 0 && u64::try_from(first + read + 2).is_ok_and(|last| last <= frames)
+}
+
 /// The media frame an item's clip starts on, at `rate`: where its warp
 /// plays from (its offset, unless stretch markers say otherwise). As
 /// REAPER reads one playing at its own speed: the media's frame against
@@ -837,17 +849,24 @@ impl ItemPlayer for Follower {
             .iter()
             .filter_map(|item| {
                 let from = u64::try_from(first_frame(item, self.rate)).unwrap_or(0);
+                // Looped, it plays through to its end inside the file: as if not.
+                let unlooped = std::cell::Cell::new(false);
                 let media = |audio: &AudioItem| -> Option<Source> {
                     let source = audio.source.clone();
                     if missing.borrow().contains_key(&source) {
                         return None;
                     }
                     let way = media::Way { reversed: item.reversed, looped: item.loop_source };
-                    if way == media::Way::FORWARD {
+                    if !way.reversed {
                         // The file's window, shared: opened once, at its
-                        // start (its head the file's first frames).
-                        let window = kept_shared.borrow().get(&source).cloned().or_else(|| old_shared.borrow_mut().remove(&source)).or_else(|| self.media.stream(source.clone(), 0, way));
-                        if let Some(window) = window {
+                        // start (its head the file's first frames). A
+                        // looped item that never reaches the file's end
+                        // shares it too (REAPER loops every item it
+                        // imports: the Coco mix's 2,900 slices opened a
+                        // window and read a second of head each).
+                        let window = kept_shared.borrow().get(&source).cloned().or_else(|| old_shared.borrow_mut().remove(&source)).or_else(|| self.media.stream(source.clone(), 0, media::Way::FORWARD));
+                        if let Some(window) = window.filter(|window| !way.looped || ends_inside(item, self.rate, window.info().frames)) {
+                            unlooped.set(way.looped);
                             kept_shared.borrow_mut().insert(source.clone(), window.clone());
                             return Some(Source::Streamed(window));
                         }
@@ -868,7 +887,8 @@ impl ItemPlayer for Follower {
                     }
                     self.media.audio(source).map(Source::Resident)
                 };
-                let clip = clip_with(item, self.rate, media, old_voices.get(&item.id), song.envelopes.get(&item.id))?;
+                let mut clip = clip_with(item, self.rate, media, old_voices.get(&item.id), song.envelopes.get(&item.id))?;
+                clip.looped &= !unlooped.get();
                 // Streamed: where a locate lands in it can be read ahead.
                 if let Source::Streamed(window) = &clip.media
                     && let Some(source) = AudioItem::from_data(&item.data).map(|audio| audio.source)
