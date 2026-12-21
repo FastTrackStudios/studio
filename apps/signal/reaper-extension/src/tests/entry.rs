@@ -2,7 +2,8 @@
 //! extension loads and registers its function; a plug-in REAPER hosts finds
 //! it through `cockos.reaper_extension` and reads its track's notes as from
 //! any host; an edit moves the revision; the claim is refused; a plug-in on
-//! no track finds none.
+//! the item itself (item FX) reads its take's notes; a plug-in on neither
+//! finds none.
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, c_char, c_void};
@@ -34,13 +35,17 @@ fn p(v: usize) -> *mut c_void {
 }
 
 unsafe extern "C" fn context(host: *const clap_host, sel: i32) -> *mut c_void {
-    // The plug-in on a track is the one whose host names it so.
-    let on_track = unsafe { CStr::from_ptr((*host).name) } == c"on a track";
+    // Where the plug-in sits is what its host's name says.
+    let place = unsafe { CStr::from_ptr((*host).name) };
     match sel {
-        1 if on_track => p(TRACK),
+        1 if place == c"on a track" => p(TRACK),
+        2 if place == c"on an item" => p(TAKE),
         3 => p(PROJECT),
         _ => std::ptr::null_mut(),
     }
+}
+unsafe extern "C" fn take_item(take: *mut c_void) -> *mut c_void {
+    if take == p(TAKE) { p(ITEM) } else { std::ptr::null_mut() }
 }
 unsafe extern "C" fn num_items(tr: *mut c_void) -> i32 {
     i32::from(tr == p(TRACK))
@@ -149,7 +154,7 @@ unsafe extern "C" fn state_count(_proj: *mut c_void) -> i32 {
     STATE.load(Ordering::Acquire)
 }
 unsafe extern "C" fn validate(_proj: *mut c_void, ptr: *mut c_void, _kind: *const c_char) -> bool {
-    ptr == p(TRACK)
+    ptr == p(TRACK) || ptr == p(TAKE)
 }
 unsafe extern "C" fn repeat(_proj: *mut c_void, _val: i32) -> i32 {
     0
@@ -179,6 +184,7 @@ unsafe extern "C" fn get_func(name: *const c_char) -> *mut c_void {
         b"GetActiveTake" => active_take as *const () as usize,
         b"GetMediaItemTakeInfo_Value" => take_value as *const () as usize,
         b"GetMediaItemTake_Source" => take_source as *const () as usize,
+        b"GetMediaItemTake_Item" => take_item as *const () as usize,
         b"GetMediaSourceLength" => source_length as *const () as usize,
         b"TakeIsMIDI" => is_midi as *const () as usize,
         b"MIDI_CountEvts" => count as *const () as usize,
@@ -300,10 +306,15 @@ fn a_plug_in_in_reaper_reads_its_tracks_notes_through_the_extension() {
     STATE.fetch_add(1, Ordering::AcqRel);
     assert_eq!(client.revision(), 2);
 
-    let elsewhere = host(c"on an item");
+    // Item FX: the take's own item.
+    let on_item = host(c"on an item");
+    let client = unsafe { HostTimelineNotesClient::query(&on_item) }.expect("item FX: its take's timeline");
+    assert_eq!(client.read(ReadRange::Qn(f64::NEG_INFINITY, f64::INFINITY)).unwrap().notes.len(), 3);
+
+    let elsewhere = host(c"nowhere");
     assert!(
         unsafe { HostTimelineNotesClient::query(&elsewhere) }.is_none(),
-        "no track: no timeline"
+        "neither track nor take: no timeline"
     );
 }
 
