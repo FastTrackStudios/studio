@@ -86,11 +86,28 @@ def started_binary(line: str) -> str | None:
     return None
 
 
-def read_known(path: Path) -> set[str]:
+# The platform names a known failure's line may start with (`macos: <test>`):
+# such a line counts only on that platform, and isn't reported as passing
+# anywhere else. A line without one counts everywhere.
+PLATFORMS = {"darwin": "macos", "linux": "linux", "win32": "windows"}
+
+
+def read_known(path: Path, platform: str = sys.platform) -> set[str]:
     if not path.exists():
         return set()
-    lines = (line.split("#", 1)[0].strip() for line in path.read_text().splitlines())
-    return {line for line in lines if line}
+    here = PLATFORMS.get(platform, platform)
+    known = set()
+    for line in path.read_text().splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        only, colon, rest = line.partition(": ")
+        if colon and only in PLATFORMS.values():
+            if only != here:
+                continue
+            line = rest.strip()
+        known.add(line)
+    return known
 
 
 class Verdict:

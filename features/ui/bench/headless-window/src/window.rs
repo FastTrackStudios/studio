@@ -366,6 +366,14 @@ impl Headless {
                 text: single.then(|| name.into()),
             };
             self.send(if state == KeyState::Pressed { UiEvent::KeyDown(event) } else { UiEvent::KeyUp(event) }, now_ms);
+            // On macOS a text field edits by AppKit's standard key bindings,
+            // which a real window sends beside the key (Blitz leaves
+            // Backspace to them there): sent as AppKit would.
+            if state == KeyState::Pressed
+                && let Some(command) = apple_standard_binding(&key, self.held)
+            {
+                self.send(UiEvent::AppleStandardKeybinding(command.into()), now_ms);
+            }
         }
     }
 
@@ -822,4 +830,21 @@ impl FrameCost {
     pub fn cpu(&self) -> std::time::Duration {
         self.work + self.resolve + self.scene
     }
+}
+
+/// The AppKit standard key binding a key sends on macOS, where Blitz's
+/// text field acts on it rather than on the key: Backspace's
+/// (`deleteBackward:`, with Option a word, with Command to the line's
+/// start). None elsewhere, and for every other key.
+fn apple_standard_binding(key: &Key, held: Modifiers) -> Option<&'static str> {
+    if !cfg!(target_os = "macos") || key.to_string() != "Backspace" {
+        return None;
+    }
+    Some(if held.contains(Modifiers::META) {
+        "deleteToBeginningOfLine:"
+    } else if held.contains(Modifiers::ALT) {
+        "deleteWordBackward:"
+    } else {
+        "deleteBackward:"
+    })
 }

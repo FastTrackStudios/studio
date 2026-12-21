@@ -292,6 +292,13 @@ impl DocumentPlayer {
             done: Mutex::new(None),
             quit: AtomicBool::new(false),
         });
+        // Each lock taken once here, off the audio thread: where std's mutex
+        // is a pthread one (macOS), it's made on its first lock, and the
+        // audio thread's `try_lock` would otherwise be the first (an
+        // allocation, when it beats the worker to it).
+        drop(lock(&exchange.request));
+        drop(lock(&exchange.idle));
+        drop(lock(&exchange.done));
         let run = Arc::clone(&exchange);
         let join = std::thread::Builder::new()
             .name("signal-sampler-reconstruct".into())

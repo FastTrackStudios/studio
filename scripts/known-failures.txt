@@ -4,6 +4,9 @@
 # Never add a line to get a PR green: a new failure is the thing this file is for.
 # Format: <test binary>::<test path>. A package's unit tests are the crate's name
 # (studio_mcp), an integration test is its file's (lighting).
+# A line may start with the one platform it fails on (`macos: <test>`, `linux:`,
+# `windows:`): it counts only there, and isn't said to pass anywhere else.
+# Say why after a `#`, on the line or above it.
 #
 # CI-environment only: the Full suite's runner (thebattleship's service account)
 # can't open ALSA's sequencer, so every test that makes a MIDI port fails with

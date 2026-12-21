@@ -835,7 +835,9 @@ fn recital_lights_per_song_against_one_session() {
     }
 }
 
-/// The ids of this process's threads named `name`.
+/// The ids of this process's threads named `name` (Linux's `/proc`: no
+/// other system names a process's threads there).
+#[cfg(target_os = "linux")]
 fn threads_named(name: &str) -> std::collections::BTreeSet<String> {
     std::fs::read_dir("/proc/self/task")
         .map(|tasks| {
@@ -855,6 +857,8 @@ fn threads_named(name: &str) -> std::collections::BTreeSet<String> {
 /// on the show's sound card): going back and forth starts no lighting
 /// thread (the lit song's lighting players are kept parked while the other
 /// plays, not made again), and the lit song's lights come back.
+// Linux only: threads are counted by their names in `/proc`.
+#[cfg(target_os = "linux")]
 #[test]
 fn going_back_and_forth_starts_no_lighting_thread() {
     use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};

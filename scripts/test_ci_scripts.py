@@ -156,6 +156,15 @@ class CiTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("pass now", "\n".join(report))
 
+    def test_a_known_failure_may_name_the_one_platform_it_fails_on(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "known.txt"
+            path.write_text("# a comment\neverywhere::t\nmacos: only_mac::t  # FabFilter has no licence here\nlinux: only_linux::t\n")
+            self.assertEqual(tests.read_known(path, "darwin"), {"everywhere::t", "only_mac::t"})
+            self.assertEqual(tests.read_known(path, "linux"), {"everywhere::t", "only_linux::t"})
+
     def test_the_failures_are_written_with_cargos_own_way_to_run_them_again(self):
         verdict = tests.Verdict()
         verdict.feed(LOG.splitlines())

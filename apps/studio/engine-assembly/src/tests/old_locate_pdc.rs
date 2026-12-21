@@ -119,7 +119,7 @@ fn song(name: &str, tracks: &[(&str, Vec<f32>)], late: &[&str], latency: u32) ->
         ..Config::default()
     })
     .unwrap();
-    engine.host_plugins(vec![test_plugins::bundles().changing.clone()]);
+    crate::tests::host_and_find(&engine, vec![test_plugins::bundles().changing.clone()]);
     engine.open(&folder.join("song.json")).expect("the song opens");
     engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).unwrap();
     let mut on = Vec::new();

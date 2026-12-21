@@ -1144,6 +1144,11 @@ impl SampleEngine {
     /// `section_id` — one of the spec's `[[section]]` IDs (e.g. `"1v"`).
     /// `mic_id`     — one of the spec's `[[mic]]` IDs (e.g. `"Mix"`).
     pub fn new(patch: PlayerPatch, sample_rate: u32, section_id: impl Into<String>, mic_id: impl Into<String>) -> Self {
+        // The loop regions' lock taken once here, on the loading thread:
+        // where std's mutex is a pthread one (macOS) it's made on its first
+        // lock, which must not be the audio thread's `try_lock`.
+        #[allow(clippy::disallowed_methods, reason = "loading, not the audio thread")]
+        drop(LOOP_REGIONS.lock());
         let section = section_id.into();
         let mic = mic_id.into();
         let variant_init = usize::from(patch.spec.legato_cfg().first_note_variant_init);
