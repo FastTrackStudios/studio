@@ -902,3 +902,51 @@ fn placed_hits_play_on_their_frames() {
     );
     controller.collect();
 }
+
+/// A block applies only the commands queued when it began: a controller
+/// sending as fast as it can, as a slot's parameters do while another
+/// thread sets them, can't keep the queue from emptying and so the block
+/// from ending (signal-engine's slot test ran 739 s on a loaded runner).
+#[test]
+fn a_block_applies_only_what_was_queued_when_it_began() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    use crate::engine::COMMAND_CAPACITY;
+    let (mut ctl, mut proc) = processor_pair();
+    let builtin: [&dyn BlockFactory; 1] = [&BuiltinFactory];
+    let (g, _) = graph::build(&rigs::dsp_chain(), &opts(&builtin, &NoHost));
+    assert!(ctl.install(g).is_ok());
+    let input = sine(256);
+    let _ = play(&mut proc, &input, 2, 2, 256);
+    let (done, sent) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+    let sender = {
+        let (done, sent) = (done.clone(), sent.clone());
+        std::thread::spawn(move || {
+            let mut k = 0_u32;
+            while !done.load(Ordering::Acquire) {
+                let change = ParamChange::Set(if k.is_multiple_of(2) { 2.0 } else { 4.0 });
+                if ctl.send(Command::Param { lane: 0, block: 0, param: 2, change }).is_ok() {
+                    sent.fetch_add(1, Ordering::AcqRel);
+                    k = k.wrapping_add(1);
+                } else {
+                    std::thread::yield_now();
+                }
+            }
+            ctl
+        })
+    };
+    // The queue full, and kept full while the block runs.
+    while sent.load(Ordering::Acquire) < COMMAND_CAPACITY {
+        std::thread::yield_now();
+    }
+    let _ = play(&mut proc, &input, 2, 2, 256);
+    done.store(true, Ordering::Release);
+    let ctl = sender.join().expect("the sender");
+    let applied = sent.load(Ordering::Acquire) - ctl.queued();
+    assert_eq!(applied, COMMAND_CAPACITY, "the block applied the full queue it began with, and no more");
+    // The rest arrive with the next block.
+    let _ = play(&mut proc, &input, 2, 2, 256);
+    assert!(ctl.queued() < COMMAND_CAPACITY, "the next block takes what was left");
+}
