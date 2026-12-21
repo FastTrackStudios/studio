@@ -20593,6 +20593,7 @@ dependencies = [
  "facet-styx",
  "factory-settings",
  "headless-window",
+ "key-bindings",
  "lighting-item",
  "lighting-item-view",
  "media",

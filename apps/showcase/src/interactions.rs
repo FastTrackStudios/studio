@@ -183,6 +183,8 @@ pub struct Fast {
     words: Vocabulary,
     refused: Option<String>,
     view: View,
+    /// The window's keymap (the factory's): what a key the view leaves does.
+    keys: key_bindings::KeyBindings,
 }
 
 impl Fast {
@@ -207,9 +209,54 @@ impl Fast {
         // learns its size there and tells its view.
         screen.frame_cost(0.0);
         screen.settle(0.0);
+        until_the_chart_is_drawn(&mut screen, 0.0)?;
         let bench = bench_slot.borrow().clone().ok_or("the shell didn't make its bench")?;
         let caption = (*slot.0.borrow()).ok_or("the clip didn't make its caption")?;
-        Ok(Fast { screen, bench, desk, caption, look, words: crate::vocabulary(), refused: None, view })
+        let (profile, _) = factory_settings::keymaps::keymap(None);
+        let active = Some(profile.name.clone());
+        let keys = key_bindings::KeyBindings::from_profiles(vec![profile], active);
+        Ok(Fast { screen, bench, desk, caption, look, words: crate::vocabulary(), refused: None, view, keys })
+    }
+
+    /// What the window does with a key the view left (Studio's order, its
+    /// `Screen::key`): the keymap's binding for `chord` in the view's
+    /// context, else the global one; a Studio command worked out from what's
+    /// here now (`timeline_view_model::commands`), its edits run as the
+    /// view's are. A sequence's later keys aren't followed: no clip presses
+    /// one. A binding that's no command is said, on the refusal line.
+    fn window_key(&mut self, chord: &str) {
+        let Some(chord) = window_chord(chord) else { return };
+        let context = if self.view == View::Arrangement { key_bindings::Context::Main } else { key_bindings::Context::Global };
+        let key_bindings::Lookup::Run(binding) = self.keys.lookup(&context, &key_bindings::Keys(vec![chord])) else { return };
+        let Some(command) = key_bindings::Command::of_call(&binding.run) else {
+            self.refused = Some(format!("{} isn't a command this window runs", binding.run.name));
+            return;
+        };
+        let asked = {
+            let desk = self.desk.borrow();
+            let (project, timeline, transport) = (desk.project(), desk.timeline(), desk.transport());
+            let now = timeline_view_model::commands::Now {
+                project,
+                timeline,
+                playing: transport.playing,
+                looping: transport.looping,
+                metronome: transport.metronome,
+                playhead: desk.playhead(view_shell::desk_clock(now_ms())),
+                loop_range: timeline.presence.loop_range.map(|range| (range.start, range.end)),
+            };
+            timeline_view_model::commands::resolve(command, &now)
+        };
+        let bench = self.bench.clone();
+        for asked in asked {
+            match asked {
+                timeline_view_model::commands::Asked::Edit(edit) => {
+                    // Refused: on the window's line, as any edit's refusal.
+                    let _ = self.screen.in_runtime(|| bench.run(edit));
+                }
+                other => self.refused = Some(format!("{other:?} isn't run in a showcase window")),
+            }
+        }
+        self.screen.settle(now_ms());
     }
 
     /// What the gesture left: the selection, the time selection, and every
@@ -299,7 +346,12 @@ impl Room for Fast {
         NOW_MS.with(|clock| clock.set(now));
         let bench = self.bench.clone();
         self.screen.in_runtime(|| bench.tick());
-        self.screen.settle(now);
+        // Each frame shows the chart as its text stands, not the drawing
+        // before an edit. One that never comes is left as it is: the clip's
+        // expectations then say what isn't on screen.
+        if until_the_chart_is_drawn(&mut self.screen, now).is_err() {
+            self.screen.settle(now);
+        }
     }
 }
 
@@ -374,6 +426,63 @@ impl Window for Fast {
         let refused = sent.into_iter().rev().find_map(|sent| sent.refused.map(|why| format!("{why:?}")));
         refused.or_else(|| self.refused.take())
     }
+
+    /// To the view first; a key it used (anything it changed) stops there,
+    /// any other goes on to the window's keymap ([`Fast::window_key`]).
+    fn key(&mut self, chord: &str, now_ms: f64) {
+        let before = self.state();
+        showcase_kit::runner::key(&mut self.screen, chord, now_ms);
+        if self.state() == before {
+            self.window_key(chord);
+        }
+    }
+}
+
+/// `chord` as a script writes it ("ctrl+shift+z", "s") as the keymap reads
+/// it: none for a chord it can't name.
+fn window_chord(chord: &str) -> Option<key_bindings::Chord> {
+    let parts: Vec<&str> = chord.split('+').collect();
+    let (name, mods) = parts.split_last()?;
+    let has = |m: &str| mods.iter().any(|held| held.eq_ignore_ascii_case(m));
+    let held = key_bindings::Modifiers { ctrl: has("ctrl"), alt: has("alt"), shift: has("shift"), meta: has("meta") || has("cmd") };
+    key_bindings::Chord::from_key(name, held)
+}
+
+/// Where a chart is on screen, frames at `now_ms` until what it shows is
+/// drawn of the text it has: its pages are engraved and painted on a thread
+/// of their own (`notation-view`'s drawer), so no number of frames is
+/// enough, and after an edit the drawing before stays up until the new one
+/// comes. No chart on screen: at once. Bounded: a drawing that never comes
+/// is an error.
+pub(crate) fn until_the_chart_is_drawn(screen: &mut Headless, now_ms: f64) -> Result<(), String> {
+    for _ in 0..20_000 {
+        screen.settle(now_ms);
+        if chart_is_drawn(screen) {
+            screen.settle(now_ms);
+            return Ok(());
+        }
+        std::thread::yield_now();
+    }
+    Err("the chart's drawing never came".into())
+}
+
+/// Whether the chart shown, if any, is drawn of its text: no drawing asked
+/// for and not back, and its pages and bars placed or its page saying
+/// there's no chart.
+fn chart_is_drawn(screen: &Headless) -> bool {
+    if screen.find("[data-engraved-page]").is_none() {
+        return true;
+    }
+    if screen.find("[data-engraved-drawing=true]").is_some() {
+        return false;
+    }
+    let placed = screen.find("[data-page]").is_some() && screen.find("[data-kind=bar]").is_some();
+    placed || !no_chart_text(screen).is_empty()
+}
+
+/// The words of a "no chart" page (empty while it's still engraving).
+fn no_chart_text(screen: &Headless) -> String {
+    screen.tree().elements.iter().find(|e| e.attr("data-engraved-page-none").is_some()).map(|e| e.text.clone()).unwrap_or_default()
 }
 
 /// What a clip made: the run, what it left (the snapshot), and whatever it

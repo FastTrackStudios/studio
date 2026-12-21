@@ -21,6 +21,8 @@ view-shell.workspace = true
 view-fixtures.workspace = true
 # The arrangement's gesture table, for the interactions page.
 timeline-view-model.workspace = true
+# The window's keymap, for a key a view leaves (src/interactions.rs).
+key-bindings.workspace = true
 # What each view names for a script.
 timeline-view.workspace = true
 mixer-view.workspace = true

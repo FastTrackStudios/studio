@@ -377,6 +377,12 @@ pub fn EngravedPage(
         *last.borrow_mut() = None;
     }
     let shown = last.borrow().clone();
+    // A drawing asked for and not back yet: what's shown is of the text
+    // before (a harness waits on it, never on a clock).
+    let drawing = {
+        let asked = asking.borrow().asked;
+        asked > 0 && ready.read().as_ref().map(|drawn| drawn.asked) != Some(asked)
+    };
     let geometry = shown.as_ref().map_or_else(|| Rc::new(Geometry::default()), |shown| shown.geometry.clone());
     let size = geometry.size;
     let _ = moved();
@@ -573,6 +579,7 @@ pub fn EngravedPage(
     rsx! {
         div {
             "data-engraved-page": "{mode}",
+            "data-engraved-drawing": "{drawing}",
             tabindex: 0,
             style: "position:relative; width:100%; height:100%; min-height:0; display:flex; flex-direction:column; outline:none;",
             onmounted: {

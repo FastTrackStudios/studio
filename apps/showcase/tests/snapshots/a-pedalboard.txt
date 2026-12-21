@@ -13,7 +13,7 @@
                             button [data-group=1] @69,73 30x17 "Group"
                             button [data-save-block=1] @103,73 25x17 "Save"
                             button [data-remove-block=1] @132,73 7x17 "×"
-                          div [data-form=pedal data-design=Drive] @20,94 160x330
+                          div [data-design=Drive data-form=pedal] @20,94 160x330
                                 span [] @29,103 46x18 "Drive"
                               div [data-face-bypass=on] @159,106 12x12
                               div [data-knob=drive data-value=25.0 %] @45,127 50x61
@@ -44,7 +44,7 @@
                             button [data-group=5] @246,73 30x17 "Group"
                             button [data-save-block=5] @280,73 25x17 "Save"
                             button [data-remove-block=5] @309,73 7x17 "×"
-                          div [data-form=pedal data-design=Echo] @198,94 160x330
+                          div [data-design=Echo data-form=pedal] @198,94 160x330
                                 span [] @207,103 43x18 "Echo"
                               div [data-face-bypass=on] @337,106 12x12
                               div [data-knob=time_l data-value=375.0 ms] @223,127 50x61

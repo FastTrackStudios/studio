@@ -65,11 +65,3 @@ timeline_view::tests::waveforms::the_drawn_waveform_follows_the_signals_loudness
 integration::loading::a_rig_chosen_loads_under_the_opening_screen
 integration::loading::the_remembered_rig_loads_under_the_opening_screen
 integration::mcp::an_agent_updates_a_charts_lyrics_and_section_names_and_finds_them_again
-
-# showcase: its snapshots date from #1139 and its harness has drifted. The chart
-# draws only after a 50 ms wall-clock wait for its pane's size, which a headless
-# clip never gives it (every chart clip finds no bar); `s` is the window's keymap
-# since #1438, which a clip doesn't run (the two split clips); the envelope lane's
-# anchor isn't found. Needs the showcase's own pass, not re-taken snapshots.
-showcase::tests::gallery::every_shot_is_taken_in_every_theme_as_it_was
-showcase::tests::interactions::every_clip_leaves_what_its_snapshot_says

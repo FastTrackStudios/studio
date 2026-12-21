@@ -12,7 +12,7 @@
                             button [data-group=5] @59,70 30x17 "Group"
                             button [data-save-block=5] @93,70 25x17 "Save"
                             button [data-remove-block=5] @122,70 7x17 "×"
-                          div [data-form=rack_2u data-design=EQ] @20,91 780x88
+                          div [data-design=EQ data-form=rack_2u] @20,91 780x88
                                 span [] @45,118 80x18 "EQ"
                               div [data-face-bypass=on] @45,140 12x12
                             div [data-face-display=] @139,97 130x76
