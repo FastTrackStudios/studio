@@ -1197,7 +1197,7 @@ impl Mix {
                 let tapped = self.taps.get_mut(&place).expect("a tap is placed only while it's open");
                 let (node, reader) = live_tap::live_tap(tapped.keep);
                 tapped.reader = Some(reader);
-                self.graph.add(node)
+                if tapped.aligned { self.graph.add_aligned(Box::new(node)) } else { self.graph.add(node) }
             }
             Role::Input(track) => {
                 let hearing = input_hearing(&project.mixer.strip(track), self.live.recording);

@@ -355,6 +355,25 @@ impl Drop for Copy {
     }
 }
 
+/// A copy with points tapped in time with its mix ([`Mixdown::start_tapped`]).
+struct TappedCopy {
+    copy: Copy,
+    taps: crate::taps::EngineTaps,
+    points: Vec<render::Point>,
+}
+
+impl Mixing for TappedCopy {
+    fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String> {
+        self.copy.render(frames, out)
+    }
+}
+
+impl render::TappedMixing for TappedCopy {
+    fn tapped(&mut self, frames: usize) -> Vec<Vec<f32>> {
+        self.points.iter().map(|point| self.taps.last(point, frames).unwrap_or_default()).collect()
+    }
+}
+
 impl Mixing for Copy {
     /// The next `frames` frames. The first time, the graph's latency is
     /// played and dropped first, as the old engine's render did (its
@@ -375,43 +394,9 @@ impl Mixing for Copy {
     }
 }
 
-impl Mixdown for EngineMixdown {
-    fn rate(&self) -> u32 {
-        self.config.rate.hz()
-    }
-
-    fn song(&self) -> SongNow {
-        let state = self.project.state();
-        let session: Option<PathBuf> = self.session.folder();
-        SongNow {
-            title: session
-                .as_deref()
-                .and_then(Path::file_name)
-                .map_or_else(|| "Mix".to_string(), |name| name.to_string_lossy().into_owned()),
-            folder: session.map_or_else(|| self.folder(), |folder| folder.display().to_string()),
-            items_end: state.items.all().iter().map(item::Item::end).fold(0.0, f64::max),
-            tracks: state.tracks.clone(),
-            marks: state.marks.clone(),
-            selection: None,
-            key: key_of(&state),
-        }
-    }
-
-    fn keeps_analysis(&self) -> bool {
-        self.session.folder().is_some()
-    }
-
-    fn content_key(&self) -> u64 {
-        crate::song_analysis::content_key(&self.project.state())
-    }
-
-    /// Read from the files as the song open names them, in a store of its
-    /// own (nothing loaded into playback's).
-    fn stems(&self, rate: u32) -> Result<render::Stems, String> {
-        crate::song_analysis::stems(&self.project.state(), Path::new(&self.folder()), rate)
-    }
-
-    fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String> {
+impl EngineMixdown {
+    /// A copy of the song playing from `from`, hearing `hears`.
+    fn copy(&self, hears: &Hears, from: f64) -> Result<Copy, String> {
         let state = self.project.state();
         // The live engine's plug-in host, and what its instances hold now:
         // the copy makes instances of its own (the live ones play on,
@@ -452,10 +437,67 @@ impl Mixdown for EngineMixdown {
         actions.extend(heard);
         copy.project.execute_all(actions).map_err(|why| why.to_string())?;
         copy.load_plugin_states(states);
-        Ok(Box::new(Copy {
+        Ok(Copy {
             engine: copy,
             lined_up: false,
             slept: Arc::clone(&self.slept),
+        })
+    }
+}
+
+impl Mixdown for EngineMixdown {
+    fn rate(&self) -> u32 {
+        self.config.rate.hz()
+    }
+
+    fn song(&self) -> SongNow {
+        let state = self.project.state();
+        let session: Option<PathBuf> = self.session.folder();
+        SongNow {
+            title: session
+                .as_deref()
+                .and_then(Path::file_name)
+                .map_or_else(|| "Mix".to_string(), |name| name.to_string_lossy().into_owned()),
+            folder: session.map_or_else(|| self.folder(), |folder| folder.display().to_string()),
+            items_end: state.items.all().iter().map(item::Item::end).fold(0.0, f64::max),
+            tracks: state.tracks.clone(),
+            marks: state.marks.clone(),
+            selection: None,
+            key: key_of(&state),
+        }
+    }
+
+    fn keeps_analysis(&self) -> bool {
+        self.session.folder().is_some()
+    }
+
+    fn content_key(&self) -> u64 {
+        crate::song_analysis::content_key(&self.project.state())
+    }
+
+    /// Read from the files as the song open names them, in a store of its
+    /// own (nothing loaded into playback's).
+    fn stems(&self, rate: u32) -> Result<render::Stems, String> {
+        crate::song_analysis::stems(&self.project.state(), Path::new(&self.folder()), rate)
+    }
+
+    fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String> {
+        Ok(Box::new(self.copy(hears, from)?))
+    }
+
+    fn start_tapped(&self, points: &[render::Point], from: f64, keep: usize) -> Result<Box<dyn render::TappedMixing>, String> {
+        let copy = self.copy(&Hears::Master, from)?;
+        let taps = crate::taps::EngineTaps {
+            mix: Arc::clone(&copy.engine.mix),
+            project: copy.engine.project.clone(),
+            rate: self.config.rate.hz(),
+        };
+        taps.open_aligned(points, keep)?;
+        Ok(Box::new(TappedCopy {
+            copy,
+            taps,
+            points: points.to_vec(),
         }))
     }
 }
+

@@ -161,6 +161,84 @@ pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenE
     }
 }
 
+/// A 32-bit float WAV file's samples, interleaved, as [`tapped`] wrote it.
+///
+/// # Errors
+///
+/// It couldn't be read.
+pub fn read_float(path: &Path) -> Result<Vec<f32>, ListenError> {
+    let failed = |why: String| ListenError::Failed {
+        why: format!("{}: {why}", path.display()),
+    };
+    let reader = hound::WavReader::open(path).map_err(|why| failed(why.to_string()))?;
+    reader.into_samples::<f32>().collect::<Result<_, _>>().map_err(|why| failed(why.to_string()))
+}
+
+/// How many frames a one-pass render plays between reading its taps.
+pub const TAPPED_CHUNK: usize = 48_000;
+
+/// Each of `points` over `frames` from `from` seconds, all in one pass of
+/// the mix (each point tapped in time with it, as REAPER renders stems),
+/// each written as its path in `paths` (32-bit float stereo WAV, whole or
+/// not at all), at the mix's rate. `Ok(false)`: the mix can't tap them
+/// (it says why), and nothing was written.
+///
+/// # Errors
+///
+/// The mix or the disk failing.
+pub fn tapped(mix: &dyn Mixdown, points: &[render::Point], from: f64, frames: u64, paths: &[PathBuf]) -> Result<bool, ListenError> {
+    // A mix that can't tap them (a point inside Signal, a mix with no
+    // taps) has each rendered alone.
+    let Ok(mut mixing) = mix.start_tapped(points, from, TAPPED_CHUNK) else { return Ok(false) };
+    let failed = |path: &Path, why: String| ListenError::Failed {
+        why: format!("{}: {why}", path.display()),
+    };
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: mix.rate(),
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let parts: Vec<PathBuf> = paths.iter().map(|path| path.with_extension("wav.part")).collect();
+    let mut writers = Vec::with_capacity(paths.len());
+    for (path, part) in paths.iter().zip(&parts) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|why| failed(path, why.to_string()))?;
+        }
+        writers.push(hound::WavWriter::create(part, spec).map_err(|why| failed(path, why.to_string()))?);
+    }
+    let written = (|| -> Result<(), ListenError> {
+        let mut master = Vec::with_capacity(TAPPED_CHUNK * 2);
+        let mut left = frames;
+        while left > 0 {
+            let now = left.min(TAPPED_CHUNK as u64);
+            master.clear();
+            mixing.render(now, &mut master).map_err(|why| ListenError::Failed { why })?;
+            for ((writer, heard), path) in writers.iter_mut().zip(mixing.tapped(now as usize)).zip(paths) {
+                // A tap that heard less (it came in late) is silence before.
+                let missing = (now as usize * 2).saturating_sub(heard.len());
+                for sample in std::iter::repeat_n(0.0, missing).chain(heard) {
+                    writer.write_sample(sample).map_err(|why| failed(path, why.to_string()))?;
+                }
+            }
+            left -= now;
+        }
+        for (writer, path) in writers.drain(..).zip(paths) {
+            writer.finalize().map_err(|why| failed(path, why.to_string()))?;
+        }
+        for (part, path) in parts.iter().zip(paths) {
+            std::fs::rename(part, path).map_err(|why| failed(path, why.to_string()))?;
+        }
+        Ok(())
+    })();
+    if written.is_err() {
+        for part in &parts {
+            let _ = std::fs::remove_file(part);
+        }
+    }
+    written.map(|()| true)
+}
+
 /// Every file `request` makes of the song as it is, in order.
 ///
 /// # Errors

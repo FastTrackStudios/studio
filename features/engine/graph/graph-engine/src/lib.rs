@@ -352,6 +352,14 @@ impl GraphController {
         self.insert(Box::new(Outlet::<M>::default()), true)
     }
 
+    /// Add `processor` aligned with every outlet, as an outlet is: what
+    /// reaches it is delayed as the graph's outputs are, so it hears its
+    /// place in time with them (a tap a render reads beside the master: a
+    /// stem, in time with the mix, whatever latency sits after it).
+    pub fn add_aligned(&mut self, processor: Box<dyn Processor>) -> Result<NodeId, GraphError> {
+        self.insert(processor, true)
+    }
+
     fn insert(&mut self, processor: Box<dyn Processor>, outlet: bool) -> Result<NodeId, GraphError> {
         if self.free.is_empty() {
             self.grow()?;
