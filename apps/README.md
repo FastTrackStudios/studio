@@ -9,7 +9,7 @@ Every folder here is a binary or an assembly. Each has its own `README.md` sayin
 | [`session`](session/README.md) | Session, the coordinator (package `session-app`) | [`session`](session/README.md) (`dx serve --platform web`) |
 | [`ignition`](ignition/README.md) | Ignition, the lights (desktop, iOS and web) | [`ignition`](ignition/README.md) (`dx serve --platform web`) |
 | [`signal`](signal/README.md) | Signal, the rig (package `signal-app`) | [`signal`](signal/README.md) (`dx serve --platform web`) |
-| `keyflow` | Keyflow, the charts: setlists of charts, transpose, parts, following a playing Session (package `keyflow-app`) | itself (`keyflow.fasttrackstudio.app`) |
+| [`keyflow`](keyflow/README.md) | Keyflow, the charts (package `keyflow-app`, desktop and web) | itself (`just web-app-keyflow`; will be `keyflow.fasttrackstudio.app`) |
 | [`fasttrackstudio`](fasttrackstudio/README.md) | FastTrackStudio, the hub: setlists, lineups, sending a set to the musicians, gig prep (web first) | itself (`app.fasttrackstudio.app`) |
 | [`studio`](studio/README.md) | the combined app, and the library the three above launch (live, transitional) | [`studio-web`](studio-web/README.md), the shell every web build runs in |
 

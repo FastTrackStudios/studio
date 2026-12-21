@@ -15,6 +15,11 @@ name = "keyflow"
 path = "src/main.rs"
 
 [dependencies]
+dioxus.workspace = true
+
+# The desktop's: the window, its files, the piano on the sound card. None of
+# it is built for the web.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
 tracing.workspace = true
@@ -26,7 +31,6 @@ project.workspace = true
 session-chart.workspace = true
 # The screens, in a window on screen.
 keyflow-pages = { workspace = true, features = ["window"] }
-dioxus.workspace = true
 # The window: app-shell on dioxus-native (Blitz); its control socket takes
 # `shot <path.png>` (a look at the window, for an agent or a report).
 app-shell.workspace = true
@@ -36,6 +40,15 @@ dioxus-native.workspace = true
 futures-util.workspace = true
 # The chart heard: the piano on the sound card.
 keyflow-desktop-assembly.workspace = true
+
+# In a browser: the same screens, the charts from the account.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+keyflow-pages.workspace = true
+keyflow-web-assembly.workspace = true
+# dx's renderer is chosen through the package's own dioxus: the DOM.
+dioxus = { workspace = true, features = ["web", "launch"] }
+# `Location`: dioxus-web uses it and leaves it to its app to ask for.
+web-sys = { version = "0.3", features = ["console", "Location", "Window"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Blitz's fonts find fontconfig at run time (the root manifest says why).

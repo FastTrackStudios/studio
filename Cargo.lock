@@ -11958,12 +11958,14 @@ dependencies = [
  "futures-util",
  "keyflow-desktop-assembly",
  "keyflow-pages",
+ "keyflow-web-assembly",
  "project",
  "session-chart",
  "session-text",
  "song-chart",
  "telemetry",
  "tracing",
+ "web-sys",
 ]
 
 [[package]]
@@ -12060,6 +12062,23 @@ dependencies = [
  "tempo-map",
  "tracing",
  "track",
+ "web-time",
+]
+
+[[package]]
+name = "keyflow-web-assembly"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "keyflow-pages",
+ "library-bundle",
+ "project",
+ "project-document",
+ "session",
+ "session-host",
+ "session-text",
+ "song-chart",
+ "tracing",
  "web-time",
 ]
 

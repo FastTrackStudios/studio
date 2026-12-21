@@ -730,8 +730,17 @@ web-app-fasttrackstudio:
     cd apps/fasttrackstudio && dx bundle --platform web -p fasttrackstudio --release
     just engine-into target/dx/fasttrackstudio/release/web/public/engine
 
-# All four.
-web-apps: web-app-session web-app-ignition web-app-signal web-app-fasttrackstudio
+# Keyflow, the charts (keyflow.fasttrackstudio.app): the same crate as the desktop's.
+web-app-keyflow:
+    rm -rf target/dx/keyflow-app/release/web/public
+    cd apps/keyflow && dx bundle --platform web -p keyflow-app --bin keyflow --release
+
+# Keyflow's web build served live with hot reload, on every interface.
+keyflow-serve port="8084":
+    cd apps/keyflow && dx serve --platform web -p keyflow-app --bin keyflow --addr 0.0.0.0 --port {{port}} --open false --hot-patch false
+
+# All five.
+web-apps: web-app-session web-app-ignition web-app-signal web-app-fasttrackstudio web-app-keyflow
 
 # The three apps' bundles in headless Chrome: each opens on a set's
 # Overview, Open goes into its view, each of its tabs shows; screenshots

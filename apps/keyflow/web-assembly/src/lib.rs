@@ -1,0 +1,24 @@
+//! Keyflow in a browser, wired (`keyflow.fasttrackstudio.app`): the charts
+//! its Home lists, and each open chart's document ([`live`]).
+
+pub mod live;
+
+use keyflow_pages::state::Entry;
+
+/// The made-up library: keyflow's own fixture charts, never anyone's music.
+#[must_use]
+pub fn made_up() -> Vec<Entry> {
+    library_bundle::MADE_UP
+        .iter()
+        .map(|(title, text)| Entry {
+            title: (*title).to_owned(),
+            from: format!("{title}.kf"),
+            text: (*text).to_owned(),
+            song: None,
+            snippet: false,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
