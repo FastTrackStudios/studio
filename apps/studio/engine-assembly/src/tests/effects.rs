@@ -1212,3 +1212,78 @@ fn a_key_into_channels_3_and_4_isnt_sent_on_by_a_send_of_channels_1_and_2() {
     let peak = from_the_start(&engine, 24_000).iter().fold(0.0_f32, |p, s| p.max(s.abs()));
     assert!(peak < 1e-6, "the key reached the master through the bus ({peak})");
 }
+
+/// A hosted plug-in's sound that answers every block with silence, as one
+/// with no licence on this computer does (FabFilter's, a trial ended).
+struct Muted;
+
+const MUTED_PORTS: &[processor::Port] = &[processor::Port::input::<audio::Audio>("in"), processor::Port::output::<audio::Audio>("out")];
+
+impl processor::Processor for Muted {
+    fn name(&self) -> &'static str {
+        "muted"
+    }
+
+    fn ports(&self) -> &[processor::Port] {
+        MUTED_PORTS
+    }
+
+    fn process(&mut self, block: &time::Block, _inputs: &processor::Inputs<'_>, outputs: &mut processor::Outputs<'_>) {
+        if let Some(out) = outputs.get_mut::<audio::Audio>(0) {
+            for channel in 0..out.channels() {
+                out.channel_mut(channel)[..block.frames as usize].fill(0.0);
+            }
+        }
+    }
+}
+
+/// An engine whose hosted plug-ins all sound as `Muted`.
+fn engine_with_muted_plug_ins(host: &Arc<FakeHost>) -> Engine {
+    let hosting = Hosting {
+        host: Arc::clone(host) as plugin_host::PluginHostRef,
+        sound: Box::new(|_, _| Ok(Box::new(Muted) as Box<dyn processor::Processor>)),
+        reloading: None,
+        feed: None,
+        catalog: None,
+        late_answers: None,
+    };
+    let config = Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    };
+    studio_parts::start_hosting(Config { transport: super::already_playing(&config), ..config }, Some(hosting)).expect("the offline output always opens")
+}
+
+#[test]
+fn a_hosted_plug_in_that_hears_sound_and_puts_out_only_silence_is_said() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine_with_muted_plug_ins(&host);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    assert!(engine.silent_plugins().is_empty(), "nothing heard yet");
+    // Three seconds of the click into it, and nothing out.
+    let heard = from_the_start(&engine, 3 * 48_000);
+    assert!(heard.iter().all(|sample| *sample == 0.0));
+    engine.report();
+    let silent = engine.silent_plugins();
+    assert_eq!(silent.len(), 1, "{silent:?}");
+    let said = &silent[0];
+    assert_eq!(
+        (said.plugin.as_str(), said.name.as_str(), said.track, said.track_name.as_deref()),
+        ("clap:com.example.gain", "clap:com.example.gain", Some(TrackId(1)), Some("Click"))
+    );
+    assert!(said.seconds >= silence_watch::SAY_AFTER_SECONDS && said.seconds <= 3.0, "{said:?}");
+}
+
+#[test]
+fn a_hosted_plug_in_that_sounds_is_never_said_silent() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    let heard = from_the_start(&engine, 3 * 48_000);
+    assert!(heard.iter().any(|sample| *sample != 0.0));
+    engine.report();
+    assert!(engine.silent_plugins().is_empty());
+}

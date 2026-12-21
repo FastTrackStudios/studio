@@ -1,0 +1,24 @@
+[package]
+name = "silence-watch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Whether a hosted plug-in puts out silence while it hears sound (an unlicensed one, a trial that ended)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+audio.workspace = true
+processor.workspace = true
+time.workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[dev-dependencies]
+midi.workspace = true
+# The processor contract's promises (src/tests.rs, `conformance`).
+processor-conformance.workspace = true

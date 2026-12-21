@@ -51,6 +51,7 @@ pub use parts::hosting::{EffectReport};
 pub use parts::render::{RenderError};
 pub use parts::media::{kinds, kinds_with};
 pub use parts::health::{ProcessorMeter};
+pub use parts::mix::SilentPlugin;
 pub use parts::session::{SessionOpened, Open, OpenError, SessionHost, Me, window_host};
 pub(crate) use parts::transport::{Lead, LinkHost};
 pub(crate) use parts::hosting::{Hosted};
