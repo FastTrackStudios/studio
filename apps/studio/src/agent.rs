@@ -585,7 +585,12 @@ impl Drop for Started {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let _ = self.0.kill(); // It didn't stop: killed.
+        // It didn't stop: killed, and once it's gone (waited for, so it's
+        // no longer a process), the socket and card it couldn't take away
+        // taken away for it.
+        let _ = self.0.kill(); // Already gone between the look and this: nothing to kill.
+        let _ = self.0.wait(); // Killed: it ends; an error is a child already reaped.
+        agent_socket::clear_dead(&agent_socket::runtime_path());
     }
 }
 
