@@ -65,6 +65,27 @@ impl Default for BufferGuard {
     }
 }
 
+/// How long an offline block waits on the render ahead: until what it
+/// waits for holds, or the render ahead's thread has stopped, or has gone
+/// [`PATIENCE`] rounds without it (it rests: what is waited for isn't
+/// coming). Counted in the thread's rounds, never by the clock: a loaded
+/// machine slows the wait, never changes what the block plays.
+struct Patience(Option<u64>);
+
+/// About 5 s of a render ahead resting (1 ms a round), however loaded the
+/// machine.
+const PATIENCE: u64 = 5_000;
+
+impl Patience {
+    fn new(player: &Player) -> Patience {
+        Patience(player.ahead_rounds())
+    }
+
+    fn lasts(&self, player: &Player) -> bool {
+        self.0.zip(player.ahead_rounds()).is_some_and(|(from, now)| now.wrapping_sub(from) < PATIENCE)
+    }
+}
+
 /// What the control side, the ahead thread and the block share.
 #[derive(Default)]
 pub(crate) struct Shared {
@@ -447,9 +468,9 @@ impl Guarded {
     /// The ahead steps back: at once on a device's thread (it never
     /// waits), offline once the render under way has handed its chunk over.
     fn back(&self, graph: &mut GraphProcessor) -> bool {
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let patience = Patience::new(&self.player);
         loop {
-            if graph.take_back() || !self.offline || std::time::Instant::now() >= until {
+            if graph.take_back() || !self.offline || !patience.lasts(&self.player) {
                 return graph.holds_everything();
             }
             std::thread::yield_now();
@@ -467,7 +488,7 @@ impl Guarded {
     /// them go only after) and none has the next block. Offline it waits
     /// for one or the other, so a block never runs whole early.
     fn drained(&mut self, graph: &mut GraphProcessor, frames: usize) -> bool {
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let patience = Patience::new(&self.player);
         loop {
             // Back first, then covered: a chunk handed over before the
             // steps came back is seen.
@@ -475,21 +496,23 @@ impl Guarded {
             if self.player.covers(frames) {
                 return false;
             }
-            if back || !self.offline || std::time::Instant::now() >= until {
+            if back || !self.offline || !patience.lasts(&self.player) {
                 return back;
             }
             std::thread::yield_now();
         }
     }
 
-    /// Offline: wait (a while at most) until the next block is rendered.
+    /// Offline: wait until the next block is rendered. Giving up early
+    /// would play the block without it, and the render ahead would then go
+    /// on past it, its processors a block behind the rest for the run.
     fn wait_for(&mut self, frames: usize) {
         if !self.offline {
             return;
         }
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let patience = Patience::new(&self.player);
         let taken = |shared: &Shared| shared.seen.load(Ordering::Acquire) == shared.print.load(Ordering::Acquire);
-        while !(taken(&self.shared) && self.player.ready(frames)) && std::time::Instant::now() < until {
+        while !(taken(&self.shared) && self.player.ready(frames)) && patience.lasts(&self.player) {
             std::thread::yield_now();
         }
     }
