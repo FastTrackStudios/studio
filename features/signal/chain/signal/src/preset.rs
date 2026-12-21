@@ -343,6 +343,8 @@ impl Presets {
                     key: target.key.clone(),
                     bypass: target.bypass,
                     analysis: None,
+                    // Its pins are its track's wiring, not the preset's.
+                    pins: target.pins.clone(),
                     ..saved.clone()
                 };
                 chain.drop_targets(layer, Some(block));

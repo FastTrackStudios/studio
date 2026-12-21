@@ -28,6 +28,14 @@ use crate::types::fx_chain::{FxPlugin, PluginType};
 /// The magic of a VST block's header: with, and without, a preset bank.
 const MAGICS: [u32; 2] = [0xfeed_5eee, 0xfeed_5eef];
 
+/// The pins REAPER's pin connector names on a plug-in ([`FxPlugin::pin_maps`]):
+/// for each, (pin, channel mask), bit `c` being track channel `c + 1`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PinMaps {
+    pub inputs: Vec<(u32, u64)>,
+    pub outputs: Vec<(u32, u64)>,
+}
+
 /// A plug-in's saved state, as its own format has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SavedState {
@@ -84,6 +92,55 @@ impl FxPlugin {
         let bytes = vst_header(&self.block_lines())?;
         let inputs = u32_at(&bytes, 8)? as usize;
         (0..inputs).map(|pin| u64_at(&bytes, 12 + 8 * pin)).collect()
+    }
+
+    /// Its output pins' maps, as its VST header has them (the track channels
+    /// each writes); `None` for a format with no such header.
+    pub fn output_pins(&self) -> Option<Vec<u64>> {
+        if !matches!(self.plugin_type, PluginType::Vst3 | PluginType::Vst) {
+            return None;
+        }
+        let bytes = vst_header(&self.block_lines())?;
+        let inputs = u32_at(&bytes, 8)? as usize;
+        let at = 12 + 8 * inputs;
+        let outputs = u32_at(&bytes, at)? as usize;
+        (0..outputs).map(|pin| u64_at(&bytes, at + 4 + 8 * pin)).collect()
+    }
+
+    /// Its pins REAPER's pin connector names, inputs and outputs, as
+    /// (pin, channel mask): a VST's header names every pin; a CLAP's
+    /// `<IN_PINS` and `<OUT_PINS` blocks name the pins it moved off their
+    /// own channel (`PIN 4 2 3`: pin 4 on channels 3 and 4; `PIN 2`: on
+    /// none). `None` for a plug-in whose pins REAPER keeps where they are.
+    pub fn pin_maps(&self) -> Option<PinMaps> {
+        let numbered = |pins: Vec<u64>| pins.into_iter().enumerate().map(|(pin, mask)| (pin as u32, mask)).collect::<Vec<_>>();
+        if let (Some(inputs), Some(outputs)) = (self.input_pins(), self.output_pins()) {
+            return Some(PinMaps {
+                inputs: numbered(inputs),
+                outputs: numbered(outputs),
+            });
+        }
+        if self.plugin_type != PluginType::Clap {
+            return None;
+        }
+        let block = |name: &str| -> Vec<(u32, u64)> {
+            let mut lines = self.state_data.iter().map(|line| line.trim());
+            if !lines.any(|line| line == name) {
+                return Vec::new();
+            }
+            lines
+                .take_while(|line| *line != ">")
+                .filter_map(|line| {
+                    let mut fields = line.split_whitespace();
+                    (fields.next() == Some("PIN")).then_some(())?;
+                    let pin = fields.next()?.parse::<u32>().ok()?;
+                    let mask = fields.filter_map(|channel| channel.parse::<u32>().ok()).filter(|channel| *channel < 64).fold(0u64, |mask, channel| mask | 1 << channel);
+                    Some((pin, mask))
+                })
+                .collect()
+        };
+        let (inputs, outputs) = (block("<IN_PINS"), block("<OUT_PINS"));
+        (!inputs.is_empty() || !outputs.is_empty()).then_some(PinMaps { inputs, outputs })
     }
 
     /// The lines inside its block, its header and its closing `>` left out.
