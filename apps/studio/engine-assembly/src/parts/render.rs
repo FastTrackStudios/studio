@@ -168,6 +168,8 @@ impl Engine {
     }
 
     pub(crate) fn render_part(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
+        // Media loading in the background is in before a block renders.
+        self.wait_for_media();
         // Changes still waiting for the real-time side are taken by the
         // blocks rendered now: refusing to render would wait for ever.
         match self.commit() {
@@ -227,6 +229,7 @@ impl Engine {
     /// [`render_wav`](Self::render_wav).
     pub fn render_wav_while(&self, frames: u64, mut wanted: impl FnMut() -> bool) -> Result<Vec<u8>, RenderError> {
         self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)?;
+        self.wait_for_media();
         // As `render_part`: changes still waiting for the real-time side
         // (offline, it takes them only as it renders) are taken by the
         // blocks rendered now. Eight edits in a row filled the queue, and a

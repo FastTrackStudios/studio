@@ -113,3 +113,69 @@ pub(crate) fn kinds_keeping(media: &MediaStoreRef, rate: SampleRate, lighting: &
         None => kinds,
     }
 }
+
+/// How long an offline render waits for media still loading before it
+/// renders without it (a file that slow is said in the log).
+pub(crate) const MEDIA_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+impl Engine {
+    /// Follow the mix again each time media asked for in the background
+    /// ends loading (`media::MediaStore::load_later`): an item left silent
+    /// while its file loaded plays from then, and a load waiting on its
+    /// media finishes. Run on the loading thread that finished, coalesced:
+    /// loads that end while one follows are taken by a follow straight
+    /// after. Holds the mix only weakly.
+    pub(crate) fn follow_media_as_it_loads(&self) {
+        // Weakly: the store holds the wake below, which holds the feed.
+        let pending_of = Arc::downgrade(&self.media);
+        self.loading.wait_on_media(Arc::new(move || pending_of.upgrade().map_or(0, |media| media.loads_pending())));
+        // Weakly, the mix and the project: the store holds this wake, and
+        // the project's followers hold the mix, whose players hold the store.
+        let (mix, project, loading) = (Arc::downgrade(&self.mix), Arc::downgrade(&self.project), self.loading.clone());
+        let again = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let busy = Arc::new(Mutex::new(()));
+        self.media.on_loaded(Arc::new(move || {
+            again.store(true, std::sync::atomic::Ordering::Release);
+            // Whoever holds `busy` follows for everyone; looked at again
+            // once let go, so an arrival while it was let go isn't lost.
+            while again.load(std::sync::atomic::Ordering::Acquire) {
+                let Ok(_following) = busy.try_lock() else { return };
+                while again.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                    let (Some(mix), Some(project)) = (mix.upgrade(), project.upgrade()) else { return };
+                    // The state read under the mix's lock: an edit's own follow
+                    // then comes before it or after it, never an older state
+                    // followed over a newer one.
+                    let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+                    let state = project.state();
+                    mix.follow(&state);
+                    drop(mix);
+                    loading.media_arrived();
+                }
+            }
+        }));
+    }
+
+    /// Before an offline block: media still loading is waited for (an
+    /// offline render can't be late, as it waits for its plug-ins), and the
+    /// mix followed again so what arrived plays in it, as must a load that
+    /// ended since the last follow (its wake may not have followed yet).
+    /// Two atomic reads when nothing is loading or new.
+    pub(crate) fn wait_for_media(&self) {
+        // Nothing loading, and nothing ended since the last look: as it was.
+        let ordering = std::sync::atomic::Ordering::Acquire;
+        if self.media.loads_pending() == 0 && self.media.loads_ended() == self.media_followed.load(ordering) {
+            return;
+        }
+        if !self.media.wait_loaded(MEDIA_WAIT) {
+            tracing::warn!(pending = self.media.loads_pending(), "media still loading after the render's wait: rendered without it");
+        }
+        // Taken before the follow: a load ending during it is followed next time.
+        let ended = self.media.loads_ended();
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = self.project.state();
+        mix.follow(&state);
+        drop(mix);
+        self.media_followed.store(ended, std::sync::atomic::Ordering::Release);
+        self.loading.media_arrived();
+    }
+}

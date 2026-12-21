@@ -69,6 +69,8 @@ fn sine_track(dir: &Path) -> Engine {
     }));
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
+    // Its media in (loaded in the background), as a session is before it plays.
+    engine.wait_for_media();
     engine
 }
 

@@ -27,8 +27,18 @@ pub struct Feed {
     shared: Arc<Shared>,
 }
 
+/// How many media files are still loading in the background.
+pub(crate) type MediaPending = Arc<dyn Fn() -> usize + Send + Sync>;
+
 struct Shared {
     progress: Mutex<Loaded>,
+    /// The store's loads still going (`wait_on_media`): a load isn't over,
+    /// nor its media stage done, while any is.
+    media_pending: Mutex<Option<MediaPending>>,
+    /// A finish held back for media still loading.
+    finish_held: std::sync::atomic::AtomicBool,
+    /// The media stage held open by `engine_done` for media still loading.
+    media_held: std::sync::atomic::AtomicBool,
     /// Bumped on every change: a reader redraws when it moves.
     version: AtomicU64,
     clock: Instant,
@@ -49,6 +59,9 @@ impl Default for Feed {
         Feed {
             shared: Arc::new(Shared {
                 progress: Mutex::new(Loaded::default()),
+                media_pending: Mutex::new(None),
+                finish_held: std::sync::atomic::AtomicBool::new(false),
+                media_held: std::sync::atomic::AtomicBool::new(false),
                 version: AtomicU64::new(0),
                 clock: Instant::now(),
             }),
@@ -72,6 +85,8 @@ impl Feed {
         let now = self.now_ms();
         let mut loaded = self.loaded();
         loaded.progress = Some(Progress::began(name, opening, now));
+        self.shared.finish_held.store(false, Ordering::Release);
+        self.shared.media_held.store(false, Ordering::Release);
         loaded.seen.clear();
         loaded.reading = None;
         drop(loaded);
@@ -155,9 +170,38 @@ impl Feed {
         });
     }
 
-    /// The load is over.
+    /// The load is over: at once, or, while media still loads in the
+    /// background, when the last of it arrives ([`media_arrived`](Self::media_arrived)).
     pub fn finish(&self) {
+        if self.media_loading() {
+            self.shared.finish_held.store(true, Ordering::Release);
+            return;
+        }
         self.report(Report::Finished);
+    }
+
+    /// Where to ask how many media files are still loading.
+    pub(crate) fn wait_on_media(&self, pending: MediaPending) {
+        *self.shared.media_pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(pending);
+    }
+
+    fn media_loading(&self) -> bool {
+        let pending = self.shared.media_pending.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        pending.is_some_and(|pending| pending() > 0)
+    }
+
+    /// Media loaded in the background arrived: with none left, the media
+    /// stage is done and a finish held back for it happens.
+    pub(crate) fn media_arrived(&self) {
+        if self.media_loading() {
+            return;
+        }
+        if self.shared.media_held.swap(false, Ordering::AcqRel) {
+            self.report(Report::StageDone { stage: Stage::Media });
+        }
+        if self.shared.finish_held.swap(false, Ordering::AcqRel) {
+            self.report(Report::Finished);
+        }
     }
 
     /// The load going on, or the last one.
@@ -323,6 +367,11 @@ impl Feed {
             if self.is(stage, loading::StageState::Skipped) {
                 continue;
             }
+            // Media still loading in the background: done when it arrives.
+            if stage == Stage::Media && self.media_loading() {
+                self.shared.media_held.store(true, Ordering::Release);
+                continue;
+            }
             self.report(Report::StageDone { stage });
         }
     }
@@ -364,25 +413,60 @@ impl Reporting {
     }
 }
 
+impl Reporting {
+    /// `id` couldn't be loaded: said, and counted as reached, so the bar
+    /// still gets there.
+    fn failed(&self, id: &MediaId, why: &MediaError) {
+        let kind = match why {
+            MediaError::NotFound { .. } => ProblemKind::Missing,
+            MediaError::Unreadable { .. } => ProblemKind::Unreadable,
+        };
+        let name = file_name(id);
+        self.feed.problem_once(Stage::Media, &name, kind, why.to_string());
+        self.feed.item_once(Stage::Media, &name, 0);
+    }
+}
+
 impl MediaStore for Reporting {
     fn load(&self, id: MediaId) -> Result<MediaInfo, MediaError> {
         let loaded = self.inner.load(id.clone());
         if self.feed.loading() {
             match &loaded {
                 Ok(_) => self.reached(&id),
-                Err(why) => {
-                    let kind = match why {
-                        MediaError::NotFound { .. } => ProblemKind::Missing,
-                        MediaError::Unreadable { .. } => ProblemKind::Unreadable,
-                    };
-                    let name = file_name(&id);
-                    self.feed.problem_once(Stage::Media, &name, kind, why.to_string());
-                    // Counted as reached, so the bar still gets there.
-                    self.feed.item_once(Stage::Media, &name, 0);
-                }
+                Err(why) => self.failed(&id, why),
             }
         }
         loaded
+    }
+
+    fn load_later(&self, id: MediaId) -> media::Loading {
+        // Reported when it ends: a load still going is asked about again
+        // when it does (the players follow again), and reported then.
+        let loading = self.inner.load_later(id.clone());
+        if self.feed.loading() {
+            match &loading {
+                media::Loading::Ready => self.reached(&id),
+                media::Loading::Failed { why } => self.failed(&id, why),
+                media::Loading::Pending => {}
+            }
+        }
+        loading
+    }
+
+    fn on_loaded(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.inner.on_loaded(wake);
+    }
+
+    fn loads_pending(&self) -> usize {
+        self.inner.loads_pending()
+    }
+
+    fn loads_ended(&self) -> u64 {
+        self.inner.loads_ended()
+    }
+
+    fn wait_loaded(&self, most: std::time::Duration) -> bool {
+        self.inner.wait_loaded(most)
     }
 
     fn audio(&self, id: MediaId) -> Option<Arc<media::Decoded>> {

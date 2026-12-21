@@ -53,6 +53,24 @@ impl media::MediaStore for NoMedia {
     fn read(&self, id: media::MediaId) -> Result<Box<dyn media::Frames>, media::MediaError> {
         Err(media::MediaError::NotFound { id })
     }
+
+    fn load_later(&self, id: media::MediaId) -> media::Loading {
+        media::load_now(self, id)
+    }
+
+    fn on_loaded(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
+
+    fn loads_pending(&self) -> usize {
+        0
+    }
+
+    fn loads_ended(&self) -> u64 {
+        0
+    }
+
+    fn wait_loaded(&self, _most: std::time::Duration) -> bool {
+        true
+    }
 }
 
 /// Where beat `beat` (from 1) of bar `bar` (from 1) is, s.

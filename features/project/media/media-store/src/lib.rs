@@ -24,6 +24,7 @@ use media::{Availability, Decoded, Frames, MediaError, MediaId, MediaInfo, Shape
 use rubato::{FftFixedIn, Resampler};
 use time::SampleRate;
 
+mod loads;
 pub mod resampled;
 pub mod stream;
 
@@ -80,7 +81,10 @@ fn rest_a_moment() {
 pub struct FileStore {
     rate: u32,
     folder: Mutex<PathBuf>,
-    loaded: Mutex<HashMap<PathBuf, Arc<Decoded>>>,
+    loaded: loads::Held,
+    /// Loads asked for with `load_later`, decoded on the store's loading
+    /// threads ([`loads`]).
+    loads: Arc<loads::Loads>,
     /// Streamed files made ready ([`FileStore::prepare`]): each one's
     /// window opened at its start, handed to whoever streams it from there.
     ready: Mutex<HashMap<PathBuf, Arc<Window>>>,
@@ -112,7 +116,8 @@ impl FileStore {
         FileStore {
             rate: rate.hz(),
             folder: Mutex::new(PathBuf::from(".")),
-            loaded: Mutex::new(HashMap::new()),
+            loaded: Arc::new(Mutex::new(HashMap::new())),
+            loads: Arc::new(loads::Loads::default()),
             ready: Mutex::new(HashMap::new()),
             streaming: None,
             reader: Mutex::new(None),
@@ -127,6 +132,17 @@ impl FileStore {
         FileStore {
             streaming: Some(streaming),
             ..self
+        }
+    }
+
+    /// Where `id` is read from: its file, or its proxy when only that is
+    /// here; none when neither is.
+    fn read_from(&self, id: &MediaId) -> Option<PathBuf> {
+        use media::MediaStore as _;
+        match self.availability(id.clone()) {
+            Availability::Here => Some(self.path(id)),
+            Availability::Proxy { path } => Some(self.path(&MediaId(path))),
+            Availability::Offline => None,
         }
     }
 
@@ -259,22 +275,38 @@ impl media::MediaStore for FileStore {
         if let Some(decoded) = self.audio(id.clone()) {
             return Ok(decoded.info);
         }
-        let path = match self.availability(id.clone()) {
-            Availability::Here => self.path(&id),
-            Availability::Proxy { path } => self.path(&MediaId(path)),
-            Availability::Offline => return Err(MediaError::NotFound { id }),
-        };
-        let unreadable = |why: String| MediaError::Unreadable { id: id.clone(), why };
-        let (source_rate, channels) = read(&path).map_err(unreadable)?;
-        let channels = if source_rate == self.rate {
-            channels
-        } else {
-            resample(channels, source_rate, self.rate).map_err(unreadable)?
-        };
-        let decoded = Arc::new(Decoded::new(source_rate, self.rate, channels));
+        let path = self.read_from(&id).ok_or_else(|| MediaError::NotFound { id: id.clone() })?;
+        let decoded = decode(&path, self.rate).map_err(|why| MediaError::Unreadable { id: id.clone(), why })?;
         let info = decoded.info;
         self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(self.path(&id), decoded);
         Ok(info)
+    }
+
+    fn load_later(&self, id: MediaId) -> media::Loading {
+        if self.audio(id.clone()).is_some() {
+            return media::Loading::Ready;
+        }
+        // Not here at all: said at once, nothing to load.
+        let Some(read_from) = self.read_from(&id) else {
+            return media::Loading::Failed { why: MediaError::NotFound { id } };
+        };
+        self.loads.ask(&self.loaded, self.path(&id), read_from, id, self.rate)
+    }
+
+    fn on_loaded(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.loads.on_loaded(wake);
+    }
+
+    fn loads_pending(&self) -> usize {
+        self.loads.pending()
+    }
+
+    fn loads_ended(&self) -> u64 {
+        self.loads.ended_count()
+    }
+
+    fn wait_loaded(&self, most: Duration) -> bool {
+        self.loads.wait(most)
     }
 
     fn audio(&self, id: MediaId) -> Option<Arc<Decoded>> {
@@ -467,6 +499,15 @@ fn read_wav(path: &Path) -> Result<(u32, Vec<Vec<f32>>), hound::Error> {
 
 /// `channels` at `from` Hz, resampled to `to` Hz: as long as the same time
 /// at the new rate, rounded to the nearest frame, starting on the same instant.
+/// The file at `path` decoded whole at `rate`: read, and resampled when
+/// it's at another. On the caller's thread: [`media::MediaStore::load`]'s,
+/// or a loading thread's.
+fn decode(path: &Path, rate: u32) -> Result<Arc<Decoded>, String> {
+    let (source_rate, channels) = read(path)?;
+    let channels = if source_rate == rate { channels } else { resample(channels, source_rate, rate)? };
+    Ok(Arc::new(Decoded::new(source_rate, rate, channels)))
+}
+
 fn resample(channels: Vec<Vec<f32>>, from: u32, to: u32) -> Result<Vec<Vec<f32>>, String> {
     let frames_in = channels.first().map_or(0, Vec::len);
     let wanted = ((frames_in as u64 * u64::from(to) + u64::from(from) / 2) / u64::from(from)) as usize;

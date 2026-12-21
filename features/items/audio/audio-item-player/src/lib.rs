@@ -879,13 +879,19 @@ impl ItemPlayer for Follower {
                         kept.borrow_mut().insert(item.id, (source, from, window.clone()));
                         return Some(Source::Streamed(window));
                     }
-                    // Loaded here, on the control side; loading again is
-                    // free. Media that can't be loaded leaves its item silent.
-                    if self.media.load(source.clone()).is_err() {
-                        missing.borrow_mut().insert(source, std::time::Instant::now());
-                        return None;
+                    // Held whole: asked for, never decoded here. While it loads
+                    // the item is silent; the store wakes whoever follows
+                    // ([`media::MediaStore::on_loaded`]) and it plays from the
+                    // next follow. Media that can't be loaded leaves its item
+                    // silent too, asked about again after a while.
+                    match self.media.load_later(source.clone()) {
+                        media::Loading::Ready => self.media.audio(source).map(Source::Resident),
+                        media::Loading::Pending => None,
+                        media::Loading::Failed { .. } => {
+                            missing.borrow_mut().insert(source, std::time::Instant::now());
+                            None
+                        }
                     }
-                    self.media.audio(source).map(Source::Resident)
                 };
                 let mut clip = clip_with(item, self.rate, media, old_voices.get(&item.id), song.envelopes.get(&item.id))?;
                 clip.looped &= !unlooped.get();

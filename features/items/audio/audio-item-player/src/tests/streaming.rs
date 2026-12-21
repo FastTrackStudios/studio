@@ -381,6 +381,24 @@ impl media::MediaStore for Store {
     fn read(&self, _id: media::MediaId) -> Result<Box<dyn media::Frames>, media::MediaError> {
         Ok(Box::new(Ramp { pause: Duration::ZERO }))
     }
+
+    fn load_later(&self, id: media::MediaId) -> media::Loading {
+        media::load_now(self, id)
+    }
+
+    fn on_loaded(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
+
+    fn loads_pending(&self) -> usize {
+        0
+    }
+
+    fn loads_ended(&self) -> u64 {
+        0
+    }
+
+    fn wait_loaded(&self, _most: std::time::Duration) -> bool {
+        true
+    }
 }
 
 fn counting_store() -> Arc<Store> {
