@@ -410,7 +410,9 @@ While the document plays, it drops the unmarked events (the document already
 plays them) and plays the marked ones on the live bank. Otherwise every event
 plays. This sounds sample for sample as a host that handed over playback and
 sent only the keys
-(`a_host_that_marks_live_events_gets_the_keys_live_and_the_track_once`).
+(`a_host_that_marks_live_events_gets_the_keys_live_and_the_track_once`). A host that marks nothing (REAPER) gets the same: the
+plug-in tells live notes from the track's by what the document plays at
+their frame (`process_unclaimed`, `docs/specs/reaper-timeline-notes.md`).
 
 ## Versions
 

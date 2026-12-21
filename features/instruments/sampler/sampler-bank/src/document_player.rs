@@ -62,7 +62,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::bank::SamplerBank;
-use crate::document::Schedule;
+use crate::document::{MarkerKind, Schedule};
 use crate::document_rt::{
     BlockTransport, RealtimeScheduler, Reconstructed, WARM_CHUNK, reconstruct_at,
 };
@@ -216,6 +216,12 @@ pub struct DocumentPlayer {
     live: Option<Box<SamplerBank>>,
     scheduler: RealtimeScheduler,
     adopted: Option<Arc<Schedule>>,
+    /// Keys played live and still held ([`process_unclaimed`](Self::process_unclaimed)):
+    /// their note-offs are live too.
+    live_keys: [bool; 128],
+    /// The block's live events, worked out in place (never grows past its
+    /// capacity on the audio thread).
+    live_events: Vec<(u32, LiveEvent)>,
     worker: Option<Worker>,
     /// A bank back from the worker or swapped out, waiting to go back.
     spare: Option<Box<SamplerBank>>,
@@ -256,6 +262,8 @@ impl DocumentPlayer {
             doc: Box::new(doc),
             live: live.map(Box::new),
             adopted: None,
+            live_keys: [false; 128],
+            live_events: Vec::with_capacity(LIVE_EVENTS),
             worker: None,
             spare: None,
             pending: None,
@@ -380,6 +388,56 @@ impl DocumentPlayer {
             Input::Track => &[],
         };
         self.process_marked(published, t, events, live, out)
+    }
+
+    /// [`process`](Self::process) for a host that never handed the plug-in
+    /// its playback and may not mark live events either (REAPER sets no
+    /// `CLAP_EVENT_IS_LIVE`): it sends the track's own notes beside what's
+    /// played live. While the document plays, an event is the track's when
+    /// the document plays the same thing at that frame (a note-on with a
+    /// note of that key arriving there, a note-off with a note of that key
+    /// ending there, a controller with that controller there, within
+    /// [`SAME_FRAME`]); anything else is live: a note-on, and the note-off
+    /// of a key held live. Events in `marked` (the host's own mark) are
+    /// live whatever they match. Otherwise every event plays.
+    pub fn process_unclaimed(
+        &mut self,
+        published: Option<&Arc<Schedule>>,
+        t: &BlockTransport,
+        events: &[(u32, LiveEvent)],
+        marked: &[(u32, LiveEvent)],
+        out: &mut [f32],
+    ) -> Played {
+        let mut live = std::mem::take(&mut self.live_events);
+        live.clear();
+        if let Some(schedule) = published.filter(|_| t.playing) {
+            for &(at, event) in events {
+                let frame = t.pos_frame + i64::from(at);
+                let is_live = marked.contains(&(at, event))
+                    || match event {
+                        LiveEvent::NoteOn { note, .. } => {
+                            let played = !schedule_has(schedule, frame, |m| m.kind == MarkerKind::Arrival && m.note == note);
+                            if played {
+                                self.live_keys[usize::from(note & 127)] = true;
+                            }
+                            played
+                        }
+                        // The document's own note-off (a track note ending
+                        // there) is the track's; another, of a key held live,
+                        // is live.
+                        LiveEvent::NoteOff { note } => {
+                            !schedule_ends(schedule, frame, note) && std::mem::take(&mut self.live_keys[usize::from(note & 127)])
+                        }
+                        LiveEvent::Cc { cc, .. } => !schedule_has_cc(schedule, frame, cc),
+                    };
+                if is_live && live.len() < live.capacity() {
+                    live.push((at, event));
+                }
+            }
+        }
+        let played = self.process_marked(published, t, events, &live, out);
+        self.live_events = live;
+        played
     }
 
     /// [`process`](Self::process) for a host that marks each live event
@@ -778,4 +836,40 @@ fn add_rendered(
     for (o, s) in out.iter_mut().zip(buf.iter()) {
         *o += *s;
     }
+}
+
+/// The most live events one block keeps.
+const LIVE_EVENTS: usize = 1024;
+
+/// How far (frames) a host's event may sit from the document's own and
+/// still be it: the two round the same time to frames separately.
+pub const SAME_FRAME: i64 = 2;
+
+/// Whether `schedule` has a marker within [`SAME_FRAME`] of `frame` that
+/// `matches`.
+fn schedule_has(schedule: &Schedule, frame: i64, matches: impl Fn(&crate::document::RenderMarker) -> bool) -> bool {
+    let from = u64::try_from(frame - SAME_FRAME).unwrap_or(0);
+    let to = frame + SAME_FRAME;
+    let first = schedule.markers.partition_point(|m| m.frame < from);
+    schedule.markers[first..].iter().take_while(|m| i64::try_from(m.frame).unwrap_or(i64::MAX) <= to).any(matches)
+}
+
+/// Whether a document note of `key` ends within [`SAME_FRAME`] of `frame`.
+fn schedule_ends(schedule: &Schedule, frame: i64, key: u8) -> bool {
+    let from = u64::try_from(frame - SAME_FRAME).unwrap_or(0);
+    let to = frame + SAME_FRAME;
+    let first = schedule.note_ends.partition_point(|(f, _)| *f < from);
+    schedule.note_ends[first..].iter().take_while(|(f, _)| i64::try_from(*f).unwrap_or(i64::MAX) <= to).any(|(_, k)| *k == key)
+}
+
+/// Whether the document sets controller `cc` within [`SAME_FRAME`] of
+/// `frame`.
+fn schedule_has_cc(schedule: &Schedule, frame: i64, cc: u8) -> bool {
+    let from = u64::try_from(frame - SAME_FRAME).unwrap_or(0);
+    let to = frame + SAME_FRAME;
+    let first = schedule.events.partition_point(|e| e.frame < from);
+    schedule.events[first..]
+        .iter()
+        .take_while(|e| i64::try_from(e.frame).unwrap_or(i64::MAX) <= to)
+        .any(|e| matches!(e.kind, crate::document::DocEvent::Cc { cc: c, .. } if c == cc))
 }

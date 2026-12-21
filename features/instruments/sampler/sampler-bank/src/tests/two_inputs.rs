@@ -444,3 +444,58 @@ fn a_live_transition_arrives_as_loud_as_the_timelines() {
         assert!((l / t - 1.0).abs() < 1e-3, "the live arrival {l} against the timeline's {t}");
     }
 }
+
+/// REAPER: a host that neither hands over its playback nor marks live
+/// input sends the track's notes (a frame late, as a host rounds its own
+/// times) and the keys played along, here on the very same pitches a
+/// quarter second behind, all unmarked. What the document plays at a frame
+/// is the track's; the rest is live. It sounds sample for sample as a host
+/// that handed over playback and sent only the keys.
+#[test]
+fn a_host_that_marks_nothing_gets_the_keys_live_by_what_the_document_plays() {
+    let patch = Patch::new("unmarked");
+    let spec = patch.bank(true).instrument_spec(ID).expect("spec");
+    let schedule = Arc::new(annotate(&phrase(), &spec, RATE));
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let behind = QN / 2;
+    let track: Vec<(i64, LiveEvent)> = played_live()
+        .into_iter()
+        .map(|(at, e)| (if at == 0 { 0 } else { at + 1 }, e))
+        .collect();
+    let keys: Vec<(i64, LiveEvent)> = played_live()
+        .into_iter()
+        .filter(|(_, e)| !matches!(e, LiveEvent::Cc { .. }))
+        .map(|(at, e)| (at + behind, e))
+        .collect();
+    let frames = 9 * QN as usize;
+    let mut audio = Vec::with_capacity(frames * 2);
+    let mut buf = vec![0.0f32; BLOCK * 2];
+    let mut pos = 0i64;
+    while (pos as usize) < frames {
+        let n = BLOCK.min(frames - pos as usize);
+        let within = |list: &[(i64, LiveEvent)]| -> Vec<(u32, LiveEvent)> {
+            list.iter()
+                .filter(|(at, _)| *at >= pos && *at < pos + n as i64)
+                .map(|(at, e)| ((at - pos) as u32, *e))
+                .collect()
+        };
+        let mut all: Vec<(u32, LiveEvent)> = within(&track).into_iter().chain(within(&keys)).collect();
+        all.sort_by_key(|(at, _)| *at);
+        let t = BlockTransport {
+            playing: true,
+            pos_frame: pos,
+            tempo_bpm: Some(120.0),
+        };
+        player.process_unclaimed(Some(&schedule), &t, &all, &[], &mut buf[..n * 2]);
+        audio.extend_from_slice(&buf[..n * 2]);
+        pos += n as i64;
+    }
+    let mut claimed = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let reference = run(&mut claimed, Some(&schedule), true, &keys, frames);
+    let length = i64::from(LIVE_TRANSITION_MS) * i64::from(RATE) / 1000;
+    let mut expected: Vec<usize> = grid().iter().flat_map(|g| [*g, g + behind + length]).map(|f| f as usize).collect();
+    expected.sort_unstable();
+    assert_eq!(legato::arrivals(&reference), expected, "the reference plays the track and the keys");
+    let differ = audio.iter().zip(&reference).filter(|(a, b)| a != b).count();
+    assert_eq!(differ, 0, "{differ} samples differ from the claimed host's");
+}

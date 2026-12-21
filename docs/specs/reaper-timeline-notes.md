@@ -23,6 +23,10 @@ From REAPER's SDK (`reaper_plugin.h`):
   to everything in REAPER with `Register("API_<name>", fn)`; anyone gets it
   with `GetFunc("<name>")`.
 
+- REAPER marks no live input: notes from a record-armed, input-monitored
+  track (the Virtual MIDI Keyboard, seen in 7.86) reach a CLAP plug-in
+  without `CLAP_EVENT_IS_LIVE`, the same as the items' notes.
+
 What it doesn't allow: an extension can't answer a hosted CLAP's own
 `get_extension` query. REAPER's CLAP host answers only the extensions it
 knows, so `com.fasttrackstudio.timeline-notes.draft/2` returns NULL there
@@ -58,10 +62,14 @@ The same interface, found another way.
    `HostTimelineNotesClient` from the table it returns
    (`HostTimelineNotesClient::query` does both). Everything after discovery
    is unchanged.
-3. **Not claimed**, the plug-in plays the document and drops the track's
-   notes the host still sends while it plays (the existing rule for a host
-   that refuses the claim). Notes the host marks `CLAP_EVENT_IS_LIVE` play
-   live beside it.
+3. **Not claimed**, the plug-in plays the document, and tells the track's
+   notes the host still sends from live ones by what the document plays:
+   while it plays, a note-on with a document note of that key arriving at
+   that frame, a note-off with one ending there, a controller the document
+   sets there (each within 2 frames) is the track's and is dropped;
+   anything else is live, and so is the note-off of a key held live, and
+   so is whatever the host marks `CLAP_EVENT_IS_LIVE` (REAPER marks nothing).
+   `DocumentPlayer::process_unclaimed`.
 4. **Changes.** REAPER can't call the plug-in's `fts_plugin_timeline_notes_t`
    (an extension has no `clap_plugin`). The plug-in notices a new `revision`
    itself and reads again on its main thread.
@@ -124,6 +132,24 @@ Session:
 | with the extension, blocks of 64 and of 1024 | Session's bounce from the timeline | 216000 of 216000, lag 0 |
 | without it, blocks of 64 and of 1024 | Session playing the notes as events | 216000 of 216000, lag 0 |
 
+And live keys over the timeline, in real time (`live.lua`, `live_check.py`):
+REAPER plays the item on the dummy device while two keys an octave over the
+phrase go into the armed, monitored track on the Virtual MIDI Keyboard, and
+records the track's output. The timeline's three transitions land exactly a
+beat apart, key 72 is heard, and the one live transition (72 to 74) arrives
+where the keys put it. Before Signal told them apart, REAPER's unmarked keys
+were dropped (seen: three arrivals, no attack).
+
 With the extension, REAPER plays the playback version: each transition
 prefired, arriving on the beat, as in Session. The script exits 1 unless
-both rows are exact.
+every row is exact and the live check passes.
+
+Running REAPER from a script, learned the hard way:
+- **`-newinst`, always.** Without it a second REAPER hands its project and
+  script to one already running (`activating running instance`) and exits:
+  it could have been the owner's.
+- A script given on the command line from inside REAPER's resource folder,
+  or from this repository's folder, silently doesn't run (7.86, seen); the
+  runner puts it beside the scratch folder.
+- Stopping a recording asks what to do with the take; the take is already
+  on disk, so the runner ends that REAPER (its own) by its timeout.

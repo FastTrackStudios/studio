@@ -726,9 +726,10 @@ impl Plugin for SignalClap {
         if input == Input::Live {
             player.process(self.current.as_ref(), &t, input, &self.events, scratch);
         } else {
-            // Not claimed: the host's own mark says which events are live
-            // (the rest are the track's notes, which the document plays).
-            player.process_marked(self.current.as_ref(), &t, &self.events, &self.marked, scratch);
+            // Not claimed: the host still sends the track's notes. What the
+            // document plays at that frame is the track's; the rest, and
+            // anything the host marks live, is live (REAPER marks nothing).
+            player.process_unclaimed(self.current.as_ref(), &t, &self.events, &self.marked, scratch);
         }
         for (i, [left, right]) in scratch.as_chunks::<2>().0.iter().enumerate() {
             output[0][i] = *left;

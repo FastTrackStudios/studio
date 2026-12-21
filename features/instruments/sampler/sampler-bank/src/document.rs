@@ -323,6 +323,11 @@ pub struct Schedule {
     /// replay that makes playback start-position invariant (see
     /// "Playback-start invariance" in `docs/plan/document-mode.md`).
     pub busy: Vec<(u64, u64)>,
+    /// Every document note's end `(frame, key)`, sorted: where a host that
+    /// still sends the track's notes sends their note-offs, which the
+    /// schedule itself may not hold (a legato note's end is its successor's
+    /// transition).
+    pub note_ends: Vec<(u64, u8)>,
 }
 
 impl Schedule {
@@ -1121,6 +1126,15 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
         markers: {
             markers.sort_by_key(|a| a.frame);
             markers
+        },
+        note_ends: {
+            let mut ends: Vec<(u64, u8)> = doc
+                .notes
+                .iter()
+                .map(|n| (u64::try_from(qn_to_frame(&doc.tempo, n.end_qn, sample_rate)).unwrap_or(0), n.pitch))
+                .collect();
+            ends.sort_unstable();
+            ends
         },
         busy: merge_spans(spans),
     }

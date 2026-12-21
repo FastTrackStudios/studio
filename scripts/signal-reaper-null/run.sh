@@ -16,6 +16,11 @@
 # 3. Every render nulled against every other; exits 1 unless REAPER without
 #    the extension is Session playing the notes live, and REAPER with it is
 #    Session's bounce from the timeline, exactly.
+# 4. Live keys over the timeline: REAPER plays the item (with the extension)
+#    in real time on the dummy device while `live.lua` plays two keys on the
+#    Virtual MIDI Keyboard into the armed, monitored track and records the
+#    track's output; `live_check.py` finds the timeline on its grid and the
+#    keys played live (REAPER marks no live input: Signal tells them apart).
 #
 # REAPER needs an X display: run it inside a test desktop (DISPLAY set).
 set -euo pipefail
@@ -99,7 +104,7 @@ RPP
     if [ "$with" = yes ]; then
       mkdir -p "$d/UserPlugins" && cp "$extension" "$d/UserPlugins/reaper_fts_timeline.so"
     fi
-    SIGNAL_CLAP_PATCH="$patch" timeout 120 reaper -cfgfile "$d/reaper.ini" -nosplash -ignoreerrors -renderproject "$d/null.rpp" >"$d/run.log" 2>&1
+    SIGNAL_CLAP_PATCH="$patch" timeout 120 reaper -newinst -cfgfile "$d/reaper.ini" -nosplash -ignoreerrors -renderproject "$d/null.rpp" >"$d/run.log" 2>&1
     echo "REAPER, blocks of $bs, extension $with: $(grep -a -o 'activated offline=[a-z]* max_block=[0-9]*' "$d/run.log" | tail -1); $(grep -a -o 'timeline-notes[^ ]* offered\|everything plays live' "$d/run.log" | tail -1)"
     if [ "$with" = yes ]; then
       name="reaper${bs}ext" && exact+=("$name=bounce")
@@ -111,3 +116,18 @@ RPP
 done
 
 python3 -I "$here/null.py" "${renders[@]}" "keys=$out/session-keys.wav" "bounce=$out/session-bounce.wav" --exact "${exact[@]}"
+
+# Live keys over the timeline, in real time.
+d="$out/reaper-live"
+rm -rf "$d" && mkdir -p "$d/UserPlugins" "$d/rec"
+cp "$extension" "$d/UserPlugins/reaper_fts_timeline.so"
+cp "$here/live.lua" "$out/live.lua"
+sed "s#$out/reaper-${blocks[0]}-extension-yes#$d#; s#^  SAMPLERATE 48000 0 0#  RECORD_PATH \"$d/rec\" \"\"\n  SAMPLERATE 48000 0 0#" \
+  "$out/reaper-${blocks[0]}-extension-yes/null.rpp" >"$d/live.rpp"
+printf '[REAPER]\nclap_path_linux-x86_64=%s\nlinux_audio_mode=2\nlinux_audio_bsize=512\nlinux_audio_srate=48000\n' "$bundle" >"$d/reaper.ini"
+# Its own REAPER (-newinst: never handed to a REAPER already running),
+# ended by the timeout once the take is down (124: what timeout reports).
+status=0
+(cd "$d" && SIGNAL_CLAP_PATCH="$patch" timeout 20 reaper -newinst -cfgfile "$d/reaper.ini" -nosplash -ignoreerrors "$d/live.rpp" "$out/live.lua" >"$d/run.log" 2>&1) || status=$?
+[ "$status" -eq 0 ] || [ "$status" -eq 124 ]
+python3 -I "$here/live_check.py" "$d"/rec/*.wav
