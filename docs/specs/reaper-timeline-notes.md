@@ -1,0 +1,87 @@
+# timeline-notes in REAPER
+
+So that Signal (or any plug-in that reads `timeline-notes.draft`) plays its
+**playback version** in REAPER as it does in Session: each transition
+prefired so it arrives on the beat. Without it, REAPER sends a track's notes
+as they play and Signal can only play the live version
+([`clap-timeline-notes.md`](clap-timeline-notes.md), "Session against
+REAPER").
+
+## What REAPER allows
+
+From REAPER's SDK (`reaper_plugin.h`):
+
+- A hosted CLAP plug-in can ask its host for `"cockos.reaper_extension"`
+  and gets REAPER's API (`reaper_plugin_info_t`, its `GetFunc`).
+- Since REAPER 6.80 it can find where it is: `GetFunc("clap_get_reaper_context")`
+  gives `void *(*)(const clap_host *host, int sel)`: `sel = 1` its track,
+  `2` its take (item FX), `3` its project, `6` its index in the chain.
+- An extension (a `reaper_*` library in `UserPlugins`) publishes a function
+  to everything in REAPER with `Register("API_<name>", fn)`; anyone gets it
+  with `GetFunc("<name>")`.
+
+What it doesn't allow: an extension can't answer a hosted CLAP's own
+`get_extension` query. REAPER's CLAP host answers only the extensions it
+knows, so `com.fasttrackstudio.timeline-notes.draft/2` returns NULL there
+whatever is installed.
+
+## The route
+
+The same interface, found another way.
+
+1. **The extension** (`reaper_fts_timeline`, in `UserPlugins`) registers one
+   function:
+
+   ```c
+   const fts_host_timeline_notes_t *FTS_TimelineNotesForClap(const clap_host_t *host, uint32_t version);
+   ```
+
+   It returns the same `fts_host_timeline_notes_t` table a host's
+   `get_extension` returns for `.draft/{version}`, the same functions, called
+   with the plug-in's own `clap_host`. Its lookup turns that `clap_host` into
+   the plug-in's track with REAPER's `clap_get_reaper_context(host, 1)`, and
+   its `read` builds the track's `NotesTimeline` through the REAPER API:
+   - the track's MIDI items (position, length, mute), their active takes'
+     notes and controllers, in project QN (`MIDI_GetProjQNFromPPQPos`) and
+     seconds, clipped to each item;
+   - the tempo map (`CountTempoTimeSigMarkers`, `GetTempoTimeSigMarker`);
+   - the loop (`GetSet_LoopTimeRange`, when repeat is on).
+
+   `revision` changes when the track's notes do. `set_playback_claimed`
+   answers `false`: REAPER keeps sending the items' notes as events.
+2. **The plug-in** asks its host for the timeline-notes ids, as now. If the
+   host has none, it asks for `"cockos.reaper_extension"`, gets
+   `FTS_TimelineNotesForClap` with `GetFunc`, and builds the same
+   `HostTimelineNotesClient` from the table it returns
+   (`HostTimelineNotesClient::query` does both). Everything after discovery
+   is unchanged.
+3. **Not claimed**, the plug-in plays the document and drops the track's
+   notes the host still sends while it plays (the existing rule for a host
+   that refuses the claim). Notes the host marks `CLAP_EVENT_IS_LIVE` play
+   live beside it.
+4. **Changes.** REAPER can't call the plug-in's `fts_plugin_timeline_notes_t`
+   (an extension has no `clap_plugin`). The plug-in notices a new `revision`
+   itself and reads again on its main thread.
+5. **Offline.** REAPER renders the moment it activates the plug-in, so an
+   offline render waits for the timeline's schedule as it waits for the
+   patch.
+
+## Rejected
+
+- **Signal reading the project through the REAPER API itself:** the same
+  REAPER calls, but in the plug-in, and only for Signal. The extension keeps
+  the host half where it belongs, serves any plug-in that reads the
+  interface, and leaves the plug-in's reader unchanged.
+- **Sending the notes early (a negative track delay, or the plug-in
+  reporting latency so REAPER compensates):** the plug-in would get each note
+  early but by one fixed amount, not the lead each transition needs, and it
+  would carry latency on every track; this extension's contract is latency
+  0.
+- **Muting the items while the plug-in plays the document:** it would edit
+  the project. The unclaimed rule does the same without touching it.
+
+## Proof
+
+A REAPER render of the four-note phrase with the extension installed nulls
+against Session's bounce from the timeline, sample for sample, transitions
+included: `scripts/signal-reaper-null/run.sh`.
