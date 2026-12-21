@@ -510,6 +510,12 @@ impl PluginHost for AuHost {
         self.with_instance(instance, |hosted| save(hosted.unit.0).map(State).ok_or(PluginError::BadState { why: "it gave no state".into() }))
     }
 
+    /// No layouts of its own: it keeps its ports.
+    fn set_main_channels(&self, instance: InstanceId, _channels: u16) -> Result<Ports, PluginError> {
+        let plugin = self.instance(instance)?.plugin;
+        Ok(self.describe(plugin)?.ports)
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.with_instance(instance, |hosted| load(hosted.unit.0, &state.0).map_err(|why| PluginError::BadState { why }))
     }

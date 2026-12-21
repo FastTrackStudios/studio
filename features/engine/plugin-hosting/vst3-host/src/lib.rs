@@ -570,6 +570,12 @@ impl PluginHost for Vst3Host {
         self.with_instance(instance, |hosted| Ok(hosted.made.save()))
     }
 
+    /// No layouts of its own: it keeps its ports.
+    fn set_main_channels(&self, instance: InstanceId, _channels: u16) -> Result<plugin_host::Ports, PluginError> {
+        let plugin = self.instance(instance)?.plugin;
+        Ok(self.describe(plugin)?.ports)
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.with_instance(instance, move |hosted| {
             hosted.made.load(&state).map_err(|why| PluginError::BadState { why })?;

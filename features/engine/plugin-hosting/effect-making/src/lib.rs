@@ -126,6 +126,10 @@ pub struct Made {
 pub struct Making {
     pub rate: SampleRate,
     pub max_frames: u32,
+    /// The channels of the chain it plays on: a hosted plug-in runs with a
+    /// main that wide when it has such a layout, as REAPER runs one. 2 on a
+    /// stereo chain.
+    pub channels: u16,
 }
 
 /// A block's numbered values as an engine's controller takes them:

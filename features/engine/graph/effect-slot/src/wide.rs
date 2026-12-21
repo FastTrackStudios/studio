@@ -7,10 +7,12 @@
 //!   pair on a lane of its own, named as the graph names them (its caller
 //!   gives the names: `lane2` is channels 3 and 4).
 //! - **Pins.** The effect's input pins run port after port: its main
-//!   input's (`in`, pins 0 and 1), then its sidechain's (`key`, 2 and 3);
-//!   its output pins are its `out`'s (0 and 1). Each pin reads, or writes,
-//!   the channels its mask names (bit `c`: channel `c + 1`; several: their
-//!   sum), REAPER's default being pin `k` on channel `k + 1`.
+//!   input's (`in`, then `main2`, `main3`, … when it runs wider than a
+//!   pair: pins 0 and 1, 2 and 3, …), then its sidechain's (`key`); its
+//!   output pins are its main output's (`out`, then `main2`, …). Each pin
+//!   reads, or writes, the channels its mask names (bit `c`: channel
+//!   `c + 1`; several: their sum), REAPER's default being pin `k` on
+//!   channel `k + 1`.
 //! - **What it doesn't write passes through**, delayed by the effect's
 //!   latency as REAPER's delay compensation delays the whole track, so a
 //!   later effect hears the other channels in time with it.
@@ -31,18 +33,24 @@ pub struct PinMap {
 }
 
 impl PinMap {
-    fn of(named: &[(u32, u64)], pin: u32) -> u64 {
-        named.iter().find(|(at, _)| *at == pin).map_or_else(|| if pin < 64 { 1 << pin } else { 0 }, |(_, mask)| *mask)
+    fn of(named: &[(u32, u64)], pin: usize) -> u64 {
+        named
+            .iter()
+            .find(|(at, _)| *at as usize == pin)
+            .map_or_else(|| if pin < 64 { 1 << pin } else { 0 }, |(_, mask)| *mask)
     }
+}
+
+/// The pair `k` of a main wider than a pair (`main2`: 1, channels 3 and 4).
+fn main_pair(name: &str) -> Option<usize> {
+    name.strip_prefix("main")?.parse::<usize>().ok()?.checked_sub(1).filter(|k| *k >= 1)
 }
 
 /// Where one of the effect's inputs comes from.
 #[derive(Debug, Clone, Copy)]
 enum Source {
-    /// Its main input: the channels its pins 0 and 1 read.
-    Main,
-    /// Its sidechain: pins 2 and 3.
-    Key,
+    /// Built from the chain's channels by its pins, from this pin on.
+    Pins(usize),
     /// The wide slot's own input of the same name, as it is.
     Outer(usize),
 }
@@ -52,18 +60,19 @@ pub struct WideSlot {
     effect: Box<dyn Processor>,
     ports: Vec<Port>,
     width: usize,
-    /// Each input pin's channels, main then sidechain.
-    reads: [u64; 4],
+    /// Each input pin's channels.
+    reads: Vec<u64>,
     /// Each output pin's channels.
-    writes: [u64; 2],
+    writes: Vec<u64>,
     sources: Vec<Source>,
-    /// The slot's inputs: its main pair, and each lane's.
-    outer_main: Option<usize>,
+    /// The slot's own: its first pair in and out, and each lane's.
+    outer_main: usize,
     outer_lanes_in: Vec<usize>,
-    outer_out: Option<usize>,
+    outer_out: usize,
     outer_lanes_out: Vec<usize>,
-    /// The effect's `out`, and its other outputs with the slot's of the same name.
-    effect_out: Option<usize>,
+    /// The effect's audio outputs written back: (its output, first pin).
+    written: Vec<(usize, usize)>,
+    /// Its other outputs, with the slot's of the same name.
     passed_out: Vec<(usize, usize)>,
     effect_in: Vec<PortBuffer>,
     effect_outputs: Vec<PortBuffer>,
@@ -86,55 +95,70 @@ impl WideSlot {
         let width = usize::from(width).max(2).min(2 * (lanes.len() + 1));
         let names = &lanes[..width.div_ceil(2) - 1];
         let effect_ports = effect.ports().to_vec();
+        let inputs: Vec<&Port> = effect_ports.iter().filter(|port| port.direction == Direction::Input).collect();
+        let main_pairs = inputs.iter().filter(|port| port.kind.is::<Audio>() && main_pair(port.name).is_some()).count();
+        // Its main's pins (2 for each of its pairs), then its sidechain's.
+        let key_pin = 2 * (1 + main_pairs);
+        let count = |ports: &[Port], direction: Direction| ports.iter().filter(|p| p.direction == direction).count();
         let mut ports: Vec<Port> = Vec::new();
         let mut sources = Vec::new();
         let mut effect_in = Vec::new();
-        let mut effect_outputs = Vec::new();
-        // Its own inputs, but its sidechain, which the chain's channels feed.
-        for port in effect_ports.iter().filter(|port| port.direction == Direction::Input) {
+        for port in &inputs {
             effect_in.push(PortBuffer::new(port.kind, format));
-            let source = match port.name {
-                "in" if port.kind.is::<Audio>() => Source::Main,
-                "key" if port.kind.is::<Audio>() => Source::Key,
-                _ => Source::Outer(ports.iter().filter(|p: &&Port| p.direction == Direction::Input).count()),
+            let pin = match port.name {
+                _ if !port.kind.is::<Audio>() => None,
+                "in" => Some(0),
+                "key" => Some(key_pin),
+                name => main_pair(name).map(|k| 2 * k),
             };
-            if matches!(source, Source::Outer(_)) {
-                ports.push(*port);
-            }
-            sources.push(source);
+            sources.push(match pin {
+                Some(pin) => Source::Pins(pin),
+                None => {
+                    let at = count(&ports, Direction::Input);
+                    ports.push(**port);
+                    Source::Outer(at)
+                }
+            });
         }
-        let outer_main = Some(ports.iter().filter(|p| p.direction == Direction::Input).count());
+        let outer_main = count(&ports, Direction::Input);
         ports.push(Port::input::<Audio>("in"));
         let mut outer_lanes_in = Vec::new();
         for name in names {
-            outer_lanes_in.push(ports.iter().filter(|p| p.direction == Direction::Input).count());
+            outer_lanes_in.push(count(&ports, Direction::Input));
             ports.push(Port::input::<Audio>(name));
         }
-        // Its own outputs, its `out` written back to the channels.
+        let mut written = Vec::new();
         let mut passed_out = Vec::new();
-        let mut effect_out = None;
+        let mut effect_outputs = Vec::new();
         for (index, port) in effect_ports.iter().filter(|port| port.direction == Direction::Output).enumerate() {
             effect_outputs.push(PortBuffer::new(port.kind, format));
-            if port.name == "out" && port.kind.is::<Audio>() {
-                effect_out = Some(index);
-            } else {
-                passed_out.push((index, ports.iter().filter(|p| p.direction == Direction::Output).count()));
-                ports.push(*port);
+            let pin = match port.name {
+                _ if !port.kind.is::<Audio>() => None,
+                "out" => Some(0),
+                name => main_pair(name).map(|k| 2 * k),
+            };
+            match pin {
+                Some(pin) => written.push((index, pin)),
+                None => {
+                    passed_out.push((index, count(&ports, Direction::Output)));
+                    ports.push(*port);
+                }
             }
         }
-        let outer_out = Some(ports.iter().filter(|p| p.direction == Direction::Output).count());
+        let outer_out = count(&ports, Direction::Output);
         ports.push(Port::output::<Audio>("out"));
         let mut outer_lanes_out = Vec::new();
         for name in names {
-            outer_lanes_out.push(ports.iter().filter(|p| p.direction == Direction::Output).count());
+            outer_lanes_out.push(count(&ports, Direction::Output));
             ports.push(Port::output::<Audio>(name));
         }
+        let out_pins = written.iter().map(|(_, pin)| pin + 2).max().unwrap_or(0);
         let frames = format.max_frames as usize;
         let length = (most as usize).max(effect.latency() as usize);
         let delay = effect.latency() as usize;
         WideSlot {
-            reads: [0, 1, 2, 3].map(|pin| PinMap::of(&pins.inputs, pin)),
-            writes: [0, 1].map(|pin| PinMap::of(&pins.outputs, pin)),
+            reads: (0..key_pin + 2).map(|pin| PinMap::of(&pins.inputs, pin)).collect(),
+            writes: (0..out_pins).map(|pin| PinMap::of(&pins.outputs, pin)).collect(),
             effect,
             ports,
             width,
@@ -143,7 +167,7 @@ impl WideSlot {
             outer_lanes_in,
             outer_out,
             outer_lanes_out,
-            effect_out,
+            written,
             passed_out,
             effect_in,
             effect_outputs,
@@ -154,7 +178,7 @@ impl WideSlot {
         }
     }
 
-    /// Channel `c` this block, as the pins sum it.
+    /// The chain's channels masked by `mask`, summed, at frame `k`.
     fn summed(channels: &[Vec<f32>], mask: u64, k: usize) -> f32 {
         let mut sum = 0.0;
         let mut rest = mask;
@@ -166,6 +190,11 @@ impl WideSlot {
             }
         }
         sum
+    }
+
+    /// The slot's port and side carrying channel `c`, in or out.
+    fn place(c: usize, first: usize, lanes: &[usize]) -> (Option<usize>, usize) {
+        if c < 2 { (Some(first), c) } else { (lanes.get(c / 2 - 1).copied(), c % 2) }
     }
 }
 
@@ -204,7 +233,7 @@ impl Processor for WideSlot {
         let frames = (block.frames as usize).min(self.channels.first().map_or(0, Vec::len));
         // The chain's channels: the first pair on `in`, the others on their lanes.
         for c in 0..self.width {
-            let (port, side) = if c < 2 { (self.outer_main, c) } else { (self.outer_lanes_in.get(c / 2 - 1).copied(), c % 2) };
+            let (port, side) = Self::place(c, self.outer_main, &self.outer_lanes_in);
             let from = port.and_then(|port| inputs.get::<Audio>(port)).filter(|buffer| side < buffer.channels());
             let into = &mut self.channels[c][..frames];
             match from {
@@ -216,20 +245,19 @@ impl Processor for WideSlot {
         for (index, source) in self.sources.iter().enumerate() {
             let buffer = &mut self.effect_in[index];
             buffer.clear(block.frames);
-            let pins = match source {
+            let first = match source {
                 Source::Outer(outer) => {
                     if let Some(from) = inputs.buffer(*outer) {
                         buffer.merge_from(from, block.frames);
                     }
                     continue;
                 }
-                Source::Main => [self.reads[0], self.reads[1]],
-                Source::Key => [self.reads[2], self.reads[3]],
+                Source::Pins(first) => *first,
             };
             let Some(audio) = buffer.get_mut::<Audio>() else { continue };
-            for (side, mask) in pins.into_iter().enumerate().take(audio.channels()) {
-                let channel = audio.channel_mut(side);
-                for (k, sample) in channel[..frames].iter_mut().enumerate() {
+            for side in 0..audio.channels() {
+                let mask = self.reads.get(first + side).copied().unwrap_or(0);
+                for (k, sample) in audio.channel_mut(side)[..frames].iter_mut().enumerate() {
                     *sample = Self::summed(&self.channels, mask, k);
                 }
             }
@@ -240,11 +268,11 @@ impl Processor for WideSlot {
         self.effect.process(block, &Inputs::new(&self.effect_in), &mut Outputs::new(&mut self.effect_outputs));
         // Every channel: what its pins write, else itself, as late as the effect.
         let length = self.lines.first().map_or(0, Vec::len);
-        let (writes, delay, start) = (self.writes, self.delay, self.at);
-        let effect_out = self.effect_out.and_then(|at| self.effect_outputs[at].get::<Audio>());
+        let (delay, start) = (self.delay, self.at);
         for (c, (channel, line)) in self.channels.iter_mut().zip(self.lines.iter_mut()).enumerate() {
-            let written = writes.iter().any(|mask| mask & (1 << c) != 0);
+            let bit = 1u64 << c;
             let mut at = start;
+            let writers = self.writes.iter().any(|mask| mask & bit != 0);
             for (k, sample) in channel[..frames].iter_mut().enumerate() {
                 let input = *sample;
                 let delayed = if delay == 0 || length == 0 {
@@ -257,18 +285,22 @@ impl Processor for WideSlot {
                 if length > 0 {
                     at = (at + 1) % length;
                 }
-                *sample = if written {
-                    writes
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, mask)| *mask & (1 << c) != 0)
-                        .filter_map(|(pin, _)| effect_out.filter(|out| pin < out.channels()).map(|out| out.channel(pin)[k]))
-                        .sum()
+                *sample = if writers {
+                    let mut sum = 0.0;
+                    for &(output, first) in &self.written {
+                        let Some(out) = self.effect_outputs[output].get::<Audio>() else { continue };
+                        for side in 0..out.channels() {
+                            if self.writes.get(first + side).is_some_and(|mask| mask & bit != 0) {
+                                sum += out.channel(side)[k];
+                            }
+                        }
+                    }
+                    sum
                 } else {
                     delayed
                 };
             }
-            let (port, side) = if c < 2 { (self.outer_out, c) } else { (self.outer_lanes_out.get(c / 2 - 1).copied(), c % 2) };
+            let (port, side) = Self::place(c, self.outer_out, &self.outer_lanes_out);
             if let Some(out) = port.and_then(|port| outputs.get_mut::<Audio>(port)).filter(|buffer| side < buffer.channels()) {
                 out.channel_mut(side)[..frames].copy_from_slice(&channel[..frames]);
             }

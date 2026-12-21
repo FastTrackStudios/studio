@@ -133,7 +133,11 @@ pub struct HostedProcessor {
     swap_in: rtrb::Consumer<Swap>,
     swap_out: rtrb::Producer<PluginAudioProcessor<Host>>,
     link: Arc<Link>,
-    ports: &'static [Port],
+    ports: Vec<Port>,
+    /// A main wider than a pair: the graph's port numbers of its pairs past
+    /// the first (`main2`, …), in and out.
+    main_pairs_in: Vec<usize>,
+    main_pairs_out: Vec<usize>,
     /// The graph's port numbers: (sound in, notes in, key in), the live
     /// notes', and the timeline's.
     inputs: (Option<usize>, Option<usize>, Option<usize>),
@@ -205,7 +209,7 @@ impl HostedProcessor {
     pub(crate) fn new(making: Making) -> HostedProcessor {
         let parameters = making.link.numbered();
         let frames = making.max_frames as usize;
-        let ports = plugin_audio::ports_with_live(&making.ports);
+        let ports = plugin_audio::with_main_pairs(plugin_audio::ports_with_live(&making.ports), &making.ports);
         let ins = Buffers {
             key: making.ports.key_input(),
             ..Buffers::new(&making.ports.audio_in, frames)
@@ -220,6 +224,14 @@ impl HostedProcessor {
         let inputs = (input(plugin_audio::SOUND_IN), input(plugin_audio::NOTES), input(plugin_audio::KEY));
         let live = input(plugin_audio::LIVE);
         let timeline = input(plugin_audio::TIMELINE);
+        let output = |name: &str| {
+            ports
+                .iter()
+                .filter(|port| port.direction == processor::Direction::Output)
+                .position(|port| port.name == name)
+        };
+        let main_pairs_in: Vec<usize> = plugin_audio::MAIN_PAIRS.iter().map_while(|name| input(name)).collect();
+        let main_pairs_out: Vec<usize> = plugin_audio::MAIN_PAIRS.iter().map_while(|name| output(name)).collect();
         HostedProcessor {
             instance: making.instance,
             audio: Some(making.audio),
@@ -228,6 +240,8 @@ impl HostedProcessor {
             latency: making.link.latency.load(Ordering::Acquire),
             link: making.link,
             ports,
+            main_pairs_in,
+            main_pairs_out,
             inputs,
             live,
             timeline,
@@ -370,7 +384,8 @@ impl HostedProcessor {
         let key = self.inputs.2.and_then(|port| inputs.get::<Audio>(port));
         let span = from..from + frames;
         for (index, port) in self.ins.ports.iter_mut().enumerate() {
-            let source = if Some(index) == self.ins.main {
+            let main = Some(index) == self.ins.main;
+            let source = if main {
                 sound
             } else if Some(index) == self.ins.key {
                 key
@@ -378,6 +393,16 @@ impl HostedProcessor {
                 None
             };
             for (channel, buffer) in port.iter_mut().enumerate() {
+                // A main wider than a pair: its channels past the first two
+                // from its pairs' own ports.
+                if main && channel >= 2 {
+                    let pair = self.main_pairs_in.get(channel / 2 - 1).and_then(|port| inputs.get::<Audio>(*port)).filter(|pair| channel % 2 < pair.channels());
+                    match pair {
+                        Some(pair) => buffer[..frames].copy_from_slice(&pair.channel(channel % 2)[span.clone()]),
+                        None => buffer[..frames].fill(0.0),
+                    }
+                    continue;
+                }
                 match source.filter(|sound| sound.channels() > 0) {
                     Some(sound) => buffer[..frames].copy_from_slice(&sound.channel(channel.min(sound.channels() - 1))[span.clone()]),
                     None => buffer[..frames].fill(0.0),
@@ -479,7 +504,7 @@ impl Processor for HostedProcessor {
     }
 
     fn ports(&self) -> &[Port] {
-        self.ports
+        &self.ports
     }
 
     /// What the plug-in said of its last block (CLAP's process status).
@@ -576,6 +601,19 @@ impl Processor for HostedProcessor {
                     let from = &produced[channel.min(produced.len() - 1)];
                     let frames = frames.min(buffer.len());
                     buffer[..frames].copy_from_slice(&from[..frames]);
+                }
+            }
+        }
+        // A main wider than a pair: its channels past the first two onto its pairs' ports.
+        if let Some(main) = self.outs.main {
+            for (k, port) in self.main_pairs_out.iter().enumerate() {
+                let Some(out) = outputs.get_mut::<Audio>(*port) else { continue };
+                for (side, buffer) in out.channels_mut().enumerate() {
+                    let frames = frames.min(buffer.len());
+                    match self.outs.ports[main].get(2 + 2 * k + side) {
+                        Some(from) => buffer[..frames].copy_from_slice(&from[..frames]),
+                        None => buffer[..frames].fill(0.0),
+                    }
                 }
             }
         }

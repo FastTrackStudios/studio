@@ -340,6 +340,12 @@ impl PluginHost for JsfxHost {
         self.with(instance, |hosted| Ok(State(lock(&hosted.fx).save().to_bytes())))
     }
 
+    /// No layouts of its own: it keeps its ports.
+    fn set_main_channels(&self, instance: InstanceId, _channels: u16) -> Result<Ports, PluginError> {
+        let plugin = self.instance(instance)?.plugin;
+        Ok(self.describe(plugin)?.ports)
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.with(instance, |hosted| {
             let state = JsfxState::from_bytes(&state.0);

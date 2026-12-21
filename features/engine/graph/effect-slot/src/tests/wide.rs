@@ -134,3 +134,42 @@ fn what_it_doesnt_write_is_as_late_as_it() {
 mod conformance {
     processor_conformance::suite!(|| crate::WideSlot::new(Box::new(crate::Unavailable::default()), 4, &["lane2"], &crate::PinMap::default(), &processor_conformance::FORMAT, 0));
 }
+
+/// A main of four (its pairs `in` and `main2`): twice its first pair,
+/// three times its second.
+struct Quad;
+
+const QUAD: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Audio>("main2"), Port::output::<Audio>("out"), Port::output::<Audio>("main2")];
+
+impl Processor for Quad {
+    fn name(&self) -> &'static str {
+        "quad"
+    }
+    fn ports(&self) -> &[Port] {
+        QUAD
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let frames = block.frames as usize;
+        for (pair, gain) in [(0, 2.0f32), (1, 3.0)] {
+            let Some(from) = inputs.get::<Audio>(pair).map(|buffer| [buffer.channel(0)[..frames].to_vec(), buffer.channel(1)[..frames].to_vec()]) else { continue };
+            let Some(out) = outputs.get_mut::<Audio>(pair) else { continue };
+            for (side, samples) in from.iter().enumerate() {
+                for (k, sample) in samples.iter().enumerate() {
+                    out.channel_mut(side)[k] = gain * sample;
+                }
+            }
+        }
+    }
+}
+
+/// An effect run with a main of four (REAPER's Pro-Q 4 as quad on a
+/// 4-channel track): its pins 0 to 3 read channels 1 to 4 and its output
+/// pins 0 to 3 write them back, so all four are its sound.
+#[test]
+fn a_main_of_four_reads_and_writes_all_four_channels() {
+    let mut slot = WideSlot::new(Box::new(Quad), 4, LANES, &PinMap::default(), &FORMAT, 0);
+    let heard = played(&mut slot, 1, 10);
+    for (got, want) in heard.iter().zip([0.2, 0.4, 0.9, 1.2]) {
+        assert!((got - want).abs() < 1e-6, "{heard:?}");
+    }
+}

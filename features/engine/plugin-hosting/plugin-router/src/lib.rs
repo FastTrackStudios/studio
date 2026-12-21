@@ -230,6 +230,11 @@ impl PluginHost for PluginRouter {
         backend.host.save_state(inner)
     }
 
+    fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<plugin_host::Ports, PluginError> {
+        let (backend, inner) = self.route(instance)?;
+        backend.host.set_main_channels(inner, channels)
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         let (backend, inner) = self.route(instance)?;
         backend.host.load_state(inner, state)

@@ -163,6 +163,9 @@ impl PluginHost for Scanning {
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {
         self.host.save_state(instance)
     }
+    fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<plugin_host::Ports, PluginError> {
+        self.host.set_main_channels(instance, channels)
+    }
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.host.load_state(instance, state)
     }

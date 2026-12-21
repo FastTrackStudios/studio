@@ -18,3 +18,5 @@ mod restart;
 mod sidechain;
 #[path = "integration/timeline.rs"]
 mod timeline;
+#[path = "integration/layout.rs"]
+mod layout;

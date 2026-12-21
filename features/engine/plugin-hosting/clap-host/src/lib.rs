@@ -427,6 +427,12 @@ impl PluginHost for ClapHost {
         self.main.call(move |state| state.save_state(instance)).map(State)
     }
 
+    /// The configuration (`audio-ports-config`) whose main input has
+    /// `channels` channels, its main output too where one has, selected.
+    fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<plugin_host::Ports, PluginError> {
+        self.main.call(move |state| state.set_main_channels(instance, channels))
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.main.call(move |host| host.load_state(instance, &state.0))
     }

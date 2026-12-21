@@ -64,6 +64,32 @@ pub const LIVE: &str = "live";
 /// The plug-in's main output.
 pub const SOUND_OUT: &str = "out";
 
+/// A main input or output wider than a pair carries its channels past the
+/// first two on ports of their own, each a pair, input and output alike:
+/// `main2` is channels 3 and 4, `main3` 5 and 6, …
+pub const MAIN_PAIRS: [&str; 15] = [
+    "main2", "main3", "main4", "main5", "main6", "main7", "main8", "main9", "main10", "main11", "main12", "main13", "main14", "main15", "main16",
+];
+
+/// How many pairs past its first a port of `channels` channels carries.
+#[must_use]
+pub fn pairs_past_the_first(channels: u16) -> usize {
+    usize::from(channels).div_ceil(2).saturating_sub(1).min(MAIN_PAIRS.len())
+}
+
+/// `ports` (a processor's, from [`ports_for`] or [`ports_with_live`]), with
+/// a port for each pair past the first of the plug-in's main input and its
+/// main output ([`MAIN_PAIRS`]).
+#[must_use]
+pub fn with_main_pairs(ports: &[Port], of: &Ports) -> alloc::vec::Vec<Port> {
+    let mut all = ports.to_vec();
+    let main_in = of.main_input().and_then(|at| of.audio_in.get(at)).map_or(0, |port| pairs_past_the_first(port.channels));
+    let main_out = of.audio_out.iter().find(|port| port.main).or(of.audio_out.first()).map_or(0, |port| pairs_past_the_first(port.channels));
+    all.extend(MAIN_PAIRS[..main_in].iter().map(|name| Port::input::<Audio>(name)));
+    all.extend(MAIN_PAIRS[..main_out].iter().map(|name| Port::output::<Audio>(name)));
+    all
+}
+
 const EFFECT: &[Port] = &[
     Port::input::<Audio>(SOUND_IN),
     Port::input::<Timeline>(TIMELINE),

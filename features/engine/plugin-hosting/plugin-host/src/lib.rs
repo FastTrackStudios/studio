@@ -626,6 +626,13 @@ pub trait PluginHost {
 
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError>;
 
+    /// Run `instance` with a main input and output of `channels` channels
+    /// when the plug-in has such a layout, as REAPER runs a plug-in on a
+    /// track that wide (Pro-Q 4 as quad on four channels); a plug-in with
+    /// none keeps its own. The ports it runs with from then on. Refused
+    /// while it's active.
+    fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<Ports, PluginError>;
+
     /// Load what [`save_state`](PluginHost::save_state) gave, from this
     /// plug-in. Every value it held comes back.
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError>;

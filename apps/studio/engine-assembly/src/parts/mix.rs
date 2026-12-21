@@ -1247,9 +1247,15 @@ impl Mix {
                 let owner = run.owner;
                 let block = run.block.into_owned();
                 let hosting = self.hosting.as_deref();
+                // A wide chain's width: a hosted plug-in runs with a main that wide when it can.
+                let channels = match project_graph::lanes_of(project, owner) {
+                    0 => 2,
+                    _ => project.effects.chain(owner).map_or(2, |chain| chain.inputs),
+                };
                 let making = effects::Making {
                     rate: self.rate,
                     max_frames: self.max_frames,
+                    channels,
                 };
                 self.made_effects += 1;
                 let mut patches = None;

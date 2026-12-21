@@ -352,6 +352,12 @@ impl PluginHost for InProcess {
         })
     }
 
+    /// No layouts of its own: it keeps its ports.
+    fn set_main_channels(&self, instance: InstanceId, _channels: u16) -> Result<plugin_host::Ports, PluginError> {
+        let plugin = self.instance(instance)?.plugin;
+        Ok(self.describe(plugin)?.ports)
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.with(instance, |_, running| {
             for (at, bytes) in state.0.as_chunks::<8>().0.iter().enumerate() {

@@ -375,6 +375,43 @@ impl State {
         Ok(())
     }
 
+    /// Run `instance` with a main of `channels` channels: the configuration
+    /// (`audio-ports-config`) whose main input has that many, its main
+    /// output too where one has, selected, and its ports read again. One
+    /// with no such configuration keeps its ports. Refused while active.
+    pub fn set_main_channels(&mut self, instance: InstanceId, channels: u16) -> Result<Ports, PluginError> {
+        use clack_extensions::audio_ports_config::{AudioPortsConfigBuffer, PluginAudioPortsConfig};
+        let hosted = self.hosted(instance)?;
+        if hosted.lifecycle != Lifecycle::Inactive {
+            return Err(PluginError::AlreadyActive);
+        }
+        let mut handle = hosted.instance.plugin_handle();
+        let Some(configs) = handle.get_extension::<PluginAudioPortsConfig>() else { return Ok(hosted.ports.clone()) };
+        let mut buffer = AudioPortsConfigBuffer::new();
+        let wanted = u32::from(channels);
+        let mut chosen = None;
+        for index in 0..configs.count(&mut handle) {
+            let Some(config) = configs.get(&mut handle, index, &mut buffer) else { continue };
+            if config.main_input.map(|main| main.channel_count) != Some(wanted) {
+                continue;
+            }
+            let both = config.main_output.map(|main| main.channel_count) == Some(wanted);
+            if both || chosen.is_none() {
+                chosen = Some(config.id);
+            }
+            if both {
+                break;
+            }
+        }
+        let Some(id) = chosen else { return Ok(hosted.ports.clone()) };
+        configs.select(&mut handle, id).map_err(|_| PluginError::LoadFailed {
+            id: hosted.plugin.to_string(),
+            why: format!("it refused its {channels}-channel layout"),
+        })?;
+        hosted.ports = crate::scan::helper::ports(&mut hosted.instance);
+        Ok(hosted.ports.clone())
+    }
+
     /// Activate at `rate` in blocks of at most `max_frames` (CLAP's
     /// `activate`, main thread), and ask its latency.
     pub fn activate(&mut self, instance: InstanceId, rate: u32, max_frames: u32) -> Result<(), PluginError> {
