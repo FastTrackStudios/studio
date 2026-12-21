@@ -535,9 +535,15 @@ pub(crate) fn chain(
             keyed.push((id, key_channels(plugin, carried)));
         }
         if carried > 2
-            && let Some((inputs, outputs)) = plugin.pin_maps()
+            && let Some(maps) = plugin.pin_maps()
         {
-            pinned.push((id, signal::Pins { inputs, outputs }));
+            pinned.push((
+                id,
+                signal::Pins {
+                    inputs: maps.inputs,
+                    outputs: maps.outputs,
+                },
+            ));
         }
         let default_name = if native { "Studio EQ" } else { &plugin.name };
         // REAPER's bypass envelope on the FX (`<n>:bypass`), playing: it

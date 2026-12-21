@@ -28,6 +28,14 @@ use crate::types::fx_chain::{FxPlugin, PluginType};
 /// The magic of a VST block's header: with, and without, a preset bank.
 const MAGICS: [u32; 2] = [0xfeed_5eee, 0xfeed_5eef];
 
+/// The pins REAPER's pin connector names on a plug-in ([`FxPlugin::pin_maps`]):
+/// for each, (pin, channel mask), bit `c` being track channel `c + 1`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PinMaps {
+    pub inputs: Vec<(u32, u64)>,
+    pub outputs: Vec<(u32, u64)>,
+}
+
 /// A plug-in's saved state, as its own format has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SavedState {
@@ -104,10 +112,13 @@ impl FxPlugin {
     /// `<IN_PINS` and `<OUT_PINS` blocks name the pins it moved off their
     /// own channel (`PIN 4 2 3`: pin 4 on channels 3 and 4; `PIN 2`: on
     /// none). `None` for a plug-in whose pins REAPER keeps where they are.
-    pub fn pin_maps(&self) -> Option<(Vec<(u32, u64)>, Vec<(u32, u64)>)> {
+    pub fn pin_maps(&self) -> Option<PinMaps> {
         let numbered = |pins: Vec<u64>| pins.into_iter().enumerate().map(|(pin, mask)| (pin as u32, mask)).collect::<Vec<_>>();
         if let (Some(inputs), Some(outputs)) = (self.input_pins(), self.output_pins()) {
-            return Some((numbered(inputs), numbered(outputs)));
+            return Some(PinMaps {
+                inputs: numbered(inputs),
+                outputs: numbered(outputs),
+            });
         }
         if self.plugin_type != PluginType::Clap {
             return None;
@@ -129,7 +140,7 @@ impl FxPlugin {
                 .collect()
         };
         let (inputs, outputs) = (block("<IN_PINS"), block("<OUT_PINS"));
-        (!inputs.is_empty() || !outputs.is_empty()).then_some((inputs, outputs))
+        (!inputs.is_empty() || !outputs.is_empty()).then_some(PinMaps { inputs, outputs })
     }
 
     /// The lines inside its block, its header and its closing `>` left out.
