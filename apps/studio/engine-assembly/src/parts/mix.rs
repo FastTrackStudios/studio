@@ -1244,6 +1244,7 @@ impl Mix {
             }
             Role::Effect(id) => {
                 let run = project_graph::effects::find(&project.effects, id).expect("an effect is described only for a node the project's chains have");
+                let owner = run.owner;
                 let block = run.block.into_owned();
                 let hosting = self.hosting.as_deref();
                 let making = effects::Making {
@@ -1334,6 +1335,24 @@ impl Mix {
                             patches: None,
                         })
                     }
+                };
+                // On a chain wider than a pair: over all its channels, by its pins.
+                let lanes = project_graph::lanes_of(project, owner);
+                let processor = if lanes > 0 && effects::takes(&node.made, &self.built_ins, hosting).audio() {
+                    let width = project.effects.chain(owner).map_or(2, |chain| chain.inputs);
+                    let pins = node.made.pins.as_ref().map_or_else(effect_slot::PinMap::default, |pins| effect_slot::PinMap {
+                        inputs: pins.inputs.clone(),
+                        outputs: pins.outputs.clone(),
+                    });
+                    let format = processor::Format {
+                        max_frames: self.max_frames,
+                        channels: self.channels,
+                        events: crate::EVENTS_PER_BLOCK,
+                    };
+                    let most = processor.latency().max(self.rate.hz());
+                    Box::new(effect_slot::WideSlot::new(processor, width, &project_graph::LANES, &pins, &format, most)) as Box<dyn processor::Processor>
+                } else {
+                    processor
                 };
                 self.effects.insert(id, node);
                 self.graph.add_boxed(processor)

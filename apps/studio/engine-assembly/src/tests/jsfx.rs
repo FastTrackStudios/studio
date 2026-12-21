@@ -158,3 +158,45 @@ fn reapers_own_synth_and_sampler_are_silent_no_ops() {
 mod silent {
     processor_conformance::suite!(crate::effects::SilentNoOp::new);
 }
+
+/// A track of four channels (REAPER's NCHAN 4) runs its chain over all of
+/// them, as REAPER does: a send from another track into its channels 3
+/// and 4 reaches its JSFX's sidechain (pins 2 and 3, by REAPER's default),
+/// the JSFX adding ten times that to its sound, and nothing else hears it.
+#[test]
+fn a_wide_tracks_chain_hears_what_is_sent_into_its_channels_3_and_4() {
+    let dir = tempfile::tempdir().unwrap();
+    let effects = dir.path().join("Effects");
+    std::fs::create_dir_all(effects.join("test")).unwrap();
+    std::fs::write(
+        effects.join("test/keyed.jsfx"),
+        "desc:Test Keyed\nin_pin:left\nin_pin:right\nin_pin:key left\nin_pin:key right\nout_pin:left\nout_pin:right\n@init\next_nodenorm = 1;\n@sample\nspl0 = spl0 + 10 * spl2;\nspl1 = spl1 + 10 * spl3;\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.path().join("Media")).unwrap();
+    write_wav(&dir.path().join("Media/tone.wav"), &(0..48_000).map(|n| 0.1 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>());
+    write_wav(&dir.path().join("Media/key.wav"), &(0..48_000).map(|n| 0.01 * (n as f32 * 0.003).sin()).collect::<Vec<f32>>());
+    let item = |file: &str| format!("    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"Media/{file}\"\n      >\n    >\n");
+    let js = "    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <JS test/keyed \"\"\n        - - - -\n      >\n      FXID {1}\n    >\n";
+    let rpp = |wide: bool| {
+        let (nchan, recv) = if wide { ("    NCHAN 4\n", "    AUXRECV 1 0 1 0 0 0 0 0 2 -1:U 0 -1 ''\n") } else { ("", "") };
+        format!(
+            "<REAPER_PROJECT 0.1 \"7.0\" 0\n  SAMPLERATE 48000 0 0\n  <TRACK\n    NAME Bus\n    FX 1\n{nchan}{recv}{js}{}  >\n  <TRACK\n    NAME Key\n    MAINSEND 0 0\n{}  >\n>\n",
+            item("tone.wav"),
+            item("key.wav")
+        )
+    };
+    let render = |name: &str, wide: bool| {
+        std::fs::write(dir.path().join(name), rpp(wide)).unwrap();
+        let engine = engine(&effects);
+        engine.open(&dir.path().join(name)).unwrap();
+        left(&engine)
+    };
+    let keyed = render("Wide.RPP", true);
+    let alone = render("Stereo.RPP", false);
+    let tone = |n: usize| 0.1 * (n as f32 * 0.01).sin();
+    let key = |n: usize| 0.01 * (n as f32 * 0.003).sin();
+    let worst = |heard: &[f32], want: &dyn Fn(usize) -> f32| (1_000..40_000).map(|n| (heard[n] - want(n)).abs()).fold(0f32, f32::max);
+    assert!(worst(&alone, &tone) < 1e-6, "a stereo track: its sound alone");
+    assert!(worst(&keyed, &|n| tone(n) + 10.0 * key(n)) < 1e-5, "its sidechain heard channels 3 and 4: {}", worst(&keyed, &|n| tone(n) + 10.0 * key(n)));
+}

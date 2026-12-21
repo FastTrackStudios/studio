@@ -340,6 +340,12 @@ impl<'a> Inputs<'a> {
     pub fn get<M: Media>(&self, index: usize) -> Option<&'a M::Buffer> {
         self.0.get(index)?.get::<M>()
     }
+
+    /// Input `index`, whatever its kind: what a processor that runs another
+    /// passes on as it came.
+    pub fn buffer(&self, index: usize) -> Option<&'a PortBuffer> {
+        self.0.get(index)
+    }
 }
 
 /// A processor's output buffers for one block, numbered in the order its
@@ -353,6 +359,11 @@ impl<'a> Outputs<'a> {
 
     pub fn get_mut<M: Media>(&mut self, index: usize) -> Option<&mut M::Buffer> {
         self.0.get_mut(index)?.get_mut::<M>()
+    }
+
+    /// Output `index`, whatever its kind.
+    pub fn buffer_mut(&mut self, index: usize) -> Option<&mut PortBuffer> {
+        self.0.get_mut(index)
     }
 }
 
