@@ -1142,3 +1142,21 @@ uv run --no-project --with numpy --with pedalboard --python 3.12 features/dsp/sa
 SATURN_VALIDATION=/tmp/sat-validation SATURN_PRESETS="$PRESET_DIR" CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-view --features faces -- --include-ignored --nocapture --test-threads=1
 CARGO_BUILD_JOBS=4 systemd-run --user --scope -p CPUWeight=5 -p IOWeight=10 -p CPUQuota=400% -- nice -n 19 cargo test -p saturation-dsp --release preset_calibration_grid -- --ignored --nocapture
 ```
+
+## New project: press to opened (2026-12-20, battleship)
+
+`cargo test` no longer asserts New project's time (`launcher.rs`): inside
+the suite, beside every other engine the test program starts, it measured
+the machine (423 ms at load ~40). The bound, under 300 ms (#985), is this
+benchmark's, run alone.
+
+Measured on thebattleship (Ryzen 9 9950X3D, 32 threads), debug build, at
+`cef39ae79`, **with the machine busy** (load average 39 to 51).
+
+| Run | New project |
+|---|---|
+| 1 | 52.3 ms |
+| 2 | 32.6 ms |
+| 3 | 35.2 ms |
+
+Command: `cargo test -p studio --lib -- --exact tests::launcher::new_project_opens_within_its_bound --ignored --nocapture`.

@@ -10,9 +10,11 @@ use crate::launcher::{self as home, Places};
 use crate::hub::Hub;
 use studio_engine::{Config, Output};
 
-/// The bound New project is held to here, press to opened: the owner's
-/// target is under 300 ms on battleship (a release build measures far
-/// under it; see the report on #985).
+/// The bound New project is held to, press to opened: the owner's target
+/// is under 300 ms on battleship (a release build measures far under it;
+/// see the report on #985). A benchmark's, run alone: inside the suite,
+/// beside every other engine the test program starts, it measured the
+/// machine (423 ms at load 40, 40 ms alone).
 const NEW_PROJECT_MS: f64 = 300.0;
 
 fn places(root: &std::path::Path) -> Places {
@@ -42,19 +44,31 @@ fn new_project_makes_an_empty_untitled_session_in_the_songs_folder_at_once() {
     let root = tempfile::tempdir().expect("a folder");
     let places = places(root.path());
     let mut hub = hub();
-    let started = Instant::now();
     let first = home::new_project(&mut hub, &places, 0.0).expect("a new project");
-    let took = started.elapsed().as_secs_f64() * 1e3;
     assert_eq!(first, places.songs.join("Untitled"));
     assert_eq!(hub.session_folder().as_deref(), Some(first.as_path()), "opened");
     let state = hub.engine().project.state();
     assert_eq!((state.tracks.len(), state.items.all().len()), (0, 0), "zero tracks, zero items");
-    assert!(took < NEW_PROJECT_MS, "New project took {took:.0} ms");
     // The next is "Untitled 2", and both are recent, the latest first.
     let second = home::new_project(&mut hub, &places, 0.0).expect("another");
     assert_eq!(second, places.songs.join("Untitled 2"));
     let titles: Vec<String> = places.recents().list().iter().map(|recent| recent.title.clone()).collect();
     assert_eq!(titles, ["Untitled 2", "Untitled"]);
+}
+
+/// New project, press to opened, under [`NEW_PROJECT_MS`]: a claim for a
+/// quiet machine (PERF.md, "New project").
+#[test]
+#[ignore = "benchmark — run explicitly with --ignored --nocapture"]
+fn new_project_opens_within_its_bound() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = places(root.path());
+    let mut hub = hub();
+    let started = Instant::now();
+    home::new_project(&mut hub, &places, 0.0).expect("a new project");
+    let took = started.elapsed().as_secs_f64() * 1e3;
+    println!("New project: {took:.1} ms");
+    assert!(took < NEW_PROJECT_MS, "New project took {took:.0} ms");
 }
 
 #[test]
