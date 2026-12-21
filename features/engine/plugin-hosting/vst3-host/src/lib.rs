@@ -204,35 +204,6 @@ impl Vst3Host {
         })
     }
 
-    /// Scan on a thread of its own: `scan` reads every bundle, giving each
-    /// one's report to the function it's handed as it's read, and gives
-    /// back the whole. What it finds is known as it's found; `want` puts a
-    /// plug-in's bundle first. The answer is how it's going, for the
-    /// engine (`plugin_host::PluginCatalog`).
-    pub fn scan_in_background(&self, scan: BackgroundFind, want: Box<dyn Fn(&str) + Send + Sync>) -> Arc<BackgroundScan> {
-        let background = Arc::new(BackgroundScan {
-            progress: std::sync::Mutex::new((0, false)),
-            changed: std::sync::Condvar::new(),
-            want,
-        });
-        self.begin_scan();
-        let (host, scanning) = (self.clone(), background.clone());
-        let run = move || {
-            let found = scan(&|some: &ScanReport| {
-                host.adopt_some(some.clone());
-                scanning.note(false);
-            });
-            host.end_scan(found);
-            scanning.note(true);
-        };
-        if std::thread::Builder::new().name("vst3 scan".into()).spawn(run).is_err() {
-            // No thread: the first look-up scans, as without a background scan.
-            self.call(|state| state.scanning = false);
-            background.note(true);
-        }
-        background
-    }
-
     /// Every VST3 plug-in, found the way the setup says.
     fn scan_all(&self) -> ScanReport {
         match &self.0.setup.find {
@@ -253,55 +224,6 @@ impl Vst3Host {
         job: impl FnOnce(&mut Hosted) -> Result<R, PluginError> + Send + 'static,
     ) -> Result<R, PluginError> {
         self.call(move |state| job(state.instances.get_mut(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?))
-    }
-}
-
-/// What [`Vst3Host::scan_in_background`] runs: reads every bundle, gives
-/// each one's report to the function it's handed, and gives back the whole.
-pub type BackgroundFind = Box<dyn FnOnce(&(dyn Fn(&ScanReport) + Sync)) -> ScanReport + Send>;
-
-/// A VST3 scan going on in the background, as the engine waits on it.
-pub struct BackgroundScan {
-    /// Bundles the host has taken in, and whether it has the whole scan.
-    progress: std::sync::Mutex<(u64, bool)>,
-    changed: std::sync::Condvar,
-    want: Box<dyn Fn(&str) + Send + Sync>,
-}
-
-impl BackgroundScan {
-    fn progress(&self) -> std::sync::MutexGuard<'_, (u64, bool)> {
-        self.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// One more bundle taken in (`done`: the whole scan).
-    fn note(&self, done: bool) {
-        let mut progress = self.progress();
-        progress.0 += 1;
-        progress.1 |= done;
-        self.changed.notify_all();
-    }
-}
-
-impl plugin_host::PluginCatalog for BackgroundScan {
-    fn generation(&self) -> u64 {
-        self.progress().0
-    }
-
-    fn scanning(&self) -> bool {
-        !self.progress().1
-    }
-
-    fn wait(&self, generation: u64, timeout: Duration) -> u64 {
-        let progress = self.progress();
-        let (progress, _) = self
-            .changed
-            .wait_timeout_while(progress, timeout, |(now, done)| *now <= generation && !*done)
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        progress.0
-    }
-
-    fn want(&self, name: &str) {
-        (self.want)(name);
     }
 }
 

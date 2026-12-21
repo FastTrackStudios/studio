@@ -3,9 +3,13 @@
 //! `plugin_host_conformance::suite!(<make one>, <a plug-in it has>)` in a
 //! test: the plug-in has at least one parameter and an editor. The host
 //! also reloads rebuilt bundles ([`Reloading`]).
+//!
+//! What every [`PluginCatalog`] (a scan going on as the engine waits on it)
+//! promises: `plugin_host_conformance::suite!(catalog: <make one>)`.
 
 use parameters::{Normalized, ParameterId};
-use plugin_host::{Health, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost, PluginId, ReloadError, Reloading};
+use plugin_host::{Health, InstanceAction, InstanceId, Lifecycle, PluginCatalog, PluginError, PluginHost, PluginId, ReloadError, Reloading};
+use std::{sync::Arc, time::Duration};
 
 /// A scan finds the plug-in, lists it, and describes it as `describe` does;
 /// an id it doesn't have is refused.
@@ -164,8 +168,29 @@ pub fn it_reloads_a_bundle_keeping_each_instance<H: PluginHost + Reloading>(new:
     assert_eq!(host.instance(instance).unwrap().lifecycle, lifecycle, "its lifecycle is kept");
 }
 
+/// A catalog's scan ends: waited on, its generation never goes back, and
+/// once nothing is scanning a wait is answered at once with nothing more
+/// found. Any name may be wanted, one it will never find included.
+pub fn a_catalog_ends_its_scan_and_then_holds_still(new: impl Fn() -> Arc<dyn PluginCatalog>) {
+    let catalog = new();
+    catalog.want("");
+    catalog.want("VST3: Nothing Anyone Has (Nobody)");
+    let mut seen = catalog.generation();
+    while catalog.scanning() {
+        let now = catalog.wait(seen, Duration::from_secs(60));
+        assert!(now >= seen, "the generation went back: {seen} then {now}");
+        seen = now;
+    }
+    let done = catalog.generation();
+    assert!(done >= seen);
+    assert_eq!(catalog.wait(done, Duration::from_secs(60)), done, "nothing scanning: no wait, and nothing more found");
+    assert!(!catalog.scanning(), "it stays done");
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
-/// `conformance`. Give it a way to make a host and a plug-in it has.
+/// `conformance`. Give it a way to make a host and a plug-in it has; a
+/// catalog, `suite!(catalog: <a way to make one>)` (a module called
+/// `catalog_conformance`).
 ///
 /// A host whose plug-ins have no editor and no bundle to rebuild (REAPER's
 /// JSFX: a file's text, compiled when an instance is made, and run without
@@ -175,6 +200,19 @@ pub fn it_reloads_a_bundle_keeping_each_instance<H: PluginHost + Reloading>(new:
 /// `PluginError::NoEditor`).
 #[macro_export]
 macro_rules! suite {
+    (catalog: $new:expr) => {
+        /// The plug-in catalog's promises (`plugin-host-conformance`), one
+        /// test each.
+        #[allow(unused_imports)]
+        mod catalog_conformance {
+            use super::*;
+
+            #[test]
+            fn a_catalog_ends_its_scan_and_then_holds_still() {
+                $crate::a_catalog_ends_its_scan_and_then_holds_still($new);
+            }
+        }
+    };
     ($new:expr, $plugin:expr, no_editor_no_bundles) => {
         /// The plug-in host's promises (`plugin-host-conformance`), one test
         /// each, but for an editor and a bundle's reload: it has neither.

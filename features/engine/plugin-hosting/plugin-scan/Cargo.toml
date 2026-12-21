@@ -16,3 +16,6 @@ doctest = false
 plugin-host.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+plugin-host-conformance.workspace = true
