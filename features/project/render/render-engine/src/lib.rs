@@ -749,6 +749,27 @@ impl Listening for RenderEngine {
         let song = self.mix.song();
         let folder = request.folder.clone().unwrap_or_else(|| files::on_disk(&song.folder, "Listen").display().to_string());
         let rate = LISTEN_FORMAT.sample_rate;
+        let path_of = |n: usize, point: &render::Point| {
+            let name = song.tracks.get(point.track).map_or_else(|| format!("track {}", point.track.0), |t| t.name.clone());
+            std::path::Path::new(&folder).join(format!("{:02} {}.wav", n + 1, render::safe_name(&name)))
+        };
+        // Every point in one pass of the mix, as REAPER renders stems, when
+        // the mix plays at the files' rate and can tap them all.
+        let frames = ((request.span.seconds() * f64::from(rate)) + 0.5) as u64;
+        let paths: Vec<std::path::PathBuf> = request.points.iter().enumerate().map(|(n, point)| path_of(n, point)).collect();
+        if self.mix.rate() == rate && files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths)? {
+            let mut out = Vec::with_capacity(paths.len());
+            for (point, path) in request.points.iter().zip(&paths) {
+                let samples = files::read_float(path)?;
+                out.push(PointFile {
+                    point: point.clone(),
+                    path: path.display().to_string(),
+                    loudness: measure::loudness(&samples, rate),
+                    latency: 0,
+                });
+            }
+            return Ok(out);
+        }
         let mut out = Vec::new();
         for (n, point) in request.points.iter().enumerate() {
             let frames = ((request.span.seconds() * f64::from(rate)) + 0.5) as usize;

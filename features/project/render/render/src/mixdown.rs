@@ -50,6 +50,15 @@ pub trait Mixing {
     fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String>;
 }
 
+/// One mix rendering, with points of it tapped in time with it: every
+/// stem of a render in one pass, as REAPER renders stems.
+pub trait TappedMixing: Mixing {
+    /// What each point heard over the `frames` just rendered, in the order
+    /// they were asked for, interleaved stereo: frame k of each is frame k
+    /// of the mix.
+    fn tapped(&mut self, frames: usize) -> Vec<Vec<f32>>;
+}
+
 /// What renders and listens play the song through.
 pub trait Mixdown: Send + Sync {
     /// Frames a second it renders at: the engine's rate.
@@ -67,6 +76,19 @@ pub trait Mixdown: Send + Sync {
     /// What it hears can't be heard (a point it can't tap), or the mix
     /// couldn't be made.
     fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String>;
+
+    /// A fresh mix of the whole song playing from `from`, with each of
+    /// `points` tapped in time with it, keeping its last `keep` frames
+    /// (read after each render of at most that many). A mix that can't
+    /// tap them says why, and each point is rendered alone instead.
+    ///
+    /// # Errors
+    ///
+    /// A point it can't tap; the mix couldn't be made.
+    fn start_tapped(&self, points: &[crate::Point], from: f64, keep: usize) -> Result<Box<dyn TappedMixing>, String> {
+        let _ = (points, from, keep);
+        Err("this mix taps nothing".into())
+    }
 
     /// Each track's audio read straight from its items' files, mono at
     /// `rate`, from 0 s: where each item plays, its offset, rate, stretch

@@ -303,6 +303,39 @@ fn two_tracks_of_different_latency_meet_sample_aligned_at_their_folder() {
     assert_eq!(hits(&master), vec![(CLICK + LATE, 1.0)], "kick and snare meet");
 }
 
+/// A render's points come out of one pass of the mix, as REAPER renders
+/// stems: each tapped in time with the master (lined up, the song's
+/// latency taken off the front, so its click is at CLICK), so Snare (no
+/// latency) is where the master hears it, as Kick (behind its plug-in)
+/// is, and the folder holds both in one click. Tapped as soon as its
+/// place has it, Snare would be early by Kick's latency.
+#[test]
+fn points_rendered_in_one_pass_are_in_time_with_the_master() {
+    use render::Listening as _;
+    let host = host();
+    let song = clicks("points", &host, BLOCK);
+    plug_on(&song, KICK, 10, LATE_ID);
+    let point = |track: u64| render::Point {
+        track: TrackId(track),
+        at: render::Tap::PostFader,
+    };
+    let frames = 4_096.0;
+    let files = song
+        .engine()
+        .listening
+        .render_points(render::RenderPoints {
+            points: vec![point(KICK), point(SNARE), point(DRUMS)],
+            span: render::Span::new(0.0, frames / f64::from(old_support::RATE)),
+            folder: Some(song.folder.join("Points").display().to_string()),
+            exact: true,
+        })
+        .expect("the points render");
+    let heard: Vec<Vec<(usize, f32)>> = files.iter().map(|file| hits(&left_of_file(std::path::Path::new(&file.path)))).collect();
+    let master = hits(&render_service(&song, render::Source::Master)[0]);
+    assert_eq!(master, vec![(CLICK, 1.0)]);
+    assert_eq!(heard, [vec![(CLICK, 0.5)], vec![(CLICK, 0.5)], vec![(CLICK, 1.0)]], "each where the master hears it");
+}
+
 #[test]
 fn without_compensation_they_would_not() {
     // The same song, the plug-in's delay not reported: two clicks apart.

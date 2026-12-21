@@ -18,6 +18,9 @@ use crate::Mix;
 pub(crate) struct Tapped {
     pub keep: usize,
     pub reader: Option<live_tap::TapReader>,
+    /// Put in the graph aligned with its outputs (a render's stem, in time
+    /// with the mix), not as soon as its place has it (a live listen).
+    pub aligned: bool,
 }
 
 /// Where a point is tapped in the graph; none for a block inside Signal.
@@ -51,6 +54,37 @@ impl EngineTaps {
     }
 }
 
+impl EngineTaps {
+    /// Tap each of `points` for a render, keeping its last `keep` frames:
+    /// aligned with the mix's outputs, so frame k of each is frame k of the
+    /// master. Put in the graph together, in one change.
+    ///
+    /// # Errors
+    ///
+    /// A block inside Signal, which no tap reaches; a track there isn't.
+    pub(crate) fn open_aligned(&self, points: &[Point], keep: usize) -> Result<(), String> {
+        let state = self.project.state();
+        let mut places = Vec::with_capacity(points.len());
+        for point in points {
+            places.push(place_of(point).ok_or("a block inside Signal can't be tapped")?);
+            if state.tracks.get(point.track).is_none() {
+                return Err(format!("there's no track {}", point.track.0));
+            }
+        }
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        for place in places {
+            mix.taps.insert(place, Tapped { keep, reader: None, aligned: true });
+        }
+        mix.follow(&state);
+        Ok(())
+    }
+
+    /// The last `frames` frames `point`'s tap heard, interleaved stereo.
+    pub(crate) fn last(&self, point: &Point, frames: usize) -> Option<Vec<f32>> {
+        Some(self.reader(&place_of(point)?)?.last(frames))
+    }
+}
+
 impl LiveTapping for EngineTaps {
     fn open(&self, point: &Point, keep_s: f64) -> Result<(), String> {
         let place = place_of(point).ok_or("a block inside Signal can't be tapped live")?;
@@ -60,7 +94,7 @@ impl LiveTapping for EngineTaps {
         }
         let keep = (keep_s.max(0.0) * f64::from(self.rate)).ceil() as usize;
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.taps.entry(place).or_insert(Tapped { keep, reader: None });
+        mix.taps.entry(place).or_insert(Tapped { keep, reader: None, aligned: false });
         mix.follow(&state);
         Ok(())
     }
