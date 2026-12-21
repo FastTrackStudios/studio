@@ -371,6 +371,10 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     let bytes = state.and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok());
     let (id, state) = found_or_stood_in(hosting, id, bytes).map_err(host_error)?;
     let instance = host.instantiate(id).map_err(host_error)?;
+    // On a chain wider than a pair: the plug-in's layout that wide, when it has one.
+    if making.channels > 2 {
+        let _ = host.set_main_channels(instance, making.channels);
+    }
     if let Some(state) = state {
         // A state the plug-in refuses leaves it at its defaults.
         let _ = host.load_state(instance, state);

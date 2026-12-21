@@ -395,6 +395,12 @@ impl PluginHost for FakeHost {
         self.with_running(instance, |running| Ok(encode(&parameters, &running.values)))
     }
 
+    /// No layouts of its own: it keeps its ports.
+    fn set_main_channels(&self, instance: InstanceId, _channels: u16) -> Result<plugin_host::Ports, PluginError> {
+        let plugin = self.instance(instance)?.plugin;
+        Ok(self.describe(plugin)?.ports)
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         let parameters = self.parameters(instance)?;
         let values = decode(&parameters, &state)?;

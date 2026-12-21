@@ -49,6 +49,7 @@ clack-host = { git = "https://github.com/prokopyl/clack", rev = "f874e858ad576c6
 clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "f874e858ad576c601367b3038af5088a4e671744", features = [
     "clack-host",
     "audio-ports",
+    "audio-ports-config",
     "note-ports",
     "params",
     "state",

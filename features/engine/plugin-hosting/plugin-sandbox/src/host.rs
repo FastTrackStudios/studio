@@ -557,6 +557,12 @@ impl PluginHost for SandboxHost {
         self.ask(instance, Request::SaveState)
     }
 
+    /// No layouts of its own: it keeps its ports.
+    fn set_main_channels(&self, instance: InstanceId, _channels: u16) -> Result<plugin_host::Ports, PluginError> {
+        let plugin = self.instance(instance)?.plugin;
+        Ok(self.describe(plugin)?.ports)
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.ask(instance, Request::LoadState { state })
     }
