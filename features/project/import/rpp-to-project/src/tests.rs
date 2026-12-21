@@ -976,14 +976,13 @@ fn reapers_automatic_crossfade_shape_is_equal_power() {
     );
 }
 
-/// The Coco mix's REAPER JS: the overheads' level (±2.7 dB) and two
-/// time adjustments (61 samples; 2 ms), as Signal's `gain` and `align`,
-/// their values by name. A pan and a mix with the dry sound, which those
-/// blocks don't play as REAPER does, are the JSFX itself, hosted, with
-/// their sliders and their `@serialize` data (the `<JS_SER` block after a
-/// `<JS` block) as their state: nothing is played approximately, or said.
+/// Every REAPER JS effect, REAPER's own included (the Coco mix's level
+/// and time adjustments, centred or panned, the delay alone or mixed), is
+/// the JSFX itself, hosted, with its sliders and its `@serialize` data (the
+/// `<JS_SER` block after a `<JS` block) as its state: no Signal block
+/// stands in for one, and nothing is said.
 #[test]
-fn reapers_js_play_as_signal_blocks_where_exact_else_as_themselves_with_their_state() {
+fn every_reaper_js_is_hosted_as_itself_with_its_state() {
     use base64::Engine as _;
     let js = |name: &str, sliders: &str, n: u32| format!("      BYPASS 0 0 0\n      <JS {name} \"\"\n        {sliders} - - - -\n      >\n      FXID {{{n}}}");
     let chain = [
@@ -1000,19 +999,21 @@ fn reapers_js_play_as_signal_blocks_where_exact_else_as_themselves_with_their_st
     let blocks = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
     let played: Vec<(String, Vec<(String, f64)>)> =
         blocks.iter().map(|block| (block.kind.processor().to_string(), block.params.clone().into_iter().collect())).collect();
-    let values = |pairs: &[(&str, f64)]| pairs.iter().map(|(key, value)| ((*key).to_owned(), *value)).collect::<Vec<_>>();
     assert_eq!(
         played,
         [
-            ("fts:gain".to_owned(), values(&[("gain", 2.7), ("pan", 0.0)])),
-            ("fts:align".to_owned(), values(&[("delay_samples", 61.0)])),
-            ("fts:align".to_owned(), values(&[("delay_samples", 96.0)])),
+            ("js:utility/volume_pan_sample_accurate_auto".to_owned(), vec![]),
+            ("js:delay/time_adjustment".to_owned(), vec![]),
+            ("js:delay/time_adjustment".to_owned(), vec![]),
             ("js:utility/volume_pan_sample_accurate_auto".to_owned(), vec![]),
             ("js:delay/time_adjustment".to_owned(), vec![]),
             ("js:dynamics/general_dynamics".to_owned(), vec![]),
         ]
     );
     let state_of = |at: usize| base64::engine::general_purpose::STANDARD.decode(blocks[at].state.as_deref().expect("a state")).expect("base64");
+    assert_eq!(state_of(0), b"2.7 0 0 - - - -\0");
+    assert_eq!(state_of(1), b"0 0 -120 61 - - - -\0");
+    assert_eq!(state_of(2), b"2 0 -120 0 - - - -\0");
     assert_eq!(state_of(3), b"-1 50 -3 - - - -\0");
     assert_eq!(state_of(4), b"1 -6 0 0 - - - -\0");
     assert_eq!(state_of(5), b"0 0 0 0 5 250 - - - -\0\0\0\x7a\x43");
