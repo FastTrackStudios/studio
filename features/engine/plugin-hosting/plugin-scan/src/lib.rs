@@ -189,6 +189,9 @@ pub enum Ran {
     Read(ScanReport),
     /// It died or hung: the bundle crashed it.
     Crashed(String),
+    /// It never started (not there, not runnable): nothing was learned of
+    /// the bundle, so nothing of it is kept.
+    Unstarted(String),
 }
 
 /// How many times a helper that's "text file busy" is started again.
@@ -217,7 +220,7 @@ pub fn read_bundle(program: &Path, format: Format, bundle: &Path, timeout: Durat
     command.arg("scan").arg(format.prefix()).arg(bundle).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = match start(&mut command) {
         Ok(child) => child,
-        Err(why) => return Ran::Crashed(format!("the scan helper didn't start: {why}")),
+        Err(why) => return Ran::Unstarted(format!("the scan helper {} didn't start: {why}", program.display())),
     };
     let Some(stdout) = child.stdout.take() else { return Ran::Crashed("the scan helper has no output".into()) };
     let (said, heard) = mpsc::channel();
@@ -377,18 +380,21 @@ impl ScanCatalog {
         if let Some(kept) = lock(&self.kept).get(bundle).filter(|kept| kept.stamp == stamp) {
             return kept.clone();
         }
+        let failed = |why| Kept {
+            stamp,
+            report: ScanReport {
+                failed: vec![ScanFailure {
+                    path: bundle.display().to_string(),
+                    why,
+                }],
+                ..ScanReport::default()
+            },
+        };
         let kept = match read_bundle(&self.setup.program, format, bundle, self.setup.timeout) {
             Ran::Read(report) => Kept { stamp, report },
-            Ran::Crashed(why) => Kept {
-                stamp,
-                report: ScanReport {
-                    failed: vec![ScanFailure {
-                        path: bundle.display().to_string(),
-                        why,
-                    }],
-                    ..ScanReport::default()
-                },
-            },
+            Ran::Crashed(why) => failed(why),
+            // Said this time, and read again the next: the bundle may be fine.
+            Ran::Unstarted(why) => return failed(why),
         };
         lock(&self.kept).insert(bundle.to_path_buf(), kept.clone());
         kept
@@ -517,7 +523,10 @@ fn names_one_of(bundle: &Path, wanted: &[Wanted]) -> bool {
 /// `bundleEntry` on macOS (FabFilter's Pro-L 2 aborted the helper before).
 /// 3: a macOS bundle's library is the executable its `Info.plist` names
 /// (every Ozone 12 bundle's is `PluginHooksVST3`; each failed before).
-const CACHE_REVISION: u32 = 3;
+/// 4: a helper that didn't start is no longer kept as the bundle's failure
+/// (an engine run without `sandboxed-plugin` beside it lost every plug-in
+/// for good).
+const CACHE_REVISION: u32 = 4;
 
 /// The cache's file: the revision it was written under, and every bundle's.
 #[derive(Serialize, Deserialize)]
@@ -630,6 +639,17 @@ mod tests {
             let report = catalog(helper("fixed", &format!("echo '{PREFIX}{EMPTY}'")), &folder, Some(cache.clone())).scan(Format::Clap);
             assert!(report.failed.is_empty(), "the older failure was dropped and the bundle read again");
         }
+    }
+
+    #[test]
+    fn a_helper_that_never_started_is_said_and_not_kept() {
+        let folder = bundles("unstarted", 1);
+        let cache = folder.join("cache.json");
+        let report = catalog(folder.join("no-such-helper"), &folder, Some(cache.clone())).scan(Format::Clap);
+        assert_eq!(report.failed.len(), 1, "said this time: {report:?}");
+        assert!(report.failed[0].why.contains("didn't start"), "{report:?}");
+        let report = catalog(helper("there-now", &format!("echo '{PREFIX}{EMPTY}'")), &folder, Some(cache)).scan(Format::Clap);
+        assert!(report.failed.is_empty(), "read once the helper is there: {report:?}");
     }
 
     /// `count` bundles `B0.clap`… in a fresh folder named for `name`.
