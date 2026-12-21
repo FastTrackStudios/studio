@@ -76,6 +76,24 @@ pub(crate) struct Wiring {
     pub timeline: Option<usize>,
 }
 
+/// The ports a main's pairs are on, in order: `first` (`in` or `out`),
+/// then `main2`, `main3`, … as far as it has them. Channel `c` of the main
+/// is side `c % 2` of the pair `c / 2`, and is channel `c` of its lane in
+/// the region.
+pub(crate) fn main_pairs(ports: &[Port], direction: Direction, first: &str) -> Vec<usize> {
+    let at = |name: &str| ports.iter().filter(|port| port.direction == direction).position(|port| port.name == name);
+    let Some(head) = at(first) else { return Vec::new() };
+    std::iter::once(head).chain(plugin_audio::MAIN_PAIRS.iter().map_while(|name| at(name))).collect()
+}
+
+/// Channel `c` of the main whose pairs are on `pairs` (a mono pair's one
+/// channel on both its sides), if it's there.
+fn main_channel<'a>(inputs: &'a Inputs<'_>, pairs: &[usize], c: usize) -> Option<&'a [f32]> {
+    let buffer = inputs.get::<Audio>(*pairs.get(c / 2)?)?;
+    let channels = buffer.channels();
+    (channels > 0).then(|| buffer.channel((c % 2).min(channels - 1)))
+}
+
 impl Wiring {
     pub(crate) fn of(ports: &[Port]) -> Wiring {
         let input = |name: &str| {
@@ -106,8 +124,11 @@ pub struct Latencies {
 /// A sandboxed instance's sound ([`crate::SandboxHost`] makes it).
 pub struct SandboxedProcessor {
     region: Region,
-    ports: &'static [Port],
+    ports: Vec<Port>,
     wiring: Wiring,
+    /// Its main's pairs in and out ([`main_pairs`]).
+    mains_in: Vec<usize>,
+    mains_out: Vec<usize>,
     follow: Follow,
     latency: u32,
     deadline: Duration,
@@ -140,15 +161,15 @@ impl DryLine {
         }
     }
 
-    /// Keep `frames` of `sound` (silence for none): where they start.
-    fn keep(&mut self, sound: Option<&audio::AudioBuffer>, frames: usize) -> usize {
+    /// Keep `frames` of each channel of the main in (silence for one it
+    /// hasn't): where they start.
+    fn keep(&mut self, inputs: &Inputs<'_>, pairs: &[usize], frames: usize) -> usize {
         let start = self.at;
         for (channel, line) in self.lines.iter_mut().enumerate() {
             let len = line.len();
+            let sound = main_channel(inputs, pairs, channel);
             for frame in 0..frames {
-                line[(start + frame) % len] = sound
-                    .filter(|sound| sound.channels() > 0)
-                    .map_or(0.0, |sound| sound.channel(channel.min(sound.channels() - 1))[frame]);
+                line[(start + frame) % len] = sound.map_or(0.0, |sound| sound[frame]);
             }
         }
         self.at = (start + frames) % self.lines[0].len();
@@ -168,14 +189,17 @@ impl SandboxedProcessor {
     /// plug-in has (`plugin_audio::ports_for`), its `latency` (and the most
     /// it may grow to, for the dry line), and how long the audio thread
     /// waits for a block.
-    pub fn new(region: Region, ports: &'static [Port], latency: Latencies, deadline: Duration, watch: Arc<Watch>) -> SandboxedProcessor {
+    pub fn new(region: Region, ports: impl Into<Vec<Port>>, latency: Latencies, deadline: Duration, watch: Arc<Watch>) -> SandboxedProcessor {
         let shape = region.shape();
+        let ports = ports.into();
         SandboxedProcessor {
+            mains_in: main_pairs(&ports, Direction::Input, plugin_audio::SOUND_IN),
+            mains_out: main_pairs(&ports, Direction::Output, plugin_audio::SOUND_OUT),
             granted: latency.now,
             dry: DryLine::new(shape.channels, latency.most.max(latency.now) as usize + shape.max_frames as usize),
             number: region.posted(),
             region,
-            wiring: Wiring::of(ports),
+            wiring: Wiring::of(&ports),
             ports,
             follow: Follow::default(),
             latency: latency.now,
@@ -194,8 +218,12 @@ impl SandboxedProcessor {
             start: block.start,
         });
         self.write_runs(inputs, frames);
-        let sound = self.wiring.sound.and_then(|port| inputs.get::<Audio>(port));
-        self.write_lane(Lane::In, sound, frames as usize);
+        for channel in 0..usize::from(self.region.shape().channels) {
+            match main_channel(inputs, &self.mains_in, channel) {
+                Some(sound) => self.region.write_channel(Lane::In, channel, &sound[..frames as usize]),
+                None => self.region.silence_channel(Lane::In, channel, frames as usize),
+            }
+        }
         if let Some(port) = self.wiring.key {
             self.write_lane(Lane::Key, inputs.get::<Audio>(port), frames as usize);
         }
@@ -281,13 +309,27 @@ impl SandboxedProcessor {
         }
     }
 
+    /// Each channel of the main out (`take(channel, its buffer)`).
+    fn each_out(&self, outputs: &mut Outputs<'_>, mut take: impl FnMut(usize, &mut [f32])) {
+        for (pair, port) in self.mains_out.iter().enumerate() {
+            let Some(out) = outputs.get_mut::<Audio>(*port) else { continue };
+            for (side, buffer) in out.channels_mut().enumerate() {
+                take(2 * pair + side, buffer);
+            }
+        }
+    }
+
     /// The child's sound into the graph's output.
     fn take(&self, outputs: &mut Outputs<'_>, frames: usize) {
-        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
-        for (channel, buffer) in out.channels_mut().enumerate() {
+        let channels = usize::from(self.region.shape().channels);
+        self.each_out(outputs, |channel, buffer| {
             let frames = frames.min(buffer.len());
-            self.region.read_channel(Lane::Out, channel, &mut buffer[..frames]);
-        }
+            if channel < channels {
+                self.region.read_channel(Lane::Out, channel, &mut buffer[..frames]);
+            } else {
+                buffer[..frames].fill(0.0);
+            }
+        });
     }
 
     /// The sound in, as the output, as late as the graph compensates the
@@ -296,12 +338,11 @@ impl SandboxedProcessor {
         if self.wiring.sound.is_none() {
             return;
         }
-        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
-        for (channel, buffer) in out.channels_mut().enumerate() {
+        self.each_out(outputs, |channel, buffer| {
             for (frame, sample) in buffer.iter_mut().enumerate().take(frames) {
                 *sample = self.dry.late(channel, kept, frame, self.granted as usize);
             }
-        }
+        });
     }
 
     fn late(&self, kept: usize, outputs: &mut Outputs<'_>, frames: usize) {
@@ -316,7 +357,7 @@ impl Processor for SandboxedProcessor {
     }
 
     fn ports(&self) -> &[Port] {
-        self.ports
+        &self.ports
     }
 
     fn latency(&self) -> u32 {
@@ -342,8 +383,7 @@ impl Processor for SandboxedProcessor {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames.min(self.region.shape().max_frames);
-        let sound = self.wiring.sound.and_then(|port| inputs.get::<Audio>(port));
-        let kept = self.dry.keep(sound, frames as usize);
+        let kept = self.dry.keep(inputs, &self.mains_in, frames as usize);
         if self.watch.is_dead() {
             self.skip_timeline(inputs, frames);
             return self.dry(kept, outputs, frames as usize);
