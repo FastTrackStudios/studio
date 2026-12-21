@@ -781,13 +781,18 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         session.on_change(move |project| feed.plan(project));
     }
     let following = mix.clone();
+    // Parking saves live play's cores, a second after a track goes quiet.
+    // Rendering offline, every effect runs, as REAPER renders: a render
+    // taps tracks nobody hears (a stem with no master send, a sidechain's
+    // source), and one second of wall clock is no moment of a render's.
+    let parks = !matches!(config.output, Output::Offline);
     session.on_change(move |project| {
         // Waiting for the mix's lock (another thread making it): timed apart.
         let mut mix = tracing::info_span!("mix.lock").in_scope(|| following.lock().unwrap_or_else(PoisonError::into_inner));
         mix.follow(project);
         // Effects newly unheard: parked once they've stayed so a while
         // (the fader's fade and their tails done).
-        if mix.unheard.iter().any(|effect| !mix.quiet.contains(effect)) {
+        if parks && mix.unheard.iter().any(|effect| !mix.quiet.contains(effect)) {
             let waited = mix.unheard.clone();
             drop(mix);
             let later = std::sync::Arc::downgrade(&following);
