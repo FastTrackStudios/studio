@@ -1,0 +1,28 @@
+# The Coco mix in Session, with Signal's blocks in place of the plug-ins
+# that aren't installed (stand-ins.json): run with
+# `studio-harness docs/session/coco-mix/coco.harness --session <folder with the session> --screenset Session --size 2560x1440`
+# (the session's media paths absolute: the harness copies only its text).
+join Cody
+as Cody
+frames 60
+settle
+shot coco-arrangement.png
+# The drums open: Kick, Snare and the toms, their gates where Silencer was.
+fold Drums open
+fold Kick open
+fold Snare open
+frames 60
+settle
+shot coco-drums.png
+# Kick In in the inspector: its chain.
+select-tracks In
+key i
+frames 60
+settle
+shot coco-kick-in-inspector.png
+key i
+# The mixer.
+key x
+frames 60
+settle
+shot coco-mixer.png

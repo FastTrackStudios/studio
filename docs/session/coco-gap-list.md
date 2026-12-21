@@ -214,6 +214,9 @@ dropped (`Engine::render_wav_while`).
 
 ## Next
 
+On a Mac, the plug-ins no Mac here has run as Signal's blocks in their
+place: [coco-mix.md](coco-mix.md).
+
 1. Pro-C 3 licensed in battleship's Wine prefix (the owner), then the
    rest of the stems and the whole mix.
 2. #4 (Signal blocks for the drum triggers; muted in Coco), #3 (phases),

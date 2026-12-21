@@ -1,0 +1,329 @@
+{
+  "about": "The Coco mix's plug-ins that a Mac without them can't host, each replaced by Signal's own block. A block is found by its track's name and the plug-in in it (`plugin`, as the importer names it), so another version of the project with the same tracks takes it too. Parameters are plain values (a choice by its index). See ../coco-mix.md.",
+  "label": "Coco: Signal blocks for the plug-ins not installed",
+  "blocks": [
+    {
+      "name": "In",
+      "plugin": "vst3:ABCDEF019182FAEB424C5341536C6E63",
+      "was": "Silencer",
+      "kind": "gate",
+      "as": "Gate (Silencer)",
+      "params": {
+        "style": 1,
+        "mode": 0,
+        "threshold": -28,
+        "length": 250,
+        "debleed": 25,
+        "reduction": -20,
+        "output": 0,
+        "ghost": 0,
+        "sidechain": 0
+      },
+      "why": "drum-gate.md: Kick In"
+    },
+    {
+      "name": "Out",
+      "plugin": "vst3:ABCDEF019182FAEB424C5341536C6E63",
+      "was": "Silencer",
+      "kind": "gate",
+      "as": "Gate (Silencer)",
+      "params": {
+        "style": 1,
+        "mode": 0,
+        "threshold": -28,
+        "length": 250,
+        "debleed": 25,
+        "reduction": -20,
+        "output": 0,
+        "ghost": 0,
+        "sidechain": 1
+      },
+      "why": "drum-gate.md: Kick Out, keyed by Kick In's send into channels 3/4"
+    },
+    {
+      "name": "Top",
+      "plugin": "vst3:ABCDEF019182FAEB424C5341536C6E63",
+      "was": "Silencer",
+      "kind": "gate",
+      "as": "Gate (Silencer)",
+      "params": {
+        "style": 1,
+        "mode": 1,
+        "threshold": -32,
+        "length": 300,
+        "debleed": 25,
+        "reduction": -20,
+        "output": 0,
+        "ghost": 0,
+        "sidechain": 0
+      },
+      "why": "drum-gate.md: Snare Top"
+    },
+    {
+      "name": "Bottom",
+      "plugin": "vst3:ABCDEF019182FAEB424C5341536C6E63",
+      "was": "Silencer",
+      "kind": "gate",
+      "as": "Gate (Silencer)",
+      "params": {
+        "style": 1,
+        "mode": 2,
+        "threshold": -47.97,
+        "length": 300,
+        "debleed": 25,
+        "reduction": -20,
+        "output": 0,
+        "ghost": 0,
+        "sidechain": 1
+      },
+      "why": "drum-gate.md: Snare Bottom, keyed by Snare Top"
+    },
+    {
+      "name": "T1",
+      "plugin": "vst3:ABCDEF019182FAEB424C5341536C6E63",
+      "was": "Silencer",
+      "kind": "gate",
+      "as": "Gate (Silencer)",
+      "params": {
+        "style": 1,
+        "mode": 3,
+        "threshold": -55.8,
+        "length": 600,
+        "debleed": 0,
+        "reduction": -20,
+        "output": 0,
+        "ghost": 0,
+        "sidechain": 0
+      },
+      "why": "drum-gate.md: T1 (floor tom)"
+    },
+    {
+      "name": "T2",
+      "plugin": "vst3:ABCDEF019182FAEB424C5341536C6E63",
+      "was": "Silencer",
+      "kind": "gate",
+      "as": "Gate (Silencer)",
+      "params": {
+        "style": 1,
+        "mode": 3,
+        "threshold": -48.87,
+        "length": 600,
+        "debleed": 25,
+        "reduction": -20,
+        "output": 0,
+        "ghost": 0,
+        "sidechain": 0
+      },
+      "why": "drum-gate.md: T2 (rack 2)"
+    },
+    {
+      "name": "Drums",
+      "plugin": "vst3:5653544B436C336B636C697033000000",
+      "was": "KClip3",
+      "kind": "limiter",
+      "as": "Clipper (KClip3)",
+      "params": {
+        "in_gain": 0,
+        "ceiling": 0,
+        "release": 5,
+        "character": 0,
+        "true_peak": 0
+      },
+      "why": "KClip3's state: ceiling 0 dB, input 0 dB, mix 100 %, one band: a hard clip at 0 dBFS"
+    },
+    {
+      "name": "Sum",
+      "plugin": "vst3:5653544B436C336B636C697033000000",
+      "was": "KClip3",
+      "kind": "limiter",
+      "as": "Clipper (KClip3)",
+      "params": {
+        "in_gain": 0,
+        "ceiling": 0,
+        "release": 5,
+        "character": 0,
+        "true_peak": 0
+      },
+      "why": "as Drums"
+    },
+    {
+      "name": "Bass",
+      "plugin": "vst3:5653544B436C336B636C697033000000",
+      "was": "KClip3",
+      "kind": "limiter",
+      "as": "Clipper (KClip3)",
+      "params": {
+        "in_gain": 0,
+        "ceiling": 0,
+        "release": 5,
+        "character": 0,
+        "true_peak": 0
+      },
+      "why": "as Drums"
+    },
+    {
+      "name": "Kick Ambient",
+      "plugin": "vst3:5653545275756D76616C68616C6C6172",
+      "was": "ValhallaRoom",
+      "kind": "reverb",
+      "as": "Room (ValhallaRoom)",
+      "params": {
+        "profile": 7,
+        "decay_mode": 1,
+        "decay_time": 0.3,
+        "predelay": 0,
+        "size": 0.2,
+        "mix": 1
+      },
+      "why": "its preset 'DRUM - Room Kick': decay at its shortest, small early size, mix 100 % (a return)"
+    },
+    {
+      "name": "Snare Room",
+      "plugin": "vst3:5653545275756D76616C68616C6C6172",
+      "was": "ValhallaRoom",
+      "kind": "reverb",
+      "as": "Room (ValhallaRoom)",
+      "params": {
+        "profile": 7,
+        "decay_mode": 1,
+        "decay_time": 0.9,
+        "predelay": 10,
+        "size": 0.5,
+        "damping": 0.5,
+        "mix": 1
+      },
+      "why": "decay 0.008 of its range (about 0.9 s), pre-delay 10 ms, high cut about halfway, mix 100 %"
+    },
+    {
+      "name": "Snare Plate",
+      "plugin": "vst3:5653547665653376616C68616C6C6176",
+      "was": "ValhallaVintageVerb",
+      "kind": "reverb",
+      "as": "Plate (VintageVerb)",
+      "params": {
+        "profile": 4,
+        "decay_mode": 1,
+        "decay_time": 1.8,
+        "predelay": 60,
+        "size": 0.7,
+        "mix": 1
+      },
+      "why": "size 0.7, pre-delay 0.125 of its range, mix 100 %; the decay by ear"
+    },
+    {
+      "name": "Tom Gated Verb",
+      "plugin": "vst3:5653547665653376616C68616C6C6176",
+      "was": "ValhallaVintageVerb",
+      "kind": "reverb",
+      "as": "Gated (VintageVerb)",
+      "params": {
+        "profile": 19,
+        "decay_mode": 1,
+        "decay_time": 0.6,
+        "predelay": 95,
+        "size": 0.4,
+        "mix": 1
+      },
+      "why": "its preset 'Large Gated Snare': a non-linear (gated) space, pre-delay about 95 ms, mix 100 %"
+    },
+    {
+      "name": "Electric",
+      "plugin": "vst3:56535437485F31736576656E74682068",
+      "was": "Seventh Heaven",
+      "kind": "reverb",
+      "as": "Room (Seventh Heaven)",
+      "params": {
+        "profile": 7,
+        "decay_mode": 1,
+        "decay_time": 1.2,
+        "mix": 0.2
+      },
+      "why": "inline on the guitar bus; Seventh Heaven's state isn't readable: by ear"
+    },
+    {
+      "name": "Acoustic Verb",
+      "plugin": "vst3:56535437485F31736576656E74682068",
+      "was": "Seventh Heaven",
+      "kind": "reverb",
+      "as": "Chamber (Seventh Heaven)",
+      "params": {
+        "profile": 8,
+        "decay_mode": 1,
+        "decay_time": 1.8,
+        "mix": 1
+      },
+      "why": "a return: mix 100 %"
+    },
+    {
+      "name": "BGVs",
+      "plugin": "vst3:56535437485F31736576656E74682068",
+      "was": "Seventh Heaven",
+      "kind": "reverb",
+      "as": "Plate (Seventh Heaven)",
+      "params": {
+        "profile": 4,
+        "decay_mode": 1,
+        "decay_time": 1.6,
+        "mix": 0.2
+      },
+      "why": "inline on the BGV bus: by ear"
+    },
+    {
+      "name": "Long",
+      "plugin": "vst:Seventh Heaven.vst",
+      "was": "Seventh Heaven (VST2)",
+      "kind": "reverb",
+      "as": "Hall (Seventh Heaven)",
+      "params": {
+        "profile": 1,
+        "decay_mode": 1,
+        "decay_time": 3.2,
+        "predelay": 30,
+        "mix": 1
+      },
+      "why": "the vocal Long return: mix 100 %"
+    },
+    {
+      "name": "ICU Ending",
+      "plugin": "vst3:56535437485F31736576656E74682068",
+      "was": "Seventh Heaven",
+      "kind": "reverb",
+      "as": "Hall (Seventh Heaven)",
+      "params": {
+        "profile": 1,
+        "decay_mode": 1,
+        "decay_time": 3.0,
+        "mix": 0.3
+      },
+      "why": "inline on the ending's track: by ear"
+    },
+    {
+      "name": "Oct-",
+      "plugin": "vst3:56535453744C616C6974746C65616C74",
+      "was": "Little AlterBoy",
+      "kind": "pitch",
+      "as": "Octave down (AlterBoy)",
+      "params": {
+        "semitones": -12,
+        "algo": 0,
+        "mix": 1,
+        "output": 0
+      },
+      "why": "the vocal octave-down return; PSOLA for one voice"
+    },
+    {
+      "name": "Drive",
+      "plugin": "vst3:56535453744463646563617069746174",
+      "was": "Decapitator",
+      "kind": "saturation",
+      "as": "Drive (Decapitator)",
+      "params": {
+        "profile": 2,
+        "drive": 0.4,
+        "mix": 1,
+        "output": -3
+      },
+      "why": "the vocal drive return: tape, by ear"
+    }
+  ]
+}
