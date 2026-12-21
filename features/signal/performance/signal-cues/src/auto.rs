@@ -245,10 +245,12 @@ impl AutoPatches {
         }
     }
 
-    /// A rig made again (Load, a song's own rig): what it plays first is
-    /// nobody's hand.
-    pub fn rig_reloaded(&mut self) {
-        self.rig = None;
+    /// A rig made (at a start, Load, a song's own rig) playing `id` first:
+    /// nobody's hand. Seen as it's made, not at the next change point's
+    /// tick, so a patch picked before that tick is the owner's hand. A
+    /// rig that says nothing yet (`""`) is seen at that tick instead.
+    pub fn rig_made(&mut self, id: &str) {
+        self.rig = (!id.is_empty()).then(|| id.to_owned());
     }
 
     /// The show at `point` (its patch as a rig id) of song `song`,
@@ -392,6 +394,29 @@ mod tests {
         assert_eq!(auto.held(), None);
         auto.rig_plays("d");
         assert_eq!(auto.held(), None, "the fired patch landing isn't the owner's hand");
+    }
+
+    /// A patch picked by hand after the rig is made and before the first
+    /// tick that sees the show: held, not taken for the patch the rig was
+    /// made with (the section's cue fired over it).
+    #[test]
+    fn a_pick_before_the_first_tick_holds_the_first_change_point() {
+        let mut auto = AutoPatches::default();
+        auto.rig_made("clean");
+        auto.rig_plays("crunch");
+        assert_eq!(auto.held(), Some(&Hold::Manual("crunch".into())));
+        assert_eq!(auto.at(1, &point(0, "clean"), 0.0, true, 0.0), Change::Held);
+    }
+
+    /// What a rig is made playing is nobody's hand: the first change point
+    /// fires.
+    #[test]
+    fn a_rig_made_holds_nothing() {
+        let mut auto = AutoPatches::default();
+        auto.rig_made("crunch");
+        auto.rig_plays("crunch");
+        assert_eq!(auto.held(), None);
+        assert_eq!(auto.at(1, &point(0, "clean"), 0.0, true, 0.0), Change::Fire("clean".into()));
     }
 
     #[test]
