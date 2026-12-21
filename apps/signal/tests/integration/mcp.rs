@@ -90,7 +90,27 @@ fn isolate(command: &mut Command, root: &Path, runtime: &Path) {
         .env("XDG_RUNTIME_DIR", runtime)
         .env("HOME", root.join("home"))
         .env("XDG_CONFIG_HOME", root.join("config"))
-        .env("XDG_DATA_HOME", root.join("data"));
+        .env("XDG_DATA_HOME", root.join("data"))
+        // A headless Signal it starts writes its stderr here (`headless_logs`).
+        .env("STUDIO_HEADLESS_LOG", root.join("headless"));
+}
+
+/// The end of every headless Signal's stderr under `root`: why one didn't
+/// answer, said where the test fails.
+fn headless_logs(root: &Path) -> String {
+    let Ok(entries) = std::fs::read_dir(root.join("headless")) else {
+        return "no headless Signal was started".into();
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| {
+            let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+            let lines: Vec<&str> = text.lines().collect();
+            let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+            format!("--- {} ---\n{tail}", entry.path().display())
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A short runtime folder: a socket's path has a limit (SUN_LEN).
@@ -100,6 +120,8 @@ fn runtime() -> tempfile::TempDir {
 
 /// `signal mcp …` and a client of it.
 struct Mcp {
+    /// Its scratch folder (the headless Signals' logs are under it).
+    root: PathBuf,
     child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
@@ -125,6 +147,7 @@ impl Mcp {
         let input = child.stdin.take().expect("its stdin");
         let output = BufReader::new(child.stdout.take().expect("its stdout"));
         let mut mcp = Mcp {
+            root: root.to_path_buf(),
             child,
             input,
             output,
@@ -155,7 +178,8 @@ impl Mcp {
             let mut line = String::new();
             assert!(
                 self.output.read_line(&mut line).expect("read") > 0,
-                "signal mcp closed while asked {method}"
+                "signal mcp closed while asked {method}; the headless Signals said:\n{}",
+                headless_logs(&self.root)
             );
             let reply: Value = serde_json::from_str(&line).expect("JSON");
             if reply["id"] == json!(self.next) {
