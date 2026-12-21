@@ -54,15 +54,18 @@ fn offline_store(folder: &Path) -> FileStore {
 }
 
 #[test]
-fn a_long_wav_at_the_engines_rate_streams_and_anything_else_loads_whole() {
+fn a_long_wav_at_any_rate_streams_and_anything_else_loads_whole() {
     let folder = tempfile::tempdir().unwrap();
     write(&folder.path().join("long.wav"), HZ, 3 * HZ, 24);
     write(&folder.path().join("short.wav"), HZ, HZ, 16);
     write(&folder.path().join("other-rate.wav"), 44_100, 3 * 44_100, 16);
+    write(&folder.path().join("short-other-rate.wav"), 44_100, 44_100, 16);
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.flac"), folder.path().join("tone.flac")).unwrap();
     let store = store(folder.path());
-    assert!(store.stream("long.wav".into(), 0, media::Way::FORWARD).is_some());
-    for name in ["short.wav", "other-rate.wav", "tone.flac", "missing.wav"] {
+    for name in ["long.wav", "other-rate.wav"] {
+        assert!(store.stream(MediaId(name.into()), 0, media::Way::FORWARD).is_some(), "{name}");
+    }
+    for name in ["short.wav", "short-other-rate.wav", "tone.flac", "missing.wav"] {
         assert!(store.stream(MediaId(name.into()), 0, media::Way::FORWARD).is_none(), "{name}");
     }
     assert!(FileStore::new(SampleRate::constant(HZ)).stream(MediaId(folder.path().join("long.wav").display().to_string()), 0, media::Way::FORWARD).is_none(), "a store not told to stream");
@@ -283,4 +286,33 @@ fn a_window_is_given_to_the_reader_while_it_is_reading() {
     });
     assert_eq!(reader.held().0, 2, "both windows read");
     drop((first, second));
+}
+
+#[test]
+fn a_wav_at_another_rate_streams_what_decoding_it_whole_and_resampling_gives() {
+    let folder = tempfile::tempdir().unwrap();
+    write(&folder.path().join("cd.wav"), 44_100, 3 * 44_100, 16);
+    let store = store(folder.path());
+    let window = store.stream("cd.wav".into(), 1_000, media::Way::FORWARD).unwrap();
+    store.load("cd.wav".into()).unwrap();
+    let whole = store.audio("cd.wav".into()).unwrap();
+    assert_eq!(window.info(), whole.info, "its own rate, the engine's, and as many frames");
+    assert_eq!(window.info().source_rate, 44_100);
+    let frames = whole.info.frames;
+    for at in (1_000..frames - 256).step_by(4_000) {
+        window.want(at);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let reading = loop {
+            if let Some(reading) = window.read(at, at + 2_000) {
+                break reading;
+            }
+            assert!(Instant::now() < deadline, "the reader never reached {at}");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        for f in at..(at + 2_000).min(frames) {
+            for channel in 0..2 {
+                assert_eq!(reading.sample(f, channel).to_bits(), whole.channel(channel)[f as usize].to_bits(), "frame {f}");
+            }
+        }
+    }
 }
