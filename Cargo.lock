@@ -21092,6 +21092,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-reaper-extension"
+version = "26.12.3"
+dependencies = [
+ "clap-extensions",
+ "clap-sys",
+]
+
+[[package]]
 name = "signal-rig-link"
 version = "26.12.3"
 dependencies = [

@@ -41,6 +41,18 @@ use sampler_dsp::spec::LibrarySpec;
 use crate::patch::{INSTRUMENT, PATCH_ENV, PatchFile};
 use crate::rig::{Rig, Switches};
 
+/// Work the audio thread asks the main thread for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Task {
+    /// See whether the timeline moved, and read it if so: for a host that
+    /// can't tell the plug-in (REAPER, through its extension).
+    CheckTimeline,
+}
+
+/// How often (frames of audio) an unclaimed timeline is checked: a quarter
+/// second at 48 kHz.
+const CHECK_TIMELINE_FRAMES: usize = 12_000;
+
 /// The most notes one block keeps (more are dropped).
 const MAX_EVENTS: usize = 2048;
 
@@ -63,6 +75,11 @@ pub struct Shared {
     /// The document last annotated, and its version.
     document: Mutex<Option<Read>>,
     published: AtomicU64,
+    /// The document version whose schedule is in `schedule` (0: none).
+    scheduled: AtomicU64,
+    /// The latest document version read from the timeline (0: none): an
+    /// offline render waits until it's `scheduled`.
+    wanted: AtomicU64,
     /// The loaded patch's spec (for annotation), once loaded.
     spec: Mutex<Option<LibrarySpec>>,
     loaded: AtomicBool,
@@ -117,6 +134,8 @@ impl Shared {
             retired: Mutex::new(Vec::new()),
             document: Mutex::new(None),
             published: AtomicU64::new(0),
+            scheduled: AtomicU64::new(0),
+            wanted: AtomicU64::new(0),
             spec: Mutex::new(None),
             loaded: AtomicBool::new(false),
             load_ended: AtomicBool::new(true),
@@ -169,6 +188,7 @@ impl Shared {
     /// published (any thread but the audio thread). Kept, so a patch that
     /// loads later, or a new sample rate, annotates it then.
     pub(crate) fn set_document(&self, read: Read) {
+        self.wanted.fetch_max(read.document.version, Ordering::AcqRel);
         *lock(&self.document) = Some(read);
         self.annotate();
     }
@@ -176,6 +196,7 @@ impl Shared {
     /// No timeline: the next block plays live.
     pub(crate) fn clear_document(&self) {
         *lock(&self.document) = None;
+        self.wanted.store(0, Ordering::Release);
         self.publish(None);
     }
 
@@ -222,6 +243,7 @@ impl Shared {
         retired.retain(|s| Arc::strong_count(s) > 1);
         drop(retired);
         self.publish(Some(Arc::new(schedule)));
+        self.scheduled.fetch_max(document.version, Ordering::AcqRel);
     }
 
     /// Decode what `document` plays: each note with the articulation in
@@ -266,6 +288,21 @@ impl Shared {
         });
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "no thread to warm live playing");
+        }
+    }
+
+    /// Offline: wait until the timeline last read is scheduled, so a render
+    /// that starts the moment the host activated (REAPER) plays it from its
+    /// first block. Not when the patch didn't load (nothing to schedule);
+    /// a minute at most.
+    pub(crate) fn wait_for_schedule(&self) {
+        let started = std::time::Instant::now();
+        while self.loaded.load(Ordering::Acquire) && self.wanted.load(Ordering::Acquire) > self.scheduled.load(Ordering::Acquire) {
+            if started.elapsed() > std::time::Duration::from_secs(60) {
+                tracing::warn!("offline: the timeline wasn't scheduled in a minute; rendering without it");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(200));
         }
     }
 
@@ -448,6 +485,8 @@ pub struct SignalClap {
     awaited: Option<i64>,
     /// The live setting the player last took, packed.
     applied_live: u64,
+    /// Frames since the unclaimed timeline was last checked.
+    since_check: usize,
     /// The rig left at a replay's arrival, fading out under the new one:
     /// `(rig, frames of its fade left)`.
     leaving: Option<(Rig, usize)>,
@@ -475,11 +514,35 @@ impl Default for SignalClap {
             replay: None,
             awaited: None,
             applied_live: u64::MAX,
+            since_check: 0,
             leaving: None,
             held: [Vec::new(), Vec::new()],
             switches: Arc::new(Switches::new()),
             next_pos: None,
             live_program: None,
+        }
+    }
+}
+
+impl SignalClap {
+    /// Its state shared with the threads (tests).
+    #[cfg(test)]
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.shared
+    }
+
+    /// A timeline the host offered but couldn't hand over (REAPER, through
+    /// its extension) changes without a word to the plug-in: every quarter
+    /// second, the main thread is asked to look (`revision` there, a read
+    /// when it moved). A host that hands it over says what changed itself.
+    pub(crate) fn check_timeline(&mut self, context: &mut impl ProcessContext<Self>, frames: usize) {
+        if self.shared.status.version.load(Ordering::Relaxed) == 0 || self.shared.claimed() {
+            return;
+        }
+        self.since_check += frames;
+        if self.since_check >= CHECK_TIMELINE_FRAMES {
+            self.since_check = 0;
+            context.execute_gui(Task::CheckTimeline);
         }
     }
 }
@@ -526,10 +589,17 @@ impl Plugin for SignalClap {
     const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
     type Editor = nice_plug_dioxus::editor::DioxusEditor;
     type SysExMessage = ();
-    type BackgroundTask = ();
+    type BackgroundTask = Task;
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
+    }
+
+    fn task_executor(&mut self) -> TaskExecutor<Self> {
+        let shared = Arc::clone(&self.shared);
+        Box::new(move |task| match task {
+            Task::CheckTimeline => shared.read_timeline(),
+        })
     }
 
     fn editor(&mut self, _executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
@@ -598,6 +668,7 @@ impl Plugin for SignalClap {
             return ProcessStatus::Normal;
         }
         self.live_program = collect_events(context, &mut self.events, &mut self.marked, frames);
+        self.check_timeline(context, frames);
         // Live input came: the keyboard is warmed off this thread.
         if !self.marked.is_empty() || (!self.events.is_empty() && (self.shared.claimed() || !t_playing(context))) {
             self.shared.live_asked.store(true, Ordering::Release);
@@ -609,6 +680,7 @@ impl Plugin for SignalClap {
             while !self.shared.load_ended.load(Ordering::Acquire) {
                 std::thread::sleep(std::time::Duration::from_micros(200));
             }
+            self.shared.wait_for_schedule();
         }
         if !self.shared.loaded.load(Ordering::Acquire) {
             silence(output, frames);

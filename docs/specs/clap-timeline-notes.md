@@ -603,8 +603,10 @@ half is `reaper_null_session_half` (ignored).
 | REAPER, blocks of 64 against blocks of 1024 | 264000 of 264000 | none |
 | REAPER against Session playing the same notes as events (the virtual keyboard, each on its frame) | 216000 of 216000, lag 0 | none |
 | REAPER against Session's bounce from the timeline | 188640 of 216000, lag 0 | −0.9 dB: only around the three transitions |
+| REAPER **with the timeline extension** against Session's bounce, blocks of 64 and of 1024 | 216000 of 216000, lag 0 | none |
 
-REAPER doesn't offer this extension, so Signal there plays every note as
+Without [the REAPER extension](reaper-timeline-notes.md), REAPER doesn't
+offer this interface, so Signal there plays every note as
 live input: the **live version**, each transition starting at its note and
 arriving 40 ms later. Session's bounce plays the **playback version**, each
 transition prefired 98 to 247 ms so it arrives on the grid. They match

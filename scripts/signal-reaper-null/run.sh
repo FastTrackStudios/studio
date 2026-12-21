@@ -10,7 +10,12 @@
 #    Signal's CLAP on the track), rendered by a REAPER of its own: a fresh
 #    resource folder (-cfgfile), the dummy audio device, `-renderproject`
 #    (it renders and exits). The owner's REAPER and projects are untouched.
-# 3. Every render nulled against every other.
+#    Each is rendered twice: without the timeline extension (Signal plays
+#    the live version) and with it in that REAPER's UserPlugins
+#    (docs/specs/reaper-timeline-notes.md: the playback version).
+# 3. Every render nulled against every other; exits 1 unless REAPER without
+#    the extension is Session playing the notes live, and REAPER with it is
+#    Session's bounce from the timeline, exactly.
 #
 # REAPER needs an X display: run it inside a test desktop (DISPLAY set).
 set -euo pipefail
@@ -24,7 +29,9 @@ here="$root/scripts/signal-reaper-null"
 mkdir -p "$out"
 
 SIGNAL_NULL_DIR="$out" devenv shell -- cargo test -p studio-engine --lib -- signal_clap::reaper_null_session_half --ignored
+devenv shell -- cargo build -p signal-reaper-extension
 bundle="$root/target/debug/test-plugins/signal"
+extension="$root/target/debug/libreaper_fts_timeline.so"
 patch="$out/patch/library.styx"
 
 # The phrase (the engine tests' PHRASE, no controller), 960 ticks a beat.
@@ -42,12 +49,14 @@ PY
 )
 
 renders=()
+exact=()
 for bs in "${blocks[@]}"; do
-  d="$out/reaper-$bs"
-  rm -rf "$d" && mkdir -p "$d"
-  cat >"$d/null.rpp" <<RPP
+  for with in no yes; do
+    d="$out/reaper-$bs-extension-$with"
+    rm -rf "$d" && mkdir -p "$d"
+    sed "s#@OUT@#$d#" >"$d/null.rpp" <<RPP
 <REAPER_PROJECT 0.1 "7.0" 1700000000
-  RENDER_FILE "$d/reaper.wav"
+  RENDER_FILE "@OUT@/reaper.wav"
   RENDER_PATTERN ""
   RENDER_FMT 0 2 48000
   RENDER_1X 0
@@ -83,13 +92,22 @@ $events
   >
 >
 RPP
-  # linux_audio_mode 2: the dummy device (no JACK or PulseAudio client); the
-  # render runs in its blocks.
-  printf '[REAPER]\nclap_path_linux-x86_64=%s\nlinux_audio_mode=2\nlinux_audio_bsize=%s\nrenderbsnew=%s\nlinux_audio_srate=48000\nrenderclosewhendone=1\n' \
-    "$bundle" "$bs" "$bs" >"$d/reaper.ini"
-  SIGNAL_CLAP_PATCH="$patch" timeout 120 reaper -cfgfile "$d/reaper.ini" -nosplash -ignoreerrors -renderproject "$d/null.rpp" >"$d/run.log" 2>&1
-  grep -a -o 'activated offline=[a-z]* max_block=[0-9]*' "$d/run.log" | tail -1 | sed "s/^/REAPER, blocks of $bs: /"
-  renders+=("reaper$bs=$d/reaper.wav")
+    # linux_audio_mode 2: the dummy device (no JACK or PulseAudio client); the
+    # render runs in its blocks.
+    printf '[REAPER]\nclap_path_linux-x86_64=%s\nlinux_audio_mode=2\nlinux_audio_bsize=%s\nrenderbsnew=%s\nlinux_audio_srate=48000\nrenderclosewhendone=1\n' \
+      "$bundle" "$bs" "$bs" >"$d/reaper.ini"
+    if [ "$with" = yes ]; then
+      mkdir -p "$d/UserPlugins" && cp "$extension" "$d/UserPlugins/reaper_fts_timeline.so"
+    fi
+    SIGNAL_CLAP_PATCH="$patch" timeout 120 reaper -cfgfile "$d/reaper.ini" -nosplash -ignoreerrors -renderproject "$d/null.rpp" >"$d/run.log" 2>&1
+    echo "REAPER, blocks of $bs, extension $with: $(grep -a -o 'activated offline=[a-z]* max_block=[0-9]*' "$d/run.log" | tail -1); $(grep -a -o 'timeline-notes[^ ]* offered\|everything plays live' "$d/run.log" | tail -1)"
+    if [ "$with" = yes ]; then
+      name="reaper${bs}ext" && exact+=("$name=bounce")
+    else
+      name="reaper$bs" && exact+=("$name=keys")
+    fi
+    renders+=("$name=$d/reaper.wav")
+  done
 done
 
-python3 -I "$here/null.py" "${renders[@]}" "keys=$out/session-keys.wav" "bounce=$out/session-bounce.wav"
+python3 -I "$here/null.py" "${renders[@]}" "keys=$out/session-keys.wav" "bounce=$out/session-bounce.wav" --exact "${exact[@]}"

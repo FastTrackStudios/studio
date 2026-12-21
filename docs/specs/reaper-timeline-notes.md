@@ -16,6 +16,9 @@ From REAPER's SDK (`reaper_plugin.h`):
 - Since REAPER 6.80 it can find where it is: `GetFunc("clap_get_reaper_context")`
   gives `void *(*)(const clap_host *host, int sel)`: `sel = 1` its track,
   `2` its take (item FX), `3` its project, `6` its index in the chain.
+  Only the plug-in's `GetFunc` has it: an extension's returns NULL for it
+  (REAPER 7.86, seen), so the extension gets it through the calling
+  plug-in's host.
 - An extension (a `reaper_*` library in `UserPlugins`) publishes a function
   to everything in REAPER with `Register("API_<name>", fn)`; anyone gets it
   with `GetFunc("<name>")`.
@@ -80,8 +83,42 @@ The same interface, found another way.
 - **Muting the items while the plug-in plays the document:** it would edit
   the project. The unclaimed rule does the same without touching it.
 
+## What's built
+
+- **The extension:** `apps/signal/reaper-extension` (`signal-reaper-extension`),
+  built as `libreaper_fts_timeline.so`; install it in REAPER's `UserPlugins`
+  as `reaper_fts_timeline.so`.
+  - Its read is pure (`read`): muted items, notes and controllers play
+    nothing; a note plays from inside its item and stops at its end; the
+    tempo map starts at QN 0 and carries a marker's unchanged time
+    signature.
+  - It never keeps a plug-in's `clap_host` past the plug-in's own call (a host
+    goes with its plug-in, unannounced), so there is no timer: `revision` is
+    an atomic, and a call on REAPER's main thread (the host's
+    `clap.thread-check`) first reads the track again if the project's state
+    count moved. `revision` moves only when what the track plays did.
+  - A REAPER without a function it needs gets an extension that serves
+    nothing but stays loaded: an extension answering anything but 1 is
+    unloaded, and REAPER 7.86 then crashes on exit (seen).
+  - Not yet: a looped item's repeats are read once; item FX (a take's
+    plug-in) gets no timeline.
+- **Signal:** finds it through `HostTimelineNotesClient::query`. Unclaimed,
+  it asks its main thread every quarter second to check `revision`
+  (`Task::CheckTimeline`), and an offline render waits until the timeline it
+  read is scheduled.
+
 ## Proof
 
-A REAPER render of the four-note phrase with the extension installed nulls
-against Session's bounce from the timeline, sample for sample, transitions
-included: `scripts/signal-reaper-null/run.sh`.
+`scripts/signal-reaper-null/run.sh` renders the four-note phrase in a
+REAPER 7.86 of its own (fresh resource folder, dummy device), at blocks of
+64 and 1024, with and without the extension, and nulls each against
+Session:
+
+| REAPER render | against | frames identical |
+|---|---|---|
+| with the extension, blocks of 64 and of 1024 | Session's bounce from the timeline | 216000 of 216000, lag 0 |
+| without it, blocks of 64 and of 1024 | Session playing the notes as events | 216000 of 216000, lag 0 |
+
+With the extension, REAPER plays the playback version: each transition
+prefired, arriving on the beat, as in Session. The script exits 1 unless
+both rows are exact.

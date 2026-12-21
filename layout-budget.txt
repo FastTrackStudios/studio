@@ -64,7 +64,7 @@
   39 chart-reader
   60 chord-chart
    3 chord-chart-view
-  14 clap-extensions
+  15 clap-extensions
   10 clap-host
    7 click-instrument
   62 color-palette
@@ -444,6 +444,7 @@
    6 signal-performance-conformance
    4 signal-performance-fake
    9 signal-performance-store
+   0 signal-reaper-extension
   11 signal-rig-link
   18 signal-support
   18 signal-view

@@ -12,7 +12,7 @@ resolver = "3"
 # any other program it ships (apps/<app>/<program>), listed by name.
 members = [
   "foundation/*", "features/*/*/*", "apps/*", "apps/*/*-assembly",
-  "apps/studio/engine", "apps/studio/sandboxed-plugin", "apps/signal/clap", "apps/studio/view-bench-join", "apps/studio-web/stage-page",
+  "apps/studio/engine", "apps/studio/sandboxed-plugin", "apps/signal/clap", "apps/signal/reaper-extension", "apps/studio/view-bench-join", "apps/studio-web/stage-page",
   "xtask",
 ]
 # Third-party crates patched for a reason their FTS-PATCH.md gives.
