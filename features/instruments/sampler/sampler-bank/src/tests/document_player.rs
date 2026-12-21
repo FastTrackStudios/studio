@@ -178,9 +178,11 @@ fn a_seek_built_on_the_worker_is_silent_then_the_full_render() {
         // From the end of the fade-in on: the full render, bit for bit.
         let from = (came_in + 240) as usize;
         let ours = &out[(from - p as usize) * 2..];
-        // A late worker plays on past the song's end: compare what both have.
-        let ours = &ours[..ours.len().min(full.len().saturating_sub(from * 2))];
-        let theirs = &full[from * 2..from * 2 + ours.len()];
+        // A late worker plays on past the song's end (even coming in after
+        // it, on a loaded machine): compare what both have.
+        let start = (from * 2).min(full.len());
+        let ours = &ours[..ours.len().min(full.len() - start)];
+        let theirs = &full[start..start + ours.len()];
         assert_eq!(bits(ours), bits(theirs), "{what}: after the fade");
     }
 }
