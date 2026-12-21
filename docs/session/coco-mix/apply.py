@@ -1,9 +1,10 @@
 """Put Signal's blocks in place of the Coco mix's plug-ins that aren't installed.
 
-    python3 -I docs/session/coco-mix/apply.py [stand-ins.json]
+    python3 -I docs/session/coco-mix/apply.py [stand-ins.json] [--skip-absent] [--only Silencer,KClip3,…]
 
 Talks to the engine at STUDIO_ENGINE (default http://127.0.0.1:7410) with
-the Coco project open in it. Finds every block first, by its track's name
+the Coco project open in it. `--only` takes the plug-ins (by `was`) to
+replace, leaving the rest hosted (a machine with Valhalla). Finds every block first, by its track's name
 and the plug-in in it, and changes nothing unless each is found exactly
 once; then each is replaced, named and set, as a few labelled undo steps (a
 batch holds at most 64 actions).
@@ -70,9 +71,20 @@ def actions_for(place, entry):
 
 
 def main():
-    arguments = [argument for argument in sys.argv[1:] if argument != "--skip-absent"]
-    skip_absent = len(arguments) < len(sys.argv) - 1
+    arguments = sys.argv[1:]
+    only = None
+    if "--only" in arguments:
+        at = arguments.index("--only")
+        only = {name.strip() for name in arguments[at + 1].split(",")}
+        del arguments[at : at + 2]
+    skip_absent = "--skip-absent" in arguments
+    arguments = [argument for argument in arguments if argument != "--skip-absent"]
     spec = json.loads(pathlib.Path(arguments[0] if arguments else pathlib.Path(__file__).with_name("stand-ins.json")).read_text())
+    if only is not None:
+        unknown = only - {entry["was"] for entry in spec["blocks"]}
+        if unknown:
+            sys.exit(f"--only names what the file doesn't: {sorted(unknown)}")
+        spec["blocks"] = [entry for entry in spec["blocks"] if entry["was"] in only]
     project = post("/action", {"action": "get_project"})
     names = {track["id"]: track.get("name") for track in project["tracks"]}
     chains = post("/action", {"action": "list_chains"})["chains"]

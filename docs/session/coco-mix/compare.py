@@ -46,7 +46,8 @@ def lag_of(a, b, rate, most=0.05):
     correlation = np.fft.irfft(spectrum, n)
     reach = int(most * rate)
     candidates = np.concatenate([correlation[-reach:], correlation[:reach + 1]])
-    return int(np.argmax(candidates)) - reach
+    # The peak at k: a[n + k] is b[n], so B is late by −k.
+    return reach - int(np.argmax(candidates))
 
 
 def bands(a, b, rate):
@@ -67,6 +68,7 @@ def main():
     parser.add_argument("--b-from", type=float, default=0.0)
     parser.add_argument("--seconds", type=float, default=None)
     parser.add_argument("--a-at", type=float, default=0.0, help="the song's time at A's first sample, for the windows' times")
+    parser.add_argument("--reach", type=float, default=0.05, help="the most lag looked for, seconds (a render of a stretch is late by the graph's latency)")
     args = parser.parse_args()
     a, rate = read(args.a)
     b, rate_b = read(args.b)
@@ -79,7 +81,7 @@ def main():
     a, b = a[:frames], b[:frames]
     mono_a, mono_b = a.mean(axis=1), b.mean(axis=1)
     probe = slice(0, min(frames, 60 * rate))
-    lag = lag_of(mono_a[probe], mono_b[probe], rate)
+    lag = lag_of(mono_a[probe], mono_b[probe], rate, args.reach)
     if lag > 0:
         b, a = b[lag:], a[: len(a) - lag]
     elif lag < 0:

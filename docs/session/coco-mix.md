@@ -35,6 +35,7 @@ With the project open in an engine:
 ```sh
 python3 -I docs/session/coco-mix/apply.py                # STUDIO_ENGINE, default http://127.0.0.1:7410
 python3 -I docs/session/coco-mix/apply.py --skip-absent  # an earlier version, without some of them
+python3 -I docs/session/coco-mix/apply.py --only "Silencer,KClip3,Seventh Heaven,Seventh Heaven (VST2),Little AlterBoy,Decapitator"  # where Valhalla runs
 ```
 
 It finds each block by its track's name and the plug-in in it, changes
@@ -66,16 +67,53 @@ version: `apply.py --skip-absent` replaces the 16 of the 20 that it has).
 did: REAPER against its own second render leaves −21.0 dB (worst 10 s
 −12.0 dB at 910 s), the floor for any whole-mix comparison.
 
-**Not yet comparable on airlock: FabFilter's plug-ins put out silence
-there.** Every chain with a FabFilter instance measures exact zero after
-its effects (`listen.measure_mix`, 600–605 s), whatever comes before it:
-the BGVs bus holds only a Pro-Q 4 and measures −200 dB while its own
-track (bgv L) measures −44 dB. The plug-ins load and run (108 instances,
-no errors) but have no licence on airlock (no licence file beside their
-presets), as Pro-C 3 had none in battleship's Wine prefix. So Session's
-whole render of the mix on airlock is −86 dBFS (one track's noise) against
-REAPER's −19.9 dBFS. With FabFilter licensed on the machine that renders,
-the comparison is `compare.py reaper-mac-noozone.wav song.wav --a-at 30.5 --b-from 30.5`.
+**On airlock, FabFilter's plug-ins put out silence** (no licence there),
+so the comparison runs on battleship, where FabFilter and Valhalla run
+through yabridge. There Pro-C 3 alone has no licence, and Session's
+report says so: every instance "puts out only silence while it hears
+sound". It sits on kick, snare, toms, the Drums bus, Bass, Acoustic and
+the lead, so Session's mix runs with Pro-C 3 bypassed
+(`noozone-noproc.RPP`: a copy with its 78 lines bypassed). Battleship
+hosts Valhalla, so only Silencer, KClip3, Seventh Heaven and the
+Soundtoys are stood in (`apply.py --only …`).
+
+**The whole mix**, 30.5–958.71 s, 48 kHz (Session's whole-song render
+against REAPER's on the Mac):
+
+| Session | against | Level, B−A | Bands B−A, 250 Hz–16 kHz | Residual |
+|---|---|---|---|---|
+| no stand-ins, no Pro-C 3 | REAPER, unhostables and Pro-C 3 offline (`reaper-mac-hostable-noproc`) | +0.40 dB | −0.0 to +0.2 dB (63, 125 Hz: +1.2, +0.8) | **−11.0 dB** |
+| no stand-ins, no Pro-C 3 | REAPER, everything but Ozone | +1.53 dB | +1.1 to +1.9 dB | −6.3 dB |
+| **stand-ins**, no Pro-C 3 | REAPER, everything but Ozone | **+1.07 dB** | **−1.2 to +1.0 dB** | −6.2 dB |
+
+Like for like, Session plays the hostable mix within 0.4 dB and 0.2 dB in
+every band from 250 Hz up; what's left low is REAPER's `np` render having
+taken the JSFX offline too (kick In's 61-sample alignment, the overheads'
+volume and pan), which Session plays. Against the full mix, the stand-ins
+bring the level and the colour toward REAPER's; the residual stays where
+the missing Pro-C 3 and reverbs that can't null leave it (REAPER against
+its own second render: −21.0 dB).
+
+**Each family's contribution** (REAPER: its full render less the render
+with that family offline, `renders/voyager/off/`; Session: every stand-in
+less every stand-in but that family's; 600–660 s; `contrib.py`):
+
+| Family | REAPER / Session, against the mix | Bands, Session − REAPER | Correlation |
+|---|---|---|---|
+| Seventh Heaven (first guess) | −14.9 / −11.4 dB | +0.9 to +3.2 dB, even | +0.27 |
+| Seventh Heaven, decays 0.45× | −14.9 / −13.0 dB | +0.0 to +2.0 dB | +0.38 |
+| Little AlterBoy | −19.2 / −19.1 dB | −0.2 to +1.2 dB above 250 Hz | +0.13 |
+| Decapitator | −19.9 / −18.9 dB | −0.5 to +1.1 dB above 250 Hz | +0.09 |
+| KClip3 | −19.1 / −18.8 dB | −0.3 to +1.5 dB at 250 Hz–4 kHz; lows far under | +0.18 |
+| Silencer | −5.2 / −16.9 dB | −5 to −24 dB | +0.61 |
+
+Tuned from it: Seventh Heaven's stand-ins were 3.5 dB too loud in every
+band, a level, not a colour; the reverb's post-EQ keeps its loudness by
+design and a return can't take a lower mix (the dry would leak in), so
+their decays went to 0.45× the first guess (shorter changed nothing
+more). The Soundtoys stand-ins land within a dB above 250 Hz. KClip3's
+lows and Silencer's contribution can't be judged here: both sit before a
+Pro-C 3, which REAPER's renders compress through and Session's bypass.
 
 **What the stand-ins do**, measured with the hosted plug-ins bypassed
 (after each track's effects, before its fader):
@@ -94,10 +132,8 @@ and the clippers take nothing off the bass (−33.0 dBFS both).
 
 ## Next
 
-1. A FabFilter licence on the rendering machine (the owner), then the
-   whole-mix comparison above, and the stand-ins' settings matched by ear
-   against REAPER's render where their state can't be read (Seventh
-   Heaven, Decapitator).
+1. A Pro-C 3 licence on battleship (the owner), then the whole mix
+   again, and KClip3 and Silencer judged through it.
 2. ~~A plug-in that loads but puts out only silence is said.~~ Done
    (`silence-watch`): the engine's report names each hosted plug-in that
    hears sound and answers with silence for 2 s, once

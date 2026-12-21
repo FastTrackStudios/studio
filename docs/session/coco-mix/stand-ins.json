@@ -235,10 +235,10 @@
       "params": {
         "profile": 7,
         "decay_mode": 1,
-        "decay_time": 1.2,
+        "decay_time": 0.54,
         "mix": 0.2
       },
-      "why": "inline on the guitar bus; Seventh Heaven's state isn't readable: by ear"
+      "why": "inline on the guitar bus; Seventh Heaven's state isn't readable: by ear; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
     },
     {
       "name": "Acoustic Verb",
@@ -249,10 +249,10 @@
       "params": {
         "profile": 8,
         "decay_mode": 1,
-        "decay_time": 1.8,
+        "decay_time": 0.82,
         "mix": 1
       },
-      "why": "a return: mix 100 %"
+      "why": "a return: mix 100 %; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
     },
     {
       "name": "BGVs",
@@ -263,10 +263,10 @@
       "params": {
         "profile": 4,
         "decay_mode": 1,
-        "decay_time": 1.6,
+        "decay_time": 0.72,
         "mix": 0.2
       },
-      "why": "inline on the BGV bus: by ear"
+      "why": "inline on the BGV bus: by ear; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
     },
     {
       "name": "Long",
@@ -277,11 +277,11 @@
       "params": {
         "profile": 1,
         "decay_mode": 1,
-        "decay_time": 3.2,
+        "decay_time": 1.45,
         "predelay": 30,
         "mix": 1
       },
-      "why": "the vocal Long return: mix 100 %"
+      "why": "the vocal Long return: mix 100 %; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
     },
     {
       "name": "ICU Ending",
@@ -292,10 +292,10 @@
       "params": {
         "profile": 1,
         "decay_mode": 1,
-        "decay_time": 3.0,
+        "decay_time": 1.35,
         "mix": 0.3
       },
-      "why": "inline on the ending's track: by ear"
+      "why": "inline on the ending's track: by ear; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
     },
     {
       "name": "Oct-",
