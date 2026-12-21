@@ -629,5 +629,8 @@ impl Processor for Unavailable {
     }
 }
 
+mod wide;
+pub use wide::{PinMap, WideSlot};
+
 #[cfg(test)]
 mod tests;

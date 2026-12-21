@@ -312,6 +312,41 @@ fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> V
         .collect()
 }
 
+/// How many pairs past its first `chain` carries: a plain chain wider than
+/// a pair (REAPER's track channels) runs each of its effects that takes
+/// sound over all its channels (the engine's wide slot), its channels 3
+/// and up on lanes from effect to effect. None for any other.
+pub fn lanes_of(project: &ProjectState, chain: Chain) -> usize {
+    let Some(of) = project.effects.chain(chain) else { return 0 };
+    if of.inputs <= 2 || effects::plain(of).is_none() {
+        return 0;
+    }
+    lanes_for(of.inputs)
+}
+
+/// The most pairs a wide chain carries past its first: 64 channels.
+pub const MOST_LANES: usize = 31;
+
+/// The names of a wide chain's lanes ([`lanes_of`]), each an input and an
+/// output of every effect that takes sound on it: `lane2` carries channels
+/// 3 and 4, `lane3` 5 and 6, …
+pub const LANES: [&str; MOST_LANES] = [
+    "lane2", "lane3", "lane4", "lane5", "lane6", "lane7", "lane8", "lane9", "lane10", "lane11", "lane12", "lane13", "lane14", "lane15", "lane16", "lane17",
+    "lane18", "lane19", "lane20", "lane21", "lane22", "lane23", "lane24", "lane25", "lane26", "lane27", "lane28", "lane29", "lane30", "lane31", "lane32",
+];
+
+/// Lane `k` (from 1: channels `2k + 1` and `2k + 2`).
+#[must_use]
+pub fn lane(k: usize) -> Option<&'static str> {
+    k.checked_sub(1).and_then(|at| LANES.get(at)).copied()
+}
+
+/// How many pairs past its first a chain of `width` channels carries.
+#[must_use]
+pub fn lanes_for(width: u16) -> usize {
+    usize::from(width).div_ceil(2).saturating_sub(1).min(MOST_LANES)
+}
+
 /// Where sound coming into a chain goes: its first effect that takes
 /// sound, else `then`. An instrument before it adds its sound there too.
 /// Put each of `taps` in `description` (made by [`describe`] for
@@ -455,7 +490,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
     let mut midi: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
     let mut receivers: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
     let master_effects = in_graph(project, makes, Chain::Master);
-    chain(&mut description, &master_effects, Role::Master);
+    chain(&mut description, &master_effects, Role::Master, 0);
     let master_entry = entry(&master_effects, Role::Master);
 
     for track in project.tracks.all() {
@@ -560,7 +595,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                 .connect_ordered(Role::Transport, "timeline", input, "timeline")
                 .connect_ordered(input, "out", into, "in");
         }
-        chain(&mut description, &effects, fader);
+        chain(&mut description, &effects, fader, lanes_of(project, Chain::Track(track.id)));
         for placed in effects.iter().filter(|placed| (makes.midi_out)(&placed.block)) {
             let effect = Role::Effect(placed.id);
             sources.push((effect, "midi"));
@@ -629,7 +664,14 @@ fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Vec<(R
     match send.to {
         routing::Destination::Track { track, channels } => {
             let effects = in_graph(project, makes, Chain::Track(track));
-            if channels.start >= 2 {
+            let lanes = lanes_of(project, Chain::Track(track));
+            let head = effects.iter().find(|placed| placed.takes.audio());
+            if channels.start >= 2 && lanes > 0 && let Some(head) = head {
+                // A wide chain: into the lanes of its channels, at its head.
+                let first = channels.start as usize / 2;
+                let last = (channels.start as usize + channels.count.max(1) as usize - 1) / 2;
+                (first..=last.min(lanes)).filter_map(lane).map(|name| (Role::Effect(head.id), name)).collect()
+            } else if channels.start >= 2 {
                 keyed(&effects, makes, channels).into_iter().map(|placed| (Role::Effect(placed.id), "key")).collect()
             } else {
                 vec![(entry(&effects, Role::Fader(track)), "in")]
@@ -725,8 +767,10 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
 /// an instrument takes no sound, so it adds its own to what goes on. One
 /// hears the transport's timeline: its automation plays at the
 /// transport's place, and an effect that follows the tempo reads it.
-fn chain(description: &mut Description<Role>, effects: &[Placed<'_>], then: Role) {
+fn chain(description: &mut Description<Role>, effects: &[Placed<'_>], then: Role, lanes: usize) {
     let mut pending: Vec<Role> = Vec::new();
+    // On a wide chain: the last effect that takes sound, whose lanes go on.
+    let mut last_wide: Option<Role> = None;
     for Placed { id, takes, .. } in effects {
         let node = Role::Effect(*id);
         description.node_ordered(node);
@@ -734,6 +778,15 @@ fn chain(description: &mut Description<Role>, effects: &[Placed<'_>], then: Role
         if takes.audio() {
             for from in pending.drain(..) {
                 description.connect_ordered(from, "out", node, "in");
+            }
+            if lanes > 0 {
+                if let Some(before) = last_wide {
+                    for k in 1..=lanes {
+                        let name = lane(k).expect("within the most lanes");
+                        description.connect_ordered(before, name, node, name);
+                    }
+                }
+                last_wide = Some(node);
             }
         }
         pending.push(node);

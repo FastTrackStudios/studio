@@ -1,0 +1,136 @@
+//! An effect over a wide chain's channels: its main input and its sidechain
+//! read by its pins, its output written back by its pins, every other
+//! channel passing through as late as the effect.
+
+use audio::Audio;
+use processor::{Format, Inputs, Outputs, Port, Processor, Rig};
+use time::{Block, SampleRate};
+
+use crate::{PinMap, WideSlot};
+
+/// The graph's names for channels 3 and 4, and 5 and 6.
+const LANES: &[&str] = &["lane2", "lane3"];
+
+fn lane(k: usize) -> Option<&'static str> {
+    LANES.get(k - 1).copied()
+}
+
+const FORMAT: Format = Format {
+    max_frames: 64,
+    channels: 2,
+    events: 16,
+};
+
+/// Its sound plus ten times its key, `late` frames late (both sides).
+struct Keyed {
+    late: usize,
+    line: Vec<[f32; 2]>,
+    at: usize,
+}
+
+const KEYED: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Audio>("key"), Port::output::<Audio>("out")];
+
+impl Processor for Keyed {
+    fn name(&self) -> &'static str {
+        "keyed"
+    }
+    fn ports(&self) -> &[Port] {
+        KEYED
+    }
+    fn latency(&self) -> u32 {
+        self.late as u32
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(sound), Some(key)) = (inputs.get::<Audio>(0), inputs.get::<Audio>(1)) else { return };
+        let mut made = [[0.0f32; 2]; 64];
+        for (k, frame) in made.iter_mut().enumerate().take(block.frames as usize) {
+            for (side, sample) in frame.iter_mut().enumerate() {
+                *sample = sound.channel(side)[k] + 10.0 * key.channel(side)[k];
+            }
+        }
+        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
+        for (k, frame) in made.iter().enumerate().take(block.frames as usize) {
+            let now = if self.late == 0 {
+                *frame
+            } else {
+                let then = std::mem::replace(&mut self.line[self.at], *frame);
+                self.at = (self.at + 1) % self.late;
+                then
+            };
+            out.channel_mut(0)[k] = now[0];
+            out.channel_mut(1)[k] = now[1];
+        }
+    }
+}
+
+fn keyed(late: usize) -> Box<dyn Processor> {
+    Box::new(Keyed { late, line: vec![[0.0; 2]; late.max(1)], at: 0 })
+}
+
+/// A block of a 4-channel chain: channels 1..4 hold 0.1, 0.2, 0.3, 0.4
+/// (lane 2 holds 3 and 4); what comes out, channel by channel, at `frame`.
+fn played(slot: &mut WideSlot, blocks: u64, frame: usize) -> [f32; 4] {
+    let at = |direction: processor::Direction, name: &str| {
+        slot.ports().iter().filter(|p| p.direction == direction).position(|p| p.name == name).expect("the port")
+    };
+    let (main, aux) = (at(processor::Direction::Input, "in"), at(processor::Direction::Input, lane(1).unwrap()));
+    let (out, aux_out) = (at(processor::Direction::Output, "out"), at(processor::Direction::Output, lane(1).unwrap()));
+    let mut rig = Rig::new(&*slot, &FORMAT);
+    let mut last = [0.0; 4];
+    for n in 0..blocks {
+        rig.clear_inputs(64);
+        for (port, values) in [(main, [0.1, 0.2]), (aux, [0.3, 0.4])] {
+            let buffer = rig.input::<Audio>(port).unwrap();
+            buffer.channel_mut(0).fill(values[0]);
+            buffer.channel_mut(1).fill(values[1]);
+        }
+        rig.run(slot, &Block::new(n * 64, 64, SampleRate::constant(48_000)));
+        let (o, a) = (rig.output::<Audio>(out).unwrap(), rig.output::<Audio>(aux_out).unwrap());
+        last = [o.channel(0)[frame], o.channel(1)[frame], a.channel(0)[frame], a.channel(1)[frame]];
+    }
+    last
+}
+
+/// REAPER's default pins: the main pair on channels 1 and 2, the sidechain
+/// on 3 and 4 (the track's channels 3 and 4 key it); it writes 1 and 2, and
+/// 3 and 4 pass through.
+#[test]
+fn by_default_its_sidechain_hears_channels_3_and_4_and_they_pass_through() {
+    let mut slot = WideSlot::new(keyed(0), 4, LANES, &PinMap::default(), &FORMAT, 0);
+    let heard = played(&mut slot, 1, 10);
+    for (got, want) in heard.iter().zip([0.1 + 3.0, 0.2 + 4.0, 0.3, 0.4]) {
+        assert!((got - want).abs() < 1e-6, "{heard:?}");
+    }
+}
+
+/// A pin map that takes its sidechain off (REAPER's pins 2 and 3 on
+/// nothing) and writes its output to channels 3 and 4 instead: channels 1
+/// and 2 pass through, 3 and 4 are its sound.
+#[test]
+fn its_pins_say_what_it_reads_and_writes() {
+    let pins = PinMap { inputs: vec![(2, 0), (3, 0)], outputs: vec![(0, 4), (1, 8)] };
+    let mut slot = WideSlot::new(keyed(0), 4, LANES, &pins, &FORMAT, 0);
+    let heard = played(&mut slot, 1, 10);
+    for (got, want) in heard.iter().zip([0.1, 0.2, 0.1, 0.2]) {
+        assert!((got - want).abs() < 1e-6, "{heard:?}");
+    }
+}
+
+/// What it doesn't write passes through as late as it is (REAPER delays
+/// the whole track by an effect's latency): 3 and 4 arrive 16 frames late,
+/// in time with its sound.
+#[test]
+fn what_it_doesnt_write_is_as_late_as_it() {
+    let mut slot = WideSlot::new(keyed(16), 4, LANES, &PinMap::default(), &FORMAT, 16);
+    let early = played(&mut slot, 1, 10);
+    assert_eq!(early, [0.0; 4], "nothing yet: all of it 16 frames late");
+    let mut slot = WideSlot::new(keyed(16), 4, LANES, &PinMap::default(), &FORMAT, 16);
+    let later = played(&mut slot, 1, 20);
+    for (got, want) in later.iter().zip([3.1, 4.2, 0.3, 0.4]) {
+        assert!((got - want).abs() < 1e-6, "{later:?}");
+    }
+}
+
+mod conformance {
+    processor_conformance::suite!(|| crate::WideSlot::new(Box::new(crate::Unavailable::default()), 4, &["lane2"], &crate::PinMap::default(), &processor_conformance::FORMAT, 0));
+}

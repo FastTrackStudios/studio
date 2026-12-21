@@ -491,6 +491,10 @@ pub fn start_with(config: Config, hosting: Option<Hosting>, built_ins: effects::
     Ok(engine)
 }
 
+/// How many events (MIDI, timeline) one port carries a block: the graph's,
+/// and the buffers a processor runs another on.
+pub(crate) const EVENTS_PER_BLOCK: u32 = 64;
+
 /// [`start_hosting`] with a host another engine shares (the mixdown's
 /// copies of the song use the live engine's).
 fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
@@ -498,7 +502,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let format = Format {
         max_frames: config.buffer_guard.map_or(config.block_frames, |guard| guard.block.max(config.block_frames)),
         channels: config.channels,
-        events: 64,
+        events: EVENTS_PER_BLOCK,
     };
     let workers = config.workers.unwrap_or_else(graph_engine::workers_for_this_machine);
     let (mut graph, mut player) = graph_engine::graph_with_workers(format, config.capacity, workers);
