@@ -237,6 +237,8 @@ pub fn automation() -> Fixture {
         lane(2, Target::Pan(song::KEYS), &[(0.0, -0.8), (4.0, 0.8), (8.0, 0.0)]),
     ];
     let project = project.apply_all(&actions).expect("the automation fixture's envelopes are plain values the project takes");
+    // Shown: automation is hidden in a view until it's asked for (#1406).
+    let timeline = timeline.apply(&TimelineAction::ShowAllAutomation { on: true }).expect("showing automation is a plain view change");
     Fixture { name: "automation", project, timeline, people: Vec::new() }
 }
 

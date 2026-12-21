@@ -98,6 +98,7 @@ pub fn mount(view: View, fixture: &str, look: Look, size: (u32, u32)) -> Result<
     // learns its size there and tells its view.
     window.frame_cost(0.0);
     window.settle(0.0);
+    interactions::until_the_chart_is_drawn(&mut window, 0.0).map_err(NotTaken::NotYet)?;
     let bench = bench.borrow().clone().expect("the shell made its bench");
     Ok(Screen { window, bench })
 }

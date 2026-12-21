@@ -39,6 +39,11 @@ pub trait Window {
     fn state(&self) -> [String; 3];
     /// What the window last refused (its refusal line), taken.
     fn take_refusal(&mut self) -> Option<String>;
+    /// A chord ("ctrl+shift+z", "s") pressed in the window: to what has the
+    /// focus, and on to the window's own keymap where the window has one.
+    fn key(&mut self, chord: &str, now_ms: f64) {
+        key(self.screen(), chord, now_ms);
+    }
 }
 
 /// The session the windows share: the network and every frame loop.
@@ -552,7 +557,7 @@ fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
         })),
         Does::Wheel { on, lines } => done(find(window, on).map(|at| window.screen().wheel(at, *lines, now_ms))),
         Does::Key { chord } => {
-            key(window.screen(), chord, now_ms);
+            window.key(chord, now_ms);
             Outcome::Done(Vec::new())
         }
         Does::Type { text } => {

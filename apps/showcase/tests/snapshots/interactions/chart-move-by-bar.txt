@@ -42,7 +42,7 @@ section Chorus
   bar 26: G@1
   bar 27: D@1
   bar 28: A/C#@1
-  bar 29: G@1 A@2
+  bar 29: G@1 A@2 r@3
   bar 30: D'@1
   bar 31: Em7@1 A@3
   bar 32: Bm7@1 A@3

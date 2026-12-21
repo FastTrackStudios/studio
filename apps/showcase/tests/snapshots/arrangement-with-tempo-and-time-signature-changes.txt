@@ -26,607 +26,539 @@
                           text [] @0,0 0x0 "Concert pitch"
                   object [data-lanes-canvas= data-drawn=1] @0,30 1280x749
                   object [data-lanes-panel=] @0,30 343x749
-                  object [data-lanes-moving=] @0,30 1280x749
+                  object [data-lanes-moving= data-edits=1 data-play=0] @0,30 1280x749
                   div [data-pointer-capture=lanes] @0,30 1280x749
-                    div [data-lanes=origin data-geometry=arrangement] @343,156 937x623
-                      anchor [data-anchor=lane data-anchor-id=lane:1 data-track=1 data-name=Drums] @343,156 8937x70
-                      anchor [data-anchor=lane data-anchor-id=lane:2 data-track=2 data-name=Kick] @343,227 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:110 data-selected=false data-name=Kick Intro data-kind=audio data-start=0 data-length=8 data-track-name=Kick data-waveform=1024] @343,228 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:110@fade-out data-area=fade-out] @1135,228 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:110@fade-in data-area=fade-in] @343,228 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:110@end data-area=end] @1137,228 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:110@start data-area=start] @337,228 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:110%peaks data-slot=peaks data-points=1024] @343,240 800x53
-                        anchor [data-anchor=item data-anchor-id=item:111 data-selected=false data-name=Kick Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Kick data-waveform=1024] @1143,228 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:111@fade-out data-area=fade-out] @2735,228 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:111@fade-in data-area=fade-in] @1143,228 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:111@end data-area=end] @2737,228 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:111@start data-area=start] @1137,228 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:111%peaks data-slot=peaks data-points=1024] @1143,240 1600x53
-                      anchor [data-anchor=lane data-anchor-id=lane:3 data-track=3 data-name=Snare] @343,298 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:210 data-selected=false data-name=Snare Intro data-kind=audio data-start=0 data-length=8 data-track-name=Snare data-waveform=1024] @343,299 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:210@fade-out data-area=fade-out] @1135,299 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:210@fade-in data-area=fade-in] @343,299 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:210@end data-area=end] @1137,299 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:210@start data-area=start] @337,299 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:210%peaks data-slot=peaks data-points=1024] @343,311 800x53
-                        anchor [data-anchor=item data-anchor-id=item:211 data-selected=false data-name=Snare Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Snare data-waveform=1024] @1143,299 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:211@fade-out data-area=fade-out] @2735,299 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:211@fade-in data-area=fade-in] @1143,299 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:211@end data-area=end] @2737,299 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:211@start data-area=start] @1137,299 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:211%peaks data-slot=peaks data-points=1024] @1143,311 1600x53
-                      anchor [data-anchor=lane data-anchor-id=lane:4 data-track=4 data-name=Overheads] @343,369 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:310 data-selected=false data-name=Overheads Intro data-kind=audio data-start=0 data-length=8 data-track-name=Overheads data-waveform=1024] @343,370 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:310@fade-out data-area=fade-out] @1135,370 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:310@fade-in data-area=fade-in] @343,370 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:310@end data-area=end] @1137,370 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:310@start data-area=start] @337,370 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:310%peaks data-slot=peaks data-points=1024] @343,382 800x53
-                        anchor [data-anchor=item data-anchor-id=item:311 data-selected=false data-name=Overheads Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Overheads data-waveform=1024] @1143,370 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:311@fade-out data-area=fade-out] @2735,370 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:311@fade-in data-area=fade-in] @1143,370 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:311@end data-area=end] @2737,370 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:311@start data-area=start] @1137,370 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:311%peaks data-slot=peaks data-points=1024] @1143,382 1600x53
-                      anchor [data-anchor=lane data-anchor-id=lane:5 data-track=5 data-name=Bass] @343,440 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:411 data-selected=false data-name=Bass Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Bass data-waveform=1024] @1143,441 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:411@fade-out data-area=fade-out] @2735,441 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:411@fade-in data-area=fade-in] @1143,441 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:411@end data-area=end] @2737,441 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:411@start data-area=start] @1137,441 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:411%peaks data-slot=peaks data-points=1024] @1143,453 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:501 data-selected=true data-name=Bass Intro data-kind=audio data-start=0 data-length=8 data-track-name=Bass data-waveform=1024] @343,441 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:501@fade-out data-area=fade-out] @1135,441 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:501@fade-in data-area=fade-in] @343,441 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:501@end data-area=end] @1137,441 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:501@start data-area=start] @337,441 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:501%peaks data-slot=peaks data-points=1024] @343,453 800x53
-                      anchor [data-anchor=lane data-anchor-id=lane:6 data-track=6 data-name=Guitars] @343,511 8937x70
-                      anchor [data-anchor=lane data-anchor-id=lane:7 data-track=7 data-name=Guitar L] @343,582 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:511 data-selected=false data-name=Guitar L Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Guitar L data-waveform=1024] @1143,583 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:511@fade-out data-area=fade-out] @2735,583 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:511@fade-in data-area=fade-in] @1143,583 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:511@end data-area=end] @2737,583 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:511@start data-area=start] @1137,583 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:511%peaks data-slot=peaks data-points=1024] @1143,595 1600x53
-                      anchor [data-anchor=lane data-anchor-id=lane:8 data-track=8 data-name=Guitar R] @343,653 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:611 data-selected=false data-name=Guitar R Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Guitar R data-waveform=1024] @1143,654 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:611@fade-out data-area=fade-out] @2735,654 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:611@fade-in data-area=fade-in] @1143,654 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:611@end data-area=end] @2737,654 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:611@start data-area=start] @1137,654 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:611%peaks data-slot=peaks data-points=1024] @1143,666 1600x53
-                      anchor [data-anchor=lane data-anchor-id=lane:9 data-track=9 data-name=Keys] @343,724 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:711 data-selected=false data-name=Keys Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Keys data-waveform=1024] @1143,725 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:711@fade-out data-area=fade-out] @2735,725 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:711@fade-in data-area=fade-in] @1143,725 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:711@end data-area=end] @2737,725 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:711@start data-area=start] @1137,725 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:711%peaks data-slot=peaks data-points=1024] @1143,737 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:901 data-selected=false data-name=midi data-kind=midi data-start=0 data-length=8 data-track-name=Keys] @343,725 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:901@fade-out data-area=fade-out] @1135,725 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:901@fade-in data-area=fade-in] @343,725 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:901@end data-area=end] @1137,725 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:901@start data-area=start] @337,725 12x67
-                      anchor [data-anchor=lane data-anchor-id=lane:10 data-track=10 data-name=Vocal] @343,795 8937x114
-                        anchor [data-anchor=take-lane data-anchor-id=take:10:1 data-lane=1 data-number=1] @343,865 8937x22
-                        anchor [data-anchor=take-lane data-anchor-id=take:10:2 data-lane=2 data-number=2] @343,887 8937x22
-                        anchor [data-anchor=comp-area data-anchor-id=comp:10:0:8-16 data-lane=0 data-number=1] @1143,865 800x22
-                        anchor [data-anchor=comp-area data-anchor-id=comp:10:1:16-24 data-lane=1 data-number=2] @1943,887 800x22
-                        anchor [data-anchor=item data-anchor-id=item:1001 data-selected=false data-name=Vocal Verse take 1 data-kind=audio data-start=8 data-length=16 data-track-name=Vocal data-waveform=1024] @1143,866 1600x20
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:1001@fade-out data-area=fade-out] @2735,866 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:1001@fade-in data-area=fade-in] @1143,866 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:1001@end data-area=end] @2737,866 12x20
-                          anchor [data-anchor=item@start data-anchor-id=item:1001@start data-area=start] @1137,866 12x20
-                          anchor [data-anchor=item%peaks data-anchor-id=item:1001%peaks data-slot=peaks data-points=1024] @1143,878 1600x6
-                        anchor [data-anchor=item data-anchor-id=item:1002 data-selected=false data-name=Vocal Verse take 2 data-kind=audio data-start=8 data-length=16 data-track-name=Vocal data-waveform=1024] @1143,888 1600x20
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:1002@fade-out data-area=fade-out] @2735,888 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:1002@fade-in data-area=fade-in] @1143,888 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:1002@end data-area=end] @2737,888 12x20
-                          anchor [data-anchor=item@start data-anchor-id=item:1002@start data-area=start] @1137,888 12x20
-                          anchor [data-anchor=item%peaks data-anchor-id=item:1002%peaks data-slot=peaks data-points=1024] @1143,900 1600x6
-                      anchor [data-anchor=lane data-anchor-id=lane:11 data-track=11 data-name=Harmony] @343,910 8937x70
-                      anchor [data-anchor=lane data-anchor-id=lane:12 data-track=12 data-name=Click] @343,981 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:1200 data-selected=false data-name=Click data-kind=audio data-start=0 data-length=16 data-track-name=Click data-waveform=1024] @343,982 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:1200@fade-out data-area=fade-out] @1935,982 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:1200@fade-in data-area=fade-in] @343,982 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:1200@end data-area=end] @1937,982 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:1200@start data-area=start] @337,982 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:1200%peaks data-slot=peaks data-points=1024] @343,994 1600x53
-                      anchor [data-anchor=lane data-anchor-id=lane:1201 data-track=1201 data-name=Lights] @343,1052 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:1202 data-selected=false data-name=Blue wash +5 data-kind=lighting data-start=0 data-length=16 data-track-name=Lights] @343,1053 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:1202@fade-out data-area=fade-out] @1935,1053 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:1202@fade-in data-area=fade-in] @343,1053 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:1202@end data-area=end] @1937,1053 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:1202@start data-area=start] @337,1053 12x67
-                      anchor [data-anchor=ruler data-anchor-id=ruler] @343,30 8937x26
-                        anchor [data-anchor=bar data-anchor-id=bar:1 data-bar=1] @343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:2 data-bar=2] @543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:3 data-bar=3] @743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:4 data-bar=4] @943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:5 data-bar=5] @1143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:6 data-bar=6] @1343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:7 data-bar=7] @1543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:8 data-bar=8] @1743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:9 data-bar=9] @1943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:10 data-bar=10] @2143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:11 data-bar=11] @2343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:12 data-bar=12] @2543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:13 data-bar=13] @2743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:14 data-bar=14] @2943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:15 data-bar=15] @3143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:16 data-bar=16] @3343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:17 data-bar=17] @3543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:18 data-bar=18] @3743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:19 data-bar=19] @3943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:20 data-bar=20] @4143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:21 data-bar=21] @4343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:22 data-bar=22] @4543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:23 data-bar=23] @4743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:24 data-bar=24] @4943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:25 data-bar=25] @5143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:26 data-bar=26] @5343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:27 data-bar=27] @5543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:28 data-bar=28] @5743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:29 data-bar=29] @5943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:30 data-bar=30] @6143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:31 data-bar=31] @6343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:32 data-bar=32] @6543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:33 data-bar=33] @6743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:34 data-bar=34] @6943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:35 data-bar=35] @7143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:36 data-bar=36] @7343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:37 data-bar=37] @7543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:38 data-bar=38] @7743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:39 data-bar=39] @7943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:40 data-bar=40] @8143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:41 data-bar=41] @8343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:42 data-bar=42] @8543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:43 data-bar=43] @8743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:44 data-bar=44] @8943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:45 data-bar=45] @9143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:46 data-bar=46] @9343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:47 data-bar=47] @9543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:48 data-bar=48] @9743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:49 data-bar=49] @9943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:50 data-bar=50] @10143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:51 data-bar=51] @10343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:52 data-bar=52] @10543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:53 data-bar=53] @10743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:54 data-bar=54] @10943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:55 data-bar=55] @11143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:56 data-bar=56] @11343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:57 data-bar=57] @11543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:58 data-bar=58] @11743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:59 data-bar=59] @11943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:60 data-bar=60] @12143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:61 data-bar=61] @12343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:62 data-bar=62] @12543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:63 data-bar=63] @12743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:64 data-bar=64] @12943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:65 data-bar=65] @13143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:66 data-bar=66] @13343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:67 data-bar=67] @13543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:68 data-bar=68] @13743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:69 data-bar=69] @13943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:70 data-bar=70] @14143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:71 data-bar=71] @14343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:72 data-bar=72] @14543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:73 data-bar=73] @14743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:74 data-bar=74] @14943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:75 data-bar=75] @15143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:76 data-bar=76] @15343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:77 data-bar=77] @15543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:78 data-bar=78] @15743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:79 data-bar=79] @15943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:80 data-bar=80] @16143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:81 data-bar=81] @16343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:82 data-bar=82] @16543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:83 data-bar=83] @16743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:84 data-bar=84] @16943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:85 data-bar=85] @17143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:86 data-bar=86] @17343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:87 data-bar=87] @17543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:88 data-bar=88] @17743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:89 data-bar=89] @17943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:90 data-bar=90] @18143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:91 data-bar=91] @18343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:92 data-bar=92] @18543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:93 data-bar=93] @18743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:94 data-bar=94] @18943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:95 data-bar=95] @19143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:96 data-bar=96] @19343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:97 data-bar=97] @19543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:98 data-bar=98] @19743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:99 data-bar=99] @19943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:100 data-bar=100] @20143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:101 data-bar=101] @20343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:102 data-bar=102] @20543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:103 data-bar=103] @20743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:104 data-bar=104] @20943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:105 data-bar=105] @21143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:106 data-bar=106] @21343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:107 data-bar=107] @21543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:108 data-bar=108] @21743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:109 data-bar=109] @21943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:110 data-bar=110] @22143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:111 data-bar=111] @22343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:112 data-bar=112] @22543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:113 data-bar=113] @22743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:114 data-bar=114] @22943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:115 data-bar=115] @23143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:116 data-bar=116] @23343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:117 data-bar=117] @23543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:118 data-bar=118] @23743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:119 data-bar=119] @23943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:120 data-bar=120] @24143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:121 data-bar=121] @24343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:122 data-bar=122] @24543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:123 data-bar=123] @24743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:124 data-bar=124] @24943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:125 data-bar=125] @25143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:126 data-bar=126] @25343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:127 data-bar=127] @25543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:128 data-bar=128] @25743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:129 data-bar=129] @25943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:130 data-bar=130] @26143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:131 data-bar=131] @26343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:132 data-bar=132] @26543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:133 data-bar=133] @26743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:134 data-bar=134] @26943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:135 data-bar=135] @27143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:136 data-bar=136] @27343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:137 data-bar=137] @27543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:138 data-bar=138] @27743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:139 data-bar=139] @27943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:140 data-bar=140] @28143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:141 data-bar=141] @28343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:142 data-bar=142] @28543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:143 data-bar=143] @28743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:144 data-bar=144] @28943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:145 data-bar=145] @29143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:146 data-bar=146] @29343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:147 data-bar=147] @29543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:148 data-bar=148] @29743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:149 data-bar=149] @29943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:150 data-bar=150] @30143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:151 data-bar=151] @30343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:152 data-bar=152] @30543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:153 data-bar=153] @30743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:154 data-bar=154] @30943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:155 data-bar=155] @31143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:156 data-bar=156] @31343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:157 data-bar=157] @31543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:158 data-bar=158] @31743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:159 data-bar=159] @31943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:160 data-bar=160] @32143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:161 data-bar=161] @32343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:162 data-bar=162] @32543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:163 data-bar=163] @32743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:164 data-bar=164] @32943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:165 data-bar=165] @33143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:166 data-bar=166] @33343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:167 data-bar=167] @33543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:168 data-bar=168] @33743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:169 data-bar=169] @33943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:170 data-bar=170] @34143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:171 data-bar=171] @34343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:172 data-bar=172] @34543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:173 data-bar=173] @34743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:174 data-bar=174] @34943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:175 data-bar=175] @35143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:176 data-bar=176] @35343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:177 data-bar=177] @35543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:178 data-bar=178] @35743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:179 data-bar=179] @35943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:180 data-bar=180] @36143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:181 data-bar=181] @36343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:182 data-bar=182] @36543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:183 data-bar=183] @36743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:184 data-bar=184] @36943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:185 data-bar=185] @37143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:186 data-bar=186] @37343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:187 data-bar=187] @37543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:188 data-bar=188] @37743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:189 data-bar=189] @37943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:190 data-bar=190] @38143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:191 data-bar=191] @38343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:192 data-bar=192] @38543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:193 data-bar=193] @38743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:194 data-bar=194] @38943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:195 data-bar=195] @39143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:196 data-bar=196] @39343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:197 data-bar=197] @39543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:198 data-bar=198] @39743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:199 data-bar=199] @39943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:200 data-bar=200] @40143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:201 data-bar=201] @40343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:202 data-bar=202] @40543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:203 data-bar=203] @40743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:204 data-bar=204] @40943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:205 data-bar=205] @41143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:206 data-bar=206] @41343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:207 data-bar=207] @41543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:208 data-bar=208] @41743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:209 data-bar=209] @41943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:210 data-bar=210] @42143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:211 data-bar=211] @42343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:212 data-bar=212] @42543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:213 data-bar=213] @42743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:214 data-bar=214] @42943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:215 data-bar=215] @43143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:216 data-bar=216] @43343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:217 data-bar=217] @43543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:218 data-bar=218] @43743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:219 data-bar=219] @43943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:220 data-bar=220] @44143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:221 data-bar=221] @44343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:222 data-bar=222] @44543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:223 data-bar=223] @44743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:224 data-bar=224] @44943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:225 data-bar=225] @45143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:226 data-bar=226] @45343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:227 data-bar=227] @45543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:228 data-bar=228] @45743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:229 data-bar=229] @45943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:230 data-bar=230] @46143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:231 data-bar=231] @46343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:232 data-bar=232] @46543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:233 data-bar=233] @46743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:234 data-bar=234] @46943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:235 data-bar=235] @47143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:236 data-bar=236] @47343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:237 data-bar=237] @47543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:238 data-bar=238] @47743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:239 data-bar=239] @47943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:240 data-bar=240] @48143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:241 data-bar=241] @48343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:242 data-bar=242] @48543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:243 data-bar=243] @48743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:244 data-bar=244] @48943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:245 data-bar=245] @49143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:246 data-bar=246] @49343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:247 data-bar=247] @49543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:248 data-bar=248] @49743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:249 data-bar=249] @49943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:250 data-bar=250] @50143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:251 data-bar=251] @50343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:252 data-bar=252] @50543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:253 data-bar=253] @50743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:254 data-bar=254] @50943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:255 data-bar=255] @51143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:256 data-bar=256] @51343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:257 data-bar=257] @51543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:258 data-bar=258] @51743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:259 data-bar=259] @51943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:260 data-bar=260] @52143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:261 data-bar=261] @52343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:262 data-bar=262] @52543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:263 data-bar=263] @52743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:264 data-bar=264] @52943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:265 data-bar=265] @53143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:266 data-bar=266] @53343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:267 data-bar=267] @53543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:268 data-bar=268] @53743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:269 data-bar=269] @53943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:270 data-bar=270] @54143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:271 data-bar=271] @54343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:272 data-bar=272] @54543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:273 data-bar=273] @54743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:274 data-bar=274] @54943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:275 data-bar=275] @55143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:276 data-bar=276] @55343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:277 data-bar=277] @55543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:278 data-bar=278] @55743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:279 data-bar=279] @55943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:280 data-bar=280] @56143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:281 data-bar=281] @56343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:282 data-bar=282] @56543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:283 data-bar=283] @56743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:284 data-bar=284] @56943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:285 data-bar=285] @57143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:286 data-bar=286] @57343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:287 data-bar=287] @57543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:288 data-bar=288] @57743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:289 data-bar=289] @57943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:290 data-bar=290] @58143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:291 data-bar=291] @58343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:292 data-bar=292] @58543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:293 data-bar=293] @58743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:294 data-bar=294] @58943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:295 data-bar=295] @59143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:296 data-bar=296] @59343,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:297 data-bar=297] @59543,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:298 data-bar=298] @59743,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:299 data-bar=299] @59943,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:300 data-bar=300] @60143,30 200x26
-                        anchor [data-anchor=bar data-anchor-id=bar:301 data-bar=301] @60343,30 1x26
-                      anchor [data-anchor=band data-anchor-id=band:regions data-band=regions] @343,56 8937x20
-                        anchor [data-anchor=region data-anchor-id=region:1 data-name=Intro data-number=1] @343,56 800x20
-                        anchor [data-anchor=region data-anchor-id=region:2 data-name=Verse 1 data-number=2] @1143,56 1600x20
-                        anchor [data-anchor=region data-anchor-id=region:3 data-name=Chorus data-number=3] @2743,56 1600x20
-                        anchor [data-anchor=region data-anchor-id=region:4 data-name=Verse 2 data-number=4] @4343,56 1600x20
-                        anchor [data-anchor=region data-anchor-id=region:5 data-name=Chorus 2 data-number=5] @5943,56 1600x20
-                        anchor [data-anchor=region data-anchor-id=region:6 data-name=Outro data-number=6] @7543,56 800x20
-                      anchor [data-anchor=band data-anchor-id=band:markers data-band=markers] @343,76 8937x20
-                        anchor [data-anchor=marker data-anchor-id=marker:1 data-name=Fill data-number=1] @2643,76 1x20
-                        anchor [data-anchor=marker data-anchor-id=marker:2 data-name=Break data-number=2] @5843,76 1x20
-                      anchor [data-anchor=band data-anchor-id=band:tempo data-band=tempo] @343,96 8937x20
-                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:0 data-area=tempo data-index=-1 data-number=0] @343,98 28x16
-                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:0 data-area=signature data-index=-1 data-number=0] @373,98 28x16
-                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:1 data-area=tempo data-index=0 data-number=1] @743,98 28x16
-                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:1 data-area=signature data-index=0 data-number=1] @773,98 28x16
-                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:2 data-area=tempo data-index=1 data-number=2] @1143,98 28x16
-                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:2 data-area=signature data-index=1 data-number=2] @1173,98 28x16
-                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:3 data-area=tempo data-index=2 data-number=3] @1543,98 28x16
-                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:3 data-area=signature data-index=2 data-number=3] @1573,98 28x16
-                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:4 data-area=tempo data-index=3 data-number=4] @7543,98 28x16
-                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:4 data-area=signature data-index=3 data-number=4] @7573,98 28x16
-                      anchor [data-anchor=band data-anchor-id=band:key data-band=key] @343,116 8937x20
-                      anchor [data-anchor=band data-anchor-id=band:chords data-band=chords] @343,136 8937x20
-                      anchor [data-anchor=tcp data-anchor-id=tcp] @0,156 343x986
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:1 data-track=1 data-name=Drums data-renaming=false] @0,156 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:1@mute data-area=mute] @298,164 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:1@solo data-area=solo] @320,164 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:1@arm data-area=arm] @36,164 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:1@volume data-area=volume] @157,162 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:1@pan data-area=pan] @184,162 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:1@routing data-area=routing] @214,162 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:1@fx data-area=fx] @248,162 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:1@number data-area=number] @0,172 20x54
-                          anchor [data-anchor=tcp-row@folder data-anchor-id=tcp:1@folder data-area=folder] @0,156 20x16
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:1@name data-area=name] @58,162 97x24
-                          anchor [data-anchor=tcp-row@best-comp data-anchor-id=tcp:1@best-comp data-area=best-comp] @94,190 58x16
-                          anchor [data-anchor=tcp-row@hits data-anchor-id=tcp:1@hits data-area=hits] @56,190 34x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:1@envelopes data-area=envelopes] @29,190 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:2 data-track=2 data-name=Kick data-renaming=false] @0,227 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:2@mute data-area=mute] @298,235 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:2@solo data-area=solo] @320,235 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:2@arm data-area=arm] @46,235 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:2@volume data-area=volume] @157,233 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:2@pan data-area=pan] @184,233 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:2@routing data-area=routing] @214,233 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:2@fx data-area=fx] @248,233 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:2@number data-area=number] @10,227 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:2@name data-area=name] @68,233 87x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:2@lanes data-area=lanes] @56,261 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:2@envelopes data-area=envelopes] @29,261 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:3 data-track=3 data-name=Snare data-renaming=false] @0,298 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:3@mute data-area=mute] @298,306 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:3@solo data-area=solo] @320,306 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:3@arm data-area=arm] @46,306 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:3@volume data-area=volume] @157,304 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:3@pan data-area=pan] @184,304 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:3@routing data-area=routing] @214,304 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:3@fx data-area=fx] @248,304 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:3@number data-area=number] @10,298 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:3@name data-area=name] @68,304 87x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:3@lanes data-area=lanes] @56,332 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:3@envelopes data-area=envelopes] @29,332 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:4 data-track=4 data-name=Overheads data-renaming=false] @0,369 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:4@mute data-area=mute] @298,377 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:4@solo data-area=solo] @320,377 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:4@arm data-area=arm] @46,377 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:4@volume data-area=volume] @157,375 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:4@pan data-area=pan] @184,375 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:4@routing data-area=routing] @214,375 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:4@fx data-area=fx] @248,375 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:4@number data-area=number] @10,369 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:4@name data-area=name] @68,375 87x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:4@lanes data-area=lanes] @56,403 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:4@envelopes data-area=envelopes] @29,403 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:5 data-track=5 data-name=Bass data-renaming=false] @0,440 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:5@mute data-area=mute] @298,448 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:5@solo data-area=solo] @320,448 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:5@arm data-area=arm] @36,448 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:5@volume data-area=volume] @157,446 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:5@pan data-area=pan] @184,446 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:5@routing data-area=routing] @214,446 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:5@fx data-area=fx] @248,446 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:5@number data-area=number] @0,440 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:5@name data-area=name] @58,446 97x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:5@lanes data-area=lanes] @56,474 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:5@envelopes data-area=envelopes] @29,474 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:6 data-track=6 data-name=Guitars data-renaming=false] @0,511 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:6@mute data-area=mute] @298,519 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:6@solo data-area=solo] @320,519 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:6@arm data-area=arm] @36,519 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:6@volume data-area=volume] @157,517 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:6@pan data-area=pan] @184,517 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:6@routing data-area=routing] @214,517 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:6@fx data-area=fx] @248,517 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:6@number data-area=number] @0,527 20x54
-                          anchor [data-anchor=tcp-row@folder data-anchor-id=tcp:6@folder data-area=folder] @0,511 20x16
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:6@name data-area=name] @58,517 97x24
-                          anchor [data-anchor=tcp-row@best-comp data-anchor-id=tcp:6@best-comp data-area=best-comp] @94,545 58x16
-                          anchor [data-anchor=tcp-row@hits data-anchor-id=tcp:6@hits data-area=hits] @56,545 34x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:6@envelopes data-area=envelopes] @29,545 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:7 data-track=7 data-name=Guitar L data-renaming=false] @0,582 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:7@mute data-area=mute] @298,590 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:7@solo data-area=solo] @320,590 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:7@arm data-area=arm] @46,590 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:7@volume data-area=volume] @157,588 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:7@pan data-area=pan] @184,588 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:7@routing data-area=routing] @214,588 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:7@fx data-area=fx] @248,588 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:7@number data-area=number] @10,582 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:7@name data-area=name] @68,588 87x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:7@lanes data-area=lanes] @56,616 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:7@envelopes data-area=envelopes] @29,616 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:8 data-track=8 data-name=Guitar R data-renaming=false] @0,653 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:8@mute data-area=mute] @298,661 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:8@solo data-area=solo] @320,661 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:8@arm data-area=arm] @46,661 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:8@volume data-area=volume] @157,659 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:8@pan data-area=pan] @184,659 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:8@routing data-area=routing] @214,659 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:8@fx data-area=fx] @248,659 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:8@number data-area=number] @10,653 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:8@name data-area=name] @68,659 87x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:8@lanes data-area=lanes] @56,687 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:8@envelopes data-area=envelopes] @29,687 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:9 data-track=9 data-name=Keys data-renaming=false] @0,724 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:9@mute data-area=mute] @298,732 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:9@solo data-area=solo] @320,732 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:9@arm data-area=arm] @36,732 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:9@volume data-area=volume] @157,730 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:9@pan data-area=pan] @184,730 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:9@routing data-area=routing] @214,730 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:9@fx data-area=fx] @248,730 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:9@number data-area=number] @0,724 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:9@name data-area=name] @58,730 97x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:9@lanes data-area=lanes] @56,758 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:9@envelopes data-area=envelopes] @29,758 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:10 data-track=10 data-name=Vocal data-renaming=false] @0,795 343x114
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:10@mute data-area=mute] @298,803 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:10@solo data-area=solo] @320,803 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:10@arm data-area=arm] @36,803 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:10@volume data-area=volume] @157,801 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:10@pan data-area=pan] @184,801 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:10@routing data-area=routing] @214,801 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:10@fx data-area=fx] @248,801 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:10@number data-area=number] @0,795 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:10@name data-area=name] @58,801 97x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:10@lanes data-area=lanes] @56,829 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:10@envelopes data-area=envelopes] @29,829 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:11 data-track=11 data-name=Harmony data-renaming=false] @0,910 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:11@mute data-area=mute] @298,918 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:11@solo data-area=solo] @320,918 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:11@arm data-area=arm] @36,918 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:11@volume data-area=volume] @157,916 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:11@pan data-area=pan] @184,916 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:11@routing data-area=routing] @214,916 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:11@fx data-area=fx] @248,916 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:11@number data-area=number] @0,910 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:11@name data-area=name] @58,916 97x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:11@lanes data-area=lanes] @56,944 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:11@envelopes data-area=envelopes] @29,944 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:12 data-track=12 data-name=Click data-renaming=false] @0,981 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:12@mute data-area=mute] @298,989 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:12@solo data-area=solo] @320,989 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:12@arm data-area=arm] @36,989 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:12@volume data-area=volume] @157,987 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:12@pan data-area=pan] @184,987 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:12@routing data-area=routing] @214,987 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:12@fx data-area=fx] @248,987 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:12@number data-area=number] @0,981 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:12@name data-area=name] @58,987 97x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:12@lanes data-area=lanes] @56,1015 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:12@envelopes data-area=envelopes] @29,1015 22x20
-                        anchor [data-anchor=tcp-row data-anchor-id=tcp:1201 data-track=1201 data-name=Lights data-renaming=false] @0,1052 343x70
-                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:1201@mute data-area=mute] @298,1060 21x20
-                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:1201@solo data-area=solo] @320,1060 21x20
-                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:1201@arm data-area=arm] @36,1060 20x20
-                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:1201@volume data-area=volume] @157,1058 24x24
-                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:1201@pan data-area=pan] @184,1058 25x24
-                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:1201@routing data-area=routing] @214,1058 26x24
-                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:1201@fx data-area=fx] @248,1058 36x24
-                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:1201@number data-area=number] @0,1052 20x70
-                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:1201@name data-area=name] @58,1058 97x24
-                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:1201@lanes data-area=lanes] @56,1086 44x16
-                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:1201@envelopes data-area=envelopes] @29,1086 22x20
-                        anchor [data-anchor=tcp-empty data-anchor-id=tcp-empty] @0,1122 343x20
-                      anchor [data-anchor=selection data-anchor-id=selection data-items=1] @343,441 800x67
-                    div [data-cursor=default] @343,156 937x623
+                    div [data-lanes=origin data-geometry=arrangement] @343,150 937x629
+                      anchor [data-anchor=lane data-anchor-id=lane:1 data-track=1 data-name=Drums] @343,150 8937x70
+                      anchor [data-anchor=lane data-anchor-id=lane:2 data-track=2 data-name=Kick] @343,221 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:110 data-selected=false data-name=Kick Intro data-kind=audio data-start=0 data-length=8 data-track-name=Kick data-waveform=1024] @343,222 800x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:110@fade-out data-area=fade-out] @1135,222 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:110@fade-in data-area=fade-in] @343,222 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:110@end data-area=end] @1137,222 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:110@start data-area=start] @337,222 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:110%peaks data-slot=peaks data-points=1024] @343,234 800x53
+                        anchor [data-anchor=item data-anchor-id=item:111 data-selected=false data-name=Kick Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Kick data-waveform=1024] @1143,222 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:111@fade-out data-area=fade-out] @2735,222 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:111@fade-in data-area=fade-in] @1143,222 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:111@end data-area=end] @2737,222 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:111@start data-area=start] @1137,222 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:111%peaks data-slot=peaks data-points=1024] @1143,234 1600x53
+                      anchor [data-anchor=lane data-anchor-id=lane:3 data-track=3 data-name=Snare] @343,292 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:210 data-selected=false data-name=Snare Intro data-kind=audio data-start=0 data-length=8 data-track-name=Snare data-waveform=1024] @343,293 800x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:210@fade-out data-area=fade-out] @1135,293 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:210@fade-in data-area=fade-in] @343,293 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:210@end data-area=end] @1137,293 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:210@start data-area=start] @337,293 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:210%peaks data-slot=peaks data-points=1024] @343,305 800x53
+                        anchor [data-anchor=item data-anchor-id=item:211 data-selected=false data-name=Snare Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Snare data-waveform=1024] @1143,293 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:211@fade-out data-area=fade-out] @2735,293 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:211@fade-in data-area=fade-in] @1143,293 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:211@end data-area=end] @2737,293 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:211@start data-area=start] @1137,293 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:211%peaks data-slot=peaks data-points=1024] @1143,305 1600x53
+                      anchor [data-anchor=lane data-anchor-id=lane:4 data-track=4 data-name=Overheads] @343,363 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:310 data-selected=false data-name=Overheads Intro data-kind=audio data-start=0 data-length=8 data-track-name=Overheads data-waveform=1024] @343,364 800x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:310@fade-out data-area=fade-out] @1135,364 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:310@fade-in data-area=fade-in] @343,364 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:310@end data-area=end] @1137,364 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:310@start data-area=start] @337,364 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:310%peaks data-slot=peaks data-points=1024] @343,376 800x53
+                        anchor [data-anchor=item data-anchor-id=item:311 data-selected=false data-name=Overheads Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Overheads data-waveform=1024] @1143,364 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:311@fade-out data-area=fade-out] @2735,364 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:311@fade-in data-area=fade-in] @1143,364 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:311@end data-area=end] @2737,364 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:311@start data-area=start] @1137,364 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:311%peaks data-slot=peaks data-points=1024] @1143,376 1600x53
+                      anchor [data-anchor=lane data-anchor-id=lane:5 data-track=5 data-name=Bass] @343,434 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:411 data-selected=false data-name=Bass Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Bass data-waveform=1024] @1143,435 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:411@fade-out data-area=fade-out] @2735,435 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:411@fade-in data-area=fade-in] @1143,435 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:411@end data-area=end] @2737,435 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:411@start data-area=start] @1137,435 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:411%peaks data-slot=peaks data-points=1024] @1143,447 1600x53
+                        anchor [data-anchor=item data-anchor-id=item:501 data-selected=true data-name=Bass Intro data-kind=audio data-start=0 data-length=8 data-track-name=Bass data-waveform=1024] @343,435 800x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:501@fade-out data-area=fade-out] @1135,435 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:501@fade-in data-area=fade-in] @343,435 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:501@end data-area=end] @1137,435 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:501@start data-area=start] @337,435 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:501%peaks data-slot=peaks data-points=1024] @343,447 800x53
+                      anchor [data-anchor=lane data-anchor-id=lane:6 data-track=6 data-name=Guitars] @343,505 8937x70
+                      anchor [data-anchor=lane data-anchor-id=lane:7 data-track=7 data-name=Guitar L] @343,576 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:511 data-selected=false data-name=Guitar L Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Guitar L data-waveform=1024] @1143,577 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:511@fade-out data-area=fade-out] @2735,577 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:511@fade-in data-area=fade-in] @1143,577 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:511@end data-area=end] @2737,577 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:511@start data-area=start] @1137,577 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:511%peaks data-slot=peaks data-points=1024] @1143,589 1600x53
+                      anchor [data-anchor=lane data-anchor-id=lane:8 data-track=8 data-name=Guitar R] @343,647 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:611 data-selected=false data-name=Guitar R Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Guitar R data-waveform=1024] @1143,648 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:611@fade-out data-area=fade-out] @2735,648 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:611@fade-in data-area=fade-in] @1143,648 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:611@end data-area=end] @2737,648 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:611@start data-area=start] @1137,648 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:611%peaks data-slot=peaks data-points=1024] @1143,660 1600x53
+                      anchor [data-anchor=lane data-anchor-id=lane:9 data-track=9 data-name=Keys] @343,718 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:711 data-selected=false data-name=Keys Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Keys data-waveform=1024] @1143,719 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:711@fade-out data-area=fade-out] @2735,719 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:711@fade-in data-area=fade-in] @1143,719 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:711@end data-area=end] @2737,719 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:711@start data-area=start] @1137,719 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:711%peaks data-slot=peaks data-points=1024] @1143,731 1600x53
+                        anchor [data-anchor=item data-anchor-id=item:901 data-selected=false data-name=midi data-kind=midi data-start=0 data-length=8 data-track-name=Keys] @343,719 800x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:901@fade-out data-area=fade-out] @1135,719 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:901@fade-in data-area=fade-in] @343,719 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:901@end data-area=end] @1137,719 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:901@start data-area=start] @337,719 12x67
+                      anchor [data-anchor=lane data-anchor-id=lane:10 data-track=10 data-name=Vocal] @343,789 8937x114
+                        anchor [data-anchor=take-lane data-anchor-id=take:10:1 data-lane=1 data-number=1] @343,859 8937x22
+                        anchor [data-anchor=take-lane data-anchor-id=take:10:2 data-lane=2 data-number=2] @343,881 8937x22
+                        anchor [data-anchor=comp-area data-anchor-id=comp:10:0:8-16 data-lane=0 data-number=1] @1143,859 800x22
+                        anchor [data-anchor=comp-area data-anchor-id=comp:10:1:16-24 data-lane=1 data-number=2] @1943,881 800x22
+                        anchor [data-anchor=item data-anchor-id=item:1001 data-selected=false data-name=Vocal Verse take 1 data-kind=audio data-start=8 data-length=16 data-track-name=Vocal data-waveform=1024] @1143,860 1600x20
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:1001@fade-out data-area=fade-out] @2735,860 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:1001@fade-in data-area=fade-in] @1143,860 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:1001@end data-area=end] @2737,860 12x20
+                          anchor [data-anchor=item@start data-anchor-id=item:1001@start data-area=start] @1137,860 12x20
+                          anchor [data-anchor=item%peaks data-anchor-id=item:1001%peaks data-slot=peaks data-points=1024] @1143,872 1600x6
+                        anchor [data-anchor=item data-anchor-id=item:1002 data-selected=false data-name=Vocal Verse take 2 data-kind=audio data-start=8 data-length=16 data-track-name=Vocal data-waveform=1024] @1143,882 1600x20
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:1002@fade-out data-area=fade-out] @2735,882 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:1002@fade-in data-area=fade-in] @1143,882 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:1002@end data-area=end] @2737,882 12x20
+                          anchor [data-anchor=item@start data-anchor-id=item:1002@start data-area=start] @1137,882 12x20
+                          anchor [data-anchor=item%peaks data-anchor-id=item:1002%peaks data-slot=peaks data-points=1024] @1143,894 1600x6
+                      anchor [data-anchor=lane data-anchor-id=lane:11 data-track=11 data-name=Harmony] @343,904 8937x70
+                      anchor [data-anchor=lane data-anchor-id=lane:12 data-track=12 data-name=Click] @343,975 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:1200 data-selected=false data-name=Click data-kind=audio data-start=0 data-length=16 data-track-name=Click data-waveform=1024] @343,976 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:1200@fade-out data-area=fade-out] @1935,976 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:1200@fade-in data-area=fade-in] @343,976 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:1200@end data-area=end] @1937,976 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:1200@start data-area=start] @337,976 12x67
+                          anchor [data-anchor=item%peaks data-anchor-id=item:1200%peaks data-slot=peaks data-points=1024] @343,988 1600x53
+                      anchor [data-anchor=lane data-anchor-id=lane:1201 data-track=1201 data-name=Lights] @343,1046 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:1202 data-selected=false data-name=Blue wash +5 data-kind=lighting data-start=0 data-length=16 data-track-name=Lights] @343,1047 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:1202@fade-out data-area=fade-out] @1935,1047 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:1202@fade-in data-area=fade-in] @343,1047 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:1202@end data-area=end] @1937,1047 12x67
+                          anchor [data-anchor=item@start data-anchor-id=item:1202@start data-area=start] @337,1047 12x67
+                      anchor [data-anchor=ruler data-anchor-id=ruler] @343,30 8937x20
+                        anchor [data-anchor=bar data-anchor-id=bar:1 data-bar=1] @343,30 200x20
+                        anchor [data-anchor=bar data-anchor-id=bar:2 data-bar=2] @543,30 200x20
+                        anchor [data-anchor=bar data-anchor-id=bar:3 data-bar=3] @743,30 182x20
+                        anchor [data-anchor=bar data-anchor-id=bar:4 data-bar=4] @925,30 182x20
+                        anchor [data-anchor=bar data-anchor-id=bar:5 data-bar=5] @1107,30 36x20
+                        anchor [data-anchor=bar data-anchor-id=bar:6 data-bar=6] @1143,30 150x20
+                        anchor [data-anchor=bar data-anchor-id=bar:7 data-bar=7] @1293,30 150x20
+                        anchor [data-anchor=bar data-anchor-id=bar:8 data-bar=8] @1443,30 100x20
+                        anchor [data-anchor=bar data-anchor-id=bar:9 data-bar=9] @1543,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:10 data-bar=10] @1761,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:11 data-bar=11] @1979,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:12 data-bar=12] @2198,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:13 data-bar=13] @2416,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:14 data-bar=14] @2634,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:15 data-bar=15] @2852,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:16 data-bar=16] @3070,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:17 data-bar=17] @3288,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:18 data-bar=18] @3507,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:19 data-bar=19] @3725,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:20 data-bar=20] @3943,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:21 data-bar=21] @4161,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:22 data-bar=22] @4379,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:23 data-bar=23] @4598,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:24 data-bar=24] @4816,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:25 data-bar=25] @5034,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:26 data-bar=26] @5252,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:27 data-bar=27] @5470,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:28 data-bar=28] @5688,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:29 data-bar=29] @5907,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:30 data-bar=30] @6125,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:31 data-bar=31] @6343,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:32 data-bar=32] @6561,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:33 data-bar=33] @6779,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:34 data-bar=34] @6998,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:35 data-bar=35] @7216,30 218x20
+                        anchor [data-anchor=bar data-anchor-id=bar:36 data-bar=36] @7434,30 229x20
+                        anchor [data-anchor=bar data-anchor-id=bar:37 data-bar=37] @7663,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:38 data-bar=38] @7903,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:39 data-bar=39] @8143,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:40 data-bar=40] @8383,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:41 data-bar=41] @8623,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:42 data-bar=42] @8863,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:43 data-bar=43] @9103,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:44 data-bar=44] @9343,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:45 data-bar=45] @9583,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:46 data-bar=46] @9823,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:47 data-bar=47] @10063,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:48 data-bar=48] @10303,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:49 data-bar=49] @10543,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:50 data-bar=50] @10783,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:51 data-bar=51] @11023,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:52 data-bar=52] @11263,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:53 data-bar=53] @11503,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:54 data-bar=54] @11743,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:55 data-bar=55] @11983,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:56 data-bar=56] @12223,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:57 data-bar=57] @12463,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:58 data-bar=58] @12703,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:59 data-bar=59] @12943,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:60 data-bar=60] @13183,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:61 data-bar=61] @13423,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:62 data-bar=62] @13663,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:63 data-bar=63] @13903,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:64 data-bar=64] @14143,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:65 data-bar=65] @14383,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:66 data-bar=66] @14623,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:67 data-bar=67] @14863,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:68 data-bar=68] @15103,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:69 data-bar=69] @15343,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:70 data-bar=70] @15583,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:71 data-bar=71] @15823,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:72 data-bar=72] @16063,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:73 data-bar=73] @16303,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:74 data-bar=74] @16543,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:75 data-bar=75] @16783,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:76 data-bar=76] @17023,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:77 data-bar=77] @17263,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:78 data-bar=78] @17503,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:79 data-bar=79] @17743,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:80 data-bar=80] @17983,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:81 data-bar=81] @18223,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:82 data-bar=82] @18463,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:83 data-bar=83] @18703,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:84 data-bar=84] @18943,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:85 data-bar=85] @19183,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:86 data-bar=86] @19423,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:87 data-bar=87] @19663,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:88 data-bar=88] @19903,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:89 data-bar=89] @20143,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:90 data-bar=90] @20383,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:91 data-bar=91] @20623,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:92 data-bar=92] @20863,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:93 data-bar=93] @21103,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:94 data-bar=94] @21343,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:95 data-bar=95] @21583,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:96 data-bar=96] @21823,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:97 data-bar=97] @22063,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:98 data-bar=98] @22303,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:99 data-bar=99] @22543,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:100 data-bar=100] @22783,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:101 data-bar=101] @23023,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:102 data-bar=102] @23263,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:103 data-bar=103] @23503,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:104 data-bar=104] @23743,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:105 data-bar=105] @23983,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:106 data-bar=106] @24223,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:107 data-bar=107] @24463,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:108 data-bar=108] @24703,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:109 data-bar=109] @24943,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:110 data-bar=110] @25183,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:111 data-bar=111] @25423,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:112 data-bar=112] @25663,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:113 data-bar=113] @25903,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:114 data-bar=114] @26143,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:115 data-bar=115] @26383,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:116 data-bar=116] @26623,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:117 data-bar=117] @26863,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:118 data-bar=118] @27103,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:119 data-bar=119] @27343,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:120 data-bar=120] @27583,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:121 data-bar=121] @27823,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:122 data-bar=122] @28063,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:123 data-bar=123] @28303,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:124 data-bar=124] @28543,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:125 data-bar=125] @28783,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:126 data-bar=126] @29023,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:127 data-bar=127] @29263,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:128 data-bar=128] @29503,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:129 data-bar=129] @29743,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:130 data-bar=130] @29983,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:131 data-bar=131] @30223,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:132 data-bar=132] @30463,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:133 data-bar=133] @30703,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:134 data-bar=134] @30943,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:135 data-bar=135] @31183,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:136 data-bar=136] @31423,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:137 data-bar=137] @31663,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:138 data-bar=138] @31903,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:139 data-bar=139] @32143,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:140 data-bar=140] @32383,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:141 data-bar=141] @32623,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:142 data-bar=142] @32863,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:143 data-bar=143] @33103,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:144 data-bar=144] @33343,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:145 data-bar=145] @33583,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:146 data-bar=146] @33823,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:147 data-bar=147] @34063,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:148 data-bar=148] @34303,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:149 data-bar=149] @34543,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:150 data-bar=150] @34783,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:151 data-bar=151] @35023,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:152 data-bar=152] @35263,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:153 data-bar=153] @35503,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:154 data-bar=154] @35743,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:155 data-bar=155] @35983,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:156 data-bar=156] @36223,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:157 data-bar=157] @36463,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:158 data-bar=158] @36703,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:159 data-bar=159] @36943,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:160 data-bar=160] @37183,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:161 data-bar=161] @37423,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:162 data-bar=162] @37663,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:163 data-bar=163] @37903,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:164 data-bar=164] @38143,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:165 data-bar=165] @38383,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:166 data-bar=166] @38623,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:167 data-bar=167] @38863,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:168 data-bar=168] @39103,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:169 data-bar=169] @39343,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:170 data-bar=170] @39583,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:171 data-bar=171] @39823,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:172 data-bar=172] @40063,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:173 data-bar=173] @40303,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:174 data-bar=174] @40543,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:175 data-bar=175] @40783,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:176 data-bar=176] @41023,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:177 data-bar=177] @41263,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:178 data-bar=178] @41503,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:179 data-bar=179] @41743,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:180 data-bar=180] @41983,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:181 data-bar=181] @42223,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:182 data-bar=182] @42463,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:183 data-bar=183] @42703,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:184 data-bar=184] @42943,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:185 data-bar=185] @43183,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:186 data-bar=186] @43423,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:187 data-bar=187] @43663,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:188 data-bar=188] @43903,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:189 data-bar=189] @44143,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:190 data-bar=190] @44383,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:191 data-bar=191] @44623,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:192 data-bar=192] @44863,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:193 data-bar=193] @45103,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:194 data-bar=194] @45343,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:195 data-bar=195] @45583,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:196 data-bar=196] @45823,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:197 data-bar=197] @46063,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:198 data-bar=198] @46303,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:199 data-bar=199] @46543,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:200 data-bar=200] @46783,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:201 data-bar=201] @47023,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:202 data-bar=202] @47263,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:203 data-bar=203] @47503,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:204 data-bar=204] @47743,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:205 data-bar=205] @47983,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:206 data-bar=206] @48223,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:207 data-bar=207] @48463,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:208 data-bar=208] @48703,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:209 data-bar=209] @48943,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:210 data-bar=210] @49183,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:211 data-bar=211] @49423,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:212 data-bar=212] @49663,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:213 data-bar=213] @49903,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:214 data-bar=214] @50143,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:215 data-bar=215] @50383,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:216 data-bar=216] @50623,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:217 data-bar=217] @50863,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:218 data-bar=218] @51103,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:219 data-bar=219] @51343,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:220 data-bar=220] @51583,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:221 data-bar=221] @51823,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:222 data-bar=222] @52063,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:223 data-bar=223] @52303,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:224 data-bar=224] @52543,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:225 data-bar=225] @52783,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:226 data-bar=226] @53023,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:227 data-bar=227] @53263,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:228 data-bar=228] @53503,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:229 data-bar=229] @53743,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:230 data-bar=230] @53983,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:231 data-bar=231] @54223,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:232 data-bar=232] @54463,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:233 data-bar=233] @54703,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:234 data-bar=234] @54943,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:235 data-bar=235] @55183,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:236 data-bar=236] @55423,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:237 data-bar=237] @55663,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:238 data-bar=238] @55903,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:239 data-bar=239] @56143,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:240 data-bar=240] @56383,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:241 data-bar=241] @56623,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:242 data-bar=242] @56863,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:243 data-bar=243] @57103,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:244 data-bar=244] @57343,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:245 data-bar=245] @57583,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:246 data-bar=246] @57823,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:247 data-bar=247] @58063,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:248 data-bar=248] @58303,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:249 data-bar=249] @58543,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:250 data-bar=250] @58783,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:251 data-bar=251] @59023,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:252 data-bar=252] @59263,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:253 data-bar=253] @59503,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:254 data-bar=254] @59743,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:255 data-bar=255] @59983,30 240x20
+                        anchor [data-anchor=bar data-anchor-id=bar:256 data-bar=256] @60223,30 1x20
+                      anchor [data-anchor=band data-anchor-id=band:regions data-band=regions] @343,50 8937x20
+                        anchor [data-anchor=region data-anchor-id=region:1 data-name=Intro data-number=1] @343,50 800x20
+                        anchor [data-anchor=region data-anchor-id=region:2 data-name=Verse 1 data-number=2] @1143,50 1600x20
+                        anchor [data-anchor=region data-anchor-id=region:3 data-name=Chorus data-number=3] @2743,50 1600x20
+                        anchor [data-anchor=region data-anchor-id=region:4 data-name=Verse 2 data-number=4] @4343,50 1600x20
+                        anchor [data-anchor=region data-anchor-id=region:5 data-name=Chorus 2 data-number=5] @5943,50 1600x20
+                        anchor [data-anchor=region data-anchor-id=region:6 data-name=Outro data-number=6] @7543,50 800x20
+                      anchor [data-anchor=band data-anchor-id=band:markers data-band=markers] @343,70 8937x20
+                        anchor [data-anchor=marker data-anchor-id=marker:1 data-name=Fill data-number=1] @2643,70 1x20
+                        anchor [data-anchor=marker data-anchor-id=marker:2 data-name=Break data-number=2] @5843,70 1x20
+                      anchor [data-anchor=band data-anchor-id=band:tempo data-band=tempo] @343,90 8937x20
+                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:0 data-area=tempo data-index=-1 data-number=0] @343,92 33x16
+                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:0 data-area=signature data-index=-1 data-number=0] @373,92 33x16
+                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:1 data-area=tempo data-index=0 data-number=1] @743,92 33x16
+                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:1 data-area=signature data-index=0 data-number=1] @773,92 33x16
+                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:2 data-area=tempo data-index=1 data-number=2] @1143,92 33x16
+                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:2 data-area=signature data-index=1 data-number=2] @1173,92 33x16
+                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:3 data-area=tempo data-index=2 data-number=3] @1543,92 33x16
+                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:3 data-area=signature data-index=2 data-number=3] @1573,92 33x16
+                        anchor [data-anchor=band@tempo data-anchor-id=band:tempo@tempo:4 data-area=tempo data-index=3 data-number=4] @7543,92 33x16
+                        anchor [data-anchor=band@signature data-anchor-id=band:tempo@signature:4 data-area=signature data-index=3 data-number=4] @7573,92 33x16
+                      anchor [data-anchor=band data-anchor-id=band:key data-band=key] @343,110 8937x20
+                      anchor [data-anchor=band data-anchor-id=band:chords data-band=chords] @343,130 8937x20
+                      anchor [data-anchor=tcp data-anchor-id=tcp] @0,150 343x986
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:1 data-track=1 data-name=Drums data-renaming=false] @0,150 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:1@mute data-area=mute] @298,158 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:1@solo data-area=solo] @320,158 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:1@arm data-area=arm] @58,158 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:1@volume data-area=volume] @157,156 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:1@pan data-area=pan] @184,156 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:1@routing data-area=routing] @214,156 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:1@fx data-area=fx] @248,156 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:1@number data-area=number] @0,166 20x54
+                          anchor [data-anchor=tcp-row@folder data-anchor-id=tcp:1@folder data-area=folder] @0,150 20x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:1@name data-area=name] @83,156 72x24
+                          anchor [data-anchor=tcp-row@best-comp data-anchor-id=tcp:1@best-comp data-area=best-comp] @94,184 58x16
+                          anchor [data-anchor=tcp-row@hits data-anchor-id=tcp:1@hits data-area=hits] @56,184 34x16
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:2 data-track=2 data-name=Kick data-renaming=false] @0,221 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:2@mute data-area=mute] @298,229 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:2@solo data-area=solo] @320,229 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:2@arm data-area=arm] @68,229 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:2@volume data-area=volume] @157,227 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:2@pan data-area=pan] @184,227 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:2@routing data-area=routing] @214,227 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:2@fx data-area=fx] @248,227 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:2@number data-area=number] @10,221 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:2@name data-area=name] @93,227 62x24
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:3 data-track=3 data-name=Snare data-renaming=false] @0,292 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:3@mute data-area=mute] @298,300 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:3@solo data-area=solo] @320,300 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:3@arm data-area=arm] @68,300 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:3@volume data-area=volume] @157,298 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:3@pan data-area=pan] @184,298 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:3@routing data-area=routing] @214,298 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:3@fx data-area=fx] @248,298 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:3@number data-area=number] @10,292 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:3@name data-area=name] @93,298 62x24
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:4 data-track=4 data-name=Overheads data-renaming=false] @0,363 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:4@mute data-area=mute] @298,371 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:4@solo data-area=solo] @320,371 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:4@arm data-area=arm] @68,371 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:4@volume data-area=volume] @157,369 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:4@pan data-area=pan] @184,369 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:4@routing data-area=routing] @214,369 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:4@fx data-area=fx] @248,369 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:4@number data-area=number] @10,363 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:4@name data-area=name] @93,369 62x24
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:5 data-track=5 data-name=Bass data-renaming=false] @0,434 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:5@mute data-area=mute] @298,442 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:5@solo data-area=solo] @320,442 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:5@arm data-area=arm] @58,442 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:5@volume data-area=volume] @157,440 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:5@pan data-area=pan] @184,440 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:5@routing data-area=routing] @214,440 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:5@fx data-area=fx] @248,440 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:5@number data-area=number] @0,434 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:5@name data-area=name] @83,440 72x24
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:6 data-track=6 data-name=Guitars data-renaming=false] @0,505 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:6@mute data-area=mute] @298,513 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:6@solo data-area=solo] @320,513 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:6@arm data-area=arm] @58,513 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:6@volume data-area=volume] @157,511 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:6@pan data-area=pan] @184,511 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:6@routing data-area=routing] @214,511 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:6@fx data-area=fx] @248,511 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:6@number data-area=number] @0,521 20x54
+                          anchor [data-anchor=tcp-row@folder data-anchor-id=tcp:6@folder data-area=folder] @0,505 20x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:6@name data-area=name] @83,511 72x24
+                          anchor [data-anchor=tcp-row@best-comp data-anchor-id=tcp:6@best-comp data-area=best-comp] @94,539 58x16
+                          anchor [data-anchor=tcp-row@hits data-anchor-id=tcp:6@hits data-area=hits] @56,539 34x16
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:7 data-track=7 data-name=Guitar L data-renaming=false] @0,576 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:7@mute data-area=mute] @298,584 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:7@solo data-area=solo] @320,584 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:7@arm data-area=arm] @68,584 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:7@volume data-area=volume] @157,582 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:7@pan data-area=pan] @184,582 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:7@routing data-area=routing] @214,582 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:7@fx data-area=fx] @248,582 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:7@number data-area=number] @10,576 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:7@name data-area=name] @93,582 62x24
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:8 data-track=8 data-name=Guitar R data-renaming=false] @0,647 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:8@mute data-area=mute] @298,655 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:8@solo data-area=solo] @320,655 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:8@arm data-area=arm] @68,655 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:8@volume data-area=volume] @157,653 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:8@pan data-area=pan] @184,653 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:8@routing data-area=routing] @214,653 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:8@fx data-area=fx] @248,653 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:8@number data-area=number] @10,647 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:8@name data-area=name] @93,653 62x24
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:9 data-track=9 data-name=Keys data-renaming=false] @0,718 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:9@mute data-area=mute] @298,726 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:9@solo data-area=solo] @320,726 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:9@arm data-area=arm] @58,726 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:9@volume data-area=volume] @157,724 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:9@pan data-area=pan] @184,724 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:9@routing data-area=routing] @214,724 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:9@fx data-area=fx] @248,724 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:9@number data-area=number] @0,718 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:9@name data-area=name] @83,724 72x24
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:10 data-track=10 data-name=Vocal data-renaming=false] @0,789 343x114
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:10@mute data-area=mute] @298,797 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:10@solo data-area=solo] @320,797 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:10@arm data-area=arm] @58,797 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:10@volume data-area=volume] @157,795 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:10@pan data-area=pan] @184,795 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:10@routing data-area=routing] @214,795 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:10@fx data-area=fx] @248,795 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:10@number data-area=number] @0,789 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:10@name data-area=name] @83,795 72x24
+                          anchor [data-anchor=tcp-row@lanes data-anchor-id=tcp:10@lanes data-area=lanes] @298,821 43x16
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:11 data-track=11 data-name=Harmony data-renaming=false] @0,904 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:11@mute data-area=mute] @298,912 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:11@solo data-area=solo] @320,912 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:11@arm data-area=arm] @58,912 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:11@volume data-area=volume] @157,910 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:11@pan data-area=pan] @184,910 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:11@routing data-area=routing] @214,910 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:11@fx data-area=fx] @248,910 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:11@number data-area=number] @0,904 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:11@name data-area=name] @83,910 72x24
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:12 data-track=12 data-name=Click data-renaming=false] @0,975 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:12@mute data-area=mute] @298,983 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:12@solo data-area=solo] @320,983 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:12@arm data-area=arm] @58,983 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:12@volume data-area=volume] @157,981 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:12@pan data-area=pan] @184,981 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:12@routing data-area=routing] @214,981 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:12@fx data-area=fx] @248,981 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:12@number data-area=number] @0,975 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:12@name data-area=name] @83,981 72x24
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:1201 data-track=1201 data-name=Lights data-renaming=false] @0,1046 343x70
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:1201@mute data-area=mute] @298,1054 21x20
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:1201@solo data-area=solo] @320,1054 21x20
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:1201@arm data-area=arm] @58,1054 20x20
+                          anchor [data-anchor=tcp-row@volume data-anchor-id=tcp:1201@volume data-area=volume] @157,1052 24x24
+                          anchor [data-anchor=tcp-row@pan data-anchor-id=tcp:1201@pan data-area=pan] @184,1052 25x24
+                          anchor [data-anchor=tcp-row@routing data-anchor-id=tcp:1201@routing data-area=routing] @214,1052 26x24
+                          anchor [data-anchor=tcp-row@fx data-anchor-id=tcp:1201@fx data-area=fx] @248,1052 36x24
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:1201@number data-area=number] @0,1046 20x70
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:1201@name data-area=name] @83,1052 72x24
+                        anchor [data-anchor=tcp-empty data-anchor-id=tcp-empty] @0,1116 343x20
+                      anchor [data-anchor=selection data-anchor-id=selection data-items=1] @343,435 800x67
+                    div [data-cursor=default] @343,150 937x629
           div [] @0,779 1280x21 "arrangement · measuring…"
