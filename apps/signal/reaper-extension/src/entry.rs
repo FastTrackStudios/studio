@@ -234,12 +234,28 @@ unsafe fn read_track(api: &Api, project: Ptr, track: Ptr) -> NotesTimeline {
             let position = (api.GetMediaItemInfo_Value)(item, c"D_POSITION".as_ptr());
             let length = (api.GetMediaItemInfo_Value)(item, c"D_LENGTH".as_ptr());
             let muted = (api.GetMediaItemInfo_Value)(item, c"B_MUTE".as_ptr()) != 0.0;
+            // Looped: the source again every its length (in QN for MIDI),
+            // at the take's playrate.
+            let repeat_qn = ((api.GetMediaItemInfo_Value)(item, c"B_LOOPSRC".as_ptr()) != 0.0)
+                .then(|| {
+                    let source = (api.GetMediaItemTake_Source)(take);
+                    let mut in_qn = false;
+                    let length = if source.is_null() {
+                        0.0
+                    } else {
+                        (api.GetMediaSourceLength)(source, &mut in_qn)
+                    };
+                    let rate = (api.GetMediaItemTakeInfo_Value)(take, c"D_PLAYRATE".as_ptr());
+                    (in_qn && length > 0.0 && rate > 0.0).then_some(length / rate)
+                })
+                .flatten();
             let (mut notes, mut ccs, mut texts) = (0, 0, 0);
             (api.MIDI_CountEvts)(take, &mut notes, &mut ccs, &mut texts);
             let mut read = Item {
                 start_qn: (api.TimeMap2_timeToQN)(project, position),
                 end_qn: (api.TimeMap2_timeToQN)(project, position + length),
                 muted,
+                repeat_qn,
                 ..Item::default()
             };
             for n in 0..notes {

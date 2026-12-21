@@ -58,6 +58,16 @@ unsafe extern "C" fn item_value(_item: *mut c_void, name: *const c_char) -> f64 
 unsafe extern "C" fn active_take(_item: *mut c_void) -> *mut c_void {
     p(TAKE)
 }
+unsafe extern "C" fn take_value(_take: *mut c_void, _name: *const c_char) -> f64 {
+    1.0
+}
+unsafe extern "C" fn take_source(_take: *mut c_void) -> *mut c_void {
+    std::ptr::null_mut()
+}
+unsafe extern "C" fn source_length(_source: *mut c_void, in_qn: *mut bool) -> f64 {
+    unsafe { *in_qn = true };
+    0.0
+}
 unsafe extern "C" fn is_midi(_take: *mut c_void) -> bool {
     true
 }
@@ -167,6 +177,9 @@ unsafe extern "C" fn get_func(name: *const c_char) -> *mut c_void {
         b"GetTrackMediaItem" => item as *const () as usize,
         b"GetMediaItemInfo_Value" => item_value as *const () as usize,
         b"GetActiveTake" => active_take as *const () as usize,
+        b"GetMediaItemTakeInfo_Value" => take_value as *const () as usize,
+        b"GetMediaItemTake_Source" => take_source as *const () as usize,
+        b"GetMediaSourceLength" => source_length as *const () as usize,
         b"TakeIsMIDI" => is_midi as *const () as usize,
         b"MIDI_CountEvts" => count as *const () as usize,
         b"MIDI_GetNote" => get_note as *const () as usize,
