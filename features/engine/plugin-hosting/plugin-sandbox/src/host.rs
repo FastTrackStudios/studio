@@ -126,6 +126,9 @@ struct Hosted {
     /// The region its blocks are served from, and at what rate, once the
     /// engine took its sound: what a reloaded child serves in its place.
     serving: Mutex<Option<(PathBuf, f32)>>,
+    /// The main it was asked to run wide, and its ports after: what a
+    /// reloaded child asks for again.
+    main: Mutex<Option<(u16, plugin_host::Ports)>>,
 }
 
 impl Hosted {
@@ -488,6 +491,7 @@ impl PluginHost for SandboxHost {
             child: Mutex::new(child),
             watch,
             serving: Mutex::default(),
+            main: Mutex::default(),
         };
         lock(&self.0.instances).insert(instance, Arc::new(hosted));
         Ok(instance)
@@ -557,10 +561,13 @@ impl PluginHost for SandboxHost {
         self.ask(instance, Request::SaveState)
     }
 
-    /// No layouts of its own: it keeps its ports.
-    fn set_main_channels(&self, instance: InstanceId, _channels: u16) -> Result<plugin_host::Ports, PluginError> {
-        let plugin = self.instance(instance)?.plugin;
-        Ok(self.describe(plugin)?.ports)
+    /// Its child's host selects the layout; the ports it answers are the
+    /// instance's from then on (its region and its sound's ports).
+    fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<plugin_host::Ports, PluginError> {
+        let hosted = self.hosted(instance)?;
+        let ports: plugin_host::Ports = hosted.child().ask(instance, Request::SetMainChannels { channels }, self.0.setup.answer_within)?;
+        *lock(&hosted.main) = Some((channels, ports.clone()));
+        Ok(ports)
     }
 
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
@@ -597,7 +604,8 @@ impl PluginSound for SandboxHost {
             Lifecycle::Inactive => return Err(PluginError::NotActive),
         };
         let main = |ports: &[plugin_host::AudioPort]| ports.iter().find(|port| port.main).or(ports.first()).map_or(0, |port| port.channels);
-        let ports = &child.plugin.ports;
+        let selected = lock(&hosted.main).clone().map(|(_, ports)| ports);
+        let ports = selected.as_ref().unwrap_or(&child.plugin.ports);
         let shape = Shape {
             channels: main(&ports.audio_in).max(main(&ports.audio_out)).max(2),
             max_frames,
@@ -635,11 +643,14 @@ impl PluginSound for SandboxHost {
         Ok(Box::new(SandboxedProcessor::new(
             region,
             // A CLAP tells live notes from the track's: its live port too.
-            if child.plugin.id.format == plugin_host::Format::Clap {
-                plugin_audio::ports_with_live(ports)
-            } else {
-                plugin_audio::ports_for(ports)
-            },
+            plugin_audio::with_main_pairs(
+                if child.plugin.id.format == plugin_host::Format::Clap {
+                    plugin_audio::ports_with_live(ports)
+                } else {
+                    plugin_audio::ports_for(ports)
+                },
+                ports,
+            ),
             latency,
             deadline,
             Arc::clone(&hosted.watch),
@@ -726,7 +737,8 @@ impl SandboxHost {
         self.load(new, instance, Arc::clone(&hosted.watch))?;
         let bytes = saved.0.len() as u64;
         let serving = lock(&hosted.serving).clone();
-        if let Err(why) = carry(new, instance, saved, &lifecycle, serving, within) {
+        let main = lock(&hosted.main).as_ref().map(|(channels, _)| *channels);
+        if let Err(why) = carry(new, instance, saved, &lifecycle, main, serving, within) {
             lock(&new.watches).remove(&instance);
             // It's left in the old child: a refusal here changes nothing.
             let _ = new.ask::<()>(instance, Request::Release, within);
@@ -736,11 +748,14 @@ impl SandboxHost {
     }
 }
 
-/// Give `instance` in `child` the state, the lifecycle and the region it
+/// Give `instance` in `child` the state, the main layout, the lifecycle and the region it
 /// had in its old one.
-fn carry(child: &Child, instance: InstanceId, saved: State, lifecycle: &Lifecycle, serving: Option<(PathBuf, f32)>, within: Duration) -> Result<(), PluginError> {
+fn carry(child: &Child, instance: InstanceId, saved: State, lifecycle: &Lifecycle, main: Option<u16>, serving: Option<(PathBuf, f32)>, within: Duration) -> Result<(), PluginError> {
     if !saved.0.is_empty() {
         child.ask::<()>(instance, Request::LoadState { state: saved }, within)?;
+    }
+    if let Some(channels) = main {
+        child.ask::<plugin_host::Ports>(instance, Request::SetMainChannels { channels }, within)?;
     }
     if let Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames } = *lifecycle {
         let activate = InstanceAction::Activate { instance, rate, max_frames };

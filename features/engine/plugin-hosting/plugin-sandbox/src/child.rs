@@ -263,6 +263,7 @@ fn answer(opened: &Opened, loaded: &mut Loaded, request: Request) -> Answer {
         Request::Changes => json(host.changes(instance)?),
         Request::SaveState => json(host.save_state(instance)?),
         Request::LoadState { state } => json(host.load_state(instance, state)?),
+        Request::SetMainChannels { channels } => json(host.set_main_channels(instance, channels)?),
         Request::OpenEditor => json(host.open_editor(instance)?),
         Request::CloseEditor => json(host.close_editor(instance)?),
         Request::Sound { region, rate } => sound(opened, loaded, &region, rate),

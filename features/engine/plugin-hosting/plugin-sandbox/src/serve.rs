@@ -14,13 +14,13 @@ use std::{
 
 use audio::Audio;
 use midi::Midi;
-use processor::{Format, Processor, Rig};
+use processor::{Direction, Format, Processor, Rig};
 use time::{Block, SampleRate};
 use transport::Timeline;
 
 use crate::{
     region::{Lane, NOTES, Region},
-    sandboxed::Wiring,
+    sandboxed::{Wiring, main_pairs},
 };
 
 /// Idle this long and the child sleeps until a block is posted.
@@ -33,6 +33,9 @@ pub struct Served {
     processor: Box<dyn Processor>,
     rig: Rig,
     wiring: Wiring,
+    /// Its main's pairs in and out (`sandboxed::main_pairs`).
+    mains_in: Vec<usize>,
+    mains_out: Vec<usize>,
     /// The last block run.
     number: u32,
     /// What the graph compensates the plug-in for, as last told it.
@@ -53,6 +56,8 @@ impl Served {
         Served {
             rig: Rig::new(&*processor, &format),
             wiring: Wiring::of(processor.ports()),
+            mains_in: main_pairs(processor.ports(), Direction::Input, plugin_audio::SOUND_IN),
+            mains_out: main_pairs(processor.ports(), Direction::Output, plugin_audio::SOUND_OUT),
             processor,
             number: region.done(),
             granted: None,
@@ -75,11 +80,17 @@ impl Served {
         let header = region.header();
         let frames = header.frames as usize;
         self.rig.clear_inputs(header.frames);
-        for (port, lane) in [(self.wiring.sound, Lane::In), (self.wiring.key, Lane::Key)] {
-            if let Some(sound) = port.and_then(|port| self.rig.input::<Audio>(port)) {
-                for channel in 0..sound.channels() {
-                    region.read_channel(lane, channel, &mut sound.channel_mut(channel)[..frames]);
+        // The main's pairs from the lane's channels in order, the key apart.
+        for (pair, port) in self.mains_in.iter().enumerate() {
+            if let Some(sound) = self.rig.input::<Audio>(*port) {
+                for side in 0..sound.channels() {
+                    region.read_channel(Lane::In, 2 * pair + side, &mut sound.channel_mut(side)[..frames]);
                 }
+            }
+        }
+        if let Some(key) = self.wiring.key.and_then(|port| self.rig.input::<Audio>(port)) {
+            for channel in 0..key.channels() {
+                region.read_channel(Lane::Key, channel, &mut key.channel_mut(channel)[..frames]);
             }
         }
         // A live note to the processor's live port when it has one (a
@@ -100,12 +111,15 @@ impl Served {
         }
         let block = Block::new(header.start, header.frames, SampleRate::constant(header.rate.max(1)));
         self.rig.run(&mut *self.processor, &block);
-        if let Some(out) = self.rig.output::<Audio>(0) {
-            for channel in 0..usize::from(region.shape().channels) {
-                let from = out.channel(channel.min(out.channels().saturating_sub(1)));
-                self.scratch[..frames].copy_from_slice(&from[..frames]);
-                region.write_channel(Lane::Out, channel, &self.scratch[..frames]);
+        // The lane's channels from the main's pairs out in order (a mono
+        // first pair on both sides), silence past them.
+        for channel in 0..usize::from(region.shape().channels) {
+            let out = self.mains_out.get(channel / 2).and_then(|port| self.rig.output::<Audio>(*port)).filter(|out| out.channels() > 0);
+            match out {
+                Some(out) => self.scratch[..frames].copy_from_slice(&out.channel((channel % 2).min(out.channels() - 1))[..frames]),
+                None => self.scratch[..frames].fill(0.0),
             }
+            region.write_channel(Lane::Out, channel, &self.scratch[..frames]);
         }
         self.number = posted;
         region.finish(posted);
