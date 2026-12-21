@@ -196,6 +196,10 @@ pub(crate) struct EffectNode {
     pub(crate) ids: Vec<parameters::ParameterId>,
     /// Its hosted instance, released when the slot goes.
     pub(crate) instance: Option<InstanceId>,
+    /// A hosted instance's sound in and out, watched for silence put out
+    /// while it hears sound (a plug-in with no licence): said once, on the
+    /// report timer ([`Engine::report`]).
+    pub(crate) silence: Option<silence_watch::SilenceWatch>,
     pub(crate) status: EffectStatus,
     /// A Signal fx holding patches (a live rig): their control, followed
     /// live as its profile is edited (`crate::rig::follow_state`).
@@ -311,6 +315,62 @@ impl Live {
 }
 
 /// The track whose chain holds effect `id`, if a track's.
+/// A hosted plug-in that has heard sound and put out only silence for
+/// [`silence_watch::SAY_AFTER_SECONDS`] or more: most often one with no
+/// licence on this computer, or a trial that ended.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SilentPlugin {
+    /// The track whose chain holds it (none on the master's, an input's or an item's).
+    pub track: Option<TrackId>,
+    pub track_name: Option<String>,
+    /// Its plug-in (`vst3:…`, `clap:…`) and its block's name.
+    pub plugin: String,
+    pub name: String,
+    /// How long it has put out silence since it first heard sound.
+    pub seconds: f64,
+}
+
+impl Mix {
+    /// Every hosted plug-in silent while it hears sound, as it is now.
+    pub(crate) fn silent_plugins(&self, project: &ProjectState) -> Vec<SilentPlugin> {
+        let rate = f64::from(self.rate.hz());
+        self.effects
+            .iter()
+            .filter_map(|(id, node)| {
+                let seconds = node.silence.as_ref()?.silent_seconds(rate);
+                (seconds >= silence_watch::SAY_AFTER_SECONDS).then(|| silent_plugin(project, *id, node, seconds))
+            })
+            .collect()
+    }
+
+    /// Say each hosted plug-in newly found silent while it hears sound, once.
+    pub(crate) fn say_silent_plugins(&self, project: &ProjectState) {
+        let rate = f64::from(self.rate.hz());
+        for (id, node) in &self.effects {
+            let Some(silent) = node.silence.as_ref().and_then(|watch| watch.verdict(rate)) else { continue };
+            let said = silent_plugin(project, *id, node, silent.seconds);
+            tracing::warn!(
+                plugin = %said.plugin,
+                name = %said.name,
+                track = said.track_name.as_deref().unwrap_or("-"),
+                seconds = said.seconds,
+                "a plug-in puts out only silence while it hears sound: is it licensed on this computer (a trial that ended mutes it)?"
+            );
+        }
+    }
+}
+
+fn silent_plugin(project: &ProjectState, id: Effect, node: &EffectNode, seconds: f64) -> SilentPlugin {
+    let track = track_of(project, id);
+    SilentPlugin {
+        track,
+        track_name: track.and_then(|track| project.tracks.get(track).map(|found| found.name.clone())),
+        plugin: node.made.kind.processor().to_string(),
+        name: node.made.name.clone(),
+        seconds,
+    }
+}
+
 fn track_of(project: &ProjectState, id: Effect) -> Option<TrackId> {
     match project_graph::effects::find(&project.effects, id)?.owner {
         effect_chains::Owner::Track(track) => Some(track),
@@ -1290,8 +1350,20 @@ impl Mix {
                             }
                             _ => effects::parameters_of(&block, &self.built_ins).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default(),
                         };
+                        // A hosted plug-in's sound watched: one that hears sound and
+                        // answers with silence is said (no licence, a trial ended).
+                        // Only what comes with a licence: not a JSFX (text, free),
+                        // which may silence its sound by design (a drum trigger).
+                        let licensed = matches!(block.kind.processor().format, plugin_host::Format::Clap | plugin_host::Format::Vst3 | plugin_host::Format::Vst | plugin_host::Format::Au | plugin_host::Format::Lv2);
+                        let (silence, effect) = match made.instance {
+                            Some(_) if licensed => {
+                                let watch = silence_watch::SilenceWatch::new();
+                                (Some(watch.clone()), Box::new(silence_watch::Watched::new(made.processor, watch)) as Box<dyn processor::Processor>)
+                            }
+                            _ => (None, made.processor),
+                        };
                         let (controller, processor) =
-                            EffectSlot::with_most_latency(made.processor, self.rate, self.channels, run.on, run.wet, made.most_latency);
+                            EffectSlot::with_most_latency(effect, self.rate, self.channels, run.on, run.wet, made.most_latency);
                         let status = EffectStatus::Ready {
                             name: processor::Processor::name(&processor),
                             latency,
@@ -1311,6 +1383,7 @@ impl Mix {
                             lanes: Vec::new(),
                             ids,
                             instance: made.instance,
+                            silence,
                             status,
                             patches,
                         })
@@ -1337,6 +1410,7 @@ impl Mix {
                             lanes: Vec::new(),
                             ids: Vec::new(),
                             instance: None,
+                            silence: None,
                             status: EffectStatus::Unavailable { why },
                             patches: None,
                         })

@@ -258,6 +258,7 @@ signal-assembly = { path = "apps/signal/desktop-assembly" }
 signal-cues = { path = "features/signal/performance/signal-cues" }
 signal-live = { path = "features/signal/performance/signal-live" }
 signal-pages = { path = "features/signal/app/signal-pages" }
+silence-watch = { path = "features/engine/plugin-hosting/silence-watch" }
 song-arrangement = { path = "features/project/timeline/song-arrangement" }
 song-base = { path = "features/session/song-base/song-base" }
 song-base-project = { path = "features/session/song-base/song-base-project" }

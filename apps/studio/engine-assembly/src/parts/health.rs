@@ -229,6 +229,7 @@ impl Engine {
         for effect in mix.effects.values() {
             (effect.collect)();
         }
+        mix.say_silent_plugins(&state);
         mix.graph.report();
         drop(mix);
         let status = self.device_status();
@@ -237,6 +238,15 @@ impl Engine {
             frames = status.frames,
             "device report"
         );
+    }
+
+    /// Every hosted plug-in putting out only silence while it hears sound
+    /// (for [`silence_watch::SAY_AFTER_SECONDS`] or more, never sounding):
+    /// most often one with no licence on this computer. The report timer
+    /// also says each once in the log.
+    pub fn silent_plugins(&self) -> Vec<crate::SilentPlugin> {
+        let state = self.project.state();
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).silent_plugins(&state)
     }
 
     /// Every strip's levels after its fader (peak, hold, RMS, clips), read

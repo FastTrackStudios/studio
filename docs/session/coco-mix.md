@@ -98,5 +98,9 @@ and the clippers take nothing off the bass (−33.0 dBFS both).
    whole-mix comparison above, and the stand-ins' settings matched by ear
    against REAPER's render where their state can't be read (Seventh
    Heaven, Decapitator).
-2. A plug-in that loads but puts out only silence is said (an unlicensed
-   one is, today, a silent mix with nothing in the log).
+2. ~~A plug-in that loads but puts out only silence is said.~~ Done
+   (`silence-watch`): the engine's report names each hosted plug-in that
+   hears sound and answers with silence for 2 s, once
+   (`Engine::silent_plugins`). On airlock it names the ten FabFilter
+   instances first in their chains (Pro-Q 4 on coco slates, Bass,
+   Acoustic, BGVs…, Pro-MB on INST BUS).

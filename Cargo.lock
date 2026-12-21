@@ -21253,6 +21253,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "silence-watch"
+version = "26.12.3"
+dependencies = [
+ "audio",
+ "midi",
+ "processor",
+ "time 26.12.3",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22710,6 +22720,7 @@ dependencies = [
  "signal-performance-store",
  "signal-rig-link",
  "signal-view-model",
+ "silence-watch",
  "song",
  "song-key",
  "song-template",
