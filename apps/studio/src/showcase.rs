@@ -335,6 +335,7 @@ impl ShowRoom {
                 keeps_time: true,
                 themes,
                 control: None,
+                keymaps: None,
                 home: places.clone().filter(|_| client.screenset == crate::launcher::LAUNCHER),
             };
             let slot = platform.screen.clone();
