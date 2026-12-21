@@ -252,9 +252,14 @@ mod tests {
 
     #[test]
     fn a_window_is_handed_over_as_its_platforms_type() {
+        // The plug-in reads the type's text; the same constant needn't sit
+        // at one address in every build, so it is the text that's compared.
+        // SAFETY: each is one of the SDK's NUL-terminated constants.
+        let text = |platform: FIDString| unsafe { std::ffi::CStr::from_ptr(platform) };
         let (parent, platform) = native(ParentWindow::X11 { window: 0x2a00007 });
-        assert_eq!((parent as usize, platform), (0x2a00007, kPlatformTypeX11EmbedWindowID));
-        assert_eq!(native(ParentWindow::Cocoa { view: 0x1000 }).1, kPlatformTypeNSView);
+        assert_eq!((parent as usize, text(platform)), (0x2a00007, text(kPlatformTypeX11EmbedWindowID)));
+        assert_eq!(text(native(ParentWindow::Cocoa { view: 0x1000 }).1), text(kPlatformTypeNSView));
+        assert_eq!(text(native(ParentWindow::Win32 { window: 0x10 }).1), text(kPlatformTypeHWND));
     }
 
     /// A handler counting its calls.
