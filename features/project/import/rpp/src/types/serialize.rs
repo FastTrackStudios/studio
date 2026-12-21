@@ -573,6 +573,9 @@ impl RppSerialize for Envelope {
         out.push_str(&format!("{}LANEHEIGHT {} 0\n", inner, self.lane_height));
         out.push_str(&format!("{}ARM {}\n", inner, b(self.armed)));
         out.push_str(&format!("{}DEFSHAPE {} -1 -1\n", inner, self.default_shape));
+        if self.fader_scaled {
+            out.push_str(&format!("{}VOLTYPE 1\n", inner));
+        }
 
         for pt in &self.points {
             out.push_str(&format!(

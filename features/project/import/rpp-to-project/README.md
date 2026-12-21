@@ -27,6 +27,10 @@ it, and a list of what it holds that they don't (`NotCarried`).
 Not carried yet: `SPEEDENV`, `PITCHENV`, `MASTERPLAYSPEEDENV` (the project's
 play rate), parameter modulation (`<PROGRAMENV`: LFO, parameter link, audio
 control), pooled items on an effect's envelope (noted), the project's
-"timebase for envelopes". Not written back out yet (`project-to-rpp`).
+"timebase for envelopes". Written back out by `project-to-rpp`: a track's
+own envelopes (volume, pan, width before and after its effects, mute, trim,
+one kept by name), their points' shapes and tensions, the automation items
+and their pools, and `AUTOMODE`; a send's, an effect's, an item's or the
+master's envelope, and one timed in beats, are listed as not written.
 The fixtures for the newer rows are written by hand from the format and
 not yet checked against a file REAPER saved.

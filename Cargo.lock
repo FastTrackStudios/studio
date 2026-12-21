@@ -17811,10 +17811,13 @@ name = "project-to-rpp"
 version = "26.12.3"
 dependencies = [
  "audio-item",
+ "automation",
+ "curve",
  "effect-chains",
  "item",
  "marker",
  "mixer",
+ "parameters",
  "project",
  "rpp",
  "rpp-to-project",
