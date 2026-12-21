@@ -13,7 +13,7 @@ use vst3::{
         kPlatformTypeX11EmbedWindowID,
         Vst::{
             BusDirections, BusDirections_, BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait, IConnectionPoint,
-            IConnectionPointTrait, IEditController, IEditControllerTrait, MediaTypes, MediaTypes_, ParamID, ParameterInfo, ParameterInfo_, ProcessModes_,
+            IConnectionPointTrait, IEditController, IEditControllerTrait, IMidiMapping, IMidiMappingTrait, MediaTypes, MediaTypes_, ParamID, ParameterInfo, ParameterInfo_, ProcessModes_,
             ProcessSetup, SpeakerArr, SpeakerArrangement, String128, SymbolicSampleSizes_,
         },
         kResultOk,
@@ -269,6 +269,27 @@ impl Made {
         }
         // SAFETY: a live component.
         if unsafe { self.component.setActive(1) } == kResultOk { Ok(()) } else { Err("it wouldn't activate".into()) }
+    }
+
+    /// What its MIDI controllers move, as its controller maps them
+    /// (`IMidiMapping`): for each channel, each of the 128 controllers,
+    /// channel aftertouch (128) and pitch bend (129), the parameter, or
+    /// none. Empty when it maps none (a plug-in that hears them as events,
+    /// or not at all).
+    pub fn midi_mapping(&self) -> crate::audio::MidiMapping {
+        let Some(mapping) = self.controller.cast::<IMidiMapping>() else { return crate::audio::MidiMapping::default() };
+        let mut map = crate::audio::MidiMapping::default();
+        for channel in 0..16i16 {
+            for controller in 0..crate::audio::CONTROLLERS as i16 {
+                let mut id: ParamID = 0;
+                // SAFETY: a live controller filling our id; bus 0, its only
+                // event input in every plug-in that maps.
+                if unsafe { mapping.getMidiControllerAssignment(0, channel, controller, &mut id) } == kResultOk {
+                    map.set(channel as u8, controller as usize, id);
+                }
+            }
+        }
+        map
     }
 
     /// Its editor's view, if it has one this platform can show.

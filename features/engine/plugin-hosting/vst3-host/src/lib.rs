@@ -788,6 +788,7 @@ impl Vst3Host {
                 rate: f64::from(rate),
                 latency: hosted.made.latency().0,
                 offline: hosted.made.offline,
+                midi: hosted.made.midi_mapping(),
             }))
         })
     }
