@@ -202,7 +202,6 @@ impl EffectSlotController {
 pub struct EffectSlot {
     effect: Box<dyn Processor>,
     share: Arc<AtomicU32>,
-    bypassed: Arc<AtomicBool>,
     /// The share heard on the last frame.
     now: f32,
     /// How far the share moves in a frame.
@@ -307,7 +306,6 @@ impl EffectSlot {
             was: delay,
             fading: 0,
             share: controller.share.clone(),
-            bypassed: controller.bypassed.clone(),
             sleep: SleepState::default(),
             sleeps: sleep_allowed(),
             touched: controller.touched.clone(),
@@ -512,7 +510,7 @@ impl EffectSlot {
                 match lane.told {
                     Some(told) if told == value && !jumped => continue,
                     // Stepped: wait for the next step.
-                    Some(_) if frame % step != 0 && !jumped => continue,
+                    Some(_) if !frame.is_multiple_of(step) && !jumped => continue,
                     _ => {}
                 }
                 effect.automate(frame, lane.index, value);
