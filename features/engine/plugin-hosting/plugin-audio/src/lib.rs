@@ -44,7 +44,7 @@ use alloc::boxed::Box;
 use audio::Audio;
 use midi::Midi;
 use plugin_host::{InstanceId, LoopRange, Meter, PluginError, Ports, SongPosition, TimeSignature};
-use processor::{Port, Processor};
+use processor::{Direction, Port, Processor};
 use transport::{Run, Timeline};
 
 /// The graph's sound into the plug-in's main input.
@@ -88,6 +88,17 @@ pub fn with_main_pairs(ports: &[Port], of: &Ports) -> alloc::vec::Vec<Port> {
     all.extend(MAIN_PAIRS[..main_in].iter().map(|name| Port::input::<Audio>(name)));
     all.extend(MAIN_PAIRS[..main_out].iter().map(|name| Port::output::<Audio>(name)));
     all
+}
+
+/// Where a processor's main pairs are among its `direction` ports, in
+/// order: its sound (`in` or `out`), then `main2`, `main3`, … as far as it
+/// has them. Channel `c` of its main is side `c % 2` of the pair `c / 2`.
+#[must_use]
+pub fn main_pair_ports(ports: &[Port], direction: Direction) -> alloc::vec::Vec<usize> {
+    let at = |name: &str| ports.iter().filter(|port| port.direction == direction).position(|port| port.name == name);
+    let first = if direction == Direction::Input { SOUND_IN } else { SOUND_OUT };
+    let Some(head) = at(first) else { return alloc::vec::Vec::new() };
+    core::iter::once(head).chain(MAIN_PAIRS.iter().map_while(|name| at(name))).collect()
 }
 
 const EFFECT: &[Port] = &[

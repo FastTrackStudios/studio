@@ -133,6 +133,8 @@ struct Hosted {
     values: Option<rtrb::Producer<(u32, f64)>>,
     made: Made,
     lifecycle: Lifecycle,
+    /// The main it runs wide, once it took it: what a remade one is given.
+    main: Option<u16>,
 }
 
 /// The VST3 host. A clone is the same host.
@@ -467,6 +469,7 @@ impl PluginHost for Vst3Host {
                     values: None,
                     made,
                     lifecycle: Lifecycle::Inactive,
+                    main: None,
                 },
             );
             Ok(instance)
@@ -570,10 +573,18 @@ impl PluginHost for Vst3Host {
         self.with_instance(instance, |hosted| Ok(hosted.made.save()))
     }
 
-    /// No layouts of its own: it keeps its ports.
-    fn set_main_channels(&self, instance: InstanceId, _channels: u16) -> Result<plugin_host::Ports, PluginError> {
-        let plugin = self.instance(instance)?.plugin;
-        Ok(self.describe(plugin)?.ports)
+    /// Its buses arranged `channels` wide where it takes that (inactive
+    /// only), as REAPER arranges a plug-in's on a track of that many.
+    fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<plugin_host::Ports, PluginError> {
+        self.with_instance(instance, move |hosted| {
+            if !matches!(hosted.lifecycle, Lifecycle::Inactive) {
+                return Err(PluginError::AlreadyActive);
+            }
+            if hosted.made.set_main_channels(channels) {
+                hosted.main = Some(channels);
+            }
+            Ok(hosted.made.ports.clone())
+        })
     }
 
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
@@ -701,6 +712,9 @@ fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>, wind
     let mut made = Made::new(Rc::clone(module), &hosted.class)?;
     made.offline = offline;
     made.load(&saved)?;
+    if let Some(channels) = hosted.main {
+        made.set_main_channels(channels);
+    }
     if let Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames } = hosted.lifecycle {
         made.activate(rate, max_frames)?;
     }

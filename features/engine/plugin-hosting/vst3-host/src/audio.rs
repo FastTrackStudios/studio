@@ -252,7 +252,11 @@ unsafe impl Send for AudioHalf {}
 /// A VST3 instance's sound.
 pub struct Vst3Processor {
     processor: AudioHalf,
-    ports: &'static [Port],
+    ports: Vec<Port>,
+    /// Its main's pairs among its graph inputs and outputs
+    /// (`plugin_audio::main_pair_ports`).
+    mains_in: Vec<usize>,
+    mains_out: Vec<usize>,
     /// Graph inputs: sound, notes, timeline.
     wiring: (Option<usize>, Option<usize>, Option<usize>),
     ins: Vec<Bus>,
@@ -301,6 +305,16 @@ pub(crate) struct Making {
     pub offline: bool,
 }
 
+/// Which of `channels` channels feeds channel `channel`: itself, or a
+/// mono one's only channel; none past the end otherwise.
+fn side_of(channels: usize, channel: usize) -> Option<usize> {
+    match channels {
+        0 => None,
+        1 => Some(0),
+        _ => (channel < channels).then_some(channel),
+    }
+}
+
 fn buses_of(ports: &[plugin_host::AudioPort], frames: usize) -> (Vec<Bus>, Option<usize>) {
     let buses = ports.iter().map(|port| Bus::new(port.channels, frames)).collect();
     let main = ports.iter().position(|port| port.main).or((!ports.is_empty()).then_some(0));
@@ -323,13 +337,14 @@ fn bus_buffers(buses: &mut [Bus]) -> Vec<AudioBusBuffers> {
 impl Vst3Processor {
     pub(crate) fn new(making: Making) -> Vst3Processor {
         let frames = making.max_frames as usize;
-        let ports = plugin_audio::ports_for(&making.ports);
+        let ports = plugin_audio::with_main_pairs(plugin_audio::ports_for(&making.ports), &making.ports);
         let input = |name: &str| ports.iter().filter(|port| port.direction == Direction::Input).position(|port| port.name == name);
         let (mut ins, main_in) = buses_of(&making.ports.audio_in, frames);
         let (mut outs, main_out) = buses_of(&making.ports.audio_out, frames);
         Vst3Processor {
             processor: making.processor,
-            ports,
+            mains_in: plugin_audio::main_pair_ports(&ports, Direction::Input),
+            mains_out: plugin_audio::main_pair_ports(&ports, Direction::Output),
             wiring: (input(plugin_audio::SOUND_IN), input(plugin_audio::NOTES), input(plugin_audio::TIMELINE)),
             in_buses: bus_buffers(&mut ins),
             out_buses: bus_buffers(&mut outs),
@@ -354,6 +369,7 @@ impl Vst3Processor {
             latency: making.latency,
             rate: making.rate,
             steady: 0,
+            ports,
         }
     }
 
@@ -471,7 +487,7 @@ impl Processor for Vst3Processor {
     }
 
     fn ports(&self) -> &[Port] {
-        self.ports
+        &self.ports
     }
 
     fn latency(&self) -> u32 {
@@ -489,21 +505,21 @@ impl Processor for Vst3Processor {
         while let Ok((id, value)) = self.values.pop() {
             self.wait(Waiting { at: 0, id, value, automated: false });
         }
-        // The graph's sound into the main input, its key into the
-        // sidechain; every other input silent.
-        let sound = self.wiring.0.and_then(|port| inputs.get::<Audio>(port));
+        // The graph's sound into the main input (its pairs past the first
+        // from their own ports), its key into the sidechain; every other
+        // input silent. A mono graph buffer feeds both sides of its pair.
         let key = self.key.and_then(|port| inputs.get::<Audio>(port));
         for (index, bus) in self.ins.iter_mut().enumerate() {
-            let from = if Some(index) == self.main_in {
-                sound
-            } else if Some(index) == self.key_in {
-                key
-            } else {
-                None
-            };
             for (channel, buffer) in bus.buffers.iter_mut().enumerate() {
-                match from.filter(|sound| sound.channels() > 0) {
-                    Some(sound) => buffer[..frames].copy_from_slice(&sound.channel(channel.min(sound.channels() - 1))[..frames]),
+                let (from, side) = if Some(index) == self.main_in {
+                    (self.mains_in.get(channel / 2).and_then(|port| inputs.get::<Audio>(*port)), channel % 2)
+                } else if Some(index) == self.key_in {
+                    (key, channel)
+                } else {
+                    (None, 0)
+                };
+                match from.and_then(|from| side_of(from.channels(), side).map(|side| from.channel(side))) {
+                    Some(from) => buffer[..frames].copy_from_slice(&from[..frames]),
                     None => buffer[..frames].fill(0.0),
                 }
             }
@@ -519,13 +535,19 @@ impl Processor for Vst3Processor {
                 self.call(block, inputs, run.offset as usize, run.frames as usize);
             }
         }
-        // The main output into the graph's; a mono plug-in fills every channel.
-        if let (Some(out), Some(main)) = (outputs.get_mut::<Audio>(0), self.main_out) {
+        // The main output into the graph's, pair by pair; a mono plug-in
+        // fills both sides of the first.
+        if let Some(main) = self.main_out {
             let produced = &self.outs[main].buffers;
-            for (channel, buffer) in out.channels_mut().enumerate() {
-                let from = &produced[channel.min(produced.len() - 1)];
-                let frames = frames.min(buffer.len());
-                buffer[..frames].copy_from_slice(&from[..frames]);
+            for (pair, port) in self.mains_out.iter().enumerate() {
+                let Some(out) = outputs.get_mut::<Audio>(*port) else { continue };
+                for (side, buffer) in out.channels_mut().enumerate() {
+                    let frames = frames.min(buffer.len());
+                    match side_of(produced.len(), 2 * pair + side) {
+                        Some(channel) => buffer[..frames].copy_from_slice(&produced[channel][..frames]),
+                        None => buffer[..frames].fill(0.0),
+                    }
+                }
             }
         }
     }
