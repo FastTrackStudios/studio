@@ -84,7 +84,7 @@ fn engine_with_blocks(block_frames: u32) -> Engine {
         ..config
     })
     .expect("the offline output always opens");
-    engine.host_plugins(vec![test_plugins::signal().to_path_buf()]);
+    crate::tests::host_and_find(&engine, vec![test_plugins::signal().to_path_buf()]);
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine
 }
@@ -706,7 +706,7 @@ mod real_time {
             ..Config::default()
         })
         .expect("the null output opens");
-        engine.host_plugins(vec![test_plugins::signal().to_path_buf()]);
+        crate::tests::host_and_find(&engine, vec![test_plugins::signal().to_path_buf()]);
         engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
         let _ = engine.transport.execute(TransportAction::Stop);
         let patch = patch();

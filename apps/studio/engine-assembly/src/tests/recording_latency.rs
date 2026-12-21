@@ -50,7 +50,7 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
         ..Config::default()
     })
     .expect("the offline output always opens");
-    engine.host_plugins(vec![test_plugins::bundles().good.clone()]);
+    crate::tests::host_and_find(&engine, vec![test_plugins::bundles().good.clone()]);
     engine.new_session(folder.path()).expect("a new session");
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     let mut content = MidiItem::new();

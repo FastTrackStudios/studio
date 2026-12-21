@@ -29,7 +29,7 @@ fn engine(hosted: bool) -> Engine {
     })
     .expect("the offline output always opens");
     if hosted {
-        engine.host_plugins(vec![test_plugins::bundles().changing.clone()]);
+        crate::tests::host_and_find(&engine, vec![test_plugins::bundles().changing.clone()]);
     }
     engine
 }

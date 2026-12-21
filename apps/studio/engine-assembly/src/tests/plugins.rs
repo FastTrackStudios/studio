@@ -33,7 +33,7 @@ fn engine() -> Engine {
     // CLAP plug-ins run sandboxed: the child program beside the tests.
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let engine = playing();
-    engine.host_plugins(vec![folder]);
+    crate::tests::host_and_find(&engine, vec![folder]);
     engine
 }
 
@@ -385,7 +385,7 @@ fn a_plug_in_reading_its_tracks_timeline_is_given_its_notes_and_plays_them_itsel
     test_plugins::binary("clap-host", "clap-scan");
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let engine = studio_parts::start(Config { output: Output::Offline, block_frames: BLOCK, ..Config::default() }).expect("the offline output always opens");
-    engine.host_plugins(vec![test_plugins::bundles().reading.clone()]);
+    crate::tests::host_and_find(&engine, vec![test_plugins::bundles().reading.clone()]);
     click_track(&engine, 1);
     add(&engine, 1, effect_block(10, &format!("clap:{}", test_plugins::TIMELINE), ""));
     // Its claim is read on the report timer.
@@ -423,7 +423,7 @@ fn a_send_into_channels_3_and_4_keys_a_hosted_plug_ins_sidechain() {
     let sidechain = format!("clap:{}", test_plugins::SIDECHAIN);
     let render = |keyed: bool, blocks: Vec<signal::Block>| {
         let engine = playing();
-        engine.host_plugins(vec![test_plugins::bundles().keyed.clone()]);
+        crate::tests::host_and_find(&engine, vec![test_plugins::bundles().keyed.clone()]);
         click_track(&engine, 1);
         engine
             .project

@@ -131,7 +131,7 @@ fn busk(library: Option<&Path>) {
     let which = if library.is_some() { "with the recital" } else { "with no set" };
 
     // The link, as the phone joins it.
-    let pass_file = data.join("studio/lights-link.pass");
+    let pass_file = super::lights_link_pass(base.path(), &data);
     let end = Instant::now() + Duration::from_secs(120);
     while !pass_file.exists() {
         assert!(Instant::now() < end, "{which}: the lights' link never opened:\n{}", said());

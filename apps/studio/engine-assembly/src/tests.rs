@@ -98,6 +98,15 @@ fn target_tmpdir() -> &'static str {
     Box::leak(target.join("tmp").to_string_lossy().into_owned().into_boxed_str())
 }
 
+/// Host the plug-ins in `folders` and wait until their scan has found them
+/// all: the scan runs in the background (a project opens without waiting),
+/// so a test that adds a plug-in straight after would find it still being
+/// scanned, and its slot passing its sound through.
+fn host_and_find(engine: &crate::Engine, folders: Vec<std::path::PathBuf>) {
+    engine.host_plugins(folders);
+    engine.wait_for_plugins(std::time::Duration::from_secs(120)).expect("the plug-ins are found within two minutes");
+}
+
 /// The transport `config` starts with, playing from 0 on its first block
 /// with the metronome off, as a render's copy starts (`mixdown.rs`): no
 /// play is started, so nothing fades in (play's fade-in,

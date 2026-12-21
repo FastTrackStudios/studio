@@ -227,7 +227,7 @@ fn follow_light_and_busk(recital: &Path) {
 
     // A controller joins the lights' link with this machine's pass, and
     // presses Black out: the stage goes dark.
-    let pass_file = data.join("studio/lights-link.pass");
+    let pass_file = super::lights_link_pass(base.path(), &data);
     let end = Instant::now() + Duration::from_secs(20);
     while !pass_file.exists() {
         assert!(Instant::now() < end, "the lights' link never opened:\n{}", said());

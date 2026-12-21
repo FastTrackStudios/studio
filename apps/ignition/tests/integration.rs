@@ -42,3 +42,12 @@ fn one_launch_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
+
+/// Where the app, started with `HOME` at `home` and `XDG_DATA_HOME` at
+/// `xdg_data`, keeps the lights' link's pass: `<data>/studio/` of the
+/// platform's data folder (`dirs::data_dir`), which macOS keeps under
+/// `HOME` whatever `XDG_DATA_HOME` says.
+fn lights_link_pass(home: &std::path::Path, xdg_data: &std::path::Path) -> std::path::PathBuf {
+    let data = if cfg!(target_os = "macos") { home.join("Library/Application Support") } else { xdg_data.to_path_buf() };
+    data.join("studio/lights-link.pass")
+}
