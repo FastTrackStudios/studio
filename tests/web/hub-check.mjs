@@ -44,7 +44,7 @@ const types = {
 
 // The bundle at an origin's root: a file is that file, a file that isn't
 // there under assets/ or engine/ is a 404, any other path is the app.
-function serve(dir) {
+export function serve(dir) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };

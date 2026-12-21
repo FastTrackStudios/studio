@@ -1,0 +1,26 @@
+[package]
+name = "keyflow-web-assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Keyflow in a browser, wired: its charts and each one's document"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+# The window's side: its library and each chart's document.
+keyflow-pages.workspace = true
+# The made-up charts, shown with no account.
+library-bundle.workspace = true
+# A chart's document: its copy and its session, on this page alone.
+architect = { workspace = true, features = ["tracing"] }
+project.workspace = true
+project-document.workspace = true
+session.workspace = true
+session-host.workspace = true
+session-text.workspace = true
+song-chart.workspace = true
+web-time.workspace = true
+tracing.workspace = true
