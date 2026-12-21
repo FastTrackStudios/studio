@@ -609,9 +609,9 @@ live input: the **live version**, each transition starting at its note and
 arriving 40 ms later. Session's bounce plays the **playback version**, each
 transition prefired 98 to 247 ms so it arrives on the grid. They match
 everywhere else, bit for bit. A REAPER render nulls against Session's only
-once REAPER serves the timeline (a REAPER extension offering
-`fts_host_timeline_notes_t`); until then the live version is what a host
-without it gets, and it is identical in both.
+once REAPER serves the timeline: [`reaper-timeline-notes.md`](reaper-timeline-notes.md)
+is how. Until then the live version is what a host without it gets, and it
+is identical in both.
 
 Two things Signal did differently under REAPER, both fixed:
 - **REAPER renders the moment it activates the plug-in, and activates it
