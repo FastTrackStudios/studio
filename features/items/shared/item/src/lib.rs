@@ -748,14 +748,59 @@ impl FadeFrames {
 /// alone: a fade in rises from 0 on the first frame; a fade out falls so
 /// that it would reach 0 on the frame after the last; each follows its
 /// [`FadeShape::level`]. Frames, not seconds, so every player draws the
-/// same fade.
+/// same fade. An item that doesn't start or end on a frame:
+/// [`fade_level_placed`].
 pub fn fade_level(at: i64, length: i64, fade_in: FadeFrames, fade_out: FadeFrames) -> f64 {
-    let mut level = 1.0;
-    if at < fade_in.frames {
-        level *= fade_in.shape.bent(at as f64 / fade_in.frames as f64, fade_in.curve);
+    fade_level_placed(at, FadeEdges::whole(length), fade_in, fade_out)
+}
+
+/// Where an item's fades start and end, in frames from its first one (the
+/// frame nearest its start).
+///
+/// REAPER plays an item from the frame nearest its start to the one
+/// before the frame nearest its end. Its fade in rises from the item's
+/// start as it is, between frames. Its fade out reaches 0 the item's
+/// length, rounded, after its first frame, which isn't always where it
+/// stops playing. Measured from REAPER 7's renders of a constant signal
+/// through items starting 0.48, 0.9 and 0.3 of a frame late, ending
+/// 0.48, 0.9 and 0.7 late: every frame of each fade to 3e-8.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FadeEdges {
+    /// The item's start, from its first frame (−0.5 to 0.5).
+    pub fade_in_from: f64,
+    /// Where its fade out reaches 0.
+    pub fade_out_to: i64,
+}
+
+impl FadeEdges {
+    /// An item that starts on a frame and lasts `length` whole frames.
+    pub const fn whole(length: i64) -> FadeEdges {
+        FadeEdges {
+            fade_in_from: 0.0,
+            fade_out_to: length,
+        }
     }
-    let left = length - at;
-    if left < fade_out.frames {
+
+    /// An item starting `start` frames into the timeline (its first frame,
+    /// `start` rounded) and lasting `length`, as REAPER places its fades.
+    pub fn placed(start: f64, length: f64) -> FadeEdges {
+        let nearest = |frames: f64| if frames < 0.0 { -((-frames + 0.5) as i64) } else { (frames + 0.5) as i64 };
+        FadeEdges {
+            fade_in_from: start - nearest(start) as f64,
+            fade_out_to: nearest(length),
+        }
+    }
+}
+
+/// [`fade_level`] for an item whose fades are placed by `edges`.
+pub fn fade_level_placed(at: i64, edges: FadeEdges, fade_in: FadeFrames, fade_out: FadeFrames) -> f64 {
+    let mut level = 1.0;
+    let into = at as f64 - edges.fade_in_from;
+    if fade_in.frames > 0 && into < fade_in.frames as f64 {
+        level *= fade_in.shape.bent(into / fade_in.frames as f64, fade_in.curve);
+    }
+    let left = edges.fade_out_to - at;
+    if fade_out.frames > 0 && left < fade_out.frames {
         // A fade out's curve bends it the other way: REAPER's `D_FADEOUTDIR`
         // at 1 holds a fade out up longer, as −1 does a fade in.
         level *= fade_out.shape.bent(left as f64 / fade_out.frames as f64, -fade_out.curve);

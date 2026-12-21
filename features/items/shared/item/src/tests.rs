@@ -264,6 +264,39 @@ fn a_fade_rises_from_nothing_and_falls_towards_it() {
     assert_eq!(fade_level(1, 2, two, two), 0.5 * 0.5, "overlapping fades multiply");
 }
 
+/// An item that doesn't start or end on a frame fades as REAPER fades it:
+/// its fade in from its start between frames, its fade out to its length
+/// rounded after its first frame. Each level is REAPER 7's, read from its
+/// render of a constant signal through fast-start fades of 480 frames
+/// (0.01 s at 48 kHz) on items starting 0.9, 0.3 and 0.48 of a frame
+/// late, and lasting 24 000, 24 000.4 and 14 256 frames.
+#[test]
+fn an_item_between_frames_fades_as_reaper_fades_it() {
+    let fade = FadeFrames {
+        frames: 480,
+        shape: FadeShape::FastStart,
+        curve: 0.0,
+    };
+    let level = |start: f64, length: f64, at: i64| fade_level_placed(at, FadeEdges::placed(start, length), fade, fade);
+    let near = |heard: f64, reapers: f64| (heard - reapers).abs() < 1e-7;
+    // 48 000.9 for 24 000: its first frame 48 001; its fade out to 72 001.
+    let a = |frame: i64| level(48_000.9, 24_000.0, frame - 48_001);
+    assert!(near(a(48_001), 0.000_416_623_253_840_953_1), "{}", a(48_001));
+    assert!(near(a(48_002), 0.004_578_081_425_279_379), "{}", a(48_002));
+    assert!(near(a(71_999), 0.008_315_972_052_514_553) && near(a(72_000), 0.004_162_326_455_116_272));
+    // 96 000.3 for 24 000.4: its first frame 96 000, silent before its
+    // start; its fade out to 120 000, its last frame played silent.
+    let b = |frame: i64| level(96_000.3, 24_000.4, frame - 96_000);
+    assert_eq!(b(96_000), 0.0);
+    assert!(near(b(96_001), 0.002_914_540_003_985_166_5) && near(b(96_002), 0.007_070_790_044_963_36));
+    assert!(near(b(119_999), 0.004_162_326_455_116_272) && near(b(120_000), 0.0));
+    // 167 388.48 for 14 256 (Here We Go's oh SL).
+    let c = |frame: i64| level(167_388.48, 14_256.0, frame - 167_388);
+    assert!(near(c(167_389), 0.002_165_493_089_705_705_6) && near(c(167_390), 0.006_323_305_424_302_816));
+    // On frames, as before.
+    assert_eq!(FadeEdges::placed(10.0, 8.0), FadeEdges::whole(8));
+}
+
 /// REAPER's levels at a tenth, a quarter, half, three quarters and nine
 /// tenths of a one-second fade in on a constant signal, read from its
 /// render (REAPER 7.0, Linux, curve 0).
