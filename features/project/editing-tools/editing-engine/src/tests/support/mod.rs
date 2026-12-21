@@ -60,6 +60,24 @@ impl MediaStore for Memory {
         let channels = (0..decoded.channel_count()).map(|n| decoded.channel(n).to_vec()).collect();
         Ok(Box::new(media::Planar { rate: decoded.info.rate, channels }))
     }
+
+    fn load_later(&self, id: MediaId) -> media::Loading {
+        media::load_now(self, id)
+    }
+
+    fn on_loaded(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
+
+    fn loads_pending(&self) -> usize {
+        0
+    }
+
+    fn loads_ended(&self) -> u64 {
+        0
+    }
+
+    fn wait_loaded(&self, _most: std::time::Duration) -> bool {
+        true
+    }
 }
 
 /// A small deterministic noise (xorshift), -1..1.

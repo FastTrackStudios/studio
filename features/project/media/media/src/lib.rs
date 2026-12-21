@@ -148,6 +148,61 @@ pub trait MediaStore {
     /// arrived), or neither: offline. Quick (it looks, it doesn't read);
     /// on the control side.
     fn availability(&self, id: MediaId) -> Availability;
+
+    /// `id` decoded, or on its way: [`Loading::Ready`] when it's held
+    /// ([`audio`](MediaStore::audio) has it), [`Loading::Pending`] while a
+    /// load of it runs off the caller's thread (asked again, the same load),
+    /// [`Loading::Failed`] once, for a load that couldn't be done (asked
+    /// again after, it's tried again: a file recorded or synced meanwhile).
+    /// Never decodes on the caller's thread where the store loads in the
+    /// background; a store that can't loads it there and then
+    /// ([`load_now`]).
+    fn load_later(&self, id: MediaId) -> Loading;
+
+    /// `wake` called (on the loading thread) each time a load asked for with
+    /// [`load_later`](MediaStore::load_later) ends, done or failed: whoever
+    /// left an item silent while it loaded follows it again.
+    #[traced(skip)]
+    #[fake(skip)]
+    fn on_loaded(&self, wake: Arc<dyn Fn() + Send + Sync>);
+
+    /// Loads asked for and not yet ended.
+    #[traced(skip)]
+    fn loads_pending(&self) -> usize;
+
+    /// How many loads asked for have ended, done or failed, since the
+    /// store began: whoever follows what arrived knows from it whether
+    /// anything has since it last looked (a load ends a moment before its
+    /// wake is heard).
+    #[traced(skip)]
+    fn loads_ended(&self) -> u64;
+
+    /// Wait (at most `most`) for every load asked for to end: an offline
+    /// render, which can't be late, waits for its media before it renders.
+    /// Whether none is left.
+    fn wait_loaded(&self, most: core::time::Duration) -> bool;
+}
+
+/// Where a [`MediaStore::load_later`] is.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "loading", rename_all = "snake_case")]
+pub enum Loading {
+    /// Held: [`MediaStore::audio`] has it.
+    Ready,
+    /// Being loaded off the caller's thread.
+    #[default]
+    Pending,
+    /// It couldn't be: said once.
+    Failed { why: MediaError },
+}
+
+/// [`MediaStore::load_later`] for a store that loads on the caller's
+/// thread (in memory, a test's): loaded there and then.
+pub fn load_now<S: MediaStore + ?Sized>(store: &S, id: MediaId) -> Loading {
+    match store.load(id) {
+        Ok(_) => Loading::Ready,
+        Err(why) => Loading::Failed { why },
+    }
 }
 
 /// Whether a piece of media is here to play.

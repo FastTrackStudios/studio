@@ -90,6 +90,8 @@ fn opening_a_session_reports_each_file_and_effect_and_its_problems_to_the_end() 
     let engine = engine();
     assert!(engine.loading.progress().is_none(), "nothing loaded yet");
     engine.open(&folder).unwrap();
+    // The load ends when its media, loaded in the background, is in.
+    engine.wait_for_media();
     let progress = engine.loading.progress().expect("the open was a load");
 
     assert_eq!(progress.name, "My Song");
@@ -143,6 +145,8 @@ fn a_load_the_app_began_is_the_apps_to_finish() {
     let engine = engine();
     engine.loading.begin("Song", loading::Opening::Session);
     engine.open(&folder).unwrap();
+    // Its media, loaded in the background, in: the engine's stages done.
+    engine.wait_for_media();
     let progress = engine.loading.progress().unwrap();
     assert!(!progress.finished(), "the windows are still the app's to open");
     assert_eq!(progress.stage(Stage::Media).state, StageState::Done, "the engine's stages are done");
@@ -162,6 +166,8 @@ fn anyone_reads_the_load_as_an_action() {
     };
     assert_eq!(read(&engine), serde_json::Value::Null, "nothing opened yet");
     engine.open(&folder).unwrap();
+    // The load ends when its media, loaded in the background, is in.
+    engine.wait_for_media();
     let progress: loading::Progress = serde_json::from_value(read(&engine)).expect("a loading::Progress");
     assert_eq!(progress, engine.loading.progress().unwrap());
     assert!(progress.finished() && progress.stage(Stage::Media).done == 2);

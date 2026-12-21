@@ -288,6 +288,24 @@ impl MediaStore for WebMedia {
     fn availability(&self, id: MediaId) -> Availability {
         if self.files().contains_key(&id) { Availability::Here } else { Availability::Offline }
     }
+
+    fn load_later(&self, id: MediaId) -> media::Loading {
+        media::load_now(self, id)
+    }
+
+    fn on_loaded(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
+
+    fn loads_pending(&self) -> usize {
+        0
+    }
+
+    fn loads_ended(&self) -> u64 {
+        0
+    }
+
+    fn wait_loaded(&self, _most: std::time::Duration) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]

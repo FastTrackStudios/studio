@@ -195,6 +195,8 @@ fn playing(fixture: &Fixture) -> Engine {
         .execute(EngineAction::Transport(TransportAction::SetMetronome { on: false }))
         .unwrap();
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    // Its media in (loaded in the background), as a session is before it plays.
+    engine.wait_for_media();
     engine
 }
 
