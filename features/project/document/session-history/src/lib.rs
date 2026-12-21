@@ -152,6 +152,14 @@ struct Prepared {
 }
 
 impl Prepared {
+    /// `inner` as read from its folder, ready, its text stamped as it was
+    /// before the reading (`text`): a write while it was read leaves the
+    /// stamp behind the file, so the copy counts as stale and is read
+    /// again, never as fresh with the text before.
+    fn read(inner: Inner, state: ProjectState, text: Option<(u64, std::time::SystemTime)>) -> Prepared {
+        Prepared { text, ..Prepared::new(inner, state) }
+    }
+
     /// `inner`, ready, its project `state` as it is now.
     fn new(inner: Inner, state: ProjectState) -> Prepared {
         let version = inner.doc.version();
@@ -474,11 +482,19 @@ impl SessionHistory {
         if self.prepared().contains_key(&key) || self.folder().is_some_and(|open| Self::key(&open) == key) {
             return Ok(());
         }
+        let ready = self.read_ready(folder)?;
+        self.prepared().entry(key).or_insert(ready);
+        Ok(())
+    }
+
+    /// The session in `folder` read and made ready, its text stamped
+    /// first ([`Prepared::read`]).
+    fn read_ready(&self, folder: &Path) -> Result<Prepared, SessionError> {
+        let text = stamp(&folder.join(format!("{}.{EXTENSION}", name_of(folder))));
         let before = self.inner().kept.files.clone();
         let (inner, _) = Self::read(folder, &before)?;
         let state = inner.doc.state();
-        self.prepared().entry(key).or_insert_with(|| Prepared::new(inner, state));
-        Ok(())
+        Ok(Prepared::read(inner, state, text))
     }
 
     /// The songs made ready dropped (another setlist opened), but for those
@@ -521,10 +537,7 @@ impl SessionHistory {
         // A stale copy (its text written since by someone else) goes first:
         // its history file is read again, never open twice.
         self.prepared().remove(&key);
-        let before = self.inner().kept.files.clone();
-        let (inner, _) = Self::read(folder, &before)?;
-        let state = inner.doc.state();
-        let mut ready = Prepared::new(inner, state);
+        let mut ready = self.read_ready(folder)?;
         ready.pinned = true;
         let doc = ready.doc.clone();
         self.prepared().insert(key, ready);
