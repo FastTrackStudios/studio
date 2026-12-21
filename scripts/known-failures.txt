@@ -73,10 +73,3 @@ integration::mcp::an_agent_updates_a_charts_lyrics_and_section_names_and_finds_t
 # anchor isn't found. Needs the showcase's own pass, not re-taken snapshots.
 showcase::tests::gallery::every_shot_is_taken_in_every_theme_as_it_was
 showcase::tests::interactions::every_clip_leaves_what_its_snapshot_says
-
-# studio-engine: still failing from the 35 measured 2026-12-11 on 805ff549d (the
-# other 32 pass now). The served tables lag the actions (signal_live.*, the
-# window's own commands, transport_link.*): real, owned by the engine's tables.
-studio_engine::tests::device_hosts::every_device_host_name_is_served
-studio_engine::tests::served::every_action_answers_over_mcp_as_the_engine_serves_it
-studio_engine::tests::served::every_action_says_whether_the_engine_serves_it

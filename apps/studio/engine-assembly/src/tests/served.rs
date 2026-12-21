@@ -30,6 +30,8 @@ fn offline() -> (Engine, tempfile::TempDir) {
         ..Config::default()
     })
     .expect("the offline output always opens");
+    // The chart part, as Studio's window registers it (desktop-assembly).
+    engine.register(std::sync::Arc::new(chart_part::ChartPart));
     let library = tempfile::tempdir().expect("a folder");
     engine.open_setlists(setlist_files::Folders {
         songs: library.path().join("Songs"),
@@ -87,11 +89,21 @@ const WAITS_ON: &[(&str, &str)] = &[
     // the engine here has none (tests/lighting.rs serves them with one).
     ("dmx_output", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
     ("dmx_output_read", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
+    // Signal's window's own: its live rig, set and cue sheet (lib.rs:
+    // `Action::SignalLive`), served by Signal's desktop host.
+    ("signal_live", "Signal's window: its live rig, set and cue sheet (signal-assembly's host)"),
 ];
+
+/// Actions served where their contract's others wait ([`WAITS_ON`]): blind
+/// holds the show dark with or without a DMX output set (#1191).
+const SERVED_ANYWAY: &[&str] = &["dmx_output.set_blind"];
 
 /// The engine an action waits on: its own name's entry, else its contract's.
 fn waits_on(name: &actions::ActionName) -> Option<&'static str> {
     let full = name.to_string();
+    if SERVED_ANYWAY.contains(&full.as_str()) {
+        return None;
+    }
     WAITS_ON
         .iter()
         .find(|(key, _)| *key == full)
