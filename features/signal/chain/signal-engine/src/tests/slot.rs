@@ -143,6 +143,7 @@ fn nothing_is_allocated_on_the_audio_thread_while_another_thread_sets_the_slot()
                 slot.collect();
                 k = k.wrapping_add(1);
                 turns += 1;
+                thread::yield_now();
             }
             turns
         })
