@@ -57,22 +57,31 @@ impl<S: Default + 'static> MainThread<S> {
         MainThread { jobs, wake: None }
     }
 
-    /// The thread a main loop steps: its state made there, the jobs run
-    /// and then `idle` at each step, until the last handle goes. Never
-    /// called from that loop's thread (a call would wait for itself).
+    /// The thread a main loop steps: its state made there, and at each
+    /// step the jobs waiting run, each followed by `idle` (once with none),
+    /// until the last handle goes. As an idling thread, a job asked after
+    /// another finds the chore done between them. Never called from that
+    /// loop's thread (a call would wait for itself).
     pub fn adopted(main_loop: &dyn MainLoop, mut idle: impl FnMut(&mut S) + Send + 'static) -> MainThread<S> {
         let (jobs, queue) = mpsc::channel::<Job<S>>();
         let wake = main_loop.adopt(Box::new(move || {
             let mut state = S::default();
             Box::new(move || {
+                let mut ran = false;
                 loop {
                     match queue.try_recv() {
-                        Ok(job) => job(&mut state),
+                        Ok(job) => {
+                            job(&mut state);
+                            idle(&mut state);
+                            ran = true;
+                        }
                         Err(mpsc::TryRecvError::Empty) => break,
                         Err(mpsc::TryRecvError::Disconnected) => return false,
                     }
                 }
-                idle(&mut state);
+                if !ran {
+                    idle(&mut state);
+                }
                 true
             })
         }));
@@ -124,5 +133,42 @@ mod tests {
         assert_eq!(runs.recv().unwrap(), 1);
         assert_eq!(runs.recv().unwrap(), 2);
         assert!(thread.call(|count| *count) >= 2);
+    }
+
+    /// A main loop stepped by hand: what it adopted, made on the first step.
+    #[derive(Default)]
+    struct SteppedByHand {
+        work: std::sync::Mutex<Option<plugin_host::MainThreadWork>>,
+    }
+
+    impl MainLoop for SteppedByHand {
+        fn adopt(&self, work: plugin_host::MainThreadWork) -> Waker {
+            *self.work.lock().unwrap() = Some(work);
+            Box::new(|| {})
+        }
+    }
+
+    #[test]
+    fn an_adopted_thread_runs_its_chore_after_each_job_as_an_idling_one_does() {
+        let main_loop = SteppedByHand::default();
+        let thread: MainThread<Vec<&str>> = MainThread::adopted(&main_loop, |done: &mut Vec<&str>| done.push("chore"));
+        let mut step = main_loop.work.lock().unwrap().take().unwrap()();
+        // Two jobs waiting for one step: the second finds the chore done
+        // after the first (the host's editors tended between two calls).
+        thread.jobs.send(Box::new(|done| done.push("first"))).unwrap();
+        thread.jobs.send(Box::new(|done| done.push("second"))).unwrap();
+        assert!(step());
+        let (answer, answered) = mpsc::channel();
+        thread.jobs.send(Box::new(move |done| answer.send(done.clone()).unwrap())).unwrap();
+        assert!(step());
+        assert_eq!(answered.recv().unwrap(), ["first", "chore", "second", "chore"]);
+        // A step with no job still runs it.
+        assert!(step());
+        let (answer, answered) = mpsc::channel();
+        thread.jobs.send(Box::new(move |done| answer.send(done.len()).unwrap())).unwrap();
+        assert!(step());
+        assert_eq!(answered.recv().unwrap(), 6, "the reading job's chore, then the empty step's");
+        drop(thread);
+        assert!(!step(), "the last handle gone, the loop lets it go");
     }
 }
