@@ -134,6 +134,10 @@ fn lanes(
 /// is for every plug-in whose ids are its places). `None`: unresolved, not
 /// played (the envelope is kept).
 pub(crate) fn place_of(id: &ParameterId, ids: &[ParameterId]) -> Option<u32> {
+    // The slot's own bypass is the slot's lane, whatever its effect has.
+    if *id == ParameterId::Number(automation::SLOT_BYPASS) {
+        return Some(effect_slot::BYPASS_LANE);
+    }
     if let Some(place) = ids.iter().position(|each| each == id) {
         return u32::try_from(place).ok();
     }

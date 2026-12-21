@@ -976,6 +976,26 @@ fn reapers_automatic_crossfade_shape_is_equal_power() {
     );
 }
 
+/// An FX switched off whose REAPER bypass envelope plays (`<n>:bypass`,
+/// past its parameters): the envelope decides, so the slot is on and the
+/// envelope is the slot's own bypass ([`automation::SLOT_BYPASS`]), not a
+/// parameter of its effect.
+#[test]
+fn an_fx_bypass_envelope_is_the_slots_own_bypass() {
+    let chain = "      BYPASS 1 0 0\n      <JS utility/volume_pan_sample_accurate_auto \"\"\n        0 0 0 - - - -\n      >\n      FXID {1}\n      <PARMENV 5:bypass 0 1 0.5 \"Bypass / Volume\"\n        ACT 1 -1\n        VIS 1 1 1\n        PT 0 0 1\n        PT 10 1 1\n      >";
+    let (state, _) = opened(&one_chain(chain).replace("<REAPER_PROJECT 0.1 \"7.0\" 0\n", "<REAPER_PROJECT 0.1 \"7.0\" 0\n  SAMPLERATE 48000 0 0\n"));
+    let block = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks[0];
+    assert!(!block.bypass, "the envelope decides: the slot is on");
+    let bypassing: Vec<_> = state
+        .automation
+        .envelopes()
+        .iter()
+        .filter(|envelope| matches!(automation::Target::from_address(&envelope.target), Some(automation::Target::Parameter { index: automation::SLOT_BYPASS, .. })))
+        .map(|envelope| envelope.points.iter().map(|point| (point.at, point.value)).collect::<Vec<_>>())
+        .collect();
+    assert_eq!(bypassing, [vec![(0.0, 0.0), (10.0, 1.0)]]);
+}
+
 /// Every REAPER JS effect, REAPER's own included (the Coco mix's level
 /// and time adjustments, centred or panned, the delay alone or mixed), is
 /// the JSFX itself, hosted, with its sliders and its `@serialize` data (the

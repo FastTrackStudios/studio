@@ -111,12 +111,20 @@ pub enum Target {
     TakeVolume { item: ItemId, lane: comping::LaneId },
     MasterVolume,
     MasterPan,
-    /// One of an effect's parameters, by its index.
+    /// One of an effect's parameters, by its index; [`SLOT_BYPASS`], the
+    /// slot's own bypass.
     Parameter { slot: BlockId, index: u32 },
     /// A track envelope REAPER has that's named nothing above, by its
     /// chunk's name: kept so nothing a file holds is dropped.
     Other { track: TrackId, name: String },
 }
+
+/// The index of a [`Target::Parameter`] that is the slot's own bypass, not
+/// one of its effect's parameters (REAPER's `<n>:bypass` FX envelope): 1
+/// bypassed, 0 playing. While it plays, it decides, whatever the slot's on
+/// says (as REAPER's does over an FX's bypass button). `effect_slot`
+/// plays it (its `BYPASS_LANE`).
+pub const SLOT_BYPASS: u32 = u32::MAX;
 
 /// The largest gain a volume envelope reaches: 4, about +12 dB.
 pub const MAX_GAIN: f64 = parameters::strip::MAX_GAIN;
