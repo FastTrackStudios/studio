@@ -13,17 +13,21 @@
 //!   (`MAINSEND`);
 //! - every audio item on it: position, length, its source's file and
 //!   offset, gain, fades, mute, snap offset, loop and colour;
+//! - its receives (`AUXRECV`) and hardware outputs (`HWOUT`), and each
+//!   receive's envelopes ([`sends`]);
 //! - its own envelopes (volume, pan, width, mute, trim, and any kept by
 //!   REAPER's name), their points, shapes and state, its automation items
 //!   and the pools they play, and its automation mode ([`envelopes`]).
 //!
-//! The rest is listed: effects, other envelopes (a send's, an effect's,
-//! an item's, the master's, one timed in beats), sends, MIDI and video
+//! The rest is listed: effects, other envelopes (a hardware output's, an
+//! effect's, an item's, the master's, one timed in beats), a send REAPER's
+//! lines can't hold ([`sends`]), MIDI and video
 //! items, takes, lanes and comps, groups, and the other things in [`What`].
 
 use std::fmt::Write as _;
 
 mod envelopes;
+mod sends;
 
 use audio_item::{AudioItem, ChannelMode};
 use item::{Fade, FadeShape, Item};
@@ -77,7 +81,9 @@ pub enum What {
     Effects { count: usize },
     /// Envelopes (automation).
     Envelopes { count: usize },
-    /// Sends and hardware outputs (`AUXRECV`, `HWOUT`).
+    /// Sends and hardware outputs REAPER's `AUXRECV` and `HWOUT` lines
+    /// can't hold (an odd run of channels, a hardware output in mono or
+    /// with MIDI).
     Sends { count: usize },
     /// The master's strip and its outputs (`MASTER_VOLUME`, `MASTERHWOUT`).
     MasterStrip,
@@ -251,18 +257,26 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
         .automation
         .envelopes()
         .iter()
-        .filter(|envelope| !project.tracks.all().iter().any(|track| envelopes::chunk_of(track.id, envelope).is_some()))
+        .filter(|envelope| {
+            sends::chunk_of(project, envelope).is_none()
+                && !project
+                    .tracks
+                    .all()
+                    .iter()
+                    .any(|track| envelopes::chunk_of(track.id, envelope).is_some())
+        })
         .count();
     if unwritten > 0 {
         notes.add(&place, What::Envelopes { count: unwritten });
     }
-    if !project.routing.sends().is_empty() {
-        notes.add(
-            &place,
-            What::Sends {
-                count: project.routing.sends().len(),
-            },
-        );
+    let sends = project
+        .routing
+        .sends()
+        .iter()
+        .filter(|send| !sends::writable(project, send))
+        .count();
+    if sends > 0 {
+        notes.add(&place, What::Sends { count: sends });
     }
     if project.mixer.master != Strip::default() {
         notes.add(&Place::Master, What::MasterStrip);
@@ -285,7 +299,10 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
     }
 }
 
-#[allow(clippy::too_many_arguments, reason = "a track's place among the others, where it's written, and the count its automation items are numbered by")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a track's place among the others, where it's written, and the count its automation items are numbered by"
+)]
 fn write_track(
     project: &ProjectState,
     n: usize,
@@ -352,6 +369,7 @@ fn write_track(
         None => notes.add(place, What::TrackSettings),
     }
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
+    sends::write(project, track.id, text, instances, bpm);
     for envelope in project.automation.envelopes() {
         if let Some(name) = envelopes::chunk_of(track.id, envelope) {
             text.push_str(&envelopes::chunk(project, envelope, &name, instances, bpm));
