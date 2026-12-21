@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use media::{MediaId, MediaStore, Shape};
+use media::{Frames, MediaId, MediaStore, Shape};
 use crate::{FileStore, Streaming};
 use time::SampleRate;
 
@@ -208,4 +208,79 @@ fn rendering_offline_again_and_again_holds_a_window_of_a_long_file_never_all_of_
         drop(window);
     }
     assert_eq!(store.underruns(), 0);
+}
+
+/// Let go once, for good.
+type Go = std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>;
+
+/// Frames whose reads, after the window's head, wait until let go: a pass
+/// of the reader held in the middle of a read.
+struct Held {
+    reading: std::sync::mpsc::Sender<()>,
+    go: Go,
+    opened: bool,
+}
+
+impl media::Frames for Held {
+    fn channels(&self) -> usize {
+        1
+    }
+
+    fn rate(&self) -> u32 {
+        HZ
+    }
+
+    fn frames(&self) -> u64 {
+        u64::from(60 * HZ)
+    }
+
+    fn read(&mut self, _from: u64, into: &mut [f32]) -> usize {
+        if self.opened {
+            // Ignored: the test may have stopped listening.
+            let _ = self.reading.send(());
+            let (gone, wake) = &*self.go;
+            drop(wake.wait_while(gone.lock().unwrap(), |gone| !*gone).unwrap());
+        }
+        self.opened = true;
+        into.fill(0.0);
+        into.len()
+    }
+}
+
+/// Opening the Coco mix gave each of ten drum tracks a window, and each
+/// waited a second for the reader's lock: a pass held it through every
+/// read, and took it again straight after. A window is given to the
+/// reader while a pass is still reading.
+#[test]
+fn a_window_is_given_to_the_reader_while_it_is_reading() {
+    let reader = crate::stream::Reader::start(Duration::from_millis(1)).unwrap();
+    let (reading, read) = std::sync::mpsc::channel();
+    let go = Go::default();
+    let shape = Shape { head: 4_800, ring: 24_000, behind: 4_800 };
+    let open = |reading: std::sync::mpsc::Sender<()>| {
+        let mut source = Held { reading, go: go.clone(), opened: false };
+        let info = media::MediaInfo { source_rate: HZ, rate: HZ, channels: 1, frames: source.frames() };
+        let window = std::sync::Arc::new(media::Window::open(info, &mut source, 0, shape));
+        (window, Box::new(source))
+    };
+    let (first, source) = open(reading.clone());
+    reader.add(first.clone(), source);
+    read.recv().expect("the reader reads the first window");
+    // The pass is held in that read until `go`.
+    let (second, source) = open(reading);
+    let (given, added) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            reader.add(second.clone(), source);
+            given.send(()).unwrap();
+        });
+        let waited = added.recv_timeout(Duration::from_secs(10));
+        // Let every read after go, so the reader (and a stuck `add`) finish.
+        drop(read);
+        *go.0.lock().unwrap() = true;
+        go.1.notify_all();
+        assert!(waited.is_ok(), "giving a window waited for the reader's read");
+    });
+    assert_eq!(reader.held().0, 2, "both windows read");
+    drop((first, second));
 }
