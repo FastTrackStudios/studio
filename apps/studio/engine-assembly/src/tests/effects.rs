@@ -954,8 +954,12 @@ fn two_tracks_stay_aligned_when_a_drum_triggers_sensitivity_changes_while_playin
     stays_aligned("fts:drum-trigger", &[value_of(&parameters, at, 1.0)], &[value_of(&parameters, at, 5.0)], (48, 240));
 }
 
+/// Bypassing a latent effect keeps its latency, as REAPER keeps a
+/// bypassed FX's: nothing moves in time, the bypassed track is its dry
+/// sound as late as the effect made it, and the track beside it stays
+/// with it (a REAPER project's bypassed lookahead plays where REAPER plays it).
 #[test]
-fn bypassing_a_latent_effect_while_playing_takes_its_latency_off_the_graph() {
+fn bypassing_a_latent_effect_while_playing_keeps_its_latency() {
     // A compressor looking 2 ms (96 frames) ahead on track 1, the click on
     // both tracks; bypassed between the second beat and the third.
     let (at, parameters) = (comp::position(comp::id::LOOKAHEAD).unwrap(), comp::parameters());
@@ -967,17 +971,16 @@ fn bypassing_a_latent_effect_while_playing_takes_its_latency_off_the_graph() {
     let mut heard = from_the_start(&engine, 36_000);
     set_on(&engine, 10, false);
     heard.extend(left(engine.render_wav(60_000).unwrap()));
-    assert_eq!(engine.latency().unwrap(), 0, "a bypassed slot adds no latency");
+    assert_eq!(engine.latency().unwrap(), 96, "a bypassed slot keeps its latency");
     let dry = dry(96_000);
     // On: the second beat lands 96 frames late on both tracks.
     let onset = |from: usize| from + heard[from..].iter().position(|s| s.abs() > 1e-6).unwrap();
     assert_eq!(onset(23_000), 24_096);
-    // Bypassed: the third and fourth beats on their frames, both tracks
-    // dry: the click twice over.
-    for k in 47_000..96_000 {
-        assert!((heard[k] - 2.0 * dry[k]).abs() < 1e-6, "frame {k}: {} against {}", heard[k], 2.0 * dry[k]);
+    // Bypassed: the third and fourth beats as late, both tracks dry: the
+    // click twice over, 96 frames after its frame.
+    for k in 47_096..96_000 {
+        assert!((heard[k] - 2.0 * dry[k - 96]).abs() < 1e-6, "frame {k}: {} against {}", heard[k], 2.0 * dry[k - 96]);
     }
-    // And on again: its latency back, the beats late again.
     set_on(&engine, 10, true);
     assert_eq!(engine.latency().unwrap(), 96);
 }

@@ -12,14 +12,14 @@
 //!   it back on moves it back the same way. Wet changes move the same way,
 //!   so nothing steps. A bypassed effect keeps running (a reverb's tail
 //!   and an instrument's voices stay where they'd be).
-//! - **A bypassed slot adds no latency**, as the old engine's didn't
-//!   (`render/offline.rs`, `prime`: a disabled FX's latency isn't counted):
-//!   the assembly has the graph compensate 0 for it, and its effect's
-//!   again when it's turned back on, and the graph moves every path around
-//!   it on the block that happens, each faded ([`FADE_FRAMES`], as the old
-//!   engine's lines were), never cut. The slot's own dry line moves with it,
-//!   crossfaded over as long. A bypassed effect isn't told the 0: it keeps
-//!   the latency it was last given, and is told its own again when it's on.
+//! - **A bypassed slot keeps its effect's latency**, as REAPER keeps a
+//!   bypassed FX's: its sound is the dry sound delayed by it, so bypassing
+//!   or turning it back on moves nothing in time (and a REAPER project with
+//!   a bypassed latent plug-in plays as REAPER plays it). The old engine
+//!   took a disabled FX's latency off (`render/offline.rs`, `prime`). When
+//!   the latency itself changes, the graph moves every path around it on
+//!   the block that happens, each faded ([`FADE_FRAMES`]), never cut; the
+//!   slot's own dry line moves with it, crossfaded over as long.
 //! - **A latency that changes**: the slot is the processor the graph
 //!   compensates, so it hears [`Processor::compensate`] and passes it to
 //!   the effect; its dry line, made as long as the most latency the effect
@@ -202,7 +202,6 @@ impl EffectSlotController {
 pub struct EffectSlot {
     effect: Box<dyn Processor>,
     share: Arc<AtomicU32>,
-    bypassed: Arc<AtomicBool>,
     /// The share heard on the last frame.
     now: f32,
     /// How far the share moves in a frame.
@@ -281,7 +280,7 @@ impl EffectSlot {
         controller.follow(enabled, wet);
         let latency = (most as usize).max(effect.latency() as usize);
         // Bypassed, it starts adding none.
-        let delay = if enabled { effect.latency() as usize } else { 0 };
+        let delay = effect.latency() as usize;
         let ports = effect.ports();
         let mut all: Vec<Port> = ports.to_vec();
         let inputs = ports.iter().filter(|port| port.direction == Direction::Input).count();
@@ -307,7 +306,6 @@ impl EffectSlot {
             was: delay,
             fading: 0,
             share: controller.share.clone(),
-            bypassed: controller.bypassed.clone(),
             sleep: SleepState::default(),
             sleeps: sleep_allowed(),
             touched: controller.touched.clone(),
@@ -340,19 +338,15 @@ impl Processor for EffectSlot {
         self.effect.never_ahead()
     }
 
-    /// The latency compensated for it: its effect's, or none while it's
-    /// bypassed.
+    /// The latency compensated for it: its effect's, bypassed or not.
     fn latency(&self) -> u32 {
         self.delay as u32
     }
 
     /// The graph compensates `frames` from this block: the dry sound moves
-    /// to it (crossfaded), and the effect too unless it's bypassed (a
-    /// bypassed slot's 0 isn't its effect's latency).
+    /// to it (crossfaded), and the effect with it.
     fn compensate(&mut self, frames: u32) {
-        if !self.bypassed.load(Ordering::Relaxed) {
-            self.effect.compensate(frames);
-        }
+        self.effect.compensate(frames);
         let delay = (frames as usize).min(self.lines.first().map_or(0, Vec::len));
         if delay != self.delay {
             self.was = self.delay;
@@ -516,7 +510,7 @@ impl EffectSlot {
                 match lane.told {
                     Some(told) if told == value && !jumped => continue,
                     // Stepped: wait for the next step.
-                    Some(_) if frame % step != 0 && !jumped => continue,
+                    Some(_) if !frame.is_multiple_of(step) && !jumped => continue,
                     _ => {}
                 }
                 effect.automate(frame, lane.index, value);

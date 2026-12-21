@@ -447,7 +447,7 @@ impl Mix {
             let Some(instance) = node.instance else { continue };
             let Ok(now) = hosting.host.instance(instance) else { continue };
             node.latency = now.latency.0;
-            let compensated = if node.on { node.latency } else { 0 };
+            let compensated = node.latency;
             if let Some(at) = self.nodes.get(&Role::Effect(*id))
                 && self.graph.latency_of(*at) != Some(compensated)
                 && self.graph.set_latency(*at, compensated).is_ok()
@@ -686,11 +686,11 @@ impl Mix {
                 node.latency = now.latency.0;
             }
             node.on = run.on;
-            // The latency compensated for the slot: its effect's while it's
-            // on, none while it's bypassed (the old engine's rule). A change
-            // is compensated from the commit below, the slot and the paths
-            // around it moving on the same block.
-            let compensated = if node.on { node.latency } else { 0 };
+            // The latency compensated for the slot: its effect's, on or
+            // bypassed, as REAPER keeps a bypassed effect's (bypassing moves
+            // nothing in time). A change is compensated from the commit
+            // below, the slot and the paths around it moving on the same block.
+            let compensated = node.latency;
             if let Some(at) = self.nodes.get(&Role::Effect(*id))
                 && self.graph.latency_of(*at) != Some(compensated)
                 && self.graph.set_latency(*at, compensated).is_ok()
