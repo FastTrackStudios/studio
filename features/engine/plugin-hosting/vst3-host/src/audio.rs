@@ -173,6 +173,48 @@ impl IEventListTrait for Notes {
     }
 }
 
+/// The controllers a channel's MIDI can move: its 128 controllers, then
+/// channel aftertouch (VST3's `kAfterTouch`, 128) and pitch bend
+/// (`kPitchBend`, 129).
+pub(crate) const CONTROLLERS: usize = 130;
+
+/// What a plug-in's MIDI controllers move (its `IMidiMapping`): REAPER
+/// sends a VST3's controllers, aftertouch and pitch bend as changes of the
+/// parameters they map to, on their frames, as the VST3 SDK asks of a host.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MidiMapping {
+    /// Channel × controller: its parameter. Empty: it maps none.
+    to: Vec<Option<ParamID>>,
+}
+
+impl MidiMapping {
+    pub(crate) fn set(&mut self, channel: u8, controller: usize, id: ParamID) {
+        if self.to.is_empty() {
+            self.to = vec![None; 16 * CONTROLLERS];
+        }
+        if let Some(slot) = self.to.get_mut(usize::from(channel) * CONTROLLERS + controller) {
+            *slot = Some(id);
+        }
+    }
+
+    /// The parameter change a MIDI message makes, if it's a controller,
+    /// aftertouch or pitch bend this plug-in maps: (parameter, value 0 to 1).
+    pub(crate) fn change(&self, bytes: [u8; 3]) -> Option<(ParamID, ParamValue)> {
+        if self.to.is_empty() {
+            return None;
+        }
+        let [status, first, second] = bytes;
+        let (controller, value) = match status & 0xf0 {
+            0xb0 if first < 128 => (usize::from(first), f64::from(second) / 127.0),
+            0xd0 => (128, f64::from(first) / 127.0),
+            0xe0 => (129, f64::from(u16::from(second & 0x7f) << 7 | u16::from(first & 0x7f)) / 16_383.0),
+            _ => return None,
+        };
+        let id = (*self.to.get(usize::from(status & 0x0f) * CONTROLLERS + controller)?)?;
+        Some((id, value))
+    }
+}
+
 /// A MIDI note-on or note-off at `offset` as a VST3 event.
 fn note_event(offset: u32, bytes: [u8; 3]) -> Option<Event> {
     let [status, key, velocity] = bytes;
@@ -285,6 +327,7 @@ pub struct Vst3Processor {
     steady: i64,
     /// Processing in VST3's `kOffline` mode.
     offline: bool,
+    midi: MidiMapping,
 }
 
 // SAFETY: its raw pointers point into its own buffers, and its COM objects
@@ -303,6 +346,8 @@ pub(crate) struct Making {
     pub latency: u32,
     /// Processing in VST3's `kOffline` mode.
     pub offline: bool,
+    /// What its MIDI controllers move.
+    pub midi: MidiMapping,
 }
 
 /// Which of `channels` channels feeds channel `channel`: itself, or a
@@ -361,6 +406,7 @@ impl Vst3Processor {
             context: unsafe { std::mem::zeroed() },
             values: making.values,
             offline: making.offline,
+            midi: making.midi,
             waiting: Vec::with_capacity(WAITING),
             parameters: making.parameters,
             follow: Follow::default(),
@@ -451,7 +497,13 @@ impl Vst3Processor {
             let wanted = self.wiring.1.filter(|_| self.takes_notes).and_then(|port| inputs.get::<Midi>(port));
             for note in wanted.into_iter().flat_map(|notes| notes.iter()) {
                 let offset = note.offset as usize;
-                if (from..from + frames).contains(&offset) && notes.len() < notes.capacity() {
+                if !(from..from + frames).contains(&offset) {
+                    continue;
+                }
+                // A controller it maps moves its parameter; a note is an event.
+                if let Some((id, value)) = self.midi.change(note.bytes) {
+                    self.changes.add(id, (offset - from) as int32, value);
+                } else if notes.len() < notes.capacity() {
                     notes.extend(note_event((offset - from) as u32, note.bytes));
                 }
             }
