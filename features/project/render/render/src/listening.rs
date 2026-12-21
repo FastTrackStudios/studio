@@ -760,6 +760,12 @@ pub struct RenderPoints {
     pub folder: Option<String>,
     #[serde(default)]
     pub exact: bool,
+    /// The master too, over the same span, as a file of this name in the
+    /// folder (`.wav` after it): from the same pass of the mix as the
+    /// points when they're tapped, lined up as a mix render's is. None:
+    /// the points alone.
+    #[serde(default)]
+    pub master: Option<String>,
 }
 
 /// A point's file: 48 kHz, 32-bit float, stereo WAV.

@@ -264,6 +264,7 @@ impl Song {
                 span: Span::new(from as f64 / f64::from(RATE), (from + frames) as f64 / f64::from(RATE)),
                 folder: Some(self.folder.path().join("Listen").display().to_string()),
                 exact: true,
+                master: None,
             })
             .expect("the points render");
         files.iter().map(|file| samples_at(Path::new(&file.path))).collect()

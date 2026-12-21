@@ -757,7 +757,8 @@ impl Listening for RenderEngine {
         // the mix plays at the files' rate and can tap them all.
         let frames = ((request.span.seconds() * f64::from(rate)) + 0.5) as u64;
         let paths: Vec<std::path::PathBuf> = request.points.iter().enumerate().map(|(n, point)| path_of(n, point)).collect();
-        if self.mix.rate() == rate && files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths)? {
+        let master = request.master.as_deref().map(|name| std::path::Path::new(&folder).join(format!("{}.wav", render::safe_name(name))));
+        if self.mix.rate() == rate && files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths, master.as_deref())? {
             let mut out = Vec::with_capacity(paths.len());
             for (point, path) in request.points.iter().zip(&paths) {
                 let samples = files::read_float(path)?;
@@ -769,6 +770,12 @@ impl Listening for RenderEngine {
                 });
             }
             return Ok(out);
+        }
+        // One at a time: the master too, alone, when it's asked for.
+        if let Some(master) = &master {
+            let (samples, _) = self.heard(&Hears::Master, request.span, false)?;
+            let samples = resampled(&samples, self.mix.rate(), rate, frames as usize)?;
+            files::write(master, &samples, LISTEN_FORMAT)?;
         }
         let mut out = Vec::new();
         for (n, point) in request.points.iter().enumerate() {
