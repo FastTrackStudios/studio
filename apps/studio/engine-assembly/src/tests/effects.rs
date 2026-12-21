@@ -954,6 +954,42 @@ fn two_tracks_stay_aligned_when_a_drum_triggers_sensitivity_changes_while_playin
     stays_aligned("fts:drum-trigger", &[value_of(&parameters, at, 1.0)], &[value_of(&parameters, at, 5.0)], (48, 240));
 }
 
+/// REAPER's bypass envelope on an FX decides whether it's bypassed, over
+/// its bypass button (the Coco mix's Overheads: Saturn 2 switched off, its
+/// envelope playing it): a −6 dB gain switched off, its bypass envelope at
+/// 0, is heard; at 1 it's the dry sound.
+#[test]
+fn a_slots_bypass_envelope_decides_over_its_own_on() {
+    let render = |bypass: f64| {
+        let engine = engine(None);
+        click_track(&engine, 1, 0.0);
+        let mut block = slot(10, "fts:gain");
+        block.params.insert("gain".into(), -6.0);
+        add(&engine, 1, block);
+        set_on(&engine, 10, false);
+        let envelope = automation::Envelope {
+            points: vec![curve::Point::new(0.0, bypass)],
+            ..automation::Envelope::new(
+                automation::EnvelopeId(1),
+                automation::Target::Parameter {
+                    slot: effect_chains::BlockId(10),
+                    index: automation::SLOT_BYPASS,
+                },
+            )
+        };
+        engine.project.execute(ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope })).unwrap();
+        from_the_start(&engine, 48_000)
+    };
+    let dry = dry(48_000);
+    let (playing, bypassed) = (render(0.0), render(1.0));
+    // The second beat, past the slot's fade in from off.
+    let loudest = |heard: &[f32]| heard[20_000..].iter().fold(0f32, |most, sample| most.max(sample.abs()));
+    assert!(loudest(&dry) > 0.1, "the click sounds");
+    assert_eq!(bypassed[20_000..], dry[20_000..], "bypassed by its envelope: the dry sound");
+    let ratio = loudest(&playing) / loudest(&dry);
+    assert!((ratio - 10f32.powf(-6.0 / 20.0)).abs() < 1e-3, "played by its envelope: -6 dB ({ratio})");
+}
+
 /// Bypassing a latent effect keeps its latency, as REAPER keeps a
 /// bypassed FX's: nothing moves in time, the bypassed track is its dry
 /// sound as late as the effect made it, and the track beside it stays

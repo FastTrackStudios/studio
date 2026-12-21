@@ -533,8 +533,11 @@ pub(crate) fn chain(
             keyed.push((id, key_channels(plugin, carried)));
         }
         let default_name = if native { "Studio EQ" } else { &plugin.name };
+        // REAPER's bypass envelope on the FX (`<n>:bypass`), playing: it
+        // decides when the FX is bypassed, over its bypass button.
+        let bypass_automated = plugin.param_envelopes.iter().any(|envelope| envelope.active && is_bypass(&envelope.param));
         slots.push(Slot {
-            enabled: !plugin.bypassed && !in_bypassed,
+            enabled: (bypass_automated || !plugin.bypassed) && !in_bypassed,
             offline: plugin.offline,
             state,
             ..Slot::new(id, effect, plugin.custom_name.as_deref().unwrap_or(default_name))
@@ -566,7 +569,13 @@ pub(crate) fn chain(
                     numbers.envelope(),
                     Target::Parameter {
                         slot: id,
-                        index: if native { crate::pro_q::OUTPUT_INDEX } else { from.param.index },
+                        index: if is_bypass(&from.param) {
+                            automation::SLOT_BYPASS
+                        } else if native {
+                            crate::pro_q::OUTPUT_INDEX
+                        } else {
+                            from.param.index
+                        },
                     },
                 )
             });
@@ -591,6 +600,13 @@ pub(crate) fn chain(
         }
     }
     (owned, envelopes)
+}
+
+/// REAPER's own bypass of an FX, as its envelope names it (`951:bypass`:
+/// past the plug-in's parameters, named `bypass`): the slot's bypass, not
+/// a parameter of its effect.
+fn is_bypass(param: &rpp::types::fx_chain::FxParamRef) -> bool {
+    param.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case("bypass"))
 }
 
 /// What a block whose sidechain hears its track's channels 3 and up says

@@ -70,6 +70,12 @@ use time::{Block, SampleRate};
 /// How long bypassing (and a wet change) takes, in seconds.
 pub const FADE_SECONDS: f64 = 0.01;
 
+/// The lane that bypasses the slot itself, not one of its effect's
+/// parameters (REAPER's `<n>:bypass` envelope): 1 (at least 0.5) bypassed,
+/// 0 playing at its wet. While its envelope plays, it decides, whatever the
+/// slot's own on says; the fade is the slot's, as a bypass is.
+pub const BYPASS_LANE: u32 = u32::MAX;
+
 /// How long the dry line's move to another latency is crossfaded, frames
 /// (the graph's lines', the old engine's: Ardour's `FADE_LEN`).
 pub const FADE_FRAMES: usize = 128;
@@ -79,6 +85,8 @@ pub const FADE_FRAMES: usize = 128;
 #[derive(Clone)]
 pub struct EffectSlotController {
     share: Arc<AtomicU32>,
+    /// Its wet, on or off: what a bypass envelope plays it at.
+    wet: Arc<AtomicU32>,
     bypassed: Arc<AtomicBool>,
     /// Counts each time its values were set: what wakes it from sleep.
     touched: Arc<AtomicU64>,
@@ -163,6 +171,7 @@ impl EffectSlotController {
     pub fn follow(&self, enabled: bool, wet: f64) {
         let share = if enabled { wet.clamp(0.0, 1.0) as f32 } else { 0.0 };
         self.share.store(share.to_bits(), Ordering::Relaxed);
+        self.wet.store((wet.clamp(0.0, 1.0) as f32).to_bits(), Ordering::Relaxed);
         self.bypassed.store(!enabled, Ordering::Relaxed);
     }
 
@@ -202,6 +211,10 @@ impl EffectSlotController {
 pub struct EffectSlot {
     effect: Box<dyn Processor>,
     share: Arc<AtomicU32>,
+    wet: Arc<AtomicU32>,
+    /// What its bypass envelope says now ([`BYPASS_LANE`]): bypassed or not;
+    /// none while no such envelope plays.
+    bypass_lane: Option<bool>,
     /// The share heard on the last frame.
     now: f32,
     /// How far the share moves in a frame.
@@ -272,6 +285,7 @@ impl EffectSlot {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let controller = EffectSlotController {
             share: Arc::new(AtomicU32::new(0)),
+            wet: Arc::new(AtomicU32::new(0)),
             bypassed: Arc::new(AtomicBool::new(!enabled)),
             touched: Arc::new(AtomicU64::new(0)),
             slept: Arc::new(AtomicU64::new(0)),
@@ -306,6 +320,8 @@ impl EffectSlot {
             was: delay,
             fading: 0,
             share: controller.share.clone(),
+            wet: controller.wet.clone(),
+            bypass_lane: None,
             sleep: SleepState::default(),
             sleeps: sleep_allowed(),
             touched: controller.touched.clone(),
@@ -358,7 +374,11 @@ impl Processor for EffectSlot {
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         self.run_effect(block, inputs, outputs);
-        let target = f32::from_bits(self.share.load(Ordering::Relaxed));
+        let target = match self.bypass_lane {
+            Some(true) => 0.0,
+            Some(false) => f32::from_bits(self.wet.load(Ordering::Relaxed)),
+            None => f32::from_bits(self.share.load(Ordering::Relaxed)),
+        };
         let dry = self.sound_in.and_then(|n| inputs.get::<Audio>(n));
         let Some(out) = self.sound_out.and_then(|n| outputs.get_mut::<Audio>(n)) else { return };
         let frames = (block.frames as usize).min(out.frames());
@@ -430,6 +450,8 @@ impl EffectSlot {
         while let Ok(lanes) = self.arriving.pop() {
             let replaced = core::mem::replace(&mut self.playing, lanes);
             self.returns.give(replaced);
+            // Its new envelopes say again whether it's bypassed, if they do.
+            self.bypass_lane = None;
         }
         let key = self.touched.load(Ordering::Relaxed);
         let automated = !self.playing.is_empty();
@@ -470,6 +492,8 @@ impl EffectSlot {
         while let Ok(lanes) = self.arriving.pop() {
             let replaced = core::mem::replace(&mut self.playing, lanes);
             self.returns.give(replaced);
+            // Its new envelopes say again whether it's bypassed, if they do.
+            self.bypass_lane = None;
         }
         if self.playing.is_empty() {
             return;
@@ -488,6 +512,7 @@ impl EffectSlot {
             return;
         }
         let (rate, effect, runs, step) = (self.rate, &mut self.effect, &self.runs, u64::from(self.playing.step));
+        let mut bypass_lane = self.bypass_lane;
         for lane in &mut self.playing.lanes {
             let mut run = 0;
             for k in 0..block.frames as usize {
@@ -513,10 +538,16 @@ impl EffectSlot {
                     Some(_) if !frame.is_multiple_of(step) && !jumped => continue,
                     _ => {}
                 }
-                effect.automate(frame, lane.index, value);
+                if lane.index == BYPASS_LANE {
+                    // The slot's own: bypassed from the block it changes in.
+                    bypass_lane = Some(value >= 0.5);
+                } else {
+                    effect.automate(frame, lane.index, value);
+                }
                 lane.told = Some(value);
             }
         }
+        self.bypass_lane = bypass_lane;
     }
 }
 
