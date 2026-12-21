@@ -100,8 +100,13 @@ The same interface, found another way.
   - A REAPER without a function it needs gets an extension that serves
     nothing but stays loaded: an extension answering anything but 1 is
     unloaded, and REAPER 7.86 then crashes on exit (seen).
-  - Not yet: a looped item's repeats are read once; item FX (a take's
-    plug-in) gets no timeline.
+  - A looped item (`B_LOOPSRC`) plays its source again every source length
+    (its `GetMediaSourceLength` in QN, at the take's playrate), as far as
+    the item reaches, a start offset's skipped events in the later passes.
+    Checked in REAPER: the phrase looped to twice its length reads 8 notes,
+    and the second pass arrives exactly one source length (216000 frames)
+    after the first.
+  - Not yet: item FX (a take's plug-in) gets no timeline.
 - **Signal:** finds it through `HostTimelineNotesClient::query`. Unclaimed,
   it asks its main thread every quarter second to check `revision`
   (`Task::CheckTimeline`), and an offline render waits until the timeline it

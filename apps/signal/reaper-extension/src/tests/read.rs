@@ -23,8 +23,17 @@ fn item(start_qn: f64, end_qn: f64, notes: Vec<Note>) -> Item {
         start_qn,
         end_qn,
         muted: false,
+        repeat_qn: None,
         notes,
         ctrls: Vec::new(),
+    }
+}
+
+/// An item looping a source of `period` QN.
+fn looped(start_qn: f64, end_qn: f64, period: f64, notes: Vec<Note>) -> Item {
+    Item {
+        repeat_qn: Some(period),
+        ..item(start_qn, end_qn, notes)
     }
 }
 
@@ -131,4 +140,58 @@ fn the_tempo_map_starts_at_zero_and_carries_its_time_signature() {
         (3, 4, TempoShape::Step),
         "unchanged: carried"
     );
+}
+
+#[test]
+fn a_looped_item_plays_its_source_again_every_source_length_to_its_end() {
+    let t = timeline_of(
+        &[looped(0.0, 10.0, 4.0, vec![note(0.0, 1.0, 60), note(2.0, 3.0, 62)])],
+        tempo_of(&[], 120.0),
+        None,
+        1,
+    );
+    let played: Vec<(f64, f64, u8)> = t.notes.iter().map(|n| (n.start_qn, n.start_seconds, n.key)).collect();
+    assert_eq!(
+        played,
+        vec![(0.0, 0.0, 60), (2.0, 1.0, 62), (4.0, 2.0, 60), (6.0, 3.0, 62), (8.0, 4.0, 60)],
+        "the pass at 10 is past its end"
+    );
+}
+
+#[test]
+fn a_looped_item_entered_past_its_sources_start_plays_the_skipped_notes_in_later_passes() {
+    // The item starts 1 QN into its source: the note at 0.5 isn't heard in
+    // the first pass, but is in each later one.
+    let t = timeline_of(
+        &[looped(1.0, 9.0, 4.0, vec![note(0.5, 0.75, 60), note(2.0, 3.0, 62)])],
+        tempo_of(&[], 120.0),
+        None,
+        1,
+    );
+    let played: Vec<(f64, u8)> = t.notes.iter().map(|n| (n.start_qn, n.key)).collect();
+    assert_eq!(played, vec![(2.0, 62), (4.5, 60), (6.0, 62), (8.5, 60)]);
+}
+
+#[test]
+fn a_looped_items_last_pass_stops_at_its_end_in_both_time_bases() {
+    let t = timeline_of(&[looped(0.0, 5.0, 4.0, vec![note(0.0, 2.0, 60)])], tempo_of(&[], 120.0), None, 1);
+    let last = t.notes.last().copied().expect("two passes");
+    assert_eq!(t.notes.len(), 2);
+    assert!((last.start_qn - 4.0).abs() < 1e-12 && (last.end_qn - 5.0).abs() < 1e-12, "{last:?}");
+    assert!((last.end_seconds - 2.5).abs() < 1e-12, "{last:?}");
+}
+
+#[test]
+fn a_looped_items_controllers_repeat_with_its_notes() {
+    let mut it = looped(0.0, 8.0, 4.0, Vec::new());
+    it.ctrls = vec![Ctrl {
+        qn: 1.0,
+        seconds: 0.5,
+        channel: 0,
+        control: Control::Cc { controller: 1, value: 90 },
+        muted: false,
+    }];
+    let t = timeline_of(&[it], tempo_of(&[], 120.0), None, 1);
+    let at: Vec<(f64, f64)> = t.ctrls.iter().map(|c| (c.qn, c.seconds)).collect();
+    assert_eq!(at, vec![(1.0, 0.5), (5.0, 2.5)]);
 }

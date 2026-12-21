@@ -43,6 +43,11 @@ pub struct Api {
     pub GetTrackMediaItem: unsafe extern "C" fn(tr: Ptr, itemidx: i32) -> Ptr,
     pub GetMediaItemInfo_Value: unsafe extern "C" fn(item: Ptr, parmname: *const c_char) -> f64,
     pub GetActiveTake: unsafe extern "C" fn(item: Ptr) -> Ptr,
+    pub GetMediaItemTakeInfo_Value: unsafe extern "C" fn(take: Ptr, parmname: *const c_char) -> f64,
+    pub GetMediaItemTake_Source: unsafe extern "C" fn(take: Ptr) -> Ptr,
+    /// The source's length: in QN when `length_is_qn` comes back true (MIDI),
+    /// else in seconds.
+    pub GetMediaSourceLength: unsafe extern "C" fn(source: Ptr, length_is_qn: *mut bool) -> f64,
     pub TakeIsMIDI: unsafe extern "C" fn(take: Ptr) -> bool,
     pub MIDI_CountEvts: unsafe extern "C" fn(take: Ptr, notecnt: *mut i32, ccevtcnt: *mut i32, textsyxevtcnt: *mut i32) -> i32,
     #[allow(clippy::type_complexity)]
@@ -119,6 +124,9 @@ impl Api {
             GetTrackMediaItem: func!(c"GetTrackMediaItem"),
             GetMediaItemInfo_Value: func!(c"GetMediaItemInfo_Value"),
             GetActiveTake: func!(c"GetActiveTake"),
+            GetMediaItemTakeInfo_Value: func!(c"GetMediaItemTakeInfo_Value"),
+            GetMediaItemTake_Source: func!(c"GetMediaItemTake_Source"),
+            GetMediaSourceLength: func!(c"GetMediaSourceLength"),
             TakeIsMIDI: func!(c"TakeIsMIDI"),
             MIDI_CountEvts: func!(c"MIDI_CountEvts"),
             MIDI_GetNote: func!(c"MIDI_GetNote"),

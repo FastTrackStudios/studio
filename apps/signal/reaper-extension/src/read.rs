@@ -6,13 +6,12 @@
 //! - a muted item, a muted note or controller plays nothing;
 //! - a note plays from inside its item: one starting before the item's start
 //!   or at its end plays nothing, one running past its end stops there;
-//! - a controller plays from inside its item.
-//!
-//! Not yet: a looped item's repeats (`B_LOOPSRC` with the item longer than
-//! its source) are read once.
+//! - a controller plays from inside its item;
+//! - a looped item (`B_LOOPSRC`, longer than its source) plays its source's
+//!   notes and controllers again every source length, as far as it reaches.
 
 use clap_extensions::timeline::{Control, Tempo, TempoShape};
-use clap_extensions::timeline_notes::{NotesTimeline, TimelineCtrl, TimelineNote};
+use clap_extensions::timeline_notes::{NotesTimeline, TimelineCtrl, TimelineNote, seconds_at};
 
 /// A note of an item's active take, in project time.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,6 +43,9 @@ pub struct Item {
     pub start_qn: f64,
     pub end_qn: f64,
     pub muted: bool,
+    /// Looped: the source's length in project QN, its notes played again
+    /// every that much. `None`: played once.
+    pub repeat_qn: Option<f64>,
     pub notes: Vec<Note>,
     pub ctrls: Vec<Ctrl>,
 }
@@ -124,35 +126,55 @@ pub fn timeline_of(items: &[Item], tempo: Vec<Tempo>, loop_qn: Option<(f64, f64)
     let mut ctrls = Vec::new();
     for item in items.iter().filter(|i| !i.muted) {
         let inside = |qn: f64| qn >= item.start_qn - 1e-9 && qn < item.end_qn - 1e-9;
-        for n in item.notes.iter().filter(|n| !n.muted && inside(n.start_qn)) {
-            let cut = n.end_qn > item.end_qn;
-            let seconds_per_qn = (n.end_seconds - n.start_seconds) / (n.end_qn - n.start_qn).max(1e-12);
-            notes.push(TimelineNote {
-                start_qn: n.start_qn,
-                end_qn: n.end_qn.min(item.end_qn),
-                start_seconds: n.start_seconds,
-                end_seconds: if cut {
-                    n.start_seconds + (item.end_qn - n.start_qn) * seconds_per_qn
-                } else {
-                    n.end_seconds
-                },
-                note_id: -1,
-                port: 0,
-                channel: n.channel & 0x0F,
-                key: n.key & 0x7F,
-                velocity: n.velocity.clamp(1, 127),
-                release_velocity: 64,
-                articulation: None,
-            });
-        }
-        for c in item.ctrls.iter().filter(|c| !c.muted && inside(c.qn)) {
-            ctrls.push(TimelineCtrl {
-                qn: c.qn,
-                seconds: c.seconds,
-                port: 0,
-                channel: c.channel & 0x0F,
-                control: c.control,
-            });
+        // Each pass of a looped item: the source's events shifted by whole
+        // periods, from the one that reaches the item's start to its end.
+        let passes: Vec<f64> = match item.repeat_qn.filter(|p| *p > 1e-9) {
+            Some(period) => {
+                let earliest = item
+                    .notes
+                    .iter()
+                    .map(|n| n.start_qn)
+                    .chain(item.ctrls.iter().map(|c| c.qn))
+                    .fold(item.start_qn, f64::min);
+                let count = ((item.end_qn - earliest) / period).ceil().max(1.0) as usize;
+                (0..count).map(|k| k as f64 * period).collect()
+            }
+            None => vec![0.0],
+        };
+        for &shift in &passes {
+            let at = |qn: f64, seconds: f64| if shift == 0.0 { seconds } else { seconds_at(&tempo, qn) };
+            for n in item.notes.iter().filter(|n| !n.muted && inside(n.start_qn + shift)) {
+                let (start_qn, end_qn) = (n.start_qn + shift, n.end_qn + shift);
+                let cut = end_qn > item.end_qn;
+                let end = end_qn.min(item.end_qn);
+                notes.push(TimelineNote {
+                    start_qn,
+                    end_qn: end,
+                    start_seconds: at(start_qn, n.start_seconds),
+                    end_seconds: if cut || shift != 0.0 {
+                        seconds_at_or(&tempo, end, n, start_qn)
+                    } else {
+                        n.end_seconds
+                    },
+                    note_id: -1,
+                    port: 0,
+                    channel: n.channel & 0x0F,
+                    key: n.key & 0x7F,
+                    velocity: n.velocity.clamp(1, 127),
+                    release_velocity: 64,
+                    articulation: None,
+                });
+            }
+            for c in item.ctrls.iter().filter(|c| !c.muted && inside(c.qn + shift)) {
+                let qn = c.qn + shift;
+                ctrls.push(TimelineCtrl {
+                    qn,
+                    seconds: at(qn, c.seconds),
+                    port: 0,
+                    channel: c.channel & 0x0F,
+                    control: c.control,
+                });
+            }
         }
     }
     notes.sort_by(|a, b| {
@@ -176,5 +198,16 @@ pub fn timeline_of(items: &[Item], tempo: Vec<Tempo>, loop_qn: Option<(f64, f64)
         tempo,
         regions: Vec::new(),
         articulations: Vec::new(),
+    }
+}
+
+/// Seconds at `qn` on the tempo map; with no map, from the note's own rate
+/// (its seconds per QN as REAPER gave them).
+fn seconds_at_or(tempo: &[Tempo], qn: f64, note: &Note, start_qn: f64) -> f64 {
+    if tempo.is_empty() {
+        let per_qn = (note.end_seconds - note.start_seconds) / (note.end_qn - note.start_qn).max(1e-12);
+        note.start_seconds + (qn - start_qn) * per_qn
+    } else {
+        seconds_at(tempo, qn)
     }
 }
