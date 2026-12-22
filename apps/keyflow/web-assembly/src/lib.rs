@@ -4,6 +4,7 @@
 pub mod leaving;
 pub mod library;
 pub mod live;
+pub mod playback;
 pub mod site;
 
 use keyflow_pages::state::Entry;

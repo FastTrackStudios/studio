@@ -1,0 +1,16 @@
+Keyflow's piano: the Salamander Grand Piano
+
+  Salamander Grand Piano V3 by Alexander Holm, CC-BY 3.0,
+  trimmed and re-encoded by FastTrackStudio.
+
+A Yamaha C5 recorded by Alexander Holm, sampled in minor thirds from A0 at
+16 velocity layers. Licence: Creative Commons Attribution 3.0 Unported,
+https://creativecommons.org/licenses/by/3.0/ (the text is beside this file,
+CC-BY-3.0-Salamander-Grand-Piano.txt).
+
+Changes made: 30 of its keys at five of its velocity layers, each sample cut
+to its first six seconds with a half-second fade and encoded as Ogg Vorbis,
+in one .signalpack. No release or pedal samples.
+
+Source: https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+(SalamanderGrandPianoV3+20161209_44khz16bit.tar.xz).

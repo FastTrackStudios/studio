@@ -223,7 +223,9 @@ keyflow-desktop-assembly = { path = "apps/keyflow/desktop-assembly" }
 keyflow-drive = { path = "features/music/chord-charts/keyflow-drive" }
 keyflow-import = { path = "features/music/chord-charts/keyflow-import" }
 keyflow-pages = { path = "features/music/chord-charts/keyflow-pages" }
+keyflow-playback = { path = "features/music/chord-charts/keyflow-playback" }
 keyflow-web-assembly = { path = "apps/keyflow/web-assembly" }
+keyflow-web-engine-assembly = { path = "apps/keyflow/web-engine-assembly" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
 launcher-home = { path = "features/places/launcher/launcher-home" }
 launcher-model = { path = "features/places/launcher/launcher-model" }

@@ -482,7 +482,51 @@ contract, run by `drive-access-fake` in its tests); `drive-walk` lists the songs
 | Not signed in | the made-up charts, labelled as examples, and a Sign in button (the `drive` client's PKCE sign-in, back to the callback `config.json` names). No `config.json`, or `?fixture`: the made-up charts and no network |
 
 The site's `config.json` for Keyflow is `{ "drive": "/studio/api", "callback": "/auth/callback" }`
-(`/` is the app on its own subdomain). Not yet: import, playback, phone layout.
+(`/` is the app on its own subdomain). Playback is its own worklet module (below).
+
+### Keyflow's sound (`apps/keyflow`)
+
+Keyflow's Play is a small module of its own, not Studio's engine: Studio's has
+no MIDI items and its graph and sampler stack would come with it.
+
+```
+page (keyflow_web_assembly::playback::WebPiano, a `Playback`)
+   │  Play pressed: AudioContext made and resumed there (UNLOCK), then
+   ▼
+/engine/keyflow-engine.js ── piano/piano.json → the hashed .signalpack
+   │  follow(json), media landed a second at a time, play/stop/mix
+   ▼  (a MessagePort)
+/engine/keyflow-processor.js (AudioWorklet) ── keyflow-web-engine.wasm
+      apps/keyflow/web-engine-assembly: chain.rs (the desktop's, by #[path]):
+      transport-engine → midi-item-player → sampler-engine (the piano)
+                       + audio-item-player (the recording), mixed
+```
+
+- **Crates.** `keyflow-playback` (library): `Follow`, the wire form of what is
+  heard. `keyflow-web-engine-assembly` (assembly): `KeyflowEngine`, which the
+  worklet drives through a plain C ABI (`abi.rs`, no wasm-bindgen glue: text
+  is the page's to encode, the report a pointer to 7 numbers). The desktop's
+  `Chain` is the same source file, so the two can't drift: a native test renders
+  both for the same `Heard` and compares samples.
+- **Build.** `web/engine/build.sh --module keyflow` makes
+  `dist/keyflow-web-engine.wasm` (3.9 MB; Studio's module is unchanged and
+  still the default). `just keyflow-engine-into <dir>` puts it, the two JS
+  files and the piano beside an app; `just web-app-keyflow` runs it.
+- **The piano** is Salamander Grand, CC-BY 3.0 (`THIRD_PARTY.md`), a
+  `.signalpack` from `$KEYFLOW_PIANO` or the content folder, copied under its
+  hash, never committed. The browser sampler leaves most of a pack to decoder
+  workers; Keyflow has none, so `install_piano` decodes every key's samples
+  itself (88 keys × the pack's layers, about a second, on the audio thread, at
+  load only).
+- **Recordings** are fetched by signed URL, decoded by the page
+  (`decodeAudioData`) and landed whole in the worklet's memory; the module's
+  imports are only what wasm-bindgen's glue declares (the sampler's graph names
+  `web-sys` through `studio-utils`) and are stubbed to throw if reached.
+- **Check:** `tests/web/keyflow-check.mjs` (playback at a phone's and a desktop's
+  size on the examples; with a Drive node, a song with an mp3 beside it, heard at
+  its own level, and a song whose recording is missing). Native:
+  `cargo test -p keyflow-web-engine-assembly` (needs the pack: `KEYFLOW_PIANO`
+  or the content folder; skipped without).
 
 **What every implementation promises** is `drive-access-conformance`: a
 folder lists its files and folders with their sizes; a file reads back

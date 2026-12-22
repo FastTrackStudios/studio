@@ -2,12 +2,27 @@
 # Build the web engine's wasm module into web/engine/dist/:
 #   studio-web-engine.wasm  the engine (instantiated in the AudioWorklet)
 #   *.js                    the worklet, the decoder worker, the page's API
-# Usage: web/engine/build.sh [--debug]
+#   keyflow-web-engine.wasm Keyflow's sound (with `--module keyflow`; apps/keyflow/web-engine-assembly)
+# Usage: web/engine/build.sh [--debug] [--module studio|keyflow]
+# One module a time: Studio's by default, so its recipes are as they were.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 profile=release
-[[ "${1:-}" == "--debug" ]] && profile=dev
+module=studio
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --debug) profile=dev ;;
+    --module) module="${2:?--module studio|keyflow}"; shift ;;
+    *) echo "usage: build.sh [--debug] [--module studio|keyflow]" >&2; exit 2 ;;
+  esac
+  shift
+done
+case "$module" in
+  studio) package=studio-web-engine-module; artifact=studio_web_engine_module; into=studio-web-engine.wasm ;;
+  keyflow) package=keyflow-web-engine-module; artifact=keyflow_web_engine_module; into=keyflow-web-engine.wasm ;;
+  *) echo "no module $module: studio or keyflow" >&2; exit 2 ;;
+esac
 
 # 1. architect, as pinned, made wasm-safe.
 src="$(cd "$root" && cargo metadata --format-version 1 --offline 2>/dev/null \
@@ -40,15 +55,15 @@ fi
 
 # 2. The module.
 cp -n "$root/Cargo.lock" "$here/Cargo.lock" 2>/dev/null || true
-(cd "$here" && cargo build --offline --target wasm32-unknown-unknown --profile "$profile" -p studio-web-engine-module)
+(cd "$here" && cargo build --offline --target wasm32-unknown-unknown --profile "$profile" -p "$package")
 dir=release; [[ "$profile" == dev ]] && dir=debug
 mkdir -p "$here/dist"
-wasm="$here/target/wasm32-unknown-unknown/$dir/studio_web_engine_module.wasm"
+wasm="$here/target/wasm32-unknown-unknown/$dir/$artifact.wasm"
 if [[ "$profile" == release ]] && command -v wasm-opt >/dev/null; then
   wasm-opt -O3 --strip-debug --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int \
-    --enable-sign-ext --enable-mutable-globals "$wasm" -o "$here/dist/studio-web-engine.wasm"
+    --enable-sign-ext --enable-mutable-globals "$wasm" -o "$here/dist/$into"
 else
-  cp "$wasm" "$here/dist/studio-web-engine.wasm"
+  cp "$wasm" "$here/dist/$into"
 fi
 cp "$here"/js/*.js "$here/dist/"
 ls -l "$here/dist"

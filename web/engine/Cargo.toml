@@ -6,7 +6,7 @@
 # built from the main workspace.
 [workspace]
 resolver = "3"
-members = ["module"]
+members = ["module", "keyflow-module"]
 
 [workspace.package]
 edition = "2024"

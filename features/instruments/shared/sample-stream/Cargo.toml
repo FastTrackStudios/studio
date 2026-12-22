@@ -11,7 +11,7 @@ kind = "library"
 
 # Moved from today's `fts-sample` (crates/studio-engine/daw/audio/sample), features as they were.
 [features]
-default = ["load", "write", "engine"]
+default = ["load", "write"]
 # Resident symphonium loads; `probe` needs no feature.
 load = ["dep:symphonium", "dep:crossbeam-channel"]
 # Extra codecs for `load`/`decode_bytes` beyond wav/pcm.

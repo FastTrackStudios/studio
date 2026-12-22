@@ -920,6 +920,7 @@ impl SamplerRig {
     /// # Errors
     ///
     /// Returns an error if the NAM model cannot be loaded or if the bank is poisoned.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load_preset_master_nam(
         &self,
         id: &str,

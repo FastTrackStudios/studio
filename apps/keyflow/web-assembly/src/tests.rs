@@ -316,4 +316,58 @@ fn write_the_browser_checks_songs_out() {
         .apply_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(7), "Keys") })])
         .expect("a track");
     std::fs::write(out.join("Harbor Lights.elsewhere.session"), session_text::to_text(&with_a_track)).expect("written");
+    // Songs with a recording: a Reference track holding an audio item. Tide Table's is
+    // `Media/take.mp3`, which the check puts beside it; Dune Way's, `Media/gone.mp3`, is never put.
+    for (title, file) in [("Tide Table", "Media/take.mp3"), ("Dune Way", "Media/gone.mp3")] {
+        let song = keyflow_drive::Account::new(drive_access_fake::FakeDrive::new(), drive_access::OrgId("fixture".into()))
+            .create(title, |_| format!("{title}\n#G 120bpm 4/4\n\nVS 4\nG\nEm\nC\nD\n"), |_| false)
+            .expect("a song");
+        let reference = audio_item::AudioItem::new(file).item(item::ItemId(9_001), track::TrackId(9_001), 0.0, 6.0);
+        let with_a_recording = song
+            .held
+            .state
+            .apply_all(&[
+                project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(9_001), "Reference") }),
+                project::ProjectAction::Item(item::ItemAction::AddItem { item: reference }),
+            ])
+            .expect("a reference track");
+        std::fs::write(out.join(format!("{title}.session")), session_text::to_text(&with_a_recording)).expect("written");
+    }
+}
+
+/// What the page tells the worklet: the files it names, and what it hears.
+mod playback {
+    use std::path::{Path, PathBuf};
+
+    use item::ItemId;
+    use keyflow_pages::playback::{Heard, Reference};
+    use track::TrackId;
+
+    use super::super::playback::{follow_of, media_id};
+
+    #[test]
+    fn a_recordings_id_is_its_path_in_the_tree() {
+        assert_eq!(media_id(Path::new("Studio/Songs/Tide Table/Media/take.mp3")), "Studio/Songs/Tide Table/Media/take.mp3");
+        assert_eq!(media_id(Path::new("./Media/take.mp3")), "Media/take.mp3", "a dot is no folder");
+        assert_eq!(media_id(Path::new("Studio/Songs/Tide Table/../Shared/click.wav")), "Studio/Songs/Shared/click.wav", "a `..` goes up one");
+        assert_eq!(media_id(Path::new("../../x.wav")), "x.wav", "past the root there is nowhere to go");
+        assert_eq!(media_id(Path::new("/Studio/a.wav")), "Studio/a.wav", "a root is no folder either");
+    }
+
+    #[test]
+    fn what_is_heard_names_each_recording_by_its_id() {
+        let reference = |file: &str| Reference {
+            item: audio_item::AudioItem::new(file).item(ItemId(9), TrackId(9), 0.0, 6.0),
+            file: PathBuf::from(file),
+        };
+        let midi = audio_item::AudioItem::new("x").item(ItemId(1), TrackId(1), 0.0, 8.0);
+        let heard = Heard { item: midi.clone(), tempo: tempo_map::TempoMap::default(), references: vec![reference("Studio/Songs/A/./Media/take.mp3")] };
+        let told = follow_of(&heard);
+        assert_eq!(told.item, midi);
+        assert_eq!(told.references.len(), 1);
+        assert_eq!(told.references[0].media, "Studio/Songs/A/Media/take.mp3");
+        assert_eq!(told.references[0].item, heard.references[0].item, "the item is told as it is");
+        let none = follow_of(&Heard { references: Vec::new(), ..heard });
+        assert!(none.references.is_empty(), "a chart with no recording names none");
+    }
 }

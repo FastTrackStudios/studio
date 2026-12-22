@@ -730,13 +730,48 @@ web-app-fasttrackstudio:
     cd apps/fasttrackstudio && dx bundle --platform web -p fasttrackstudio --release
     just engine-into target/dx/fasttrackstudio/release/web/public/engine
 
-# Keyflow, the charts (keyflow.fasttrackstudio.app): the same crate as the desktop's.
+# Keyflow, the charts (keyflow.fasttrackstudio.app): the same crate as the desktop's,
+# its sound beside it (engine/): the worklet, and the piano as a static file (below).
 web-app-keyflow:
     rm -rf target/dx/keyflow/release/web/public
     cd apps/keyflow && dx bundle --platform web -p keyflow-app --bin keyflow --release
+    just keyflow-engine-into target/dx/keyflow/release/web/public/engine
 
-# Keyflow's web build served live with hot reload, on every interface.
+# Keyflow's sound into `out`: the worklet's module and scripts (web/engine, built
+# for wasm), and the piano, the Salamander Grand `.signalpack`, as a file named
+# by its hash (piano/salamander-grand.<hash>.signalpack, cacheable for good) with
+# piano/piano.json naming it, and its CC-BY credit (piano/NOTICE.txt). The pack is
+# 14 MB and never in git: it is `KEYFLOW_PIANO`, else the content folder's (where
+# the desktop app looks too, THIRD_PARTY.md says how it's made). Fails when absent.
+keyflow-engine-into out:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pack="${KEYFLOW_PIANO:-}"
+    if [ -z "$pack" ]; then
+        for dir in "${XDG_DATA_HOME:-$HOME/.local/share}" "$HOME/Library/Application Support"; do
+            [ -f "$dir/FastTrackStudio/content/Salamander Grand.signalpack" ] && pack="$dir/FastTrackStudio/content/Salamander Grand.signalpack" && break
+        done
+    fi
+    if [ -z "$pack" ] || [ ! -f "$pack" ]; then
+        echo "keyflow-engine-into: no piano. Keyflow's browser build serves the Salamander Grand pack:" >&2
+        echo "  set KEYFLOW_PIANO to the 'Salamander Grand.signalpack' file, or put it at" >&2
+        echo "  <data dir>/FastTrackStudio/content/ (THIRD_PARTY.md says how it's made)." >&2
+        exit 1
+    fi
+    bash web/engine/build.sh --module keyflow
+    mkdir -p "{{out}}/piano"
+    rm -f "{{out}}"/piano/*
+    cp web/engine/dist/keyflow-web-engine.wasm web/engine/dist/keyflow-engine.js web/engine/dist/keyflow-processor.js "{{out}}/"
+    hash="$(sha256sum "$pack" | cut -c1-16)"
+    name="salamander-grand.$hash.signalpack"
+    cp "$pack" "{{out}}/piano/$name"
+    printf '{"pack":"%s","bytes":%s}\n' "$name" "$(stat -c %s "$pack" 2>/dev/null || stat -f %z "$pack")" > "{{out}}/piano/piano.json"
+    cp apps/keyflow/web-engine-assembly/piano/NOTICE.txt licenses/CC-BY-3.0-Salamander-Grand-Piano.txt "{{out}}/piano/"
+
+# Keyflow's web build served live with hot reload, on every interface (its sound
+# into apps/keyflow/public/engine, as dx serves the crate's public/).
 keyflow-serve port="8084":
+    [ -f apps/keyflow/public/engine/keyflow-web-engine.wasm ] || just keyflow-engine-into apps/keyflow/public/engine
     cd apps/keyflow && dx serve --platform web -p keyflow-app --bin keyflow --addr 0.0.0.0 --port {{port}} --open false --hot-patch false
 
 # All five.

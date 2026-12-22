@@ -55,6 +55,26 @@ impl<D: DriveAccess> Account<D> {
         Ok(state)
     }
 
+    /// A URL the page streams the file at `path` from (a song's recording,
+    /// beside its session): Drive signs the hash its folder lists for it.
+    ///
+    /// # Errors
+    ///
+    /// [`DriveError::NotFound`]: its folder lists no such file. Drive
+    /// refused or couldn't be reached.
+    pub async fn media_url(&self, path: &DocPath) -> Result<String, DriveError> {
+        let (folder, _) = path.as_str().rsplit_once('/').ok_or_else(|| DriveError::NotFound { path: path.as_str().to_owned() })?;
+        let folder = DocPath::new(folder);
+        let listing = self.drive.list(&self.org, folder.as_ref()).await?;
+        let hash = listing
+            .entries
+            .iter()
+            .find(|entry| !entry.dir && entry.path == *path)
+            .and_then(|entry| entry.hash.clone())
+            .ok_or_else(|| DriveError::NotFound { path: path.as_str().to_owned() })?;
+        Ok(self.drive.media_url(&self.org, &hash).await?.url)
+    }
+
     /// A new chart as a song ([`new_song`]), held as not on Drive yet.
     ///
     /// # Errors

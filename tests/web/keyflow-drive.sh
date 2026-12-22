@@ -33,5 +33,5 @@ cp "$work/songs/Harbor Lights.session" "$work/seed/Studio/Songs/Harbor Lights/"
 drive --dir "$work/device" init --node "ws://127.0.0.1:$port/sync" --space fixture --name seed >/dev/null
 drive --dir "$work/device" put "$work/seed/Studio" >/dev/null
 
-DRIVE_NODE="http://127.0.0.1:$port" DRIVE_PUT="drive --dir $work/device put" KEYFLOW_ELSEWHERE="$work/songs/Harbor Lights.elsewhere.session" \
+DRIVE_NODE="http://127.0.0.1:$port" DRIVE_PUT="drive --dir $work/device put" KEYFLOW_ELSEWHERE="$work/songs/Harbor Lights.elsewhere.session" KEYFLOW_SONGS="$work/songs" TAKE_MP3="tests/web/fixtures/keyflow-take.mp3" \
   node tests/web/keyflow-check.mjs "$public" ${shots:+"$shots"}
