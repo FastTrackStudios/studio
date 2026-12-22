@@ -2,7 +2,12 @@
 //! a change moved its output.
 //!
 //! `cargo run --release -p dsp --features reverb --example reverb_costs --
-//! [--seconds S] [--dump FILE | --compare FILE] [ALGORITHM...]`
+//! [--seconds S] [--dump FILE | --compare FILE] [ALGORITHM | PROFILE...]`
+//!
+//! A name is one of the four algorithms below, or a profile's id
+//! (`plate_224`); `profiles` is every one of them. The time is the CPU time
+//! the thread ran for where the system says it (Linux), so a loaded machine
+//! doesn't stretch it.
 //!
 //! Each algorithm runs as Signal's reverb block sets it up (its parameter
 //! defaults, 25 % mix) over a stereo test signal: drum-like hits in bars of
@@ -49,9 +54,16 @@ fn signal(frames: usize, seed: u32) -> Vec<f64> {
         .collect()
 }
 
-fn chain(algo: AlgorithmType) -> ReverbChain {
+/// Seconds this thread has run, where the system counts them.
+fn cpu_seconds() -> Option<f64> {
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let ns: f64 = stat.split_whitespace().next()?.parse().ok()?;
+    Some(ns * 1e-9)
+}
+
+fn chain((algo, variant): (AlgorithmType, usize)) -> ReverbChain {
     let mut c = ReverbChain::new();
-    c.set_algorithm(algo);
+    c.set_algorithm_variant(algo, variant);
     c.update(AudioConfig {
         sample_rate: SR,
         max_buffer_size: BLOCK,
@@ -101,6 +113,9 @@ fn main() {
     if names.is_empty() {
         names = ["room", "hall", "plate", "nonlinear"].map(String::from).to_vec();
     }
+    if names == ["profiles"] {
+        names = reverb::profiles::PROFILES.iter().map(|p| p.id.to_string()).collect();
+    }
     let frames = (SR * seconds) as usize;
     let in_l = signal(frames, 1);
     let in_r = signal(frames, 7);
@@ -117,24 +132,27 @@ fn main() {
     let blocks = frames.div_ceil(BLOCK) as f64;
     for name in &names {
         let algo = match name.as_str() {
-            "room" => AlgorithmType::Room,
-            "hall" => AlgorithmType::Hall,
-            "plate" => AlgorithmType::Plate,
-            "nonlinear" => AlgorithmType::NonLinear,
-            other => panic!("unknown algorithm {other}"),
+            "room" => (AlgorithmType::Room, 0),
+            "hall" => (AlgorithmType::Hall, 0),
+            "plate" => (AlgorithmType::Plate, 0),
+            other => match reverb::profiles::profile_by_id(other) {
+                Some(p) => (p.algorithm, p.variant),
+                None => panic!("unknown algorithm or profile {other}"),
+            },
         };
         // The output compared is a fresh chain's.
         let (out_l, out_r) = render(&mut chain(algo), &in_l, &in_r);
         let mut times = Vec::new();
         for _ in 0..7 {
             let mut c = chain(algo);
-            let start = Instant::now();
+            let (start, cpu) = (Instant::now(), cpu_seconds());
             let out = render(&mut c, &in_l, &in_r);
-            times.push(start.elapsed().as_secs_f64());
+            let ran = cpu.zip(cpu_seconds()).map(|(from, to)| to - from);
+            times.push(ran.unwrap_or_else(|| start.elapsed().as_secs_f64()));
             std::hint::black_box(out);
         }
         times.sort_by(f64::total_cmp);
-        let mut line = format!("{name:<10} {:>8.1} µs a block", times[0] * 1e6 / blocks);
+        let mut line = format!("{name:<17} {:>8.1} µs a block", times[0] * 1e6 / blocks);
         let mine: Vec<f64> = out_l.iter().chain(&out_r).copied().collect();
         if let Some(r) = reference.as_ref() {
             let theirs = &r[offset..offset + mine.len()];

@@ -37,6 +37,7 @@ pub mod calibration;
 pub mod chain;
 pub mod ir;
 pub mod primitives;
+pub mod spectra;
 
 pub use algorithm::{
     AlgorithmParams, BloomParams, ChamberColor, ChamberParams, ChoirVoice, ChoraleParams, ChoraleResonance, ChoraleVowel,
@@ -45,6 +46,7 @@ pub use algorithm::{
     SwellType,
 };
 pub use chain::{InfiniteMode, ReverbChain};
+pub use spectra::{Spectra, SpectraFrame};
 
 #[cfg(test)]
 mod tests;

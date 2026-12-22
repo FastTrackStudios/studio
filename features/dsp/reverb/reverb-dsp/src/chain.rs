@@ -16,6 +16,7 @@ use crate::algorithms;
 use crate::ir::engine::{ProcessedIr, ReshapeJob};
 use crate::algorithm::EngineTraits;
 use crate::ir::prepared::PreparedIrPair;
+use crate::spectra::SpectraTap;
 use dsp_core::audio::envelope::EnvelopeFollower;
 use dsp_core::audio::smoothing::ParamSmoother;
 use dsp_core::modulation::{EnvFollower, Modulator, TransportInfo};
@@ -388,6 +389,9 @@ pub struct ReverbChain {
     swell_env: EnvelopeFollower,
     swell_level: f64,
 
+    /// Where a panel's spectra are taken ([`Self::set_spectra`]).
+    spectra: Option<SpectraTap>,
+
     sample_rate: f64,
 }
 
@@ -510,8 +514,20 @@ impl ReverbChain {
                 e
             },
             swell_level: 1.0,
+            spectra: None,
             sample_rate,
         }
+    }
+
+    /// Take a panel's spectra here from now on (`None`: nowhere). Returns
+    /// the tap it had, so a chain that replaces another carries it over.
+    pub const fn set_spectra(&mut self, tap: Option<SpectraTap>) -> Option<SpectraTap> {
+        core::mem::replace(&mut self.spectra, tap)
+    }
+
+    /// The tap, taken out.
+    pub const fn take_spectra(&mut self) -> Option<SpectraTap> {
+        self.set_spectra(None)
     }
 
     /// Attach a background IR loader's result channel. Whenever a new
@@ -1290,7 +1306,8 @@ impl Processor for ReverbChain {
         self.trigger_frame = 0;
 
         self.drain_ir_queues();
-        let block = self.begin_block();
+        let mut block = self.begin_block();
+        block.looked_at = self.spectra.as_ref().is_some_and(|tap| tap.begin(n));
 
         let mut block_start = 0;
         while block_start < n {
@@ -1342,6 +1359,8 @@ struct BlockSetup {
     swell_on: bool,
     swell_rate: f64,
     trem_inc: f64,
+    /// Someone looks at the spectra.
+    looked_at: bool,
 }
 
 impl ReverbChain {
@@ -1686,6 +1705,9 @@ impl ReverbChain {
                 *out_l *= self.swell_level;
                 *out_r *= self.swell_level;
             }
+            if block.looked_at && let Some(tap) = &mut self.spectra {
+                tap.push((dry_l, dry_r), (final_l, final_r), (*out_l, *out_r));
+            }
         }
     }
 
@@ -1809,6 +1831,9 @@ impl ReverbChain {
                 block_l[i] *= self.swell_level;
                 block_r[i] *= self.swell_level;
             }
+            if block.looked_at && let Some(tap) = &mut self.spectra {
+                tap.push((dry_l, dry_r), (final_l, final_r), (block_l[i], block_r[i]));
+            }
         }
     }
 
@@ -1863,6 +1888,7 @@ impl ReverbChain {
             swell_on,
             swell_rate,
             trem_inc,
+            looked_at: false,
         }
     }
 }

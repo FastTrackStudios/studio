@@ -18926,9 +18926,11 @@ version = "26.12.3"
 dependencies = [
  "crossbeam-channel",
  "dsp-core",
+ "parking_lot",
  "pitch-dsp",
  "realfft",
  "reverb",
+ "rtrb 0.3.6",
  "symphonium",
  "thiserror 2.0.21",
 ]

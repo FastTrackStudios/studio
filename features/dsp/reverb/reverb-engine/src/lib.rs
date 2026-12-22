@@ -30,6 +30,8 @@
 //! tempo change under a synced convolution decay remakes it on the audio
 //! thread, allocation-free but slow, 4 to 15 ms.)
 
+use std::sync::Arc;
+
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use dsp_core::audio::{AudioConfig, Processor as _};
@@ -38,7 +40,7 @@ use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use transport::{Follow, Run, Timeline};
 use reverb::{DECAY_BANDS, PARAMETER_COUNT, POST_EQ_BANDS, id};
-use reverb_dsp::ReverbChain;
+use reverb_dsp::{ReverbChain, Spectra};
 use reverb_dsp::algorithm::DecayBand;
 use reverb_dsp::chain::PostEqBand;
 use time::{Block, SampleRate};
@@ -283,6 +285,9 @@ pub struct Reverb {
     returns: GiveBack<Box<ReverbChain>>,
     #[control]
     collector: Collector<Box<ReverbChain>>,
+    /// Its spectra, for a panel; the playing chain holds the other end.
+    #[control]
+    spectra: Arc<Spectra>,
     chain: Box<ReverbChain>,
     /// The values `chain` was made with, or last had written in.
     playing: Values,
@@ -328,15 +333,18 @@ impl Reverb {
         Reverb::assemble(Values::default(), Box::new(chain), rate, max_frames)
     }
 
-    fn assemble(values: Values, chain: Box<ReverbChain>, rate: SampleRate, max_frames: u32) -> (ReverbController, ReverbProcessor) {
+    fn assemble(values: Values, mut chain: Box<ReverbChain>, rate: SampleRate, max_frames: u32) -> (ReverbController, ReverbProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let frames = max_frames as usize;
+        let (spectra, tap) = reverb_dsp::spectra::spectra(f64::from(rate.hz()));
+        chain.set_spectra(Some(tap));
         // The chain is made already: nothing is published until a value is set.
         Reverb::pair(
             (values, reverb::parameters()),
             (rate, max_frames),
             returns,
             collector,
+            spectra,
             chain,
             values,
             None,
@@ -400,6 +408,14 @@ impl ReverbController {
         self.held.lock().0
     }
 
+    /// Its spectra: what goes in, the wet alone and what comes out
+    /// ([`Spectra::read`], on the thread that draws). Nothing is analysed,
+    /// or copied on the audio thread, while nobody reads them.
+    #[must_use]
+    pub fn spectra(&self) -> Arc<Spectra> {
+        Arc::clone(&self.spectra.lock())
+    }
+
     /// Free the chains that have come back. Returns how many.
     pub fn collect(&self) -> usize {
         self.collector.lock().collect()
@@ -447,7 +463,8 @@ impl Processor for ReverbProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut arrived = false;
         while let Some((chain, values)) = self.chains.pop() {
-            let replaced = core::mem::replace(&mut self.chain, chain);
+            let mut replaced = core::mem::replace(&mut self.chain, chain);
+            self.chain.set_spectra(replaced.take_spectra());
             self.returns.give(replaced);
             self.playing = values;
             arrived = true;
