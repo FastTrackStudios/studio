@@ -27,6 +27,9 @@ routing.workspace = true
 parameters.workspace = true
 curve.workspace = true
 rpp.workspace = true
+# Effect chains: a slot's state (base64) and the chain it sits in.
+base64.workspace = true
+signal.workspace = true
 # "Not written", as JSON for the engine's answers.
 serde.workspace = true
 
