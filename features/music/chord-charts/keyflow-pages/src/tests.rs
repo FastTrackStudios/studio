@@ -400,6 +400,7 @@ mod window {
         assert_eq!(text_of(&mut window), long, "the short chart it began as followed at once");
         let typed = long.replacen("Em", "Em7", 1);
         type_text(&mut window, &typed);
+        window.in_runtime(|| assert!(keyflow.unsaved(), "leaving now would lose it"));
         // The key costs the editor's work and no more: the chart follows once the typing pauses.
         assert_eq!(text_of(&mut window), long, "not yet the chart's");
         window.in_runtime(|| keyflow.settle_typed());
@@ -1030,6 +1031,50 @@ mod tempo_and_meter {
             .expect("a marker");
         let said = OpenChart::of_song("Steady", marked).set_tempo(Some(100.0), None).expect_err("refused");
         assert!(said.contains("markers or regions of its own"), "{said}");
+    }
+
+    #[test]
+    fn a_song_with_anything_else_placed_in_time_is_refused_and_named() {
+        let with = |change: fn(&mut project::ProjectState)| {
+            let mut other = song();
+            change(&mut other);
+            let mut chart = OpenChart::of_song("Steady", other);
+            let before = chart.clone();
+            let said = chart.set_tempo(Some(100.0), None).expect_err("refused");
+            assert_eq!(chart, before);
+            said
+        };
+        let said = with(|song| song.show.name = "The show".to_owned());
+        assert!(said.contains("a lighting show"), "{said}");
+        let said = with(|song| {
+            song.points_of_interest = marker::PointsOfInterest::from_parts([marker::PointOfInterest {
+                id: marker::MarkId(902),
+                at: 5.0,
+                note: "check this".to_owned(),
+                done: false,
+            }]);
+        });
+        assert!(said.contains("places to come back to"), "{said}");
+    }
+
+    #[test]
+    fn a_key_change_stays_on_its_bar() {
+        let bars = |chart: &OpenChart| -> Vec<f64> {
+            let song = chart.song.as_ref().expect("song");
+            song.key.changes().iter().map(|change| change.at * song.tempo.bpm).collect()
+        };
+        let mut chart = OpenChart::of_song("Steady", song());
+        chart
+            .apply(&chart::ChartAction::SetKey { bar: 5, key: "A".to_owned() })
+            .expect("a key change");
+        let before = bars(&chart);
+        assert!(before.len() > 1, "{before:?}");
+        chart.set_tempo(Some(140.0), None).expect("sets");
+        let after = bars(&chart);
+        assert_eq!(before.len(), after.len());
+        for (was, now) in before.iter().zip(&after) {
+            assert!((was - now).abs() < 1e-6, "{before:?} {after:?}");
+        }
     }
 
     #[test]

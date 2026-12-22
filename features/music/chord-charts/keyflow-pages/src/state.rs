@@ -912,6 +912,13 @@ impl Keyflow {
         }
     }
 
+    /// Whether there are changes that aren't kept anywhere yet: ones not
+    /// written, or typed and not the chart's yet. What leaving should warn about.
+    #[must_use]
+    pub fn unsaved(&self) -> bool {
+        self.typed.read().is_some() || self.saving.read().unsaved()
+    }
+
     /// What was typed made the chart's now: its page, its document, its save.
     pub fn flush_typed(mut self) {
         let taken = self.typed.write().take();
