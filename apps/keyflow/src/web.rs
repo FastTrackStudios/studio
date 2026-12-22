@@ -102,7 +102,7 @@ fn Window(ready: Ready) -> Element {
         let unsaved = unsaved.clone();
         move || {
             if let Some(keyflow) = state() {
-                unsaved.set(keyflow.saving.read().unsaved());
+                unsaved.set(keyflow.unsaved());
             }
         }
     });

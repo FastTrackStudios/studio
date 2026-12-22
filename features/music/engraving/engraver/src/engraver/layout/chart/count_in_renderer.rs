@@ -92,6 +92,9 @@ pub struct CountInSnippetResult {
     pub width: f64,
     /// Total height of the snippet.
     pub height: f64,
+    /// How far below the position's y the lowest ink is (the beat numbers'
+    /// descenders): what must stay clear of what's under the snippet.
+    pub ink_bottom: f64,
     /// Beat geometry for each beat in the count-in, for cursor highlighting.
     pub beat_geometries: Vec<CountInBeatGeometry>,
 }
@@ -301,10 +304,16 @@ pub fn render_count_in_snippet(config: &CountInSnippetConfig, position: Point) -
         node.add_child(child);
     }
 
+    let lowest_number_y = if (0..config.num_measures).any(|measure| count_in_measure_needs_low_labels(config, measure)) {
+        low_beat_number_y
+    } else {
+        close_beat_number_y
+    };
     CountInSnippetResult {
         node,
         width: staff_width,
         height: total_height,
+        ink_bottom: lowest_number_y + beat_number_font_size * 0.25 - position.y,
         beat_geometries,
     }
 }

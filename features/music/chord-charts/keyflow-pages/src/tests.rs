@@ -363,6 +363,7 @@ mod window {
         });
         window.settle(100.0);
         window.settle(200.0);
+        // A short chart follows each key at once: waiting would be slower for nothing.
         assert_eq!(text_of(&mut window), typed, "the chart is what was typed");
         let symbols = window.in_runtime(|| {
             keyflow
@@ -378,6 +379,36 @@ mod window {
                 .collect::<Vec<_>>()
         });
         assert!(symbols.contains(&"Em7".to_string()), "and the page engraved from it: {symbols:?}");
+    }
+
+    #[test]
+    fn a_long_chart_follows_typing_once_it_pauses() {
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let type_text = |window: &mut Headless, text: &str| {
+            window.in_runtime(|| {
+                let mut editor = keyflow.editor;
+                *editor.write() = chord_chart_view::view::editor_state::EditorState::new(text.to_owned());
+            });
+            window.settle(100.0);
+            window.settle(200.0);
+        };
+        // Bars enough that engraving them takes a while.
+        let verses: String = (0..crate::state::DEFER_TYPING_FROM_BARS).map(|_| "VS 4\nG C Em D\n\n").collect();
+        let long = format!("Steady - Keyflow\n#G 92bpm 4/4\n\n{verses}");
+        type_text(&mut window, &long);
+        assert_eq!(text_of(&mut window), long, "the short chart it began as followed at once");
+        let typed = long.replacen("Em", "Em7", 1);
+        type_text(&mut window, &typed);
+        window.in_runtime(|| assert!(keyflow.unsaved(), "leaving now would lose it"));
+        // The key costs the editor's work and no more: the chart follows once the typing pauses.
+        assert_eq!(text_of(&mut window), long, "not yet the chart's");
+        window.in_runtime(|| keyflow.settle_typed());
+        assert_eq!(text_of(&mut window), long, "a pause not yet long enough");
+        window.in_runtime(|| keyflow.flush_typed());
+        window.settle(100.0);
+        window.settle(200.0);
+        assert_eq!(text_of(&mut window), typed, "the chart is what was typed");
     }
 
     #[test]
@@ -889,4 +920,206 @@ fn a_chart_in_numbers_has_its_chords_in_the_key_by_degree() {
     let page = |text: &str| chart_editing::page_of(text, &tempo_map::TempoMap::constant(87.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
     assert!(page("Hey!\n#E 87bpm 4/4\n\nVS 2\n1maj7\n6m // 4 //\n").in_numbers());
     assert!(!page("Hey!\n#E 87bpm 4/4\n\nVS 2\nEmaj7\nC#m // A //\n").in_numbers());
+}
+
+mod tempo_and_meter {
+    use super::song;
+    use crate::chart::OpenChart;
+
+    /// Bars each section holds on the song's own map: whole numbers only when its regions sit on its bars.
+    fn bars_of_regions(song: &project::ProjectState) -> Vec<f64> {
+        let bar = song.tempo.signature.numerator as f64 * 4.0 / song.tempo.signature.denominator as f64 * 60.0 / song.tempo.bpm;
+        let mut regions: Vec<_> = song.marks.regions().iter().filter(|r| r.lane == Some(1)).map(|r| (r.start, r.end)).collect();
+        regions.sort_by(|a, b| a.0.total_cmp(&b.0));
+        regions.iter().map(|(start, end)| (end - start) / bar).collect()
+    }
+
+    #[test]
+    fn a_songs_tempo_is_set_at_its_start_its_sections_staying_on_their_bars() {
+        let mut chart = OpenChart::of_song("Steady", song());
+        for (got, want) in bars_of_regions(chart.song.as_ref().expect("song")).iter().zip([4.0, 2.0]) {
+            assert!((got - want).abs() < 1e-9, "{got}");
+        }
+        chart.set_tempo(Some(140.0), None).expect("sets");
+        let after = chart.song.as_ref().expect("still a song");
+        assert_eq!(after.tempo.bpm, 140.0, "the song's own tempo");
+        assert!(after.tempo.points().is_empty());
+        for (got, want) in bars_of_regions(after).iter().zip([4.0, 2.0]) {
+            assert!((got - want).abs() < 1e-9, "sections keep their bars: {got}");
+        }
+        assert_eq!(chart.page().expect("reads").tempo, Some(140.0));
+        assert!(chart.text.contains("140bpm"), "{}", chart.text);
+        assert!(!chart.take_actions().is_empty());
+    }
+
+    #[test]
+    fn it_is_one_set_of_the_songs_own_tempo_actions() {
+        use project::ProjectAction;
+        use tempo_map::TempoAction;
+        let mut chart = OpenChart::of_song("Steady", song());
+        chart.set_tempo(Some(140.0), None).expect("sets");
+        let actions = chart.take_actions();
+        assert!(
+            actions.iter().any(|a| matches!(a, ProjectAction::Tempo(TempoAction::SetSongTempo { bpm }) if *bpm == 140.0)),
+            "{actions:?}"
+        );
+        // Done again to the song as it was, they make the song the chart holds.
+        let again = song().apply_all(&actions).expect("they run");
+        assert_eq!(Some(&again), chart.song.as_deref());
+    }
+
+    #[test]
+    fn a_meter_that_the_bars_fit_is_set_and_one_they_dont_is_refused_with_the_song_untouched() {
+        // Whole-bar chords read in any meter.
+        let text = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 2\nG\nC\n\nCH 2\nD\nEm\n";
+        let mut next = 100;
+        let applied = chart_apply::apply(text, "Steady", &project::ProjectState::default(), &mut || {
+            next += 1;
+            next
+        })
+        .expect("lays out");
+        let whole = project::ProjectState::default().apply_all(&applied.actions).expect("song");
+        let mut chart = OpenChart::of_song("Steady", whole);
+        chart.set_tempo(None, Some((3, 4))).expect("sets");
+        assert_eq!(chart.song.as_ref().expect("song").tempo.signature.numerator, 3);
+        assert_eq!(chart.page().expect("reads").meter, (3, 4));
+        for got in bars_of_regions(chart.song.as_ref().expect("song")) {
+            assert!((got - got.round()).abs() < 1e-9, "on bars: {got}");
+        }
+        // Bars with two chords of two beats don't fit 3/4.
+        let mut split = OpenChart::of_song("Steady", song());
+        let (text, song_before) = (split.text.clone(), split.song.clone());
+        let said = split.set_tempo(None, Some((3, 4))).expect_err("refused");
+        assert!(said.starts_with("3/4 doesn't fit the bars as they are written"), "{said}");
+        assert_eq!((split.text.clone(), split.song.clone()), (text, song_before), "nothing changed");
+        assert!(split.take_actions().is_empty());
+    }
+
+    #[test]
+    fn an_out_of_range_tempo_and_a_tempo_it_already_has_change_nothing() {
+        let mut chart = OpenChart::of_song("Steady", song());
+        let before = chart.clone();
+        assert!(chart.set_tempo(Some(2000.0), None).is_err());
+        assert!(chart.set_tempo(Some(92.0), Some((4, 4))).is_ok());
+        assert_eq!(chart, before);
+    }
+
+    #[test]
+    fn a_song_with_recorded_clips_is_refused_and_never_moved() {
+        use item::{Item, ItemAction};
+        let song = song();
+        let track = song.tracks.all()[0].id;
+        let clip = Item::new(item::ItemId(900), track, "audio", 1.0, 3.0);
+        let song = song.apply_all(&[ItemAction::AddItem { item: clip }.into()]).expect("a clip");
+        let mut chart = OpenChart::of_song("Steady", song);
+        let before = chart.clone();
+        let said = chart.set_tempo(Some(140.0), None).expect_err("refused");
+        assert!(said.contains("1 recorded clip") && said.contains("Session"), "{said}");
+        assert_eq!(chart, before);
+    }
+
+    #[test]
+    fn a_song_whose_tempo_changes_later_or_with_markers_of_its_own_is_refused() {
+        use marker::MarkerAction;
+        use tempo_map::{TempoAction, TempoPoint};
+        let song = song();
+        let changing = song.apply_all(&[TempoAction::AddTempoPoint { point: TempoPoint::new(4.0, 140.0) }.into()]).expect("a point");
+        let said = OpenChart::of_song("Steady", changing).set_tempo(Some(100.0), None).expect_err("refused");
+        assert!(said.contains("changes again at 4.0 s"), "{said}");
+        let marked = song
+            .apply_all(&[MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(901), 3.0, "Solo here") }.into()])
+            .expect("a marker");
+        let said = OpenChart::of_song("Steady", marked).set_tempo(Some(100.0), None).expect_err("refused");
+        assert!(said.contains("markers or regions of its own"), "{said}");
+    }
+
+    #[test]
+    fn a_song_with_anything_else_placed_in_time_is_refused_and_named() {
+        let with = |change: fn(&mut project::ProjectState)| {
+            let mut other = song();
+            change(&mut other);
+            let mut chart = OpenChart::of_song("Steady", other);
+            let before = chart.clone();
+            let said = chart.set_tempo(Some(100.0), None).expect_err("refused");
+            assert_eq!(chart, before);
+            said
+        };
+        let said = with(|song| song.show.name = "The show".to_owned());
+        assert!(said.contains("a lighting show"), "{said}");
+        let said = with(|song| {
+            song.points_of_interest = marker::PointsOfInterest::from_parts([marker::PointOfInterest {
+                id: marker::MarkId(902),
+                at: 5.0,
+                note: "check this".to_owned(),
+                done: false,
+            }]);
+        });
+        assert!(said.contains("places to come back to"), "{said}");
+    }
+
+    #[test]
+    fn a_key_change_stays_on_its_bar() {
+        let bars = |chart: &OpenChart| -> Vec<f64> {
+            let song = chart.song.as_ref().expect("song");
+            song.key.changes().iter().map(|change| change.at * song.tempo.bpm).collect()
+        };
+        let mut chart = OpenChart::of_song("Steady", song());
+        chart
+            .apply(&chart::ChartAction::SetKey { bar: 5, key: "A".to_owned() })
+            .expect("a key change");
+        let before = bars(&chart);
+        assert!(before.len() > 1, "{before:?}");
+        chart.set_tempo(Some(140.0), None).expect("sets");
+        let after = bars(&chart);
+        assert_eq!(before.len(), after.len());
+        for (was, now) in before.iter().zip(&after) {
+            assert!((was - now).abs() < 1e-6, "{before:?} {after:?}");
+        }
+    }
+
+    #[test]
+    fn a_chart_alone_takes_them_in_its_header() {
+        let mut chart = OpenChart::new("Steady", super::CHART);
+        chart.set_tempo(Some(100.0), Some((3, 4))).expect("sets");
+        assert!(chart.text.contains("#G 100bpm 3/4"), "{}", chart.text);
+    }
+}
+
+mod keys_in_a_browser {
+    use crate::actions::{Action, InputMode, SpaceId};
+
+    /// Keys a browser keeps for itself (a page can't take them: tabs and windows), as Chrome and Firefox reserve them.
+    const KEPT: [&str; 6] = ["Ctrl+T", "Ctrl+N", "Ctrl+W", "Ctrl+Shift+T", "Ctrl+Shift+N", "Ctrl+Shift+W"];
+
+    #[test]
+    fn no_action_is_left_on_a_key_the_browser_keeps_without_a_second_key() {
+        for action in Action::all() {
+            let key = action.key();
+            if KEPT.contains(&key) {
+                assert!(action.web_key().is_some(), "{} is {key}, which the browser keeps", action.label());
+                assert_ne!(action.key_on(true), key);
+            }
+            assert_eq!(action.key_on(false), key, "desktop keys stay as they are");
+        }
+    }
+
+    #[test]
+    fn a_second_key_is_a_key_of_no_browser_and_is_found_by_where_it_is() {
+        for action in Action::all() {
+            if let Some(key) = action.web_key() {
+                assert!(key.starts_with("Alt+Shift+"), "{key}");
+                assert!(!KEPT.contains(&key));
+            }
+        }
+        assert_eq!(Action::for_web_key("KeyT", false, true, true), Some(Action::Input(InputMode::Text)));
+        assert_eq!(Action::for_web_key("KeyN", false, true, true), Some(Action::NewChart));
+        assert_eq!(Action::for_web_key("Digit1", false, true, true), Some(Action::Space(SpaceId::Home)));
+        assert_eq!(Action::for_web_key("Digit3", false, true, true), Some(Action::Triplet));
+        assert_eq!(Action::for_web_key("KeyT", true, true, true), None, "Ctrl too is something else");
+        assert_eq!(Action::for_web_key("KeyT", false, false, true), None);
+        assert_eq!(Action::for_web_key("KeyQ", false, true, true), None);
+        // Each is one action's only.
+        let found: Vec<_> = ["KeyT", "KeyN", "Digit1", "Digit2", "Digit3"].map(|code| Action::for_web_key(code, false, true, true)).into();
+        assert!(found.iter().all(Option::is_some));
+    }
 }

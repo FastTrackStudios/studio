@@ -211,6 +211,29 @@ impl OpenChart {
         Ok(short_note(done.needs_a_look.into_iter().map(|look| look.why)))
     }
 
+    /// A song's tempo and meter at its start set (one step): its map's own
+    /// actions, then its sections and markers kept on their bars
+    /// ([`crate::retime`]). A chart alone's are its header line.
+    ///
+    /// # Errors
+    ///
+    /// In words, nothing changed: see [`crate::retime::retime`].
+    pub fn set_tempo(&mut self, tempo: Option<f64>, meter: Option<(u16, u16)>) -> Result<(), String> {
+        let Some(song) = &self.song else {
+            let text = with_header(&self.text, tempo, meter).ok_or("The chart has no title line to put a tempo under")?;
+            self.type_text(text);
+            return Ok(());
+        };
+        let Some(retimed) = crate::retime::retime(song, &self.text, tempo, meter)? else { return Ok(()) };
+        self.actions.extend(retimed.actions);
+        self.text = session_chart::open(&retimed.song)
+            .map(|document| session_chart::text_of(&retimed.song, &document))
+            .unwrap_or_default();
+        self.song = Some(Box::new(retimed.song));
+        self.revision += 1;
+        Ok(())
+    }
+
     /// The song's actions the edits since the last take made: what goes
     /// to the shared document. A chart alone's edits are its text.
     pub fn take_actions(&mut self) -> Vec<project::ProjectAction> {

@@ -589,6 +589,53 @@ impl Action {
         }
     }
 
+    /// Its second key in a browser, when its own is one the browser keeps
+    /// (the tab and window keys, which a page can't take) or may use for its
+    /// tabs. Alt+Shift and a letter or digit, read by the key's place on the
+    /// keyboard ([`Action::for_web_key`]): no browser binds them, and on a
+    /// Mac Option doesn't change what they are.
+    #[must_use]
+    pub fn web_key(self) -> Option<&'static str> {
+        match self {
+            Action::Input(InputMode::Text) => Some("Alt+Shift+T"),
+            Action::NewChart => Some("Alt+Shift+N"),
+            Action::Space(SpaceId::Home) => Some("Alt+Shift+1"),
+            Action::Space(SpaceId::Chart) => Some("Alt+Shift+2"),
+            Action::Triplet => Some("Alt+Shift+3"),
+            _ => None,
+        }
+    }
+
+    /// The key to tell a person where they are: in a browser its second key
+    /// when it has one ([`Action::web_key`]), else its own.
+    #[must_use]
+    pub fn key_on(self, web: bool) -> &'static str {
+        if web { self.web_key().unwrap_or_else(|| self.key()) } else { self.key() }
+    }
+
+    /// [`Action::key_on`] where this is running.
+    #[must_use]
+    pub fn key_here(self) -> &'static str {
+        self.key_on(cfg!(target_arch = "wasm32"))
+    }
+
+    /// The action a browser's second key asks for ([`Action::web_key`]):
+    /// Alt and Shift held, no Ctrl or ⌘, `code` the key's place
+    /// (`KeyT`, `Digit1`).
+    #[must_use]
+    pub fn for_web_key(code: &str, ctrl: bool, alt: bool, shift: bool) -> Option<Action> {
+        if !(alt && shift && !ctrl) {
+            return None;
+        }
+        Action::all().into_iter().find(|action| {
+            action.web_key().is_some_and(|key| {
+                let last = key.rsplit('+').next().unwrap_or_default();
+                let place = if last.len() == 1 && last.as_bytes()[0].is_ascii_digit() { format!("Digit{last}") } else { format!("Key{last}") };
+                place == code
+            })
+        })
+    }
+
     /// What it does.
     #[must_use]
     pub fn does(self) -> Does {

@@ -12,6 +12,11 @@ use crate::chart::OpenChart;
 use crate::parts;
 use crate::supply::{Opening, Saving, Supply};
 
+/// What doesn't read in the open chart's text, worked out once a change and
+/// shared by everything that says it.
+#[derive(Clone, Copy)]
+pub struct Problems(pub Memo<Vec<crate::chart::Problem>>);
+
 /// A chart the library offers on Home.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -120,6 +125,11 @@ pub struct Keyflow {
     /// While typing in the Text panel: when the last key was. The keys of
     /// one burst are one undo.
     pub typing: Signal<Option<web_time::Instant>>,
+    /// What the Text panel last had typed in it, not yet made the chart's:
+    /// the text shows at once and the chart (its page, its document, its
+    /// engraving, its save) follows once the typing pauses, so that a
+    /// full-length chart never makes a key wait for the engraver.
+    pub(crate) typed: Signal<Option<Typed>>,
     /// Everyone else on the chart, as last heard.
     pub others: Signal<Vec<crate::live::Other>>,
     /// Our pointer over the page, and what of it was last said.
@@ -144,6 +154,28 @@ impl PartialEq for Opener {
         std::rc::Rc::ptr_eq(&self.0, &other.0)
     }
 }
+
+/// Text typed in the Text panel and not yet the chart's.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Typed {
+    pub(crate) text: String,
+    /// When the first key of this burst, and the last, came.
+    first: web_time::Instant,
+    last: web_time::Instant,
+}
+
+/// The chart follows typing once the last key was this long ago.
+pub const TYPING_SETTLE: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Whatever the typing, the chart follows when its first key is this old
+/// (a long run of keys is never kept from the page for longer).
+pub const TYPING_LONGEST: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// A chart of fewer bars than this follows each key at once: engraving it
+/// takes a few milliseconds (8 bars: about 13 in the release web build),
+/// where 150 bars take about 270 before the page's own speed-ups, and waiting
+/// for a pause to show a short chart would only be slower for no gain.
+pub const DEFER_TYPING_FROM_BARS: usize = 24;
 
 /// Typing this long after the last key is a new undo step.
 pub const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(1000);
@@ -209,6 +241,7 @@ impl Keyflow {
             live: Signal::new(live),
             opener: Signal::new(opener),
             typing: Signal::new(None),
+            typed: Signal::new(None),
             others: Signal::new(Vec::new()),
             pointer: Signal::new(None),
             pointed: Signal::new(None),
@@ -235,6 +268,7 @@ impl Keyflow {
 
     /// `action` done: the toolbar's, the palette's, a key's, an agent's.
     pub fn run(mut self, action: Action) {
+        self.flush_typed();
         self.note.set(None);
         let said = match action.does() {
             Does::Page(view) => {
@@ -701,6 +735,18 @@ impl Keyflow {
         }
     }
 
+    /// A browser's second key ([`Action::web_key`]) pressed: `code` is the
+    /// key's place on the keyboard. True when one ran.
+    pub fn web_key_down(self, code: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        match Action::for_web_key(code, ctrl, alt, shift) {
+            Some(action) => {
+                self.run(action);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// A key pressed on the keyboard ([`Keyflow::press`]), unless it's
     /// the Text panel's: while it has the keyboard, Enter, a space or a
     /// letter is text, never the page's or the transport's; only Ctrl and
@@ -752,6 +798,8 @@ impl Keyflow {
         if entry.unread {
             return self.read_to_open(entry.clone());
         }
+        // Typing meant for the chart being left is that chart's.
+        self.flush_typed();
         self.stop_typing();
         let live = self.opener.peek().clone().and_then(|opener| (opener.0)(entry));
         self.seen.set(live.as_ref().map_or(0, crate::live::Live::changed));
@@ -790,24 +838,16 @@ impl Keyflow {
         });
     }
 
-    /// The chart's tempo or meter as the control bar's display asks: its
-    /// header line rewritten. A song's are its tempo map's, Session's.
+    /// The chart's tempo or meter as the control bar's display asks. A
+    /// chart alone: its header line rewritten. A song's: its tempo map's
+    /// own actions at its start, as one undo step, the sections kept on their
+    /// bars; refused, with the reason, when it would move what the chart
+    /// didn't make (recorded media, a map that changes later).
     pub fn set_header(self, tempo: Option<f64>, meter: Option<(u16, u16)>) {
-        let said = if self.chart.peek().song.is_some() {
-            Some("The song's tempo and meter are its tempo map's: change them in Session".to_owned())
-        } else {
-            // Read, then let go before the change writes.
-            let rewritten = crate::chart::with_header(&self.chart.peek().text, tempo, meter);
-            match rewritten {
-                Some(text) => {
-                    self.change(|chart| chart.type_text(text));
-                    None
-                }
-                None => Some("The chart has no title line to put a tempo under".to_owned()),
-            }
-        };
+        let mut refused = None;
+        self.change(|chart| refused = chart.set_tempo(tempo, meter).err());
         let mut told = self.said;
-        told.set(said);
+        told.set(refused);
     }
 
     /// Section `section` (from 1) made `bars` bars long: bars added at its
@@ -858,18 +898,56 @@ impl Keyflow {
         self.change_as(false, change);
     }
 
-    /// The Text panel's typing: a burst of keys is one undo step.
-    pub fn type_in(self, text: String) {
-        self.change_as(true, |chart| chart.type_text(text));
+    /// The Text panel's typing: a burst of keys is one undo step. What was
+    /// typed is the chart's when the typing pauses ([`Keyflow::settle_typed`]),
+    /// or at once when anything else needs the chart as it is
+    /// ([`Keyflow::flush_typed`]); the key itself costs the editor's work and no more.
+    pub fn type_in(mut self, text: String) {
+        let now = web_time::Instant::now();
+        let first = self.typed.peek().as_ref().map_or(now, |typed| typed.first);
+        self.typed.set(Some(Typed { text, first, last: now }));
+        let bars: usize = self.last_page.peek().sections.iter().map(|section| section.bars.len()).sum();
+        if bars < DEFER_TYPING_FROM_BARS {
+            self.flush_typed();
+        }
+    }
+
+    /// Whether there are changes that aren't kept anywhere yet: ones not
+    /// written, or typed and not the chart's yet. What leaving should warn about.
+    #[must_use]
+    pub fn unsaved(&self) -> bool {
+        self.typed.read().is_some() || self.saving.read().unsaved()
+    }
+
+    /// What was typed made the chart's now: its page, its document, its save.
+    pub fn flush_typed(mut self) {
+        let taken = self.typed.write().take();
+        if let Some(typed) = taken {
+            self.change_as(true, |chart| chart.type_text(typed.text));
+        }
+    }
+
+    /// What was typed made the chart's when the typing has paused, or has
+    /// gone on for [`TYPING_LONGEST`]. Called at the screen's pace.
+    pub fn settle_typed(self) {
+        let due = self
+            .typed
+            .peek()
+            .as_ref()
+            .is_some_and(|typed| typed.last.elapsed() >= TYPING_SETTLE || typed.first.elapsed() >= TYPING_LONGEST);
+        if due {
+            self.flush_typed();
+        }
     }
 
     /// The chart changed by `change`, the change done to the shared
     /// document as its actions (one undo step, or part of the typing's),
     /// and told to `saved`.
     fn change_as(mut self, typed: bool, change: impl FnOnce(&mut OpenChart)) {
-        // What arrived from someone else first: an edit made on a chart a
-        // moment old would undo theirs.
+        // What was typed first: an edit made on a chart a moment old would
+        // undo it. Then what arrived from someone else: likewise.
         if !typed {
+            self.flush_typed();
             self.follow_arrived();
         }
         let (before, had) = {
@@ -941,6 +1019,9 @@ impl Keyflow {
         if live.changed() == *self.seen.peek() {
             return false;
         }
+        // What's typed meets what arrived as the typing always has: made
+        // the chart's first, rebased over theirs.
+        self.flush_typed();
         let before = self.chart.peek().revision;
         self.follow(&live);
         let changed = self.chart.peek().revision != before;
@@ -983,6 +1064,7 @@ impl Keyflow {
         let Some(live) = self.live.peek().clone() else {
             return Some("No undo here: this chart has no document".to_owned());
         };
+        self.flush_typed();
         self.stop_typing();
         let before = self.chart.peek().revision;
         let refused = live.project.execute(project::ProjectAction::History(history)).err();

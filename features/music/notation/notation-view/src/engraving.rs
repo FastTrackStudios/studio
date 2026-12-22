@@ -418,10 +418,13 @@ fn anchors(
     // (negative ticks) isn't a bar; a bar its system breaks keeps its
     // first box.
     let body = || layout.beat_positions.iter().filter(|b| b.absolute_tick >= 0);
+    // The ids made so far, so that "is it there yet" isn't a walk of every
+    // anchor (a page of 150 bars has a thousand).
+    let mut made: std::collections::HashSet<String> = out.iter().map(|a| a.id.to_string()).collect();
     for beat in body() {
         let bar = beat.measure + 1;
         let id = format!("bar:{bar}");
-        if !out.iter().any(|a| a.id == id) {
+        if made.insert(id.clone()) {
             out.push(Anchor {
                 id: id.clone().into(),
                 kind: "bar".into(),
@@ -436,7 +439,7 @@ fn anchors(
             });
         }
         let slot = format!("beat:{bar}.{}", beat.tick);
-        if !out.iter().any(|a| a.id == slot) {
+        if made.insert(slot.clone()) {
             out.push(Anchor {
                 id: slot.into(),
                 kind: "beat".into(),
@@ -450,6 +453,15 @@ fn anchors(
             });
         }
     }
+    // The bars and their slots as the marks below look for them: kept apart,
+    // so finding one is a walk of the bars and not of every anchor made.
+    let bars: Vec<Anchor> = out.iter().filter(|a| a.kind == "bar").cloned().collect();
+    let mut slots: std::collections::HashMap<String, Vec<Anchor>> = std::collections::HashMap::new();
+    for slot in out.iter().filter(|a| a.kind == "beat") {
+        if let Some(parent) = slot.parent.as_deref() {
+            slots.entry(parent.to_owned()).or_default().push(slot.clone());
+        }
+    }
     // The marks the engraver names, each in the bar under it.
     let mut counts = std::collections::HashMap::<&str, usize>::new();
     for element in selectables(layout) {
@@ -457,7 +469,7 @@ fn anchors(
             continue;
         }
         let rect = placing.rect(element.bounds.x0, element.bounds.y0, element.bounds.x1, element.bounds.y1);
-        let bar = bar_under(&out, &rect);
+        let bar = bar_under(&bars, &rect);
         let kind = element.kind.name();
         let written = element.span.as_ref().and_then(|span| text.get(span.start..span.start + span.len)).unwrap_or("").trim().to_owned();
         let (id, mut fields) = match (element.kind, bar) {
@@ -476,8 +488,9 @@ fn anchors(
                     (false, Some(nth)) => written_by_chart(lines, drawn_in - 1, nth),
                     (false, None) => None,
                 };
-                let (bar, tick, pushed) = by_chart.unwrap_or_else(|| written_place(&out, drawn_in, tick_under(&out, drawn_in, rect.x), &written));
-                let unit = out.iter().find(|a| a.id == format!("bar:{bar}")).map_or(4.0, |a| a.num("unit"));
+                let (bar, tick, pushed) = by_chart.unwrap_or_else(|| written_place(&bars, drawn_in, tick_under(&slots, drawn_in, rect.x), &written));
+                let named = format!("bar:{bar}");
+                let unit = bars.iter().find(|a| a.id == named).map_or(4.0, |a| a.num("unit"));
                 (
                     format!("chord:{bar}.{tick}"),
                     vec![
@@ -493,16 +506,16 @@ fn anchors(
             (Kind::MeasureNumber, _) => {
                 let n = counts.entry(kind).or_default();
                 *n += 1;
-                (format!("{kind}:{n}"), first_bar_right_of(&out, &rect).map(|bar| vec![("bar".into(), Value::Num(bar as f64))]).unwrap_or_default())
+                (format!("{kind}:{n}"), first_bar_right_of(&bars, &rect).map(|bar| vec![("bar".into(), Value::Num(bar as f64))]).unwrap_or_default())
             }
             // A section's label (its badge, its note) sits left of the
             // section's first bar: that bar's section is the label's.
             (Kind::Section, _) => {
-                let first = first_bar_right_of(&out, &rect);
+                let first = first_bar_right_of(&bars, &rect);
                 let section = first.and_then(|bar| sections.get(bar - 1)).copied().unwrap_or(0);
                 let n = counts.entry(kind).or_default();
                 *n += 1;
-                let id = if out.iter().any(|a| a.id == format!("section:{section}")) { format!("section:{section}.{n}") } else { format!("section:{section}") };
+                let id = if made.contains(&format!("section:{section}")) { format!("section:{section}.{n}") } else { format!("section:{section}") };
                 let mut fields = vec![("section".into(), Value::Num(f64::from(section)))];
                 if let Some(bar) = first {
                     fields.push(("bar".into(), Value::Num(bar as f64)));
@@ -515,7 +528,7 @@ fn anchors(
                 (format!("{kind}:{n}"), bar.map(|bar| vec![("bar".into(), Value::Num(bar as f64))]).unwrap_or_default())
             }
         };
-        if out.iter().any(|a| a.id == id) {
+        if !made.insert(id.clone()) {
             continue;
         }
         if let Some(span) = &element.span {
@@ -583,17 +596,19 @@ fn written_by_chart(lines: &[ChordBar], measure: usize, nth: usize) -> Option<(u
 /// it and whether it's pushed.
 fn written_place(anchors: &[Anchor], bar: usize, tick: i32, written: &str) -> (usize, i32, bool) {
     let marks = written.chars().take_while(|c| *c == '\'').count();
-    let unit = anchors.iter().find(|a| a.id == format!("bar:{bar}")).map_or(4.0, |a| a.num("unit")) as u8;
+    let named = format!("bar:{bar}");
+    let unit = anchors.iter().find(|a| a.id == named).map_or(4.0, |a| a.num("unit")) as u8;
     let off_beat = beat_of(tick, unit).fract() > 1e-6;
     if marks == 0 && !(written.is_empty() && off_beat) {
         return (bar, tick, false);
     }
     let early = (TICKS_PER_QUARTER / 2) >> marks.saturating_sub(1).min(3);
     let at = tick + early;
-    let length = anchors.iter().find(|a| a.id == format!("bar:{bar}")).map_or(4 * TICKS_PER_QUARTER, |a| {
+    let length = anchors.iter().find(|a| a.id == named).map_or(4 * TICKS_PER_QUARTER, |a| {
         (a.num("beats") as i32) * TICKS_PER_QUARTER * 4 / (a.num("unit").max(1.0) as i32)
     });
-    let next = anchors.iter().any(|a| a.id == format!("bar:{}", bar + 1));
+    let after = format!("bar:{}", bar + 1);
+    let next = anchors.iter().any(|a| a.id == after);
     if at >= length && next { (bar + 1, at - length, true) } else { (bar, at, true) }
 }
 
@@ -629,9 +644,8 @@ const LINE_REACH: f64 = 56.0;
 
 /// The tick of bar `bar`'s last beat slot starting at or before `x` (a
 /// symbol starts at its beat), else its first.
-fn tick_under(anchors: &[Anchor], bar: usize, x: f64) -> i32 {
-    let parent = format!("bar:{bar}");
-    let slots: Vec<&Anchor> = anchors.iter().filter(|a| a.kind == "beat" && a.parent.as_deref() == Some(parent.as_str())).collect();
+fn tick_under(slots: &std::collections::HashMap<String, Vec<Anchor>>, bar: usize, x: f64) -> i32 {
+    let slots: Vec<&Anchor> = slots.get(&format!("bar:{bar}")).map(|slots| slots.iter().collect()).unwrap_or_default();
     slots
         .iter()
         .filter(|a| a.rect.x <= x + 2.0)
