@@ -2735,3 +2735,33 @@ fn a_snippets_beats_are_where_its_staff_is_drawn() {
         );
     }
 }
+
+/// A cue written at the start of a line stands clear of the line's bar
+/// number, on pages and in the continuous scroll.
+#[test]
+fn a_cue_at_a_lines_start_stands_clear_of_the_bar_number() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let text = "Steady - Test\n#Ab 72bpm 4/4\n\nVS 16\n1 1 1 1\n1 1 1 1\n1 1 1 1\n1 1 1 1\n\nCH 4\n^\"Lift\" 4 5 6m 1\n";
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("reads");
+    for mode in [LayoutMode::paginated_letter(), LayoutMode::ContinuousScroll { width: 612.0 }] {
+        let result = engine.layout_chart(&chart, &mode);
+        // Each text's left, right, top and bottom, a digit or letter taken at its real width in FreeSans (0.56 em).
+        let boxes: Vec<(String, kurbo::Rect)> = result
+            .scene
+            .iter_with_transforms()
+            .flat_map(|(node, transform)| {
+                node.commands.iter().filter_map(move |command| match command {
+                    PaintCommand::Text { text, font_size, position, .. } => {
+                        let at = transform * *position;
+                        let wide = text.chars().count() as f64 * font_size * 0.56;
+                        Some((text.clone(), kurbo::Rect::new(at.x, at.y - font_size * 0.75, at.x + wide, at.y)))
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+        let of = |wanted: &str| boxes.iter().find(|(text, _)| text == wanted).unwrap_or_else(|| panic!("{wanted} is drawn")).1;
+        let (cue, number) = (of("Lift"), of("17"));
+        assert!(cue.intersect(number).area() <= 0.0, "the cue {cue:?} is over the bar number {number:?}");
+    }
+}

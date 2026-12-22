@@ -186,6 +186,10 @@ impl ChartLayoutEngine {
         if self.config.show_measure_numbers && is_first_of_system {
             let measure_num_node = self.create_measure_number(display_measure_num, content_x, staff_y, id_counter);
             id_counter += 1;
+            // Ink a cue, volta or tempo over the bar must stay clear of.
+            if let Some(bounds) = self.measure_number_ink(&measure_num_node) {
+                system_skyline.add_above(bounds);
+            }
             root.add_child(measure_num_node);
         }
 
