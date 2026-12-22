@@ -7,7 +7,9 @@ the Coco project open in it. `--only` takes the plug-ins (by `was`) to
 replace, leaving the rest hosted (a machine with Valhalla). Finds every block first, by its track's name
 and the plug-in in it, and changes nothing unless each is found exactly
 once; then each is replaced, named and set, as a few labelled undo steps (a
-batch holds at most 64 actions).
+batch holds at most 64 actions). An entry's `then` blocks (each a `kind`,
+an `as` and its `params`) are added straight after it: a stand-in two
+blocks long (KClip3's: a gain into a clip, the clip's output back down).
 """
 
 import json
@@ -45,6 +47,14 @@ def blocks(lanes):
             yield from blocks(block.get("lanes", []))
 
 
+def placed(lanes):
+    """Every block in `lanes` with its lane's name and its place in that lane, a module's own lanes too."""
+    for lane in lanes:
+        for at, block in enumerate(lane.get("blocks", [])):
+            yield lane.get("name", "Main"), at, block
+            yield from placed(block.get("lanes", []))
+
+
 def find(entry, names, chains):
     """The one block holding `entry`'s plug-in on the one track of its name, or why not."""
     places = []
@@ -52,7 +62,7 @@ def find(entry, names, chains):
         track = chain["owner"].get("track") if isinstance(chain["owner"], dict) else None
         if track is None or names.get(track) != entry["name"]:
             continue
-        places += [(track, lane, block["id"]) for lane, block in blocks(chain["chain"]["lanes"]) if processor(block) == entry["plugin"]]
+        places += [(track, lane, block["id"], at) for lane, at, block in placed(chain["chain"]["lanes"]) if processor(block) == entry["plugin"]]
     if len(places) != 1:
         return None, f"{entry['was']} on {entry['name']!r}: {len(places)} blocks hold {entry['plugin']}, not one"
     return places[0], None
@@ -63,11 +73,16 @@ def absent(why):
 
 
 def actions_for(place, entry):
-    track, lane, block = place
+    track, lane, block, at = place
     where = {"owner": {"track": track}, "layer": lane, "block": block}
     yield {"action": "replace_block", **where, "kind": {"signal": entry["kind"]}, "name": entry["as"]}
     for parameter, value in entry["params"].items():
         yield {"action": "set_block_parameter", **where, "parameter": parameter, "value": value}
+    for n, then in enumerate(entry.get("then", []), 1):
+        added = str(int(block) * 1000 + n)  # a block number of its own, beside the one it follows
+        yield {"action": "add_block", "owner": {"track": track}, "layer": lane, "at": at + n, "block": {"id": added, "kind": {"signal": then["kind"]}, "name": then["as"]}}
+        for parameter, value in then["params"].items():
+            yield {"action": "set_block_parameter", "owner": {"track": track}, "layer": lane, "block": added, "parameter": parameter, "value": value}
 
 
 def main():

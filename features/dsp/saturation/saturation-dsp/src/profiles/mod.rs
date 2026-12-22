@@ -93,6 +93,9 @@ pub fn apply(profile: &Profile, controls: &Controls, pre: &mut crate::preamp::Cl
     // to give back. Everything else is level-matched, which is what lets you
     // audition a Fuzz against a Triode and hear the circuit rather than the
     // 25 dB between them.
+    // A digital stage has no coupling either: nothing biased it, and a
+    // blocker after a clip would lift its peaks past the ceiling.
+    pre.dc_block = !v.digital;
     if v.digital {
         pre.makeup = crate::preamp::Makeup::None;
     } else {
@@ -407,6 +410,35 @@ mod tests {
                 assert!(worst < 4.0, "{} reached {worst} at {k}", profile.id);
             }
         }
+    }
+
+    /// The clipper squares a low tone off at its ceiling and lets one under
+    /// it through as it came: no coupling after the clip tilts the flat top
+    /// past the ceiling, and no blocker takes the lows down (KClip3's
+    /// stand-in: a 60 Hz tone clipped at −16.4 dB came out at −14.5).
+    #[test]
+    fn the_clipper_holds_a_low_tone_at_its_ceiling_and_passes_one_under_it() {
+        let tone = |level: f32, i: usize| level * (std::f32::consts::TAU * 60.0 * i as f32 / 48_000.0).sin();
+        let (mut pre, mut digital) = engine("clip", Controls { drive: 0.0, ..Controls::default() });
+        let mut over = 0.0f32;
+        for i in 0..48_000 {
+            let y = digital.process(0, pre.process(0, tone(4.0, i)));
+            if i > 4_800 {
+                over = over.max(y.abs());
+            }
+        }
+        let ceiling = profile_by_id("clip").unwrap().voicing.headroom;
+        assert!((over - ceiling).abs() < 1.0e-3, "a tone 12 dB over peaks at {over}, the ceiling is {ceiling}");
+        let (mut pre, mut digital) = engine("clip", Controls { drive: 0.0, ..Controls::default() });
+        let mut worst = 0.0f32;
+        for i in 0..48_000 {
+            let x = tone(0.25, i);
+            let y = digital.process(0, pre.process(0, x));
+            if i > 4_800 {
+                worst = worst.max((y - x).abs());
+            }
+        }
+        assert!(worst < 1.0e-4, "a tone 12 dB under is changed by {worst}");
     }
 
 }

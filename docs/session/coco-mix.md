@@ -16,7 +16,7 @@ no host, each replaced by a block of Signal's
 | Plug-in | Instances | In its place | Settings from |
 |---|---|---|---|
 | Black Salt Silencer | 6 (kick In/Out, snare Top/Bottom, T1, T2) | `gate`, Drum style | [drum-gate.md](drum-gate.md), measured against Silencer on all six |
-| Kazrog KClip3 | 3 (Drums, kick Sum, Bass) | `limiter` as a clipper (Character 0: a hard clip) | its state: ceiling 0 dB, input 0 dB, mix 100 %, one band |
+| Kazrog KClip3 | 3 (Drums, kick Sum, Bass) | `eq`, its output lifting the signal to the clip, then `saturation`, Clip, its output bringing it back down: a hard clip at KClip3's threshold | its state: thresholds −11.3, −21.6 and −16.4 dB, Drums' output +2.8 dB; measured against the real KClip3 on a test signal (below) |
 | ValhallaRoom | 2 (Kick Ambient, Snare Room) | `reverb`, Room | its state (decay, pre-delay, size); times by ear |
 | ValhallaVintageVerb | 2 (Snare Plate, Tom Gated Verb) | `reverb`, Plate and Non-Linear | its state and preset; times by ear |
 | LiquidSonics Seventh Heaven | 5 (Electric, Acoustic Verb, BGVs, Long, ICU Ending) | `reverb`, Room, Chamber, Plate and Hall | its state isn't readable: by ear, mix 100 % on returns |
@@ -177,12 +177,32 @@ Session's render less its render with the family bypassed):
 | KClip3's stand-in (`limiter`, character 0) | −19.1 / −19.3 dB | 250 Hz–4 kHz: −0.4 to +0.7 dB; 63 Hz −31.9, 125 Hz −6.9, 8 kHz −4.3, 16 kHz −12.6 | +0.12 |
 | KClip3's stand-in, character 0.5 | −19.1 / −19.6 dB | as character 0 | +0.12 |
 | KClip3's stand-in, character 1 | −19.1 / −19.9 dB | as character 0 | −0.04 |
+| **KClip3's stand-in, a clip at its threshold** (`eq` into `saturation`, Clip) | −19.1 / −19.2 dB | −0.7 to +0.9 dB, every band (63 Hz −0.1, 16 kHz −0.7) | +0.04 |
 
 Silencer's stand-in needs no more tuning: through Pro-C 3 it matches
 REAPER's Silencer as closely as the real one does. (On battleship it
-looked far off only because Pro-C 3 was bypassed there.) KClip3's
-stand-in gets the level and the mids right, but what KClip3 does at 63 Hz
-and above 8 kHz isn't in it, and its clip curve isn't the cause.
+looked far off only because Pro-C 3 was bypassed there.)
+
+KClip3's first stand-in clipped at 0 dBFS. But each instance clips at a
+**threshold** its state holds (`threshold`: Drums −11.3 dB, then its
+`outGain` +2.8 dB; kick Sum −21.6 dB; Bass −16.4 dB), which the first
+reading missed. Played a test signal (a sweep at −30 and +6 dBFS, and 60 Hz
+and 1 kHz tones from −30 to +12 dBFS, on a test project per instance:
+its KClip3 block, as the project holds it, on one track), the real KClip3
+is flat under its
+threshold and squares every tone off at it: a hard clip, oversampled (a
+1 kHz tone 28 dB over its threshold peaks 2 dB above it), with its output
+gain after. The stand-in is that clip: a flat EQ lifting the signal to
+Saturation's Clip ceiling, the clip, and the Clip's output back down by as
+much (plus Drums' +2.8 dB). `apply.py` adds the second block (an entry's
+`then`). Against the real KClip3 on the test signal, every 60 Hz peak is
+exact, and the residual is −19.0, −18.6 and −18.7 dB; what's left is
+KClip3's oversampling. In the mix, its contribution now matches REAPER's
+in every band, as closely as the real KClip3's does in Session, and the mix
+with the stand-in against the mix with the real KClip3 leaves −20.2 dB, the
+floor between any two renders of it. (Saturation's Clip had a coupling
+filter after it, as its analogue profiles have, that lifted a clipped 60 Hz
+tone 1.9 dB past its ceiling; a digital profile now has none.)
 
 **Render time**, the whole song, release build. REAPER renders it in 5–6
 minutes on Voyager.
@@ -204,8 +224,8 @@ on #995.
 
 1. ~~A Pro-C 3 licence on battleship (the owner), then the whole mix
    again, and KClip3 and Silencer judged through it.~~ Done on Voyager
-   instead (above): Silencer's stand-in holds; KClip3's needs its
-   threshold (next).
+   instead (above): Silencer's stand-in holds; KClip3's is a clip at
+   its threshold now, and matches.
 2. ~~A plug-in that loads but puts out only silence is said.~~ Done
    (`silence-watch`): the engine's report names each hosted plug-in that
    hears sound and answers with silence for 2 s, once
