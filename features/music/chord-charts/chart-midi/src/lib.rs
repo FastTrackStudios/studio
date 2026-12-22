@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use chord_chart::Chart;
+use chord_chart::chart::RepeatMark;
 use chord_chart::chart::types::{ChordInstance, RhythmElement};
 use chord_chart::chord::{ChordRhythm, PushPullAmount, PushPullBase};
 use chord_chart::time::{MusicalPositionExt, TimeSignature};
@@ -50,7 +51,9 @@ pub mod names {
     pub const TEMPO: &str = "keyflow.tempo";
     /// A section starts: its header word (`VS`, `[Tag]`), its bars, its note.
     pub const SECTION: &str = "keyflow.section";
-    /// A bar starts: its meter (`4/4`), and `simile` for a `%` bar.
+    /// A bar starts: its meter (`4/4`), and `simile` for a `%` bar, `|:`
+    /// and `:|3` for a repeat's start and end (its passes), `[1:2]` for an
+    /// ending and its bars, `rest*4` for a long rest and its bars.
     pub const BAR: &str = "keyflow.bar";
     /// A rest or a space, its written length (`4.`).
     pub const REST: &str = "keyflow.rest";
@@ -351,8 +354,23 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         if let Some(run) = measure.rest_run.filter(|run| run.is_first()) {
             values.push(format!("rest*{}", run.bars));
         }
-        if measure.repeat_count > 1 {
+        // `x4` at its line's end is written out after it; the count of a
+        // `:|x4` is the sign's own.
+        let copied = section.measures().get(bar.index + 1).is_some_and(|next| next.plays_back.is_some());
+        let closes = matches!(measure.end_repeat, RepeatMark::Backward);
+        if measure.repeat_count > 1 && (copied || !closes) {
             values.push(format!("x{}", measure.repeat_count));
+        }
+        if matches!(measure.start_repeat, RepeatMark::Forward) {
+            values.push("|:".into());
+        }
+        if closes {
+            values.push(format!(":|{}", if copied { 2 } else { measure.repeat_count.max(2) }));
+        }
+        if let Some(volta) = &measure.volta_start {
+            let numbers: Vec<String> = volta.numbers.iter().map(u8::to_string).collect();
+            let length = if volta.length_measures > 1 { format!(":{}", volta.length_measures) } else { String::new() };
+            values.push(format!("[{}{length}]", numbers.join(",")));
         }
         add(&mut item, at, custom(names::BAR, values));
         let mut beat = 0.0;
@@ -579,6 +597,11 @@ struct Bar {
     simile: bool,
     /// A long rest opens here, this many bars (`R1*4`).
     rests: Option<usize>,
+    /// A repeat starts here (`|:`), ends here (`:|`, its passes).
+    opens: bool,
+    closes: Option<u32>,
+    /// An ending starts here, as written (`[1]`, `[1:2]`).
+    ending: Option<String>,
     /// Played this many times (`xN` at the end of its line).
     repeat: u32,
     section: Option<Vec<String>>,
@@ -623,7 +646,17 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
             {
                 let meter = values(notation).first().and_then(|m| m.split_once('/')).and_then(|(n, d)| Some((n.parse().ok()?, d.parse().ok()?))).unwrap_or((4, 4));
                 let repeat = notation.values.iter().find_map(|v| v.strip_prefix('x')?.parse().ok()).unwrap_or(1);
-                bars.push(Bar { at: *at, meter, simile: notation.values.iter().any(|v| v == "simile"), rests: notation.values.iter().find_map(|v| v.strip_prefix("rest*")?.parse().ok().filter(|bars| *bars > 0)), repeat, ..Bar::default() });
+                bars.push(Bar {
+                    at: *at,
+                    meter,
+                    simile: notation.values.iter().any(|v| v == "simile"),
+                    rests: notation.values.iter().find_map(|v| v.strip_prefix("rest*")?.parse().ok().filter(|bars| *bars > 0)),
+                    opens: notation.values.iter().any(|v| v == "|:"),
+                    closes: notation.values.iter().find_map(|v| v.strip_prefix(":|")?.parse().ok()),
+                    ending: notation.values.iter().find(|v| v.starts_with('[')).cloned(),
+                    repeat,
+                    ..Bar::default()
+                });
             }
         }
     }
@@ -854,7 +887,10 @@ fn text(
         }
         let before_lines: Vec<String> = before.get(&n).cloned().unwrap_or_default();
         let length_ticks = ticks(quarters(bar.meter));
-        let mut line = String::new();
+        let mut line = if bar.opens { "|: ".to_owned() } else { String::new() };
+        if let Some(ending) = &bar.ending {
+            let _ = write!(line, "{ending} ");
+        }
         if bar.section.is_none()
             && let Some((_, k)) = keys.iter().find(|(at, _)| *at == bar.at && bar.at != 0)
         {
@@ -926,6 +962,14 @@ fn text(
             line.push_str(&format!("<< {} ; {} >>", words.join(" "), lanes.join(" ; ")));
         } else {
             line.push_str(&words.join(" "));
+        }
+        // A long rest's repeat ends after the last of its bars.
+        match bars.get(n + bar.rests.map_or(0, |rests| rests - 1)).and_then(|last| last.closes) {
+            Some(2) => line.push_str(" :|"),
+            Some(passes) => {
+                let _ = write!(line, " :|x{passes}");
+            }
+            None => {}
         }
         rendered.push(Some((before_lines, line)));
     }

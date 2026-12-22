@@ -37,6 +37,9 @@ pub mod api;
 pub mod bar_times;
 /// Multi-measure rests: `R1*4`.
 pub mod rests;
+
+/// How far a first ending goes (`[1] C | D :|`): up to its repeat.
+pub mod endings;
 /// Put an LRC's lyrics into a chart as timed `[lyrics lrc]` lanes.
 pub mod lyric_lane;
 

@@ -619,6 +619,7 @@ impl<'a> ChartParser<'a> {
                     TrackType::Chords | TrackType::Rhythm => {
                         // Parse as chord/rhythm content
                         let mut parsed_measures = self.parse_section_measures(&track_lines, &section_type, measure_count)?;
+                        crate::text::endings::reach_their_repeats(&mut parsed_measures);
 
                         // Apply padding if this is the chord track and measure count is specified
                         if track_type == TrackType::Chords {
