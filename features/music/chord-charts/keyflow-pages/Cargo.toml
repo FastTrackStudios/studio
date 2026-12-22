@@ -45,6 +45,8 @@ chart-document-text.workspace = true
 chart-apply.workspace = true
 chart-midi.workspace = true
 item.workspace = true
+# What of a song the chart made: its items by their role.
+midi-conventions.workspace = true
 midi-item.workspace = true
 # The reference recordings played along: a song's reference tracks' audio items.
 song-base.workspace = true

@@ -1,0 +1,7 @@
+---
+"keyflow-pages" = "minor"
+"engraver" = "patch"
+"notation-view" = "patch"
+---
+
+Editing a chart in a browser is smoother. A song's tempo and meter can be set (Info on a phone, the control bar's display on a desktop): one undo step, saved and reloaded, through the song's own `SetSongTempo` and `SetSongSignature` with its sections, markers and chart items laid again on the same bars. A change that could move recorded material is refused with the reason, never made silently: a song with a clip or other item on its bars, markers or regions of its own, a second tempo point, or a meter the written bars don't fit. The keys a browser keeps (Ctrl or ⌘ with T, N and W) have second keys in the browser, Alt+Shift+T (Text), N (New chart), 1 (Home), 2 (Chart) and 3 (Triplet); the help sheet and the tooltips there show them and say so, and the desktop's keys are as they were. Typing in the Text panel on a chart of 24 bars or more is the chart's once it pauses (120 ms, at most 1.5 s into a run of keys), so the text never waits for the page; a short chart follows each key. Engraving is quicker: outlines of glyphs and text are cut once and written once, numbers are written without the standard formatter, and finding the anchors no longer searches a list for each one. The count-in snippet's beat numbers no longer stand over the first bar's chords: the snippet moves up beside the part name and tempo, and the first system is pushed down only by what moving can't make room for (under a long title).

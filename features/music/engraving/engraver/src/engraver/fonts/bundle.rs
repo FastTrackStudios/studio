@@ -4,7 +4,8 @@
 //! and rendering pipeline. Both the REAPER extension and web app should use this
 //! bundle to guarantee identical font configuration.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use crate::engraver::layout::chart::ChartLayoutEngine;
 #[cfg(feature = "paint")]
@@ -62,6 +63,18 @@ pub struct ChartFontBundle {
     freesans_font_data: Arc<Vec<u8>>,
     /// FreeSans Oblique — lyrics (`FreeSans`, italic).
     freesans_oblique_font_data: Arc<Vec<u8>>,
+    /// Outlines already drawn, by what asked for them: a page repeats the
+    /// same few glyphs and chord names hundreds of times, and each outline
+    /// used to be cut from the font again every time (most of the time a
+    /// page took to put in a window).
+    outlines: Mutex<Outlines>,
+}
+
+/// What [`ChartFontBundle::glyph_outline`] and [`ChartFontBundle::text_outline`] answered.
+#[derive(Default)]
+struct Outlines {
+    glyphs: HashMap<(char, u64), Option<kurbo::BezPath>>,
+    texts: HashMap<(String, String, u64, bool), (kurbo::BezPath, f64)>,
 }
 
 impl ChartFontBundle {
@@ -83,6 +96,7 @@ impl ChartFontBundle {
             bravura_font_data: Arc::new(BRAVURA_FONT_BYTES.to_vec()),
             freesans_font_data: Arc::new(FREESANS_FONT_BYTES.to_vec()),
             freesans_oblique_font_data: Arc::new(FREESANS_OBLIQUE_FONT_BYTES.to_vec()),
+            outlines: Mutex::new(Outlines::default()),
         })
     }
 
@@ -99,6 +113,19 @@ impl ChartFontBundle {
     /// music fonts aren't installed (an SVG put in a window).
     #[must_use]
     pub fn glyph_outline(&self, codepoint: char, font_size: f64) -> Option<kurbo::BezPath> {
+        let key = (codepoint, font_size.to_bits());
+        let known = self.outlines.lock().ok().and_then(|outlines| outlines.glyphs.get(&key).cloned());
+        if let Some(known) = known {
+            return known;
+        }
+        let outline = self.cut_glyph(codepoint, font_size);
+        if let Ok(mut outlines) = self.outlines.lock() {
+            outlines.glyphs.insert(key, outline.clone());
+        }
+        outline
+    }
+
+    fn cut_glyph(&self, codepoint: char, font_size: f64) -> Option<kurbo::BezPath> {
         self.smufl_font.get_glyph_path(codepoint, font_size).or_else(|| {
             let font = skrifa::FontRef::new(self.bravura_font_data.as_slice()).ok()?;
             SMuFLFont::outline_of(&font, codepoint, font_size)
@@ -115,6 +142,19 @@ impl ChartFontBundle {
     /// fonts aren't installed.
     #[must_use]
     pub fn text_outline(&self, text: &str, family: &str, font_size: f64, italic: bool) -> (kurbo::BezPath, f64) {
+        let key = (text.to_owned(), family.to_owned(), font_size.to_bits(), italic);
+        let known = self.outlines.lock().ok().and_then(|outlines| outlines.texts.get(&key).cloned());
+        if let Some(known) = known {
+            return known;
+        }
+        let outline = self.cut_text(text, family, font_size, italic);
+        if let Ok(mut outlines) = self.outlines.lock() {
+            outlines.texts.insert(key, outline.clone());
+        }
+        outline
+    }
+
+    fn cut_text(&self, text: &str, family: &str, font_size: f64, italic: bool) -> (kurbo::BezPath, f64) {
         use skrifa::MetadataProvider as _;
         let fonts = self.embeddable_fonts();
         let named = family

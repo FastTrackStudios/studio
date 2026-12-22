@@ -22,7 +22,7 @@ use crate::parts::{self, ACCENT};
 use crate::home::PhoneHome;
 use crate::navigation::{self, Tab};
 use crate::phone::{PhoneColumn, PhoneTop, Playing};
-use crate::state::{Entry, Keyflow};
+use crate::state::{Entry, Keyflow, Problems};
 use crate::theory::shown;
 
 /// Keyflow's window.
@@ -61,6 +61,7 @@ pub fn KeyflowWindow(
     use_future(move || async move {
         loop {
             futures_timer::Delay::new(std::time::Duration::from_millis(50)).await;
+            keyflow.settle_typed();
             keyflow.follow_arrived();
             keyflow.hear_others();
             keyflow.pause_typing();
@@ -111,6 +112,9 @@ pub fn KeyflowWindow(
         }
     });
     use_context_provider(|| keyflow);
+    // What doesn't read, worked out once a change for the Text panel and the status line both.
+    let problems = use_memo(move || keyflow.chart.read().problems());
+    use_context_provider(|| Problems(problems));
     // How big the window is, as it's laid out and as it changes (a phone
     // turned, a window resized): what it's arranged by, never the platform.
     // A phone opens on Home, unless it was handed a chart to open on: its
@@ -275,7 +279,8 @@ impl app_shell::Keymap for ShellKeys {
 fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     let held = event.modifiers();
     let (name, ctrl, alt, shift) = (event.key().to_string(), held.ctrl() || held.meta(), held.alt(), held.shift());
-    let ran = keyflow.key_down(&name, ctrl, alt, shift);
+    // In a browser the keys it keeps have second ones (`Action::web_key`).
+    let ran = (cfg!(target_arch = "wasm32") && keyflow.web_key_down(&event.code().to_string(), ctrl, alt, shift)) || keyflow.key_down(&name, ctrl, alt, shift);
     tracing::debug!(keyflow.key = %name, keyflow.code = ?event.code(), ctrl, alt, shift, ran, "keyflow: a key");
     ran
 }
@@ -343,7 +348,7 @@ fn ControlBar() -> Element {
     let palette_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(palette), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(palette), stroke_width: "1.4" } };
     let text_glyph = rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
-    let titled = |action: Action| format!("{} ({})", action.label(), action.key());
+    let titled = |action: Action| format!("{} ({})", action.label(), action.key_here());
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:6px; padding:0 8px; box-sizing:border-box; min-width:0;",
             div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start; min-width:0;",
@@ -603,11 +608,16 @@ fn HelpSheet() -> Element {
             onclick: move |_| help.set(false),
             div { style: "width:640px; max-height:80%; overflow:auto; padding:18px; border-radius:12px; background:#171016; border:1px solid {RIM}; color:{INK}; \
                           display:grid; grid-template-columns:1fr 1fr; column-gap:24px; row-gap:2px;",
+                if cfg!(target_arch = "wasm32") {
+                    div { "data-help-browser": "", style: "grid-column:1 / -1; padding:2px 0 8px; font-size:12px; color:{DIM}; border-bottom:1px solid {RIM};",
+                        "In a browser, Ctrl or ⌘ with T, N or W (and with Shift) belong to the browser and can't be taken. Keyflow's second keys, Alt+Shift with a letter or digit, are the ones shown here."
+                    }
+                }
                 // The snippets' numbers are one line: `snippet.1` to `.9`.
                 for action in Action::all().into_iter().filter(|action| !matches!(action, Action::InsertSnippet(n) if *n > 1)) {
                     div { key: "{action.id()}", style: "display:flex; justify-content:space-between; gap:8px; padding:3px 0; font-size:12px; border-bottom:1px solid {RIM};",
                         span { "{action.label()}" }
-                        span { style: "color:{ACCENT}; font-family:ui-monospace, monospace;", "{action.key()}" }
+                        span { style: "color:{ACCENT}; font-family:ui-monospace, monospace;", "{action.key_here()}" }
                     }
                 }
             }

@@ -1160,3 +1160,45 @@ Measured on thebattleship (Ryzen 9 9950X3D, 32 threads), debug build, at
 | 3 | 35.2 ms |
 
 Command: `cargo test -p studio --lib -- --exact tests::launcher::new_project_opens_within_its_bound --ignored --nocapture`.
+
+## Keyflow typing: key to page, in the release web build (2026-12-21, battleship)
+
+Each keystroke's time, in the page, from the browser's own time stamp for the
+key to (text) the Text panel's editor showing the letter and (page) the
+engraved chart changed and painted. Headless Chrome (software GL), the
+release bundle, a made-up chart of 152 bars (and one of 8 for comparison),
+**with the machine busy** (load average 28 to 39, so the figures wander by
+tens of percent between runs). Medians and 95th percentiles in ms; typed one
+key every 250 ms and 30 times, a burst of 12 keys 40 ms apart, and the
+palette's chord buttons pressed 30 times on a selected beat.
+
+| 152 bars | Before | After (3 runs) |
+|---|---|---|
+| Typing, the text, median / p95 | 272 / 331 | 13 to 20 / 26 to 66 |
+| Typing, the page, median / p95 | 274 / 356 | 53 to 72 / 325 to 348 |
+| Burst of 12 at 40 ms, the text, median | 275 | 10 to 17 |
+| Burst, the page, median (ends 480 ms after the first key) | 277 | 775 to 820 |
+| Palette press, the page, median / p95 | 265 / 295 | 142 to 238 / 164 to 308 |
+
+| 8 bars | Before | After |
+|---|---|---|
+| Typing, text / page, median | 14 / 14 | 10 / 10 |
+| Palette press, page, median | 13 | 12 to 21 |
+
+What was slow: every key engraved the whole chart (the page, the problems list
+and the engraving, each from the text again). What changed: the text is the
+chart's once the typing pauses (120 ms; at most 1.5 s into a run of keys) on
+a chart of 24 bars or more, so the editor never waits for the page; the
+problems list is made once, not by each panel; and the engraving is about
+three times quicker (150 bars, native: 108 ms to 36 ms): outlines of glyphs
+and text are cut once and written once with a `transform` for each place,
+numbers are written without the standard formatter, and the anchors' bar
+searches are not a scan of a list for every anchor.
+
+Not met: a **palette press** on 150 bars still takes 140 to 240 ms to show on
+the page (the target was 50 ms). What is left is the engraving of all the
+bars (wasm, about 90 ms) and the browser taking the page's new drawing (about
+35 ms, the 150 bars' paths); going lower needs engraving only the changed
+section, which this doesn't do. The text of the press shows at once.
+
+Command: `just web-app-keyflow` then `node tests/web/keyflow-typing.mjs target/dx/keyflow/release/web/public [shots folder]` (prints the JSON, fails when the text's median is over 50 ms, or the page's over 200 ms, or a palette press's over 350 ms: ceilings that catch a regression, not the 50 ms target).

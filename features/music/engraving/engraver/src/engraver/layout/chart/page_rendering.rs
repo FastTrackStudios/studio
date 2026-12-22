@@ -303,6 +303,16 @@ pub struct CountInHeaderConfig {
     pub measure_numbers: Vec<String>,
 }
 
+/// Space between the header's content and the first system.
+const HEADER_BOTTOM_PADDING: f64 = 35.0;
+
+/// How far above the header's end the count-in snippet's beat numbers must
+/// end: the first system's chord symbols (a bold "1" or "4/1" is the tallest)
+/// stand in the last of the padding, their tops about 37 pt above the header's
+/// end, and the numbers want a few points of air over them (measured on the
+/// 6/8 chart of the browser check, before and after, at phone width).
+const COUNT_IN_CLEARANCE: f64 = 42.0;
+
 /// Parameters for [`add_title_header_with_count_in`].
 pub struct TitleHeaderParams<'a> {
     pub root: &'a mut SceneNode,
@@ -528,6 +538,9 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
 
     // Render count-in snippet next to tempo indicator
     let mut count_in_beat_geos = Vec::new();
+    // How far the snippet reaches below the header's own block, to be made
+    // room for only when it can't be moved clear of the music (see below).
+    let mut count_in_extra = 0.0_f64;
     if let Some(config) = count_in
         && config.num_measures > 0
     {
@@ -540,8 +553,9 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
             measure_numbers: config.measure_numbers.clone(),
         };
 
-        // Position snippet to the right of tempo indicator
-        let snippet_x = tempo_end_x + 8.0; // Closer horizontal spacing
+        // Position snippet to the right of tempo indicator, and of the part
+        // name when that reaches further (the snippet may reach up beside it).
+        let snippet_x = (tempo_end_x + 8.0).max(left_x + part_name_block_width + 12.0);
 
         // Vertically center the snippet's staff with the tempo text
         // Tempo text visual center is ~40% above its baseline
@@ -549,7 +563,29 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         let scaled_spatium = spatium * 0.6; // Match the snippet's scale
         let staff_height = scaled_spatium * 4.0;
         let tempo_text_center = tempo_y - tempo_font_size * 0.4;
-        let snippet_y = tempo_text_center - staff_height / 2.0;
+        let natural_y = tempo_text_center - staff_height / 2.0;
+
+        // Its beat numbers hang below its staff, and the first system's
+        // chord symbols stand just under the header: the numbers must end
+        // above where they start (COUNT_IN_CLEARANCE above the header's
+        // end). The snippet moves up for it, as far as the title above
+        // allows; the music is pushed down only for what is left.
+        let size = count_in_renderer::render_count_in_snippet(&snippet_config, kurbo::Point::new(snippet_x, natural_y));
+        let block_bottom = if tempo.is_some() { tempo_y + tempo_font_size } else { version_y + small_font_size };
+        let must_end_by = block_bottom + HEADER_BOTTOM_PADDING - COUNT_IN_CLEARANCE;
+        let overflow = natural_y + size.ink_bottom - must_end_by;
+        let mut snippet_y = natural_y;
+        if overflow > 0.0 {
+            let under_title = metadata.title.is_some() && snippet_x < center_x + title_half + gap && snippet_x + size.width + gap > center_x - title_half;
+            let ceiling = match (under_title, has_subtitle_meta) {
+                (true, true) => title_y + 0.22 * title_font_size + subtitle_font_size_ref + 3.0,
+                (true, false) => title_y + 0.22 * title_font_size + 2.0,
+                (false, _) => frame_top_y,
+            };
+            let up = overflow.min((natural_y - ceiling).max(0.0));
+            snippet_y = natural_y - up;
+            count_in_extra = overflow - up;
+        }
 
         let snippet_result = count_in_renderer::render_count_in_snippet(&snippet_config, kurbo::Point::new(snippet_x, snippet_y));
 
@@ -627,8 +663,8 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
 
     // Return total header height (from margin top to current_y, plus bottom padding)
     // This padding creates space between header content and the first system
-    let header_bottom_padding = 35.0;
-    let header_height = current_y - (page_y + margins.top) + header_bottom_padding;
+    let header_bottom_padding = HEADER_BOTTOM_PADDING;
+    let header_height = current_y - (page_y + margins.top) + header_bottom_padding + count_in_extra;
     (header_height.max(0.0), count_in_beat_geos)
 }
 
@@ -768,8 +804,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn count_in_snippet_height_does_not_push_first_system_down() {
+    /// The header's height with and without a count-in, for one page width.
+    fn header_heights(page_width: f64) -> (f64, f64) {
         let metadata = crate::metadata::SongMetadata {
             title: Some("Tempo Test".to_string()),
             ..Default::default()
@@ -781,21 +817,6 @@ mod tests {
             bottom: 40.0,
             left: 80.0,
         };
-
-        let mut root_without_count_in = SceneNode::anonymous_group();
-        let (base_height, _) = add_title_header_with_count_in(TitleHeaderParams {
-            root: &mut root_without_count_in,
-            page_x: 0.0,
-            page_y: 0.0,
-            page_width: 800.0,
-            margins: &margins,
-            spatium: 10.0,
-            metadata: &metadata,
-            tempo: Some(&tempo),
-            count_in: None,
-        });
-
-        let mut root_with_count_in = SceneNode::anonymous_group();
         let count_in = CountInHeaderConfig {
             num_measures: 2,
             beats_per_measure: 6,
@@ -803,22 +824,49 @@ mod tests {
             has_pushed_chord: false,
             measure_numbers: vec!["1".to_string(), "2".to_string()],
         };
-        let (count_in_height, geos) = add_title_header_with_count_in(TitleHeaderParams {
-            root: &mut root_with_count_in,
-            page_x: 0.0,
-            page_y: 0.0,
-            page_width: 800.0,
-            margins: &margins,
-            spatium: 10.0,
-            metadata: &metadata,
-            tempo: Some(&tempo),
-            count_in: Some(&count_in),
-        });
+        let mut heights = [0.0; 2];
+        for (height, count_in) in heights.iter_mut().zip([None, Some(&count_in)]) {
+            let mut root = SceneNode::anonymous_group();
+            let (header, geos) = add_title_header_with_count_in(TitleHeaderParams {
+                root: &mut root,
+                page_x: 0.0,
+                page_y: 0.0,
+                page_width,
+                margins: &margins,
+                spatium: 10.0,
+                metadata: &metadata,
+                tempo: Some(&tempo),
+                count_in,
+            });
+            assert_eq!(!geos.is_empty(), count_in.is_some(), "the snippet renders its beat geometries");
+            *height = header;
+        }
+        (heights[0], heights[1])
+    }
 
-        assert!(!geos.is_empty(), "count-in snippet should still render beat geometries");
+    /// The snippet used to hang below the tempo mark with its beat numbers
+    /// over the first bar's chords, and the header left that to chance
+    /// ("must not push the first system down"). It now moves up to make room
+    /// instead, so with nothing above it in the way the header is as high as
+    /// without a count-in.
+    #[test]
+    fn count_in_snippet_height_does_not_push_first_system_down() {
+        let (base, with_count_in) = header_heights(1400.0);
         assert!(
-            (count_in_height - base_height).abs() <= 0.01,
-            "count-in overlay should not change reserved header height: base={base_height:.1}, with_count_in={count_in_height:.1}"
+            (with_count_in - base).abs() <= 0.01,
+            "count-in overlay should not change reserved header height: base={base:.1}, with_count_in={with_count_in:.1}"
+        );
+    }
+
+    /// Where the title is over the snippet's way up, the music is pushed down
+    /// by what is left, and no more than the old position would have needed.
+    #[test]
+    fn count_in_snippet_under_the_title_pushes_down_only_what_cannot_move() {
+        let (base, with_count_in) = header_heights(800.0);
+        assert!(with_count_in > base, "the title leaves too little room above: {base:.1} vs {with_count_in:.1}");
+        assert!(
+            with_count_in - base < 45.4,
+            "less than the whole overflow of the old place: base={base:.1}, with_count_in={with_count_in:.1}"
         );
     }
 }

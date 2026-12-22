@@ -12092,6 +12092,7 @@ dependencies = [
  "keyflow-import",
  "keyflow-lang",
  "marker",
+ "midi-conventions",
  "midi-item",
  "notation-view",
  "project",

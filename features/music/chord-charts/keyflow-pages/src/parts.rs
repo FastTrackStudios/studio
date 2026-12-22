@@ -103,7 +103,7 @@ fn Tool(action: Action, label: String, lit: bool, #[props(default)] wide: bool, 
     let keyflow: Keyflow = use_context();
     let (bg, ink) = if lit { (ACCENT, "#ffffff") } else { ("transparent", INK) };
     let width = if wide { "auto" } else { "26px" };
-    let title = format!("{} ({})", action.label(), action.key());
+    let title = format!("{} ({})", action.label(), action.key_here());
     rsx! {
         div {
             "data-tool": "{action.id()}",
@@ -396,7 +396,7 @@ fn TextPanel() -> Element {
     let keyflow: Keyflow = use_context();
     let editor = keyflow.editor;
     let initial = use_hook(|| keyflow.chart.peek().text.clone());
-    let problems = keyflow.chart.read().problems();
+    let problems = use_context::<crate::state::Problems>().0.read().clone();
     let count = problems.len();
     // What each side last set the other to: neither answers its own echo.
     let mut from_chart = use_signal(|| None::<(usize, usize)>);
@@ -407,6 +407,10 @@ fn TextPanel() -> Element {
     // edit on the page, the palette, a chart opened).
     use_effect(move || {
         let text = keyflow.chart.read().text.clone();
+        // Typed here and not yet the chart's: the buffer is the newer.
+        if keyflow.typed.peek().is_some() {
+            return;
+        }
         let (len, had) = {
             let buffer = editor.peek();
             (buffer.doc.len(), buffer.doc.to_string())
@@ -702,7 +706,7 @@ fn Inspector() -> Element {
 fn Status() -> Element {
     let keyflow: Keyflow = use_context();
     let state = keyflow.page.read().clone();
-    let errors = keyflow.chart.read().problems().into_iter().filter(|problem| problem.error).count();
+    let errors = use_context::<crate::state::Problems>().0.read().iter().filter(|problem| problem.error).count();
     let said = keyflow.said.read().clone().or_else(|| keyflow.note.read().clone()).unwrap_or(state.status);
     let mode = mode_name(state.input.mode);
     let errors = if errors == 1 {

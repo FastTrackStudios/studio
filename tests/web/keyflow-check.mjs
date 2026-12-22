@@ -749,6 +749,157 @@ async function account(root, node, put, elsewhere) {
   }
 }
 
+// ── Editing: tempo and meter of a song, undone and reloaded; the keys a browser keeps ──────────
+
+// A key pressed with the modifiers a page sees (Alt 1, Ctrl 2, Meta 4, Shift 8); true when the
+// page took it (preventDefault), which is the only way a page keeps a key from the browser.
+async function pressed(ben, key, code, modifiers) {
+  const virtual = key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0;
+  const held = { key, code, windowsVirtualKeyCode: virtual, modifiers };
+  await ben.evaluate(`window.__taken = null; window.__saw = (e) => { window.__taken = e.defaultPrevented; }; addEventListener("keydown", window.__saw, false)`);
+  await ben.page("Input.dispatchKeyEvent", { type: "rawKeyDown", ...held });
+  await ben.page("Input.dispatchKeyEvent", { type: "keyUp", ...held });
+  await nowait(150);
+  const taken = await ben.evaluate(`window.__taken`);
+  await ben.evaluate(`removeEventListener("keydown", window.__saw, false)`);
+  return taken;
+}
+
+async function editing(root, node, put, elsewhere) {
+  const site = await accountSite(root, node);
+  const at = (what) => `editing: ${what}`;
+  // The song's tempo and meter are typed in Info, on a phone (the desktop's display is dragged).
+  const phone = await person(site.origin, sized("phone"), "e");
+  try {
+    check(at("the page opens"), await phone.open());
+    await phone.until(`document.querySelector('[data-library-chart="Harbor Lights"]')`);
+    await phone.click('[data-library-chart="Harbor Lights"]');
+    check(at("the song opens engraved"), await phone.until(phone.engraved));
+    await phone.click('.as-pill [role=tab][aria-label="Info"]');
+    check(at("Info has the song's tempo and meter"), await phone.until(`document.querySelector('[data-song="tempo"]') && document.querySelector('[data-song="meter"]')`));
+    const field = (mark) => phone.evaluate(`document.querySelector('[data-song="${mark}"]')?.value ?? null`);
+    const type = async (mark, text) => {
+      await phone.click(`[data-song="${mark}"]`);
+      await phone.evaluate(`document.querySelector('[data-song="${mark}"]').select()`);
+      await phone.page("Input.insertText", { text });
+      await phone.key("Enter");
+      await nowait(500);
+    };
+    const tempoBefore = await field("tempo");
+    const meterBefore = await field("meter");
+    const before = await stored(node, SONG);
+    await phone.shot("before");
+    // The tempo: the song's own, one undo step, saved.
+    const newTempo = String(Number(tempoBefore) === 97 ? 103 : 97);
+    await type("tempo", newTempo);
+    check(at(`the tempo is set to ${newTempo}`), (await field("tempo")) === newTempo, `${tempoBefore} -> ${await field("tempo")}`);
+    // (A phone says Saved in its line, not in a mark: the song on Drive is what is looked at.)
+    let timed = null;
+    for (let n = 0; n < 60 && (timed === null || timed === before); n++) {
+      await nowait(250);
+      timed = await stored(node, SONG);
+    }
+    check(at("it is saved by itself"), timed !== null && timed !== before);
+    check(at("the song on Drive changed, and is still the song"), timed !== null && timed !== before && timed.includes("chart-sections"));
+    await phone.shot("tempo");
+    // Undone in one step: the tempo, and the page, are as they were.
+    await phone.click("[data-phone=undo]");
+    await nowait(500);
+    check(at("Undo takes the tempo back in one step"), (await field("tempo")) === tempoBefore, `${await field("tempo")} (was ${tempoBefore})`);
+    await phone.click("[data-phone=redo]");
+    await nowait(500);
+    check(at("Redo puts it again"), (await field("tempo")) === newTempo, await field("tempo"));
+    await nowait(2500);
+    // Reloaded: the tempo is the one set.
+    check(at("the page opens again"), await phone.open());
+    await phone.until(`document.querySelector('[data-library-chart="Harbor Lights"]')`);
+    await phone.click('[data-library-chart="Harbor Lights"]');
+    check(at("the song opens again"), await phone.until(phone.engraved));
+    await phone.click('.as-pill [role=tab][aria-label="Info"]');
+    await phone.until(`document.querySelector('[data-song="tempo"]')`);
+    check(at("the tempo survived the reload"), (await field("tempo")) === newTempo, `${await field("tempo")}, set ${newTempo}`);
+    await phone.shot("reloaded");
+    // The meter: taken when the bars still fit, refused with its reason when they don't; never silent.
+    await type("meter", "3/4");
+    const said = await phone.evaluate(`document.querySelector("[data-phone-said]")?.textContent ?? ""`);
+    const meterNow = await field("meter");
+    check(at("a meter is either set or refused with a reason"), meterNow === "3/4" || /fit|bars|recorded|marker|change/.test(said), `${meterBefore} -> ${meterNow}: ${said}`);
+    console.log(`  meter 3/4 on the fixture song: ${meterNow === "3/4" ? "taken" : `refused: ${said}`}`);
+    await phone.shot("meter");
+    await type("meter", "7/8");
+    const refused = await phone.evaluate(`document.querySelector("[data-phone-said]")?.textContent ?? ""`);
+    console.log(`  meter 7/8 on the fixture song: ${(await field("meter")) === "7/8" ? "taken" : `refused: ${refused}`}`);
+    await phone.shot("meter-7-8");
+  } finally {
+    check(at("phone: the console has no errors"), phone.errors.length === 0, phone.errors.slice(0, 5).join(" | "));
+    await phone.close();
+  }
+
+  // The keys: each Keyflow key a page can take is taken (preventDefault), in each state the page can
+  // be in; those a browser keeps (Ctrl or ⌘ with T, N, W) have a second key, Alt+Shift, that works.
+  const ben = await person(site.origin, sized("desktop"), "k");
+  try {
+    check(at("keys: the page opens"), await ben.open());
+    await ben.until(`document.querySelector('[data-library-chart="Harbor Lights"]')`);
+    await ben.click('[data-library-chart="Harbor Lights"]');
+    check(at("keys: the song opens engraved"), await ben.until(ben.engraved));
+    const CTRL = 2, ALT = 1, SHIFT = 8;
+    const taken = [["z", "KeyZ", CTRL], ["z", "KeyZ", CTRL | SHIFT], ["y", "KeyY", CTRL], ["k", "KeyK", CTRL], ["l", "KeyL", CTRL], ["e", "KeyE", CTRL], ["d", "KeyD", CTRL], ["u", "KeyU", CTRL], ["b", "KeyB", CTRL], ["i", "KeyI", CTRL]];
+    const states = { "the page as it opens": async () => {}, "after the chart is pressed": async () => { await ben.click('[data-anchor][data-kind="bar"][data-bar="1"]'); await nowait(300); } };
+    for (const [state, enter] of Object.entries(states)) {
+      await enter();
+      for (const [key, code, modifiers] of taken) {
+        const label = `${modifiers & SHIFT ? "Shift+" : ""}Ctrl+${key.toUpperCase()}`;
+        const took = await pressed(ben, key, code, modifiers);
+        check(at(`keys: ${label} is taken (${state})`), took === true, String(took));
+        await ben.key("Escape");
+      }
+    }
+    await ben.click('[data-anchor][data-kind="bar"][data-bar="1"]');
+    await nowait(300);
+    // The second keys: Alt+Shift with T (Text), N (a new chart), 1 (Home), 2 (Chart), 3 (a triplet).
+    // The page is pressed first each time, as a person has it in hand (a key goes to what has focus).
+    const bar = '[data-anchor][data-kind="bar"][data-bar="1"]';
+    const grab = async () => { await ben.click(bar); await nowait(300); };
+    const second = async (key, code) => {
+      const took = await pressed(ben, key, code, ALT | SHIFT);
+      check(at(`keys: Alt+Shift+${key} is taken`), took === true, String(took));
+      await nowait(300);
+    };
+    await grab();
+    await second("T", "KeyT");
+    check(at("keys: Alt+Shift+T is the Text input mode"), await ben.until(`document.querySelector('[data-tool="input.text"]')?.dataset.lit === "true"`));
+    await grab();
+    await second("1", "Digit1");
+    check(at("keys: Alt+Shift+1 is Home"), await ben.until(`document.querySelector("[data-home]")`));
+    await ben.shot("home-by-key");
+    await ben.click("[data-home]");
+    await second("2", "Digit2");
+    check(at("keys: Alt+Shift+2 is the chart again"), await ben.until(ben.engraved));
+    await grab();
+    await second("3", "Digit3");
+    await grab();
+    await second("N", "KeyN");
+    check(at("keys: Alt+Shift+N is a new chart"), await ben.until(ben.engraved) && (await ben.saved()));
+    await ben.shot("new-by-key");
+    await ben.click(bar);
+    // What is said of them: the help sheet and the tooltips name the key a person can press here.
+    await pressed(ben, "?", "Slash", SHIFT);
+    check(at("keys: the help sheet opens"), await ben.until(`document.querySelector("[data-help]")`));
+    check(at("keys: it says which keys a browser keeps"), await ben.evaluate(`!!document.querySelector("[data-help-browser]")`));
+    check(at("keys: it lists Alt+Shift+T and Alt+Shift+N, not the keys a browser keeps"), await ben.evaluate(`(() => { const t = document.querySelector("[data-help]").innerText; return t.includes("Alt+Shift+T") && t.includes("Alt+Shift+N") && !/Ctrl[+][TN](?![a-z])/.test(t); })()`), await ben.evaluate(`document.querySelector("[data-help]").innerText.slice(0, 400)`));
+    await ben.shot("help");
+    await ben.key("Escape");
+    const tips = await ben.evaluate(`[...document.querySelectorAll("[title]")].map((e) => e.getAttribute("title")).filter((t) => t.includes("+"))`);
+    check(at("keys: no tooltip names a key the browser keeps"), tips.every((tip) => !/Ctrl\+(Shift\+)?[TNW]\)/.test(tip)), tips.filter((tip) => /Ctrl\+(Shift\+)?[TNW]\)/.test(tip)).join(" | "));
+    check(at("keys: the Text tooltip says Alt+Shift+T"), tips.some((tip) => tip.includes("Alt+Shift+T")), tips.slice(0, 8).join(" | "));
+  } finally {
+    check(at("keys: the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
+    await ben.close();
+    site.server.close();
+  }
+}
+
 // ── Import: files of each format brought in, a broken one refused ──────────
 
 const fixtures = (path) => fileURLToPath(new URL(`../../features/music/${path}`, import.meta.url));
@@ -888,6 +1039,7 @@ server?.close();
 if (process.env.DRIVE_NODE) {
   const put = (process.env.DRIVE_PUT ?? "").split(" ").filter(Boolean);
   await account(root, process.env.DRIVE_NODE, put, process.env.KEYFLOW_ELSEWHERE);
+  await editing(root, process.env.DRIVE_NODE);
   await imports(root, process.env.DRIVE_NODE, sized("desktop"), "i");
   await importsOnAPhone(root, process.env.DRIVE_NODE);
   await signedOut(root, process.env.DRIVE_NODE);

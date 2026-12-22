@@ -32,6 +32,7 @@ pub mod phone;
 pub mod playback;
 pub mod parts;
 pub mod remote;
+pub mod retime;
 pub mod state;
 pub mod supply;
 pub mod theory;

@@ -169,7 +169,7 @@ pub fn matching(sections: Vec<Section>, query: &str) -> Vec<Section> {
         return sections;
     }
     let found = |cell: &Cell| {
-        [cell.name.clone(), cell.action.label(), cell.action.id(), cell.action.key().to_owned()]
+        [cell.name.clone(), cell.action.label(), cell.action.id(), cell.action.key().to_owned(), cell.action.web_key().unwrap_or_default().to_owned()]
             .iter()
             .any(|said| said.to_lowercase().contains(&query))
     };
@@ -256,7 +256,7 @@ pub fn lit(action: Action, input: &InputState, marks: &[BarMark]) -> bool {
 /// The tooltip: the cell's name and its key, when it has one.
 #[must_use]
 pub fn tooltip(cell: &Cell) -> String {
-    match cell.action.key() {
+    match cell.action.key_here() {
         "palette" | "" => cell.name.clone(),
         key => format!("{} ({key})", cell.name),
     }

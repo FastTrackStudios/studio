@@ -132,6 +132,11 @@ pub struct SvgSerializer {
     /// whether it's italic in; the outline (y up, from its start on the
     /// baseline) and its advance out.
     text_outline: Option<Box<TextOutline>>,
+    /// The path data of each outline already written, upright and at the
+    /// origin: a page repeats a few glyphs and chord names hundreds of
+    /// times, each placed by a `transform` rather than written out again.
+    glyph_paths: std::collections::HashMap<(char, u64), Option<String>>,
+    text_paths: std::collections::HashMap<(String, String, u64, bool), (String, f64)>,
 }
 
 /// Text's outline and advance (`ChartFontBundle::text_outline`).
@@ -151,6 +156,8 @@ impl SvgSerializer {
             used_glyphs: std::collections::HashSet::new(),
             outline: None,
             text_outline: None,
+            glyph_paths: std::collections::HashMap::new(),
+            text_paths: std::collections::HashMap::new(),
         }
     }
 
@@ -439,11 +446,18 @@ impl SvgSerializer {
                 color,
             } => {
                 // As its outline when asked: font outlines are y up.
-                if let Some(path) = self.outline.as_ref().and_then(|outline| outline(*codepoint, *size * 4.0)) {
-                    let placed = Affine::translate(position.to_vec2()) * Affine::scale_non_uniform(1.0, -1.0);
-                    let d = path_to_svg_d(&(placed * path), self.config.precision);
-                    writeln!(self.output, r#"<path d="{d}" fill="{}"/>"#, color_to_svg(*color)).unwrap();
-                    return;
+                if let Some(outline) = &self.outline {
+                    let precision = self.config.precision;
+                    let d = self
+                        .glyph_paths
+                        .entry((*codepoint, (*size * 4.0).to_bits()))
+                        .or_insert_with(|| outline(*codepoint, *size * 4.0).map(|path| path_to_svg_d(&(Affine::scale_non_uniform(1.0, -1.0) * path), precision)))
+                        .clone();
+                    if let Some(d) = d {
+                        let (x, y) = (self.format_coord(position.x), self.format_coord(position.y));
+                        writeln!(self.output, r#"<path d="{d}" transform="translate({x},{y})" fill="{}"/>"#, color_to_svg(*color)).unwrap();
+                        return;
+                    }
                 }
                 let x = self.format_coord(position.x);
                 let y = self.format_coord(position.y);
@@ -470,15 +484,23 @@ impl SvgSerializer {
             } => {
                 // As its outline when asked, placed by its anchor.
                 if let Some(outline) = &self.text_outline {
-                    let (path, width) = outline(text, font_family, *font_size, matches!(style, FontStyle::Italic));
+                    let italic = matches!(style, FontStyle::Italic);
+                    let precision = self.config.precision;
+                    let (d, width) = self
+                        .text_paths
+                        .entry((text.clone(), font_family.clone(), font_size.to_bits(), italic))
+                        .or_insert_with(|| {
+                            let (path, width) = outline(text, font_family, *font_size, italic);
+                            (path_to_svg_d(&(Affine::scale_non_uniform(1.0, -1.0) * path), precision), width)
+                        })
+                        .clone();
                     let shift = match anchor {
                         TextAnchor::Start => 0.0,
                         TextAnchor::Middle => -width / 2.0,
                         TextAnchor::End => -width,
                     };
-                    let placed = Affine::translate((position.x + shift, position.y)) * Affine::scale_non_uniform(1.0, -1.0);
-                    let d = path_to_svg_d(&(placed * path), self.config.precision);
-                    writeln!(self.output, r#"<path d="{d}" fill="{}"/>"#, color_to_svg(*color)).unwrap();
+                    let (x, y) = (self.format_coord(position.x + shift), self.format_coord(position.y));
+                    writeln!(self.output, r#"<path d="{d}" transform="translate({x},{y})" fill="{}"/>"#, color_to_svg(*color)).unwrap();
                     return;
                 }
                 let x = self.format_coord(position.x);
@@ -651,27 +673,37 @@ fn transform_to_svg(transform: &Affine) -> String {
 fn path_to_svg_d(path: &kurbo::BezPath, precision: u8) -> String {
     use kurbo::PathEl;
 
-    let prec = precision as usize;
-    let mut d = String::new();
+    let prec = precision;
+    let mut d = String::with_capacity(path.elements().len() * 12);
+    let mut pair = |d: &mut String, p: kurbo::Point| {
+        push_fixed(d, p.x, prec);
+        d.push(',');
+        push_fixed(d, p.y, prec);
+    };
 
     for el in path.elements() {
         match el {
             PathEl::MoveTo(p) => {
-                write!(d, "M{:.prec$},{:.prec$}", p.x, p.y).unwrap();
+                d.push('M');
+                pair(&mut d, *p);
             }
             PathEl::LineTo(p) => {
-                write!(d, "L{:.prec$},{:.prec$}", p.x, p.y).unwrap();
+                d.push('L');
+                pair(&mut d, *p);
             }
             PathEl::QuadTo(p1, p2) => {
-                write!(d, "Q{:.prec$},{:.prec$},{:.prec$},{:.prec$}", p1.x, p1.y, p2.x, p2.y).unwrap();
+                d.push('Q');
+                pair(&mut d, *p1);
+                d.push(',');
+                pair(&mut d, *p2);
             }
             PathEl::CurveTo(p1, p2, p3) => {
-                write!(
-                    d,
-                    "C{:.prec$},{:.prec$},{:.prec$},{:.prec$},{:.prec$},{:.prec$}",
-                    p1.x, p1.y, p2.x, p2.y, p3.x, p3.y
-                )
-                .unwrap();
+                d.push('C');
+                pair(&mut d, *p1);
+                d.push(',');
+                pair(&mut d, *p2);
+                d.push(',');
+                pair(&mut d, *p3);
             }
             PathEl::ClosePath => {
                 d.push('Z');
@@ -680,6 +712,48 @@ fn path_to_svg_d(path: &kurbo::BezPath, precision: u8) -> String {
     }
 
     d
+}
+
+/// `x` written with `prec` decimals, as `{:.prec$}` writes it, but as integer
+/// arithmetic: formatting a float to exact decimals is the slowest thing a
+/// page's SVG does (tens of thousands of numbers), and a number that isn't
+/// huge needs none of that. Only a value exactly between two roundings can
+/// differ from the standard formatter, by the last digit.
+fn push_fixed(d: &mut String, x: f64, prec: u8) {
+    use std::fmt::Write as _;
+    const POWERS: [f64; 7] = [1.0, 10.0, 100.0, 1e3, 1e4, 1e5, 1e6];
+    let Some(&scale) = POWERS.get(usize::from(prec)) else {
+        write!(d, "{x:.prec$}", prec = usize::from(prec)).unwrap();
+        return;
+    };
+    let scaled = x.abs() * scale;
+    if !scaled.is_finite() || scaled >= 9.0e15 {
+        write!(d, "{x:.prec$}", prec = usize::from(prec)).unwrap();
+        return;
+    }
+    if x.is_sign_negative() {
+        d.push('-');
+    }
+    let whole_scaled = scaled.round() as u64;
+    let per = scale as u64;
+    push_digits(d, whole_scaled / per, 1);
+    if prec > 0 {
+        d.push('.');
+        push_digits(d, whole_scaled % per, usize::from(prec));
+    }
+}
+
+/// `n` in decimal, padded with zeros to at least `width` digits.
+fn push_digits(d: &mut String, mut n: u64, width: usize) {
+    let mut digits = [b'0'; 20];
+    let mut at = digits.len();
+    while n > 0 {
+        at -= 1;
+        digits[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+    }
+    at = at.min(digits.len() - width.min(digits.len()));
+    d.push_str(std::str::from_utf8(&digits[at..]).unwrap_or("0"));
 }
 
 /// Convert text anchor to SVG attribute value.
@@ -962,5 +1036,49 @@ mod tests {
         let svg = serializer.serialize(&scene);
 
         assert!(svg.contains(r#"data-clef-type="Treble""#));
+    }
+
+    #[test]
+    fn a_number_is_written_as_the_standard_formatter_writes_it() {
+        let mut worst = 0.0_f64;
+        for n in -3000..3000 {
+            // Values off the exact halves, where the two roundings may part by a digit.
+            let x = f64::from(n) * 0.0173 + 0.00031;
+            for prec in 0..=4_u8 {
+                let mut mine = String::new();
+                push_fixed(&mut mine, x, prec);
+                let theirs = format!("{x:.p$}", p = usize::from(prec));
+                assert_eq!(mine, theirs, "{x} at {prec}");
+                worst = worst.max((mine.parse::<f64>().unwrap() - x).abs());
+            }
+        }
+        assert!(worst < 0.5);
+        for (x, want) in [(0.0, "0.00"), (-0.0, "-0.00"), (-0.001, "-0.00"), (1234567.891, "1234567.89"), (f64::NAN, "NaN"), (1e300, format!("{:.2}", 1e300).as_str())] {
+            let mut out = String::new();
+            push_fixed(&mut out, x, 2);
+            assert_eq!(out, want, "{x}");
+        }
+    }
+
+    #[test]
+    fn a_repeated_outline_is_written_once_and_placed_by_a_transform() {
+        use crate::engraver::scene::paint::PaintCommand;
+        let square = |size: f64| {
+            let mut path = BezPath::new();
+            path.move_to((0.0, 0.0));
+            path.line_to((size, 0.0));
+            path.line_to((size, size));
+            path.close_path();
+            Some(path)
+        };
+        let glyph = |at: f64| PaintCommand::Glyph { codepoint: 'x', position: kurbo::Point::new(at, 20.0), size: 2.0, color: Color::BLACK };
+        let scene = SceneNode::anonymous_leaf(vec![glyph(10.0), glyph(30.0)]);
+        let svg = SvgSerializer::new(SvgExportConfig::default()).with_glyph_outlines(move |_, size| square(size)).serialize(&scene);
+        let paths: Vec<&str> = svg.lines().map(str::trim).filter(|line| line.starts_with("<path")).collect();
+        assert_eq!(paths.len(), 2, "{svg}");
+        assert!(paths[0].contains(r#"transform="translate(10.00,20.00)""#) && paths[1].contains(r#"transform="translate(30.00,20.00)""#), "{svg}");
+        let data = |line: &str| line.split("d=\"").nth(1).and_then(|rest| rest.split('"').next()).map(str::to_owned);
+        assert_eq!(data(paths[0]), data(paths[1]), "the same outline");
+        assert!(data(paths[0]).is_some_and(|d| d.contains("L8.00,-8.00")), "y up, as outlines are: {svg}");
     }
 }
