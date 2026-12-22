@@ -530,7 +530,9 @@ impl<'a> ChartParser<'a> {
     /// Examples: "C Am G D", "1 4 5 1", "Cmaj7/// Dm7///"
     pub(super) fn looks_like_chord_content(line: &str) -> bool {
         let first_token = line.split_whitespace().next().unwrap_or("");
-        if first_token.is_empty() {
+        // `A Thousand Years`, `Amazing Grace`, `5 Years Time`: a title opens
+        // as a chord does, and a word in it says which it is.
+        if first_token.is_empty() || has_a_word(line) {
             return false;
         }
 
@@ -614,6 +616,53 @@ impl<'a> ChartParser<'a> {
 }
 
 // endregion: --- Metadata Parsing
+
+/// Whether a line has a word in it: letters alone that are no chord
+/// (`Grace`, `Years`), outside its cues (`"big hit"`), its melodies
+/// (`m{ … }`) and its commands (`\fermata`, `@keys`).
+fn has_a_word(line: &str) -> bool {
+    let mut closes = None;
+    let bare: String = line
+        .chars()
+        .filter(|&c| {
+            let hidden = closes.is_some();
+            match closes {
+                Some(end) if c == end => closes = None,
+                None if c == '"' => closes = Some('"'),
+                None if c == '{' => closes = Some('}'),
+                _ => {}
+            }
+            !hidden && closes.is_none()
+        })
+        .collect();
+    bare.split_whitespace()
+        .filter(|token| !token.starts_with(['\\', '@', '$', '<', '[']))
+        .map(|token| token.trim_matches(|c: char| matches!(c, ',' | '.' | '!' | '?' | '(' | ')' | '\'' | '>' | ':' | ';')))
+        .any(|token| {
+            token.chars().count() > 1
+                && token.chars().all(|c| c.is_alphabetic() || matches!(c, '\'' | '\u{2019}'))
+                && !is_letters_of_a_chord(token)
+                && !is_roman_numeral_chord(token)
+        })
+}
+
+/// Whether letters alone spell a chord: a root, then only a quality's
+/// names (`Bbm`, `Gsus`, `dmaj`).
+fn is_letters_of_a_chord(token: &str) -> bool {
+    let mut rest = token;
+    if !rest.starts_with(|c: char| matches!(c.to_ascii_uppercase(), 'A'..='G')) {
+        return false;
+    }
+    rest = &rest[1..];
+    rest = rest.strip_prefix('b').unwrap_or(rest);
+    while let Some(after) = ["maj", "Maj", "min", "dim", "aug", "sus", "add", "alt", "omit", "no", "m", "M"]
+        .iter()
+        .find_map(|part| rest.strip_prefix(part))
+    {
+        rest = after;
+    }
+    rest.is_empty()
+}
 
 /// Every token on the line is a Roman-numeral chord. Strict on purpose — see
 /// `looks_like_chord_content`, which is the only reason it has to be.
