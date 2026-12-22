@@ -90,6 +90,23 @@ fn what_is_followed_names_the_recordings_still_to_come_and_none_twice() {
 }
 
 #[test]
+fn a_recording_no_chart_followed_names_is_let_go() {
+    let along = |file: &str| {
+        let chart = OpenChart::new("Along", &format!("Along - Test\n#C 120bpm 4/4\n\\media = \"{file}\"\n\nVS 1\nC\n"));
+        follow_of(&heard(&chart).expect("heard"))
+    };
+    let mut engine = KeyflowEngine::new(RATE).expect("an engine");
+    engine.follow(along("one.wav"));
+    land(&mut engine, "one.wav", &[tone(1, 440.0)]);
+    assert_eq!(engine.follow(along("two.wav")), ["two.wav"]);
+    assert_eq!(engine.report().recordings, 0, "the first song's recording is let go");
+    // One that was still landing when its chart went.
+    land(&mut engine, "one.wav", &[tone(1, 440.0)]);
+    assert_eq!(engine.report().recordings, 0, "and isn't kept when it comes late");
+    assert_eq!(engine.follow(along("one.wav")), ["one.wav"], "asked for again when it's wanted again");
+}
+
+#[test]
 fn a_recording_plays_at_its_place_and_the_mix_chooses_what_is_heard() {
     let mut engine = KeyflowEngine::new(RATE).expect("an engine");
     // Bar 1 is where the recording's `\downbeat` (1 s into it) falls: the

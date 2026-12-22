@@ -493,10 +493,10 @@ no MIDI items and its graph and sampler stack would come with it.
 page (keyflow_web_assembly::playback::WebPiano, a `Playback`)
    │  Play pressed: AudioContext made and resumed there (UNLOCK), then
    ▼
-/engine/keyflow-engine.js ── piano/piano.json → the hashed .signalpack
+/engine/keyflow-engine.js ── sound.json → the module and the piano, hashed, in /assets
    │  follow(json), media landed a second at a time, play/stop/mix
    ▼  (a MessagePort)
-/engine/keyflow-processor.js (AudioWorklet) ── keyflow-web-engine.wasm
+/engine/keyflow-processor.js (AudioWorklet) ── keyflow-web-engine.<hash>.wasm
       apps/keyflow/web-engine-assembly: chain.rs (the desktop's, by #[path]):
       transport-engine → midi-item-player → sampler-engine (the piano)
                        + audio-item-player (the recording), mixed
@@ -510,8 +510,10 @@ page (keyflow_web_assembly::playback::WebPiano, a `Playback`)
   both for the same `Heard` and compares samples.
 - **Build.** `web/engine/build.sh --module keyflow` makes
   `dist/keyflow-web-engine.wasm` (3.9 MB; Studio's module is unchanged and
-  still the default). `just keyflow-engine-into <dir>` puts it, the two JS
-  files and the piano beside an app; `just web-app-keyflow` runs it.
+  still the default). `just keyflow-engine-into <dir> [<hashed dir>]` puts it,
+  the two JS files and the piano beside an app; `just web-app-keyflow` runs it
+  with the module and the piano in the bundle's `assets/`: the server marks
+  those immutable and everything of `/engine` `no-store`.
 - **The piano** is Salamander Grand, CC-BY 3.0 (`THIRD_PARTY.md`), a
   `.signalpack` from `$KEYFLOW_PIANO` or the content folder, copied under its
   hash, never committed. The browser sampler leaves most of a pack to decoder

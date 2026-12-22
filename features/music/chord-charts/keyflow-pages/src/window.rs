@@ -97,6 +97,7 @@ pub fn KeyflowWindow(
     // taking back only what the player itself said.
     use_future(move || async move {
         let mut said: Option<String> = None;
+        let mut playing = false;
         loop {
             futures_timer::Delay::new(std::time::Duration::from_millis(33)).await;
             let Some(player) = keyflow.player.peek().clone() else { continue };
@@ -107,7 +108,13 @@ pub fn KeyflowWindow(
                     note.set(None);
                 }
                 said = None;
+                playing = false;
                 continue;
+            }
+            if !playing {
+                // The press said it first (`Keyflow::play`): the player's words, to take back.
+                said = note.peek().clone();
+                playing = true;
             }
             let now = player.0.silent();
             if now != said {

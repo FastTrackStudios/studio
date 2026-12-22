@@ -528,7 +528,7 @@ const engineState = (evaluate) =>
   evaluate(`(() => { const e = globalThis.keyflowEngine; if (!e) return null; return { levels: e.levels(), silent: e.silent(), position: e.position() }; })()`);
 
 // The sound's file requests so far: nothing of it is fetched before the first Play.
-const soundFetched = (evaluate) => evaluate(`performance.getEntriesByType("resource").filter((r) => /\\/engine\\//.test(r.name)).map((r) => r.name.split("/engine/")[1]).join(",")`);
+const soundFetched = (evaluate) => evaluate(`performance.getEntriesByType("resource").filter((r) => /\\/engine\\/|keyflow-web-engine|signalpack/.test(r.name)).map((r) => new URL(r.name).pathname).join(",")`);
 
 // Play pressed as a person does it at `size`, and what comes of it, `heard` named by the meter.
 async function plays(origin, size) {
@@ -595,7 +595,10 @@ async function plays(origin, size) {
     check(at("the engine is up, in a running context"), (await engineState(evaluate))?.levels.state === "running");
     check(at("the piano is heard (the engine's meter, real samples)"), sounded !== null, sounded === null ? JSON.stringify(await engineState(evaluate)) : `${sounded} ms from the press (ready at ${ready} ms)`);
     console.log(`  ${size.name}: press to the piano ready ${ready} ms, to its first sound ${sounded} ms (the chart's first note is later than the press)`);
-    check(at("what was fetched is the engine, its module and the piano, each once (the worklet file loads by addModule, out of the timeline)"), await evaluate(`(() => { const names = performance.getEntriesByType("resource").map((r) => r.name.split("/engine/")[1]).filter(Boolean); return ["keyflow-engine.js", "keyflow-web-engine.wasm", "piano/piano.json"].every((n) => names.filter((m) => m === n).length === 1) && names.filter((m) => m.endsWith(".signalpack")).length === 1; })()`), await soundFetched(evaluate));
+    check(at("what was fetched is the engine, its module and the piano, each once (the worklet file loads by addModule, out of the timeline)"), await evaluate(`(() => { const names = performance.getEntriesByType("resource").map((r) => new URL(r.name).pathname); return [/^\\/engine\\/keyflow-engine\\.js$/, /^\\/engine\\/sound\\.json$/, /^\\/assets\\/keyflow-web-engine\\.[0-9a-f]+\\.wasm$/, /^\\/assets\\/salamander-grand\\.[0-9a-f]+\\.signalpack$/].every((n) => names.filter((m) => n.test(m)).length === 1); })()`), await soundFetched(evaluate));
+    // Decoding the piano holds the audio thread, which then catches up in a burst: a chart let go into it loses a second.
+    const [seconds, since] = await evaluate(`[globalThis.keyflowEngine.report.seconds, performance.now() - globalThis.keyflowEngine.readyAt]`);
+    check(at("the chart waited for the piano, and none of it was raced through"), seconds < since / 1000 + 0.05, `${seconds.toFixed(2)} s in, ${Math.round(since)} ms after the piano was ready`);
     check(at("the transport shows it playing"), phone ? await until(`document.querySelector(${JSON.stringify(stopButton)})`, 3000) : await until(`document.querySelector('[data-title-transport="playing"]')`, 3000));
     const first = (await engineState(evaluate))?.position;
     await wait(700);
@@ -821,6 +824,7 @@ async function playsARecording(root, node, put) {
     await ben.click('[data-library-chart="Dune Way"]');
     check(at("the second song opens engraved"), await ben.until(ben.engraved));
     await nowait(500);
+    check(at("the first song's recording is let go"), await ben.until(`![...globalThis.keyflowEngine.recordings.keys()].some((id) => id.includes("take.mp3")) && globalThis.keyflowEngine.recordingsHeld === 0`, 5000));
     await ben.evaluate(`globalThis.keyflowEngine.levels(true).piano`);
     await ben.click('[data-title-button="play"]');
     const said = await ben.until(`document.body.innerText.includes("gone.mp3")`, 20000);
@@ -829,6 +833,10 @@ async function playsARecording(root, node, put) {
     check(at("the engine says why too"), /gone\.mp3/.test((await state())?.silent ?? ""), JSON.stringify((await state())?.silent));
     await ben.shot("missing");
     await ben.click('[data-title-button="stop"]');
+    // Back to the first: what was wrong with the other song isn't said of it, and its recording comes again.
+    await ben.home();
+    await ben.click('[data-library-chart="Tide Table"]');
+    check(at("back on the first song, its recording is here again and the other's isn't spoken of"), await ben.until(`globalThis.keyflowEngine.recordingsHeld === 1 && globalThis.keyflowEngine.silent() === null`, 15000), JSON.stringify(await state()));
   } finally {
     check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
     await ben.close();

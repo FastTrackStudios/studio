@@ -33,7 +33,7 @@ mod chain;
 #[cfg(target_arch = "wasm32")]
 mod abi;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -224,11 +224,15 @@ impl KeyflowEngine {
 
     /// Play `follow` from now on (the chart changed): the notes under the
     /// playhead carry on. The media it names that hasn't landed yet, which
-    /// the page is to decode and hand over; what has is played already.
+    /// the page is to decode and hand over; what has is played already. A
+    /// recording it doesn't name is let go: decoded, one is a hundred
+    /// megabytes, and a page is left open over many songs.
     pub fn follow(&mut self, follow: Follow) -> Vec<String> {
         let timebases = Timebases::default();
         self.items
             .play(midi_item_player::schedule(&[&follow.item], &Song::new(&follow.tempo, &timebases), self.rate));
+        let named: HashSet<&str> = follow.media().into_iter().collect();
+        self.media.retain(|id, _| named.contains(id.as_str()));
         self.followed = Some(follow);
         self.put_recordings_on_the_timeline();
         self.missing()
@@ -288,13 +292,17 @@ impl KeyflowEngine {
         Ok(())
     }
 
-    /// The recording is all here: played where the chart says.
+    /// The recording is all here: played where the chart says, or let go
+    /// where another chart was followed while it landed.
     ///
     /// # Errors
     ///
     /// No recording begun.
     pub fn media_end(&mut self) -> Result<(), Refused> {
         let Landing { id, channels } = self.landing.take().ok_or(Refused::Media { why: "none begun" })?;
+        if self.followed.as_ref().is_some_and(|followed| !followed.media().contains(&id.as_str())) {
+            return Ok(());
+        }
         self.media.insert(id, Arc::new(Decoded::new(self.rate.hz(), self.rate.hz(), channels)));
         self.put_recordings_on_the_timeline();
         Ok(())
