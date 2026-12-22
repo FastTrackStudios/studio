@@ -31,8 +31,12 @@ control), pooled items on an effect's envelope (noted), the project's
 own envelopes (volume, pan, width before and after its effects, mute, trim,
 one kept by name), their points' shapes and tensions, the automation items
 and their pools, `AUTOMODE`, the receives (`AUXRECV`) and hardware outputs
-(`HWOUT`) and each receive's envelopes; a hardware output's, an effect's,
-an item's or the master's envelope, and one timed in beats, are listed as
-not written.
+(`HWOUT`) and each receive's envelopes, the master's volume and pan
+envelopes (`MASTERVOLENV2`, `MASTERPANENV2`, as REAPER saves them) and an
+item's volume, pan and mute envelopes; a hardware output's, an effect's or
+the master's trim or width envelope, and one timed in beats, are listed as
+not written. A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`,
+ReaEQ taken out), read and written here, renders in REAPER sample for
+sample as REAPER's own file does.
 The fixtures for the newer rows are written by hand from the format and
 not yet checked against a file REAPER saved.

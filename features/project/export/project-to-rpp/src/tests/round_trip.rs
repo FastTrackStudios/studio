@@ -332,3 +332,60 @@ fn an_envelope_it_cannot_write_yet_is_listed() {
     );
     assert!(written.text.contains("HWOUT"), "its output is written");
 }
+
+/// A project REAPER saved itself (`rpp`'s `tests/fixtures/envelopes`): a
+/// track's volume and pan envelopes, the master's (`MASTERVOLENV2`,
+/// `MASTERPANENV2`), an item's volume envelope, and ReaEQ with one of its
+/// parameter's envelopes. Every envelope but the effect's is written as
+/// REAPER keeps it, and reads back as it was; the effect and its envelope
+/// are listed (with the master's strip and the track's settings, which the
+/// writer doesn't hold yet).
+#[test]
+fn the_masters_and_an_items_envelopes_are_written_as_reaper_saved_them() {
+    use automation::Target;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-envelopes.RPP");
+    let first = read(&std::fs::read_to_string(&path).expect("the fixture"));
+    let item = first.items.all().first().expect("the tone item").id;
+    let on = |project: &ProjectState, target: Target| project.automation.on(&target.address()).cloned().map(|envelope| envelope.points);
+    for target in [Target::MasterVolume, Target::MasterPan, Target::ItemVolume(item)] {
+        assert!(on(&first, target.clone()).is_some(), "{target:?} read from REAPER's file");
+    }
+    let written = write(&first);
+    // As REAPER reads them: a pan mode with its law's flags, and a curved
+    // point's fourth field 1 (without either, REAPER renders the written
+    // file differently from its own).
+    for line in ["  PANMODE 3", "  PANLAWFLAGS 3", "      PT 2.000000 0.500000 5 1 0 0 -0.6"] {
+        assert!(written.text.contains(&format!("\n{line}\n")), "{line} in:\n{}", written.text);
+    }
+    for chunk in ["  <MASTERVOLENV2", "  <MASTERPANENV2", "      <VOLENV"] {
+        assert!(written.text.contains(&format!("\n{chunk}\n")), "{chunk} in:\n{}", written.text);
+    }
+    let second = read(&written.text);
+    let item_again = second.items.all().first().expect("the item, again").id;
+    assert_eq!(on(&second, Target::MasterVolume), on(&first, Target::MasterVolume));
+    assert_eq!(on(&second, Target::MasterPan), on(&first, Target::MasterPan));
+    assert_eq!(on(&second, Target::ItemVolume(item_again)), on(&first, Target::ItemVolume(item)));
+    let track = first.tracks.all().first().expect("Vox").id;
+    for target in [Target::Volume(track), Target::Pan(track)] {
+        assert_eq!(on(&second, target.clone()), on(&first, target.clone()), "{target:?}");
+    }
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(
+        said.iter().any(|what| matches!(what, What::Effects { count: 1 })),
+        "ReaEQ: {said:?}"
+    );
+    let envelopes: Vec<_> = said.iter().filter(|what| matches!(what, What::Envelopes { .. })).collect();
+    assert_eq!(
+        envelopes,
+        [&&What::Envelopes { count: 1 }],
+        "only its parameter's envelope is left out: {said:?}"
+    );
+}
+
+#[test]
+fn a_track_without_an_fx_line_plays_its_chain() {
+    let text = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Vox\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <JS utility/volume \"\"\n        0 0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -\n      >\n      WAK 0 0\n    >\n  >\n>\n";
+    let project = read(text);
+    let chain = project.effects.chains().first().expect("Vox's chain");
+    assert!(!chain.chain.bypass, "no FX line: the chain plays, as REAPER plays it");
+}

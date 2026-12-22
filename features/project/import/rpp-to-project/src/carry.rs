@@ -714,7 +714,7 @@ pub(crate) fn mode(number: i32) -> Mode {
 fn carried_value(name: &str, value: f64) -> f64 {
     match name {
         "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
-        "PANENV" | "PANENV2" | "AUXPANENV" => -value,
+        "PANENV" | "PANENV2" | "AUXPANENV" | "MASTERPANENV" | "MASTERPANENV2" => -value,
         _ => value,
     }
 }
@@ -925,8 +925,11 @@ fn legacy_target(owner: Option<TrackId>, name: &str) -> Option<Target> {
                 track,
                 name: name.to_string(),
             },
-            (None, "VOLENV2" | "VOLENV") => Target::MasterVolume,
-            (None, "PANENV2" | "PANENV") => Target::MasterPan,
+            // REAPER saves the master's as `MASTERVOLENV2`, `MASTERPANENV2`
+            // (a file it saved: rpp's tests/fixtures/envelopes); the bare
+            // names are what earlier readers kept.
+            (None, "MASTERVOLENV2" | "MASTERVOLENV" | "VOLENV2" | "VOLENV") => Target::MasterVolume,
+            (None, "MASTERPANENV2" | "MASTERPANENV" | "PANENV2" | "PANENV") => Target::MasterPan,
             (None, _) => return None,
         })
 }

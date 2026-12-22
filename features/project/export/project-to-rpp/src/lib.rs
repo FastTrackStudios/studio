@@ -87,8 +87,6 @@ pub enum What {
     Sends { count: usize },
     /// The master's strip and its outputs (`MASTER_VOLUME`, `MASTERHWOUT`).
     MasterStrip,
-    /// The mixer's pan mode and law (`PANMODE`, `PANLAW`).
-    MixerSettings,
     /// A track's record arm, input, monitoring, MIDI output, width, pan
     /// mode or law, parent channel offset, timebase or colour.
     TrackSettings,
@@ -126,6 +124,12 @@ impl Notes {
 pub fn write(project: &ProjectState) -> Written {
     let mut notes = Notes::default();
     let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");
+    // The mixer's pan law and mode. REAPER reads a pan mode only with its
+    // law's flags (`PANLAWFLAGS`), which the import doesn't keep: 3, what
+    // REAPER gives a new project. Without the pair a REAPER render of the
+    // written file and of the file it came from differ (a project REAPER
+    // saved, rendered by REAPER both ways: exact with them).
+    let _ = writeln!(text, "  PANLAW {}\n  PANMODE {}\n  PANLAWFLAGS 3", project.mixer.pan_law, project.mixer.pan_mode.to_reaper());
     tempo(project, &mut text, &mut notes);
     marks(project, &mut text);
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
@@ -133,6 +137,11 @@ pub fn write(project: &ProjectState) -> Written {
     project_notes(project, &mut notes);
     let tracks = project.tracks.all();
     let mut instances = 0;
+    for envelope in project.automation.envelopes() {
+        if let Some(name) = envelopes::master_chunk_of(envelope) {
+            text.push_str(&envelopes::chunk(project, envelope, name, &mut instances, bpm, "  "));
+        }
+    }
     let depths = depths(tracks);
     for (n, track) in tracks.iter().enumerate() {
         let place = Place::Track {
@@ -259,6 +268,8 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
         .iter()
         .filter(|envelope| {
             sends::chunk_of(project, envelope).is_none()
+                && envelopes::master_chunk_of(envelope).is_none()
+                && !envelopes::item_chunk_of(envelope).is_some_and(|(item, _)| item_written(project, item))
                 && !project
                     .tracks
                     .all()
@@ -292,10 +303,6 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
     let groups = project.groups.all().count();
     if groups > 0 {
         notes.add(&place, What::Groups { count: groups });
-    }
-    let default = project::ProjectState::default();
-    if project.mixer.pan_mode != default.mixer.pan_mode {
-        notes.add(&place, What::MixerSettings);
     }
 }
 
@@ -372,11 +379,11 @@ fn write_track(
     sends::write(project, track.id, text, instances, bpm);
     for envelope in project.automation.envelopes() {
         if let Some(name) = envelopes::chunk_of(track.id, envelope) {
-            text.push_str(&envelopes::chunk(project, envelope, &name, instances, bpm));
+            text.push_str(&envelopes::chunk(project, envelope, &name, instances, bpm, "    "));
         }
     }
     for item in project.items.all().iter().filter(|item| item.track == track.id) {
-        write_item(item, project, n, text, notes);
+        write_item(item, project, n, text, notes, instances);
     }
     text.push_str("  >\n");
 }
@@ -385,7 +392,12 @@ fn fade(fade: &Fade) -> String {
     format!("{} {} 0", fade.shape.to_reaper(), fade.seconds)
 }
 
-fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, notes: &mut Notes) {
+/// Whether item `id` is written: an audio item on a track.
+fn item_written(project: &ProjectState, id: item::ItemId) -> bool {
+    project.items.all().iter().any(|item| item.id == id && AudioItem::from_data(&item.data).is_some())
+}
+
+fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, notes: &mut Notes, instances: &mut i32) {
     let place = Place::Item {
         track: n + 1,
         at: item.position,
@@ -422,7 +434,17 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
     if item.offset != 0.0 {
         let _ = writeln!(text, "      SOFFS {}", item.offset);
     }
-    let _ = writeln!(text, "      <SOURCE WAVE\n        FILE {}\n      >\n    >", quoted(source));
+    let _ = writeln!(text, "      <SOURCE WAVE\n        FILE {}\n      >", quoted(source));
+    // Its envelopes, its playing take's in REAPER, timed from its start.
+    let bpm = project.tempo.tempo_at(time::Seconds(0.0));
+    for envelope in project.automation.envelopes() {
+        if let Some((of, name)) = envelopes::item_chunk_of(envelope)
+            && of == item.id
+        {
+            text.push_str(&envelopes::chunk(project, envelope, name, instances, bpm, "      "));
+        }
+    }
+    text.push_str("    >\n");
     let comping = project.compings.get(project::lanes::Owner::Item(item.id));
     if !item.takes.is_empty() || comping.is_some() {
         notes.add(&place, What::Takes { count: item.takes.len() });
@@ -461,7 +483,6 @@ impl std::fmt::Display for What {
             What::Envelopes { count } => write!(f, "{count} envelopes"),
             What::Sends { count } => write!(f, "{count} sends and hardware outputs"),
             What::MasterStrip => write!(f, "the master's level, pan and outputs"),
-            What::MixerSettings => write!(f, "the pan mode and law"),
             What::TrackSettings => write!(
                 f,
                 "its arm, input, monitoring, MIDI output, width, pan mode or law, timebase or colour"

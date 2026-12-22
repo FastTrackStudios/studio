@@ -1255,6 +1255,12 @@ impl RppSerialize for ReaperProject {
             });
         }
 
+        // The project's own envelopes: the master's (`MASTERVOLENV2`…),
+        // which REAPER saves beside the tempo map.
+        for envelope in &self.envelopes {
+            envelope.write_rpp(out, &inner);
+        }
+
         // Ruler lanes (v7.62+) — parsed on read (see the RULERLANE/RULERHEIGHT
         // arms in `decode_property`) but previously dropped on write, so a
         // lane's display name/color never survived a round trip even though
