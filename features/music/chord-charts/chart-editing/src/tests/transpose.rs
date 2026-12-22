@@ -90,7 +90,7 @@ fn written_notes_move_with_their_octave() {
     let made = moved(&text("F_4 G_4 A_4 B_4", "C", "#C"), 3);
     assert_eq!(
         moved(&made, -3),
-        text("F:4_4 G_4 A_4 B_4", "C", "#C").replace("F:4", made.contains(':').then_some("F:4").unwrap_or("F"))
+        text("F:4_4 G_4 A_4 B_4", "C", "#C").replace("F:4", if made.contains(':') { "F:4" } else { "F" })
     );
 }
 

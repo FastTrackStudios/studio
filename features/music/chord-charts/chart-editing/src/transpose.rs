@@ -387,23 +387,25 @@ fn plain_chord(word: &str) -> bool {
 fn music_words(line: &str) -> Vec<(usize, usize)> {
     let mut masked: Vec<u8> = line.as_bytes().to_vec();
     let mut close = None;
-    for at in 0..masked.len() {
+    let mut before = None;
+    for byte in &mut masked {
+        let now = *byte;
         // A quote inside a cue (`\"`) doesn't end it.
-        if at > 0 && line.as_bytes()[at - 1] == b'\\' && line.as_bytes()[at] == b'"' {
-            masked[at] = b' ';
+        if before.replace(now) == Some(b'\\') && now == b'"' {
+            *byte = b' ';
             continue;
         }
-        match (close, line.as_bytes()[at]) {
+        match (close, now) {
             (None, b'"') => close = Some(b'"'),
             (None, b'{') => close = Some(b'}'),
             (Some(end), now) if now == end => {
                 close = None;
-                masked[at] = b' ';
+                *byte = b' ';
             }
             _ => {}
         }
         if close.is_some() {
-            masked[at] = b' ';
+            *byte = b' ';
         }
     }
     // Only whole characters inside a mask were blanked, byte for byte.
