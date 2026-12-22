@@ -3,7 +3,10 @@
 //! centre and the status line, each slot filled as the [`Layout`] says
 //! from the app's [`Registry`].
 
-use app_shell::{Theme, WindowId, ui::AppShell};
+use app_shell::{
+    Theme, WindowId,
+    ui::{AppShell, Destination, FormFactor, PrimaryAction},
+};
 use dioxus::prelude::*;
 
 use crate::look::{CONTROL_BAR_H, Grounds, STATUS_H, STRIP_H, TOOLBAR_H};
@@ -40,6 +43,20 @@ pub fn use_strip(owner: &str, render: impl Fn() -> Element + 'static) {
 ///
 /// `phone`: a phone-sized window, with no strip and no control bar (a
 /// phone has no title bar, and every point of height is the page's).
+///
+/// What an app that takes the shell's phone form adds, all of it unset by
+/// default (a frame without them is drawn as it always was):
+///
+/// - `form`: the form the shell takes, in place of the one it measures from
+///   its width (600 points): the app's rule, held for the shell too, so the
+///   two never disagree.
+/// - `phone_top_bar`: with `phone`, the shell's top bar in place of the
+///   blank one (a [`app_shell::ui::TopBar`], its `lead` and `phone_actions`).
+/// - `theme`: the shell's theme in place of the frame's own (the strip's).
+/// - `destinations`, `destination`, `on_destination`, `action`, `accessory`:
+///   the shell's foot on a phone: the tab pill, the one lit, the round
+///   button beside it, and what docks over them.
+#[allow(clippy::too_many_arguments)]
 #[component]
 pub fn Frame(
     title: String,
@@ -55,9 +72,18 @@ pub fn Frame(
     /// the shell's defaults.
     #[props(default)]
     keymap: app_shell::ui::KeymapHandle,
+    form: Option<FormFactor>,
+    phone_top_bar: Option<Element>,
+    theme: Option<Theme>,
+    #[props(default)] destinations: Vec<Destination>,
+    destination: Option<String>,
+    on_destination: Option<EventHandler<String>>,
+    action: Option<PrimaryAction>,
+    accessory: Option<Element>,
     children: Element,
 ) -> Element {
-    let top_bar = phone.then(|| rsx! {});
+    let top_bar = phone.then(|| phone_top_bar.unwrap_or_else(|| rsx! {}));
+    let theme = theme.unwrap_or_else(|| self::theme(grounds));
     // The window's width, where the platform measures it: the sidebars give
     // the centre its room ([`Layout::fitted`]).
     let viewport: Option<app_shell::ui::ViewportSize> = try_use_context();
@@ -67,7 +93,7 @@ pub fn Frame(
     let sides = left.is_some() || right.is_some();
     let (left_w, right_w) = (layout.left.width, layout.right.width);
     rsx! {
-        AppShell { title, window, top_bar, keymap, theme: theme(grounds),
+        AppShell { title, window, top_bar, keymap, theme, form, destinations, destination, on_destination, action, accessory,
             if let Some(inside) = inside {
                 {inside}
             }

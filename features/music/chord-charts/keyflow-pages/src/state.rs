@@ -672,7 +672,7 @@ impl Keyflow {
         self.press(name, ctrl, alt, shift)
     }
 
-    fn go(&mut self, space: SpaceId) {
+    pub(crate) fn go(&mut self, space: SpaceId) {
         if self.space() != space {
             self.spaces.write().go(space.id());
         }

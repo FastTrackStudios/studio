@@ -9,12 +9,15 @@
 
 - Desktop: `just keyflow-dev <folder>` runs it hot-patched; `keyflow do <action>` drives the running window.
 - Web, while working: `just keyflow-serve [port]` (`dx serve`, http://localhost:8084).
-- Web, the site: `just web-app-keyflow` builds it; `node tests/web/keyflow-check.mjs <the built public folder or a URL> [shots folder]` opens it in headless Chrome at a phone's width (390×844, and turned, 844×390), a tablet's (820×1180) and a desktop's (1440×900), holds each to its arrangement (below), resizes it live, and saves pictures.
+- Web, the site: `just web-app-keyflow` builds it; `node tests/web/keyflow-check.mjs <the built public folder or a URL> [shots folder]` opens it in headless Chrome at a phone's size (390×844, and turned, 844×390), a tablet's (820×1180) and a desktop's (1440×900), holds each to its arrangement (below), resizes it live, and saves pictures (about a minute).
 
-**Arrangements** (`keyflow-pages`, `arrangement.rs` and `phone.rs`), chosen from the window's measured width and followed as it changes, never from the platform:
+**Arrangements** (`keyflow-pages`: `arrangement.rs` decides, `navigation.rs` says what the phone's foot and top bar are, `phone.rs`, `home.rs` and `window.rs` draw), chosen from the window's measured size and followed as it changes, never from the platform. One rule says which, `arrangement::form_factor`, and it is handed to the shell as its form, so the two never disagree:
 
-- Under 700 px wide: the engraved chart alone, laid out for the width, under two bars of 40 px buttons (Home and the chart, play, the three panels; the input mode, tempo and key). The palette, Text and Inspector open over the chart one at a time as a bottom sheet (`panel.close`, Escape or the same button closes it), the chart shrinking above it so the selected beat stays in sight; tempo, meter and key are typed in the Inspector.
-- 700 px and wider: the family's sidebars, but together never more than 45% of the window (one at most under about 1100 px, narrowed to 40%): the chart keeps the largest share. A panel pressed takes the room of the other.
+- **Phone**: under 600 px wide (the shell's own threshold), or a phone held sideways (under 560 px tall and under 1000 wide). It is the shell's phone form and opens on Home (unless a chart is handed in): the charts as a list (title, tempo, meter, bars, key chip); a tap opens one.
+  - The foot is the shell's: a floating pill of Home, Chart, Palette, Text and Info (the open sheet's tab lit; the same tab again, or Chart, returns to the bare chart); the round button is New chart on Home and Play or Stop on a chart (none where there is no sound to play: the browser, today); the transport shows over the pill while playing.
+  - The top bar is the shell's compact one: back to Home, the chart's title, Undo and Redo.
+  - Palette, Text and Info open over the chart one at a time as a sheet in the shell's look, with its handle (pulled between its medium and large detents, or pushed down to close). The shell's own sheet is modal (a scrim over the foot and the chart), and a palette press must show on the selected beat above it, so this one stands in the page: the chart stays undimmed and tappable above it, its selected beat scrolled into sight. The input mode (Text, Note, Duration) is in the Palette's sheet; tempo, meter and key in Info's.
+- **Docked**, 600 px and wider: the family's sidebars, but together never more than 45% of the window (one at most under about 1100 px, narrowed to 40%): the chart keeps the largest share. A panel pressed takes the room of the other. No foot.
 - In a browser the window is as tall as the visual viewport, so a phone's on-screen keyboard doesn't cover the sheet's text.
 
 **The web build today:** the made-up charts, engraved and editable. Changes last as long as the page: there is no account library, saving or playback yet. What is left before it can be used day to day is the checklist on issue #1598.

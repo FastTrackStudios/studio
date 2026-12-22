@@ -2,20 +2,31 @@
 //! from the window's measured width and height and followed as they change
 //! (a phone turned, a window resized), never from which platform it is.
 //!
-//! - **Phone** (under [`PHONE_UNDER`] wide): the engraved chart alone, laid
-//!   out for the width. The palette, the Text and the Inspector open over
-//!   it one at a time as a bottom [`Sheet`], and close again.
+//! - **Phone** ([`Arrangement::of`]): the shell's phone form. The engraved
+//!   chart under the shell's compact top bar, its foot (the tab pill, the
+//!   round button) below; the palette, the Text and the Info open over the
+//!   chart one at a time as a bottom [`Sheet`], and close again.
 //! - **Docked** (wider): the family's sidebars, as the layout says, but
 //!   never more than [`SIDES_SHARE`] of the window together, nor more than
 //!   [`SIDE_SHARE`] for one: the chart keeps the largest share.
+//!
+//! One rule says which: the shell's own form factor, which Keyflow hands
+//! the shell ([`app_shell::ui::FormFactor`]), so the two never disagree.
 
 use app_frame::slots::{Layout, Slot, SlotAction};
+use app_shell::gestures::{Detent, Settle, sheet_settle};
+use app_shell::ui::FormFactor;
+
 
 use crate::actions::{Action, SpaceId};
 use crate::parts;
 
-/// Narrower than this (logical px) the window is a phone's.
-pub const PHONE_UNDER: f64 = 700.0;
+/// A window shorter than this (logical px), and narrower than
+/// [`LANDSCAPE_UNDER`], is a phone held sideways: laid out as a phone's
+/// (Ignition's rule, `LAPTOP_LEAST_HEIGHT`).
+pub const SHORT_PHONE: f64 = 560.0;
+/// A short window this wide or wider is a laptop's, not a phone's.
+pub const LANDSCAPE_UNDER: f64 = 1000.0;
 /// The most of the window the docked sidebars take together.
 pub const SIDES_SHARE: f64 = 0.45;
 /// The most of the window one docked sidebar takes.
@@ -23,13 +34,19 @@ pub const SIDE_SHARE: f64 = 0.40;
 /// The smallest a touch target is, px (Apple's and Google's guides agree
 /// near it).
 pub const TOUCH: f64 = 40.0;
-/// A sheet takes this much of the height under the bars...
-pub const SHEET_SHARE: f64 = 0.55;
+/// A sheet at its medium detent takes this much of the room between the
+/// top bar and the foot (the shell's: half)...
+pub const SHEET_SHARE: f64 = 0.5;
 /// ...and leaves the chart at least this much above it, px, so the
 /// selected beat stays in sight...
-pub const CHART_LEAST: f64 = 150.0;
+pub const CHART_LEAST: f64 = 100.0;
 /// ...but is never shorter than this, px.
-pub const SHEET_LEAST: f64 = 180.0;
+pub const SHEET_LEAST: f64 = 170.0;
+/// A sheet at its large detent takes this much (the shell's: all but the
+/// top 8%).
+pub const SHEET_LARGE: f64 = 0.92;
+/// The detents a sheet settles at when it's dragged.
+pub const DETENTS: [Detent; 2] = [Detent::Medium, Detent::Large];
 
 /// How the window is arranged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,13 +58,36 @@ pub enum Arrangement {
 }
 
 impl Arrangement {
-    /// For a window `width` px wide; unmeasured (none yet): docked.
+    /// For a window `size` (width, height, logical px): a phone's when the
+    /// shell would take its phone form for the width (under 600), or when
+    /// it's a phone turned (too short for a laptop's layout and not wide
+    /// as one). Unmeasured (none yet): docked.
     #[must_use]
-    pub fn of(width: Option<f64>) -> Arrangement {
-        match width {
-            Some(width) if width < PHONE_UNDER => Arrangement::Phone,
+    pub fn of(size: Option<(f64, f64)>) -> Arrangement {
+        match size {
+            Some((width, height)) if form_factor(width, height) == FormFactor::Phone => Arrangement::Phone,
             _ => Arrangement::Docked,
         }
+    }
+
+    /// The form the shell is told to take.
+    #[must_use]
+    pub fn form(self) -> FormFactor {
+        match self {
+            Arrangement::Phone => FormFactor::Phone,
+            Arrangement::Docked => FormFactor::Desktop,
+        }
+    }
+}
+
+/// The one rule: the shell's own form factor for the width, a phone's too
+/// when the window is a phone turned.
+#[must_use]
+pub fn form_factor(width: f64, height: f64) -> FormFactor {
+    if FormFactor::for_width(width) == FormFactor::Phone || (height < SHORT_PHONE && width < LANDSCAPE_UNDER) {
+        FormFactor::Phone
+    } else {
+        FormFactor::Desktop
     }
 }
 
@@ -76,7 +116,7 @@ impl Sheet {
         match self {
             Sheet::Palette => "Palette",
             Sheet::Text => "Text",
-            Sheet::Inspector => "Inspector",
+            Sheet::Inspector => "Info",
         }
     }
 
@@ -94,8 +134,9 @@ impl Sheet {
 
 /// The sheet open after `action`, with `open` before it: a panel's action
 /// opens its sheet in place of any other, or closes it when it's the one
-/// open; closing, and going Home, close it. Everything else leaves it as
-/// it is (a palette press keeps the palette up to press again).
+/// open; closing, and a space (Home, or the bare Chart), close it.
+/// Everything else leaves it as it is (a palette press keeps the palette up
+/// to press again).
 #[must_use]
 pub fn sheet_after(open: Option<Sheet>, action: Action) -> Option<Sheet> {
     match action {
@@ -103,7 +144,7 @@ pub fn sheet_after(open: Option<Sheet>, action: Action) -> Option<Sheet> {
             let wanted = Sheet::of(action);
             if open == wanted { None } else { wanted }
         }
-        Action::CloseSheet | Action::Space(SpaceId::Home) => None,
+        Action::CloseSheet | Action::Space(SpaceId::Home | SpaceId::Chart) => None,
         _ => open,
     }
 }
@@ -112,12 +153,30 @@ pub fn sheet_after(open: Option<Sheet>, action: Action) -> Option<Sheet> {
 /// turned has little height, and it is the chart's.
 pub const SHORT_UNDER: f64 = 500.0;
 
-/// How tall a sheet is, px, in `area` px of height under the bars: its
-/// share, but leaving the chart [`CHART_LEAST`] and never under
-/// [`SHEET_LEAST`].
+/// How tall a sheet standing at `detent` is, px, in `area` px of room
+/// between the top bar and the foot: medium, its share but leaving the chart
+/// [`CHART_LEAST`] and never under [`SHEET_LEAST`]; large, nearly all of it.
 #[must_use]
-pub fn sheet_height(area: f64) -> f64 {
-    (area * SHEET_SHARE).min(area - CHART_LEAST).max(SHEET_LEAST)
+pub fn sheet_height(detent: Detent, area: f64) -> f64 {
+    match detent {
+        Detent::Large => (area * SHEET_LARGE).max(SHEET_LEAST).min(area),
+        Detent::Medium | Detent::Fit => (area * SHEET_SHARE).min(area - CHART_LEAST).max(SHEET_LEAST).min(area),
+    }
+}
+
+/// A sheet at `detent` pulled `dy` px down (up negative): its height under
+/// the finger, never past the large detent, never gone.
+#[must_use]
+pub fn sheet_dragged(detent: Detent, dy: f64, area: f64) -> f64 {
+    (sheet_height(detent, area) - dy).clamp(SHEET_LEAST / 2.0, sheet_height(Detent::Large, area))
+}
+
+/// Where a sheet at `detent` settles when it's let go after a pull of `dy`
+/// px, in `area` px of room: the shell's own arithmetic
+/// ([`app_shell::gestures::sheet_settle`]).
+#[must_use]
+pub fn sheet_settled(detent: Detent, dy: f64, area: f64) -> Settle {
+    sheet_settle(detent, &DETENTS, dy, area)
 }
 
 /// The layout as shown in a window `width` px wide: the sidebars together
@@ -245,12 +304,37 @@ mod tests {
     }
 
     #[test]
-    fn under_seven_hundred_wide_is_a_phone_and_the_rest_is_docked() {
-        assert_eq!(Arrangement::of(Some(390.0)), Arrangement::Phone);
-        assert_eq!(Arrangement::of(Some(699.0)), Arrangement::Phone);
-        assert_eq!(Arrangement::of(Some(700.0)), Arrangement::Docked);
-        assert_eq!(Arrangement::of(Some(1440.0)), Arrangement::Docked);
+    fn the_phone_rule_is_the_shells_form_factor_and_a_phone_turned() {
+        let of = |w, h| Arrangement::of(Some((w, h)));
+        // The shell's own threshold, 600: the same one, never a second.
+        assert_eq!(of(390.0, 844.0), Arrangement::Phone);
+        assert_eq!(of(599.0, 900.0), Arrangement::Phone);
+        assert_eq!(of(600.0, 900.0), Arrangement::Docked);
+        for width in [100.0, 390.0, 599.0, 600.0, 820.0, 1440.0] {
+            assert_eq!(
+                FormFactor::for_width(width) == FormFactor::Phone,
+                of(width, 900.0) == Arrangement::Phone,
+                "{width}: the shell and Keyflow agree on a tall window"
+            );
+        }
+        // A phone held sideways is a phone too (Ignition's rule).
+        assert_eq!(of(844.0, 390.0), Arrangement::Phone);
+        assert_eq!(of(932.0, 430.0), Arrangement::Phone);
+        // A tablet, either way up, and a laptop, are not.
+        assert_eq!(of(820.0, 1180.0), Arrangement::Docked);
+        assert_eq!(of(1180.0, 820.0), Arrangement::Docked);
+        assert_eq!(of(1440.0, 900.0), Arrangement::Docked);
+        // A wide, short window is a laptop's with little height, not a phone's.
+        assert_eq!(of(1440.0, 500.0), Arrangement::Docked);
         assert_eq!(Arrangement::of(None), Arrangement::Docked, "unmeasured: as a desktop's");
+    }
+
+    #[test]
+    fn the_shell_is_told_the_form_this_rule_chose() {
+        assert_eq!(Arrangement::of(Some((844.0, 390.0))).form(), FormFactor::Phone);
+        assert_eq!(Arrangement::of(Some((820.0, 1180.0))).form(), FormFactor::Desktop);
+        assert_eq!(form_factor(390.0, 844.0), FormFactor::Phone);
+        assert_eq!(form_factor(1440.0, 900.0), FormFactor::Desktop);
     }
 
     #[test]
@@ -277,7 +361,8 @@ mod tests {
         );
         assert_eq!(
             sheet_after(Some(Sheet::Palette), Action::Space(SpaceId::Chart)),
-            Some(Sheet::Palette)
+            None,
+            "the Chart tab returns to the bare chart"
         );
         assert_eq!(sheet_after(None, Action::CloseSheet), None);
     }
@@ -300,13 +385,32 @@ mod tests {
 
     #[test]
     fn a_sheet_leaves_the_chart_room_above_it() {
-        // 844 tall less the bars: 55% to the sheet.
-        let tall = sheet_height(700.0);
-        assert!((tall - 385.0).abs() < 0.01, "{tall}");
+        // A phone upright: 700 of room under the top bar and over the foot, half to the sheet.
+        let tall = sheet_height(Detent::Medium, 700.0);
+        assert!((tall - 350.0).abs() < 0.01, "{tall}");
         assert!(700.0 - tall >= CHART_LEAST);
-        // A landscape phone: the chart's least is kept, the sheet not under its own.
-        assert_eq!(sheet_height(300.0), 180.0_f64.max(150.0));
-        assert!(sheet_height(500.0) <= 500.0 - CHART_LEAST);
+        // Turned: about 270 of room: the sheet no shorter than it needs, the chart what's left.
+        let sideways = sheet_height(Detent::Medium, 270.0);
+        assert_eq!(sideways, SHEET_LEAST);
+        assert!(270.0 - sideways >= CHART_LEAST, "{}", 270.0 - sideways);
+        // Large is nearly all of it; never taller than the room.
+        assert!((sheet_height(Detent::Large, 700.0) - 644.0).abs() < 0.01);
+        assert_eq!(sheet_height(Detent::Large, 100.0), 100.0);
+    }
+
+    #[test]
+    fn a_sheet_dragged_follows_the_finger_and_settles_as_the_shells_does() {
+        let area = 700.0;
+        let medium = sheet_height(Detent::Medium, area);
+        assert_eq!(sheet_dragged(Detent::Medium, -100.0, area), medium + 100.0, "pulled up");
+        assert_eq!(sheet_dragged(Detent::Medium, 100.0, area), medium - 100.0, "pushed down");
+        assert_eq!(sheet_dragged(Detent::Medium, -9999.0, area), sheet_height(Detent::Large, area), "never past large");
+        assert!(sheet_dragged(Detent::Medium, 9999.0, area) > 0.0, "never gone while held");
+        // Let go: a short pull stays, a long pull up is large, a long push down closes it.
+        assert_eq!(sheet_settled(Detent::Medium, 3.0, area), Settle::Stay(Detent::Medium));
+        assert_eq!(sheet_settled(Detent::Medium, -300.0, area), Settle::Stay(Detent::Large));
+        assert_eq!(sheet_settled(Detent::Medium, 320.0, area), Settle::Dismiss);
+        assert_eq!(sheet_settled(Detent::Large, 330.0, area), Settle::Stay(Detent::Medium));
     }
 
     #[test]
@@ -325,8 +429,8 @@ mod tests {
     }
 
     #[test]
-    fn between_seven_hundred_and_eleven_hundred_the_chart_has_the_largest_share() {
-        for width in (700..=1100).step_by(20) {
+    fn between_six_hundred_and_eleven_hundred_the_chart_has_the_largest_share() {
+        for width in (600..=1100).step_by(20) {
             let width = f64::from(width);
             let shown = docked(chart_layout(), width);
             let sides = width - chart_width(&shown, width);
@@ -354,6 +458,9 @@ mod tests {
         );
         assert_eq!(alone.right.showing(), Some(parts::TEXT));
         assert!((alone.right.width - 280.0).abs() < 0.01, "{}", alone.right.width);
+        // At the narrowest it is docked (600), the one sidebar a share of it.
+        let least = docked(chart_layout(), 600.0);
+        assert!(chart_width(&least, 600.0) >= 600.0 * 0.5, "{}", chart_width(&least, 600.0));
     }
 
     #[test]

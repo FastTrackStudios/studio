@@ -8,6 +8,8 @@ use app_frame::frame::{Frame, use_strip};
 use app_frame::look::{DIM, FAINT, Grounds, INK, RIM};
 use app_frame::song::{Asks, NoteValue, Song, SongDisplay};
 use app_frame::tabs::TabFace;
+use app_shell::Theme;
+use app_shell::ui::{Destination, PrimaryAction};
 use app_frame::title::{TitleDrag, TitleSpace};
 use app_frame::transport::{Presses, Shown, TransportPill};
 use chart::ChartAction;
@@ -17,7 +19,9 @@ use notation_view::{EngravedPage, PageState};
 use crate::actions::{Action, SpaceId};
 use crate::chart::OpenChart;
 use crate::parts::{self, ACCENT};
-use crate::phone::PhoneColumn;
+use crate::home::PhoneHome;
+use crate::navigation::{self, Tab};
+use crate::phone::{PhoneColumn, PhoneTop, Playing};
 use crate::state::{Entry, Keyflow};
 use crate::theory::shown;
 
@@ -105,9 +109,28 @@ pub fn KeyflowWindow(
     use_context_provider(|| keyflow);
     // How big the window is, as it's laid out and as it changes (a phone
     // turned, a window resized): what it's arranged by, never the platform.
+    // A phone opens on Home, unless it was handed a chart to open on: its
+    // size is known at once in a browser (before anything is drawn), else
+    // when it's first measured.
+    let hands_a_chart = open.is_some();
     use_hook(move || {
         let mut viewport = keyflow.viewport;
         viewport.set(size);
+        if !hands_a_chart && keyflow.phone() {
+            let mut keyflow = keyflow;
+            keyflow.go(SpaceId::Home);
+        }
+    });
+    let mut started = use_signal(|| false);
+    use_effect(move || {
+        let measured = keyflow.viewport.read().is_some();
+        if measured && !*started.peek() {
+            started.set(true);
+            if !hands_a_chart && keyflow.phone() {
+                let mut keyflow = keyflow;
+                keyflow.go(SpaceId::Home);
+            }
+        }
     });
     use_hook(move || {
         if let Some(ready) = ready {
@@ -117,6 +140,10 @@ pub fn KeyflowWindow(
     let layout = keyflow.shown_layout();
     let space = keyflow.space();
     let phone = keyflow.phone();
+    // Playing, as the foot's transport needs it: told when it starts and
+    // stops, not at every tick of the playhead.
+    let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
+    let foot = phone.then(|| Foot::of(keyflow, space, playing()));
     rsx! {
         div {
             "data-keyflow-window": "{space.id()}",
@@ -148,6 +175,19 @@ pub fn KeyflowWindow(
                 }
             },
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
+                // The shell takes the form the one rule chose, never its own.
+                form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
+                phone_top_bar: phone.then(|| rsx! { PhoneTop {} }),
+                theme: phone.then(phone_theme),
+                destinations: foot.as_ref().map(|foot| foot.destinations.clone()).unwrap_or_default(),
+                destination: foot.as_ref().map(|foot| foot.lit.id().to_owned()),
+                on_destination: phone.then(|| EventHandler::new(move |id: String| {
+                    if let Some(tab) = Tab::named(&id) {
+                        keyflow.run(tab.action());
+                    }
+                })),
+                action: foot.and_then(|foot| foot.round),
+                accessory: playing().then(|| rsx! { Playing {} }).filter(|_| phone),
                 inside: rsx! { SpaceTabs {} },
                 control_bar: rsx! { ControlBar {} },
                 layout,
@@ -156,7 +196,7 @@ pub fn KeyflowWindow(
                 if phone {
                     PhoneColumn {
                         match space {
-                            SpaceId::Home => rsx! { Home {} },
+                            SpaceId::Home => rsx! { PhoneHome {} },
                             SpaceId::Chart => rsx! { ChartCentre {} },
                         }
                     }
@@ -167,6 +207,46 @@ pub fn KeyflowWindow(
                     }
                 }
             }
+        }
+    }
+}
+
+/// The shell's theme on a phone, in Keyflow's colours: the shell's own
+/// surfaces (its foot, its sheet, its bar) tinted toward the magenta the
+/// desktop's grounds are.
+fn phone_theme() -> Theme {
+    let grounds = Grounds::KEYFLOW;
+    Theme::dark()
+        .set("--as-bg", grounds.seam)
+        .set("--as-surface", grounds.panel)
+        .set("--as-raised", grounds.bar)
+        .set("--as-border", grounds.rule)
+        .set("--as-text", INK)
+        .set("--as-muted", DIM)
+        .set("--as-accent", ACCENT)
+        .set("--as-selected", "rgba(232, 71, 154, 0.22)")
+        .set("--as-topbar-bg", grounds.seam)
+        .set("--as-topbar-border", format!("1px solid {}", grounds.rule))
+}
+
+/// What a phone's foot is: the pill's tabs, the one lit and the round
+/// button ([`navigation`] decides each).
+struct Foot {
+    destinations: Vec<Destination>,
+    lit: Tab,
+    round: Option<PrimaryAction>,
+}
+
+impl Foot {
+    fn of(keyflow: Keyflow, space: SpaceId, playing: bool) -> Foot {
+        let has_sound = keyflow.player.read().is_some();
+        Foot {
+            destinations: Tab::ALL.into_iter().map(|tab| Destination::new(tab.id(), tab.label(), tab.icon())).collect(),
+            lit: navigation::lit(space, (keyflow.sheet)()),
+            round: navigation::round(space, playing, has_sound).map(|round| {
+                let action = round.action();
+                PrimaryAction::new(action.label(), round.icon(), move |()| keyflow.run(action))
+            }),
         }
     }
 }

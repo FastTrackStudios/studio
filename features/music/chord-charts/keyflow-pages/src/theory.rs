@@ -17,6 +17,12 @@ const MAJOR: [i8; 7] = [0, 2, 4, 5, 7, 9, 11];
 const MINOR: [i8; 7] = [0, 2, 3, 5, 7, 8, 10];
 
 impl Key {
+    /// The tonic's semitones above C, 0 to 11.
+    #[must_use]
+    pub fn semitone(self) -> u8 {
+        u8::try_from((NATURAL[self.letter] + self.accidental).rem_euclid(12)).unwrap_or(0)
+    }
+
     /// `text` read as a key; none when it isn't one.
     #[must_use]
     pub fn read(text: &str) -> Option<Key> {

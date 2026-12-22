@@ -1,16 +1,27 @@
-//! The phone's arrangement ([`crate::arrangement`]): the engraved chart
-//! alone under two bars of touch-sized buttons, and the palette, the Text
-//! and the Inspector as a sheet from the foot, one at a time. Every button
-//! is an [`Action`] of the list, as the toolbar's and the palette's are.
+//! The phone's arrangement ([`crate::arrangement`]): the shell's own phone
+//! form. Its compact top bar (back to Home, the chart's title, Undo and
+//! Redo), the foot's tab pill and round button (what they are and do is
+//! [`crate::navigation`], their drawing the window's), and here the sheet
+//! over the chart: the palette, the Text or the Info, one at a time, in the
+//! shell's look, its handle and its detents. The shell's own sheet is
+//! modal (a scrim over the whole window, the foot and the chart with it),
+//! and a palette press must show its result on the beat selected above it,
+//! so this one stands in the page, over the chart's foot.
+//!
+//! Every button is an [`Action`] of the list, as the toolbar's and the
+//! palette's are.
 
-use app_frame::look::{DIM, FAINT, Grounds, INK, PILL, RIM};
-use app_frame::slots::{Part, SlotAction};
+use app_frame::look::{DIM, FAINT, INK, RIM};
 use app_frame::song::{NoteValue, typed_bpm, typed_meter};
+use app_frame::slots::SlotAction;
+use app_shell::gestures::{Detent, Settle};
+use app_shell::ui::{Icon, IconView, TopBar, icons};
 use dioxus::prelude::*;
 
 use crate::actions::{Action, InputMode, SpaceId};
 use crate::arrangement::{self, Arrangement, Sheet, TOUCH};
-use crate::parts::{self, ACCENT};
+use crate::navigation;
+use crate::parts;
 use crate::state::Keyflow;
 use crate::theory::shown;
 
@@ -18,7 +29,7 @@ impl Keyflow {
     /// How the window is arranged now: by the width it was last measured at.
     #[must_use]
     pub fn arrangement(&self) -> Arrangement {
-        Arrangement::of((*self.viewport.read()).map(|(width, _)| width))
+        Arrangement::of(*self.viewport.read())
     }
 
     /// The window measured at `width` by `height` (logical px): kept when
@@ -46,9 +57,9 @@ impl Keyflow {
     /// shown; none while the window isn't measured (the page at 100%).
     #[must_use]
     pub fn chart_room(&self) -> Option<f32> {
-        let (width, _) = (*self.viewport.read())?;
+        let (width, height) = (*self.viewport.read())?;
         let layout = self.spaces.read().current().layout;
-        Some(match Arrangement::of(Some(width)) {
+        Some(match Arrangement::of(Some((width, height))) {
             Arrangement::Phone => width as f32,
             Arrangement::Docked => arrangement::chart_width(&arrangement::docked(layout, width), width) as f32,
         })
@@ -72,6 +83,8 @@ impl Keyflow {
     /// don't fit. The reason, when it couldn't be done.
     pub(crate) fn show_panel(mut self, action: Action, slots: SlotAction) -> Option<String> {
         if self.phone() {
+            // A panel is over the chart: from Home, the chart first.
+            self.go(SpaceId::Chart);
             let open = *self.sheet.peek();
             self.sheet.set(arrangement::sheet_after(open, action));
             return None;
@@ -97,103 +110,64 @@ impl Keyflow {
     }
 }
 
-/// A button the thumb can find: [`TOUCH`] px at least each way, lit in
-/// Keyflow's magenta; what it says is the action's.
+
+/// The shell's compact top bar: on a chart, back to Home, its title, Undo
+/// and Redo; on Home, the app's name.
 #[component]
-fn Touch(mark: &'static str, action: Action, #[props(default)] lit: bool, #[props(default)] grow: bool, children: Element) -> Element {
-    let keyflow: Keyflow = use_context();
-    let (bg, ink, rim) = if lit { (ACCENT, "#ffffff", ACCENT) } else { (PILL, INK, RIM) };
-    let flex = if grow { "1 1 0" } else { "none" };
-    let title = format!("{} ({})", action.label(), action.key());
+pub fn PhoneTop() -> Element {
     rsx! {
-        button {
-            "data-phone": "{mark}",
-            "data-action": "{action.id()}",
-            "data-lit": "{lit}",
-            title: "{title}",
-            r#type: "button",
-            style: "flex:{flex}; min-width:{TOUCH}px; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; display:flex; align-items:center; justify-content:center; gap:6px; \
-                    border-radius:10px; border:1px solid {rim}; background:{bg}; color:{ink}; font:600 13px system-ui, sans-serif; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
-            onclick: move |_| keyflow.run(action),
-            {children}
+        TopBar { lead: rsx! { Lead {} }, phone_actions: rsx! { Actions {} } }
+    }
+}
+
+/// Back (a chart's) and the title.
+#[component]
+fn Lead() -> Element {
+    let keyflow: Keyflow = use_context();
+    let space = keyflow.space();
+    let title = navigation::title(space, &keyflow.last_page.read().title);
+    rsx! {
+        div { style: "display:flex; align-items:center; gap:2px; min-width:0;",
+            if let Some(back) = navigation::back(space) {
+                TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: "Back to Home" }
+            }
+            span { "data-phone": "title", style: "min-width:0; padding:0 6px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{title}" }
         }
     }
 }
 
-/// A glyph of the bar, 20 px.
-fn glyph(body: Element) -> Element {
-    rsx! { svg { width: "20", height: "20", view_box: "0 0 16 16", style: "flex:none; width:20px; height:20px;", {body} } }
+/// The bar's actions: Undo and Redo, on a chart.
+#[component]
+fn Actions() -> Element {
+    let keyflow: Keyflow = use_context();
+    let actions = navigation::top_actions(keyflow.space());
+    rsx! {
+        for action in actions.iter().copied() {
+            {
+                let (mark, icon) = if action == Action::Undo { ("undo", navigation::UNDO) } else { ("redo", navigation::REDO) };
+                rsx! { TopButton { key: "{action.id()}", mark, action, icon, label: action.label() } }
+            }
+        }
+    }
 }
 
-/// The phone's two bars: where to go, the transport and the panels; then
-/// how notes go in and the chart's tempo, meter and key.
+/// A button of the top bar, drawn as the shell's are (its icon, 20 px) in a
+/// target a thumb finds ([`TOUCH`] px; the shell's own bar buttons are 28).
 #[component]
-pub fn PhoneBar() -> Element {
+fn TopButton(mark: &'static str, action: Action, icon: Icon, label: String) -> Element {
     let keyflow: Keyflow = use_context();
-    let space = keyflow.space();
-    let page = keyflow.last_page.read().clone();
-    let sheet = (keyflow.sheet)();
-    let playing = (keyflow.playhead)() >= 0.0;
-    let mode = keyflow.page.read().input.mode;
-    let chart_name = if page.title.is_empty() {
-        "Chart".to_owned()
-    } else {
-        page.title.clone()
-    };
-    let ink = |on: bool| if on { "#ffffff" } else { INK };
-    let on = |panel: Sheet| sheet == Some(panel);
-    let meter = if page.meter.0 == 0 || page.meter.1 == 0 {
-        (4, 4)
-    } else {
-        page.meter
-    };
-    let tempo = page.tempo.unwrap_or(120.0);
-    let key = page.key.as_deref().map(shown).unwrap_or_default();
+    let title = format!("{label} ({})", action.key());
     rsx! {
         div {
-            "data-phone-bar": "",
-            style: "flex:none; display:flex; flex-direction:column; gap:6px; padding:max(6px, env(safe-area-inset-top)) 8px 6px; background:{Grounds::KEYFLOW.bar}; border-bottom:2px solid {Grounds::KEYFLOW.seam}; min-width:0;",
-            div { style: "display:flex; align-items:center; gap:6px; min-width:0;",
-                Touch { mark: "home", action: Action::Space(SpaceId::Home), lit: space == SpaceId::Home,
-                    {glyph(rsx! { path { d: "M2.5 7.5 8 3l5.5 4.5M4 6.5V13h3V9.5h2V13h3V6.5", fill: "none", stroke: ink(space == SpaceId::Home), stroke_width: "1.4", stroke_linejoin: "round", stroke_linecap: "round" } })}
-                }
-                Touch { mark: "chart", action: Action::Space(SpaceId::Chart), lit: space == SpaceId::Chart, grow: true,
-                    span { style: "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{chart_name}" }
-                }
-                if space == SpaceId::Chart {
-                    Touch { mark: "play", action: if playing { Action::Stop } else { Action::Play }, lit: playing,
-                        {glyph(if playing {
-                            rsx! { rect { x: "4", y: "4", width: "8", height: "8", rx: "1.2", fill: "#ffffff" } }
-                        } else {
-                            rsx! { path { d: "M5 3.2v9.6L12.8 8z", fill: INK } }
-                        })}
-                    }
-                    Touch { mark: "palette", action: Action::Palette, lit: on(Sheet::Palette),
-                        {glyph(rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(on(Sheet::Palette)), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(on(Sheet::Palette)), stroke_width: "1.4" } })}
-                    }
-                    Touch { mark: "text", action: Action::TextPanel, lit: on(Sheet::Text),
-                        {glyph(rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(on(Sheet::Text)), stroke_width: "1.3", stroke_linecap: "round" } })}
-                    }
-                    Touch { mark: "inspector", action: Action::Inspector, lit: on(Sheet::Inspector),
-                        {glyph(rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(on(Sheet::Inspector)), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(on(Sheet::Inspector)), stroke_width: "1.6", stroke_linecap: "round" } })}
-                    }
-                }
-            }
-            if space == SpaceId::Chart {
-                div { style: "display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0;",
-                    for each in InputMode::ALL {
-                        Touch { key: "{each.name()}", mark: "input", action: Action::Input(each), lit: mode == each.mode(), grow: true, "{each.name()}" }
-                    }
-                    Touch { mark: "tempo", action: Action::Inspector, lit: false,
-                        span { style: "color:{DIM};", "♩" }
-                        "{tempo:.0} · {meter.0}/{meter.1}"
-                    }
-                    Touch { mark: "key", action: Action::Inspector, lit: false,
-                        span { style: "color:{DIM};", "Key" }
-                        if key.is_empty() { "–" } else { "{key}" }
-                    }
-                }
-            }
+            "data-phone": "{mark}",
+            "data-action": "{action.id()}",
+            role: "button",
+            title: "{title}",
+            "aria-label": "{label}",
+            style: "flex:none; width:{TOUCH}px; height:{TOUCH}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border-radius:{TOUCH / 2.0}px; color:var(--as-text); cursor:pointer; touch-action:manipulation;",
+            onpointerdown: move |event| event.stop_propagation(),
+            onclick: move |_| keyflow.run(action),
+            IconView { icon, size: 20.0 }
         }
     }
 }
@@ -201,28 +175,72 @@ pub fn PhoneBar() -> Element {
 /// A part drawn in a scope of its own: swapped for another, its state goes
 /// with it (the frame's own `PartHere`, for a sheet).
 #[component]
-fn SheetPart(part: Part) -> Element {
+fn SheetPart(part: app_frame::slots::Part) -> Element {
     (part.draw)()
 }
 
-/// The sheet over the foot of the chart: its title and a close button,
-/// then the panel's part.
+/// How the sheet is named for a test or an agent.
+fn detent_name(detent: Detent) -> &'static str {
+    match detent {
+        Detent::Fit => "fit",
+        Detent::Medium => "medium",
+        Detent::Large => "large",
+    }
+}
+
+/// The sheet over the foot of the chart, in the shell's look: its handle
+/// (dragged between detents, or down and away), its title, then the panel's
+/// part. `area`: the room between the top bar and the foot, px.
 #[component]
-pub fn SheetOver(sheet: Sheet, height: f64) -> Element {
+pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
+    let keyflow: Keyflow = use_context();
     let registry = parts::registry();
     let Some(part) = registry.get(sheet.part()).copied() else {
         return rsx! {};
     };
-    let grounds = Grounds::KEYFLOW;
+    let mut detent = use_signal(|| Detent::Medium);
+    // Where the finger went down, and how far it's gone (down positive).
+    let mut drag = use_signal(|| None::<(f64, f64)>);
+    let height = match drag() {
+        Some((_, dy)) => arrangement::sheet_dragged(detent(), dy, area),
+        None => arrangement::sheet_height(detent(), area),
+    };
+    let transition = if drag().is_some() { "none" } else { "height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)" };
+    let mut let_go = move |event: &PointerEvent| {
+        let Some((from, _)) = drag.take() else { return };
+        let dy = event.client_coordinates().y - from;
+        match arrangement::sheet_settled(detent(), dy, area) {
+            Settle::Dismiss => keyflow.run(Action::CloseSheet),
+            Settle::Stay(next) => detent.set(next),
+        }
+    };
     rsx! {
         div {
             "data-sheet": "{sheet.part()}",
-            style: "flex:none; height:{height}px; display:flex; flex-direction:column; min-height:0; background:{grounds.panel}; border-top:1px solid {grounds.rule}; \
-                    border-radius:14px 14px 0 0; box-shadow:0 -8px 24px rgba(0,0,0,0.5); padding-bottom:env(safe-area-inset-bottom);",
-            div { style: "flex:none; height:{TOUCH + 4.0}px; display:flex; align-items:center; gap:8px; padding:0 6px 0 16px;",
-                div { style: "flex:1 1 0; font-size:11px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "{sheet.title()}" }
-                Touch { mark: "close", action: Action::CloseSheet,
-                    {glyph(rsx! { path { d: "M4 4l8 8M12 4l-8 8", fill: "none", stroke: INK, stroke_width: "1.6", stroke_linecap: "round" } })}
+            "data-detent": "{detent_name(detent())}",
+            role: "dialog",
+            style: "position:relative; z-index:2; flex:none; height:{height}px; box-sizing:border-box; display:flex; flex-direction:column; min-height:0; background:var(--as-surface); border-top:1px solid var(--as-border); \
+                    border-radius:20px 20px 0 0; box-shadow:0 -16px 48px rgba(0, 0, 0, 0.5); transition:{transition}; overflow:hidden;",
+            onpointermove: move |event| {
+                if let Some((from, _)) = drag() {
+                    drag.set(Some((from, event.client_coordinates().y - from)));
+                }
+            },
+            onpointerup: move |event| let_go(&event),
+            onpointercancel: move |event| let_go(&event),
+            div {
+                "data-sheet-handle": "",
+                style: "flex:none; padding-top:6px; touch-action:none; cursor:grab;",
+                onpointerdown: move |event| {
+                    event.stop_propagation();
+                    drag.set(Some((event.client_coordinates().y, 0.0)));
+                },
+                div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 8px;" }
+                div { style: "display:flex; align-items:center; gap:8px; padding:2px 16px 8px 16px;",
+                    span { style: "flex:1 1 0; min-width:0; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
+                    if sheet == Sheet::Palette {
+                        InputModes {}
+                    }
                 }
             }
             div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
@@ -232,9 +250,68 @@ pub fn SheetOver(sheet: Sheet, height: f64) -> Element {
     }
 }
 
-/// The phone's chart column: the bars, the chart, and the sheet over its
-/// foot. The chart gives up the sheet's height (so its selected beat stays
-/// in sight above it).
+/// How notes go in (Text, Note, Duration): three segments in the Palette's
+/// header, one lit.
+#[component]
+fn InputModes() -> Element {
+    let keyflow: Keyflow = use_context();
+    let mode = keyflow.page.read().input.mode;
+    rsx! {
+        div {
+            "data-phone": "input-modes",
+            // The handle's drag is its own: a press here is a button's.
+            onpointerdown: move |event| event.stop_propagation(),
+            style: "flex:none; display:flex; padding:2px; border-radius:12px; background:var(--as-bg); border:1px solid var(--as-border);",
+            for each in InputMode::ALL {
+                {
+                    let lit = mode == each.mode();
+                    let (bg, ink) = if lit { ("var(--as-accent)", "#ffffff") } else { ("transparent", "var(--as-muted)") };
+                    let action = Action::Input(each);
+                    rsx! {
+                        div {
+                            key: "{each.name()}",
+                            "data-phone": "input",
+                            "data-action": "{action.id()}",
+                            "data-lit": "{lit}",
+                            role: "button",
+                            title: "{action.label()} ({action.key()})",
+                            style: "height:{TOUCH - 6.0}px; min-width:{TOUCH + 12.0}px; box-sizing:border-box; padding:0 10px; display:flex; align-items:center; justify-content:center; border-radius:10px; background:{bg}; color:{ink}; font-size:13px; font-weight:650; cursor:pointer; touch-action:manipulation;",
+                            onclick: move |_| keyflow.run(action),
+                            "{each.name()}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The transport over the foot's pill while it plays: where the playhead is,
+/// by bar and time, and how far through the chart.
+#[component]
+pub fn Playing() -> Element {
+    let keyflow: Keyflow = use_context();
+    let at = navigation::position(&keyflow.last_page.read(), (keyflow.playhead)().max(0.0));
+    let bar = at.bar.map_or_else(|| "–".to_owned(), |bar| bar.to_string());
+    let width = at.fraction * 100.0;
+    rsx! {
+        div { "data-phone": "transport", style: "padding:10px 14px 0;",
+            div { style: "display:flex; align-items:baseline; gap:10px; font-size:14px;",
+                span { style: "font-weight:700;", "Playing" }
+                span { style: "flex:1 1 0; color:var(--as-muted);", "Bar {bar}" }
+                span { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
+            }
+            div { style: "margin-top:8px; height:3px; border-radius:2px; background:var(--as-border);",
+                div { style: "width:{width}%; height:3px; border-radius:2px; background:var(--as-accent);" }
+            }
+            div { style: "height:10px;" }
+        }
+    }
+}
+
+/// The phone's chart column: the chart (or Home) and the sheet over its
+/// foot. The chart gives up the sheet's height, so its selected beat stays
+/// in sight above it, undimmed and tappable.
 #[component]
 pub fn PhoneColumn(children: Element) -> Element {
     let keyflow: Keyflow = use_context();
@@ -253,24 +330,37 @@ pub fn PhoneColumn(children: Element) -> Element {
             });
         }
     });
+    // The room under the chart changed (a sheet opened, a keyboard came up)
+    // or the selection moved: the selected beat is kept in sight above the
+    // sheet. A sheet's height is animated, so once as it starts and once
+    // when it has settled.
+    #[cfg(target_arch = "wasm32")]
+    use_effect(move || {
+        let _ = (area(), (keyflow.sheet)(), keyflow.page.read().selected);
+        spawn(async move {
+            for wait in [60, 280] {
+                futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
+                let _ = document::eval(SELECTED_IN_VIEW).await;
+            }
+        });
+    });
     rsx! {
-        div { "data-phone": "column", style: "position:absolute; inset:0; display:flex; flex-direction:column; min-height:0; overflow:clip; background:#0A0609;",
-            PhoneBar {}
-            div {
-                style: "position:relative; flex:1 1 0; min-height:0; display:flex; flex-direction:column; overflow:clip;",
-                onresize: move |event: ResizeEvent| {
-                    if let Ok(size) = event.get_content_box_size()
-                        && (size.height - area.peek().to_owned()).abs() >= 1.0
-                    {
-                        area.set(size.height);
-                    }
-                },
-                div { style: "position:relative; flex:1 1 0; min-height:0;", {children} }
-                Said {}
-                if let Some(sheet) = sheet {
-                    // One sheet's scope each: Palette's hooks are not Text's.
-                    SheetOver { key: "{sheet.part()}", sheet, height: arrangement::sheet_height(area()) }
+        div {
+            "data-phone": "column",
+            style: "position:absolute; inset:0; display:flex; flex-direction:column; min-height:0; overflow:clip; background:var(--as-bg);",
+            onresize: move |event: ResizeEvent| {
+                if let Ok(size) = event.get_content_box_size()
+                    && (size.height - area.peek().to_owned()).abs() >= 1.0
+                {
+                    area.set(size.height);
                 }
+            },
+            // Clipped: the chart is only what's above the sheet.
+            div { style: "position:relative; flex:1 1 0; min-height:0; overflow:clip;", {children} }
+            Said {}
+            if let Some(sheet) = sheet {
+                // One sheet's scope each: Palette's hooks are not Text's.
+                SheetOver { key: "{sheet.part()}", sheet, area: area() }
             }
         }
     }
@@ -285,13 +375,29 @@ fn Said() -> Element {
     let note = keyflow.note.read().clone();
     let (words, ink) = match (said, note) {
         (Some(said), _) => (said, "#FD7273"),
-        (None, Some(note)) => (note, INK),
+        (None, Some(note)) => (note, "var(--as-text)"),
         (None, None) => return rsx! {},
     };
     rsx! {
-        div { "data-phone-said": "", style: "flex:none; padding:8px 14px; background:{Grounds::KEYFLOW.panel}; border-top:1px solid {RIM}; color:{ink}; font-size:13px; line-height:1.3;", "{words}" }
+        div { "data-phone-said": "", style: "position:relative; z-index:2; flex:none; padding:8px 16px; background:var(--as-surface); border-top:1px solid var(--as-border); color:{ink}; font-size:13px; line-height:1.3;", "{words}" }
     }
 }
+
+/// Scrolls the chart so the selected beat is in view above the sheet: run
+/// when the room under the chart changes or the selection moves.
+#[cfg(target_arch = "wasm32")]
+const SELECTED_IN_VIEW: &str = "
+    const mark = document.querySelector('[data-mark^=\"selected\"]');
+    let box = document.querySelector('[data-engraved-press]');
+    while (box && !(box.scrollHeight > box.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (mark && box) {
+        const view = box.getBoundingClientRect();
+        const at = mark.getBoundingClientRect();
+        if (at.bottom > view.bottom - 8 || at.top < view.top + 8) {
+            box.scrollTop += (at.top + at.bottom) / 2 - (view.top + view.bottom) / 2;
+        }
+    }
+";
 
 /// Scrolls the Text panel's editor so the caret's line is in view: run when
 /// its room changes (the window made shorter by a keyboard).
