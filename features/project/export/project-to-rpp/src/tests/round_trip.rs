@@ -337,8 +337,8 @@ fn an_envelope_it_cannot_write_yet_is_listed() {
 /// track's volume and pan envelopes, the master's (`MASTERVOLENV2`,
 /// `MASTERPANENV2`), an item's volume envelope, and ReaEQ with one of its
 /// parameter's envelopes. Every envelope but the effect's is written as
-/// REAPER keeps it, and reads back as it was; the effect and its envelope
-/// are listed (with the master's strip and the track's settings, which the
+/// REAPER keeps it, and reads back as it was; the effect's envelope is
+/// listed (with the master's strip and the track's settings, which the
 /// writer doesn't hold yet).
 #[test]
 fn the_masters_and_an_items_envelopes_are_written_as_reaper_saved_them() {
@@ -371,8 +371,8 @@ fn the_masters_and_an_items_envelopes_are_written_as_reaper_saved_them() {
     }
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
     assert!(
-        said.iter().any(|what| matches!(what, What::Effects { count: 1 })),
-        "ReaEQ: {said:?}"
+        !said.iter().any(|what| matches!(what, What::Effects { .. })),
+        "ReaEQ, a VST2, is written: {said:?}"
     );
     let envelopes: Vec<_> = said.iter().filter(|what| matches!(what, What::Envelopes { .. })).collect();
     assert_eq!(
@@ -416,15 +416,33 @@ fn js_effects_are_written_with_their_sliders_and_serialized_state() {
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
 
-/// A chain holding anything but JS effects isn't written in part: it's
-/// listed whole.
+/// A chain holding a block the writer can't write yet (one of Studio's
+/// own) isn't written in part: it's listed whole, its JS effect with it.
 #[test]
-fn a_chain_with_a_plug_in_it_cant_write_is_listed_whole() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-envelopes.RPP");
-    let written = write(&read(&std::fs::read_to_string(&path).expect("the fixture")));
-    assert!(!written.text.contains("<FXCHAIN"), "ReaEQ's chain isn't half written");
+fn a_chain_with_a_block_it_cant_write_is_listed_whole() {
+    use effect_chains::{
+        BlockId, EffectChains, OwnedChain, Owner,
+        old::{EffectId, Slot},
+    };
+    use track::{Track, TrackId};
+    let mut project = ProjectState::from_parts([Track::new(TrackId(1), "Vox")], []);
+    let js = Slot {
+        state: Some("MCAt".into()),
+        ..Slot::new(BlockId(1), EffectId::new("js:utility/volume"), "JS: Volume")
+    };
+    let own = Slot::new(BlockId(2), EffectId::new("fts:reverb"), "Reverb");
+    let chain = effect_chains::slots::chain_of("Vox", &[js, own]).expect("a chain");
+    project.effects = EffectChains::from_parts(
+        [OwnedChain {
+            owner: Owner::Track(TrackId(1)),
+            chain,
+        }],
+        |_| true,
+    );
+    let written = write(&project);
+    assert!(!written.text.contains("<FXCHAIN"), "not half written:\n{}", written.text);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(said.iter().any(|what| matches!(what, What::Effects { count: 1 })), "{said:?}");
+    assert!(said.iter().any(|what| matches!(what, What::Effects { count: 2 })), "{said:?}");
 }
 
 /// A project REAPER saved with a VST3 (FabFilter Pro-Q 4, its output
@@ -450,5 +468,32 @@ fn a_vst3_is_written_by_its_class_id_with_its_state_in_reapers_chunk() {
     );
     let second = read(&written.text);
     assert_eq!(second.effects, first.effects, "the same chain, its state byte for byte");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+/// A project REAPER saved with a CLAP (Pro-Q 4), an Audio Unit (Apple's
+/// AULowpass) and a VST2 (ReaEQ), one per track: each is written as REAPER
+/// finds it (a CLAP by its id with its stream, an AU by its name with its
+/// lines, a VST2 by its file with its chunk), and reads back as the same
+/// effects, their state byte for byte.
+#[test]
+fn a_clap_an_au_and_a_vst2_are_written_as_reaper_finds_them() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-formats.RPP");
+    let first = read(&std::fs::read_to_string(&path).expect("the fixture"));
+    let written = write(&first);
+    for header in [
+        "      <CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\n        <STATE\n",
+        "      <AU \"AU: AULowpass (Apple)\" \"Apple: AULowpass\" \"\" 0 0 0\n",
+        "      <VST \"VST: ReaEQ (Cockos)\" \"reaeq.vst.dylib\" 0 \"\"\n",
+    ] {
+        assert!(written.text.contains(header), "{header} in:\n{}", written.text);
+    }
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(
+        !said.iter().any(|what| matches!(what, What::Effects { .. })),
+        "every effect is written: {said:?}"
+    );
+    let second = read(&written.text);
+    assert_eq!(second.effects, first.effects, "the same chains, their state byte for byte");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }

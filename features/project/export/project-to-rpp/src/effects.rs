@@ -9,12 +9,22 @@
 //! - **a JS effect:** `<JS path "">`, its slider line, and what its
 //!   `@serialize` wrote in a `<JS_SER>` block, as REAPER saves one;
 //! - **a VST3:** `<VST "name" "" 0 "" 0{class id} "">` and its state in
-//!   REAPER's chunk ([`vst3_chunk`]). REAPER finds a VST3 by its class id:
+//!   REAPER's chunk ([`vst_chunk`]). REAPER finds a VST3 by its class id:
 //!   with no file and no number it plays one alike, sample for sample (a
-//!   Pro-Q 4 REAPER saved, its header's file and number taken out).
+//!   Pro-Q 4 REAPER saved, its header's file and number taken out);
+//! - **a VST2:** `<VST "name" file 0 "">` and its chunk the same way: REAPER
+//!   finds it by its file (ReaEQ REAPER saved, its number and id taken out);
+//! - **a CLAP:** `<CLAP "name" id "">` and its stream in a `<STATE>` block
+//!   (REAPER's `CFG` and `<IN_PINS>` lines aren't needed: a Pro-Q 4 without
+//!   them plays alike);
+//! - **an Audio Unit:** `<AU "name" "maker: name" "" 0 0 0>` and its lines
+//!   as REAPER wrote them (it finds the unit by its name: AULowpass with its
+//!   type, subtype and maker numbers zeroed plays alike).
 //!
-//! Not yet, each listed: a chain holding anything else (CLAP, AU, VST2 and
-//! Studio's own), a slot set other than through its
+//! Each of those proved with REAPER rendering what it saved and what this
+//! wrote from it: alike, sample for sample, every plug-in changing the
+//! sound. Not yet, each listed: a chain holding anything else (Studio's
+//! own blocks, a VST2 played as its VST3), a slot set other than through its
 //! state (a parameter value, a wet below full), a chain that isn't a plain
 //! list (pins, keys, lanes), an input chain, an item's, the master's, and
 //! an effect parameter's envelope.
@@ -39,27 +49,44 @@ fn js_state(slot: &Slot) -> Option<(String, Vec<u8>)> {
     Some((sliders, bytes.get(zero + 1..).unwrap_or_default().to_vec()))
 }
 
-/// REAPER's chunk around a VST3's component and controller state, as
-/// base64 lines (`rpp`'s `plugin_state` reads it back), for a plug-in on a
-/// stereo pair:
-///
-/// - a header of its own: a plug-in id (0: REAPER goes by the class id),
-///   the magic `0xfeed5eee`, the input pins and their channel masks (1, 2),
-///   the output pins (1, 2), the payload's size, then `1` and four zero
-///   bytes more;
-/// - the payload: the component's length, `1`, the component, the
-///   controller's length, `0`, the controller;
-/// - a trailer of its own: six zero bytes (an empty program name).
-///
-/// Each part is its own run of lines 128 characters wide, as REAPER writes
-/// them: a Pro-Q 4's chunk REAPER saved re-encodes so line for line.
-fn vst3_chunk(component: &[u8], controller: &[u8]) -> Vec<String> {
+/// A run of base64 lines, as REAPER breaks them.
+fn lines(bytes: &[u8]) -> Vec<String> {
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    encoded
+        .as_bytes()
+        .chunks(LINE)
+        .map(|line| String::from_utf8_lossy(line).into_owned())
+        .collect()
+}
+
+/// A VST3's payload in REAPER's chunk: the component's length, `1`, the
+/// component, the controller's length, `0`, the controller.
+fn vst3_payload(component: &[u8], controller: &[u8]) -> Vec<u8> {
     let mut payload = Vec::with_capacity(16 + component.len() + controller.len());
     for (part, flag) in [(component, 1u32), (controller, 0)] {
         payload.extend_from_slice(&u32::try_from(part.len()).unwrap_or(u32::MAX).to_le_bytes());
         payload.extend_from_slice(&flag.to_le_bytes());
         payload.extend_from_slice(part);
     }
+    payload
+}
+
+/// REAPER's chunk around a VST's own bytes (a VST3's [`vst3_payload`], a
+/// VST2's chunk), as base64 lines (`rpp`'s `plugin_state` reads it back),
+/// for a plug-in on a stereo pair:
+///
+/// - a header of its own: a plug-in id (0: REAPER goes by the class id),
+///   the magic `0xfeed5eee`, the input pins and their channel masks (1, 2),
+///   the output pins (1, 2), the payload's size, then `1` and four zero
+///   bytes more;
+/// - the payload;
+/// - a trailer of its own: six zero bytes (an empty program name).
+///
+/// Each part is its own run of lines 128 characters wide, as REAPER writes
+/// them: a Pro-Q 4's chunk REAPER saved re-encodes so line for line. (A
+/// VST2's header REAPER wrote has other bytes in the last eight and the
+/// trailer; with these, ReaEQ plays alike.)
+fn vst_chunk(payload: &[u8]) -> Vec<String> {
     let mut header = Vec::with_capacity(64);
     header.extend_from_slice(&0u32.to_le_bytes());
     header.extend_from_slice(&0xfeed_5eee_u32.to_le_bytes());
@@ -71,16 +98,8 @@ fn vst3_chunk(component: &[u8], controller: &[u8]) -> Vec<String> {
     }
     header.extend_from_slice(&u32::try_from(payload.len()).unwrap_or(u32::MAX).to_le_bytes());
     header.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0]);
-    let lines = |bytes: &[u8]| -> Vec<String> {
-        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-        encoded
-            .as_bytes()
-            .chunks(LINE)
-            .map(|line| String::from_utf8_lossy(line).into_owned())
-            .collect()
-    };
     let mut all = lines(&header);
-    all.extend(lines(&payload));
+    all.extend(lines(payload));
     all.extend(lines(&[0; 6]));
     all
 }
@@ -99,7 +118,69 @@ fn vst3_block(slot: &Slot, class: &str) -> Option<String> {
         format!("VST3: {}", slot.name)
     };
     let mut text = format!("      <VST \"{name}\" \"\" 0 \"\" 0{{{}}} \"\"\n", class.to_ascii_uppercase());
-    for line in vst3_chunk(component, controller) {
+    for line in vst_chunk(&vst3_payload(component, controller)) {
+        let _ = writeln!(text, "        {line}");
+    }
+    text.push_str("      >\n");
+    Some(text)
+}
+
+/// The slot's name for REAPER's header: as it is when it says its format
+/// (`VST: ReaEQ (Cockos)`), else with it in front; none with a quote in it.
+fn header_name(slot: &Slot, format: &str) -> Option<String> {
+    if slot.name.contains('"') {
+        return None;
+    }
+    Some(if slot.name.starts_with(&format!("{format}:")) {
+        slot.name.clone()
+    } else {
+        format!("{format}: {}", slot.name)
+    })
+}
+
+/// A slot's state as the bytes its plug-in saved (base64 in the slot).
+fn state_bytes(slot: &Slot) -> Option<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD.decode(slot.state.as_deref()?).ok()
+}
+
+/// A VST2 slot's block: its header naming its file, its chunk.
+fn vst2_block(slot: &Slot, file: &str) -> Option<String> {
+    if file.is_empty() || file.contains('"') {
+        return None;
+    }
+    let name = header_name(slot, "VST")?;
+    let mut text = format!("      <VST \"{name}\" \"{file}\" 0 \"\"\n");
+    for line in vst_chunk(&state_bytes(slot)?) {
+        let _ = writeln!(text, "        {line}");
+    }
+    text.push_str("      >\n");
+    Some(text)
+}
+
+/// A CLAP slot's block: its header naming its id, its stream.
+fn clap_block(slot: &Slot, id: &str) -> Option<String> {
+    if id.is_empty() || id.contains(['"', ' ']) {
+        return None;
+    }
+    let name = header_name(slot, "CLAP")?;
+    let mut text = format!("      <CLAP \"{name}\" {id} \"\"\n        <STATE\n");
+    for line in lines(&state_bytes(slot)?) {
+        let _ = writeln!(text, "          {line}");
+    }
+    text.push_str("        >\n      >\n");
+    Some(text)
+}
+
+/// An Audio Unit slot's block: its header naming it, its lines as REAPER
+/// wrote them (the import keeps them as they were).
+fn au_block(slot: &Slot, id: &str) -> Option<String> {
+    let state = slot.state.as_deref()?;
+    if id.is_empty() || id.contains('"') || state.trim_start().starts_with('<') {
+        return None;
+    }
+    let name = header_name(slot, "AU")?;
+    let mut text = format!("      <AU \"{name}\" \"{id}\" \"\" 0 0 0\n");
+    for line in state.lines().map(str::trim).filter(|line| !line.is_empty()) {
         let _ = writeln!(text, "        {line}");
     }
     text.push_str("      >\n");
@@ -111,8 +192,17 @@ fn block(slot: &Slot) -> Option<String> {
     if slot.wet != 1.0 || !slot.params.is_empty() {
         return None;
     }
-    if let Some(class) = slot.effect.0.strip_prefix("vst3:") {
-        let plugin = vst3_block(slot, class)?;
+    let effect = slot.effect.0.as_str();
+    let (format, id) = effect.split_once(':')?;
+    let plugin = match format {
+        "vst3" => Some(vst3_block(slot, id)),
+        "vst" => Some(vst2_block(slot, id)),
+        "clap" => Some(clap_block(slot, id)),
+        "au" | "auv3" => Some(au_block(slot, id)),
+        _ => None,
+    };
+    if let Some(plugin) = plugin {
+        let plugin = plugin?;
         return Some(format!(
             "      BYPASS {} {} 0\n{plugin}      FLOATPOS 0 0 0 0\n      WAK 0 0\n",
             u8::from(!slot.enabled),
