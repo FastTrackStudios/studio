@@ -1,0 +1,265 @@
+//! A hand on a small package, as a window sends it: the standard controls
+//! first, everything else to the face.
+
+use frame::embed::{Button, Modifiers};
+use frame::surface::runtime::Key;
+
+use super::small;
+use crate::PanelSurface;
+use crate::hand::{Hand, Heard, Modifier, Press};
+use crate::view::Change;
+use effect_face::Held;
+
+const NONE: Modifiers = Modifiers {
+    fine: false,
+    alt: false,
+    option: false,
+};
+const SHIFT: Modifiers = Modifiers { fine: true, ..NONE };
+const OPTION: Modifiers = Modifiers { option: true, ..NONE };
+
+/// A block shown on the Bench, played by one hand; what it changes is
+/// shown back, as a host does.
+struct Bench {
+    panel: PanelSurface,
+    hand: Hand,
+    held: Held,
+    t: f64,
+}
+
+impl Bench {
+    fn new(name: &str) -> Bench {
+        let mut panel = PanelSurface::new(small::package(name, &small::BENCH_LOOK));
+        panel.show(&Held::new());
+        Bench {
+            panel,
+            hand: Hand::default(),
+            held: Held::new(),
+            t: 0.0,
+        }
+    }
+
+    fn echo(&mut self, heard: Heard) -> Heard {
+        for change in &heard.changes {
+            change.apply(&mut self.held, &mut None);
+        }
+        self.panel.show(&self.held);
+        self.t += 20.0;
+        heard
+    }
+
+    fn at(&self, address: &str) -> (f64, f64) {
+        self.panel.centre_of(address).expect("a control")
+    }
+
+    fn down(&mut self, at: (f64, f64), button: Button, mods: Modifiers) -> Heard {
+        let heard = self.hand.press(&mut self.panel, Press { at, button, mods }, self.t);
+        self.echo(heard)
+    }
+
+    fn move_to(&mut self, at: (f64, f64), mods: Modifiers) -> Heard {
+        let heard = self.hand.moved(&mut self.panel, at, mods, self.t);
+        self.echo(heard);
+        // Long enough for the drag's edits held back to be let through.
+        self.t += 100.0;
+        let polled = self.panel.poll(self.t);
+        self.echo(Heard {
+            changes: polled,
+            ..Heard::default()
+        })
+    }
+
+    fn up(&mut self, at: (f64, f64), button: Button) -> Heard {
+        let heard = self.hand.release(&mut self.panel, at, button, self.t);
+        self.echo(heard)
+    }
+
+    fn click(&mut self, at: (f64, f64), mods: Modifiers) -> Heard {
+        let mut heard = self.down(at, Button::Left, mods);
+        heard.and(self.up(at, Button::Left));
+        heard
+    }
+
+    /// Two clicks at once; what the second did.
+    fn double(&mut self, at: (f64, f64), mods: Modifiers) -> Heard {
+        self.t += 1000.0;
+        self.click(at, mods);
+        self.click(at, mods)
+    }
+
+    fn key(&mut self, key: Key) -> Option<Heard> {
+        let heard = self.hand.key(&mut self.panel, key, NONE, self.t)?;
+        Some(self.echo(heard))
+    }
+
+    fn holds(&self, id: &str) -> f64 {
+        self.held.get(id).copied().unwrap_or(f64::NAN)
+    }
+}
+
+#[test]
+fn a_double_click_on_a_knob_resets_it_and_with_alt_types_its_value() {
+    let mut bench = Bench::new("standard");
+    bench.held.insert("drive".into(), 7.0);
+    bench.panel.show(&bench.held);
+    let at = bench.at("tone/drive");
+    let heard = bench.double(at, OPTION);
+    assert_eq!(heard.entry.as_deref(), Some("tone/drive"));
+    assert_eq!(heard.changes, []);
+    assert_eq!(bench.holds("drive"), 7.0);
+    let heard = bench.double(at, NONE);
+    assert_eq!(
+        heard.changes,
+        [Change::Parameter {
+            id: "drive".into(),
+            value: 2.0
+        }]
+    );
+}
+
+#[test]
+fn a_double_click_off_the_knobs_is_the_faces() {
+    let mut bench = Bench::new("pad");
+    let heard = bench.double((100.0, 180.0), NONE);
+    assert_eq!(heard.touched, None);
+    assert_eq!(bench.holds("drive"), 9.0, "{heard:?}");
+    // It's over once it's let go: the pointer passing over changes nothing.
+    assert_eq!(bench.move_to((120.0, 190.0), NONE).changes, []);
+}
+
+#[test]
+fn shift_taken_during_a_drag_turns_it_fine() {
+    let travel = |name: &str, shift: bool| {
+        let mut bench = Bench::new(name);
+        let (x, y) = bench.at("tone/drive");
+        bench.down((x, y), Button::Left, NONE);
+        bench.move_to((x, y - 20.0), NONE);
+        let half = bench.holds("drive");
+        let mods = if shift {
+            // By the key alone, before the pointer moves again.
+            bench.hand.modifier(&mut bench.panel, Modifier::Shift, true);
+            SHIFT
+        } else {
+            NONE
+        };
+        bench.move_to((x, y - 40.0), mods);
+        bench.up((x, y - 40.0), Button::Left);
+        (half, bench.holds("drive") - half)
+    };
+    let (half, coarse) = travel("coarse", false);
+    let (same, fine) = travel("fine", true);
+    assert!((half - same).abs() < 1e-9 && coarse > 0.5, "{half} {same} {coarse}");
+    assert!((fine - coarse / 10.0).abs() < coarse * 0.05, "{fine} is a tenth of {coarse}");
+}
+
+#[test]
+fn a_right_click_opens_the_menu_and_a_row_picks() {
+    let mut bench = Bench::new("menu");
+    let at = bench.at("tone/mode");
+    assert!(!bench.panel.wants_keyboard());
+    assert_eq!(bench.down(at, Button::Right, NONE), Heard::default());
+    bench.up(at, Button::Right);
+    assert!(bench.panel.wants_keyboard(), "the menu is open");
+    // The keyboard is the menu's: down to a row, and Enter picks it.
+    bench.key(Key::Down).expect("the menu's");
+    bench.key(Key::Down).expect("the menu's");
+    bench.key(Key::Enter).expect("the menu's");
+    assert!(!bench.panel.wants_keyboard());
+    assert_eq!(bench.holds("mode"), 1.0);
+    // Again, and Escape: nothing picked.
+    bench.down(at, Button::Right, NONE);
+    bench.up(at, Button::Right);
+    bench.key(Key::Escape).expect("the menu's");
+    assert!(!bench.panel.wants_keyboard());
+    assert_eq!(bench.holds("mode"), 1.0);
+}
+
+#[test]
+fn a_right_or_middle_press_turns_no_knob() {
+    let mut bench = Bench::new("other-buttons");
+    let (x, y) = bench.at("tone/drive");
+    for button in [Button::Right, Button::Middle] {
+        bench.down((x, y), button, NONE);
+        bench.move_to((x, y - 40.0), NONE);
+        bench.up((x, y - 40.0), button);
+    }
+    assert_eq!(bench.held, Held::new());
+}
+
+#[test]
+fn space_holds_the_button_last_pressed_until_it_comes_up() {
+    let mut bench = Bench::new("space");
+    // Nothing touched yet: Space is the host's.
+    assert_eq!(bench.key(Key::Space), None);
+    let at = bench.at("tone/hold");
+    bench.click(at, NONE);
+    assert_eq!(bench.holds("hold"), 0.0);
+    bench.key(Key::Space).expect("the button's");
+    assert_eq!(bench.holds("hold"), 1.0);
+    // It repeats while it is held, and is still the button's.
+    assert_eq!(bench.key(Key::Space).expect("the button's").changes, []);
+    let changes = bench.panel.key_up(Key::Space, bench.t);
+    assert_eq!(
+        changes,
+        [Change::Parameter {
+            id: "hold".into(),
+            value: 0.0
+        }]
+    );
+    // The keyboard gone with the key down: let go too.
+    bench.key(Key::Space).expect("the button's");
+    let changes = bench.panel.unfocus(bench.t);
+    assert_eq!(
+        changes,
+        [Change::Parameter {
+            id: "hold".into(),
+            value: 0.0
+        }]
+    );
+}
+
+#[test]
+fn a_key_the_face_makes_nothing_of_is_the_hosts() {
+    let mut bench = Bench::new("hosts-keys");
+    let at = bench.at("tone/drive");
+    bench.click(at, NONE);
+    assert_eq!(bench.key(Key::Space), None);
+    assert_eq!(bench.key(Key::Char('q')), None);
+}
+
+#[test]
+fn the_pointer_leaving_ends_a_hover_but_not_a_drag() {
+    let mut bench = Bench::new("leaves");
+    let (x, y) = bench.at("tone/drive");
+    bench.down((x, y), Button::Left, NONE);
+    bench.move_to((x, y - 20.0), NONE);
+    let half = bench.holds("drive");
+    bench.hand.leave(&mut bench.panel, bench.t);
+    bench.move_to((x, y - 40.0), NONE);
+    assert!(bench.holds("drive") > half + 0.5, "the drag went on");
+    bench.up((x, y - 40.0), Button::Left);
+    // Taken away by the system instead: over.
+    bench.down((x, y), Button::Left, NONE);
+    bench.hand.cancel(&mut bench.panel, bench.t);
+    let after = bench.held.clone();
+    bench.move_to((x, y - 60.0), NONE);
+    assert_eq!(bench.held, after);
+}
+
+#[test]
+fn the_wheel_turns_a_knob_and_finer_with_shift() {
+    let turned = |name: &str, mods: Modifiers| {
+        let mut bench = Bench::new(name);
+        let at = bench.at("tone/drive");
+        let heard = bench.hand.wheel(&mut bench.panel, at, 1.0, mods, 0.0);
+        bench.echo(heard);
+        let polled = bench.panel.poll(50.0);
+        bench.echo(Heard {
+            changes: polled,
+            ..Heard::default()
+        });
+        bench.holds("drive") - 2.0
+    };
+    let (coarse, fine) = (turned("wheel", NONE), turned("wheel-fine", SHIFT));
+    assert!(coarse > 0.0 && fine > 0.0 && fine < coarse / 2.0, "{coarse} {fine}");
+}

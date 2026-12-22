@@ -4,9 +4,12 @@
 //!
 //! Standard controls, on every package: double-click resets a control to
 //! its default; Alt+double-click, a click on the readout, or Enter types
-//! its value. Keys go through the plug-in's own keymap (`plugin-input`'s
-//! `control` context: Enter is `control.type_value`, the arrows step,
-//! Backspace resets), on the control last touched.
+//! its value. Everything else a hand does is the face's ([`Hand`]). Keys go
+//! through the plug-in's own keymap (`plugin-input`'s `control` context:
+//! Enter is `control.type_value`, the arrows step, Backspace resets), on
+//! the control last touched, and one it doesn't take is the face's; while
+//! the face uses the keyboard (text typed into, a menu open) it has them
+//! first.
 //!
 //! It is painted while something in it moves, and not otherwise
 //! ([`PanelSurface::needs_draw`]).
@@ -19,19 +22,19 @@ use std::time::{Duration, Instant};
 use anyrender::Scene;
 use blitz_dom::Widget;
 use blitz_dom::node::ComputedStyles;
-use blitz_traits::events::{BlitzPointerId, BlitzWheelDelta, UiEvent};
+use blitz_traits::events::{BlitzPointerId, BlitzWheelDelta, MouseEventButton, UiEvent};
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use effect_face::Held;
 use face_library::Library;
-use frame::embed::{AnyRender, Button, Modifiers, Pointer};
+use frame::embed::{AnyRender, Button, Modifiers};
+use frame::surface::runtime::Key as FaceKey;
 use kurbo::Affine;
 
+use crate::hand::{Hand, Heard, Modifier, Press};
 use crate::surface::PanelSurface;
 use crate::view::{self, Change};
 
-/// Two presses this close in time and place are a double-click.
-const DOUBLE_MS: u128 = 320;
-const DOUBLE_PX: f64 = 5.0;
 /// How often the library folders are looked at for a saved file.
 const RELOAD: Duration = Duration::from_millis(400);
 
@@ -102,14 +105,138 @@ pub fn use_faces_provider(library: impl FnOnce() -> Library) -> Faces {
     faces
 }
 
-/// What the widget heard, for the component to hand on.
-#[derive(Default)]
-struct Heard {
-    changes: Vec<Change>,
-    /// A control asked to be typed into (Alt+double-click).
-    entry: Option<String>,
-    /// The control last touched, for the readout.
-    touched: Option<String>,
+/// A panel being played: its surface, the hand on it and its clock.
+struct Played {
+    panel: PanelSurface,
+    hand: Hand,
+    started: Instant,
+    /// Held while text on the face is typed into: the window's own keys
+    /// stand aside.
+    typing: Option<keyboard_focus::Claim>,
+}
+
+impl Played {
+    fn new(package: Arc<face_library::Package>) -> Played {
+        Played {
+            panel: PanelSurface::new(package),
+            hand: Hand::default(),
+            started: Instant::now(),
+            typing: None,
+        }
+    }
+
+    /// Ms since it was made: the time its picture runs on.
+    fn t(&self) -> f64 {
+        self.started.elapsed().as_secs_f64() * 1000.0
+    }
+
+    /// `act` done to the panel now, by its hand.
+    fn act<R>(&mut self, act: impl FnOnce(&mut Hand, &mut PanelSurface, f64) -> R) -> R {
+        let t = self.t();
+        let done = act(&mut self.hand, &mut self.panel, t);
+        if self.panel.is_edited() {
+            self.typing.get_or_insert_with(keyboard_focus::claim);
+        } else {
+            self.typing = None;
+        }
+        done
+    }
+}
+
+/// The panel drawn now, for the element around it to hand keys to: the
+/// drawing puts itself here.
+#[derive(Clone, Default)]
+struct Playing(Rc<RefCell<Option<Rc<RefCell<Played>>>>>);
+
+impl PartialEq for Playing {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Playing {
+    /// `act` done to the panel drawn now; `None` before there is one.
+    fn act<R>(&self, act: impl FnOnce(&mut Hand, &mut PanelSurface, f64) -> R) -> Option<R> {
+        let played = self.0.borrow().clone()?;
+        let done = played.borrow_mut().act(act);
+        Some(done)
+    }
+
+    /// Whether the face is using the keyboard.
+    fn wants_keyboard(&self) -> bool {
+        self.0.borrow().as_ref().is_some_and(|p| p.borrow().panel.wants_keyboard())
+    }
+
+    /// A key went down: a modifier turns the drag under way fine; any other
+    /// is offered to the face. What it did, or `None` when it's not the
+    /// face's.
+    fn key_down(&self, e: &KeyboardEvent) -> Option<Heard> {
+        let mods = e.modifiers();
+        let mods = Modifiers {
+            fine: mods.shift(),
+            alt: mods.ctrl() || mods.meta(),
+            option: mods.alt(),
+        };
+        let key = face_key(&e.key())?;
+        self.act(|hand, panel, t| hand.key(panel, key, mods, t))?
+    }
+
+    fn key_up(&self, e: &KeyboardEvent) -> Heard {
+        if let Some(modifier) = modifier(&e.key()) {
+            self.act(|hand, panel, _| hand.modifier(panel, modifier, false));
+            return Heard::default();
+        }
+        let changes = face_key(&e.key()).and_then(|key| self.act(|_, panel, t| panel.key_up(key, t)));
+        Heard {
+            changes: changes.unwrap_or_default(),
+            ..Heard::default()
+        }
+    }
+
+    fn unfocus(&self) -> Heard {
+        Heard {
+            changes: self.act(|_, panel, t| panel.unfocus(t)).unwrap_or_default(),
+            ..Heard::default()
+        }
+    }
+}
+
+/// The modifier `key` is, if it is one.
+fn modifier(key: &Key) -> Option<Modifier> {
+    match key {
+        Key::Named(NamedKey::Shift) => Some(Modifier::Shift),
+        Key::Named(NamedKey::Alt) => Some(Modifier::Alt),
+        Key::Named(NamedKey::Control) | Key::Named(NamedKey::Meta) => Some(Modifier::Command),
+        _ => None,
+    }
+}
+
+/// A window's key as the face hears it; `None` for one no face uses.
+fn face_key(key: &Key) -> Option<FaceKey> {
+    Some(match key {
+        Key::Named(NamedKey::ArrowUp) => FaceKey::Up,
+        Key::Named(NamedKey::ArrowDown) => FaceKey::Down,
+        Key::Named(NamedKey::ArrowLeft) => FaceKey::Left,
+        Key::Named(NamedKey::ArrowRight) => FaceKey::Right,
+        Key::Named(NamedKey::PageUp) => FaceKey::PageUp,
+        Key::Named(NamedKey::PageDown) => FaceKey::PageDown,
+        Key::Named(NamedKey::Home) => FaceKey::Home,
+        Key::Named(NamedKey::End) => FaceKey::End,
+        Key::Named(NamedKey::Enter) => FaceKey::Enter,
+        Key::Named(NamedKey::Escape) => FaceKey::Escape,
+        Key::Named(NamedKey::Tab) => FaceKey::Tab,
+        Key::Named(NamedKey::Backspace) => FaceKey::Backspace,
+        Key::Named(NamedKey::Delete) => FaceKey::Delete,
+        Key::Character(text) => {
+            let mut letters = text.chars();
+            match (letters.next()?, letters.next()) {
+                (' ', None) => FaceKey::Space,
+                (letter, None) => FaceKey::Char(letter),
+                (_, Some(_)) => return None,
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// A block of `effect` holding `held`, shown through `face` (a face
@@ -141,6 +268,7 @@ pub fn EffectPanel(
     // The panel's own element: it takes the keyboard back from a value
     // typed, so the next key is the panel's again.
     let mut root: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
+    let playing = use_hook(Playing::default);
     // The plug-in's keymap: the editor's (a person's changes over the
     // factory's), else the factory's.
     let input = use_hook(|| {
@@ -204,7 +332,7 @@ pub fn EffectPanel(
             }
         }
     };
-    let on_heard = move |heard: Heard| {
+    let on_heard = use_callback(move |heard: Heard| {
         if let Some(address) = heard.touched {
             touched.set(Some(address));
         }
@@ -219,7 +347,7 @@ pub fn EffectPanel(
         if !changes.is_empty() {
             on_change.call(changes);
         }
-    };
+    });
     let picker = picking.read().clone().and_then(|key| {
         let (_, spec) = package.face.files().find(|(k, _)| *k == key)?;
         Some((key, spec.label.clone(), spec.accepts.clone()))
@@ -241,15 +369,41 @@ pub fn EffectPanel(
             tabindex: "0",
             onmounted: move |e: MountedEvent| root.set(Some(e.data())),
             onkeydown: {
-                let (package, held, mut commit) = (package.clone(), held.clone(), commit.clone());
+                let (package, held, mut commit, playing) = (package.clone(), held.clone(), commit.clone(), playing.clone());
                 move |e: KeyboardEvent| {
+                    if let Some(modifier) = modifier(&e.key()) {
+                        playing.act(|hand, panel, _| hand.modifier(panel, modifier, true));
+                        return;
+                    }
+                    // Typing in the header's field or the file picker's, its
+                    // keys are its own.
+                    let typing = entry.peek().clone();
+                    let to_face = || {
+                        if typing.is_some() || picking.peek().is_some() {
+                            return false;
+                        }
+                        let Some(heard) = playing.key_down(&e) else { return false };
+                        e.prevent_default();
+                        e.stop_propagation();
+                        on_heard.call(heard);
+                        true
+                    };
+                    if playing.wants_keyboard() && to_face() {
+                        return;
+                    }
                     let mods = e.modifiers();
                     let mods = key_bindings::Modifiers { ctrl: mods.ctrl(), alt: mods.alt(), shift: mods.shift(), meta: mods.meta() };
-                    let plugin_input::KeyDown::Run(call) = input.key_down(&plugin_input::controls::context(), &e.key().to_string(), mods) else { return };
-                    let Some(key) = plugin_input::controls::ControlKey::named(&call.name) else { return };
+                    let key = match input.key_down(&plugin_input::controls::context(), &e.key().to_string(), mods) {
+                        plugin_input::KeyDown::Run(call) => plugin_input::controls::ControlKey::named(&call.name).map(|key| (key, call)),
+                        plugin_input::KeyDown::Repeat => return,
+                        plugin_input::KeyDown::Pass => None,
+                    };
+                    let Some((key, call)) = key else {
+                        to_face();
+                        return;
+                    };
                     // Typing, the field keeps every key but the one that
                     // commits it (Enter).
-                    let typing = entry.peek().clone();
                     if let Some(typed) = typing {
                         if key == plugin_input::controls::ControlKey::TypeValue {
                             e.prevent_default();
@@ -266,6 +420,14 @@ pub fn EffectPanel(
                     }
                     e.prevent_default();
                 }
+            },
+            onkeyup: {
+                let playing = playing.clone();
+                move |e: KeyboardEvent| on_heard.call(playing.key_up(&e))
+            },
+            onfocusout: {
+                let playing = playing.clone();
+                move |_| on_heard.call(playing.unfocus())
             },
             div { style: "{bar}",
                 for choice in choices {
@@ -305,7 +467,7 @@ pub fn EffectPanel(
                 // Keyed by the package and the library's read: another one is a
                 // new surface, not the last one kept (a key counts in a list).
                 for key in [key.clone()] {
-                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), files: files.clone(), on_heard }
+                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), files: files.clone(), playing: playing.clone(), on_heard }
                 }
             }
             if let Some((key, label, accepts)) = picker {
@@ -424,11 +586,15 @@ fn Drawn(
     held: Held,
     feeds: Vec<(String, Vec<f64>)>,
     #[props(default)] files: effect_face::Files,
+    playing: Playing,
     on_heard: EventHandler<Heard>,
 ) -> Element {
     let Shared(package) = package;
-    let started = use_hook(Instant::now);
-    let panel: Rc<RefCell<PanelSurface>> = use_hook(|| Rc::new(RefCell::new(PanelSurface::new(Arc::clone(&package)))));
+    let played: Rc<RefCell<Played>> = use_hook(|| {
+        let played = Rc::new(RefCell::new(Played::new(Arc::clone(&package))));
+        *playing.0.borrow_mut() = Some(Rc::clone(&played));
+        played
+    });
     let heard: Rc<RefCell<Heard>> = use_hook(|| Rc::new(RefCell::new(Heard::default())));
     let update = use_hook(|| {
         let schedule = dioxus::dioxus_vdom::schedule_update();
@@ -436,30 +602,28 @@ fn Drawn(
     });
     let mut shown: Signal<Option<Held>> = use_signal(|| None);
     if shown.peek().as_ref() != Some(&held) {
-        panel.borrow_mut().show(&held);
+        played.borrow_mut().panel.show(&held);
         shown.set(Some(held));
     }
     let mut files_shown: Signal<Option<effect_face::Files>> = use_signal(|| None);
     if files_shown.peek().as_ref() != Some(&files) {
-        panel.borrow_mut().show_files(&files);
+        played.borrow_mut().panel.show_files(&files);
         files_shown.set(Some(files));
     }
-    let t = started.elapsed().as_secs_f64() * 1000.0;
+    let t = played.borrow().t();
     for (feed, values) in &feeds {
-        panel.borrow_mut().feed(feed, values, t);
+        played.borrow_mut().panel.feed(feed, values, t);
     }
     let attr = use_hook(|| {
         dioxus_native_dom::CustomWidgetAttr::new(Painted {
-            panel: Rc::clone(&panel),
+            played: Rc::clone(&played),
             heard: Rc::clone(&heard),
             update: update.clone(),
-            started,
             view: Affine::IDENTITY,
-            last_press: None,
         })
     });
     let taken = std::mem::take(&mut *heard.borrow_mut());
-    if !taken.changes.is_empty() || taken.entry.is_some() || taken.touched.is_some() {
+    if !taken.is_empty() {
         spawn(async move { on_heard.call(taken) });
     }
     rsx! {
@@ -468,31 +632,31 @@ fn Drawn(
 }
 
 struct Painted {
-    panel: Rc<RefCell<PanelSurface>>,
+    played: Rc<RefCell<Played>>,
     heard: Rc<RefCell<Heard>>,
     update: Arc<dyn Fn() + Send + Sync>,
-    started: Instant,
     /// The package's placement in the element: its scale and offset.
     view: Affine,
-    last_press: Option<(Instant, f64, f64)>,
 }
 
 impl Painted {
-    fn t(&self) -> f64 {
-        self.started.elapsed().as_secs_f64() * 1000.0
-    }
-
     /// An element point in the package's designed coordinates.
     fn designed(&self, x: f32, y: f32) -> (f64, f64) {
         let p = self.view.inverse() * kurbo::Point::new(f64::from(x), f64::from(y));
         (p.x, p.y)
     }
 
-    fn hear(&self, changes: Vec<Change>) {
-        if changes.is_empty() {
+    /// `act` done by the hand, and what it did handed on.
+    fn hand(&self, act: impl FnOnce(&mut Hand, &mut PanelSurface, f64) -> Heard) {
+        let heard = self.played.borrow_mut().act(act);
+        self.hear(heard);
+    }
+
+    fn hear(&self, heard: Heard) {
+        if heard.is_empty() {
             return;
         }
-        self.heard.borrow_mut().changes.extend(changes);
+        self.heard.borrow_mut().and(heard);
         (self.update)();
     }
 }
@@ -501,88 +665,77 @@ fn mods(m: blitz_traits::events::Modifiers) -> Modifiers {
     Modifiers {
         fine: m.shift(),
         alt: m.ctrl() || m.meta(),
-        ..Modifiers::default()
+        option: m.alt(),
     }
+}
+
+/// A mouse button as a face knows it; the side buttons are the host's.
+fn button(b: MouseEventButton) -> Option<Button> {
+    match b {
+        MouseEventButton::Main => Some(Button::Left),
+        MouseEventButton::Secondary => Some(Button::Right),
+        MouseEventButton::Auxiliary => Some(Button::Middle),
+        MouseEventButton::Fourth | MouseEventButton::Fifth => None,
+    }
+}
+
+/// Another finger beside the first: the panel is played with one.
+fn is_other_finger(id: BlitzPointerId) -> bool {
+    matches!(id, BlitzPointerId::Finger(n) if n > 0)
+}
+
+/// How many notches up a wheel turned. Shift turns a wheel sideways on some
+/// systems; the turn is the same one.
+fn notches(delta: &BlitzWheelDelta, mods: Modifiers) -> f64 {
+    let (dx, dy) = match delta {
+        BlitzWheelDelta::Lines(dx, dy) => (*dx, *dy),
+        BlitzWheelDelta::Pixels(dx, dy) => (dx / 40.0, dy / 40.0),
+    };
+    if mods.fine && dy == 0.0 { -dx } else { -dy }
 }
 
 impl Widget for Painted {
     fn handle_event(&mut self, event: &UiEvent) {
-        let t = self.t();
         match event {
-            UiEvent::PointerDown(e) if !matches!(e.id, BlitzPointerId::Finger(n) if n > 0) => {
-                let (x, y) = self.designed(e.element.x, e.element.y);
-                let now = Instant::now();
-                let double = self
-                    .last_press
-                    .is_some_and(|(at, lx, ly)| now.duration_since(at).as_millis() <= DOUBLE_MS && (x - lx).hypot(y - ly) <= DOUBLE_PX);
-                self.last_press = if double { None } else { Some((now, x, y)) };
-                let control = self.panel.borrow().control_at(x, y);
-                if let Some(address) = &control {
-                    self.heard.borrow_mut().touched = Some(address.clone());
-                    (self.update)();
-                }
-                if double && let Some(address) = control {
-                    if e.mods.alt() {
-                        self.heard.borrow_mut().entry = Some(address);
-                        (self.update)();
-                    } else {
-                        let reset = self.panel.borrow_mut().reset(&address).unwrap_or_default();
-                        self.hear(reset);
-                    }
-                    return;
-                }
-                let changes = self.panel.borrow_mut().pointer(
-                    Pointer::Down {
-                        x,
-                        y,
-                        button: Button::Left,
-                        mods: mods(e.mods),
-                    },
-                    t,
-                );
-                self.hear(changes);
+            UiEvent::PointerDown(e)
+            | UiEvent::PointerMove(e)
+            | UiEvent::PointerUp(e)
+            | UiEvent::PointerCancel(e)
+            | UiEvent::PointerLeave(e)
+                if is_other_finger(e.id) => {}
+            UiEvent::PointerDown(e) => {
+                let Some(button) = button(e.button) else { return };
+                let press = Press {
+                    at: self.designed(e.element.x, e.element.y),
+                    button,
+                    mods: mods(e.mods),
+                };
+                self.hand(|hand, panel, t| hand.press(panel, press, t));
             }
             UiEvent::PointerMove(e) => {
-                let (x, y) = self.designed(e.element.x, e.element.y);
-                let changes = self.panel.borrow_mut().pointer(Pointer::Move { x, y }, t);
-                self.hear(changes);
+                let at = self.designed(e.element.x, e.element.y);
+                self.hand(|hand, panel, t| hand.moved(panel, at, mods(e.mods), t));
             }
             UiEvent::PointerUp(e) => {
-                let (x, y) = self.designed(e.element.x, e.element.y);
-                let mut changes = self.panel.borrow_mut().pointer(
-                    Pointer::Up {
-                        x,
-                        y,
-                        button: Button::Left,
-                    },
-                    t,
-                );
-                changes.extend(self.panel.borrow_mut().poll(t));
-                self.hear(changes);
+                let Some(button) = button(e.button) else { return };
+                let at = self.designed(e.element.x, e.element.y);
+                self.hand(|hand, panel, t| hand.release(panel, at, button, t));
             }
+            UiEvent::PointerCancel(_) => self.hand(Hand::cancel),
+            UiEvent::PointerLeave(_) => self.hand(Hand::leave),
             UiEvent::Wheel(e) => {
-                let (x, y) = self.designed(e.element.x, e.element.y);
-                let notches = match e.delta {
-                    BlitzWheelDelta::Lines(_, dy) => -dy,
-                    BlitzWheelDelta::Pixels(_, dy) => -dy / 40.0,
-                };
-                let changes = self.panel.borrow_mut().pointer(
-                    Pointer::Wheel {
-                        x,
-                        y,
-                        notches,
-                        mods: mods(e.mods),
-                    },
-                    t,
-                );
-                self.hear(changes);
+                let at = self.designed(e.element.x, e.element.y);
+                let mods = mods(e.mods);
+                self.hand(|hand, panel, t| hand.wheel(panel, at, notches(&e.delta, mods), mods, t));
             }
-            _ => {}
+            // Keys come through the element around the panel: the plug-in's
+            // keymap has them first.
+            UiEvent::KeyUp(_) | UiEvent::KeyDown(_) | UiEvent::Ime(_) | UiEvent::AppleStandardKeybinding(_) | UiEvent::Paste(_) => {}
         }
     }
 
     fn needs_redraw(&self) -> bool {
-        self.panel.borrow().needs_draw()
+        self.played.borrow().panel.needs_draw()
     }
 
     fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {
@@ -590,17 +743,22 @@ impl Widget for Painted {
         if width < 2 || height < 2 {
             return scene;
         }
-        let (w, h) = self.panel.borrow().size();
+        let (w, h) = self.played.borrow().panel.size();
         let (bw, bh) = (f64::from(width) / scale.max(0.01), f64::from(height) / scale.max(0.01));
         let fit = (bw / w).min(bh / h).max(0.01);
         let offset = ((bw - w * fit) / 2.0, (bh - h * fit) / 2.0);
         self.view = Affine::translate(offset) * Affine::scale(fit);
-        let t = self.t();
-        let changes = self.panel.borrow_mut().poll(t);
-        self.panel
-            .borrow_mut()
-            .paint(&mut AnyRender(&mut scene), Affine::scale(scale) * self.view, t);
-        self.hear(changes);
+        let changes = {
+            let mut played = self.played.borrow_mut();
+            let t = played.t();
+            let changes = played.panel.poll(t);
+            played.panel.paint(&mut AnyRender(&mut scene), Affine::scale(scale) * self.view, t);
+            changes
+        };
+        self.hear(Heard {
+            changes,
+            ..Heard::default()
+        });
         scene
     }
 }
@@ -625,15 +783,36 @@ pub fn EffectView(
         .and_then(|l| view::shown(&l, &effect, face.as_deref()).cloned());
     let Some(package) = package else { return rsx! {} };
     let key = format!("{}@{generation}", package.face.id());
+    let playing = use_hook(Playing::default);
     let on_heard = move |heard: Heard| {
         if !heard.changes.is_empty() {
             on_change.call(heard.changes);
         }
     };
     rsx! {
-        div { "data-effect-view": "{effect}", "data-face": "{package.face.id()}", style: "width:100%; height:100%;",
+        div { "data-effect-view": "{effect}", "data-face": "{package.face.id()}", style: "width:100%; height:100%; outline:none;",
+            onkeydown: {
+                let playing = playing.clone();
+                move |e: KeyboardEvent| {
+                    if let Some(modifier) = modifier(&e.key()) {
+                        playing.act(|hand, panel, _| hand.modifier(panel, modifier, true));
+                    } else if let Some(heard) = playing.key_down(&e) {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        on_heard(heard);
+                    }
+                }
+            },
+            onkeyup: {
+                let playing = playing.clone();
+                move |e: KeyboardEvent| on_heard(playing.key_up(&e))
+            },
+            onfocusout: {
+                let playing = playing.clone();
+                move |_| on_heard(playing.unfocus())
+            },
             for key in [key.clone()] {
-                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), on_heard }
+                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), playing: playing.clone(), on_heard }
             }
         }
     }

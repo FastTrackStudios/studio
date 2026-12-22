@@ -11,7 +11,7 @@ use effect_face::{Held, Refused, Role};
 use face_library::Package;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, Pointer};
 use frame::surface::proto::{Axis, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, Source};
-use frame::surface::runtime::{EngineCall, Surface};
+use frame::surface::runtime::{EngineCall, Key, Surface};
 use kurbo::Affine;
 
 use crate::rest::{self, Watch};
@@ -39,6 +39,8 @@ pub struct PanelSurface {
     watch: Watch,
     /// A press is in the hand.
     pressed: bool,
+    /// The keys the face took that are still down.
+    keys: Vec<Key>,
 }
 
 impl PanelSurface {
@@ -76,7 +78,9 @@ impl PanelSurface {
             fed: BTreeMap::new(),
             watch,
             pressed: false,
+            keys: Vec::new(),
         };
+        panel.embed.set_key_ups(true);
         panel.show(&Held::new());
         panel
     }
@@ -197,10 +201,79 @@ impl PanelSurface {
         self.done(done)
     }
 
+    /// The modifier keys held now: a drag turns fine half-way.
+    pub fn modifiers(&mut self, mods: Modifiers) {
+        self.embed.set_modifiers(mods);
+        self.stale |= self.pressed;
+    }
+
+    /// The right button went down: the face's menu there, if it has one.
+    pub fn context_click(&mut self, x: f64, y: f64, t: f64) -> Vec<Change> {
+        let done = self.embed.context_click(x, y, t);
+        self.done(done)
+    }
+
+    /// The right button came up: a menu's row it was dragged onto is picked.
+    pub fn context_release(&mut self, x: f64, y: f64, t: f64) -> Vec<Change> {
+        let done = self.embed.context_release(x, y, t);
+        self.done(done)
+    }
+
+    /// A key went down, or repeats: what it did, or `None` when the face
+    /// has no use for it (the host may).
+    pub fn key(&mut self, key: Key, mods: Modifiers, t: f64) -> Option<Vec<Change>> {
+        // A space typed is a letter.
+        let key = if key == Key::Space && self.is_edited() {
+            Key::Char(' ')
+        } else {
+            key
+        };
+        let (wanted, repeats) = (self.wants_keyboard(), self.keys.contains(&key));
+        let before = self.embed.runtime().ui_mark();
+        let done = self.embed.key(key, mods, t);
+        // Frame hands every key to the control last touched, even one it
+        // makes nothing of: that one is the host's (Space plays).
+        let named = matches!(key, Key::Char(_)) && done.handled;
+        let taken = wanted || repeats || named || !done.calls.is_empty() || self.embed.runtime().ui_mark() != before;
+        let changes = self.done(done);
+        if taken && !repeats {
+            self.keys.push(key);
+        }
+        taken.then_some(changes)
+    }
+
+    /// A key came up.
+    pub fn key_up(&mut self, key: Key, t: f64) -> Vec<Change> {
+        self.keys.retain(|k| !same_key(*k, key));
+        let done = self.embed.key_up(key, t);
+        self.done(done)
+    }
+
+    /// The keyboard went elsewhere: every key held on the face is let go,
+    /// and what was being typed is entered.
+    pub fn unfocus(&mut self, t: f64) -> Vec<Change> {
+        if self.keys.is_empty() && !self.is_edited() {
+            return Vec::new();
+        }
+        self.keys.clear();
+        self.stale = true;
+        let mut calls = self.embed.release_keys(t).calls;
+        calls.extend(self.embed.runtime_mut().commit_edit());
+        self.heard(calls)
+    }
+
     /// Text on the face is being typed into.
     #[must_use]
     pub fn is_edited(&self) -> bool {
         self.embed.runtime().editing().is_some()
+    }
+
+    /// The face is using the keyboard: text typed into, a menu open, a
+    /// drawing under way. Its keys come before the plug-in's keymap.
+    #[must_use]
+    pub fn wants_keyboard(&self) -> bool {
+        let runtime = self.embed.runtime();
+        self.is_edited() || !runtime.open_menus().is_empty() || runtime.is_drawing()
     }
 
     /// Flush a gesture's coalesced edits (once a frame while one is live).
@@ -225,7 +298,7 @@ impl PanelSurface {
     /// Whether something still moves in the picture just painted at `t` ms.
     fn moves(&mut self, t: f64) -> bool {
         let runtime = self.embed.runtime();
-        if runtime.transitioning() || self.pressed || self.is_edited() || t < self.falling_until {
+        if runtime.transitioning() || self.pressed || !self.keys.is_empty() || self.is_edited() || t < self.falling_until {
             self.watch.restart();
             return true;
         }
@@ -260,6 +333,32 @@ impl PanelSurface {
             }
         }
         out
+    }
+
+    /// The address of the parameter control at `(x, y)`: one the standard
+    /// double-click resets or types into. Text shown or typed there isn't
+    /// one.
+    #[must_use]
+    pub fn parameter_at(&self, x: f64, y: f64) -> Option<String> {
+        self.control_at(x, y).filter(|address| self.package.face.control(address).is_some())
+    }
+
+    /// Whether a double-click at `(x, y)` means something to the face
+    /// beyond two presses: a picture, a handle, text, a control the design
+    /// gives rules. (A button pressed twice is pressed twice.)
+    #[must_use]
+    pub fn takes_double_click(&self, x: f64, y: f64) -> bool {
+        let hit = self
+            .embed
+            .hit(x, y)
+            .and_then(|node| self.embed.runtime().surface().controls.get(&node));
+        hit.is_some_and(|control| {
+            control.interact.as_ref().is_some_and(|i| !i.is_empty())
+                || matches!(
+                    control.kind,
+                    ControlKind::Canvas { .. } | ControlKind::TextField { .. } | ControlKind::Handle { .. } | ControlKind::XyPad
+                )
+        })
     }
 
     /// The address of the control at `(x, y)` (designed coordinates).
@@ -366,5 +465,13 @@ impl PanelSurface {
         })?;
         let b = runtime.hit_box(*node)?;
         Some((b.x + b.width / 2.0, b.y + b.height / 2.0))
+    }
+}
+
+/// The same key, whatever Shift did in between.
+fn same_key(a: Key, b: Key) -> bool {
+    match (a, b) {
+        (Key::Char(a), Key::Char(b)) => a.to_lowercase().eq(b.to_lowercase()),
+        _ => a == b,
     }
 }
