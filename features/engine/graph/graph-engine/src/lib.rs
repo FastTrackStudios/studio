@@ -28,7 +28,7 @@
 mod audio_line;
 mod pool;
 
-pub use pool::{WorkerPriority, WorkerReading, Workers, workers_for_this_machine};
+pub use pool::{HOT, OFFLINE_WATCH, WorkerPriority, WorkerReading, Workers, workers_for_this_machine};
 mod compile;
 mod outlet;
 #[cfg(test)]
