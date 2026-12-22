@@ -120,46 +120,70 @@
       "name": "Drums",
       "plugin": "vst3:5653544B436C336B636C697033000000",
       "was": "KClip3",
-      "kind": "limiter",
-      "as": "Clipper (KClip3)",
+      "kind": "eq",
+      "as": "Clipper (KClip3), in",
       "params": {
-        "in_gain": 0,
-        "ceiling": 0,
-        "release": 5,
-        "character": 0,
-        "true_peak": 0
+        "output_gain": 11.3
       },
-      "why": "KClip3's state: ceiling 0 dB, input 0 dB, mix 100 %, one band: a hard clip at 0 dBFS"
+      "why": "KClip3's state: a hard clip at its threshold, -11.3 dB, then +2.8 dB (its output gain). A flat EQ lifts the signal to the clip's ceiling and Saturation's Clip squares it off and brings it back down. Against the real KClip3 on a test signal (Voyager, 2026-12-21): every 60 Hz peak exact, residual -19.0 dB; what's left is its oversampling.",
+      "then": [
+        {
+          "kind": "saturation",
+          "as": "Clipper (KClip3)",
+          "params": {
+            "profile": 7,
+            "drive": 0,
+            "mix": 1,
+            "output": -8.5
+          }
+        }
+      ]
     },
     {
       "name": "Sum",
       "plugin": "vst3:5653544B436C336B636C697033000000",
       "was": "KClip3",
-      "kind": "limiter",
-      "as": "Clipper (KClip3)",
+      "kind": "eq",
+      "as": "Clipper (KClip3), in",
       "params": {
-        "in_gain": 0,
-        "ceiling": 0,
-        "release": 5,
-        "character": 0,
-        "true_peak": 0
+        "output_gain": 21.6
       },
-      "why": "as Drums"
+      "why": "KClip3's state: a hard clip at its threshold, -21.6 dB, then +0.0 dB (its output gain). A flat EQ lifts the signal to the clip's ceiling and Saturation's Clip squares it off and brings it back down. Against the real KClip3 on a test signal (Voyager, 2026-12-21): every 60 Hz peak exact, residual -18.6 dB; what's left is its oversampling.",
+      "then": [
+        {
+          "kind": "saturation",
+          "as": "Clipper (KClip3)",
+          "params": {
+            "profile": 7,
+            "drive": 0,
+            "mix": 1,
+            "output": -21.6
+          }
+        }
+      ]
     },
     {
       "name": "Bass",
       "plugin": "vst3:5653544B436C336B636C697033000000",
       "was": "KClip3",
-      "kind": "limiter",
-      "as": "Clipper (KClip3)",
+      "kind": "eq",
+      "as": "Clipper (KClip3), in",
       "params": {
-        "in_gain": 0,
-        "ceiling": 0,
-        "release": 5,
-        "character": 0,
-        "true_peak": 0
+        "output_gain": 16.4
       },
-      "why": "as Drums"
+      "why": "KClip3's state: a hard clip at its threshold, -16.4 dB, then +0.0 dB (its output gain). A flat EQ lifts the signal to the clip's ceiling and Saturation's Clip squares it off and brings it back down. Against the real KClip3 on a test signal (Voyager, 2026-12-21): every 60 Hz peak exact, residual -18.7 dB; what's left is its oversampling.",
+      "then": [
+        {
+          "kind": "saturation",
+          "as": "Clipper (KClip3)",
+          "params": {
+            "profile": 7,
+            "drive": 0,
+            "mix": 1,
+            "output": -16.4
+          }
+        }
+      ]
     },
     {
       "name": "Kick Ambient",
@@ -238,7 +262,7 @@
         "decay_time": 0.54,
         "mix": 0.2
       },
-      "why": "inline on the guitar bus; Seventh Heaven's state isn't readable: by ear; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
+      "why": "inline on the guitar bus; Seventh Heaven's state isn't readable: by ear; decay 0.45× the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600–660 s)"
     },
     {
       "name": "Acoustic Verb",
@@ -252,7 +276,7 @@
         "decay_time": 0.82,
         "mix": 1
       },
-      "why": "a return: mix 100 %; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
+      "why": "a return: mix 100 %; decay 0.45× the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600–660 s)"
     },
     {
       "name": "BGVs",
@@ -266,7 +290,7 @@
         "decay_time": 0.72,
         "mix": 0.2
       },
-      "why": "inline on the BGV bus: by ear; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
+      "why": "inline on the BGV bus: by ear; decay 0.45× the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600–660 s)"
     },
     {
       "name": "Long",
@@ -281,7 +305,7 @@
         "predelay": 30,
         "mix": 1
       },
-      "why": "the vocal Long return: mix 100 %; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
+      "why": "the vocal Long return: mix 100 %; decay 0.45× the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600–660 s)"
     },
     {
       "name": "ICU Ending",
@@ -295,7 +319,7 @@
         "decay_time": 1.35,
         "mix": 0.3
       },
-      "why": "inline on the ending's track: by ear; decay 0.45\u00d7 the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600\u2013660 s)"
+      "why": "inline on the ending's track: by ear; decay 0.45× the first guess (shorter still changed nothing): the family's contribution measured 3.5 dB over REAPER's in every band (battleship, 600–660 s)"
     },
     {
       "name": "Oct-",
@@ -323,7 +347,7 @@
         "mix": 1,
         "output": -4
       },
-      "why": "the vocal drive return: tape, by ear; output \u22124 dB: its contribution measured 1.0 dB over REAPER's at \u22123, 0.5 dB at \u22124 (battleship, 600\u2013660 s)"
+      "why": "the vocal drive return: tape, by ear; output −4 dB: its contribution measured 1.0 dB over REAPER's at −3, 0.5 dB at −4 (battleship, 600–660 s)"
     }
   ]
 }

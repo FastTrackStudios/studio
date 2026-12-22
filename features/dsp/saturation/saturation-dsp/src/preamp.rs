@@ -239,6 +239,11 @@ pub struct ClassAPreamp {
     pub crossover: f32,
     /// How the stage gives back the gain it took.
     pub makeup: Makeup,
+    /// Whether the output's DC blocker runs: an analogue stage's coupling.
+    /// A digital one (a clipper) has no bias to block, and a blocker after
+    /// a clip tilts the flattened wave and lifts its peaks past the ceiling
+    /// (a 60 Hz tone clipped at −16 dB came out at −14.5).
+    pub dc_block: bool,
     /// Dry/wet (1 = fully processed).
     pub mix: f32,
     /// Output trim (linear).
@@ -289,6 +294,7 @@ impl ClassAPreamp {
             // The default keeps the long-standing behaviour for callers that
             // set fields directly and never ask for a refresh.
             makeup: Makeup::InverseDrive,
+            dc_block: true,
             mix: 1.0,
             output_gain: 1.0,
 
@@ -544,9 +550,10 @@ impl ClassAPreamp {
         };
         let shaped = self.shape_side(self.deadband(x * self.drive) + bias);
 
-        // Output DC blocker — the bias voltage never leaves the box.
+        // Output DC blocker — the bias voltage never leaves the box. (None
+        // on a digital stage: nothing biased it.)
         let state = &mut self.channels[ch];
-        let y = shaped - state.dc_x1 + self.dc_r * state.dc_y1;
+        let y = if self.dc_block { shaped - state.dc_x1 + self.dc_r * state.dc_y1 } else { shaped };
         state.dc_x1 = shaped;
         state.dc_y1 = y;
 
