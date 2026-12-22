@@ -154,6 +154,14 @@ pub enum DmxOutput {
     Sender,
 }
 
+/// The block an offline render plays in: four times the live one. A
+/// render's every block crosses into each sandboxed plug-in's process and
+/// back, so fewer, longer blocks cost fewer crossings for the same sound
+/// (the Coco mix's whole song, sandboxed: 471 s in 256-frame blocks, 184 s
+/// in 1024-frame ones on airlock; 480 s and 274 s on Voyager, the renders
+/// alike to −21.7 dB, the floor its reverbs leave between two renders).
+pub const OFFLINE_BLOCK_FRAMES: u32 = 1024;
+
 /// How to build the engine.
 #[derive(Debug, Clone, Copy)]
 pub struct Config {
