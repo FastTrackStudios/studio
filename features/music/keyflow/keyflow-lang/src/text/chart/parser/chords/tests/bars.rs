@@ -117,3 +117,23 @@ fn a_mark_between_barlines_takes_no_beats_and_is_read() {
     let meter = crate::text::chart::parse_chart("T - X\n#G 100bpm 4/4\n\nVS 2\nG | T3/4 C\n").expect("it reads");
     assert_eq!(meter.sections[0].measures()[1].time_signature, (3, 4));
 }
+
+/// Bare chords share a bar of five or seven beats by its groups: each is
+/// one note long, and the bar is one bar.
+#[test]
+fn bare_chords_share_an_odd_bar_by_its_groups() {
+    for (meter, line, want) in [
+        ("7/8", "G C | D", vec![vec![3.0, 4.0], vec![7.0]]),
+        ("7/8", "| G C D | G |", vec![vec![3.0, 2.0, 2.0], vec![7.0]]),
+        ("7/4", "G C | D", vec![vec![4.0, 3.0], vec![7.0]]),
+        ("5/4", "G C | D", vec![vec![3.0, 2.0], vec![5.0]]),
+        ("5/8", "G \"In\" C | D", vec![vec![3.0, 2.0], vec![5.0]]),
+        ("6/8", "G C | D", vec![vec![3.0, 3.0], vec![6.0]]),
+    ] {
+        let chart = crate::text::chart::parse_chart(&format!("T - X\n#G 100bpm {meter}\n\nVS\n{line}\n")).expect("it reads");
+        let ts = chart.time_signature.expect("a meter");
+        let ts = TimeSignature::new(ts.numerator, ts.denominator);
+        let lengths: Vec<Vec<f64>> = chart.sections[0].measures().iter().map(|bar| bar.chords.iter().map(|chord| chord.duration.to_beats(ts)).collect()).collect();
+        assert_eq!(lengths, want, "{meter}: {line}");
+    }
+}
