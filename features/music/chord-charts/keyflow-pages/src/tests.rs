@@ -475,7 +475,10 @@ mod import {
 
     #[component]
     fn Root() -> Element {
-        let supply = Supply { home_first: true, import_blocked: BLOCKED.with(|blocked| blocked.borrow().clone()), ..Supply::default() };
+        let blocked = BLOCKED.with(|blocked| blocked.borrow().clone());
+        let offer = crate::supply::Offer { label: "Sign in".into(), press: std::rc::Rc::new(|| {}) };
+        let banner = blocked.is_some().then(|| crate::supply::Banner { text: "These are examples".into(), offer: Some(offer) });
+        let supply = Supply { home_first: true, import_blocked: blocked, banner, ..Supply::default() };
         // A chart in a folder: a chart brought in is kept beside it, as a new one is.
         let beside = Entry { title: "Steady".into(), from: "/no-such-folder-keyflow/steady.kf".into(), text: super::CHART.into(), song: None, snippet: false, unread: false };
         rsx! { KeyflowWindow { title: "Keyflow", library: vec![beside], open: None, supply: Some(supply), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
@@ -550,11 +553,13 @@ mod import {
     fn where_nothing_can_be_kept_import_says_why_instead_of_picking() {
         let (mut window, _) = window(Some("Sign in to import charts"));
         assert!(!drawn(&window, "[data-import-input]"), "no picker");
+        assert!(drawn(&window, "[data-library-banner]"), "the app's own line, offering to sign in");
         let spot = window.middle("[data-action=\"chart.import\"]").expect("Import is drawn");
         window.down(spot, 50.0);
         window.up(spot, 80.0);
         window.settle(120.0);
         assert!(drawn(&window, "[data-import-report=blocked]"), "the explanation is on Home");
+        assert!(drawn(&window, "[data-action=\"import.offer\"]") && !drawn(&window, "[data-library-banner]"), "one Sign in button, not two");
     }
 
     #[test]

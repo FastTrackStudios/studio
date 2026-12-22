@@ -15,6 +15,10 @@ use crate::supply::{Opening, Saving};
 pub fn LibraryNotes() -> Element {
     let keyflow: Keyflow = use_context();
     let banner = keyflow.supply.read().as_ref().and_then(|supply| supply.banner.clone());
+    // Import refused for want of what the banner offers (signing in) says so
+    // with the same button: one of them, not both.
+    let said_by_import = keyflow.imports.read().said.is_some() && banner.as_ref().is_some_and(|banner| banner.offer.is_some());
+    let banner = banner.filter(|_| !said_by_import);
     let opening = keyflow.opening.read().clone();
     let mut opening_signal = keyflow.opening;
     rsx! {
