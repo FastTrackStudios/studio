@@ -1054,6 +1054,39 @@ fn music_of(m: &Measure, places: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A barlined bar is a bar long in every meter, not a whole note.
+    #[test]
+    fn a_chord_between_barlines_fills_its_bar_in_any_meter() {
+        for meter in ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8"] {
+            let bars = |line: &str| {
+                let chart = crate::text::chart::parse_chart(&format!("S - T\n#C 72bpm {meter}\n\nVS\n{line}\n")).unwrap();
+                super::measures(&chart).iter().map(|bar| super::music(bar)).collect::<Vec<_>>()
+            };
+            assert_eq!(bars("| C | F | G | C |"), bars("C F G C"), "{meter}");
+        }
+    }
+
+    #[test]
+    fn two_chords_share_a_bar_of_six_eight_and_of_three_four() {
+        for (meter, half) in [("6/8", "_4."), ("3/4", "_4."), ("12/8", "_2."), ("2/4", "_4")] {
+            let bars = |line: &str| {
+                let chart = crate::text::chart::parse_chart(&format!("S - T\n#C 72bpm {meter}\n\nVS\n{line}\n")).unwrap();
+                super::measures(&chart).iter().map(|bar| super::music(bar)).collect::<Vec<_>>()
+            };
+            assert_eq!(bars("| C F | G |").len(), 2, "{meter}");
+            assert_eq!(bars("| C F | G |"), bars(&format!("| C{half} F{half} | G |")), "{meter}");
+        }
+    }
+
+    /// The line is written with barlines, and its other bars stay as they were.
+    #[test]
+    fn a_bar_of_a_six_eight_line_takes_another_chord() {
+        let src = "S - T\nbAb 72bpm 6/8\n\nVS 4\n1 . 4/1 1\n";
+        let chart = crate::text::chart::parse_chart(src).unwrap();
+        let (text, _) = super::splice_syntax(src, &chart, 2, "6m").unwrap();
+        assert!(text.contains("1 | . | 6m | 1"), "{text}");
+    }
+
     #[test]
     fn a_repeat_sign_typed_is_refused_not_dropped() {
         let src = "Song - Test\n#C 120bpm 4/4\n\nVS 4\nC\nC\nC\nC\n";

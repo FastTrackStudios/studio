@@ -288,6 +288,13 @@ impl ChartLayoutEngine {
         node
     }
 
+    /// What a measure number takes up, with air to its right: what stands
+    /// over the bar (a cue, a volta, a tempo) goes above it, not into it.
+    pub(super) fn measure_number_ink(&self, number: &SceneNode) -> Option<kurbo::Rect> {
+        let ink = super::notation_renderer::scene_ink_bounds(number, kurbo::Affine::IDENTITY)?;
+        Some(kurbo::Rect::new(ink.x0, ink.y0, ink.x1 + self.config.spatium, ink.y1))
+    }
+
     /// Compute section letters for consecutive repeats of the same section.
     pub(super) fn compute_section_letters(&self, sections: &[crate::ChartSection]) -> std::collections::HashMap<usize, char> {
         section_layout::compute_section_letters(sections)

@@ -345,6 +345,10 @@ async function walk(origin, size) {
       check(at("Chart returns to the bare chart"), !(await present("[data-sheet]")) && (await litTab()) === "Chart");
 
       // A palette press shows its result above the sheet; Undo, by touch, takes it back.
+      // Bar 30 is of the second verse, which is written as the first: it has no text to change.
+      await evaluate(`document.querySelector('[data-anchor][data-kind="bar"][data-bar="30"]')?.scrollIntoView({ block: "center" })`);
+      await wait(300);
+      await tapOn('[data-anchor][data-kind="bar"][data-bar="30"]');
       await tapOn(tab("Palette"));
       await evaluate(`document.querySelector('[data-palette="chord.degree-5"]')?.scrollIntoView({ block: "center" })`);
       await wait(200);
@@ -405,6 +409,8 @@ async function walk(origin, size) {
       await tapOn(tab("Text"));
       const editor = await rect('[data-panel="text"]');
       check(at("the Text sheet holds the editor"), !!editor && editor.h > 60, editor && `${Math.round(editor.h)}`);
+      const pane = await evaluate(`(() => { const p = document.querySelector(".kf-code-editor-pane"), m = p?.querySelector(".kf-chart-picked"); if (!m) return null; const a = p.getBoundingClientRect(), b = m.getBoundingClientRect(); return { overflow: getComputedStyle(p).overflowY, pane: [a.top, a.bottom], picked: [b.top, b.bottom] }; })()`);
+      check(at("the text scrolls, and the chord selected on the page is in view in it"), pane?.overflow === "auto" && pane.picked[0] >= pane.pane[0] && pane.picked[1] <= pane.pane[1], JSON.stringify(pane));
       const caret = (await rect('[data-panel="text"] [contenteditable]')) ?? (await rect('[data-panel="text"] textarea'));
       if (caret) {
         await tap({ x: caret.x + 40, y: caret.y + Math.min(caret.h - 10, 120) });
@@ -1059,6 +1065,8 @@ async function editing(root, node, put, elsewhere) {
     await grab();
     await second("T", "KeyT");
     check(at("keys: Alt+Shift+T is the Text input mode"), await ben.until(`document.querySelector('[data-tool="input.text"]')?.dataset.lit === "true"`));
+    // The text pane follows the page's selection and must not take the keyboard with it.
+    check(at("keys: the page still has the keyboard"), await ben.evaluate(`document.activeElement?.hasAttribute("data-engraved-page")`), await ben.evaluate(`document.activeElement?.className`));
     await grab();
     await second("1", "Digit1");
     check(at("keys: Alt+Shift+1 is Home"), await ben.until(`document.querySelector("[data-home]")`));
@@ -1071,6 +1079,7 @@ async function editing(root, node, put, elsewhere) {
     await grab();
     await second("N", "KeyN");
     check(at("keys: Alt+Shift+N is a new chart"), await ben.until(ben.engraved) && (await ben.saved()));
+    check(at("keys: a chart just opened has the keyboard on its page"), await ben.until(`document.activeElement?.hasAttribute("data-engraved-page")`), await ben.evaluate(`document.activeElement?.className`));
     await ben.shot("new-by-key");
     await ben.click(bar);
     // What is said of them: the help sheet and the tooltips name the key a person can press here.

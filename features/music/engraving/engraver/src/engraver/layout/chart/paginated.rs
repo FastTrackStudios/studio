@@ -526,6 +526,10 @@ impl ChartLayoutEngine {
                                 &measure_num_node,
                                 "measure_number",
                             );
+                            // Ink a cue, volta or tempo over the bar must stay clear of.
+                            if let Some(bounds) = self.measure_number_ink(&measure_num_node) {
+                                system_skyline.add_above(bounds);
+                            }
                             root.add_child(measure_num_node);
                         }
 
