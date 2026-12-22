@@ -13,6 +13,8 @@ kind = "impl"
 audio-device.workspace = true
 audio.workspace = true
 time.workspace = true
+# Its clock thread asks for real-time scheduling, as a sound card's has.
+realtime-thread.workspace = true
 
 [dev-dependencies]
 # The audio device's promises (tests/conformance.rs).

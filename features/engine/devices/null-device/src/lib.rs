@@ -5,11 +5,14 @@
 //! loudest sample. So a test (and a machine with no sound card) plays in
 //! real time and can tell sound left the engine.
 //!
-//! The clock thread is the device's real-time thread: it waits for each
-//! block's due time, calls back, and counts with atomics. It allocates
-//! nothing once open (its buffers are made in [`NullDevice::open`]), takes
-//! no lock and logs nothing. A block it was woken for more than a block
-//! late is an xrun.
+//! The clock thread is the device's real-time thread: it asks the system
+//! for real-time scheduling as it starts, as a sound card's audio thread is
+//! given (`realtime_thread`; what it got is [`Heard::granted`]), then waits
+//! for each block's due time, calls back, and counts with atomics. It
+//! allocates nothing once its first block is due (its buffers are made in
+//! [`NullDevice::open`]), takes no lock and logs nothing. A block it was
+//! woken for more than a block late is an xrun: at normal priority, on a
+//! busy machine, a sleep can overrun that.
 //!
 //! It can also keep what it played ([`NullDevice::with_tape`]): a tape of
 //! a fixed length, made when it opens and written with atomics, so a test
@@ -47,6 +50,8 @@ struct Counts {
     /// bits order as the numbers do).
     loudest: AtomicU32,
     times: BlockTimes,
+    /// The scheduling the clock thread was given, once it started.
+    granted: OnceLock<realtime_thread::Granted>,
     /// What it played, interleaved, as `f32` bits: made at `open`, as long
     /// as [`NullDevice::with_tape`] asked.
     tape: OnceLock<Tape>,
@@ -65,6 +70,12 @@ pub struct Heard {
 
 impl Heard {
     /// Frames it has asked the engine for: its clock.
+    /// The scheduling the clock thread was given (none before it started):
+    /// real-time where the system allows it, else normal and why.
+    pub fn granted(&self) -> Option<realtime_thread::Granted> {
+        self.counts.granted.get().cloned()
+    }
+
     pub fn frames(&self) -> u64 {
         self.counts.frames.load(Relaxed)
     }
@@ -173,6 +184,10 @@ impl AudioDevice for NullDevice {
                 if let Some(start) = starting {
                     start();
                 }
+                // Real-time for blocks of this length, as a sound card's
+                // thread is; kept for as long as the clock runs.
+                let promoted = realtime_thread::promote_current(realtime_thread::Role::Audio, block, None);
+                let _ = counts.granted.set(promoted.granted.clone());
                 let started = Instant::now();
                 let mut frames = 0u64;
                 while !stopping.load(Relaxed) {
