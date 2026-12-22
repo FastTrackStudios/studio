@@ -36,7 +36,7 @@ pub const RUNS: usize = 16;
 const RUN: usize = 17;
 
 /// "FTSB": a file that is a block region.
-const MAGIC: u32 = 0x4654_5342;
+const MAGIC: u32 = 0x4654_5343;
 
 /// Each field's first word.
 mod word {
@@ -55,11 +55,13 @@ mod word {
     pub const RUN_COUNT: usize = 10;
     /// Whether the child sleeps on `POSTED` (1) or watches it (0).
     pub const SLEEPING: usize = 11;
+    /// Whether the engine sleeps on `DONE` (1) or watches it (0).
+    pub const WAITING: usize = 12;
     /// Each run of the timeline ([`RUN`](super::RUN) words): its offset,
     /// position (two words), playing, tempo (two), metronome, rate (two),
     /// fraction (two), meter (numerator and denominator, a half each),
     /// whether it's looping, the loop's start and end (two each).
-    pub const RUNS: usize = 12;
+    pub const RUNS: usize = 13;
     pub const NOTE_COUNT: usize = RUNS + super::RUN * super::RUNS;
     /// Each note: its frame, then its three bytes.
     pub const NOTES: usize = NOTE_COUNT + 1;
@@ -253,9 +255,28 @@ impl Region {
         Some(self.words()[word::GRANTED].load(Ordering::Acquire)).filter(|frames| *frames != u32::MAX)
     }
 
-    /// Hand block `number`'s sound back.
+    /// Hand block `number`'s sound back. An engine asleep on `done` is
+    /// woken (one system call, which never blocks); one watching isn't.
     pub fn finish(&self, number: u32) {
-        self.words()[word::DONE].store(number, Ordering::Release);
+        let words = self.words();
+        // Sequentially consistent with the engine's `waiting` then `done`:
+        // either it sees this block before it sleeps, or this sees it asleep.
+        words[word::DONE].store(number, Ordering::SeqCst);
+        if words[word::WAITING].load(Ordering::SeqCst) != 0 {
+            crate::wake::wake(&words[word::DONE]);
+        }
+    }
+
+    /// The engine: sleep while the child's last finished block is still
+    /// `seen`, up to `timeout`. May return early (a wake, a signal, the
+    /// block already done): the caller looks again.
+    pub fn sleep_while_done_is(&self, seen: u32, timeout: std::time::Duration) {
+        let words = self.words();
+        words[word::WAITING].store(1, Ordering::SeqCst);
+        if words[word::DONE].load(Ordering::SeqCst) == seen {
+            crate::wake::sleep_while(&words[word::DONE], seen, timeout);
+        }
+        words[word::WAITING].store(0, Ordering::SeqCst);
     }
 
     pub fn write_header(&self, header: &Header) {
@@ -464,6 +485,48 @@ mod tests {
         let (slept, posted) = child.join().unwrap();
         assert_eq!(posted, 1);
         assert!(slept < std::time::Duration::from_secs(5), "woken, not timed out: {slept:?}");
+    }
+
+    #[test]
+    fn an_engine_asleep_on_done_is_woken_by_the_finish() {
+        let made = Region::create(&path("done-wake"), Shape { channels: 1, max_frames: 4 }).unwrap();
+        let opened = Region::open(made.path()).unwrap();
+        let engine = std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            while made.done() == 0 {
+                made.sleep_while_done_is(0, std::time::Duration::from_secs(10));
+            }
+            (started.elapsed(), made.done())
+        });
+        opened.finish(1);
+        let (slept, done) = engine.join().unwrap();
+        assert_eq!(done, 1);
+        assert!(slept < std::time::Duration::from_secs(5), "woken, not timed out: {slept:?}");
+    }
+
+    /// The thread's own CPU time so far.
+    fn thread_cpu() -> std::time::Duration {
+        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: writes the one timespec it's given.
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
+        std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+    }
+
+    #[test]
+    fn an_engine_waiting_on_a_slow_child_holds_no_core() {
+        let made = Region::create(&path("done-idle"), Shape { channels: 1, max_frames: 4 }).unwrap();
+        let opened = Region::open(made.path()).unwrap();
+        let engine = std::thread::spawn(move || {
+            let before = thread_cpu();
+            while made.done() == 0 {
+                made.sleep_while_done_is(0, std::time::Duration::from_secs(10));
+            }
+            thread_cpu() - before
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        opened.finish(1);
+        let used = engine.join().unwrap();
+        assert!(used < std::time::Duration::from_millis(20), "a 100 ms wait used {used:?} of a core");
     }
 
     #[test]
