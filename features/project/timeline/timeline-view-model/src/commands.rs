@@ -5,11 +5,15 @@
 //! REAPER; here each is a pure function from what's shown to actions, as
 //! the gestures beside it ([`crate::gesture`]) are.
 
+use comping::CompingAction;
 use item::ItemAction;
 use key_bindings::Command;
 use marker::{MarkId, Marker, MarkerAction};
 use mixer::MixerAction;
-use project::{HistoryAction, ProjectAction, ProjectState};
+use project::{
+    HistoryAction, ProjectAction, ProjectState,
+    lanes::{LaneAction, Owner},
+};
 use recording::RecorderAction;
 use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
@@ -142,6 +146,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         }
         Command::DeleteSelectedItems => together(presence.items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into()).collect()),
         Command::SplitAtCursor => crate::drag::split_selected(now.project, now.timeline).into_iter().map(Asked::Edit).collect(),
+        Command::SwapCompArea { back } => together(swap_comp_areas(now.project, &presence.tracks, cursor, back)),
         Command::MuteSelectedItems => {
             let items: Vec<&item::Item> = presence.items.iter().filter_map(|id| now.project.items.get(*id)).collect();
             let muted = !items.iter().all(|item| item.muted);
@@ -230,6 +235,24 @@ pub fn song_end(project: &ProjectState) -> f64 {
 }
 
 /// The tracks drawn `factor` times as tall, kept inside the contract's range.
+/// Quick-swap on `tracks`: each one's active comp's area under `at` taken
+/// from the next lane (or, `back`, the one before). A track with no comp
+/// playing, or no area there, is left as it is.
+fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bool) -> Vec<ProjectAction> {
+    tracks
+        .iter()
+        .filter_map(|track| {
+            let owner = Owner::Track(*track);
+            let comping = project.comping(owner);
+            let comp = comping.active_comp()?;
+            let index = u32::try_from(comp.area_at(at)?).ok()?;
+            let action = CompingAction::SwapCompArea { comp: comp.id, index, back };
+            comping.apply(&action).ok()?;
+            Some(LaneAction { owner, action }.into())
+        })
+        .collect()
+}
+
 fn rows_by(view: &timeline::View, factor: f64) -> Edit {
     TimelineAction::SetRows { rows: (view.rows * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS) }.into()
 }
@@ -431,6 +454,31 @@ mod tests {
         assert_eq!(*unpicked, TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS], how: Pick::Remove });
         let both = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }, TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only }]);
         assert_eq!(asked(Command::DeleteSelectedItems, &project, &both), vec![Asked::Edit(Edit::Project(ItemAction::RemoveItem { id: RIFF }.into()))], "items picked: only they go");
+    }
+
+    #[test]
+    fn alt_down_and_up_swap_the_comp_area_under_the_cursor_on_the_selected_tracks() {
+        use comping::{Area, CompId, Lane, LaneId};
+        let on = |track, action| ProjectAction::from(LaneAction { owner: Owner::Track(track), action });
+        let mut actions = Vec::new();
+        for track in [DRUMS, BASS] {
+            actions.extend([1, 2, 3].map(|lane| on(track, CompingAction::AddLane { lane: Lane::new(LaneId(lane), "take"), at: None })));
+            actions.push(on(track, CompingAction::CreateComp { id: CompId(9), name: "C1".into() }));
+            actions.push(on(track, CompingAction::AddCompArea { comp: CompId(9), area: Area::new(0.0, 2.0, LaneId(1)) }));
+            actions.push(on(track, CompingAction::AddCompArea { comp: CompId(9), area: Area::new(2.0, 4.0, LaneId(2)) }));
+        }
+        let project = project().apply_all(&actions).expect("comps");
+        let both = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS, KEYS], how: Pick::Only }, TimelineAction::SetEditCursor { at: 3.0 }]);
+        let swap = |back| CompingAction::SwapCompArea { comp: CompId(9), index: 1, back };
+        assert_eq!(
+            asked(Command::SwapCompArea { back: false }, &project, &both),
+            edit(Edit::Together(vec![on(DRUMS, swap(false)), on(BASS, swap(false))])),
+            "one step over both comped tracks; Keys has no comp and is left"
+        );
+        let drums = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }, TimelineAction::SetEditCursor { at: 3.0 }]);
+        assert_eq!(asked(Command::SwapCompArea { back: true }, &project, &drums), edit(on(DRUMS, swap(true))));
+        let past = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }, TimelineAction::SetEditCursor { at: 5.0 }]);
+        assert!(asked(Command::SwapCompArea { back: false }, &project, &past).is_empty(), "no area under the cursor");
     }
 
     #[test]

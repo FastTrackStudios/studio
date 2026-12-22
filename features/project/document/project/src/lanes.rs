@@ -375,7 +375,7 @@ pub(crate) fn undo_name(action: &CompingAction) -> &'static str {
         CompingAction::SetActiveComp { .. } => "Choose comp",
         CompingAction::AddCompArea { .. } | CompingAction::CompWholeLane { .. } => "Comp",
         CompingAction::MoveCompAreaEdge { .. } => "Move comp edge",
-        CompingAction::SetCompAreaLane { .. } => "Comp from lane",
+        CompingAction::SetCompAreaLane { .. } | CompingAction::SwapCompArea { .. } => "Comp from lane",
         CompingAction::SplitCompArea { .. } | CompingAction::JoinCompAreas { .. } => "Edit comp",
         CompingAction::RemoveCompArea { .. } | CompingAction::ClearComp { .. } => "Remove comp area",
         CompingAction::SetCompAreaFades { .. } => "Comp crossfade",

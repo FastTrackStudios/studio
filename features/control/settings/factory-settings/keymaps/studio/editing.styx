@@ -1,5 +1,7 @@
 bindings (
     {keys "s", action "command.split_at_cursor", desc "Split items at cursor"}
+    {keys "<A-down>", action "command.swap_comp_area back=false", desc "Comp: the area under the cursor from the next lane down"}
+    {keys "<A-up>", action "command.swap_comp_area back=true", desc "Comp: the area under the cursor from the lane above"}
     {keys "d", action "command.delete_selected_items", desc "Delete selected items"}
     {keys "q", action "edit.quantize_events", desc "Quantize the kit to the grid (the selected track's group)", why "A kit is many mics of one performance: cutting and moving them apart would put it out of phase with itself, so the kit quantizes as one — and once a section's settings are judged, the next is one key."}
     {keys "<delete>", action "command.delete_selected_items", desc "Delete"}
