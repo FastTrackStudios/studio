@@ -102,6 +102,12 @@ pub enum Command {
     DeleteSelectedItems,
     /// The selected items under the edit cursor split there (40757).
     SplitAtCursor,
+    /// Quick-swap: on each selected track, the area of its comp under the
+    /// edit cursor taken from the next lane down (or, `back`, up).
+    SwapCompArea {
+        #[serde(default)]
+        back: bool,
+    },
     /// The selected items muted, or unmuted when all are (40719).
     MuteSelectedItems,
     /// The selected tracks soloed, or unsoloed when all are (40280).
@@ -356,6 +362,7 @@ impl Command {
             Command::ClearSelection => "command.clear_selection",
             Command::DeleteSelectedItems => "command.delete_selected_items",
             Command::SplitAtCursor => "command.split_at_cursor",
+            Command::SwapCompArea { .. } => "command.swap_comp_area",
             Command::MuteSelectedItems => "command.mute_selected_items",
             Command::SoloSelectedTracks => "command.solo_selected_tracks",
             Command::MuteSelectedTracks => "command.mute_selected_tracks",
@@ -412,6 +419,7 @@ impl Command {
             Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
+            Command::SwapCompArea { back } => call.with("back", Value::Bool(back)),
             Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
             Command::MidiTransposeNotes { semitones } => call.with("semitones", int(semitones)),

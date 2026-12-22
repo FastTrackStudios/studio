@@ -493,6 +493,16 @@ impl Comping {
                 self.lane_exists(*lane)?;
                 next.area_mut(*comp, *index)?.lane = *lane;
             }
+            CompingAction::SwapCompArea { comp, index, back } => {
+                let lane = next.area_mut(*comp, *index)?.lane;
+                let count = self.lanes.len();
+                let at = self.lane_index(lane).ok_or(CompingError::NoSuchLane { id: lane })?;
+                if count < 2 {
+                    return Err(CompingError::NothingToSwapTo { comp: *comp, index: *index });
+                }
+                let to = if *back { (at + count - 1) % count } else { (at + 1) % count };
+                next.area_mut(*comp, *index)?.lane = self.lanes[to].id;
+            }
             CompingAction::SplitCompArea { comp, index, at } => {
                 let area = *next.area_mut(*comp, *index)?;
                 if !(*at > area.start && *at < area.end) {
@@ -627,7 +637,7 @@ pub enum Edge {
 /// Covers the old Tracks service's `set_lane_count`, `set_lane_name`,
 /// `set_lane_play_mask` (one lane: play_lane), `set_comp_areas`,
 /// `create_comp`, `set_active_comp`; `TRACK_LANE_STEP` (play_next_lane),
-/// `TRACK_COMP_FROM_LANE` (comp_whole_lane), `COMP_CHOOSE`/`COMP_KEEP`'s
+/// `TRACK_COMP_FROM_LANE` (comp_whole_lane), quick-swap (swap_comp_area), `COMP_CHOOSE`/`COMP_KEEP`'s
 /// edits (add_comp_area).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -675,6 +685,14 @@ pub enum CompingAction {
     MoveCompAreaEdge { comp: CompId, index: u32, edge: Edge, to: f64 },
     /// Take an area from another lane.
     SetCompAreaLane { comp: CompId, index: u32, lane: LaneId },
+    /// Quick-swap: take an area from the next lane down (or, `back`, up),
+    /// round the end, its edges and fades kept.
+    SwapCompArea {
+        comp: CompId,
+        index: u32,
+        #[serde(default)]
+        back: bool,
+    },
     /// Cut an area in two at `at`.
     SplitCompArea { comp: CompId, index: u32, at: f64 },
     /// Join area `index` with the next: they must touch and share a lane.
@@ -721,6 +739,8 @@ pub enum CompingError {
     FadesDontFit { fade_in: f64, fade_out: f64 },
     #[error("{at} isn't inside the area")]
     NotInsideArea { at: f64 },
+    #[error("comp {}'s area {index} has no other lane to swap to", comp.0)]
+    NothingToSwapTo { comp: CompId, index: u32 },
     #[error("areas {index} and the next of comp {} don't touch on one lane", comp.0)]
     CantJoin { comp: CompId, index: u32 },
 }

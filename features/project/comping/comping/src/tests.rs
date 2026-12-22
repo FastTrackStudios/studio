@@ -391,6 +391,40 @@ fn change_an_area_s_lane() {
 }
 
 #[test]
+fn quick_swap_steps_an_area_through_the_lanes_keeping_its_edges_and_fades() {
+    let down = apply(SwapCompArea {
+        comp: c(10),
+        index: 1,
+        back: false,
+    })
+    .unwrap();
+    assert_eq!(spans(&down, 10), [(0.0, 4.0, 1), (4.0, 8.0, 3)]);
+    let area = down.comp(c(10)).unwrap().areas[1];
+    assert_eq!((area.fade_in, area.fade_out), (0.1, 0.0), "the fades stay");
+    let round = down.apply(&SwapCompArea { comp: c(10), index: 1, back: false }).unwrap();
+    assert_eq!(spans(&round, 10)[1], (4.0, 8.0, 1), "round the bottom");
+    let up = apply(SwapCompArea { comp: c(10), index: 0, back: true }).unwrap();
+    assert_eq!(spans(&up, 10)[0], (0.0, 4.0, 3), "round the top");
+    assert_eq!(
+        apply(SwapCompArea { comp: c(10), index: 7, back: false }),
+        Err(CompingError::NoSuchArea { comp: c(10), index: 7 })
+    );
+    let alone = Comping::from_parts(
+        [Lane::new(l(1), "Take 1")],
+        None,
+        [Comp {
+            areas: vec![Area::new(0.0, 4.0, l(1))],
+            ..Comp::new(c(10), "C1")
+        }],
+        None,
+    );
+    assert_eq!(
+        alone.apply(&SwapCompArea { comp: c(10), index: 0, back: false }),
+        Err(CompingError::NothingToSwapTo { comp: c(10), index: 0 })
+    );
+}
+
+#[test]
 fn split_then_join_gives_the_area_back() {
     let split = apply(SplitCompArea {
         comp: c(10),
@@ -618,6 +652,11 @@ fn the_invariants_hold_whatever_is_done() {
                 9 => SplitCompArea { comp, index, at: a },
                 10 => JoinCompAreas { comp, index },
                 11 => SetCompAreaLane { comp, index, lane },
+                13 if next() % 2 == 0 => SwapCompArea {
+                    comp,
+                    index,
+                    back: next() % 2 == 0,
+                },
                 12 => PlayLane { lane },
                 _ => DeleteComp { id: comp },
             };
