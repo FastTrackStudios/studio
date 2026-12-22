@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use dioxus::prelude::WritableExt as _;
-use drive_access::{DriveAccess as _, OrgId};
+use drive_access::{DocPath, DriveAccess as _, OrgId};
 use keyflow_drive::Account;
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow};
@@ -14,6 +14,7 @@ use keyflow_pages::supply::{Banner, Offer, Saving, Supply};
 use web_drive_access::{WebDrive, sign_in};
 
 use crate::library::{self, Keeper};
+use crate::playback::Resolver;
 
 /// What the page opens on.
 pub enum Start {
@@ -30,11 +31,14 @@ pub struct Ready {
     pub supply: Supply,
     /// Makes the window's way of keeping a chart, once it has its state.
     pub keeps: Keeps,
+    /// Where a recording beside a song is streamed from: its account's Drive.
+    /// None with no account: the examples have no recordings.
+    pub media: Option<Resolver>,
 }
 
 impl PartialEq for Ready {
     fn eq(&self, other: &Ready) -> bool {
-        self.keeps == other.keeps && self.supply == other.supply && self.library == other.library
+        self.keeps == other.keeps && self.supply == other.supply && self.library == other.library && self.media == other.media
     }
 }
 
@@ -141,6 +145,7 @@ fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> 
             ..Supply::default()
         },
         keeps,
+        media: None,
     }
 }
 
@@ -166,6 +171,16 @@ async fn account<D: drive_access::DriveAccess + Clone + 'static>(drive: D, org: 
         supply.take = None;
         supply.import_blocked = Some("Your songs couldn't be listed, so there is nothing to name an imported chart from: try again".to_owned());
     }
+    let media = Resolver(Rc::new({
+        let account = account.clone();
+        move |id: String| {
+            let account = account.clone();
+            Box::pin(async move {
+                let path = DocPath::new(&id).ok_or_else(|| format!("{id} is no place on Drive"))?;
+                account.media_url(&path).await.map_err(|why| why.to_string())
+            })
+        }
+    }));
     let keeps = Keeps(Rc::new(move |keyflow: Keyflow| {
         let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
         Rc::new(move |chart: OpenChart| keeper.changed(chart))
@@ -174,5 +189,6 @@ async fn account<D: drive_access::DriveAccess + Clone + 'static>(drive: D, org: 
         library: entries,
         supply,
         keeps,
+        media: Some(media),
     }
 }

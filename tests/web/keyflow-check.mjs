@@ -25,6 +25,14 @@
 //    more of it than the chart (600 to 1100 px); the desktop's stand as laid out;
 //  - turned or resized, the arrangement follows at once.
 //
+// Playback (`plays`, on the made-up charts, no network): at a phone's size and
+// a desktop's, nothing of the sound is fetched or started before the first
+// Play; Play (the shell's round button on a phone, the transport's on a
+// desktop) opens it, says "The piano is loading" meanwhile, and then the
+// engine's own meter hears the piano (real samples, from the AudioWorklet),
+// its playhead moves and the transport shows it; Stop stops it and the meter
+// goes quiet. The time from the press to the first sound is printed.
+//
 // Screenshots go to the shots folder.
 //
 // With DRIVE_NODE (a throwaway Drive node's URL, one song in its tree, and
@@ -32,8 +40,12 @@
 // a second pass over a signed-in account: Home lists its song without reading
 // it, a chart is opened, edited and saved by itself, a new chart is made as a
 // song, the page is reloaded and shows the edit, and a change made elsewhere is
-// merged (or, when it overlaps, kept as a second song). Without it that pass is
-// skipped, and says so.
+// merged (or, when it overlaps, kept as a second song). A song with a recording
+// beside it (KEYFLOW_SONGS, and tests/web/fixtures/keyflow-take.mp3 as TAKE_MP3, put in its
+// folder) plays both: the recording is fetched from the node by a signed URL,
+// decoded by the page and heard (its own meter), with the piano; a song whose
+// recording is missing plays the piano alone and says why. Without DRIVE_NODE
+// that pass is skipped, and says so.
 //
 //   node tests/web/keyflow-check.mjs <public dir | http://…> [shots dir]
 
@@ -247,7 +259,7 @@ async function walk(origin, size) {
       const tiny = topControls.filter((c) => c.w < TOUCH - 0.5 || c.h < TOUCH - 0.5).map((c) => `${c.name} ${Math.round(c.w)}x${Math.round(c.h)}`);
       check(at(`the top bar's buttons are ${TOUCH} px at least`), topControls.length === 3 && tiny.length === 0, tiny.join(", "));
       check(at("no rows of buttons over the chart"), !(await present("[data-phone=input]")) && !(await present("[data-phone-bar]")) && !(await present('[data-slot="toolbar"]')));
-      check(at("no round button on a chart with no sound to play"), !(await present('.as-round')));
+      check(at("on a chart the round button is Play (the web plays, since playback)"), await present('.as-round[aria-label="Play"]'));
       await shot("chart");
 
       const { view } = await chartAt();
@@ -509,6 +521,110 @@ async function walk(origin, size) {
 }
 
 
+// ── Playback ───────────────────────────────────────────────────────────────
+
+// What the engine has heard (its own meter, from the AudioWorklet), and where it is.
+const engineState = (evaluate) =>
+  evaluate(`(() => { const e = globalThis.keyflowEngine; if (!e) return null; return { levels: e.levels(), silent: e.silent(), position: e.position() }; })()`);
+
+// The sound's file requests so far: nothing of it is fetched before the first Play.
+const soundFetched = (evaluate) => evaluate(`performance.getEntriesByType("resource").filter((r) => /\\/engine\\/|keyflow-web-engine|signalpack/.test(r.name)).map((r) => new URL(r.name).pathname).join(",")`);
+
+// Play pressed as a person does it at `size`, and what comes of it, `heard` named by the meter.
+async function plays(origin, size) {
+  const { page, errors, close } = await browser();
+  const at = (what) => `${size.name}: playback: ${what}`;
+  const evaluate = async (expression) => (await page("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
+  const until = async (expression, ms = 20000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await evaluate(`!!(${expression})`)) return true;
+      await wait(50);
+    }
+    return false;
+  };
+  const shot = async (name) => {
+    const { data } = await page("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(shots, `${size.name}-play-${name}.png`), Buffer.from(data, "base64"));
+  };
+  const press = async (selector) => {
+    const r = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
+    if (!r) return false;
+    if (size.mobile) {
+      await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [r] });
+      await wait(40);
+      await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else {
+      for (const type of ["mousePressed", "mouseReleased"]) await page("Input.dispatchMouseEvent", { type, ...r, button: "left", clickCount: 1 });
+    }
+    return true;
+  };
+  const phone = isPhone(size.width, size.height);
+  try {
+    await page("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
+    await page("Page.navigate", { url: `${origin}/?fixture` });
+    check(at("the window opens"), await until(`document.querySelector("[data-keyflow-window]")`, 40000));
+    if (phone) {
+      await until(`document.querySelector("[data-library-chart]")`);
+      await press("[data-library-chart]");
+    }
+    check(at("a chart is engraved"), await until(`document.querySelector("[data-anchor]")`, 20000));
+    await wait(700);
+    const playButton = phone ? '.as-round[aria-label="Play"]' : '[data-title-button="play"]';
+    const stopButton = phone ? '.as-round[aria-label="Stop"]' : '[data-title-button="stop"]';
+    check(at("Play is where the shell puts it"), await until(`document.querySelector(${JSON.stringify(playButton)})`, 5000));
+    check(at("before the first Play nothing of the sound is fetched or started"), (await soundFetched(evaluate)) === "" && (await engineState(evaluate)) === null && (await evaluate(`!document.documentElement.dataset.keyflowSound`)));
+
+    // The press.
+    const started = Date.now();
+    check(at("Play is pressed"), await press(playButton));
+    let loading = false;
+    let sounded = null;
+    let ready = null;
+    while (Date.now() - started < 25000) {
+      if (await evaluate(`document.body.innerText.includes("The piano is loading")`)) loading = true;
+      const now = await engineState(evaluate);
+      if (now && ready === null && now.levels.pianoIs === "ready") ready = Date.now() - started;
+      if (now && now.levels.piano > 0.001) {
+        sounded = Date.now() - started;
+        break;
+      }
+      await wait(50);
+    }
+    check(at("the page says the piano is loading while it does"), loading);
+    check(at("the engine is up, in a running context"), (await engineState(evaluate))?.levels.state === "running");
+    check(at("the piano is heard (the engine's meter, real samples)"), sounded !== null, sounded === null ? JSON.stringify(await engineState(evaluate)) : `${sounded} ms from the press (ready at ${ready} ms)`);
+    console.log(`  ${size.name}: press to the piano ready ${ready} ms, to its first sound ${sounded} ms (the chart's first note is later than the press)`);
+    check(at("what was fetched is the engine, its module and the piano, each once (the worklet file loads by addModule, out of the timeline)"), await evaluate(`(() => { const names = performance.getEntriesByType("resource").map((r) => new URL(r.name).pathname); return [/^\\/engine\\/keyflow-engine\\.js$/, /^\\/engine\\/sound\\.json$/, /^\\/assets\\/keyflow-web-engine\\.[0-9a-f]+\\.wasm$/, /^\\/assets\\/salamander-grand\\.[0-9a-f]+\\.signalpack$/].every((n) => names.filter((m) => n.test(m)).length === 1); })()`), await soundFetched(evaluate));
+    // Decoding the piano holds the audio thread, which then catches up in a burst: a chart let go into it loses a second.
+    const [seconds, since] = await evaluate(`[globalThis.keyflowEngine.report.seconds, performance.now() - globalThis.keyflowEngine.readyAt]`);
+    check(at("the chart waited for the piano, and none of it was raced through"), seconds < since / 1000 + 0.05, `${seconds.toFixed(2)} s in, ${Math.round(since)} ms after the piano was ready`);
+    check(at("the transport shows it playing"), phone ? await until(`document.querySelector(${JSON.stringify(stopButton)})`, 3000) : await until(`document.querySelector('[data-title-transport="playing"]')`, 3000));
+    const first = (await engineState(evaluate))?.position;
+    await wait(700);
+    const second = (await engineState(evaluate))?.position;
+    check(at("the playhead moves"), typeof first === "number" && typeof second === "number" && second > first + 0.3, `${first} -> ${second}`);
+    check(at("nothing is said of why it is silent"), (await engineState(evaluate))?.silent === null, JSON.stringify((await engineState(evaluate))?.silent));
+    await shot("playing");
+
+    // Stop.
+    check(at("Stop is pressed"), await press(stopButton));
+    check(at("the engine's playhead is gone"), await until(`globalThis.keyflowEngine.position() === null`, 3000));
+    check(at("the transport shows it stopped"), phone ? await until(`document.querySelector(${JSON.stringify(playButton)})`, 3000) : await until(`document.querySelector('[data-title-transport="stopped"]')`, 3000));
+    const heard = (await engineState(evaluate))?.levels.reports;
+    await wait(1200);
+    // A meter that is still being read: it reports every few blocks, whether or not it plays.
+    check(at("the engine's meter reports on, stopped"), ((await engineState(evaluate))?.levels.reports ?? 0) > heard);
+    await shot("stopped");
+    // Again: it plays on, with no second start.
+    check(at("Play again plays at once, with the engine already open"), await press(playButton) && (await until(`globalThis.keyflowEngine.position() !== null`, 3000)));
+    await press(stopButton);
+  } finally {
+    check(at("the console has no errors"), errors.length === 0, errors.slice(0, 5).join(" | "));
+    await close();
+  }
+}
+
 // ── The signed-in account, against a throwaway Drive node ──────────────────
 
 const SPACE = "fixture";
@@ -653,6 +769,80 @@ async function person(origin, size, tag) {
     for (const type of ["dragEnter", "dragOver", "drop"]) await page("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data });
   };
   return { page, errors, close, evaluate, until, shot, click, key, open, engraved, saved, firstChord, edit, home, centre, pick, drop };
+}
+
+// A song with a recording beside it plays both; one whose recording is missing plays the piano and says why.
+async function playsARecording(root, node, put) {
+  const site = await accountSite(root, node);
+  const desktop = sized("desktop");
+  const at = (what) => `account: playback: ${what}`;
+  const dir = await mkdtemp(join(tmpdir(), "keyflow-web-songs-"));
+  const ben = await person(site.origin, desktop, "p");
+  try {
+    // The songs as a tree, put the way the seed was (a folder at a time).
+    const songs = join(dir, "Studio", "Songs");
+    for (const folder of ["Tide Table/Media", "Dune Way"]) await mkdir(join(songs, folder), { recursive: true });
+    await copyFile(join(process.env.KEYFLOW_SONGS, "Tide Table.session"), join(songs, "Tide Table", "Tide Table.session"));
+    await copyFile(join(process.env.KEYFLOW_SONGS, "Dune Way.session"), join(songs, "Dune Way", "Dune Way.session"));
+    await copyFile(process.env.TAKE_MP3, join(songs, "Tide Table", "Media", "take.mp3"));
+    execFileSync(put[0], [...put.slice(1), join(dir, "Studio")], { stdio: "ignore" });
+    await nowait(2000);
+    check(at("the page opens"), await ben.open());
+    check(at("Home lists both songs"), await ben.until(`document.querySelector('[data-library-chart="Tide Table"]') && document.querySelector('[data-library-chart="Dune Way"]')`, 20000));
+    const soundFetches = () => ben.evaluate(`performance.getEntriesByType("resource").map((r) => r.name).filter((n) => /take\\.mp3|\\/engine\\//.test(n)).length`);
+    check(at("opening a song fetches nothing of its sound"), (await ben.click('[data-library-chart="Tide Table"]')) && (await ben.until(ben.engraved)) && (await soundFetches()) === 0);
+    await nowait(500);
+
+    // Tide Table: the piano and its recording.
+    const started = Date.now();
+    await ben.click('[data-title-button="play"]');
+    const state = () => ben.evaluate(`(() => { const e = globalThis.keyflowEngine; return e ? { levels: e.levels(), silent: e.silent(), position: e.position(), recordings: [...e.recordings.entries()] } : null; })()`);
+    let both = null;
+    while (Date.now() - started < 30000) {
+      const now = await state();
+      if (now && now.levels.piano > 0.001 && now.levels.recording > 0.001) {
+        both = { ms: Date.now() - started, now };
+        break;
+      }
+      await nowait(100);
+    }
+    check(at("the recording and the piano are both heard"), both !== null, both ? `${both.ms} ms from the press` : JSON.stringify(await state()));
+    const now = await state();
+    check(at("the recording was fetched, decoded and landed once"), now?.recordings.length === 1 && now.recordings[0][1] === "ready", JSON.stringify(now?.recordings));
+    check(at("nothing is said of why it is silent"), now?.silent === null, JSON.stringify(now?.silent));
+    console.log(`  recording: both heard ${both?.ms} ms from the press, the recording peak ${now?.levels.recording.toFixed(3)}, the piano's ${now?.levels.piano.toFixed(3)}`);
+    // The take is a 440 Hz sine whose peak is -27.1 dB (0.0442; ffmpeg's volumedetect), 44.1 kHz in a 48 kHz
+    // context, at the default mix (both full): heard at its own level, whatever the rates.
+    check(at("the recording is heard at its own level (the file's peak, 0.0442), resampled"), now?.levels.recording > 0.038 && now.levels.recording < 0.052, now?.levels.recording.toFixed(4));
+    await ben.shot("recording");
+    await ben.click('[data-title-button="stop"]');
+    check(at("stopped"), await ben.until(`globalThis.keyflowEngine.position() === null`, 3000));
+
+    // Dune Way: the recording isn't there.
+    await ben.home();
+    check(at("Home again"), await ben.until(`document.querySelector('[data-library-chart="Dune Way"]')`, 10000));
+    await ben.click('[data-library-chart="Dune Way"]');
+    check(at("the second song opens engraved"), await ben.until(ben.engraved));
+    await nowait(500);
+    check(at("the first song's recording is let go"), await ben.until(`![...globalThis.keyflowEngine.recordings.keys()].some((id) => id.includes("take.mp3")) && globalThis.keyflowEngine.recordingsHeld === 0`, 5000));
+    await ben.evaluate(`globalThis.keyflowEngine.levels(true).piano`);
+    await ben.click('[data-title-button="play"]');
+    const said = await ben.until(`document.body.innerText.includes("gone.mp3")`, 20000);
+    check(at("a recording that isn't there is said on the page, by name"), said);
+    check(at("and the piano plays on, alone"), (await ben.until(`globalThis.keyflowEngine.levels().piano > 0.001`, 20000)) && (await state()).levels.recording === 0, JSON.stringify((await state())?.levels));
+    check(at("the engine says why too"), /gone\.mp3/.test((await state())?.silent ?? ""), JSON.stringify((await state())?.silent));
+    await ben.shot("missing");
+    await ben.click('[data-title-button="stop"]');
+    // Back to the first: what was wrong with the other song isn't said of it, and its recording comes again.
+    await ben.home();
+    await ben.click('[data-library-chart="Tide Table"]');
+    check(at("back on the first song, its recording is here again and the other's isn't spoken of"), await ben.until(`globalThis.keyflowEngine.recordingsHeld === 1 && globalThis.keyflowEngine.silent() === null`, 15000), JSON.stringify(await state()));
+  } finally {
+    check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
+    await ben.close();
+    site.server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 async function account(root, node, put, elsewhere) {
@@ -1035,11 +1225,14 @@ const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
 await Promise.all(sizes.filter((size) => !only || only.includes(size.name)).map((size) => walk(origin, size).catch((why) => check(`${size.name}: the walk went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
+// Playback, a phone's and a desktop's (each its own browser), after the walks.
+await Promise.all(["phone", "desktop"].filter((name) => !only || only.includes(name)).map((name) => plays(origin, sized(name)).catch((why) => check(`${name}: playback went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 server?.close();
 if (process.env.DRIVE_NODE) {
   const put = (process.env.DRIVE_PUT ?? "").split(" ").filter(Boolean);
   await account(root, process.env.DRIVE_NODE, put, process.env.KEYFLOW_ELSEWHERE);
   await editing(root, process.env.DRIVE_NODE);
+  if (process.env.KEYFLOW_SONGS && process.env.TAKE_MP3) await playsARecording(root, process.env.DRIVE_NODE, put);
   await imports(root, process.env.DRIVE_NODE, sized("desktop"), "i");
   await importsOnAPhone(root, process.env.DRIVE_NODE);
   await signedOut(root, process.env.DRIVE_NODE);

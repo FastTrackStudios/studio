@@ -576,3 +576,20 @@ fn what_the_typed_document_writes_differently_is_a_note_and_the_music_is_the_sam
     assert_eq!(what_changed(plain, &made.held.state, "Plain"), Changes::default());
 }
 
+
+#[test]
+fn a_recording_beside_the_song_is_signed_by_the_hash_its_folder_lists() {
+    let drive = drive();
+    let held = put_song(&drive, "Harbor Lights");
+    let take = path("Studio/Songs/Harbor Lights/Media/take.mp3");
+    drive.put(&org(), &take, vec![1_u8, 2, 3, 4]);
+    let account = Account::new(drive.clone(), org());
+    let url = pollster::block_on(account.media_url(&take)).expect("signed");
+    assert!(url.ends_with(&drive_access_fake::hash_of(&[1, 2, 3, 4])), "the file's own hash: {url}");
+    // A file that isn't there, a folder, and no folder at all are not recordings.
+    let missing = pollster::block_on(account.media_url(&path("Studio/Songs/Harbor Lights/Media/gone.mp3")));
+    assert!(matches!(missing, Err(DriveError::NotFound { .. })), "{missing:?}");
+    let folder = pollster::block_on(account.media_url(&path("Studio/Songs/Harbor Lights/Media")));
+    assert!(matches!(folder, Err(DriveError::NotFound { .. })), "{folder:?}");
+    drop(held);
+}

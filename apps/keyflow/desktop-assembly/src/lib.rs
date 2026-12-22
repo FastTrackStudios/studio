@@ -13,28 +13,29 @@
 //! - beside it, the reference recordings (`audio-item-player`), decoded on
 //!   a thread of their own, the two mixed by [`Mix`].
 //!
+//! The chain of them is `chain.rs`, which a browser's worklet compiles too.
+//!
 //! [`piano`] makes it; it's Keyflow's [`Playback`].
 //!
 //! And each chart's shared document ([`live`]): its copy and session host
 //! on the user's own carrier, hosted or joined.
 
+mod chain;
 pub mod live;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use audio_item_player::{AudioItemPlayer, AudioItemPlayerController};
 use keyflow_pages::playback::Reference;
 use media::Decoded;
 
-use audio::{Audio, AudioBuffer};
+use audio::AudioBuffer;
 use audio_device::{AudioDevice as _, Config};
 use item::Song;
 use keyflow_pages::playback::{Heard, Playback};
 use midi_item_player::{MidiItemPlayer, MidiItemPlayerController};
-use processor::{Format, Inputs, Outputs, PortBuffer, Processor};
 use sampler_bank::SamplerBank;
 use sampler_engine::{Sampler, SamplerController};
 use sound_card::SoundCard;
@@ -43,11 +44,11 @@ use timebase::Timebases;
 use transport::{TransportAction, TransportState};
 use transport_engine::TransportController;
 
+pub use chain::Mix;
+use chain::{Chain, MAX_FRAMES, PIANO};
+
 const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;
-/// The longest block a device may hand (some ignore the size asked for).
-const MAX_FRAMES: u32 = 4_096;
-const PIANO: &str = "piano";
 
 /// Where the piano is: `KEYFLOW_PIANO`, else the content folder's.
 #[must_use]
@@ -163,144 +164,6 @@ fn load(pack: PathBuf, sampler: SamplerController, silent: Arc<Mutex<Option<Stri
     }
 }
 
-/// The two gains: the piano's and the reference's, as `f32` bits. Values,
-/// not commands: only the latest matters.
-pub struct Mix {
-    piano: AtomicU32,
-    reference: AtomicU32,
-}
-
-impl Default for Mix {
-    fn default() -> Mix {
-        Mix {
-            piano: AtomicU32::new(1.0_f32.to_bits()),
-            reference: AtomicU32::new(1.0_f32.to_bits()),
-        }
-    }
-}
-
-impl Mix {
-    /// The gains for a mix `piano` (0 the reference alone, 1 the piano
-    /// alone): both full in the middle, the other fading out toward an end.
-    #[must_use]
-    pub fn gains(piano: f32) -> (f32, f32) {
-        let piano = piano.clamp(0.0, 1.0);
-        ((2.0 * piano).min(1.0), (2.0 * (1.0 - piano)).min(1.0))
-    }
-
-    fn set(&self, piano: f32) {
-        let (to_piano, to_reference) = Mix::gains(piano);
-        self.piano.store(to_piano.to_bits(), Ordering::Relaxed);
-        self.reference.store(to_reference.to_bits(), Ordering::Relaxed);
-    }
-
-    fn read(&self) -> (f32, f32) {
-        (
-            f32::from_bits(self.piano.load(Ordering::Relaxed)),
-            f32::from_bits(self.reference.load(Ordering::Relaxed)),
-        )
-    }
-}
-
-/// The processors and the buffers between them, run a block at a time.
-struct Chain {
-    transport: transport_engine::TransportProcessor,
-    items: midi_item_player::MidiItemPlayerProcessor,
-    sampler: sampler_engine::SamplerProcessor,
-    /// The transport's outputs (its timeline, its declick).
-    timeline: Vec<PortBuffer>,
-    /// The item player's input (the timeline) and output (its MIDI).
-    items_in: Vec<PortBuffer>,
-    midi: Vec<PortBuffer>,
-    /// The sampler's output (the piano, stereo).
-    audio: Vec<PortBuffer>,
-    /// The reference recordings, following the same timeline.
-    references: audio_item_player::AudioItemPlayerProcessor,
-    references_in: Vec<PortBuffer>,
-    recorded: Vec<PortBuffer>,
-    mix: Arc<Mix>,
-}
-
-impl Chain {
-    fn new(
-        transport: transport_engine::TransportProcessor,
-        items: midi_item_player::MidiItemPlayerProcessor,
-        sampler: sampler_engine::SamplerProcessor,
-        references: audio_item_player::AudioItemPlayerProcessor,
-        mix: Arc<Mix>,
-    ) -> Chain {
-        let format = Format {
-            max_frames: MAX_FRAMES,
-            channels: 2,
-            events: 512,
-        };
-        let buffers = |processor: &dyn Processor, input: bool| -> Vec<PortBuffer> {
-            processor
-                .ports()
-                .iter()
-                .filter(|port| (port.direction == processor::Direction::Input) == input)
-                .map(|port| PortBuffer::new(port.kind, &format))
-                .collect()
-        };
-        Chain {
-            timeline: buffers(&transport, false),
-            items_in: buffers(&items, true),
-            midi: buffers(&items, false),
-            audio: buffers(&sampler, false),
-            references_in: buffers(&references, true),
-            recorded: buffers(&references, false),
-            references,
-            mix,
-            transport,
-            items,
-            sampler,
-        }
-    }
-
-    /// One block into `left` and `right`. Real-time safe: the buffers are
-    /// the chain's own, made before.
-    fn process(&mut self, block: &Block, left: &mut [f32], right: &mut [f32]) {
-        let frames = block.frames;
-        let buffers = self
-            .timeline
-            .iter_mut()
-            .chain(&mut self.items_in)
-            .chain(&mut self.midi)
-            .chain(&mut self.audio);
-        for buffer in buffers.chain(&mut self.references_in).chain(&mut self.recorded) {
-            buffer.clear(frames);
-        }
-        self.transport
-            .process(block, &Inputs::new(&[]), &mut Outputs::new(&mut self.timeline));
-        if let Some(from) = self.timeline.first() {
-            for into in self.items_in.first_mut().into_iter().chain(self.references_in.first_mut()) {
-                into.merge_from(from, frames);
-            }
-        }
-        self.items
-            .process(block, &Inputs::new(&self.items_in), &mut Outputs::new(&mut self.midi));
-        self.sampler
-            .process(block, &Inputs::new(&self.midi), &mut Outputs::new(&mut self.audio));
-        self.references
-            .process(block, &Inputs::new(&self.references_in), &mut Outputs::new(&mut self.recorded));
-        let frames = (frames as usize).min(left.len());
-        let (to_piano, to_reference) = self.mix.read();
-        for (side, out) in [&mut *left, &mut *right].into_iter().enumerate() {
-            out[..frames].fill(0.0);
-            for (buffer, gain) in [(&self.audio, to_piano), (&self.recorded, to_reference)] {
-                let Some(heard) = buffer.first().and_then(PortBuffer::get::<Audio>) else {
-                    continue;
-                };
-                // A mono recording is heard on both sides.
-                let channel = heard.channel(side.min(heard.channels().saturating_sub(1)));
-                for (sample, from) in out[..frames].iter_mut().zip(channel) {
-                    *sample += from * gain;
-                }
-            }
-        }
-    }
-}
-
 /// `references` decoded (each file once) on a thread of their own, then
 /// played.
 fn decode(
@@ -341,9 +204,7 @@ fn clips(references: Vec<Reference>, decoded: &Mutex<HashMap<PathBuf, Arc<Decode
                     media
                 }
             };
-            let seconds = media.frames() as f64 / f64::from(RATE);
-            let item = item::Item { length: reference.item.length.min((seconds - reference.item.offset).max(0.0)), ..reference.item };
-            audio_item_player::clip(&item, rate, |_| Some(media.clone()))
+            chain::clip_of(&reference.item, &media, rate)
         })
         .collect()
 }

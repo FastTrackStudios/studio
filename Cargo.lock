@@ -12107,33 +12107,75 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyflow-playback"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "item",
+ "serde",
+ "serde_json",
+ "tempo-map",
+ "track",
+]
+
+[[package]]
 name = "keyflow-web-assembly"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "audio-item",
  "chart",
  "dioxus",
  "drive-access",
  "drive-access-fake",
+ "item",
+ "js-sys",
  "keyflow-drive",
  "keyflow-import",
  "keyflow-pages",
+ "keyflow-playback",
  "library-bundle",
  "pollster",
  "project",
  "project-document",
+ "serde_json",
  "session",
  "session-chart",
  "session-host",
  "session-text",
  "song-chart",
+ "tempo-map",
  "tracing",
  "track",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-drive-access",
  "web-page",
  "web-sys",
  "web-time",
+]
+
+[[package]]
+name = "keyflow-web-engine-assembly"
+version = "26.12.3"
+dependencies = [
+ "audio",
+ "audio-item-player",
+ "item",
+ "keyflow-pages",
+ "keyflow-playback",
+ "media",
+ "midi-item-player",
+ "processor",
+ "sampler-bank",
+ "sampler-dsp",
+ "sampler-engine",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+ "timebase",
+ "transport",
+ "transport-engine",
 ]
 
 [[package]]

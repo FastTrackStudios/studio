@@ -91,14 +91,37 @@ pub fn KeyflowWindow(
             }
         }
     });
-    // The playhead, read at the screen's pace while playing.
+    // The playhead, read at the screen's pace while playing; and, as it
+    // changes, why something isn't heard (the piano still loading, a
+    // recording that can't be read): in the note the status line shows,
+    // taking back only what the player itself said.
     use_future(move || async move {
+        let mut said: Option<String> = None;
+        let mut playing = false;
         loop {
             futures_timer::Delay::new(std::time::Duration::from_millis(33)).await;
             let Some(player) = keyflow.player.peek().clone() else { continue };
             let mut playhead = keyflow.playhead;
+            let mut note = keyflow.note;
             if *playhead.peek() < 0.0 {
+                if said.is_some() && *note.peek() == said {
+                    note.set(None);
+                }
+                said = None;
+                playing = false;
                 continue;
+            }
+            if !playing {
+                // The press said it first (`Keyflow::play`): the player's words, to take back.
+                said = note.peek().clone();
+                playing = true;
+            }
+            let now = player.0.silent();
+            if now != said {
+                if note.peek().is_none() || *note.peek() == said {
+                    note.set(now.clone());
+                }
+                said = now;
             }
             match player.0.position() {
                 Some(at) => playhead.set(at),

@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use keyflow_pages::chart::OpenChart;
+use keyflow_pages::playback::Player;
 use keyflow_pages::state::{Keyflow, Opener};
 use keyflow_pages::window::KeyflowWindow;
 use keyflow_web_assembly::site::{Ready, Start};
@@ -79,6 +80,8 @@ fn Window(ready: Ready) -> Element {
     });
     let place = visible().map_or_else(|| "top:0; height:100%;".to_owned(), |(height, top)| format!("top:{top}px; height:{height}px;"));
     let opener = use_hook(|| Opener(Rc::new(|entry| keyflow_web_assembly::live::live(entry))));
+    // The piano: nothing of it is fetched or started until the first press of Play.
+    let player = use_hook(|| Player(Rc::new(keyflow_web_assembly::playback::WebPiano::new(ready.media.clone()))));
     // The window's state, once it has told it: what keeping a chart needs.
     let mut state = use_signal(|| None::<Keyflow>);
     let keep: Rc<RefCell<Option<Rc<dyn Fn(OpenChart)>>>> = use_hook(Rc::default);
@@ -121,6 +124,7 @@ fn Window(ready: Ready) -> Element {
                 open: None,
                 saved,
                 opener,
+                player,
                 supply: ready.supply.clone(),
                 size,
                 ready: told,
