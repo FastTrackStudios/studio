@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use effect_face::{Held, Refused, Role};
 use face_library::Package;
-use frame::embed::{Button, DocumentView, Embed, EmbedHost, Modifiers, Pointer};
-use frame::surface::proto::{FeedFrame, ParamAddr, ParamValue, Source};
-use frame::surface::runtime::EngineCall;
-use frame::surface::runtime::Surface;
+use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, Pointer};
+use frame::surface::proto::{Axis, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, Source};
+use frame::surface::runtime::{EngineCall, Surface};
 use kurbo::Affine;
 
+use crate::rest::{self, Watch};
 use crate::view::{Change, changes};
 
 /// A package, live.
@@ -25,6 +25,20 @@ pub struct PanelSurface {
     local: BTreeMap<String, f64>,
     /// The block's values last shown.
     held: Held,
+    /// Something changed since the last paint.
+    stale: bool,
+    /// The last paint left something moving.
+    moving: bool,
+    /// Until when (ms) its meters fall by themselves.
+    falling_until: f64,
+    /// The longest trace in it: how many times the same reading still
+    /// scrolls it.
+    longest_trace: u32,
+    /// Each feed's last frame, and how many times over it came the same.
+    fed: BTreeMap<String, (Vec<f64>, u32)>,
+    watch: Watch,
+    /// A press is in the hand.
+    pressed: bool,
 }
 
 impl PanelSurface {
@@ -42,11 +56,26 @@ impl PanelSurface {
             .filter(|c| c.role == Role::Local)
             .map(|c| (c.address.clone(), c.default))
             .collect();
+        let watch = Watch::on(&package.scene);
+        let longest_trace = (embed.runtime().surface().controls.values())
+            .filter_map(|c| match c.kind {
+                ControlKind::Plot { x: Axis::Time { len }, .. } => Some(len),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
         let mut panel = PanelSurface {
             package,
             embed,
             local,
             held: Held::new(),
+            stale: true,
+            moving: false,
+            falling_until: 0.0,
+            longest_trace,
+            fed: BTreeMap::new(),
+            watch,
+            pressed: false,
         };
         panel.show(&Held::new());
         panel
@@ -79,6 +108,7 @@ impl PanelSurface {
             Some(ParamValue { addr, value })
         });
         self.embed.apply_values(normalized);
+        self.stale = true;
     }
 
     /// The block's files now: each picker shows its file's name (or "None").
@@ -89,10 +119,15 @@ impl PanelSurface {
             .files()
             .map(|(key, _)| frame::surface::proto::TextValue {
                 addr: ParamAddr::new(format!("{key}/name")),
-                text: self.package.face.file(key, files).map_or_else(|| "None".to_string(), |p| crate::view::file_name(&p)),
+                text: self
+                    .package
+                    .face
+                    .file(key, files)
+                    .map_or_else(|| "None".to_string(), |p| crate::view::file_name(&p)),
             })
             .collect();
         self.embed.runtime_mut().apply_texts(texts);
+        self.stale = true;
     }
 
     /// A frame of the effect's analysis feed `feed` (`gain_reduction`…),
@@ -105,10 +140,20 @@ impl PanelSurface {
             .filter(|(_, f)| *f == feed)
             .map(|(address, _)| address.to_string())
             .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let falls = ids
+            .iter()
+            .filter_map(|id| self.package.catalog.stream(&EntryId::new(id.clone())))
+            .map(|stream| rest::falls_for(&stream.kind, values))
+            .fold(0.0, f64::max);
+        self.falling_until = self.falling_until.max(t + falls);
+        self.stale |= self.is_news(feed, values);
         for id in ids {
             self.embed.apply_frame(
                 FeedFrame {
-                    id: frame::surface::proto::EntryId::new(id),
+                    id: EntryId::new(id),
                     values: values.to_vec(),
                 },
                 t,
@@ -116,17 +161,82 @@ impl PanelSurface {
         }
     }
 
+    /// Whether this frame of `feed` changes the picture: another reading,
+    /// or the same one still scrolling a trace.
+    fn is_news(&mut self, feed: &str, values: &[f64]) -> bool {
+        let same = |a: &[f64], b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits());
+        match self.fed.get_mut(feed) {
+            Some((last, times)) if same(last, values) => {
+                *times = times.saturating_add(1);
+                *times <= self.longest_trace
+            }
+            Some((last, times)) => {
+                values.clone_into(last);
+                *times = 0;
+                true
+            }
+            None => {
+                self.fed.insert(feed.to_string(), (values.to_vec(), 0));
+                true
+            }
+        }
+    }
+
     /// A pointer event, in the panel's designed coordinates: the block's
     /// changes it makes.
     pub fn pointer(&mut self, event: Pointer, t: f64) -> Vec<Change> {
-        let calls = self.embed.pointer(event, t).calls;
-        self.heard(calls)
+        match event {
+            Pointer::Down { button: Button::Left, .. } | Pointer::DoubleClick { button: Button::Left, .. } => self.pressed = true,
+            Pointer::Up { button: Button::Left, .. } | Pointer::Leave => self.pressed = false,
+            Pointer::Down { .. } | Pointer::DoubleClick { .. } | Pointer::Up { .. } | Pointer::Move { .. } | Pointer::Wheel { .. } => {}
+        }
+        // The pointer going over it can light a menu's row or move what
+        // follows it, which frame doesn't report as a change.
+        self.stale = true;
+        let done = self.embed.pointer(event, t);
+        self.done(done)
+    }
+
+    /// Text on the face is being typed into.
+    #[must_use]
+    pub fn is_edited(&self) -> bool {
+        self.embed.runtime().editing().is_some()
     }
 
     /// Flush a gesture's coalesced edits (once a frame while one is live).
     pub fn poll(&mut self, t: f64) -> Vec<Change> {
         let calls = self.embed.poll(t);
         self.heard(calls)
+    }
+
+    fn done(&mut self, done: Handled) -> Vec<Change> {
+        self.stale |= done.redraw;
+        self.heard(done.calls)
+    }
+
+    /// Whether the panel should be painted: something changed since it last
+    /// was, or something in it moves. `false`: painting it again would draw
+    /// the same picture.
+    #[must_use]
+    pub fn needs_draw(&self) -> bool {
+        self.stale || self.moving
+    }
+
+    /// Whether something still moves in the picture just painted at `t` ms.
+    fn moves(&mut self, t: f64) -> bool {
+        let runtime = self.embed.runtime();
+        if runtime.transitioning() || self.pressed || self.is_edited() || t < self.falling_until {
+            self.watch.restart();
+            return true;
+        }
+        if !runtime.animating() {
+            self.watch.restart();
+            return false;
+        }
+        // A meter once fed, or a picture that reads the clock, counts as
+        // animating for good: whether it moves is whether it changes.
+        let now = runtime.frame(t);
+        self.watch.changing(now, t)
     }
 
     fn heard(&mut self, calls: Vec<EngineCall>) -> Vec<Change> {
@@ -175,6 +285,8 @@ impl PanelSurface {
     pub fn reset(&mut self, address: &str) -> Result<Vec<Change>, Refused> {
         if let Some(local) = self.local.get_mut(address) {
             *local = self.package.face.control(address).map_or(0.0, |c| c.default);
+            let held = std::mem::take(&mut self.held);
+            self.show(&held);
             return Ok(Vec::new());
         }
         self.package.face.reset(address).map(changes)
@@ -199,7 +311,10 @@ impl PanelSurface {
     /// Paint into `canvas` at `at` (a host's transform: its offset and
     /// scale), `t` ms in.
     pub fn paint(&mut self, canvas: &mut (impl frame::embed::Canvas + ?Sized), at: Affine, t: f64) {
+        self.embed.runtime_mut().set_clock(t / 1000.0);
         self.embed.paint(canvas, at, t);
+        self.stale = false;
+        self.moving = self.moves(t);
     }
 
     /// Painted at `scale` device pixels a point, as a PNG.

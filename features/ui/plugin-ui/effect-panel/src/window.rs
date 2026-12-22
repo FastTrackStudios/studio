@@ -7,6 +7,9 @@
 //! its value. Keys go through the plug-in's own keymap (`plugin-input`'s
 //! `control` context: Enter is `control.type_value`, the arrows step,
 //! Backspace resets), on the control last touched.
+//!
+//! It is painted while something in it moves, and not otherwise
+//! ([`PanelSurface::needs_draw`]).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -140,7 +143,10 @@ pub fn EffectPanel(
     let mut root: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     // The plug-in's keymap: the editor's (a person's changes over the
     // factory's), else the factory's.
-    let input = use_hook(|| try_consume_context::<plugin_input::SharedInput>().unwrap_or_else(|| plugin_input::SharedInput::new(plugin_input::PluginInput::factory(plugin_input::Offered::new("effects")))));
+    let input = use_hook(|| {
+        try_consume_context::<plugin_input::SharedInput>()
+            .unwrap_or_else(|| plugin_input::SharedInput::new(plugin_input::PluginInput::factory(plugin_input::Offered::new("effects"))))
+    });
     let library = faces.library.read().map_err(|_| ());
     let Ok(library) = library else {
         return rsx! { div { "The faces library is unavailable." } };
@@ -354,9 +360,20 @@ pub type Offering = dyn Fn(&[String]) -> Vec<crate::files::Offered> + Send + Syn
 /// The picker over the panel: the files on offer, narrowed by what's typed,
 /// the chosen one lit.
 #[component]
-fn FilePicker(label: String, offered: Vec<crate::files::Offered>, chosen: Option<String>, narrow: Signal<String>, on_pick: EventHandler<String>, on_close: EventHandler<()>) -> Element {
+fn FilePicker(
+    label: String,
+    offered: Vec<crate::files::Offered>,
+    chosen: Option<String>,
+    narrow: Signal<String>,
+    on_pick: EventHandler<String>,
+    on_close: EventHandler<()>,
+) -> Element {
     let typed = narrow.read().to_lowercase();
-    let shown: Vec<crate::files::Offered> = offered.iter().filter(|o| typed.is_empty() || o.name.to_lowercase().contains(&typed) || o.path.to_lowercase().contains(&typed)).cloned().collect();
+    let shown: Vec<crate::files::Offered> = offered
+        .iter()
+        .filter(|o| typed.is_empty() || o.name.to_lowercase().contains(&typed) || o.path.to_lowercase().contains(&typed))
+        .cloned()
+        .collect();
     let count = shown.len();
     rsx! {
         div { "data-file-picker": "{label}",
@@ -402,7 +419,13 @@ impl PartialEq for Shared {
 }
 
 #[component]
-fn Drawn(package: Shared, held: Held, feeds: Vec<(String, Vec<f64>)>, #[props(default)] files: effect_face::Files, on_heard: EventHandler<Heard>) -> Element {
+fn Drawn(
+    package: Shared,
+    held: Held,
+    feeds: Vec<(String, Vec<f64>)>,
+    #[props(default)] files: effect_face::Files,
+    on_heard: EventHandler<Heard>,
+) -> Element {
     let Shared(package) = package;
     let started = use_hook(Instant::now);
     let panel: Rc<RefCell<PanelSurface>> = use_hook(|| Rc::new(RefCell::new(PanelSurface::new(Arc::clone(&package)))));
@@ -433,7 +456,6 @@ fn Drawn(package: Shared, held: Held, feeds: Vec<(String, Vec<f64>)>, #[props(de
             started,
             view: Affine::IDENTITY,
             last_press: None,
-            held_down: false,
         })
     });
     let taken = std::mem::take(&mut *heard.borrow_mut());
@@ -453,7 +475,6 @@ struct Painted {
     /// The package's placement in the element: its scale and offset.
     view: Affine,
     last_press: Option<(Instant, f64, f64)>,
-    held_down: bool,
 }
 
 impl Painted {
@@ -510,7 +531,6 @@ impl Widget for Painted {
                     }
                     return;
                 }
-                self.held_down = true;
                 let changes = self.panel.borrow_mut().pointer(
                     Pointer::Down {
                         x,
@@ -529,7 +549,6 @@ impl Widget for Painted {
             }
             UiEvent::PointerUp(e) => {
                 let (x, y) = self.designed(e.element.x, e.element.y);
-                self.held_down = false;
                 let mut changes = self.panel.borrow_mut().pointer(
                     Pointer::Up {
                         x,
@@ -563,7 +582,7 @@ impl Widget for Painted {
     }
 
     fn needs_redraw(&self) -> bool {
-        self.held_down
+        self.panel.borrow().needs_draw()
     }
 
     fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {
