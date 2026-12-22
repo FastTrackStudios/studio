@@ -1218,6 +1218,7 @@ async function signedOut(root, node) {
     await ben.click('[data-action="chart.import"]');
     check(at("Import says that signing in keeps charts"), await ben.until(`document.querySelector("[data-import-report=blocked]")?.textContent.includes("Sign in to import charts")`));
     check(at("and offers to sign in"), await ben.evaluate(`!!document.querySelector('[data-action="import.offer"]')`));
+    check(at("with one Sign in button, not two"), await ben.evaluate(`!document.querySelector("[data-library-banner]")`));
     await ben.shot("import-signed-out");
     await ben.page("Page.navigate", { url: `${site.origin}/?fixture` });
     check(at("?fixture still opens on a chart"), await ben.until(ben.engraved, 40000));
