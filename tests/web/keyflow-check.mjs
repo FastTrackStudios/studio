@@ -1051,6 +1051,24 @@ async function editing(root, node, put, elsewhere) {
         await ben.key("Escape");
       }
     }
+    // Transpose: the key and every chord a semitone up, one undo step; its palette cell; down again.
+    const symbols = () => ben.evaluate(`[...document.querySelectorAll('[data-anchor][data-kind="chord"]')].map((e) => e.getAttribute("aria-label")).join("|")`);
+    const page = '[data-anchor][data-kind="bar"][data-bar="1"]';
+    const written = await symbols();
+    const moves = async (what, act, wanted) => {
+      await act();
+      const done = await ben.until(`(${wanted})([...document.querySelectorAll('[data-anchor][data-kind="chord"]')].map((e) => e.getAttribute("aria-label")).join("|"))`);
+      check(at(`transpose: ${what}`), done, `${written.slice(0, 90)} -> ${(await symbols()).slice(0, 90)}`);
+    };
+    const was = `(now) => now === ${JSON.stringify(written)}`;
+    await ben.click(page);
+    await nowait(300);
+    await moves("Ctrl+Shift+Up moves every chord", async () => check(at("transpose: Ctrl+Shift+Up is taken"), (await pressed(ben, "ArrowUp", "ArrowUp", CTRL | SHIFT)) === true), `(now) => { const a = now.split("|"), b = ${JSON.stringify(written)}.split("|"); return a.length === b.length && a.every((chord, n) => chord !== b[n]); }`);
+    await ben.shot("transposed");
+    await moves("Undo takes it back in one step", () => pressed(ben, "z", "KeyZ", CTRL), was);
+    await moves("the palette's Transpose down moves it", () => ben.click('[data-palette="chart.transpose-down"]'), `(now) => now !== ${JSON.stringify(written)}`);
+    await ben.shot("transposed-down");
+    await moves("and up again is the chart as written", () => ben.click('[data-palette="chart.transpose-up"]'), was);
     await ben.click('[data-anchor][data-kind="bar"][data-bar="1"]');
     await nowait(300);
     // The second keys: Alt+Shift with T (Text), N (a new chart), 1 (Home), 2 (Chart), 3 (a triplet).

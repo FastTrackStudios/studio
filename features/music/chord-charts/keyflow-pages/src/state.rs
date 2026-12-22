@@ -327,6 +327,7 @@ impl Keyflow {
                     Err(why) => Some(why),
                 },
                 Action::PasteBars => self.paste_bars().err(),
+                Action::Transpose(by) => self.transpose(by).err(),
                 Action::SaveSnippet => match self.save_snippet() {
                     Ok(kept) => {
                         self.note.set(Some(kept));
@@ -516,6 +517,16 @@ impl Keyflow {
         let mut clipboard = self.clipboard;
         clipboard.set(Some(bars));
         Ok(if from == to { format!("Copied bar {from}") } else { format!("Copied bars {from}–{to}") })
+    }
+
+    /// The whole chart `by` semitones up: its keys, chords and written
+    /// notes. A song's recording stays as it is.
+    fn transpose(self, by: i8) -> Result<(), String> {
+        self.flush_typed();
+        let text = chart_editing::transpose(&self.chart.peek().text, by).map_err(|why| why.to_string())?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChartText { text }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
     /// The bars kept written over the bars from the selected one.
@@ -811,6 +822,10 @@ impl Keyflow {
     /// Alt keys are the window's.
     pub fn key_down(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
         if *self.text_focused.peek() && !ctrl && !alt {
+            return false;
+        }
+        // ⌘⇧↑ selects to the top in a Mac's text: not a transpose there.
+        if *self.text_focused.peek() && matches!(Action::for_window_key(name, ctrl, alt, shift), Some(Action::Transpose(_))) {
             return false;
         }
         self.press(name, ctrl, alt, shift)

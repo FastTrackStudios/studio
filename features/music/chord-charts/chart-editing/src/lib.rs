@@ -22,12 +22,14 @@ mod marks;
 mod page;
 mod snippet;
 mod text;
+mod transpose;
 
 pub use lines::{Header, header_of};
 pub use marks::bar_marks;
 pub use snippet::{bars_text, snippet_of};
 pub use page::{opening_of, page_of};
 pub use text::{articulations_at, edit_text, reads};
+pub use transpose::transpose;
 
 use chart::{ChartAction, ChartPage, ChartRefusal};
 use item::{Item, ItemAction, ItemId};

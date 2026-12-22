@@ -1140,3 +1140,18 @@ mod keys_in_a_browser {
         assert!(found.iter().all(Option::is_some));
     }
 }
+
+/// Transpose up and down: the key and its chords together, one step, and
+/// a chart it can't move left as it was.
+#[test]
+fn transposing_moves_the_key_and_its_chords() {
+    assert_eq!(Action::for_window_key("ArrowUp", true, false, true), Some(Action::Transpose(1)));
+    assert_eq!(Action::for_window_key("ArrowDown", true, false, true), Some(Action::Transpose(-1)));
+    assert_eq!(Action::for_window_key("ArrowUp", true, true, false), Some(Action::SectionEarlier), "the sections' keys stay theirs");
+    assert_eq!(Action::named("chart.transpose-up"), Some(Action::Transpose(1)));
+    let mut chart = OpenChart::new("Steady", CHART);
+    let text = chart_editing::transpose(&chart.text, 1).expect("it moves");
+    chart.apply(&ChartAction::SetChartText { text }).expect("it reads");
+    assert_eq!(chart.revision, 1, "one step");
+    assert_eq!(chart.page().expect("it reads").key.as_deref(), Some("Ab"));
+}
