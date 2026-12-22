@@ -17935,6 +17935,7 @@ dependencies = [
  "marker",
  "mixer",
  "parameters",
+ "plugin-host",
  "project",
  "routing",
  "rpp",

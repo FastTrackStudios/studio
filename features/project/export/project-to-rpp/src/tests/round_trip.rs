@@ -400,10 +400,17 @@ fn js_effects_are_written_with_their_sliders_and_serialized_state() {
     let first = read(&std::fs::read_to_string(&path).expect("the fixture"));
     assert!(!first.effects.chains().is_empty(), "the fixture's chains are read");
     let written = write(&first);
-    assert!(written.text.contains("      <JS dynamics/general_dynamics \"\"\n"), "{}", written.text);
+    assert!(
+        written.text.contains("      <JS dynamics/general_dynamics \"\"\n"),
+        "{}",
+        written.text
+    );
     assert!(written.text.contains("      <JS_SER\n"), "{}", written.text);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(!said.iter().any(|what| matches!(what, What::Effects { .. })), "every JS effect is written: {said:?}");
+    assert!(
+        !said.iter().any(|what| matches!(what, What::Effects { .. })),
+        "every JS effect is written: {said:?}"
+    );
     let second = read(&written.text);
     assert_eq!(second.effects, first.effects, "the same chains, their state byte for byte");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
@@ -418,4 +425,30 @@ fn a_chain_with_a_plug_in_it_cant_write_is_listed_whole() {
     assert!(!written.text.contains("<FXCHAIN"), "ReaEQ's chain isn't half written");
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
     assert!(said.iter().any(|what| matches!(what, What::Effects { count: 1 })), "{said:?}");
+}
+
+/// A project REAPER saved with a VST3 (FabFilter Pro-Q 4, its output
+/// level moved): its chain is written with the VST3 named by its class id
+/// and its state in REAPER's chunk, and reads back as the same effects,
+/// the component's and controller's state byte for byte.
+#[test]
+fn a_vst3_is_written_by_its_class_id_with_its_state_in_reapers_chunk() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-vst3.RPP");
+    let first = read(&std::fs::read_to_string(&path).expect("the fixture"));
+    let written = write(&first);
+    assert!(
+        written
+            .text
+            .contains("      <VST \"VST3: Pro-Q 4 (FabFilter)\" \"\" 0 \"\" 0{ED57BD725C60467EA64DD2F400758B6F} \"\"\n"),
+        "{}",
+        written.text
+    );
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(
+        !said.iter().any(|what| matches!(what, What::Effects { .. })),
+        "the VST3 is written: {said:?}"
+    );
+    let second = read(&written.text);
+    assert_eq!(second.effects, first.effects, "the same chain, its state byte for byte");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
 }

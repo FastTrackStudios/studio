@@ -35,8 +35,9 @@ and their pools, `AUTOMODE`, the receives (`AUXRECV`) and hardware outputs
 envelopes (`MASTERVOLENV2`, `MASTERPANENV2`, as REAPER saves them) and an
 item's volume, pan and mute envelopes; a hardware output's, an effect's or
 the master's trim or width envelope, and one timed in beats, are listed as
-not written. A track's chain of JS effects is written too (each with its
-sliders and `@serialize` state); one holding any other plug-in is listed
+not written. A track's chain of JS effects and VST3s is written too (a
+JS effect with its sliders and `@serialize` state, a VST3 by its class id
+with its state in REAPER's chunk); one holding any other plug-in is listed
 whole. A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`,
 ReaEQ taken out), read and written here, renders in REAPER sample for
 sample as REAPER's own file does.

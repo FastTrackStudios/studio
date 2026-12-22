@@ -29,6 +29,8 @@ curve.workspace = true
 rpp.workspace = true
 # Effect chains: a slot's state (base64) and the chain it sits in.
 base64.workspace = true
+# A VST3 slot's state, its component's and its controller's.
+plugin-host.workspace = true
 signal.workspace = true
 # "Not written", as JSON for the engine's answers.
 serde.workspace = true
