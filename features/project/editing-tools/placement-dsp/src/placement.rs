@@ -405,6 +405,26 @@ impl Rules<'_> {
             let crossfade = self.fill.crossfade.min(lead - reaches_to).max(0.0);
             return seam(Done::met(lead, lead - crossfade, crossfade), None);
         }
+        // Drawn, not filled (`Fill::stretch_only`): the decay before
+        // stretched to the lead, the piece after starting at its own lead-in.
+        if self.fill.stretch_only {
+            let crossfade = self.fill.crossfade.min(lead - reaches_to).max(0.0);
+            let starts = lead - crossfade;
+            let stretch = self.stretch(runs_to, (before.last + before.shift, opened), lead);
+            let reach = stretch.map_or(runs_to, |s| s.draw.to);
+            let left = (starts - reach).max(0.0);
+            return seam(
+                Done {
+                    ends: runs_to,
+                    starts,
+                    crossfade: if left > SAME { 0.0 } else { crossfade },
+                    stretched: stretch.map(|s| s.stretched),
+                    left: if left > SAME { left } else { 0.0 },
+                    forced: stretch.is_some_and(|s| s.forced),
+                },
+                stretch.map(|s| s.draw),
+            );
+        }
         // 2–4. It stops short; the piece after reaches back to meet it —
         // past the guard into the previous stroke's decay if it must — and
         // they crossfade over what they share.

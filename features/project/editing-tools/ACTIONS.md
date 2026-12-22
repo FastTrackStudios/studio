@@ -57,7 +57,7 @@ argument becomes `EditOutcome::mark`, a restore point the host sets first. A
 | `HITS_REMOVE` | `EditingAction::RemoveEditEvents` | `ids` |
 | `HITS_RENEW_IDS` | `EditRequest::RenewIds` → `EditingAction::RenameEvents` | — |
 | `HITS_SETTINGS` | `EditingAction::SetDetectSettings` (with values); `EditQuery::DetectSettings` (none given) | old `trust` `Trigger`/`Mic` read as `Key`/`Signal` |
-| `HITS_STRETCH` | `EditRequest::Stretch` | `id`, `to`. Refuses rates outside 0.1–4× and slices shorter than their attack (`RequestError::RateOutOfRange`, `ShorterThanItsAttack`) |
+| `HITS_STRETCH` | `EditRequest::Stretch` | `id`, `to`. Later: the slice before drawn out over the gap, its attack as it was (`Fill::stretch_only`); earlier: the slice before ends sooner. Refuses a slice drawn slower than 0.1× (`RequestError::RateOutOfRange`) |
 | `QUANTIZE` | `EditRequest::QuantizeEvents` | `where` (sections or spans), `settings` (every old setting), `lock: "Kick"`, `plan` |
 | `SLICES_LIST` | `EditQuery::Slices` | `span`, `track`, `flagged` |
 | `TRACK_GRID_FROM_MIDI` | `EditRequest::GridFromNotes` → `EditingAction::ReplaceFoundZones {kind: Grid}` | `span`; approve or reject with `EditZone` |

@@ -82,9 +82,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     // block inside Signal yet (mixdown.rs: "a block inside Signal isn't
     // tapped yet"); signal-dsp's level and align analyses are there.
     ("analysis", "the audio arriving at a block inside Signal, rendered offline (a block tap), for a block's offline analysis"),
-    // The editing engine serves the rest of edit and edit_read; this waits
-    // (editing_engine::WAITING says its reason).
-    ("edit.stretch", "a player of items at a rate other than 1 (the audio item player leaves them silent), for the editing engine's stretch"),
     // Served once a DMX output is set (Config::dmx, or Engine::set_dmx_out);
     // the engine here has none (tests/lighting.rs serves them with one).
     ("dmx_output", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
