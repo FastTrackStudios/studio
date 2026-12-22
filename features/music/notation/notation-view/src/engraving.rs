@@ -36,15 +36,19 @@ pub fn fit_width(width: f64, page_pt: f64) -> f64 {
 /// The margin either side of a page fitted to a width, pixels.
 pub const FIT_MARGIN: f64 = 16.0;
 
+/// The margin round a page in its view, pixels.
+pub const VIEW_MARGIN: f64 = 16.0;
+
+/// The margin round a reflowed column in its view, pixels: a hairline of
+/// the ground, for on a phone every pixel of width is the music's.
+pub const COLUMN_MARGIN: f64 = 4.0;
+
 /// An A4 page's width, points: what [`fit_width`] fits before engraving.
 pub const A4_WIDTH: f64 = 595.0;
 
 /// The narrowest a reflowed chart is laid out, points: narrower, its
 /// print-sized header and symbols wouldn't fit; it is fitted down instead.
-pub const READING_WIDTH: f64 = 420.0;
-
-/// Below this width (points) a reflowed line holds two bars, not four.
-const TWO_BARS_BELOW: f64 = 560.0;
+pub const READING_WIDTH: f64 = 460.0;
 
 /// The smallest a printed page is shown before the chart is laid out at
 /// the room's own width instead (a phone, a tablet in portrait).
@@ -57,7 +61,7 @@ pub enum Room {
     Page { zoom: f64 },
     /// The room's width, `width` points: the master rhythm chart laid out
     /// again as one column (no page breaks), at least [`READING_WIDTH`]
-    /// points wide and two bars a line when narrow, then fitted to the
+    /// points wide and four bars a line as printed, then fitted to the
     /// room, so a phone reads the same chart as the page, its print sizes
     /// shrunk only as far as the width needs.
     Reflow { width: f64 },
@@ -77,7 +81,17 @@ impl Room {
         if zoom >= SMALLEST_PAGE {
             Room::Page { zoom }
         } else {
-            Room::Reflow { width: ((width - 2.0 * FIT_MARGIN) / SCALE).max(LayoutMode::MIN_DIMENSION_PT) }
+            Room::Reflow { width: (width / SCALE).max(LayoutMode::MIN_DIMENSION_PT) }
+        }
+    }
+
+    /// The room a view `width` pixels wide gives, and the margin round the
+    /// page in it: a page keeps [`VIEW_MARGIN`], a column is as wide as the
+    /// view but for [`COLUMN_MARGIN`].
+    pub fn for_view(width: f64) -> (Room, f64) {
+        match Room::for_width(width - 2.0 * VIEW_MARGIN) {
+            Room::Reflow { .. } => (Room::Reflow { width: ((width - 2.0 * COLUMN_MARGIN) / SCALE).max(LayoutMode::MIN_DIMENSION_PT) }, COLUMN_MARGIN),
+            page => (page, VIEW_MARGIN),
         }
     }
 }
@@ -228,11 +242,15 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         Room::Page { zoom } => (LayoutMode::paginated_a4(), ChartLayoutConfig::master_rhythm().with_page_offsets(true), SCALE * zoom),
         Room::Reflow { width } => {
             // The master rhythm chart, the same as the page, in a column:
-            // screen margins (room on the left for the section badges).
+            // the same four bars a line from edge to edge, each section named
+            // over its first line instead of in a margin.
             let laid = width.max(READING_WIDTH);
             let mut config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
-            config.margins = PageMargins { top: 24.0, right: 12.0, bottom: 24.0, left: 64.0 };
-            config.max_measures_per_system = if laid < TWO_BARS_BELOW { 2 } else { 4 };
+            config.margins = PageMargins { top: 6.0, right: 8.0, bottom: 24.0, left: 8.0 };
+            // A line with nothing between it and the next sits close to it: a
+            // screen this size is scrolled, and more of the song shows.
+            config.tight_system_spacing = true;
+            config.section_labels_over_staff = true;
             // Placed below, fitted to the room's width.
             (LayoutMode::ContinuousScroll { width: laid }, config, 0.0)
         }
@@ -581,14 +599,16 @@ fn sections_of(chart: &chord_chart::Chart) -> Vec<u32> {
 }
 
 /// The bar the box `rect` is left of on its line: the first bar whose box
-/// is level with it and starts right of its middle.
+/// is level with it and starts right of its middle. A label over its line
+/// (a column's section names) is nearer in pixels to its own bars than to
+/// the line above's, and those are held against it besides.
 fn first_bar_right_of(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     anchors
         .iter()
-        .filter(|a| a.kind == "bar" && a.rect.x + 1.0 >= cx - rect.w && (a.rect.y - 40.0..a.rect.y + a.rect.h + 40.0).contains(&cy))
+        .filter(|a| a.kind == "bar" && a.rect.x + 1.0 >= cx - rect.w && (a.rect.y - 64.0..a.rect.y + a.rect.h + 40.0).contains(&cy))
         .min_by(|a, b| {
-            let away = |r: &Rect| (r.y + r.h / 2.0 - cy).abs() * 4.0 + (r.x - cx).abs();
+            let away = |r: &Rect| (r.y + r.h / 2.0 - cy).abs() * 4.0 + (r.x - cx).abs() + if r.y + r.h < rect.y { 60.0 } else { 0.0 };
             away(&a.rect).total_cmp(&away(&b.rect))
         })
         .map(|a| a.num("number") as usize)

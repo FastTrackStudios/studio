@@ -172,6 +172,80 @@ impl ChartLayoutEngine {
         container
     }
 
+    /// The height of the capsule [`Self::create_section_heading`] draws.
+    fn section_heading_height(&self) -> f64 {
+        self.config.spatium * 2.8
+    }
+
+    /// The room a section's heading takes over its first line, beyond the
+    /// gap between two lines. The first line of all has no line's gap above
+    /// it to share.
+    pub(super) fn section_heading_lead(&self, first_line: bool, ink_above: bool) -> f64 {
+        let sp = self.config.spatium;
+        let gap = if first_line { sp * 4.0 } else { sp * 2.5 };
+        gap + if ink_above { sp * 2.2 } else { 0.0 }
+    }
+
+    /// A section's name as a slim heading over its first line: a capsule for
+    /// each pass it is played as, then its note, from `left`. `staff_top` is
+    /// where the line's own ink starts from (its staff, or its highest note);
+    /// `ink_above` keeps it over what that line writes above its chords (a
+    /// sign, an ending's bracket).
+    pub(super) fn create_section_heading(
+        &self,
+        section: &crate::sections::Section,
+        left: f64,
+        staff_top: f64,
+        ink_above: bool,
+        letter: Option<char>,
+        id: u64,
+    ) -> SceneNode {
+        let sp = self.config.spatium;
+        let height = self.section_heading_height();
+        let font_size = sp * 2.0;
+        let bottom = staff_top - sp * if ink_above { 7.0 } else { 4.8 };
+        let baseline = bottom - height / 2.0 + font_size * 0.35;
+        let mut container = SceneNode::group(SemanticId::new(ElementType::RehearsalMark, id));
+
+        let labels: Vec<(String, RehearsalMarkStyle)> = match section.metadata.get("repeat_pass.labels") {
+            Some(passes) => {
+                container.metadata.insert("section_label_text".to_string(), passes.clone());
+                repeat_pass_label_parts(passes)
+                    .map(|label| {
+                        let kind = section_type_for_pass_label(label).unwrap_or_else(|| section.section_type.clone());
+                        (label.to_owned(), self.get_section_theme(&kind))
+                    })
+                    .collect()
+            }
+            None => vec![(section_layout::section_label(&section.section_type, section.number, letter), self.get_section_theme(&section.section_type))],
+        };
+        let mut x = left;
+        for (label, style) in labels {
+            let width = label.chars().count() as f64 * font_size * style.char_width_ratio + sp * 2.2;
+            container.add_child(SceneNode::anonymous_leaf(vec![
+                PaintCommand::Rect {
+                    rect: kurbo::Rect::new(x, bottom - height, x + width, bottom),
+                    fill: Some(style.background_color),
+                    stroke: style.border_color,
+                    stroke_width: style.border_width,
+                    corner_radius: Some(height / 4.0),
+                },
+                PaintCommand::text_centered(label, "sans-serif", font_size, Point::new(x + width / 2.0, baseline), style.text_color),
+            ]));
+            x += width + sp * 0.8;
+        }
+        if let Some(comment) = &section.comment {
+            container.add_child(SceneNode::anonymous_leaf(vec![PaintCommand::text(
+                comment.to_uppercase(),
+                "FreeSans",
+                sp * 1.8,
+                Point::new(x, baseline),
+                Color::BLACK,
+            )]));
+        }
+        container
+    }
+
     /// The capsule parameters for a section's margin label.
     ///
     /// Shared with [`Self::section_label_height`] so the height the folded rule

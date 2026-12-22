@@ -169,6 +169,10 @@ pub struct ChartLayoutConfig {
     /// timeline whose own ruler names the sections already (the
     /// arrangement's chart lane): its chords alone.
     pub hide_section_labels: bool,
+    /// Name a section in a slim row over its first line instead of beside it,
+    /// so the staff starts at the page's edge (a phone, whose width is the
+    /// music's). A column's only: a printed page keeps its margin's labels.
+    pub section_labels_over_staff: bool,
     /// Pack systems by their ink rather than holding the annotation band open
     /// under every one of them.
     ///

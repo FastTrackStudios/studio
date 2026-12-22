@@ -73,9 +73,6 @@ pub const POINTING: &[(&str, &str)] = &[
 /// The status line's height, pixels.
 const STATUS_H: f64 = 24.0;
 
-/// The page's margin in its scroller, pixels.
-const MARGIN: f64 = 16.0;
-
 /// The tool profile: a press on anything the chart publishes takes up the
 /// chart's tool, whatever keys are held. A theme's profile goes over it.
 pub fn profile() -> Profile {
@@ -243,7 +240,9 @@ pub fn EngravedPage(
     #[props(default)]
     song: String,
     /// What the status line begins with, when it isn't the song's name (a
-    /// window that names the song elsewhere).
+    /// window that names the song elsewhere: a phone's). It is then laid
+    /// over the page's top, and only while it says something: a phone has
+    /// no height for an empty line.
     #[props(default)]
     line: Option<String>,
     /// Where the song is, seconds (negative: nowhere): the bar playing is
@@ -335,22 +334,33 @@ pub fn EngravedPage(
     let last = use_hook(|| Rc::new(RefCell::new(None::<Shown>)));
     // The view's own size, as laid out (a stand fits its page to it).
     let mut pane = use_signal(|| None::<(f64, f64)>);
+    let (room, margin) = match width {
+        Some(width) => engraving::Room::for_view(f64::from(width)),
+        None => (engraving::Room::FULL, engraving::VIEW_MARGIN),
+    };
+    let column = !stand && !snippet && !bleed && matches!(room, engraving::Room::Reflow { .. });
     let fit = match (stand, pane()) {
-        (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: MARGIN }),
+        (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: engraving::VIEW_MARGIN }),
         // A stand waits to be measured (a page engraved for no room is thrown away).
         (true, None) => None,
         (false, _) if snippet => Some(Fit::Room(engraving::Room::Snippet {
-            width: width.map_or(engraving::A4_WIDTH, |width| ((f64::from(width) - 2.0 * MARGIN) / engraving::SCALE).max(engraving::READING_WIDTH)),
+            width: width.map_or(engraving::A4_WIDTH, |width| ((f64::from(width) - 2.0 * engraving::VIEW_MARGIN) / engraving::SCALE).max(engraving::READING_WIDTH)),
         })),
-        (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| if bleed {
-            // The printed page, never reflowed: a phone shows the page's own
-            // four bars a line, the page shrunk to the screen's width.
-            engraving::Room::Page { zoom: engraving::fit_width(f64::from(width) + 2.0 * engraving::FIT_MARGIN, engraving::A4_WIDTH) }
-        } else {
-            engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)
+        // The printed page, never reflowed: a phone shows the page's own
+        // four bars a line, the page shrunk to the screen's width.
+        (false, _) if bleed => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| engraving::Room::Page {
+            zoom: engraving::fit_width(f64::from(width) + 2.0 * engraving::FIT_MARGIN, engraving::A4_WIDTH),
         }))),
+        (false, _) => Some(Fit::Room(room)),
     };
-    let margin = if bleed { "0 auto".to_owned() } else { format!("{MARGIN}px auto") };
+    let margin = match () {
+        () if bleed => "0 auto".to_owned(),
+        () if column => format!("{margin}px auto"),
+        () => format!("{}px auto", engraving::VIEW_MARGIN),
+    };
+    // A column's edge is blank paper: a scroll bar may lie over it, and the
+    // column never scrolls sideways for one.
+    let sideways = if column { "hidden" } else { "auto" };
     if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
         asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
     }
@@ -416,7 +426,7 @@ pub fn EngravedPage(
     // The input sidebar, in the width the page leaves (a stand's, editing).
     let editing = input.is_input() || selected != gesture::Selected::Nothing;
     let sidebar = match pane() {
-        Some((w, _)) if stand && editing && shown.is_some() => Some(w - size.0 - 2.0 * MARGIN).filter(|w| *w >= SIDEBAR_LEAST),
+        Some((w, _)) if stand && editing && shown.is_some() => Some(w - size.0 - 2.0 * engraving::VIEW_MARGIN).filter(|w| *w >= SIDEBAR_LEAST),
         _ => None,
     };
     let switching = (tools.clone(), geometry.clone());
@@ -622,6 +632,7 @@ pub fn EngravedPage(
             // (the next press landed a line higher).
             if !reading && !quiet {
                 StatusLine {
+                    over: line.is_some(),
                     text: if editing || refused.read().is_some() || problem.is_some() {
                         match line.as_ref().unwrap_or(&song) {
                             named if named.is_empty() => status.clone(),
@@ -680,7 +691,7 @@ pub fn EngravedPage(
                 }
             }
             div {
-                style: "flex:1 1 0; min-width:0; min-height:0; overflow:auto; position:relative;",
+                style: "flex:1 1 0; min-width:0; min-height:0; overflow:auto; overflow-x:{sideways}; position:relative;",
                 onmounted: move |event: MountedEvent| scroller.set(Some(event.data())),
                 if shown.is_none() {
                     div { "data-engraved-page-none": "", style: "padding:16px;", {problem.clone().unwrap_or_default()} }
@@ -1224,11 +1235,21 @@ fn lit(look: &Look, role: &str, rect: Rect, key: &str, alpha: f64) -> Element {
     }
 }
 
-/// The status line, drawn again only when what it says changes.
+/// The status line, drawn again only when what it says changes. `over` the
+/// page, it takes no room (so nothing moves as it comes and goes), lets every
+/// press through, and isn't there while it says nothing.
 #[component]
-fn StatusLine(text: String) -> Element {
+fn StatusLine(text: String, over: bool) -> Element {
     let look = ::theme::current::use_look();
-    status_line(&look, &text)
+    if !over {
+        return status_line(&look, &text);
+    }
+    if text.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { style: "position:absolute; left:0; right:0; top:0; z-index:2; overflow:hidden; pointer-events:none;", {status_line(&look, &text)} }
+    }
 }
 
 /// The anchors scripts find things by, placed: the same list, nothing done;

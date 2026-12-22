@@ -2596,6 +2596,67 @@ fn compact_sits_plain_systems_closer_than_annotated_ones() {
     assert_eq!(pitch(&plain_roomy), pitch(&text_roomy), "by default every system gets the same gap");
 }
 
+/// A column scrolled on a phone closes up the same way: a plain chart's
+/// lines sit closer, and the room comes back where text needs it.
+#[test]
+fn a_tight_column_keeps_its_room_only_where_text_uses_it() {
+    use chord_chart::chart::notations::{Placement, StaffText};
+
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let roomy = ChartLayoutConfig::master_rhythm();
+    let mut tight = roomy.clone();
+    tight.tight_system_spacing = true;
+    let plain = long_chart(3, 4, "G");
+    let mut annotated = plain.clone();
+    for section in annotated.sections.iter_mut() {
+        section.measures_mut()[0].staff_text.push(StaffText {
+            text: "BACK TO TOP".to_string(),
+            beat: 1,
+            placement: Placement::Below,
+            source_default_x: None,
+            boxed: false,
+            bold: false,
+            italic: false,
+        });
+    }
+    let height = |chart, config| engine.layout_chart_with_config(chart, &LayoutMode::ContinuousScroll { width: 420.0 }, config).total_height;
+    assert!(height(&plain, &tight) < height(&plain, &roomy), "plain lines close up");
+    assert!(height(&plain, &tight) < height(&annotated, &tight), "text keeps its room");
+    assert_eq!(height(&plain, &roomy), height(&annotated, &roomy), "by default every line gets the same gap");
+}
+
+/// Where a section's capsule and a line's staff are drawn in a phone's
+/// column: the name is over its staff, inside the page, and the staff starts
+/// at the page's edge.
+#[test]
+fn a_section_named_over_its_staff_leaves_the_width_to_the_music() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let mut config = ChartLayoutConfig::master_rhythm();
+    config.section_labels_over_staff = true;
+    config.margins.left = 8.0;
+    config.margins.right = 8.0;
+    let layout = engine.layout_chart_with_config(&long_chart(3, 4, "G"), &LayoutMode::ContinuousScroll { width: 460.0 }, &config);
+
+    let mut capsules = Vec::new();
+    let mut lines = Vec::new();
+    for (node, at) in layout.scene.iter_with_transforms() {
+        for command in &node.commands {
+            match command {
+                PaintCommand::Rect { rect, corner_radius: Some(_), .. } => capsules.push(at.transform_rect_bbox(*rect)),
+                PaintCommand::Line { start, end, .. } if (start.y - end.y).abs() < 0.01 && end.x - start.x > 300.0 => lines.push((at * *start).y),
+                _ => {}
+            }
+        }
+    }
+    lines.sort_by(f64::total_cmp);
+    assert_eq!(capsules.len(), 3, "one capsule a section");
+    for capsule in &capsules {
+        assert!(capsule.x0 >= 8.0 && capsule.x1 < 100.0, "{capsule:?}");
+        assert!(!lines.iter().any(|y| (capsule.y0..=capsule.y1).contains(y)), "{capsule:?} is clear of every staff: {lines:?}");
+        assert!(lines.iter().any(|y| *y > capsule.y1 && *y - capsule.y1 < 40.0), "{capsule:?} sits over its own staff: {lines:?}");
+    }
+}
+
 /// Folded and compact ask for a five-bar section on one line: splitting it
 /// spends a whole system of height to print one bar, and height is the thing
 /// both modes are trying to save. Default keeps the four-bar grid.
