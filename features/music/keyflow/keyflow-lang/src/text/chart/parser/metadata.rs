@@ -638,7 +638,12 @@ fn has_a_word(line: &str) -> bool {
     bare.split_whitespace()
         .filter(|token| !token.starts_with(['\\', '@', '$', '<', '[']))
         .map(|token| token.trim_matches(|c: char| matches!(c, ',' | '.' | '!' | '?' | '(' | ')' | '\'' | '>' | ':' | ';')))
-        .any(|token| token.chars().count() > 1 && token.chars().all(|c| c.is_alphabetic() || matches!(c, '\'' | '\u{2019}')) && !is_letters_of_a_chord(token) && !is_roman_numeral_chord(token))
+        .any(|token| {
+            token.chars().count() > 1
+                && token.chars().all(|c| c.is_alphabetic() || matches!(c, '\'' | '\u{2019}'))
+                && !is_letters_of_a_chord(token)
+                && !is_roman_numeral_chord(token)
+        })
 }
 
 /// Whether letters alone spell a chord: a root, then only a quality's
@@ -650,7 +655,10 @@ fn is_letters_of_a_chord(token: &str) -> bool {
     }
     rest = &rest[1..];
     rest = rest.strip_prefix('b').unwrap_or(rest);
-    while let Some(after) = ["maj", "Maj", "min", "dim", "aug", "sus", "add", "alt", "omit", "no", "m", "M"].iter().find_map(|part| rest.strip_prefix(part)) {
+    while let Some(after) = ["maj", "Maj", "min", "dim", "aug", "sus", "add", "alt", "omit", "no", "m", "M"]
+        .iter()
+        .find_map(|part| rest.strip_prefix(part))
+    {
         rest = after;
     }
     rest.is_empty()
