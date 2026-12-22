@@ -230,8 +230,6 @@ fn a_score_of_two_parts_is_made_from_the_first_and_says_so() {
         "Fingerings",
         "Transposing-instrument",
         "Page and system breaks",
-        "Segno",
-        "Coda",
         "Tempo marks",
         "Chord alterations",
         "Hairpins",
@@ -242,7 +240,10 @@ fn a_score_of_two_parts_is_made_from_the_first_and_says_so() {
     }
     // What the chart does keep isn't said to be lost.
     assert!(
-        done.text.contains("Fmaj7/A") && done.text.contains("dyn mf") && done.text.contains("\"A\""),
+        done.text.contains("Fmaj7/A") && done.text.contains("dyn mf")
+            && done.text.contains("\"A\"")
+            && done.text.contains("^\"Segno\"")
+            && done.text.contains("^\"Coda\""),
         "{}",
         done.text
     );

@@ -14,6 +14,7 @@ pub mod memory;
 pub mod notations;
 pub mod position;
 pub mod rhythm;
+pub mod road_signs;
 pub mod semantic_role;
 pub mod settings;
 pub mod source_link;
@@ -42,6 +43,7 @@ pub use notations::{
 };
 pub use position::ChartPosition;
 pub use rhythm::{BeatStructure, ResolvedRhythm, SectionRhythms, Spillback};
+pub use road_signs::{RoadSign, Until};
 pub use semantic_role::{NavigationType, SemanticRole};
 pub use settings::{ChartSetting, ChartSettings, ChartSettingsCheckpoint, RepeatChordSymbols, SettingValue};
 pub use source_link::SourceLink;

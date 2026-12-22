@@ -333,7 +333,15 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             write_lanes(&mut item, chart, bar.section, bars);
         }
         if bar.pass != 1 {
-            write_pass(&mut item, chart, measure, key.as_ref(), &mut region, at, bar.pass);
+            // A bar played again is in its own key, whatever key the jump back
+            // to it was made from.
+            let own = bars.iter().take(k).position(|b| (b.section, b.index) == (bar.section, bar.index)).map(|first| {
+                changes.range(..=first).next_back().map_or(chart.initial_key.as_ref(), |(_, key)| Some(*key))
+            });
+            match own.flatten().filter(|own| Some(*own) != key.as_ref()) {
+                Some(own) => write_pass(&mut item, chart, measure, Some(own), &mut spelling::Region::new(signature(own)), at, bar.pass),
+                None => write_pass(&mut item, chart, measure, key.as_ref(), &mut region, at, bar.pass),
+            }
             continue;
         }
         let mut values = vec![format!("{}/{}", ts.0, ts.1)];

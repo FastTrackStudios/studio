@@ -156,8 +156,6 @@ fn lost_from(xml: &str) -> Vec<String> {
             "fermata" => "Fermatas",
             "transpose" => "Transposing-instrument settings",
             "print" => "Page and system breaks",
-            "segno" => "Segno signs",
-            "coda" => "Coda signs",
             "sound" if node.attribute("tempo").is_some() => "Tempo marks",
             "degree" => "Chord alterations (added, raised, lowered or left-out notes)",
             "wedge" => "Hairpins (kept only when they start and end in one bar)",
