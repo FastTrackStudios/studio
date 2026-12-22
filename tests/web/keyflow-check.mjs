@@ -31,7 +31,7 @@
 // desktop) opens it, says "The piano is loading" meanwhile, and then the
 // engine's own meter hears the piano (real samples, from the AudioWorklet),
 // its playhead moves and the transport shows it; Stop stops it and the meter
-// goes quiet. The time from the press to the first sound is printed.
+// goes quiet. The chart's count-in is clicked first. The time from the press to the first sound is printed.
 //
 // Screenshots go to the shots folder.
 //
@@ -600,6 +600,8 @@ async function plays(origin, size) {
     check(at("the page says the piano is loading while it does"), loading);
     check(at("the engine is up, in a running context"), (await engineState(evaluate))?.levels.state === "running");
     check(at("the piano is heard (the engine's meter, real samples)"), sounded !== null, sounded === null ? JSON.stringify(await engineState(evaluate)) : `${sounded} ms from the press (ready at ${ready} ms)`);
+    // Every made-up chart counts in: its click is heard before the chart's first chord.
+    check(at("the count-in clicked before the piano's first chord"), (await engineState(evaluate))?.levels.click > 0.1, JSON.stringify((await engineState(evaluate))?.levels));
     console.log(`  ${size.name}: press to the piano ready ${ready} ms, to its first sound ${sounded} ms (the chart's first note is later than the press)`);
     check(at("what was fetched is the engine, its module and the piano, each once (the worklet file loads by addModule, out of the timeline)"), await evaluate(`(() => { const names = performance.getEntriesByType("resource").map((r) => new URL(r.name).pathname); return [/^\\/engine\\/keyflow-engine\\.js$/, /^\\/engine\\/sound\\.json$/, /^\\/assets\\/keyflow-web-engine\\.[0-9a-f]+\\.wasm$/, /^\\/assets\\/salamander-grand\\.[0-9a-f]+\\.signalpack$/].every((n) => names.filter((m) => n.test(m)).length === 1); })()`), await soundFetched(evaluate));
     // Decoding the piano holds the audio thread, which then catches up in a burst: a chart let go into it loses a second.

@@ -10,7 +10,9 @@
 //!   piano, every note on its frame; its MIDI goes to
 //! - the piano (`sampler-engine`);
 //! - beside it, the reference recordings (`audio-item-player`), the two
-//!   mixed by [`Mix`].
+//!   mixed by [`Mix`];
+//! - and the count-in's click (`metronome`, kept to the count-in's beats),
+//!   on the piano's side of the mix: the recording alone is the recording.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -20,7 +22,8 @@ use audio_item_player::Clip;
 use item::Item;
 use media::Decoded;
 use processor::{Format, Inputs, Outputs, PortBuffer, Processor};
-use time::{Block, SampleRate};
+use tempo_map::TempoMap;
+use time::{Block, SampleRate, Seconds};
 
 /// The longest block a device may hand (some ignore the size asked for).
 pub const MAX_FRAMES: u32 = 4_096;
@@ -66,12 +69,13 @@ impl Mix {
     }
 }
 
-/// The loudest sample each of the two was heard at since last asked, after
+/// The loudest sample each was heard at since last asked, after
 /// its gain: what a meter reads.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Peaks {
     pub piano: f32,
     pub reference: f32,
+    pub click: f32,
 }
 
 /// The processors and the buffers between them, run a block at a time.
@@ -90,6 +94,10 @@ pub struct Chain {
     references: audio_item_player::AudioItemPlayerProcessor,
     references_in: Vec<PortBuffer>,
     recorded: Vec<PortBuffer>,
+    /// The count-in's click, on the same timeline.
+    metronome: metronome::MetronomeProcessor,
+    metronome_in: Vec<PortBuffer>,
+    clicked: Vec<PortBuffer>,
     mix: Arc<Mix>,
     peaks: Peaks,
 }
@@ -100,6 +108,7 @@ impl Chain {
         items: midi_item_player::MidiItemPlayerProcessor,
         sampler: sampler_engine::SamplerProcessor,
         references: audio_item_player::AudioItemPlayerProcessor,
+        metronome: metronome::MetronomeProcessor,
         mix: Arc<Mix>,
     ) -> Chain {
         let format = Format {
@@ -123,6 +132,9 @@ impl Chain {
             references_in: buffers(&references, true),
             recorded: buffers(&references, false),
             references,
+            metronome_in: buffers(&metronome, true),
+            clicked: buffers(&metronome, false),
+            metronome,
             mix,
             transport,
             items,
@@ -141,13 +153,20 @@ impl Chain {
             .chain(&mut self.items_in)
             .chain(&mut self.midi)
             .chain(&mut self.audio);
-        for buffer in buffers.chain(&mut self.references_in).chain(&mut self.recorded) {
+        let beside = self
+            .references_in
+            .iter_mut()
+            .chain(&mut self.recorded)
+            .chain(&mut self.metronome_in)
+            .chain(&mut self.clicked);
+        for buffer in buffers.chain(beside) {
             buffer.clear(frames);
         }
         self.transport
             .process(block, &Inputs::new(&[]), &mut Outputs::new(&mut self.timeline));
         if let Some(from) = self.timeline.first() {
-            for into in self.items_in.first_mut().into_iter().chain(self.references_in.first_mut()) {
+            let following = [&mut self.items_in, &mut self.references_in, &mut self.metronome_in];
+            for into in following.into_iter().filter_map(|inputs| inputs.first_mut()) {
                 into.merge_from(from, frames);
             }
         }
@@ -157,14 +176,17 @@ impl Chain {
             .process(block, &Inputs::new(&self.midi), &mut Outputs::new(&mut self.audio));
         self.references
             .process(block, &Inputs::new(&self.references_in), &mut Outputs::new(&mut self.recorded));
+        self.metronome
+            .process(block, &Inputs::new(&self.metronome_in), &mut Outputs::new(&mut self.clicked));
         let frames = (frames as usize).min(left.len());
         let (to_piano, to_reference) = self.mix.read();
-        let (mut piano, mut reference) = (self.peaks.piano, self.peaks.reference);
+        let Peaks { mut piano, mut reference, mut click } = self.peaks;
         for (side, out) in [&mut *left, &mut *right].into_iter().enumerate() {
             out[..frames].fill(0.0);
             for (buffer, gain, peak) in [
                 (&self.audio, to_piano, &mut piano),
                 (&self.recorded, to_reference, &mut reference),
+                (&self.clicked, to_piano, &mut click),
             ] {
                 let Some(heard) = buffer.first().and_then(PortBuffer::get::<Audio>) else {
                     continue;
@@ -178,7 +200,7 @@ impl Chain {
                 }
             }
         }
-        self.peaks = Peaks { piano, reference };
+        self.peaks = Peaks { piano, reference, click };
     }
 
     /// The loudest each was heard since last asked, and the meter started again.
@@ -186,6 +208,22 @@ impl Chain {
     pub fn take_peaks(&mut self) -> Peaks {
         std::mem::take(&mut self.peaks)
     }
+}
+
+/// The count-in's click at `rate`: silent until a chart with one is
+/// followed ([`count_in`]), where a metronome by itself clicks every beat.
+pub fn click(rate: SampleRate) -> (metronome::MetronomeController, metronome::MetronomeProcessor) {
+    let (controller, processor) = metronome::metronome(rate);
+    count_in(&controller, &TempoMap::default(), None);
+    (controller, processor)
+}
+
+/// `metronome` clicking the beats of `span` (from and to, seconds) on
+/// `tempo` and no others: the count-in, or nothing where there is none.
+pub fn count_in(metronome: &metronome::MetronomeController, tempo: &TempoMap, span: Option<(f64, f64)>) {
+    let (from, to) = span.unwrap_or_default();
+    metronome.follow(tempo);
+    metronome.only_between(Some((Seconds(from), Seconds(to))));
 }
 
 /// The clip that plays `item` of the recording `media`: cut to the

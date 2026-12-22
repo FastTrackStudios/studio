@@ -28,6 +28,9 @@ sampler-dsp.workspace = true
 # The reference recordings, played along from what the page decoded.
 audio-item-player.workspace = true
 media.workspace = true
+# The count-in's click.
+metronome.workspace = true
+tempo-map.workspace = true
 # The values between them.
 audio.workspace = true
 processor.workspace = true

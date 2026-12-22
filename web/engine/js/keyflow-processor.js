@@ -130,7 +130,7 @@ class KeyflowProcessor extends AudioWorkletProcessor {
     // Two blocks after a play or stop, the transport has taken it.
     if (this.playing.ref > this.acked && this.blocks >= this.playing.at + 2) this.acked = this.playing.ref;
     if (this.blocks % this.reportEvery === 0) {
-      const numbers = new Float64Array(this.wasm.memory.buffer, this.wasm.report(), 7).slice();
+      const numbers = new Float64Array(this.wasm.memory.buffer, this.wasm.report(), 8).slice();
       this.port.postMessage({ type: 'report', numbers, acked: this.acked });
     }
     return true;

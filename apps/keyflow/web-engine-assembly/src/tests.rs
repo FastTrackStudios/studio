@@ -40,6 +40,7 @@ fn follow_of(heard: &Heard) -> Follow {
             .iter()
             .map(|reference| Recording { item: reference.item.clone(), media: reference.file.display().to_string() })
             .collect(),
+        count_in: heard.count_in,
     }
 }
 
@@ -92,7 +93,7 @@ fn what_is_followed_names_the_recordings_still_to_come_and_none_twice() {
 #[test]
 fn a_recording_no_chart_followed_names_is_let_go() {
     let along = |file: &str| {
-        let chart = OpenChart::new("Along", &format!("Along - Test\n#C 120bpm 4/4\n\\media = \"{file}\"\n\nVS 1\nC\n"));
+        let chart = OpenChart::new("Along", format!("Along - Test\n#C 120bpm 4/4\n\\media = \"{file}\"\n\nVS 1\nC\n"));
         follow_of(&heard(&chart).expect("heard"))
     };
     let mut engine = KeyflowEngine::new(RATE).expect("an engine");
@@ -161,6 +162,44 @@ fn a_chart_with_no_recording_plays_the_piano_alone() {
 }
 
 #[test]
+fn the_count_in_clicks_its_beats_and_stops_for_bar_one() {
+    let mut engine = KeyflowEngine::new(RATE).expect("an engine");
+    let counted = OpenChart::new("Counted", "Counted - Test\n#C 120bpm 4/4\n\nCount 1\n\nVS 2\nC\nF\n");
+    let heard_one = heard(&counted).expect("heard");
+    assert_eq!(heard_one.count_in, Some((0.0, 2.0)), "a bar at 120");
+    engine.follow(follow_of(&heard_one));
+    engine.play(0.0);
+    // No piano is in, so what sounds is the click.
+    let out = engine.render_interleaved(u64::from(RATE) * 6, QUANTUM);
+    for beat in 0..4 {
+        let at = f64::from(beat) * 0.5;
+        assert!(rms(&out, at, at + 0.03) > 0.05, "beat {} clicks: {}", beat + 1, rms(&out, at, at + 0.03));
+        assert!(rms(&out, at + 0.05, at + 0.48) < 1e-6, "and is over before the next");
+    }
+    assert!(rms(&out, 2.0, 6.0) < 1e-6, "none once the song starts: {}", rms(&out, 2.0, 6.0));
+    let peaks = engine.report().peaks;
+    assert!(peaks.click > 0.4 && peaks.piano == 0.0 && peaks.reference == 0.0, "{peaks:?}");
+
+    // The recording alone is the recording: no click in it.
+    engine.stop();
+    engine.mix(0.0);
+    engine.play(0.0);
+    let out = engine.render_interleaved(u64::from(RATE) * 2, QUANTUM);
+    assert!(out.iter().all(|s| s.abs() < 1e-6), "the recording's end of the mix has no click");
+
+    // A chart with no count-in has no click.
+    let plain = OpenChart::new("Plain", "Plain - Test\n#C 120bpm 4/4\n\nVS 2\nC\nF\n");
+    let heard_two = heard(&plain).expect("heard");
+    assert_eq!(heard_two.count_in, None);
+    engine.stop();
+    engine.mix(0.5);
+    engine.follow(follow_of(&heard_two));
+    engine.play(0.0);
+    let out = engine.render_interleaved(u64::from(RATE) * 4, QUANTUM);
+    assert!(out.iter().all(|s| s.abs() < 1e-6), "no count-in, no click");
+}
+
+#[test]
 fn an_edit_while_playing_is_heard_without_a_restart() {
     let Some(pack) = piano_pack() else { return };
     let mut engine = KeyflowEngine::new(RATE).expect("an engine");
@@ -184,9 +223,11 @@ fn desktop_render(heard: &Heard, pack: Option<Vec<u8>>, recordings: &[(&str, Vec
     let (items, items_processor) = MidiItemPlayer::pair();
     let (sampler, sampler_processor) = sampler_engine::Sampler::new(crate::chain::MAX_FRAMES);
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
+    let (metronome, metronome_processor) = crate::chain::click(rate);
+    crate::chain::count_in(&metronome, &heard.tempo, heard.count_in);
     let mix = Arc::new(Mix::default());
     mix.set(piano);
-    let mut chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, mix);
+    let mut chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, metronome_processor, mix);
     if let Some(pack) = pack {
         sampler_dsp::pack_registry::install("desktop-piano", pack).expect("a pack");
         let mut bank = sampler_bank::SamplerBank::new(RATE);
@@ -226,7 +267,7 @@ fn the_worklets_engine_sounds_as_the_desktops_chain_does_for_the_same_heard() {
     let Some(pack) = piano_pack() else { return };
     let chart = OpenChart::new(
         "Same",
-        "Same - Test\n#G 120bpm 4/4\n\\media = \"take.wav\"\n\\downbeat = 0.5\n\nVS 4\nG\nEm7\nC // D //\nG\n",
+        "Same - Test\n#G 120bpm 4/4\n\\media = \"take.wav\"\n\\downbeat = 0.5\n\nCount 1\n\nVS 4\nG\nEm7\nC // D //\nG\n",
     );
     let heard = heard(&chart).expect("heard");
     let take = vec![tone(8, 330.0), tone(8, 331.0)];

@@ -11,7 +11,8 @@
 //!   (`KEYFLOW_PIANO`, else `<data>/FastTrackStudio/content/Salamander
 //!   Grand.signalpack`), loaded and decoded on a thread of its own;
 //! - beside it, the reference recordings (`audio-item-player`), decoded on
-//!   a thread of their own, the two mixed by [`Mix`].
+//!   a thread of their own, the two mixed by [`Mix`];
+//! - and a click on the count-in's beats (`metronome`).
 //!
 //! The chain of them is `chain.rs`, which a browser's worklet compiles too.
 //!
@@ -68,6 +69,7 @@ pub struct Piano {
     transport: TransportController,
     items: MidiItemPlayerController,
     references: AudioItemPlayerController,
+    metronome: metronome::MetronomeController,
     mix: Arc<Mix>,
     /// The recordings decoded, by file: each read once.
     decoded: Arc<Mutex<HashMap<PathBuf, Arc<Decoded>>>>,
@@ -90,6 +92,7 @@ pub fn piano(pack: &Path) -> Piano {
     let (items, items_processor) = MidiItemPlayer::pair();
     let (sampler, sampler_processor) = Sampler::new(MAX_FRAMES);
     let (references, references_processor) = AudioItemPlayer::pair();
+    let (metronome, metronome_processor) = chain::click(rate);
     let mix = Arc::new(Mix::default());
     let silent = Arc::new(Mutex::new(Some("The piano is loading".to_owned())));
     let chain = Chain::new(
@@ -97,6 +100,7 @@ pub fn piano(pack: &Path) -> Piano {
         items_processor,
         sampler_processor,
         references_processor,
+        metronome_processor,
         mix.clone(),
     );
     let (card, chain) = match open(chain, rate) {
@@ -116,6 +120,7 @@ pub fn piano(pack: &Path) -> Piano {
         transport,
         items,
         references,
+        metronome,
         mix,
         decoded: Arc::default(),
         followed: Mutex::default(),
@@ -289,6 +294,7 @@ impl Playback for Piano {
             &Song::new(&heard.tempo, &timebases),
             self.rate,
         ));
+        chain::count_in(&self.metronome, &heard.tempo, heard.count_in);
         let mut followed = self.followed.lock().unwrap_or_else(PoisonError::into_inner);
         if *followed != heard.references {
             *followed = heard.references.clone();

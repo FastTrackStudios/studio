@@ -5,7 +5,7 @@ use audio::Audio;
 use crate::{ACCENT_PITCH, LEVEL, MetronomeController, PITCH, SECONDS};
 use processor::{Format, Processor, Rig};
 use tempo_map::{TempoMap, TempoPoint, TempoShape, TimeSignature};
-use time::{Beats, Block, SampleRate, Samples};
+use time::{Beats, Block, SampleRate, Samples, Seconds};
 use transport::{Timeline, TimelineEvent};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
@@ -356,4 +356,30 @@ fn the_grid_lists_the_maps_beats_then_steps_on_for_ever() {
     let next = grid.between(hour, hour + 32_000).next().expect("a beat in the hour's first beat");
     let beats = song.beats_at(time::Seconds(next.frame as f64 / 48_000.0)).0;
     assert!((beats - beats.round()).abs() < 1e-6, "{beats}");
+}
+
+// ── a count-in: only the beats between two times ────────────────────────
+
+#[test]
+fn a_count_in_clicks_its_own_beats_and_not_the_downbeat_after_it() {
+    let song = map(120.0, TimeSignature::new(4, 4), []);
+    let count = Some((Seconds(0.0), Seconds(2.0)));
+    let left = render_with(Some(&song), 282, from(0), |_, metronome| metronome.only_between(count));
+    assert_clicks(&left, 282 * 512, &[(0, true), (24_000, false), (48_000, false), (72_000, false)]);
+    // Played from inside it: what's left of it. From after it: nothing.
+    let left = render_with(Some(&song), 188, from(30_000), |_, metronome| metronome.only_between(count));
+    assert_clicks(&left, 188 * 512, &[(18_000, false), (42_000, false)]);
+    let left = render_with(Some(&song), 94, from(96_000), |_, metronome| metronome.only_between(count));
+    assert_clicks(&left, 94 * 512, &[]);
+}
+
+#[test]
+fn a_count_in_that_starts_later_waits_for_its_first_beat_and_none_is_every_beat() {
+    let song = map(120.0, TimeSignature::new(4, 4), []);
+    let left = render_with(Some(&song), 188, from(0), |_, metronome| metronome.only_between(Some((Seconds(1.0), Seconds(1.5)))));
+    assert_clicks(&left, 188 * 512, &[(48_000, false)]);
+    let left = render_with(Some(&song), 188, from(0), |n, metronome| {
+        metronome.only_between(if n < 10 { Some((Seconds(0.0), Seconds(0.0))) } else { None });
+    });
+    assert_clicks(&left, 188 * 512, &[(24_000, false), (48_000, false), (72_000, false), (96_000, true)]);
 }

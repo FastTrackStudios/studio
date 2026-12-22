@@ -59,6 +59,8 @@ pub struct Heard {
     /// The song's reference recordings (a session's reference tracks, a
     /// chart's `\media`), each on the timeline.
     pub references: Vec<Reference>,
+    /// The count-in, clicked on its beats: from and to, seconds.
+    pub count_in: Option<(f64, f64)>,
 }
 
 /// What `chart` sounds like: a song's chart item, else the chart laid out
@@ -98,7 +100,22 @@ pub fn heard(chart: &OpenChart) -> Result<Heard, String> {
         },
         tempo: project.tempo.clone(),
         references,
+        count_in: count_in(project),
     })
+}
+
+/// Where `song` counts in: from its count-in mark (its start, with none)
+/// to where the song starts. `None`: nothing before the song.
+fn count_in(song: &ProjectState) -> Option<(f64, f64)> {
+    let at = |name: &str| {
+        song.marks
+            .markers()
+            .iter()
+            .find(|mark| mark.name.trim().eq_ignore_ascii_case(name))
+            .map(|mark| mark.at)
+    };
+    let (from, to) = (at(chart_apply::COUNT_IN).unwrap_or(0.0), at(chart_apply::SONG_START)?);
+    (to > from).then_some((from, to))
 }
 
 /// `path` as a file: itself when absolute, else under `folder`.

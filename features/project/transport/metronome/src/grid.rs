@@ -89,7 +89,7 @@ pub struct Grid {
 /// The frame a time in frames (not rounded) clicks on: the first at or
 /// after it. A hair under a whole frame is that frame: `24_000.000_000_01`
 /// from seconds × rate is frame 24,000, not 24,001.
-fn frame_of(frames: f64) -> i64 {
+pub(crate) fn frame_of(frames: f64) -> i64 {
     (frames - 1e-6).ceil() as i64
 }
 

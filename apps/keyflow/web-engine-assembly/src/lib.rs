@@ -2,7 +2,8 @@
 //! recording along with it, run in an AudioWorklet.
 //!
 //! It is the desktop's sound ([`chain`]: the transport, the chart's MIDI
-//! to the frame, the sampler's piano, the recordings, mixed by [`Mix`]),
+//! to the frame, the sampler's piano, the recordings, the count-in's click,
+//! mixed by [`Mix`]),
 //! the same source file, so what plays in a browser is what plays on a
 //! desktop. What differs is where things come from:
 //!
@@ -113,9 +114,9 @@ pub struct Report {
 
 impl Report {
     /// The numbers a worklet writes: `[seconds, playing, frames, piano
-    /// peak, recording peak, piano state, recordings]`.
+    /// peak, recording peak, piano state, recordings, click peak]`.
     #[must_use]
-    pub fn numbers(&self) -> [f64; 7] {
+    pub fn numbers(&self) -> [f64; 8] {
         [
             self.seconds,
             f64::from(u8::from(self.playing)),
@@ -124,6 +125,7 @@ impl Report {
             f64::from(self.peaks.reference),
             f64::from(self.piano),
             self.recordings as f64,
+            f64::from(self.peaks.click),
         ]
     }
 }
@@ -142,6 +144,7 @@ pub struct KeyflowEngine {
     items: MidiItemPlayerController,
     sampler: SamplerController,
     references: AudioItemPlayerController,
+    metronome: metronome::MetronomeController,
     mix: Arc<Mix>,
     /// The recordings landed, by the page's id for them.
     media: HashMap<String, Arc<Decoded>>,
@@ -169,8 +172,9 @@ impl KeyflowEngine {
         let (items, items_processor) = MidiItemPlayer::pair();
         let (sampler, sampler_processor) = Sampler::new(MAX_FRAMES);
         let (references, references_processor) = AudioItemPlayer::pair();
+        let (metronome, metronome_processor) = chain::click(rate);
         let mix = Arc::new(Mix::default());
-        let chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, mix.clone());
+        let chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, metronome_processor, mix.clone());
         Ok(KeyflowEngine {
             rate,
             chain,
@@ -178,6 +182,7 @@ impl KeyflowEngine {
             items,
             sampler,
             references,
+            metronome,
             mix,
             media: HashMap::new(),
             landing: None,
@@ -231,6 +236,7 @@ impl KeyflowEngine {
         let timebases = Timebases::default();
         self.items
             .play(midi_item_player::schedule(&[&follow.item], &Song::new(&follow.tempo, &timebases), self.rate));
+        chain::count_in(&self.metronome, &follow.tempo, follow.count_in);
         let named: HashSet<&str> = follow.media().into_iter().collect();
         self.media.retain(|id, _| named.contains(id.as_str()));
         self.followed = Some(follow);

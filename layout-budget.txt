@@ -262,7 +262,7 @@
   26 media-streaming
    2 media-streaming-conformance
    0 media-streaming-fake
-   7 metronome
+  10 metronome
   35 mic-modeling
    9 mic-modeling-dsp
    8 mic-modeling-engine
