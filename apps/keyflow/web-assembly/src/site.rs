@@ -138,13 +138,14 @@ async fn account<D: drive_access::DriveAccess + Clone + 'static>(drive: D, org: 
         label: "Try again".to_owned(),
         press: Rc::new(web_page::reload),
     });
-    let mut supply = library::supply(&account, Banner { text: said, offer });
+    let unsaved = library::Unsaved::default();
+    let mut supply = library::supply(&account, &unsaved, Banner { text: said, offer });
     if listed.is_err() {
         // Nothing listed, nothing to make a new song's name from: no new chart until it is.
         supply.place = None;
     }
     let keeps = Keeps(Rc::new(move |keyflow: Keyflow| {
-        let keeper = Keeper::new(account.clone(), keyflow);
+        let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
         Rc::new(move |chart: OpenChart| keeper.changed(chart))
     }));
     Ready {

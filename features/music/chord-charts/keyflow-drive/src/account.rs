@@ -90,12 +90,13 @@ impl<D: DriveAccess> Account<D> {
             });
         };
         let mut mine = mine;
-        let mut merges = false;
+        let mut merges = 0;
         let outcome = loop {
             let step = save(&self.drive, &self.org, &mut held, &mine).await;
             match step {
-                Ok(Saved::Merged { actions }) if !merges || ROUNDS > 1 => {
-                    merges = true;
+                Ok(Saved::Merged { .. }) if merges == ROUNDS => break keep_copy(&self.drive, &self.org, &mut held, &mine).await,
+                Ok(Saved::Merged { actions }) => {
+                    merges += 1;
                     match merged(actions) {
                         Some(next) => mine = next,
                         // Theirs can't be done to the page's copy: its version is kept whole.
@@ -115,7 +116,7 @@ impl<D: DriveAccess> Account<D> {
         }
         outcome.map(|saved| match saved {
             // Merged in, and written: it was one save, and the page should say so.
-            Saved::Written if merges => Saved::Merged { actions: Vec::new() },
+            Saved::Written if merges > 0 => Saved::Merged { actions: Vec::new() },
             other => other,
         })
     }

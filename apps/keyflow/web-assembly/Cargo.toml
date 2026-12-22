@@ -43,5 +43,7 @@ web-sys = { version = "0.3.104", features = ["Window", "Event", "BeforeUnloadEve
 [dev-dependencies]
 drive-access-fake.workspace = true
 pollster.workspace = true
+# An edit made as the page makes one.
+chart.workspace = true
 # The browser check's second song: a track added.
 track.workspace = true

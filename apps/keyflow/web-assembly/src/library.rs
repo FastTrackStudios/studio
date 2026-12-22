@@ -3,8 +3,8 @@
 //! open chart is kept (soon after the last change, said in the status line).
 //! The rules are `keyflow-drive`'s; this is what hands them to the window.
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
@@ -17,6 +17,14 @@ use project::Project as _;
 
 /// How long after the last change the song is written.
 pub const SAVE_AFTER_MS: u32 = 800;
+/// How long after a write that failed it is tried again.
+pub const AGAIN_AFTER_MS: u32 = 10_000;
+/// How often opening a song looks whether its last change is written yet.
+const LOOK_AGAIN_MS: u32 = 50;
+
+/// What of the open charts isn't written yet, by song: the keeper's to write,
+/// and what opening a song again gives before what Drive has.
+pub type Unsaved = Rc<Debounce<OpenChart>>;
 
 /// `songs` as Home lists them: by name, not read.
 #[must_use]
@@ -51,14 +59,27 @@ fn entry_of(title: &str, from: &DocPath, song: project::ProjectState) -> Entry {
 
 /// What the window is given of the account: how a listed song is read, where a
 /// new chart goes, and what Home says above the library.
-pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, banner: Banner) -> Supply {
-    let reading = account.clone();
+pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, unsaved: &Unsaved, banner: Banner) -> Supply {
+    let (reading, unsaved) = (account.clone(), unsaved.clone());
     let read = Reader(Rc::new(move |entry: &Entry| {
-        let (account, entry) = (reading.clone(), entry.clone());
+        let (account, unsaved, entry) = (reading.clone(), unsaved.clone(), entry.clone());
         Box::pin(async move {
             let path = DocPath::new(&entry.from).ok_or_else(|| format!("{} is no place on Drive", entry.from))?;
-            let song = account.open(&path).await.map_err(|why| why.to_string())?;
-            Ok(entry_of(&entry.title, &path, song))
+            let changed_here = || unsaved.waiting(&entry.from).and_then(|chart| chart.song);
+            loop {
+                // A write under way may merge someone's change in: what it leaves is what's opened.
+                while unsaved.writing(&entry.from) {
+                    web_page::sleep(LOOK_AGAIN_MS).await;
+                }
+                if let Some(song) = changed_here() {
+                    return Ok(entry_of(&entry.title, &path, *song));
+                }
+                let song = account.open(&path).await.map_err(|why| why.to_string())?;
+                // Changed here while it was read: that is newer than what was read.
+                if !unsaved.writing(&entry.from) && changed_here().is_none() {
+                    return Ok(entry_of(&entry.title, &path, song));
+                }
+            }
         })
     }));
     let making = account.clone();
@@ -74,29 +95,37 @@ pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, banner: Ba
     }
 }
 
-/// The open chart kept on Drive as it changes.
+/// The charts kept on Drive as they change.
 pub struct Keeper<D> {
     account: Account<D>,
     keyflow: Keyflow,
-    debounce: Debounce<OpenChart>,
+    unsaved: Unsaved,
+    /// Whether a failed write is waiting to be tried again.
+    again: Cell<bool>,
     /// Songs Drive refused a write to: not tried again (they are not this person's to change).
     refused: RefCell<BTreeSet<String>>,
-    /// A song kept as a copy: where its later changes go.
-    renamed: RefCell<BTreeMap<String, String>>,
     /// What a merge or a copy said, until a plain write follows: what the merge did to the window
     /// is itself a change, written as nothing, and must not wipe the notice.
     said: RefCell<Option<Saving>>,
 }
 
+/// Why a chart wasn't written.
+enum NotKept {
+    /// It can be tried again as it is (Drive wasn't reached, the sign-in ran out).
+    Yet(Saving),
+    /// It can't: it stays in this page only.
+    Ever(Saving),
+}
+
 impl<D: DriveAccess + Clone + 'static> Keeper<D> {
     #[must_use]
-    pub fn new(account: Account<D>, keyflow: Keyflow) -> Rc<Keeper<D>> {
+    pub fn new(account: Account<D>, keyflow: Keyflow, unsaved: Unsaved) -> Rc<Keeper<D>> {
         Rc::new(Keeper {
             account,
             keyflow,
-            debounce: Debounce::default(),
+            unsaved,
+            again: Cell::new(false),
             refused: RefCell::default(),
-            renamed: RefCell::default(),
             said: RefCell::default(),
         })
     }
@@ -108,69 +137,94 @@ impl<D: DriveAccess + Clone + 'static> Keeper<D> {
         if self.said.borrow().is_none() {
             saving.set(Saving::Saving);
         }
-        let ticket = self.debounce.changed(chart);
+        let ticket = self.unsaved.changed(&chart.from.clone(), chart);
         let this = self.clone();
         dioxus::core::spawn_forever(async move {
             web_page::sleep(SAVE_AFTER_MS).await;
-            if this.debounce.due(ticket) {
+            if this.unsaved.due(ticket) {
                 this.flush().await;
             }
         });
     }
 
-    /// What's waiting written, one write at a time, then what changed meanwhile.
-    pub async fn flush(&self) {
-        let mut next = self.debounce.begin();
-        while let Some(chart) = next {
-            let outcome = self.write(chart).await;
-            let mut saving = self.keyflow.saving;
-            let said = match outcome {
+    /// What's waiting written, one song at a time, then what changed meanwhile.
+    pub async fn flush(self: &Rc<Self>) {
+        let mut saving = self.keyflow.saving;
+        let mut next = self.unsaved.begin();
+        while let Some((song, chart)) = next {
+            let said = match self.write(&song, &chart).await {
                 // Nothing to write (what a merge made the window read again): what was said stands.
-                None => Some(self.said.borrow().clone().unwrap_or(Saving::Saved)),
-                Some(said) => {
+                Ok(None) => self.said.borrow().clone().unwrap_or(Saving::Saved),
+                Ok(Some(said)) => {
                     *self.said.borrow_mut() = matches!(said, Saving::Merged | Saving::KeptAs(_)).then(|| said.clone());
-                    Some(said)
+                    said
+                }
+                Err(NotKept::Ever(said)) => said,
+                Err(NotKept::Yet(said)) => {
+                    self.unsaved.failed();
+                    saving.set(said);
+                    self.try_again_later();
+                    return;
                 }
             };
-            match said {
-                // Changed again while it was written: Saving until that is too.
-                Some(Saving::Saved | Saving::Merged | Saving::KeptAs(_)) if !self.debounce.settled() => {}
-                Some(said) => saving.set(said),
-                None => {}
+            // Changed again while it was written: Saving until that is too.
+            if self.unsaved.settled() || matches!(said, Saving::Failed(_)) {
+                saving.set(said);
             }
-            next = self.debounce.done();
+            next = self.unsaved.done();
         }
     }
 
-    /// `chart` written; what the status line says of it.
-    async fn write(&self, mut chart: OpenChart) -> Option<Saving> {
-        if let Some(copy) = self.renamed.borrow().get(&chart.from) {
-            chart.from.clone_from(copy);
+    /// What couldn't be written is tried again in a while, once.
+    fn try_again_later(self: &Rc<Self>) {
+        if self.again.replace(true) {
+            return;
         }
-        let Some(song) = chart.song.clone() else {
-            return Some(Saving::Failed("this chart is not a song".to_owned()));
-        };
-        let Some(path) = DocPath::new(&chart.from) else {
-            return Some(Saving::Failed(format!("{} is no place on Drive", chart.from)));
-        };
-        if self.refused.borrow().contains(path.as_str()) {
-            return Some(read_only());
+        let this = self.clone();
+        dioxus::core::spawn_forever(async move {
+            web_page::sleep(AGAIN_AFTER_MS).await;
+            this.again.set(false);
+            this.flush().await;
+        });
+    }
+
+    /// Whether the song at `at` is the one the window has open.
+    fn is_open(&self, at: &str) -> bool {
+        self.keyflow.chart.peek().from == at
+    }
+
+    /// `chart` written as the song at `at`; what the status line says of it.
+    async fn write(&self, at: &str, chart: &OpenChart) -> Result<Option<Saving>, NotKept> {
+        let never = |why: String| NotKept::Ever(Saving::Failed(why));
+        let song = chart.song.clone().ok_or_else(|| never("this chart is not a song".to_owned()))?;
+        let path = DocPath::new(at).ok_or_else(|| never(format!("{at} is no place on Drive")))?;
+        if self.refused.borrow().contains(at) {
+            return Err(NotKept::Ever(read_only()));
         }
-        let live = self.keyflow.live.peek().clone();
-        // A change made elsewhere is done to the page's copy, which is then what's written.
+        // A change made elsewhere is done to the page's copy, which is then what's written:
+        // the open chart's document, or, when another chart has been opened since, the song alone.
+        let mut closed = (*song).clone();
         let mut merged = |actions: Vec<project::ProjectAction>| {
-            let live = live.as_ref()?;
-            live.project.execute_all(actions).ok()?;
-            Some(live.project.latest().project)
+            if self.is_open(at) {
+                let live = self.keyflow.live.peek().clone()?;
+                live.project.execute_all(actions).ok()?;
+                Some(live.project.latest().project)
+            } else {
+                closed = closed.apply_all(&actions).ok()?;
+                Some(closed.clone())
+            }
         };
-        let said = match self.account.write(&path, *song, &mut merged).await {
-            Ok(Saved::Unchanged) => return None,
-            Ok(Saved::Written) => Saving::Saved,
-            Ok(Saved::Merged { .. }) => Saving::Merged,
+        match self.account.write(&path, *song, &mut merged).await {
+            Ok(Saved::Unchanged) => Ok(None),
+            Ok(Saved::Written) => Ok(Some(Saving::Saved)),
+            Ok(Saved::Merged { .. }) => Ok(Some(Saving::Merged)),
             Ok(Saved::Copied { path: copy, title }) => {
-                self.renamed.borrow_mut().insert(chart.from.clone(), copy.as_str().to_owned());
-                let mut shown = self.keyflow.chart;
-                shown.write().from = copy.as_str().to_owned();
+                // The page's version is the copy from here on; the original, opened again, is its own.
+                self.unsaved.moved(at, copy.as_str());
+                if self.is_open(at) {
+                    let mut shown = self.keyflow.chart;
+                    shown.write().from = copy.as_str().to_owned();
+                }
                 let mut library = self.keyflow.library;
                 library.write().push(Entry {
                     title: title.clone(),
@@ -180,18 +234,14 @@ impl<D: DriveAccess + Clone + 'static> Keeper<D> {
                     snippet: false,
                     unread: true,
                 });
-                Saving::KeptAs(title)
+                Ok(Some(Saving::KeptAs(title)))
             }
             Err(DriveError::Denied) => {
-                self.refused.borrow_mut().insert(path.as_str().to_owned());
-                read_only()
+                self.refused.borrow_mut().insert(at.to_owned());
+                Err(NotKept::Ever(read_only()))
             }
-            Err(DriveError::Unreachable { why }) => {
-                Saving::Failed(format!("Drive can't be reached ({why}); it is tried again at your next change"))
-            }
-            Err(other) => Saving::Failed(other.to_string()),
-        };
-        Some(said)
+            Err(why) => Err(NotKept::Yet(Saving::Failed(format!("{}: {why}. Trying again shortly", chart.title)))),
+        }
     }
 }
 

@@ -443,22 +443,100 @@ fn a_song_it_may_not_change_stays_as_it_was_and_the_edit_stays_with_the_page() {
 }
 
 #[test]
+fn a_change_made_while_a_song_is_being_read_is_a_conflict_not_written_over() {
+    let drive = drive();
+    let held = put_song(&drive, "Harbor Lights");
+    let theirs = with_a_track(&held.state);
+    let (elsewhere, at, text) = (drive.clone(), held.path.clone(), session_text::to_text(&theirs));
+    drive.after_next_read(move || elsewhere.put(&org(), &at, text));
+    let account = account(&drive);
+    let song = pollster::block_on(account.open(&held.path)).expect("it opens");
+    assert_eq!(song.tracks.len(), held.state.tracks.len(), "read before their change");
+    let mine = edited(&song, &chord(1, "Am"));
+    let page = mine.clone();
+    let saved = pollster::block_on(account.write(&held.path, mine, &mut |actions| page.apply_all(&actions).ok()));
+    assert_eq!(saved, Ok(Saved::Merged { actions: Vec::new() }));
+    assert_eq!(stored(&drive, &held.path).tracks.len(), theirs.tracks.len(), "their track is kept");
+}
+
+#[test]
+fn a_song_changed_elsewhere_at_every_try_ends_as_a_copy() {
+    let drive = drive();
+    let held = put_song(&drive, "Harbor Lights");
+    let account = account(&drive);
+    let song = pollster::block_on(account.open(&held.path)).expect("it opens");
+    let mine = edited(&song, &chord(1, "Am"));
+    let (mut page, mut theirs, mut tries) = (mine.clone(), with_a_track(&song), 0_u64);
+    drive.put(&org(), &held.path, session_text::to_text(&theirs));
+    let saved = pollster::block_on(account.write(&held.path, mine.clone(), &mut |actions| {
+        tries += 1;
+        assert!(tries < 50, "it gives up");
+        page = page.apply_all(&actions).ok()?;
+        // Somebody saves again before this one's write.
+        theirs = theirs
+            .apply_all(&[ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(100 + tries), "More"),
+            })])
+            .ok()?;
+        drive.put(&org(), &held.path, session_text::to_text(&theirs));
+        Some(page.clone())
+    }))
+    .expect("saved");
+    let Saved::Copied { path: copy, .. } = saved else { panic!("{saved:?}") };
+    assert_eq!(chart_text(&stored(&drive, &copy)), chart_text(&mine));
+}
+
+#[test]
 fn only_the_latest_change_writes_and_one_write_runs_at_a_time() {
+    let song = |text: &'static str| Some(("a".to_owned(), text));
     let debounce: Debounce<&str> = Debounce::default();
-    let first = debounce.changed("a");
-    let second = debounce.changed("ab");
+    let first = debounce.changed("a", "1");
+    let second = debounce.changed("a", "12");
     assert!(!debounce.due(first), "a later change moved the wait");
     assert!(debounce.due(second));
-    assert_eq!(debounce.begin(), Some("ab"));
+    assert_eq!(debounce.begin(), song("12"));
+    assert!(debounce.writing("a"));
     // Typing on while it writes: the write that runs takes it when it ends.
-    let third = debounce.changed("abc");
+    let third = debounce.changed("a", "123");
     assert!(debounce.due(third));
     assert_eq!(debounce.begin(), None, "one at a time");
     assert!(!debounce.settled());
-    assert_eq!(debounce.done(), Some("abc"));
+    assert_eq!(debounce.done(), song("123"));
     assert_eq!(debounce.done(), None, "that one over: nothing waits");
-    assert!(debounce.settled());
+    assert!(debounce.settled() && !debounce.writing("a"));
     assert_eq!(debounce.begin(), None);
-    debounce.changed("abcd");
-    assert_eq!(debounce.begin(), Some("abcd"), "free to write again");
+    debounce.changed("a", "1234");
+    assert_eq!(debounce.begin(), song("1234"), "free to write again");
+}
+
+#[test]
+fn a_change_to_another_song_never_takes_the_place_of_one_that_waits() {
+    let debounce: Debounce<&str> = Debounce::default();
+    debounce.changed("a", "A");
+    let last = debounce.changed("b", "B");
+    assert!(debounce.due(last));
+    assert_eq!(debounce.waiting("a"), Some("A"));
+    assert_eq!(debounce.begin(), Some(("a".to_owned(), "A")));
+    assert!(!debounce.settled(), "b still waits: not saved yet");
+    assert_eq!(debounce.done(), Some(("b".to_owned(), "B")));
+    assert_eq!(debounce.done(), None);
+}
+
+#[test]
+fn a_write_that_failed_waits_again_unless_the_song_changed_since() {
+    let debounce: Debounce<&str> = Debounce::default();
+    debounce.changed("a", "old");
+    debounce.begin();
+    debounce.failed();
+    assert_eq!(debounce.waiting("a"), Some("old"));
+    debounce.begin();
+    debounce.changed("a", "new");
+    debounce.failed();
+    assert_eq!(debounce.begin(), Some(("a".to_owned(), "new")));
+    assert_eq!(debounce.done(), None, "the old one is not written after it");
+    // Kept as a copy from here on: what waits goes there.
+    debounce.changed("a", "newer");
+    debounce.moved("a", "a copy");
+    assert_eq!(debounce.waiting("a"), None);
+    assert_eq!(debounce.waiting("a copy"), Some("newer"));
 }
