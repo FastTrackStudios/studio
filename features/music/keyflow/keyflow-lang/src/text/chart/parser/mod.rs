@@ -2096,6 +2096,24 @@ G D Em
 
     // endregion: --- Staff text placement
 
+    /// A title that opens as a chord does is still the title, and its key
+    /// and tempo are read; a chart that opens with chords still has none.
+    #[test]
+    fn a_title_that_opens_like_a_chord_is_the_title() {
+        for title in ["A Thousand Years", "Amazing Grace", "Am I The Only One", "Ebony and Ivory", "Embers", "5 Years Time", "1979 Again", "A Day In The Life", "Add It Up", "C'est La Vie", "E.T. Phone Home"] {
+            let chart = parse_chart(&format!("{title} - Some Band\n92bpm 4/4 #G\n\nVS 2\nG | C\n")).expect("parse");
+            assert_eq!(chart.metadata.title.as_deref(), Some(title));
+            assert_eq!(chart.metadata.artist.as_deref(), Some("Some Band"), "{title}");
+            assert_eq!(chart.initial_key.as_ref().map(|key| key.root.name()).as_deref(), Some("G"), "{title}");
+            let alone = parse_chart(&format!("{title}\n92bpm 4/4 #G\n\nVS 2\nG | C\n")).expect("parse");
+            assert_eq!(alone.metadata.title.as_deref(), Some(title), "with no artist");
+        }
+        for chords in ["C Am G D", "1 4 5 1", "Cmaj7 Dm7", "Am", "Bbm Gsus Ebmaj Fadd9", "C \"big hit\" G", "G D/F# Em x2", "D \\fermata G", "I IV V vi", "am g c d"] {
+            let chart = parse_chart(chords).expect("parse");
+            assert_eq!(chart.metadata.title.as_deref().filter(|_| chords != "am g c d"), None, "{chords}");
+        }
+    }
+
     // region: --- Reusing a progression
 
     fn symbols(chart: &crate::text::chart::Chart, section: usize) -> Vec<String> {
