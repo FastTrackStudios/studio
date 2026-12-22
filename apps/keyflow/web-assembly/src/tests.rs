@@ -361,9 +361,10 @@ mod playback {
             file: PathBuf::from(file),
         };
         let midi = audio_item::AudioItem::new("x").item(ItemId(1), TrackId(1), 0.0, 8.0);
-        let heard = Heard { item: midi.clone(), tempo: tempo_map::TempoMap::default(), references: vec![reference("Studio/Songs/A/./Media/take.mp3")] };
+        let heard = Heard { item: midi.clone(), tempo: tempo_map::TempoMap::default(), references: vec![reference("Studio/Songs/A/./Media/take.mp3")], count_in: Some((0.0, 2.4)) };
         let told = follow_of(&heard);
         assert_eq!(told.item, midi);
+        assert_eq!(told.count_in, Some((0.0, 2.4)), "the count-in is told as it is");
         assert_eq!(told.references.len(), 1);
         assert_eq!(told.references[0].media, "Studio/Songs/A/Media/take.mp3");
         assert_eq!(told.references[0].item, heard.references[0].item, "the item is told as it is");

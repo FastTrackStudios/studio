@@ -36,12 +36,14 @@ fn the_chart_playing_sends_its_voiced_chords_to_the_piano_on_their_beats() {
     let (items, items_processor) = midi_item_player::MidiItemPlayer::pair();
     let (_sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
+    let (metronome, metronome_processor) = crate::chain::click(rate);
     let mix = std::sync::Arc::new(crate::Mix::default());
     let mut chain = Chain::new(
         transport_processor,
         items_processor,
         sampler_processor,
         references_processor,
+        metronome_processor,
         mix.clone(),
     );
     let chart = OpenChart::new("Two Bars", "Two Bars - Test\n#C 120bpm 4/4\n\nVS 2\nC\nF\n");
@@ -50,6 +52,7 @@ fn the_chart_playing_sends_its_voiced_chords_to_the_piano_on_their_beats() {
         transport: transport.clone(),
         items,
         references,
+        metronome,
         mix,
         decoded: std::sync::Arc::default(),
         followed: std::sync::Mutex::default(),
@@ -97,12 +100,14 @@ fn the_piano_plays_the_chart_out_loud() {
     bank.set_default_instrument(crate::PIANO);
     sampler.play(bank).expect("the sampler takes it");
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
+    let (metronome, metronome_processor) = crate::chain::click(rate);
     let mix = std::sync::Arc::new(crate::Mix::default());
     let mut chain = Chain::new(
         transport_processor,
         items_processor,
         sampler_processor,
         references_processor,
+        metronome_processor,
         mix.clone(),
     );
     let chart = OpenChart::new("Out Loud", "Out Loud - Test\n#G 120bpm 4/4\n\nVS 4\nG\nEm7\nC // D //\nG\n");
@@ -110,6 +115,7 @@ fn the_piano_plays_the_chart_out_loud() {
         transport: transport.clone(),
         items,
         references,
+        metronome,
         mix,
         decoded: std::sync::Arc::default(),
         followed: std::sync::Mutex::default(),
@@ -186,12 +192,14 @@ fn a_charts_recording_plays_along_and_the_mix_chooses_what_is_heard() {
     let (_items, items_processor) = midi_item_player::MidiItemPlayer::pair();
     let (_sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
+    let (_metronome, metronome_processor) = crate::chain::click(rate);
     let mix = std::sync::Arc::new(crate::Mix::default());
     let mut chain = Chain::new(
         transport_processor,
         items_processor,
         sampler_processor,
         references_processor,
+        metronome_processor,
         mix.clone(),
     );
     let decoded = std::sync::Mutex::default();

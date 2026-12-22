@@ -32,6 +32,10 @@ pub struct Follow {
     pub tempo: TempoMap,
     /// The song's reference recordings, each on the timeline.
     pub references: Vec<Recording>,
+    /// The count-in, clicked on its beats: from and to, seconds. `None`:
+    /// the song starts with none.
+    #[serde(default)]
+    pub count_in: Option<(f64, f64)>,
 }
 
 impl Follow {

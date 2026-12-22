@@ -60,6 +60,7 @@ pub fn follow_of(heard: &Heard) -> Follow {
                 media: media_id(&reference.file),
             })
             .collect(),
+        count_in: heard.count_in,
     }
 }
 
