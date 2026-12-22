@@ -248,7 +248,11 @@ pub fn KeyflowEditor(
                     event.stop_propagation();
                 }
             },
-            div { class: "kf-code-editor-pane",
+            div {
+                class: "kf-code-editor-pane",
+                // In a browser the pane is what scrolls (by hand, and to the
+                // bar selected on the page); on Blitz the editor itself does.
+                style: if cfg!(target_arch = "wasm32") { "overflow-y:auto;" },
                 div { class: "kf-code-editor-frame",
                     Editor {
                         state,

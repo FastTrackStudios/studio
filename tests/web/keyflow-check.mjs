@@ -345,6 +345,10 @@ async function walk(origin, size) {
       check(at("Chart returns to the bare chart"), !(await present("[data-sheet]")) && (await litTab()) === "Chart");
 
       // A palette press shows its result above the sheet; Undo, by touch, takes it back.
+      // Bar 30 is of the second verse, which is written as the first: it has no text to change.
+      await evaluate(`document.querySelector('[data-anchor][data-kind="bar"][data-bar="30"]')?.scrollIntoView({ block: "center" })`);
+      await wait(300);
+      await tapOn('[data-anchor][data-kind="bar"][data-bar="30"]');
       await tapOn(tab("Palette"));
       await evaluate(`document.querySelector('[data-palette="chord.degree-5"]')?.scrollIntoView({ block: "center" })`);
       await wait(200);
@@ -405,6 +409,8 @@ async function walk(origin, size) {
       await tapOn(tab("Text"));
       const editor = await rect('[data-panel="text"]');
       check(at("the Text sheet holds the editor"), !!editor && editor.h > 60, editor && `${Math.round(editor.h)}`);
+      const pane = await evaluate(`(() => { const p = document.querySelector('.kf-code-editor-pane'); if (!p) return null; const was = p.scrollTop; p.scrollTop = 1e6; const end = p.scrollTop; p.scrollTop = was; return { overflow: getComputedStyle(p).overflowY, was, end, more: p.scrollHeight - p.clientHeight }; })()`);
+      check(at("the text scrolls, and stands at the bar selected"), !!pane && pane.overflow === "auto" && pane.end >= pane.more - 1 && (pane.more < 200 || pane.was > 0), JSON.stringify(pane));
       const caret = (await rect('[data-panel="text"] [contenteditable]')) ?? (await rect('[data-panel="text"] textarea'));
       if (caret) {
         await tap({ x: caret.x + 40, y: caret.y + Math.min(caret.h - 10, 120) });
