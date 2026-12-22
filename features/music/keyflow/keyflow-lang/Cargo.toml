@@ -18,7 +18,7 @@ highlighting = ["chord-chart/highlighting"]
 serde = ["dep:serde"]
 midi = ["dep:midly"]
 live = ["midi"]
-musicxml = ["dep:musicxml", "dep:zip"]
+musicxml = ["dep:musicxml", "dep:zip", "dep:roxmltree"]
 chordsheet = []
 # Reads the `manifest.json` that a chordsheet.com account backup ships
 # alongside `source/*.txt`, so a batch import can recover the title and
@@ -34,9 +34,10 @@ tracing.workspace = true
 midly = { version = "0.5", optional = true }
 musicxml = { version = "1.1", optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+# A score checked to be well-formed XML before the MusicXML reader sees it.
+roxmltree = { version = "0.20", optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
-roxmltree = "0.20"
 serde_json.workspace = true

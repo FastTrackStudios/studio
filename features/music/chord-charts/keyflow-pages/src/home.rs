@@ -70,10 +70,13 @@ pub fn PhoneHome() -> Element {
     rsx! {
         div {
             "data-home": "",
+            // Files dropped here are Import's, as on a desktop's Home.
+            ondragover: move |event: DragEvent| crate::import::over(&event),
+            ondrop: move |event: DragEvent| crate::import::dropped(keyflow, &event),
             style: "position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; padding:6px max(16px, env(safe-area-inset-right)) 18px max(16px, env(safe-area-inset-left)); \
                     background:var(--as-bg); color:var(--as-text); -webkit-overflow-scrolling:touch;",
-            div { style: "display:flex; flex-direction:column; gap:10px; margin-top:8px;", crate::notes::LibraryNotes {} }
-            Group { name: "Charts", empty: "No charts yet: New chart makes one", entries: charts }
+            div { style: "display:flex; flex-direction:column; gap:10px; margin-top:8px;", crate::notes::LibraryNotes {} crate::import::ImportReport {} }
+            Group { name: "Charts", empty: "No charts yet: New chart makes one", entries: charts, crate::import::ImportButton { touch: true } }
             if !snippets.is_empty() {
                 Group { name: "Snippets", empty: "", entries: snippets }
             }
@@ -83,12 +86,13 @@ pub fn PhoneHome() -> Element {
 
 /// A heading and its rows in one rounded card.
 #[component]
-fn Group(name: &'static str, empty: &'static str, entries: Vec<Entry>) -> Element {
+fn Group(name: &'static str, empty: &'static str, entries: Vec<Entry>, children: Element) -> Element {
     let count = entries.len();
     rsx! {
-        div { style: "display:flex; align-items:baseline; margin:14px 4px 8px; font-size:13px; color:var(--as-muted);",
+        div { style: "display:flex; align-items:center; gap:12px; margin:14px 4px 8px; font-size:13px; color:var(--as-muted);",
             span { style: "flex:1 1 0; font-weight:600;", "{name}" }
             span { "{count}" }
+            {children}
         }
         div { style: "border-radius:16px; background:var(--as-surface); border:1px solid var(--as-border); overflow:hidden;",
             if entries.is_empty() {

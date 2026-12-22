@@ -2,7 +2,8 @@
 
 use chart::ChartAction;
 use drive_access::{DocPath, DriveAccess, DriveError, OrgId};
-use project::ProjectState;
+use project::{ProjectAction, ProjectState};
+use tempo_map::TempoAction;
 
 /// Where an org's songs are, in its Drive tree.
 pub const SONGS: &str = "Studio/Songs";
@@ -168,8 +169,20 @@ pub fn new_song(base: &str, chart_text: impl Fn(&str) -> String, taken: impl Fn(
     // The chart laid over an empty song as every chart edit lays it (its
     // sections the song's regions, its chart item, its key) and set as the
     // typed document: what Session opens.
-    let empty = ProjectState::default();
-    let actions = session_chart::edit(&empty, &ChartAction::SetChartText { text: chart_text(&title) })
+    let text = chart_text(&title);
+    // The song plays at the tempo and meter its chart opens in: the chart's header
+    // says what it plays at, and a song's tempo is its tempo map's.
+    let empty = match chart_apply::layout(&text) {
+        Ok(layout) if layout.tempo != ProjectState::default().tempo => ProjectState::default()
+            .apply_all(&[ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
+                bpm: layout.tempo.bpm,
+                signature: layout.tempo.signature,
+                points: layout.tempo.points().to_vec(),
+            })])
+            .map_err(|why| SongError::Chart(why.to_string()))?,
+        _ => ProjectState::default(),
+    };
+    let actions = session_chart::edit(&empty, &ChartAction::SetChartText { text })
         .map_err(|why| SongError::Chart(why.to_string()))?;
     let state = empty.apply_all(&actions).map_err(|why| SongError::Chart(why.to_string()))?;
     Ok(Created {

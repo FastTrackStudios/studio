@@ -42,6 +42,7 @@ import { execFileSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { connect as tcpConnect } from "node:net";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { browser, check, results, serve } from "./hub-check.mjs";
 
@@ -57,6 +58,7 @@ const sizes = [
   { name: "tablet", width: 820, height: 1180, mobile: true, scale: 2 },
   { name: "desktop", width: 1440, height: 900, mobile: false, scale: 1 },
 ];
+const sized = (name) => sizes.find((size) => size.name === name);
 // The shell's own phone form (app-shell's PHONE_BELOW) and a phone turned.
 const isPhone = (w, h) => w < 600 || (h < 560 && w < 1000);
 const TOUCH = 40;
@@ -516,9 +518,14 @@ const nowait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // The site as keyflow.fasttrackstudio.app serves it: `/` is the app, its
 // config.json names Drive at /api, and /api (and its /sync socket) go to the node.
 // `reads` collects the files the page asked the node for.
-async function accountSite(root, node) {
+async function accountSite(root, node, { signedOut = false } = {}) {
   const reads = [];
   const toNode = (req, res, url) => {
+    // Nobody signed in: Drive says so and offers its sign-in (never followed here).
+    if (signedOut && url.pathname === "/api/orgs") {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ signed_in: false, auth: { issuer: "http://127.0.0.1:9/issuer", client_id: "fixture" } }));
+      return true;
+    }
     if (url.pathname === "/config.json") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ drive: "/api", callback: "/auth/callback" }));
       return true;
@@ -632,12 +639,24 @@ async function person(origin, size, tag) {
     await key("Enter");
   };
   const home = () => click('[data-tab="Home"]');
-  return { page, errors, close, evaluate, until, shot, click, key, open, engraved, saved, firstChord, edit, home, centre };
+  // Files picked in Import's file input, as a person picks them in the browser's dialog.
+  const pick = async (...files) => {
+    const input = await page("Runtime.evaluate", { expression: `document.querySelector("[data-import-input]")` });
+    if (!input.result.objectId) return false;
+    await page("DOM.setFileInputFiles", { objectId: input.result.objectId, files });
+    return true;
+  };
+  // Files dropped on Home, where the page is.
+  const drop = async (...files) => {
+    const at = await evaluate(`(() => { const r = document.querySelector("[data-home]").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 120 }; })()`);
+    const data = { items: [], files, dragOperationsMask: 1 };
+    for (const type of ["dragEnter", "dragOver", "drop"]) await page("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data });
+  };
+  return { page, errors, close, evaluate, until, shot, click, key, open, engraved, saved, firstChord, edit, home, centre, pick, drop };
 }
 
 async function account(root, node, put, elsewhere) {
   const site = await accountSite(root, node);
-  const sized = (name) => sizes.find((size) => size.name === name);
   const desktop = sized("desktop");
   const tag = "account";
   const at = (what) => `account: ${what}`;
@@ -730,6 +749,135 @@ async function account(root, node, put, elsewhere) {
   }
 }
 
+// ── Import: files of each format brought in, a broken one refused ──────────
+
+const fixtures = (path) => fileURLToPath(new URL(`../../features/music/${path}`, import.meta.url));
+const FILES = {
+  kf: fixtures("keyflow/keyflow-lang/fixtures/charts/paper-boats.kf"),
+  kf2: fixtures("keyflow/keyflow-lang/fixtures/charts/two-roads.kf"),
+  cho: fixtures("chord-charts/keyflow-import/fixtures/lantern-road.cho"),
+  xml: fixtures("chord-charts/keyflow-import/fixtures/paper-lanterns.musicxml"),
+  mxl: fixtures("chord-charts/keyflow-import/fixtures/paper-lanterns.mxl"),
+};
+
+async function imports(root, node, size, tag) {
+  const site = await accountSite(root, node);
+  const at = (what) => `import ${size.name}: ${what}`;
+  const ben = await person(site.origin, size, tag);
+  const song = (title) => `Studio/Songs/${title}/${title}.session`;
+  try {
+    check(at("the page opens"), await ben.open());
+    check(at("Home has Import"), await ben.until(`document.querySelector('[data-action="chart.import"]') && document.querySelector("[data-import-input]")`));
+    await ben.shot("import-home");
+    // One .kf: it opens, engraved, and is a song of the account, saved by itself.
+    check(at("a .kf is picked"), await ben.pick(FILES.kf));
+    check(at("the .kf opens engraved"), await ben.until(ben.engraved, 30000));
+    check(at("the .kf is a song on Drive, as its chart's typed document"), await (async () => { await ben.saved(); return (await stored(node, song("Paper Boats")))?.includes("chart-sections") === true; })());
+    await ben.shot("import-kf-opened");
+    // One ChordPro file: it opens, and what it can't bring over is on Home.
+    await ben.home();
+    check(at("Home again"), await ben.until(`document.querySelector("[data-home]")`));
+    check(at("a ChordPro file is picked"), await ben.pick(FILES.cho));
+    check(at("the ChordPro file opens engraved"), await ben.until(ben.engraved, 30000));
+    await ben.saved();
+    check(at("it is the song 'Lantern Road'"), (await stored(node, song("Lantern Road")))?.includes("chart-sections") === true);
+    await ben.home();
+    check(at("Home says what the ChordPro file left out"), await ben.until(`document.querySelector('[data-import-came="Lantern Road"] [data-import-lost]')`));
+    await ben.shot("import-cho-report");
+    // Several at once, a broken one among them: Home lists them, counts, and says which failed and why.
+    const dir = await mkdtemp(join(tmpdir(), "keyflow-web-import-"));
+    const broken = join(dir, "broken.musicxml");
+    await writeFile(broken, "<score-partwise><part-list><score-part id=\"P1\"><part-name>Pia");
+    const junk = join(dir, "junk.cho");
+    await writeFile(junk, Buffer.from([0xff, 0xfe, 0x00, 0x01, 0x02]));
+    const before = await stored(node, song("Paper Lanterns"));
+    check(at("several files are picked"), await ben.pick(FILES.xml, FILES.mxl, broken, junk));
+    check(at("Home counts them: two came in, two didn't"), await ben.until(`document.querySelector("[data-import-report=done]")?.textContent.includes("2 charts came in, 2 files didn't")`, 30000), await ben.evaluate(`document.querySelector("[data-import-report]")?.textContent ?? "no report"`));
+    check(at("it stays on Home"), await ben.evaluate(`!!document.querySelector("[data-home]")`));
+    check(at("the broken file is listed with its reason"), await ben.evaluate(`document.querySelector('[data-import-failed="broken.musicxml"]')?.textContent.includes("Nothing was changed") === true`));
+    check(at("the junk file is listed with its reason"), await ben.evaluate(`!!document.querySelector('[data-import-failed="junk.cho"]')`));
+    check(at("what the MusicXML left out is listed"), await ben.evaluate(`!!document.querySelector('[data-import-came] [data-import-lost]')`));
+    await ben.saved().catch(() => {});
+    await ben.shot("import-several");
+    check(at("the same title twice became two songs"), (await stored(node, song("Paper Lanterns")))?.includes("chart-sections") === true && (await stored(node, song("Paper Lanterns 2")))?.includes("chart-sections") === true && before === null);
+    check(at("a file that doesn't read made no song"), (await stored(node, song("broken"))) === null && (await stored(node, song("junk"))) === null);
+    // A second pick of the same files: numbered, nothing overwritten.
+    const first = await stored(node, song("Lantern Road"));
+    await ben.pick(FILES.cho);
+    check(at("the same ChordPro file again is 'Lantern Road 2'"), await ben.until(ben.engraved, 30000));
+    await ben.saved();
+    check(at("it is a song of its own"), (await stored(node, song("Lantern Road 2")))?.includes("chart-sections") === true);
+    check(at("the first is as it was"), (await stored(node, song("Lantern Road"))) === first);
+    // Dropped on Home: the same.
+    await ben.home();
+    await ben.drop(FILES.kf2);
+    check(at("a file dropped on Home opens too"), await ben.until(ben.engraved, 30000));
+    await ben.saved();
+    check(at("it is a song on Drive"), (await stored(node, song("Two Roads")))?.includes("chart-sections") === true);
+    // Reload: all of them are in the library.
+    check(at("the page opens again"), await ben.open());
+    check(at("Home lists everything that came in"), await ben.until(["Paper Boats", "Lantern Road", "Lantern Road 2", "Paper Lanterns", "Paper Lanterns 2", "Two Roads"].map((t) => `document.querySelector('[data-library-chart="${t}"]')`).join(" && ")));
+    await ben.shot("import-reloaded");
+    await ben.click('[data-library-chart="Paper Lanterns"]');
+    check(at("an imported song opens again, engraved"), await ben.until(ben.engraved, 30000));
+    check(at("nothing is wider than the page"), await ben.evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`));
+    await rm(dir, { recursive: true, force: true });
+  } finally {
+    await ben.shot("import-last").catch(() => {});
+    check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
+    await ben.close();
+    site.server.close();
+  }
+}
+
+// The same account on a phone: Home's Import with several files, its report, and nothing wider than the page.
+async function importsOnAPhone(root, node) {
+  const site = await accountSite(root, node);
+  const at = (what) => `import phone: ${what}`;
+  const phone = await person(site.origin, sized("phone"), "i");
+  try {
+    check(at("the page opens"), await phone.open());
+    check(at("Import is on Home"), await phone.until(`document.querySelector('[data-action="chart.import"]')`));
+    await phone.shot("import-home");
+    const dir = await mkdtemp(join(tmpdir(), "keyflow-web-import-"));
+    const broken = join(dir, "broken.mxl");
+    await writeFile(broken, "PK\x03\x04 not really a zip");
+    check(at("files are picked"), await phone.pick(FILES.xml, FILES.cho, broken));
+    check(at("Home counts them"), await phone.until(`document.querySelector("[data-import-report=done]")?.textContent.includes("2 charts came in, 1 file didn't")`, 30000));
+    check(at("the broken zip is listed with its reason"), await phone.evaluate(`document.querySelector('[data-import-failed="broken.mxl"]')?.textContent.includes("Nothing was changed") === true`));
+    await nowait(500);
+    await phone.shot("import-report");
+    check(at("nothing is wider than the page"), await phone.evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`));
+    await rm(dir, { recursive: true, force: true });
+  } finally {
+    check(at("the console has no errors"), phone.errors.length === 0, phone.errors.slice(0, 5).join(" | "));
+    await phone.close();
+    site.server.close();
+  }
+}
+
+// Nobody signed in: the page opens on Home, where Sign in is, and Import says what signing in does.
+async function signedOut(root, node) {
+  const site = await accountSite(root, node, { signedOut: true });
+  const at = (what) => `signed out: ${what}`;
+  const ben = await person(site.origin, sized("desktop"), "out");
+  try {
+    check(at("the page opens"), await ben.open());
+    check(at("it opens on Home, not on an example chart"), await ben.until(`document.querySelector('[data-keyflow-window="home"]')`));
+    check(at("Home has the Sign in banner"), await ben.until(`document.querySelector("[data-library-banner]")?.textContent.includes("Sign in")`));
+    await ben.click('[data-action="chart.import"]');
+    check(at("Import says that signing in keeps charts"), await ben.until(`document.querySelector("[data-import-report=blocked]")?.textContent.includes("Sign in to import charts")`));
+    check(at("and offers to sign in"), await ben.evaluate(`!!document.querySelector('[data-action="import.offer"]')`));
+    await ben.shot("import-signed-out");
+    await ben.page("Page.navigate", { url: `${site.origin}/?fixture` });
+    check(at("?fixture still opens on a chart"), await ben.until(ben.engraved, 40000));
+  } finally {
+    check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
+    await ben.close();
+    site.server.close();
+  }
+}
+
 await mkdir(shots, { recursive: true });
 const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
@@ -740,6 +888,9 @@ server?.close();
 if (process.env.DRIVE_NODE) {
   const put = (process.env.DRIVE_PUT ?? "").split(" ").filter(Boolean);
   await account(root, process.env.DRIVE_NODE, put, process.env.KEYFLOW_ELSEWHERE);
+  await imports(root, process.env.DRIVE_NODE, sized("desktop"), "i");
+  await importsOnAPhone(root, process.env.DRIVE_NODE);
+  await signedOut(root, process.env.DRIVE_NODE);
 } else {
   console.log("skip account pass: no DRIVE_NODE (tests/web/keyflow-drive.sh sets one up)");
 }

@@ -1,0 +1,384 @@
+//! Home's Import: charts brought in from files. The Import button picks one
+//! or more, and files dropped on Home are the same. Each is read by
+//! `keyflow-import` (`.kf`, ChordPro, MusicXML), kept as a song by the app
+//! ([`Supply::take`]) the way New chart is, saved by itself, and listed on Home.
+//! One file opens; several stay on Home, which says how many came in, which
+//! didn't and why, and for each what the file had that the chart has no place for.
+//!
+//! The reading and keeping are [`Keyflow::import_bytes`], plain values in and
+//! out; the picking, dropping and reporting are the components below.
+
+use app_frame::look::{DIM, FAINT, INK, RIM};
+use dioxus::html::HasFileData as _;
+use dioxus::prelude::*;
+use keyflow_import::{ACCEPT, Format};
+
+use crate::chart::OpenChart;
+use crate::parts::ACCENT;
+use crate::state::{Entry, Keyflow};
+use crate::supply::Brought;
+
+/// The most files one pick or drop brings in.
+pub const MOST_FILES: usize = 100;
+
+/// A chart that came in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Came {
+    /// The file it came from.
+    pub file: String,
+    /// What it's called in the library.
+    pub title: String,
+    /// Where it's kept (its entry's `from`).
+    pub from: String,
+    /// What the file had that isn't in the chart, in plain words.
+    pub losses: Vec<String>,
+    /// How the chart was written, where that isn't how the file had it.
+    pub notes: Vec<String>,
+}
+
+/// A file that didn't come in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    pub file: String,
+    pub why: String,
+}
+
+/// What the last Import did, for Home to say.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Imports {
+    /// Files not read yet.
+    pub waiting: usize,
+    pub came: Vec<Came>,
+    pub failed: Vec<Failed>,
+    /// A line of its own: why nothing was imported.
+    pub said: Option<String>,
+    /// Counts the picks, so the file input is made again for each (a browser
+    /// doesn't say a file picked twice in a row was picked again).
+    pub round: u32,
+}
+
+impl Imports {
+    /// Nothing to say.
+    #[must_use]
+    pub fn is_quiet(&self) -> bool {
+        self.waiting == 0 && self.came.is_empty() && self.failed.is_empty() && self.said.is_none()
+    }
+
+    /// The headline: how many came in, and how many didn't.
+    #[must_use]
+    pub fn headline(&self) -> String {
+        if self.waiting > 0 {
+            let done = self.came.len() + self.failed.len();
+            return format!("Importing… {done} of {}", done + self.waiting);
+        }
+        let (came, failed) = (self.came.len(), self.failed.len());
+        match (came, failed) {
+            (0, 0) => String::new(),
+            (1, 0) => format!("Imported {}", self.came[0].title),
+            (n, 0) => format!("{n} charts came in"),
+            (0, 1) => "1 file didn't come in".to_owned(),
+            (0, n) => format!("{n} files didn't come in"),
+            (1, 1) => "1 chart came in, 1 file didn't".to_owned(),
+            (n, 1) => format!("{n} charts came in, 1 file didn't"),
+            (1, m) => format!("1 chart came in, {m} files didn't"),
+            (n, m) => format!("{n} charts came in, {m} files didn't"),
+        }
+    }
+}
+
+impl Keyflow {
+    /// The file called `name` with `bytes`, read as a chart and kept as a song
+    /// the way a new chart is (saved by itself, listed in the library, not
+    /// opened). Why it didn't come in, when it didn't: nothing is changed.
+    ///
+    /// # Errors
+    ///
+    /// The file isn't one that reads, or the app refused to keep it.
+    pub fn import_bytes(self, name: &str, bytes: &[u8]) -> Result<Came, String> {
+        let read = keyflow_import::import(name, bytes).map_err(|why| why.to_string())?;
+        let brought = Brought {
+            title: read.title.clone(),
+            text: read.text.clone(),
+        };
+        let take = self.supply.peek().as_ref().and_then(|supply| supply.take.clone());
+        let taken = match take {
+            Some(take) => (take.0)(&self.library.peek(), &brought)?,
+            None => crate::supply::Taken {
+                entry: self.place_beside(&brought.title, &|_| brought.text.clone())?,
+                lost: Vec::new(),
+                notes: Vec::new(),
+            },
+        };
+        let entry = taken.entry;
+        if let Some(saved) = self.saved {
+            saved.call(OpenChart {
+                revision: 1,
+                ..entry.opened()
+            });
+        }
+        // A library whose charts are read when they're opened lists this one so too: opened
+        // again it is read as kept, not as it began.
+        let reads = self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
+        let listed = if reads {
+            Entry {
+                text: String::new(),
+                song: None,
+                unread: true,
+                ..entry.clone()
+            }
+        } else {
+            entry.clone()
+        };
+        let mut library = self.library;
+        library.write().push(listed);
+        let mut notes = read.notes;
+        if entry.title != read.title {
+            notes.push(format!(
+                "A song called “{}” was already there: this one is “{}”, and nothing was overwritten",
+                read.title, entry.title
+            ));
+        }
+        notes.extend(taken.notes);
+        let mut losses = read.losses;
+        losses.extend(taken.lost);
+        Ok(Came {
+            file: name.to_owned(),
+            title: entry.title,
+            from: entry.from,
+            losses,
+            notes,
+        })
+    }
+
+    /// The files picked or dropped, read one at a time and reported on Home.
+    /// One file that comes in is opened; several stay on Home.
+    pub fn import_files(self, files: Vec<dioxus::html::FileData>) {
+        let mut imports = self.imports;
+        let blocked = self.supply.peek().as_ref().and_then(|supply| supply.import_blocked.clone());
+        let round = imports.peek().round + 1;
+        if files.is_empty() {
+            return;
+        }
+        if let Some(why) = blocked {
+            imports.set(Imports {
+                said: Some(why),
+                round,
+                ..Imports::default()
+            });
+            return;
+        }
+        self.go_home();
+        let one = files.len() == 1;
+        let (taken, left): (Vec<_>, Vec<_>) = {
+            let mut files = files;
+            let left = files.split_off(files.len().min(MOST_FILES));
+            (files, left)
+        };
+        imports.set(Imports {
+            waiting: taken.len(),
+            round,
+            ..Imports::default()
+        });
+        dioxus::core::spawn_forever(async move {
+            for file in taken {
+                let name = file.name();
+                let result = match Format::of(&name) {
+                    // Told before it is read: what's far over its limit isn't read into memory.
+                    Some(format) if file.size() > format.limit() as u64 => Err(too_big(format, file.size())),
+                    _ => match file.read_bytes().await {
+                        Ok(bytes) => self.import_bytes(&name, &bytes),
+                        Err(why) => Err(format!("it couldn't be read: {why}")),
+                    },
+                };
+                let mut report = imports.write();
+                report.waiting = report.waiting.saturating_sub(1);
+                match result {
+                    Ok(came) => report.came.push(came),
+                    Err(why) => report.failed.push(Failed { file: name, why }),
+                }
+            }
+            if !left.is_empty() {
+                let mut report = imports.write();
+                report.failed.push(Failed {
+                    file: format!("{} more files", left.len()),
+                    why: format!("{MOST_FILES} files are brought in at a time: pick the rest again"),
+                });
+            }
+            // One file picked, and it came in: it opens.
+            let opens = {
+                let report = imports.peek();
+                (one && report.failed.is_empty()).then(|| report.came.first().cloned()).flatten()
+            };
+            if let Some(came) = opens {
+                let entry = self.library.peek().iter().find(|entry| entry.from == came.from).cloned();
+                if let Some(entry) = entry {
+                    self.open(&entry);
+                    if !came.losses.is_empty() {
+                        let mut note = self.note;
+                        note.set(Some(format!(
+                            "Imported {}. {} not brought over: see Home",
+                            came.title,
+                            plural(came.losses.len(), "thing was", "things were")
+                        )));
+                    }
+                }
+            }
+        });
+    }
+
+    fn go_home(self) {
+        self.run(crate::actions::Action::Space(crate::actions::SpaceId::Home));
+    }
+}
+
+/// `n` and its noun, as one or many.
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn too_big(format: Format, size: u64) -> String {
+    keyflow_import::Refused::TooBig {
+        format,
+        size: usize::try_from(size).unwrap_or(usize::MAX),
+        limit: format.limit(),
+    }
+    .to_string()
+}
+
+/// Whether a file drag is over Home: allowed to drop (else the browser opens the file).
+pub fn over(event: &DragEvent) {
+    event.prevent_default();
+}
+
+/// Files dropped on Home.
+pub fn dropped(keyflow: Keyflow, event: &DragEvent) {
+    event.prevent_default();
+    keyflow.import_files(event.files());
+}
+
+/// Import, beside New chart: picks files. Where nothing can be kept (nobody is
+/// signed in) it says why instead.
+#[component]
+pub fn ImportButton(
+    /// Big enough for a thumb (a phone's Home).
+    #[props(default)]
+    touch: bool,
+) -> Element {
+    let keyflow: Keyflow = use_context();
+    let blocked = keyflow.supply.read().as_ref().and_then(|supply| supply.import_blocked.clone());
+    let round = keyflow.imports.read().round;
+    let size = if touch {
+        "display:inline-flex; align-items:center; box-sizing:border-box; height:40px; padding:0 16px; border-radius:20px; font-size:14px; font-weight:600;"
+    } else {
+        "display:inline-block; margin-right:8px; padding:4px 10px; border-radius:6px; font-size:12px;"
+    };
+    let look = format!("position:relative; {size} border:1px solid {RIM}; background:#171016; color:{INK}; cursor:pointer;");
+    let title = "Import .kf, ChordPro or MusicXML files: or drop them on this page";
+    match blocked {
+        Some(why) => rsx! {
+            button {
+                "data-action": "chart.import",
+                title,
+                style: "{look} font-family:inherit;",
+                onclick: move |_| {
+                    let mut imports = keyflow.imports;
+                    imports.set(Imports { said: Some(why.clone()), round, ..Imports::default() });
+                },
+                "Import"
+            }
+        },
+        None => rsx! {
+            label { "data-action": "chart.import", title, style: "{look}",
+                "Import"
+                input {
+                    key: "{round}",
+                    r#type: "file",
+                    multiple: true,
+                    accept: ACCEPT,
+                    "aria-label": "Import charts from files",
+                    "data-import-input": "",
+                    style: "position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer;",
+                    onchange: move |event: FormEvent| keyflow.import_files(event.files()),
+                }
+            }
+        },
+    }
+}
+
+/// What the last Import did: how many came in and which didn't (and why), and
+/// for each chart what its file had that the chart has no place for.
+#[component]
+pub fn ImportReport() -> Element {
+    let keyflow: Keyflow = use_context();
+    let imports = keyflow.imports.read().clone();
+    let offer = keyflow
+        .supply
+        .read()
+        .as_ref()
+        .and_then(|supply| supply.banner.clone())
+        .and_then(|banner| banner.offer);
+    if imports.is_quiet() {
+        return rsx! {};
+    }
+    let mut dismissed = keyflow.imports;
+    let headline = imports.headline();
+    let blocked = imports.said.is_some();
+    rsx! {
+        div {
+            "data-import-report": if blocked { "blocked" } else if imports.waiting > 0 { "working" } else { "done" },
+            role: "status",
+            style: "display:flex; flex-direction:column; gap:10px; padding:12px 16px; border-radius:10px; border:1px solid {RIM}; background:#171016; color:{INK};",
+            div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
+                span { style: "flex:1 1 220px; min-width:0; font-weight:700;",
+                    if let Some(said) = &imports.said { "{said}" } else { "{headline}" }
+                }
+                if blocked && let Some(offer) = offer {
+                    button {
+                        "data-action": "import.offer",
+                        style: "padding:6px 14px; border-radius:999px; border:0; background:{ACCENT}; color:#0B0B0F; font:700 12px system-ui, sans-serif; cursor:pointer;",
+                        onclick: move |_| (offer.press)(),
+                        "{offer.label}"
+                    }
+                }
+                if imports.waiting == 0 {
+                    button {
+                        "data-action": "import.dismiss",
+                        style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:transparent; color:{DIM}; font-size:12px; cursor:pointer;",
+                        onclick: move |_| dismissed.set(Imports { round: imports.round, ..Imports::default() }),
+                        "Dismiss"
+                    }
+                }
+            }
+            if !imports.came.is_empty() && imports.waiting == 0 {
+                crate::notes::SaveMark {}
+            }
+            for came in imports.came.iter().cloned() {
+                div { key: "{came.from}", "data-import-came": "{came.title}", style: "display:flex; flex-direction:column; gap:3px; padding-top:8px; border-top:1px solid {RIM};",
+                    div { style: "display:flex; gap:10px; align-items:baseline;",
+                        span { style: "font-weight:600;", "{came.title}" }
+                        span { style: "color:{FAINT}; font-size:11px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "from {came.file}" }
+                    }
+                    if came.losses.is_empty() {
+                        div { "data-import-lost": "none", style: "color:{DIM}; font-size:12px;", "All of it came over." }
+                    } else {
+                        div { style: "color:{DIM}; font-size:12px;", "Not brought over:" }
+                        ul { "data-import-lost": "{came.losses.len()}", style: "margin:0; padding-left:18px; color:{INK}; font-size:12px;",
+                            for (n, lost) in came.losses.iter().enumerate() {
+                                li { key: "{n}", "{lost}" }
+                            }
+                        }
+                    }
+                    for (n, note) in came.notes.iter().enumerate() {
+                        div { key: "{n}", "data-import-note": "", style: "color:{FAINT}; font-size:12px;", "{note}" }
+                    }
+                }
+            }
+            for (n, failed) in imports.failed.iter().cloned().enumerate() {
+                div { key: "{n}", "data-import-failed": "{failed.file}", style: "display:flex; flex-direction:column; gap:2px; padding-top:8px; border-top:1px solid {RIM};",
+                    span { style: "font-weight:600; color:#FD7273;", "{failed.file}" }
+                    span { style: "color:{DIM}; font-size:12px;", "Didn't come in: {failed.why}. Nothing was changed." }
+                }
+            }
+        }
+    }
+}

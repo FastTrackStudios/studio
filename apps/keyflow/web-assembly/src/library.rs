@@ -12,7 +12,7 @@ use drive_access::{DocPath, DriveAccess, DriveError};
 use keyflow_drive::{Account, Debounce, Listed, Saved};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow, new_chart_text};
-use keyflow_pages::supply::{Banner, Placer, Reader, Saving, Supply};
+use keyflow_pages::supply::{Banner, Brought, Placer, Reader, Saving, Supply, Taken, Taker};
 use project::Project as _;
 
 /// How long after the last change the song is written.
@@ -88,10 +88,24 @@ pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, unsaved: &
         let created = making.create("Untitled", new_chart_text, taken).map_err(|why| why.to_string())?;
         Ok(entry_of(&created.title, &created.held.path, created.held.state))
     }));
+    let taking = account.clone();
+    let take = Taker(Rc::new(move |library: &[Entry], brought: &Brought| {
+        let taken = |path: &DocPath| library.iter().any(|entry| entry.from == path.as_str());
+        let created = taking.create(&brought.title, |_| brought.text.clone(), taken).map_err(|why| why.to_string())?;
+        // The song is checked against the file: what the typed document doesn't hold is said.
+        let changes = keyflow_drive::what_changed(&brought.text, &created.held.state, &created.title);
+        Ok(Taken {
+            entry: entry_of(&created.title, &created.held.path, created.held.state),
+            lost: changes.lost,
+            notes: changes.notes,
+        })
+    }));
     Supply {
         read: Some(read),
         place: Some(place),
         banner: Some(banner),
+        take: Some(take),
+        ..Supply::default()
     }
 }
 

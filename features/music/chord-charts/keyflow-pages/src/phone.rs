@@ -205,6 +205,8 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
         None => arrangement::sheet_height(detent(), area),
     };
     let transition = if drag().is_some() { "none" } else { "height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)" };
+    // The input modes beside the title need a thumb's height.
+    let title_room = if sheet == Sheet::Palette { TOUCH } else { 0.0 };
     let mut let_go = move |event: &PointerEvent| {
         let Some((from, _)) = drag.take() else { return };
         let dy = event.client_coordinates().y - from;
@@ -238,7 +240,7 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
                         drag.set(Some((event.client_coordinates().y, 0.0)));
                     },
                     div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 8px;" }
-                    div { style: "display:flex; align-items:center; min-height:{if sheet == Sheet::Palette { TOUCH } else { 0.0 }}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
+                    div { style: "display:flex; align-items:center; min-height:{title_room}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
                 }
                 if sheet == Sheet::Palette {
                     div { style: "position:absolute; right:16px; bottom:8px;", InputModes {} }

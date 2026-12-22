@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <work><work-title>Everything Bagel</work-title></work>
+  <movement-title>Subtitle Here</movement-title>
+  <identification><creator type="composer">C. Omposer</creator><creator type="lyricist">L. Yricist</creator><rights>Made up</rights></identification>
+  <part-list>
+    <score-part id="P1"><part-name>Piano</part-name></score-part>
+    <score-part id="P2"><part-name>Bass</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <print new-system="yes"/>
+      <attributes><divisions>2</divisions><key><fifths>-1</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef><transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>
+      <direction><direction-type><rehearsal>A</rehearsal></direction-type></direction>
+      <direction><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>88</per-minute></metronome></direction-type><sound tempo="88"/></direction>
+      <direction><direction-type><dynamics><mf/></dynamics></direction-type></direction>
+      <direction><direction-type><wedge type="crescendo"/></direction-type></direction>
+      <direction><direction-type><segno/></direction-type></direction>
+      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+      <harmony><root><root-step>F</root-step></root><kind>major-seventh</kind><bass><bass-step>A</bass-step></bass></harmony>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><notations><slur type="start" number="1"/><tuplet type="start"/></notations></note>
+      <note><grace/><pitch><step>D</step><octave>5</octave></pitch><type>eighth</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type><notations><fermata/><ornaments><trill-mark/></ornaments><technical><fingering>3</fingering></technical><slur type="stop" number="1"/></notations></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type><lyric number="1"><text>la</text></lyric></note>
+    </measure>
+    <measure number="2">
+      <harmony><root><root-step>B</root-step><root-alter>-1</root-alter></root><kind>dominant</kind><degree><degree-value>9</degree-value><degree-alter>-1</degree-alter><degree-type>add</degree-type></degree></harmony>
+      <direction><direction-type><coda/></direction-type></direction>
+      <note><rest/><duration>6</duration><type>half</type><dot/></note>
+      <barline location="right"><ending number="1" type="start"/><repeat direction="backward"/></barline>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1"><attributes><divisions>2</divisions><clef><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>F</step><octave>2</octave></pitch><duration>6</duration><type>half</type><dot/></note></measure>
+    <measure number="2"><note><pitch><step>B</step><alter>-1</alter><octave>2</octave></pitch><duration>6</duration><type>half</type><dot/></note></measure>
+  </part>
+</score-partwise>

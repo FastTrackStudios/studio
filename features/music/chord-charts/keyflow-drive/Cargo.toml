@@ -18,6 +18,11 @@ project.workspace = true
 chart.workspace = true
 session-text.workspace = true
 session-chart.workspace = true
+# A chart's page, the check that a song made of its text keeps it.
+chart-editing.workspace = true
+# What tempo and meter a chart opens in, laid on the song.
+chart-apply.workspace = true
+tempo-map.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

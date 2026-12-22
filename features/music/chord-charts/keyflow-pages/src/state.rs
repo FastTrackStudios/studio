@@ -108,6 +108,8 @@ pub struct Keyflow {
     pub opening: Signal<Opening>,
     /// Whether the open chart's changes are kept (the app tells it as it writes).
     pub saving: Signal<Saving>,
+    /// What the last Import did: Home says it ([`crate::import`]).
+    pub imports: Signal<crate::import::Imports>,
     /// The chart's shared document and who else is on it; none: a chart
     /// edited here alone, with no undo (a test's, a build with no document).
     pub live: Signal<Option<crate::live::Live>>,
@@ -158,7 +160,10 @@ impl Keyflow {
         supply: Option<Supply>,
     ) -> Keyflow {
         // A library that is only listed starts on Home: nothing in it is read yet.
-        let first = open.or_else(|| library.first().cloned()).filter(|entry| !entry.unread);
+        let home_first = supply.as_ref().is_some_and(|supply| supply.home_first);
+        let first = open
+            .or_else(|| library.first().cloned().filter(|_| !home_first))
+            .filter(|entry| !entry.unread);
         let live = first.as_ref().zip(opener.as_ref()).and_then(|(entry, opener)| (opener.0)(entry));
         let chart = first.as_ref().map_or_else(|| OpenChart::new("Untitled", ""), Entry::opened);
         let last_page = chart.page().unwrap_or_default();
@@ -199,6 +204,7 @@ impl Keyflow {
             supply: Signal::new(supply),
             opening: Signal::new(Opening::Idle),
             saving: Signal::new(Saving::Idle),
+            imports: Signal::new(crate::import::Imports::default()),
             seen: Signal::new(live.as_ref().map_or(0, crate::live::Live::changed)),
             live: Signal::new(live),
             opener: Signal::new(opener),
@@ -605,7 +611,7 @@ impl Keyflow {
         let place = self.supply.peek().as_ref().and_then(|supply| supply.place.clone());
         let entry = match place {
             Some(place) => (place.0)(&self.library.peek())?,
-            None => self.place_beside()?,
+            None => self.place_beside("Untitled", &new_chart_text)?,
         };
         let title = entry.title.clone();
         if let Some(saved) = self.saved {
@@ -622,8 +628,9 @@ impl Keyflow {
     }
 
     /// A new chart's entry in the folder of the open chart or the library's
-    /// first, named by a name no file there has (a disk's way).
-    fn place_beside(self) -> Result<Entry, String> {
+    /// first, named `base` (or `base 2`…) by a name no file there has (a disk's
+    /// way); `text` is the chart it opens on, given the name.
+    pub(crate) fn place_beside(self, base: &str, text: &dyn Fn(&str) -> String) -> Result<Entry, String> {
         let folder = {
             let open = self.chart.peek().from.clone();
             let library = self.library.peek();
@@ -636,7 +643,7 @@ impl Keyflow {
         let taken: Vec<String> = self.library.peek().iter().map(|entry| entry.from.clone()).collect();
         let (title, path) = (1..)
             .map(|n| {
-                let title = if n == 1 { "Untitled".to_owned() } else { format!("Untitled {n}") };
+                let title = if n == 1 { base.to_owned() } else { format!("{base} {n}") };
                 let path = folder.join(format!("{}.kf", title.to_lowercase().replace(' ', "-")));
                 (title, path)
             })
@@ -645,7 +652,7 @@ impl Keyflow {
         Ok(Entry {
             title: title.clone(),
             from: path.display().to_string(),
-            text: new_chart_text(&title),
+            text: text(&title),
             song: None,
             snippet: false,
             unread: false,
