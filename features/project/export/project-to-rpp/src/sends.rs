@@ -135,7 +135,7 @@ pub(crate) fn write(project: &ProjectState, track: TrackId, text: &mut String, i
             if let Some((of, name)) = chunk_of(project, envelope)
                 && of.id == send.id
             {
-                text.push_str(&crate::envelopes::chunk(project, envelope, name, instances, bpm));
+                text.push_str(&crate::envelopes::chunk(project, envelope, name, instances, bpm, "    "));
             }
         }
     }

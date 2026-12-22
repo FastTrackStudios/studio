@@ -16,6 +16,10 @@
 //!   first tempo, a fader-scaled volume pool's gains as fader positions,
 //!   the baseline as REAPER's centre).
 //!
+//! - **The master's** volume and pan (`MASTERVOLENV2`, `MASTERPANENV2`,
+//!   in the project, as REAPER saves them) and **an item's** volume, pan and
+//!   mute (`VOLENV`, `PANENV`, `MUTEENV` in the item, timed from its start).
+//!
 //! A send's envelopes are written with its send (`sends`). Not yet: a
 //! hardware output's, an effect parameter's
 //! (needs the effects), an item's or the master's, and envelopes timed in
@@ -56,12 +60,39 @@ pub(crate) fn chunk_of(track: TrackId, envelope: &Envelope) -> Option<String> {
     )
 }
 
+/// The chunk the master's envelope `envelope` is written as, if it's one
+/// of the master's that can be (in the project, beside its tempo map).
+pub(crate) fn master_chunk_of(envelope: &Envelope) -> Option<&'static str> {
+    if envelope.time != EnvelopeTime::Seconds {
+        return None;
+    }
+    match Target::from_address(&envelope.target)? {
+        Target::MasterVolume => Some("MASTERVOLENV2"),
+        Target::MasterPan => Some("MASTERPANENV2"),
+        _ => None,
+    }
+}
+
+/// The item an envelope belongs to and the chunk it's written as in that
+/// item (its playing take's, as REAPER keeps them), if it's one that can be.
+pub(crate) fn item_chunk_of(envelope: &Envelope) -> Option<(item::ItemId, &'static str)> {
+    if envelope.time != EnvelopeTime::Seconds {
+        return None;
+    }
+    match Target::from_address(&envelope.target)? {
+        Target::ItemVolume(item) => Some((item, "VOLENV")),
+        Target::ItemPan(item) => Some((item, "PANENV")),
+        Target::ItemMute(item) => Some((item, "MUTEENV")),
+        _ => None,
+    }
+}
+
 /// A point's value as REAPER's chunk `chunk` holds it: the import's
 /// turn-overs undone (each is its own inverse).
 fn written_value(chunk: &str, value: f64) -> f64 {
     match chunk {
         "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
-        "PANENV" | "PANENV2" | "AUXPANENV" => -value,
+        "PANENV" | "PANENV2" | "AUXPANENV" | "MASTERPANENV2" => -value,
         _ => value,
     }
 }
@@ -71,14 +102,16 @@ fn shape(shape: curve::Shape) -> EnvelopePointShape {
 }
 
 /// A point as a `PT` line holds it. A bezier tension is its seventh field,
-/// so the three before it are written too.
+/// so the three before it are written too, as REAPER writes them: the
+/// fourth 1 (`PT 2 0.5 5 1 0 0 -0.6`, a point REAPER saved; with 0 there,
+/// REAPER plays the curve differently near its point).
 fn point(at: f64, value: f64, point_shape: curve::Shape, tension: f64) -> EnvelopePoint {
     let curved = tension != 0.0;
     EnvelopePoint {
         position: at,
         value,
         shape: shape(point_shape),
-        time_sig: curved.then_some(0),
+        time_sig: curved.then_some(1),
         selected: curved.then_some(false),
         unknown_field_6: curved.then_some(0),
         bezier_tension: curved.then_some(tension),
@@ -90,9 +123,10 @@ fn quarters(seconds: f64, bpm: f64) -> f64 {
     if bpm > 0.0 { seconds * bpm / 60.0 } else { seconds }
 }
 
-/// `envelope` as track chunk `name`, its automation items with it
-/// (numbered from `first_instance`), at the project's first tempo `bpm`.
-pub(crate) fn chunk(project: &ProjectState, envelope: &Envelope, name: &str, first_instance: &mut i32, bpm: f64) -> String {
+/// `envelope` as chunk `name` at `indent` (a track's: four spaces), its
+/// automation items with it (numbered from `first_instance`), at the
+/// project's first tempo `bpm`.
+pub(crate) fn chunk(project: &ProjectState, envelope: &Envelope, name: &str, first_instance: &mut i32, bpm: f64, indent: &str) -> String {
     let items = project.automation_items.on(envelope.id).map(|item| {
         *first_instance += 1;
         Placed {
@@ -135,7 +169,7 @@ pub(crate) fn chunk(project: &ProjectState, envelope: &Envelope, name: &str, fir
         receive: None,
     };
     let mut text = String::new();
-    written.write_rpp(&mut text, "    ");
+    written.write_rpp(&mut text, indent);
     text
 }
 
