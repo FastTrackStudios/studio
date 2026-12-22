@@ -1,0 +1,140 @@
+//! What an app supplies when its library isn't a folder on a disk (the web's
+//! is an account's songs on Drive): how a song listed but not read is read,
+//! where a new chart goes, and what Home says about the library. An app that
+//! supplies none keeps the desktop's behaviour: every chart read when
+//! listed, a new chart beside the open one.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+
+use crate::state::Entry;
+
+/// What the app gives the window besides the charts themselves.
+#[derive(Clone, Default, PartialEq)]
+pub struct Supply {
+    /// Reads a song that was listed but not read (`Entry::unread`).
+    pub read: Option<Reader>,
+    /// Makes the chart a New chart opens, and says where it's kept.
+    pub place: Option<Placer>,
+    /// What Home says of the library, above it.
+    pub banner: Option<Banner>,
+}
+
+/// The song read: the entry again with its chart in it, or why it can't be.
+pub type Reading = Pin<Box<dyn Future<Output = Result<Entry, String>>>>;
+
+/// What reads a listed song (the app's).
+pub type Reads = dyn Fn(&Entry) -> Reading;
+
+/// Reads a listed song when it's opened.
+#[derive(Clone)]
+pub struct Reader(pub Rc<Reads>);
+
+impl PartialEq for Reader {
+    fn eq(&self, other: &Reader) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// What makes a new chart, given the library as it is: its entry, named
+/// by a name no chart of the library has, and where it's kept. Refused: why.
+pub type Places = dyn Fn(&[Entry]) -> Result<Entry, String>;
+
+/// Decides where a new chart goes (the app's).
+#[derive(Clone)]
+pub struct Placer(pub Rc<Places>);
+
+impl PartialEq for Placer {
+    fn eq(&self, other: &Placer) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// A line above Home's library, and the one thing it offers to do.
+#[derive(Clone, PartialEq)]
+pub struct Banner {
+    pub text: String,
+    pub offer: Option<Offer>,
+}
+
+/// A button: its words, and what it does.
+#[derive(Clone)]
+pub struct Offer {
+    pub label: String,
+    pub press: Rc<dyn Fn()>,
+}
+
+impl PartialEq for Offer {
+    fn eq(&self, other: &Offer) -> bool {
+        self.label == other.label && Rc::ptr_eq(&self.press, &other.press)
+    }
+}
+
+/// Whether a song is being read to open, or couldn't be.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Opening {
+    /// Nothing is being opened.
+    #[default]
+    Idle,
+    /// `title` is being read.
+    Reading { title: String },
+    /// `title` couldn't be opened, for `why`.
+    Failed { title: String, why: String },
+}
+
+impl Opening {
+    /// What Home says of it, none while idle.
+    #[must_use]
+    pub fn said(&self) -> Option<String> {
+        match self {
+            Opening::Idle => None,
+            Opening::Reading { title } => Some(format!("Opening {title}…")),
+            Opening::Failed { title, why } => Some(format!("Couldn't open {title}: {why}")),
+        }
+    }
+}
+
+/// Where the open chart is on its way to being kept: the app tells the
+/// window as it writes, the status line says it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Saving {
+    /// Nothing changed yet.
+    #[default]
+    Idle,
+    /// Changed, and being written (or about to be).
+    Saving,
+    /// Written.
+    Saved,
+    /// Written, with a change made elsewhere meanwhile merged into it.
+    Merged,
+    /// Changed elsewhere first, and overlapping: this version is kept as the
+    /// song called this, and the original is as it was left.
+    KeptAs(String),
+    /// Not written, and why: the change is only in this page.
+    Failed(String),
+}
+
+impl Saving {
+    /// The words for the status line, none when nothing changed.
+    #[must_use]
+    pub fn said(&self) -> Option<String> {
+        match self {
+            Saving::Idle => None,
+            Saving::Saving => Some("Saving…".to_owned()),
+            Saving::Saved => Some("Saved".to_owned()),
+            Saving::Merged => Some("Saved, with a change made elsewhere merged in".to_owned()),
+            Saving::KeptAs(title) => Some(format!(
+                "Changed elsewhere first: your version is kept as “{title}”, the original is as it was left"
+            )),
+            Saving::Failed(why) => Some(format!("Not saved: {why}")),
+        }
+    }
+
+    /// Whether the open chart has changes that aren't kept anywhere: what
+    /// leaving the page should warn about.
+    #[must_use]
+    pub fn unsaved(&self) -> bool {
+        matches!(self, Saving::Saving | Saving::Failed(_))
+    }
+}

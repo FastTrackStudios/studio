@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use architect::Traced;
 use keyflow_pages::live::Live;
 use keyflow_pages::state::Entry;
-use project::ProjectAction;
+use project::{Project as _, ProjectAction};
 use project_document::ProjectDocument;
 
 /// This page's person and device: alone on its document.
@@ -30,13 +30,28 @@ pub fn live(entry: &Entry) -> Option<Live> {
     // Made on a copy of its own and taken in: the chart as it opened is no
     // one's step to undo.
     let opened = ProjectDocument::new(ME.peer() ^ 0x5EED);
-    match opened.execute_all(&seed(entry)) {
+    let seed = match seed(entry) {
+        Ok(seed) => seed,
+        Err(why) => {
+            tracing::warn!(keyflow.chart = %entry.title, %why, "keyflow: the song has no document");
+            return None;
+        }
+    };
+    match opened.execute_all(&seed) {
         Ok(change) => document.0.import_all(&[change]),
         Err(why) => {
             tracing::warn!(keyflow.chart = %entry.title, %why, "keyflow: the chart has no document");
             return None;
         }
     };
+    // What's edited is what's saved: a document that doesn't hold the whole
+    // song is no document of it (the song is then edited as it was read).
+    if let Some(song) = &entry.song
+        && session_text::to_text(&document.latest().project) != session_text::to_text(song)
+    {
+        tracing::warn!(keyflow.chart = %entry.title, "keyflow: the document doesn't hold the whole song");
+        return None;
+    }
     let me = session_host::Me {
         author: ME,
         name: "You".to_owned(),
@@ -57,13 +72,13 @@ pub fn live(entry: &Entry) -> Option<Live> {
 }
 
 /// What `entry`'s file says, as the actions that make it.
-fn seed(entry: &Entry) -> Vec<ProjectAction> {
+fn seed(entry: &Entry) -> Result<Vec<ProjectAction>, session_text::TextError> {
     match &entry.song {
-        Some(song) => session_text::import(&session_text::to_text(song), &project::ProjectState::default()).unwrap_or_default(),
-        None if entry.text.trim().is_empty() => Vec::new(),
-        None => vec![ProjectAction::SongChart(song_chart::SongChartAction::SetChart {
+        Some(song) => session_text::import(&session_text::to_text(song), &project::ProjectState::default()),
+        None if entry.text.trim().is_empty() => Ok(Vec::new()),
+        None => Ok(vec![ProjectAction::SongChart(song_chart::SongChartAction::SetChart {
             text: entry.text.clone(),
-        })],
+        })]),
     }
 }
 

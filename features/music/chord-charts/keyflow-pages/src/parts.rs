@@ -718,6 +718,7 @@ fn Status() -> Element {
             if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.joined.clone()) {
                 span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
             }
+            crate::notes::SaveMark {}
             span { style: "{error_ink}", "{errors}" }
             span { style: "color:{FAINT};", "? for keys" }
         }

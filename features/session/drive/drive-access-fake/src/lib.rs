@@ -94,10 +94,14 @@ impl State {
     }
 }
 
+/// What happens once, after a read.
+type Then = Box<dyn FnOnce()>;
+
 /// Drive in memory; clones share it.
 #[derive(Clone, Default)]
 pub struct FakeDrive {
     state: Rc<RefCell<State>>,
+    after_read: Rc<RefCell<Option<Then>>>,
 }
 
 /// A file's hash here: FNV-1a, hex (Drive's is BLAKE3; any changing hash keeps the promises).
@@ -133,6 +137,12 @@ impl FakeDrive {
         if removed.is_some() {
             self.tell(Change { org: org.clone(), path: path.clone(), hash: None, gone: true });
         }
+    }
+
+    /// `then` happens straight after the next read of a file: somebody else's
+    /// change, landing while a page is still opening it.
+    pub fn after_next_read(&self, then: impl FnOnce() + 'static) {
+        *self.after_read.borrow_mut() = Some(Box::new(then));
     }
 
     /// `link` opens `shared`.
@@ -196,7 +206,12 @@ impl DriveAccess for FakeDrive {
     }
 
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
-        self.file(org, path)
+        let read = self.file(org, path);
+        let then = self.after_read.borrow_mut().take();
+        if let Some(then) = then {
+            then();
+        }
+        read
     }
 
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {

@@ -1,0 +1,27 @@
+[package]
+name = "keyflow-drive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "An account's charts on Drive, as Keyflow keeps them: songs listed, read when opened, made, saved over the version read, and a change made elsewhere merged or kept as a copy"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+drive-access.workspace = true
+# The org's songs, listed a level of folders at a time.
+drive-walk.workspace = true
+# A song is its session file; its chart the typed document inside.
+project.workspace = true
+chart.workspace = true
+session-text.workspace = true
+session-chart.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+drive-access-fake.workspace = true
+pollster.workspace = true
+# Edits made as the page makes them.
+track.workspace = true

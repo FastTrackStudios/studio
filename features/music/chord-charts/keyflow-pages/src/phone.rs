@@ -165,7 +165,6 @@ fn TopButton(mark: &'static str, action: Action, icon: Icon, label: String) -> E
             title: "{title}",
             "aria-label": "{label}",
             style: "flex:none; width:{TOUCH}px; height:{TOUCH}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border-radius:{TOUCH / 2.0}px; color:var(--as-text); cursor:pointer; touch-action:manipulation;",
-            onpointerdown: move |event| event.stop_propagation(),
             onclick: move |_| keyflow.run(action),
             IconView { icon, size: 20.0 }
         }
@@ -228,19 +227,21 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
             },
             onpointerup: move |event| let_go(&event),
             onpointercancel: move |event| let_go(&event),
-            div {
-                "data-sheet-handle": "",
-                style: "flex:none; padding-top:6px; touch-action:none; cursor:grab;",
-                onpointerdown: move |event| {
-                    event.stop_propagation();
-                    drag.set(Some((event.client_coordinates().y, 0.0)));
-                },
-                div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 8px;" }
-                div { style: "display:flex; align-items:center; gap:8px; padding:2px 16px 8px 16px;",
-                    span { style: "flex:1 1 0; min-width:0; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
-                    if sheet == Sheet::Palette {
-                        InputModes {}
-                    }
+            // The handle is the grip and the title, the whole width of them; the input
+            // modes stand over it, beside it in the page, so a press there is a button's.
+            div { style: "position:relative; flex:none;",
+                div {
+                    "data-sheet-handle": "",
+                    style: "padding-top:6px; touch-action:none; cursor:grab;",
+                    onpointerdown: move |event| {
+                        event.stop_propagation();
+                        drag.set(Some((event.client_coordinates().y, 0.0)));
+                    },
+                    div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 8px;" }
+                    div { style: "display:flex; align-items:center; min-height:{if sheet == Sheet::Palette { TOUCH } else { 0.0 }}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
+                }
+                if sheet == Sheet::Palette {
+                    div { style: "position:absolute; right:16px; bottom:8px;", InputModes {} }
                 }
             }
             div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
@@ -259,8 +260,6 @@ fn InputModes() -> Element {
     rsx! {
         div {
             "data-phone": "input-modes",
-            // The handle's drag is its own: a press here is a button's.
-            onpointerdown: move |event| event.stop_propagation(),
             style: "flex:none; display:flex; padding:2px; border-radius:12px; background:var(--as-bg); border:1px solid var(--as-border);",
             for each in InputMode::ALL {
                 {
@@ -357,6 +356,10 @@ pub fn PhoneColumn(children: Element) -> Element {
             },
             // Clipped: the chart is only what's above the sheet.
             div { style: "position:relative; flex:1 1 0; min-height:0; overflow:clip;", {children} }
+            // In full while the chart is bare; under a sheet the chart's line has it in short.
+            if keyflow.space() == SpaceId::Chart && sheet.is_none() {
+                crate::notes::PhoneSaveNote {}
+            }
             Said {}
             if let Some(sheet) = sheet {
                 // One sheet's scope each: Palette's hooks are not Text's.

@@ -46,11 +46,15 @@ pub fn KeyflowWindow(
     /// browser's inner size): what it's arranged by until it's measured.
     #[props(default)]
     size: Option<(f64, f64)>,
+    /// What the app supplies besides the charts: how a listed song is read,
+    /// where a new chart goes, what Home says of the library.
+    #[props(default)]
+    supply: Option<crate::supply::Supply>,
     /// Told the window's state once, as it opens: what an agent's commands
     /// run on ([`Keyflow::command`]).
     ready: Option<EventHandler<Keyflow>>,
 ) -> Element {
-    let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone(), opener.clone()));
+    let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone(), opener.clone(), supply.clone()));
     // The shared document, read at the screen's pace: someone else's edit
     // (or the song arriving) followed, who's here heard, a typing burst
     // ended by a pause.
@@ -430,6 +434,8 @@ fn ChartCentre() -> Element {
                 execute,
                 revision: chart.revision,
                 song: chart.title.clone(),
+                // A phone's top bar names the song already: its line says how the changes are kept.
+                line: keyflow.phone().then(|| crate::notes::phone_line(&keyflow.saving.read()).to_owned()),
                 playhead: (keyflow.playhead)(),
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
@@ -522,6 +528,7 @@ fn Home() -> Element {
     rsx! {
         div { "data-home": "", style: "position:absolute; inset:0; overflow:auto; padding:32px 40px; background:#0A0609; color:{INK};",
             div { style: "max-width:720px; display:flex; flex-direction:column; gap:24px;",
+                crate::notes::LibraryNotes {}
                 div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#171016;",
                     div { style: "font-size:16px; font-weight:700;", "Edit together" }
                     div { style: "margin-top:4px; color:{DIM};",

@@ -93,6 +93,7 @@ deesser = { path = "features/dsp/dynamics/deesser" }
 deesser-dsp = { path = "features/dsp/dynamics/deesser-dsp" }
 deesser-engine = { path = "features/dsp/dynamics/deesser-engine" }
 deesser-view = { path = "features/dsp/dynamics/deesser-view" }
+drive-walk = { path = "features/session/drive/drive-walk" }
 effect-face = { path = "features/ui/plugin-ui/effect-face" }
 effect-panel = { path = "features/ui/plugin-ui/effect-panel" }
 effect-schemas = { path = "features/ui/plugin-ui/effect-schemas" }
@@ -219,6 +220,7 @@ ignition-link = { path = "features/lighting/ignition/ignition-link" }
 input-select = { path = "features/ui/kit/input-select" }
 jsfx-host = { path = "features/engine/plugin-hosting/jsfx-host" }
 keyflow-desktop-assembly = { path = "apps/keyflow/desktop-assembly" }
+keyflow-drive = { path = "features/music/chord-charts/keyflow-drive" }
 keyflow-pages = { path = "features/music/chord-charts/keyflow-pages" }
 keyflow-web-assembly = { path = "apps/keyflow/web-assembly" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
@@ -591,6 +593,7 @@ vst3-host = { path = "features/engine/plugin-hosting/vst3-host" }
 web-canvas = { path = "features/ui/kit/web-canvas" }
 web-carrier = { path = "features/session/carriers/web-carrier" }
 web-drive-access = { path = "features/session/drive/web-drive-access" }
+web-page = { path = "features/ui/web-page/web-page" }
 which-key = { path = "features/ui/kit/which-key" }
 workspace = { path = "features/ui/workspace/workspace" }
 

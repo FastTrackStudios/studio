@@ -1,7 +1,10 @@
 //! Keyflow in a browser, wired (`keyflow.fasttrackstudio.app`): the charts
 //! its Home lists, and each open chart's document ([`live`]).
 
+pub mod leaving;
+pub mod library;
 pub mod live;
+pub mod site;
 
 use keyflow_pages::state::Entry;
 
@@ -16,6 +19,7 @@ pub fn made_up() -> Vec<Entry> {
             text: (*text).to_owned(),
             song: None,
             snippet: false,
+            unread: false,
         })
         .collect()
 }

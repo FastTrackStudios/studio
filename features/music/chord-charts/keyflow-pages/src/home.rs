@@ -24,6 +24,10 @@ impl Summary {
     /// `entry` read; none when its text doesn't read.
     #[must_use]
     pub fn of(entry: &Entry) -> Option<Summary> {
+        // Listed, not read: nothing is known of it but its name.
+        if entry.unread {
+            return None;
+        }
         let page = entry.opened().page().ok()?;
         Some(Summary {
             key: page.key.clone().filter(|key| !key.trim().is_empty()),
@@ -68,6 +72,7 @@ pub fn PhoneHome() -> Element {
             "data-home": "",
             style: "position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; padding:6px max(16px, env(safe-area-inset-right)) 18px max(16px, env(safe-area-inset-left)); \
                     background:var(--as-bg); color:var(--as-text); -webkit-overflow-scrolling:touch;",
+            div { style: "display:flex; flex-direction:column; gap:10px; margin-top:8px;", crate::notes::LibraryNotes {} }
             Group { name: "Charts", empty: "No charts yet: New chart makes one", entries: charts }
             if !snippets.is_empty() {
                 Group { name: "Snippets", empty: "", entries: snippets }
@@ -154,6 +159,7 @@ mod tests {
             text: text.into(),
             song: None,
             snippet: false,
+            unread: false,
         }
     }
 
@@ -185,6 +191,12 @@ mod tests {
             .line(),
             "4/4 · 0 bars"
         );
+    }
+
+    #[test]
+    fn a_song_listed_but_not_read_says_only_its_name() {
+        let listed = Entry { unread: true, ..entry("") };
+        assert_eq!(Summary::of(&listed), None);
     }
 
     #[test]

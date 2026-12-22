@@ -44,10 +44,14 @@ const types = {
 
 // The bundle at an origin's root: a file is that file, a file that isn't
 // there under assets/ or engine/ is a 404, any other path is the app.
-export function serve(dir) {
+//
+// `before(req, res, url, headers)` may answer a request first (a config.json, a
+// proxy to a Drive node) and say so by returning true.
+export function serve(dir, before) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
+    if (before?.(req, res, url, headers)) return;
     const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
     if (path === "/config.json") return res.writeHead(404, headers).end();
     let file = join(dir, path);
@@ -109,7 +113,8 @@ export async function browser() {
   await page("Page.enable");
   await page("Runtime.enable");
   const close = async () => {
-    try { await send("Browser.close"); } catch {}
+    // A page with changes not kept asks before it closes, and Chrome then never answers.
+    await Promise.race([send("Browser.close").catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))]);
     socket.close();
     await new Promise((ok) => { if (chrome.exitCode !== null) ok(); else chrome.once("exit", ok); setTimeout(ok, 3000); });
     if (chrome.exitCode === null) chrome.kill("SIGKILL");

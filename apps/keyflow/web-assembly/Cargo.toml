@@ -14,6 +14,16 @@ kind = "assembly"
 keyflow-pages.workspace = true
 # The made-up charts, shown with no account.
 library-bundle.workspace = true
+# The account's charts on Drive: listed, read when opened, made, saved.
+keyflow-drive.workspace = true
+drive-access.workspace = true
+# Drive over HTTP from the page, and its sign-in.
+web-drive-access.workspace = true
+# The deploy's config.json and the page's timer.
+web-page.workspace = true
+# The window's state, told how it saves.
+dioxus.workspace = true
+session-chart.workspace = true
 # A chart's document: its copy and its session, on this page alone.
 architect = { workspace = true, features = ["tracing"] }
 project.workspace = true
@@ -24,3 +34,16 @@ session-text.workspace = true
 song-chart.workspace = true
 web-time.workspace = true
 tracing.workspace = true
+
+# Leaving the page with changes not kept: the browser's warning.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.127"
+web-sys = { version = "0.3.104", features = ["Window", "Event", "BeforeUnloadEvent"] }
+
+[dev-dependencies]
+drive-access-fake.workspace = true
+pollster.workspace = true
+# An edit made as the page makes one.
+chart.workspace = true
+# The browser check's second song: a track added.
+track.workspace = true
