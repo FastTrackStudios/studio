@@ -242,6 +242,10 @@ pub fn EngravedPage(
     /// the new one is drawn, nor when it doesn't read.
     #[props(default)]
     song: String,
+    /// What the status line begins with, when it isn't the song's name (a
+    /// window that names the song elsewhere).
+    #[props(default)]
+    line: Option<String>,
     /// Where the song is, seconds (negative: nowhere): the bar playing is
     /// lit and the page follows it, as a Music Stand does.
     #[props(default = -1.0)]
@@ -564,7 +568,11 @@ pub fn EngravedPage(
         };
         target.map(|rect| (rect.y as i64, (rect.y + rect.h) as i64))
     };
-    use_effect(use_reactive!(|editing_at| {
+    // The view's own height too: a sheet that opens over the page's foot
+    // (a phone's palette) must not leave the selection under it.
+    let view_height = pane().map(|(_, height)| height.round() as i64);
+    use_effect(use_reactive!(|(editing_at, view_height)| {
+        let _ = view_height;
         let (Some((top, bottom)), Some(data)) = (editing_at, scroller.peek().clone()) else { return };
         spawn(async move {
             let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else { return };
@@ -615,9 +623,12 @@ pub fn EngravedPage(
             if !reading && !quiet {
                 StatusLine {
                     text: if editing || refused.read().is_some() || problem.is_some() {
-                        if song.is_empty() { status.clone() } else { format!("{song} · {status}") }
+                        match line.as_ref().unwrap_or(&song) {
+                            named if named.is_empty() => status.clone(),
+                            named => format!("{named} · {status}"),
+                        }
                     } else {
-                        song.clone()
+                        line.clone().unwrap_or_else(|| song.clone())
                     },
                 }
             }

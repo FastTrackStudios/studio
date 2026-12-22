@@ -113,7 +113,8 @@ export async function browser() {
   await page("Page.enable");
   await page("Runtime.enable");
   const close = async () => {
-    try { await send("Browser.close"); } catch {}
+    // A page with changes not kept asks before it closes, and Chrome then never answers.
+    await Promise.race([send("Browser.close").catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))]);
     socket.close();
     await new Promise((ok) => { if (chrome.exitCode !== null) ok(); else chrome.once("exit", ok); setTimeout(ok, 3000); });
     if (chrome.exitCode === null) chrome.kill("SIGKILL");

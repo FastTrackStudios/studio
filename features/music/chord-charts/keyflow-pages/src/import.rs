@@ -259,13 +259,20 @@ pub fn dropped(keyflow: Keyflow, event: &DragEvent) {
 /// Import, beside New chart: picks files. Where nothing can be kept (nobody is
 /// signed in) it says why instead.
 #[component]
-pub fn ImportButton() -> Element {
+pub fn ImportButton(
+    /// Big enough for a thumb (a phone's Home).
+    #[props(default)]
+    touch: bool,
+) -> Element {
     let keyflow: Keyflow = use_context();
     let blocked = keyflow.supply.read().as_ref().and_then(|supply| supply.import_blocked.clone());
     let round = keyflow.imports.read().round;
-    let look = format!(
-        "position:relative; display:inline-block; margin-right:8px; padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px; cursor:pointer;"
-    );
+    let size = if touch {
+        "display:inline-flex; align-items:center; box-sizing:border-box; height:40px; padding:0 16px; border-radius:20px; font-size:14px; font-weight:600;"
+    } else {
+        "display:inline-block; margin-right:8px; padding:4px 10px; border-radius:6px; font-size:12px;"
+    };
+    let look = format!("position:relative; {size} border:1px solid {RIM}; background:#171016; color:{INK}; cursor:pointer;");
     let title = "Import .kf, ChordPro or MusicXML files: or drop them on this page";
     match blocked {
         Some(why) => rsx! {

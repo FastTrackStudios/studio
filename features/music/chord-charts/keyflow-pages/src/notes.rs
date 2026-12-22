@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 
 use crate::parts::ACCENT;
 use crate::state::Keyflow;
-use crate::supply::Opening;
+use crate::supply::{Opening, Saving};
 
 /// Home's lines above the library: the app's banner (with its button), and
 /// the song being opened or the one that didn't.
@@ -59,21 +59,72 @@ pub fn SaveMark() -> Element {
     let keyflow: Keyflow = use_context();
     let saving = keyflow.saving.read().clone();
     let Some(said) = saving.said() else { return rsx! {} };
-    let ink = if matches!(saving, crate::supply::Saving::Failed(_)) {
+    let ink = if matches!(saving, Saving::Failed(_)) {
         "#FD7273"
     } else {
         FAINT
     };
     let said_in_full = said.clone();
-    use crate::supply::Saving;
-    let kind = match saving {
+    let kind = kind_of(&saving);
+    rsx! {
+        span { "data-save": "{kind}", title: "{said_in_full}", style: "color:{ink}; max-width:40%; overflow:hidden; text-overflow:ellipsis;", "{said}" }
+    }
+}
+
+/// How a [`Saving`] is named for a test or an agent.
+fn kind_of(saving: &Saving) -> &'static str {
+    match saving {
         Saving::Saving => "saving",
         Saving::Saved => "saved",
         Saving::Merged => "merged",
         Saving::KeptAs(_) => "kept-as-copy",
         Saving::Failed(_) | Saving::Idle => "failed",
-    };
+    }
+}
+
+/// What the chart's line begins with on a phone, in a word or two: how its
+/// changes are kept (the rest of it is [`PhoneSaveNote`]'s).
+#[must_use]
+pub fn phone_line(saving: &Saving) -> &'static str {
+    match saving {
+        Saving::Idle => "",
+        Saving::Saving => "Saving…",
+        Saving::Saved | Saving::Merged => "Saved",
+        Saving::KeptAs(_) => "Kept as a copy",
+        Saving::Failed(_) => "Not saved",
+    }
+}
+
+/// How the changes were kept, on a phone, when that isn't plainly Saved: a
+/// change merged in, a copy made, or not saved and why, in full.
+#[component]
+pub fn PhoneSaveNote() -> Element {
+    let keyflow: Keyflow = use_context();
+    let saving = keyflow.saving.read().clone();
+    if !matches!(saving, Saving::Merged | Saving::KeptAs(_) | Saving::Failed(_)) {
+        return rsx! {};
+    }
+    let ink = if matches!(saving, Saving::Failed(_)) { "#FD7273" } else { "var(--as-text)" };
     rsx! {
-        span { "data-save": "{kind}", title: "{said_in_full}", style: "color:{ink}; max-width:40%; overflow:hidden; text-overflow:ellipsis;", "{said}" }
+        div {
+            "data-save": kind_of(&saving),
+            role: "status",
+            style: "position:relative; z-index:2; flex:none; padding:8px 16px; background:var(--as-surface); border-top:1px solid var(--as-border); color:{ink}; font-size:13px; line-height:1.3;",
+            "{saving.said().unwrap_or_default()}"
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_phones_line_says_it_in_a_word_or_two() {
+        assert_eq!(phone_line(&Saving::Idle), "");
+        assert_eq!(phone_line(&Saving::Saving), "Saving…");
+        assert_eq!(phone_line(&Saving::Saved), "Saved");
+        assert_eq!(phone_line(&Saving::Failed("no network".into())), "Not saved");
+        assert_eq!(phone_line(&Saving::KeptAs("Tide 2".into())), "Kept as a copy");
     }
 }

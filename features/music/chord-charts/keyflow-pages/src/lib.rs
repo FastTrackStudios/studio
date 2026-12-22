@@ -11,15 +11,24 @@
 //!   what doesn't read said by line) or the Inspector of what's selected;
 //! - the status line: the mode, where the editing is, the errors.
 //!
+//! On a phone (the shell's phone form, [`arrangement`]) the same window is
+//! the shell's: its compact top bar, its foot of five tabs and a round
+//! button ([`navigation`]), Home a list of the charts ([`home`]), and the
+//! palette, Text and Info as a sheet over the chart ([`phone`]).
+//!
 //! Every button and key is an [`actions::Action`], one list.
 
 pub mod actions;
+pub mod arrangement;
 pub mod chart;
+pub mod home;
 pub mod import;
 pub mod link;
 pub mod live;
+pub mod navigation;
 pub mod notes;
 pub mod palette;
+pub mod phone;
 pub mod playback;
 pub mod parts;
 pub mod remote;

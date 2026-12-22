@@ -1,0 +1,8 @@
+---
+"keyflow-pages" = "minor"
+"keyflow-app" = "minor"
+"app-frame" = "minor"
+"notation-view" = "patch"
+---
+
+Keyflow is usable on a phone in a browser, in the family's shell. A window under 600 px wide, or a phone held sideways (short and under 1000 px wide), takes the shell's phone form (one rule, `arrangement::form_factor`, handed to the shell so the two never disagree) and opens on Home: the charts as a list (title, tempo, meter, bars, and the key in its colour); a tap opens one. Navigation is the shell's foot: a floating pill of Home, Chart, Palette, Text and Info (the open sheet's tab lit; pressed again, or Chart, it returns to the bare chart), a round button (New chart on Home, Play or Stop on a chart that has sound) and the transport over them while playing. The top bar is the shell's compact one: back to Home, the chart's title, Undo and Redo. The palette, Text and Info open over the chart as a sheet in the shell's look, with its handle and detents (the shell's own sheet is modal, so this one stands in the page, over the chart's foot, which stays undimmed and tappable with its selected beat in sight); the input mode is in the Palette's sheet, tempo, meter and key in Info's. Between 600 and 1100 px the sidebars never take more of the window than the chart. In the browser the window is as tall as the visual viewport, so the sheet stays above an on-screen keyboard. `KeyflowWindow` takes `size` (the platform's first measure) in place of the `phone` prop. `app-frame`'s `Frame` takes, all optional, the shell's `form`, a phone top bar, a theme, and the foot's destinations, action and accessory; a frame without them is drawn as before.

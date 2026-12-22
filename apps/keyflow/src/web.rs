@@ -1,6 +1,10 @@
 //! Keyflow in a browser (`keyflow.fasttrackstudio.app`): the same window
 //! as the desktop's, filling the page, over the signed-in account's songs
 //! (or the made-up charts, said to be examples, when nobody is signed in).
+//! It fills what the visitor can see of the page: a phone's on-screen
+//! keyboard covers the foot of the page without resizing it, so the window
+//! is made as tall as the *visual* viewport is (and follows it), and the
+//! sheet over the chart stays above the keyboard.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -18,6 +22,17 @@ pub fn main() {
     }));
     dioxus::launch(Page);
 }
+
+/// Tells the visual viewport's height and its offset from the page's top,
+/// now and as it changes (the keyboard shown or hidden, the page zoomed).
+const VISUAL_VIEWPORT: &str = "
+    const tell = () => { const v = window.visualViewport; if (v) dioxus.send([v.height, v.offsetTop]); };
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', tell);
+        window.visualViewport.addEventListener('scroll', tell);
+    }
+    tell();
+";
 
 /// The app is the site's `/`: a sign-in comes back to the callback the deploy names.
 const SITE_BASE: &str = "";
@@ -48,6 +63,21 @@ fn Page() -> Element {
 /// The window over `ready`'s charts, keeping the open chart's changes as `ready` says.
 #[component]
 fn Window(ready: Ready) -> Element {
+    let mut visible = use_signal(|| None::<(f64, f64)>);
+    use_future(move || async move {
+        let mut eval = document::eval(VISUAL_VIEWPORT);
+        while let Ok([height, top]) = eval.recv::<[f64; 2]>().await {
+            if *visible.peek() != Some((height, top)) {
+                visible.set(Some((height, top)));
+            }
+        }
+    });
+    // What it is before the first measure: the browser's inner size.
+    let size = use_hook(|| {
+        let window = web_sys::window()?;
+        Some((window.inner_width().ok()?.as_f64()?, window.inner_height().ok()?.as_f64()?))
+    });
+    let place = visible().map_or_else(|| "top:0; height:100%;".to_owned(), |(height, top)| format!("top:{top}px; height:{height}px;"));
     let opener = use_hook(|| Opener(Rc::new(|entry| keyflow_web_assembly::live::live(entry))));
     // The window's state, once it has told it: what keeping a chart needs.
     let mut state = use_signal(|| None::<Keyflow>);
@@ -84,7 +114,7 @@ fn Window(ready: Ready) -> Element {
         }
     };
     rsx! {
-        div { style: "position:fixed; inset:0; overflow:hidden; background:#0A0609;",
+        div { style: "position:fixed; left:0; width:100%; {place} overflow:clip; background:#0A0609; touch-action:manipulation;",
             KeyflowWindow {
                 title: "Keyflow",
                 library: ready.library.clone(),
@@ -92,6 +122,7 @@ fn Window(ready: Ready) -> Element {
                 saved,
                 opener,
                 supply: ready.supply.clone(),
+                size,
                 ready: told,
             }
         }
