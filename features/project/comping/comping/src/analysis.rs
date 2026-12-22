@@ -149,12 +149,17 @@ pub enum CompAnalysisAction {
     /// The best take for every phrase of `phrase_bars` bars over the
     /// stretches (none: the whole song), kept stretches left out, the main
     /// take held to: only the phrases whose best take isn't playing
-    /// (`COMP_BEST`'s plan; a dry run).
+    /// (`COMP_BEST`'s plan; a dry run). Proposed into the comp that plays;
+    /// with `auto`, into a new comp named [`AUTO_COMP`], a copy of the one
+    /// that plays, which is chosen, so the comp that played is left as it
+    /// was to go back to.
     ProposeBestComp {
         #[serde(default)]
         stretches: Vec<Stretch>,
         #[serde(default = "phrase_bars")]
         phrase_bars: f64,
+        #[serde(default)]
+        auto: bool,
     },
     /// The comp's seam nearest `at` trimmed: the take before ends, and the
     /// take after starts, `before_ms` ahead of the first attack there (of
@@ -167,6 +172,10 @@ pub enum CompAnalysisAction {
         before_ms: f64,
     },
 }
+
+/// The name of the comp an automatic best comp is made in (a second one is
+/// `Auto 2`, and so on).
+pub const AUTO_COMP: &str = "Auto";
 
 /// How far ahead of the attack a trimmed seam is, by default, ms.
 pub const TRIM_BEFORE_MS: f64 = 3.0;
@@ -238,7 +247,7 @@ impl CompAnalysisAction {
                     _ => Ok(()),
                 }
             }
-            CompAnalysisAction::ProposeBestComp { stretches, phrase_bars } => {
+            CompAnalysisAction::ProposeBestComp { stretches, phrase_bars, .. } => {
                 if !phrase_bars.is_finite() || *phrase_bars < 1.0 {
                     return Err(CompAnalysisError::PhraseTooShort { bars: *phrase_bars });
                 }

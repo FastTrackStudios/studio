@@ -108,12 +108,14 @@ fn an_analysis_is_checked_before_it_is_asked() {
     let best: CompAnalysisAction = serde_json::from_str(r#"{"action": "propose_best_comp"}"#).unwrap();
     assert_eq!(best, CompAnalysisAction::ProposeBestComp {
         stretches: vec![],
-        phrase_bars: PHRASE_BARS
+        phrase_bars: PHRASE_BARS,
+        auto: false,
     });
     assert_eq!(best.check(), Ok(()));
     let short = CompAnalysisAction::ProposeBestComp {
         stretches: vec![],
         phrase_bars: 0.5,
+        auto: false,
     };
     assert_eq!(short.check(), Err(CompAnalysisError::PhraseTooShort { bars: 0.5 }));
     assert!(serde_json::to_string(&analysis_action_schema()).unwrap().contains("survey_seams"));

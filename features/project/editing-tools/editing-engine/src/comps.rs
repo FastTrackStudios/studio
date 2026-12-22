@@ -23,7 +23,7 @@
 use std::collections::BTreeMap;
 
 use comping::{
-    Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Edge, Hit, LaneId,
+    AUTO_COMP, Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Edge, Hit, LaneId,
     SeamSurvey, SeamTrim, Stretch, StretchRanking, Take, TakeRank,
 };
 use editing::{RequestError, Song};
@@ -229,18 +229,25 @@ impl EditingEngine {
 
     /// The comping actions that comp `start..end` from `take` on every
     /// track of the group: its active comp (one made first where there's
-    /// none) given an area of the take's lane.
-    fn comp_actions(song: &Song, members: &[Member], choices: &[BestCompChoice]) -> Vec<(TrackId, CompingAction)> {
+    /// none) given an area of the take's lane. With `auto`, a new comp named
+    /// [`AUTO_COMP`] instead (a copy of the active comp, or one made from
+    /// the lane that plays), chosen; the active comp is left as it was.
+    fn comp_actions(song: &Song, members: &[Member], choices: &[BestCompChoice], auto: bool) -> Vec<(TrackId, CompingAction)> {
         let mut out = Vec::new();
         for member in members {
             let Some(comping) = song.lanes.get(&member.track) else { continue };
             let comp = match comping.active() {
-                Some(Choice::Comp(id)) => id,
-                _ => {
+                Some(Choice::Comp(id)) if !auto => id,
+                active => {
                     let id = CompId(comping.comps().iter().map(|c| c.id.0).max().map_or(1, |m| m + 1));
-                    out.push((member.track, CompingAction::CreateComp { id, name: "Comp".into() }));
+                    let name = if auto { comping.unused_comp_name(AUTO_COMP) } else { "Comp".into() };
+                    if let Some(Choice::Comp(playing)) = active {
+                        out.push((member.track, CompingAction::DuplicateComp { id: playing, new_id: id, name }));
+                    } else {
+                        out.push((member.track, CompingAction::CreateComp { id, name }));
+                    }
                     // A new comp plays only what it's given: the whole song from the lane that plays now first.
-                    if let Some(Choice::Lane(lane)) = comping.active() {
+                    if let Some(Choice::Lane(lane)) = active {
                         let (start, end) = song.items.on(member.track).map(|i| (i.position, i.end())).fold((f64::INFINITY, 0.0_f64), |(a, b), (c, d)| (a.min(c), b.max(d)));
                         if start < end {
                             out.push((member.track, CompingAction::CompWholeLane { comp: id, lane, start, end }));
@@ -281,7 +288,7 @@ impl EditingEngine {
                 },
                 actions: Vec::new(),
             }),
-            CompAnalysisAction::ProposeBestComp { stretches, phrase_bars } => {
+            CompAnalysisAction::ProposeBestComp { stretches, phrase_bars, auto } => {
                 let phrases = Self::phrases(song, stretches, *phrase_bars);
                 let held = holds.map_or_else(|| phrases.clone(), |h| h.outside(&phrases));
                 let main = holds.and_then(|h| h.main()).map(|t| t.0.clone());
@@ -324,7 +331,7 @@ impl EditingEngine {
                     })
                     .collect();
                 Ok(CompAnalysis {
-                    actions: Self::comp_actions(song, &members, &choices),
+                    actions: Self::comp_actions(song, &members, &choices, *auto),
                     answer: CompAnalysisAnswer::Best {
                         phrases: phrases.len() as u32,
                         choices,
