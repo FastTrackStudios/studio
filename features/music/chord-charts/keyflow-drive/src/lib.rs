@@ -6,6 +6,8 @@
 //! - [`list`]: the songs, from the folder walk, none of them read.
 //! - [`read()`]: one song read when it's opened, with the version it was read at ([`Held`]).
 //! - [`new_song`]: a chart made as a song, named by a name nothing has.
+//! - [`what_changed`]: what making a song of a chart's text changed in it (a file
+//!   brought in is checked with it).
 //! - [`save()`]: the page's song written over the version [`Held`], never over
 //!   another. A change made elsewhere meanwhile is merged when the two don't
 //!   overlap ([`Saved::Merged`]), else the page's version is kept as a second,
@@ -15,12 +17,14 @@
 
 mod account;
 mod debounce;
+mod kept;
 mod merge;
 mod save;
 mod songs;
 
 pub use account::Account;
 pub use debounce::{Debounce, Ticket};
+pub use kept::{Changes, what_changed};
 pub use merge::merge;
 pub use save::{Saved, keep_copy, save};
 pub use songs::{Created, Held, Listed, ReadError, SONGS, SongError, list, new_song, read, session_path, title_of};

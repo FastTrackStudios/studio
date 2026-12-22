@@ -1,0 +1,469 @@
+//! Every format brought in, every refusal, and no file that panics. Every
+//! fixture is made up (the four `.kf` charts are keyflow-lang's own).
+
+use std::io::Write as _;
+
+use super::*;
+
+const HARBOR: &str = include_str!("../../../keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf");
+const PAPER_BOATS: &str = include_str!("../../../keyflow/keyflow-lang/fixtures/charts/paper-boats.kf");
+const STEADY: &str = include_str!("../../../keyflow/keyflow-lang/fixtures/charts/steady-ground.kf");
+const TWO_ROADS: &str = include_str!("../../../keyflow/keyflow-lang/fixtures/charts/two-roads.kf");
+const LANTERN: &str = include_str!("../fixtures/lantern-road.cho");
+const PLAIN: &str = include_str!("../fixtures/plain-stanzas.cho");
+const PAPER: &[u8] = include_bytes!("../fixtures/paper-lanterns.musicxml");
+const PAPER_MXL: &[u8] = include_bytes!("../fixtures/paper-lanterns.mxl");
+const EVERYTHING: &[u8] = include_bytes!("../fixtures/everything.musicxml");
+
+fn imported(name: &str, bytes: &[u8]) -> Imported {
+    import(name, bytes).unwrap_or_else(|why| panic!("{name} should come in: {why}"))
+}
+
+fn refused(name: &str, bytes: &[u8]) -> Refused {
+    match import(name, bytes) {
+        Ok(done) => panic!("{name} should be refused, but came in as {:?}", done.title),
+        Err(why) => why,
+    }
+}
+
+fn bars_of(text: &str) -> Vec<usize> {
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("the text reads");
+    chart.sections.iter().map(|section| section.measures().len()).collect()
+}
+
+// ---- .kf ----
+
+#[test]
+fn a_kf_comes_in_as_written() {
+    for (name, text, title) in [
+        ("harbor-lights.kf", HARBOR, "Harbor Lights"),
+        ("paper-boats.kf", PAPER_BOATS, "Paper Boats"),
+        ("steady-ground.kf", STEADY, "Steady Ground"),
+        ("two-roads.kf", TWO_ROADS, "Two Roads"),
+    ] {
+        let done = imported(name, text.as_bytes());
+        assert_eq!(done.text, text, "{name}: the text is not touched");
+        assert!(done.title.starts_with(title), "{name}: titled {:?}", done.title);
+        assert!(
+            done.losses.is_empty() && done.notes.is_empty(),
+            "{name}: nothing lost: {:?}",
+            done.losses
+        );
+        assert_eq!(done.format, Format::Keyflow);
+    }
+}
+
+#[test]
+fn a_kf_with_windows_line_ends_and_a_byte_order_mark_is_the_same_chart() {
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend(STEADY.replace('\n', "\r\n").as_bytes());
+    assert_eq!(imported("Steady.KF", &bytes).text, STEADY);
+}
+
+#[test]
+fn a_kf_with_no_title_is_named_for_its_file() {
+    let done = imported("my notes.kf", "#C 120bpm 4/4\n\nVS 2\nC G\n".as_bytes());
+    assert_eq!(done.title, "my notes");
+}
+
+#[test]
+fn a_kf_that_does_not_read_is_refused_with_why() {
+    // A header that says 2 bars over 3, text that is no chart, and a repeat that would make millions of bars.
+    for (text, said) in [
+        ("Long\n#C 120bpm 4/4\n\nVS 2\nC G Am\n", "3 parsed measures"),
+        ("hello world, this is not a chart\n", "no bars"),
+        ("Short\n#C 120bpm 4/4\n\nVS 2\nC G x2000000\n", "more than 256"),
+        ("Short\n#C 120bpm 4/4\n\nVS 2\nC G x300\n", "more than 256"),
+    ] {
+        let Refused::DoesNotRead { format, why } = refused("bad.kf", text.as_bytes()) else {
+            panic!("not DoesNotRead")
+        };
+        assert_eq!(format, Format::Keyflow);
+        assert!(why.contains(said) && why.len() < 300, "{why}");
+    }
+    // x16 is a repeat like any other.
+    imported("ok.kf", "Ok\n#C 120bpm 4/4\n\nVS 32\nC G x16\n".as_bytes());
+}
+
+// ---- ChordPro ----
+
+#[test]
+fn chordpro_becomes_sections_of_bars_with_the_words_on_a_lyric_lane() {
+    let done = imported("lantern-road.cho", LANTERN.as_bytes());
+    assert_eq!(done.title, "Lantern Road");
+    assert!(
+        done.text
+            .starts_with("Lantern Road (A made-up song) - The Fixture Band\n#G 96bpm 4/4\n"),
+        "{}",
+        done.text
+    );
+    // Verse 1 is 8 chords, the chorus 9, verse 2 has 4 bars, the recalled chorus 9 again.
+    assert_eq!(bars_of(&done.text), [8, 9, 4, 9]);
+    assert_eq!(
+        done.text.matches("[lyrics lrc]").count(),
+        3,
+        "a lane for each section that has words:\n{}",
+        done.text
+    );
+    // A word sung over a chord is in that chord's bar; one split by a chord is hyphenated.
+    assert!(done.text.contains("@1 Walking"), "{}", done.text);
+    assert!(done.text.contains("lantern"), "{}", done.text);
+    // A cue, a comment and an N.C. are all in the chart.
+    assert!(done.text.contains("\"soft\" D"), "{}", done.text);
+    assert!(done.text.contains("\"Play this twice\" C"), "{}", done.text);
+    assert!(done.text.contains("G C r1"), "N.C. is a rest:\n{}", done.text);
+    assert_eq!(done.notes.len(), 1);
+}
+
+#[test]
+fn chordpro_says_what_it_could_not_bring_over() {
+    let said = imported("lantern-road.cho", LANTERN.as_bytes()).losses.join("\n");
+    for expected in [
+        "capo 2",
+        "copyright Nobody, made up for tests",
+        "1 chord diagram",
+        "A tab block of 1 line",
+        "columns",
+        "x_fixture",
+        "“Xyzzy”",
+    ] {
+        assert!(said.contains(expected), "{expected:?} is said:\n{said}");
+    }
+    // What came over isn't said to be lost.
+    for brought in ["title", "key", "tempo", "N.C."] {
+        assert!(!said.contains(brought), "{brought:?} came over:\n{said}");
+    }
+}
+
+#[test]
+fn chordpro_with_no_headings_makes_a_verse_of_each_stanza() {
+    let done = imported("plain-stanzas.pro", PLAIN.as_bytes());
+    assert_eq!(done.title, "Plain Stanzas");
+    assert_eq!(bars_of(&done.text), [4, 4]);
+    assert!(
+        done.notes.iter().any(|note| note.contains("2 blank-line-separated stanzas")),
+        "{:?}",
+        done.notes
+    );
+    assert!(done.losses.is_empty(), "{:?}", done.losses);
+}
+
+#[test]
+fn chordpro_words_with_no_chords_each_get_a_bar() {
+    let done = imported(
+        "words.cho",
+        "{title: Words}\n{sov}\nJust the words\nand more words\n{eov}\n".as_bytes(),
+    );
+    assert_eq!(bars_of(&done.text), [1]);
+    assert!(done.text.contains("Just") && done.text.contains("more"), "{}", done.text);
+}
+
+#[test]
+fn chordpro_with_two_songs_brings_the_first_and_says_so() {
+    let done = imported("two.cho", "{title: One}\n[C]La [G]la\n{new_song}\n{title: Two}\n[D]Da\n".as_bytes());
+    assert_eq!(done.title, "One");
+    assert!(
+        done.losses.iter().any(|said| said.contains("more than one song")),
+        "{:?}",
+        done.losses
+    );
+    assert!(!done.text.contains("Da"));
+}
+
+#[test]
+fn chordpro_with_nothing_in_it_is_refused() {
+    let why = refused("nothing.cho", "{title: Nothing}\n{artist: Nobody}\n# only a comment\n".as_bytes());
+    assert!(
+        matches!(
+            why,
+            Refused::DoesNotRead {
+                format: Format::ChordPro,
+                ..
+            }
+        ),
+        "{why:?}"
+    );
+}
+
+#[test]
+fn chordpro_that_does_not_close_a_brace_is_refused_or_read_but_never_panics() {
+    // The reader may take it as words; either way nothing panics and no empty chart comes in.
+    for text in ["{title: Open\n[C]x", "[C", "}{", "{{{{", "[[[[]]]]", "{define: }", "\\u00"] {
+        let _ = import("broken.cho", text.as_bytes());
+    }
+}
+
+// ---- MusicXML ----
+
+#[test]
+fn musicxml_comes_in_as_keyflow_text() {
+    let done = imported("paper-lanterns.musicxml", PAPER);
+    assert_eq!(done.title, "Paper Lanterns");
+    assert_eq!(bars_of(&done.text), [4]);
+    assert!(done.text.contains("Bm7") && done.text.contains("A7"), "{}", done.text);
+    assert!(done.losses.iter().any(|said| said.starts_with("Lyrics (1")), "{:?}", done.losses);
+}
+
+#[test]
+fn a_zipped_mxl_is_the_same_chart_as_the_plain_xml() {
+    let plain = imported("paper-lanterns.musicxml", PAPER);
+    let zipped = imported("paper-lanterns.mxl", PAPER_MXL);
+    assert_eq!(zipped.text, plain.text);
+    assert_eq!(zipped.losses, plain.losses);
+}
+
+#[test]
+fn a_score_of_two_parts_is_made_from_the_first_and_says_so() {
+    let done = imported("everything.xml", EVERYTHING);
+    // Two bars, not the four the reader makes laying the bass part after the piano's.
+    assert_eq!(bars_of(&done.text), [2], "{}", done.text);
+    let said = done.losses.join("\n");
+    assert!(said.contains("The part “Bass” not read"), "{said}");
+    // What a made-up score holds that the chart can't: each is said.
+    for expected in [
+        "Lyrics (1",
+        "Grace notes",
+        "Tuplets",
+        "Slurs (2",
+        "Fermatas",
+        "Ornaments",
+        "Fingerings",
+        "Transposing-instrument",
+        "Page and system breaks",
+        "Segno",
+        "Coda",
+        "Tempo marks",
+        "Chord alterations",
+        "Hairpins",
+        "Composer, lyricist and copyright",
+        "Everything Bagel",
+    ] {
+        assert!(said.contains(expected), "{expected:?} is said:\n{said}");
+    }
+    // What the chart does keep isn't said to be lost.
+    assert!(
+        done.text.contains("Fmaj7/A") && done.text.contains("dyn mf") && done.text.contains("\"A\""),
+        "{}",
+        done.text
+    );
+}
+
+#[test]
+fn what_musicxml_loses_is_said_only_where_the_chart_lacks_it() {
+    // The chord symbols, a rehearsal mark and a dynamic are all in the chart: no loss line for them.
+    let said = imported("everything.xml", EVERYTHING).losses.join("\n");
+    for kept in ["Harmony", "Dynamics", "Rehearsal", "Repeat", "Endings"] {
+        assert!(!said.contains(kept), "{kept} is kept:\n{said}");
+    }
+}
+
+#[test]
+fn musicxml_that_is_not_a_partwise_score_is_refused() {
+    for (name, bytes, why) in [
+        ("page.xml", &b"<html><body>hello</body></html>"[..], "not a MusicXML score"),
+        ("wise.xml", &b"<score-timewise version=\"3.1\"></score-timewise>"[..], "timewise"),
+        ("broken.musicxml", &b"<score-partwise><part id=\"P1\"><measure>"[..], "well-formed"),
+        ("bin.mxl", &[0u8, 1, 2, 3, 255, 254][..], "UTF-8"),
+        ("empty-score.musicxml", &b"<score-partwise></score-partwise>"[..], ""),
+    ] {
+        let Refused::DoesNotRead { format, why: said } = refused(name, bytes) else {
+            panic!("{name}: not DoesNotRead")
+        };
+        assert_eq!(format, Format::MusicXml);
+        assert!(said.contains(why), "{name}: {said}");
+    }
+}
+
+fn zipped(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    {
+        let mut zip = zip::ZipWriter::new(&mut out);
+        for (name, data) in files {
+            zip.start_file(
+                *name,
+                zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
+            )
+            .expect("a file in the archive");
+            zip.write_all(data).expect("its data");
+        }
+        zip.finish().expect("the archive");
+    }
+    out.into_inner()
+}
+
+#[test]
+fn a_broken_or_hostile_mxl_is_refused() {
+    // Cut anywhere, or with its headers lying, the archive is refused, never read past its end.
+    for cut in [4, 10, 30, 100, PAPER_MXL.len() / 2, PAPER_MXL.len() - 1] {
+        assert!(
+            matches!(refused("cut.mxl", &PAPER_MXL[..cut]), Refused::DoesNotRead { .. }),
+            "cut at {cut}"
+        );
+    }
+    let mut lying = PAPER_MXL.to_vec();
+    // The central directory's sizes and offsets made huge.
+    for byte in lying.iter_mut().rev().take(40) {
+        *byte = 0xFF;
+    }
+    assert!(matches!(refused("lying.mxl", &lying), Refused::DoesNotRead { .. }));
+    assert!(matches!(
+        refused("junk.mxl", b"PK\x03\x04 and then nothing a zip has"),
+        Refused::DoesNotRead { .. }
+    ));
+    // No score in it, or the container names one that isn't there.
+    assert!(matches!(
+        refused("none.mxl", &zipped(&[("readme.txt", b"hi")])),
+        Refused::DoesNotRead { .. }
+    ));
+    let container = br#"<container><rootfiles><rootfile full-path="missing.xml"/></rootfiles></container>"#;
+    assert!(matches!(
+        refused("gone.mxl", &zipped(&[("META-INF/container.xml", container)])),
+        Refused::DoesNotRead { .. }
+    ));
+}
+
+#[test]
+fn an_mxl_that_unzips_to_far_more_than_it_may_is_refused_without_filling_memory() {
+    // 40 MB of zeros compress to a few kilobytes: a zip bomb in the small.
+    let bomb = zipped(&[("score.xml", &vec![b' '; 40 * 1024 * 1024])]);
+    assert!(
+        bomb.len() < Format::MusicXml.limit(),
+        "the archive itself is under the limit ({} bytes)",
+        bomb.len()
+    );
+    let Refused::DoesNotRead { why, .. } = refused("bomb.mxl", &bomb) else {
+        panic!("not DoesNotRead")
+    };
+    assert!(why.contains("MB"), "{why}");
+}
+
+// ---- refusals that every format shares ----
+
+#[test]
+fn a_file_that_is_not_a_chart_a_big_one_or_an_empty_one_is_refused() {
+    assert_eq!(refused("song.mp3", b"ID3"), Refused::NotAChart);
+    assert_eq!(refused("song", b"C G"), Refused::NotAChart);
+    assert_eq!(refused("notes.txt", b"C G"), Refused::NotAChart);
+    assert_eq!(refused("empty.kf", b""), Refused::Empty);
+    assert_eq!(refused("blank.cho", b" \n\t\n"), Refused::Empty);
+    assert_eq!(refused("blank.kf", &[0xFF, 0xFE, 0x00]), Refused::NotText);
+    assert_eq!(refused("nul.cho", b"{title: a}\0\0"), Refused::NotText);
+    let big = vec![b'C'; Format::Keyflow.limit() + 1];
+    assert!(matches!(
+        refused("big.kf", &big),
+        Refused::TooBig {
+            format: Format::Keyflow,
+            ..
+        }
+    ));
+    let big = vec![b'C'; Format::MusicXml.limit() + 1];
+    let Refused::TooBig { size, limit, .. } = refused("big.mxl", &big) else {
+        panic!("not TooBig")
+    };
+    assert!(size > limit);
+    assert!(refused("big.mxl", &big).to_string().contains("MusicXML"));
+}
+
+#[test]
+fn extensions_are_read_in_any_case() {
+    for (name, format) in [
+        ("A.KF", Format::Keyflow),
+        ("a.Cho", Format::ChordPro),
+        ("a.CRD", Format::ChordPro),
+        ("a.chopro", Format::ChordPro),
+        ("a.chordpro", Format::ChordPro),
+        ("a.PRO", Format::ChordPro),
+        ("a.musicxml", Format::MusicXml),
+        ("a.XML", Format::MusicXml),
+        ("a.mxl", Format::MusicXml),
+    ] {
+        assert_eq!(Format::of(name), Some(format), "{name}");
+    }
+    assert_eq!(Format::of("a.txt"), None);
+    assert_eq!(Format::of("kf"), None);
+    for extension in ACCEPT.split(',') {
+        assert!(Format::of(&format!("x{extension}")).is_some(), "{extension} is accepted");
+    }
+}
+
+// ---- nothing panics ----
+
+/// Every file cut short, and with bytes changed, through every reader: the
+/// answer may be a refusal or a chart, never a panic (in a browser a panic
+/// would end the page).
+#[test]
+fn damaged_files_never_panic() {
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let originals: [(&str, &[u8]); 7] = [
+        ("a.kf", HARBOR.as_bytes()),
+        ("a.kf", TWO_ROADS.as_bytes()),
+        ("a.cho", LANTERN.as_bytes()),
+        ("a.cho", PLAIN.as_bytes()),
+        ("a.musicxml", PAPER),
+        ("a.xml", EVERYTHING),
+        ("a.mxl", PAPER_MXL),
+    ];
+    for (name, original) in originals {
+        let step = (original.len() / 60).max(1);
+        // Cut at many places.
+        for cut in (0..original.len()).step_by(step) {
+            let _ = import(name, &original[..cut]);
+        }
+        // A byte changed, several times over, at random places.
+        for _ in 0..60 {
+            let mut bytes = original.to_vec();
+            for _ in 0..1 + next() % 4 {
+                let at = (next() as usize) % bytes.len();
+                bytes[at] = next() as u8;
+            }
+            let _ = import(name, &bytes);
+        }
+        // A piece cut out of the middle, and a piece repeated.
+        let (from, to) = (original.len() / 3, original.len() * 2 / 3);
+        let mut cut_out = original[..from].to_vec();
+        cut_out.extend_from_slice(&original[to..]);
+        let _ = import(name, &cut_out);
+        let mut doubled = original.to_vec();
+        doubled.extend_from_slice(&original[from..to]);
+        let _ = import(name, &doubled);
+    }
+}
+
+#[test]
+fn deeply_nested_xml_does_not_panic() {
+    let deep = format!("{}{}", "<a>".repeat(5000), "</a>".repeat(5000));
+    let _ = import("deep.xml", deep.as_bytes());
+}
+
+#[test]
+fn many_parts_do_not_panic() {
+    let score = format!(
+        "<score-partwise>{}</score-partwise>",
+        "<part id=\"P\"><measure number=\"1\"/></part>".repeat(2000)
+    );
+    let _ = import("many.musicxml", score.as_bytes());
+}
+
+#[test]
+fn braces_do_not_panic() {
+    let braces = "{".repeat(50_000);
+    let _ = import("braces.cho", braces.as_bytes());
+}
+
+#[test]
+fn a_hundred_thousand_chords_do_not_panic() {
+    let chords = "[C]".repeat(100_000);
+    let _ = import("chords.cho", chords.as_bytes());
+}
+
+#[test]
+fn twenty_thousand_lines_do_not_panic() {
+    let lines = "[C]la [G]la\n".repeat(20_000);
+    let _ = import("lines.cho", lines.as_bytes());
+}

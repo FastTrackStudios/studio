@@ -1,0 +1,35 @@
+{title: Lantern Road}
+{subtitle: A made-up song}
+{artist: The Fixture Band}
+{key: G}
+{tempo: 96}
+{time: 4/4}
+{capo: 2}
+{copyright: Nobody, made up for tests}
+{define: Gsus x32013}
+{x_fixture: yes}
+{columns: 2}
+
+{start_of_verse: Verse 1}
+[G]Walking down the [C]lantern road
+The [G]lights come [D]on one by one
+A [Em]long way [C]home to [G]go
+[*soft]Whistling [D]low
+{end_of_verse}
+
+{comment: Play this twice}
+{start_of_chorus}
+[C]Carry me [G]home, [D]home to the [G]sea
+[C]Carry me [G]home, [Am]where the [D]lanterns [G]be
+{end_of_chorus}
+
+Verse 2:
+[G]Morning comes up [C]over the hill
+Sing it [N.C.]again
+[Xyzzy]Nobody knows this chord
+
+{chorus}
+
+{start_of_tab}
+e|--0--|
+{end_of_tab}

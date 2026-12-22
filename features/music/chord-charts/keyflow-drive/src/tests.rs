@@ -540,3 +540,39 @@ fn a_write_that_failed_waits_again_unless_the_song_changed_since() {
     assert_eq!(debounce.waiting("a"), None);
     assert_eq!(debounce.waiting("a copy"), Some("newer"));
 }
+
+// ---- a chart brought in from a file is kept as written ----
+
+const FIXTURES: [(&str, &str); 4] = [
+    ("harbor-lights", include_str!("../../../keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")),
+    ("paper-boats", include_str!("../../../keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")),
+    ("steady-ground", include_str!("../../../keyflow/keyflow-lang/fixtures/charts/steady-ground.kf")),
+    ("two-roads", include_str!("../../../keyflow/keyflow-lang/fixtures/charts/two-roads.kf")),
+];
+
+#[test]
+fn a_kf_made_a_song_engraves_as_the_file_does() {
+    for (name, text) in FIXTURES {
+        let made = new_song(name, |_| text.to_owned(), |_| false).expect("a song");
+        let changes = what_changed(text, &made.held.state, name);
+        assert!(changes.lost.is_empty(), "{name}: {:?}", changes.lost);
+        // The song plays at the chart's tempo, not the default.
+        let wrote = chart_editing::page_of(text, &made.held.state.tempo, name).expect("the file reads");
+        assert_eq!(made.held.state.tempo.bpm, wrote.tempo.expect("a tempo"), "{name}");
+    }
+}
+
+#[test]
+fn what_the_typed_document_writes_differently_is_a_note_and_the_music_is_the_same() {
+    let text = "Notes\n#C 100bpm 4/4\n\nVS 4\n; a comment of the author's\nC G Am F\n";
+    let made = new_song("Notes", |_| text.to_owned(), |_| false).expect("a song");
+    let changes = what_changed(text, &made.held.state, "Notes");
+    // Its one-bar-a-line form is said; the comment is kept; nothing is lost.
+    assert_eq!(changes.notes.len(), 1, "{changes:?}");
+    assert!(changes.lost.is_empty(), "{changes:?}");
+    // A chart already in the typed document's form changes nothing.
+    let plain = "Plain\n#C 100bpm 4/4\n\nVS 2\nC\nG\n";
+    let made = new_song("Plain", |_| plain.to_owned(), |_| false).expect("a song");
+    assert_eq!(what_changed(plain, &made.held.state, "Plain"), Changes::default());
+}
+

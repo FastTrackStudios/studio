@@ -47,6 +47,175 @@ pub fn import_file(path: impl AsRef<Path>) -> Result<Chart, ImportError> {
     Ok(convert::chart_from_score(&score))
 }
 
+/// The most XML a score may hold once unzipped (bytes): a lead sheet is a few
+/// hundred kilobytes; this keeps a hostile file from filling the memory of a
+/// browser tab.
+pub const MAX_XML_BYTES: usize = 12 * 1024 * 1024;
+/// The most nodes a score's XML may have.
+const MAX_XML_NODES: u32 = 1_500_000;
+/// How deep a score's elements may nest (a real score nests about a dozen):
+/// the reader below recurses once for each level, and a browser's stack is small.
+const MAX_XML_DEPTH: usize = 64;
+
+/// A score's XML from the bytes of a `.musicxml` or `.mxl` file, checked to be
+/// well-formed `score-partwise` XML within the limits: what [`import_xml`] reads.
+///
+/// A `.mxl` is unzipped here, with the `zip` crate (bounds-checked), never
+/// by the MusicXML reader's own unzipper, which trusts the file's headers.
+///
+/// # Errors
+///
+/// The bytes are no MusicXML, are over the limits, or are damaged.
+pub fn xml_of(bytes: &[u8]) -> Result<String, ImportError> {
+    let xml = if bytes.starts_with(b"PK\x03\x04") { unzipped(bytes)? } else { bytes.to_vec() };
+    if xml.len() > MAX_XML_BYTES {
+        return Err(ImportError::Parse(format!("the score is over {} MB of XML", MAX_XML_BYTES / 1024 / 1024)));
+    }
+    let text = String::from_utf8(xml).map_err(|_| ImportError::Parse("the score is not UTF-8 text".into()))?;
+    let text = text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text);
+    // Before the parser below, which recurses once for each level and would overflow a browser's stack.
+    if nests_deeper_than(&text, MAX_XML_DEPTH) {
+        return Err(ImportError::Parse(format!("the score nests its elements more than {MAX_XML_DEPTH} deep")));
+    }
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        nodes_limit: MAX_XML_NODES,
+    };
+    let document =
+        roxmltree::Document::parse_with_options(&text, options).map_err(|why| ImportError::Parse(format!("the score is not well-formed XML: {why}")))?;
+    match document.root_element().tag_name().name() {
+        "score-partwise" => Ok(text),
+        "score-timewise" => Err(ImportError::Parse("this is a timewise score; only partwise scores are read".into())),
+        other => Err(ImportError::Parse(format!("this is not a MusicXML score (its root is <{other}>)"))),
+    }
+}
+
+/// Whether `xml`'s elements nest deeper than `limit`: counted from its tags,
+/// with comments, CDATA, processing instructions and the DOCTYPE skipped.
+fn nests_deeper_than(xml: &str, limit: usize) -> bool {
+    let bytes = xml.as_bytes();
+    let skip_to = |from: usize, end: &[u8]| bytes[from..].windows(end.len()).position(|window| window == end).map_or(bytes.len(), |at| from + at + end.len());
+    let (mut at, mut depth) = (0, 0usize);
+    while at < bytes.len() {
+        if bytes[at] != b'<' {
+            at += 1;
+            continue;
+        }
+        let rest = &bytes[at..];
+        if rest.starts_with(b"<!--") {
+            at = skip_to(at + 4, b"-->");
+        } else if rest.starts_with(b"<![CDATA[") {
+            at = skip_to(at + 9, b"]]>");
+        } else if rest.starts_with(b"<?") {
+            at = skip_to(at + 2, b"?>");
+        } else if rest.starts_with(b"<!") {
+            // A DOCTYPE: to its closing `>`, past an internal subset in brackets.
+            let (mut brackets, mut quote) = (0usize, None);
+            at += 2;
+            while at < bytes.len() {
+                match (bytes[at], quote) {
+                    (b'"' | b'\'', None) => quote = Some(bytes[at]),
+                    (c, Some(q)) if c == q => quote = None,
+                    (b'[', None) => brackets += 1,
+                    (b']', None) => brackets = brackets.saturating_sub(1),
+                    (b'>', None) if brackets == 0 => break,
+                    _ => {}
+                }
+                at += 1;
+            }
+            at += 1;
+        } else if rest.starts_with(b"</") {
+            depth = depth.saturating_sub(1);
+            at = skip_to(at + 2, b">");
+        } else {
+            // A start tag: to its `>`, past quoted attribute values; `/>` closes itself.
+            let mut quote = None;
+            at += 1;
+            let mut previous = b' ';
+            while at < bytes.len() {
+                match (bytes[at], quote) {
+                    (b'"' | b'\'', None) => quote = Some(bytes[at]),
+                    (c, Some(q)) if c == q => quote = None,
+                    (b'>', None) => break,
+                    _ => {}
+                }
+                previous = bytes[at];
+                at += 1;
+            }
+            at += 1;
+            if previous != b'/' {
+                depth += 1;
+                if depth > limit {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The score file inside a `.mxl` archive: the one its `META-INF/container.xml`
+/// names, else the first `.xml` or `.musicxml` file outside `META-INF`.
+fn unzipped(bytes: &[u8]) -> Result<Vec<u8>, ImportError> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|why| broken(&why))?;
+    // At most this many entries are looked at.
+    if archive.len() > 256 {
+        return Err(ImportError::Parse("the .mxl archive holds too many files".into()));
+    }
+    let named = read_entry(&mut archive, "META-INF/container.xml", 64 * 1024)?
+        .and_then(|container| String::from_utf8(container).ok())
+        .and_then(|container| {
+            let document = roxmltree::Document::parse(&container).ok()?;
+            let rootfile = document.descendants().find(|node| node.has_tag_name("rootfile"))?;
+            rootfile.attribute("full-path").map(str::to_owned)
+        });
+    let path = match named {
+        Some(path) => path,
+        None => archive
+            .file_names()
+            .find(|name| !name.starts_with("META-INF/") && (name.ends_with(".xml") || name.ends_with(".musicxml")))
+            .map(str::to_owned)
+            .ok_or_else(|| ImportError::Parse("the .mxl archive has no score in it".into()))?,
+    };
+    read_entry(&mut archive, &path, MAX_XML_BYTES)?.ok_or_else(|| ImportError::Parse(format!("the .mxl archive has no {path} in it")))
+}
+
+/// One file of an archive, at most `limit` bytes of it; none when it isn't there.
+fn read_entry(archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str, limit: usize) -> Result<Option<Vec<u8>>, ImportError> {
+    use std::io::Read as _;
+    let Ok(file) = archive.by_name(name) else { return Ok(None) };
+    let mut data = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut data).map_err(|why| broken(&why))?;
+    if data.len() > limit {
+        return Err(ImportError::Parse(format!("a file in the .mxl archive is over {} MB", limit / 1024 / 1024)));
+    }
+    Ok(Some(data))
+}
+
+fn broken(why: &dyn std::fmt::Display) -> ImportError {
+    ImportError::Parse(format!("the .mxl archive can't be read: {why}"))
+}
+
+/// A score's XML (from [`xml_of`]) translated to a keyflow [`Chart`].
+///
+/// # Errors
+///
+/// The XML is no MusicXML score the reader understands.
+pub fn import_xml(xml: &str) -> Result<Chart, ImportError> {
+    let score = musicxml::read_score_data_partwise(xml.as_bytes().to_vec()).map_err(ImportError::Parse)?;
+    Ok(convert::chart_from_score(&score))
+}
+
+/// Parse the bytes of a `.musicxml` or `.mxl` file and translate to a keyflow
+/// [`Chart`]: [`import_file`] for what isn't on a disk (a browser's file).
+///
+/// # Errors
+///
+/// As [`xml_of`] and [`import_xml`].
+pub fn import_bytes(bytes: &[u8]) -> Result<Chart, ImportError> {
+    import_xml(&xml_of(bytes)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

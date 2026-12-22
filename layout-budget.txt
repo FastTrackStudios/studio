@@ -62,12 +62,12 @@
   45 chart-midi
    8 chart-part
   41 chart-reader
-  62 chord-chart
+  63 chord-chart
    4 chord-chart-view
   15 clap-extensions
   10 clap-host
    7 click-instrument
-  64 color-palette
+  65 color-palette
   68 comp
   11 comp-engine
  187 comping
@@ -203,7 +203,8 @@
    0 keyflow-app
    1 keyflow-desktop-assembly
    2 keyflow-drive
-  54 keyflow-lang
+   4 keyflow-import
+  55 keyflow-lang
    0 keyflow-lsp
    3 keyflow-pages
    1 keyflow-web-assembly
@@ -292,7 +293,7 @@
   15 modulation-view
   38 multiband
   36 multiband-dsp
-  63 music-catalog
+  64 music-catalog
   37 nam
   10 nam-engine
    0 nam-library
@@ -472,7 +473,7 @@
   10 sound-card
    1 sound-space
   28 sound-tags
- 157 spelling
+ 158 spelling
    8 stage-3d
    4 stage-feed-inprocess
    4 stage-link
