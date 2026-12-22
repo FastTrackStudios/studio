@@ -56,10 +56,7 @@ use crate::cut::{Base, Ids};
 
 /// The action names this engine doesn't work out yet, each with what it
 /// waits on. Every other `edit.*` and `edit_read.*` name is served.
-pub const WAITING: &[(&str, &str)] = &[(
-    "edit.stretch",
-    "a stretch plays the slices either side of an event at rates other than 1, and the audio item player leaves an item at any rate but 1 silent (audio-item-player: 'until stretch'); the stretch around an event (old daw-view/src/stretch.rs:99 stretch_around) isn't ported either",
-)];
+pub const WAITING: &[(&str, &str)] = &[];
 
 /// Why a name in [`WAITING`] waits.
 #[must_use]
@@ -67,11 +64,6 @@ pub fn waiting(name: &str) -> Option<&'static str> {
     WAITING.iter().find(|(n, _)| *n == name).map(|(_, why)| *why)
 }
 
-fn not_yet(name: &str) -> RequestError {
-    RequestError::NotYet {
-        why: waiting(name).unwrap_or("not built").to_string(),
-    }
-}
 
 /// The editing engine.
 #[derive(Clone)]
@@ -423,7 +415,25 @@ impl EditingEngine {
             }
             EditRequest::GridFromNotes { span, .. } => written::grid_from_notes(song, &group, *span)?,
             EditRequest::FindZones { span, .. } => written::find_zones(song, &group, *span),
-            EditRequest::Stretch { .. } => return Err(not_yet("edit.stretch")),
+            EditRequest::Stretch { id, to, .. } => {
+                let event = group.event(id).ok_or_else(|| editing::EditingError::NoSuchEvent { id: id.clone() })?;
+                let Some(now) = song.plays(&group, event) else {
+                    return Err(editing::EditingError::NoSuchEvent { id: id.clone() }.into());
+                };
+                let mut edit = Edit::default();
+                edit.targets.insert(id.0.clone(), to.from(now));
+                let mut outcome = cut::cut_with(song, &group, &group.settings, &edit, Base::Now, true, &mut ids)?;
+                // A slice drawn slower than a tenth of its speed is refused,
+                // as a delete's draw is: nothing is changed.
+                if let Some((slowest, _)) = outcome.report.rates.filter(|(lo, _)| *lo < cut::SLOWEST) {
+                    return Err(RequestError::RateOutOfRange { rate: slowest });
+                }
+                outcome.editing.push(EditingAction::SetPlaced {
+                    id: group.id,
+                    placed: edit.targets.iter().map(|(id, at)| (EventId(id.clone()), Some(*at))).collect(),
+                });
+                outcome
+            }
         };
         if !outcome.notes.is_empty() {
             outcome.items.extend(written(song, &outcome.notes, &mut ids));

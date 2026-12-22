@@ -36,7 +36,7 @@ const NO_MOVE: f64 = 0.000_05;
 /// How much of a slice plays as recorded before a delete draws it on, s.
 const KEEP: f64 = 0.030;
 /// The slowest a slice may be drawn on (`RequestError::RateOutOfRange`).
-const SLOWEST: f64 = 0.1;
+pub const SLOWEST: f64 = 0.1;
 /// The fades a stretch taken out leaves at its ends, s (old `DRUMS_REMOVE`).
 const REMOVE_FADE: f64 = 0.002;
 
@@ -110,6 +110,21 @@ fn whole(song: &Song, tracks: &[(&GroupTrack, EditLanes)]) -> Option<(f64, f64)>
 /// The solve's conflicts; a delete that would draw a slice slower than
 /// a tenth of its speed.
 pub fn cut(song: &Song, group: &EditGroup, settings: &Settings, edit: &Edit, base: Base, ids: &mut Ids) -> Result<EditOutcome, RequestError> {
+    cut_with(song, group, settings, edit, base, false, ids)
+}
+
+/// [`cut`], each gap a move leaves drawn from the slice before when
+/// `stretching` (the slices either side stretched, `EditRequest::Stretch`),
+/// else filled (the placement's gap fill).
+pub fn cut_with(
+    song: &Song,
+    group: &EditGroup,
+    settings: &Settings,
+    edit: &Edit,
+    base: Base,
+    stretching: bool,
+    ids: &mut Ids,
+) -> Result<EditOutcome, RequestError> {
     let lead = settings.lead_ms / 1000.0;
     let xfade = settings.xfade_ms / 1000.0;
     let cutting = Cut { lead, ..Cut::default() };
@@ -160,6 +175,7 @@ pub fn cut(song: &Song, group: &EditGroup, settings: &Settings, edit: &Edit, bas
     let takes = reference.map_or_else(Vec::new, |(t, lanes)| slicing_dsp::takes::takes_of(&song.on_lane(t.track, Some(lanes.source))));
     let fill = Fill {
         crossfade: xfade,
+        stretch_only: stretching,
         ..Fill::default()
     };
     let placed = placement_dsp::placement::place_filled(&hits, span, cutting, (None, None), (&takes, fill));

@@ -91,6 +91,11 @@ pub struct Fill {
     /// attack a stretch of the piece before may start when its decay past
     /// `keep` is too short.
     pub keep_min: f64,
+    /// A gap is drawn, not filled: the piece before stretched over it from
+    /// past its attack, the piece after starting at its own attack with no
+    /// reach back into the recording (an event moved by stretching the
+    /// slices either side, `EditRequest::Stretch`). Off: the gap fill.
+    pub stretch_only: bool,
 }
 
 impl Default for Fill {
@@ -102,6 +107,7 @@ impl Default for Fill {
             keep: 0.030,
             least_rate_leftover: 0.5,
             keep_min: 0.010,
+            stretch_only: false,
         }
     }
 }
