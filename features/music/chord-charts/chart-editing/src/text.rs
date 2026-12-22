@@ -12,7 +12,7 @@ use chart::{Articulation, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
 use chord_chart::Chart;
 use keyflow_lang::edit::{ChordBar, Slot as Line};
 use keyflow_lang::edit::commit::splice_syntax;
-use keyflow_lang::text::chart::parse_chart;
+use keyflow_lang::text::chart::{parse_chart, read_chart};
 
 use crate::page::{drawn, drawn_bars};
 
@@ -28,10 +28,10 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         && let ChartAction::AddSection { name, bars, .. } = action
     {
         let started = crate::lines::first_section(name, *bars)?;
-        parse_chart(&started).map_err(ChartRefusal::does_not_read)?;
+        read_chart(&started).map_err(ChartRefusal::does_not_read)?;
         return Ok(started);
     }
-    let chart = parse_chart(text).map_err(ChartRefusal::does_not_read)?;
+    let chart = read_chart(text).map_err(ChartRefusal::does_not_read)?;
     let edited = match action {
         ChartAction::SetChord { bar, beat, chord } => chord_line(text, &chart, *bar, *beat, |line, at| {
             let end = next_written(line, at);
@@ -103,7 +103,7 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         ChartAction::AddSection { after, name, bars } => crate::lines::add_section(text, &chart, *after, name, *bars)?,
         ChartAction::SetHeader { field, value } => crate::lines::set_header(text, &chart, *field, value)?,
     };
-    parse_chart(&edited).map_err(ChartRefusal::does_not_read)?;
+    read_chart(&edited).map_err(ChartRefusal::does_not_read)?;
     Ok(edited)
 }
 
@@ -112,7 +112,7 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
 /// lights and its toggle reads.
 #[must_use]
 pub fn articulations_at(text: &str, bar: u32, beat: u32) -> Vec<Articulation> {
-    let Ok(chart) = parse_chart(text) else { return Vec::new() };
+    let Ok(chart) = read_chart(text) else { return Vec::new() };
     let bars = drawn_bars(&chart);
     let Some(measure) = bars.get(bar.wrapping_sub(1) as usize) else { return Vec::new() };
     let line = ChordBar::from_measure(measure);
@@ -622,7 +622,7 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
 ///
 /// [`ChartRefusal::DoesNotRead`], placed when the language can place it.
 pub fn reads(text: &str) -> Result<(), ChartRefusal> {
-    let Err(why) = parse_chart(text) else { return Ok(()) };
+    let Err(why) = read_chart(text) else { return Ok(()) };
     let analysis = keyflow_lang::text::ide::analyze(text);
     let first = analysis.diagnostics.iter().find(|d| matches!(d.severity, keyflow_lang::text::ide::Severity::Error));
     Err(match first {

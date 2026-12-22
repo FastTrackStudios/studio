@@ -11,7 +11,7 @@
 // (a fast typist), the palette pressed 30 times on a selected beat, and the
 // same typing again with the chart a few bars long. Prints the median and the
 // 95th percentile of each, as JSON, and fails when the text's median is over
-// 50 ms, or the page's median over 200 ms (a palette press's, 350 ms).
+// 50 ms, or the page's median over 300 ms (a palette press's, 120 ms).
 //
 //   node tests/web/keyflow-typing.mjs <public dir | http://…> [shots dir]
 
@@ -61,8 +61,10 @@ async function run(origin, bars, shot) {
     const w = window; w.__t = { keys: [], text: {}, page: [], clicks: [] };
     const chart = document.querySelector('[data-slot-centre="chart"]');
     let pending = false;
-    new MutationObserver(() => {
-      if (pending) return; pending = true;
+    // The drawing itself (a page, or a piece of one), not what's laid over it.
+    const drawn = (change) => change.target.closest?.("[data-page]") || [...change.addedNodes].some((node) => node.matches?.("[data-page]"));
+    new MutationObserver((changes) => {
+      if (pending || !changes.some(drawn)) return; pending = true;
       requestAnimationFrame(() => { pending = false; w.__t.page.push(performance.now()); });
     }).observe(chart, { subtree: true, childList: true, attributes: true, characterData: true });
     addEventListener("keydown", (e) => w.__t.keys.push({ at: e.timeStamp, key: e.key }), true);
@@ -85,7 +87,11 @@ async function run(origin, bars, shot) {
   await wait(2500);
   await shot();
   const have = await evaluate(`document.querySelectorAll('[data-anchor][data-kind="bar"]').length`);
-  // Where the caret goes: the end of the first line of bars, so each letter lands in the first section's bars.
+  // The caret at the end of the title line, so each letter is drawn on the page (in a line of bars most letters don't read, and the page stays as it was).
+  await evaluate(`document.querySelector("[data-editor-id]").scrollTo(0, 0)`);
+  const title = await evaluate(`(() => { const walk = document.createTreeWalker(document.querySelector("[data-editor-id]"), NodeFilter.SHOW_TEXT); let node; while ((node = walk.nextNode())) if (node.data.includes("Made Up")) break; const range = document.createRange(); range.selectNodeContents(node); const r = range.getBoundingClientRect(); return { x: r.right - 1, y: r.bottom - 4 }; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await page("Input.dispatchMouseEvent", { type, ...title, button: "left", clickCount: 1 });
+  await wait(300);
   const take = async () => evaluate(`(() => { const t = window.__t; return JSON.stringify({ keys: t.keys, page: t.page }); })()`).then(JSON.parse);
   const burst = async (letters, gap) => {
     await evaluate(`window.__t.keys.length = 0; window.__t.page.length = 0;`);
@@ -149,10 +155,10 @@ server?.close();
 console.log(JSON.stringify(out, null, 2));
 const full = out[150];
 check("typing: the text's median is within 50 ms on 150 bars", full.typing_text_250ms.median <= 50, JSON.stringify(full.typing_text_250ms));
-// The page (the engraving, in wasm, of all 150 bars) is held to a ceiling that
-// catches a regression, not to 50 ms: it is deferred while typing, and a
-// palette press waits for it (PERF.md says where the time goes).
-check("typing: the page's median is within 200 ms on 150 bars", full.typing_page_250ms.median <= 200, JSON.stringify(full.typing_page_250ms));
-check("the palette: the page's median is within 350 ms on 150 bars", !full.palette_page || full.palette_page.median <= 350, JSON.stringify(full.palette_page));
+// The page is deferred until the typing pauses; a palette press is on it in
+// about 40 ms on a machine with time to spare (PERF.md). The ceilings catch a
+// regression on a busy one.
+check("typing: the page's median is within 300 ms on 150 bars", full.typing_page_250ms.median <= 300, JSON.stringify(full.typing_page_250ms));
+check("the palette: the page's median is within 120 ms on 150 bars", !full.palette_page || full.palette_page.median <= 120, JSON.stringify(full.palette_page));
 const failed = results.filter((r) => !r.passed).length;
 process.exit(failed ? 1 : 0);

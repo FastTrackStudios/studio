@@ -82,9 +82,8 @@ impl OpenChart {
         if let Some(song) = &self.song {
             return song.tempo.clone();
         }
-        let opening = chart_editing::page_of(&self.text, &TempoMap::default(), &self.title).ok();
-        let bpm = opening.as_ref().and_then(|page| page.tempo).map_or(120.0, f64::from);
-        let (numerator, denominator) = opening.map_or((4, 4), |page| page.meter);
+        let (bpm, (numerator, denominator)) = chart_editing::opening_of(&self.text).unwrap_or((None, (4, 4)));
+        let bpm = bpm.unwrap_or(120.0);
         TempoMap::constant(
             bpm,
             TimeSignature {
@@ -345,7 +344,7 @@ impl OpenChart {
             .collect();
         // What the page refuses (a section's bars against its header) the
         // forgiving analysis may not say: it's an error all the same.
-        if let Err(why) = self.page()
+        if let Err(why) = keyflow_lang::text::chart::read_chart(&self.text)
             && !problems.iter().any(|problem| problem.error && problem.message == why)
         {
             problems.push(Problem {

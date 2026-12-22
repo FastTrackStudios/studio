@@ -25,7 +25,7 @@ use crate::keys::{Held, action_for, is_typing, op_for};
 #[derive(Clone)]
 pub struct Model {
     pub text: String,
-    pub chart: chord_chart::Chart,
+    pub chart: std::sync::Arc<chord_chart::Chart>,
     pub score: Score,
 }
 
@@ -43,7 +43,7 @@ impl Model {
     ///
     /// The text doesn't read as a chart.
     pub fn read(text: &str) -> Result<Model, String> {
-        let (chart, _) = keyflow_lang::text::chart::parse_document(text).map_err(|why| why.to_string())?;
+        let chart = keyflow_lang::text::chart::read_document(text)?;
         let score = Score::from_text(text, &chart);
         Ok(Model { text: text.to_owned(), chart, score })
     }

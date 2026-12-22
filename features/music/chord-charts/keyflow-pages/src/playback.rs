@@ -129,7 +129,7 @@ fn song_references(song: &ProjectState, folder: &Path) -> Vec<Reference> {
 /// placed so its `\downbeat` (seconds into it) is bar 1: as long as an
 /// hour, the player cutting it to the recording's own length.
 fn media_reference(chart: &OpenChart, folder: &Path) -> Option<Reference> {
-    let parsed = keyflow_lang::text::chart::parse_chart(&chart.text).ok()?;
+    let parsed = keyflow_lang::text::chart::read_chart(&chart.text).ok()?;
     let media = parsed.settings.media.clone()?;
     let downbeat = parsed.settings.downbeat.unwrap_or(0.0);
     let bar_one = chart.page().ok()?.bars().next()?.plays.first()?.0;

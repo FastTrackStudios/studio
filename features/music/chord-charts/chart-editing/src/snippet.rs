@@ -19,7 +19,7 @@
 //! what `ChartAction::WriteBars` drops into a chart.
 
 use chart::ChartRefusal;
-use keyflow_lang::text::chart::parse_chart;
+use keyflow_lang::text::chart::read_chart;
 
 use crate::page::drawn_bars;
 
@@ -31,7 +31,7 @@ use crate::page::drawn_bars;
 /// [`ChartRefusal`]: the text doesn't read, a bar isn't there, or one has
 /// no text of its own (a recalled bar, `%`, a line played again).
 pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, ChartRefusal> {
-    let chart = parse_chart(text).map_err(ChartRefusal::does_not_read)?;
+    let chart = read_chart(text).map_err(ChartRefusal::does_not_read)?;
     let bars = drawn_bars(&chart);
     let (from, to) = (from.min(to), from.max(to));
     let at = |bar: u32| {
@@ -76,7 +76,7 @@ pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, 
 ///
 /// [`ChartRefusal`]: the text doesn't read, or has no bars.
 pub fn bars_text(text: &str) -> Result<String, ChartRefusal> {
-    let chart = parse_chart(text).map_err(ChartRefusal::does_not_read)?;
+    let chart = read_chart(text).map_err(ChartRefusal::does_not_read)?;
     let cells: Vec<&str> = drawn_bars(&chart)
         .iter()
         .filter_map(|measure| measure.source_span.as_ref())

@@ -52,7 +52,7 @@ use song_key::Key;
 use chord_chart::sections::SectionType;
 use keyflow_lang::text::bar_times::{BarClock, DEFAULT_BPM, bar_times};
 use chord_chart::Chart;
-use keyflow_lang::text::chart::parse_chart;
+use keyflow_lang::text::chart::read_chart;
 use marker::{Marker, Region};
 use song_chart::{ChartBar, ChartPlace, ChartSection, ChartSource, ChartSummary, SongChart, place_at};
 use tempo_map::{BarPosition, TempoMap, TimeSignature};
@@ -221,7 +221,7 @@ fn one_based(index: usize) -> u32 {
 ///
 /// The text doesn't parse, as the parser says.
 pub fn written(title: &str, text: &str) -> Result<Read, String> {
-    let chart = parse_chart(text)?;
+    let chart = read_chart(text)?;
     let count = chart.sections.first().filter(|first| first.section.section_type.is_compact());
     let count_in = count.map_or(0, |count| {
         let bars = count.section.measure_count.unwrap_or_else(|| count.measures().len());
@@ -454,7 +454,7 @@ pub struct TimedChord {
 /// The text doesn't parse, as the parser says.
 pub fn written_chords(text: &str, tempo: Option<&TempoMap>) -> Result<Vec<TimedChord>, String> {
     use keyflow_lang::edit::{ChordBar, Slot};
-    let chart = parse_chart(text)?;
+    let chart = read_chart(text)?;
     let count = chart.sections.first().filter(|first| first.section.section_type.is_compact());
     let count_in = count.map_or(0, |count| {
         let bars = count.section.measure_count.unwrap_or_else(|| count.measures().len());

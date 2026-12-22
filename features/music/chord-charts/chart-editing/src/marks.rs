@@ -12,7 +12,7 @@
 
 use chart::{BarMark, ChartRefusal, Navigation};
 use chord_chart::Chart;
-use keyflow_lang::text::chart::parse_chart;
+use keyflow_lang::text::chart::read_chart;
 
 use crate::page::drawn_bars;
 
@@ -32,7 +32,7 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
             prefix(text, start, end, mark, on)
         }
     };
-    let after = parse_chart(&edited).map_err(ChartRefusal::does_not_read)?;
+    let after = read_chart(&edited).map_err(ChartRefusal::does_not_read)?;
     if drawn_bars(&after).len() != bars.len() {
         return Err(ChartRefusal::CannotEdit {
             bar,
@@ -46,7 +46,7 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
 /// None when the text doesn't read or has no such bar.
 #[must_use]
 pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
-    let Ok(chart) = parse_chart(text) else { return Vec::new() };
+    let Ok(chart) = read_chart(text) else { return Vec::new() };
     let Ok((start, end)) = span(text, &chart, bar) else {
         return Vec::new();
     };

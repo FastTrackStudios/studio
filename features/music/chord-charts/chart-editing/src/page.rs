@@ -6,7 +6,7 @@ use chart::{ChartPage, PageBar, PageSection, Slot, SlotKind};
 use chord_chart::Chart;
 use keyflow_lang::edit::{ChordBar, Slot as Line, bars};
 use keyflow_lang::text::bar_times::{BarClock, bar_times};
-use keyflow_lang::text::chart::parse_chart;
+use keyflow_lang::text::chart::read_chart;
 use tempo_map::{BarPosition, TempoMap};
 
 /// The page `text` draws, its bars timed on `tempo` (the song's), bar 1 the
@@ -16,14 +16,14 @@ use tempo_map::{BarPosition, TempoMap};
 ///
 /// The text doesn't read, as the parser says.
 pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, String> {
-    let chart = parse_chart(text)?;
+    let chart = read_chart(text)?;
     let count_in = count_in(&chart);
     let names = section_names(title, text);
     let mut page = ChartPage {
         title: chart.metadata.title.clone().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).unwrap_or_else(|| title.to_owned()),
         key: chart.initial_key.as_ref().map(chord_chart::Key::short_name),
         tempo: opening_tempo(&chart),
-        meter: chart.initial_time_signature.or(chart.time_signature).map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8)),
+        meter: opening_meter(&chart),
         count_in,
         sections: Vec::new(),
     };
@@ -57,6 +57,21 @@ pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, S
         page.sections.push(out);
     }
     Ok(page)
+}
+
+/// The tempo (none written: none) and meter `text` opens in: what a chart
+/// alone is timed by.
+///
+/// # Errors
+///
+/// The text doesn't read, as the parser says.
+pub fn opening_of(text: &str) -> Result<(Option<f64>, (u8, u8)), String> {
+    let chart = read_chart(text)?;
+    Ok((opening_tempo(&chart), opening_meter(&chart)))
+}
+
+fn opening_meter(chart: &Chart) -> (u8, u8) {
+    chart.initial_time_signature.or(chart.time_signature).map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8))
 }
 
 /// Whether a section's bars are drawn (not a count-in, not the end).

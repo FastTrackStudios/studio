@@ -26,7 +26,7 @@ mod text;
 pub use lines::{Header, header_of};
 pub use marks::bar_marks;
 pub use snippet::{bars_text, snippet_of};
-pub use page::page_of;
+pub use page::{opening_of, page_of};
 pub use text::{articulations_at, edit_text, reads};
 
 use chart::{ChartAction, ChartPage, ChartRefusal};
@@ -88,7 +88,7 @@ pub fn chart_source(project: &ProjectState, title: &str) -> Option<String> {
         _ => None,
     });
     let same = |a: &str, b: &str| {
-        let shape = |text: &str| keyflow_lang::text::chart::parse_chart(text).ok().map(|chart| chart_midi::shape::shape(&chart));
+        let shape = |text: &str| keyflow_lang::text::chart::read_chart(text).ok().map(|chart| chart_midi::shape::shape(&chart));
         matches!((shape(a), shape(b)), (Some(a), Some(b)) if a == b)
     };
     Some(stored.filter(|stored| same(stored, &midi)).unwrap_or(midi))
@@ -96,7 +96,7 @@ pub fn chart_source(project: &ProjectState, title: &str) -> Option<String> {
 
 /// `text` as `chart_midi` writes it back: what it holds, one bar a line.
 fn canonical(text: &str) -> Option<String> {
-    let chart = keyflow_lang::text::chart::parse_chart(text).ok()?;
+    let chart = keyflow_lang::text::chart::read_chart(text).ok()?;
     let layout = chart_apply::layout(text).ok()?;
     chart_midi::read(&chart_midi::write(&chart, &layout.bars)).ok()
 }
