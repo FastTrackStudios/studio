@@ -148,3 +148,47 @@ fn the_comp_s_seams_are_surveyed_where_its_takes_meet() {
     assert_eq!((seams[0].before.0.as_str(), seams[0].after.0.as_str()), ("2", "3"));
     assert!(seams[0].heard.is_finite() && seams[0].heard_best <= seams[0].heard);
 }
+
+/// A seam trimmed: the take before ends, and the take after starts, 3 ms
+/// ahead of the first attack near it (both takes strike on the line there),
+/// each side faded over those 3 ms; no other area of the comp moves.
+#[test]
+fn a_seam_trimmed_sits_just_ahead_of_the_first_attack_and_nothing_else_moves() {
+    let (mut song, media) = song();
+    let engine = EditingEngine::new(media);
+    let proposed = engine
+        .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
+            stretches: Vec::new(),
+            phrase_bars: 4.0,
+        })
+        .unwrap();
+    let mut comping = song.lanes[&TrackId(1)].clone();
+    for (_, action) in &proposed.actions {
+        comping = comping.apply(action).unwrap();
+    }
+    song.lanes.insert(TrackId(1), comping.clone());
+    let before = comping.active_comp().expect("the comp").areas.clone();
+    let surveyed = engine.analyse_comps(&song, None, None, &CompAnalysisAction::SurveySeams { start: None, end: None }).unwrap();
+    let CompAnalysisAnswer::Seams { seams } = surveyed.answer else { panic!("seams") };
+    let at = seams[0].at;
+    let trimmed = engine
+        .analyse_comps(&song, None, None, &CompAnalysisAction::TrimSeam { at: at + 0.02, before_ms: 3.0 })
+        .unwrap();
+    let CompAnalysisAnswer::Trimmed { seam: Some(seam) } = trimmed.answer else { panic!("a trim: {:?}", trimmed.answer) };
+    assert_eq!(seam.at, at, "the seam nearest where it was asked");
+    assert!((seam.attack - at).abs() <= 0.1, "the attack near it: {} against {at}", seam.attack);
+    assert!((seam.to - (seam.attack - 0.003)).abs() < 1e-9, "3 ms ahead of it");
+    for (_, action) in &trimmed.actions {
+        comping = comping.apply(action).unwrap();
+    }
+    let after = comping.active_comp().expect("the comp").areas.clone();
+    let k = before.windows(2).position(|pair| (pair[0].end - at).abs() < 1e-6).expect("the seam's areas");
+    assert!((after[k].end - seam.to).abs() < 1e-9 && (after[k + 1].start - seam.to).abs() < 1e-9, "{after:?}");
+    assert!((after[k].fade_out - 0.003).abs() < 1e-9 && (after[k + 1].fade_in - 0.003).abs() < 1e-9, "faded over 3 ms");
+    for (n, (a, b)) in before.iter().zip(&after).enumerate() {
+        if n != k && n != k + 1 {
+            assert_eq!(a, b, "area {n} doesn't move");
+        }
+    }
+    assert_eq!((after[k].start, after[k + 1].end), (before[k].start, before[k + 1].end), "the far ends stay");
+}

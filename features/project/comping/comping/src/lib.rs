@@ -734,7 +734,7 @@ mod analysis;
 mod holds;
 
 pub use self::analysis::{
-    BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, Stretch, StretchRanking, TakeRank,
+    BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, SeamTrim, TRIM_BEFORE_MS, Stretch, StretchRanking, TakeRank,
     analysis_action_schema,
 };
 pub use self::holds::{CompHoldAction, CompHoldError, CompHolds, GRAIN, Kept, Take, hold_action_schema};

@@ -156,15 +156,54 @@ pub enum CompAnalysisAction {
         #[serde(default = "phrase_bars")]
         phrase_bars: f64,
     },
+    /// The comp's seam nearest `at` trimmed: the take before ends, and the
+    /// take after starts, `before_ms` ahead of the first attack there (of
+    /// either take), with crossfades that long, so the downbeat sounds once
+    /// (`COMP_SEAM_TRIM`; the double kick at a take switch). Nothing else of
+    /// the comp moves. Proposed, as ordinary comping actions.
+    TrimSeam {
+        at: f64,
+        #[serde(default = "trim_before_ms")]
+        before_ms: f64,
+    },
+}
+
+/// How far ahead of the attack a trimmed seam is, by default, ms.
+pub const TRIM_BEFORE_MS: f64 = 3.0;
+
+fn trim_before_ms() -> f64 {
+    TRIM_BEFORE_MS
 }
 
 /// What an analysis answers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum CompAnalysisAnswer {
-    Ranking { stretches: Vec<StretchRanking> },
-    Seams { seams: Vec<SeamSurvey> },
-    Best { phrases: u32, choices: Vec<BestCompChoice> },
+    Ranking {
+        stretches: Vec<StretchRanking>,
+    },
+    Seams {
+        seams: Vec<SeamSurvey>,
+    },
+    Best {
+        phrases: u32,
+        choices: Vec<BestCompChoice>,
+    },
+    /// A seam trimmed: where it was, where it goes, the attack it's put
+    /// ahead of, and the takes either side. None found: `seam` is `None`.
+    Trimmed {
+        seam: Option<SeamTrim>,
+    },
+}
+
+/// A seam's trim ([`CompAnalysisAction::TrimSeam`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SeamTrim {
+    pub at: f64,
+    pub to: f64,
+    pub attack: f64,
+    pub before: Take,
+    pub after: Take,
 }
 
 impl CompAnalysisAction {
@@ -204,6 +243,12 @@ impl CompAnalysisAction {
                     return Err(CompAnalysisError::PhraseTooShort { bars: *phrase_bars });
                 }
                 stretches.iter().try_for_each(stretch)
+            }
+            CompAnalysisAction::TrimSeam { at, before_ms } => {
+                if !at.is_finite() || !before_ms.is_finite() || *before_ms < 0.0 {
+                    return Err(CompAnalysisError::NotATime);
+                }
+                Ok(())
             }
         }
     }

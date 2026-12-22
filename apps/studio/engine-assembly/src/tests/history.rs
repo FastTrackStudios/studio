@@ -96,6 +96,7 @@ fn sample(name: &str, dir: &Path) -> Option<Value> {
         }
         "comp_analysis.rank_takes" => json!({"group": 1, "stretches": [{"start": 0.0, "end": 1.0}]}),
         "comp_analysis.survey_seams" | "comp_analysis.propose_best_comp" => json!({"group": 1}),
+        "comp_analysis.trim_seam" => json!({"group": 1, "at": 1.0}),
         _ => return None,
     })
 }
@@ -107,7 +108,7 @@ fn every_history_file_and_comp_analysis_name_is_served() {
         .filter(|e| matches!(e.name.contract, "project_history" | "project_history_read" | "project_file" | "project_file_read" | "comp_analysis"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 23, "{names:?}");
+    assert_eq!(names.len(), 24, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();

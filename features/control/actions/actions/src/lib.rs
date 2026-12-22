@@ -2147,6 +2147,7 @@ actions! {
         RankTakes "rank_takes" Reads,
         SurveySeams "survey_seams" Reads,
         ProposeBestComp "propose_best_comp" Reads,
+        TrimSeam "trim_seam" Reads,
     }
     ProjectHistory("project_history", history::HistoryAction, history::HistoryAction) {
         BeginHistoryStep "begin_history_step" Changes,
