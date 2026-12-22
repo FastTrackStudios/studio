@@ -974,3 +974,16 @@ fn a_cpu_drawn_picture_shows_the_machines_family() {
     let springs: Vec<&str> = reverb::profiles::CATEGORIES.iter().find(|c| c.id == "spring").unwrap().profiles.to_vec();
     assert_ne!(draw("reverb", plates[0], &spaces), draw("reverb", springs[0], &spaces));
 }
+
+/// Every factory package draws, and draws the same twice; `PANEL_SHOTS`
+/// keeps the pictures, to hold a new Frame revision against the last.
+#[test]
+fn every_factory_package_draws() {
+    let library = library();
+    for package in library.packages() {
+        let mut panel = PanelSurface::new(Arc::clone(package));
+        panel.show(&Held::new());
+        assert!(!panel.png(1.0, 0.0).expect("a picture").is_empty(), "{}", package.face.id());
+        shot(&mut panel, &format!("package-{}.png", package.face.id()));
+    }
+}
