@@ -133,10 +133,79 @@ measured against Silencer. At 600–610 s the Seventh Heaven returns (Long,
 Acoustic Verb) are 4.4 and 4.7 dB above the dry sound they passed before,
 and the clippers take nothing off the bass (−33.0 dBFS both).
 
+## On Voyager, with Pro-C 3 (2026-12-21)
+
+Voyager is the Mac the mix was made on. Every plug-in in the mix is
+licensed there, Pro-C 3 included. Only two kinds can't be hosted: REAPER's
+own VST2 instruments (ReaSamplOmatic5000, ReaSynth), and Seventh Heaven's
+VST2 copies, which take their stand-in (`apply.py --only "Seventh Heaven
+(VST2)"`). The runs are copies of the Coco project and of the 62 media files
+it plays, under `/Volumes/dev-drive/coco-compare-session/`. Each run is a
+fresh engine (`run.sh`), with plug-ins started two at a time
+(`FTS_PLUGIN_HELPERS=2`, Voyager's watchdog) and the engine stopped if
+either disk falls below 2 GB free.
+
+**Like for like, the whole song**, 30.5–958.71 s: Session's render of
+`ref-hostable.RPP` against REAPER's (`reaper-mac-hostable.wav`). It's the
+same project, with the plug-ins Session couldn't host on battleship taken
+offline in both, and Pro-C 3 on in both.
+
+| Session | Level, B−A | Bands B−A | Residual |
+|---|---|---|---|
+| main, 1024-frame blocks | +0.06 dB | −0.0 to +0.2 dB (63, 125 Hz: +0.2) | **−20.3 dB** |
+| the same, against REAPER with Pro-C 3 off (`reaper-mac-hostable-noproc`) | −0.75 dB | −1.1 to +0.6 dB | −9.8 dB |
+
+That is REAPER's own run-to-run floor (−21.0 dB): Session plays the mix as
+REAPER does. Pro-C 3 is really compressing. Session's render sits 0.75 dB
+under REAPER's with Pro-C 3 off, and REAPER's own Pro-C 3 makes 0.81 dB of
+difference there, in the same shape across the bands. On battleship,
+without Pro-C 3, the like for like was −11.0 dB.
+
+**Every plug-in real** (`ref-noozone.RPP`, 600–660 s, against
+`reaper-mac-noozone.wav`): +0.10 dB, every band within 0.2 dB, residual
+−14.4 dB. The REAPER instruments Session can't host are what's left.
+
+**The stand-ins, judged through Pro-C 3** (600–660 s; `contrib.py`. Each
+family's contribution is REAPER's full render less its `off-` render, and
+Session's render less its render with the family bypassed):
+
+| Family | REAPER / Session, against the mix | Bands, Session − REAPER | Correlation |
+|---|---|---|---|
+| Silencer, the real one in Session | −5.2 / −5.3 dB | −0.3 to +0.5 dB | +0.96 |
+| Silencer's stand-in (`gate`) | −5.2 / −5.4 dB | −0.4 to +0.0 dB | +0.97 |
+| KClip3, the real one in Session | −19.1 / −18.8 dB | −0.1 to +1.2 dB | +0.30 |
+| KClip3's stand-in (`limiter`, character 0) | −19.1 / −19.3 dB | 250 Hz–4 kHz: −0.4 to +0.7 dB; 63 Hz −31.9, 125 Hz −6.9, 8 kHz −4.3, 16 kHz −12.6 | +0.12 |
+| KClip3's stand-in, character 0.5 | −19.1 / −19.6 dB | as character 0 | +0.12 |
+| KClip3's stand-in, character 1 | −19.1 / −19.9 dB | as character 0 | −0.04 |
+
+Silencer's stand-in needs no more tuning: through Pro-C 3 it matches
+REAPER's Silencer as closely as the real one does. (On battleship it
+looked far off only because Pro-C 3 was bypassed there.) KClip3's
+stand-in gets the level and the mids right, but what KClip3 does at 63 Hz
+and above 8 kHz isn't in it, and its clip curve isn't the cause.
+
+**Render time**, the whole song, release build. REAPER renders it in 5–6
+minutes on Voyager.
+
+| Build | Blocks | Voyager, every plug-in | airlock, no third-party DSP |
+|---|---|---|---|
+| main | 256 | not run at full priority | 1,130.9 s |
+| main | 1024 | 425.8 s | 305.8 s |
+| #1606 | 256 | 480.3 s | 470.8 s |
+| #1606 | 1024 | **273.8 s** | 184.1 s |
+
+#1606 stopped the engine busy-spinning in an offline render: the wait
+on a sandboxed plug-in, the graph workers' watch, and the loudness meters.
+Its render is the same as main's (−0.00 dB, residual −21.8 dB, the floor),
+and so are 256 and 1024 blocks. The figures and where the time went are
+on #995.
+
 ## Next
 
-1. A Pro-C 3 licence on battleship (the owner), then the whole mix
-   again, and KClip3 and Silencer judged through it.
+1. ~~A Pro-C 3 licence on battleship (the owner), then the whole mix
+   again, and KClip3 and Silencer judged through it.~~ Done on Voyager
+   instead (above): Silencer's stand-in holds; KClip3's needs its
+   threshold (next).
 2. ~~A plug-in that loads but puts out only silence is said.~~ Done
    (`silence-watch`): the engine's report names each hosted plug-in that
    hears sound and answers with silence for 2 s, once
