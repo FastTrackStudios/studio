@@ -136,3 +136,6 @@ pub fn parse_document(input: &str) -> Result<(Chart, chord_chart::document::KfDo
 
 pub mod exporter;
 pub mod parser;
+mod shared;
+
+pub use shared::{read_chart, read_document};

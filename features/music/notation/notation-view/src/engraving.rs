@@ -8,6 +8,7 @@
 //! `just charts` engraves (the master rhythm preset, A4 pages), so the page
 //! on screen is the page printed.
 
+use std::hash::{Hash as _, Hasher as _};
 use std::sync::OnceLock;
 // std's `Instant` panics in a browser; web-time's is std's natively.
 use web_time::Instant;
@@ -122,12 +123,51 @@ pub struct Page {
     pub top: f64,
     pub width: f64,
     pub height: f64,
-    /// The page as SVG, sized in pixels: what a view without the paper page
-    /// draws.
-    pub svg: String,
+    /// The page's drawing as SVG, a piece for each element on it, in drawing
+    /// order: what a browser draws, replacing only the pieces an edit
+    /// changed. Each the inside of an `<svg>` whose view box is `area`.
+    pub pieces: Vec<Piece>,
     /// The page's region of the laid-out scene, points: what
     /// [`Engraved::painted`] paints into the paper's slot.
     pub area: (f64, f64, f64, f64),
+}
+
+/// One element's drawing on a page, as SVG.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    /// Named by what it draws, so the same drawing keeps its name whatever
+    /// is added or taken out before it (drawn twice, the second is its own).
+    pub key: String,
+    pub svg: String,
+}
+
+impl Page {
+    /// The page as one SVG document, sized in pixels, on white.
+    #[must_use]
+    pub fn svg(&self) -> String {
+        let (x, y, w, h) = self.area;
+        let inside: String = self.pieces.iter().map(|piece| piece.svg.as_str()).collect();
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{:.2}" height="{:.2}" viewBox="{x:.2} {y:.2} {w:.2} {h:.2}" overflow="hidden"><rect x="{x:.2}" y="{y:.2}" width="{w:.2}" height="{h:.2}" fill="#ffffff"/>{inside}</svg>"##,
+            self.width, self.height
+        )
+    }
+}
+
+/// `drawn` with each piece named by its drawing.
+fn pieces(drawn: Vec<String>) -> Vec<Piece> {
+    let mut seen: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
+    drawn
+        .into_iter()
+        .map(|svg| {
+            let mut hasher = std::hash::DefaultHasher::new();
+            svg.hash(&mut hasher);
+            let drawing = hasher.finish();
+            let times = seen.entry(drawing).or_default();
+            *times += 1;
+            Piece { key: format!("{drawing:x}-{times}"), svg }
+        })
+        .collect()
 }
 
 /// A chart engraved: its pages and their geometry.
@@ -138,7 +178,8 @@ pub struct Engraved {
     /// The chart as the engraver's paint tier draws it, for a Frame page's
     /// slot (`engraving_canvas`): the same engraver a MIDI item's notation
     /// uses (#1139). Shared: the pages are painted from it off the window's
-    /// thread ([`crate::pictures`]).
+    /// thread ([`crate::pictures`]). None in a browser, which draws the
+    /// pages' pieces.
     pub painted: Option<std::sync::Arc<anyrender::Scene>>,
     /// The laid-out scene, and each named element's place in it (an
     /// anchor's id to its node path): what a selection draws again,
@@ -198,8 +239,9 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         Room::Snippet { width } => (LayoutMode::snippet(width.max(LayoutMode::MIN_DIMENSION_PT)), ChartLayoutConfig::snippet().with_page_offsets(true), SCALE),
     };
     let started = Instant::now();
-    let (mut chart, _) = keyflow_lang::text::chart::parse_document(text).map_err(|why| why.to_string())?;
+    let mut chart = keyflow_lang::text::chart::read_document(text)?;
     if let Room::Snippet { .. } = room {
+        let chart = std::sync::Arc::make_mut(&mut chart);
         // A snippet is its music: its name (written, so the text reads) isn't
         // engraved over it.
         chart.metadata.title = None;
@@ -220,15 +262,14 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         Room::Reflow { width } => sheets.first().map_or(SCALE, |sheet| SCALE * width / sheet.width.max(width)),
         Room::Page { .. } | Room::Snippet { .. } => scale,
     };
-    for sheet in sheets {
-        // Music glyphs as outlines: the window has no music fonts.
-        let page = &sheet;
-        let svg = SvgSerializer::new(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height))
-            .with_glyph_outlines(move |codepoint, size| fonts.glyph_outline(codepoint, size))
-            .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic))
-            .serialize(&layout.scene);
+    // Music glyphs as outlines: the window has no music fonts.
+    let mut writer = SvgSerializer::new(SvgExportConfig::default())
+        .with_glyph_outlines(move |codepoint, size| fonts.glyph_outline(codepoint, size))
+        .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic));
+    for page in sheets {
+        let drawn = writer.on_page(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only()).pieces(&layout.scene);
         let (width, height) = (page.width * scale, page.height * scale);
-        pages.push(Page { top, width, height, svg: sized(&svg, width, height), area: (page.x_offset, page.y_offset, page.width, page.height) });
+        pages.push(Page { top, width, height, pieces: pieces(drawn), area: (page.x_offset, page.y_offset, page.width, page.height) });
         top += height + PAGE_GAP;
     }
     let size = (pages.iter().map(|p| p.width).fold(0.0, f64::max), (top - PAGE_GAP).max(0.0));
@@ -243,7 +284,10 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
     };
     // The same layout, painted by the paint tier (a page a theme draws holds
     // it in its slot). Without the fonts it isn't painted; the SVG still is.
+    #[cfg(not(target_arch = "wasm32"))]
     let painted = engraving_canvas::record(&layout.scene, None).ok().map(std::sync::Arc::new);
+    #[cfg(target_arch = "wasm32")]
+    let painted = None;
     Ok(Engraved {
         pages,
         geometry,
@@ -339,23 +383,6 @@ fn sheets(layout: &ChartLayoutResult, room: Room) -> Vec<Sheet> {
         return vec![Sheet { x_offset: 0.0, y_offset: 0.0, width, height: height.max(LayoutMode::MIN_DIMENSION_PT) }];
     }
     layout.pages.iter().map(|p| Sheet { x_offset: p.x_offset, y_offset: p.y_offset, width: p.width, height: p.height }).collect()
-}
-
-/// The SVG's own size set to `width` × `height` pixels (it is written in
-/// points), its view box kept.
-fn sized(svg: &str, width: f64, height: f64) -> String {
-    let Some(open) = svg.find("<svg") else { return svg.to_owned() };
-    let close = svg[open..].find('>').map_or(svg.len(), |at| open + at);
-    let mut head = svg[open..close].to_owned();
-    for (name, value) in [("width", width), ("height", height)] {
-        let key = format!(" {name}=\"");
-        if let Some(at) = head.find(&key) {
-            let start = at + key.len();
-            let end = head[start..].find('"').map_or(head.len(), |e| start + e);
-            head.replace_range(start..end, &format!("{value:.2}"));
-        }
-    }
-    format!("{}{}{}", &svg[..open], head, &svg[close..])
 }
 
 /// Scene coordinates (points, pages offset) to the view's pixels.

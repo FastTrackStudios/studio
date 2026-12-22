@@ -382,6 +382,18 @@ mod window {
     }
 
     #[test]
+    fn a_change_settles_once_left_alone_or_once_its_old() {
+        use crate::state::{TYPING_LONGEST, TYPING_SETTLE, settled};
+        let first = web_time::Instant::now();
+        let last = first + TYPING_SETTLE * 3;
+        let just_before = std::time::Duration::from_millis(1);
+        assert!(!settled(first, last, TYPING_SETTLE, last + TYPING_SETTLE - just_before), "a pause not yet long enough");
+        assert!(settled(first, last, TYPING_SETTLE, last + TYPING_SETTLE));
+        let long_run = first + TYPING_LONGEST;
+        assert!(settled(first, long_run, TYPING_SETTLE, long_run), "a run of keys isn't kept from the page for longer");
+    }
+
+    #[test]
     fn a_long_chart_follows_typing_once_it_pauses() {
         let mut window = window();
         let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
@@ -399,13 +411,13 @@ mod window {
         type_text(&mut window, &long);
         assert_eq!(text_of(&mut window), long, "the short chart it began as followed at once");
         let typed = long.replacen("Em", "Em7", 1);
-        type_text(&mut window, &typed);
-        window.in_runtime(|| assert!(keyflow.unsaved(), "leaving now would lose it"));
-        // The key costs the editor's work and no more: the chart follows once the typing pauses.
-        assert_eq!(text_of(&mut window), long, "not yet the chart's");
-        window.in_runtime(|| keyflow.settle_typed());
-        assert_eq!(text_of(&mut window), long, "a pause not yet long enough");
-        window.in_runtime(|| keyflow.flush_typed());
+        window.in_runtime(|| {
+            keyflow.type_in(typed.clone());
+            assert!(keyflow.unsaved(), "leaving now would lose it");
+            // The key costs the editor's work and no more: the chart follows once the typing pauses.
+            assert_eq!(keyflow.chart.peek().text, long, "not yet the chart's");
+            keyflow.flush_typed();
+        });
         window.settle(100.0);
         window.settle(200.0);
         assert_eq!(text_of(&mut window), typed, "the chart is what was typed");

@@ -311,7 +311,6 @@ impl ChartLayoutResult {
     /// without disturbing the layout the paginated/print paths rely on.
     #[must_use]
     pub fn content_bounds(&self) -> Option<kurbo::Rect> {
-        use crate::engraver::scene::paint::{PaintCommand, TextAnchor};
         use kurbo::{Affine, Point, Rect};
 
         // `PaintCommand::bounding_box()` returns `None` for Text and Glyph
@@ -343,49 +342,13 @@ impl ChartLayoutResult {
             out
         }
 
-        fn text_box(text: &str, font_size: f64, pos: Point, anchor: TextAnchor) -> Rect {
-            // Generous average advance / ascent / descent — over-estimating the
-            // box only adds a hair of margin; under-estimating clips glyphs.
-            let w = text.chars().count() as f64 * font_size * 0.62;
-            let (x0, x1) = match anchor {
-                TextAnchor::Start => (pos.x, pos.x + w),
-                TextAnchor::Middle => (pos.x - w / 2.0, pos.x + w / 2.0),
-                TextAnchor::End => (pos.x - w, pos.x),
-            };
-            Rect::new(x0, pos.y - font_size * 0.85, x1, pos.y + font_size * 0.25)
-        }
-
-        fn cmd_bounds(cmd: &PaintCommand) -> Option<Rect> {
-            match cmd {
-                PaintCommand::Text {
-                    text,
-                    font_size,
-                    position,
-                    anchor,
-                    ..
-                } => Some(text_box(text, *font_size, *position, *anchor)),
-                PaintCommand::Glyph { position, size, .. } => {
-                    // SMuFL: font-size = size * 4 (1 em = 4 staff spaces),
-                    // drawn baseline-left.
-                    let em = size * 4.0;
-                    Some(Rect::new(
-                        position.x,
-                        position.y - em * 0.9,
-                        position.x + em * 1.2,
-                        position.y + em * 0.3,
-                    ))
-                }
-                other => other.bounding_box(),
-            }
-        }
-
         fn walk(node: &SceneNode, parent: Affine, acc: &mut Option<Rect>) {
             if !node.visible {
                 return;
             }
             let t = parent * node.transform;
             for cmd in &node.commands {
-                if let Some(r) = cmd_bounds(cmd) {
+                if let Some(r) = cmd.estimated_bounds() {
                     let r = transform_rect(t, r);
                     *acc = Some(match *acc {
                         Some(a) => a.union(r),

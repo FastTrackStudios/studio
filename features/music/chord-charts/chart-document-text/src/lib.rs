@@ -46,7 +46,7 @@ use chart_document::{
 use chord_chart::sections::SectionType;
 use std::collections::HashMap;
 
-use keyflow_lang::text::chart::parse_chart;
+use keyflow_lang::text::chart::read_chart;
 use marker::MarkId;
 
 #[cfg(test)]
@@ -227,7 +227,7 @@ pub enum Placed {
 ///
 /// The text doesn't read, as the parser says.
 pub fn places(text: &str) -> Result<Vec<Place>, String> {
-    let chart = parse_chart(text)?;
+    let chart = read_chart(text)?;
     let bodies = Bodies::of(text, &chart);
     let mut out = Vec::new();
     let mut bar = 0_u32;
@@ -387,7 +387,7 @@ fn token_spans(text: &str) -> Vec<(usize, &str)> {
 }
 
 fn parse(text: &str) -> Result<(ChartDocument, Vec<String>), String> {
-    let chart = parse_chart(text)?;
+    let chart = read_chart(text)?;
     let bodies = Bodies::of(text, &chart);
     let mut header = read_header(text.get(..bodies.header_end).unwrap_or_default());
     header.count_in = chart

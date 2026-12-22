@@ -689,13 +689,13 @@ pub fn EngravedPage(
                     style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px;",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
-                            Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
+                            Sheet { key: "{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
                         }
                     }
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(marked.iter()).enumerate() {
                             if let Some(picture) = picture {
-                                Sheet { key: "marked-{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
+                                Sheet { key: "marked-{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
                             }
                         }
                     }
@@ -978,6 +978,13 @@ fn spoken(anchor: &Anchor, (bar, beat): (&str, &str), section: &str) -> String {
     }
 }
 
+/// What page `n` is told apart by: in a window its picture (a new picture
+/// is a new widget); in a browser its place, the page kept and only its
+/// changed pieces drawn again.
+fn sheet_key(n: usize, picture: &Picture) -> String {
+    if cfg!(target_arch = "wasm32") { n.to_string() } else { format!("{n}-{}", Arc::as_ptr(picture) as usize) }
+}
+
 /// One page's picture, placed: a widget the renderer asks for the page
 /// each frame, handed the finished recording (encoded once, on the thread
 /// that painted it). A new picture is a new page (the view keys it so).
@@ -988,13 +995,24 @@ fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, engraved: Sa
     #[cfg(target_arch = "wasm32")]
     {
         let _ = picture;
-        let svg = engraved.0.pages.get(n).map(|page| page.svg.clone()).unwrap_or_default();
+        let Some(page) = engraved.0.pages.get(n) else { return rsx! {} };
+        let (x, y, w, h) = page.area;
         PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
         rsx! {
             div {
                 "data-page": "{n}",
                 style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none; background:#fff; line-height:0;",
-                dangerous_inner_html: svg,
+                svg {
+                    width: "{width:.2}",
+                    height: "{height:.2}",
+                    view_box: "{x:.2} {y:.2} {w:.2} {h:.2}",
+                    overflow: "hidden",
+                    // Each element by its own name: an edit replaces what it
+                    // changed and leaves the rest of the page as it is.
+                    for piece in &page.pieces {
+                        g { key: "{piece.key}", dangerous_inner_html: "{piece.svg}" }
+                    }
+                }
             }
         }
     }

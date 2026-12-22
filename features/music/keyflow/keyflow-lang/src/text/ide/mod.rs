@@ -20,7 +20,7 @@
 //!
 //! All functions are pure: no global state, no I/O.
 
-use crate::text::chart::{Chart, parse_chart};
+use crate::text::chart::{Chart, read_chart};
 use crate::text::parsing::TextSpan;
 
 #[cfg(feature = "highlighting")]
@@ -79,8 +79,8 @@ pub fn analyze(text: &str) -> Analysis {
 
     // Whole-document parse first — happy path. If it succeeds, no further
     // recovery is needed.
-    let chart = match parse_chart(text) {
-        Ok(chart) => chart,
+    let chart = match read_chart(text) {
+        Ok(chart) => Chart::clone(&chart),
         Err(_) => {
             // Fall back to per-line recovery so one bad line doesn't blank
             // the entire chart in the editor.

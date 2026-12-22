@@ -130,6 +130,9 @@ pub struct Keyflow {
     /// engraving, its save) follows once the typing pauses, so that a
     /// full-length chart never makes a key wait for the engraver.
     pub(crate) typed: Signal<Option<Typed>>,
+    /// The chart changed since the player was last told it: when it first
+    /// did, and last ([`Keyflow::settle_heard`]).
+    pub(crate) unheard: Signal<Option<(web_time::Instant, web_time::Instant)>>,
     /// Everyone else on the chart, as last heard.
     pub others: Signal<Vec<crate::live::Other>>,
     /// Our pointer over the page, and what of it was last said.
@@ -165,16 +168,28 @@ pub(crate) struct Typed {
 }
 
 /// The chart follows typing once the last key was this long ago.
-pub const TYPING_SETTLE: std::time::Duration = std::time::Duration::from_millis(120);
+pub const TYPING_SETTLE: std::time::Duration = std::time::Duration::from_millis(80);
 
 /// Whatever the typing, the chart follows when its first key is this old
 /// (a long run of keys is never kept from the page for longer).
 pub const TYPING_LONGEST: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// Whether changes made from `first` to `last` have settled by `now`: left
+/// alone for `pause`, or begun [`TYPING_LONGEST`] ago.
+pub(crate) fn settled(first: web_time::Instant, last: web_time::Instant, pause: std::time::Duration, now: web_time::Instant) -> bool {
+    now.duration_since(last) >= pause || now.duration_since(first) >= TYPING_LONGEST
+}
+
+/// The player is told the chart once it has been left alone this long, or as
+/// Play is pressed; while it plays, [`TYPING_LONGEST`] after a change at the
+/// latest. Laying it out as notes takes longer than drawing it, and a key
+/// typed meanwhile would wait for it.
+pub const HEARD_SETTLE: std::time::Duration = std::time::Duration::from_millis(600);
+
 /// A chart of fewer bars than this follows each key at once: engraving it
-/// takes a few milliseconds (8 bars: about 13 in the release web build),
-/// where 150 bars take about 270 before the page's own speed-ups, and waiting
-/// for a pause to show a short chart would only be slower for no gain.
+/// takes a few milliseconds, where 150 bars take about 40 in the release web
+/// build (PERF.md), which a key typed meanwhile would wait for; waiting for a
+/// pause to show a short chart would only be slower for no gain.
 pub const DEFER_TYPING_FROM_BARS: usize = 24;
 
 /// Typing this long after the last key is a new undo step.
@@ -242,6 +257,7 @@ impl Keyflow {
             opener: Signal::new(opener),
             typing: Signal::new(None),
             typed: Signal::new(None),
+            unheard: Signal::new(None),
             others: Signal::new(Vec::new()),
             pointer: Signal::new(None),
             pointed: Signal::new(None),
@@ -426,7 +442,9 @@ impl Keyflow {
     /// The key's chord on `degree` written on the selected beat (the
     /// palette's chords in the key).
     fn write_degree(self, degree: u8) -> Result<(), String> {
-        let page = self.chart.peek().page()?;
+        // As it last read: anything typed since was made the chart's before
+        // this ran, and a text that doesn't read refuses the chord itself.
+        let page = self.last_page.peek().clone();
         let key = page
             .key
             .as_deref()
@@ -549,12 +567,52 @@ impl Keyflow {
             .selected_bars()
             .and_then(|(bar, _)| self.last_page.peek().bar(bar).and_then(|bar| bar.plays.first().map(|(start, _)| *start)))
             .unwrap_or(*self.resume.peek());
+        self.tell_player();
         player.0.play(from);
         let (mut playhead, mut note) = (self.playhead, self.note);
         playhead.set(from);
         // Playing all the same (the page follows): news, not a refusal.
         note.set(player.0.silent());
         None
+    }
+
+    /// The chart changed: the player is told it when it settles.
+    pub(crate) fn heard_later(self) {
+        let now = web_time::Instant::now();
+        let mut unheard = self.unheard;
+        let first = unheard.peek().map_or(now, |(first, _)| first);
+        unheard.set(Some((first, now)));
+    }
+
+    /// The player told the chart, once it's been left alone for
+    /// [`HEARD_SETTLE`]. Called at the screen's pace.
+    pub fn settle_heard(self) {
+        let playing = *self.playhead.peek() >= 0.0;
+        // Stopped, only a pause counts: nobody hears that it's behind.
+        let due = self.unheard.peek().is_some_and(|(first, last)| settled(if playing { first } else { last }, last, HEARD_SETTLE, web_time::Instant::now()));
+        if due {
+            self.tell_player();
+        }
+    }
+
+    /// The player told the chart as it is, if it changed since it was.
+    fn tell_player(self) {
+        let mut unheard = self.unheard;
+        if unheard.peek().is_none() {
+            return;
+        }
+        unheard.set(None);
+        let Some(player) = self.player.peek().clone() else { return };
+        match crate::playback::heard(&self.chart.peek()) {
+            Ok(heard) => {
+                let mut has_reference = self.has_reference;
+                if *has_reference.peek() == heard.references.is_empty() {
+                    has_reference.set(!heard.references.is_empty());
+                }
+                player.0.follow(&heard);
+            }
+            Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
+        }
     }
 
     /// Stop; the playhead stays where it stopped, to play on from there.
@@ -934,7 +992,7 @@ impl Keyflow {
             .typed
             .peek()
             .as_ref()
-            .is_some_and(|typed| typed.last.elapsed() >= TYPING_SETTLE || typed.first.elapsed() >= TYPING_LONGEST);
+            .is_some_and(|typed| settled(typed.first, typed.last, TYPING_SETTLE, web_time::Instant::now()));
         if due {
             self.flush_typed();
         }

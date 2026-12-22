@@ -1195,10 +1195,49 @@ and text are cut once and written once with a `transform` for each place,
 numbers are written without the standard formatter, and the anchors' bar
 searches are not a scan of a list for every anchor.
 
-Not met: a **palette press** on 150 bars still takes 140 to 240 ms to show on
-the page (the target was 50 ms). What is left is the engraving of all the
-bars (wasm, about 90 ms) and the browser taking the page's new drawing (about
-35 ms, the 150 bars' paths); going lower needs engraving only the changed
-section, which this doesn't do. The text of the press shows at once.
+The page's figures here for typing were taken wrongly: the letters went where
+they didn't read, so the page didn't change and something over it was timed.
+The next section has them measured again.
 
-Command: `just web-app-keyflow` then `node tests/web/keyflow-typing.mjs target/dx/keyflow/release/web/public [shots folder]` (prints the JSON, fails when the text's median is over 50 ms, or the page's over 200 ms, or a palette press's over 350 ms: ceilings that catch a regression, not the 50 ms target).
+A palette press on 150 bars still took 140 to 240 ms then; the next section is
+what made it 40.
+
+Command: `just web-app-keyflow` then `node tests/web/keyflow-typing.mjs target/dx/keyflow/release/web/public [shots folder]` (prints the JSON, fails when the text's median is over 50 ms, or the page's over 300 ms, or a palette press's over 120 ms: ceilings that catch a regression).
+
+## Keyflow palette press: 152 bars, in the release web build (2026-12-21, battleship)
+
+From the browser's time stamp for the click to the page's drawing changed, and
+to the frame after it painted. Headless Chrome (software GL), 20 presses of
+the palette's chords on a selected beat of a 152-bar chart (2 pages), both
+builds one after the other on the same machine (load average about 20 to 30).
+The target was 50 ms.
+
+| | Changed, median | Painted, median / p95 |
+|---|---|---|
+| Before (keyflow-preview-5) | 129 | 177 / 197 |
+| After | 33 | 40 / 46 |
+
+What was slow, and what changed:
+
+- Every page's SVG held the whole chart (900 KB a page), and every page was
+  replaced on each press. A page now holds what draws on it (about 180 KB),
+  in a piece for each element named by its drawing, and the browser is given
+  only the pieces that changed. The 16 pages of the fixture charts and a long
+  one, on paper and in a phone's column, drew pixel for pixel as before.
+- One press read the same text about 18 times. `read_chart` keeps the last
+  three texts it read.
+- The chart was laid out as notes for the piano before the page was drawn. The
+  player is told once the chart has been left alone for 600 ms, or as Play is
+  pressed.
+- The paint-tier recording, which a browser doesn't draw, isn't made there.
+- With presses this quick, typing is followed after a pause of 80 ms, from 120.
+
+`tests/web/keyflow-typing.mjs` on the same build with the machine very busy
+(load average 68), typing in the title so that every letter changes the page:
+
+| 152 bars, median / p95 | |
+|---|---|
+| Typing at 250 ms, the text | 29 / 51 |
+| Typing at 250 ms, the page (80 ms of it the pause) | 239 / 313 |
+| Burst of 12 at 40 ms, the text | 42 / 60 |
+| Palette press, the page | 64 / 105 |

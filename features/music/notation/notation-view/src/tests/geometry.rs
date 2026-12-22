@@ -29,7 +29,7 @@ fn every_bar_of_the_chart_is_one_anchor() {
         anchored.sort_unstable();
         assert_eq!(anchored, bars, "{name}");
         assert_eq!(engraved.geometry.revision, 1);
-        assert!(engraved.pages.iter().all(|p| p.svg.contains("<svg")), "{name}: each page an SVG");
+        assert!(engraved.pages.iter().all(|p| !p.pieces.is_empty()), "{name}: each page an SVG");
     }
 }
 
@@ -212,7 +212,7 @@ fn a_snippet_is_one_sheet_its_musics_size_with_its_bars_on_it() {
     assert_eq!(engraved.pages.len(), 1, "one sheet");
     let sheet = &engraved.pages[0];
     assert!(sheet.height < 250.0, "as tall as its music, not a scratch page: {}", sheet.height);
-    assert!(!sheet.svg.contains("Turn"), "no title over it");
+    assert!(!sheet.svg().contains("Turn"), "no title over it");
     let bars: Vec<_> = engraved.geometry.of_kind("bar").collect();
     assert_eq!(bars.len(), 4);
     for bar in bars {
@@ -315,7 +315,7 @@ fn a_charts_pages_written_as_svg() {
     let engraved = engrave(&text, 1, Room::FULL).expect("it engraves");
     std::fs::create_dir_all(folder).expect("the folder");
     for (n, page) in engraved.pages.iter().enumerate() {
-        std::fs::write(Path::new(folder).join(format!("page-{}.svg", n + 1)), &page.svg).expect("written");
+        std::fs::write(Path::new(folder).join(format!("page-{}.svg", n + 1)), page.svg()).expect("written");
     }
 }
 
@@ -340,4 +340,37 @@ fn a_bars_selection_takes_its_accents() {
     let taken = elements_of(&engraved.geometry, Selected::Bar(1));
     let accents = taken.iter().filter(|id| id.starts_with("mark:")).count();
     assert_eq!(accents, 3, "bar 1 takes {taken:?}; the marks: {marks:#?}");
+}
+
+/// A long chart: `sections` verses of eight bars.
+fn long(sections: usize) -> String {
+    std::iter::once("Long\n120bpm 4/4 #G\n".to_owned()).chain((0..sections).map(|_| "\nVS 8\nG | D | Em | C | G | D | Em | C\n".to_owned())).collect()
+}
+
+#[test]
+fn a_chord_written_changes_a_few_pieces_of_its_page_and_none_of_another() {
+    let text = long(19);
+    let at = text.find("Em").expect("a chord");
+    let after = format!("{}Bm7{}", &text[..at], &text[at + 2..]);
+    let (before, after) = (engrave(&text, 1, Room::FULL).expect("engraves"), engrave(&after, 2, Room::FULL).expect("engraves"));
+    assert!(before.pages.len() > 1 && before.pages.len() == after.pages.len());
+    let new_on = |n: usize| {
+        let had: std::collections::HashSet<&str> = before.pages[n].pieces.iter().map(|piece| piece.key.as_str()).collect();
+        after.pages[n].pieces.iter().filter(|piece| !had.contains(piece.key.as_str())).count()
+    };
+    let first = new_on(0);
+    assert!((1..=before.pages[0].pieces.len() / 4).contains(&first), "{first} of {} pieces are new", before.pages[0].pieces.len());
+    for n in 1..before.pages.len() {
+        assert_eq!(new_on(n), 0, "page {}", n + 1);
+    }
+}
+
+#[test]
+fn every_piece_of_a_page_has_its_own_name() {
+    for (name, text) in fixtures() {
+        for page in engrave(&text, 1, Room::FULL).expect("engraves").pages {
+            let names: std::collections::HashSet<&str> = page.pieces.iter().map(|piece| piece.key.as_str()).collect();
+            assert_eq!(names.len(), page.pieces.len(), "{name}");
+        }
+    }
 }

@@ -62,6 +62,7 @@ pub fn KeyflowWindow(
         loop {
             futures_timer::Delay::new(std::time::Duration::from_millis(50)).await;
             keyflow.settle_typed();
+            keyflow.settle_heard();
             keyflow.follow_arrived();
             keyflow.hear_others();
             keyflow.pause_typing();
@@ -75,21 +76,10 @@ pub fn KeyflowWindow(
         let _caret = keyflow.editor.read().selection.primary();
         keyflow.say_where();
     });
-    // The player hears the chart as it is, edit by edit.
+    // The player hears the chart as it is, once an edit's page is drawn.
     use_effect(move || {
-        let chart = keyflow.chart.read().clone();
-        if let Some(player) = keyflow.player.peek().clone() {
-            match crate::playback::heard(&chart) {
-                Ok(heard) => {
-                    let mut has_reference = keyflow.has_reference;
-                    if *has_reference.peek() != !heard.references.is_empty() {
-                        has_reference.set(!heard.references.is_empty());
-                    }
-                    player.0.follow(&heard);
-                }
-                Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
-            }
-        }
+        let _changed = keyflow.chart.read();
+        keyflow.heard_later();
     });
     // The playhead, read at the screen's pace while playing; and, as it
     // changes, why something isn't heard (the piano still loading, a

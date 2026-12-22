@@ -35,6 +35,11 @@ pub struct SvgExportConfig {
     pub background: Option<peniko::Color>,
     /// Default stroke width
     pub default_stroke_width: f64,
+    /// Leave out what's drawn wholly outside the view box (a page of a
+    /// chart holds its own music, not every other page's too).
+    pub only_in_view: bool,
+    /// Whether to write each node's metadata as `data-*` attributes.
+    pub include_metadata: bool,
     /// Embedded fonts: (font_family_name, font_data_bytes)
     /// These will be embedded as base64 @font-face declarations
     pub embedded_fonts: Vec<(String, Vec<u8>)>,
@@ -52,6 +57,8 @@ impl Default for SvgExportConfig {
             pretty_print: true,
             background: None,
             default_stroke_width: 0.5,
+            only_in_view: false,
+            include_metadata: true,
             embedded_fonts: Vec::new(),
         }
     }
@@ -77,8 +84,20 @@ impl SvgExportConfig {
             pretty_print: false,
             background: Some(peniko::Color::WHITE),
             default_stroke_width: 0.5,
+            only_in_view: true,
+            include_metadata: true,
             embedded_fonts: Vec::new(),
         }
+    }
+
+    /// Only the drawing: no `data-*` attribute says what a node is. For a
+    /// view that has the scene itself, whose marks (each one's place in the
+    /// text) would make every element after an edit a different one.
+    #[must_use]
+    pub fn drawing_only(mut self) -> Self {
+        self.include_semantic_ids = false;
+        self.include_metadata = false;
+        self
     }
 
     /// Add an embedded font to the SVG.
@@ -122,6 +141,10 @@ pub struct SvgSerializer {
     config: SvgExportConfig,
     output: String,
     indent_level: usize,
+    /// How many paint commands were written, and how many left out as
+    /// outside the view ([`SvgExportConfig::only_in_view`]).
+    written: usize,
+    left_out: usize,
     /// Glyphs used in this document (for `<defs>`)
     used_glyphs: std::collections::HashSet<char>,
     /// Draws a glyph as its outline (`<path>`) instead of a character of
@@ -153,6 +176,8 @@ impl SvgSerializer {
             config,
             output: String::with_capacity(4096),
             indent_level: 0,
+            written: 0,
+            left_out: 0,
             used_glyphs: std::collections::HashSet::new(),
             outline: None,
             text_outline: None,
@@ -174,6 +199,14 @@ impl SvgSerializer {
     #[must_use]
     pub fn with_glyph_outlines(mut self, outline: impl Fn(char, f64) -> Option<BezPath> + 'static) -> Self {
         self.outline = Some(Box::new(outline));
+        self
+    }
+
+    /// The next of a scene's pages, by its own `config`: the outlines
+    /// written for the pages before are kept.
+    #[must_use]
+    pub fn on_page(&mut self, config: SvgExportConfig) -> &mut Self {
+        self.config = config;
         self
     }
 
@@ -206,6 +239,54 @@ impl SvgSerializer {
         self.write_footer();
 
         std::mem::take(&mut self.output)
+    }
+
+    /// The scene's drawing in pieces, one for each of the root's children
+    /// that draws in the view, in drawing order: each the inside of an
+    /// `<svg>` of the same view box. A view that shows a page piece by piece
+    /// replaces only the pieces an edit changed. The background and fonts
+    /// are the caller's.
+    #[must_use]
+    pub fn pieces(&mut self, scene: &SceneNode) -> Vec<String> {
+        self.output.clear();
+        if !scene.visible {
+            return Vec::new();
+        }
+        // The root's own commands are a piece of their own, under its
+        // transform as every child is.
+        let own = SceneNode { transform: scene.transform, commands: scene.commands.clone(), ..SceneNode::new() };
+        let mut pieces = Vec::new();
+        for (node, is_root) in std::iter::once((&own, true)).chain(scene.children.iter().map(|child| (child, false))) {
+            let before = self.written;
+            if is_root || is_identity(&scene.transform) {
+                self.write_node(node, Affine::IDENTITY);
+            } else {
+                writeln!(self.output, r#"<g transform="{}">"#, transform_to_svg(&scene.transform)).unwrap();
+                self.write_node(node, scene.transform);
+                writeln!(self.output, "</g>").unwrap();
+            }
+            let piece = std::mem::take(&mut self.output);
+            if self.written > before {
+                pieces.push(piece);
+            }
+        }
+        pieces
+    }
+
+    /// Whether `command` (placed by `transform`) draws in the view, as near
+    /// as can be told without the fonts: what might is kept.
+    fn in_view(&self, command: &PaintCommand, transform: Affine) -> bool {
+        let Some((x, y, w, h)) = self.config.view_box.filter(|_| self.config.only_in_view) else { return true };
+        let Some(bounds) = command.estimated_bounds() else { return true };
+        // Estimated from the size alone, so well over: a wide name, a tall
+        // clef. Pages are far apart beside it.
+        let over = match command {
+            PaintCommand::Text { font_size, .. } => (bounds.width() / 2.0 + font_size, *font_size),
+            PaintCommand::Glyph { size, .. } => (size * 4.0, size * 4.0),
+            _ => (4.0, 4.0),
+        };
+        let bounds = transform.transform_rect_bbox(bounds.inflate(over.0, over.1));
+        bounds.x0 <= x + w && bounds.x1 >= x && bounds.y0 <= y + h && bounds.y1 >= y
     }
 
     /// Collect all glyphs used in the scene.
@@ -348,7 +429,8 @@ impl SvgSerializer {
         let combined_transform = parent_transform * node.transform;
         let has_transform = !is_identity(&node.transform);
         let has_id = self.config.include_semantic_ids && node.id.is_some();
-        let has_metadata = !node.metadata.is_empty();
+        let has_metadata = self.config.include_metadata && !node.metadata.is_empty();
+        let (start, written, left_out) = (self.output.len(), self.written, self.left_out);
 
         // Determine if we need a group element
         let needs_group = has_transform || has_id || has_metadata || !node.children.is_empty();
@@ -359,7 +441,12 @@ impl SvgSerializer {
 
         // Write paint commands
         for cmd in &node.commands {
-            self.write_paint_command(cmd, combined_transform);
+            if self.in_view(cmd, combined_transform) {
+                self.written += 1;
+                self.write_paint_command(cmd, combined_transform);
+            } else {
+                self.left_out += 1;
+            }
         }
 
         // Write children
@@ -369,6 +456,10 @@ impl SvgSerializer {
 
         if needs_group {
             self.write_group_end();
+        }
+        // All of it outside the view: not even its group.
+        if self.written == written && self.left_out > left_out {
+            self.output.truncate(start);
         }
     }
 
@@ -387,7 +478,7 @@ impl SvgSerializer {
         // Add metadata attributes (escape values for XML safety), in key
         // order: the metadata is a hash map, and the same scene must write
         // the same SVG (a snapshot of it changed from run to run).
-        let mut metadata: Vec<(&String, &String)> = node.metadata.iter().collect();
+        let mut metadata: Vec<(&String, &String)> = node.metadata.iter().filter(|_| self.config.include_metadata).collect();
         metadata.sort_unstable();
         for (key, value) in metadata {
             let escaped_value = escape_xml(value);
@@ -861,6 +952,43 @@ mod tests {
     use crate::engraver::scene::id::ElementType;
     use kurbo::{Point, Rect};
     use peniko::Color;
+
+    /// Two pages side by side, a mark on each and one across the gap.
+    fn two_pages() -> SceneNode {
+        let mark = |name: &str, x: f64| {
+            let mut node = SceneNode::group(SemanticId::measure(1)).with_transform(Affine::translate((x, 10.0)));
+            node.metadata.insert("name".into(), name.into());
+            node.commands.push(PaintCommand::filled_rect(Rect::new(0.0, 0.0, 20.0, 5.0), Color::BLACK));
+            node
+        };
+        let mut scene = SceneNode::new();
+        for (name, x) in [("one", 10.0), ("two", 310.0), ("across", 95.0)] {
+            scene.add_child(mark(name, x));
+        }
+        scene
+    }
+
+    #[test]
+    fn a_page_holds_what_draws_on_it_and_nothing_of_another() {
+        let svg = |x: f64| SvgSerializer::new(SvgExportConfig::for_page(x, 0.0, 100.0, 100.0)).serialize(&two_pages());
+        let (one, two) = (svg(0.0), svg(300.0));
+        assert!(one.contains("one") && one.contains("across") && !one.contains("two"), "{one}");
+        assert!(two.contains("two") && !two.contains("one") && !two.contains("across"), "{two}");
+        assert_eq!(one.matches("<g").count(), one.matches("</g>").count(), "what's left out leaves no half of a group");
+    }
+
+    #[test]
+    fn a_page_in_pieces_is_one_for_each_element_on_it() {
+        let mut writer = SvgSerializer::new(SvgExportConfig::default());
+        let on = |x: f64| SvgExportConfig::for_page(x, 0.0, 100.0, 100.0).drawing_only();
+        let pieces = writer.on_page(on(0.0)).pieces(&two_pages());
+        assert_eq!(pieces.len(), 2, "{pieces:?}");
+        assert!(pieces.iter().all(|piece| !piece.contains("data-")), "the drawing alone: {pieces:?}");
+        assert_eq!(writer.on_page(on(300.0)).pieces(&two_pages()).len(), 1);
+        let moved = two_pages().with_transform(Affine::translate((300.0, 0.0)));
+        assert_eq!(writer.on_page(on(300.0)).pieces(&moved).len(), 2, "placed by the scene's own transform");
+        assert_eq!(writer.on_page(on(0.0)).pieces(&moved).len(), 0);
+    }
 
     #[test]
     fn test_empty_scene() {

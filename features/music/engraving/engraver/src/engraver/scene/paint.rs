@@ -471,6 +471,31 @@ impl PaintCommand {
         }
     }
 
+    /// Its bounds with text and glyphs estimated from their size: what
+    /// [`Self::bounding_box`] says for the rest. Generous (average advance,
+    /// ascent, descent), for a crop or a page, never for spacing.
+    #[must_use]
+    pub fn estimated_bounds(&self) -> Option<Rect> {
+        match self {
+            Self::Text { text, font_size, position, anchor, .. } => {
+                let w = text.chars().count() as f64 * font_size * 0.62;
+                let (x0, x1) = match anchor {
+                    TextAnchor::Start => (position.x, position.x + w),
+                    TextAnchor::Middle => (position.x - w / 2.0, position.x + w / 2.0),
+                    TextAnchor::End => (position.x - w, position.x),
+                };
+                Some(Rect::new(x0, position.y - font_size * 0.85, x1, position.y + font_size * 0.25))
+            }
+            Self::Glyph { position, size, .. } => {
+                // SMuFL: font-size = size * 4 (1 em = 4 staff spaces),
+                // drawn baseline-left.
+                let em = size * 4.0;
+                Some(Rect::new(position.x, position.y - em * 0.9, position.x + em * 1.2, position.y + em * 0.3))
+            }
+            other => other.bounding_box(),
+        }
+    }
+
     /// Get the bounding box of this paint command.
     ///
     /// Returns `None` for commands where the bounding box cannot be easily calculated
