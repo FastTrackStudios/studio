@@ -1059,6 +1059,8 @@ async function editing(root, node, put, elsewhere) {
     await grab();
     await second("T", "KeyT");
     check(at("keys: Alt+Shift+T is the Text input mode"), await ben.until(`document.querySelector('[data-tool="input.text"]')?.dataset.lit === "true"`));
+    // The text pane follows the page's selection and must not take the keyboard with it.
+    check(at("keys: the page still has the keyboard"), await ben.evaluate(`document.activeElement?.hasAttribute("data-engraved-page")`), await ben.evaluate(`document.activeElement?.className`));
     await grab();
     await second("1", "Digit1");
     check(at("keys: Alt+Shift+1 is Home"), await ben.until(`document.querySelector("[data-home]")`));
@@ -1071,6 +1073,7 @@ async function editing(root, node, put, elsewhere) {
     await grab();
     await second("N", "KeyN");
     check(at("keys: Alt+Shift+N is a new chart"), await ben.until(ben.engraved) && (await ben.saved()));
+    check(at("keys: a chart just opened has the keyboard on its page"), await ben.until(`document.activeElement?.hasAttribute("data-engraved-page")`), await ben.evaluate(`document.activeElement?.className`));
     await ben.shot("new-by-key");
     await ben.click(bar);
     // What is said of them: the help sheet and the tooltips name the key a person can press here.

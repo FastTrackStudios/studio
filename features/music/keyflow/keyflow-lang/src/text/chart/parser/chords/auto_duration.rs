@@ -17,6 +17,34 @@ fn takes_no_beats(token: &str) -> bool {
     token.starts_with("->") || meter || ending || key
 }
 
+/// What a chord that takes `beats` of a bar of `bar` beats (each a
+/// 1/`unit` note) is given: `_2`, `_4.`, or nothing for the whole bar where
+/// no one note fills it (a bare chord is a bar long in any meter).
+fn share_suffix(beats: f64, bar: f64, unit: u32) -> String {
+    let whole = |beats: f64| beats / f64::from(unit.max(1));
+    let is = |a: f64, b: f64| (a - b).abs() < 0.001;
+    let note = [1_u32, 2, 4, 8, 16, 32].into_iter().find_map(|n| {
+        let plain = 1.0 / f64::from(n);
+        if is(whole(beats), plain) {
+            Some(format!("_{n}"))
+        } else if is(whole(beats), plain * 1.5) {
+            Some(format!("_{n}."))
+        } else {
+            None
+        }
+    });
+    if is(beats, bar) && !is(whole(bar), 1.0) {
+        return String::new();
+    }
+    // Chords no one note shares a bar between: as in 4/4, halves, quarters…
+    note.unwrap_or_else(|| {
+        [2_u32, 4, 8, 16]
+            .into_iter()
+            .find(|n| is(beats, bar / f64::from(*n)))
+            .map_or_else(|| "_1".to_owned(), |n| format!("_{n}"))
+    })
+}
+
 impl<'a> ChartParser<'a> {
     /// Apply automatic durations to chords between measure separators
     /// If chords are between | separators, split the measure evenly
@@ -24,7 +52,7 @@ impl<'a> ChartParser<'a> {
     ///   "| G C |" → "| G_2 C_2 |" (2 chords = half notes each)
     ///   "G C | D" → "G_2 C_2 | D_1" (2 chords before | = half notes, 1 after = whole)
     ///   "G C E D | A" → "G_4 C_4 E_4 D_4 | A_1" (4 chords before | = quarter notes, 1 after = whole)
-    pub(in crate::text::chart::parser) fn apply_auto_durations_between_separators(line: &str, beats_per_measure: f64) -> String {
+    pub(in crate::text::chart::parser) fn apply_auto_durations_between_separators(line: &str, beats_per_measure: f64, beat_unit: u32) -> String {
         use chord_chart::chart::commands::Command;
 
         // Check if line has any separators - if not, return as-is
@@ -202,26 +230,7 @@ impl<'a> ChartParser<'a> {
             // the measure evenly. A single chord in the last segment takes a full measure.
             let should_apply_auto_duration = chords_needing_duration > 0;
 
-            // Convert beats to LilySyntax duration
-            // beats_per_measure = 4 in 4/4, so:
-            // 4 beats = Whole (1)
-            // 2 beats = Half (2)
-            // 1 beat = Quarter (4)
-            // 0.5 beats = Eighth (8)
-            let lily_duration = if (duration_per_chord - beats_per_measure).abs() < 0.001 {
-                "1" // Whole note
-            } else if (duration_per_chord - beats_per_measure / 2.0).abs() < 0.001 {
-                "2" // Half note
-            } else if (duration_per_chord - beats_per_measure / 4.0).abs() < 0.001 {
-                "4" // Quarter note
-            } else if (duration_per_chord - beats_per_measure / 8.0).abs() < 0.001 {
-                "8" // Eighth note
-            } else if (duration_per_chord - beats_per_measure / 16.0).abs() < 0.001 {
-                "16" // Sixteenth note
-            } else {
-                // Default to whole note if we can't match exactly
-                "1"
-            };
+            let suffix = share_suffix(duration_per_chord, beats_per_measure, beat_unit);
 
             // Rebuild segment with durations
             let mut segment_result = String::new();
@@ -263,8 +272,7 @@ impl<'a> ChartParser<'a> {
                     } else if should_apply_auto_duration {
                         // Add automatic duration
                         segment_result.push_str(token);
-                        segment_result.push('_');
-                        segment_result.push_str(lily_duration);
+                        segment_result.push_str(&suffix);
                     } else {
                         // No chords need duration, keep as is
                         segment_result.push_str(token);

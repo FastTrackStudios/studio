@@ -259,6 +259,9 @@ pub fn KeyflowEditor(
                         on_transaction,
                         focused: Some(focused),
                         focus_request: Some(focus_req),
+                        // The page beside it moves its caret too, and keeps
+                        // the keys when it does.
+                        takes_focus: false,
                     }
                 }
             }
