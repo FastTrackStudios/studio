@@ -59,7 +59,8 @@ pub struct Options {
 }
 
 impl Options {
-    /// `--addr`, `--output card|offline`, `--block <frames>`, `--dmx on`
+    /// `--addr`, `--output card|offline`, `--block <frames>` (offline:
+    /// [`studio_engine::OFFLINE_BLOCK_FRAMES`] unless said), `--dmx on`
     /// (the lighting outlet goes to the outputs' sender: sACN, Art-Net and
     /// USB serial ports, each universe once `dmx_output.add_output` patches
     /// it; `--dmx network`, its old name, still works), `--midi` (the
@@ -72,6 +73,7 @@ impl Options {
         let mut config = Config::default();
         if flag("--output").as_deref() == Some("offline") {
             config.output = Output::Offline;
+            config.block_frames = studio_engine::OFFLINE_BLOCK_FRAMES;
         }
         if matches!(flag("--dmx").as_deref(), Some("on" | "network")) {
             config.dmx = studio_engine::DmxOutput::Sender;
@@ -509,5 +511,12 @@ mod tests {
         let hosting = parsed(&["--output", "offline", "--plugins", joined.to_str().expect("text")]);
         assert_eq!(hosting.plugins, Some(vec![PathBuf::from("/a/clap"), PathBuf::from("/b/clap")]));
         assert_eq!(parsed(&["--output", "offline"]).plugins, None);
+    }
+
+    #[test]
+    fn an_offline_engine_plays_in_the_offline_block_unless_told_another() {
+        assert_eq!(parsed(&["--output", "offline"]).config.block_frames, studio_engine::OFFLINE_BLOCK_FRAMES);
+        assert_eq!(parsed(&["--output", "offline", "--block", "256"]).config.block_frames, 256);
+        assert_eq!(parsed(&[]).config.block_frames, studio_engine::Config::default().block_frames, "live: as it was");
     }
 }
