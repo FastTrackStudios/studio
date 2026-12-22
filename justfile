@@ -732,7 +732,7 @@ web-app-fasttrackstudio:
 
 # Keyflow, the charts (keyflow.fasttrackstudio.app): the same crate as the desktop's.
 web-app-keyflow:
-    rm -rf target/dx/keyflow-app/release/web/public
+    rm -rf target/dx/keyflow/release/web/public
     cd apps/keyflow && dx bundle --platform web -p keyflow-app --bin keyflow --release
 
 # Keyflow's web build served live with hot reload, on every interface.

@@ -13,3 +13,251 @@ fn every_made_up_chart_reads_and_has_its_document() {
         assert!(undone.is_err(), "{}: opening isn't a step to undo", entry.title);
     }
 }
+
+mod account {
+    use drive_access::{DocPath, OrgId};
+    use drive_access_fake::FakeDrive;
+    use keyflow_drive::Account;
+    use project::Project as _;
+    use keyflow_pages::state::Entry;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use dioxus::prelude::*;
+    use keyflow_pages::chart::OpenChart;
+    use keyflow_pages::state::Keyflow;
+    use keyflow_pages::supply::{Banner, Saving};
+
+    use super::super::library::{Keeper, Unsaved};
+
+    const CHART: &str = "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
+
+    fn org() -> OrgId {
+        OrgId("band".to_owned())
+    }
+
+    /// An account with two songs on Drive, listed and ready to be read.
+    fn account() -> (FakeDrive, Account<FakeDrive>, Vec<Entry>) {
+        let drive = FakeDrive::new();
+        drive.add_org(org());
+        let account = Account::new(drive.clone(), org());
+        for title in ["Harbor Lights", "Anchor"] {
+            let created = account.create(title, |_| CHART.to_owned(), |_| false).expect("a song");
+            drive.put(&org(), &created.held.path, session_text::to_text(&created.held.state));
+        }
+        let account = Account::new(drive.clone(), org());
+        let listed = pollster::block_on(account.songs(|_| {})).expect("listed");
+        (drive, account, super::super::library::entries(&listed))
+    }
+
+    fn banner() -> Banner {
+        Banner { text: "Your songs".to_owned(), offer: None }
+    }
+
+    #[test]
+    fn home_lists_the_songs_unread_and_opening_one_reads_it() {
+        let (_drive, account, entries) = account();
+        assert_eq!(entries.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), ["Anchor", "Harbor Lights"]);
+        assert!(entries.iter().all(|entry| entry.unread && entry.text.is_empty() && entry.song.is_none()), "listed, not read");
+        let supply = super::super::library::supply(&account, &Unsaved::default(), banner());
+        let reader = supply.read.expect("it can read a listed song");
+        let read = pollster::block_on((reader.0)(&entries[1])).expect("it reads");
+        assert!(!read.unread && read.song.is_some());
+        assert_eq!(read.from, "Studio/Songs/Harbor Lights/Harbor Lights.session");
+        assert!(read.text.contains("Harbor Lights"), "the chart's text: {}", read.text);
+        assert!(read.opened().page().is_ok_and(|page| !page.sections.is_empty()), "it engraves");
+    }
+
+    #[test]
+    fn a_song_that_doesnt_read_is_said_not_opened() {
+        let (drive, account, _) = account();
+        drive.put(&org(), &DocPath::new("Studio/Songs/Broken/Broken.session").unwrap(), "((");
+        let listed = pollster::block_on(account.songs(|_| {})).expect("listed");
+        let entries = super::super::library::entries(&listed);
+        let broken = entries.iter().find(|entry| entry.title == "Broken").expect("listed all the same");
+        let reader = super::super::library::supply(&account, &Unsaved::default(), banner()).read.expect("a reader");
+        let why = pollster::block_on((reader.0)(broken)).expect_err("it doesn't read");
+        assert!(why.contains("doesn't read as a song"), "{why}");
+    }
+
+    #[test]
+    fn a_new_chart_is_the_next_free_name_among_the_library_and_a_song() {
+        let (_drive, account, mut library) = account();
+        let supply = super::super::library::supply(&account, &Unsaved::default(), banner());
+        let place = supply.place.expect("it says where a new chart goes");
+        let first = (place.0)(&library).expect("placed");
+        assert_eq!((first.title.as_str(), first.from.as_str()), ("Untitled", "Studio/Songs/Untitled/Untitled.session"));
+        let song = first.song.as_ref().expect("a song, never `.kf` text alone");
+        assert!(session_text::to_text(song).contains("chart-sections"), "the chart is the typed document");
+        assert!(first.text.starts_with("Untitled\n"));
+        library.push(first);
+        let second = (place.0)(&library).expect("placed");
+        assert_eq!(second.title, "Untitled 2", "a name taken gets a number");
+    }
+
+    const HARBOR: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";
+    const ANCHOR: &str = "Studio/Songs/Anchor/Anchor.session";
+
+    /// `body` with a window's state in hand, as the page has it.
+    fn in_a_window(library: Vec<Entry>, body: impl FnOnce(Keyflow) + 'static) {
+        type Body = Rc<Cell<Option<Box<dyn FnOnce(Keyflow)>>>>;
+        #[derive(Clone)]
+        struct Given(Vec<Entry>, Body, Rc<Cell<bool>>);
+        fn root(given: Given) -> Element {
+            use_hook(|| {
+                let opener = keyflow_pages::state::Opener(Rc::new(super::super::live::live));
+                let keyflow = Keyflow::new(given.0.clone(), None, None, None, Some(opener), None);
+                (given.1.take().expect("run once"))(keyflow);
+                given.2.set(true);
+            });
+            rsx! {}
+        }
+        let done = Rc::new(Cell::new(false));
+        let body: Body = Rc::new(Cell::new(Some(Box::new(body))));
+        VirtualDom::new_with_props(root, Given(library, body, done.clone())).rebuild_in_place();
+        assert!(done.get(), "it ran to its end");
+    }
+
+    fn read(account: &Account<FakeDrive>, unsaved: &Unsaved, entry: &Entry) -> Entry {
+        let reader = super::super::library::supply(account, unsaved, banner()).read.expect("a reader");
+        pollster::block_on((reader.0)(entry)).expect("it reads")
+    }
+
+    /// `entry`'s chart with its first bar's chord changed.
+    fn edited(entry: &Entry, symbol: &str) -> OpenChart {
+        let mut chart = entry.opened();
+        chart
+            .apply(&chart::ChartAction::SetChord { bar: 1, beat: 1, chord: symbol.to_owned() })
+            .expect("the chart takes it");
+        chart
+    }
+
+    fn stored(drive: &FakeDrive, at: &str) -> project::ProjectState {
+        use drive_access::DriveAccess as _;
+        let bytes = pollster::block_on(drive.read(&org(), &DocPath::new(at).unwrap())).expect("it's there");
+        session_text::from_text(&String::from_utf8(bytes).unwrap()).expect("it reads")
+    }
+
+    fn text_of(song: &project::ProjectState) -> String {
+        session_chart::text_of(song, &session_chart::open(song).expect("a chart"))
+    }
+
+    fn with_a_track(song: &project::ProjectState) -> project::ProjectState {
+        song.apply_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(7), "Keys") })])
+            .expect("a track")
+    }
+
+    #[test]
+    fn a_song_opened_again_before_its_change_is_written_opens_with_the_change() {
+        let (_drive, account, entries) = account();
+        let unsaved = Unsaved::default();
+        let chart = edited(&read(&account, &unsaved, &entries[1]), "Am");
+        unsaved.changed(HARBOR, chart.clone());
+        assert_eq!(read(&account, &unsaved, &entries[1]).text, chart.text);
+    }
+
+    #[test]
+    fn two_songs_changed_one_after_the_other_are_both_kept() {
+        let (drive, account, entries) = account();
+        in_a_window(entries.clone(), move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
+            let (anchor, harbor) = (edited(&read(&account, &unsaved, &entries[0]), "Am"), edited(&read(&account, &unsaved, &entries[1]), "Dm"));
+            unsaved.changed(ANCHOR, anchor.clone());
+            unsaved.changed(HARBOR, harbor.clone());
+            pollster::block_on(keeper.flush());
+            assert_eq!(text_of(&stored(&drive, ANCHOR)), anchor.text);
+            assert_eq!(text_of(&stored(&drive, HARBOR)), harbor.text);
+            assert_eq!(*keyflow.saving.peek(), Saving::Saved);
+        });
+    }
+
+    #[test]
+    fn a_merge_into_a_song_left_behind_leaves_the_open_chart_alone() {
+        let (drive, account, entries) = account();
+        in_a_window(entries.clone(), move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
+            let anchor = read(&account, &unsaved, &entries[0]);
+            let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
+            drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&with_a_track(&stored(&drive, HARBOR))));
+            keyflow.open(&anchor);
+            unsaved.changed(HARBOR, left.clone());
+            pollster::block_on(keeper.flush());
+            let kept = stored(&drive, HARBOR);
+            assert_eq!((kept.tracks.len(), text_of(&kept)), (with_a_track(left.song.as_ref().unwrap()).tracks.len(), left.text.clone()), "both changes");
+            let open = keyflow.live.peek().clone().expect("a document").project.latest();
+            assert_eq!(open.project.tracks.len(), anchor.song.as_ref().unwrap().tracks.len(), "Anchor has no track of Harbor's");
+            assert_eq!(keyflow.chart.peek().from, ANCHOR);
+        });
+    }
+
+    #[test]
+    fn a_copy_of_a_song_left_behind_is_not_the_open_chart_and_the_original_stays_itself() {
+        let (drive, account, entries) = account();
+        in_a_window(entries.clone(), move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
+            let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
+            let theirs = edited(&entry_at(&drive, HARBOR), "F");
+            drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(theirs.song.as_ref().unwrap()));
+            keyflow.open(&read(&account, &unsaved, &entries[0]));
+            unsaved.changed(HARBOR, left.clone());
+            pollster::block_on(keeper.flush());
+            assert!(matches!(&*keyflow.saving.peek(), Saving::KeptAs(title) if title == "Harbor Lights (your changes)"));
+            assert_eq!(keyflow.chart.peek().from, ANCHOR, "the open chart is still Anchor");
+            // The original opened again and changed: its own file, not the copy's.
+            let again = edited(&read(&account, &unsaved, &entries[1]), "Bm");
+            unsaved.changed(HARBOR, again.clone());
+            pollster::block_on(keeper.flush());
+            assert_eq!(text_of(&stored(&drive, HARBOR)), again.text);
+            let copy = "Studio/Songs/Harbor Lights (your changes)/Harbor Lights (your changes).session";
+            assert_eq!(text_of(&stored(&drive, copy)), left.text, "the copy is as it was kept");
+        });
+    }
+
+    fn entry_at(drive: &FakeDrive, at: &str) -> Entry {
+        let song = stored(drive, at);
+        Entry { title: "Harbor Lights".to_owned(), from: at.to_owned(), text: text_of(&song), song: Some(Box::new(song)), snippet: false, unread: false }
+    }
+
+    /// Real sessions, with tracks, media, lights and envelopes: opened as a
+    /// chart's document, each is still the whole song, or has no document.
+    #[test]
+    fn a_real_songs_document_holds_all_of_it() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
+        for file in [
+            "apps/studio/gallery/DemoSong/DemoSong.session",
+            "features/ui/bench/golden-session/fixture/unbreakable.session",
+            "features/lighting/shows/show-import/fixtures/out-of-the-black.session",
+        ] {
+            let text = std::fs::read_to_string(format!("{root}{file}")).expect("the fixture");
+            let song = session_text::from_text(&text).unwrap_or_else(|why| panic!("{file}: {why}"));
+            let entry = Entry { title: file.to_owned(), from: file.to_owned(), text: String::new(), song: Some(Box::new(song.clone())), snippet: false, unread: false };
+            let live = super::super::live::live(&entry).unwrap_or_else(|| panic!("{file}: no document"));
+            assert!(session_text::to_text(&live.project.latest().project) == session_text::to_text(&song), "{file}");
+        }
+    }
+}
+
+/// The songs `tests/web/keyflow-drive.sh` puts in a throwaway Drive node:
+/// `Harbor Lights.session`, and `Harbor Lights.elsewhere.session`, the same
+/// song with a track added (a change made elsewhere that doesn't touch the chart).
+/// Run by that script with `KEYFLOW_FIXTURE_OUT` set to an empty folder.
+#[test]
+#[ignore = "writes the browser check's songs: tests/web/keyflow-drive.sh runs it"]
+fn write_the_browser_checks_songs_out() {
+    let Some(out) = std::env::var_os("KEYFLOW_FIXTURE_OUT") else { return };
+    let created = keyflow_drive::Account::new(drive_access_fake::FakeDrive::new(), drive_access::OrgId("fixture".into()))
+        .create("Harbor Lights", |_| "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n".to_owned(), |_| false)
+        .expect("a song");
+    let out = std::path::PathBuf::from(out);
+    std::fs::create_dir_all(&out).expect("the folder");
+    std::fs::write(out.join("Harbor Lights.session"), session_text::to_text(&created.held.state)).expect("written");
+    let with_a_track = created
+        .held
+        .state
+        .apply_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(7), "Keys") })])
+        .expect("a track");
+    std::fs::write(out.join("Harbor Lights.elsewhere.session"), session_text::to_text(&with_a_track)).expect("written");
+}

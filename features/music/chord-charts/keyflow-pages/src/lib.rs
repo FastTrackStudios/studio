@@ -17,11 +17,13 @@ pub mod actions;
 pub mod chart;
 pub mod link;
 pub mod live;
+pub mod notes;
 pub mod palette;
 pub mod playback;
 pub mod parts;
 pub mod remote;
 pub mod state;
+pub mod supply;
 pub mod theory;
 pub mod window;
 

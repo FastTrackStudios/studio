@@ -44,10 +44,14 @@ const types = {
 
 // The bundle at an origin's root: a file is that file, a file that isn't
 // there under assets/ or engine/ is a 404, any other path is the app.
-export function serve(dir) {
+//
+// `before(req, res, url, headers)` may answer a request first (a config.json, a
+// proxy to a Drive node) and say so by returning true.
+export function serve(dir, before) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
+    if (before?.(req, res, url, headers)) return;
     const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
     if (path === "/config.json") return res.writeHead(404, headers).end();
     let file = join(dir, path);

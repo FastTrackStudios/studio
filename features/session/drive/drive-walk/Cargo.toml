@@ -1,0 +1,17 @@
+[package]
+name = "drive-walk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Walking an org's Drive tree for its songs and setlists: a level at a time, a few listings in flight, bounded"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+drive-access.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true

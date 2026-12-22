@@ -462,6 +462,28 @@ getrandom 0.3's backend cfg, `--cfg getrandom_backend="wasm_js"`, set in
 Drive's own config does): native builds' flags, and kache's keys for
 them, are unchanged.
 
+### Keyflow's library (`apps/keyflow`)
+
+Keyflow reads and writes the account's charts through the same `drive-access`
+contract, as songs: **a chart is `Studio/Songs/<Title>/<Title>.session`**, the
+chart inside it as the typed document, so Session opens the same file. `.kf` is
+never the stored form. The rules are `keyflow-drive`'s (a library over the
+contract, run by `drive-access-fake` in its tests); `drive-walk` lists the songs
+(the walk Studio's page uses too) and `web-page` reads `config.json`.
+
+| What | How |
+|---|---|
+| Home | `Studio/Songs` walked a level at a time; each song folder's `.session` is a row. None is read: a song is read when it is opened (Home says "Opening…", or why it couldn't) |
+| Opening | the file read, its folder listed for the version (hash) it is at. A file that isn't text, or doesn't read as a song, is said and not opened, so it is never saved over |
+| New chart | a song named `Untitled`, `Untitled 2`… (the library's names first); written with no base version, so a name made elsewhere meanwhile is never overwritten (it is kept as a copy, below) |
+| Saving | about 0.8 s after the last change, one write at a time, over the version read (`DriveAccess::write`'s base). The status line: Saving…, Saved, or Not saved: the reason. Leaving with changes not kept asks the browser to warn |
+| Changed elsewhere (`DriveError::Conflict`) | their file is read. The two changes are told from the version both began at; when doing them in either order leaves the same song (they touch different things), theirs is done to the page's copy of the Loro document, and both are written over their version ("Saved, with a change made elsewhere merged in"). When they overlap, or theirs doesn't read, nothing of theirs is written over: this page's version is kept as `<Title> (your changes)` (`… 2`), the page switches to it and says so. A song deleted elsewhere is written again, which overwrites nothing |
+| Read-only | Drive's `Denied` on a write: "this song is read-only for you, so your changes stay in this page"; it isn't tried again |
+| Not signed in | the made-up charts, labelled as examples, and a Sign in button (the `drive` client's PKCE sign-in, back to the callback `config.json` names). No `config.json`, or `?fixture`: the made-up charts and no network |
+
+The site's `config.json` for Keyflow is `{ "drive": "/studio/api", "callback": "/auth/callback" }`
+(`/` is the app on its own subdomain). Not yet: import, playback, phone layout.
+
 **What every implementation promises** is `drive-access-conformance`: a
 folder lists its files and folders with their sizes; a file reads back
 as listed; a range is exactly those bytes; a missing file or org is

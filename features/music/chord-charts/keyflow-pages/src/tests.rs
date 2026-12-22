@@ -246,6 +246,7 @@ mod window {
             text: super::CHART.into(),
             song: None,
             snippet: false,
+            unread: false,
         };
         rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
     }
@@ -478,6 +479,7 @@ fn a_session_entry_opens_as_its_songs_chart_saved_where_it_came_from() {
         text: String::new(),
         song: Some(Box::new(song())),
         snippet: false,
+        unread: false,
     };
     let opened = entry.opened();
     assert_eq!(opened.from, "/songs/Steady/Steady.session");

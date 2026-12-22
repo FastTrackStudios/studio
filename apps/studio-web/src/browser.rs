@@ -8,53 +8,6 @@ pub fn app() -> &'static str {
     crate::product::get().base
 }
 
-/// The deploy's settings, `config.json` beside the page.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
-pub struct Config {
-    /// Drive's API: `/studio/api`.
-    pub drive: String,
-    /// Where the issuer comes back to (a path): `/studio/auth/callback`.
-    #[serde(default = "callback")]
-    pub callback: String,
-    /// The device relay (`wss://…/devices`): agents reach this page
-    /// through it when its owner lets them (docs/mcp/devices.md).
-    #[serde(default)]
-    pub devices: Option<String>,
-    /// The public demo's space on Drive (`/demo`: a live sandbox, no sign-in;
-    /// docs/apps.md). None: this site has no demo.
-    #[serde(default)]
-    pub demo: Option<DemoConfig>,
-}
-
-/// The demo's space, and where Drive's API for it is (config.json: a bare
-/// space name, or `{"space": …, "api": "/demo/api"}`).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
-#[serde(untagged)]
-pub enum DemoConfig {
-    Space(String),
-    Where { space: String, #[serde(default)] api: Option<String> },
-}
-
-impl DemoConfig {
-    pub fn space(&self) -> &str {
-        match self {
-            DemoConfig::Space(space) | DemoConfig::Where { space, .. } => space,
-        }
-    }
-
-    /// Drive's API for the demo: its own, else the deploy's.
-    pub fn api<'a>(&'a self, deploy: &'a str) -> &'a str {
-        match self {
-            DemoConfig::Where { api: Some(api), .. } => api,
-            _ => deploy,
-        }
-    }
-}
-
-fn callback() -> String {
-    format!("{}/auth/callback", app())
-}
-
 /// The app's own home route, for anywhere the page sends someone "home": the
 /// sign-in's return, a link back. On a domain of its own the site's `/` is its
 /// landing page, so the app's home is the named route `/home`; Studio, served
@@ -69,33 +22,12 @@ fn home_for(base: &str) -> String {
 
 /// The page's path and query (without its `?`), as the address bar has them now.
 pub fn address() -> (String, String) {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let location = web_sys::window().map(|window| window.location());
-        let path = location.as_ref().and_then(|location| location.pathname().ok()).unwrap_or_default();
-        let query = location.as_ref().and_then(|location| location.search().ok()).unwrap_or_default();
-        (path, query.trim_start_matches('?').to_owned())
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    (String::new(), String::new())
+    web_page::address()
 }
 
 /// The deploy's `config.json`, if it has one (none: the made-up library).
-pub async fn config() -> Option<Config> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        use wasm_bindgen::JsCast as _;
-        let window = web_sys::window()?;
-        let response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(&format!("{}/config.json", app()))).await.ok()?;
-        let response: web_sys::Response = response.dyn_into().ok()?;
-        if !response.ok() {
-            return None;
-        }
-        let text = wasm_bindgen_futures::JsFuture::from(response.text().ok()?).await.ok()?.as_string()?;
-        serde_json::from_str(&text).ok()
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    None
+pub async fn config() -> Option<web_page::Config> {
+    web_page::config(app()).await
 }
 
 /// `url`'s body as text when it answers well (the demo's status), else none.
@@ -120,10 +52,7 @@ pub async fn get_text(url: &str) -> Option<String> {
 
 /// The page loaded again (the demo's layer was thrown away).
 pub fn reload() {
-    #[cfg(target_arch = "wasm32")]
-    if let Some(window) = web_sys::window() {
-        let _ = window.location().reload();
-    }
+    web_page::reload();
 }
 
 /// A panic, on the page: the splash (if it is still up) says "couldn't open", else
@@ -193,20 +122,9 @@ fn inner_width() -> f64 {
     1440.0
 }
 
-/// `ms` milliseconds, on the page's own timer. (futures-timer's `Delay` reads
-/// `std::time`, which a browser's wasm doesn't have: it panics there.)
+/// `ms` milliseconds, on the page's own timer.
 pub async fn sleep(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let promise = js_sys::Promise::new(&mut |done, _| {
-            if let Some(window) = web_sys::window() {
-                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&done, i32::try_from(ms).unwrap_or(i32::MAX));
-            }
-        });
-        let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    futures_timer::Delay::new(std::time::Duration::from_millis(u64::from(ms))).await;
+    web_page::sleep(ms).await;
 }
 
 /// The next animation frame (a timer where there's none).
@@ -252,19 +170,7 @@ impl Drop for Cancel {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, home_for};
-
-    #[test]
-    fn the_demo_is_a_space_alone_or_with_its_own_api() {
-        let bare: Config = serde_json::from_str(r#"{"drive":"/studio/api","demo":"demo"}"#).unwrap();
-        let demo = bare.demo.unwrap();
-        assert_eq!((demo.space(), demo.api("/studio/api")), ("demo", "/studio/api"));
-        let own: Config = serde_json::from_str(r#"{"drive":"/studio/api","callback":"/auth/callback","demo":{"space":"demo","api":"/demo/api"}}"#).unwrap();
-        let demo = own.demo.unwrap();
-        assert_eq!((demo.space(), demo.api("/studio/api")), ("demo", "/demo/api"));
-        let none: Config = serde_json::from_str(r#"{"drive":"/studio/api"}"#).unwrap();
-        assert_eq!(none.demo, None);
-    }
+    use super::home_for;
 
     #[test]
     fn home_is_a_named_route_on_a_domain_of_its_own_and_the_apps_folder_otherwise() {
