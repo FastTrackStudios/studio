@@ -23,8 +23,8 @@
 use std::collections::BTreeMap;
 
 use comping::{
-    Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Hit, LaneId, SeamSurvey,
-    Stretch, StretchRanking, Take, TakeRank,
+    Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Edge, Hit, LaneId,
+    SeamSurvey, SeamTrim, Stretch, StretchRanking, Take, TakeRank,
 };
 use editing::{RequestError, Song};
 use hits_dsp::gate::{Gate, gate};
@@ -41,6 +41,11 @@ const GATE: Gate = Gate {
 };
 /// The fade at each side of a comped stretch, seconds.
 const COMP_FADE: f64 = 0.005;
+/// How far a trim looks for its seam from where it's asked, and for the
+/// attack after the seam, seconds: a take switch's double downbeat is
+/// strokes a few ms apart, near the switch.
+const TRIM_SEAM_REACH: f64 = 0.5;
+const TRIM_ATTACK_REACH: f64 = 0.1;
 
 /// What a comp analysis comes to: the answer, and for a proposal the
 /// comping actions that make it (each on its track), to apply as one step.
@@ -326,6 +331,7 @@ impl EditingEngine {
                     },
                 })
             }
+            CompAnalysisAction::TrimSeam { at, before_ms } => self.trim_seam(song, &members, *at, *before_ms),
             CompAnalysisAction::SurveySeams { start, end } => {
                 let Some(first) = members.first() else {
                     return Ok(CompAnalysis {
@@ -375,5 +381,63 @@ impl EditingEngine {
                 })
             }
         }
+    }
+
+    /// The comp's seam nearest `at` (within [`TRIM_SEAM_REACH`]) moved to
+    /// `before_ms` ahead of the first attack near it in either take, on
+    /// every track of the group, crossfaded over `before_ms`.
+    fn trim_seam(&self, song: &Song, members: &[Member], at: f64, before_ms: f64) -> Result<CompAnalysis, RequestError> {
+        let none = || CompAnalysis {
+            answer: CompAnalysisAnswer::Trimmed { seam: None },
+            actions: Vec::new(),
+        };
+        let Some(first) = members.first() else { return Ok(none()) };
+        let comping = song.lanes.get(&first.track).cloned().unwrap_or_default();
+        let Some(comp) = comping.active_comp() else { return Ok(none()) };
+        let seam = comping_dsp::seams(&comp.areas, (at - TRIM_SEAM_REACH, at + TRIM_SEAM_REACH))
+            .into_iter()
+            .min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()));
+        let Some((seam, before, after)) = seam else { return Ok(none()) };
+        let name = |lane: LaneId| first.lanes.iter().find(|(_, l)| **l == lane).map_or_else(|| format!("lane {}", lane.0), |(n, _)| n.clone());
+        let (before, after) = (name(before), name(after));
+        // The first attack near the seam, in either take, on any track.
+        let window = (seam - TRIM_ATTACK_REACH, seam + TRIM_ATTACK_REACH);
+        let mut attack: Option<f64> = None;
+        for member in members {
+            for take in [&before, &after] {
+                let Some(lane) = member.lanes.get(take) else { continue };
+                let heard = audio::hear(&self.media, &song.on_lane(member.track, Some(*lane)), window)?;
+                for found in gate(&heard.samples, heard.rate, &GATE) {
+                    let t = heard.time(found);
+                    attack = Some(attack.map_or(t, |a| a.min(t)));
+                }
+            }
+        }
+        let Some(attack) = attack else { return Ok(none()) };
+        let fade = before_ms / 1000.0;
+        let to = attack - fade;
+        let mut actions = Vec::new();
+        for member in members {
+            let Some(comping) = song.lanes.get(&member.track) else { continue };
+            let Some(comp) = comping.active_comp() else { continue };
+            let Some(k) = comp.areas.windows(2).position(|pair| (pair[0].end - seam).abs() < 1e-6 || (pair[1].start - seam).abs() < 1e-6) else { continue };
+            let index = u32::try_from(k).unwrap_or(u32::MAX);
+            let (left, right) = (&comp.areas[k], &comp.areas[k + 1]);
+            actions.push((member.track, CompingAction::MoveCompAreaEdge { comp: comp.id, index, edge: Edge::End, to }));
+            actions.push((member.track, CompingAction::SetCompAreaFades { comp: comp.id, index, fade_in: left.fade_in, fade_out: fade }));
+            actions.push((member.track, CompingAction::SetCompAreaFades { comp: comp.id, index: index + 1, fade_in: fade, fade_out: right.fade_out }));
+        }
+        Ok(CompAnalysis {
+            answer: CompAnalysisAnswer::Trimmed {
+                seam: Some(SeamTrim {
+                    at: seam,
+                    to,
+                    attack,
+                    before: Take(before),
+                    after: Take(after),
+                }),
+            },
+            actions,
+        })
     }
 }
