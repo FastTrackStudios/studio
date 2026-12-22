@@ -409,8 +409,8 @@ async function walk(origin, size) {
       await tapOn(tab("Text"));
       const editor = await rect('[data-panel="text"]');
       check(at("the Text sheet holds the editor"), !!editor && editor.h > 60, editor && `${Math.round(editor.h)}`);
-      const pane = await evaluate(`(() => { const p = document.querySelector('.kf-code-editor-pane'); if (!p) return null; const was = p.scrollTop; p.scrollTop = 1e6; const end = p.scrollTop; p.scrollTop = was; return { overflow: getComputedStyle(p).overflowY, was, end, more: p.scrollHeight - p.clientHeight }; })()`);
-      check(at("the text scrolls, and stands at the bar selected"), !!pane && pane.overflow === "auto" && pane.end >= pane.more - 1 && (pane.more < 200 || pane.was > 0), JSON.stringify(pane));
+      const pane = await evaluate(`(() => { const p = document.querySelector(".kf-code-editor-pane"), m = p?.querySelector(".kf-chart-picked"); if (!m) return null; const a = p.getBoundingClientRect(), b = m.getBoundingClientRect(); return { overflow: getComputedStyle(p).overflowY, pane: [a.top, a.bottom], picked: [b.top, b.bottom] }; })()`);
+      check(at("the text scrolls, and the chord selected on the page is in view in it"), pane?.overflow === "auto" && pane.picked[0] >= pane.pane[0] && pane.picked[1] <= pane.pane[1], JSON.stringify(pane));
       const caret = (await rect('[data-panel="text"] [contenteditable]')) ?? (await rect('[data-panel="text"] textarea'));
       if (caret) {
         await tap({ x: caret.x + 40, y: caret.y + Math.min(caret.h - 10, 120) });
