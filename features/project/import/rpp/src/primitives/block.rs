@@ -39,6 +39,9 @@ impl BlockType {
             "ITEM" => BlockType::Item,
             "VOLENV" | "VOLENV2" | "VOLENV3" | "PANENV" | "PANENV2" | "MUTEENV" | "MUTEENV2" | "WIDTHENV" | "WIDTHENV2" | "AUXVOLENV"
             | "AUXPANENV" | "AUXMUTEENV" | "PARMENV" | "TRIMVOLENV" => BlockType::Envelope,
+            // The master's, in the project: REAPER saves them under these
+            // names (a file it saved: tests/fixtures/envelopes).
+            "MASTERVOLENV" | "MASTERVOLENV2" | "MASTERVOLENV3" | "MASTERPANENV" | "MASTERPANENV2" | "MASTERWIDTHENV" | "MASTERWIDTHENV2" => BlockType::Envelope,
             // The master's chain is a `<MASTERFXLIST>`, a track's an `<FXCHAIN>`.
             "FXCHAIN" | "MASTERFXLIST" => BlockType::FxChain,
             "SOURCE" => BlockType::Source,
@@ -253,6 +256,8 @@ VOL 1.0 0.0
         assert_eq!(BlockType::parse("TRACK"), BlockType::Track);
         assert_eq!(BlockType::parse("ITEM"), BlockType::Item);
         assert_eq!(BlockType::parse("VOLENV2"), BlockType::Envelope);
+        assert_eq!(BlockType::parse("MASTERVOLENV2"), BlockType::Envelope, "the master's, as REAPER saves it");
+        assert_eq!(BlockType::parse("MASTERPANENV2"), BlockType::Envelope);
         assert_eq!(BlockType::parse("FXCHAIN"), BlockType::FxChain);
         assert_eq!(BlockType::parse("CUSTOM"), BlockType::Other("CUSTOM".to_string()));
     }

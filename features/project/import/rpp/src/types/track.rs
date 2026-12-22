@@ -1339,7 +1339,9 @@ impl Track {
             channel_count: 2,
             rec_cfg: None,
             midi_color_map_fn: None,
-            fx_enabled: false,
+            // A track with no `FX` line plays its chain, as REAPER does
+            // (it writes `FX 1` on every track it saves).
+            fx_enabled: true,
             track_id: None,
             perf: None,
             layouts: None,
@@ -1458,7 +1460,9 @@ impl Track {
             channel_count: 2,
             rec_cfg: None,
             midi_color_map_fn: None,
-            fx_enabled: false,
+            // A track with no `FX` line plays its chain, as REAPER does
+            // (it writes `FX 1` on every track it saves).
+            fx_enabled: true,
             track_id: None,
             perf: None,
             layouts: None,
