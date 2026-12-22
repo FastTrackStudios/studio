@@ -111,6 +111,8 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 text(Action::RemoveBar, "Remove bar"),
                 text(Action::RenameSection, "Name section"),
                 text(Action::KeyChange, "Key change"),
+                text(Action::Transpose(1), "Transpose ↑"),
+                text(Action::Transpose(-1), "Transpose ↓"),
                 text(Action::CopyBars, "Copy bars"),
                 text(Action::PasteBars, "Paste bars"),
             ],
@@ -221,6 +223,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Accidental(_)
         | Action::Palette
         | Action::NewChart
+        | Action::Transpose(_)
         | Action::AddSection(_)
         | Action::Undo
         | Action::Redo

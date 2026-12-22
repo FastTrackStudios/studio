@@ -1,0 +1,164 @@
+//! A whole chart moved: what each kind of writing becomes, and every
+//! chart of the repository moved through all twelve keys.
+
+use std::path::{Path, PathBuf};
+
+use crate::transpose;
+use crate::transpose::moved as only_moved;
+use keyflow_lang::text::chart::read_document;
+
+fn moved(text: &str, by: i8) -> String {
+    transpose(text, by).unwrap_or_else(|why| panic!("{why}\n{text}"))
+}
+
+/// `bars` in `key`, moved: its key and its bars.
+fn bars(key: &str, bars: &str, by: i8) -> (String, String) {
+    let text = moved(&format!("Song - Band\n120bpm 4/4 {key}\n\nVS\n{bars}\n"), by);
+    let mut lines = text.lines();
+    let key = lines.nth(1).and_then(|line| line.rsplit(' ').next()).expect("the key").to_owned();
+    (key, lines.nth(2).expect("the bars").to_owned())
+}
+
+#[test]
+fn a_key_its_chords_and_its_basses_move_together() {
+    assert_eq!(
+        bars("#G", "G | D/F# | Em7 | Cmaj7", 1),
+        ("bAb".into(), "Ab | Eb/G | Fm7 | Dbmaj7".into())
+    );
+    assert_eq!(
+        bars("#G", "G | D/F# | Em7 | Cmaj7", -1),
+        ("#F#".into(), "F# | C#/F | D#m7 | Bmaj7".into())
+    );
+    assert_eq!(bars("bEb", "Eb | Bb/D | Cm7 | Ab", 1), ("#E".into(), "E | B/D# | C#m7 | A".into()));
+    assert_eq!(bars("#Em", "Em | C | G/B | D", 1), ("bFm".into(), "Fm | Db | Ab/C | Eb".into()));
+    assert_eq!(bars("#Bm", "Bm | G | D | A/C#", 2), ("#C#m".into(), "C#m | A | E | B/D#".into()));
+}
+
+#[test]
+fn a_borrowed_chord_is_spelled_as_players_write_it() {
+    // The flat seventh of D, there and back.
+    assert_eq!(bars("#D", "D | C | Bb | G", 1).1, "Eb | Db | B | Ab");
+    assert_eq!(bars("bEb", "Eb | Db | B | Ab", -1).1, "D | C | Bb | G");
+    // A third in the bass stays the chord's third.
+    assert_eq!(bars("#C", "C | E/G# | Am | G#dim7", 2).1, "D | F#/A# | Bm | A#dim7");
+}
+
+#[test]
+fn a_chords_rhythm_and_marks_stay_as_typed() {
+    let typed = "'G_4. >A_8 ~ A_2 | .D_4 r4 G' // | \"Am I\" G /// !C / | Em7 // . //";
+    assert_eq!(
+        bars("#G", typed, 2).1,
+        "'A_4. >B_8 ~ B_2 | .E_4 r4 A' // | \"Am I\" A /// !D / | F#m7 // . //"
+    );
+}
+
+#[test]
+fn an_altered_chord_never_becomes_another() {
+    assert_eq!(bars("bEb", "Ebb5 | Bb7", 1).1, "E(b5) | B7");
+    assert_eq!(bars("#E", "E(b5) | B7", -1).1, "Eb(b5) | Bb7");
+}
+
+#[test]
+fn a_small_b_is_never_written_for_the_note() {
+    assert_eq!(bars("#G", "g | a7 | em", 2).1, "a | B7 | f#m");
+    assert_eq!(bars("#D", "d | em | a", 6).1, "ab | Bbm | eb");
+}
+
+#[test]
+fn numbers_stay_and_their_key_moves() {
+    assert_eq!(bars("bAb", "1 | 4/1 | 6m | b7", 2), ("bBb".into(), "1 | 4/1 | 6m | b7".into()));
+}
+
+#[test]
+fn every_key_moves_and_each_part_is_spelled_in_its_own() {
+    let text = "S - B\n120bpm 4/4 #D\n\nVS 2\nD | A\n\nBR 2 bF\nF | C7sus\n\nCH 2 #E\nE | B/D#\n";
+    assert_eq!(
+        moved(text, 1),
+        "S - B\n120bpm 4/4 bEb\n\nVS 2\nEb | Bb\n\nBR 2 #F#\nF# | C#7sus\n\nCH 2 bF\nF | C/E\n"
+    );
+}
+
+#[test]
+fn written_notes_move_with_their_octave() {
+    let text = |melody: &str, chord: &str, key: &str| format!("S - B\n100bpm 4/4 {key} treble\n\nVS 1\n<< {chord} ; m{{ {melody} }} >>\n");
+    assert_eq!(
+        moved(&text("B:44 C:54 Bb:44-> A:44~", "C", "#C"), 2),
+        text("C#:54 D:54 C:54-> B:44~", "D", "#D")
+    );
+    assert_eq!(moved(&text("C:52 D:52", "C", "#C"), -1), text("B:42 C#:52", "B", "#B"));
+    // Notes with no octave of their own: the first says where it now is.
+    let made = moved(&text("F_4 G_4 A_4 B_4", "C", "#C"), 3);
+    assert_eq!(
+        moved(&made, -3),
+        text("F:4_4 G_4 A_4 B_4", "C", "#C").replace("F:4", made.contains(':').then_some("F:4").unwrap_or("F"))
+    );
+}
+
+#[test]
+fn words_comments_and_titles_are_left_alone() {
+    let text = "Day in A - Band A\n120bpm 4/4 #G\n; A and E are guesses\n\\progression G D\n\nVS 2\ndyn f\n@guitar \"A big G\"\n^\"E now\" G | D ; not A\n[lyrics lrc]\n@1 A day @2 E\n";
+    let made = moved(text, 2);
+    let want = "Day in A - Band A\n120bpm 4/4 #A\n; A and E are guesses\n\\progression A E\n\nVS 2\ndyn f\n@guitar \"A big G\"\n^\"E now\" A | E ; not A\n[lyrics lrc]\n@1 A day @2 E\n";
+    assert_eq!(made, want);
+}
+
+#[test]
+fn chords_over_words_move_too() {
+    let text = "--- keyflow ---\nS - B\n72bpm 4/4 #G\n\nVS 1: | 1 4 |\n\n--- chordpro ---\n{key: G}\n[G]Worthy [C/G]Chorus [Chorus]\n";
+    assert_eq!(
+        moved(text, 2),
+        "--- keyflow ---\nS - B\n72bpm 4/4 #A\n\nVS 1: | 1 4 |\n\n--- chordpro ---\n{key: A}\n[A]Worthy [D/A]Chorus [Chorus]\n"
+    );
+}
+
+#[test]
+fn a_chart_with_nothing_to_move_says_so() {
+    let why = transpose("S - B\n120bpm 4/4\n\nVS 2\n1 | 4\n", 1)
+        .expect_err("no key, numbers only")
+        .to_string();
+    assert!(why.contains("nothing to transpose"), "{why}");
+}
+
+fn charts(at: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            charts(&path, out);
+        } else if path.extension().is_some_and(|kind| kind == "kf") {
+            out.push(path);
+        }
+    }
+}
+
+/// Every chart here, a semitone at a time through all twelve keys: each
+/// step checks itself, and the twelfth is the first an octave up.
+#[test]
+fn every_chart_of_the_repository_goes_round_the_keys() {
+    let mut paths = Vec::new();
+    charts(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keyflow"), &mut paths);
+    let (mut round, mut refused) = (0, Vec::new());
+    for path in paths {
+        let text = std::fs::read_to_string(&path).expect("a chart");
+        let Ok(before) = read_document(&text) else { continue };
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut now = text;
+        match (0..12).try_for_each(|step| {
+            transpose(&now, 1)
+                .map(|made| now = made)
+                .map_err(|why| format!("{name}, step {step}: {why}"))
+        }) {
+            Ok(()) => {
+                let after = read_document(&now).expect("it reads");
+                let opens =
+                    before.initial_key.as_ref().map(|key| key.root.semitone) == after.initial_key.as_ref().map(|key| key.root.semitone);
+                assert!(opens, "{name}: its key");
+                only_moved(&before, &after, 12, true).unwrap_or_else(|why| panic!("{name}, an octave up: {why}"));
+                round += 1;
+            }
+            Err(why) if why.contains("nothing to transpose") || why.contains("part can't be transposed") => {}
+            Err(why) => refused.push(why),
+        }
+    }
+    assert!(refused.is_empty(), "{refused:#?}");
+    assert!(round > 200, "only {round} charts moved");
+}

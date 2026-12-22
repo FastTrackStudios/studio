@@ -523,7 +523,7 @@ fn move_section(text: &str, chart: &Chart, section: u32, to: u32) -> Result<Stri
 
 /// How a chart writes key `key` (`A`, `Bb`, `F#m`): `#` before a key
 /// written with sharps, `b` before one with flats.
-fn key_token(key: &str) -> String {
+pub(crate) fn key_token(key: &str) -> String {
     let key = key.trim();
     let minor = key.ends_with('m');
     let root = key.trim_end_matches('m');
@@ -534,7 +534,7 @@ fn key_token(key: &str) -> String {
 }
 
 /// Whether `word` is a key token (`#A`, `bBb`, `#F#m`).
-fn is_key_token(word: &str) -> bool {
+pub(crate) fn is_key_token(word: &str) -> bool {
     let mut chars = word.chars();
     matches!(chars.next(), Some('#' | 'b')) && chart::is_key(chars.as_str())
 }

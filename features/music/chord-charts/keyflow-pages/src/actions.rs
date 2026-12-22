@@ -109,6 +109,9 @@ pub enum Action {
     /// A new section of this kind after the selected one (at the end with
     /// none selected), of the palette's bar count, selected to be named.
     AddSection(SectionKind),
+    /// The whole chart a semitone up (1) or down (-1): its keys, chords and
+    /// written notes together.
+    Transpose(i8),
     /// The selected bars kept to be pasted.
     CopyBars,
     /// The bars kept written from the selected bar on.
@@ -387,7 +390,7 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
-        all.extend([Action::CopyBars, Action::PasteBars]);
+        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::PasteBars]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
         all.extend([Action::Mix(1), Action::Mix(-1)]);
         all.push(Action::SaveSnippet);
@@ -435,6 +438,8 @@ impl Action {
             Action::Articulate(Articulation::Fermata) => "chord.fermata".into(),
             Action::Articulate(Articulation::Stop) => "chord.stop".into(),
             Action::AddSection(kind) => format!("section.add-{}", kind.face().trim_end_matches('…').to_lowercase()),
+            Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
+            Action::Transpose(_) => "chart.transpose-down".into(),
             Action::CopyBars => "bars.copy".into(),
             Action::PasteBars => "bars.paste".into(),
             Action::AddBar => "chart.add-bar".into(),
@@ -503,6 +508,8 @@ impl Action {
                 let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
                 format!("Add {article} {name}")
             }
+            Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
+            Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
             Action::CopyBars => "Copy the bars".into(),
             Action::PasteBars => "Paste the bars".into(),
             Action::AddBar => "Add a bar".into(),
@@ -565,6 +572,8 @@ impl Action {
             Action::Articulate(Articulation::Staccato) => "Shift+S",
             Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
             Action::AddSection(_) => "palette",
+            Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
+            Action::Transpose(_) => "Ctrl+Shift+↓",
             Action::CopyBars => "Ctrl+C",
             Action::PasteBars => "Ctrl+V",
             Action::AddBar => "Insert",
@@ -690,6 +699,7 @@ impl Action {
             | Action::CloseSheet
             | Action::Articulate(_)
             | Action::AddSection(_)
+            | Action::Transpose(_)
             | Action::CopyBars
             | Action::PasteBars
             | Action::Undo
@@ -723,6 +733,8 @@ impl Action {
             ("d", true, false, false) => Some(Action::SectionAgain),
             ("u", true, false, false) => Some(Action::UnlinkSection),
             ("delete", true, false, true) => Some(Action::RemoveSection),
+            ("arrowup", true, false, true) => Some(Action::Transpose(1)),
+            ("arrowdown", true, false, true) => Some(Action::Transpose(-1)),
             ("arrowup", true, true, _) => Some(Action::SectionEarlier),
             ("arrowdown", true, true, _) => Some(Action::SectionLater),
             ("?", false, false, _) => Some(Action::Help),
