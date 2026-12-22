@@ -96,7 +96,16 @@ fn it_asks_for_blocks_at_real_time_not_as_fast_as_it_can() {
         "two seconds of frames took {took:?}: real time, not as fast as it can"
     );
     assert!(took < std::time::Duration::from_millis(2_500), "and not much longer: {took:?}");
-    assert_eq!(status.xruns, 0, "no block came more than a block late in two seconds");
+    // Real-time, the clock owes no late block. At normal priority (a CI
+    // container refuses SCHED_FIFO) a sleep on a busy machine can overrun
+    // a block now and then, which isn't the clock's doing; a clock that
+    // drifted or ran late as a rule would still be caught (on main's busy
+    // Linux runner: 1 and 4 late of 375).
+    let blocks = 96_000 / 256;
+    match device.heard().granted() {
+        Some(granted) if granted.is_realtime() => assert_eq!(status.xruns, 0, "no block came more than a block late in two seconds ({granted})"),
+        granted => assert!(status.xruns * 20 < blocks, "{} of {blocks} blocks more than a block late, at {granted:?}", status.xruns),
+    }
     assert!(status.frames >= two_seconds);
 }
 

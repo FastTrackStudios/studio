@@ -361,7 +361,7 @@
    9 project-import
    8 project-to-rpp
    8 quantize-dsp
-  11 realtime-thread
+  12 realtime-thread
    7 recorder
  100 recording
   12 reference-lane
