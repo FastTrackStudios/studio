@@ -12017,6 +12017,8 @@ name = "keyflow-drive"
 version = "26.12.3"
 dependencies = [
  "chart",
+ "chart-apply",
+ "chart-editing",
  "drive-access",
  "drive-access-fake",
  "drive-walk",
@@ -12024,8 +12026,20 @@ dependencies = [
  "project",
  "session-chart",
  "session-text",
+ "tempo-map",
  "thiserror 2.0.21",
  "track",
+]
+
+[[package]]
+name = "keyflow-import"
+version = "26.12.3"
+dependencies = [
+ "chord-chart",
+ "keyflow-lang",
+ "roxmltree 0.20.0",
+ "thiserror 2.0.21",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -12075,6 +12089,7 @@ dependencies = [
  "futures-timer",
  "headless-window",
  "item",
+ "keyflow-import",
  "keyflow-lang",
  "marker",
  "midi-item",
@@ -12100,6 +12115,7 @@ dependencies = [
  "drive-access",
  "drive-access-fake",
  "keyflow-drive",
+ "keyflow-import",
  "keyflow-pages",
  "library-bundle",
  "pollster",

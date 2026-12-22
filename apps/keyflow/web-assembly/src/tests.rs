@@ -95,6 +95,62 @@ mod account {
         assert_eq!(second.title, "Untitled 2", "a name taken gets a number");
     }
 
+    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../features/music/chord-charts/keyflow-import/fixtures/");
+
+    /// `file` of the import fixtures, as bytes, read the way the page reads it.
+    fn brought(name: &str) -> keyflow_pages::supply::Brought {
+        let bytes = std::fs::read(format!("{FIXTURES}{name}")).expect("the fixture");
+        let imported = keyflow_import::import(name, &bytes).unwrap_or_else(|why| panic!("{name}: {why}"));
+        keyflow_pages::supply::Brought { title: imported.title, text: imported.text }
+    }
+
+    #[test]
+    fn each_format_taken_is_a_song_of_its_own_and_a_name_taken_gets_a_number() {
+        let (_drive, account, library) = account();
+        let take = super::super::library::supply(&account, &Unsaved::default(), banner()).take.expect("it keeps imports");
+        let mut library = library;
+        for name in ["lantern-road.cho", "paper-lanterns.musicxml", "paper-lanterns.mxl"] {
+            let taken = (take.0)(&library, &brought(name)).unwrap_or_else(|why| panic!("{name}: {why}"));
+            let at = &taken.entry.from;
+            assert!(at.starts_with("Studio/Songs/") && at.ends_with(".session"), "{name}: {at}");
+            assert!(taken.entry.song.is_some() && !taken.entry.unread, "{name}: a song, kept");
+            assert!(taken.entry.opened().page().is_ok_and(|page| !page.sections.is_empty()), "{name}: it engraves");
+            library.push(taken.entry);
+        }
+        let titles: Vec<_> = library.iter().map(|entry| entry.title.as_str()).collect();
+        assert!(titles.iter().filter(|title| title.starts_with("Paper Lanterns")).count() == 2, "the same title twice: {titles:?}");
+        let mut at: Vec<_> = library.iter().map(|entry| entry.from.clone()).collect();
+        at.sort();
+        at.dedup();
+        assert_eq!(at.len(), library.len(), "no song written over another: {titles:?}");
+    }
+
+    #[test]
+    fn a_kf_file_taken_is_unchanged_on_the_page() {
+        let (_drive, account, library) = account();
+        let take = super::super::library::supply(&account, &Unsaved::default(), banner()).take.expect("it keeps imports");
+        let kf = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../features/music/keyflow/keyflow-lang/fixtures/charts/");
+        for name in ["harbor-lights", "paper-boats", "steady-ground", "two-roads"] {
+            let bytes = std::fs::read(format!("{kf}{name}.kf")).expect("the fixture");
+            let imported = keyflow_import::import(&format!("{name}.kf"), &bytes).expect("it reads");
+            let taken = (take.0)(&library, &keyflow_pages::supply::Brought { title: imported.title, text: imported.text }).expect("kept");
+            assert!(taken.lost.is_empty(), "{name}: {:?}", taken.lost);
+        }
+    }
+
+    #[test]
+    fn a_song_taken_is_on_drive_and_listed_again() {
+        let (drive, account, library) = account();
+        let take = super::super::library::supply(&account, &Unsaved::default(), banner()).take.expect("it keeps imports");
+        let taken = (take.0)(&library, &brought("lantern-road.cho")).expect("kept");
+        drive.put(&org(), &DocPath::new(&taken.entry.from).unwrap(), session_text::to_text(taken.entry.song.as_ref().unwrap()));
+        let listed = pollster::block_on(account.songs(|_| {})).expect("listed");
+        let entries = super::super::library::entries(&listed);
+        assert!(entries.iter().any(|entry| entry.from == taken.entry.from), "listed after a reload: {:?}", entries.iter().map(|e| &e.from).collect::<Vec<_>>());
+        let read = read(&account, &Unsaved::default(), entries.iter().find(|entry| entry.from == taken.entry.from).unwrap());
+        assert_eq!(read.text, taken.entry.text);
+    }
+
     const HARBOR: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";
     const ANCHOR: &str = "Studio/Songs/Anchor/Anchor.session";
 

@@ -412,6 +412,123 @@ mod window {
     }
 }
 
+/// Home's Import: files read as charts, kept as songs, said on Home.
+mod import {
+    use dioxus::prelude::*;
+    use headless_window::Headless;
+
+    use crate::import::{Came, Failed, Imports};
+    use crate::state::{Entry, Keyflow};
+    use crate::supply::Supply;
+    use crate::window::KeyflowWindow;
+
+    const SIZE: (u32, u32) = (1440, 900);
+    const CHORDPRO: &str = "{title: Lantern Road}\n{key: G}\n\n{start_of_verse}\n[G]Walk the [C]lantern road\n{end_of_verse}\n";
+
+    thread_local! {
+        static OPENED: std::cell::Cell<Option<Keyflow>> = const { std::cell::Cell::new(None) };
+        static BLOCKED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    }
+
+    #[component]
+    fn Root() -> Element {
+        let supply = Supply { home_first: true, import_blocked: BLOCKED.with(|blocked| blocked.borrow().clone()), ..Supply::default() };
+        // A chart in a folder: a chart brought in is kept beside it, as a new one is.
+        let beside = Entry { title: "Steady".into(), from: "/no-such-folder-keyflow/steady.kf".into(), text: super::CHART.into(), song: None, snippet: false, unread: false };
+        rsx! { KeyflowWindow { title: "Keyflow", library: vec![beside], open: None, supply: Some(supply), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+    }
+
+    fn window(blocked: Option<&str>) -> (Headless, Keyflow) {
+        BLOCKED.with(|cell| *cell.borrow_mut() = blocked.map(str::to_owned));
+        let mut window = Headless::new(VirtualDom::new(Root), SIZE, 0.0);
+        window.settle(10.0);
+        (window, OPENED.with(std::cell::Cell::get).expect("the window told its state"))
+    }
+
+    fn drawn(window: &Headless, selector: &str) -> bool {
+        headless_window::find_in(&window.tree(), selector, SIZE).is_some()
+    }
+
+    #[test]
+    fn with_no_folder_to_keep_it_beside_a_file_is_refused_and_said() {
+        #[component]
+        fn Bare() -> Element {
+            rsx! { KeyflowWindow { title: "Keyflow", library: Vec::<Entry>::new(), open: None, ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        let mut window = Headless::new(VirtualDom::new(Bare), SIZE, 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let why = window.in_runtime(|| keyflow.import_bytes("a.cho", CHORDPRO.as_bytes())).expect_err("nowhere to keep it");
+        assert!(why.contains("folder"), "{why}");
+    }
+
+    #[test]
+    fn home_offers_import_beside_new_chart() {
+        let (window, _) = window(None);
+        assert!(drawn(&window, "[data-action=\"chart.import\"]"), "Import is on Home");
+        assert!(drawn(&window, "[data-import-input]"), "a picker of files");
+        assert!(!drawn(&window, "[data-import-report]"), "nothing said before anything is picked");
+    }
+
+    #[test]
+    fn a_file_that_reads_is_kept_in_the_library_and_one_that_doesnt_changes_nothing() {
+        let (mut window, keyflow) = window(None);
+        let came = window.in_runtime(|| keyflow.import_bytes("lantern-road.cho", CHORDPRO.as_bytes())).expect("it comes in");
+        assert_eq!(came.title, "Lantern Road");
+        let again = window.in_runtime(|| keyflow.import_bytes("lantern-road.cho", CHORDPRO.as_bytes())).expect("and again");
+        assert_eq!(again.title, "Lantern Road 2", "a taken name gets a number");
+        assert_ne!(came.from, again.from, "never an overwrite");
+        let before = window.in_runtime(|| keyflow.library.peek().len());
+        let why = window.in_runtime(|| keyflow.import_bytes("notes.cho", &[0xFF, 0xFE, 0x00, 0x01])).expect_err("not a chart");
+        assert!(!why.is_empty(), "it says why");
+        assert_eq!(window.in_runtime(|| keyflow.library.peek().len()), before, "the library is as it was");
+        assert_eq!(before, 3, "Steady, and the two that came in");
+    }
+
+    #[test]
+    fn home_says_how_many_came_in_which_failed_and_what_each_left_out() {
+        let (mut window, keyflow) = window(None);
+        window.in_runtime(|| {
+            let mut imports = keyflow.imports;
+            imports.set(Imports {
+                came: vec![Came { file: "a.cho".into(), title: "A".into(), from: "a".into(), losses: vec!["Capo: not brought over".into()], notes: vec![] }],
+                failed: vec![Failed { file: "b.xml".into(), why: "it isn't a MusicXML score".into() }],
+                ..Imports::default()
+            });
+        });
+        window.settle(100.0);
+        assert!(drawn(&window, "[data-import-report=done]"));
+        assert!(drawn(&window, "[data-import-came=A]"));
+        assert!(drawn(&window, "[data-import-lost=\"1\"]"), "what was left out is listed");
+        assert!(drawn(&window, "[data-import-failed=\"b.xml\"]"), "the file that didn't come in");
+    }
+
+    #[test]
+    fn where_nothing_can_be_kept_import_says_why_instead_of_picking() {
+        let (mut window, _) = window(Some("Sign in to import charts"));
+        assert!(!drawn(&window, "[data-import-input]"), "no picker");
+        let spot = window.middle("[data-action=\"chart.import\"]").expect("Import is drawn");
+        window.down(spot, 50.0);
+        window.up(spot, 80.0);
+        window.settle(120.0);
+        assert!(drawn(&window, "[data-import-report=blocked]"), "the explanation is on Home");
+    }
+
+    #[test]
+    fn a_window_that_is_told_to_opens_on_home_though_it_has_charts() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        #[component]
+        fn WithCharts() -> Element {
+            let entry = Entry { title: "Steady".into(), from: "steady.kf".into(), text: super::CHART.into(), song: None, snippet: false, unread: false };
+            let supply = Supply { home_first: true, ..Supply::default() };
+            rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry], open: None, supply: Some(supply) } }
+        }
+        let mut window = Headless::new(VirtualDom::new(WithCharts), SIZE, 0.0);
+        window.settle(10.0);
+        assert!(drawn(&window, "[data-keyflow-window=home]"));
+    }
+}
+
 /// A song charted as Session charts one: its sections the song's regions.
 fn song() -> project::ProjectState {
     let text = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG\nC // D //\nEm\nD\n\nCH 2\nC\nD\n";

@@ -405,8 +405,12 @@ fn Home() -> Element {
     let (snippets, library): (Vec<Entry>, Vec<Entry>) = keyflow.library.read().iter().cloned().partition(|entry| entry.snippet);
     rsx! {
         div { "data-home": "", style: "position:absolute; inset:0; overflow:auto; padding:32px 40px; background:#0A0609; color:{INK};",
+            // Files dropped here are Import's.
+            ondragover: move |event: DragEvent| crate::import::over(&event),
+            ondrop: move |event: DragEvent| crate::import::dropped(keyflow, &event),
             div { style: "max-width:720px; display:flex; flex-direction:column; gap:24px;",
                 crate::notes::LibraryNotes {}
+                crate::import::ImportReport {}
                 div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#171016;",
                     div { style: "font-size:16px; font-weight:700;", "Edit together" }
                     div { style: "margin-top:4px; color:{DIM};",
@@ -416,6 +420,7 @@ fn Home() -> Element {
                 div {
                     div { style: "display:flex; align-items:center; margin-bottom:8px;",
                         div { style: "flex:1; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Library" }
+                        crate::import::ImportButton {}
                         button {
                             "data-action": "chart.new",
                             style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px; cursor:pointer;",

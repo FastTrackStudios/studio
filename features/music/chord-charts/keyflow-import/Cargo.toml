@@ -1,0 +1,23 @@
+[package]
+name = "keyflow-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Charts brought in from files: .kf, ChordPro and MusicXML (.musicxml, .mxl) read as Keyflow text, with what couldn't come over said in plain words"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The readers: the .kf parser, the ChordPro parser, the MusicXML reader and its .kf writer.
+keyflow-lang.workspace = true
+# The chart those readers make.
+chord-chart.workspace = true
+# What a MusicXML score holds that the chart has no place for: found by looking at its elements.
+roxmltree = "0.20"
+thiserror.workspace = true
+
+[dev-dependencies]
+# Archives made for the tests: a score cut short, a bomb in the small.
+zip = { version = "2", default-features = false, features = ["deflate"] }

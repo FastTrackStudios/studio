@@ -19,6 +19,14 @@ pub struct Supply {
     pub place: Option<Placer>,
     /// What Home says of the library, above it.
     pub banner: Option<Banner>,
+    /// Keeps a chart brought in from a file ([`crate::import`]) in the library.
+    pub take: Option<Taker>,
+    /// Why Import can't keep a chart here, when it can't: said instead of
+    /// opening the file picker (nobody is signed in, so there's no account to keep it in).
+    pub import_blocked: Option<String>,
+    /// The window opens on Home even when it has charts it could open (the
+    /// examples shown to someone not signed in: Home is where Sign in is).
+    pub home_first: bool,
 }
 
 /// The song read: the entry again with its chart in it, or why it can't be.
@@ -47,6 +55,39 @@ pub struct Placer(pub Rc<Places>);
 
 impl PartialEq for Placer {
     fn eq(&self, other: &Placer) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// A chart read from a file: what the app is asked to keep as a song.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Brought {
+    /// What the song is called: the chart's own title, else the file's name.
+    pub title: String,
+    /// The chart as Keyflow text.
+    pub text: String,
+}
+
+/// A chart the app kept: its entry (named by a name nothing had), and how it
+/// changed the chart in being kept (nothing: it is as written).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taken {
+    pub entry: Entry,
+    /// What the song doesn't hold of the chart.
+    pub lost: Vec<String>,
+    /// How the song writes the chart that isn't how it was written.
+    pub notes: Vec<String>,
+}
+
+/// What keeps a chart brought in, given the library as it is. Refused: why.
+pub type Takes = dyn Fn(&[Entry], &Brought) -> Result<Taken, String>;
+
+/// Keeps a chart brought in from a file (the app's).
+#[derive(Clone)]
+pub struct Taker(pub Rc<Takes>);
+
+impl PartialEq for Taker {
+    fn eq(&self, other: &Taker) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
 }

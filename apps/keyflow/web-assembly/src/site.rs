@@ -63,13 +63,20 @@ pub async fn start(base: &str, home: &str) -> Start {
     let Some(config) = config else {
         return Start::Ready(examples(
             "These are examples. This page has no account to open your charts from.",
+            "This page has no account to keep imported charts in",
             None,
+            false,
         ));
     };
     if sign_in::is_callback(&config.callback) {
         return match sign_in::finish(&config.callback, home).await {
             Ok(()) => Start::GoingBack,
-            Err(why) => Start::Ready(examples(&format!("Signing in didn't work: {why}. These are examples."), None)),
+            Err(why) => Start::Ready(examples(
+                &format!("Signing in didn't work: {why}. These are examples."),
+                "Signing in didn't work, so there is no account to keep imported charts in",
+                None,
+                true,
+            )),
         };
     }
     let drive = WebDrive::new(&config.drive, None);
@@ -82,7 +89,9 @@ pub async fn start(base: &str, home: &str) -> Start {
         Err(why) => {
             return Start::Ready(examples(
                 &format!("Your account can't be reached ({why}). These are examples."),
+                "Your account can't be reached, so an imported chart couldn't be kept",
                 Some(reload()),
+                true,
             ));
         }
     };
@@ -92,19 +101,28 @@ pub async fn start(base: &str, home: &str) -> Start {
             label: "Sign in".to_owned(),
             press: Rc::new(move || sign_in::begin(&issuer, &callback, &home)),
         });
-        return Start::Ready(examples("These are examples. Sign in to open and keep your own charts.", offer));
+        return Start::Ready(examples(
+            "These are examples. Sign in to open and keep your own charts.",
+            "Sign in to import charts: they are kept in your account, and these examples are no one's",
+            offer,
+            true,
+        ));
     }
     let Some(org) = session.default.clone().or_else(|| session.orgs.first().cloned()) else {
         return Start::Ready(examples(
             "You're signed in, but not in an organization yet, so there are no songs to open. These are examples.",
+            "You're not in an organization yet, so there is nowhere to keep imported charts",
             None,
+            true,
         ));
     };
     Start::Ready(account(drive, org, session.who).await)
 }
 
 /// The made-up charts, said to be examples (`why`), changes to them not kept.
-fn examples(why: &str, offer: Option<Offer>) -> Ready {
+/// `import` says why Import can't keep a chart here; `home_first`: the page
+/// opens on Home (there is an account to sign in to), not on an example.
+fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> Ready {
     let keeps = Keeps(Rc::new(|keyflow: Keyflow| {
         Rc::new(move |_: OpenChart| {
             let mut saving = keyflow.saving;
@@ -118,6 +136,8 @@ fn examples(why: &str, offer: Option<Offer>) -> Ready {
                 text: why.to_owned(),
                 offer,
             }),
+            import_blocked: Some(import.to_owned()),
+            home_first,
             ..Supply::default()
         },
         keeps,
@@ -143,6 +163,8 @@ async fn account<D: drive_access::DriveAccess + Clone + 'static>(drive: D, org: 
     if listed.is_err() {
         // Nothing listed, nothing to make a new song's name from: no new chart until it is.
         supply.place = None;
+        supply.take = None;
+        supply.import_blocked = Some("Your songs couldn't be listed, so there is nothing to name an imported chart from: try again".to_owned());
     }
     let keeps = Keeps(Rc::new(move |keyflow: Keyflow| {
         let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
