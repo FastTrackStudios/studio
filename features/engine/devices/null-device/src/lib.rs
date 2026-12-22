@@ -181,13 +181,16 @@ impl AudioDevice for NullDevice {
         let clock = thread::Builder::new()
             .name("null device".into())
             .spawn(move || {
+                // Real-time for blocks of this length, as a sound card's
+                // thread is; kept for as long as the clock runs. Before the
+                // start hook: asking may allocate (the reason it was
+                // refused, on Linux without the right), and a test watching
+                // the audio thread for allocations starts watching there.
+                let promoted = realtime_thread::promote_current(realtime_thread::Role::Audio, block, None);
+                let _ = counts.granted.set(promoted.granted.clone());
                 if let Some(start) = starting {
                     start();
                 }
-                // Real-time for blocks of this length, as a sound card's
-                // thread is; kept for as long as the clock runs.
-                let promoted = realtime_thread::promote_current(realtime_thread::Role::Audio, block, None);
-                let _ = counts.granted.set(promoted.granted.clone());
                 let started = Instant::now();
                 let mut frames = 0u64;
                 while !stopping.load(Relaxed) {
