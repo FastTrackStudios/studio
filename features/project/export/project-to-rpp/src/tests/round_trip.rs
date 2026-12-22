@@ -389,3 +389,33 @@ fn a_track_without_an_fx_line_plays_its_chain() {
     let chain = project.effects.chains().first().expect("Vox's chain");
     assert!(!chain.chain.bypass, "no FX line: the chain plays, as REAPER plays it");
 }
+
+/// A project REAPER saved with JS effects that `@serialize` (`rpp`'s
+/// `tests/fixtures/js-serialize.RPP`): each track's chain is written as
+/// REAPER keeps it (`<JS path "">`, its slider line, its `<JS_SER>`), and
+/// reads back as the same effects, their state byte for byte.
+#[test]
+fn js_effects_are_written_with_their_sliders_and_serialized_state() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/js-serialize.RPP");
+    let first = read(&std::fs::read_to_string(&path).expect("the fixture"));
+    assert!(!first.effects.chains().is_empty(), "the fixture's chains are read");
+    let written = write(&first);
+    assert!(written.text.contains("      <JS dynamics/general_dynamics \"\"\n"), "{}", written.text);
+    assert!(written.text.contains("      <JS_SER\n"), "{}", written.text);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::Effects { .. })), "every JS effect is written: {said:?}");
+    let second = read(&written.text);
+    assert_eq!(second.effects, first.effects, "the same chains, their state byte for byte");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+/// A chain holding anything but JS effects isn't written in part: it's
+/// listed whole.
+#[test]
+fn a_chain_with_a_plug_in_it_cant_write_is_listed_whole() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-envelopes.RPP");
+    let written = write(&read(&std::fs::read_to_string(&path).expect("the fixture")));
+    assert!(!written.text.contains("<FXCHAIN"), "ReaEQ's chain isn't half written");
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(said.iter().any(|what| matches!(what, What::Effects { count: 1 })), "{said:?}");
+}

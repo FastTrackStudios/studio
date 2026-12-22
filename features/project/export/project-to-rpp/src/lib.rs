@@ -19,13 +19,17 @@
 //!   REAPER's name), their points, shapes and state, its automation items
 //!   and the pools they play, and its automation mode ([`envelopes`]).
 //!
-//! The rest is listed: effects, other envelopes (a hardware output's, an
+//! - a track's effects, when every one of them is a JS effect: its
+//!   `<FXCHAIN>`, each with its sliders and serialized state ([`effects`]).
+//!
+//! The rest is listed: other effects, other envelopes (a hardware output's, an
 //! effect's, an item's, the master's, one timed in beats), a send REAPER's
 //! lines can't hold ([`sends`]), MIDI and video
 //! items, takes, lanes and comps, groups, and the other things in [`What`].
 
 use std::fmt::Write as _;
 
+mod effects;
 mod envelopes;
 mod sends;
 
@@ -252,12 +256,7 @@ fn marks(project: &ProjectState, text: &mut String) {
 /// What the project as a whole holds that isn't written.
 fn project_notes(project: &ProjectState, notes: &mut Notes) {
     let place = Place::Project;
-    let effects: usize = project
-        .effects
-        .chains()
-        .iter()
-        .map(|owned| effect_chains::slots::slots_of(&owned.chain).map_or(1, |slots| slots.len()))
-        .sum();
+    let effects = effects::unwritten(project);
     if effects > 0 {
         notes.add(&place, What::Effects { count: effects });
     }
@@ -381,6 +380,9 @@ fn write_track(
         if let Some(name) = envelopes::chunk_of(track.id, envelope) {
             text.push_str(&envelopes::chunk(project, envelope, &name, instances, bpm, "    "));
         }
+    }
+    if let Some(Ok(chain)) = effects::chain(project, track.id) {
+        text.push_str(&chain);
     }
     for item in project.items.all().iter().filter(|item| item.track == track.id) {
         write_item(item, project, n, text, notes, instances);
