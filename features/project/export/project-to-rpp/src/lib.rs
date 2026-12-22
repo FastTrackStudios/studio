@@ -19,8 +19,9 @@
 //!   REAPER's name), their points, shapes and state, its automation items
 //!   and the pools they play, and its automation mode ([`envelopes`]).
 //!
-//! - a track's effects, when every one of them is a JS effect: its
-//!   `<FXCHAIN>`, each with its sliders and serialized state ([`effects`]).
+//! - a track's effects, when every one of them is a JS effect or a VST3: its
+//!   `<FXCHAIN>`, a JS effect with its sliders and serialized state, a VST3
+//!   by its class id with its state in REAPER's chunk ([`effects`]).
 //!
 //! The rest is listed: other effects, other envelopes (a hardware output's, an
 //! effect's, an item's, the master's, one timed in beats), a send REAPER's
