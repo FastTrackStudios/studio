@@ -25,6 +25,11 @@
 //! (the block's next depth), and parks only after that; the real-time thread
 //! wakes only the workers that are parked, and only as many as the job
 //! needs beyond the hot ones. Between blocks every worker is parked.
+//! Rendering offline, blocks follow each other with no gap to park in, so a
+//! worker would watch for ever: there the engine shortens the watch
+//! ([`Workers::set_watch`]), and a worker parks as soon as the job it
+//! watches for is slow to come (a sandboxed plug-in being waited on), so the
+//! cores go to whoever the job waits for.
 //!
 //! Real-time safe on the real-time side: no allocation, no lock, nothing
 //! waited on but the depth's own steps. Workers park between blocks (hot
@@ -64,7 +69,12 @@ const MOST: usize = 0xffff;
 /// How long a worker done with a job watches for the next before it parks:
 /// long enough to span the gap between one depth of a block and the next,
 /// far shorter than a block.
-const HOT: Duration = Duration::from_micros(50);
+pub const HOT: Duration = Duration::from_micros(50);
+
+/// The watch for an offline render ([`Workers::set_watch`]): long enough
+/// for the gap between one depth and the next, too short to hold a core
+/// while the job waits on something slow.
+pub const OFFLINE_WATCH: Duration = Duration::from_micros(5);
 
 /// A claim word: the job's generation, its number of steps, its next
 /// unclaimed step.
@@ -87,6 +97,9 @@ struct Shared {
     /// The workers parked (bit `n` for worker `n`): the ones a job wakes.
     /// The rest are hot and take the job without a wake-up.
     parked: AtomicU64,
+    /// How long a worker watches for the next job before it parks, ns
+    /// ([`HOT`] unless the engine says otherwise).
+    watch_ns: AtomicU64,
     /// The priority the workers are to take, counted up at each change.
     priority: Mutex<Option<WorkerPriority>>,
     priority_changes: AtomicU64,
@@ -144,6 +157,13 @@ impl Workers {
         for thread in &self.threads {
             thread.unpark();
         }
+    }
+
+    /// How long a worker done with a job watches for the next before it
+    /// parks ([`HOT`] to begin with): shorter for an offline render, whose
+    /// blocks leave no gap between them to park in.
+    pub fn set_watch(&self, watch: Duration) {
+        self.shared.watch_ns.store(u64::try_from(watch.as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
     }
 
     /// How they stand; the longest wait starts again from here.
@@ -205,6 +225,7 @@ impl Pool {
             job: UnsafeCell::new(None),
             quit: AtomicBool::new(false),
             parked: AtomicU64::new(0),
+            watch_ns: AtomicU64::new(HOT.as_nanos() as u64),
             priority: Mutex::new(None),
             priority_changes: AtomicU64::new(0),
             granted: Mutex::new(vec![None; workers]),
@@ -404,9 +425,11 @@ fn work(shared: &Shared, n: usize) {
 }
 
 /// Hot: watch for a job of a generation after `seen` (or a quit, or a
-/// priority asked after `asked`) for at most [`HOT`]. Whether one came.
+/// priority asked after `asked`) for at most the watch ([`HOT`] unless set
+/// otherwise). Whether one came.
 fn watch(shared: &Shared, seen: u32, asked: u64) -> bool {
     let began = Instant::now();
+    let hot = Duration::from_nanos(shared.watch_ns.load(Ordering::Relaxed));
     loop {
         for _ in 0..64 {
             if (shared.claim.load(Ordering::Acquire) >> 32) as u32 != seen
@@ -417,7 +440,7 @@ fn watch(shared: &Shared, seen: u32, asked: u64) -> bool {
             }
             core::hint::spin_loop();
         }
-        if began.elapsed() >= HOT {
+        if began.elapsed() >= hot {
             return false;
         }
     }

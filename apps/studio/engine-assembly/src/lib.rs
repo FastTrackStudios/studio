@@ -665,6 +665,12 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
         Device::Null(null) => null.open(device_config, Box::new(callback))?,
     }
+    // Rendering offline, blocks follow each other with no gap: a worker's
+    // watch for the next job is kept short, so it parks while the job waits
+    // on a sandboxed plug-in instead of holding the core that one needs.
+    if matches!(config.output, Output::Offline) {
+        graph.workers().set_watch(graph_engine::OFFLINE_WATCH);
+    }
     // The workers real-time for the device's block, in its workgroup where
     // it has one; each takes it from its own thread and says what it got.
     if config.realtime_workers.unwrap_or(matches!(config.output, Output::SoundCard | Output::Null)) {
