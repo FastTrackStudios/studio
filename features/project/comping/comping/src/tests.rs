@@ -717,3 +717,13 @@ fn a_sliver_left_by_a_swipe_keeps_fades_that_fit() {
     );
     assert!(rebuilt.is_ok(), "every area the swipe left is one AddCompArea takes: {rebuilt:?}");
 }
+
+#[test]
+fn an_unused_comp_name_counts_up_past_the_names_taken() {
+    let comping = comping();
+    assert_eq!(comping.unused_comp_name("Auto"), "Auto");
+    let one = apply(CreateComp { id: c(11), name: "Auto".to_string() }).unwrap();
+    assert_eq!(one.unused_comp_name("Auto"), "Auto 2");
+    let two = one.apply(&CreateComp { id: c(12), name: "Auto 2".to_string() }).unwrap();
+    assert_eq!(two.unused_comp_name("Auto"), "Auto 3");
+}

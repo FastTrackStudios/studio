@@ -278,6 +278,16 @@ impl Comping {
         self.lanes.is_empty() && self.comps.is_empty()
     }
 
+    /// `base`, if no comp is named it, else the first of `base 2`, `base 3`…
+    /// that none is.
+    pub fn unused_comp_name(&self, base: &str) -> String {
+        let taken = |name: &str| self.comps.iter().any(|comp| comp.name == name);
+        if !taken(base) {
+            return String::from(base);
+        }
+        (2u32..).map(|n| alloc::format!("{base} {n}")).find(|name| !taken(name)).unwrap_or_default()
+    }
+
     /// Whether any comp takes from `lane`.
     pub fn uses(&self, lane: LaneId) -> bool {
         self.comps.iter().any(|comp| comp.areas.iter().any(|area| area.lane == lane))
@@ -754,7 +764,7 @@ mod analysis;
 mod holds;
 
 pub use self::analysis::{
-    BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, SeamTrim, TRIM_BEFORE_MS, Stretch, StretchRanking, TakeRank,
+    AUTO_COMP, BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, SeamTrim, TRIM_BEFORE_MS, Stretch, StretchRanking, TakeRank,
     analysis_action_schema,
 };
 pub use self::holds::{CompHoldAction, CompHoldError, CompHolds, GRAIN, Kept, Take, hold_action_schema};

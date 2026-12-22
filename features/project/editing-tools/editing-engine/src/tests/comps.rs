@@ -102,6 +102,7 @@ fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() 
         .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
             stretches: Vec::new(),
             phrase_bars: 4.0,
+            auto: false,
         })
         .unwrap();
     let CompAnalysisAnswer::Best { phrases, choices } = &proposed.answer else { panic!("a proposal") };
@@ -135,6 +136,7 @@ fn the_comp_s_seams_are_surveyed_where_its_takes_meet() {
         .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
             stretches: Vec::new(),
             phrase_bars: 4.0,
+            auto: false,
         })
         .unwrap();
     let mut comping = song.lanes[&TrackId(1)].clone();
@@ -160,6 +162,7 @@ fn a_seam_trimmed_sits_just_ahead_of_the_first_attack_and_nothing_else_moves() {
         .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
             stretches: Vec::new(),
             phrase_bars: 4.0,
+            auto: false,
         })
         .unwrap();
     let mut comping = song.lanes[&TrackId(1)].clone();
@@ -191,4 +194,48 @@ fn a_seam_trimmed_sits_just_ahead_of_the_first_attack_and_nothing_else_moves() {
         }
     }
     assert_eq!((after[k].start, after[k + 1].end), (before[k].start, before[k + 1].end), "the far ends stay");
+}
+
+/// The best comp made automatically goes into a new comp named "Auto", a
+/// copy of the comp that plays, and chosen: the comp that played is left
+/// as it was to go back to. Asked again, it's "Auto 2".
+#[test]
+fn an_auto_best_comp_is_a_new_comp_named_auto_and_the_one_that_played_is_left() {
+    let (mut song, media) = song();
+    let engine = EditingEngine::new(media);
+    let propose = |song: &Song, auto| {
+        engine
+            .analyse_comps(song, None, None, &CompAnalysisAction::ProposeBestComp {
+                stretches: vec![Stretch { start: 0.0, end: 8.0 }],
+                phrase_bars: 4.0,
+                auto,
+            })
+            .unwrap()
+    };
+    let applied = |song: &Song, proposed: &crate::comps::CompAnalysis| {
+        proposed.actions.iter().fold(song.lanes[&TrackId(1)].clone(), |comping, (_, action)| comping.apply(action).unwrap_or_else(|why| panic!("{action:?}: {why}")))
+    };
+    // A comp of take 1 plays: phrase A only, so phrase B stays take 1's.
+    let mine = applied(&song, &propose(&song, false));
+    let mine_id = mine.active_comp().expect("a comp plays").id;
+    let mine_areas = mine.active_comp().unwrap().areas.clone();
+    song.lanes.insert(TrackId(1), mine.clone());
+    let auto = applied(&song, &propose(&song, true));
+    let made = auto.active_comp().expect("the auto comp is chosen");
+    assert_eq!(made.name, "Auto");
+    assert_ne!(made.id, mine_id);
+    assert_eq!(auto.comp(mine_id).unwrap().areas, mine_areas, "the comp that played is left as it was");
+    assert_eq!(made.areas, mine_areas, "nothing better to change: a copy of it");
+    song.lanes.insert(TrackId(1), auto.clone());
+    let again = applied(&song, &propose(&song, true));
+    assert_eq!(again.active_comp().unwrap().name, "Auto 2");
+    assert_eq!(again.comps().len(), 3);
+    // With a lane playing and no comp: "Auto" is the song from that lane,
+    // phrase A from its best take, and the lane is no longer what plays.
+    let (fresh, _) = super::comps::song();
+    let auto = applied(&fresh, &propose(&fresh, true));
+    let made = auto.active_comp().expect("the auto comp is chosen");
+    assert_eq!(made.name, "Auto");
+    let lanes: Vec<u64> = made.areas.iter().map(|area| area.lane.0).collect();
+    assert_eq!(lanes, [2, 1], "phrase A from take 2, the rest take 1's: {:?}", made.areas);
 }
