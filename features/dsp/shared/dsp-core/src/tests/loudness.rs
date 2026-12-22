@@ -419,3 +419,38 @@ fn k_weighting_is_redesigned_per_sample_rate() {
         assert!(db.abs() < 0.8, "1 kHz at {sr} Hz: {db:.2} dB");
     }
 }
+
+/// The audio thread's meter reads at R128's 100 ms step, not after every
+/// block (a reading sums its whole window again: 3 s for the short-term).
+/// At each step its readings are the ones a meter read after every block
+/// has then; between steps they hold.
+#[cfg(feature = "loudness")]
+#[test]
+fn a_live_meter_reads_each_100_ms_as_a_meter_read_every_block_does() {
+    let rate = 48_000.0;
+    let mut live = LoudnessMeter::live(rate);
+    let mut every = LoudnessMeter::live(rate);
+    // As `live`, but read after every block: the cadence is the only difference.
+    every.read_after_every_block();
+    let block = 256;
+    let mut fed = 0_usize;
+    let mut last = live.momentary();
+    for n in 0..1_000 {
+        let tone: Vec<f32> = (0..block)
+            .map(|i| (0.1 + 0.4 * (n as f32 / 1_000.0)) * ((fed + i) as f32 * 2.0 * std::f32::consts::PI * 997.0 / 48_000.0).sin())
+            .collect();
+        live.process_f32(&tone, &tone);
+        every.process_f32(&tone, &tone);
+        let before = fed / 4_800;
+        fed += block;
+        if fed / 4_800 > before {
+            // A 100 ms step was crossed in this block: read, and the same.
+            assert_eq!(live.momentary(), every.momentary(), "momentary at {fed}");
+            assert_eq!(live.short_term(), every.short_term(), "short-term at {fed}");
+            assert_eq!(live.integrated(), every.integrated(), "integrated at {fed}");
+            last = live.momentary();
+        } else {
+            assert_eq!(live.momentary(), last, "held between steps, at {fed}");
+        }
+    }
+}

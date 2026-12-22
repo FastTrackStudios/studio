@@ -418,6 +418,9 @@ impl EngineMixdown {
         let copy = crate::start_shared(
             Config {
                 output: Output::Offline,
+                // Rendered in the offline block, at least: fewer crossings
+                // into sandboxed plug-ins for the same sound.
+                block_frames: self.config.block_frames.max(crate::OFFLINE_BLOCK_FRAMES),
                 inputs: 0,
                 loopback: None,
                 transport: Some(playing),

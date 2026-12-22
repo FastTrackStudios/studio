@@ -1,6 +1,8 @@
 //! A sandboxed plug-in's sound, as the engine's graph holds it: each block
 //! is written to the [`Region`] and handed to the child, and the audio
-//! thread spins until the child is done or a fixed deadline passes.
+//! thread waits until the child is done or a fixed deadline passes: it
+//! spins for [`SPIN`], then sleeps on the region until the child's finish
+//! wakes it, so a slow block holds no core the child could use.
 //!
 //! - **Late:** the block passes its sound dry, and the child gets no new
 //!   block until it has finished the one it has (its late sound is thrown
@@ -16,9 +18,11 @@
 //!
 //! `process` allocates nothing and takes no lock: it spins on the region's
 //! counters and reads the monotonic clock (a vDSO read on Linux,
-//! `mach_absolute_time` on macOS) every few spins. Its one system call is
-//! the wake a post makes when the child sleeps waiting for a block (a
-//! futex or `__ulock` wake, which never blocks).
+//! `mach_absolute_time` on macOS) every few spins. Its system calls are the
+//! wake a post makes when the child sleeps waiting for a block (a futex or
+//! `__ulock` wake, which never blocks) and, past [`SPIN`], its own sleep on
+//! the region until the child is done (a futex or `__ulock` wait, bounded by
+//! the deadline).
 
 use std::{
     sync::{
@@ -35,6 +39,13 @@ use time::Block;
 use transport::{Follow, Timeline, TimelineEvent};
 
 use crate::region::{Header, Lane, Region, VALUES, Value};
+
+/// How long a block spins for its child before it sleeps: a plug-in that
+/// answers this fast costs no system call, and one that doesn't leaves the
+/// core to the child. (Spinning for the whole wait, every graph worker on a
+/// sandboxed slot held a core its child needed: the Coco mix's whole-song
+/// render took 1,131 s, the engine 6,219 s of CPU; sleeping, 471 s and 1,311 s.)
+pub const SPIN: Duration = Duration::from_micros(20);
 
 /// What the audio thread and the host share about one sandboxed instance.
 #[derive(Debug, Default)]
@@ -293,7 +304,8 @@ impl SandboxedProcessor {
         }
     }
 
-    /// Spin until the child finishes the block handed over, or the deadline.
+    /// Wait until the child finishes the block handed over, or the
+    /// deadline: a spin for [`SPIN`], then sleeps on the region.
     fn wait(&self) -> bool {
         let started = Instant::now();
         loop {
@@ -303,8 +315,16 @@ impl SandboxedProcessor {
                 }
                 std::hint::spin_loop();
             }
-            if started.elapsed() >= self.deadline {
+            let waited = started.elapsed();
+            if waited >= self.deadline {
                 return false;
+            }
+            if waited >= SPIN {
+                let done = self.region.done();
+                if done == self.number {
+                    return true;
+                }
+                self.region.sleep_while_done_is(done, self.deadline - waited);
             }
         }
     }

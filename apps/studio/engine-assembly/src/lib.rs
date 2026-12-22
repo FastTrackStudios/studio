@@ -154,6 +154,14 @@ pub enum DmxOutput {
     Sender,
 }
 
+/// The block an offline render plays in: four times the live one. A
+/// render's every block crosses into each sandboxed plug-in's process and
+/// back, so fewer, longer blocks cost fewer crossings for the same sound
+/// (the Coco mix's whole song, sandboxed: 471 s in 256-frame blocks, 184 s
+/// in 1024-frame ones on airlock; 480 s and 274 s on Voyager, the renders
+/// alike to −21.7 dB, the floor its reverbs leave between two renders).
+pub const OFFLINE_BLOCK_FRAMES: u32 = 1024;
+
 /// How to build the engine.
 #[derive(Debug, Clone, Copy)]
 pub struct Config {
@@ -664,6 +672,12 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         Device::SoundCard(card) => card.open(device_config, Box::new(callback))?,
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
         Device::Null(null) => null.open(device_config, Box::new(callback))?,
+    }
+    // Rendering offline, blocks follow each other with no gap: a worker's
+    // watch for the next job is kept short, so it parks while the job waits
+    // on a sandboxed plug-in instead of holding the core that one needs.
+    if matches!(config.output, Output::Offline) {
+        graph.workers().set_watch(graph_engine::OFFLINE_WATCH);
     }
     // The workers real-time for the device's block, in its workgroup where
     // it has one; each takes it from its own thread and says what it got.

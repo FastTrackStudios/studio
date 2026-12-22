@@ -436,7 +436,7 @@ fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
 }
 
 #[test]
-fn multiband_key_is_independent_and_linear_phase_reports_exact_latency() {
+fn multiband_key_is_independent_and_linear_phase_reports_exact_latency_and_allocates_nothing() {
     let mut values = Values::default();
     for (name, v) in [
         ("bands", 5.),

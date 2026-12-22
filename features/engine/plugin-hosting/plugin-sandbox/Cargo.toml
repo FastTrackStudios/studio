@@ -34,6 +34,8 @@ libc.workspace = true
 
 [dev-dependencies]
 architect = { workspace = true, features = ["rt"] }
+# A thread's own CPU time, for the test that a wait holds no core.
+libc.workspace = true
 # The processor contract's promises, for a sandboxed plug-in's sound.
 processor-conformance.workspace = true
 # A host to serve from a child, in tests.

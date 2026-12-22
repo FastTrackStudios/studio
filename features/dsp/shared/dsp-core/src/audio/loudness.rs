@@ -209,6 +209,13 @@ mod meter_ebur128 {
         integrated: f64,
         true_peak_l: f64,
         true_peak_r: f64,
+
+        /// Read every this many frames (0: after every block): a reading
+        /// sums its whole window again (3 s for the short-term), so the
+        /// audio thread's meter reads at R128's own step, 100 ms.
+        read_every: u32,
+        /// Frames fed since the readings were last read.
+        unread: u32,
     }
 
     impl LoudnessMeter {
@@ -221,6 +228,8 @@ mod meter_ebur128 {
                 integrated: -200.0,
                 true_peak_l: 0.0,
                 true_peak_r: 0.0,
+                read_every: 0,
+                unread: 0,
             }
         }
 
@@ -238,21 +247,43 @@ mod meter_ebur128 {
         /// A meter for the audio thread, made off it: its integrated
         /// loudness gated in a fixed histogram (`ebur128`'s `HISTOGRAM`
         /// mode), so feeding it never allocates however long it runs. No
-        /// loudness range (it needs every block kept).
+        /// loudness range (it needs every block kept). Its readings are
+        /// read each 100 ms of sound (R128's step for its gating blocks),
+        /// not after every block: each reading sums its whole window again.
         pub fn live(sample_rate: f64) -> Self {
             let sr = sample_rate as u32;
             let mode = Mode::M | Mode::S | Mode::I | Mode::TRUE_PEAK | Mode::HISTOGRAM;
-            Self { inner: EbuR128::new(2, sr, mode).ok(), sample_rate: sr, ..Self::new() }
+            Self {
+                inner: EbuR128::new(2, sr, mode).ok(),
+                sample_rate: sr,
+                read_every: (sr / 10).max(1),
+                ..Self::new()
+            }
+        }
+
+        /// Read after every block fed, however short (a [`Self::live`]
+        /// meter reads each 100 ms): exact at every block, at the cost of
+        /// summing each window again every time.
+        pub fn read_after_every_block(&mut self) {
+            self.read_every = 0;
         }
 
         /// Feed a block of stereo audio (planar f32) and update every
-        /// reading. Allocates nothing on a [`Self::live`] meter.
+        /// reading (a [`Self::live`] meter: once each 100 ms of sound).
+        /// Allocates nothing on a [`Self::live`] meter.
         pub fn process_f32(&mut self, left: &[f32], right: &[f32]) {
             let Some(inner) = self.inner.as_mut() else { return };
             // A block whose sides differ in length is cut to the shorter.
             let frames = left.len().min(right.len());
             // Refused only for a channel count it wasn't made with: two, always.
             let _ = inner.add_frames_planar_f32(&[&left[..frames], &right[..frames]]);
+            if self.read_every > 0 {
+                self.unread = self.unread.saturating_add(u32::try_from(frames).unwrap_or(u32::MAX));
+                if self.unread < self.read_every {
+                    return;
+                }
+                self.unread %= self.read_every;
+            }
             self.momentary = inner.loudness_momentary().unwrap_or(-200.0);
             self.short_term = inner.loudness_shortterm().unwrap_or(-200.0);
             self.integrated = inner.loudness_global().unwrap_or(-200.0);
