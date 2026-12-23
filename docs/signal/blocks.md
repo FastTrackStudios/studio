@@ -20,7 +20,8 @@ most, fitted whole, at any window size. A browser draws no face: every block is 
 cards (`fx_row::face_editor` is native only). "Web" says whether a browser makes the block at all.
 
 **Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the
-FX row's MORE button), so "not reached by any face" below means "edited on a card, not on the face".
+FX row's MORE button) and, where the effect has one, a control on its Pro page, so "not reached by any face"
+below means "edited there, not on the face".
 
 **Status.** *its own*: a face only this algorithm wears. *family face*: one face for several algorithms.
 *the kind's face*: one face for the whole kind. *fallback*: no face names it, so it wears the kind's default.
