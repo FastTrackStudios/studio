@@ -7,7 +7,7 @@ use super::bar_body::{BarFrame, BarRun};
 use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
 use super::system_widths::SystemBars;
 use super::timeline::{BarOnTimeline, bar_beat_positions, chart_first_chord_is_pushed, count_in_measure_count};
-use super::vertical_spacing::{SystemOnPage, SystemRow, draws_above_staff, holds_a_fermata};
+use super::vertical_spacing::{SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, holds_a_fermata};
 use super::{
     BeatPosition, ChartLayoutEngine, ChartLayoutResult, MeasureLayoutParams, chord_layout, chord_renderer, constants,
     detect_push_spillbacks, detect_section_start_spillback, engine_helpers, lyric_lane, measure_pass, melody_note_extent,
@@ -174,8 +174,10 @@ impl ChartLayoutEngine {
                 let system_bottom_reserve = if section_folded {
                     self.config.spatium * 1.0
                 } else if system_lyrics {
-                    // Room for the lyric line under any cues.
-                    self.config.spatium * 8.0
+                    // Room for the lyric line under any cues; a phone's
+                    // column keeps the cues' only when there are some.
+                    let cues = measure_indices.iter().any(|&idx| chart_section.measures().get(idx).is_some_and(|bar| draws_below_staff(std::slice::from_ref(bar))));
+                    self.config.spatium * if self.config.section_labels_over_staff && !cues { 5.5 } else { 8.0 }
                 } else {
                     self.config.spatium * 4.5
                 };
