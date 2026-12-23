@@ -165,6 +165,10 @@ pub struct CleanDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// High-cut filter frequency in Hz (0 = disabled).
     pub hicut_freq: f64,
     /// Low-cut filter frequency in Hz (0 = disabled).
@@ -222,6 +226,7 @@ impl CleanDelay {
         Self {
             time_ms: 250.0,
             feedback: 0.4,
+            pass: 1.0,
             hicut_freq: 0.0,
             locut_freq: 0.0,
             filter_q: 0.707,
@@ -348,7 +353,7 @@ impl CleanDelay {
 
         let max_read = num::count_to_f64(self.delay.len()) - 4.0;
         let read_pos = (smooth_delay + mod_off).clamp(1.0, max_read);
-        let output = self.decode(self.delay.read_cubic(read_pos));
+        let output = self.decode(self.delay.read_cubic(read_pos) * self.pass);
 
         // Feedback path: output → filter → limit
         let mut fb = output * self.feedback;

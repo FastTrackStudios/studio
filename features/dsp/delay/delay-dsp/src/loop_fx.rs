@@ -340,10 +340,8 @@ pub struct LoopFx {
     /// One sample's step of the cross, the signs and the saturation.
     step: f64,
     freeze: f64,
-    /// Each side's read of a sample ago, and its gain while a changed time
-    /// fades across.
+    /// Each side's read of a sample ago.
     raws: [f64; 2],
-    passes: [f64; 2],
     /// How late the loop makes a repeat, samples.
     late: f64,
     /// How long the listener listens at a time, samples.
@@ -378,7 +376,6 @@ impl LoopFx {
             step: 1.0 / (0.005 * 48_000.0),
             freeze: 0.0,
             raws: [0.0; 2],
-            passes: [1.0; 2],
             late: 0.0,
             window: 24_000,
             active: false,
@@ -431,6 +428,12 @@ impl LoopFx {
         self.active
     }
 
+    /// How much the loop smears or shifts (0 to 1).
+    #[must_use]
+    pub fn coloured(&self) -> f64 {
+        self.sides.iter().map(|s| s.colour.smeared.value().max(s.colour.shifted.value())).fold(0.0, f64::max)
+    }
+
     /// How late the loop makes a repeat, samples: the shifter's frame.
     #[must_use]
     pub fn latency(&self) -> f64 {
@@ -438,13 +441,11 @@ impl LoopFx {
     }
 
     /// Once a sample, before the sides' [`record`](Self::record): how far
-    /// the loop is frozen (0 to 1), and each side's gain while a changed
-    /// time fades across.
+    /// the loop is frozen (0 to 1).
     #[inline]
-    pub fn begin(&mut self, freeze: f64, passes: [f64; 2]) {
+    pub fn begin(&mut self, freeze: f64) {
         let ping_pong = if self.settings.ping_pong { 1.0 } else { 0.0 };
         self.freeze = freeze;
-        self.passes = passes;
         self.raws = [self.sides[0].raw, self.sides[1].raw];
         self.cross = toward(self.cross, if self.settings.ping_pong { 1.0 } else { self.settings.cross }, self.step);
         self.bounce = toward(self.bounce, ping_pong, self.step);
@@ -481,7 +482,7 @@ impl LoopFx {
         // A frozen loop keeps to its own side (or, ping-pong, to the
         // other's) and the right way up: it has to come back as it was. And
         // nothing presses its peaks, or every trip would wear it away.
-        side.raw = raw.clamp(-HELD_TOP, HELD_TOP) * self.passes[ch];
+        side.raw = raw.clamp(-HELD_TOP, HELD_TOP);
         let kept = input + self.bounce.mul_add(self.raws[1 - ch] - side.raw, side.raw);
         side.held.write(kept);
         if self.freeze > 0.0 {

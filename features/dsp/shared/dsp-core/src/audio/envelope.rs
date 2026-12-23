@@ -8,6 +8,7 @@
 ///
 /// Operates on a single value (not stereo-aware — callers handle channels).
 /// Works in whatever domain you feed it (linear, dB, etc).
+#[derive(Clone)]
 pub struct EnvelopeFollower {
     value: f64,
     attack_coeff: f64,

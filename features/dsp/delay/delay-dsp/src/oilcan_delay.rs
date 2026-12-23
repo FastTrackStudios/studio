@@ -41,6 +41,10 @@ pub struct OilCanDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// Head mode.
     pub heads: OilCanHeads,
     /// Wobble depth (0.0–1.0). Oil cans wobble a lot; default is high.
@@ -110,6 +114,7 @@ impl OilCanDelay {
         Self {
             time_ms: 400.0,
             feedback: 0.45,
+            pass: 1.0,
             heads: OilCanHeads::Long,
             wobble: 0.6,
             tone_hz: 2500.0,
@@ -223,7 +228,7 @@ impl OilCanDelay {
 
         // Pickup makeup: writes are α-scaled by the partial re-charge,
         // the playback amp brings the first echo back to unity.
-        let makeup = 1.0 / Self::WRITE_ALPHA;
+        let makeup = self.pass / Self::WRITE_ALPHA;
         let output = match self.heads {
             OilCanHeads::Long => self.delay.read_cubic(long_pos) * makeup,
             OilCanHeads::Short => self.delay.read_cubic(short_pos) * makeup,
@@ -239,7 +244,7 @@ impl OilCanDelay {
         // tank grew until it clipped. Repeats spans the regen the residue
         // leaves room for, so the top of the knob is the longest sustain
         // that still dies away.
-        let raw = output * (Self::WRITE_ALPHA - 0.02);
+        let raw = output * Self::WRITE_ALPHA;
         let mut fb = output * self.feedback * (Self::WRITE_ALPHA - 0.02);
         fb = sin_clip(fb * 1.2) / 1.2;
         fb = self.splatter_tick(fb);
@@ -255,7 +260,7 @@ impl OilCanDelay {
         // in the RECORD path, so the first echo is already dark and
         // every rotation compounds it (matches FILTER acting at
         // Repeats = 0 on the real unit).
-        let residue = self.delay.read_cubic(rotation_pos);
+        let residue = self.delay.read_cubic(rotation_pos) * self.pass;
         let kept = record(input, fb, raw);
         let mut record = self.lp.tick(kept, ch);
         if self.murk_active {
@@ -264,8 +269,12 @@ impl OilCanDelay {
         if self.hold > 0.0 {
             record += self.hold * (kept - record);
         }
-        self.delay
-            .write(Self::WRITE_ALPHA.mul_add(record, (1.0 - Self::WRITE_ALPHA) * residue));
+        let mut charge = Self::WRITE_ALPHA.mul_add(record, (1.0 - Self::WRITE_ALPHA) * residue);
+        if self.hold > 0.0 {
+            // Held, a turn leaves what it read: nothing lost, no ghost.
+            charge += self.hold * (kept - charge);
+        }
+        self.delay.write(charge);
         self.feedback_sample = fb;
 
         output

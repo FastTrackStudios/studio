@@ -93,6 +93,10 @@ pub struct DrumDelay {
     pub time_ms: f64,
     /// Global feedback scale applied to the per-head feedback sum (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// The four playback heads.
     pub heads: [DrumHead; 4],
     /// Low-frequency shaping of the echoes: 0 = full low end,
@@ -151,6 +155,7 @@ impl DrumDelay {
         Self {
             time_ms: 400.0,
             feedback: 0.4,
+            pass: 1.0,
             heads,
             lo_cut: 0.2,
             hicut_freq: 0.0,
@@ -271,7 +276,7 @@ impl DrumDelay {
                 continue;
             }
             let pos = (wobbled_delay * head.position).clamp(1.0, max_read);
-            let sample = self.delay.read_cubic(pos);
+            let sample = self.delay.read_cubic(pos) * self.pass;
             output += sample * gain;
             if head.feedback {
                 fb_sum += sample;
@@ -307,7 +312,7 @@ impl DrumDelay {
                 continue;
             }
             let pos = (wobbled_delay * head.position).clamp(1.0, max_read);
-            let sample = self.delay.read_cubic(pos);
+            let sample = self.delay.read_cubic(pos) * self.pass;
             if gain > 0.0 {
                 let (gl, gr) = crate::pan_gains(head.pan);
                 out_l += sample * gain * gl;
@@ -325,6 +330,27 @@ impl DrumDelay {
     /// Be at `time_ms` at once, with no glide from the time before.
     pub fn jump(&mut self) {
         self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
+    }
+
+    /// Record what `other` just did: a second machine kept ready to
+    /// [`join`](Self::join).
+    #[inline]
+    pub fn follow(&mut self, other: &Self) {
+        self.delay.write(other.delay.read(1));
+    }
+
+    /// Go on as `other` would, having [followed](Self::follow) it. Allocates
+    /// nothing.
+    pub fn join(&mut self, other: &Self) {
+        self.lo_cut_filter.clone_from(&other.lo_cut_filter);
+        self.hicut_filter.clone_from(&other.hicut_filter);
+        self.decay_tilt_eq.clone_from(&other.decay_tilt_eq);
+        self.smoother.clone_from(&other.smoother);
+        self.rng.clone_from(&other.rng);
+        self.feedback_sample = other.feedback_sample;
+        self.wobble_phase = other.wobble_phase;
+        self.wobble_current = other.wobble_current;
+        self.wobble_target = other.wobble_target;
     }
 
     #[must_use]

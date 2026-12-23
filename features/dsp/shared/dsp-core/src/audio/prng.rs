@@ -1,6 +1,7 @@
 //! XorShift32 PRNG — matches Airwindows' `fpd` dither state.
 
 // r[impl dsp.prng.xorshift32]
+#[derive(Clone)]
 pub struct XorShift32 {
     state: u32,
 }

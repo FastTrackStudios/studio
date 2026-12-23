@@ -426,7 +426,7 @@ fn a_loop_set_back_to_nothing_steps_aside() {
     fx.set(&Settings::default(), RATE, 200.0);
     for _ in 0..4_800 {
         fx.active(false);
-        fx.begin(0.0, [1.0; 2]);
+        fx.begin(0.0);
         for ch in 0..2 {
             fx.record(ch, 0.1, 0.0, 0.0, 0.0);
         }

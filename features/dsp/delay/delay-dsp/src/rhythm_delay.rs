@@ -16,6 +16,10 @@ pub struct RhythmDelay {
     pub time_ms: f64,
     /// Feedback amount (clamped to -1.5..1.5 internally).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// Per-tap levels (0.0–1.0). Tap i reads at (i+1) * `time_ms`.
     pub tap_levels: [f64; 8],
     /// High-cut filter frequency in Hz (0 = disabled).
@@ -51,6 +55,7 @@ impl RhythmDelay {
         Self {
             time_ms: 250.0,
             feedback: 0.4,
+            pass: 1.0,
             tap_levels: [1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.12, 0.08],
             hicut_freq: 0.0,
             locut_freq: 0.0,
@@ -106,7 +111,7 @@ impl RhythmDelay {
         for (i, &level) in self.tap_levels.iter().enumerate() {
             let tap_delay = smooth_delay * num::count_to_f64(i.saturating_add(1));
             let read_pos = tap_delay.clamp(1.0, max_read);
-            let tap_out = self.delay.read_cubic(read_pos);
+            let tap_out = self.delay.read_cubic(read_pos) * self.pass;
             output += tap_out * level;
             if i == 7 {
                 last_tap = tap_out;

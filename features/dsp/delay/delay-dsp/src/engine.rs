@@ -196,6 +196,14 @@ pub struct DelayEngine {
     /// to hold ([`tick_at_loop`](Self::tick_at_loop)); this is for what a
     /// machine does to it after that, and for the tank.
     pub hold: f64,
+    /// Whether a changed time is jumped to.
+    pub time_jumps: bool,
+    /// How much of what the machine reads gets through (0 to 1), set every
+    /// sample: shut while it [jumps](Self::jump).
+    pub pass: f64,
+    /// How far a held sample is the mean of those it stands for
+    /// ([`LoFiDelay::even`]).
+    pub even: f64,
     /// Feedback on top of `feedback`, set every sample by the chain, which
     /// ramps it.
     pub boost: f64,
@@ -361,6 +369,9 @@ impl DelayEngine {
             wow_phase_offset: 0.0,
             frozen: false,
             hold: 0.0,
+            time_jumps: false,
+            pass: 1.0,
+            even: 0.0,
             boost: 0.0,
             key: 0.0,
             voice: 0,
@@ -776,6 +787,7 @@ impl DelayEngine {
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Clean(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
@@ -787,59 +799,72 @@ impl DelayEngine {
                 d.tick_loop(input, ch, record)
             }
             EngineInner::LoFi(d) => {
+                d.pass = self.pass;
+                d.even = self.even;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Shimmer(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Reverse(d) => {
                 d.key = self.key;
+                d.hold = self.hold;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Pitch(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, record)
             }
             EngineInner::Rhythm(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Drum(d) => {
+                d.pass = self.pass;
                 d.hold = self.hold;
                 d.time_ms = time_ms.clamp(DrumDelay::MIN_TIME_MS, DrumDelay::MAX_TIME_MS);
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::OilCan(d) => {
+                d.pass = self.pass;
                 d.hold = self.hold;
                 d.time_ms = time_ms.clamp(OilCanDelay::MIN_TIME_MS, OilCanDelay::MAX_TIME_MS);
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::MultiTap(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Spectral(d) => {
+                d.pass = self.pass;
+                d.glide_level = self.time_jumps;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Filter(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Reverb(d) => {
+                d.pass = self.pass;
                 d.hold = self.hold;
                 d.time_ms = time_ms;
                 d.feedback = fb;
@@ -870,17 +895,21 @@ impl DelayEngine {
         let fb = self.eff_feedback();
         match &mut self.inner {
             EngineInner::Drum(d) => {
+                d.pass = self.pass;
                 d.hold = self.hold;
                 d.time_ms = time_ms.clamp(DrumDelay::MIN_TIME_MS, DrumDelay::MAX_TIME_MS);
                 d.feedback = fb;
                 d.tick_stereo_loop(input, record)
             }
             EngineInner::MultiTap(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_stereo_loop(input, record)
             }
             EngineInner::Spectral(d) => {
+                d.pass = self.pass;
+                d.glide_level = self.time_jumps;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_stereo_loop(input, record)
@@ -889,6 +918,30 @@ impl DelayEngine {
                 let s = self.tick_at_loop(input, 0, time_ms, record);
                 (s, s)
             }
+        }
+    }
+
+    /// Record what `other` just did, both of one [stereo-field
+    /// style](Self::is_stereo_field_style): kept ready to
+    /// [`join`](Self::join).
+    #[inline]
+    pub fn follow(&mut self, other: &DelayEngine) {
+        match (&mut self.inner, &other.inner) {
+            (EngineInner::Drum(d), EngineInner::Drum(other)) => d.follow(other),
+            (EngineInner::MultiTap(d), EngineInner::MultiTap(other)) => d.follow(other),
+            (EngineInner::Spectral(d), EngineInner::Spectral(other)) => d.follow(other),
+            _ => {}
+        }
+    }
+
+    /// Go on from here as `other` would, having [followed](Self::follow)
+    /// it. Allocates nothing.
+    pub fn join(&mut self, other: &DelayEngine) {
+        match (&mut self.inner, &other.inner) {
+            (EngineInner::Drum(d), EngineInner::Drum(other)) => d.join(other),
+            (EngineInner::MultiTap(d), EngineInner::MultiTap(other)) => d.join(other),
+            (EngineInner::Spectral(d), EngineInner::Spectral(other)) => d.join(other),
+            _ => {}
         }
     }
 

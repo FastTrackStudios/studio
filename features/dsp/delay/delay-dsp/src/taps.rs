@@ -148,9 +148,9 @@ impl Taps {
 
     /// The machine's sound and the taps: `laid` is what the machine
     /// recorded this sample, `wet` what it plays, `time_ms` the delay's time
-    /// each side.
+    /// each side, `passes` each side's gain while that jumps.
     #[inline]
-    pub fn tick(&mut self, laid: [f64; 2], wet: [f64; 2], time_ms: [f64; 2]) -> [f64; 2] {
+    pub fn tick(&mut self, laid: [f64; 2], wet: [f64; 2], time_ms: [f64; 2], passes: [f64; 2]) -> [f64; 2] {
         let mut out = self.own.pass(wet, self.glide);
         if core::mem::take(&mut self.first) {
             self.jump(0, time_ms[0]);
@@ -170,12 +170,12 @@ impl Taps {
             }
             let share = tap.share.tick();
             let mut x = [0.0; 2];
-            for ((x, line), time) in x.iter_mut().zip(&self.lines).zip(times) {
+            for (((x, line), time), pass) in x.iter_mut().zip(&self.lines).zip(times).zip(passes) {
                 // Read once what was just written is the newest: a tap at 0
                 // is the sound itself.
                 let at = (time * share).clamp(1.0, longest);
                 let known = ((self.written - at) / 64.0).clamp(0.0, 1.0);
-                *x = line.read_cubic(at) * known;
+                *x = line.read_cubic(at) * known * pass;
             }
             let y = tap.pass(x, self.glide);
             out = [out[0] + y[0], out[1] + y[1]];

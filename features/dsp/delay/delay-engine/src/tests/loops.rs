@@ -175,18 +175,15 @@ fn the_meters_show_the_repeats_and_what_went_in() {
     assert_eq!(meters.input_ago(1e9), [0.0; 2]);
 }
 
-/// Only another profile, or a one-machine profile whose sides start or stop
-/// differing, takes a new chain (and drops its repeats).
+/// Only another profile takes a new chain (and drops its repeats).
 #[test]
 fn only_a_new_machine_drops_the_repeats() {
-    for (profile, differ) in [("digital", false), ("tape", false), ("reverb_delay", false), ("drum", true), ("multitap", true), ("spectral", true)] {
+    for profile in ["digital", "tape", "reverb_delay", "drum", "multitap", "spectral"] {
         let plain = set(profile, &[]);
         for (at, parameter) in delay::parameters().iter().enumerate().skip(1) {
             let mut turned = plain;
             turned.0[at] = parameter.plain(parameters::Normalized::new(0.9));
-            let name = format!("{:?}", parameter.id);
-            let sides = [id::CROSS, id::STEREO, id::INVERT_LEFT, id::INVERT_RIGHT].iter().any(|id| delay::position(id) == Some(at));
-            assert_eq!(crate::rebuilds(&plain, &turned), differ && sides, "{profile} {name}");
+            assert!(!crate::rebuilds(&plain, &turned), "{profile} {:?}", parameter.id);
         }
     }
 }

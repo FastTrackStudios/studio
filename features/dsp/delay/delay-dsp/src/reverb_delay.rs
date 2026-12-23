@@ -65,6 +65,10 @@ pub struct ReverbDelay {
     pub time_ms: f64,
     /// Decay (the REPEATS knob, 0.0–1.0): 0.15 s → 40 s, ≥0.97 infinite.
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// Regeneration bandwidth (FILTER): damping lowpass cutoff in Hz,
     /// 0 = open (≈14 kHz).
     pub hicut_freq: f64,
@@ -123,6 +127,7 @@ impl ReverbDelay {
         Self {
             time_ms: 20.0,
             feedback: 0.4,
+            pass: 1.0,
             hicut_freq: 0.0,
             grit: 0.0,
             trem_rate_hz: 4.0,
@@ -227,7 +232,7 @@ impl ReverbDelay {
             .pre_smoother
             .tick()
             .clamp(1.0, f64::from(u32::try_from(self.predelay.len()).unwrap_or(u32::MAX)) - 4.0);
-        let pre = self.predelay.read_cubic(pre_pos);
+        let pre = self.predelay.read_cubic(pre_pos) * self.pass;
 
         // Grit INTO the reverb.
         let mut x = Self::drive(pre, self.grit);

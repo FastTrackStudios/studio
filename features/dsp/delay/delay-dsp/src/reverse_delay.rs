@@ -35,6 +35,9 @@ pub struct ReverseDelay {
     /// How loud what's played is, where this side doesn't get it (a
     /// ping-pong's far side): its onsets are this side's too.
     pub key: f64,
+    /// How much the loop is held (0 to 1). While it is, and until the next
+    /// phrase after, no onset starts the windows over: what's held plays on.
+    pub hold: f64,
     /// Smear (0.0–1.0): allpass diffusion softening the reversed
     /// attacks / enhancing the swell (`TimeLine` "Smear" 0–18).
     pub smear: f64,
@@ -48,7 +51,7 @@ pub struct ReverseDelay {
     hicut: Biquad,
     diffuser: Diffuser,
     feedback_sample: f64,
-    /// What was read a sample ago, before the feedback and the filters.
+    /// What was read a sample ago, before the windows and the feedback.
     raw_prev: f64,
     sample_rate: f64,
     /// Current position within the grain cycle (`0..2·grain_samples`).
@@ -87,6 +90,7 @@ impl ReverseDelay {
             filter_q: 0.707,
             decay_tilt: 0.0,
             key: 0.0,
+            hold: 0.0,
             smear: 0.0,
             mod_rate_hz: 0.8,
             mod_depth: 0.0,
@@ -152,7 +156,9 @@ impl ReverseDelay {
         let level = input.abs().max(self.key);
         let coeff = if level > self.env { self.env_attack } else { self.env_release };
         self.env += (level - self.env) * coeff;
-        if self.armed && self.env > Self::ONSET_ON {
+        if self.hold > 0.0 {
+            self.armed = false;
+        } else if self.armed && self.env > Self::ONSET_ON {
             self.grain_pos = 0;
             self.armed = false;
         } else if !self.armed && self.env < Self::ONSET_OFF {
@@ -201,7 +207,17 @@ impl ReverseDelay {
             .unwrap_or(0);
 
         // Feedback path
-        self.raw_prev = output;
+        // What a held loop records is one head without its wobble: what's
+        // played is both heads, twice what's on the line, and would double
+        // every trip. Nor has it a window once it's held whole: each starts
+        // on the sample recorded last, so there's no seam to fade over.
+        self.raw_prev = if self.hold > 0.0 {
+            let whole = (1.0 - 20.0 * (1.0 - self.hold)).max(0.0);
+            let one = if mod_off == 0.0 { read_a } else { self.read_reversed(pos_a, grain_len, 0.0) };
+            one * (win_a + whole * (1.0 - win_a))
+        } else {
+            read_a * win_a
+        };
         let mut fb = output * self.feedback;
         if self.hicut_freq > 0.0 {
             fb = self.hicut.tick(fb, ch);

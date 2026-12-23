@@ -175,6 +175,12 @@ impl CloudsDiffuser {
         x
     }
 
+    fn join(&mut self, other: &Self) {
+        for (stage, other) in self.stages.iter_mut().zip(&other.stages) {
+            stage.line.copy_from(&other.line);
+        }
+    }
+
     fn reset(&mut self) {
         for stage in &mut self.stages {
             stage.line.clear();
@@ -199,6 +205,15 @@ pub struct SpectralDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0) — regenerates from a plain tap.
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
+    /// Glide between the cloud's levels as grains come and go, where they
+    /// step: a time that jumps leaves long grains among short ones.
+    pub glide_level: bool,
+    /// What the cloud is divided by now.
+    crowd: f64,
     /// Grain density.
     pub density: DensityMode,
     /// Stretch (0.0–1.0): grains read slower as this rises (down to 0.5×).
@@ -256,6 +271,9 @@ impl SpectralDelay {
         Self {
             time_ms: 500.0,
             feedback: 0.4,
+            pass: 1.0,
+            glide_level: false,
+            crowd: 1.0,
             density: DensityMode::Synced(1.0 / 8.0),
             stretch: 0.0,
             octave: 0.0,
@@ -513,10 +531,16 @@ impl SpectralDelay {
             active = active.saturating_add(1);
         }
         // Overlap normalization: ~2 grains sound at once by design.
-        if active > 2 {
-            let norm = (f64::from(active) / 2.0).sqrt();
-            wet_l /= norm;
-            wet_r /= norm;
+        let crowd = if active > 2 { (f64::from(active) / 2.0).sqrt() } else { 1.0 };
+        if self.glide_level {
+            // 5 ms.
+            self.crowd += (crowd - self.crowd) / (0.005 * self.sample_rate);
+        } else {
+            self.crowd = crowd;
+        }
+        if self.crowd > 1.0 {
+            wet_l /= self.crowd;
+            wet_r /= self.crowd;
         }
 
         // Clouds-style post-granular diffusion: crossfade the cloud
@@ -535,7 +559,8 @@ impl SpectralDelay {
 
         // Feedback from a plain (non-granular) tap so regeneration stays
         // rhythmically anchored.
-        let plain = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read));
+        // (The grains keep the times they started at, and don't jump.)
+        let plain = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read)) * self.pass;
         let mut fb = plain * self.feedback;
 
         // Spectral signature in the regen path: two first-order
@@ -567,6 +592,30 @@ impl SpectralDelay {
     /// Be at `time_ms` at once, with no glide from the time before.
     pub fn jump(&mut self) {
         self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
+    }
+
+    /// Record what `other` just did: a second machine kept ready to
+    /// [`join`](Self::join).
+    #[inline]
+    pub fn follow(&mut self, other: &Self) {
+        self.delay.write(other.delay.read(1));
+    }
+
+    /// Go on as `other` would, having [followed](Self::follow) it. Allocates
+    /// nothing.
+    pub fn join(&mut self, other: &Self) {
+        self.grains.clone_from(&other.grains);
+        self.hicut.clone_from(&other.hicut);
+        self.decay_tilt_eq.clone_from(&other.decay_tilt_eq);
+        self.disp_shelf.clone_from(&other.disp_shelf);
+        self.smoother.clone_from(&other.smoother);
+        self.rng.clone_from(&other.rng);
+        self.spawn_countdown = other.spawn_countdown;
+        self.crowd = other.crowd;
+        self.disp_state = other.disp_state;
+        self.feedback_sample = other.feedback_sample;
+        self.diffuser_l.join(&other.diffuser_l);
+        self.diffuser_r.join(&other.diffuser_r);
     }
 
     #[must_use]

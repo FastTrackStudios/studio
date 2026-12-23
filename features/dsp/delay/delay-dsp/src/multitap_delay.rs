@@ -385,6 +385,10 @@ pub struct MultiTapDelay {
     pub time_ms: f64,
     /// Master feedback scaler over the per-tap `repeats` sum (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// The tap pattern.
     pub taps: [Tap; MAX_TAPS],
     /// Step grid (editor metadata).
@@ -433,6 +437,7 @@ impl MultiTapDelay {
         Self {
             time_ms: 500.0,
             feedback: 0.3,
+            pass: 1.0,
             taps: TapPreset::Quarters.taps(),
             grid: TapGrid::default(),
             feedback_mode: FeedbackMode::default(),
@@ -602,7 +607,7 @@ impl MultiTapDelay {
                 continue;
             }
             let pos = Self::tap_pos(tap, i, smooth_delay, max_read, tap_mod);
-            let mut sample = self.delay.read_cubic(pos);
+            let mut sample = self.delay.read_cubic(pos) * self.pass;
             if tap.filter != TapFilter::Off {
                 sample = filter.tick(sample, ch);
             }
@@ -669,7 +674,7 @@ impl MultiTapDelay {
                 continue;
             }
             let pos = Self::tap_pos(tap, i, smooth_delay, max_read, tap_mod);
-            let mut sample = line.read_cubic(pos);
+            let mut sample = line.read_cubic(pos) * self.pass;
             if tap.filter != TapFilter::Off {
                 sample = filter.tick(sample, ch);
             }
@@ -692,6 +697,28 @@ impl MultiTapDelay {
     /// Be at `time_ms` at once, with no glide from the time before.
     pub fn jump(&mut self) {
         self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
+    }
+
+    /// Record what `other` just did: a second machine kept ready to
+    /// [`join`](Self::join).
+    #[inline]
+    pub fn follow(&mut self, other: &Self) {
+        self.delay.write(other.delay.read(1));
+        for (line, other) in self.parallel_lines.iter_mut().zip(&other.parallel_lines) {
+            line.write(other.read(1));
+        }
+    }
+
+    /// Go on as `other` would, having [followed](Self::follow) it. Allocates
+    /// nothing.
+    pub fn join(&mut self, other: &Self) {
+        self.tap_filters.clone_from(&other.tap_filters);
+        self.hicut.clone_from(&other.hicut);
+        self.locut.clone_from(&other.locut);
+        self.decay_tilt_eq.clone_from(&other.decay_tilt_eq);
+        self.smoother.clone_from(&other.smoother);
+        self.feedback_sample = other.feedback_sample;
+        self.mod_phase = other.mod_phase;
     }
 
     #[must_use]

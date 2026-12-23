@@ -123,6 +123,10 @@ pub struct PitchDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// Playback speed ratio (used when `interval == Free`).
     pub speed: f64,
     /// Musical interval; non-`Free` overrides `speed` on `update()`.
@@ -167,6 +171,7 @@ impl PitchDelay {
         Self {
             time_ms: 250.0,
             feedback: 0.4,
+            pass: 1.0,
             speed: 1.0,
             interval: IceInterval::Free,
             slice: None,
@@ -254,10 +259,10 @@ impl PitchDelay {
         // shifter's latency (its frame — constant, speed-independent), so
         // repeats land on time at every interval. (Delay times shorter than
         // the smallest frame floor at the write head: slightly late.)
-        let dry_tap = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read));
+        let dry_tap = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read)) * self.pass;
         let comp = num::count_to_f64(self.shifter.latency());
         let early = (smooth_delay - comp).clamp(1.0, max_read);
-        let ice_tap = self.delay.read_cubic(early);
+        let ice_tap = self.delay.read_cubic(early) * self.pass;
 
         self.shifter.speed = self.speed;
         let iced = self.shifter.tick(ice_tap);

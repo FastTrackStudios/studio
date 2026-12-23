@@ -10,6 +10,7 @@ use dsp_core::audio::biquad::{Biquad, FilterType};
 /// |tilt| ≤ 0.01 is bypass. Every machine used to open-code this pair
 /// (coefficient block in `update()`, gated `tick` in the feedback path);
 /// this is that block, once.
+#[derive(Clone)]
 pub struct DecayTilt {
     tilt: f64,
     eq: Biquad,

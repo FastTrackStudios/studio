@@ -276,8 +276,12 @@ pub struct DelayChain {
     offset: Ramp,
     /// How far the input closes the loop ([`duck_gate`](Self::duck_gate)).
     gate: Ramp,
-    /// How far what's played gets in ([`fade_in`](Self::fade_in)).
-    entry: Ramp,
+    /// Whether a machine that plays both sides (a stereo-field style) runs
+    /// one for each, because the loop has something on: the second goes on
+    /// from a copy of the first, and runs till the two hold the same again.
+    apart: bool,
+    /// How long they have, samples.
+    agreed: f64,
     loop_fx: LoopFx,
     colours: [Colour; 2],
     jumps: [Jump; 2],
@@ -333,6 +337,11 @@ pub struct DelayChain {
     pan_l_smoother: ParamSmoother,
     pan_r_smoother: ParamSmoother,
 }
+
+/// Two machines' records this close are the same, and once they have been
+/// for longer than either's line reaches back, so are the machines.
+const AGREES: f64 = 1e-6;
+const AGREED_S: f64 = 3.2;
 
 /// One side's way to a changed time without bending the pitch: once the new
 /// time has held still, fade out, be there, fade in.
@@ -462,7 +471,8 @@ impl DelayChain {
             onto_right: Ramp::new(),
             offset: Ramp::new(),
             gate: Ramp::new(),
-            entry: Ramp { now: 1.0, to: 1.0 },
+            apart: false,
+            agreed: 0.0,
             loop_fx: LoopFx::new(),
             colours: [Colour::new(false), Colour::new(true)],
             jumps: [Jump::new(), Jump::new()],
@@ -556,6 +566,7 @@ impl Processor for DelayChain {
         self.pan_r_smoother.reset(self.pan_r);
 
         self.fresh = true;
+        self.apart = false;
         self.loop_fx.reset();
         self.taps.reset();
         for (jump, time) in self.jumps.iter_mut().zip([self.eff_time_l, self.eff_time_r]) {
@@ -704,12 +715,6 @@ impl Processor for DelayChain {
 }
 
 impl DelayChain {
-    /// Fade in what's played from here on: for a chain that takes over in
-    /// the middle of a note, whose repeats would start with a click.
-    pub fn fade_in(&mut self) {
-        self.entry.now = 0.0;
-    }
-
     /// [`process`](Processor::process), each sample of the repeats alone
     /// (left and right, at the output's level, before the mix) given to
     /// `heard`: what a meter of them reads.
@@ -728,7 +733,6 @@ impl DelayChain {
         // Base delay times; per-sample modulation is passed via
         // tick_at without touching the public params.
         let base_time_l = self.eff_time_l;
-        let base_time_r = self.eff_time_r;
 
         let swell_inc = if self.swell_time_s > 0.0 {
             1.0 / (self.swell_time_s.clamp(0.10, 4.0) * self.sample_rate)
@@ -737,12 +741,16 @@ impl DelayChain {
         };
 
         let stereo_field = self.delay_l.is_stereo_field_style();
+        // One machine for both sides plays the left's time, and so do two
+        // until the sides' loops differ.
+        let base_time_r = if stereo_field && !self.in_loop.sides_differ() { self.eff_time_l } else { self.eff_time_r };
 
         // The loop's own effects and the taps: asked once a block, so that
         // a delay with none of them runs as it always has.
         let tank = self.delay_l.style() == DelayStyle::Reverb;
         let bounces = self.in_loop.ping_pong && !tank;
-        if core::mem::take(&mut self.fresh) {
+        let fresh = core::mem::take(&mut self.fresh);
+        if fresh {
             // (Aimed below; what's new starts where it is.)
             self.boost_smoother.set_immediate(self.boost);
             for (ramp, on) in [
@@ -770,8 +778,17 @@ impl DelayChain {
         if !taps {
             self.taps.rest();
         }
-        // One machine for both sides, unless the sides' loops differ.
-        let split = stereo_field && self.in_loop.sides_differ();
+        if stereo_field && loops && !self.apart {
+            self.apart = true;
+            self.agreed = 0.0;
+            // (With nothing played yet, each side starts at its own time.)
+            if !fresh {
+                self.delay_r.join(&self.delay_l);
+            }
+        } else if self.apart && !loops && self.agreed > AGREED_S * self.sample_rate {
+            self.apart = false;
+        }
+        let apart = self.apart;
         let colours = self.colours.iter().any(Colour::active);
         let jumps = self.delay_l.can_jump() && (self.time_jumps || self.jumps.iter().any(|j| j.gain < 1.0));
         if !jumps {
@@ -826,13 +843,8 @@ impl DelayChain {
             let input_swell = if swell_on_input { swell_gain } else { 1.0 };
 
             // --- Input level ---
-            let mut scaled_l = dry_l * input_level * input_swell * live_gain;
-            let mut scaled_r = dry_r * input_level * input_swell * live_gain;
-            if self.entry.now < 1.0 {
-                let entry = self.entry.tick(step);
-                scaled_l *= entry;
-                scaled_r *= entry;
-            }
+            let scaled_l = dry_l * input_level * input_swell * live_gain;
+            let scaled_r = dry_r * input_level * input_swell * live_gain;
 
             // --- Diffusion (loop mode: applied to input before delay) ---
             let (diff_in_l, diff_in_r) = if self.diffusion_in_loop && self.diffusion_enabled {
@@ -857,6 +869,12 @@ impl DelayChain {
                     (fb_r.mul_add(pingpong_feedback, mono), fb_l * pingpong_feedback)
                 }
             };
+
+            // A machine for each side hears what the one for both did.
+            if apart {
+                let mono = (in_l + in_r) * 0.5;
+                (in_l, in_r) = (mono, mono);
+            }
 
             // A ping-pong: everything into the side it starts on. The other
             // hears only what's thrown across.
@@ -948,12 +966,15 @@ impl DelayChain {
                 const GATE_KNEE: f64 = 0.05;
                 fb_trim *= 1.0 - gate * (self.ducker.envelope() / GATE_KNEE).clamp(0.0, 1.0);
             }
-            self.delay_l.set_feedback_trim(fb_trim * jumped[0]);
-            self.delay_r.set_feedback_trim(fb_trim * jumped[1]);
+            self.delay_l.set_feedback_trim(fb_trim);
+            self.delay_r.set_feedback_trim(fb_trim);
 
             let boost = self.boost_smoother.tick();
-            for engine in [&mut self.delay_l, &mut self.delay_r] {
+            for (engine, pass) in [&mut self.delay_l, &mut self.delay_r].into_iter().zip(jumped) {
                 engine.boost = boost;
+                engine.pass = pass;
+                engine.time_jumps = self.time_jumps;
+                engine.even = if loops { self.loop_fx.coloured() } else { 0.0 };
                 engine.hold = if holds { freeze_amt } else { 0.0 };
             }
 
@@ -965,8 +986,8 @@ impl DelayChain {
             // cross-feed) is bypassed for these styles: their stereo
             // image comes from the element pans. Other styles keep the
             // classic two-mono-engine topology untouched.
-            let (mut wet_l, mut wet_r) = if loops || taps {
-                self.loop_fx.begin(freeze_amt, jumped);
+            let (mut wet_l, mut wet_r) = if loops || taps || apart {
+                self.loop_fx.begin(freeze_amt);
                 // What came back on each side a sample ago: what's thrown
                 // across. The diffuse machine has no one way back.
                 let back = if tank { [0.0; 2] } else { [self.delay_l.last_feedback(), self.delay_r.last_feedback()] };
@@ -978,19 +999,21 @@ impl DelayChain {
                     x
                 };
                 let at = [time_l - late_ms, time_r - late_ms];
-                let wet = if stereo_field && !split {
+                let wet = if apart {
+                    // Each heard on its own side: the one machine's image
+                    // while the loops agree.
+                    let wet = (
+                        self.delay_l.tick_at_stereo_loop(in_l, at[0], |input, own, raw| record(0, input, own, raw)).0,
+                        self.delay_r.tick_at_stereo_loop(in_r, at[1], |input, own, raw| record(1, input, own, raw)).1,
+                    );
+                    self.agreed = if (laid[0] - laid[1]).abs() < AGREES { self.agreed + 1.0 } else { 0.0 };
+                    wet
+                } else if stereo_field {
                     let mono = (in_l + in_r) * 0.5;
                     let wet = self.delay_l.tick_at_stereo_loop(mono, at[0], |input, own, raw| record(0, input, own, raw));
+                    self.delay_r.follow(&self.delay_l);
                     laid[1] = laid[0];
                     wet
-                } else if stereo_field && !bounces {
-                    // The same sound into both, each heard on its own side:
-                    // the one machine's image while the loops agree.
-                    let mono = (in_l + in_r) * 0.5;
-                    (
-                        self.delay_l.tick_at_stereo_loop(mono, at[0], |input, own, raw| record(0, input, own, raw)).0,
-                        self.delay_r.tick_at_stereo_loop(mono, at[1], |input, own, raw| record(1, input, own, raw)).1,
-                    )
                 } else {
                     (
                         self.delay_l.tick_at_loop(in_l, 0, at[0], |input, own, raw| record(0, input, own, raw)),
@@ -998,21 +1021,18 @@ impl DelayChain {
                     )
                 };
                 if taps {
-                    self.taps.tick(laid, wet.into(), [time_l, time_r]).into()
+                    self.taps.tick(laid, wet.into(), [time_l, time_r], jumped).into()
                 } else {
                     wet
                 }
             } else if stereo_field {
                 let mono_in = (in_l + in_r) * 0.5;
-                self.delay_l.tick_at_stereo(mono_in, time_l)
+                let wet = self.delay_l.tick_at_stereo(mono_in, time_l);
+                self.delay_r.follow(&self.delay_l);
+                wet
             } else {
                 (self.delay_l.tick_at(in_l, 0, time_l), self.delay_r.tick_at(in_r, 1, time_r))
             };
-
-            if jumps {
-                wet_l *= jumped[0];
-                wet_r *= jumped[1];
-            }
 
             // --- The smear and the shift after the loop ---
             if colours {

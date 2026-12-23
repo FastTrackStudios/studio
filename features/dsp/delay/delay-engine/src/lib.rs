@@ -352,16 +352,11 @@ pub fn config(rate: SampleRate, max_frames: u32) -> AudioConfig {
 
 /// Whether going from `before` to `after` needs a new chain, built on the
 /// control side: another profile (its engines are built anew, which
-/// allocates), or a machine that plays both sides from one loop having to
-/// run one for each (the other's would hold nothing, or something old). A
-/// new chain starts with no repeats, as the plug-in's engines did on a
-/// profile change.
+/// allocates). A new chain starts with no repeats, as the plug-in's engines
+/// did on a profile change.
 #[must_use]
 pub fn rebuilds(before: &Values, after: &Values) -> bool {
-    let style = after.profile().style;
     before.profile() != after.profile()
-        || matches!(style, DelayStyle::Drum | DelayStyle::MultiTap | DelayStyle::Spectral)
-            && in_loop(before).sides_differ() != in_loop(after).sides_differ()
 }
 
 /// Why a parameter wasn't set.
@@ -465,56 +460,9 @@ pub struct Delay {
     /// block's runs of it.
     follow: Follow,
     runs: Vec<Run>,
-    /// Fades across where a chain is replaced by one of the same machine.
-    seam: Seam,
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
-}
-
-/// Where one sound is cut off and another starts: the step between them is
-/// carried over and faded out, so neither clicks.
-#[derive(Debug, Default)]
-struct Seam {
-    /// The last two samples played, each side.
-    last: [[f64; 2]; 2],
-    /// The step, how much of it is left (1 to 0), and one sample's share.
-    step: [f64; 2],
-    left: f64,
-    share: f64,
-    cut: bool,
-}
-
-impl Seam {
-    /// The next block is another sound.
-    fn open(&mut self, rate: f64) {
-        self.cut = true;
-        self.share = 1.0 / (0.02 * rate);
-    }
-
-    /// Fade the step out over a block. Real-time safe.
-    fn close(&mut self, left: &mut [f64], right: &mut [f64]) {
-        let (Some(l), Some(r)) = (left.first(), right.first()) else { return };
-        if core::mem::take(&mut self.cut) {
-            // As if the old sound had gone on as it was going.
-            let new = [*l, *r];
-            self.step = core::array::from_fn(|ch| 2.0 * self.last[ch][0] - self.last[ch][1] - new[ch]);
-            self.left = 1.0;
-        }
-        if self.left > 0.0 {
-            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                let share = self.left * self.left * (3.0 - 2.0 * self.left);
-                *l += share * self.step[0];
-                *r += share * self.step[1];
-                self.left = (self.left - self.share).max(0.0);
-            }
-        }
-        for (last, side) in self.last.iter_mut().zip([&*left, &*right]) {
-            if let [.., before, now] = side {
-                *last = [*now, *before];
-            }
-        }
-    }
 }
 
 /// The most runs of the timeline one block is played in; more (a loop
@@ -568,7 +516,6 @@ impl Delay {
             None,
             Follow::default(),
             Vec::with_capacity(RUNS),
-            Seam::default(),
             vec![0.0; frames],
             vec![0.0; frames],
         )
@@ -689,12 +636,6 @@ impl Processor for DelayProcessor {
         let mut arrived = false;
         while let Some((chain, values)) = self.chains.pop() {
             let replaced = core::mem::replace(&mut self.chain, chain);
-            // Another profile starts anew. The same one, its sides made to
-            // differ or not to, is a switch flicked as it plays.
-            if values.profile() == self.playing.profile() {
-                self.seam.open(self.config.sample_rate);
-                self.chain.fade_in();
-            }
             self.returns.give(replaced);
             self.playing = values;
             arrived = true;
@@ -760,7 +701,6 @@ impl Processor for DelayProcessor {
             self.chain.process_heard(&mut self.left[at..frames], &mut self.right[at..frames], |wet| seen.wet(wet));
         }
         seen.end();
-        self.seam.close(&mut self.left[..frames], &mut self.right[..frames]);
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {
