@@ -121,7 +121,10 @@ impl Levels {
             // The buffers are the transform's own sizes: it can't refuse them.
             return vec![SILENT_DB; points];
         }
-        let levels: Vec<f32> = bins.iter().map(|bin| 10.0 * bin.norm_sqr().max(1e-12).log10()).collect();
+        // An endless sample reads as 200 dB; one that's no number, as silent
+        // (`spread`).
+        let level = |power: f32| 10.0 * power.clamp(1e-12, 1e20).log10();
+        let levels: Vec<f32> = bins.iter().map(|bin| level(bin.norm_sqr())).collect();
         spread(&self.hz, &levels, points)
     }
 }
