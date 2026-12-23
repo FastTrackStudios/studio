@@ -3,11 +3,11 @@
 //! the meters; and which changes need a new chain.
 
 use audio::Audio;
-use delay::{id, numbered};
+use delay::{Repeat, id, numbered};
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 
-use crate::{Delay, DelayController, DelayProcessor, Repeat, Values};
+use crate::{Delay, DelayController, DelayProcessor, Values};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;
@@ -83,8 +83,8 @@ fn marks_are_heard(profile: &str, more: &[(&str, f64)], slack_ms: f64, slack_db:
     let mut wrong = String::new();
     let mut all = [0.0; 2];
     for mark in &marks {
-        for ch in 0..2 {
-            all[ch] += around(ch, mark.time_ms[ch]).powi(2);
+        for (ch, all) in all.iter_mut().enumerate() {
+            *all += around(ch, mark.time_ms[ch]).powi(2);
             let want = drawn(ch, mark.time_ms[ch]) / loudest;
             let got = around(ch, mark.time_ms[ch]) / of;
             // A twentieth of the loudest either way is nothing to see.

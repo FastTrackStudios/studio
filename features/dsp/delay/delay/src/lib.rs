@@ -121,6 +121,23 @@ pub const TIME_CHANGE_NAMES: [&str; 2] = ["Bend", "Keep Pitch"];
 /// trip round, or once on the way out.
 pub const PLACE_NAMES: [&str; 2] = ["In the Loop", "After"];
 
+/// One repeat, as each side plays it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Repeat {
+    /// After the sound it repeats, ms, left and right: they differ only by
+    /// the right side's lateness.
+    pub time_ms: [f64; 2],
+    /// Left and right, 1 as loud as the sound (before the output's level
+    /// and the mix).
+    pub level: [f64; 2],
+    /// Whether it's upside down.
+    pub inverted: [bool; 2],
+    /// How many times it has been round the loop: 1 the first.
+    pub trip: u32,
+    /// A placed tap's number (from 1), or 0 for the machine's own.
+    pub tap: u32,
+}
+
 /// The `n`th (from 1) of a numbered parameter: `fb_freq`, 2 is `fb_freq_2`.
 #[must_use]
 pub fn numbered(id: &str, n: usize) -> String {

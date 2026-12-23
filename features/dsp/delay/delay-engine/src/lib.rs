@@ -34,7 +34,7 @@ use std::sync::Arc;
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use delay::filters::{BANDS, Band, Routing, Shape};
-use delay::{DelayStyle, MAX_TIME_MS, MIN_TIME_MS, PARAMETER_COUNT, PLACED_TAPS, id, numbered, place};
+use delay::{DelayStyle, MAX_TIME_MS, MIN_TIME_MS, PARAMETER_COUNT, PLACED_TAPS, Repeat, id, numbered, place};
 use delay_dsp::DelayChain;
 use delay_dsp::{loop_fx, pattern};
 use delay_dsp::taps::Placed;
@@ -47,7 +47,6 @@ use transport::{Follow, Run, Timeline};
 
 mod meters;
 
-pub use delay_dsp::pattern::Repeat;
 pub use meters::Meters;
 
 /// How many chains may be on their way at once (sent, or back and not yet freed).
@@ -384,7 +383,7 @@ impl From<Busy> for DelayError {
 /// and heads, the placed ones, and how the loop throws them between the
 /// sides. Runs no sound: a panel asks when a value changes.
 #[must_use]
-pub fn repeats(values: &Values, tempo: Option<f64>, until_ms: f64, most: usize) -> Vec<pattern::Repeat> {
+pub fn repeats(values: &Values, tempo: Option<f64>, until_ms: f64, most: usize) -> Vec<Repeat> {
     let v = &values.0;
     let style = values.profile().style;
     let times = times(values, tempo);
@@ -590,7 +589,7 @@ impl DelayController {
     /// synced time), up to `until_ms`: when each comes, how loud on each
     /// side ([`repeats`]).
     #[must_use]
-    pub fn repeats(&self, tempo: Option<f64>, until_ms: f64, most: usize) -> Vec<pattern::Repeat> {
+    pub fn repeats(&self, tempo: Option<f64>, until_ms: f64, most: usize) -> Vec<Repeat> {
         repeats(&self.values(), tempo, until_ms, most)
     }
 

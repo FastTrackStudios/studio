@@ -9,30 +9,13 @@
 //! machine's is where its middle falls, the spectral one's where its cloud
 //! is, and the diffuse one's where its tail starts.
 
-use delay::DelayStyle;
+use delay::{DelayStyle, Repeat};
 
 use crate::drum_delay::GOLDEN_HEADS;
 use crate::engine::RHYTHM_TAPS;
 use crate::multitap_delay::TapPreset;
 use crate::oilcan_delay::OilCanDelay;
 use crate::taps::{PLACED, Placed, matrix};
-
-/// One repeat, as each side plays it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Repeat {
-    /// After the sound it repeats, ms, left and right: they differ only by
-    /// the right side's lateness.
-    pub time_ms: [f64; 2],
-    /// Left and right, 1 as loud as the sound (before the output's level
-    /// and the mix).
-    pub level: [f64; 2],
-    /// Whether it's upside down.
-    pub inverted: [bool; 2],
-    /// How many times it has been round the loop: 1 the first.
-    pub trip: u32,
-    /// A placed tap's number (from 1), or 0 for the machine's own.
-    pub tap: u32,
-}
 
 /// Everything a pattern depends on.
 #[derive(Debug, Clone, PartialEq)]
