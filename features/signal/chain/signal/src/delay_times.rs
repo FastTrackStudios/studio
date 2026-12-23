@@ -19,8 +19,9 @@
 //! - Writing one fills it with the new values (its `Serialize`), and
 //!   [`crate::Chain::apply`] leaves every delay stating them.
 //!
-//! The values are the `delay` contract's (`tests/delay_times.rs` holds
-//! them equal), written here so the chain's contract needs no processor's.
+//! The values are the `delay` contract's (a test of `old-signal-import`,
+//! which knows both, holds them equal), written here so the chain's
+//! contract needs no processor's.
 
 use alloc::string::{String, ToString};
 
