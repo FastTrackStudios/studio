@@ -140,11 +140,11 @@ impl ChartLayoutEngine {
                 .or_else(|| chart.sections.get(section_idx + 1).map(|next| draws_above_staff(next.measures())))
                 .unwrap_or(false)
         };
-        // A phone's column has the words' room in the line's own height.
-        let lyrics_hang = system_lyrics && !self.config.section_labels_over_staff;
+        // A phone's line with words has their room, and its cues', in its own height.
+        let hangs_below = if system_lyrics { !self.config.section_labels_over_staff } else { draws_below_staff(system_measures) };
         if section_folded || next_is_folded {
             bare_system_gap(&self.config)
-        } else if self.config.tight_system_spacing && !draws_below_staff(system_measures) && !lyrics_hang && !next_system_draws_above() {
+        } else if self.config.tight_system_spacing && !hangs_below && !next_system_draws_above() {
             bare_system_gap(&self.config)
         } else {
             self.config.system_spacing
