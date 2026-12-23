@@ -314,6 +314,13 @@ fn marked(text: &str, bar: u32, mark: chart::BarMark, on: bool) -> String {
 }
 
 #[test]
+fn every_road_sign_a_palette_writes_is_one_the_chart_follows() {
+    for sign in chart::Navigation::ALL {
+        assert!(chord_chart::chart::RoadSign::read(sign.words()).is_some(), "{sign:?}");
+    }
+}
+
+#[test]
 fn a_mark_in_a_bars_text_is_written_before_its_chords_and_replaced_or_taken_off() {
     use chart::{BarMark, Navigation};
     let tempo = marked(MARKED, 2, BarMark::Tempo { bpm: 132 }, true);

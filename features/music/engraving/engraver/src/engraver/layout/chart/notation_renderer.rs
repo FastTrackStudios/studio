@@ -25,6 +25,7 @@
 use kurbo::{Affine, Point, Rect};
 use peniko::Color;
 
+use crate::chart::RoadSign;
 use crate::chart::notations::{Dynamic, DynamicLevel, FiguredBass, Hairpin, HairpinKind, Placement, StaffText, SuspensionFigure, Volta};
 use crate::engraver::layout::shape::{Shape, ShapeElement};
 use crate::engraver::scene::id::{ElementType, SemanticId};
@@ -219,6 +220,16 @@ pub fn render_staff_text(
             Placement::Above => above_baseline,
             Placement::Below => below_baseline,
         };
+        if let Some(sign) = RoadSign::of(item) {
+            let mut node = SceneNode::leaf(
+                SemanticId::new(ElementType::Articulation, *id_counter),
+                road_sign(sign, &item.text, frame, baseline_y),
+            );
+            node.set_element_type("staff_text");
+            *id_counter += 1;
+            nodes.push(node);
+            continue;
+        }
         let x = item
             .source_default_x
             .and_then(|source_x| frame.source_x(source_x))
@@ -253,6 +264,72 @@ pub fn render_staff_text(
     }
 
     nodes
+}
+
+/// The music font's segno and coda (SMuFL `segno`, `coda`).
+const SEGNO_GLYPH: &str = "\u{e047}";
+const CODA_GLYPH: &str = "\u{e048}";
+/// A road sign's size in staff spaces, and how wide its glyph is of that.
+const ROAD_SIGN_SIZE_SP: f64 = 3.2;
+const ROAD_SIGN_WIDTH: f64 = 0.75;
+
+/// A road sign over its bar, `words` as written: a place (segno, coda) from
+/// the bar's start as its sign, the coda with its name beside it; a jump and
+/// `Fine` in words up to the bar's end, where they're obeyed, `To Coda` with
+/// the coda's sign after it. Words wider than the bar are drawn smaller, so
+/// none reads as the bar before's.
+fn road_sign(sign: RoadSign, words: &str, frame: &MeasureFrame<'_>, baseline: f64) -> Vec<PaintCommand> {
+    let (glyph, words) = match sign {
+        RoadSign::Segno => (Some(SEGNO_GLYPH), ""),
+        RoadSign::Coda => (Some(CODA_GLYPH), "Coda"),
+        RoadSign::ToCoda => (Some(CODA_GLYPH), "To Coda"),
+        RoadSign::Fine | RoadSign::DalSegno(_) | RoadSign::DaCapo(_) => (None, words),
+    };
+    let sp = frame.spatium;
+    let text_width = cue_width(words) * sp * STAFF_TEXT_FONT_SIZE_SP;
+    let glyph_width = if glyph.is_some() { sp * ROAD_SIGN_SIZE_SP * ROAD_SIGN_WIDTH } else { 0.0 };
+    let gap = if glyph.is_some() && !words.is_empty() { sp * 0.4 } else { 0.0 };
+    let width = glyph_width + gap + text_width;
+    let scale = ((frame.measure_width - sp) / width).clamp(0.5, 1.0);
+    let left = if sign.at_bar_end() {
+        frame.measure_x + frame.measure_width - sp * 0.5 - width * scale
+    } else {
+        frame.beat_x(1)
+    };
+    let (glyph_x, text_x) = if sign.at_bar_end() {
+        (left + (text_width + gap) * scale, left)
+    } else {
+        (left, left + (glyph_width + gap) * scale)
+    };
+    let mut paints = Vec::with_capacity(2);
+    if let Some(glyph) = glyph {
+        let size = sp * ROAD_SIGN_SIZE_SP * scale;
+        paints.push(PaintCommand::text(glyph, "Leland", size, Point::new(glyph_x, baseline), STAFF_TEXT_COLOR));
+    }
+    if !words.is_empty() {
+        let size = sp * STAFF_TEXT_FONT_SIZE_SP * scale;
+        paints.push(PaintCommand::text(words, CUE_FONT, size, Point::new(text_x, baseline), STAFF_TEXT_COLOR));
+    }
+    paints
+}
+
+/// How wide `words` are in the cues' face, of its size (its metrics are
+/// Helvetica's; the layout's own are the chord face's, which is narrower).
+fn cue_width(words: &str) -> f64 {
+    let of = |letter: char| match letter {
+        'i' | 'j' | 'l' => 0.222,
+        ' ' | '.' | ',' | 'f' | 't' | 'I' => 0.278,
+        'r' => 0.333,
+        'c' | 'k' | 's' | 'v' | 'x' | 'y' | 'z' => 0.5,
+        'F' | 'T' | 'L' | 'Z' => 0.611,
+        'A' | 'B' | 'E' | 'K' | 'P' | 'S' | 'V' | 'X' | 'Y' => 0.667,
+        'C' | 'D' | 'H' | 'N' | 'R' | 'U' | 'w' => 0.722,
+        'G' | 'O' | 'Q' => 0.778,
+        'm' | 'M' => 0.833,
+        'W' => 0.944,
+        _ => 0.556,
+    };
+    words.chars().map(of).sum()
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -1231,6 +1308,60 @@ mod tests {
             }
         });
         assert_eq!(text_color, Some(STAFF_TEXT_COLOR));
+    }
+
+    /// Where each text of a sign is drawn, `(text, face, x, size)`, in a bar of
+    /// `test_frame`.
+    fn sign_drawn(words: &str) -> Vec<(String, String, f64, f64)> {
+        let item = StaffText {
+            text: words.to_owned(),
+            beat: 1,
+            placement: Placement::Above,
+            source_default_x: None,
+            boxed: false,
+            bold: false,
+            italic: false,
+        };
+        let text_metrics = crate::engraver::layout::text_metrics::TextFontMetrics::new(std::sync::Arc::new(Vec::new()));
+        let nodes = render_staff_text(&[item], &test_frame(), &text_metrics, &mut 1);
+        nodes[0]
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                PaintCommand::Text { text, font_family, position, font_size, .. } => Some((text.clone(), font_family.clone(), position.x, *font_size)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_segno_and_a_coda_are_drawn_as_signs_from_the_bar_s_start() {
+        let frame = test_frame();
+        let segno = sign_drawn("Segno");
+        assert_eq!(segno.len(), 1);
+        assert_eq!((segno[0].0.as_str(), segno[0].1.as_str()), (SEGNO_GLYPH, "Leland"));
+        assert_eq!(segno[0].2, frame.beat_x(1));
+        let coda = sign_drawn("Coda");
+        assert_eq!((coda[0].0.as_str(), coda[1].0.as_str()), (CODA_GLYPH, "Coda"));
+        assert!(coda[0].2 < coda[1].2);
+    }
+
+    #[test]
+    fn a_jump_is_drawn_up_to_the_bar_s_end() {
+        let frame = test_frame();
+        let (middle, end) = (frame.measure_x + frame.measure_width * 0.5, frame.measure_x + frame.measure_width);
+        let to_coda = sign_drawn("To Coda");
+        assert_eq!((to_coda[0].0.as_str(), to_coda[1].0.as_str()), (CODA_GLYPH, "To Coda"));
+        assert!(to_coda[1].2 < to_coda[0].2 && to_coda[0].2 > middle && to_coda[0].2 < end, "{to_coda:?}");
+        // Helvetica's `To Coda` is 3.835 of its size: the sign clears it, at
+        // the size a narrow bar shrinks them both to.
+        let words_end = to_coda[1].2 + 3.835 * to_coda[1].3;
+        assert!(to_coda[0].2 > words_end, "the sign at {} after words up to {words_end}", to_coda[0].2);
+        for words in ["Fine", "D.S. al Coda", "D.C."] {
+            let drawn = sign_drawn(words);
+            assert_eq!(drawn[0].0, words);
+            assert!(drawn[0].2 >= frame.measure_x && drawn[0].2 < end, "{drawn:?}");
+        }
     }
 
     #[test]

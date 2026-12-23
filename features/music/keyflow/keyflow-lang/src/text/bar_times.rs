@@ -1,8 +1,9 @@
 //! When each bar of a chart is played, in seconds of its recording.
 //!
 //! [`bar_times`] walks the chart in playing order — a `|: … :|` span as
-//! many times as it says, first and second endings on their own passes —
-//! and puts every bar on the clock from the chart's tempo, its `->140bpm`
+//! many times as it says, first and second endings on their own passes, and
+//! the road signs followed (`D.S. al Coda`: back to the segno, on to the bar
+//! marked To Coda, then the Coda) — and puts every bar on the clock from the chart's tempo, its `->140bpm`
 //! changes and its meters, with bar 1 (the first bar after any `Count`)
 //! at [`BarClock::downbeat`]. A measured start per bar (a Songsterr sync)
 //! replaces the computed one where it is given ([`BarClock::measured`]):
@@ -16,8 +17,8 @@
 
 use std::collections::BTreeMap;
 
-use chord_chart::chart::Measure;
 use chord_chart::chart::notations::RepeatMark;
+use chord_chart::chart::{Measure, RoadSign, Until};
 
 use crate::text::chart::Chart;
 use crate::text::sections::SectionType;
@@ -54,7 +55,8 @@ pub struct BarTime {
     pub section: usize,
     /// 0-based bar within its section.
     pub index: usize,
-    /// Which time through a repeat this is (1 outside repeats).
+    /// Which time through a repeat this is (1 outside repeats). A bar that a
+    /// `D.S.` or `D.C.` plays again has the pass after its last one.
     pub pass: u32,
     /// Seconds from the start of the recording.
     pub start: f64,
@@ -77,7 +79,7 @@ struct Drawn<'c> {
 #[must_use]
 pub fn bar_times(chart: &Chart, clock: BarClock<'_>) -> Vec<BarTime> {
     let drawn = drawn_bars(chart);
-    let order = playing_order(&drawn);
+    let order = follow_signs(&drawn, playing_order(&drawn));
 
     let mut out = Vec::with_capacity(order.len());
     let mut t = clock.downbeat;
@@ -209,6 +211,88 @@ fn playing_order(drawn: &[Drawn<'_>]) -> Vec<(usize, u32)> {
         first = last + 1;
     }
     order
+}
+
+/// `order` (the bars with their repeats, as [`playing_order`] has them) with
+/// the chart's road signs followed.
+///
+/// A `D.S.` or `D.C.` jumps back once its bar has been played for the last
+/// time, once each. On the way back a repeat isn't taken again: its bars
+/// play as on their last pass. `To Coda` and `Fine` count only then, at the
+/// end of their bar: `al Coda` passes a Fine by until it's at the coda, `al
+/// Fine` a To Coda, and a bare `D.S.` obeys whichever it meets. A sign with
+/// nowhere to go (a `D.S.` with no segno before it) is not followed.
+fn follow_signs(drawn: &[Drawn<'_>], order: Vec<(usize, u32)>) -> Vec<(usize, u32)> {
+    let signs: Vec<Vec<RoadSign>> = drawn.iter().map(|bar| bar.measure.road_signs().collect()).collect();
+    let has = |bar: usize, sign: RoadSign| signs[bar].contains(&sign);
+    // Where the jump written on `bar` lands, and how far it's played.
+    let jump = |bar: usize| {
+        signs[bar].iter().find_map(|sign| match sign {
+            RoadSign::DaCapo(until) => Some((0, *until)),
+            RoadSign::DalSegno(until) => (0..=bar).rev().find(|&at| has(at, RoadSign::Segno)).map(|at| (at, *until)),
+            _ => None,
+        })
+    };
+    if !(0..drawn.len()).any(|bar| jump(bar).is_some()) {
+        return order;
+    }
+
+    // The bars as a last pass plays them: those no earlier bar comes after.
+    let mut last_pass: Vec<(usize, u32)> = Vec::new();
+    for &(bar, pass) in order.iter().rev() {
+        if last_pass.last().is_none_or(|&(next, _)| bar < next) {
+            last_pass.push((bar, pass));
+        }
+    }
+    last_pass.reverse();
+    let from = |bar: usize| last_pass.partition_point(|&(at, _)| at < bar);
+
+    let mut out: Vec<(usize, u32)> = Vec::with_capacity(order.len() * 2);
+    let mut passes = vec![0_u32; drawn.len()];
+    let mut jumped = vec![false; drawn.len()];
+    // The first time through, repeats and all, to the end of the first jump.
+    let last_play = |k: usize, bar: usize| !order[k + 1..].iter().any(|&(later, _)| later <= bar);
+    let mut back = None;
+    for (k, &(bar, pass)) in order.iter().enumerate() {
+        out.push((bar, pass));
+        passes[bar] = passes[bar].max(pass);
+        if let Some((to, until)) = jump(bar)
+            && last_play(k, bar)
+        {
+            jumped[bar] = true;
+            back = Some((from(to), until));
+            break;
+        }
+    }
+    // Each time back. It ends: a jump is taken once, and the way between two
+    // jumps only goes forward.
+    while let Some((start, until)) = back.take() {
+        let (mut at, mut in_coda) = (start, false);
+        while let Some(&(bar, pass)) = last_pass.get(at) {
+            passes[bar] = if passes[bar] == 0 { pass } else { passes[bar] + 1 };
+            out.push((bar, passes[bar]));
+            at += 1;
+            if has(bar, RoadSign::Fine) && (in_coda || until != Until::Coda) {
+                break;
+            }
+            if has(bar, RoadSign::ToCoda)
+                && !in_coda
+                && until != Until::Fine
+                && let Some(coda) = (bar + 1..drawn.len()).find(|&later| has(later, RoadSign::Coda))
+            {
+                (at, in_coda) = (from(coda), true);
+                continue;
+            }
+            if let Some((to, until)) = jump(bar)
+                && !jumped[bar]
+            {
+                jumped[bar] = true;
+                back = Some((from(to), until));
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// Play one section's bars (`bars`, the first of which is drawn bar
@@ -361,6 +445,60 @@ mod tests {
         }
         let order: Vec<(usize, u32)> = bar_times(&chart, BarClock::at(0.0)).into_iter().map(|b| (b.bar, b.pass)).collect();
         assert_eq!(order, vec![(0, 1), (1, 1), (0, 2), (2, 2), (3, 1)]);
+    }
+
+    /// The bars played, from 1.
+    fn order(src: &str) -> Vec<usize> {
+        times(src, 0.0).into_iter().map(|(bar, _, _)| bar + 1).collect()
+    }
+
+    const HEAD: &str = "Song - Artist\n120bpm 4/4 #C\n\n";
+
+    #[test]
+    fn dal_segno_al_coda_goes_back_and_leaves_for_the_coda() {
+        let src = format!(
+            "{HEAD}VS 4\nC | ^\"Segno\" G | ^\"To Coda\" F | C\n\nCH 2\nF | ^\"D.S. al Coda\" G\n\nOUT 2\n^\"Coda\" C | ^\"Fine\" C\n"
+        );
+        assert_eq!(order(&src), [1, 2, 3, 4, 5, 6, 2, 3, 7, 8]);
+        // Back in the verse, its bars are on their second pass; the coda is on its first.
+        let passes: Vec<u32> = times(&src, 0.0).into_iter().map(|(_, pass, _)| pass).collect();
+        assert_eq!(passes, [1, 1, 1, 1, 1, 1, 2, 2, 1, 1]);
+        // And the clock runs on: two seconds a bar.
+        assert_eq!(times(&src, 0.0)[8].2, 16.0);
+    }
+
+    #[test]
+    fn da_capo_al_fine_ends_at_the_fine() {
+        let src = format!("{HEAD}VS 4\nC | ^\"Fine\" G | F | ^\"D.C. al Fine\" C\n");
+        assert_eq!(order(&src), [1, 2, 3, 4, 1, 2]);
+    }
+
+    #[test]
+    fn a_bare_jump_plays_on_to_the_end_once() {
+        let src = format!("{HEAD}VS 4\nC | ^\"Segno\" G | ^\"D.S.\" F | C\n");
+        assert_eq!(order(&src), [1, 2, 3, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_repeat_is_not_taken_again_on_the_way_back() {
+        let src = format!("{HEAD}VS 4\n|: C | [1] G :| [2] F | ^\"D.C. al Coda\" C\n\nOUT 1\n^\"Coda\" C\n");
+        assert_eq!(order(&src), [1, 2, 1, 3, 4, 1, 3, 4, 5], "no To Coda: on through to the coda");
+        let repeated = format!("{HEAD}VS 2\n|: C | ^\"D.C.\" G :|\n\nCH 1\nF\n");
+        assert_eq!(order(&repeated), [1, 2, 1, 2, 1, 2, 3], "the jump waits for the repeat's last pass");
+    }
+
+    #[test]
+    fn two_jumps_are_each_taken_once() {
+        let src = format!("{HEAD}VS 4\n^\"Segno\" C | ^\"D.S.\" G | F | ^\"D.C.\" C\n");
+        assert_eq!(order(&src), [1, 2, 1, 2, 3, 4, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_sign_with_nowhere_to_go_is_not_followed() {
+        for sign in ["D.S. al Coda", "To Coda", "Fine", "Coda", "Segno"] {
+            let src = format!("{HEAD}VS 3\nC | ^\"{sign}\" G | F\n");
+            assert_eq!(order(&src), [1, 2, 3], "{sign}");
+        }
     }
 
     #[test]

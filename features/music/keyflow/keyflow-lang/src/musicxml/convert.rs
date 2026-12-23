@@ -14,6 +14,7 @@
 //! - `<direction><dynamics>` → `Measure.classical_dynamics`
 //! - `<direction><words>` (numeric N-N) → `Measure.figured_bass`
 //! - `<direction><words>` (other)        → `Measure.staff_text`
+//! - `<direction><segno>`, `<coda>`      → `Measure.staff_text` (a road sign)
 //! - `<direction><rehearsal>`            → `Measure.staff_text` (boxed)
 //!
 //! Harmony→ChordInstance conversion (with `bass_vertical` from
@@ -31,7 +32,7 @@ use chord_chart::chart::notations::{
     BarlineStyle, Dynamic, DynamicLevel, FiguredBass, FiguredBassRow, Hairpin, HairpinKind, Placement, RepeatMark, StaffText, Volta,
 };
 use chord_chart::chart::types::Measure;
-use chord_chart::chart::{Chart, ChartClef, ChartSection};
+use chord_chart::chart::{Chart, ChartClef, ChartSection, RoadSign};
 use chord_chart::metadata::SongMetadata;
 use chord_chart::sections::section::Section;
 use chord_chart::sections::section_type::SectionType;
@@ -1411,8 +1412,25 @@ fn ingest_direction(
                     }
                 }
             }
+            DirectionTypeContents::Segno(_) => measure.staff_text.push(road_sign("Segno")),
+            // The sign after a `To Coda` in words is that mark's, not a coda.
+            DirectionTypeContents::Coda(_) if measure.road_signs().any(|sign| sign == RoadSign::ToCoda) => {}
+            DirectionTypeContents::Coda(_) => measure.staff_text.push(road_sign("Coda")),
             _ => {}
         }
+    }
+}
+
+/// A road sign over the bar, as a chart writes it.
+fn road_sign(words: &str) -> StaffText {
+    StaffText {
+        text: words.to_owned(),
+        beat: 1,
+        placement: Placement::Above,
+        source_default_x: None,
+        boxed: false,
+        bold: false,
+        italic: false,
     }
 }
 

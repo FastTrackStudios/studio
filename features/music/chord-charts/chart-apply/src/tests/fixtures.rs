@@ -255,7 +255,7 @@ const MATRIX: &[Row] = &[
         Yes,
     ),
     row("voltas", None, Partly("parsed, not laid"), No, No, No, No),
-    row("segno, coda, D.S., D.C., Fine", None, No, No, No, No, No),
+    row("segno, coda, D.S., D.C., Fine", None, Yes, Yes, Yes, Yes, Yes),
     row("multi-measure rests", None, No, No, No, No, No),
     row("cue notes", None, No, No, No, No, No),
     row("beaming control", None, No, Partly("automatic only"), No, No, No),

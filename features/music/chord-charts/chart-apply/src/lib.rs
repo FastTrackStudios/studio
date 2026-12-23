@@ -503,22 +503,35 @@ fn tempo_map(chart: &Chart, played: &[BarTime], opening: Opening) -> TempoMap {
     TempoMap::from_points(opening.bpm, opening.meter, points)
 }
 
-/// Each key change of `chart` and the played bar it's first heard from:
-/// the first of its section at or after its bar in that section, or past
-/// the section, the next bar played after it.
+/// The key changes heard as `chart` is played, each with the played bar
+/// it's first heard from. A bar is in the key written last before it (or on
+/// it), so one played again after a jump back is in its own key again, not
+/// the one the jump was made from.
 fn key_changes<'c>(chart: &'c Chart, played: &[BarTime]) -> Vec<(usize, &'c chord_chart::Key)> {
-    let mut out: Vec<(usize, &chord_chart::Key)> = chart
+    // Each written change's place, `(section, bar in it)`, in written order.
+    let mut changes: Vec<((usize, usize), &chord_chart::Key)> = chart
         .key_changes
         .iter()
-        .filter_map(|change| {
+        .map(|change| {
             let bar = usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0);
-            let k = played
-                .iter()
-                .position(|b| (b.section == change.section_index && b.index >= bar) || b.section > change.section_index)?;
-            Some((k, &change.to_key))
+            ((change.section_index, bar), &change.to_key)
         })
         .collect();
-    out.sort_by_key(|(k, _)| *k);
+    changes.sort_by_key(|(place, _)| *place);
+    let mut out = Vec::new();
+    // How many of the changes are behind the bar last played.
+    let mut heard = 0;
+    for (k, bar) in played.iter().enumerate() {
+        let behind = changes.partition_point(|(place, _)| *place <= (bar.section, bar.index));
+        if behind != heard {
+            let key = match behind {
+                0 => chart.initial_key.as_ref(),
+                n => Some(changes[n - 1].1),
+            };
+            out.extend(key.map(|key| (k, key)));
+            heard = behind;
+        }
+    }
     out
 }
 
