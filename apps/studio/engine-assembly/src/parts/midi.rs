@@ -289,12 +289,14 @@ impl MidiHost {
 /// The input slot a track's MIDI input device comes in on, once it has
 /// been on: the port the track keeps, wherever it's listed, or where it
 /// keeps none (`port`) the hardware input at its number
-/// (`mixer::Input::Midi`'s); or the virtual keyboard.
+/// (`mixer::Input::Midi`'s); or the virtual keyboard. A port unplugged
+/// still has the slot it had, which nothing else is ever given.
 pub(crate) fn input_slot(ports: &midi_ports::MidiPorts, device: u8, port: Option<&mixer::MidiPort>) -> Option<usize> {
     let id = if device == mixer::VIRTUAL_KEYBOARD {
         midi_device::VIRTUAL_KEYBOARD.into()
     } else {
-        listed_ports(&ports.listed()).input(device, port)?.id.clone()
+        let listed = listed_ports(&ports.listed());
+        listed.input(device, port).or(port)?.id.clone()
     };
     ports.input_slot(&midi_device::PortId(id))
 }

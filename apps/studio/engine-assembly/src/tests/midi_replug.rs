@@ -301,6 +301,79 @@ fn a_track_records_its_own_keyboard_after_the_order_changed() {
     );
 }
 
+/// A take is of the keyboard it was recorded from: unplugged before the
+/// stop, or another picked on the track meanwhile, its notes are kept, and
+/// no one else's are taken in. By its port, and by a number alone.
+#[test]
+fn a_take_keeps_the_notes_of_a_keyboard_unplugged_or_changed_before_it_stops() {
+    let picked = |port| MixerAction::SetInput {
+        id: TRACK,
+        input: Some(Input::Midi {
+            device: Some(0),
+            channel: None,
+        }),
+        port,
+    };
+    let keystation = || Some(MidiPort::new("in:Keystation:Keystation", "Keystation"));
+    let launchpad = || Some(MidiPort::new("in:Launchpad:Launchpad", "Launchpad"));
+    for (port, unplugged) in [(keystation(), true), (None, true), (keystation(), false)] {
+        let folder = tempfile::tempdir().unwrap();
+        let (studio, [mut keys, mut pads]) = Studio::with(["Keystation", "Launchpad"]);
+        studio.engine.new_session(folder.path()).unwrap();
+        studio.add_synth_track();
+        studio.act(vec![picked(port.clone()).into()]);
+        let recorder = |action| studio.engine.run_recorder(action, session::Author::LOCAL).unwrap();
+        recorder(RecorderAction::StartRecording);
+        studio.clock.set(1_000);
+        studio.block();
+        studio.clock.set(3_500);
+        keys.send(&[0x90, 60, 100]);
+        pads.send(&[0x90, 67, 100]);
+        studio.clock.set(11_000);
+        studio.block();
+        studio.clock.set(21_000);
+        studio.block();
+        if unplugged {
+            drop(keys);
+            studio.engine.midi_state();
+        } else {
+            studio.act(vec![picked(launchpad()).into()]);
+        }
+        recorder(RecorderAction::StopRecording);
+        let state = studio.engine.project.state();
+        let take = MidiItem::of(state.items.on(TRACK).next().expect("a take")).unwrap();
+        let pitches: Vec<u8> = take.notes.values().map(|note| note.pitch).collect();
+        assert_eq!(pitches, [60], "{port:?}, unplugged: {unplugged}");
+    }
+}
+
+/// An agent sets the input of a song that isn't open, by number: that song
+/// keeps the keyboard listed there too.
+#[test]
+fn a_song_that_isn_t_open_keeps_the_port_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let (closed, open) = (folder.path().join("Closed"), folder.path().join("Open"));
+    let (studio, _keyboards) = Studio::with(["Keystation", "Launchpad"]);
+    studio.engine.new_session(&closed).unwrap();
+    studio.add_synth_track();
+    studio.run(&json!({"action": "project_file.save_session"}));
+    studio.engine.new_session(&open).unwrap();
+    let on_closed = |call: serde_json::Value| {
+        let action = actions::Action::from_value(serde_json::from_value(call).unwrap()).unwrap();
+        let request = actions::Request {
+            by: session::Author::LOCAL,
+            action,
+        };
+        studio.engine.run_on(&closed.display().to_string(), request).unwrap()
+    };
+    on_closed(json!({"action": "mixer.set_input", "id": 1, "input": {"midi": {"device": 1}}}));
+    on_closed(json!({"action": "mixer.set_midi_output", "id": 1, "output": {"device": 0}}));
+    let project: project::ProjectState = serde_json::from_value(on_closed(json!({"action": "read.get_project"})).unwrap()).unwrap();
+    let ports = project.mixer.ports(TRACK);
+    assert_eq!(ports.input, Some(MidiPort::new("in:Launchpad:Launchpad", "Launchpad")));
+    assert_eq!(ports.output, None, "no output is listed at that number");
+}
+
 #[test]
 fn a_track_plays_into_the_same_synth_in_whichever_order_they_are_listed() {
     for order in [["Moog", "Juno"], ["Juno", "Moog"]] {

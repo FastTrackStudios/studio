@@ -41,7 +41,7 @@ use architect::rt::CommandSender;
 use comping::{Comping, CompingAction, LaneId};
 use item::{Item, ItemAction, ItemId, KindData};
 use midi_item::{MidiItem, Note, NoteId};
-use mixer::{Input, Monitoring};
+use mixer::{Input, MidiPort, Monitoring};
 use recording::{Compensation, Finished, LanePolicy, Pass, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings, Take};
 use track::TrackId;
 
@@ -127,6 +127,12 @@ pub struct Armed {
     pub track: TrackId,
     pub name: String,
     pub input: Input,
+    /// Its MIDI device's port, where the track keeps one, and the input
+    /// slot that device is open on as the recording starts (none while it
+    /// isn't there): what the take is of, whatever is unplugged, or chosen
+    /// on the track, before it stops.
+    pub port: Option<MidiPort>,
+    pub midi_slot: Option<u16>,
 }
 
 /// What starting needs.
@@ -154,10 +160,11 @@ pub struct StopContext<'a> {
     pub next_lane: &'a mut dyn FnMut() -> LaneId,
     /// The project's ticks at a time in seconds (for a MIDI take's notes).
     pub ticks: &'a dyn Fn(f64) -> i64,
-    /// The input slot a track's MIDI input device (the mixer's number, and
-    /// the port the track keeps beside it) is open on, if it is: a track
-    /// naming a device records that slot only.
-    pub midi_slot: &'a dyn Fn(TrackId, u8) -> Option<u16>,
+    /// The input slot a MIDI device (the mixer's number, and the port kept
+    /// beside it) came to be open on, for one that wasn't there when the
+    /// recording started ([`Armed::midi_slot`]): a track naming a device
+    /// records that slot only.
+    pub midi_slot: &'a dyn Fn(u8, Option<&MidiPort>) -> Option<u16>,
 }
 
 /// One action a finished recording leaves, in order: a lane added or
@@ -216,7 +223,7 @@ pub enum RecorderError {
 
 enum State {
     Idle,
-    Recording { recording: recording::InProgress, epoch: u64, audio: Vec<(TrackId, String)>, midi: Vec<(TrackId, Input)> },
+    Recording { recording: recording::InProgress, epoch: u64, audio: Vec<(TrackId, String)>, midi: Vec<Armed> },
 }
 
 /// The control side.
@@ -351,10 +358,10 @@ impl Recorder {
             taken.push(name.clone());
             audio.push((armed.track, name));
         }
-        let midi: Vec<(TrackId, Input)> = recordable
+        let midi: Vec<Armed> = recordable
             .iter()
             .filter(|armed| matches!(armed.input, Input::Midi { .. }))
-            .map(|armed| (armed.track, armed.input))
+            .map(|armed| Armed::clone(armed))
             .collect();
 
         let epoch = {
@@ -419,7 +426,7 @@ impl Recorder {
         Ok(self.place(written, audio, midi, context))
     }
 
-    fn place(&self, written: Written, audio: Vec<(TrackId, String)>, midi: Vec<(TrackId, Input)>, context: StopContext<'_>) -> Done {
+    fn place(&self, written: Written, audio: Vec<(TrackId, String)>, midi: Vec<Armed>, context: StopContext<'_>) -> Done {
         let rate = self.setup.rate;
         let seconds = |frames: i64| frames as f64 / f64::from(rate.max(1));
         let passes: Vec<Pass> = written
@@ -437,7 +444,7 @@ impl Recorder {
         };
         let mut takes = finished.takes(|track| media.get(&track).cloned().unwrap_or_default(), &context.compensation, rate);
         // A MIDI track's takes: one per pass, its notes in its item.
-        for (track, _) in &midi {
+        for Armed { track, .. } in &midi {
             for (n, pass) in passes.iter().enumerate() {
                 takes.push(Take {
                     track: *track,
@@ -524,17 +531,22 @@ fn midi_data(
     events: &[(i64, u16, [u8; 3])],
     take: &Take,
     rate: u32,
-    midi: &[(TrackId, Input)],
+    midi: &[Armed],
     ticks: &dyn Fn(f64) -> i64,
-    midi_slot: &dyn Fn(TrackId, u8) -> Option<u16>,
+    midi_slot: &dyn Fn(u8, Option<&MidiPort>) -> Option<u16>,
 ) -> KindData {
-    let listens = midi.iter().find(|(track, _)| *track == take.track).map(|(_, input)| *input);
-    let (device, channel) = match listens {
+    let listens = midi.iter().find(|armed| armed.track == take.track);
+    let (device, channel) = match listens.map(|armed| armed.input) {
         Some(Input::Midi { device, channel }) => (device, channel),
         _ => (None, None),
     };
+    // The slot the take is of: its device's as it started, or since it came.
+    let from_slot = device.and_then(|device| {
+        let armed = listens?;
+        armed.midi_slot.or_else(|| midi_slot(device, armed.port.as_ref()))
+    });
     let wanted = |slot: u16, status: u8| {
-        device.is_none_or(|device| midi_slot(take.track, device) == Some(slot)) && channel.is_none_or(|channel| (status & 0x0f) + 1 == channel)
+        (device.is_none() || from_slot == Some(slot)) && channel.is_none_or(|channel| (status & 0x0f) + 1 == channel)
     };
     let seconds = |frame: i64| frame as f64 / f64::from(rate.max(1));
     let (from, to) = (take.position, take.position + take.length);
