@@ -60,7 +60,9 @@ fn a_compound_bar_is_counted_in_dotted_beats() {
 fn a_simple_bar_is_counted_in_plain_beats() {
     assert_eq!(beats_per_measure((4, 4)), (4, Duration::Quarter));
     assert_eq!(beats_per_measure((3, 4)), (3, Duration::Quarter));
-    assert_eq!(beats_per_measure((3, 8)), (3, Duration::Quarter));
+    assert_eq!(beats_per_measure((3, 8)), (3, Duration::Eighth));
+    assert_eq!(beats_per_measure((7, 8)), (7, Duration::Eighth));
+    assert_eq!(beats_per_measure((5, 16)), (5, Duration::Sixteenth));
 }
 
 #[test]
@@ -68,7 +70,7 @@ fn the_beats_of_a_compound_bar_add_up_to_the_bar() {
     // The arithmetic that makes this safe rather than merely prettier: if
     // the beat count times the beat duration did not equal the measure,
     // every bar would be over- or under-full.
-    for meter in [(6, 8), (9, 8), (12, 8), (4, 4), (3, 4), (2, 4)] {
+    for meter in [(6, 8), (9, 8), (12, 8), (4, 4), (3, 4), (2, 4), (3, 8), (5, 8), (7, 8), (6, 16), (5, 16)] {
         let (count, beat) = beats_per_measure(meter);
         let measure_ticks = crate::layout::chart::rhythm_builder::calculate_measure_ticks(meter);
         assert_eq!(

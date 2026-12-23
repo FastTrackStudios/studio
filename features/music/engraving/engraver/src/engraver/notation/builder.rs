@@ -3,6 +3,7 @@
 use kurbo::{Affine, Point};
 use peniko::Color;
 
+use crate::engraver::layout::chart::rhythm_builder::simple_beat;
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::segment::{Segment, SegmentType};
 use crate::engraver::layout::segment_list::SegmentList;
@@ -460,6 +461,12 @@ impl MeasureBuilder {
         // 2. Plain quarter notes NOT in tuplet groups → stemless
         // 3. Notes in tuplet groups → stemmed (need stems for bracket attachment)
         // 4. Eighth notes and shorter → stemmed (specific rhythms need visual clarity)
+        // 5. In a meter of plain eighths (7/8) the eighth is the beat, a
+        //    slash like any other → stemless (sixteenths in 5/16)
+        let short_beat = self.time_signature.and_then(|ts| match simple_beat((ts.numerator, ts.denominator)).kind {
+            DurationKind::Quarter => None,
+            kind => Some(kind),
+        });
         for (i, dur) in self.rhythm.iter().enumerate() {
             // Skip tuplet notes - they need stems for bracket attachment
             if in_tuplet[i] {
@@ -474,7 +481,8 @@ impl MeasureBuilder {
             let is_quarter_slash = matches!(dur.kind, DurationKind::Quarter) && dur.dots <= 1;
 
             // Long durations or quarter-family slashes (outside tuplets) are stemless
-            result[i] = is_long_duration || is_quarter_slash;
+            let is_beat = short_beat == Some(dur.kind) && dur.dots == 0;
+            result[i] = is_long_duration || is_quarter_slash || is_beat;
         }
 
         result
