@@ -186,19 +186,18 @@ pub fn within((left, top): (f64, f64), (width, height): (f64, f64), room: Option
     (left.min(w - width).max(0.0), top.min(h - height).max(0.0))
 }
 
-/// Where a submenu's list flies out, from the row `row_top` down the list at
-/// `list` (its layer's px): beside it on the right, or on the left where the
-/// right has no room, and up as far as it takes to be whole.
+/// Where a submenu's list flies out, from its row, `row_top` down the list at
+/// `list` (its layer's px): beside the list on the right, or on the left
+/// where the right has no room, and up as far as it takes to be whole. Told
+/// from the row's own corner, inside the list's edge.
 #[must_use]
 pub fn flyout(list: (f64, f64), row_top: f64, (width, height): (f64, f64), room: Option<(f64, f64)>) -> (f64, f64) {
+    let row = (list.0 + LIST_EDGE, list.1 + row_top);
     let beside = width - 14.0;
-    let (right, top) = (list.0 + beside, list.1 + row_top - 6.0);
-    let left = match room {
-        Some((w, _)) if right + width > w && list.0 >= beside => list.0 - beside,
-        _ => right,
-    };
-    let (x, y) = within((left, top), (width, height), room);
-    (x - list.0, y - (list.1 + row_top))
+    let (right, left) = (row.0 + beside, list.0 + LIST_EDGE - beside);
+    let flips = room.is_some_and(|(w, _)| right + width > w && left >= 0.0);
+    let (x, y) = within((if flips { left } else { right }, row.1 - 6.0), (width, height), room);
+    (x - row.0, y - row.1)
 }
 
 /// A list's box: the menu's and each submenu's.
@@ -414,7 +413,7 @@ fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, at:
                         inner.push(n);
                         let checked = rows_checked(&rows);
                         let (flyout_left, flyout_top) = flyout(at, row_top, (width, list_height(&rows)), room);
-                        let inside_at = (at.0 + flyout_left, at.1 + row_top + flyout_top);
+                        let inside_at = (at.0 + LIST_EDGE + flyout_left, at.1 + row_top + flyout_top);
                         rsx! {
                             div {
                                 key: "{n}",
@@ -464,10 +463,11 @@ mod tests {
         let room = Some((800.0, 600.0));
         assert_eq!(flyout((100.0, 50.0), 30.0, size, room), (186.0, -6.0));
         assert_eq!(flyout((590.0, 50.0), 30.0, size, room), (-186.0, -6.0));
+        assert_eq!(flyout((410.0, 50.0), 30.0, size, room), (-186.0, -6.0), "a few pixels short on the right is no room");
         assert_eq!(flyout((100.0, 450.0), 100.0, size, room), (186.0, -100.0), "its foot at the room's");
         assert_eq!(flyout((590.0, 50.0), 30.0, size, None), (186.0, -6.0));
         // Neither side has room: over its own list, whole all the same.
-        assert_eq!(flyout((100.0, 50.0), 0.0, size, Some((350.0, 600.0))), (50.0, -6.0));
+        assert_eq!(flyout((100.0, 50.0), 6.0, size, Some((350.0, 600.0))), (44.0, -6.0));
     }
 
     #[test]
