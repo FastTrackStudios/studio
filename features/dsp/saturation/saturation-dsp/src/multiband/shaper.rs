@@ -544,6 +544,12 @@ pub struct BandMeter {
     pub auto_gain_db: f32,
 }
 
+/// What `dynamics` add at a detector level of `env_db`, dB.
+#[inline]
+fn dynamics_lift(dynamics: f64, env_db: f64) -> f64 {
+    dynamics * (-14.0 - env_db).clamp(0., 34.5)
+}
+
 /// Complete real-time stereo saturator for one frequency band.
 pub struct BandShaper {
     sample_rate: f64,
@@ -691,6 +697,13 @@ impl BandShaper {
             auto_gain_db: lin_to_db(self.ag_gain) as f32,
             ..self.meter
         }
+    }
+
+    /// What the dynamics add to the band's level now, dB. Worked out when a
+    /// panel asks, so playing doesn't pay for it.
+    #[must_use]
+    pub fn dynamics_db(&self) -> f64 {
+        dynamics_lift(self.dynamics_s.current, lin_to_db(self.dyn_env))
     }
 
     fn clear_wet(&mut self) {
@@ -852,7 +865,7 @@ impl BandShaper {
         // Quiet material is lifted on the positive side and expanded on
         // the negative side. The gain plateaus below the detector floor.
         let dyn_trim = if dynamics.abs() > 1e-5 {
-            db_to_lin(dynamics * (-14.0 - env_db).clamp(0., 34.5))
+            db_to_lin(dynamics_lift(dynamics, env_db))
         } else {
             1.
         };

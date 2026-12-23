@@ -132,6 +132,10 @@ pub struct MultibandProcessor {
     peak_bands: [f64; MAX_BANDS],
 
     monitor: Option<super::monitor::Writer>,
+    /// Each band as it leaves its shaper (both channels' middle), kept while
+    /// a panel looks.
+    kept: [Vec<f32>; MAX_BANDS],
+    keeping: bool,
     // Live meters
     in_peak_meter: f32,
     out_peak_meter: f32,
@@ -183,6 +187,8 @@ impl MultibandProcessor {
             peak_global: 0.0,
             peak_bands: [0.0; MAX_BANDS],
             monitor: None,
+            kept: core::array::from_fn(|_| Vec::with_capacity(prepared.spec.max_block_size)),
+            keeping: false,
             in_peak_meter: 0.0,
             out_peak_meter: 0.0,
         };
@@ -290,6 +296,32 @@ impl MultibandProcessor {
         self.peak_bands = [0.0; MAX_BANDS];
         self.in_peak_meter = 0.0;
         self.out_peak_meter = 0.0;
+    }
+
+    /// Keep each band's output from now on, or stop. Real-time safe.
+    pub fn keep_bands(&mut self, on: bool) {
+        self.keeping = on;
+        for kept in &mut self.kept {
+            kept.clear();
+        }
+    }
+
+    /// Band `band`'s output since the last [`keep_bands`](Self::keep_bands).
+    #[must_use]
+    pub fn kept(&self, band: usize) -> &[f32] {
+        &self.kept[band]
+    }
+
+    /// What band `band`'s dynamics add to its level now, dB (0 past the last).
+    #[must_use]
+    pub fn band_dynamics_db(&self, band: usize) -> f64 {
+        if band < self.band_count { self.bands[band].dynamics_db() } else { 0. }
+    }
+
+    /// Where the modulation stands.
+    #[must_use]
+    pub fn modulation(&self) -> super::modulation::ModReadings {
+        self.modulation.readings()
     }
 
     /// Snapshot live per-band and modulation meters.
@@ -432,6 +464,14 @@ impl MultibandProcessor {
 
         if let Some(monitor) = &mut self.monitor {
             monitor.frame(&band_frames, &self.modulation.source_values());
+        }
+        if self.keeping {
+            for (kept, [l, r]) in self.kept.iter_mut().zip(&band_frames[..self.band_count]) {
+                // Within what was reserved: a longer block keeps its start.
+                if kept.len() < kept.capacity() {
+                    kept.push(f64::midpoint(*l, *r) as f32);
+                }
+            }
         }
         // Global auto-gain (smooth RMS ratio matching wet sum to aligned dry).
         let in_sq = 0.5 * (dry_aligned[0] * dry_aligned[0] + dry_aligned[1] * dry_aligned[1]);

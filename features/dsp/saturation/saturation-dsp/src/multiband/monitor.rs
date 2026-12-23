@@ -13,6 +13,8 @@ use realfft::{RealFftPlanner, RealToComplex};
 use saturation::{MAX_BANDS, MAX_MOD_SOURCES};
 
 const N: usize = 2048;
+/// Samples one spectrum is measured over.
+pub const WINDOW: usize = N;
 const IDLE: u32 = 0;
 const REQUEST: u32 = 1;
 const READY: u32 = 2;
@@ -104,6 +106,26 @@ impl Default for Analyzer {
 }
 
 impl Analyzer {
+    /// `points` levels, dB, 20 Hz to 20 kHz evenly in octaves, of the last
+    /// samples in `window` (at most [`WINDOW`]; what's missing is silence).
+    pub fn levels(&mut self, window: &[f32], rate: f64, points: usize) -> Vec<f32> {
+        let from = window.len().saturating_sub(N);
+        self.input.fill(0.);
+        for ((x, sample), w) in self.input.iter_mut().zip(&window[from..]).zip(&self.window) {
+            *x = sample * w;
+        }
+        self.plan
+            .process_with_scratch(&mut self.input, &mut self.out, &mut self.scratch)
+            .expect("FFT dimensions");
+        let hz: Vec<f32> = (0..self.out.len()).map(|k| (k as f64 * rate / N as f64) as f32).collect();
+        let db: Vec<f32> = self
+            .out
+            .iter()
+            .map(|y| 20. * (y.norm() * 4. / N as f32).max(1e-6).log10())
+            .collect();
+        dsp_core::audio::spectrum::spread(&hz, &db, points)
+    }
+
     /// Read on the UI tick. The sequence distinguishes consecutive messages
     /// from the same physical knob.
     pub fn poll(&mut self, slot: &str, count: usize) -> Option<(u32, Option<Spectrum>)> {
