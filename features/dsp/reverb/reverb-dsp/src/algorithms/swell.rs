@@ -107,7 +107,7 @@ impl ReverbAlgorithm for Swell {
 
         // Decay Rate EQ, in the feedback path.
         self.fdn_l.set_loop_curve(&params.decay_bands, self.sample_rate);
-        self.fdn_r.set_loop_curve(&params.decay_bands, self.sample_rate);
+        self.fdn_r.follow_loop_curve(&self.fdn_l);
 
         // Swell rate (extra_a: slow → fast build)
         self.rate = params.extra_a.mul_add(0.0005, 0.00001);

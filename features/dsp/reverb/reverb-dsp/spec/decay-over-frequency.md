@@ -77,3 +77,25 @@ What is off, and why:
 - **Below 125 Hz** a room has few modes, and errors reach 33 %.
 - **Reflections and Non-Linear**: what they play isn't an exponential, so a
   slope fitted to it means little.
+
+## What it costs while the bands move
+
+The bands are designed on the audio thread: once at every block while one is
+automated, and again every 32 frames while the decay ramps. The worst 64-frame
+block (1333 µs at 48 kHz) with all eight bands' frequency and rate and the
+overall rate moving at every block, µs, everything the reverb does included:
+
+| Profile | worst | | Profile | worst |
+| --- | --- | --- | --- | --- |
+| `hall_concert` | 104 | | `spring_classic` | 94 |
+| `hall_cathedral` | 114 | | `spring_vintage` | 102 |
+| `hall_arena` | 127 | | `shimmer` | 147 |
+| `plate_classic` | 34 | | `chorale` | 74 |
+| `plate_224` | 27 | | `swell` | 68 |
+| `plate_progenitor` | 32 | | `bloom` | 93 |
+| `room_medium` | 146 | | `magneto` | 37 |
+| `room_chamber` | 117 | | `freeverb` | 27 |
+| `room_studio` | 122 | | `random` | 108 |
+| `cloud` | 99 | | | |
+
+`cargo run --release -p reverb-dsp --example reverb_costs -- --moving 64 profiles`

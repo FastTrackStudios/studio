@@ -468,12 +468,12 @@ impl ReverbAlgorithm for Chorale {
         // the tail raise what the tank returns of the voices fed back to
         // it, so the voices come down by as much.
         self.fdn_l.set_loop_curve(&params.decay_bands, self.sample_rate);
-        self.fdn_r.set_loop_curve(&params.decay_bands, self.sample_rate);
+        self.fdn_r.follow_loop_curve(&self.fdn_l);
         self.band_trim = if held {
             // A held tail has no room for more: the voices stay out of it.
             0.0
         } else if self.fdn_l.has_decay_curve() {
-            let raised = self.fdn_l.peak_gain(self.sample_rate).clamp(decay, 0.999_9);
+            let raised = self.fdn_l.peak_gain().clamp(decay, 0.999_9);
             (raised.mul_add(-raised, 1.0) / decay.mul_add(-decay, 1.0)).sqrt()
         } else {
             1.0

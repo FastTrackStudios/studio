@@ -11,7 +11,7 @@ use dsp_core::audio::denormal::flush;
 use dsp_core::audio::prng::XorShift32;
 
 use super::householder;
-use super::loop_eq;
+use super::loop_eq::{self, Designed};
 use super::one_pole::Lp1;
 use realfft::num_complex::Complex64;
 
@@ -150,6 +150,9 @@ pub struct Fdn {
     // down per line so the loop gain always keeps a safety margin
     // below unity.
     decay_eq_on: [bool; crate::algorithm::DECAY_BANDS],
+    /// For `set_loop_curve`: its design, and the peak gain that gave.
+    loop_designer: loop_eq::Designer,
+    loop_peak: f64,
 
     // ── Slow orthogonal rotation (opt-in via `set_rotation`) ───────
     // Post-matrix Givens rotations between line pairs with slowly
@@ -233,6 +236,8 @@ impl Fdn {
             tc_b: 0.0,
             tc_prev: 0.0,
             decay_eq_on: [false; crate::algorithm::DECAY_BANDS],
+            loop_designer: loop_eq::Designer::new(),
+            loop_peak: 0.0,
             rot_depth: 0.0,
             rot_inc: 0.0,
             rot_phase: 0.0,
@@ -420,7 +425,7 @@ impl Fdn {
             // any length because its low bands were pinned at the ceiling.
             //
             // Evaluating the real response over a log grid costs a few hundred
-            // multiplies per parameter change, off the audio thread.
+            // multiplies a line at each parameter change.
             let headroom = -gmid_db * 0.95;
             let mut peak_boost = 0.0f64;
             let f_lo = 20.0f64;
@@ -468,16 +473,37 @@ impl Fdn {
     /// ([`super::loop_eq`]). Call it after the decay and the damping are
     /// set. Every line loses the same a trip, so one design serves all.
     pub fn set_loop_curve(&mut self, bands: &[crate::algorithm::DecayBand; crate::algorithm::DECAY_BANDS], sample_rate: f64) {
+        let mut designer = core::mem::take(&mut self.loop_designer);
         let mut filters = core::array::from_fn(|_| dsp_core::audio::biquad::Biquad::new());
         let mut on = [false; crate::algorithm::DECAY_BANDS];
         let first = self.lines.first();
-        self.active.decay_eq = loop_eq::design(
+        let designed = designer.design(
             bands,
             sample_rate,
             |hz| first.map_or(0.0, |line| self.natural_loss_db(line, hz, sample_rate)),
             &mut filters,
             &mut on,
         );
+        self.loop_designer = designer;
+        if designed == Designed::Same {
+            return;
+        }
+        self.active.decay_eq = designed == Designed::New;
+        self.take_loop_filters(&filters, on);
+        self.loop_peak = if self.active.decay_eq { self.find_peak_gain(sample_rate) } else { 0.0 };
+    }
+
+    /// Take `other`'s [`set_loop_curve`](Self::set_loop_curve): the other
+    /// side of a pair, set to the same decay and damping.
+    pub fn follow_loop_curve(&mut self, other: &Self) {
+        self.active.decay_eq = other.active.decay_eq;
+        self.loop_peak = other.loop_peak;
+        if let Some(line) = other.lines.first() {
+            self.take_loop_filters(&line.decay_eq, other.decay_eq_on);
+        }
+    }
+
+    fn take_loop_filters(&mut self, filters: &[dsp_core::audio::biquad::Biquad; crate::algorithm::DECAY_BANDS], on: [bool; crate::algorithm::DECAY_BANDS]) {
         if self.active.decay_eq {
             for line in &mut self.lines {
                 for ((filter, was), is) in line.decay_eq.iter_mut().zip(&self.decay_eq_on).zip(&on) {
@@ -485,7 +511,7 @@ impl Fdn {
                         filter.reset();
                     }
                 }
-                loop_eq::copy_coefficients(&filters, &mut line.decay_eq);
+                loop_eq::copy_coefficients(filters, &mut line.decay_eq);
             }
         }
         self.decay_eq_on = on;
@@ -573,9 +599,15 @@ impl Fdn {
     }
 
     /// The largest gain any frequency of the audible band has round a
-    /// line, for a caller that feeds the network's output back into it.
+    /// line, for a caller that feeds the network's output back into it. From
+    /// the last [`set_loop_curve`](Self::set_loop_curve) with an active
+    /// band.
     #[must_use]
-    pub fn peak_gain(&self, sample_rate: f64) -> f64 {
+    pub const fn peak_gain(&self) -> f64 {
+        self.loop_peak
+    }
+
+    fn find_peak_gain(&self, sample_rate: f64) -> f64 {
         const POINTS: usize = 48;
         let Some(line) = self.lines.first() else {
             return 0.0;

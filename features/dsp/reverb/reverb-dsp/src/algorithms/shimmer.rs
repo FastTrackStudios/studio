@@ -205,7 +205,7 @@ impl Shimmer {
         const MAX_LOOP_GAIN: f64 = 0.8;
         // Decay bands that lengthen the tail raise what the tank returns.
         let g = if self.fdn_l.has_decay_curve() {
-            self.decay.max(self.fdn_l.peak_gain(self.sample_rate))
+            self.decay.max(self.fdn_l.peak_gain())
         } else {
             self.decay
         }
@@ -426,7 +426,7 @@ impl ReverbAlgorithm for Shimmer {
         // Decay Rate EQ, in the tank's feedback path. (`apply_voice_config`
         // below caps the voices for what the tank then returns.)
         self.fdn_l.set_loop_curve(&params.decay_bands, self.sample_rate);
-        self.fdn_r.set_loop_curve(&params.decay_bands, self.sample_rate);
+        self.fdn_r.follow_loop_curve(&self.fdn_l);
 
         // Shimmer amount (extra_a) — legacy mapping, overridable by
         // the MX `amount` param.

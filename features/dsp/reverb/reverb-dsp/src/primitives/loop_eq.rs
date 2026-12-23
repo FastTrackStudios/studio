@@ -13,6 +13,13 @@
 //!
 //! With no active band it costs one comparison a sample and changes
 //! nothing.
+//!
+//! The design runs on the audio thread, at every block while a band is
+//! automated and at every 32 frames of a decay ramp, so it is made for that:
+//! the frequencies the guard looks at are worked out once ([`Designer`]),
+//! the loop's loss is read once a design, a pass of the guard takes one
+//! logarithm a frequency however many bands there are, and the same bands
+//! on the same loss are not designed again.
 
 use dsp_core::num;
 
@@ -119,17 +126,136 @@ pub fn biquad_response(filter: &Biquad, z: Complex64) -> Complex64 {
     (z * filter.b1 + z2 * filter.b2 + filter.b0) / (z * filter.a1 + z2 * filter.a2 + 1.0)
 }
 
-/// Design the bands' filters for a loop that loses `loss(hz)` dB a trip.
-/// Returns whether any band is active.
-pub fn design(
-    bands: &[DecayBand; DECAY_BANDS],
+/// A guard frequency, and `z⁻¹` and `z⁻²` there.
+#[derive(Clone, Copy, Default)]
+struct Point {
+    hz: f64,
+    cos: f64,
+    sin: f64,
+    cos2: f64,
+    sin2: f64,
+}
+
+/// What a loop's design keeps from one to the next: where the guard looks,
+/// and what the last one was made from. No allocation.
+pub struct Designer {
     sample_rate: f64,
-    loss: impl Fn(f64) -> f64,
-    filters: &mut [Biquad; DECAY_BANDS],
-    on: &mut [bool; DECAY_BANDS],
-) -> bool {
+    points: [Point; GUARD_POINTS],
+    /// The last design's bands and loss: the same again is already made.
+    made: bool,
+    bands: [DecayBand; DECAY_BANDS],
+    loss: [f64; GUARD_POINTS],
+}
+
+impl Default for Designer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What a design did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Designed {
+    /// No band is active.
+    Flat,
+    /// The filters are new.
+    New,
+    /// The filters are the last design's, which these settings give again.
+    Same,
+}
+
+impl Designer {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            sample_rate: 0.0,
+            points: [Point::default(); GUARD_POINTS],
+            made: false,
+            bands: [DecayBand::default(); DECAY_BANDS],
+            loss: [0.0; GUARD_POINTS],
+        }
+    }
+
+    fn look_at(&mut self, sample_rate: f64) {
+        if self.sample_rate == sample_rate {
+            return;
+        }
+        self.sample_rate = sample_rate;
+        self.made = false;
+        let top = (sample_rate * 0.45).min(20_000.0);
+        let step = (top / 20.0).powf(1.0 / num::count_to_f64(GUARD_POINTS - 1));
+        let mut hz = 20.0;
+        for point in &mut self.points {
+            let z = unit_delay(hz, sample_rate);
+            let z2 = z * z;
+            *point = Point { hz, cos: z.re, sin: z.im, cos2: z2.re, sin2: z2.im };
+            hz *= step;
+        }
+    }
+
+    /// Design the bands' filters for a loop that loses `loss(hz)` dB a trip.
+    /// `filters` and `on` are what the last design left there.
+    pub fn design(
+        &mut self,
+        bands: &[DecayBand; DECAY_BANDS],
+        sample_rate: f64,
+        loss: impl Fn(f64) -> f64,
+        filters: &mut [Biquad; DECAY_BANDS],
+        on: &mut [bool; DECAY_BANDS],
+    ) -> Designed {
+        if !bands.iter().any(DecayBand::is_active) {
+            *on = [false; DECAY_BANDS];
+            self.made = false;
+            return Designed::Flat;
+        }
+        self.look_at(sample_rate);
+        let mut same = self.made && self.bands == *bands;
+        for (held, point) in self.loss.iter_mut().zip(&self.points) {
+            let now = loss(point.hz);
+            same &= *held == now;
+            *held = now;
+        }
+        if same {
+            return Designed::Same;
+        }
+        self.bands = *bands;
+        self.made = true;
+        design(self, loss, filters, on);
+        Designed::New
+    }
+
+    /// The filters' largest total boost, as a multiple of what the guard
+    /// lets them have where it is.
+    fn worst_excess(&self, filters: &[Biquad; DECAY_BANDS], on: &[bool; DECAY_BANDS]) -> f64 {
+        // Each filter's power at every point, multiplied up: one logarithm a
+        // point then gives the sum of their dB.
+        let mut power = [1.0_f64; GUARD_POINTS];
+        for (f, _) in filters.iter().zip(on).filter(|(_, on)| **on) {
+            for (power, p) in power.iter_mut().zip(&self.points) {
+                let zeros = (f.b0 + f.b1 * p.cos + f.b2 * p.cos2, f.b1 * p.sin + f.b2 * p.sin2);
+                let poles = (1.0 + f.a1 * p.cos + f.a2 * p.cos2, f.a1 * p.sin + f.a2 * p.sin2);
+                *power *= (zeros.0 * zeros.0 + zeros.1 * zeros.1) / (poles.0 * poles.0 + poles.1 * poles.1);
+            }
+        }
+        let mut worst = 0.0_f64;
+        for (power, loss) in power.iter().zip(&self.loss) {
+            if *power <= 1.0 {
+                continue;
+            }
+            let boost = 10.0 * power.log10();
+            // A tenth of a dB at an edge is the filters' own, not a band's.
+            if boost > 1e-3 {
+                worst = worst.max(boost / (GUARD * loss).max(1e-3));
+            }
+        }
+        worst
+    }
+}
+
+/// [`Designer::design`], for bands of which one at least is active.
+fn design(designer: &Designer, loss: impl Fn(f64) -> f64, filters: &mut [Biquad; DECAY_BANDS], on: &mut [bool; DECAY_BANDS]) {
+    let (bands, sample_rate) = (&designer.bands, designer.sample_rate);
     let mut gains = [0.0_f64; DECAY_BANDS];
-    let mut any = false;
     let mut boosts = false;
     for ((band, gain), (filter, on)) in bands.iter().zip(&mut gains).zip(filters.iter_mut().zip(on.iter_mut())) {
         if !band.is_active() {
@@ -141,7 +267,6 @@ pub fn design(
             filter.reset();
         }
         *on = true;
-        any = true;
         // A shelf is designed for the loss an octave into its plateau; a
         // bell for the loss at its centre.
         let at = match band.shape {
@@ -154,46 +279,24 @@ pub fn design(
         *gain = (loss(at).max(0.0) * (1.0 - 1.0 / rate)).max(-MAX_CUT_DB);
         boosts |= *gain > 0.0;
     }
-    if !any {
-        return false;
-    }
     set_filters(bands, &gains, 1.0, sample_rate, filters);
     if !boosts {
-        return true;
+        return;
     }
     // The runaway guard, on the filters as they came out. A boost's share of
     // the total isn't linear in its gain, so scale and look again.
     let mut scale = 1.0;
     for _ in 0..4 {
-        let excess = worst_excess(sample_rate, &loss, filters, on);
+        let excess = designer.worst_excess(filters, on);
         if excess <= 1.0 {
-            return true;
+            return;
         }
         scale *= 0.98 / excess;
         set_filters(bands, &gains, scale, sample_rate, filters);
     }
-    if worst_excess(sample_rate, &loss, filters, on) > 1.0 {
+    if designer.worst_excess(filters, on) > 1.0 {
         set_filters(bands, &gains, 0.0, sample_rate, filters);
     }
-    true
-}
-
-/// The filters' largest total boost, as a multiple of what the guard lets
-/// them have where it is.
-fn worst_excess(sample_rate: f64, loss: &impl Fn(f64) -> f64, filters: &[Biquad; DECAY_BANDS], on: &[bool; DECAY_BANDS]) -> f64 {
-    let top = (sample_rate * 0.45).min(20_000.0);
-    let step = (top / 20.0).powf(1.0 / num::count_to_f64(GUARD_POINTS - 1));
-    let mut hz = 20.0;
-    let mut worst = 0.0_f64;
-    for _ in 0..GUARD_POINTS {
-        let boost = total_db(filters, on, hz, sample_rate);
-        // A tenth of a dB at an edge is the filters' own, not a band's.
-        if boost > 1e-3 {
-            worst = worst.max(boost / (GUARD * loss(hz)).max(1e-3));
-        }
-        hz *= step;
-    }
-    worst
 }
 
 fn set_filters(bands: &[DecayBand; DECAY_BANDS], gains: &[f64; DECAY_BANDS], boosts: f64, sample_rate: f64, filters: &mut [Biquad; DECAY_BANDS]) {
@@ -215,12 +318,13 @@ fn set_filters(bands: &[DecayBand; DECAY_BANDS], gains: &[f64; DECAY_BANDS], boo
 #[must_use]
 pub fn total_db(filters: &[Biquad; DECAY_BANDS], on: &[bool; DECAY_BANDS], hz: f64, sample_rate: f64) -> f64 {
     let z = unit_delay(hz, sample_rate);
-    filters
+    let power: f64 = filters
         .iter()
         .zip(on)
         .filter(|(_, on)| **on)
-        .map(|(filter, _)| -loss_db(biquad_response(filter, z).norm()))
-        .sum()
+        .map(|(filter, _)| biquad_response(filter, z).norm_sqr())
+        .product();
+    10.0 * power.max(1e-300).log10()
 }
 
 /// Copy `from`'s coefficients into `into`, whose sound stays its own.
@@ -236,6 +340,7 @@ pub struct LoopEq {
     filters: [Biquad; DECAY_BANDS],
     on: [bool; DECAY_BANDS],
     any: bool,
+    designer: Designer,
 }
 
 impl Default for LoopEq {
@@ -251,13 +356,14 @@ impl LoopEq {
             filters: core::array::from_fn(|_| Biquad::new()),
             on: [false; DECAY_BANDS],
             any: false,
+            designer: Designer::new(),
         }
     }
 
     /// The bands, for a loop that loses `loss(hz)` dB between one pass
     /// through this filter and the next.
     pub fn set(&mut self, bands: &[DecayBand; DECAY_BANDS], sample_rate: f64, loss: impl Fn(f64) -> f64) {
-        self.any = design(bands, sample_rate, loss, &mut self.filters, &mut self.on);
+        self.any = self.designer.design(bands, sample_rate, loss, &mut self.filters, &mut self.on) != Designed::Flat;
     }
 
     /// Take another loop's design: a loop that loses the same.
@@ -363,6 +469,19 @@ mod tests {
         let mut eq = LoopEq::new();
         eq.set(&bands(&[(0, 1000.0, 0.25, 1.0), (1, 100.0, 4.0, 0.7)]), RATE, |_| 0.0);
         assert!(eq.db_at(1000.0, RATE).abs() < 1e-6 && eq.db_at(50.0, RATE).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_same_bands_on_the_same_loss_are_designed_once() {
+        let (mut designer, mut filters, mut on) = (Designer::new(), core::array::from_fn(|_| Biquad::new()), [false; DECAY_BANDS]);
+        let set = bands(&[(0, 1000.0, 2.0, 1.0)]);
+        let mut made = |bands: &[DecayBand; DECAY_BANDS], rate: f64, loss: f64| designer.design(bands, rate, |_| loss, &mut filters, &mut on);
+        assert_eq!(made(&set, RATE, 3.0), Designed::New);
+        assert_eq!(made(&set, RATE, 3.0), Designed::Same);
+        assert_eq!(made(&set, RATE, 2.0), Designed::New, "the loop loses less");
+        assert_eq!(made(&set, 96_000.0, 2.0), Designed::New, "another sample rate");
+        assert_eq!(made(&bands(&[]), 96_000.0, 2.0), Designed::Flat);
+        assert_eq!(made(&set, 96_000.0, 2.0), Designed::New, "its filters start again");
     }
 
     #[test]
