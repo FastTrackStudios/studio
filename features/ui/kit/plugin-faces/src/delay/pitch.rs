@@ -271,7 +271,7 @@ pub fn face() -> Face {
     interval.featured = true;
     let params = vec![
         parts::time_ms(&a("time"), "Time", T_MIN, T_MAX, 375.0).featured(),
-        parts::choice(&a("sync"), "Time Mode", parts::TIME_MODES, 0),
+        parts::choice(&a("sync"), "Time Mode", parts::TIME_MODES, 1),
         parts::choice(&a("div"), "Note", parts::DIVISIONS, parts::DEFAULT_DIV),
         parts::toggle(&a("tap"), "Tap Tempo", false),
         parts::feedback(&a("feedback"), "Feedback", 45.0).featured(),

@@ -2906,6 +2906,38 @@ effects (
 }
 
 #[test]
+fn a_session_with_an_old_delay_keeps_its_times_and_writes_them_down() {
+    use effect_chains::Owner;
+    let old = "version 1
+tracks (
+    {id 1, name Vocal}
+)
+effects (
+    {id 7, chain @track(1), effect fts:delay, name Echo, params ((1 0.4))}
+)
+";
+    let opened = from_text(old).expect("the old file reads");
+    let of = |project: &ProjectState| project.effects.chain(Owner::Track(TrackId(1))).expect("its chain").lanes[0].blocks[0].params.clone();
+    let params = of(&opened);
+    assert_eq!((params["1"], params["3"], params["4"], params["5"]), (0.4, 0.0, 0.5, 0.5), "milliseconds, as it was");
+    let text = to_text(&opened);
+    assert!(text.contains("(3 0"), "{text}");
+    assert_eq!(from_text(&text), Ok(opened));
+    // A layered chain is written whole, a block at a time: one that leaves
+    // its times out is an old one there too.
+    let layered = old.replace(
+        "effects (
+    {id 7, chain @track(1), effect fts:delay, name Echo, params ((1 0.4))}
+)",
+        r#"signal-chains (
+    {owner {track 1}, name "Vocal", lanes ({name "Main", blocks ({id "7", kind {signal "delay"}, params {"1" 0.4}})} {name "Wet", blocks ()})}
+)"#,
+    );
+    let params = of(&from_text(&layered).expect("the layered file reads"));
+    assert_eq!((params["1"], params["3"], params["4"]), (0.4, 0.0, 0.5));
+}
+
+#[test]
 fn an_old_texts_envelope_mode_becomes_its_tracks_mode() {
     let song = song();
     let text = to_text(&song);

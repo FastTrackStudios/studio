@@ -32,9 +32,14 @@ pub const MAX_TIME_MS: f64 = 4000.0;
 /// How many note values a synced time picks from (`dsp_core::time::MusicalTime::COUNT`;
 /// `delay-dsp`'s tests hold them equal).
 pub const NOTE_VALUES: u32 = 21;
-/// The note value both times start at: a dotted eighth, as an index into
-/// `dsp_core::time::MusicalTime::ALL`.
-pub const DEFAULT_NOTE: u32 = 10;
+/// The note value both times start at: an eighth, as an index into
+/// `dsp_core::time::MusicalTime::ALL`. A new delay plays it from the start
+/// (`time_sync` is on).
+///
+/// Before, a new delay opened in milliseconds with a dotted eighth waiting
+/// (10). A saved delay that leaves these values out is one of those:
+/// `signal`'s `delay_times` keeps its times.
+pub const DEFAULT_NOTE: u32 = 9;
 /// The profile a new delay opens on.
 pub const DEFAULT_PROFILE: &str = "digital";
 
@@ -101,7 +106,7 @@ pub fn parameters() -> Vec<Parameter> {
         },
         time(id::TIME_LEFT, "Time L"),
         time(id::TIME_RIGHT, "Time R"),
-        Parameter::toggle(id::TIME_SYNC, "Time Sync", false),
+        Parameter::toggle(id::TIME_SYNC, "Time Sync", true),
         note(id::NOTE_LEFT, "Time L Div"),
         note(id::NOTE_RIGHT, "Time R Div"),
         Parameter::toggle(id::LINK, "Link", true),

@@ -17189,6 +17189,7 @@ dependencies = [
  "reverb-dsp",
  "saturation",
  "saturation-dsp",
+ "serde_json",
  "theme",
  "tracing",
 ]
@@ -20791,6 +20792,7 @@ name = "signal"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "delay",
  "parameters",
  "plugin-host",
  "proptest",
@@ -20988,6 +20990,7 @@ dependencies = [
 name = "signal-cues"
 version = "26.12.3"
 dependencies = [
+ "delay",
  "dsp-core",
  "serde",
  "serde_json",

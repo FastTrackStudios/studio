@@ -96,7 +96,7 @@ pub fn check(chain: &Chain) -> Vec<String> {
         if kind == "delay" && param("feedback").is_some_and(|feedback| feedback >= RUNAWAY_FEEDBACK) {
             found.push(format!("{}: feedback {:.0}% (near runaway)", block.id, param("feedback").unwrap_or(0.0) * 100.0));
         }
-        if kind == "delay" && param("time_sync").unwrap_or(0.0) < 0.5 && param("time_l").is_some_and(|ms| ms > SLAP_MS) {
+        if kind == "delay" && param("time_sync").unwrap_or(1.0) < 0.5 && param("time_l").is_some_and(|ms| ms > SLAP_MS) {
             found.push(format!("{}: {:.0} ms, not a note value (and not a slap)", block.id, param("time_l").unwrap_or(0.0)));
         }
         if matches!(kind, "comp" | "limiter" | "compressor" | "dynamics") {

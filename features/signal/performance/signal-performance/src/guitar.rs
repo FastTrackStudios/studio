@@ -362,6 +362,8 @@ fn blocks(captures: &str, scene: &Scene) -> Vec<Block> {
                     ("mix", delay.mix),
                     ("feedback", delay.amount),
                     ("link", if delay.ms.0 == delay.ms.1 { 1.0 } else { 0.0 }),
+                    // In milliseconds, as the scenes are written.
+                    ("time_sync", 0.0),
                     ("time_l", delay.ms.0),
                     ("time_r", delay.ms.1),
                 ],

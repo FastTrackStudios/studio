@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::block::{AssetRef, Block, BlockKind};
 use crate::chain::{Chain, Layer, LayerSend, Macro, MacroMode, MacroTarget, Module, Phase, PhaseTrim, Trigger};
+use crate::delay_times::Since;
 use crate::offline::{Analysis, Range};
 use crate::SEPARATOR;
 
@@ -32,6 +33,7 @@ pub enum ChainAction {
     /// given). Old `SIGNAL_BLOCK_ADD`.
     AddBlock {
         layer: String,
+        #[serde(deserialize_with = "crate::block::new_block")]
         block: Block,
         #[serde(default)]
         at: Option<u32>,
@@ -921,6 +923,11 @@ impl Chain {
                     next.block_mut(&lane, &block)?.params.insert(param, plain);
                 }
             }
+        }
+        // A delay always says how it is timed, whatever put it here or took
+        // a value of it off.
+        for block in next.lanes.iter_mut().flat_map(|layer| &mut layer.blocks) {
+            block.state_delay_times(Since::Now);
         }
         Ok(next)
     }

@@ -1166,9 +1166,8 @@ pub const DIVISIONS: &[&str] = &[
     "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T",
     "1/16", "1/16D", "1/16T", "1/32", "1/32D", "1/32T", "1/64", "1/64D", "1/64T",
 ];
-/// 1/8D: at 120 BPM exactly the 375 ms free-running default, so switching a
-/// 120 BPM session to Sync changes nothing.
-pub const DEFAULT_DIV: usize = 10;
+/// 1/8, as the delay's own default: a new delay opens synced to it.
+pub const DEFAULT_DIV: usize = 9;
 /// The time mode switch's positions.
 pub const TIME_MODES: &[&str] = &["Free", "Sync"];
 

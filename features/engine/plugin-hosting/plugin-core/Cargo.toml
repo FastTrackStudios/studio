@@ -69,3 +69,4 @@ fontique.workspace = true
 [dev-dependencies]
 # The editor's action list, rendered to markup in its test.
 dioxus-ssr.workspace = true
+serde_json.workspace = true

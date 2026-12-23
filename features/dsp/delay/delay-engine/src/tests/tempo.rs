@@ -39,7 +39,12 @@ fn quarter_note() -> Values {
 /// at `bpm` and turning to `then` at `(frame, bpm)` when given (or no
 /// timeline at all when `bpm` is `None`): the left channel out.
 fn play(frames: usize, clicks: &[usize], bpm: Option<f64>, then: Option<(usize, f64)>) -> Vec<f32> {
-    let (_, mut delay) = Delay::with_values(quarter_note(), RATE, FRAMES);
+    play_values(quarter_note(), frames, clicks, bpm, then)
+}
+
+/// The same, set to `values`.
+fn play_values(values: Values, frames: usize, clicks: &[usize], bpm: Option<f64>, then: Option<(usize, f64)>) -> Vec<f32> {
+    let (_, mut delay) = Delay::with_values(values, RATE, FRAMES);
     let mut rig = Rig::new(&delay, &FORMAT);
     let mut out = Vec::with_capacity(frames);
     let mut block = Block::new(0, FRAMES, RATE);
@@ -114,4 +119,16 @@ fn with_no_timeline_a_synced_time_plays_its_free_time() {
     let heard = play(60_000, &[1_000], None, None);
     let free = (free_ms / 1000.0 * 48_000.0).round() as usize;
     assert_eq!(loudest(&heard, 2_000..1_000 + free + 2_000), 1_000 + free);
+}
+
+#[test]
+fn a_new_delay_repeats_on_the_songs_eighth() {
+    // As it opens, but all wet and wide open so its repeat is easy to find.
+    let mut values = Values::default();
+    values.0[delay::position(id::MIX).unwrap()] = 1.0;
+    values.0[delay::position(id::TONE).unwrap()] = 1.0;
+    let heard = play_values(values, 40_000, &[1_000], Some(120.0), None);
+    assert_eq!(loudest(&heard, 6_000..20_000), 13_000, "at 120 an eighth is 12,000 frames");
+    let heard = play_values(values, 40_000, &[1_000], Some(90.0), None);
+    assert_eq!(loudest(&heard, 6_000..24_000), 17_000, "at 90, 16,000");
 }
