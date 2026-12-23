@@ -25,7 +25,11 @@ fn every_parameter_keeps_its_rule_and_has_a_unique_id() {
     assert_eq!(position(id::PHASE_MODE), Some(STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 1));
     assert_eq!(position(id::LINEAR_PHASE_RES), Some(STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 2));
     assert_eq!(position(id::PROPORTIONAL_Q), Some(STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 3));
-    assert_eq!(position(id::PHASE_INVERT), Some(PARAMETER_COUNT - 1));
+    assert_eq!(position(id::PHASE_INVERT), Some(BYPASS_START - 1));
+    for band in [0, 9, BANDS - 1] {
+        assert_eq!(position(&band_id(id::BAND_BYPASS, band)), Some(bypass_position(band)));
+    }
+    assert_eq!(position(id::ANALYZER_FREEZE), Some(PARAMETER_COUNT - 1));
     assert_eq!(position("nope"), None);
 }
 

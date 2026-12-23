@@ -355,3 +355,25 @@ fn its_spectra_survive_a_new_profile_and_are_taken_without_allocating() {
         }
     }
 }
+
+/// What a panel is handed, by its feeds' names: each at its length, and a
+/// tail that holds at the top of the scale.
+#[test]
+fn its_feeds_are_the_spectra_and_the_tail_and_a_held_tail_is_finite() {
+    let (controller, _reverb) = Reverb::new(RATE, FRAMES);
+    let sizes = [("spectrum", 128), ("spectrum_input", 128), ("spectrum_wet", 128), ("tail_curve", 128), ("tail_seconds", 1)];
+    let settled = || {
+        let _ = controller.feeds(0.02);
+        controller.tails.lock().clone().wait();
+        controller.feeds(0.02)
+    };
+    let of = |name: &str| settled().into_iter().find(|(id, _)| id == name).expect("a feed").1;
+    assert_eq!(settled().iter().map(|(id, values)| (id.as_str(), values.len())).collect::<Vec<_>>(), sizes);
+    let rings = of("tail_seconds")[0];
+    assert!(rings > 0.05 && rings < 60.0, "{rings} s");
+
+    controller.set(&ParameterId::name(id::FREEZE), Normalized::new(1.0)).expect("a switch");
+    assert!(f64::from(controller.tail().overall) > crate::LONGEST_TAIL_S, "it holds");
+    assert_eq!(of("tail_seconds"), [crate::LONGEST_TAIL_S]);
+    assert!(of("tail_curve").iter().all(|s| s.is_finite() && *s <= crate::LONGEST_TAIL_S));
+}

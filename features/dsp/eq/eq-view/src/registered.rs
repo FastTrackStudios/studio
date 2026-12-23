@@ -42,7 +42,7 @@ pub fn response(value: &dyn Fn(&str, f64) -> f64, hz: &[f64]) -> Vec<f64> {
         .filter_map(|band| {
             let of = |id: &str, fallback: f64| value(&eq::band_id(id, band), fallback);
             let (on, shape, freq, _) = eq::band_default(band);
-            if of(eq::id::BAND_ON, f64::from(u8::from(on))) < 0.5 {
+            if of(eq::id::BAND_ON, f64::from(u8::from(on))) < 0.5 || of(eq::id::BAND_BYPASS, 0.0) > 0.5 {
                 return None;
             }
             Some(host::CanonicalBandConfig {

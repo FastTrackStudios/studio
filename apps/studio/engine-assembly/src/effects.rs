@@ -217,6 +217,7 @@ fn silent_in_session(id: &PluginId) -> bool {
 fn silent_no_op() -> Made {
     Made {
         compressor_meters: None,
+        feeds: None,
         processor: Box::new(SilentNoOp::new()),
         parameters: Box::new(|_: &effect_making::Values| None),
         most_latency: 0,
@@ -405,6 +406,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     let most_latency = processor.latency().max(making.rate.hz());
     Ok(Made {
         compressor_meters: None,
+        feeds: None,
         processor,
         parameters: Box::new(move |values: &Values| {
             for (index, value) in slot_values(values) {

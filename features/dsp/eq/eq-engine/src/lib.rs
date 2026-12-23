@@ -17,11 +17,13 @@
 //! Analyzer FFTs and instance discovery run on the control side.
 
 mod automation;
+mod live;
 mod surround;
 use audio::Audio;
 use automation::{Automation, Edit, Schedule, Settings};
-use eq::{BAND_PARAMETERS, BANDS, STAGE_PARAMETERS};
+use eq::{BAND_PARAMETERS, BANDS, BYPASS_START, STAGE_PARAMETERS};
 use eq_dsp::analyzer::{Analyzer, AudioFeed, InstanceId, sharing};
+pub use live::{Reader, Readings, SPECTRUM_BINS};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use std::sync::{
@@ -84,12 +86,12 @@ pub fn latency_of(values: &Values, spectral: u32, rate: f64) -> u32 {
         0
     };
     let band = |b: usize, field: usize| v[STAGE_PARAMETERS + b * BAND_PARAMETERS + field];
-    let in_path = (0..BANDS).any(|b| on(band(b, 0)) && on(band(b, 12)) && band(b, 7).abs() > 1.0e-3);
+    let in_path = (0..BANDS).any(|b| values.sounds(b) && on(band(b, 12)) && band(b, 7).abs() > 1.0e-3);
     phase.saturating_add(character).saturating_add(if in_path { spectral } else { 0 })
 }
 
 /// `taken` with what decides the latency (the model, character, phase mode,
-/// linear-phase resolution, and each band's on, range and spectral switch)
+/// linear-phase resolution, and each band's on, bypass, range and spectral switch)
 /// as `playing` has it: what plays while a graph hasn't compensated `taken`'s latency.
 fn held_back(taken: &Values, playing: &Values) -> Values {
     let mut next = *taken;
@@ -102,6 +104,7 @@ fn held_back(taken: &Values, playing: &Values) -> Values {
             let at = STAGE_PARAMETERS + b * BAND_PARAMETERS + field;
             next.0[at] = playing.0[at];
         }
+        next.0[BYPASS_START + b] = playing.0[BYPASS_START + b];
     }
     next
 }
@@ -173,6 +176,9 @@ pub struct Eq {
     control_latency_info: (u32, f64),
     #[control]
     analyzer: Arc<Analyzer>,
+    #[control]
+    live: Arc<live::Bands>,
+    bands: Arc<live::Bands>,
     feed: AudioFeed,
     meter: Vec<f32>,
     key: Option<[Vec<f64>; 2]>,
@@ -269,6 +275,7 @@ impl Eq {
         analyzer.set_label(&format!("EQ {}", id - (1 << 63) + 1));
         let events = Arc::new(Automation::new());
         let settings = Settings::new(values);
+        let bands = Arc::new(live::Bands::new());
         let pair = Eq::pair(
             Schedule::default(),
             events.clone(),
@@ -283,6 +290,8 @@ impl Eq {
             (settings, eq::parameters()),
             (spectral, rate),
             analyzer,
+            Arc::clone(&bands),
+            bands,
             feed,
             vec![0.0; frames],
             None,
@@ -451,20 +460,24 @@ impl Processor for EqProcessor {
                 *into = f64::from(*from);
             }
         }
+        // Nobody reading the analyser: nothing is measured for it.
+        let watched = self.feed.is_watched();
         let meter = &mut self.meter[..frames];
         let left = &mut self.left[..frames];
         let right = &mut self.right[..frames];
-        if self.surround.is_some() {
-            meter.fill(0.);
-            for ch in 0..input.channels() {
-                for (v, x) in meter.iter_mut().zip(input.channel(ch)) {
-                    *v += *x / input.channels() as f32;
+        if watched {
+            if self.surround.is_some() {
+                meter.fill(0.);
+                for ch in 0..input.channels() {
+                    for (v, x) in meter.iter_mut().zip(input.channel(ch)) {
+                        *v += *x / input.channels() as f32;
+                    }
                 }
+            } else {
+                downmix(meter, left, right);
             }
-        } else {
-            downmix(meter, left, right);
+            self.feed.push_pre(meter);
         }
-        self.feed.push_pre(meter);
         let key = self.key.as_mut().and_then(|[kl, kr]| {
             let source = inputs.get::<Audio>(1)?;
             if source.channels() == 0 || source.frames() < frames {
@@ -476,8 +489,10 @@ impl Processor for EqProcessor {
                     *sample = f64::from(x);
                 }
             }
-            downmix(meter, kl, kr);
-            self.feed.push_sidechain(meter);
+            if watched {
+                downmix(meter, kl, kr);
+                self.feed.push_sidechain(meter);
+            }
             Some(())
         });
         let midi = if self.midi_input {
@@ -489,15 +504,22 @@ impl Processor for EqProcessor {
         };
         self.render(block, frames, key.is_some(), midi);
         let meter = &mut self.meter[..frames];
+        if watched {
+            let stage = self.surround.as_ref().map_or(&*self.stage, surround::Surround::front);
+            self.bands.publish(stage, frames);
+        }
         if let Some(bus) = &self.surround {
             bus.write(out, frames, meter);
+        } else if watched {
+            downmix(meter, &self.left[..frames], &self.right[..frames]);
+        }
+        if watched {
             self.feed.push_post(meter);
+            self.feed.played(frames as u32);
+        }
+        if self.surround.is_some() {
             return;
         }
-        let left = &self.left[..frames];
-        let right = &self.right[..frames];
-        downmix(meter, left, right);
-        self.feed.push_post(meter);
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {

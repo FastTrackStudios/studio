@@ -108,6 +108,11 @@ impl Surround {
         Self { routing, groups }
     }
 
+    /// The front pair's stage: whose bands a panel shows.
+    pub(crate) fn front(&self) -> &Stage {
+        &self.groups[0].stage
+    }
+
     pub(crate) fn load(&mut self, input: &audio::AudioBuffer, frames: usize) {
         for group in &mut self.groups {
             for (dst, ch) in group.audio.iter_mut().zip(group.channels) {

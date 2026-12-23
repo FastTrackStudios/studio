@@ -17,11 +17,10 @@ pub const COMP_VERSION: u32 = 1;
 /// The EQ's schema version.
 pub const EQ_VERSION: u32 = 1;
 
-/// The EQ's analysis feeds: its analyser's spectra (`eq-engine` pushes
-/// the stage's input before it, its output after it, and the key when
-/// it has one).
-/// The EQ engine's spectra, and the levels into and out of its block (the
-/// chain's taps, which the host feeds for any block).
+/// The EQ engine's spectra (the stage's input before it, its output after
+/// it, and the key when it has one), and the levels into and out of its
+/// block (the chain's taps, which the host feeds for any block). Each
+/// band's own are [`eq_feeds`]'.
 const EQ_FEEDS: &[&str] = &["spectrum", "spectrum_input", "spectrum_sidechain", "input", "output"];
 
 /// The analysis feeds every dynamics effect's meters can show.
@@ -107,8 +106,15 @@ pub fn eq() -> Schema {
             param: eq::id::MODEL.into(),
             values: eq::MODELS.iter().enumerate().map(|(at, m)| (m.id.to_string(), at as f64)).collect(),
         }),
-        feeds: EQ_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: eq_feeds(),
     }
+}
+
+/// The EQ's feeds, and per band (`band_gain_3`) its gain as its dynamics
+/// have moved it, the level they hear and the threshold it's held against.
+fn eq_feeds() -> Vec<String> {
+    let bands = (0..eq::BANDS).flat_map(|band| ["band_gain", "band_trigger", "band_threshold"].map(|name| eq::band_id(name, band)));
+    EQ_FEEDS.iter().map(|f| (*f).to_string()).chain(bands).collect()
 }
 
 /// The levels into and out of a block: the chain's taps either side of it,

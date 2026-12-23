@@ -52,6 +52,10 @@ fn the_eq_pros_manifest_checks() {
     assert_eq!(q.writes[0].0, "q_3");
     assert!((q.writes[0].1.to_engine(1.0) - ::eq::Q_SCALE).abs() < 1e-9);
     assert!(face.control("eq/dynthr_24").is_some());
+    // The graph's switch on is the band not bypassed.
+    let on = face.control("eq/b3_on").expect("band 3's switch on the graph");
+    assert_eq!(on.writes[0].0, "bypass_3");
+    assert_eq!((on.writes[0].1.to_engine(1.0), on.writes[0].1.to_engine(0.0)), (0.0, 1.0));
 }
 
 #[test]

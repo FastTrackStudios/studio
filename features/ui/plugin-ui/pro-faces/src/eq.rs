@@ -7,8 +7,7 @@
 //! The graph's band addresses are its own (`eq/b{n}_freq`, a template over
 //! the bands); each is mapped to the contract's (`freq_3`) through a law
 //! where the units differ. What the graph has and the contract lacks (a
-//! band's bypass apart from its being in use, its name, the analyser's
-//! layers) is the face's own.
+//! band's name, the analyser's layers) is the face's own.
 
 use frame::document::proto::{NodeId, TextAlign};
 use frame::surface::kit::{Place, draw};
@@ -122,7 +121,7 @@ fn graph(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w): (f64, 
 }
 
 /// Band `band`'s graph addresses (`b{n}_*`), each writing its contract
-/// parameter, and the graph's own bypass as the face's.
+/// parameter.
 fn map_band(sheet: &mut Sheet, band: usize) {
     let n = band + 1;
     let id = |field: &str| eq::band_id(field, band);
@@ -164,11 +163,10 @@ fn map_band(sheet: &mut Sheet, band: usize) {
         ..Parameter::choice(ParameterId::name("slope"), "Slope", SLOPES)
     };
     sheet.map(&format!("b{n}_slope"), &id(eq::id::BAND_SLOPE), slope_choice, &table(SLOPES.len()));
-    let bypass = format!("b{n}_on");
-    sheet.local_as(
-        &bypass,
-        Parameter::toggle(ParameterId::name(bypass.as_str()), format!("B{n} Graph Bypass"), true),
-    );
+    // The graph's switch is on while the band sounds, the contract's while
+    // it's bypassed.
+    let sounds = Parameter::toggle(ParameterId::name("on"), "On", true);
+    sheet.map(&format!("b{n}_on"), &id(eq::id::BAND_BYPASS), sounds, "@linear{slope -1, at 1}");
 }
 
 /// The contract's parameter `id`, as it is.
@@ -283,6 +281,7 @@ fn band(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f
             let rect = (632.0 + col * 92.0, 96.0 + row * 32.0, 86.0, 24.0);
             shown.push(kit::toggle(b, sheet, s, &id(field), text, rect));
         }
+        shown.push(kit::toggle_again(b, sheet, s, &own("on"), "ACTIVE", (724.0, 160.0, 86.0, 24.0)));
         for root in shown {
             kit::only_when(b, root, SHOWING, band as f64);
         }
@@ -331,19 +330,25 @@ fn output(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64,
     kit::cycle(b, sheet, s, eq::id::PROPORTIONAL_Q, "PROP Q", (176.0, 188.0, 158.0, 20.0));
 }
 
-/// The hardware models' own controls, the selected model's shown.
+/// The models' own controls, the selected model's shown.
 fn hardware(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
-    let s = kit::section(b, page, "Hardware model", rect);
+    let s = kit::section(b, page, "Model", rect);
     kit::label(
         b,
         s,
-        "The selected model's own controls (Parametric has none: its bands are above)",
+        "The selected model's own controls (Parametric: its bands are above, its analyser's here)",
         (rect.2 - 470.0, 6.0, 460.0),
         8.0,
         FAINT,
         TextAlign::Right,
     );
     use eq::id;
+    let parametric = Model {
+        values: &[0.0],
+        toggles: &[(id::ANALYZER_FREEZE, "FREEZE")],
+        cycles: &[(id::ANALYZER_RESOLUTION, "WINDOW"), (id::ANALYZER_SPEED, "SPEED")],
+        knobs: &[(id::ANALYZER_TILT, "Tilt")],
+    };
     let pultec = Model {
         values: &[1.0],
         toggles: &[(id::PULTEC_EQ_IN, "EQ IN")],
@@ -405,7 +410,7 @@ fn hardware(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f6
             (id::SSL_TRIM, "Trim"),
         ],
     };
-    for model in [pultec, neve, api, ssl] {
+    for model in [parametric, pultec, neve, api, ssl] {
         model.draw(b, sheet, s);
     }
 }

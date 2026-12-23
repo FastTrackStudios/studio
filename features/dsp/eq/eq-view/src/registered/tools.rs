@@ -33,8 +33,8 @@ pub(super) fn add_bells(face: &FaceProps, curve: &[Bell]) -> Option<usize> {
     let mut first = None;
     for (band, &(hz, gain, q)) in slots.zip(curve) {
         first.get_or_insert(band);
-        // A disabled slot may have been dynamic or keyed. Start from a clean bell.
-        for field in eq::BAND_IDS.into_iter().skip(1).chain([id::BAND_ON]) {
+        // A disabled slot may have been dynamic, keyed or bypassed. Start from a clean bell.
+        for field in eq::BAND_IDS.into_iter().skip(1).chain([id::BAND_BYPASS, id::BAND_ON]) {
             if let Some((p, old)) = hardware::value_of(face, &eq::band_id(field, band)) {
                 let v = match field {
                     id::BAND_ON => 1.,
@@ -279,7 +279,7 @@ fn InstanceEditor(instance: u64, band: usize) -> Element {
             strong {"Monitored EQ · Band {band+1} / MIDI Learn"}
             div {style:"margin-top:8px;color:#aebdce;font-variant-numeric:tabular-nums","Frame {frame} · {rate:.0} Hz · Latency {delay} samples ({1000.*delay as f64/rate:.2} ms)"}
             div {style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;margin:10px 0",
-                for field in eq::BAND_IDS { {panel::control(&face,&eq::band_id(field,band),false)} }
+                for field in eq::BAND_IDS.into_iter().chain([id::BAND_BYPASS]) { {panel::control(&face,&eq::band_id(field,band),false)} }
                 {panel::control(&face,id::OUTPUT,false)}
             }
             if let Some(mask)=(remote.mask)(band) {

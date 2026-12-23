@@ -115,7 +115,10 @@ agent-socket.workspace = true
 actions.workspace = true
 libc.workspace = true
 # The block inventory and faces gallery (tests/integration/blocks.rs): every kind's
-# contract, for its parameters and algorithms, and the faces painted on the CPU.
+# contract, for its parameters and algorithms, its Pro page, and the faces painted on the CPU.
+effect-face.workspace = true
+effect-schemas.workspace = true
+face-library.workspace = true
 parameters.workspace = true
 delay.workspace = true
 reverb.workspace = true

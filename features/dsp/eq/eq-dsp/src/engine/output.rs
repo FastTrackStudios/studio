@@ -102,15 +102,13 @@ impl FtsEq {
         let n = self.auto_grid_static_db.len();
         let live = &mut self.auto_live;
         live.fill(0.0);
-        let mut region = 0usize;
         for (band, (live_slot, slot)) in live.iter_mut().zip(&self.bands).enumerate() {
             let (used, on) = (slot.used, slot.enabled);
             if !(used && on) {
                 continue;
             }
             if slot.spectral.on && slot.dynamics.range_db.abs() > 1.0e-3 {
-                *live_slot = -self.spectral.region_reduction_db(region);
-                region = region.saturating_add(1);
+                *live_slot = -self.spectral.region_reduction_db(band);
             } else if slot.dyn_active {
                 // The band's live gain relative to the base the static chain
                 // is NOT carrying — a dynamic band is out of that chain

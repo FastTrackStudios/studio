@@ -92,11 +92,11 @@ controls {
         writes ({param slope_1, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b1_on" {
-        label "B1 Graph Bypass"
+        label "B1 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_1, law @linear{slope -1, at 1}})
     }
     "eq/b2_used" {
         label "B2 On"
@@ -163,11 +163,11 @@ controls {
         writes ({param slope_2, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b2_on" {
-        label "B2 Graph Bypass"
+        label "B2 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_2, law @linear{slope -1, at 1}})
     }
     "eq/b3_used" {
         label "B3 On"
@@ -234,11 +234,11 @@ controls {
         writes ({param slope_3, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b3_on" {
-        label "B3 Graph Bypass"
+        label "B3 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_3, law @linear{slope -1, at 1}})
     }
     "eq/b4_used" {
         label "B4 On"
@@ -305,11 +305,11 @@ controls {
         writes ({param slope_4, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b4_on" {
-        label "B4 Graph Bypass"
+        label "B4 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_4, law @linear{slope -1, at 1}})
     }
     "eq/b5_used" {
         label "B5 On"
@@ -376,11 +376,11 @@ controls {
         writes ({param slope_5, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b5_on" {
-        label "B5 Graph Bypass"
+        label "B5 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_5, law @linear{slope -1, at 1}})
     }
     "eq/b6_used" {
         label "B6 On"
@@ -447,11 +447,11 @@ controls {
         writes ({param slope_6, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b6_on" {
-        label "B6 Graph Bypass"
+        label "B6 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_6, law @linear{slope -1, at 1}})
     }
     "eq/b7_used" {
         label "B7 On"
@@ -518,11 +518,11 @@ controls {
         writes ({param slope_7, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b7_on" {
-        label "B7 Graph Bypass"
+        label "B7 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_7, law @linear{slope -1, at 1}})
     }
     "eq/b8_used" {
         label "B8 On"
@@ -589,11 +589,11 @@ controls {
         writes ({param slope_8, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b8_on" {
-        label "B8 Graph Bypass"
+        label "B8 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_8, law @linear{slope -1, at 1}})
     }
     "eq/b9_used" {
         label "B9 On"
@@ -660,11 +660,11 @@ controls {
         writes ({param slope_9, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b9_on" {
-        label "B9 Graph Bypass"
+        label "B9 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_9, law @linear{slope -1, at 1}})
     }
     "eq/b10_used" {
         label "B10 On"
@@ -731,11 +731,11 @@ controls {
         writes ({param slope_10, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b10_on" {
-        label "B10 Graph Bypass"
+        label "B10 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_10, law @linear{slope -1, at 1}})
     }
     "eq/b11_used" {
         label "B11 On"
@@ -802,11 +802,11 @@ controls {
         writes ({param slope_11, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b11_on" {
-        label "B11 Graph Bypass"
+        label "B11 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_11, law @linear{slope -1, at 1}})
     }
     "eq/b12_used" {
         label "B12 On"
@@ -873,11 +873,11 @@ controls {
         writes ({param slope_12, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b12_on" {
-        label "B12 Graph Bypass"
+        label "B12 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_12, law @linear{slope -1, at 1}})
     }
     "eq/b13_used" {
         label "B13 On"
@@ -944,11 +944,11 @@ controls {
         writes ({param slope_13, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b13_on" {
-        label "B13 Graph Bypass"
+        label "B13 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_13, law @linear{slope -1, at 1}})
     }
     "eq/b14_used" {
         label "B14 On"
@@ -1015,11 +1015,11 @@ controls {
         writes ({param slope_14, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b14_on" {
-        label "B14 Graph Bypass"
+        label "B14 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_14, law @linear{slope -1, at 1}})
     }
     "eq/b15_used" {
         label "B15 On"
@@ -1086,11 +1086,11 @@ controls {
         writes ({param slope_15, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b15_on" {
-        label "B15 Graph Bypass"
+        label "B15 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_15, law @linear{slope -1, at 1}})
     }
     "eq/b16_used" {
         label "B16 On"
@@ -1157,11 +1157,11 @@ controls {
         writes ({param slope_16, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b16_on" {
-        label "B16 Graph Bypass"
+        label "B16 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_16, law @linear{slope -1, at 1}})
     }
     "eq/b17_used" {
         label "B17 On"
@@ -1228,11 +1228,11 @@ controls {
         writes ({param slope_17, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b17_on" {
-        label "B17 Graph Bypass"
+        label "B17 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_17, law @linear{slope -1, at 1}})
     }
     "eq/b18_used" {
         label "B18 On"
@@ -1299,11 +1299,11 @@ controls {
         writes ({param slope_18, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b18_on" {
-        label "B18 Graph Bypass"
+        label "B18 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_18, law @linear{slope -1, at 1}})
     }
     "eq/b19_used" {
         label "B19 On"
@@ -1370,11 +1370,11 @@ controls {
         writes ({param slope_19, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b19_on" {
-        label "B19 Graph Bypass"
+        label "B19 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_19, law @linear{slope -1, at 1}})
     }
     "eq/b20_used" {
         label "B20 On"
@@ -1441,11 +1441,11 @@ controls {
         writes ({param slope_20, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b20_on" {
-        label "B20 Graph Bypass"
+        label "B20 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_20, law @linear{slope -1, at 1}})
     }
     "eq/b21_used" {
         label "B21 On"
@@ -1512,11 +1512,11 @@ controls {
         writes ({param slope_21, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b21_on" {
-        label "B21 Graph Bypass"
+        label "B21 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_21, law @linear{slope -1, at 1}})
     }
     "eq/b22_used" {
         label "B22 On"
@@ -1583,11 +1583,11 @@ controls {
         writes ({param slope_22, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b22_on" {
-        label "B22 Graph Bypass"
+        label "B22 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_22, law @linear{slope -1, at 1}})
     }
     "eq/b23_used" {
         label "B23 On"
@@ -1654,11 +1654,11 @@ controls {
         writes ({param slope_23, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b23_on" {
-        label "B23 Graph Bypass"
+        label "B23 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_23, law @linear{slope -1, at 1}})
     }
     "eq/b24_used" {
         label "B24 On"
@@ -1725,11 +1725,11 @@ controls {
         writes ({param slope_24, law @table{values (0 1 2 3 4 5 6 7 8 9 10)}})
     }
     "eq/b24_on" {
-        label "B24 Graph Bypass"
+        label "B24 Bypass"
         range (0 1)
         default 1
         labels ("Off" "On")
-        local true
+        writes ({param bypass_24, law @linear{slope -1, at 1}})
     }
     "eq/range" {
         label "dB Range"
@@ -3990,6 +3990,33 @@ controls {
         default 0
         labels ("Off" "Gain-Q" "Classic")
         writes ({param proportional_q})
+    }
+    "eq/analyzer_freeze" {
+        label "Analyzer Freeze"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param analyzer_freeze})
+    }
+    "eq/analyzer_resolution" {
+        label "Analyzer Resolution"
+        range (0 3)
+        default 1
+        labels ("1024" "2048" "4096" "8192")
+        writes ({param analyzer_resolution})
+    }
+    "eq/analyzer_speed" {
+        label "Analyzer Speed"
+        range (0 3)
+        default 1
+        labels ("Slow" "Medium" "Fast" "Very Fast")
+        writes ({param analyzer_speed})
+    }
+    "eq/analyzer_tilt" {
+        label "Analyzer Tilt"
+        range (0 6)
+        default 4.5
+        writes ({param analyzer_tilt})
     }
     "eq/pultec_eq_in" {
         label "Pultec EQ In"
