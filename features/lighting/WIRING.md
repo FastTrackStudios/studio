@@ -58,9 +58,9 @@ and it plays there, every name looked up again.
   white emitter; its `beams.json`), the cameras, the
   profile's mappings (`patch.set_bindings`: which group a role is, which
   point a focus role is), and anything else in metres or DMX addresses.
-  The safety rules' fixtures and strobe ceiling are the venue's too: its
-  `safety.json` (`{"protected": [...], "venue_ceiling_hz": 10}`, each
-  optional), laid over the show's own rules (its strobe use, what happens
+  The safety rules' fixtures, where its moving heads may point and its
+  strobe ceiling are the venue's too: its `safety.json` (`{"protected":
+  [...], "movement": [...], "venue_ceiling_hz": 10}`, each optional), laid over the show's own rules (its strobe use, what happens
   on stop, panic) where it plays.
 - **Session-owned:** the show. Its lanes, clips, presses, hits, the desk,
   the schemes and colours, the intensity and FX palettes, the position

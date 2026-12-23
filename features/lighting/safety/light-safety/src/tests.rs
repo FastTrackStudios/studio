@@ -102,6 +102,71 @@ fn a_protected_minimum_above_its_maximum_is_refused() {
     );
 }
 
+fn turn(from_deg: f32, to_deg: f32) -> Turn {
+    Turn { from_deg, to_deg }
+}
+
+fn at(x: f64, y: f64, z: f64) -> Vec3 {
+    Vec3 { x, y, z }
+}
+
+/// The movers kept out of the audience, turning at most 200 degrees a second.
+fn movers() -> MovementLimit {
+    MovementLimit {
+        target: Selection::Group(String::from("Movers")),
+        pan: Some(turn(-90.0, 90.0)),
+        tilt: Some(turn(-100.0, 135.0)),
+        max_deg_per_second: Some(200.0),
+        keep_out: vec![KeepOut { name: String::from("Audience"), from: at(-6.0, -12.0, 0.0), to: at(6.0, -3.0, 2.2), margin_deg: 8.0 }],
+    }
+}
+
+fn moving(limit: MovementLimit) -> Result<SafetyRules, SafetyError> {
+    rules().apply(&SetMovement { movement: vec![limit] })
+}
+
+#[test]
+fn set_movement_replaces_the_limits() {
+    let r = moving(movers()).unwrap();
+    assert_eq!(r.movement, vec![movers()]);
+    assert!(r.apply(&SetMovement { movement: Vec::new() }).unwrap().movement.is_empty());
+    let free = MovementLimit { pan: None, tilt: None, max_deg_per_second: None, keep_out: Vec::new(), ..movers() };
+    assert_eq!(moving(free.clone()).unwrap().movement, vec![free]);
+}
+
+#[test]
+fn a_minus_zero_is_a_zero() {
+    let r = moving(MovementLimit { pan: Some(turn(-0.0, 10.0)), ..movers() }).unwrap();
+    assert!(r.movement[0].pan.unwrap().from_deg.is_sign_positive());
+}
+
+#[test]
+fn a_turn_past_the_heads_reach_or_backwards_is_refused() {
+    assert_eq!(moving(MovementLimit { pan: Some(turn(-300.0, 0.0)), ..movers() }), Err(SafetyError::PastReach { deg: -300.0, reach: 270.0 }));
+    assert_eq!(moving(MovementLimit { tilt: Some(turn(0.0, 136.0)), ..movers() }), Err(SafetyError::PastReach { deg: 136.0, reach: 135.0 }));
+    assert_eq!(moving(MovementLimit { tilt: Some(turn(40.0, 10.0)), ..movers() }), Err(SafetyError::TurnBackwards { from: 40.0, to: 10.0 }));
+    assert_eq!(moving(MovementLimit { pan: Some(turn(f32::NAN, 0.0)), ..movers() }), Err(SafetyError::NotFinite));
+}
+
+#[test]
+fn a_speed_of_nothing_is_refused_and_a_keep_out_zone_needs_one() {
+    assert_eq!(moving(MovementLimit { max_deg_per_second: Some(0.0), ..movers() }), Err(SafetyError::NoSpeed));
+    assert_eq!(moving(MovementLimit { max_deg_per_second: Some(-1.0), ..movers() }), Err(SafetyError::Negative { value: -1.0 }));
+    assert_eq!(moving(MovementLimit { max_deg_per_second: None, ..movers() }), Err(SafetyError::KeepOutNeedsSpeed));
+}
+
+#[test]
+fn a_keep_out_zone_has_a_place_and_a_margin_a_beam_could_have() {
+    let zone = |change: fn(&mut KeepOut)| {
+        let mut limit = movers();
+        change(&mut limit.keep_out[0]);
+        moving(limit)
+    };
+    assert_eq!(zone(|z| z.to.z = f64::INFINITY), Err(SafetyError::NotFinite));
+    assert_eq!(zone(|z| z.margin_deg = -1.0), Err(SafetyError::Negative { value: -1.0 }));
+    assert_eq!(zone(|z| z.margin_deg = 60.0), Err(SafetyError::MarginTooWide { margin: 60.0 }));
+}
+
 #[test]
 fn set_on_stop_sets_it() {
     let r = rules().apply(&SetOnStop { on_stop: OnStop::FadeToBlack { seconds: 2.0 } }).unwrap();
@@ -136,6 +201,7 @@ fn actions_rebuild_the_rules() {
         SetVenueCeiling { hz: 10.0 },
         SetStrobe { max_hz: 8.0, enabled: false },
         SetProtected { protected: vec![house(0.3, 0.6)] },
+        SetMovement { movement: vec![movers()] },
         SetOnStop { on_stop: OnStop::Black },
         Panic,
     ]
@@ -151,6 +217,8 @@ fn actions_rebuild_the_rules() {
 #[test]
 fn the_rules_read_back_from_json() {
     let r = rules().apply(&SetProtected { protected: vec![house(0.3, 0.6)] }).unwrap();
+    assert!(!serde_json::to_string(&r).unwrap().contains("movement"), "no limits: written as before there were any");
+    let r = r.apply(&SetMovement { movement: vec![movers()] }).unwrap();
     let text = serde_json::to_string(&r).unwrap();
     assert_eq!(serde_json::from_str::<SafetyRules>(&text).unwrap(), r);
     assert_eq!(serde_json::from_str::<SafetyRules>("{}").unwrap(), rules());
@@ -166,6 +234,11 @@ fn action() -> impl Strategy<Value = SafetyAction> {
         Just(Panic),
         Just(ClearPanic),
         (-0.5f32..1.5, -0.5f32..1.5).prop_map(|(min, max)| SetProtected { protected: vec![house(min, max)] }),
+        (-300.0f32..300.0, prop::option::of(-10.0f32..400.0), -5.0f32..60.0).prop_map(|(to, speed, margin)| {
+            let mut limit = MovementLimit { pan: Some(turn(-90.0, to)), max_deg_per_second: speed, ..movers() };
+            limit.keep_out[0].margin_deg = margin;
+            SetMovement { movement: vec![limit] }
+        }),
     ]
 }
 
@@ -179,6 +252,7 @@ proptest! {
             }
             prop_assert!(r.strobe.max_hz <= r.venue_ceiling_hz, "{r:?} after {a:?}");
             prop_assert!(r.venue_ceiling_hz <= DMX_MAX_FLASH_HZ);
+            prop_assert!(r.movement.iter().all(|m| m.keep_out.is_empty() || m.max_deg_per_second.is_some_and(|v| v > 0.0)));
             prop_assert!(r.protected.iter().all(|p| (0.0..=p.max_level).contains(&p.min_level) && p.max_level <= 1.0));
         }
     }

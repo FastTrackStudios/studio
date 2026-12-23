@@ -585,9 +585,9 @@ fn palette_actions() -> Vec<ProjectAction> {
 
 /// The lighting safety rules: a venue raising its strobe ceiling, the show
 /// setting its own under it and turning strobes off, the house lights
-/// protected through a blackout, a fade on stop, a panic and its clearing.
+/// protected through a blackout, the movers kept off the audience, a fade on stop, a panic and its clearing.
 fn safety_actions() -> Vec<ProjectAction> {
-    use light_safety::{OnStop, Protected, SafetyAction as Z};
+    use light_safety::{KeepOut, MovementLimit, OnStop, Protected, SafetyAction as Z, Turn};
     vec![
         Z::SetVenueCeiling { hz: 5.0 }.into(),
         Z::SetStrobe { max_hz: 4.0, enabled: false }.into(),
@@ -597,6 +597,21 @@ fn safety_actions() -> Vec<ProjectAction> {
                 max_level: 0.8,
                 min_level: 0.2,
                 survives_blackout: true,
+            }],
+        }
+        .into(),
+        Z::SetMovement {
+            movement: vec![MovementLimit {
+                target: patch::Selection::Group("Movers".into()),
+                pan: None,
+                tilt: Some(Turn { from_deg: -20.0, to_deg: 110.0 }),
+                max_deg_per_second: Some(180.0),
+                keep_out: vec![KeepOut {
+                    name: "Audience".into(),
+                    from: patch::Vec3 { x: -6.0, y: -12.5, z: 0.0 },
+                    to: patch::Vec3 { x: 6.0, y: -3.0, z: 2.2 },
+                    margin_deg: 8.0,
+                }],
             }],
         }
         .into(),

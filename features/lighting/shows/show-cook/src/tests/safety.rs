@@ -7,7 +7,7 @@ use std::sync::Arc;
 use dmx_encode::{FixtureProfile, PatchTable, Patched};
 use fixture::{Attribute, ChanId, ChannelMap, ColorChannel};
 use item::{Item, ItemId};
-use light_safety::{BROADCAST_MAX_HZ, SafetyAction, SafetyRules};
+use light_safety::{BROADCAST_MAX_HZ, KeepOut, MovementLimit, SafetyAction, SafetyRules};
 use lighting_item::{Clip, ClipContent, ClipId, Lane, LaneId, LightingItem, PresetKind};
 use palette::Target;
 use tempo_map::{TempoMap, TimeSignature};
@@ -177,4 +177,234 @@ fn a_rebuild_does_not_start_the_strobe_ceiling_again() {
         .apply(&SafetyAction::SetVenueCeiling { hz: BROADCAST_MAX_HZ })
         .unwrap();
     assert_eq!(busiest(&school), 3);
+}
+
+// A moving head and an audience, on the bytes.
+
+/// A head (3, on channels 11 to 15: 16-bit pan and tilt, a dimmer) hung 5 m
+/// up and straight down at rest, in front of it (`-y`, panned to 180) an
+/// audience from 3 to 12 m; and its limit: out of there, at `speed`.
+fn house(speed: f32) -> (Arc<Stage>, SafetyRules) {
+    let (x, y, z) = (0.0, 0.0, 5.0);
+    let map = ChannelMap::new(
+        5,
+        vec![
+            (0, Attribute::Pan),
+            (1, Attribute::PanFine),
+            (2, Attribute::Tilt),
+            (3, Attribute::TiltFine),
+            (4, Attribute::Dimmer),
+        ],
+    );
+    let table = PatchTable::from_entries([patched(3, 11, map)]);
+    let placement = patch::Placement {
+        position: patch::Vec3 { x, y, z },
+        orientation: patch::Quat { w: 1.0, x, y, z: 0.0 },
+    };
+    let rig = light_patch::Rig::new(vec![light_patch::FixtureInfo {
+        chan: 3,
+        placement: Some(placement),
+        manufacturer: String::new(),
+        model: String::new(),
+        tags: Vec::new(),
+    }]);
+    let groups = vec![patch::Group {
+        name: "Movers".into(),
+        chans: vec![3],
+    }];
+    let audience = KeepOut {
+        name: "Audience".into(),
+        from: patch::Vec3 { x: -6.0, y: -12.0, z: 0.0 },
+        to: patch::Vec3 { x: 6.0, y: -3.0, z: 2.2 },
+        margin_deg: 0.0,
+    };
+    let limit = MovementLimit {
+        target: patch::Selection::Group("Movers".into()),
+        pan: None,
+        tilt: None,
+        max_deg_per_second: Some(speed),
+        keep_out: vec![audience],
+    };
+    let rules = SafetyRules::default()
+        .apply(&SafetyAction::SetMovement { movement: vec![limit] })
+        .unwrap();
+    (
+        Arc::new(Stage {
+            defaults: table.defaults(),
+            table,
+            rig,
+            groups,
+            ..Stage::default()
+        }),
+        rules,
+    )
+}
+
+/// Cues of the head at full, panned to 180, at each of `tilts`, a second
+/// apart.
+fn aimed(stage: &Arc<Stage>, tilts: &[f32], rules: &SafetyRules) -> ItemLights {
+    let list = show::CueListId(1);
+    let cue = |tilt: f32| {
+        let value = |attr, value| light_show::CueValue { chan: 3, attr, value };
+        light_show::Cue {
+            values: vec![
+                value(Attribute::Dimmer, 1.0),
+                value(Attribute::Pan, 180.0),
+                value(Attribute::Tilt, tilt),
+            ],
+            ..light_show::Cue::default()
+        }
+    };
+    let ids = || (1_u32..).zip(tilts);
+    let lists = Lists::from([(list, ids().map(|(n, tilt)| (show::CueId(n.into()), cue(*tilt))).collect())]);
+    let clip = |n: u32| {
+        Clip::new(
+            ClipId(n),
+            LaneId(1),
+            f64::from(n - 1) * 2.0,
+            2.0,
+            ClipContent::Cue {
+                list,
+                cue: show::CueId(n.into()),
+            },
+        )
+    };
+    let lighting = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Aims")],
+        clips: ids().map(|(n, _)| (ClipId(n), clip(n))).collect(),
+    };
+    #[expect(clippy::cast_precision_loss, reason = "a few seconds")]
+    let items = [lighting.item(ItemId(1), TrackId(1), 0.0, tilts.len() as f64)];
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let playing = PlayingItems {
+        stage: stage.clone(),
+        lists: &lists,
+        items: &items,
+        tempo: &tempo,
+        rate: SampleRate::constant(48_000),
+        hz: HZ,
+        hand: None,
+    };
+    ItemLights::build(&playing).with_safety(rules)
+}
+
+/// Where the head is on the wire: its pan and tilt, degrees, and its level.
+fn head(frame: &crate::live::Frame) -> (f32, f32, u8) {
+    let at = &frame.universe(1).unwrap()[10..15];
+    let turned = |coarse: u8, fine: u8, travel: f32| (f32::from(u16::from_be_bytes([coarse, fine])) / 65_535.0 - 0.5) * travel;
+    (turned(at[0], at[1], 540.0), turned(at[2], at[3], 270.0), at[4])
+}
+
+/// The whole way, on the wire: asked into the audience it stops at the edge
+/// (the foot of the front row, atan(3 / 5), and a degree), asked over their
+/// heads it goes there dark, and is lit again past them.
+#[test]
+fn a_head_asked_into_the_audience_stops_at_the_edge_and_passes_them_dark() {
+    let (stage, rules) = house(200.0);
+    let mut held = aimed(&stage, &[0.0, 45.0, 100.0], &rules);
+    let mut free = aimed(&stage, &[0.0, 45.0, 100.0], &SafetyRules::default());
+    let mut at = |k: u64| (head(free.evaluate(k)), head(held.evaluate(k)));
+    let mut dark = Vec::new();
+    for k in 0..120 {
+        let (asked, (pan, tilt, level)) = at(k);
+        assert_eq!(asked.2, 255, "asked to be lit throughout");
+        assert!((pan - 180.0).abs() < 0.01);
+        match k {
+            20 => assert_eq!((asked.1.round(), tilt.round(), level), (0.0, 0.0, 255)),
+            60 => assert!(
+                (asked.1 - 45.0).abs() < 0.01 && (tilt - 29.96).abs() < 0.02 && level == 255,
+                "at the edge, lit: {tilt} {level}"
+            ),
+            110 => assert_eq!((asked.1.round(), tilt.round(), level), (100.0, 100.0, 255)),
+            _ => {}
+        }
+        if level == 0 {
+            dark.push(k);
+        } else {
+            assert!(!(30.97..76.86).contains(&tilt), "lit at {tilt} in frame {k}");
+        }
+    }
+    assert!(
+        (8..=12).contains(&dark.len()) && dark.iter().all(|k| (80..100).contains(k)),
+        "dark on its way over them alone: {dark:?}"
+    );
+}
+
+/// A crossfade back to the show mixes bytes; a head with limits is where
+/// they put it all the same.
+#[test]
+fn a_crossfade_does_not_take_a_head_through_the_audience_lit() {
+    let (stage, rules) = house(200.0);
+    let mut lights = aimed(&stage, &[0.0, 100.0, 100.0], &rules);
+    lights.evaluate(10);
+    lights.take_hand(&mut DeskOverlay::default().showing(ShowAs::Held, 1.0));
+    for k in 11..60 {
+        assert_eq!(head(lights.evaluate(k)).1.round(), 0.0, "held where it was");
+    }
+    lights.take_hand(&mut DeskOverlay::default().showing(ShowAs::Seen, 1.0));
+    let mut dark = 0;
+    for k in 60..110 {
+        let (_, tilt, level) = head(lights.evaluate(k));
+        dark += u32::from(level == 0);
+        assert!(level == 0 || !(30.97..76.86).contains(&tilt), "lit at {tilt} in frame {k}");
+    }
+    assert!(dark > 5);
+    assert_eq!(head(lights.evaluate(110)).1.round(), 100.0);
+}
+
+/// With the transport standing still a frame is worked out once; a head on
+/// its way asks for the engine clock's until it's there.
+#[test]
+fn a_head_turns_on_to_its_goal_with_the_transport_stopped() {
+    let (stage, rules) = house(100.0);
+    let mut lights = aimed(&stage, &[0.0, 100.0], &rules);
+    assert_eq!(head(lights.evaluate(10)).1.round(), 0.0);
+    assert!(!Evaluate::hand_on(&lights));
+    lights.evaluate(60);
+    let mut frames = 1;
+    while Evaluate::hand_on(&lights) {
+        lights.evaluate(60);
+        frames += 1;
+        assert!(frames < 100, "it gets there");
+    }
+    assert_eq!(
+        (frames, head(lights.evaluate(60)).1.round()),
+        (40, 100.0),
+        "100 degrees at 100 a second"
+    );
+}
+
+/// The safety stage's beam is the one a focus point is aimed with: from any
+/// hang, the pan and tilt solved for a point send the beam at it.
+#[test]
+fn the_beam_kept_out_of_a_zone_is_the_one_a_focus_point_is_aimed_with() {
+    let turns = [
+        (1.0, 0.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0, 0.0),
+        (0.7, 0.1, -0.6, 0.3),
+        (0.2, -0.9, 0.3, 0.1),
+        (0.5, 0.5, 0.5, -0.5),
+    ];
+    let places = [(0.0, 0.0, 5.0), (-4.0, 2.5, 6.1), (3.0, -7.0, 0.4)];
+    let points = [(0.0, -6.0, 1.6), (5.0, 3.0, 0.0), (-2.0, -9.0, 7.5), (0.1, 0.1, 0.0)];
+    let vec = |(x, y, z): (f64, f64, f64)| patch::Vec3 { x, y, z };
+    for (w, x, y, z) in turns {
+        let long = f64::sqrt(w * w + x * x + y * y + z * z);
+        let mount = patch::Quat {
+            w: w / long,
+            x: x / long,
+            y: y / long,
+            z: z / long,
+        };
+        for (place, point) in places
+            .iter()
+            .flat_map(|place| points.iter().map(move |point| (vec(*place), vec(*point))))
+        {
+            let beam = light_safety_engine::movement::beam(mount, light_patch::pan_tilt_deg_to_point(place, mount, point));
+            let to = vec((point.x - place.x, point.y - place.y, point.z - place.z));
+            let far = f64::sqrt(to.x * to.x + to.y * to.y + to.z * to.z);
+            let along = (to.x * beam.x + to.y * beam.y + to.z * beam.z) / far;
+            assert!(along > 1.0 - 1e-9, "hung at {place:?} as {mount:?}, aimed at {point:?}: {along}");
+        }
+    }
 }

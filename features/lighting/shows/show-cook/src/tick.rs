@@ -52,8 +52,8 @@ pub trait Evaluate: Send + 'static {
     fn carry_from(&mut self, older: &mut Self);
     /// Swap in `hand`; the one it replaces comes back in it.
     fn take_hand(&mut self, hand: &mut Self::Hand);
-    /// A hand take plays: frames are due on the engine's clock even with
-    /// the transport stopped (its fades run).
+    /// A hand take plays, or a head is still turning: frames are due on the
+    /// engine's clock even with the transport stopped (its fades run).
     fn hand_on(&self) -> bool {
         false
     }

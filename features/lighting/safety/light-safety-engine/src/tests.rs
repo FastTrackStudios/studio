@@ -1,5 +1,6 @@
 //! light-safety-engine's tests, modules of the library.
 
+mod movement;
 mod no_alloc;
 mod ootb;
 mod rules;

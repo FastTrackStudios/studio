@@ -120,7 +120,7 @@ where the show wants one). The show itself never names a fixture.
 | 4 | song intent cues | dimmer HTP or relative; colour LTP for the cue's duration |
 | 5 | holds and Stop / Stop Groove | suppress 3–4 while active |
 | 6 | masters | scale 2–4 (INT, size, speed) |
-| 7 | safety clamp | the venue's strobe ceiling and protected fixtures, always last |
+| 7 | safety clamp | the venue's strobe ceiling, protected fixtures and where its moving heads may point, always last |
 
 The busker can set song cues to All / Hits only / Off and mute categories;
 cue blocks are pressable as buttons (Sad But True's ending played twice);

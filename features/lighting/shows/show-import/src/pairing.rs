@@ -51,22 +51,49 @@ pub struct Venue {
     /// channel, maker, model.
     pub unknown: Vec<(ChanId, String, String)>,
     /// Its safety (`safety.json`, where it has one): the fixtures held to
-    /// a level and its cap on a strobe's rate.
+    /// a level, where its moving heads may point and its cap on a strobe's
+    /// rate.
     pub safety: VenueSafety,
     /// The profile's fallback chains: a role it leaves unbound plays as the
     /// first of these it binds (`Towers` → `Back`).
     pub role_fallbacks: BTreeMap<String, Vec<String>>,
 }
 
-/// A venue's part of the safety rules: who's protected, and its strobe
-/// ceiling (`safety.json`: `{"protected": [...], "venue_ceiling_hz": 10}`,
-/// each optional).
+/// A venue's part of the safety rules: who's protected, where its moving
+/// heads may point, and its strobe ceiling (`safety.json`: `{"protected":
+/// [...], "movement": [...], "venue_ceiling_hz": 10}`, each optional).
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
 pub struct VenueSafety {
     #[serde(default)]
     pub protected: Vec<light_safety::Protected>,
     #[serde(default)]
+    pub movement: Vec<light_safety::MovementLimit>,
+    #[serde(default)]
     pub venue_ceiling_hz: Option<f32>,
+}
+
+impl VenueSafety {
+    /// `text` (a `safety.json`), held to the rules an action is: a venue
+    /// can't say what `light_safety` would refuse.
+    fn read(text: &str) -> Result<VenueSafety, String> {
+        let safety: VenueSafety = serde_json::from_str(text).map_err(|why| why.to_string())?;
+        safety.over(&light_safety::SafetyRules::default()).map_err(|why| why.to_string())?;
+        Ok(safety)
+    }
+
+    /// `show`'s rules with the venue's part in place of its own; its strobe
+    /// rule stays as the show has it (the clamp takes the lower of the two).
+    fn over(&self, show: &light_safety::SafetyRules) -> Result<light_safety::SafetyRules, light_safety::SafetyError> {
+        use light_safety::SafetyAction as Z;
+        [
+            Z::SetProtected { protected: self.protected.clone() },
+            Z::SetMovement { movement: self.movement.clone() },
+            Z::SetVenueCeiling { hz: self.venue_ceiling_hz.unwrap_or(light_safety::DEFAULT_MAX_HZ) },
+        ]
+        .iter()
+        .try_fold(show.clone(), |rules, action| rules.apply(action))
+        .map(|rules| light_safety::SafetyRules { strobe: show.strobe, ..rules })
+    }
 }
 
 /// Why a venue couldn't be paired.
@@ -165,7 +192,7 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
         }
     }
     let safety = match std::fs::read_to_string(dir.join("safety.json")) {
-        Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("safety.json: {why}")))?,
+        Ok(text) => VenueSafety::read(&text).map_err(|why| fail(format!("safety.json: {why}")))?,
         Err(_) => VenueSafety::default(),
     };
     let role_fallbacks = role_fallbacks(&text);
@@ -233,7 +260,7 @@ pub struct Rig<'a> {
     /// The show with the venue's palettes laid over its own by name.
     pub show: Cow<'a, show::ShowDocument>,
     /// The safety rules played: the show's, with the venue's protected
-    /// fixtures and strobe ceiling.
+    /// fixtures, movement limits and strobe ceiling.
     pub safety: Cow<'a, light_safety::SafetyRules>,
     /// The venue paired, read.
     pub venue: Option<Arc<Venue>>,
@@ -282,11 +309,8 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     }
     let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project, &venue.palettes, &venue.role_fallbacks);
     show.palettes.palettes.extend(palettes);
-    let safety = light_safety::SafetyRules {
-        protected: venue.safety.protected.clone(),
-        venue_ceiling_hz: venue.safety.venue_ceiling_hz.unwrap_or(light_safety::DEFAULT_MAX_HZ),
-        ..project.safety.clone()
-    };
+    // Checked as the venue was read, so never refused here.
+    let safety = venue.safety.over(&project.safety).unwrap_or_else(|_| project.safety.clone());
     Rig { patch: Cow::Owned(patch), fixtures: Cow::Owned(venue.fixtures.clone()), show: Cow::Owned(show), safety: Cow::Owned(safety), venue: Some(venue), error: None, unmapped }
 }
 
@@ -527,6 +551,7 @@ pub fn holds_a_venue(project: &ProjectState) -> bool {
         || project.fixtures.types().next().is_some()
         || project.show.palettes.palettes.iter().any(venue_owned)
         || !project.safety.protected.is_empty()
+        || !project.safety.movement.is_empty()
         || (project.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() > f32::EPSILON
 }
 
@@ -573,10 +598,15 @@ pub fn migration(project: &ProjectState, venue: &str) -> Result<Migration, PairE
         out.actions.push(palette::PaletteAction::RemovePalette { kind: palette.kind(), name: palette.name.clone() }.into());
     }
     out.dropped.insert("palettes", dropped);
-    // The safety rules' venue part: its protected fixtures and its ceiling.
+    // The safety rules' venue part: its protected fixtures, where its heads
+    // may point and its ceiling.
     if !project.safety.protected.is_empty() {
         out.dropped.insert("protected fixtures", project.safety.protected.len());
         out.actions.push(light_safety::SafetyAction::SetProtected { protected: Vec::new() }.into());
+    }
+    if !project.safety.movement.is_empty() {
+        out.dropped.insert("movement limits", project.safety.movement.len());
+        out.actions.push(light_safety::SafetyAction::SetMovement { movement: Vec::new() }.into());
     }
     if (project.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() > f32::EPSILON {
         out.actions.push(light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::DEFAULT_MAX_HZ }.into());
@@ -624,6 +654,9 @@ fn differences(project: &ProjectState, venue: &Venue) -> Vec<String> {
     }
     if project.safety.protected != venue.safety.protected && !project.safety.protected.is_empty() {
         out.push(format!("the session protected {} fixture selection(s), the venue's safety.json {}: the venue's kept (add them to its safety.json to keep them)", project.safety.protected.len(), venue.safety.protected.len()));
+    }
+    if project.safety.movement != venue.safety.movement && !project.safety.movement.is_empty() {
+        out.push(format!("the session limited where {} fixture selection(s) may point, the venue's safety.json {}: the venue's kept (add them to its safety.json to keep them)", project.safety.movement.len(), venue.safety.movement.len()));
     }
     if (project.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() > f32::EPSILON && venue.safety.venue_ceiling_hz != Some(project.safety.venue_ceiling_hz) {
         out.push(format!("the session's strobe ceiling {} Hz, the venue's {}: the venue's kept", project.safety.venue_ceiling_hz, venue.safety.venue_ceiling_hz.map_or_else(|| "none".to_string(), |hz| format!("{hz} Hz"))));
