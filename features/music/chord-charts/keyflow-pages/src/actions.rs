@@ -156,6 +156,9 @@ pub enum Action {
     Inspector,
     /// The sheet over the chart closed (a phone's palette, Text or Inspector).
     CloseSheet,
+    /// A phone's chart alone (its progress over it, the transport under it),
+    /// or with the window's bars round it.
+    ChartOnly,
     /// The Text panel's hints (`VS` → `Verse 1a`, `5` → `G`) shown or
     /// hidden; hidden at first.
     Hints,
@@ -163,6 +166,10 @@ pub enum Action {
     Help,
     Play,
     Stop,
+    /// To where the section playing began, or the one before it.
+    PreviousSection,
+    /// To the next section.
+    NextSection,
 }
 
 /// The sections the palette adds, by what a person calls them.
@@ -403,10 +410,13 @@ impl Action {
             Action::TextPanel,
             Action::Inspector,
             Action::CloseSheet,
+            Action::ChartOnly,
             Action::Hints,
             Action::Help,
             Action::Play,
             Action::Stop,
+            Action::PreviousSection,
+            Action::NextSection,
         ]);
         all
     }
@@ -462,10 +472,13 @@ impl Action {
             Action::TextPanel => "panel.text".into(),
             Action::Inspector => "panel.inspector".into(),
             Action::CloseSheet => "panel.close".into(),
+            Action::ChartOnly => "view.chart-only".into(),
             Action::Hints => "text.hints".into(),
             Action::Help => "window.help".into(),
             Action::Play => "transport.play".into(),
             Action::Stop => "transport.stop".into(),
+            Action::PreviousSection => "transport.previous-section".into(),
+            Action::NextSection => "transport.next-section".into(),
         }
     }
 
@@ -532,10 +545,13 @@ impl Action {
             Action::TextPanel => "Text".into(),
             Action::Inspector => "Inspector".into(),
             Action::CloseSheet => "Close the panel".into(),
+            Action::ChartOnly => "Only the chart, or everything (a phone)".into(),
             Action::Hints => "Hints in the text".into(),
             Action::Help => "Keys".into(),
             Action::Play => "Play".into(),
             Action::Stop => "Stop".into(),
+            Action::PreviousSection => "Previous section".into(),
+            Action::NextSection => "Next section".into(),
         }
     }
 
@@ -591,10 +607,13 @@ impl Action {
             Action::TextPanel => "Ctrl+Alt+T",
             Action::Inspector => "Ctrl+I",
             Action::CloseSheet => "Escape",
+            Action::ChartOnly => "Ctrl+Alt+F",
             Action::Hints => "Ctrl+Alt+H",
             Action::Help => "?",
             Action::Play => "Space",
             Action::Stop => "Shift+Space",
+            Action::PreviousSection => "Ctrl+Alt+←",
+            Action::NextSection => "Ctrl+Alt+→",
         }
     }
 
@@ -687,6 +706,9 @@ impl Action {
             | Action::Hints
             | Action::Play
             | Action::Stop
+            | Action::ChartOnly
+            | Action::PreviousSection
+            | Action::NextSection
             | Action::SectionAgain
             | Action::RemoveSection
             | Action::SectionEarlier
@@ -737,6 +759,9 @@ impl Action {
             ("arrowdown", true, false, true) => Some(Action::Transpose(-1)),
             ("arrowup", true, true, _) => Some(Action::SectionEarlier),
             ("arrowdown", true, true, _) => Some(Action::SectionLater),
+            ("f", true, true, _) => Some(Action::ChartOnly),
+            ("arrowleft", true, true, _) => Some(Action::PreviousSection),
+            ("arrowright", true, true, _) => Some(Action::NextSection),
             ("?", false, false, _) => Some(Action::Help),
             (" ", false, false, false) => Some(Action::Play),
             (" ", false, false, true) => Some(Action::Stop),

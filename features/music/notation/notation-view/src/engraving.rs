@@ -54,6 +54,22 @@ pub const READING_WIDTH: f64 = 460.0;
 /// the room's own width instead (a phone, a tablet in portrait).
 pub const SMALLEST_PAGE: f64 = 0.75;
 
+/// The gap between a paged column's pages, pixels.
+pub const COLUMN_GAP: f64 = 8.0;
+
+/// How much of the next page shows under a paged column's page, pixels: its
+/// first line of music.
+pub const NEXT_PAGE_SHOWS: f64 = 56.0;
+
+/// The shortest a column's page is, points: a line and its heading.
+const SHORTEST_PAGE: f64 = 120.0;
+
+/// The least of the music a column's page holds, points of the print: the
+/// title and the first line, or three lines. A view too short for that (a
+/// phone on its side) is laid out wider, and shown that much smaller: about
+/// the size the phone shows it upright.
+const PAGE_HOLDS: f64 = 260.0;
+
 /// How a chart is laid out for the room it has.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Room {
@@ -65,6 +81,9 @@ pub enum Room {
     /// room, so a phone reads the same chart as the page, its print sizes
     /// shrunk only as far as the width needs.
     Reflow { width: f64 },
+    /// The same column in pages: `width` by `height` points of the room, as
+    /// [`Room::Reflow`]'s width is, broken between lines.
+    Paged { width: f64, height: f64 },
     /// A snippet (a few bars, a figure, a lick): engraved content-sized,
     /// no page and no title, `width` points wide, its height its music's.
     Snippet { width: f64 },
@@ -82,6 +101,15 @@ impl Room {
             Room::Page { zoom }
         } else {
             Room::Reflow { width: (width / SCALE).max(LayoutMode::MIN_DIMENSION_PT) }
+        }
+    }
+
+    /// The column in pages for a view `width` by `height` pixels: a page and
+    /// the start of the next ([`NEXT_PAGE_SHOWS`]) fill its height.
+    pub fn paged(width: f64, height: f64) -> Room {
+        Room::Paged {
+            width: ((width - 2.0 * COLUMN_MARGIN) / SCALE).max(LayoutMode::MIN_DIMENSION_PT),
+            height: ((height - COLUMN_MARGIN - COLUMN_GAP - NEXT_PAGE_SHOWS) / SCALE).max(SHORTEST_PAGE),
         }
     }
 
@@ -240,17 +268,18 @@ fn engine() -> Result<&'static ChartLayoutEngine, String> {
 pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String> {
     let (mode, config, scale) = match room {
         Room::Page { zoom } => (LayoutMode::paginated_a4(), ChartLayoutConfig::master_rhythm().with_page_offsets(true), SCALE * zoom),
-        Room::Reflow { width } => {
+        Room::Reflow { width } | Room::Paged { width, .. } => {
             // The master rhythm chart, the same as the page, in a column:
             // the same four bars a line from edge to edge, each section named
             // over its first line instead of in a margin.
-            let laid = width.max(READING_WIDTH);
+            let laid = laid_width(room, width);
             let mut config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
             config.margins = PageMargins { top: 6.0, right: 8.0, bottom: 24.0, left: 8.0 };
             // A line with nothing between it and the next sits close to it: a
             // screen this size is scrolled, and more of the song shows.
             config.tight_system_spacing = true;
             config.section_labels_over_staff = true;
+            config.column_page_height = column_page(room);
             // Placed below, fitted to the room's width.
             (LayoutMode::ContinuousScroll { width: laid }, config, 0.0)
         }
@@ -277,20 +306,21 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
     // are for a screen, and a bar too dense for the width shrinks the
     // column rather than running off it).
     let scale = match room {
-        Room::Reflow { width } => sheets.first().map_or(SCALE, |sheet| SCALE * width / sheet.width.max(width)),
+        Room::Reflow { width } | Room::Paged { width, .. } => sheets.first().map_or(SCALE, |sheet| SCALE * width / sheet.width.max(width)),
         Room::Page { .. } | Room::Snippet { .. } => scale,
     };
     // Music glyphs as outlines: the window has no music fonts.
     let mut writer = SvgSerializer::new(SvgExportConfig::default())
         .with_glyph_outlines(move |codepoint, size| fonts.glyph_outline(codepoint, size))
         .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic));
+    let gap = if let Room::Paged { .. } = room { COLUMN_GAP } else { PAGE_GAP };
     for page in sheets {
         let drawn = writer.on_page(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only()).pieces(&layout.scene);
         let (width, height) = (page.width * scale, page.height * scale);
         pages.push(Page { top, width, height, pieces: pieces(drawn), area: (page.x_offset, page.y_offset, page.width, page.height) });
-        top += height + PAGE_GAP;
+        top += height + gap;
     }
-    let size = (pages.iter().map(|p| p.width).fold(0.0, f64::max), (top - PAGE_GAP).max(0.0));
+    let size = (pages.iter().map(|p| p.width).fold(0.0, f64::max), (top - gap).max(0.0));
     let mut paths = std::collections::HashMap::new();
     let geometry = Geometry {
         view: "keyflow".into(),
@@ -383,6 +413,19 @@ struct Sheet {
     height: f64,
 }
 
+/// How tall a paged column's page is in the points it is laid out in (the
+/// room's, as much bigger as the column is laid out wider than the room).
+fn column_page(room: Room) -> Option<f64> {
+    let Room::Paged { width, height } = room else { return None };
+    Some(height * laid_width(room, width) / width)
+}
+
+/// The width a column `width` points of `room` is laid out at, points.
+fn laid_width(room: Room, width: f64) -> f64 {
+    let least = width.max(READING_WIDTH);
+    if let Room::Paged { height, .. } = room { least.max(width * PAGE_HOLDS / height) } else { least }
+}
+
 /// The layout's pages, or for a continuous layout (no pages) one sheet as
 /// tall as the music.
 fn sheets(layout: &ChartLayoutResult, room: Room) -> Vec<Sheet> {
@@ -398,6 +441,13 @@ fn sheets(layout: &ChartLayoutResult, room: Room) -> Vec<Sheet> {
         let bounds = layout.content_bounds();
         let width = bounds.map_or(layout.total_width, |b| b.x1.max(layout.total_width));
         let height = bounds.map_or(layout.total_height, |b| b.y1.max(layout.total_height));
+        if let Some(page) = column_page(room) {
+            // As many as the music reaches down, each as tall as the others.
+            let ink = bounds.map_or(height, |b| b.y1);
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a page count, at least one")]
+            let count = (ink / page).ceil().max(1.0) as u32;
+            return (0..count).map(|n| Sheet { x_offset: 0.0, y_offset: f64::from(n) * page, width, height: page }).collect();
+        }
         return vec![Sheet { x_offset: 0.0, y_offset: 0.0, width, height: height.max(LayoutMode::MIN_DIMENSION_PT) }];
     }
     layout.pages.iter().map(|p| Sheet { x_offset: p.x_offset, y_offset: p.y_offset, width: p.width, height: p.height }).collect()

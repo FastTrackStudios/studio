@@ -68,6 +68,7 @@ impl ChartLayoutConfig {
             fold_sections: false,
             hide_section_labels: false,
             section_labels_over_staff: false,
+            column_page_height: None,
             tight_system_spacing: false,
             fit_whole_section_on_one_system: false,
         }
@@ -112,6 +113,7 @@ impl ChartLayoutConfig {
             fold_sections: false,
             hide_section_labels: false,
             section_labels_over_staff: false,
+            column_page_height: None,
             tight_system_spacing: false,
             fit_whole_section_on_one_system: false,
         }
@@ -177,6 +179,7 @@ impl ChartLayoutConfig {
             fold_sections: false,
             hide_section_labels: false,
             section_labels_over_staff: false,
+            column_page_height: None,
             tight_system_spacing: false,
             fit_whole_section_on_one_system: false,
         }
@@ -224,6 +227,7 @@ impl ChartLayoutConfig {
             fold_sections: false,
             hide_section_labels: false,
             section_labels_over_staff: false,
+            column_page_height: None,
             tight_system_spacing: false,
             fit_whole_section_on_one_system: false,
         }

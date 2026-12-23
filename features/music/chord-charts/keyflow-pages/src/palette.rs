@@ -230,6 +230,9 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::TextPanel
         | Action::Inspector
         | Action::CloseSheet
+        | Action::ChartOnly
+        | Action::PreviousSection
+        | Action::NextSection
         | Action::Hints
         | Action::Mix(_)
         | Action::Help

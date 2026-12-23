@@ -64,6 +64,12 @@ pub struct Keyflow {
     pub viewport: Signal<Option<(f64, f64)>>,
     /// The sheet over the chart on a phone's arrangement, if one is open.
     pub sheet: Signal<Option<crate::arrangement::Sheet>>,
+    /// On a phone, the chart alone on the screen: what a chart opens as, and
+    /// what a tap on it goes to and from ([`Keyflow::chart_only`]).
+    pub bare: Signal<bool>,
+    /// The room the chart alone last had, px: the window's width then, and
+    /// the height ([`Keyflow::page_height`]).
+    pub(crate) stage: Signal<Option<(f64, f64)>>,
     /// The Text panel's hints on (off at first: they get in the way).
     pub hints: Signal<bool>,
     /// What plays the chart (the app's piano); none: silent.
@@ -229,6 +235,8 @@ impl Keyflow {
             help: Signal::new(false),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
+            bare: Signal::new(true),
+            stage: Signal::new(None),
             hints: Signal::new(false),
             said: Signal::new(None),
             note: Signal::new(None),
@@ -315,6 +323,21 @@ impl Keyflow {
                     self.sheet.set(None);
                     None
                 }
+                Action::ChartOnly if self.phone() => {
+                    self.go(SpaceId::Chart);
+                    let only = self.chart_only();
+                    self.sheet.set(None);
+                    self.bare.set(!only);
+                    None
+                }
+                Action::ChartOnly => Some("Only a phone's window hides its bars".to_owned()),
+                Action::PreviousSection | Action::NextSection => {
+                    let starts = crate::navigation::section_starts(&self.last_page.peek());
+                    if let Some(to) = crate::navigation::section_step(&starts, self.at(), action == Action::NextSection) {
+                        self.seek(to);
+                    }
+                    None
+                }
                 Action::Degree(degree) => self.write_degree(degree).err(),
                 Action::Mark(mark) => self.mark(mark).err(),
                 Action::Articulate(articulation) => self.articulate(articulation).err(),
@@ -364,6 +387,8 @@ impl Keyflow {
                 Action::Stop => self.stop(),
                 Action::NewChart => match self.new_chart() {
                     Ok(made) => {
+                        // Something to write in: with its bars.
+                        self.bare.set(false);
                         self.note.set(Some(made));
                         None
                     }
@@ -576,6 +601,8 @@ impl Keyflow {
         }
         let from = self
             .selected_bars()
+            // The chart alone shows no selection: it plays from its progress bar's place.
+            .filter(|_| !self.chart_only())
             .and_then(|(bar, _)| self.last_page.peek().bar(bar).and_then(|bar| bar.plays.first().map(|(start, _)| *start)))
             .unwrap_or(*self.resume.peek());
         self.tell_player();
@@ -647,6 +674,13 @@ impl Keyflow {
         if let Some(player) = self.player.peek().clone() {
             player.0.mix(piano);
         }
+    }
+
+    /// Where the chart is, seconds: the playhead, or where Play starts again.
+    #[must_use]
+    pub fn at(&self) -> f64 {
+        let playhead = *self.playhead.read();
+        if playhead >= 0.0 { playhead } else { *self.resume.read() }
     }
 
     /// A bar pressed on the page, `seconds` the time it plays: played from
@@ -879,6 +913,7 @@ impl Keyflow {
         self.live.set(live);
         self.others.set(Vec::new());
         self.chart.set(entry.opened());
+        self.bare.set(true);
         self.last_page.set(self.chart.peek().page().unwrap_or_default());
         self.go(SpaceId::Chart);
     }

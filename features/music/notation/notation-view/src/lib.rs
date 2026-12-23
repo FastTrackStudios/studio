@@ -260,6 +260,19 @@ pub fn EngravedPage(
     /// of height is the page's).
     #[props(default)]
     quiet: bool,
+    /// The column in pages that fit a view this tall, pixels, each showing
+    /// the start of the next under it (a phone's chart).
+    #[props(default)]
+    paged: Option<f64>,
+    /// With `paged`: the view is that tall now, so it stops at whole pages
+    /// and playing turns them (else a page is taller than the view, and is
+    /// scrolled within).
+    #[props(default)]
+    whole_pages: bool,
+    /// A tap on the chart is told here instead of selecting what's under it;
+    /// a tap near the left or the right edge turns the page.
+    #[props(default)]
+    ontap: Option<EventHandler<()>>,
     /// The printed page edge to edge across `width`, no margin around it
     /// and never reflowed (a phone's chart: the sheet of paper itself,
     /// as wide as the screen).
@@ -334,11 +347,12 @@ pub fn EngravedPage(
     let last = use_hook(|| Rc::new(RefCell::new(None::<Shown>)));
     // The view's own size, as laid out (a stand fits its page to it).
     let mut pane = use_signal(|| None::<(f64, f64)>);
-    let (room, margin) = match width {
-        Some(width) => engraving::Room::for_view(f64::from(width)),
-        None => (engraving::Room::FULL, engraving::VIEW_MARGIN),
+    let (room, margin) = match (width, paged) {
+        (Some(width), Some(height)) => (engraving::Room::paged(f64::from(width), height.round()), engraving::COLUMN_MARGIN),
+        (Some(width), None) => engraving::Room::for_view(f64::from(width)),
+        (None, _) => (engraving::Room::FULL, engraving::VIEW_MARGIN),
     };
-    let column = !stand && !snippet && !bleed && matches!(room, engraving::Room::Reflow { .. });
+    let column = !stand && !snippet && !bleed && matches!(room, engraving::Room::Reflow { .. } | engraving::Room::Paged { .. });
     let fit = match (stand, pane()) {
         (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: engraving::VIEW_MARGIN }),
         // A stand waits to be measured (a page engraved for no room is thrown away).
@@ -355,12 +369,17 @@ pub fn EngravedPage(
     };
     let margin = match () {
         () if bleed => "0 auto".to_owned(),
+        // Under the last page, the room the start of a next would take: it
+        // reaches the view's top as the others do.
+        () if column && paged.is_some() => format!("{margin}px auto {}px", engraving::COLUMN_GAP + engraving::NEXT_PAGE_SHOWS),
         () if column => format!("{margin}px auto"),
         () => format!("{}px auto", engraving::VIEW_MARGIN),
     };
     // A column's edge is blank paper: a scroll bar may lie over it, and the
     // column never scrolls sideways for one.
     let sideways = if column { "hidden" } else { "auto" };
+    let whole_pages = whole_pages && column && paged.is_some();
+    let snaps = if whole_pages { "y mandatory" } else { "none" };
     if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
         asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
     }
@@ -524,7 +543,7 @@ pub fn EngravedPage(
     #[cfg(not(target_arch = "wasm32"))]
     let marked: Vec<Option<Picture>> = match &shown {
         Some(shown) => {
-            let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(selected, None)];
+            let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(if whole_pages { gesture::Selected::Nothing } else { selected }, None)];
             wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
             let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone());
             let mut cache = highlights.borrow_mut();
@@ -539,7 +558,8 @@ pub fn EngravedPage(
     #[cfg(target_arch = "wasm32")]
     let marked: Vec<Option<Picture>> = Vec::new();
     // Ours is drawn as itself: the tool's box for it isn't.
-    let marks = if marked.iter().any(Option::is_some) { marks.into_iter().filter(|(_, mark)| mark.page != "notation.selection").collect() } else { marks };
+    // Pages being read show no selection.
+    let marks = if whole_pages || marked.iter().any(Option::is_some) { marks.into_iter().filter(|(_, mark)| mark.page != "notation.selection").collect() } else { marks };
     // Everyone else's pointer, placed on the bar it's over here.
     let pointers: Vec<((f64, f64), Someone)> = others
         .iter()
@@ -555,12 +575,17 @@ pub fn EngravedPage(
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
     let now = playing::playing(&page, &geometry, playhead);
-    let follow = now.map(|now| (now.bar_rect.y - 120.0).max(0.0) as i64);
+    let tops: Rc<[f64]> = shown.as_ref().map(|shown| shown.engraved.pages.iter().map(|page| page.top).collect()).unwrap_or_default();
+    let follow = now.map(|now| match tops.iter().rev().find(|top| **top <= now.bar_rect.y) {
+        Some(top) if whole_pages => *top as i64,
+        _ => (now.bar_rect.y - 120.0).max(0.0) as i64,
+    });
+    let turning = if whole_pages { ScrollBehavior::Smooth } else { ScrollBehavior::Instant };
     use_effect(use_reactive!(|follow| {
         let (Some(y), Some(data)) = (follow, scroller.peek().clone()) else { return };
         spawn(async move {
             // A view that can't scroll stays where it is.
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), ScrollBehavior::Instant).await;
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), turning).await;
         });
     }));
     // Where the editing is (the note input's cursor, else the selection),
@@ -691,7 +716,7 @@ pub fn EngravedPage(
                 }
             }
             div {
-                style: "flex:1 1 0; min-width:0; min-height:0; overflow:auto; overflow-x:{sideways}; position:relative;",
+                style: "flex:1 1 0; min-width:0; min-height:0; overflow:auto; overflow-x:{sideways}; scroll-snap-type:{snaps}; position:relative;",
                 onmounted: move |event: MountedEvent| scroller.set(Some(event.data())),
                 if shown.is_none() {
                     div { "data-engraved-page-none": "", style: "padding:16px;", {problem.clone().unwrap_or_default()} }
@@ -742,6 +767,9 @@ pub fn EngravedPage(
                         onmousedown: move |event: MouseEvent| {
                             // A press on the chart is the chart's (the window's mouse map doesn't see it).
                             event.stop_propagation();
+                            if ontap.is_some() {
+                                return;
+                            }
                             pressing.0.arm();
                             focus();
                             let c = event.element_coordinates();
@@ -756,7 +784,28 @@ pub fn EngravedPage(
                             }
                             apply(effects.commit);
                         },
-                        onclick: move |event: MouseEvent| event.stop_propagation(),
+                        onclick: move |event: MouseEvent| {
+                            event.stop_propagation();
+                            let Some(ontap) = ontap else { return };
+                            let across = event.element_coordinates().x / size.0.max(1.0);
+                            let forward = across > 1.0 - TURNS_WITHIN;
+                            if !(forward || across < TURNS_WITHIN) {
+                                ontap.call(());
+                                return;
+                            }
+                            let (tops, scroller) = (tops.clone(), scroller.peek().clone());
+                            spawn(async move {
+                                let Some(data) = scroller else { return };
+                                let Ok(offset) = data.get_scroll_offset().await else { return };
+                                match turned(&tops, offset.y, forward) {
+                                    Some(top) => {
+                                        let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, top), ScrollBehavior::Smooth).await;
+                                    }
+                                    // No page that way: a tap like any other.
+                                    None => ontap.call(()),
+                                }
+                            });
+                        },
                         // Over something: what it is, told (`PageState::hovered`).
                         onmousemove: move |event: MouseEvent| {
                             let c = event.element_coordinates();
@@ -783,6 +832,9 @@ pub fn EngravedPage(
                         // The second press of a double-click: what's there typed again.
                         ondoubleclick: move |event: MouseEvent| {
                             event.stop_propagation();
+                            if ontap.is_some() {
+                                return;
+                            }
                             let c = event.element_coordinates();
                             let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
                             let effects = doubling.0.host.borrow_mut().input(&doubling.1, &Raw::Down { at, held, button: button_of(&event), clicks: 2 });
@@ -791,6 +843,9 @@ pub fn EngravedPage(
                         },
                         onmouseup: move |event: MouseEvent| {
                             event.stop_propagation();
+                            if ontap.is_some() {
+                                return;
+                            }
                             let c = event.element_coordinates();
                             let effects = releasing.0.host.borrow_mut().input(&releasing.1, &Raw::Up { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) });
                             apply(effects.commit);
@@ -801,6 +856,18 @@ pub fn EngravedPage(
             }
         }
     }
+}
+
+/// How near an edge a tap turns the page, of the page's width.
+const TURNS_WITHIN: f64 = 0.2;
+
+/// Where to scroll to turn the page, from `at` over pages whose tops are
+/// `tops`: the next one's top, or back to this one's when part way down it,
+/// else the one before's. None: no page that way.
+fn turned(tops: &[f64], at: f64, forward: bool) -> Option<f64> {
+    // A browser's offsets are rounded, and stop within the page's margin.
+    const NEAR: f64 = 12.0;
+    if forward { tops.iter().copied().find(|top| *top > at + NEAR) } else { tops.iter().rev().copied().find(|top| *top < at - NEAR) }
 }
 
 /// The narrowest the input sidebar is drawn, pixels: narrower, the page's
@@ -1012,7 +1079,7 @@ fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, engraved: Sa
         rsx! {
             div {
                 "data-page": "{n}",
-                style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none; background:#fff; line-height:0;",
+                style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none; background:#fff; line-height:0; scroll-snap-align:start; scroll-margin-top:{engraving::COLUMN_MARGIN}px;",
                 svg {
                     width: "{width:.2}",
                     height: "{height:.2}",
