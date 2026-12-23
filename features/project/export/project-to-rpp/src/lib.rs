@@ -14,8 +14,8 @@
 //!   (`MAINSEND`);
 //! - every audio item on it: position, length, its source's file and
 //!   offset, gain, fades, mute, snap offset, loop and colour;
-//! - its receives (`AUXRECV`) and hardware outputs (`HWOUT`), and each
-//!   receive's envelopes ([`sends`]);
+//! - its receives (`AUXRECV`) and hardware outputs (`HWOUT`), each with
+//!   its envelopes ([`sends`]);
 //! - its own envelopes (volume, pan, width, mute, trim, and any kept by
 //!   REAPER's name), their points, shapes and state, its automation items
 //!   and the pools they play, and its automation mode ([`envelopes`]);
@@ -25,9 +25,8 @@
 //!   VST2, a CLAP or an Audio Unit: its `<FXCHAIN>`, each plug-in as REAPER
 //!   finds it, with its state and its parameters' envelopes ([`effects`]).
 //!
-//! The rest is listed: other effects, other envelopes (a hardware output's, a
-//! JS slider's, the master's trim or width, one timed in beats that plays
-//! automation items), a send REAPER's lines can't hold ([`sends`]), MIDI and
+//! The rest is listed: other effects, other envelopes (the master's trim or
+//! width, one timed in beats that plays automation items), a send REAPER's lines can't hold ([`sends`]), MIDI and
 //! video items, takes, lanes and comps, groups, and the other things in
 //! [`What`].
 

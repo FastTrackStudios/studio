@@ -474,6 +474,7 @@ impl EnvelopeBuilder {
                 automation_items: vec![],
                 extension_data: vec![],
                 receive: None,
+                hardware_output: None,
             },
         }
     }

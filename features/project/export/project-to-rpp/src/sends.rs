@@ -7,7 +7,9 @@
 //!   `AUXPANENV`, `AUXMUTEENV`) straight after it, as REAPER writes them and
 //!   the import finds them.
 //! - **Hardware outputs:** a send out of the sound card is an `HWOUT` line
-//!   on the track it leaves.
+//!   on the track it leaves, with its envelopes (`HWVOLENV`, `HWPANENV`,
+//!   `HWMUTEENV`) straight after it, as REAPER writes them (a file REAPER
+//!   saved: `rpp`'s `tests/fixtures/envelopes`).
 //! - **Channels:** REAPER's channel field: the first channel, `| 1024` for
 //!   one channel, the pairs above bit 11.
 //!
@@ -15,8 +17,8 @@
 //! the order of their ids, which is how the import numbers them.
 //!
 //! What REAPER's lines can't hold is listed: a run of an odd number of
-//! channels above one, a hardware output summed to mono or carrying MIDI,
-//! and a hardware output's envelopes.
+//! channels above one, and a hardware output summed to mono or carrying
+//! MIDI.
 
 use automation::{Envelope, Target};
 use project::ProjectState;
@@ -96,19 +98,21 @@ pub(crate) fn writable(project: &ProjectState, send: &Send) -> bool {
 }
 
 /// The chunk a send's envelope is written as, and the send, if it's one
-/// that is written with it (a receive's: a hardware output's has none).
+/// that is written: a receive's after its `AUXRECV` line, a hardware
+/// output's after its `HWOUT` line.
 pub(crate) fn chunk_of<'a>(project: &'a ProjectState, envelope: &Envelope) -> Option<(&'a Send, &'static str)> {
     if envelope.time != automation::EnvelopeTime::Seconds {
         return None;
     }
-    let (id, name) = match Target::from_address(&envelope.target)? {
-        Target::SendVolume(id) => (id, "AUXVOLENV"),
-        Target::SendPan(id) => (id, "AUXPANENV"),
-        Target::SendMute(id) => (id, "AUXMUTEENV"),
+    let (id, receive, output) = match Target::from_address(&envelope.target)? {
+        Target::SendVolume(id) => (id, "AUXVOLENV", "HWVOLENV"),
+        Target::SendPan(id) => (id, "AUXPANENV", "HWPANENV"),
+        Target::SendMute(id) => (id, "AUXMUTEENV", "HWMUTEENV"),
         _ => return None,
     };
     let send = project.routing.send(id)?;
-    (into_track(send).is_some() && writable(project, send)).then_some((send, name))
+    let name = if into_track(send).is_some() { receive } else { output };
+    writable(project, send).then_some((send, name))
 }
 
 /// Track `track`'s receives, each with its envelopes, then its hardware
@@ -128,7 +132,7 @@ pub(crate) fn write(project: &ProjectState, track: TrackId, text: &mut String, i
         .filter(|send| matches!(send.to, Destination::Hardware { .. }))
         .collect();
     outputs.sort_by_key(|send| send.id.0);
-    for send in receives {
+    for send in receives.into_iter().chain(outputs) {
         let Some(written) = line(send, &place_of) else { continue };
         text.push_str(&written);
         for envelope in project.automation.envelopes() {
@@ -138,8 +142,5 @@ pub(crate) fn write(project: &ProjectState, track: TrackId, text: &mut String, i
                 text.push_str(&crate::envelopes::chunk(project, envelope, name, instances, bpm, "    "));
             }
         }
-    }
-    for written in outputs.into_iter().filter_map(|send| line(send, &place_of)) {
-        text.push_str(&written);
     }
 }
