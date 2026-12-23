@@ -283,7 +283,7 @@ fn planned(plan: &SongPlan) -> [(&'static str, String); 9] {
     };
     let rig = |rig: &SeatRig| {
         let seat = people::seat(&rig.seat).map_or_else(|| rig.seat.to_string(), |seat| seat.name);
-        format!("{seat} on {}", rig.preset.path)
+        format!("{seat} on {} ({})", rig.preset.path, rig.preset.library)
     };
     let rigs = match plan.rigs.as_slice() {
         [] => "the song's".into(),

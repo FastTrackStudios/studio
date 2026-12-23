@@ -324,7 +324,7 @@ fn a_reference_song_entry_shows_its_title_when_the_song_is_not_here() {
     };
     assert_eq!(
         (song.0.as_str(), title.as_str(), artist.as_deref()),
-        ("paper-boats", "Paper Boats", Some("The Band"))
+        ("reference_paper-boats", "Paper Boats", Some("The Band"))
     );
     assert_eq!(plan.reference, "https://example.com/listen");
     assert_eq!(entry.id, EntryId(5));
@@ -334,7 +334,7 @@ fn a_reference_song_entry_shows_its_title_when_the_song_is_not_here() {
         why: NotHere::NotInLibrary,
     };
     assert!(gaps(set, &library()).contains(&missing));
-    // Once the song is made, under the id its title makes, the entry is it.
+    // Once a song of that title is made, the entry is it.
     let made = Library::from_songs([Placed {
         folder: path("Paper Boats"),
         song: Song::titled("Paper Boats"),
@@ -380,13 +380,22 @@ fn a_reference_is_never_taken_for_another_song() {
     let named = |id: &str, title: &str| (id.to_string(), title.to_string());
     assert_eq!(
         ids(&["Know Me 愛"]),
-        [named("know-me-2", "Know Me 愛")],
+        [named("reference_know-me", "Know Me 愛")],
         "not the library's Know Me"
     );
     assert_eq!(ids(&["KNOW ME!"]), [named("know-me", "Know Me")], "punctuation aside, it is");
-    assert_eq!(
-        ids(&["愛", "夢", "愛"]),
-        [named("song", "愛"), named("song-2", "夢"), named("song", "愛")]
+    let (love, dream) = (named("reference_song", "愛"), named("reference_song-2", "夢"));
+    assert_eq!(ids(&["愛", "夢", "愛"]), [love.clone(), dream, love]);
+    // Nor once that other song joins the library.
+    let state = run(&planned(), reference("愛 Love", None));
+    let love = Library::from_songs([Placed {
+        folder: path("Love"),
+        song: Song::titled("Love"),
+    }]);
+    let missing = gaps(state.get(&sunday()).expect("the set"), &love);
+    assert!(
+        missing.iter().any(|gap| gap.to_string() == "愛 Love: not in the library"),
+        "{missing:?}"
     );
 }
 

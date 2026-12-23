@@ -1034,9 +1034,15 @@ impl Setlists {
                 arrangement,
             } => {
                 next.put(self.with_song_entry(setlist, *entry, |piece| {
-                    if let Piece::Song { song, arrangement: was, .. } = piece {
+                    if let Piece::Song {
+                        song,
+                        title,
+                        arrangement: was,
+                        ..
+                    } = piece
+                    {
                         // A song no longer in the library keeps what it had.
-                        if let Some(placed) = library.get(song) {
+                        if let Some(placed) = library.get_or_titled(song, title) {
                             placed.song.session_of(arrangement.as_deref())?;
                         }
                         was.clone_from(arrangement);

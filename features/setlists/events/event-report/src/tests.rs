@@ -321,12 +321,34 @@ fn what_a_date_plans_for_a_song_is_told_when_it_changes() {
             "Paper Boats: click on → off",
             "Paper Boats: guide on → off",
             "Paper Boats: tracks all → none",
-            "Paper Boats: rigs the song's → Guitar on Chains/Lead",
+            "Paper Boats: rigs the song's → Guitar on Chains/Lead (user)",
             "Paper Boats: lights the song's → by hand",
             "Paper Boats: words lyrics → none",
             "Paper Boats: capo none → 2",
             "Paper Boats: count-in the song's → 1 bar",
         ]
+    );
+    // The same path in another library is another rig.
+    let publish = SetlistAction::PublishSetlist {
+        setlist: setlist(),
+        note: String::new(),
+        by: None,
+        date: None,
+    };
+    let bands = SetlistAction::SetEntryRig {
+        setlist: setlist(),
+        entry,
+        seat: people::SeatId::new("guitar"),
+        preset: Some(PresetRef {
+            library: "band".into(),
+            path: song::RelativePath::new("Chains/Lead").unwrap(),
+        }),
+    };
+    let state = [publish, bands].into_iter().fold(state, run);
+    let since = changes(&state, &band, None, None).unwrap();
+    assert_eq!(
+        since.changes.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+        ["Paper Boats: rigs Guitar on Chains/Lead (user) → Guitar on Chains/Lead (band)"]
     );
 }
 

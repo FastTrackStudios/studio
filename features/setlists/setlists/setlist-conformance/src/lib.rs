@@ -110,6 +110,27 @@ pub fn it_keeps_a_songs_plan<S: SetlistStore>(new: impl Fn() -> S) {
     assert_eq!(resolved.availability[1], Availability::NotHere(NotHere::NotInLibrary));
 }
 
+/// A song named before the library has it is the song of that title once
+/// there is one, never another whose title makes the same id.
+pub fn it_finds_a_reference_by_its_title<S: SetlistStore>(new: impl Fn() -> S) {
+    let store = sunday(&new);
+    store
+        .execute(SetlistAction::AddReferenceSong {
+            setlist: id("sunday"),
+            title: "愛 Love".into(),
+            artist: None,
+            reference: String::new(),
+            at: Some(0),
+        })
+        .expect("it's added");
+    let found = || store.resolve(id("sunday")).expect("it resolves").availability[0].clone();
+    put(&store, Song { session: None, ..Song::titled("Love") });
+    assert_eq!(found(), Availability::NotHere(NotHere::NotInLibrary), "Love is another song");
+    let own = Song { id: SongId("ai-love".into()), session: None, ..Song::titled("愛 Love") };
+    put(&store, own);
+    assert_eq!(found(), Availability::NotHere(NotHere::NoSession), "this is it, with no session yet");
+}
+
 /// Events, lineups, people and teams: kept as the rule decides, across
 /// every step (a store keeps a seat changing hands, numbered guitars, one
 /// person on several positions, a show order with an open set, a
@@ -299,6 +320,11 @@ macro_rules! suite {
             #[test]
             fn it_refuses_what_the_rule_refuses() {
                 $crate::it_refuses_what_the_rule_refuses($new);
+            }
+
+            #[test]
+            fn it_finds_a_reference_by_its_title() {
+                $crate::it_finds_a_reference_by_its_title($new);
             }
 
             #[test]
