@@ -54,7 +54,7 @@ fn Page() -> Element {
     let ready: Option<Ready> = match &*start.read() {
         None => return said("Opening Keyflow…"),
         Some(Start::GoingBack) => return said("Signed in: going back…"),
-        Some(Start::Ready(ready)) => Some(ready.clone()),
+        Some(Start::Ready(ready)) => Some(Ready::clone(ready)),
     };
     rsx! {
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }

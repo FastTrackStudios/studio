@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use dioxus::prelude::WritableExt as _;
-use drive_access::{DocPath, DriveAccess, OrgId};
+use drive_access::{DocPath, DriveAccess, DriveError, OrgId};
 use kept_drive_access::browser::Browser;
 use kept_drive_access::{Device, Kept};
 use keyflow_drive::{Account, Listed};
@@ -24,7 +24,7 @@ pub enum Start {
     /// The issuer sent the person back and the page is going to where they began.
     GoingBack,
     /// The window, over these charts.
-    Ready(Ready),
+    Ready(Box<Ready>),
 }
 
 /// What the window opens with.
@@ -101,8 +101,12 @@ pub async fn start(base: &str, home: &str) -> Start {
     let session = match drive.session().await {
         Ok(session) => session,
         Err(why) => {
+            let said = match why {
+                DriveError::Unreachable { .. } => "No connection, and this device has none of your songs yet. These are examples.".to_owned(),
+                why => format!("Your account can't be reached ({why}). These are examples."),
+            };
             return Start::Ready(examples(
-                &format!("Your account can't be reached ({why}). These are examples."),
+                &said,
                 "Your account can't be reached, so an imported chart couldn't be kept",
                 Some(reload()),
                 true,
@@ -136,20 +140,20 @@ pub async fn start(base: &str, home: &str) -> Start {
         left: || false,
     };
     let unwritten = Unwritten::new(device, &org, session.who.as_deref());
-    Start::Ready(account(drive, unwritten, org, session.who).await)
+    Start::Ready(Box::new(account(drive, unwritten, org, session.who).await))
 }
 
 /// The made-up charts, said to be examples (`why`), changes to them not kept.
 /// `import` says why Import can't keep a chart here; `home_first`: the page
 /// opens on Home (there is an account to sign in to), not on an example.
-fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> Ready {
+fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> Box<Ready> {
     let keeps = Keeps(Rc::new(|keyflow: Keyflow| {
         Rc::new(move |_: OpenChart| {
             let mut saving = keyflow.saving;
             saving.set(Saving::Failed("these are examples: sign in to keep your own charts".to_owned()));
         })
     }));
-    Ready {
+    Box::new(Ready {
         library: crate::made_up(),
         supply: Supply {
             banner: Some(Banner {
@@ -162,7 +166,7 @@ fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> 
         },
         keeps,
         media: None,
-    }
+    })
 }
 
 /// How long after opening the songs start to be kept on the device: what the
