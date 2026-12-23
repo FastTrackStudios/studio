@@ -135,33 +135,16 @@ fn a_mackie_fader_moves_the_banked_track_and_a_change_elsewhere_moves_the_motor(
     assert!(engine.project.state().mixer.strip(TrackId(2)).muted);
 }
 
-#[cfg(unix)]
-mod on_virtual_ports {
+mod on_ports {
     use std::sync::{Arc, Mutex};
 
     use midi_device::{Direction, MidiDevice as _};
-    use midi_ports::{Clock, MidiPorts};
-    use midir::os::unix::{VirtualInput, VirtualOutput};
+    use midi_ports::{Clock, MidiPorts, fake::Computer};
     use transport::Transport as _;
 
     use super::*;
 
-    fn name(what: &str) -> String {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        format!("studio-hosts-{}-{n} {what}", std::process::id())
-    }
-
-    fn until(what: &str, done: impl Fn() -> bool) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while !done() {
-            assert!(std::time::Instant::now() < deadline, "{what}: not within two seconds");
-            std::thread::yield_now();
-        }
-    }
-
     fn port(ports: &MidiPorts, name: &str, direction: Direction) -> String {
-        until("the port is listed", || ports.state().ports.iter().any(|p| p.name == name && p.direction == direction));
         ports.state().ports.into_iter().find(|p| p.name == name && p.direction == direction).unwrap().id.0
     }
 
@@ -169,18 +152,18 @@ mod on_virtual_ports {
     fn a_midi_clock_on_a_port_is_followed_to_its_start_and_place() {
         let clock = Clock::manual(0);
         let engine = offline();
-        let ports = Arc::new(MidiPorts::new("studio hosts tests", clock.clone()).unwrap());
+        let computer = Computer::new();
+        let ports = Arc::new(computer.ports("studio hosts tests", clock.clone()).unwrap());
         engine.open_midi(ports.clone());
-        let source = name("Clock");
-        let mut sender = midir::MidiOutput::new("studio test clock").unwrap().create_virtual(&source).unwrap();
-        let id = port(&ports, &source, Direction::Input);
+        let mut sender = computer.source("studio test clock", "Clock");
+        let id = port(&ports, "Clock", Direction::Input);
         run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "midi_clock", "port": id}})).unwrap();
         // Start, then two beats of ticks at 100 bpm (25 ms a tick).
         let mut send = |at: u64, bytes: &[u8]| {
             let before = ports.listened();
             clock.set(at);
-            sender.send(bytes).unwrap();
-            until("heard", || ports.listened() > before);
+            sender.send(bytes);
+            assert_eq!(ports.listened(), before + 1, "heard as it's sent");
         };
         send(0, &[0xfa]);
         for k in 0..=48u64 {
@@ -206,16 +189,13 @@ mod on_virtual_ports {
     fn the_engine_leads_a_midi_clock_from_its_transport() {
         let clock = Clock::manual(0);
         let engine = offline();
-        let ports = Arc::new(MidiPorts::new("studio hosts tests", clock.clone()).unwrap());
+        let computer = Computer::new();
+        let ports = Arc::new(computer.stepped("studio hosts tests", clock.clone()).unwrap());
         engine.open_midi(ports.clone());
-        let destination = name("Follower");
         let heard = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
         let keep = heard.clone();
-        let _follower = midir::MidiInput::new("studio test follower")
-            .unwrap()
-            .create_virtual(&destination, move |_, bytes, _| keep.lock().unwrap().push(bytes.to_vec()), ())
-            .unwrap();
-        let id = port(&ports, &destination, Direction::Output);
+        let _follower = computer.destination("studio test follower", "Follower", move |bytes| keep.lock().unwrap().push(bytes.to_vec()));
+        let id = port(&ports, "Follower", Direction::Output);
         run(&engine, "transport_link.lead_clock", json!({"outputs": [{"kind": "midi_clock", "port": id}]})).unwrap();
         run(&engine, "transport.set_metronome", json!({"on": false})).unwrap();
         run(&engine, "transport.play", json!({})).unwrap();
@@ -227,7 +207,7 @@ mod on_virtual_ports {
             engine.render_into(512, &mut samples).unwrap();
         }
         clock.set(10_000_000);
-        until("the clock goes out", || heard.lock().unwrap().iter().filter(|m| m[0] == 0xf8).count() == 25);
+        ports.send_due().expect("stepped by the test");
         let heard = heard.lock().unwrap();
         assert_eq!(heard[0], [0xfa], "a start from the top first");
         assert_eq!(heard.iter().filter(|m| m[0] == 0xf8).count(), 25);

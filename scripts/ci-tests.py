@@ -182,6 +182,13 @@ def judge(verdict: Verdict, known: set[str], exit_code: int) -> tuple[int, list[
     return (1 if red else 0), report
 
 
+def skipped_here(platform: str = sys.platform, sequencer: str = "/dev/snd/seq") -> list[str]:
+    """The report's lines for tests that skip themselves on this machine, so green doesn't hide them."""
+    if platform == "linux" and not os.access(sequencer, os.R_OK | os.W_OK):
+        return [f"skipped here, no ALSA sequencer ({sequencer}): midi_ports::tests::system (the computer's own MIDI ports)"]
+    return []
+
+
 def failures_for_rerun(verdict: Verdict, known: set[str]) -> dict:
     """What `just pr-verify` needs to run the new failures again on the PR's base."""
     return {
@@ -300,6 +307,7 @@ def main(argv: list[str]) -> int:
     verdict.feed(lines)
     known = read_known(KNOWN)
     code, report = judge(verdict, known, exit_code)
+    report += skipped_here()
     if "--failures-json" in args:
         Path(option(args, "--failures-json")).write_text(json.dumps(failures_for_rerun(verdict, known)))
     text = "\n".join(report)

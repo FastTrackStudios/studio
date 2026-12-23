@@ -165,6 +165,14 @@ class CiTests(unittest.TestCase):
             self.assertEqual(tests.read_known(path, "darwin"), {"everywhere::t", "only_mac::t"})
             self.assertEqual(tests.read_known(path, "linux"), {"everywhere::t", "only_linux::t"})
 
+    def test_tests_that_skip_themselves_here_are_named_and_a_machine_with_a_sequencer_says_nothing(self):
+        import tempfile
+
+        self.assertIn("midi_ports::tests::system", "\n".join(tests.skipped_here("linux", "/no/such/sequencer")))
+        self.assertEqual(tests.skipped_here("darwin", "/no/such/sequencer"), [])
+        with tempfile.NamedTemporaryFile() as sequencer:
+            self.assertEqual(tests.skipped_here("linux", sequencer.name), [])
+
     def test_the_failures_are_written_with_cargos_own_way_to_run_them_again(self):
         verdict = tests.Verdict()
         verdict.feed(LOG.splitlines())
