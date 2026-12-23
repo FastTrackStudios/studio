@@ -4,7 +4,7 @@
 use crate::controls::{Execute, MeterFeed, run, use_strips, use_track_store};
 use crate::prelude::*;
 use mixer::{Levels, StripId};
-use mixer_view_model::hit::Control;
+use mixer_view_model::hit::{self, Control};
 use mixer_view_model::pointer;
 use mixer_view_model::{Edit, Refusal, Strip as Track};
 use project::ProjectState;
@@ -221,25 +221,49 @@ pub fn MixerPanel(
     *aimed.borrow_mut() = (*geometry_now).clone();
     // What the tool says, done: a held control drawn at its value, then
     // written once; an edit run; a folder folded; the input list opened.
+    let song = std::rc::Rc::new(project.clone());
     let apply = {
-        let shown = shown.clone();
+        let (shown, song) = (shown.clone(), song.clone());
         let aimed_now = aimed.clone();
         move |effects: tool_host::host::Effects<pointer::Act>, at: (f64, f64)| {
-            let mut drafts = drafts;
+            // A held control drawn at its value, on its strip and on those
+            // that follow it; which strips those are.
+            let hold = |guid: &str, drag: hit::Drag, value: f64, alone: bool| -> Vec<String> {
+                let mut drafts = drafts;
+                let Some(id) = mixer_view_model::id_of(guid) else { return Vec::new() };
+                let moving = mixer_view_model::gang::held(&song, id, drag, value, alone);
+                moving
+                    .into_iter()
+                    .map(|(id, value)| {
+                        let guid = mixer_view_model::guid_of(id);
+                        drafts.set(&guid, crate::controls::Held::of(drag), value);
+                        guid
+                    })
+                    .collect()
+            };
             if let tool_host::host::Preview::Show { actions, .. } = &effects.preview {
                 for act in actions {
-                    if let pointer::Act::Set { guid, drag, value } = act {
-                        drafts.set(guid, crate::controls::Held::of(*drag), *value);
+                    if let pointer::Act::Set { guid, drag, value, alone } = act {
+                        hold(guid, *drag, *value, *alone);
                     }
                 }
+            }
+            // Escape in the middle of a drag: the faders back where they were.
+            if effects.preview == tool_host::host::Preview::Clear && effects.commit.is_empty() {
+                let mut drafts = drafts;
+                drafts.cancel();
             }
             for act in effects.commit {
                 let strip = |guid: &str| shown.iter().map(|(track, ..)| track).find(|track| track.guid == guid).cloned();
                 match act {
-                    pointer::Act::Edit(edit) => run(execute, "mixer", edit),
-                    pointer::Act::Set { guid, drag, value } => {
-                        drafts.set(&guid, crate::controls::Held::of(drag), value);
-                        crate::controls::commit(execute, drafts, &guid, crate::controls::Held::of(drag));
+                    pointer::Act::Edit(edit) => run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, false)),
+                    pointer::Act::EditAlone(edit) => run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, true)),
+                    pointer::Act::Set { guid, drag, value, alone } => {
+                        let what = crate::controls::Held::of(drag);
+                        let moved = hold(&guid, drag, value, alone);
+                        if let Some(edit) = crate::controls::written(&guid, what, value) {
+                            crate::controls::commit_group(execute, drafts, mixer_view_model::gang::edit(&song, edit, alone), what, &moved);
+                        }
                     }
                     pointer::Act::Fold { guid } => {
                         let Some(track) = strip(&guid) else { continue };
@@ -568,7 +592,7 @@ pub fn MixerPanel(
                                             };
                                             match mixer_view_model::entry::typed(now.entry, track, &now.text) {
                                                 Ok(edit) => {
-                                                    run(execute, "mixer", edit);
+                                                    run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, false));
                                                     typing.set(None);
                                                 }
                                                 Err(why) => typing.set(Some(Typing { refused: Some(why.to_string()), ..now })),

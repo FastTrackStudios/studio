@@ -898,6 +898,13 @@ fn a_grouped_gesture_moves_the_followers_and_a_plain_one_doesnt() {
     assert_eq!(gain(&moved, 3), 1.0);
     assert_eq!(gain(&moved, 1), 2.0, "the follower by the same ratio");
     assert_eq!(grouped.undo(), Undo::Step("Track volume"));
+    // Past the fader's end: refused as the plain action is, not brought into
+    // range by the group it moves.
+    for gain in [5.0, -1.0, f64::NAN] {
+        let set = MixerAction::SetVolume { id: TrackId(3).into(), gain };
+        let why = project.apply(&set.clone().into()).expect_err("out of range");
+        assert_eq!(project.apply(&ProjectAction::Grouped { grouped: set }).map_err(|why| why.to_string()), Err(why.to_string()), "{gain}");
+    }
     let json = serde_json::to_string(&grouped).unwrap();
     assert_eq!(serde_json::from_str::<ProjectAction>(&json).unwrap(), grouped);
 }

@@ -10,6 +10,7 @@ use item::ItemAction;
 use key_bindings::Command;
 use marker::{MarkId, Marker, MarkerAction};
 use mixer::MixerAction;
+use mixer_view_model::gang;
 use project::{
     HistoryAction, ProjectAction, ProjectState,
     lanes::{LaneAction, Owner},
@@ -154,11 +155,11 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         }
         Command::SoloSelectedTracks => {
             let soloed = !presence.tracks.iter().all(|track| now.project.mixer.strip(*track).soloed);
-            together(presence.tracks.iter().map(|id| MixerAction::SetSolo { id: *id, soloed }.into()).collect())
+            together(presence.tracks.iter().map(|id| gang::action(now.project, MixerAction::SetSolo { id: *id, soloed }, false)).collect())
         }
         Command::MuteSelectedTracks => {
             let muted = !presence.tracks.iter().all(|track| now.project.mixer.strip(*track).muted);
-            together(presence.tracks.iter().map(|id| MixerAction::SetMute { id: (*id).into(), muted }.into()).collect())
+            together(presence.tracks.iter().map(|id| gang::action(now.project, MixerAction::SetMute { id: (*id).into(), muted }, false)).collect())
         }
         Command::ZoomIn => edit(gesture::zoom_by(&now.timeline.view, 1.25)),
         Command::ZoomOut => edit(gesture::zoom_by(&now.timeline.view, 0.8)),
@@ -520,6 +521,16 @@ mod tests {
         let muted = muted.apply(&MixerAction::SetMute { id: BASS.into(), muted: true }.into()).expect("mutes");
         let Some(Asked::Edit(Edit::Together(unmuted))) = asked(Command::MuteSelectedTracks, &muted, &two).pop() else { panic!("one step") };
         assert_eq!(unmuted[0], MixerAction::SetMute { id: DRUMS.into(), muted: false }.into(), "all muted: unmute");
+        // Drums leading Bass in a group: Drums alone selected, both solo.
+        use group::{GroupAction, GroupId, Role};
+        let id = GroupId(1);
+        let make = GroupAction::CreateGroup { id, name: "Low".into(), linked: None };
+        let join = |track, role| ProjectAction::from(GroupAction::AddMember { id, track, role });
+        let grouped = project.apply_all(&[make.into(), join(DRUMS, Role::Lead), join(BASS, Role::Follow)]).expect("groups");
+        let one = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
+        let Some(Asked::Edit(Edit::Project(solo))) = asked(Command::SoloSelectedTracks, &grouped, &one).pop() else { panic!("one edit") };
+        let soloed = grouped.apply(&solo).expect("solos");
+        assert_eq!([DRUMS, BASS, KEYS].map(|track| soloed.mixer.strip(track).soloed), [true, true, false]);
     }
 
     #[test]

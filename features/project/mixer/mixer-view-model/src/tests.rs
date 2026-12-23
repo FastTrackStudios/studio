@@ -10,6 +10,7 @@ use track::{Track, TrackAction, TrackId};
 use crate::gesture::{self, Feel};
 use crate::{Edit, fader, input};
 
+mod gang;
 mod meters;
 mod pointer;
 
