@@ -59,6 +59,9 @@ FAILED = re.compile(r"^test (.+) \.\.\. FAILED\s*$")
 BINARY_FAILED = re.compile(r"^error: test failed, to rerun pass `([^`]*)`")
 COMPILE_ERROR = re.compile(r"^error: could not compile")
 FINISHED = re.compile(r"^test result: ")
+# A test with nothing to run on here passes, and says so on its program's own stderr (not
+# `eprintln!`, which libtest keeps): `skipped: <test>: <why>`, maybe after a `test … ...` being printed.
+SKIPPED = re.compile(r"^(?:test .* \.\.\. )?skipped: (\S+::\S+): (.+)$")
 LONG_RUNNING = re.compile(r"^test (.+) has been running for over \d+ seconds")
 TEST_DONE = re.compile(r"^test (.+?) \.\.\. (?:ok|FAILED|ignored)")
 TIMED_OUT = re.compile(r"^ci-tests: TIMED OUT (\S+) after (\d+)s")
@@ -118,6 +121,7 @@ class Verdict:
         self.ran: set[str] = set()  # binaries that ran
         self.timed_out: list[tuple[str, int]] = []  # (binary, seconds): killed for running too long
         self.unfinished: dict[str, list[str]] = {}  # binary -> its tests that ran over 60 s and never finished
+        self.skipped: list[str] = []  # `<binary>::<test>: <why>`: passed, having tested nothing here
         self.rerun: dict[str, str] = {}  # binary -> cargo's own arguments to run it again (`-p crate --test file`)
 
     def feed(self, lines) -> None:
@@ -137,6 +141,8 @@ class Verdict:
                     self.rerun[binary] = m.group(1)
             elif COMPILE_ERROR.match(line):
                 self.compile_errors += 1
+            elif m := SKIPPED.match(line):
+                self.skipped.append(f"{binary}::{m.group(1)}: {m.group(2)}")
             elif m := TIMED_OUT.match(line):
                 self.timed_out.append((m.group(1), int(m.group(2))))
             elif m := LONG_RUNNING.match(line):
@@ -157,6 +163,8 @@ def judge(verdict: Verdict, known: set[str], exit_code: int) -> tuple[int, list[
     if now_passing:
         report += ["known failures that pass now, delete them from scripts/known-failures.txt:"]
         report += [f"  {n}" for n in now_passing]
+    if verdict.skipped:
+        report += ["skipped themselves, nothing to run on here:"] + [f"  {n}" for n in sorted(verdict.skipped)]
     red = False
     if unknown:
         red = True
