@@ -25,6 +25,39 @@ pub enum Row {
     Sub(String, Vec<Row>),
 }
 
+/// The most rows of one list that are drawn under each other: what fits a
+/// mixer short enough to still show the button that opens it.
+pub const MOST: usize = 10;
+
+/// `rows` no more than `most` to a list: more are put in lists of that many,
+/// each named by its first and last (`Kick … Snare`), and those again.
+#[must_use]
+pub fn folded(rows: Vec<Row>, most: usize) -> Vec<Row> {
+    let most = most.max(2);
+    if rows.len() <= most {
+        return rows;
+    }
+    let mut lists = Vec::with_capacity(rows.len() / most + 1);
+    let mut rows = rows.into_iter().peekable();
+    while rows.peek().is_some() {
+        let some: Vec<Row> = rows.by_ref().take(most).collect();
+        let named = |row: Option<&Row>| row.map(Row::label).unwrap_or_default().to_owned();
+        lists.push(Row::Sub(format!("{} … {}", named(some.first()), named(some.last())), some));
+    }
+    folded(lists, most)
+}
+
+impl Row {
+    /// What it says.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        match self {
+            Row::Pick { label, .. } | Row::Dim(label) | Row::Heading(label) | Row::Sub(label, _) => label,
+            Row::Separator => "",
+        }
+    }
+}
+
 /// Each row's edit, in a menu's one count: every row numbered, those
 /// inside another straight after it.
 #[must_use]

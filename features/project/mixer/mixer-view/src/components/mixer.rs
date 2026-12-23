@@ -291,7 +291,7 @@ pub fn MixerPanel(
                     }
                     pointer::Act::OpenSends { guid } => {
                         if let Some(StripId::Track(track)) = mixer_view_model::id_of(&guid) {
-                            sends_open.set(Some((track, at.0, super::input_menu::menu_top(at.1, f64::from(strip_h)))));
+                            sends_open.set(Some((track, at.0, at.1)));
                         }
                     }
                     pointer::Act::Type { guid, entry } => {
@@ -557,6 +557,7 @@ pub fn MixerPanel(
                         rows: mixer_view_model::sends::menu(&project, track),
                         left,
                         top,
+                        room: (view_w.get(), f64::from(strip_h)),
                         onpick: move |edit: Edit| run(execute, "sends", edit),
                         onchosen: move |()| sends_open.set(None),
                     }

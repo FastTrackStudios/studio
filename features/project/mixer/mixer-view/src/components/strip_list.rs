@@ -25,14 +25,15 @@ fn menu_rows(rows: &[Row]) -> Vec<::components::MenuRow> {
 }
 
 /// `rows` in a menu at `left`, `top`, called `named` to a script
-/// (`data-strip-list`): a pick is told as its edit, then `onchosen` that
-/// the menu shut (picked or not).
+/// (`data-strip-list`), every list of it whole inside `room` (the box it's
+/// drawn in, which cuts off what's past it): a pick is told as its edit, then
+/// `onchosen` that the menu shut (picked or not).
 #[component]
 pub fn StripList(
     named: &'static str,
     rows: Vec<Row>,
     left: f64,
-    top: f64,
+    top: f64, room: (f64, f64),
     onpick: EventHandler<Edit>,
     onchosen: EventHandler<()>,
 ) -> Element {
@@ -44,6 +45,7 @@ pub fn StripList(
                 left,
                 top,
                 width: 280.0,
+                room,
                 on_pick: move |n: usize| {
                     if let Some(Some(edit)) = edits(&rows).get(n) {
                         onpick.call((*edit).clone());

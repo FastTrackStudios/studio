@@ -3,8 +3,10 @@
 //! its sends section opens ([`menu`]).
 //!
 //! - [`SendRow`]: one send as either end shows it: the other end's name and
-//!   colour, its level, pan, mute and tap, and whether it's a key (it lands
-//!   past the track's first pair, where a plug-in's sidechain listens).
+//!   colour, its level, pan, mute and tap, and the channels it lands on when
+//!   they're past the track's first pair. What hears it there the engine
+//!   decides from the track's effects (one that takes a key, a wide chain's
+//!   own channels, or nothing), so a row says the channels and no more.
 //! - [`targets`]: where a new send may go, each with why it's refused: the
 //!   routing's own rule asked beforehand, so a loop is dim, not an error.
 //! - The gestures are one action each, as the contract has them
@@ -14,11 +16,11 @@ use project::ProjectState;
 use routing::{Channels, Destination, RoutingAction, RoutingError, Send, SendId, Tap};
 use track::TrackId;
 
-use crate::list::Row;
+use crate::list::{MOST, Row, folded};
 use crate::{Edit, db_label};
 
-/// The channels a key lands on: the second pair, REAPER's 3/4.
-pub const KEY: Channels = Channels { start: 2, count: 2 };
+/// The second pair, REAPER's 3/4: where an effect with a sidechain listens.
+pub const ASIDE: Channels = Channels { start: 2, count: 2 };
 
 /// One send, as the strip at one of its ends shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,18 +36,15 @@ pub struct SendRow {
     pub pan: f64,
     pub muted: bool,
     pub tap: Tap,
-    /// It lands past the track's first pair: a key, for the sidechain of an
-    /// effect there.
-    pub key: bool,
+    /// It carries sound; else MIDI alone, which has no level, pan or tap.
+    pub audio: bool,
+    /// The channels its sound lands on, when not the track's first pair.
+    pub onto: Option<Channels>,
 }
 
 /// `Outputs 3/4`, or `Output 3` for one.
-fn outputs(channels: Channels) -> String {
-    if channels.count == 1 {
-        format!("Output {}", channels.start + 1)
-    } else {
-        format!("Outputs {}/{}", channels.start + 1, channels.start + channels.count)
-    }
+fn outputs(of: Channels) -> String {
+    format!("Output{} {}", if of.count == 1 { "" } else { "s" }, channels(of))
 }
 
 fn row(project: &ProjectState, send: &Send, other: Option<TrackId>) -> SendRow {
@@ -65,7 +64,8 @@ fn row(project: &ProjectState, send: &Send, other: Option<TrackId>) -> SendRow {
         pan: send.pan,
         muted: send.muted,
         tap: send.tap,
-        key: matches!(send.to, Destination::Track { .. }) && landing.start >= KEY.start,
+        audio: send.audio.is_some(),
+        onto: (send.audio.is_some() && matches!(send.to, Destination::Track { .. }) && landing.start >= ASIDE.start).then_some(landing),
     }
 }
 
@@ -120,17 +120,11 @@ pub fn targets(project: &ProjectState, from: TrackId) -> Vec<Target> {
         .collect()
 }
 
-/// An id no send has.
+/// An id no send has: past the highest, or a gap when there's none past it.
 fn fresh(project: &ProjectState) -> SendId {
-    SendId(
-        project
-            .routing
-            .sends()
-            .iter()
-            .map(|send| send.id.0)
-            .max()
-            .map_or(1, |most| most + 1),
-    )
+    let taken = |id: u64| project.routing.send(SendId(id)).is_some();
+    let past = project.routing.sends().iter().map(|send| send.id.0).max().map_or(Some(1), |most| most.checked_add(1));
+    SendId(past.or_else(|| (1..=u64::MAX).find(|id| !taken(*id))).unwrap_or_default())
 }
 
 /// A new send from `from` to `to`, post-fader, at unity.
@@ -142,11 +136,12 @@ pub fn add(project: &ProjectState, from: TrackId, to: TrackId) -> Edit {
     .into()
 }
 
-/// A new send from `from` keying `to`: before the fader, onto its channels
-/// 3 and 4, so its level is the key's whatever the fader does.
+/// A new send from `from` onto channels 3 and 4 of `to`, for a sidechain
+/// there: before the fader, so what it's keyed by is as loud whatever the
+/// fader does.
 #[must_use]
-pub fn add_key(project: &ProjectState, from: TrackId, to: TrackId) -> Edit {
-    let to = Destination::Track { track: to, channels: KEY };
+pub fn add_aside(project: &ProjectState, from: TrackId, to: TrackId) -> Edit {
+    let to = Destination::Track { track: to, channels: ASIDE };
     RoutingAction::AddSend {
         send: Send {
             tap: Tap::PreFader,
@@ -244,41 +239,31 @@ fn pans(row: &SendRow) -> Vec<Row> {
         .collect()
 }
 
-/// One send's rows: its mute, level, pan and tap, and taking it off.
+/// One send's rows: its mute, what its sound has (level, pan, tap), and
+/// taking it off.
 fn send_rows(row: &SendRow) -> Vec<Row> {
-    let mut rows = vec![
-        Row::Pick {
-            label: "Muted".into(),
-            checked: row.muted,
-            edit: toggle_mute(row),
-        },
-        Row::Sub(format!("Level: {} dB", db_label(row.gain)), levels(row)),
-        Row::Sub("Pan".into(), pans(row)),
-        Row::Separator,
-        Row::Heading("Taken".into()),
-    ];
-    rows.extend([Tap::PostFader, Tap::PreFader, Tap::PreFx].map(|tap| Row::Pick {
-        label: tap_name(tap).into(),
-        checked: row.tap == tap,
-        edit: set_tap(row.id, tap),
-    }));
-    rows.extend([
-        Row::Separator,
-        Row::Pick {
-            label: "Remove".into(),
-            checked: false,
-            edit: remove(row.id),
-        },
-    ]);
+    let mut rows = vec![Row::Pick { label: "Muted".into(), checked: row.muted, edit: toggle_mute(row) }];
+    if row.audio {
+        rows.extend([
+            Row::Sub(format!("Level: {} dB", db_label(row.gain)), levels(row)),
+            Row::Sub("Pan".into(), pans(row)),
+            Row::Separator,
+            Row::Heading("Taken".into()),
+        ]);
+        let taps = [Tap::PostFader, Tap::PreFader, Tap::PreFx];
+        rows.extend(taps.map(|tap| Row::Pick { label: tap_name(tap).into(), checked: row.tap == tap, edit: set_tap(row.id, tap) }));
+    }
+    rows.extend([Row::Separator, Row::Pick { label: "Remove".into(), checked: false, edit: remove(row.id) }]);
     rows
 }
 
 /// What a send's own line says: where it goes, its level, and what isn't
 /// plain about it.
 fn line(row: &SendRow) -> String {
-    let mut line = format!("{}  {}", row.name, db_label(row.gain));
-    if row.key {
-        line.push_str("  key");
+    let level = if row.audio { db_label(row.gain) } else { "MIDI".to_owned() };
+    let mut line = format!("{}  {level}", row.name);
+    if let Some(onto) = row.onto {
+        line.push_str(&format!("  on {}", channels(onto)));
     }
     if row.muted {
         line.push_str("  muted");
@@ -286,70 +271,60 @@ fn line(row: &SendRow) -> String {
     line
 }
 
+/// `3/4`, or `3` for one.
+#[must_use]
+pub fn channels(of: Channels) -> String {
+    if of.count == 1 { format!("{}", of.start + 1) } else { format!("{}/{}", of.start + 1, of.start + of.count) }
+}
+
 /// Every track a send could go to, those the routing refuses dim, each
-/// folder a list of its own (itself first, then what's in it): a song's
-/// hundred tracks are a few rows at a time.
+/// folder a list of its own (itself first, then what's in it), a long one
+/// folded: a song's hundred tracks are a few rows at a time.
 fn target_rows(project: &ProjectState, from: TrackId, edit: impl Fn(TrackId) -> Edit) -> Vec<Row> {
     fn level(project: &ProjectState, targets: &[Target], folder: Option<TrackId>, edit: &impl Fn(TrackId) -> Edit) -> Vec<Row> {
-        let here = project.tracks.all().iter().filter(|track| track.parent == folder);
-        here.flat_map(|track| {
+        let mut rows = Vec::new();
+        for track in project.tracks.all().iter().filter(|track| track.parent == folder) {
             // The track the send is from is no target, but may be a folder of them.
             let own = targets.iter().find(|target| target.track == track.id).map(|target| {
                 let label = target.name.clone();
                 match target.refused {
                     Some(RoutingError::Feedback { .. }) => Row::Dim(format!("{label}  would feed back")),
                     Some(why) => Row::Dim(format!("{label}  {why}")),
-                    None => Row::Pick {
-                        label,
-                        checked: false,
-                        edit: edit(track.id),
-                    },
+                    None => Row::Pick { label, checked: false, edit: edit(track.id) },
                 }
             });
             let inside = level(project, targets, Some(track.id), edit);
             if inside.is_empty() {
-                own.into_iter().collect()
+                rows.extend(own);
             } else {
-                vec![Row::Sub(track.name.clone(), own.into_iter().chain(inside).collect())]
+                rows.push(Row::Sub(track.name.clone(), folded(own.into_iter().chain(inside).collect(), MOST)));
             }
-        })
-        .collect()
+        }
+        folded(rows, MOST)
     }
     level(project, &targets(project, from), None, &edit)
 }
 
 /// The list strip `track`'s sends section opens: its sends, each with its
 /// level, pan, mute and tap; a new one to any track that wouldn't feed back,
-/// plain or as a key; and what it receives.
+/// onto its first pair or its channels 3 and 4; and what it receives. No
+/// list in it is longer than [`MOST`] rows.
 #[must_use]
 pub fn menu(project: &ProjectState, track: TrackId) -> Vec<Row> {
-    let list = |rows: Vec<SendRow>| rows.into_iter().map(|row| Row::Sub(line(&row), send_rows(&row)));
+    let list = |rows: Vec<SendRow>| rows.iter().map(|row| Row::Sub(line(row), send_rows(row))).collect::<Vec<Row>>();
     let mut rows = vec![Row::Heading("Sends".into())];
     let sends = out_of(project, track);
     if sends.is_empty() {
         rows.push(Row::Dim("None".into()));
     }
-    rows.extend(list(sends));
+    rows.extend(folded(list(sends), MOST / 2));
     rows.push(Row::Separator);
-    let offered = |rows: Vec<Row>| {
-        if rows.is_empty() {
-            vec![Row::Dim("No other track".into())]
-        } else {
-            rows
-        }
-    };
-    rows.push(Row::Sub(
-        "Send to".into(),
-        offered(target_rows(project, track, |to| add(project, track, to))),
-    ));
-    rows.push(Row::Sub(
-        "Key a track's sidechain".into(),
-        offered(target_rows(project, track, |to| add_key(project, track, to))),
-    ));
+    let offered = |rows: Vec<Row>| if rows.is_empty() { vec![Row::Dim("No other track".into())] } else { rows };
+    rows.push(Row::Sub("Send to".into(), offered(target_rows(project, track, |to| add(project, track, to)))));
+    rows.push(Row::Sub("Send to channels 3/4, for a sidechain".into(), offered(target_rows(project, track, |to| add_aside(project, track, to)))));
     let receives = into(project, track);
     if !receives.is_empty() {
-        rows.extend([Row::Separator, Row::Heading("Receives".into())]);
-        rows.extend(list(receives));
+        rows.push(Row::Sub(format!("Receives: {}", receives.len()), folded(list(receives), MOST)));
     }
     rows
 }

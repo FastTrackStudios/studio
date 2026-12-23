@@ -22,10 +22,8 @@ const KICK: TrackId = TrackId(2);
 const SNARE: TrackId = TrackId(3);
 const VERB: TrackId = TrackId(4);
 
-/// Cody's window with the mixer shown, over a Drums folder with a kick and
-/// a snare, and a reverb bus.
+/// [`mixing_over`] a Drums folder with a kick and a snare, and a reverb bus.
 fn mixing() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
-    let engine = engine();
     let within = |id, name: &str| Track {
         parent: Some(DRUMS),
         ..Track::new(id, name)
@@ -39,20 +37,23 @@ fn mixing() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
         ],
         [],
     );
+    mixing_over(song, (1600, 1100))
+}
+
+/// Cody's window, `size` big, with the mixer shown over `song`, every folder open.
+fn mixing_over(song: ProjectState, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    let engine = engine();
     engine.project.execute_all(song.building_actions()).expect("the song builds");
     let mut room = Room::new(engine, 0);
     let cody = room.join(1, "Cody");
     room.pump();
-    let (mut window, screen) = drawn((1600, 1100), cody.clone(), "Mix");
+    let (mut window, screen) = drawn(size, cody.clone(), "Mix");
     // A song opens with its folders shut.
+    let folders: Vec<TrackId> = song.tracks.all().iter().filter_map(|track| track.parent).collect();
     window.in_runtime(|| {
-        screen.run_action(
-            timeline::TimelineAction::FoldTrack {
-                track: DRUMS,
-                folded: false,
-            }
-            .into(),
-        )
+        for track in folders {
+            screen.run_action(timeline::TimelineAction::FoldTrack { track, folded: false }.into());
+        }
     });
     settle(&mut window, 50.0);
     (room, cody, window, screen)
@@ -135,4 +136,26 @@ fn a_strips_sends_open_and_a_track_picked_there_is_sent_to() {
     assert!(cody.borrow().project().routing.sends()[0].muted);
     room.pump();
     assert!(room.engine.project.state().routing.sends()[0].muted, "and in the engine");
+}
+
+/// The strip at the right edge of a small window, over thirty tracks beside
+/// each other: its lists open to the left and up, whole, and the last track
+/// is picked there with the pointer.
+#[test]
+fn the_last_track_is_reached_from_the_rightmost_strip_of_a_small_window() {
+    let tracks = (1..=30).map(|n| Track::new(TrackId(n), format!("T{n}")));
+    let (_room, cody, mut window, screen) = mixing_over(ProjectState::from_parts(tracks, []), (900, 620));
+    // Strips are 86 wide: the tenth is the last wholly shown.
+    press(&mut window, &screen, "mixer.sends[track=T10]", 200.0);
+    hover(&mut window, "Send to", 300.0);
+    hover(&mut window, "T22 … T30", 400.0);
+    picture(&mut window, "at-the-edge.png");
+    for list in window.tree().elements.iter().filter(|element| element.attr("data-menu-flyout").is_some() || element.attr("data-menu").is_some()) {
+        let (x, y, w, h) = list.rect;
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= 900.5 && y + h <= 620.5, "a list whole in the window: {:?}", list.rect);
+        assert_eq!(list.rect, list.shown, "and not cut off");
+    }
+    pick(&mut window, "T22 … T30", "T30", 500.0);
+    let sends = cody.borrow().project().routing.sends().to_vec();
+    assert_eq!(sends.iter().map(|send| (send.from, send.to_track_id())).collect::<Vec<_>>(), [(TrackId(10), Some(TrackId(30)))]);
 }
