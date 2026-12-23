@@ -85,6 +85,11 @@ pr-verify-full n *args:
 layout-baseline:
     python3 -I scripts/layout-gate.py --record
 
+# `--record` lowers the budget after removing some; `--record --allow-worse` raises it (say why in the pull request).
+# Cargo.lock's outside packages against lockfile-budget.txt: red when there are more, or more in several versions
+lockfile-budget *args:
+    python3 -I scripts/lockfile-budget.py {{args}}
+
 # Add a crate: `just new contract tempo-map project/tempo`, `just new impl transport-engine project/transport`
 new kind name feature="":
     cargo xtask new {{kind}} {{name}} {{feature}}
