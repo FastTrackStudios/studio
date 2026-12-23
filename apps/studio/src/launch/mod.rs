@@ -1087,6 +1087,15 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
 /// most (`recorder::MAX_CHANNELS`).
 const RECORDING_INPUTS: u16 = 64;
 
+/// Whether the engine takes the output device's own rate, so the device is
+/// asked for it before the engine starts. Asking opens the device: an app
+/// that plays offline or to nowhere never does (PipeWire's ALSA plug-in can
+/// wait for ever as it closes one, about once in 500 starts, and a headless
+/// app for an agent then never opened its control socket).
+fn runs_at_the_outputs_rate(product: Product, output: Output, on_interface: bool) -> bool {
+    product == Product::Ignition && output == Output::SoundCard && !on_interface
+}
+
 /// The engine, on the sound card or offline (on the rig's `interface`,
 /// when Signal Live asked for one). Without a sound card it runs offline,
 /// and says so.
@@ -1110,8 +1119,9 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
     // engine runs at that output's own rate (a Mac's speakers sit at 44.1
     // kHz and a 48 kHz stream on them runs no blocks: Play sent, never
     // heard). Media of another rate is resampled as it's read.
-    let config = match studio_engine::output_rate("") {
-        Some(hz) if product() == Product::Ignition && output == Output::SoundCard && interface.is_none() && hz > 0 => {
+    let asks = runs_at_the_outputs_rate(product(), output, interface.is_some());
+    let config = match asks.then(|| studio_engine::output_rate("")).flatten() {
+        Some(hz) if hz > 0 => {
             tracing::info!(hz, "the engine at the output's rate");
             Config { rate: time::SampleRate::constant(hz), ..config }
         }
@@ -1436,6 +1446,20 @@ mod tests {
         let latest = PathBuf::from("/songs/Demo");
         assert_eq!(super::session_to_open(Some(latest.clone()), || unreachable!("the latest is there")), latest);
         assert_eq!(super::session_to_open(None, || PathBuf::from("/songs/Untitled")), PathBuf::from("/songs/Untitled"));
+    }
+
+    /// The output is asked its rate (which opens it) only by an Ignition
+    /// that plays on it: an app with no sound of its own (`--offline`,
+    /// `--null`: the headless ones agents start) leaves the sound card alone.
+    #[test]
+    fn an_app_that_plays_nowhere_never_asks_the_sound_card() {
+        for product in [Product::Studio, Product::Session, Product::Signal, Product::Ignition] {
+            for output in [Output::Offline, Output::Null] {
+                assert!(!super::runs_at_the_outputs_rate(product, output, false), "{product:?}, {output:?}");
+            }
+            assert_eq!(super::runs_at_the_outputs_rate(product, Output::SoundCard, false), product == Product::Ignition, "{product:?} on the card");
+        }
+        assert!(!super::runs_at_the_outputs_rate(Product::Ignition, Output::SoundCard, true), "a rig's interface has its own rate");
     }
 
     #[test]
