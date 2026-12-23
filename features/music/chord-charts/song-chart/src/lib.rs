@@ -104,7 +104,10 @@ pub enum SongChartError {
     EmptyChart,
     #[error("the chart isn't typed yet: there's nothing to edit")]
     NoDocument,
+    /// The chart document's, written as it writes itself (its own `error`
+    /// word), so it reads back as itself.
     #[error("{0}")]
+    #[serde(untagged)]
     Document(ChartDocumentError),
 }
 

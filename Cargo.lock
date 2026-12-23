@@ -238,6 +238,7 @@ dependencies = [
  "session",
  "signal",
  "track",
+ "transport",
 ]
 
 [[package]]
@@ -253,6 +254,7 @@ dependencies = [
  "carrier",
  "changes",
  "chart",
+ "chart-document",
  "comping",
  "control-surface",
  "dmx-out",

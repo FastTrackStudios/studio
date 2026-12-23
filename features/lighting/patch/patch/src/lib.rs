@@ -969,8 +969,6 @@ pub enum PatchError {
     PastTheUniverse { chan: ChanId, address: DmxAddress, footprint: u16 },
     #[error("fixture {chan} overlaps fixture {with} in universe {universe}")]
     Conflict { chan: ChanId, with: ChanId, universe: u16 },
-    #[error(transparent)]
-    Fixture(#[from] FixtureError),
     #[error("a group needs a name")]
     NoGroupName,
     #[error("there's already a group called {name}")]
@@ -987,6 +985,11 @@ pub enum PatchError {
     TypeInUse { name: String, chan: ChanId },
     #[error("fixture {chan}'s orientation isn't a rotation (a unit quaternion)")]
     NotARotation { chan: ChanId },
+    /// A fixture type's, written as it writes itself (its own `error`
+    /// word), so it reads back as itself.
+    #[error(transparent)]
+    #[serde(untagged)]
+    Fixture(#[from] FixtureError),
 }
 
 /// The JSON Schema of [`PatchAction`], for the command line's and MCP's lists.

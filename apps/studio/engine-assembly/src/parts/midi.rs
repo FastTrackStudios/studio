@@ -106,7 +106,7 @@ impl Engine {
         // setting changed and nothing routed again (a play surface sends
         // many a second).
         if let midi_device::MidiDeviceAction::VirtualNote { .. } = change {
-            let ports = self.midi_ports().ok_or_else(|| actions::Refusal::MidiDevice(midi_device::MidiDeviceError::Driver("the MIDI ports aren't open".into())))?;
+            let ports = self.midi_ports().ok_or_else(|| actions::Refusal::MidiDevice(midi_device::MidiDeviceError::Driver { why: "the MIDI ports aren't open".into() }))?;
             ports.execute(change.clone()).map_err(actions::Refusal::MidiDevice)?;
             return Ok(ports.listed());
         }

@@ -234,7 +234,7 @@ fn its_actions_are_tools_over_mcp() {
     let refused = engine.mcp(4, "tools/call", json!({ "name": "transport_stop", "arguments": {} }));
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     let refusal = &refused["result"]["structuredContent"];
-    assert_eq!((refusal["class"].clone(), refusal["detail"]["contract"].clone()), (json!("refused"), json!("transport")), "{refused}");
+    assert_eq!((refusal["class"].clone(), refusal["detail"]["contract"].clone()), (json!("conflict"), json!("transport")), "{refused}");
     assert!(refused["result"]["content"][0]["text"].as_str().unwrap_or_default().starts_with("not playing"), "{refused}");
     // Time moves on the offline output only while it renders; run one block so the seek lands.
     engine.ok(&[
@@ -593,9 +593,10 @@ fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
         let text = response.text().unwrap_or_default();
         (status, serde_json::from_str(&text).unwrap_or(Value::Null))
     };
+    let (status, unknown) = post(json!({ "action": "fly" }));
     assert_eq!(
-        post(json!({ "action": "fly" })),
-        (422, json!({ "contract": "actions", "error": "unknown_action", "name": "fly" }))
+        (status, &unknown["contract"], &unknown["error"], &unknown["name"], &unknown["class"]),
+        (422, &json!("actions"), &json!("unknown_action"), &json!("fly"), &json!("not_found"))
     );
     let (_, mixer) = post(json!({ "action": "mixer.set_mute", "id": 9, "muted": true }));
     assert_eq!((&mixer["contract"], &mixer["error"]), (&json!("mixer"), &json!("no_such_track")), "{mixer}");
@@ -609,7 +610,26 @@ fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
     // A window's own state is a front end's to hold, never sent: the engine
     // says so, typed (video capture, the example before, is served now).
     let (_, not_here) = post(json!({ "action": "set_docks_hidden", "hidden": true }));
-    assert_eq!(not_here, json!({ "contract": "actions", "error": "windows_own", "name": "workspace.set_docks_hidden" }));
+    assert_eq!(
+        (&not_here["error"], &not_here["name"], &not_here["class"]),
+        (&json!("windows_own"), &json!("workspace.set_docks_hidden"), &json!("unavailable"))
+    );
+
+    // A refusal over MCP is the same value as over HTTP, which has the refusal's own fields beside it.
+    for (tool, body) in [
+        ("mixer_set_mute", json!({ "id": 9, "muted": true })),
+        ("effects_bypass_chain", json!({ "owner": "master", "bypass": true })),
+        ("transport_set_tempo", json!({ "bpm": -1.0 })),
+    ] {
+        let over_mcp = engine.mcp(7, "tools/call", json!({ "name": tool, "arguments": body }))["result"]["structuredContent"].clone();
+        let mut asked = body.clone();
+        asked["action"] = json!(tool.replacen('_', ".", 1));
+        let (_, over_http) = post(asked);
+        for (field, value) in over_mcp.as_object().expect("a fault") {
+            assert_eq!(&over_http[field], value, "{tool}: {field}");
+        }
+        assert_eq!(over_http["error"], over_mcp["detail"]["error"], "{over_http}");
+    }
 
     let called = engine.mcp(1, "tools/call", json!({ "name": "run", "arguments": { "name": "fly" } }));
     assert_eq!(

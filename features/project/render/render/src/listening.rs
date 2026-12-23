@@ -1209,8 +1209,6 @@ pub enum ListenError {
     BadRate,
     #[error("{values} values is more than 96000: ask for less")]
     TooManySamples { values: u64 },
-    #[error(transparent)]
-    Render(crate::RenderError),
     #[error("it failed: {why}")]
     Failed { why: String },
     #[error("stopped part way: no file was left half written")]
@@ -1222,6 +1220,11 @@ pub enum ListenError {
     /// What this engine can't do yet, and what it waits on.
     #[error("not yet: {why}")]
     NotYet { why: String },
+    /// The render's, written as it writes itself (its own `error` word), so
+    /// it reads back as itself.
+    #[error(transparent)]
+    #[serde(untagged)]
+    Render(crate::RenderError),
 }
 
 /// The engine's listening: renders only what's asked, offline, beside

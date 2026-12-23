@@ -212,7 +212,9 @@ impl Driver for Computer {
 }
 
 fn unplugged() -> MidiDeviceError {
-    MidiDeviceError::Driver("the port was unplugged".into())
+    MidiDeviceError::Driver {
+        why: "the port was unplugged".into(),
+    }
 }
 
 /// A port as a listing gives it, and an output held open.

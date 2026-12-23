@@ -171,7 +171,10 @@ fn a_note_with_the_ports_shut_or_out_of_range_is_refused() {
         action: note(1),
     });
     assert!(
-        matches!(refused, Err(actions::Refusal::MidiDevice(midi_device::MidiDeviceError::Driver(_)))),
+        matches!(
+            refused,
+            Err(actions::Refusal::MidiDevice(midi_device::MidiDeviceError::Driver { .. }))
+        ),
         "no ports, nothing to play into: {refused:?}"
     );
     engine.open_midi(Arc::new(Computer::new().ports("studio keyboard tests", Clock::manual(0)).unwrap()));
