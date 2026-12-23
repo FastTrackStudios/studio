@@ -410,6 +410,7 @@ impl Keyflow {
                     }
                     Err(why) => Some(why),
                 },
+                Action::Print | Action::SaveFile => self.hand_out(action),
                 Action::Undo => self.history(project::HistoryAction::Undo),
                 Action::Redo => self.history(project::HistoryAction::Redo),
                 _ => None,
@@ -537,15 +538,9 @@ impl Keyflow {
         if let Some(why) = refused {
             return Err(why.to_string());
         }
-        // The new section selected, to name it or fill its bars: on the
-        // page, and here at once (the page says so a frame later; a second
+        // The new section selected, to name it or fill its bars (a second
         // add, or Enter, straight after must find it).
-        let selected = notation_view::gesture::Selected::Section(after + 1);
-        let _ = self.keys().select(selected);
-        let mut page = self.page;
-        page.write().selected = selected;
-        let mut selecting = self.selecting;
-        selecting.set(Some(selected));
+        self.select(notation_view::gesture::Selected::Section(after + 1));
         Ok(())
     }
 
@@ -924,7 +919,27 @@ impl Keyflow {
         {
             self.retitle(&page.title);
             self.last_page.set(page);
+            self.keep_beat_in_bar();
         }
+    }
+
+    /// The beat selected, when its bar has just become shorter than that:
+    /// the bar's last beat instead, so that what comes next has a beat to go on.
+    fn keep_beat_in_bar(self) {
+        let notation_view::gesture::Selected::Beat { bar, beat } = self.page.peek().selected else { return };
+        let Some(beats) = self.last_page.peek().bar(bar).map(chart::PageBar::beats).filter(|beats| beat > *beats) else { return };
+        self.select(notation_view::gesture::Selected::Beat { bar, beat: beats });
+    }
+
+    /// `selected` selected on the page, and here at once: the page says so a
+    /// frame later, and what's pressed straight after must find it.
+    fn select(self, selected: notation_view::gesture::Selected) {
+        // A page not mounted yet takes it from here when it is.
+        let _ = self.keys().select(selected);
+        let mut page = self.page;
+        page.write().selected = selected;
+        let mut selecting = self.selecting;
+        selecting.set(Some(selected));
     }
 
     /// The chart called what its text calls it (a new chart, its title

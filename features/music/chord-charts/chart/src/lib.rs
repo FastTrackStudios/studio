@@ -179,9 +179,10 @@ pub enum ChartAction {
     /// rule passes it and `chart-editing` refuses it with
     /// [`ChartRefusal::DoesNotRead`] at its line and column.
     SetChartText { text: String },
-    /// A cue over bar `bar` (blank: none): words for the band (`Tracks
-    /// only`), or an instrument's (`@drums Fill`: the instrument, then its
-    /// words).
+    /// A cue on bar `bar`, in the place of the one like it: words for the
+    /// band under it (`Tracks only`) or over it (`^Lift`), or an
+    /// instrument's beside the others' (`@drums Fill`: the instrument, then
+    /// its words; none: its cue gone). Blank: every cue of the bar gone.
     SetCue { bar: u32, cue: String },
     /// The chord written on `beat` of `bar` accented, short or held, or not
     /// (`on` false).
@@ -202,6 +203,8 @@ pub enum Articulation {
     Accent,
     /// `.`: cut short.
     Staccato,
+    /// `\marcato`: a strong, short hit.
+    Marcato,
     /// `\fermata`: held, as long as it's wanted.
     Fermata,
     /// `!STOP`: the band stops on it.
@@ -209,7 +212,7 @@ pub enum Articulation {
 }
 
 impl Articulation {
-    pub const ALL: [Articulation; 4] = [Articulation::Accent, Articulation::Staccato, Articulation::Fermata, Articulation::Stop];
+    pub const ALL: [Articulation; 5] = [Articulation::Accent, Articulation::Staccato, Articulation::Marcato, Articulation::Fermata, Articulation::Stop];
 
     /// The mark a chart writes before the chord (`>C`, `.C`); none for
     /// one written after it.
@@ -218,7 +221,7 @@ impl Articulation {
         match self {
             Articulation::Accent => Some('>'),
             Articulation::Staccato => Some('.'),
-            Articulation::Fermata | Articulation::Stop => None,
+            Articulation::Marcato | Articulation::Fermata | Articulation::Stop => None,
         }
     }
 
@@ -228,6 +231,7 @@ impl Articulation {
     pub fn command(self) -> Option<&'static str> {
         match self {
             Articulation::Accent | Articulation::Staccato => None,
+            Articulation::Marcato => Some("\\marcato"),
             Articulation::Fermata => Some("\\fermata"),
             Articulation::Stop => Some("!STOP"),
         }
