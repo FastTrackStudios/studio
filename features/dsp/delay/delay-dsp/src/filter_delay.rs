@@ -158,6 +158,10 @@ pub struct FilterDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// LFO waveform.
     pub lfo_shape: FilterLfoShape,
     /// LFO rate as a ratio of the delay time: the LFO completes
@@ -218,6 +222,7 @@ impl FilterDelay {
         Self {
             time_ms: 400.0,
             feedback: 0.4,
+            pass: 1.0,
             lfo_shape: FilterLfoShape::SinePos,
             lfo_speed: 1.0,
             depth: 0.5,
@@ -277,6 +282,14 @@ impl FilterDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back, _| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick();
@@ -333,7 +346,8 @@ impl FilterDelay {
         };
 
         let max_read = f64::from(num::count_to_f32(self.delay.len())) - 4.0;
-        let mut output = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read));
+        let read = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read)) * self.pass;
+        let mut output = read;
 
         if self.location == FilterLocation::Post {
             output = self.svf.tick_lp(output);
@@ -350,10 +364,15 @@ impl FilterDelay {
         fb = self.decay_tilt_eq.tick(fb, ch);
         fb = fb.clamp(-1.5, 1.5);
 
-        self.delay.write(filtered_in + fb);
+        self.delay.write(record(filtered_in, fb, read));
         self.feedback_sample = fb;
 
         output
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
     }
 
     #[must_use]

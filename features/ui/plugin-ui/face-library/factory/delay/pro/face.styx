@@ -6,12 +6,12 @@ name "Delay"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the delay: its fourteen machines, both times free or synced to a note, the link, the feedback loop's tone and duck, and the machine's drive, wow, flutter and character."
+description "Every part of the delay: its fourteen machines, both times free or synced to a note, the link, the feedback loop's tone, duck and six filters, ping-pong, cross feedback, freeze, diffusion and pitch, sixteen placed taps, and the machine's drive, wow, flutter and character."
 kind pro
 effect delay
 schema 1
 document face.frame
-size (1200 640)
+size (1200 1056)
 
 controls {
     "delay/on" {
@@ -136,6 +136,866 @@ controls {
         bipolar false
         unit "%"
         writes ({param charb, law @linear{slope 0.01, at 0}})
+    }
+    "delay/stereo" {
+        label "Stereo Mode"
+        range (0 2)
+        default 0
+        labels ("Stereo" "Ping-Pong Left" "Ping-Pong Right")
+        writes ({param stereo})
+    }
+    "delay/fb_inv_l" {
+        label "Invert L"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_inv_l})
+    }
+    "delay/fb_inv_r" {
+        label "Invert R"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_inv_r})
+    }
+    "delay/fb_boost" {
+        label "Feedback Boost"
+        range (0 90)
+        default 0
+        unit "%"
+        writes ({param fb_boost, law @linear{slope 0.01, at 0}})
+    }
+    "delay/fb_cross" {
+        label "Cross Feedback"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param fb_cross, law @linear{slope 0.01, at 0}})
+    }
+    "delay/pan" {
+        label "Wet Pan"
+        range (-1 1)
+        default 0
+        writes ({param pan})
+    }
+    "delay/width" {
+        label "Width"
+        range (0 2)
+        default 1
+        writes ({param width})
+    }
+    "delay/freeze" {
+        label "Freeze"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param freeze})
+    }
+    "delay/fb_duck" {
+        label "Duck Loop"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_duck})
+    }
+    "delay/time_change" {
+        label "Time Change"
+        range (0 1)
+        default 0
+        labels ("Bend" "Keep Pitch")
+        writes ({param time_change})
+    }
+    "delay/diffusion" {
+        label "Diffusion"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param diffusion, law @linear{slope 0.01, at 0}})
+    }
+    "delay/diff_size" {
+        label "Diffusion Size"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param diff_size, law @linear{slope 0.01, at 0}})
+    }
+    "delay/pitch" {
+        label "Pitch"
+        range (-24 24)
+        default 0
+        unit "st"
+        writes ({param pitch})
+    }
+    "delay/diff_place" {
+        label "Diffusion Place"
+        range (0 1)
+        default 0
+        labels ("In the Loop" "After")
+        writes ({param diff_place})
+    }
+    "delay/pitch_place" {
+        label "Pitch Place"
+        range (0 1)
+        default 0
+        labels ("In the Loop" "After")
+        writes ({param pitch_place})
+    }
+    "delay/loop_page" {
+        label "Loop"
+        range (0 1)
+        default 0
+        labels ("Filters" "Taps")
+        local true
+    }
+    "delay/fb_routing" {
+        label "Filter Routing"
+        range (0 2)
+        default 0
+        labels ("Serial" "Parallel" "Per Channel")
+        writes ({param fb_routing})
+    }
+    "delay/fb_automute" {
+        label "Filter Auto Mute"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_automute})
+    }
+    "delay/fb_on_1" {
+        label "Filter 1 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_on_1})
+    }
+    "delay/fb_shape_1" {
+        label "Filter 1 Shape"
+        range (0 6)
+        default 0
+        labels ("Low Cut" "High Cut" "Bell" "Low Shelf" "High Shelf" "Band Pass" "Notch")
+        writes ({param fb_shape_1})
+    }
+    "delay/fb_freq_1" {
+        label "Filter 1 Freq"
+        range (20 20000)
+        default 120
+        log true
+        unit "Hz"
+        writes ({param fb_freq_1})
+    }
+    "delay/fb_gain_1" {
+        label "Filter 1 Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param fb_gain_1})
+    }
+    "delay/fb_q_1" {
+        label "Filter 1 Q"
+        range (0.1 24)
+        default 0.7071067811865476
+        log true
+        writes ({param fb_q_1})
+    }
+    "delay/fb_pan_1" {
+        label "Filter 1 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_1})
+    }
+    "delay/fb_slope_1" {
+        label "Filter 1 Slope"
+        range (0 5)
+        default 1
+        labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
+        writes ({param fb_slope_1})
+    }
+    "delay/fb_on_2" {
+        label "Filter 2 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_on_2})
+    }
+    "delay/fb_shape_2" {
+        label "Filter 2 Shape"
+        range (0 6)
+        default 2
+        labels ("Low Cut" "High Cut" "Bell" "Low Shelf" "High Shelf" "Band Pass" "Notch")
+        writes ({param fb_shape_2})
+    }
+    "delay/fb_freq_2" {
+        label "Filter 2 Freq"
+        range (20 20000)
+        default 400
+        log true
+        unit "Hz"
+        writes ({param fb_freq_2})
+    }
+    "delay/fb_gain_2" {
+        label "Filter 2 Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param fb_gain_2})
+    }
+    "delay/fb_q_2" {
+        label "Filter 2 Q"
+        range (0.1 24)
+        default 0.7071067811865476
+        log true
+        writes ({param fb_q_2})
+    }
+    "delay/fb_pan_2" {
+        label "Filter 2 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_2})
+    }
+    "delay/fb_slope_2" {
+        label "Filter 2 Slope"
+        range (0 5)
+        default 1
+        labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
+        writes ({param fb_slope_2})
+    }
+    "delay/fb_on_3" {
+        label "Filter 3 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_on_3})
+    }
+    "delay/fb_shape_3" {
+        label "Filter 3 Shape"
+        range (0 6)
+        default 2
+        labels ("Low Cut" "High Cut" "Bell" "Low Shelf" "High Shelf" "Band Pass" "Notch")
+        writes ({param fb_shape_3})
+    }
+    "delay/fb_freq_3" {
+        label "Filter 3 Freq"
+        range (20 20000)
+        default 1000
+        log true
+        unit "Hz"
+        writes ({param fb_freq_3})
+    }
+    "delay/fb_gain_3" {
+        label "Filter 3 Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param fb_gain_3})
+    }
+    "delay/fb_q_3" {
+        label "Filter 3 Q"
+        range (0.1 24)
+        default 0.7071067811865476
+        log true
+        writes ({param fb_q_3})
+    }
+    "delay/fb_pan_3" {
+        label "Filter 3 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_3})
+    }
+    "delay/fb_slope_3" {
+        label "Filter 3 Slope"
+        range (0 5)
+        default 1
+        labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
+        writes ({param fb_slope_3})
+    }
+    "delay/fb_on_4" {
+        label "Filter 4 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_on_4})
+    }
+    "delay/fb_shape_4" {
+        label "Filter 4 Shape"
+        range (0 6)
+        default 2
+        labels ("Low Cut" "High Cut" "Bell" "Low Shelf" "High Shelf" "Band Pass" "Notch")
+        writes ({param fb_shape_4})
+    }
+    "delay/fb_freq_4" {
+        label "Filter 4 Freq"
+        range (20 20000)
+        default 2500
+        log true
+        unit "Hz"
+        writes ({param fb_freq_4})
+    }
+    "delay/fb_gain_4" {
+        label "Filter 4 Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param fb_gain_4})
+    }
+    "delay/fb_q_4" {
+        label "Filter 4 Q"
+        range (0.1 24)
+        default 0.7071067811865476
+        log true
+        writes ({param fb_q_4})
+    }
+    "delay/fb_pan_4" {
+        label "Filter 4 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_4})
+    }
+    "delay/fb_slope_4" {
+        label "Filter 4 Slope"
+        range (0 5)
+        default 1
+        labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
+        writes ({param fb_slope_4})
+    }
+    "delay/fb_on_5" {
+        label "Filter 5 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_on_5})
+    }
+    "delay/fb_shape_5" {
+        label "Filter 5 Shape"
+        range (0 6)
+        default 2
+        labels ("Low Cut" "High Cut" "Bell" "Low Shelf" "High Shelf" "Band Pass" "Notch")
+        writes ({param fb_shape_5})
+    }
+    "delay/fb_freq_5" {
+        label "Filter 5 Freq"
+        range (20 20000)
+        default 5000
+        log true
+        unit "Hz"
+        writes ({param fb_freq_5})
+    }
+    "delay/fb_gain_5" {
+        label "Filter 5 Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param fb_gain_5})
+    }
+    "delay/fb_q_5" {
+        label "Filter 5 Q"
+        range (0.1 24)
+        default 0.7071067811865476
+        log true
+        writes ({param fb_q_5})
+    }
+    "delay/fb_pan_5" {
+        label "Filter 5 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_5})
+    }
+    "delay/fb_slope_5" {
+        label "Filter 5 Slope"
+        range (0 5)
+        default 1
+        labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
+        writes ({param fb_slope_5})
+    }
+    "delay/fb_on_6" {
+        label "Filter 6 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_on_6})
+    }
+    "delay/fb_shape_6" {
+        label "Filter 6 Shape"
+        range (0 6)
+        default 1
+        labels ("Low Cut" "High Cut" "Bell" "Low Shelf" "High Shelf" "Band Pass" "Notch")
+        writes ({param fb_shape_6})
+    }
+    "delay/fb_freq_6" {
+        label "Filter 6 Freq"
+        range (20 20000)
+        default 10000
+        log true
+        unit "Hz"
+        writes ({param fb_freq_6})
+    }
+    "delay/fb_gain_6" {
+        label "Filter 6 Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param fb_gain_6})
+    }
+    "delay/fb_q_6" {
+        label "Filter 6 Q"
+        range (0.1 24)
+        default 0.7071067811865476
+        log true
+        writes ({param fb_q_6})
+    }
+    "delay/fb_pan_6" {
+        label "Filter 6 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_6})
+    }
+    "delay/fb_slope_6" {
+        label "Filter 6 Slope"
+        range (0 5)
+        default 1
+        labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
+        writes ({param fb_slope_6})
+    }
+    "delay/taps" {
+        label "Taps"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param taps})
+    }
+    "delay/main_level" {
+        label "Main Level"
+        range (0 100)
+        default 100
+        unit "%"
+        writes ({param main_level, law @linear{slope 0.01, at 0}})
+    }
+    "delay/main_pan" {
+        label "Main Pan"
+        range (-1 1)
+        default 0
+        writes ({param main_pan})
+    }
+    "delay/tap_on_1" {
+        label "Tap 1 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_1})
+    }
+    "delay/tap_time_1" {
+        label "Tap 1 Time"
+        range (0 100)
+        default 6.25
+        unit "%"
+        writes ({param tap_time_1, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_1" {
+        label "Tap 1 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_1, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_1" {
+        label "Tap 1 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_1})
+    }
+    "delay/tap_on_2" {
+        label "Tap 2 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_2})
+    }
+    "delay/tap_time_2" {
+        label "Tap 2 Time"
+        range (0 100)
+        default 12.5
+        unit "%"
+        writes ({param tap_time_2, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_2" {
+        label "Tap 2 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_2, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_2" {
+        label "Tap 2 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_2})
+    }
+    "delay/tap_on_3" {
+        label "Tap 3 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_3})
+    }
+    "delay/tap_time_3" {
+        label "Tap 3 Time"
+        range (0 100)
+        default 18.75
+        unit "%"
+        writes ({param tap_time_3, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_3" {
+        label "Tap 3 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_3, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_3" {
+        label "Tap 3 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_3})
+    }
+    "delay/tap_on_4" {
+        label "Tap 4 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_4})
+    }
+    "delay/tap_time_4" {
+        label "Tap 4 Time"
+        range (0 100)
+        default 25
+        unit "%"
+        writes ({param tap_time_4, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_4" {
+        label "Tap 4 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_4, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_4" {
+        label "Tap 4 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_4})
+    }
+    "delay/tap_on_5" {
+        label "Tap 5 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_5})
+    }
+    "delay/tap_time_5" {
+        label "Tap 5 Time"
+        range (0 100)
+        default 31.25
+        unit "%"
+        writes ({param tap_time_5, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_5" {
+        label "Tap 5 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_5, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_5" {
+        label "Tap 5 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_5})
+    }
+    "delay/tap_on_6" {
+        label "Tap 6 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_6})
+    }
+    "delay/tap_time_6" {
+        label "Tap 6 Time"
+        range (0 100)
+        default 37.5
+        unit "%"
+        writes ({param tap_time_6, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_6" {
+        label "Tap 6 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_6, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_6" {
+        label "Tap 6 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_6})
+    }
+    "delay/tap_on_7" {
+        label "Tap 7 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_7})
+    }
+    "delay/tap_time_7" {
+        label "Tap 7 Time"
+        range (0 100)
+        default 43.75
+        unit "%"
+        writes ({param tap_time_7, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_7" {
+        label "Tap 7 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_7, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_7" {
+        label "Tap 7 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_7})
+    }
+    "delay/tap_on_8" {
+        label "Tap 8 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_8})
+    }
+    "delay/tap_time_8" {
+        label "Tap 8 Time"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_time_8, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_8" {
+        label "Tap 8 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_8, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_8" {
+        label "Tap 8 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_8})
+    }
+    "delay/tap_on_9" {
+        label "Tap 9 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_9})
+    }
+    "delay/tap_time_9" {
+        label "Tap 9 Time"
+        range (0 100)
+        default 56.25
+        unit "%"
+        writes ({param tap_time_9, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_9" {
+        label "Tap 9 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_9, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_9" {
+        label "Tap 9 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_9})
+    }
+    "delay/tap_on_10" {
+        label "Tap 10 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_10})
+    }
+    "delay/tap_time_10" {
+        label "Tap 10 Time"
+        range (0 100)
+        default 62.5
+        unit "%"
+        writes ({param tap_time_10, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_10" {
+        label "Tap 10 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_10, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_10" {
+        label "Tap 10 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_10})
+    }
+    "delay/tap_on_11" {
+        label "Tap 11 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_11})
+    }
+    "delay/tap_time_11" {
+        label "Tap 11 Time"
+        range (0 100)
+        default 68.75
+        unit "%"
+        writes ({param tap_time_11, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_11" {
+        label "Tap 11 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_11, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_11" {
+        label "Tap 11 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_11})
+    }
+    "delay/tap_on_12" {
+        label "Tap 12 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_12})
+    }
+    "delay/tap_time_12" {
+        label "Tap 12 Time"
+        range (0 100)
+        default 75
+        unit "%"
+        writes ({param tap_time_12, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_12" {
+        label "Tap 12 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_12, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_12" {
+        label "Tap 12 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_12})
+    }
+    "delay/tap_on_13" {
+        label "Tap 13 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_13})
+    }
+    "delay/tap_time_13" {
+        label "Tap 13 Time"
+        range (0 100)
+        default 81.25
+        unit "%"
+        writes ({param tap_time_13, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_13" {
+        label "Tap 13 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_13, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_13" {
+        label "Tap 13 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_13})
+    }
+    "delay/tap_on_14" {
+        label "Tap 14 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_14})
+    }
+    "delay/tap_time_14" {
+        label "Tap 14 Time"
+        range (0 100)
+        default 87.5
+        unit "%"
+        writes ({param tap_time_14, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_14" {
+        label "Tap 14 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_14, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_14" {
+        label "Tap 14 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_14})
+    }
+    "delay/tap_on_15" {
+        label "Tap 15 On"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param tap_on_15})
+    }
+    "delay/tap_time_15" {
+        label "Tap 15 Time"
+        range (0 100)
+        default 93.75
+        unit "%"
+        writes ({param tap_time_15, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_level_15" {
+        label "Tap 15 Level"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tap_level_15, law @linear{slope 0.01, at 0}})
+    }
+    "delay/tap_pan_15" {
+        label "Tap 15 Pan"
+        range (-1 1)
+        default 0
+        writes ({param tap_pan_15})
     }
 }
 
