@@ -441,13 +441,37 @@ impl Bin {
     };
 }
 
+/// How long the path takes to fade in or out, samples: the graph's own
+/// fade of a delay line that changes, as its latency is that change.
+const SWITCH_FADE: usize = 128;
+
+/// The path fading in or out of the signal. Its latency comes and goes with
+/// it, so the late sound and the dry can't be lined up: going out, one
+/// crossfades into the other; coming in, the dry fades out, and the late
+/// sound fades in when its first sample is due.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Switch {
+    /// Where it is going: out, its regions still at work until it's there.
+    leaving: bool,
+    /// Samples since it came in.
+    played: usize,
+    dry: f64,
+    late: f64,
+}
+
 pub struct SpectralEngine {
     pub params: SpectralParams,
     /// When non-empty, band regions REPLACE the global lo/hi/amount/
     /// threshold: every active region contributes independently on its
     /// own placement and sums cleanly in dB.
     regions: Vec<SpectralRegion>,
-    /// Each region's normalised curve, one value per bin. Rebuilt whenever the
+    /// Which band each region is: what a region holds (its curve, its
+    /// ballistics, its reduction) is kept by its band's number, so one
+    /// leaving doesn't hand its reduction to the next.
+    region_bands: Vec<usize>,
+    /// The path being switched in or out of the signal.
+    switch: Option<Switch>,
+    /// Each band's normalised curve, one value per bin. Rebuilt whenever the
     /// regions change; a peaking magnitude per bin per frame would be far too
     /// much arithmetic for the audio thread.
     region_env: Vec<Vec<f64>>,
@@ -524,13 +548,15 @@ impl SpectralEngine {
         let mut e = Self {
             params: SpectralParams::default(),
             regions: Vec::with_capacity(capacity),
+            region_bands: Vec::with_capacity(capacity),
+            switch: None,
             region_env: (0..capacity).map(|_| vec![0.0; bins]).collect(),
             region_gr_db: (0..capacity).map(|_| vec![0.0; bins]).collect(),
             region_coeffs: vec![(1.0, 1.0); capacity],
             region_target: vec![0.0; bins],
             placement_gain_db: core::array::from_fn(|_| vec![0.0; bins]),
             learned_coeff: 1.0,
-            region_reduction_db: Vec::with_capacity(capacity),
+            region_reduction_db: vec![0.0; capacity],
             fft_scratch: fft.make_scratch_vec(),
             ifft_scratch: ifft.make_scratch_vec(),
             fft,
@@ -581,37 +607,82 @@ impl SpectralEngine {
     /// Replace the band-region set (preallocated capacity 24 — no
     /// audio-thread allocation up to 24 regions).
     pub fn set_regions(&mut self, regions: &[SpectralRegion]) {
-        let prev_len = self.regions.len();
-        let changed = prev_len != regions.len() || self.regions.iter().zip(regions).any(|(a, b)| a != b);
-        if !changed {
+        self.follow(regions.iter().copied().enumerate(), false);
+    }
+
+    /// The spectral bands, each with its band's number, in order. While the
+    /// sound plays (`playing`) the path fades in with its first band and
+    /// out with its last; before, it is simply there or not.
+    pub(crate) fn set_bands(&mut self, bands: &[(usize, SpectralRegion)], playing: bool) {
+        self.follow(bands.iter().copied(), playing);
+    }
+
+    fn follow(&mut self, bands: impl ExactSizeIterator<Item = (usize, SpectralRegion)> + Clone, playing: bool) {
+        if bands.len() == 0 {
+            if self.regions.is_empty() {
+                return;
+            }
+            if playing {
+                self.switch
+                    .get_or_insert(Switch {
+                        leaving: true,
+                        played: self.latency(),
+                        dry: 0.0,
+                        late: 1.0,
+                    })
+                    .leaving = true;
+            } else {
+                self.leave();
+            }
             return;
         }
-        if regions.is_empty() && prev_len != 0 {
-            self.reset();
+        if let Some(switch) = &mut self.switch {
+            switch.leaving = false;
+        } else if self.regions.is_empty() && playing {
+            self.switch = Some(Switch {
+                leaving: false,
+                played: 0,
+                dry: 1.0,
+                late: 0.0,
+            });
+        }
+        let known = self.regions.iter().zip(&self.region_bands).map(|(region, band)| (*band, *region));
+        if bands.len() == self.regions.len() && known.eq(bands.clone()) {
+            return;
         }
         self.regions.clear();
-        for r in regions.iter().take(self.regions.capacity()) {
-            self.regions.push(*r);
+        self.region_bands.clear();
+        for (band, region) in bands.take(self.regions.capacity()) {
+            self.regions.push(region);
+            self.region_bands.push(band);
         }
         let bins = self.bins.len();
         let bin_hz = self.sample_rate / num::count_to_f64(self.block);
-        for (ri, r) in self.regions.iter().enumerate() {
-            if let Some(env) = self.region_env.get_mut(ri) {
+        for (&band, r) in self.region_bands.iter().zip(&self.regions) {
+            if let Some(env) = self.region_env.get_mut(band) {
                 for (i, value) in env.iter_mut().enumerate().take(bins) {
                     *value = region_envelope(r, num::count_to_f64(i) * bin_hz);
                 }
             }
             let coeffs = (self.hop_coeff(r.attack_ms), self.hop_coeff(r.release_ms));
-            if let Some(c) = self.region_coeffs.get_mut(ri) {
+            if let Some(c) = self.region_coeffs.get_mut(band) {
                 *c = coeffs;
             }
         }
-        // Clear any retired region state so re-enabling starts clean.
-        for gr in self.region_gr_db.iter_mut().skip(self.regions.len()) {
-            gr.fill(0.0);
+        // A band that isn't here holds nothing, so it comes back clean.
+        for (band, (gr, mean)) in self.region_gr_db.iter_mut().zip(&mut self.region_reduction_db).enumerate() {
+            if !self.region_bands.contains(&band) {
+                gr.fill(0.0);
+                *mean = 0.0;
+            }
         }
-        self.region_reduction_db.clear();
-        self.region_reduction_db.resize(self.regions.len(), 0.0);
+    }
+
+    /// Out of the signal, with nothing left in it.
+    fn leave(&mut self) {
+        self.regions.clear();
+        self.region_bands.clear();
+        self.reset();
     }
 
     /// Widen each bin's reduction into its neighbourhood (global mode).
@@ -706,18 +777,60 @@ impl SpectralEngine {
         self.bins.iter().map(|bin| (bin.log2_hz.exp2(), bin.gr_db, bin.settled_gr_db))
     }
 
-    /// The mean reduction each region is applying right now, in dB (positive
+    /// The mean reduction band `band` is applying right now, in dB (positive
     /// for cut, negative for upward expansion).
     #[must_use]
-    pub fn region_reduction_db(&self, region: usize) -> f64 {
-        self.region_reduction_db.get(region).copied().unwrap_or(0.0)
+    pub fn region_reduction_db(&self, band: usize) -> f64 {
+        self.region_reduction_db.get(band).copied().unwrap_or(0.0)
     }
 
+    /// Whether any band is spectral. One on its way out no longer is.
     #[must_use]
     pub const fn has_regions(&self) -> bool {
+        !self.regions.is_empty() && !matches!(self.switch, Some(Switch { leaving: true, .. }))
+    }
+
+    /// Whether the sound goes through it, on its way out included.
+    pub(crate) const fn in_path(&self) -> bool {
         !self.regions.is_empty()
     }
 
+    /// Whether it is fading in or out
+    /// ([`tick_switching`](Self::tick_switching)).
+    pub(crate) const fn is_switching(&self) -> bool {
+        self.switch.is_some()
+    }
+
+    /// [`tick_keyed`](Self::tick_keyed) while the path fades in or out.
+    pub(crate) fn tick_switching(&mut self, left: f64, right: f64, key: Option<(f64, f64)>) -> (f64, f64) {
+        if !self.in_path() {
+            // It faded out earlier in this block.
+            return (left, right);
+        }
+        let (late_left, late_right) = self.tick_keyed(left, right, key);
+        let latency = self.latency();
+        let Some(switch) = &mut self.switch else {
+            return (late_left, late_right);
+        };
+        let step = 1.0 / num::count_to_f64(SWITCH_FADE);
+        if switch.leaving {
+            switch.dry = (switch.dry + step).min(1.0);
+            switch.late = (switch.late - step).max(0.0);
+        } else {
+            switch.dry = (switch.dry - step).max(0.0);
+            if switch.played >= latency {
+                switch.late = (switch.late + step).min(1.0);
+            }
+        }
+        switch.played = switch.played.saturating_add(1);
+        let Switch { leaving, dry, late, .. } = *switch;
+        if leaving && late == 0.0 && dry == 1.0 {
+            self.leave();
+        } else if !leaving && late == 1.0 && dry == 0.0 {
+            self.switch = None;
+        }
+        (left.mul_add(dry, late_left * late), right.mul_add(dry, late_right * late))
+    }
     pub fn update(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
         let bin_hz = sample_rate / num::count_to_f64(self.block);
@@ -728,10 +841,10 @@ impl SpectralEngine {
         self.learned_coeff = self.hop_coeff(SPECTRAL_SETTLE_S * 1000.0);
         self.attack_coeff = self.hop_coeff(self.params.attack_ms);
         self.release_coeff = self.hop_coeff(self.params.release_ms);
-        for (ri, r) in self.regions.iter().enumerate() {
+        for (&band, r) in self.region_bands.iter().zip(&self.regions) {
             let atk = self.hop_coeff(r.attack_ms);
             let rel = self.hop_coeff(r.release_ms);
-            if let Some(c) = self.region_coeffs.get_mut(ri) {
+            if let Some(c) = self.region_coeffs.get_mut(band) {
                 *c = (atk, rel);
             }
         }
@@ -1020,7 +1133,7 @@ impl SpectralEngine {
                 let gate_db = self.params.gate_db;
                 let key_active = self.key_active;
                 for ri in 0..num_regions {
-                    let r = self.regions[ri];
+                    let (band, r) = (self.region_bands[ri], self.regions[ri]);
                     let p = placement_index(r.placement);
                     let use_key = r.external_key && key_active;
                     let extra_headroom = if matches!(r.shape, SpectralShape::Bell) {
@@ -1031,13 +1144,13 @@ impl SpectralEngine {
                     let spread_oct = (1.0 - r.density.clamp(0.0, 1.0)).mul_add(SPREAD_RANGE_OCT, SPREAD_FLOOR_OCT);
                     let (atk_c, rel_c) = self
                         .region_coeffs
-                        .get(ri)
+                        .get(band)
                         .copied()
                         .unwrap_or((self.attack_coeff, self.release_coeff));
 
                     // Step 1: per-bin raw trigger target for this region.
                     {
-                        let env = &self.region_env[ri];
+                        let env = &self.region_env[band];
                         for (i, ((target, bin), &e)) in self.region_target.iter_mut().zip(&self.bins).zip(env.iter()).enumerate().take(bins)
                         {
                             let f = num::count_to_f64(i) * bin_hz;
@@ -1081,8 +1194,8 @@ impl SpectralEngine {
                     // Step 3: apply region curve, per-region attack/release, and
                     // accumulate signed dB gain into this region's placement.
                     let sign = if r.expand { 1.0 } else { -1.0 };
-                    let env = &self.region_env[ri];
-                    let gr_buf = &mut self.region_gr_db[ri];
+                    let env = &self.region_env[band];
+                    let gr_buf = &mut self.region_gr_db[band];
                     let p_gain = &mut self.placement_gain_db[p];
                     let (mut num, mut den) = (0.0f64, 0.0f64);
                     for (((&raw_target, &e), gr), pg) in self
@@ -1103,7 +1216,7 @@ impl SpectralEngine {
                             den += e;
                         }
                     }
-                    if let Some(out) = self.region_reduction_db.get_mut(ri) {
+                    if let Some(out) = self.region_reduction_db.get_mut(band) {
                         *out = if den > 0.0 { num / den } else { 0.0 };
                     }
                 }
@@ -1227,6 +1340,7 @@ impl SpectralEngine {
         self.region_reduction_db.fill(0.0);
         self.scratch_db.fill(0.0);
         self.primed = false;
+        self.switch = None;
     }
 }
 

@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use keyflow_lang::edit::InputState;
 use notation_view::gesture::Selected;
 
-use chart::{Articulation, BarMark, Navigation};
+use chart::{Articulation, BarMark, Navigation, Swell};
 
 use crate::actions::{Action, InputMode, Mark, NOTE_VALUES, SectionKind};
 use crate::parts::{ACCENT, Glyph};
@@ -92,6 +92,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Articulate(Articulation::Stop), "Stop"),
         text(Action::Input(InputMode::Note), "Notes"),
     ]);
+    let hairpins = [Swell::Crescendo, Swell::Diminuendo].map(|swell| cell(Action::Mark(Mark::Hairpin(swell)), Face::Glyph(Glyph::Hairpin(swell))));
     vec![
         Section { id: "chords", title: "Chords in the key", width: 56, cells: chords },
         Section { id: "rhythm", title: "Rhythm", width: 34, cells: rhythm },
@@ -130,7 +131,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 text(Action::RemoveSection, "Take out"),
             ],
         },
-        Section { id: "dynamics", title: "Dynamics", width: 34, cells: of(|m| matches!(m, Mark::Dynamic(_))) },
+        Section { id: "dynamics", title: "Dynamics", width: 34, cells: of(|m| matches!(m, Mark::Dynamic(_))).into_iter().chain(hairpins).collect() },
         Section { id: "repeats", title: "Repeats and jumps", width: 52, cells: of(|m| matches!(m, Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
         Section {
             id: "signs",
@@ -244,6 +245,15 @@ pub fn needs_selection(action: Action) -> bool {
     }
 }
 
+/// Bar `bar`'s marks with beat `beat` selected: of its dynamics, that
+/// beat's.
+#[must_use]
+pub fn marks_on(text: &str, bar: u32, beat: u32) -> Vec<BarMark> {
+    let mut marks = chart_editing::bar_marks(text, bar);
+    marks.retain(|mark| !matches!(mark, BarMark::Dynamic { beat: on, .. } if u32::from(*on) != beat));
+    marks
+}
+
 /// Whether `action`'s cell is lit: the next note's choices while notes are
 /// being entered, as the toolbar lights them; a mark the selected bar has
 /// (`marks`).
@@ -290,9 +300,11 @@ pub fn Palette() -> Element {
     let (search_h, search_font, header_pad) = if keyflow.phone() { (crate::arrangement::TOUCH, 16, 12) } else { (26.0, 12, 4) };
     let shown_sections = matching(sections(key, numbers, tempo(), &snippets), &query());
     let nothing = matches!(state.selected, Selected::Nothing);
-    // The selected bar's marks, lit: the first bar of a range.
+    // The selected bar's marks, lit: the first bar of a range, the
+    // dynamic on the selected beat.
     let marked = match state.selected {
-        Selected::Beat { bar, .. } | Selected::Bar(bar) | Selected::Bars { from: bar, .. } => chart_editing::bar_marks(&keyflow.chart.read().text, bar),
+        Selected::Beat { bar, beat } => marks_on(&keyflow.chart.read().text, bar, beat),
+        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(&keyflow.chart.read().text, bar, 1),
         Selected::Section(_) | Selected::Nothing => Vec::new(),
     };
     let at = match state.selected {

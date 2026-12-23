@@ -165,6 +165,10 @@ pub struct CleanDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// High-cut filter frequency in Hz (0 = disabled).
     pub hicut_freq: f64,
     /// Low-cut filter frequency in Hz (0 = disabled).
@@ -222,6 +226,7 @@ impl CleanDelay {
         Self {
             time_ms: 250.0,
             feedback: 0.4,
+            pass: 1.0,
             hicut_freq: 0.0,
             locut_freq: 0.0,
             filter_q: 0.707,
@@ -323,6 +328,14 @@ impl CleanDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back, _| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick();
@@ -340,7 +353,7 @@ impl CleanDelay {
 
         let max_read = num::count_to_f64(self.delay.len()) - 4.0;
         let read_pos = (smooth_delay + mod_off).clamp(1.0, max_read);
-        let output = self.decode(self.delay.read_cubic(read_pos));
+        let output = self.decode(self.delay.read_cubic(read_pos) * self.pass);
 
         // Feedback path: output → filter → limit
         let mut fb = output * self.feedback;
@@ -356,11 +369,16 @@ impl CleanDelay {
 
         fb = fb.clamp(-1.5, 1.5);
 
-        let encoded = self.encode(input + fb, ch);
+        let encoded = self.encode(record(input, fb, output), ch);
         self.delay.write(encoded);
         self.feedback_sample = fb;
 
         output
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
     }
 
     #[must_use]

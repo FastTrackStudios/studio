@@ -359,11 +359,11 @@ fn the_delay_is_built_in_and_repeats_the_click() {
     assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "delay", latency: 0 }]);
     let heard = from_the_start(&engine, 24_000);
     let dry = dry(24_000);
-    // The click lasts 20 ms (960 frames); its repeat comes 375 ms (18,000
-    // frames) on, the contract's default time.
+    // The click lasts 20 ms (960 frames); its repeat comes an eighth
+    // on (12,000 frames at 120 bpm), a new delay's time.
     assert!(dry[2_000..24_000].iter().all(|sample| *sample == 0.0));
-    assert!(heard[2_000..17_000].iter().all(|sample| sample.abs() < 1e-6), "nothing before the repeat");
-    assert!(heard[17_000..20_000].iter().any(|sample| sample.abs() > 1e-3), "the repeat");
+    assert!(heard[2_000..11_900].iter().all(|sample| sample.abs() < 1e-6), "nothing before the repeat");
+    assert!(heard[11_900..14_000].iter().any(|sample| sample.abs() > 1e-3), "the repeat");
     // Its mix through the slot's parameters: the mix's number in the
     // `delay` contract's list, all dry.
     let mix = delay::position(delay::id::MIX).expect("the delay has a mix") as u32;

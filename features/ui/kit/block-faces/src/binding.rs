@@ -811,8 +811,8 @@ mod tests {
 
     #[test]
     fn a_division_is_the_contracts_note_and_golden_is_none() {
-        // 1/8. is the contract's dotted eighth, its default note.
-        assert_eq!(to_block("dly", "tap_div_l", choice_to_face(1, 11)), Some(("div_l".to_string(), f64::from(delay::DEFAULT_NOTE))));
+        // 1/8. is the contract's dotted eighth, one past its default eighth.
+        assert_eq!(to_block("dly", "tap_div_l", choice_to_face(1, 11)), Some(("div_l".to_string(), f64::from(delay::DEFAULT_NOTE + 1))));
         assert_eq!(to_block("dly", "tap_div_l", choice_to_face(5, 11)), None, "golden has no note");
         assert_eq!(to_face("dly", "div_l", 6.0), Some(("tap_div_l".to_string(), 0.0)), "a quarter");
     }

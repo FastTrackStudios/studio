@@ -385,6 +385,10 @@ pub struct MultiTapDelay {
     pub time_ms: f64,
     /// Master feedback scaler over the per-tap `repeats` sum (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// The tap pattern.
     pub taps: [Tap; MAX_TAPS],
     /// Step grid (editor metadata).
@@ -433,6 +437,7 @@ impl MultiTapDelay {
         Self {
             time_ms: 500.0,
             feedback: 0.3,
+            pass: 1.0,
             taps: TapPreset::Quarters.taps(),
             grid: TapGrid::default(),
             feedback_mode: FeedbackMode::default(),
@@ -560,7 +565,15 @@ impl MultiTapDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
-        let (l, r) = self.tick_inner(input, ch, false);
+        self.tick_loop(input, ch, |input, back, _| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
+        let (l, r) = self.tick_inner(input, ch, false, &mut record);
         // Mono: pans ignored; tick_inner returns the plain sum in `l`.
         debug_assert_eq!(r.to_bits(), 0.0_f64.to_bits());
         l
@@ -568,10 +581,16 @@ impl MultiTapDelay {
 
     /// Stereo tick: per-tap equal-power pan (unity at center).
     pub fn tick_stereo(&mut self, input: f64) -> (f64, f64) {
-        self.tick_inner(input, 0, true)
+        self.tick_stereo_loop(input, |input, back, _| input + back)
     }
 
-    fn tick_inner(&mut self, input: f64, ch: usize, stereo: bool) -> (f64, f64) {
+    /// [`tick_stereo`](Self::tick_stereo) with [`tick_loop`](Self::tick_loop)'s `record`.
+    #[inline]
+    pub fn tick_stereo_loop(&mut self, input: f64, record: impl FnMut(f64, f64, f64) -> f64) -> (f64, f64) {
+        self.tick_inner(input, 0, true, record)
+    }
+
+    fn tick_inner(&mut self, input: f64, ch: usize, stereo: bool, mut record: impl FnMut(f64, f64, f64) -> f64) -> (f64, f64) {
         let smooth_delay = self.advance_clock();
 
         if self.parallel_active() {
@@ -588,7 +607,7 @@ impl MultiTapDelay {
                 continue;
             }
             let pos = Self::tap_pos(tap, i, smooth_delay, max_read, tap_mod);
-            let mut sample = self.delay.read_cubic(pos);
+            let mut sample = self.delay.read_cubic(pos) * self.pass;
             if tap.filter != TapFilter::Off {
                 sample = filter.tick(sample, ch);
             }
@@ -613,7 +632,7 @@ impl MultiTapDelay {
         fb = self.decay_tilt_eq.tick(fb, ch);
         fb = fb.clamp(-1.5, 1.5);
 
-        self.delay.write(input + fb);
+        self.delay.write(record(input, fb, fb_sum));
         self.feedback_sample = fb;
 
         (out_l, out_r)
@@ -655,7 +674,7 @@ impl MultiTapDelay {
                 continue;
             }
             let pos = Self::tap_pos(tap, i, smooth_delay, max_read, tap_mod);
-            let mut sample = line.read_cubic(pos);
+            let mut sample = line.read_cubic(pos) * self.pass;
             if tap.filter != TapFilter::Off {
                 sample = filter.tick(sample, ch);
             }
@@ -673,6 +692,33 @@ impl MultiTapDelay {
         self.feedback_sample = fb_avg / num::count_to_f64(MAX_TAPS);
 
         (out_l, out_r)
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
+    }
+
+    /// Record what `other` just did: a second machine kept ready to
+    /// [`join`](Self::join).
+    #[inline]
+    pub fn follow(&mut self, other: &Self) {
+        self.delay.write(other.delay.read(1));
+        for (line, other) in self.parallel_lines.iter_mut().zip(&other.parallel_lines) {
+            line.write(other.read(1));
+        }
+    }
+
+    /// Go on as `other` would, having [followed](Self::follow) it. Allocates
+    /// nothing.
+    pub fn join(&mut self, other: &Self) {
+        self.tap_filters.clone_from(&other.tap_filters);
+        self.hicut.clone_from(&other.hicut);
+        self.locut.clone_from(&other.locut);
+        self.decay_tilt_eq.clone_from(&other.decay_tilt_eq);
+        self.smoother.clone_from(&other.smoother);
+        self.feedback_sample = other.feedback_sample;
+        self.mod_phase = other.mod_phase;
     }
 
     #[must_use]

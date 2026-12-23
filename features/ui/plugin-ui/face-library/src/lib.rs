@@ -11,7 +11,7 @@
 //! A person's package with a factory package's id replaces it (a fork
 //! edited in place); two of one person's with one id keep the first.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -50,6 +50,8 @@ pub struct Library {
     folders: Vec<(PathBuf, Origin)>,
     schemas: Vec<Schema>,
     packages: Vec<Arc<Package>>,
+    /// The ids the factory's packages have, whoever's package has one now.
+    factory: BTreeSet<String>,
     refused: Vec<Refusal>,
     stamp: u64,
 }
@@ -68,6 +70,7 @@ impl Library {
             folders,
             schemas,
             packages: Vec::new(),
+            factory: BTreeSet::new(),
             refused: Vec::new(),
             stamp: 0,
         };
@@ -89,6 +92,7 @@ impl Library {
         self.stamp = stamp(&self.folders);
         let mut by_id: BTreeMap<String, Arc<Package>> = BTreeMap::new();
         let mut refused = Vec::new();
+        let mut factory = BTreeSet::new();
         for (folder, origin) in &self.folders {
             let mut seen_here: Vec<String> = Vec::new();
             for package in package_folders(folder) {
@@ -108,6 +112,9 @@ impl Library {
                             continue;
                         }
                         seen_here.push(id.clone());
+                        if *origin == Origin::Factory {
+                            factory.insert(id.clone());
+                        }
                         by_id.insert(id, Arc::new(read));
                     }
                     Err(refusal) => refused.push(refusal),
@@ -129,6 +136,7 @@ impl Library {
                 ))
         });
         self.packages = packages;
+        self.factory = factory;
         self.refused = refused;
     }
 
@@ -150,8 +158,9 @@ impl Library {
         self.packages.iter().find(|p| p.face.id() == id)
     }
 
-    /// `effect`'s Pro: the person's own skin if they have one, else the
-    /// factory's.
+    /// `effect`'s own Pro, what a block that chose no view is shown with:
+    /// the factory's (or the person's fork of it, by its id), else the
+    /// first there is. A person's other Pros are chosen by name.
     #[must_use]
     pub fn pro(&self, effect: &str) -> Option<&Arc<Package>> {
         let pros = || {
@@ -159,7 +168,7 @@ impl Library {
                 .iter()
                 .filter(|p| p.face.kind() == PackageKind::Pro && p.face.manifest().effect == effect)
         };
-        pros().find(|p| p.origin == Origin::Local).or_else(|| pros().next())
+        pros().find(|p| self.factory.contains(p.face.id())).or_else(|| pros().next())
     }
 
     /// The faces of `effect` that show `algorithm`.
@@ -379,6 +388,7 @@ pub fn catalog(face: &Face) -> Catalog {
                 range.steps = Some(c.labels.len() as u32);
             }
             let mut info = ParamInfo::new(c.address.clone(), c.label.clone(), range).with_default_real(c.default);
+            info.bipolar = c.bipolar;
             if !c.labels.is_empty() {
                 info.kind = ParamKind::Choice { options: c.labels.clone() };
             }
@@ -424,9 +434,34 @@ pub fn feed_kind(feed: &str) -> FeedKind {
             of: frame::feed::proto::ScalarKind::Level,
             len: HISTORY,
         },
+        // A decay time, s, at each of a spectrum's frequencies: declared as
+        // one, since Frame gives only a spectrum's values a band, and a
+        // curve that lets each frequency ring its own time looks them up by
+        // it.
+        "tail_curve" => match FeedKind::spectrum(SPECTRUM_BINS) {
+            FeedKind::Spectrum { bins, f_min, f_max, .. } => FeedKind::Spectrum {
+                bins,
+                f_min,
+                f_max,
+                floor_db: 0.0,
+            },
+            other => other,
+        },
+        // And one for all.
+        "tail_seconds" => FeedKind::Scalar { range: tail_range() },
+        // One band's, by its number: a moving gain, a level, a threshold.
+        f if f.starts_with("band_gain_") => FeedKind::Scalar {
+            range: Range::linear(-36.0, 36.0, Unit::Db),
+        },
+        f if f.starts_with("band_trigger_") || f.starts_with("band_threshold_") => FeedKind::Level { channels: 1 },
         f if f.starts_with("spectrum") => FeedKind::spectrum(SPECTRUM_BINS),
         _ => FeedKind::Level { channels: 2 },
     }
+}
+
+/// A decay time's scale, s; a tail that holds is drawn at its top.
+fn tail_range() -> Range {
+    Range::log(0.05, 120.0, Unit::Seconds)
 }
 
 /// Points in a trace, bins in a spectrum.

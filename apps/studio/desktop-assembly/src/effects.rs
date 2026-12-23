@@ -417,6 +417,7 @@ macro_rules! made {
         let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             compressor_meters: None,
+            feeds: None,
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
@@ -429,12 +430,16 @@ macro_rules! made {
         });
     }};
     ($pair:expr, collect) => {{
+        made!($pair, collect, |_| None)
+    }};
+    ($pair:expr, collect, $feeds:expr) => {{
         let (controller, processor) = $pair;
         let controller = std::sync::Arc::new(controller);
         let kept = std::sync::Arc::clone(&controller);
         let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             compressor_meters: None,
+            feeds: ($feeds)(&controller),
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
@@ -458,6 +463,7 @@ macro_rules! made {
         let most_latency = controller.most_latency();
         return Ok(Made {
             compressor_meters: None,
+            feeds: None,
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 let _ = controller.set_all(slot_values(values));
@@ -472,13 +478,15 @@ macro_rules! made {
         });
     }};
     ($pair:expr, latency) => {{
-        made!($pair, latency, |_| None)
+        made!($pair, latency, |_| None, |_| None)
     }};
-    ($pair:expr, latency, $reader:expr) => {{
+    // One a panel reads while it plays: its compressor meters, its feeds.
+    ($pair:expr, latency, $reader:expr, $feeds:expr) => {{
         let (controller, processor) = $pair;
         let most_latency = controller.most_latency();
         return Ok(Made {
             compressor_meters: ($reader)(&controller),
+            feeds: ($feeds)(&controller),
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
@@ -502,22 +510,37 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
         why,
     };
     match name {
-        "reverb" => made!(reverb_engine::Reverb::new(making.rate, making.max_frames), collect),
+        "reverb" => made!(
+            reverb_engine::Reverb::new(making.rate, making.max_frames),
+            collect,
+            |controller: &Arc<reverb_engine::ReverbController>| {
+                let controller = Arc::clone(controller);
+                let last = std::sync::Mutex::new(std::time::Instant::now());
+                Some(Arc::new(move || {
+                    let now = std::time::Instant::now();
+                    let before = std::mem::replace(&mut *last.lock().unwrap_or_else(std::sync::PoisonError::into_inner), now);
+                    controller.feeds(now.saturating_duration_since(before).as_secs_f64())
+                }) as effect_making::EffectFeeds)
+            }
+        ),
         "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
         "eq" => {
             let (controller, processor) = eq_engine::Eq::from_slot(&block.params, making.rate, making.max_frames);
             let label = if block.name.is_empty() { format!("EQ {}", block.id) } else { block.name.clone() };
             controller.analyzer().set_label(&label);
-            made!((controller, processor.with_sidechain().with_midi()), latency)
+            let reader = controller.reader();
+            made!((controller, processor.with_sidechain().with_midi()), latency, |_| None, |_| {
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            })
         }
         "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency, |controller: &comp_engine::CompController| {
             let meters = controller.meters();
             Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
-        }),
+        }, |_| None),
         "de-esser" => made!(deesser_engine::Deesser::new(making.rate), latency, |controller: &deesser_engine::DeesserController| {
             let meters = controller.meters();
             Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
-        }),
+        }, |_| None),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
         "saturation" => made!(
@@ -563,6 +586,7 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
             };
             Ok(Made {
                 compressor_meters: None,
+                feeds: None,
                 processor: Box::new(guide_instrument::GuideInstrument::new(kit)),
                 parameters: Box::new(|_: &Values| None),
                 most_latency: 0,

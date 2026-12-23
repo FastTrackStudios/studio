@@ -11,7 +11,9 @@ use dsp_core::audio::denormal::flush;
 use dsp_core::audio::prng::XorShift32;
 
 use super::householder;
+use super::loop_eq::{self, Designed};
 use super::one_pole::Lp1;
+use realfft::num_complex::Complex64;
 
 /// Mixing matrix type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +105,10 @@ pub const BLOCK: usize = 32;
 /// The most lines [`Fdn::process`] runs as a block.
 const MAX_BLOCK_LINES: usize = 16;
 
+/// How much of the in-loop allpasses' group-delay variance a tail's length
+/// shows ([`Fdn::tail_t60`]).
+const MODE_SPREAD: f64 = 0.65;
+
 /// The jitter walk's seed: a reset starts the walk where a new network does.
 const JITTER_SEED: u32 = 0xFD4_517E5;
 
@@ -144,6 +150,9 @@ pub struct Fdn {
     // down per line so the loop gain always keeps a safety margin
     // below unity.
     decay_eq_on: [bool; crate::algorithm::DECAY_BANDS],
+    /// For `set_loop_curve`: its design, and the peak gain that gave.
+    loop_designer: loop_eq::Designer,
+    loop_peak: f64,
 
     // ── Slow orthogonal rotation (opt-in via `set_rotation`) ───────
     // Post-matrix Givens rotations between line pairs with slowly
@@ -227,6 +236,8 @@ impl Fdn {
             tc_b: 0.0,
             tc_prev: 0.0,
             decay_eq_on: [false; crate::algorithm::DECAY_BANDS],
+            loop_designer: loop_eq::Designer::new(),
+            loop_peak: 0.0,
             rot_depth: 0.0,
             rot_inc: 0.0,
             rot_phase: 0.0,
@@ -414,7 +425,7 @@ impl Fdn {
             // any length because its low bands were pinned at the ceiling.
             //
             // Evaluating the real response over a log grid costs a few hundred
-            // multiplies per parameter change, off the audio thread.
+            // multiplies a line at each parameter change.
             let headroom = -gmid_db * 0.95;
             let mut peak_boost = 0.0f64;
             let f_lo = 20.0f64;
@@ -454,6 +465,163 @@ impl Fdn {
                 filter.set(ftype, f, q, sample_rate);
             }
         }
+    }
+
+    /// The Decay Rate EQ for a network whose decay is a plain feedback gain
+    /// ([`set_decay`](Self::set_decay) and its damping): the bands designed
+    /// from what a trip through its lines really loses
+    /// ([`super::loop_eq`]). Call it after the decay and the damping are
+    /// set. Every line loses the same a trip, so one design serves all.
+    pub fn set_loop_curve(&mut self, bands: &[crate::algorithm::DecayBand; crate::algorithm::DECAY_BANDS], sample_rate: f64) {
+        let mut designer = core::mem::take(&mut self.loop_designer);
+        let mut filters = core::array::from_fn(|_| dsp_core::audio::biquad::Biquad::new());
+        let mut on = [false; crate::algorithm::DECAY_BANDS];
+        let first = self.lines.first();
+        let designed = designer.design(
+            bands,
+            sample_rate,
+            |hz| first.map_or(0.0, |line| self.natural_loss_db(line, hz, sample_rate)),
+            &mut filters,
+            &mut on,
+        );
+        self.loop_designer = designer;
+        if designed == Designed::Same {
+            return;
+        }
+        self.active.decay_eq = designed == Designed::New;
+        self.take_loop_filters(&filters, on);
+        self.loop_peak = if self.active.decay_eq { self.find_peak_gain(sample_rate) } else { 0.0 };
+    }
+
+    /// Take `other`'s [`set_loop_curve`](Self::set_loop_curve): the other
+    /// side of a pair, set to the same decay and damping.
+    pub fn follow_loop_curve(&mut self, other: &Self) {
+        self.active.decay_eq = other.active.decay_eq;
+        self.loop_peak = other.loop_peak;
+        if let Some(line) = other.lines.first() {
+            self.take_loop_filters(&line.decay_eq, other.decay_eq_on);
+        }
+    }
+
+    fn take_loop_filters(&mut self, filters: &[dsp_core::audio::biquad::Biquad; crate::algorithm::DECAY_BANDS], on: [bool; crate::algorithm::DECAY_BANDS]) {
+        if self.active.decay_eq {
+            for line in &mut self.lines {
+                for ((filter, was), is) in line.decay_eq.iter_mut().zip(&self.decay_eq_on).zip(&on) {
+                    if *is && !*was {
+                        filter.reset();
+                    }
+                }
+                loop_eq::copy_coefficients(filters, &mut line.decay_eq);
+            }
+        }
+        self.decay_eq_on = on;
+    }
+
+    /// What `line`'s feedback path loses at `hz` a trip, dB, without the
+    /// Decay Rate EQ. (Its in-loop allpass loses nothing.)
+    fn natural_loss_db(&self, line: &Line, hz: f64, sample_rate: f64) -> f64 {
+        let z = loop_eq::unit_delay(hz, sample_rate);
+        let one = Complex64::from(1.0);
+        let decay = if self.t60_mode {
+            Complex64::from(line.shelf_g) / (one - z * line.shelf_p)
+        } else {
+            let damped = line.damping.response(z) * self.decay_gain;
+            if self.active.band_split {
+                let low = line.band_split.response(z);
+                damped * (low * self.low_decay_mult + (one - low) * self.high_decay_mult)
+            } else {
+                damped
+            }
+        };
+        let shelves = if self.active.loop_eq {
+            let low = one + line.eq_low_lp.response(z) * (self.eq_low_gain - 1.0);
+            low * (one + (one - line.eq_high_lp.response(z)) * (self.eq_high_gain - 1.0))
+        } else {
+            one
+        };
+        loop_eq::loss_db(decay.norm() * shelves.norm() * line.dc_blocker.gain_at(hz, sample_rate))
+    }
+
+    /// What `line` loses at `hz` a trip, dB, with everything in its path.
+    fn loss_db(&self, line: &Line, hz: f64, sample_rate: f64) -> f64 {
+        let curve = if self.active.decay_eq {
+            loop_eq::total_db(&line.decay_eq, &self.decay_eq_on, hz, sample_rate)
+        } else {
+            0.0
+        };
+        // Lines that wander read between samples.
+        let wander = if self.jitter_depth > 1e-9 { loop_eq::interpolation_loss_db(hz, sample_rate) } else { 0.0 };
+        self.natural_loss_db(line, hz, sample_rate) - curve + wander
+    }
+
+    /// How long the network rings at `hz`, s. The mix scatters every
+    /// recirculation over all its lines, so what goes round meets their
+    /// mean loss over their mean length, the in-loop allpasses' included.
+    /// An allpass holds some modes longer than others (its group delay
+    /// swings about its length), and what is left late in a tail is the
+    /// slow ones: that lengthens it by the swing's variance, times a factor
+    /// fitted to the measured halls and rooms.
+    #[must_use]
+    pub fn tail_t60(&self, hz: f64, sample_rate: f64) -> f64 {
+        let ap_on = self.loop_ap_coeff.abs() > 1e-4;
+        let (samples, held, loss) = self.lines.iter().take(self.num_lines).fold((0.0, 0.0, 0.0), |(samples, held, loss), line| {
+            let ap = if ap_on { num::count_to_f64(line.loop_ap_len) } else { 0.0 };
+            let len = num::count_to_f64(line.delay_samples) + ap;
+            (samples + len, held + ap, loss + self.loss_db(line, hz, sample_rate))
+        });
+        let g2 = self.loop_ap_coeff * self.loop_ap_coeff;
+        let swing = held / samples.max(1.0);
+        let late = (MODE_SPREAD * swing * swing * 2.0 * g2 / (1.0 - g2)).mul_add(1.0, 1.0);
+        loop_eq::loop_t60(samples * late / sample_rate, loss)
+    }
+
+    /// A trip round the network on average, s.
+    #[must_use]
+    pub fn trip_s(&self, sample_rate: f64) -> f64 {
+        let samples: usize = self.lines.iter().take(self.num_lines).map(|line| line.delay_samples.saturating_add(line.loop_ap_len)).sum();
+        num::count_to_f64(samples) / num::count_to_f64(self.num_lines.max(1)) / sample_rate
+    }
+
+    /// The tank a pitch-shifted loop runs round, for [`super::pitched_tail`].
+    #[must_use]
+    pub fn tank(&self, hz: f64, sample_rate: f64) -> super::pitched_tail::Tank {
+        let loss = self.lines.first().map_or(0.0, |line| self.loss_db(line, hz, sample_rate));
+        super::pitched_tail::Tank {
+            t60: self.tail_t60(hz, sample_rate),
+            gain: 10.0_f64.powf(-loss / 20.0),
+        }
+    }
+
+    /// How long a left and right network ring together at `hz`, s.
+    #[must_use]
+    pub fn pair_t60(left: &Self, right: &Self, hz: f64, sample_rate: f64) -> f64 {
+        loop_eq::parallel_t60([left, right].into_iter().map(|fdn| (fdn.tail_t60(hz, sample_rate), 1.0)))
+    }
+
+    /// The largest gain any frequency of the audible band has round a
+    /// line, for a caller that feeds the network's output back into it. From
+    /// the last [`set_loop_curve`](Self::set_loop_curve) with an active
+    /// band.
+    #[must_use]
+    pub const fn peak_gain(&self) -> f64 {
+        self.loop_peak
+    }
+
+    fn find_peak_gain(&self, sample_rate: f64) -> f64 {
+        const POINTS: usize = 48;
+        let Some(line) = self.lines.first() else {
+            return 0.0;
+        };
+        let least = (0..POINTS)
+            .map(|k| 20.0 * 1000.0_f64.powf(num::count_to_f64(k) / num::count_to_f64(POINTS - 1)))
+            .fold(f64::INFINITY, |least, hz| least.min(self.loss_db(line, hz, sample_rate)));
+        10.0_f64.powf(-least / 20.0)
+    }
+
+    /// Whether any decay band is active.
+    #[must_use]
+    pub const fn has_decay_curve(&self) -> bool {
+        self.active.decay_eq
     }
 
     /// Slow orthogonal-rotation tail animation: Givens rotations

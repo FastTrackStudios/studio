@@ -361,7 +361,7 @@ fn a_repeat_is_its_signs_around_the_bars_and_an_ending_is_in_its_bar() {
 #[test]
 fn a_dynamic_is_a_line_before_its_bar_which_gets_a_line_of_its_own() {
     use chart::BarMark;
-    let loud = |level: &str| BarMark::Dynamic { level: level.to_owned() };
+    let loud = |level: &str| BarMark::Dynamic { level: level.to_owned(), beat: 1 };
     let first = marked(MARKED, 2, loud("mf"), true);
     assert!(first.contains("G\ndyn mf\nC\n"), "{first}");
     let replaced = marked(&first, 2, loud("ff"), true);
@@ -376,10 +376,45 @@ fn a_dynamic_is_a_line_before_its_bar_which_gets_a_line_of_its_own() {
 }
 
 #[test]
+fn a_dynamic_is_on_its_beat_and_a_bar_has_one_a_beat() {
+    use chart::BarMark;
+    let on = |level: &str, beat| BarMark::Dynamic { level: level.to_owned(), beat };
+    let both = marked(&marked(MARKED, 2, on("p", 1), true), 2, on("f", 3), true);
+    assert!(both.contains("\ndyn p\ndyn f@3\nC\n"), "{both}");
+    assert_eq!(crate::bar_marks(&both, 2), [on("p", 1), on("f", 3)]);
+    let louder = marked(&both, 2, on("ff", 3), true);
+    assert_eq!(crate::bar_marks(&louder, 2), [on("p", 1), on("ff", 3)], "beat 1's stays: {louder}");
+    assert_eq!(crate::bar_marks(&marked(&louder, 2, on("p", 1), false), 2), [on("ff", 3)]);
+    let past = edit_text(MARKED, &ChartAction::SetBarMark { bar: 2, mark: on("f", 5), on: true });
+    assert_eq!(past, Err(ChartRefusal::NoSuchBeat { bar: 2, beat: 5 }));
+}
+
+#[test]
+fn a_hairpin_runs_over_its_bars_beside_a_dynamic_and_a_cue() {
+    use chart::{BarMark, Swell};
+    let hairpin = |swell, bars| BarMark::Hairpin { swell, bars };
+    let louder = marked(MARKED, 1, hairpin(Swell::Crescendo, 2), true);
+    assert!(louder.contains("\nhairpin < 1..+1\nG\n"), "{louder}");
+    assert_eq!(crate::bar_marks(&louder, 1), [hairpin(Swell::Crescendo, 2)]);
+    assert_eq!(crate::bar_marks(&louder, 2), [], "it's the first bar's");
+    // Another takes its place; a dynamic and an instrument's cue stay.
+    let cued = edit_text(&louder, &ChartAction::SetCue { bar: 1, cue: "@drums Build".into() }).unwrap();
+    let marks = marked(&marked(&cued, 1, BarMark::Dynamic { level: "p".into(), beat: 1 }, true), 1, hairpin(Swell::Diminuendo, 1), true);
+    assert!(marks.contains("\n@drums \"Build\"\ndyn p\nhairpin > 1..+0\nG\n"), "{marks}");
+    assert_eq!(crate::bar_marks(&marks, 1), [BarMark::Dynamic { level: "p".into(), beat: 1 }, hairpin(Swell::Diminuendo, 1)]);
+    let again = edit_text(&marks, &ChartAction::SetCue { bar: 1, cue: "@drums Down".into() }).unwrap();
+    assert!(again.contains("@drums \"Down\"\ndyn p\n") && !again.contains("Build"), "one cue, over the dynamic: {again}");
+    let off = marked(&marks, 1, hairpin(Swell::Diminuendo, 1), false);
+    assert!(off.contains("\ndyn p\nG\n") && !off.contains("hairpin"), "{off}");
+    let past = edit_text(MARKED, &ChartAction::SetBarMark { bar: 2, mark: hairpin(Swell::Crescendo, 40), on: true });
+    assert!(matches!(past, Err(ChartRefusal::CannotEdit { bar: 2, .. })), "past its section's end: {past:?}");
+}
+
+#[test]
 fn a_mark_the_chart_cant_hold_there_is_refused_and_nothing_is_written() {
     use chart::BarMark;
     let repeated = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 4\nG | C x2\n";
-    let refused = edit_text(repeated, &ChartAction::SetBarMark { bar: 2, mark: BarMark::Dynamic { level: "f".into() }, on: true });
+    let refused = edit_text(repeated, &ChartAction::SetBarMark { bar: 2, mark: BarMark::Dynamic { level: "f".into(), beat: 1 }, on: true });
     assert!(matches!(refused, Err(ChartRefusal::CannotEdit { bar: 2, .. })), "a line played twice can't be split: {refused:?}");
 }
 

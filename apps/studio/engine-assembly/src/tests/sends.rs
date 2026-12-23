@@ -162,7 +162,7 @@ fn pre_fx_pre_fader_and_post_fader_taps_take_the_track_where_they_say() {
     let (pre_fx, pre_fader, post_fader) = (tapped(Tap::PreFx), tapped(Tap::PreFader), tapped(Tap::PostFader));
     assert_eq!(pre_fx, dry, "before the delay and the fader: the click itself");
     assert_ne!(pre_fader, dry, "after the delay: its repeat");
-    assert!(pre_fader[17_000..20_000].iter().any(|s| s.abs() > 1e-3), "the delay's repeat, 375 ms on");
+    assert!(pre_fader[11_000..14_000].iter().any(|s| s.abs() > 1e-3), "the delay's repeat, an eighth on");
     let quarter = mixer::Mix::of(0.25, 0.0).left;
     assert_eq!(post_fader, pre_fader.iter().map(|s| s * quarter).collect::<Vec<_>>(), "after the fader: 12 dB down");
 }

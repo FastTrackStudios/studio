@@ -245,7 +245,7 @@ pub fn face() -> Face {
 
     let params = vec![
         parts::time_ms(&a("time"), "Time", T_MIN, T_MAX, 375.0).featured(),
-        parts::toggle(&a("sync"), "Sync", false),
+        parts::toggle(&a("sync"), "Sync", true),
         parts::choice(&a("div"), "Note", parts::DIVISIONS, parts::DEFAULT_DIV),
         parts::feedback(&a("feedback"), "Repeats", 40.0).featured(),
         parts::percent(&a("mix"), "Mix", 35.0).featured(),

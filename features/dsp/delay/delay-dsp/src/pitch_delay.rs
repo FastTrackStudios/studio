@@ -123,6 +123,10 @@ pub struct PitchDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// Playback speed ratio (used when `interval == Free`).
     pub speed: f64,
     /// Musical interval; non-`Free` overrides `speed` on `update()`.
@@ -167,6 +171,7 @@ impl PitchDelay {
         Self {
             time_ms: 250.0,
             feedback: 0.4,
+            pass: 1.0,
             speed: 1.0,
             interval: IceInterval::Free,
             slice: None,
@@ -228,6 +233,14 @@ impl PitchDelay {
     // r[impl delay.pitch.tick]
     /// Process one sample. Returns the (blended) delay-line output.
     pub fn tick(&mut self, input: f64) -> f64 {
+        self.tick_loop(input, |input, back, _| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         // Smooth delay time
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
@@ -246,10 +259,10 @@ impl PitchDelay {
         // shifter's latency (its frame — constant, speed-independent), so
         // repeats land on time at every interval. (Delay times shorter than
         // the smallest frame floor at the write head: slightly late.)
-        let dry_tap = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read));
+        let dry_tap = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read)) * self.pass;
         let comp = num::count_to_f64(self.shifter.latency());
         let early = (smooth_delay - comp).clamp(1.0, max_read);
-        let ice_tap = self.delay.read_cubic(early);
+        let ice_tap = self.delay.read_cubic(early) * self.pass;
 
         self.shifter.speed = self.speed;
         let iced = self.shifter.tick(ice_tap);
@@ -270,10 +283,15 @@ impl PitchDelay {
         // subsonic offset over many recirculations — block it inside the loop.
         let clamped_fb = self.dc_blocker.tick(limited_fb.clamp(-1.5, 1.5));
 
-        self.delay.write(input + clamped_fb);
+        self.delay.write(record(input, clamped_fb, dry_tap));
         self.feedback_sample = clamped_fb;
 
         output
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
     }
 
     #[must_use]

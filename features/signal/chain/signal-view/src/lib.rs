@@ -74,6 +74,20 @@ pub struct Live {
 #[derive(Clone, Copy)]
 pub struct LiveTaps(pub ReadSignal<Live>);
 
+/// A block's feeds: each one's name and its values.
+pub type Feeds = Vec<(String, Vec<f64>)>;
+
+/// The way to a block's own feeds (its bands' moving gains, its spectra), as
+/// context, for a host with an engine. Asked by each panel drawn, for its
+/// own block, so an effect nobody's looking at measures nothing.
+#[derive(Clone, Copy)]
+pub struct ReadFeeds {
+    /// A block's feeds now, by its id: `None` for one that has none.
+    pub of: Callback<String, Option<Feeds>>,
+    /// Moves each time the feeds are worth reading again.
+    pub beat: ReadSignal<u64>,
+}
+
 /// Every chain gesture there is, and its binding; one the editor can't do
 /// yet says so and why (the page lists them all, so a gap is seen).
 pub const GESTURES: &[(&str, &str)] = &[
@@ -459,6 +473,7 @@ fn Block(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, regis
 #[component]
 fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, registry: Registry, form: FormFactor, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
     let taps = try_use_context::<LiveTaps>();
+    let own_feeds = try_use_context::<ReadFeeds>();
     let selected = (form == FormFactor::Panel && matches!(block.processor.as_str(), "fts:comp" | "fts:de-esser")).then(|| block.id.clone());
     let meters = use_memo(use_reactive!(|selected| {
         let id = selected.as_ref()?;
@@ -499,6 +514,14 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         // The chain's taps either side of the block: its levels in and out,
         // for any effect (the compressor's own readings say them already).
         if feeds.is_empty()
+            && let Some(read) = own_feeds
+        {
+            // Before its feeds: a panel drawn while its effect is still being
+            // made has none, and is drawn again on the next beat.
+            let _ = read.beat.read();
+            feeds = read.of.call(block.id.clone()).unwrap_or_default();
+        }
+        if !feeds.iter().any(|(name, _)| name == "input")
             && let Some(live) = taps
         {
             let levels = live.0.read().levels.clone();
@@ -535,12 +558,21 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
     }
 }
 
-/// A panel's changes as the chain's edits: a gesture's parameter writes as
-/// one (one undo step), the view and the on/off as their own.
+/// A panel's changes, run: a refusal is said on the window's line.
 pub(crate) fn send_panel_changes(execute: Callback<SignalEdit, Result<(), String>>, whose: ChainOwner, layer: &str, id: &str, changes: Vec<effect_panel::Change>) {
+    if let Some(edit) = panel_edit(whose, layer, id, changes) {
+        let _ = execute.call(edit); // A refusal is said on the window's line.
+    }
+}
+
+/// One gesture's changes as one edit, so one undo takes all of it back: a
+/// view chosen with the algorithm it shows is the two together. `None` when
+/// nothing changed the block.
+fn panel_edit(whose: ChainOwner, layer: &str, id: &str, changes: Vec<effect_panel::Change>) -> Option<SignalEdit> {
     let mut writes = Vec::new();
+    let mut edits = Vec::new();
     for change in changes {
-        let sent = match change {
+        edits.push(match change {
             effect_panel::Change::Parameter { id: parameter, value } => {
                 writes.push((ParameterId::name(parameter), value));
                 continue;
@@ -551,12 +583,23 @@ pub(crate) fn send_panel_changes(execute: Callback<SignalEdit, Result<(), String
             effect_panel::Change::State(state) => edit::set_state(whose, layer, id, state),
             // The panel's own question: it never reaches a host.
             effect_panel::Change::Pick(_) => continue,
-        };
-        let _ = execute.call(sent);
+        });
     }
     if !writes.is_empty() {
-        let _ = execute.call(edit::panel(whose, layer, id, writes, None));
+        edits.push(edit::panel(whose, layer, id, writes, None));
     }
+    if edits.len() < 2 {
+        return edits.pop();
+    }
+    let actions = edits
+        .into_iter()
+        .flat_map(|edit| match edit {
+            SignalEdit::Effects(action) => vec![action],
+            SignalEdit::Together(actions) => actions,
+            SignalEdit::Presets(_) | SignalEdit::Plugin(_) => unreachable!("a panel's changes are all edits of its block"),
+        })
+        .collect();
+    Some(SignalEdit::Together(actions))
 }
 
 /// A block's values as a panel reads them: by parameter id, its on/off too.

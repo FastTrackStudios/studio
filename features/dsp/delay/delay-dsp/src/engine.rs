@@ -23,6 +23,9 @@ use crate::tape_delay::{SaturationType, TapeDelay, TapeSpeed, TapeVoice};
 
 pub(crate) use delay::DelayStyle;
 
+/// The rhythm machine's levels, one a time from 1× to 8× the delay's time.
+pub const RHYTHM_TAPS: [f64; 8] = [1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.12, 0.08];
+
 #[expect(
     clippy::large_enum_variant,
     reason = "one live engine at a time; boxing would ripple through the hot path"
@@ -188,6 +191,25 @@ pub struct DelayEngine {
     /// filters and tilt bypassed so repeats don't decay. The chain
     /// mutes the loop input while frozen.
     pub frozen: bool,
+    /// How far the loop is held (0 to 1), set every sample: a freeze that
+    /// comes and goes as it plays. What the machine records is the chain's
+    /// to hold ([`tick_at_loop`](Self::tick_at_loop)); this is for what a
+    /// machine does to it after that, and for the tank.
+    pub hold: f64,
+    /// Whether a changed time is jumped to.
+    pub time_jumps: bool,
+    /// How much of what the machine reads gets through (0 to 1), set every
+    /// sample: shut while it [jumps](Self::jump).
+    pub pass: f64,
+    /// How far a held sample is the mean of those it stands for
+    /// ([`LoFiDelay::even`]).
+    pub even: f64,
+    /// Feedback on top of `feedback`, set every sample by the chain, which
+    /// ramps it.
+    pub boost: f64,
+    /// How loud what's played is, where this side doesn't get it. Reverse
+    /// only: it starts its grains on the attacks.
+    pub key: f64,
 
     /// Machine voice selector (`TimeLine` MX: dTape MX/Classic, dBucket
     /// MX/Classic, Digital 24/96 / ADM / 12-bit / Classic). Plumbing
@@ -341,11 +363,17 @@ impl DelayEngine {
             pitch_blend: 1.0,
             pitch_mod_rate: 0.6,
             pitch_mod_depth: 0.0,
-            rhythm_taps: [1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.12, 0.08],
+            rhythm_taps: RHYTHM_TAPS,
             decay_tilt: 0.0,
             wow_shape: WobbleShape::Sine,
             wow_phase_offset: 0.0,
             frozen: false,
+            hold: 0.0,
+            time_jumps: false,
+            pass: 1.0,
+            even: 0.0,
+            boost: 0.0,
+            key: 0.0,
             voice: 0,
             feedback_trim: 1.0,
             drum_heads: GOLDEN_HEADS.map(|position| DrumHead {
@@ -404,7 +432,7 @@ impl DelayEngine {
     /// ignored — hold means hold), otherwise `feedback × trim`.
     #[inline]
     fn eff_feedback(&self) -> f64 {
-        if self.frozen { 1.0 } else { self.feedback * self.feedback_trim }
+        if self.frozen { 1.0 } else { (self.feedback + self.boost) * self.feedback_trim }
     }
 
     /// Apply a Drum head-spacing preset: rewrites the four heads'
@@ -460,7 +488,7 @@ impl DelayEngine {
     pub fn update(&mut self, sample_rate: f64) {
         // Freeze pins feedback at 1.0 and bypasses the in-loop filters
         // and tilt so held repeats do not decay.
-        let feedback = if self.frozen { 1.0 } else { self.feedback };
+        let feedback = if self.frozen { 1.0 } else { self.feedback + self.boost };
         let hicut_freq = if self.frozen { 0.0 } else { self.hicut_freq };
         let locut_freq = if self.frozen { 0.0 } else { self.locut_freq };
         let decay_tilt = if self.frozen { 0.0 } else { self.decay_tilt };
@@ -742,78 +770,105 @@ impl DelayEngine {
     /// public `time_ms` parameter is not touched; each style's internal
     /// time smoother chases the value passed here.
     pub fn tick_at(&mut self, input: f64, ch: usize, time_ms: f64) -> f64 {
+        self.tick_at_loop(input, ch, time_ms, |input, back, _| input + back)
+    }
+
+    /// [`tick_at`](Self::tick_at), what the machine records decided by
+    /// `record` from its input, what comes back round its loop, and what it
+    /// read off its line for that, before the feedback and the filters.
+    #[inline]
+    pub fn tick_at_loop(&mut self, input: f64, ch: usize, time_ms: f64, record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let fb = self.eff_feedback();
         let tape_longest = self.tape_longest_head();
         match &mut self.inner {
             EngineInner::Tape(d) => {
                 d.time_ms = time_ms / tape_longest;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::Clean(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::Bbd(d) => {
+                d.hold = self.hold;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::LoFi(d) => {
+                d.pass = self.pass;
+                d.even = self.even;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::Shimmer(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::Reverse(d) => {
+                d.key = self.key;
+                d.hold = self.hold;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::Pitch(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input)
+                d.tick_loop(input, record)
             }
             EngineInner::Rhythm(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::Drum(d) => {
+                d.pass = self.pass;
+                d.hold = self.hold;
                 d.time_ms = time_ms.clamp(DrumDelay::MIN_TIME_MS, DrumDelay::MAX_TIME_MS);
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::OilCan(d) => {
+                d.pass = self.pass;
+                d.hold = self.hold;
                 d.time_ms = time_ms.clamp(OilCanDelay::MIN_TIME_MS, OilCanDelay::MAX_TIME_MS);
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::MultiTap(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::Spectral(d) => {
+                d.pass = self.pass;
+                d.glide_level = self.time_jumps;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::Filter(d) => {
+                d.pass = self.pass;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
             EngineInner::Reverb(d) => {
+                d.pass = self.pass;
+                d.hold = self.hold;
                 d.time_ms = time_ms;
                 d.feedback = fb;
-                d.tick(input, ch)
+                d.tick_loop(input, ch, record)
             }
         }
     }
@@ -830,27 +885,133 @@ impl DelayEngine {
     /// (Drum / `MultiTap` / Spectral). Other styles fall back to their
     /// mono tick duplicated to both sides.
     pub fn tick_at_stereo(&mut self, input: f64, time_ms: f64) -> (f64, f64) {
+        self.tick_at_stereo_loop(input, time_ms, |input, back, _| input + back)
+    }
+
+    /// [`tick_at_stereo`](Self::tick_at_stereo) with
+    /// [`tick_at_loop`](Self::tick_at_loop)'s `record`.
+    #[inline]
+    pub fn tick_at_stereo_loop(&mut self, input: f64, time_ms: f64, record: impl FnMut(f64, f64, f64) -> f64) -> (f64, f64) {
         let fb = self.eff_feedback();
         match &mut self.inner {
             EngineInner::Drum(d) => {
+                d.pass = self.pass;
+                d.hold = self.hold;
                 d.time_ms = time_ms.clamp(DrumDelay::MIN_TIME_MS, DrumDelay::MAX_TIME_MS);
                 d.feedback = fb;
-                d.tick_stereo(input)
+                d.tick_stereo_loop(input, record)
+            }
+            EngineInner::MultiTap(d) => {
+                d.pass = self.pass;
+                d.time_ms = time_ms;
+                d.feedback = fb;
+                d.tick_stereo_loop(input, record)
+            }
+            EngineInner::Spectral(d) => {
+                d.pass = self.pass;
+                d.glide_level = self.time_jumps;
+                d.time_ms = time_ms;
+                d.feedback = fb;
+                d.tick_stereo_loop(input, record)
+            }
+            _ => {
+                let s = self.tick_at_loop(input, 0, time_ms, record);
+                (s, s)
+            }
+        }
+    }
+
+    /// Record what `other` just did, both of one [stereo-field
+    /// style](Self::is_stereo_field_style): kept ready to
+    /// [`join`](Self::join).
+    #[inline]
+    pub fn follow(&mut self, other: &DelayEngine) {
+        match (&mut self.inner, &other.inner) {
+            (EngineInner::Drum(d), EngineInner::Drum(other)) => d.follow(other),
+            (EngineInner::MultiTap(d), EngineInner::MultiTap(other)) => d.follow(other),
+            (EngineInner::Spectral(d), EngineInner::Spectral(other)) => d.follow(other),
+            _ => {}
+        }
+    }
+
+    /// Go on from here as `other` would, having [followed](Self::follow)
+    /// it. Allocates nothing.
+    pub fn join(&mut self, other: &DelayEngine) {
+        match (&mut self.inner, &other.inner) {
+            (EngineInner::Drum(d), EngineInner::Drum(other)) => d.join(other),
+            (EngineInner::MultiTap(d), EngineInner::MultiTap(other)) => d.join(other),
+            (EngineInner::Spectral(d), EngineInner::Spectral(other)) => d.join(other),
+            _ => {}
+        }
+    }
+
+    /// Whether [`jump`](Self::jump) does anything: a tape and a bucket
+    /// brigade are their speed, so theirs always bends the pitch, and the
+    /// reverse machine never glides.
+    #[must_use]
+    pub const fn can_jump(&self) -> bool {
+        !matches!(self.style, DelayStyle::Tape | DelayStyle::Bbd | DelayStyle::Reverse)
+    }
+
+    /// Whether every repeat is one trip round the loop at the delay's time:
+    /// the machines where something late in the loop can be made up for by
+    /// a shorter time.
+    #[must_use]
+    pub const fn one_tap(&self) -> bool {
+        matches!(
+            self.style,
+            DelayStyle::Tape | DelayStyle::Clean | DelayStyle::Bbd | DelayStyle::LoFi | DelayStyle::Shimmer | DelayStyle::Pitch | DelayStyle::Filter
+        )
+    }
+
+    /// Be at `time_ms` at once, where the machine [can](Self::can_jump).
+    pub fn jump(&mut self, time_ms: f64) {
+        match &mut self.inner {
+            EngineInner::Clean(d) => {
+                d.time_ms = time_ms;
+                d.jump();
+            }
+            EngineInner::LoFi(d) => {
+                d.time_ms = time_ms;
+                d.jump();
+            }
+            EngineInner::Shimmer(d) => {
+                d.time_ms = time_ms;
+                d.jump();
+            }
+            EngineInner::Pitch(d) => {
+                d.time_ms = time_ms;
+                d.jump();
+            }
+            EngineInner::Rhythm(d) => {
+                d.time_ms = time_ms;
+                d.jump();
+            }
+            EngineInner::Drum(d) => {
+                d.time_ms = time_ms.clamp(DrumDelay::MIN_TIME_MS, DrumDelay::MAX_TIME_MS);
+                d.jump();
+            }
+            EngineInner::OilCan(d) => {
+                d.time_ms = time_ms.clamp(OilCanDelay::MIN_TIME_MS, OilCanDelay::MAX_TIME_MS);
+                d.jump();
             }
             EngineInner::MultiTap(d) => {
                 d.time_ms = time_ms;
-                d.feedback = fb;
-                d.tick_stereo(input)
+                d.jump();
             }
             EngineInner::Spectral(d) => {
                 d.time_ms = time_ms;
-                d.feedback = fb;
-                d.tick_stereo(input)
+                d.jump();
             }
-            _ => {
-                let s = self.tick_at(input, 0, time_ms);
-                (s, s)
+            EngineInner::Filter(d) => {
+                d.time_ms = time_ms;
+                d.jump();
             }
+            EngineInner::Reverb(d) => {
+                d.time_ms = time_ms;
+                d.jump();
+            }
+            EngineInner::Tape(_) | EngineInner::Bbd(_) | EngineInner::Reverse(_) => {}
         }
     }
 

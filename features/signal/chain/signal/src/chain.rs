@@ -345,6 +345,16 @@ impl Chain {
         chain
     }
 
+    /// This chain with no block's view said ([`Block::without_view`]): what
+    /// it runs. Two that differ in their views alone run the same.
+    #[must_use]
+    pub fn without_views(mut self) -> Self {
+        for layer in &mut self.lanes {
+            layer.blocks = core::mem::take(&mut layer.blocks).into_iter().map(Block::without_view).collect();
+        }
+        self
+    }
+
     /// Stereo in, stereo out, nothing in between.
     #[must_use]
     pub fn passthrough() -> Self {

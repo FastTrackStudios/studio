@@ -26,9 +26,10 @@ use core::fmt;
 
 use plugin_host::{Format, PluginId};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::chain::Phase;
+use crate::delay_times::Since;
 use crate::offline::Analysis;
 use crate::platform::{Platform, Platforms};
 
@@ -215,7 +216,13 @@ impl Pins {
 }
 
 /// One block in a layer.
+///
+/// Saved as it is, but for a delay: one that leaves its sync and notes out
+/// is read with the values it had when it was saved, and written stating
+/// them ([`Block::state_delay_times`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "Self")]
+#[schemars(rename = "Block")]
 pub struct Block {
     /// Unique in its layer: what macros and actions address.
     pub id: String,
@@ -287,6 +294,33 @@ pub struct Block {
     pub pins: Option<Pins>,
 }
 
+impl Serialize for Block {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if !self.leaves_delay_times_out() {
+            return Self::serialize(self, serializer);
+        }
+        let mut stated = self.clone();
+        stated.state_delay_times(Since::Now);
+        Self::serialize(&stated, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Block {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut block = Self::deserialize(deserializer)?;
+        block.state_delay_times(Since::Before);
+        Ok(block)
+    }
+}
+
+/// A block someone adds now, as JSON: what it leaves out is today's
+/// default, not a saved block's.
+pub(crate) fn new_block<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Block, D::Error> {
+    let mut block = Block::deserialize(deserializer)?;
+    block.state_delay_times(Since::Now);
+    Ok(block)
+}
+
 impl Block {
     /// A block of `kind`, with its defaults.
     #[must_use]
@@ -355,6 +389,15 @@ impl Block {
     #[must_use]
     pub fn fallback(mut self, fallback: Self) -> Self {
         self.fallback = Some(Box::new(fallback));
+        self
+    }
+
+    /// This block with no view said, nor what stands in for it: what it
+    /// runs, which is the same through any view.
+    #[must_use]
+    pub fn without_view(mut self) -> Self {
+        self.face = None;
+        self.fallback = self.fallback.map(|block| Box::new(block.without_view()));
         self
     }
 

@@ -6,12 +6,12 @@ name "Reverb"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the reverb: its 23 spaces, the decay as a share, a time or a note, the pre-delay, size, damping, tone, diffusion, modulation and bass, each algorithm's own controls, the eight-band decay-rate EQ and the six-band EQ after the tail."
+description "Every part of the reverb: its 23 spaces, the decay as a share, a time or a note, the pre-delay, size, damping, tone, diffusion, modulation and bass, each algorithm's own controls, the decay rate over everything and its eight-band EQ, the six-band EQ after the tail, freeze, ducking and the gate."
 kind pro
 effect reverb
 schema 1
 document face.frame
-size (1200 878)
+size (1200 1024)
 
 controls {
     "reverb/on" {
@@ -31,6 +31,7 @@ controls {
         label "Mix"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param mix, law @linear{slope 0.01, at 0}})
     }
@@ -52,6 +53,7 @@ controls {
         label "Decay"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param decay, law @linear{slope 0.01, at 0}})
     }
@@ -74,6 +76,7 @@ controls {
         label "Size"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param size, law @linear{slope 0.01, at 0}})
     }
@@ -98,6 +101,13 @@ controls {
         labels ("1/1" "1/1." "1/1T" "1/2" "1/2." "1/2T" "1/4" "1/4." "1/4T" "1/8" "1/8." "1/8T" "1/16" "1/16." "1/16T" "1/32" "1/32." "1/32T" "1/64" "1/64." "1/64T")
         writes ({param pre_div})
     }
+    "reverb/decay_rate" {
+        label "Decay Rate All"
+        range (0.25 4)
+        default 1
+        log true
+        writes ({param decay_rate})
+    }
     "reverb/damping" {
         label "Damping"
         range (0 100)
@@ -109,6 +119,7 @@ controls {
         label "Tone"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tone, law @linear{slope 0.01, at 0}})
     }
@@ -136,6 +147,7 @@ controls {
         label "Character A"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param chara, law @linear{slope 0.01, at 0}})
     }
@@ -143,6 +155,7 @@ controls {
         label "Character B"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param charb, law @linear{slope 0.01, at 0}})
     }
@@ -157,6 +170,7 @@ controls {
         label "Springs"
         range (1 3)
         default 2
+        bipolar false
         writes ({param springs})
     }
     "reverb/harmonics" {
@@ -194,6 +208,13 @@ controls {
         labels ("Decay Rate" "After the Tail")
         local true
     }
+    "reverb/don_1" {
+        label "Decay On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param don_1})
+    }
     "reverb/dshape_1" {
         label "Decay Shape"
         range (0 2)
@@ -222,6 +243,20 @@ controls {
         default 0.707
         log true
         writes ({param dq_1})
+    }
+    "reverb/dnotch_1" {
+        label "Decay Notch"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dnotch_1})
+    }
+    "reverb/don_2" {
+        label "Decay On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param don_2})
     }
     "reverb/dshape_2" {
         label "Decay Shape"
@@ -252,6 +287,20 @@ controls {
         log true
         writes ({param dq_2})
     }
+    "reverb/dnotch_2" {
+        label "Decay Notch"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dnotch_2})
+    }
+    "reverb/don_3" {
+        label "Decay On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param don_3})
+    }
     "reverb/dshape_3" {
         label "Decay Shape"
         range (0 2)
@@ -280,6 +329,20 @@ controls {
         default 0.707
         log true
         writes ({param dq_3})
+    }
+    "reverb/dnotch_3" {
+        label "Decay Notch"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dnotch_3})
+    }
+    "reverb/don_4" {
+        label "Decay On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param don_4})
     }
     "reverb/dshape_4" {
         label "Decay Shape"
@@ -310,6 +373,20 @@ controls {
         log true
         writes ({param dq_4})
     }
+    "reverb/dnotch_4" {
+        label "Decay Notch"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dnotch_4})
+    }
+    "reverb/don_5" {
+        label "Decay On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param don_5})
+    }
     "reverb/dshape_5" {
         label "Decay Shape"
         range (0 2)
@@ -338,6 +415,20 @@ controls {
         default 0.707
         log true
         writes ({param dq_5})
+    }
+    "reverb/dnotch_5" {
+        label "Decay Notch"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dnotch_5})
+    }
+    "reverb/don_6" {
+        label "Decay On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param don_6})
     }
     "reverb/dshape_6" {
         label "Decay Shape"
@@ -368,6 +459,20 @@ controls {
         log true
         writes ({param dq_6})
     }
+    "reverb/dnotch_6" {
+        label "Decay Notch"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dnotch_6})
+    }
+    "reverb/don_7" {
+        label "Decay On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param don_7})
+    }
     "reverb/dshape_7" {
         label "Decay Shape"
         range (0 2)
@@ -396,6 +501,20 @@ controls {
         default 0.707
         log true
         writes ({param dq_7})
+    }
+    "reverb/dnotch_7" {
+        label "Decay Notch"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dnotch_7})
+    }
+    "reverb/don_8" {
+        label "Decay On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param don_8})
     }
     "reverb/dshape_8" {
         label "Decay Shape"
@@ -426,6 +545,20 @@ controls {
         log true
         writes ({param dq_8})
     }
+    "reverb/dnotch_8" {
+        label "Decay Notch"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dnotch_8})
+    }
+    "reverb/pon_1" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_1})
+    }
     "reverb/pshape_1" {
         label "Post Shape"
         range (0 4)
@@ -454,6 +587,27 @@ controls {
         default 0.707
         log true
         writes ({param pq_1})
+    }
+    "reverb/pslope_1" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_1})
+    }
+    "reverb/pplace_1" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_1})
+    }
+    "reverb/pon_2" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_2})
     }
     "reverb/pshape_2" {
         label "Post Shape"
@@ -484,6 +638,27 @@ controls {
         log true
         writes ({param pq_2})
     }
+    "reverb/pslope_2" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_2})
+    }
+    "reverb/pplace_2" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_2})
+    }
+    "reverb/pon_3" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_3})
+    }
     "reverb/pshape_3" {
         label "Post Shape"
         range (0 4)
@@ -512,6 +687,27 @@ controls {
         default 0.707
         log true
         writes ({param pq_3})
+    }
+    "reverb/pslope_3" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_3})
+    }
+    "reverb/pplace_3" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_3})
+    }
+    "reverb/pon_4" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_4})
     }
     "reverb/pshape_4" {
         label "Post Shape"
@@ -542,6 +738,27 @@ controls {
         log true
         writes ({param pq_4})
     }
+    "reverb/pslope_4" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_4})
+    }
+    "reverb/pplace_4" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_4})
+    }
+    "reverb/pon_5" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_5})
+    }
     "reverb/pshape_5" {
         label "Post Shape"
         range (0 4)
@@ -571,6 +788,27 @@ controls {
         log true
         writes ({param pq_5})
     }
+    "reverb/pslope_5" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_5})
+    }
+    "reverb/pplace_5" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_5})
+    }
+    "reverb/pon_6" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_6})
+    }
     "reverb/pshape_6" {
         label "Post Shape"
         range (0 4)
@@ -599,6 +837,63 @@ controls {
         default 0.707
         log true
         writes ({param pq_6})
+    }
+    "reverb/pslope_6" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_6})
+    }
+    "reverb/pplace_6" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_6})
+    }
+    "reverb/freeze" {
+        label "Freeze"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param freeze})
+    }
+    "reverb/duck" {
+        label "Ducking"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param duck, law @linear{slope 0.01, at 0}})
+    }
+    "reverb/gate" {
+        label "Gate"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param gate})
+    }
+    "reverb/gate_sync" {
+        label "Gate Sync"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param gate_sync})
+    }
+    "reverb/gate_hold" {
+        label "Gate Hold"
+        range (10 4000)
+        default 250
+        log true
+        unit "ms"
+        writes ({param gate_hold})
+    }
+    "reverb/gate_div" {
+        label "Gate Div"
+        range (0 20)
+        default 6
+        labels ("1/1" "1/1." "1/1T" "1/2" "1/2." "1/2T" "1/4" "1/4." "1/4T" "1/8" "1/8." "1/8T" "1/16" "1/16." "1/16T" "1/32" "1/32." "1/32T" "1/64" "1/64." "1/64T")
+        writes ({param gate_div})
     }
 }
 

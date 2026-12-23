@@ -2500,6 +2500,47 @@ mod slots_to_chains {
         assert_eq!(ids(&project), ["8", "9"]);
     }
 
+    /// A block record as a build from before a delay opened synced wrote it:
+    /// what the block left out isn't in it.
+    fn put_block(doc: &LoroDoc, id: &str, params: serde_json::Value) {
+        let record = serde_json::json!({
+            "owner": Owner::Track(TrackId(1)), "layer": MAIN,
+            "block": {"id": id, "kind": {"signal": "delay"}, "params": params, "bypass": false},
+        });
+        let row = doc.get_map(SIGNAL_BLOCKS).insert_container(id, LoroMap::new()).unwrap();
+        for (name, value) in fields_of(&record) {
+            row.insert(&name, value).unwrap();
+        }
+        doc.get_movable_list(SIGNAL_BLOCK_ORDER).push(id.to_string()).unwrap();
+    }
+
+    #[test]
+    fn an_old_documents_delays_keep_their_times_and_a_new_one_opens_synced() {
+        let mut project = old_document();
+        put_slot(&project.doc, 9, "fts:delay");
+        put_block(&project.doc, "10", serde_json::json!({"1": 0.4}));
+        let owner = Owner::Track(TrackId(1));
+        let sync = |project: &LoroProject, id: &str| {
+            let state = project.state();
+            let params = &state.effects.chain(owner).unwrap().lanes[0].block(id).unwrap().params;
+            (params["3"], params["4"], params["5"])
+        };
+        assert_eq!(sync(&project, "9"), (0.0, 0.5, 0.5), "a slot record's");
+        assert_eq!(sync(&project, "10"), (0.0, 0.5, 0.5), "a block record's");
+        let add = EffectsAction {
+            owner,
+            action: ChainAction::AddBlock { layer: MAIN.into(), block: signal::Block::signal("11", "delay"), at: None },
+        };
+        project.execute_all(&[add.into()]).unwrap();
+        // Through a save, all three as they were.
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        assert_eq!(sync(&copy, "9"), (0.0, 0.5, 0.5));
+        assert_eq!(sync(&copy, "10"), (0.0, 0.5, 0.5));
+        assert_eq!(sync(&copy, "11"), (1.0, 0.45, 0.45));
+        assert_eq!(copy.state().effects, project.state().effects);
+    }
+
     #[test]
     fn a_chain_with_two_layers_reads_back_whole_in_another_copy() {
         let mut project = old_document();

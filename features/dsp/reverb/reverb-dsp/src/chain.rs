@@ -16,6 +16,10 @@ use crate::algorithms;
 use crate::ir::engine::{ProcessedIr, ReshapeJob};
 use crate::algorithm::EngineTraits;
 use crate::ir::prepared::PreparedIrPair;
+use crate::gate::Gate;
+use crate::post_eq::PostEq;
+use crate::spectra::SpectraTap;
+use crate::tail::Tail;
 use dsp_core::audio::envelope::EnvelopeFollower;
 use dsp_core::audio::smoothing::ParamSmoother;
 use dsp_core::modulation::{EnvFollower, Modulator, TransportInfo};
@@ -80,79 +84,15 @@ pub struct ChainParamSurface {
     pub freeze: bool,
     pub infinite_mode: InfiniteMode,
     pub post_eq: [PostEqBand; POST_EQ_BANDS],
+    pub decay_rate: f64,
+    pub gate: bool,
+    pub gate_hold_ms: f64,
 }
 
-/// Number of Post EQ bands (`fx.reverb.post-eq`).
-pub const POST_EQ_BANDS: usize = reverb::POST_EQ_BANDS;
+pub use crate::post_eq::{POST_EQ_BANDS, Placement, PostEqBand};
 
 /// Longest pre-delay the chain holds, in seconds — BigSky's 1.5 s.
 pub const MAX_PREDELAY_S: f64 = reverb::MAX_PREDELAY_S;
-
-/// One Post EQ band — the 6-band EQ on the final reverb sound
-/// (`fx.reverb.post-eq`, docs/spec/fx/embedded-eq.md).
-///
-/// Wet path only; the wet gain auto-compensates for the curve so shaping
-/// the reverb never rides the mix.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PostEqBand {
-    /// 0 = Bell, 1 = Low Shelf, 2 = High Shelf, 3 = Low Cut, 4 = High Cut.
-    pub shape: u32,
-    pub freq_hz: f64,
-    /// Ignored by the cut shapes.
-    pub gain_db: f64,
-    pub q: f64,
-}
-
-impl Default for PostEqBand {
-    fn default() -> Self {
-        Self {
-            shape: 0,
-            freq_hz: 1000.0,
-            gain_db: 0.0,
-            q: 0.707,
-        }
-    }
-}
-
-impl PostEqBand {
-    /// Whether this band shapes anything. Cuts count when their corner is
-    /// inside the audible band; gain shapes when their gain is non-zero.
-    #[must_use]
-    pub fn is_active(&self) -> bool {
-        match self.shape {
-            3 => self.freq_hz > 21.0,
-            4 => self.freq_hz < 19_500.0,
-            _ => self.gain_db.abs() > 0.01,
-        }
-    }
-
-    /// This band's magnitude at `freq`, in dB — analog-prototype grade, for
-    /// the display curve and the wet-gain compensation.
-    #[must_use]
-    pub fn magnitude_db(&self, freq: f64) -> f64 {
-        let f0 = self.freq_hz.max(10.0);
-        let q = self.q.clamp(0.1, 18.0);
-        let w = freq / f0;
-        match self.shape {
-            1 => {
-                let t = 1.0 / (w * q * 1.414).mul_add(w * q * 1.414, 1.0);
-                self.gain_db * t
-            }
-            2 => {
-                let t = (1.0 - 1.0 / (w * (q * 1.414)).mul_add(w * (q * 1.414), 1.0)).clamp(0.0, 1.0);
-                self.gain_db * t
-            }
-            // 2nd-order cuts: −12 dB/oct past the corner, clamped for the
-            // compensation math.
-            3 => (40.0 * w.max(1e-6).log10()).clamp(-24.0, 0.0),
-            4 => (-40.0 * w.max(1e-6).log10()).clamp(-24.0, 0.0),
-            _ => {
-                let bw = w - 1.0 / w.max(1e-9);
-                self.gain_db / (bw * q).mul_add(bw * q, 1.0)
-            }
-        }
-    }
-}
 
 /// At or below this the input/output high-passes are off.
 const HP_OFF_HZ: f64 = 20.0;
@@ -375,18 +315,24 @@ pub struct ReverbChain {
     mid_eq: Biquad,
 
     /// The Post EQ (`fx.reverb.post-eq`): the band table the plugin writes,
-    /// the designed filters, and the auto wet-gain compensation.
+    /// and the filters designed from it with their wet-gain compensation.
     pub post_eq: [PostEqBand; POST_EQ_BANDS],
-    post_eq_filters: [Biquad; POST_EQ_BANDS],
-    post_eq_on: [bool; POST_EQ_BANDS],
-    post_eq_any: bool,
-    /// Linear wet gain undoing the curve's pink-weighted mean gain
-    /// (`fx.gain-comp.eq` on the wet path).
-    post_eq_comp: f64,
-    post_eq_applied: [PostEqBand; POST_EQ_BANDS],
+    post_eq_running: PostEq,
+    /// The decay time of every engine that has one, as a multiple of what
+    /// its settings ask for (0.25 to 4): the decay bands' overall one. Held
+    /// to what the engine reaches, and short of a hold.
+    pub decay_rate: f64,
+    /// The gate after the tail ([`crate::gate`]), and how long it stays
+    /// open after the input stops, ms (the pre-delay on top).
+    pub gate: bool,
+    pub gate_hold_ms: f64,
+    gate_running: Gate,
     /// Hall Swell state: input envelope + the ramped swell gain.
     swell_env: EnvelopeFollower,
     swell_level: f64,
+
+    /// Where a panel's spectra are taken ([`Self::set_spectra`]).
+    spectra: Option<SpectraTap>,
 
     sample_rate: f64,
 }
@@ -499,19 +445,31 @@ impl ReverbChain {
             applied_voice: ReverbVoice::default(),
             mid_eq: Biquad::new(),
             post_eq: [PostEqBand::default(); POST_EQ_BANDS],
-            post_eq_filters: core::array::from_fn(|_| Biquad::new()),
-            post_eq_on: [false; POST_EQ_BANDS],
-            post_eq_any: false,
-            post_eq_comp: 1.0,
-            post_eq_applied: [PostEqBand::default(); POST_EQ_BANDS],
+            post_eq_running: PostEq::new(),
+            decay_rate: 1.0,
+            gate: false,
+            gate_hold_ms: 250.0,
+            gate_running: Gate::new(),
             swell_env: {
                 let mut e = EnvelopeFollower::new(0.0);
                 e.set_times_ms(10.0, 600.0, sample_rate);
                 e
             },
             swell_level: 1.0,
+            spectra: None,
             sample_rate,
         }
+    }
+
+    /// Take a panel's spectra here from now on (`None`: nowhere). Returns
+    /// the tap it had, so a chain that replaces another carries it over.
+    pub const fn set_spectra(&mut self, tap: Option<SpectraTap>) -> Option<SpectraTap> {
+        core::mem::replace(&mut self.spectra, tap)
+    }
+
+    /// The tap, taken out.
+    pub const fn take_spectra(&mut self) -> Option<SpectraTap> {
+        self.set_spectra(None)
     }
 
     /// Attach a background IR loader's result channel. Whenever a new
@@ -773,6 +731,50 @@ impl ReverbChain {
         }
     }
 
+    /// How long the reverb rings at each frequency and altogether, with the
+    /// settings it has ([`crate::tail`]). Not for the audio thread, and not
+    /// for a chain that plays: an algorithm with no loop has its impulse
+    /// response rendered here, which leaves it cleared.
+    pub fn tail(&mut self) -> Tail {
+        /// The longest response rendered.
+        const LONGEST_S: f64 = 8.0;
+        if self.infinite_engaged() && self.algorithm_type.decay_bands() {
+            return Tail::even(f64::INFINITY);
+        }
+        if self.algorithm_type == AlgorithmType::NonLinear {
+            // The window a hit opens; its shape isn't a decay.
+            let (shortest, span) = crate::algorithms::nonlinear::WINDOW_S;
+            return Tail::even(self.effective_params().decay.mul_add(span, shortest));
+        }
+        if let Some(curve) = self.algorithm.tail_curve() {
+            return Tail::from_bins(&curve);
+        }
+        if self.algorithm.tail_t60(1000.0).is_some() {
+            return Tail::from_curve(|hz| self.algorithm.tail_t60(hz).unwrap_or(0.0));
+        }
+        self.algorithm.reset();
+        let frames = num::f64_to_index(LONGEST_S * self.sample_rate);
+        let quiet = num::f64_to_index(0.25 * self.sample_rate);
+        let (mut left, mut right) = (Vec::with_capacity(frames), Vec::with_capacity(frames));
+        let (mut peak, mut heard) = (0.0_f64, 0);
+        for n in 0..frames {
+            let x = if n == 0 { 1.0 } else { 0.0 };
+            let (l, r) = self.algorithm.tick(x, x);
+            let level = l.abs().max(r.abs());
+            peak = peak.max(level);
+            if level > peak * 1e-4 {
+                heard = n;
+            }
+            left.push(l);
+            right.push(r);
+            if n > heard.saturating_add(quiet) && peak > 0.0 {
+                break;
+            }
+        }
+        self.algorithm.reset();
+        crate::tail::measured(&left, &right, self.sample_rate)
+    }
+
     /// The reverberation-time range the active engine's `decay` spans.
     #[must_use]
     pub fn decay_seconds_range(&self) -> Option<(f64, f64)> {
@@ -835,6 +837,9 @@ impl ReverbChain {
             freeze: self.freeze,
             infinite_mode: self.infinite_mode,
             post_eq: self.post_eq,
+            decay_rate: self.decay_rate,
+            gate: self.gate,
+            gate_hold_ms: self.gate_hold_ms,
         }
     }
 
@@ -875,6 +880,9 @@ impl ReverbChain {
         self.freeze = s.freeze;
         self.infinite_mode = s.infinite_mode;
         self.post_eq = s.post_eq;
+        self.decay_rate = s.decay_rate;
+        self.gate = s.gate;
+        self.gate_hold_ms = s.gate_hold_ms;
     }
 
     /// Input bandwidth including the Classic-voice vintage cap: the
@@ -921,7 +929,9 @@ impl ReverbChain {
     /// Freeze/Infinite forces decay=1.0 so the tail sustains.
     fn effective_params(&self) -> AlgorithmParams {
         let mut p = self.params;
-        if self.infinite_engaged() {
+        // An engine with no loop has nothing to hold: frozen, it takes nothing
+        // in, and its response plays out.
+        if self.infinite_engaged() && self.algorithm_type.decay_bands() {
             p.decay = 1.0;
         } else if let Some(t) = crate::calibration::table(self.algorithm_type, self.variant).filter(|_| !crate::calibration::raw()) {
             // `decay` is a time on every engine: 0..1 across the engine's
@@ -932,7 +942,21 @@ impl ReverbChain {
             // convert time themselves), then the setting that rang that
             // time at this size.
             let (lo, hi) = self.algorithm_type.t60_range(self.variant).unwrap_or_else(|| t.range());
-            p.decay = t.engine_decay(crate::algorithm::decay_to_t60(p.decay, lo, hi), p.size);
+            let mut seconds = crate::algorithm::decay_to_t60(p.decay, lo, hi);
+            if self.decay_rate != 1.0 {
+                seconds *= self.decay_rate;
+            }
+            p.decay = t.engine_decay(seconds, p.size);
+        } else if self.decay_rate != 1.0 {
+            // The engines whose decay is a time of their own; the loops that
+            // take a feedback take the rate with it (`decay_rate`).
+            let scaled = |(shortest, span): (f64, f64)| ((p.decay.mul_add(span, shortest) * self.decay_rate - shortest) / span).clamp(0.0, 1.0);
+            match self.algorithm_type {
+                AlgorithmType::NonLinear => p.decay = scaled(crate::algorithms::nonlinear::WINDOW_S),
+                AlgorithmType::Velvet => p.decay = scaled(crate::algorithms::velvet::length_span(p.size)),
+                AlgorithmType::Convolution => p.decay = scaled(crate::algorithms::convolution::synth_span(p.size)),
+                _ => p.decay_rate = self.decay_rate,
+            }
         }
         // Engines without a per-frequency feedback path collapse the Decay
         // Rate EQ onto the legacy low/high multiplier pair. Engines that DO
@@ -1031,65 +1055,15 @@ impl ReverbChain {
         self.swell_env.set_times_ms(10.0, 600.0, self.sample_rate);
     }
 
-    /// Update all algorithm parameters.
-    ///
-    /// This is the automation path: decay, damping, tilt, and saturation
-    /// become smoother *targets* and ramp inside `process` (30/30/30/10 ms)
-    /// instead of stepping coefficients instantly. Everything else (size,
-    /// diffusion, modulation, tone, ...) still applies immediately.
-    /// For an instant snap (preset load), call `update()` instead.
-    /// Re-design the Post EQ filters when the band table moved
-    /// (`fx.reverb.post-eq`). Change-detected, so calling every
-    /// `update_params` costs a comparison.
-    fn configure_post_eq(&mut self) {
-        if self.post_eq == self.post_eq_applied {
-            return;
-        }
-        self.post_eq_applied = self.post_eq;
-        self.post_eq_any = false;
-        for (band, (on, filter)) in self
-            .post_eq
-            .iter()
-            .zip(self.post_eq_on.iter_mut().zip(self.post_eq_filters.iter_mut()))
-        {
-            *on = band.is_active();
-            if !band.is_active() {
-                continue;
-            }
-            self.post_eq_any = true;
-            let f = band.freq_hz.clamp(20.0, self.sample_rate * 0.45);
-            let q = band.q.clamp(0.1, 18.0);
-            let gain_db = band.gain_db.clamp(-24.0, 24.0);
-            let ftype = match band.shape {
-                1 => FilterType::LowShelf { gain_db },
-                2 => FilterType::HighShelf { gain_db },
-                3 => FilterType::Highpass,
-                4 => FilterType::Lowpass,
-                _ => FilterType::Peak { gain_db },
-            };
-            filter.set(ftype, f, q, self.sample_rate);
-            filter.reset();
-        }
-        // Wet-gain compensation: undo the curve's pink-weighted mean gain
-        // (equal power per octave → log-spaced points weight equally), so
-        // shaping the reverb keeps its loudness (`fx.gain-comp.eq`).
-        self.post_eq_comp = if self.post_eq_any {
-            const POINTS: usize = 24;
-            let mean_db: f64 = (0..POINTS)
-                .map(|k| {
-                    let f = 20.0 * 10.0f64.powf(3.0 * num::count_to_f64(k) / num::count_to_f64(POINTS - 1));
-                    self.post_eq
-                        .iter()
-                        .filter(|b| b.is_active())
-                        .map(|b| b.magnitude_db(f))
-                        .sum::<f64>()
-                })
-                .sum::<f64>()
-                / num::count_to_f64(POINTS);
-            10.0f64.powf(-mean_db / 20.0).clamp(0.1, 10.0)
+    /// The gate's settings; its hold starts when the reverb does, so the
+    /// pre-delay is on top.
+    fn configure_gate(&mut self) {
+        let predelay_ms = if matches!(self.algorithm_type, AlgorithmType::Magneto | AlgorithmType::NonLinear) {
+            0.0
         } else {
-            1.0
+            self.predelay_ms
         };
+        self.gate_running.set(self.gate, (self.gate_hold_ms.max(0.0) + predelay_ms) * 1e-3, self.sample_rate);
     }
 
     /// Re-design the wet output's low cut and high cut from
@@ -1103,13 +1077,27 @@ impl ReverbChain {
             .set(FilterType::Lowpass, self.output_lp_freq.min(20000.0), 0.707, self.sample_rate);
     }
 
+    /// Update all algorithm parameters.
+    ///
+    /// This is the automation path: decay, damping, tilt, and saturation
+    /// become smoother *targets* and ramp inside `process` (30/30/30/10 ms)
+    /// instead of stepping coefficients instantly. Everything else (size,
+    /// diffusion, modulation, tone, ...) still applies immediately.
+    /// For an instant snap (preset load), call `update()` instead.
     pub fn update_params(&mut self) {
         self.apply_voice_pairing();
         self.configure_hall();
-        self.configure_post_eq();
+        self.post_eq_running.set(&self.post_eq, self.sample_rate);
+        self.configure_gate();
         let mut p = self.effective_params();
         self.decay_smoother.set_target(p.decay);
         self.damping_smoother.set_target(p.damping);
+        // Magneto's decay is where its heads are: a freeze that ramped it
+        // would drag them along the tape it is to hold.
+        let freezing = self.infinite_engaged() || self.decay_smoother.value() >= crate::algorithm::FREEZE_DECAY;
+        if self.algorithm_type == AlgorithmType::Magneto && freezing {
+            self.decay_smoother.set_immediate(p.decay);
+        }
         // Push non-smoothed params now, holding decay/damping at their
         // current ramp position so this call never steps them.
         p.decay = self.decay_smoother.value();
@@ -1186,9 +1174,8 @@ impl Processor for ReverbChain {
         self.duck_env.reset(0.0);
         self.duck_gain = 1.0;
         self.mid_eq.reset();
-        for f in &mut self.post_eq_filters {
-            f.reset();
-        }
+        self.post_eq_running.reset();
+        self.gate_running.reset();
         self.swell_env.reset(0.0);
         self.swell_level = if self.hall.swell_rise > 1e-9 { 0.0 } else { 1.0 };
         self.trem_phase = 0.0;
@@ -1199,11 +1186,9 @@ impl Processor for ReverbChain {
         self.apply_voice_pairing();
         self.configure_hall();
         // Re-design at the new sample rate even if the bands are unchanged.
-        self.post_eq_applied = [PostEqBand {
-            freq_hz: -1.0,
-            ..PostEqBand::default()
-        }; POST_EQ_BANDS];
-        self.configure_post_eq();
+        self.post_eq_running.design(&self.post_eq, self.sample_rate);
+        self.gate_running.set_sample_rate(self.sample_rate);
+        self.configure_gate();
         self.swell_level = if self.hall.swell_rise > 1e-9 { 0.0 } else { 1.0 };
 
         let max_predelay = num::f64_to_index(config.sample_rate * MAX_PREDELAY_S);
@@ -1290,7 +1275,8 @@ impl Processor for ReverbChain {
         self.trigger_frame = 0;
 
         self.drain_ir_queues();
-        let block = self.begin_block();
+        let mut block = self.begin_block();
+        block.looked_at = self.spectra.as_ref().is_some_and(|tap| tap.begin(n));
 
         let mut block_start = 0;
         while block_start < n {
@@ -1342,6 +1328,8 @@ struct BlockSetup {
     swell_on: bool,
     swell_rate: f64,
     trem_inc: f64,
+    /// Someone looks at the spectra.
+    looked_at: bool,
 }
 
 impl ReverbChain {
@@ -1556,11 +1544,17 @@ impl ReverbChain {
             }
         }
 
-        // Ducker
-        if self.duck_amount > 0.0 {
+        // Ducker (until its gain is back at one, so turning it off doesn't
+        // step).
+        if self.duck_amount > 0.0 || self.duck_gain < 1.0 {
             final_l *= self.duck_gain;
             final_r *= self.duck_gain;
         }
+
+        // The gate, opened by the dry input.
+        let gate = self.gate_running.tick(dry_l.abs().max(dry_r.abs()));
+        final_l *= gate;
+        final_r *= gate;
 
         // Hall Swell, Wet type: shape the reverb only.
         if swell_on && self.hall.swell_type == SwellType::Wet {
@@ -1663,16 +1657,7 @@ impl ReverbChain {
             // Post EQ (`fx.reverb.post-eq`): the 6-band curve on the
             // final reverb sound, wet path only, with the wet gain
             // compensated for the curve so shaping never rides the mix.
-            if self.post_eq_any {
-                for (on, filter) in self.post_eq_on.iter().zip(self.post_eq_filters.iter_mut()) {
-                    if *on {
-                        wet_l = filter.tick(wet_l, 0);
-                        wet_r = filter.tick(wet_r, 1);
-                    }
-                }
-                wet_l *= self.post_eq_comp;
-                wet_r *= self.post_eq_comp;
-            }
+            (wet_l, wet_r) = self.post_eq_running.tick(wet_l, wet_r);
 
             let (final_l, final_r) = self.stage_wet(wet_l, wet_r, dry_l, dry_r, width, block);
 
@@ -1685,6 +1670,9 @@ impl ReverbChain {
             if swell_on && self.hall.swell_type == SwellType::WetPlusDry {
                 *out_l *= self.swell_level;
                 *out_r *= self.swell_level;
+            }
+            if block.looked_at && let Some(tap) = &mut self.spectra {
+                tap.push((dry_l, dry_r), (final_l, final_r), (*out_l, *out_r));
             }
         }
     }
@@ -1786,16 +1774,7 @@ impl ReverbChain {
             // Post EQ (`fx.reverb.post-eq`): the 6-band curve on the
             // final reverb sound, wet path only, with the wet gain
             // compensated for the curve so shaping never rides the mix.
-            if self.post_eq_any {
-                for (on, filter) in self.post_eq_on.iter().zip(self.post_eq_filters.iter_mut()) {
-                    if *on {
-                        wet_l = filter.tick(wet_l, 0);
-                        wet_r = filter.tick(wet_r, 1);
-                    }
-                }
-                wet_l *= self.post_eq_comp;
-                wet_r *= self.post_eq_comp;
-            }
+            (wet_l, wet_r) = self.post_eq_running.tick(wet_l, wet_r);
 
             let (final_l, final_r) = self.stage_wet(wet_l, wet_r, dry_l, dry_r, width, block);
 
@@ -1808,6 +1787,9 @@ impl ReverbChain {
             if swell_on && self.hall.swell_type == SwellType::WetPlusDry {
                 block_l[i] *= self.swell_level;
                 block_r[i] *= self.swell_level;
+            }
+            if block.looked_at && let Some(tap) = &mut self.spectra {
+                tap.push((dry_l, dry_r), (final_l, final_r), (block_l[i], block_r[i]));
             }
         }
     }
@@ -1863,6 +1845,7 @@ impl ReverbChain {
             swell_on,
             swell_rate,
             trem_inc,
+            looked_at: false,
         }
     }
 }
@@ -2498,6 +2481,7 @@ mod tests {
                 freq_hz: 3000.0,
                 gain_db,
                 q: 0.707,
+                ..PostEqBand::default()
             };
             c.update(config());
             let n = num::f64_to_index(SR).saturating_mul(2);

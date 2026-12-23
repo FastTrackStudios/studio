@@ -17,11 +17,10 @@ pub const COMP_VERSION: u32 = 1;
 /// The EQ's schema version.
 pub const EQ_VERSION: u32 = 1;
 
-/// The EQ's analysis feeds: its analyser's spectra (`eq-engine` pushes
-/// the stage's input before it, its output after it, and the key when
-/// it has one).
-/// The EQ engine's spectra, and the levels into and out of its block (the
-/// chain's taps, which the host feeds for any block).
+/// The EQ engine's spectra (the stage's input before it, its output after
+/// it, and the key when it has one), and the levels into and out of its
+/// block (the chain's taps, which the host feeds for any block). Each
+/// band's own are [`eq_feeds`]'.
 const EQ_FEEDS: &[&str] = &["spectrum", "spectrum_input", "spectrum_sidechain", "input", "output"];
 
 /// The analysis feeds every dynamics effect's meters can show.
@@ -107,13 +106,26 @@ pub fn eq() -> Schema {
             param: eq::id::MODEL.into(),
             values: eq::MODELS.iter().enumerate().map(|(at, m)| (m.id.to_string(), at as f64)).collect(),
         }),
-        feeds: EQ_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: eq_feeds(),
     }
+}
+
+/// The EQ's feeds, and per band (`band_gain_3`) its gain as its dynamics
+/// have moved it, the level they hear and the threshold it's held against.
+fn eq_feeds() -> Vec<String> {
+    let bands = (0..eq::BANDS).flat_map(|band| ["band_gain", "band_trigger", "band_threshold"].map(|name| eq::band_id(name, band)));
+    EQ_FEEDS.iter().map(|f| (*f).to_string()).chain(bands).collect()
 }
 
 /// The levels into and out of a block: the chain's taps either side of it,
 /// which the host feeds for any effect.
 const LEVEL_FEEDS: &[&str] = &["input", "output"];
+
+/// The reverb's: the spectrum of what comes out, of what goes in and of the
+/// reverb alone (`reverb-engine`'s `ReverbController::spectra`), how long
+/// the tail rings at each of the spectra's frequencies and altogether, in
+/// seconds (`ReverbController::tail`), and the chain's levels.
+const REVERB_FEEDS: &[&str] = &["spectrum", "spectrum_input", "spectrum_wet", "tail_curve", "tail_seconds", "input", "output"];
 
 /// The limiter's schema version.
 pub const LIMITER_VERSION: u32 = 1;
@@ -170,6 +182,11 @@ pub fn saturation() -> Schema {
     }
 }
 
+/// The delay's feeds: the chain's levels, and the repeats alone, before the
+/// mix: their level (linear peak, left and right) and spectrum (dB, 20 Hz to
+/// 20 kHz even in pitch), from `delay-engine`'s `Meters`.
+const DELAY_FEEDS: &[&str] = &["input", "output", "wet", "spectrum_wet"];
+
 /// The delay's schema version.
 pub const DELAY_VERSION: u32 = 1;
 
@@ -191,7 +208,7 @@ pub fn delay() -> Schema {
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
         }),
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: DELAY_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
 }
 
@@ -200,8 +217,8 @@ pub const REVERB_VERSION: u32 = 1;
 
 /// The reverb (`reverb`): one stage's parameters (its post EQ's and its
 /// decay EQ's bands among them), its profiles (Concert Hall, Plate,
-/// Spring…) as its algorithms, by their persisted ids. No analysis of its
-/// own; the levels in and out are the chain's.
+/// Spring…) as its algorithms, by their persisted ids. Its feeds are its
+/// spectra (in, out and the reverb alone) and the chain's levels.
 #[must_use]
 pub fn reverb() -> Schema {
     Schema {
@@ -216,7 +233,7 @@ pub fn reverb() -> Schema {
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
         }),
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: REVERB_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
 }
 
@@ -410,9 +427,9 @@ mod tests {
         assert!(reverb().parameter("drate_8").is_some());
         assert_eq!(modulation().algorithm_value("flanger"), Some(("profile", 11.0)));
         assert_eq!(modulation().parameters.len(), ::modulation::PARAMETER_COUNT);
-        for schema in [delay(), reverb(), modulation()] {
-            assert_eq!(schema.feeds, ["input", "output"], "{}: only the chain's levels", schema.effect);
-        }
+        assert_eq!(reverb().feeds, REVERB_FEEDS);
+        assert_eq!(delay().feeds, DELAY_FEEDS);
+        assert_eq!(modulation().feeds, ["input", "output"], "only the chain's levels");
     }
 
     #[test]

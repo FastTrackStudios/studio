@@ -42,7 +42,7 @@ use alloc::{
 
 use effect_chains::{EffectChains, EffectsAction};
 use effect_chains::{BlockId, Owner as Chain, ParamValue};
-use signal::ChainAction;
+use signal::{Block, ChainAction, Since};
 use mixer::{Mixer, MixerAction, StripId};
 use routing::{Destination, Routing, RoutingAction, Send, SendId};
 use schemars::JsonSchema;
@@ -332,8 +332,14 @@ pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) 
                 }));
             }
             if params {
+                // A delay kept before it opened synced: what it left out is
+                // its old times, not today's.
+                let mut kept = Block { params: want.params.clone(), ..Block::new(name.clone(), block.kind.clone()) };
+                kept.algorithm.clone_from(&block.algorithm);
+                kept.state_delay_times(Since::Before);
+                let want = &kept.params;
                 if !new_state {
-                    for key in block.params.keys().filter(|key| !want.params.contains_key(*key)) {
+                    for key in block.params.keys().filter(|key| !want.contains_key(*key)) {
                         out.changes.push(on(ChainAction::ResetBlockParameter {
                             layer: layer.clone(),
                             block: name.clone(),
@@ -341,7 +347,7 @@ pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) 
                         }));
                     }
                 }
-                for (key, value) in &want.params {
+                for (key, value) in want {
                     if new_state || block.params.get(key) != Some(value) {
                         out.changes.push(on(ChainAction::SetBlockParameter {
                             layer: layer.clone(),

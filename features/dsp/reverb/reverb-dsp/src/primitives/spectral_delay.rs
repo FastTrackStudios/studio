@@ -166,6 +166,17 @@ impl SpectralDelay {
         num::count_to_f64(self.active_sections) * k * (1.0 + a) / (1.0 - a)
     }
 
+    /// Its group delay at `hz`, in samples: `k·(1−a²)/(1+a²+2a·cos kω)` a
+    /// section.
+    #[must_use]
+    pub fn group_delay_at(&self, hz: f64, sample_rate: f64) -> f64 {
+        let a = self.coefficient;
+        let k = num::count_to_f64(self.sections.first().map_or(1, |s| s.k));
+        let w = core::f64::consts::TAU * hz / sample_rate;
+        let sections = num::count_to_f64(self.active_sections.min(self.sections.len()));
+        sections * k * (1.0 - a * a) / (2.0 * a).mul_add((k * w).cos(), a.mul_add(a, 1.0))
+    }
+
     pub fn clear(&mut self) {
         for s in &mut self.sections {
             s.clear();

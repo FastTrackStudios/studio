@@ -12,6 +12,11 @@ use crate::primitives::allpass_diffuser::AllpassDiffuser;
 use crate::primitives::fdn::{Fdn, MixMatrix};
 use dsp_core::audio::envelope::EnvelopeFollower;
 
+/// The tank's feedback while the tail is held.
+const HELD_DECAY: f64 = 0.999_9;
+/// 60 dB, in time constants of an exponential.
+const T60_PER_TAU: f64 = 6.907_755_278_982_137;
+
 pub struct Swell {
     // Reverb core
     fdn_l: Fdn,
@@ -24,6 +29,10 @@ pub struct Swell {
     level: f64,
     rate: f64, // How fast the reverb builds
     target: f64,
+    /// The envelope follower's release, s.
+    release_s: f64,
+    /// Frozen: the level stays where it is.
+    held: bool,
     sample_rate: f64,
 }
 
@@ -42,6 +51,8 @@ impl Swell {
             level: 0.0,
             rate: 0.0001,
             target: 0.0,
+            release_s: 0.5,
+            held: false,
             sample_rate,
         }
     }
@@ -73,16 +84,30 @@ impl ReverbAlgorithm for Swell {
         *self = Self::new(sample_rate);
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        // The tank, and the level that lets it fade once the sound stops.
+        let tank = Fdn::pair_t60(&self.fdn_l, &self.fdn_r, hz, self.sample_rate);
+        if self.held {
+            return Some(tank);
+        }
+        Some(1.0 / (1.0 / tank + 1.0 / (T60_PER_TAU * self.release_s)))
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Decay
-        let decay = params.decay.mul_add(0.48, 0.5);
+        self.held = params.held();
+        let decay = if self.held { HELD_DECAY } else { params.decay.mul_add(0.48, 0.5) };
         self.fdn_l.set_decay(decay);
         self.fdn_r.set_decay(decay);
 
         // Damping
-        let damp_coeff = params.damping * 0.6;
+        let damp_coeff = if params.held() { 0.0 } else { params.damping * 0.6 };
         self.fdn_l.set_damping_coeff(damp_coeff);
         self.fdn_r.set_damping_coeff(damp_coeff);
+
+        // Decay Rate EQ, in the feedback path.
+        self.fdn_l.set_loop_curve(&params.decay_bands, self.sample_rate);
+        self.fdn_r.follow_loop_curve(&self.fdn_l);
 
         // Swell rate (extra_a: slow → fast build)
         self.rate = params.extra_a.mul_add(0.0005, 0.00001);
@@ -91,6 +116,7 @@ impl ReverbAlgorithm for Swell {
         let attack_ms = (1.0 - params.extra_a).mul_add(200.0, 20.0);
         let release_ms = params.extra_b.mul_add(2000.0, 100.0);
         self.env_follower.set_times_ms(attack_ms, release_ms, self.sample_rate);
+        self.release_s = release_ms * 1e-3;
 
         // Diffusion
         let stages = num::f64_to_index(params.diffusion * 10.0);
@@ -112,7 +138,9 @@ impl ReverbAlgorithm for Swell {
 
         // Swell: build up reverb level when signal is present
         self.target = env.min(1.0);
-        if self.level < self.target {
+        if self.held {
+            // It keeps the level it had.
+        } else if self.level < self.target {
             self.level += self.rate;
             if self.level > self.target {
                 self.level = self.target;

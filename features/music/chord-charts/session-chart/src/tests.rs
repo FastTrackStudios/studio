@@ -447,7 +447,7 @@ fn a_songs_bars_keep_their_marks_through_the_typed_chart() {
     use chart::{BarMark, Navigation, Starts};
     let mut song = song();
     let marks = [
-        (1, BarMark::Dynamic { level: "mf".into() }),
+        (1, BarMark::Dynamic { level: "mf".into(), beat: 1 }),
         (2, BarMark::RepeatStart),
         (3, BarMark::Ending { number: 1 }),
         (3, BarMark::RepeatEnd { times: 2 }),

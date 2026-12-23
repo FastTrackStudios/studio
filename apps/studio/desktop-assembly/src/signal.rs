@@ -22,6 +22,7 @@ fn chain_made(pair: (signal_engine::SlotParameters, signal_engine::SignalChain))
     let most_latency = processor::Processor::latency(&processor);
     Made {
         compressor_meters: None,
+        feeds: None,
         processor: Box::new(processor),
         parameters: Box::new(move |values: &Values| {
             #[allow(clippy::let_unit_value)]

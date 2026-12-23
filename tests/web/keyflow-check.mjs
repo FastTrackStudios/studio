@@ -1166,6 +1166,48 @@ async function editing(root, node, put, elsewhere) {
     check(at("long rest: every bar of it is still a bar"), (await bars()) === had, `${had} -> ${await bars()}`);
     await ben.shot("long-rest");
     await moves("Undo brings the three bars' chords back", () => pressed(ben, "z", "KeyZ", CTRL), was);
+    // A crescendo over two bars: its cell lit on the bar it starts from, then taken back.
+    const lit = (wanted) => ben.until(`document.querySelector('[data-palette="mark.hairpin.crescendo"]')?.dataset.lit === "${wanted}"`);
+    await ben.click(page);
+    await nowait(300);
+    await pressed(ben, "ArrowRight", "ArrowRight", SHIFT);
+    await ben.click('[data-palette="mark.hairpin.crescendo"]');
+    check(at("hairpin: Crescendo goes on the selected bars"), await lit(true));
+    await ben.shot("hairpin");
+    await pressed(ben, "z", "KeyZ", CTRL);
+    check(at("hairpin: Undo takes it off"), await lit(false));
+    // A dynamic goes on the selected beat: its cell is lit there, and not on the beat beside it.
+    const loud = (wanted) => ben.until(`document.querySelector('[data-palette="mark.dynamic.mf"]')?.dataset.lit === "${wanted}"`);
+    await ben.click(page);
+    await nowait(300);
+    await pressed(ben, "ArrowRight", "ArrowRight", 0);
+    await ben.click('[data-palette="mark.dynamic.mf"]');
+    check(at("dynamics: mf goes on the selected beat"), await loud(true));
+    await ben.shot("beat-dynamic");
+    await pressed(ben, "ArrowLeft", "ArrowLeft", 0);
+    check(at("dynamics: and not on the beat before it"), await loud(false));
+    await pressed(ben, "z", "KeyZ", CTRL);
+    // Two verses typed on a bar, each its own row; both taken back.
+    const sing = async (words) => {
+      await ben.click(page);
+      await nowait(300);
+      await pressed(ben, "l", "KeyL", CTRL);
+      for (const letter of words) await pressed(ben, letter, /[a-z]/i.test(letter) ? `Key${letter.toUpperCase()}` : letter === " " ? "Space" : letter === "." ? "Period" : `Digit${letter}`, 0);
+      await pressed(ben, "Enter", "Enter", 0);
+      await nowait(500);
+    };
+    await sing("First words");
+    await sing("2. Second words");
+    const details = `document.querySelector('[data-panel="inspector"]')?.innerText ?? ""`;
+    const infoWas = await ben.evaluate(`!!document.querySelector('[data-panel="inspector"]')`);
+    const info = () => pressed(ben, "i", "KeyI", CTRL);
+    if (!infoWas) await info();
+    check(at("verses: the bar has the words of both"), await ben.until(`(${details}).includes("2. Second words") && (${details}).includes("First words")`), (await ben.evaluate(details)).replace(/\s+/g, " ").slice(-160));
+    await ben.shot("verses");
+    await pressed(ben, "z", "KeyZ", CTRL);
+    await pressed(ben, "z", "KeyZ", CTRL);
+    check(at("verses: Undo twice takes them back"), await ben.until(`(${details}).length > 0 && !(${details}).includes("words")`));
+    if (!infoWas) await info();
     await ben.click('[data-anchor][data-kind="bar"][data-bar="1"]');
     await nowait(300);
     // The second keys: Alt+Shift with T (Text), N (a new chart), 1 (Home), 2 (Chart), 3 (a triplet).

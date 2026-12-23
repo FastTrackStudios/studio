@@ -12,7 +12,7 @@ what is still missing: `face-gaps.txt`.
 | More set-ups the FX row picks a face for by the block's name or capture (`#` —) | 9 |
 | Algorithms with a face | 113 |
 | Algorithms with a face of their own | 60 |
-| Parameters a face control reaches | 249 of 2045 |
+| Parameters a face control reaches | 250 of 2236 |
 
 **How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the
 iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box
@@ -20,86 +20,87 @@ most, fitted whole, at any window size. A browser draws no face: every block is 
 cards (`fx_row::face_editor` is native only). "Web" says whether a browser makes the block at all.
 
 **Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the
-FX row's MORE button), so "not reached by any face" below means "edited on a card, not on the face".
+FX row's MORE button) and, where the effect has one, a control on its Pro page, so "not reached by any face"
+below means "edited there, not on the face".
 
 **Status.** *its own*: a face only this algorithm wears. *family face*: one face for several algorithms.
 *the kind's face*: one face for the whole kind. *fallback*: no face names it, so it wears the kind's default.
 
 ## reverb
 
-Web: yes. Algorithm parameter: `profile`. Parameters: 80.
+Web: yes. Algorithm parameter: `profile`. Parameters: 121.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Impulse Response | its own | `94-verb-convolution` | `94-verb-convolution` | `94-verb-convolution-ipad` | `94-verb-convolution-phone` | 6 of 80 |
-| 1 | Concert Hall | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 80 |
-| 2 | Cathedral | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 80 |
-| 3 | Arena | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 80 |
-| 4 | Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 80 |
-| 5 | Digital Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 80 |
-| 6 | Modern Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 80 |
-| 7 | Room | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 80 |
-| 8 | Chamber | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 80 |
-| 9 | Studio | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 80 |
-| 10 | Spring | family face | `83-verb-spring` | `83-verb-spring` | `83-verb-spring-ipad` | `83-verb-spring-phone` | 6 of 80 |
-| 11 | Vintage Spring | family face | `83-verb-spring` | `83-verb-spring` | `83-verb-spring-ipad` | `83-verb-spring-phone` | 6 of 80 |
-| 12 | Cloud | its own | `84-verb-cloud` | `84-verb-cloud` | `84-verb-cloud-ipad` | `84-verb-cloud-phone` | 7 of 80 |
-| 13 | Bloom | its own | `85-verb-bloom` | `85-verb-bloom` | `85-verb-bloom-ipad` | `85-verb-bloom-phone` | 6 of 80 |
-| 14 | Swell | its own | `90-verb-swell` | `90-verb-swell` | `90-verb-swell-ipad` | `90-verb-swell-phone` | 6 of 80 |
-| 15 | Velvet | its own | `92-verb-velvet` | `92-verb-velvet` | `92-verb-velvet-ipad` | `92-verb-velvet-phone` | 6 of 80 |
-| 16 | Shimmer | its own | `86-verb-shimmer` | `86-verb-shimmer` | `86-verb-shimmer-ipad` | `86-verb-shimmer-phone` | 6 of 80 |
-| 17 | Chorale | its own | `87-verb-chorale` | `87-verb-chorale` | `87-verb-chorale-ipad` | `87-verb-chorale-phone` | 7 of 80 |
-| 18 | Magneto | its own | `88-verb-magneto` | `88-verb-magneto` | `88-verb-magneto-ipad` | `88-verb-magneto-phone` | 6 of 80 |
-| 19 | Non-Linear | its own | `89-verb-nonlinear` | `89-verb-nonlinear` | `89-verb-nonlinear-ipad` | `89-verb-nonlinear-phone` | 8 of 80 |
-| 20 | Reflections | its own | `91-verb-reflections` | `91-verb-reflections` | `91-verb-reflections-ipad` | `91-verb-reflections-phone` | 6 of 80 |
-| 21 | Freeverb | its own | `93-verb-freeverb` | `93-verb-freeverb` | `93-verb-freeverb-ipad` | `93-verb-freeverb-phone` | 6 of 80 |
-| 22 | Random | its own | `95-verb-random` | `95-verb-random` | `95-verb-random-ipad` | `95-verb-random-phone` | 8 of 80 |
+| 0 | Impulse Response | its own | `94-verb-convolution` | `94-verb-convolution` | `94-verb-convolution-ipad` | `94-verb-convolution-phone` | 6 of 121 |
+| 1 | Concert Hall | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 121 |
+| 2 | Cathedral | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 121 |
+| 3 | Arena | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 121 |
+| 4 | Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 121 |
+| 5 | Digital Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 121 |
+| 6 | Modern Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 121 |
+| 7 | Room | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 121 |
+| 8 | Chamber | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 121 |
+| 9 | Studio | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 121 |
+| 10 | Spring | family face | `83-verb-spring` | `83-verb-spring` | `83-verb-spring-ipad` | `83-verb-spring-phone` | 6 of 121 |
+| 11 | Vintage Spring | family face | `83-verb-spring` | `83-verb-spring` | `83-verb-spring-ipad` | `83-verb-spring-phone` | 6 of 121 |
+| 12 | Cloud | its own | `84-verb-cloud` | `84-verb-cloud` | `84-verb-cloud-ipad` | `84-verb-cloud-phone` | 7 of 121 |
+| 13 | Bloom | its own | `85-verb-bloom` | `85-verb-bloom` | `85-verb-bloom-ipad` | `85-verb-bloom-phone` | 6 of 121 |
+| 14 | Swell | its own | `90-verb-swell` | `90-verb-swell` | `90-verb-swell-ipad` | `90-verb-swell-phone` | 6 of 121 |
+| 15 | Velvet | its own | `92-verb-velvet` | `92-verb-velvet` | `92-verb-velvet-ipad` | `92-verb-velvet-phone` | 6 of 121 |
+| 16 | Shimmer | its own | `86-verb-shimmer` | `86-verb-shimmer` | `86-verb-shimmer-ipad` | `86-verb-shimmer-phone` | 6 of 121 |
+| 17 | Chorale | its own | `87-verb-chorale` | `87-verb-chorale` | `87-verb-chorale-ipad` | `87-verb-chorale-phone` | 7 of 121 |
+| 18 | Magneto | its own | `88-verb-magneto` | `88-verb-magneto` | `88-verb-magneto-ipad` | `88-verb-magneto-phone` | 6 of 121 |
+| 19 | Non-Linear | its own | `89-verb-nonlinear` | `89-verb-nonlinear` | `89-verb-nonlinear-ipad` | `89-verb-nonlinear-phone` | 8 of 121 |
+| 20 | Reflections | its own | `91-verb-reflections` | `91-verb-reflections` | `91-verb-reflections-ipad` | `91-verb-reflections-phone` | 6 of 121 |
+| 21 | Freeverb | its own | `93-verb-freeverb` | `93-verb-freeverb` | `93-verb-freeverb-ipad` | `93-verb-freeverb-phone` | 6 of 121 |
+| 22 | Random | its own | `95-verb-random` | `95-verb-random` | `95-verb-random-ipad` | `95-verb-random-phone` | 8 of 121 |
 
 Reached by a face: `profile`, `decay`, `size`, `predelay`, `damping`, `tone`, `mix`, `modulation`, `shimint`, `decay_mode`, `decay_time`.
 
-Not reached by any face: `pre_sync`, `pre_div`, `width`, `diffusion`, `bass`, `chara`, `charb`, `springs`, `harmonics`, `singers`, `regen`, `chop`, `pshape_1`, `pfreq_1`, `pgain_1`, `pq_1`, `pshape_2`, `pfreq_2`, `pgain_2`, `pq_2`, `pshape_3`, `pfreq_3`, `pgain_3`, `pq_3`, `pshape_4`, `pfreq_4`, `pgain_4`, `pq_4`, `pshape_5`, `pfreq_5`, `pgain_5`, `pq_5`, `pshape_6`, `pfreq_6`, `pgain_6`, `pq_6`, `dshape_1`, `dfreq_1`, `drate_1`, `dq_1`, `dshape_2`, `dfreq_2`, `drate_2`, `dq_2`, `dshape_3`, `dfreq_3`, `drate_3`, `dq_3`, `dshape_4`, `dfreq_4`, `drate_4`, `dq_4`, `dshape_5`, `dfreq_5`, `drate_5`, `dq_5`, `dshape_6`, `dfreq_6`, `drate_6`, `dq_6`, `dshape_7`, `dfreq_7`, `drate_7`, `dq_7`, `dshape_8`, `dfreq_8`, `drate_8`, `dq_8`, `decay_div`.
+Not reached by any face: `pre_sync`, `pre_div`, `width`, `diffusion`, `bass`, `chara`, `charb`, `springs`, `harmonics`, `singers`, `regen`, `chop`, `pshape_1`, `pfreq_1`, `pgain_1`, `pq_1`, `pshape_2`, `pfreq_2`, `pgain_2`, `pq_2`, `pshape_3`, `pfreq_3`, `pgain_3`, `pq_3`, `pshape_4`, `pfreq_4`, `pgain_4`, `pq_4`, `pshape_5`, `pfreq_5`, `pgain_5`, `pq_5`, `pshape_6`, `pfreq_6`, `pgain_6`, `pq_6`, `dshape_1`, `dfreq_1`, `drate_1`, `dq_1`, `dshape_2`, `dfreq_2`, `drate_2`, `dq_2`, `dshape_3`, `dfreq_3`, `drate_3`, `dq_3`, `dshape_4`, `dfreq_4`, `drate_4`, `dq_4`, `dshape_5`, `dfreq_5`, `drate_5`, `dq_5`, `dshape_6`, `dfreq_6`, `drate_6`, `dq_6`, `dshape_7`, `dfreq_7`, `drate_7`, `dq_7`, `dshape_8`, `dfreq_8`, `drate_8`, `dq_8`, `decay_div`, `decay_rate`, `don_1`, `dnotch_1`, `don_2`, `dnotch_2`, `don_3`, `dnotch_3`, `don_4`, `dnotch_4`, `don_5`, `dnotch_5`, `don_6`, `dnotch_6`, `don_7`, `dnotch_7`, `don_8`, `dnotch_8`, `pon_1`, `pslope_1`, `pplace_1`, `pon_2`, `pslope_2`, `pplace_2`, `pon_3`, `pslope_3`, `pplace_3`, `pon_4`, `pslope_4`, `pplace_4`, `pon_5`, `pslope_5`, `pplace_5`, `pon_6`, `pslope_6`, `pplace_6`, `freeze`, `duck`, `gate`, `gate_hold`, `gate_sync`, `gate_div`.
 
 ## delay
 
-Web: yes. Algorithm parameter: `profile`. Parameters: 16.
+Web: yes. Algorithm parameter: `profile`. Parameters: 138.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Digital | family face | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 16 |
-| 1 | Filtered | its own | `72-dly-filter` | `72-dly-filter` | `72-dly-filter-ipad` | `72-dly-filter-phone` | 4 of 16 |
-| 2 | Tape | its own | `60-dly-tape` | `60-dly-tape` | `60-dly-tape-ipad` | `60-dly-tape-phone` | 4 of 16 |
-| 3 | Oil Can | its own | `69-dly-oil-can` | `69-dly-oil-can` | `69-dly-oil-can-ipad` | `69-dly-oil-can-phone` | 4 of 16 |
-| 4 | Bucket Brigade | its own | `62-dly-analog` | `62-dly-analog` | `62-dly-analog-ipad` | `62-dly-analog-phone` | 4 of 16 |
-| 5 | Lo-Fi | its own | `63-dly-lo-fi` | `63-dly-lo-fi` | `63-dly-lo-fi-ipad` | `63-dly-lo-fi-phone` | 4 of 16 |
-| 6 | Pitch | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 16 |
-| 7 | Shimmer | its own | `64-dly-shimmer` | `64-dly-shimmer` | `64-dly-shimmer-ipad` | `64-dly-shimmer-phone` | 4 of 16 |
-| 8 | Multi-Tap | its own | `70-dly-multitap` | `70-dly-multitap` | `70-dly-multitap-ipad` | `70-dly-multitap-phone` | 4 of 16 |
-| 9 | Rhythmic | its own | `67-dly-rhythm` | `67-dly-rhythm` | `67-dly-rhythm-ipad` | `67-dly-rhythm-phone` | 5 of 16 |
-| 10 | Drum | its own | `68-dly-drum` | `68-dly-drum` | `68-dly-drum-ipad` | `68-dly-drum-phone` | 4 of 16 |
-| 11 | Reverse | its own | `65-dly-reverse` | `65-dly-reverse` | `65-dly-reverse-ipad` | `65-dly-reverse-phone` | 4 of 16 |
-| 12 | Spectral | its own | `71-dly-spectral` | `71-dly-spectral` | `71-dly-spectral-ipad` | `71-dly-spectral-phone` | 4 of 16 |
-| 13 | Diffuse | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 16 |
+| 0 | Digital | family face | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 138 |
+| 1 | Filtered | its own | `72-dly-filter` | `72-dly-filter` | `72-dly-filter-ipad` | `72-dly-filter-phone` | 5 of 138 |
+| 2 | Tape | its own | `60-dly-tape` | `60-dly-tape` | `60-dly-tape-ipad` | `60-dly-tape-phone` | 5 of 138 |
+| 3 | Oil Can | its own | `69-dly-oil-can` | `69-dly-oil-can` | `69-dly-oil-can-ipad` | `69-dly-oil-can-phone` | 5 of 138 |
+| 4 | Bucket Brigade | its own | `62-dly-analog` | `62-dly-analog` | `62-dly-analog-ipad` | `62-dly-analog-phone` | 5 of 138 |
+| 5 | Lo-Fi | its own | `63-dly-lo-fi` | `63-dly-lo-fi` | `63-dly-lo-fi-ipad` | `63-dly-lo-fi-phone` | 5 of 138 |
+| 6 | Pitch | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 138 |
+| 7 | Shimmer | its own | `64-dly-shimmer` | `64-dly-shimmer` | `64-dly-shimmer-ipad` | `64-dly-shimmer-phone` | 5 of 138 |
+| 8 | Multi-Tap | its own | `70-dly-multitap` | `70-dly-multitap` | `70-dly-multitap-ipad` | `70-dly-multitap-phone` | 5 of 138 |
+| 9 | Rhythmic | its own | `67-dly-rhythm` | `67-dly-rhythm` | `67-dly-rhythm-ipad` | `67-dly-rhythm-phone` | 6 of 138 |
+| 10 | Drum | its own | `68-dly-drum` | `68-dly-drum` | `68-dly-drum-ipad` | `68-dly-drum-phone` | 5 of 138 |
+| 11 | Reverse | its own | `65-dly-reverse` | `65-dly-reverse` | `65-dly-reverse-ipad` | `65-dly-reverse-phone` | 5 of 138 |
+| 12 | Spectral | its own | `71-dly-spectral` | `71-dly-spectral` | `71-dly-spectral-ipad` | `71-dly-spectral-phone` | 5 of 138 |
+| 13 | Diffuse | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 138 |
 
-Reached by a face: `time_l`, `time_sync`, `feedback`, `duck`, `mix`.
+Reached by a face: `time_l`, `time_sync`, `div_l`, `feedback`, `duck`, `mix`.
 
-Not reached by any face: `profile`, `time_r`, `div_l`, `div_r`, `link`, `tone`, `drive`, `wow`, `flutter`, `chara`, `charb`.
+Not reached by any face: `profile`, `time_r`, `div_r`, `link`, `tone`, `drive`, `wow`, `flutter`, `chara`, `charb`, `fb_on_1`, `fb_shape_1`, `fb_freq_1`, `fb_gain_1`, `fb_q_1`, `fb_slope_1`, `fb_pan_1`, `fb_on_2`, `fb_shape_2`, `fb_freq_2`, `fb_gain_2`, `fb_q_2`, `fb_slope_2`, `fb_pan_2`, `fb_on_3`, `fb_shape_3`, `fb_freq_3`, `fb_gain_3`, `fb_q_3`, `fb_slope_3`, `fb_pan_3`, `fb_on_4`, `fb_shape_4`, `fb_freq_4`, `fb_gain_4`, `fb_q_4`, `fb_slope_4`, `fb_pan_4`, `fb_on_5`, `fb_shape_5`, `fb_freq_5`, `fb_gain_5`, `fb_q_5`, `fb_slope_5`, `fb_pan_5`, `fb_on_6`, `fb_shape_6`, `fb_freq_6`, `fb_gain_6`, `fb_q_6`, `fb_slope_6`, `fb_pan_6`, `fb_routing`, `fb_automute`, `fb_boost`, `stereo`, `fb_cross`, `fb_inv_l`, `fb_inv_r`, `pan`, `width`, `freeze`, `fb_duck`, `time_change`, `diffusion`, `diff_size`, `diff_place`, `pitch`, `pitch_place`, `taps`, `main_level`, `main_pan`, `tap_on_1`, `tap_time_1`, `tap_level_1`, `tap_pan_1`, `tap_on_2`, `tap_time_2`, `tap_level_2`, `tap_pan_2`, `tap_on_3`, `tap_time_3`, `tap_level_3`, `tap_pan_3`, `tap_on_4`, `tap_time_4`, `tap_level_4`, `tap_pan_4`, `tap_on_5`, `tap_time_5`, `tap_level_5`, `tap_pan_5`, `tap_on_6`, `tap_time_6`, `tap_level_6`, `tap_pan_6`, `tap_on_7`, `tap_time_7`, `tap_level_7`, `tap_pan_7`, `tap_on_8`, `tap_time_8`, `tap_level_8`, `tap_pan_8`, `tap_on_9`, `tap_time_9`, `tap_level_9`, `tap_pan_9`, `tap_on_10`, `tap_time_10`, `tap_level_10`, `tap_pan_10`, `tap_on_11`, `tap_time_11`, `tap_level_11`, `tap_pan_11`, `tap_on_12`, `tap_time_12`, `tap_level_12`, `tap_pan_12`, `tap_on_13`, `tap_time_13`, `tap_level_13`, `tap_pan_13`, `tap_on_14`, `tap_time_14`, `tap_level_14`, `tap_pan_14`, `tap_on_15`, `tap_time_15`, `tap_level_15`, `tap_pan_15`.
 
 ## eq
 
-Web: yes. Algorithm parameter: `model`. Parameters: 562.
+Web: yes. Algorithm parameter: `model`. Parameters: 590.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Default | its own | `52-amp-eq-row` | `52-amp-eq` | — | — | 144 of 562 |
-| 1 | Pultec EQP-1A | its own | `150-eq-pultec` | `150-eq-pultec` | — | — | 9 of 562 |
-| 2 | Neve 1073 | its own | `151-eq-neve` | `151-eq-neve` | — | — | 9 of 562 |
-| 3 | API 550A | its own | `152-eq-api` | `152-eq-api` | — | — | 7 of 562 |
-| 4 | SSL E | family face | `153-eq-ssl` | `153-eq-ssl` | — | — | 12 of 562 |
-| 5 | SSL G | family face | `153-eq-ssl` | `153-eq-ssl` | — | — | 12 of 562 |
+| 0 | Default | its own | `52-amp-eq-row` | `52-amp-eq` | — | — | 144 of 590 |
+| 1 | Pultec EQP-1A | its own | `150-eq-pultec` | `150-eq-pultec` | — | — | 9 of 590 |
+| 2 | Neve 1073 | its own | `151-eq-neve` | `151-eq-neve` | — | — | 9 of 590 |
+| 3 | API 550A | its own | `152-eq-api` | `152-eq-api` | — | — | 7 of 590 |
+| 4 | SSL E | family face | `153-eq-ssl` | `153-eq-ssl` | — | — | 12 of 590 |
+| 5 | SSL G | family face | `153-eq-ssl` | `153-eq-ssl` | — | — | 12 of 590 |
 
 Reached by a face: `neve_eq_in`, `neve_phase`, `neve_drive`, `neve_hpf`, `neve_low_freq`, `neve_low_gain`, `neve_mid_freq`, `neve_mid_gain`, `neve_high_gain`, `pultec_eq_in`, `pultec_low_freq`, `pultec_low_boost`, `pultec_low_atten`, `pultec_high_boost_freq`, `pultec_high_boost`, `pultec_bandwidth`, `pultec_high_atten_freq`, `pultec_high_atten`, `api_eq_in`, `api_low_freq`, `api_low_gain`, `api_mid_freq`, `api_mid_gain`, `api_high_freq`, `api_high_gain`, `ssl_eq_in`, `ssl_hpf`, `ssl_lpf`, `ssl_lf_freq`, `ssl_lf_gain`, `ssl_lmf_freq`, `ssl_lmf_gain`, `ssl_hmf_freq`, `ssl_hmf_gain`, `ssl_hf_freq`, `ssl_hf_gain`, `ssl_trim`, `on_1`, `type_1`, `freq_1`, `gain_1`, `q_1`, `slope_1`, `on_2`, `type_2`, `freq_2`, `gain_2`, `q_2`, `slope_2`, `on_3`, `type_3`, `freq_3`, `gain_3`, `q_3`, `slope_3`, `on_4`, `type_4`, `freq_4`, `gain_4`, `q_4`, `slope_4`, `on_5`, `type_5`, `freq_5`, `gain_5`, `q_5`, `slope_5`, `on_6`, `type_6`, `freq_6`, `gain_6`, `q_6`, `slope_6`, `on_7`, `type_7`, `freq_7`, `gain_7`, `q_7`, `slope_7`, `on_8`, `type_8`, `freq_8`, `gain_8`, `q_8`, `slope_8`, `on_9`, `type_9`, `freq_9`, `gain_9`, `q_9`, `slope_9`, `on_10`, `type_10`, `freq_10`, `gain_10`, `q_10`, `slope_10`, `on_11`, `type_11`, `freq_11`, `gain_11`, `q_11`, `slope_11`, `on_12`, `type_12`, `freq_12`, `gain_12`, `q_12`, `slope_12`, `on_13`, `type_13`, `freq_13`, `gain_13`, `q_13`, `slope_13`, `on_14`, `type_14`, `freq_14`, `gain_14`, `q_14`, `slope_14`, `on_15`, `type_15`, `freq_15`, `gain_15`, `q_15`, `slope_15`, `on_16`, `type_16`, `freq_16`, `gain_16`, `q_16`, `slope_16`, `on_17`, `type_17`, `freq_17`, `gain_17`, `q_17`, `slope_17`, `on_18`, `type_18`, `freq_18`, `gain_18`, `q_18`, `slope_18`, `on_19`, `type_19`, `freq_19`, `gain_19`, `q_19`, `slope_19`, `on_20`, `type_20`, `freq_20`, `gain_20`, `q_20`, `slope_20`, `on_21`, `type_21`, `freq_21`, `gain_21`, `q_21`, `slope_21`, `on_22`, `type_22`, `freq_22`, `gain_22`, `q_22`, `slope_22`, `on_23`, `type_23`, `freq_23`, `gain_23`, `q_23`, `slope_23`, `on_24`, `type_24`, `freq_24`, `gain_24`, `q_24`, `slope_24`.
 
-Not reached by any face: `model`, `output_gain`, `delta`, `db_range`, `gain_scale`, `auto_gain`, `character`, `output_pan`, `output_pan_mode`, `tune_peak_q_comp`, `neve_trim`, `pultec_drive`, `pultec_trim`, `api_drive`, `api_trim`, `ssl_drive`, `focus_1`, `dynrange_1`, `dynthr_1`, `dynatk_1`, `dynrel_1`, `dynauto_1`, `spectral_1`, `place_1`, `specdens_1`, `spectilt_1`, `scfilt_1`, `sclo_1`, `schi_1`, `dynrelmode_1`, `dynkey_1`, `focus_2`, `dynrange_2`, `dynthr_2`, `dynatk_2`, `dynrel_2`, `dynauto_2`, `spectral_2`, `place_2`, `specdens_2`, `spectilt_2`, `scfilt_2`, `sclo_2`, `schi_2`, `dynrelmode_2`, `dynkey_2`, `focus_3`, `dynrange_3`, `dynthr_3`, `dynatk_3`, `dynrel_3`, `dynauto_3`, `spectral_3`, `place_3`, `specdens_3`, `spectilt_3`, `scfilt_3`, `sclo_3`, `schi_3`, `dynrelmode_3`, `dynkey_3`, `focus_4`, `dynrange_4`, `dynthr_4`, `dynatk_4`, `dynrel_4`, `dynauto_4`, `spectral_4`, `place_4`, `specdens_4`, `spectilt_4`, `scfilt_4`, `sclo_4`, `schi_4`, `dynrelmode_4`, `dynkey_4`, `focus_5`, `dynrange_5`, `dynthr_5`, `dynatk_5`, `dynrel_5`, `dynauto_5`, `spectral_5`, `place_5`, `specdens_5`, `spectilt_5`, `scfilt_5`, `sclo_5`, `schi_5`, `dynrelmode_5`, `dynkey_5`, `focus_6`, `dynrange_6`, `dynthr_6`, `dynatk_6`, `dynrel_6`, `dynauto_6`, `spectral_6`, `place_6`, `specdens_6`, `spectilt_6`, `scfilt_6`, `sclo_6`, `schi_6`, `dynrelmode_6`, `dynkey_6`, `focus_7`, `dynrange_7`, `dynthr_7`, `dynatk_7`, `dynrel_7`, `dynauto_7`, `spectral_7`, `place_7`, `specdens_7`, `spectilt_7`, `scfilt_7`, `sclo_7`, `schi_7`, `dynrelmode_7`, `dynkey_7`, `focus_8`, `dynrange_8`, `dynthr_8`, `dynatk_8`, `dynrel_8`, `dynauto_8`, `spectral_8`, `place_8`, `specdens_8`, `spectilt_8`, `scfilt_8`, `sclo_8`, `schi_8`, `dynrelmode_8`, `dynkey_8`, `focus_9`, `dynrange_9`, `dynthr_9`, `dynatk_9`, `dynrel_9`, `dynauto_9`, `spectral_9`, `place_9`, `specdens_9`, `spectilt_9`, `scfilt_9`, `sclo_9`, `schi_9`, `dynrelmode_9`, `dynkey_9`, `focus_10`, `dynrange_10`, `dynthr_10`, `dynatk_10`, `dynrel_10`, `dynauto_10`, `spectral_10`, `place_10`, `specdens_10`, `spectilt_10`, `scfilt_10`, `sclo_10`, `schi_10`, `dynrelmode_10`, `dynkey_10`, `focus_11`, `dynrange_11`, `dynthr_11`, `dynatk_11`, `dynrel_11`, `dynauto_11`, `spectral_11`, `place_11`, `specdens_11`, `spectilt_11`, `scfilt_11`, `sclo_11`, `schi_11`, `dynrelmode_11`, `dynkey_11`, `focus_12`, `dynrange_12`, `dynthr_12`, `dynatk_12`, `dynrel_12`, `dynauto_12`, `spectral_12`, `place_12`, `specdens_12`, `spectilt_12`, `scfilt_12`, `sclo_12`, `schi_12`, `dynrelmode_12`, `dynkey_12`, `focus_13`, `dynrange_13`, `dynthr_13`, `dynatk_13`, `dynrel_13`, `dynauto_13`, `spectral_13`, `place_13`, `specdens_13`, `spectilt_13`, `scfilt_13`, `sclo_13`, `schi_13`, `dynrelmode_13`, `dynkey_13`, `focus_14`, `dynrange_14`, `dynthr_14`, `dynatk_14`, `dynrel_14`, `dynauto_14`, `spectral_14`, `place_14`, `specdens_14`, `spectilt_14`, `scfilt_14`, `sclo_14`, `schi_14`, `dynrelmode_14`, `dynkey_14`, `focus_15`, `dynrange_15`, `dynthr_15`, `dynatk_15`, `dynrel_15`, `dynauto_15`, `spectral_15`, `place_15`, `specdens_15`, `spectilt_15`, `scfilt_15`, `sclo_15`, `schi_15`, `dynrelmode_15`, `dynkey_15`, `focus_16`, `dynrange_16`, `dynthr_16`, `dynatk_16`, `dynrel_16`, `dynauto_16`, `spectral_16`, `place_16`, `specdens_16`, `spectilt_16`, `scfilt_16`, `sclo_16`, `schi_16`, `dynrelmode_16`, `dynkey_16`, `focus_17`, `dynrange_17`, `dynthr_17`, `dynatk_17`, `dynrel_17`, `dynauto_17`, `spectral_17`, `place_17`, `specdens_17`, `spectilt_17`, `scfilt_17`, `sclo_17`, `schi_17`, `dynrelmode_17`, `dynkey_17`, `focus_18`, `dynrange_18`, `dynthr_18`, `dynatk_18`, `dynrel_18`, `dynauto_18`, `spectral_18`, `place_18`, `specdens_18`, `spectilt_18`, `scfilt_18`, `sclo_18`, `schi_18`, `dynrelmode_18`, `dynkey_18`, `focus_19`, `dynrange_19`, `dynthr_19`, `dynatk_19`, `dynrel_19`, `dynauto_19`, `spectral_19`, `place_19`, `specdens_19`, `spectilt_19`, `scfilt_19`, `sclo_19`, `schi_19`, `dynrelmode_19`, `dynkey_19`, `focus_20`, `dynrange_20`, `dynthr_20`, `dynatk_20`, `dynrel_20`, `dynauto_20`, `spectral_20`, `place_20`, `specdens_20`, `spectilt_20`, `scfilt_20`, `sclo_20`, `schi_20`, `dynrelmode_20`, `dynkey_20`, `focus_21`, `dynrange_21`, `dynthr_21`, `dynatk_21`, `dynrel_21`, `dynauto_21`, `spectral_21`, `place_21`, `specdens_21`, `spectilt_21`, `scfilt_21`, `sclo_21`, `schi_21`, `dynrelmode_21`, `dynkey_21`, `focus_22`, `dynrange_22`, `dynthr_22`, `dynatk_22`, `dynrel_22`, `dynauto_22`, `spectral_22`, `place_22`, `specdens_22`, `spectilt_22`, `scfilt_22`, `sclo_22`, `schi_22`, `dynrelmode_22`, `dynkey_22`, `focus_23`, `dynrange_23`, `dynthr_23`, `dynatk_23`, `dynrel_23`, `dynauto_23`, `spectral_23`, `place_23`, `specdens_23`, `spectilt_23`, `scfilt_23`, `sclo_23`, `schi_23`, `dynrelmode_23`, `dynkey_23`, `focus_24`, `dynrange_24`, `dynthr_24`, `dynatk_24`, `dynrel_24`, `dynauto_24`, `spectral_24`, `place_24`, `specdens_24`, `spectilt_24`, `scfilt_24`, `sclo_24`, `schi_24`, `dynrelmode_24`, `dynkey_24`, `auto_range`, `phase_mode`, `linear_phase_res`, `proportional_q`, `phase_invert`.
+Not reached by any face: `model`, `output_gain`, `delta`, `db_range`, `gain_scale`, `auto_gain`, `character`, `output_pan`, `output_pan_mode`, `tune_peak_q_comp`, `neve_trim`, `pultec_drive`, `pultec_trim`, `api_drive`, `api_trim`, `ssl_drive`, `focus_1`, `dynrange_1`, `dynthr_1`, `dynatk_1`, `dynrel_1`, `dynauto_1`, `spectral_1`, `place_1`, `specdens_1`, `spectilt_1`, `scfilt_1`, `sclo_1`, `schi_1`, `dynrelmode_1`, `dynkey_1`, `focus_2`, `dynrange_2`, `dynthr_2`, `dynatk_2`, `dynrel_2`, `dynauto_2`, `spectral_2`, `place_2`, `specdens_2`, `spectilt_2`, `scfilt_2`, `sclo_2`, `schi_2`, `dynrelmode_2`, `dynkey_2`, `focus_3`, `dynrange_3`, `dynthr_3`, `dynatk_3`, `dynrel_3`, `dynauto_3`, `spectral_3`, `place_3`, `specdens_3`, `spectilt_3`, `scfilt_3`, `sclo_3`, `schi_3`, `dynrelmode_3`, `dynkey_3`, `focus_4`, `dynrange_4`, `dynthr_4`, `dynatk_4`, `dynrel_4`, `dynauto_4`, `spectral_4`, `place_4`, `specdens_4`, `spectilt_4`, `scfilt_4`, `sclo_4`, `schi_4`, `dynrelmode_4`, `dynkey_4`, `focus_5`, `dynrange_5`, `dynthr_5`, `dynatk_5`, `dynrel_5`, `dynauto_5`, `spectral_5`, `place_5`, `specdens_5`, `spectilt_5`, `scfilt_5`, `sclo_5`, `schi_5`, `dynrelmode_5`, `dynkey_5`, `focus_6`, `dynrange_6`, `dynthr_6`, `dynatk_6`, `dynrel_6`, `dynauto_6`, `spectral_6`, `place_6`, `specdens_6`, `spectilt_6`, `scfilt_6`, `sclo_6`, `schi_6`, `dynrelmode_6`, `dynkey_6`, `focus_7`, `dynrange_7`, `dynthr_7`, `dynatk_7`, `dynrel_7`, `dynauto_7`, `spectral_7`, `place_7`, `specdens_7`, `spectilt_7`, `scfilt_7`, `sclo_7`, `schi_7`, `dynrelmode_7`, `dynkey_7`, `focus_8`, `dynrange_8`, `dynthr_8`, `dynatk_8`, `dynrel_8`, `dynauto_8`, `spectral_8`, `place_8`, `specdens_8`, `spectilt_8`, `scfilt_8`, `sclo_8`, `schi_8`, `dynrelmode_8`, `dynkey_8`, `focus_9`, `dynrange_9`, `dynthr_9`, `dynatk_9`, `dynrel_9`, `dynauto_9`, `spectral_9`, `place_9`, `specdens_9`, `spectilt_9`, `scfilt_9`, `sclo_9`, `schi_9`, `dynrelmode_9`, `dynkey_9`, `focus_10`, `dynrange_10`, `dynthr_10`, `dynatk_10`, `dynrel_10`, `dynauto_10`, `spectral_10`, `place_10`, `specdens_10`, `spectilt_10`, `scfilt_10`, `sclo_10`, `schi_10`, `dynrelmode_10`, `dynkey_10`, `focus_11`, `dynrange_11`, `dynthr_11`, `dynatk_11`, `dynrel_11`, `dynauto_11`, `spectral_11`, `place_11`, `specdens_11`, `spectilt_11`, `scfilt_11`, `sclo_11`, `schi_11`, `dynrelmode_11`, `dynkey_11`, `focus_12`, `dynrange_12`, `dynthr_12`, `dynatk_12`, `dynrel_12`, `dynauto_12`, `spectral_12`, `place_12`, `specdens_12`, `spectilt_12`, `scfilt_12`, `sclo_12`, `schi_12`, `dynrelmode_12`, `dynkey_12`, `focus_13`, `dynrange_13`, `dynthr_13`, `dynatk_13`, `dynrel_13`, `dynauto_13`, `spectral_13`, `place_13`, `specdens_13`, `spectilt_13`, `scfilt_13`, `sclo_13`, `schi_13`, `dynrelmode_13`, `dynkey_13`, `focus_14`, `dynrange_14`, `dynthr_14`, `dynatk_14`, `dynrel_14`, `dynauto_14`, `spectral_14`, `place_14`, `specdens_14`, `spectilt_14`, `scfilt_14`, `sclo_14`, `schi_14`, `dynrelmode_14`, `dynkey_14`, `focus_15`, `dynrange_15`, `dynthr_15`, `dynatk_15`, `dynrel_15`, `dynauto_15`, `spectral_15`, `place_15`, `specdens_15`, `spectilt_15`, `scfilt_15`, `sclo_15`, `schi_15`, `dynrelmode_15`, `dynkey_15`, `focus_16`, `dynrange_16`, `dynthr_16`, `dynatk_16`, `dynrel_16`, `dynauto_16`, `spectral_16`, `place_16`, `specdens_16`, `spectilt_16`, `scfilt_16`, `sclo_16`, `schi_16`, `dynrelmode_16`, `dynkey_16`, `focus_17`, `dynrange_17`, `dynthr_17`, `dynatk_17`, `dynrel_17`, `dynauto_17`, `spectral_17`, `place_17`, `specdens_17`, `spectilt_17`, `scfilt_17`, `sclo_17`, `schi_17`, `dynrelmode_17`, `dynkey_17`, `focus_18`, `dynrange_18`, `dynthr_18`, `dynatk_18`, `dynrel_18`, `dynauto_18`, `spectral_18`, `place_18`, `specdens_18`, `spectilt_18`, `scfilt_18`, `sclo_18`, `schi_18`, `dynrelmode_18`, `dynkey_18`, `focus_19`, `dynrange_19`, `dynthr_19`, `dynatk_19`, `dynrel_19`, `dynauto_19`, `spectral_19`, `place_19`, `specdens_19`, `spectilt_19`, `scfilt_19`, `sclo_19`, `schi_19`, `dynrelmode_19`, `dynkey_19`, `focus_20`, `dynrange_20`, `dynthr_20`, `dynatk_20`, `dynrel_20`, `dynauto_20`, `spectral_20`, `place_20`, `specdens_20`, `spectilt_20`, `scfilt_20`, `sclo_20`, `schi_20`, `dynrelmode_20`, `dynkey_20`, `focus_21`, `dynrange_21`, `dynthr_21`, `dynatk_21`, `dynrel_21`, `dynauto_21`, `spectral_21`, `place_21`, `specdens_21`, `spectilt_21`, `scfilt_21`, `sclo_21`, `schi_21`, `dynrelmode_21`, `dynkey_21`, `focus_22`, `dynrange_22`, `dynthr_22`, `dynatk_22`, `dynrel_22`, `dynauto_22`, `spectral_22`, `place_22`, `specdens_22`, `spectilt_22`, `scfilt_22`, `sclo_22`, `schi_22`, `dynrelmode_22`, `dynkey_22`, `focus_23`, `dynrange_23`, `dynthr_23`, `dynatk_23`, `dynrel_23`, `dynauto_23`, `spectral_23`, `place_23`, `specdens_23`, `spectilt_23`, `scfilt_23`, `sclo_23`, `schi_23`, `dynrelmode_23`, `dynkey_23`, `focus_24`, `dynrange_24`, `dynthr_24`, `dynatk_24`, `dynrel_24`, `dynauto_24`, `spectral_24`, `place_24`, `specdens_24`, `spectilt_24`, `scfilt_24`, `sclo_24`, `schi_24`, `dynrelmode_24`, `dynkey_24`, `auto_range`, `phase_mode`, `linear_phase_res`, `proportional_q`, `phase_invert`, `bypass_1`, `bypass_2`, `bypass_3`, `bypass_4`, `bypass_5`, `bypass_6`, `bypass_7`, `bypass_8`, `bypass_9`, `bypass_10`, `bypass_11`, `bypass_12`, `bypass_13`, `bypass_14`, `bypass_15`, `bypass_16`, `bypass_17`, `bypass_18`, `bypass_19`, `bypass_20`, `bypass_21`, `bypass_22`, `bypass_23`, `bypass_24`, `analyzer_resolution`, `analyzer_speed`, `analyzer_tilt`, `analyzer_freeze`.
 
 ## comp
 

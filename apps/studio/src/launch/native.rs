@@ -104,7 +104,13 @@ fn main_window() -> Element {
     let screen = platform.screen.clone();
     let (studio, now_ms) = (platform.studio.clone(), platform.now_ms);
     let mut first = FirstFrames::default();
+    // An effect panel's key held as the window loses the keyboard is let
+    // go: it comes up in another window. (A pop-out isn't told, as above.)
+    let mut focus = effect_panel::window::use_window_focus();
     dioxus_native::use_window_event(move |event, _| {
+        if let dioxus_native::winit::event::WindowEvent::Focused(has) = event {
+            focus.set(effect_panel::window::WindowFocus(*has));
+        }
         if matches!(event, dioxus_native::winit::event::WindowEvent::RedrawRequested) {
             first.drawn(now_ms(), || studio.borrow().project().tracks.len());
         }

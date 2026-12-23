@@ -153,7 +153,7 @@ use Can::{No, Partly, Yes};
 /// Every feature a master rhythm chart, a lead sheet and a full score
 /// need (#942's list), as of `rw/keyflow-editor`.
 const MATRIX: &[Row] = &[
-    row("title, subtitle, credit", Some(Feature::Title), Yes, Yes, No, No, Yes),
+    row("title, subtitle, credit", Some(Feature::Title), Yes, Yes, Yes, No, Yes),
     row(
         "header: key, tempo, meter",
         Some(Feature::Header),
@@ -185,10 +185,10 @@ const MATRIX: &[Row] = &[
         Partly("type a chord on a selected beat"),
         Yes,
     ),
-    row("beat slashes, note values, dots", Some(Feature::Rhythm), Yes, Yes, No, No, Yes),
-    row("tuplets", None, Yes, Yes, No, No, Yes),
+    row("beat slashes, note values, dots", Some(Feature::Rhythm), Yes, Yes, Yes, No, Yes),
+    row("tuplets", None, Yes, Yes, Partly("triplets"), No, Yes),
     row("rests", Some(Feature::Rest), Yes, Yes, Yes, No, Yes),
-    row("spaces", Some(Feature::Space), Yes, Yes, No, No, Yes),
+    row("spaces", Some(Feature::Space), Yes, Yes, Yes, No, Yes),
     row("simile `%`, `.`, `x2`", Some(Feature::Simile), Yes, Yes, No, No, Yes),
     row(
         "pushes and pulls",
@@ -208,7 +208,7 @@ const MATRIX: &[Row] = &[
         Partly("no marcato"),
         Yes,
     ),
-    row("ties", None, Yes, Yes, No, No, Yes),
+    row("ties", None, Yes, Yes, Yes, No, Yes),
     row(
         "slurs",
         None,
@@ -218,10 +218,10 @@ const MATRIX: &[Row] = &[
         No,
         Partly("melody lanes only"),
     ),
-    row("text cues above and below", Some(Feature::StaffText), Yes, Yes, No, No, Yes),
-    row("instrument cues", Some(Feature::Cue), Yes, Yes, No, No, Yes),
-    row("dynamics, mid-bar dynamics", Some(Feature::Dynamic), Yes, Yes, Partly("at a bar's start"), Partly("at a bar's start"), Yes),
-    row("hairpins", Some(Feature::Hairpin), Yes, Yes, No, No, Yes),
+    row("text cues above and below", Some(Feature::StaffText), Yes, Yes, Partly("one a bar, below"), No, Yes),
+    row("instrument cues", Some(Feature::Cue), Yes, Yes, Partly("one a bar"), No, Yes),
+    row("dynamics, mid-bar dynamics", Some(Feature::Dynamic), Yes, Yes, Yes, Yes, Yes),
+    row("hairpins", Some(Feature::Hairpin), Yes, Yes, Partly("over whole bars"), Partly("over whole bars"), Yes),
     row("key changes", Some(Feature::KeyChange), Yes, Yes, Yes, No, Yes),
     row("meter changes, one-bar and lasting", Some(Feature::Meter), Yes, Yes, Partly("lasting only"), Partly("lasting only"), Yes),
     row("tempo changes", Some(Feature::TempoChange), Yes, Yes, Yes, Yes, Yes),
@@ -234,7 +234,7 @@ const MATRIX: &[Row] = &[
         No,
         Yes,
     ),
-    row("lyrics: verses", None, No, No, No, No, No),
+    row("lyrics: verses", None, Yes, Yes, Partly("one line per bar"), No, Yes),
     row(
         "melody lanes",
         Some(Feature::Melody),

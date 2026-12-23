@@ -7,9 +7,13 @@
 //! - [`surface`]: one package drawn and played through frame's `Embed`:
 //!   the block's values in through the face's laws, gestures out as the
 //!   block's [`view::Change`]s, double-click resets, typed values, meters
-//!   from the effect's analysis feeds.
+//!   from the effect's analysis feeds; and whether it needs painting.
+//! - [`hand`]: what a window's presses, wheel and keys do to one: the
+//!   standard controls first, the rest to the face.
 
 pub mod files;
+pub mod hand;
+mod rest;
 pub mod surface;
 pub mod view;
 #[cfg(feature = "window")]

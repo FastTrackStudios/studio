@@ -80,6 +80,19 @@ struct BandSlot {
     dyn_modulated_gain: f64,
 }
 
+/// What a band is doing now: a panel's moving curve and trigger meter.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct BandReading {
+    /// Its gain with its dynamics on it, dB: the set gain while it's
+    /// static, 0 while it's off.
+    pub gain_db: f64,
+    /// The level its dynamics hear, dB, and the threshold it's held
+    /// against (the learned one on Auto). `None` for a band that is static
+    /// or spectral (which has a level per bin, not one).
+    pub trigger_db: Option<f64>,
+    pub threshold_db: Option<f64>,
+}
+
 /// The raw dynamics parameters, formerly a six-tuple.
 #[derive(Debug, Clone, Copy)]
 struct DynSettings {
@@ -179,7 +192,8 @@ pub struct FtsEq {
     linear_phase_b: Option<Box<crate::runtime::linear_phase::LinearPhaseEngine>>,
     splitter: crate::dynamics::transient::PeakSteadySplitter,
     spectral: crate::dynamics::spectral::SpectralEngine,
-    spectral_regions: Vec<crate::dynamics::spectral::SpectralRegion>,
+    /// The spectral bands, each with its band's number.
+    spectral_regions: Vec<(usize, crate::dynamics::spectral::SpectralRegion)>,
     dyn_bands: Vec<crate::dynamics::DynBand>,
     /// Per-band settings and routing flags. One struct rather than the
     /// sixteen parallel arrays this used to be.
@@ -225,6 +239,9 @@ pub struct FtsEq {
     gain_scale: f64,
     sample_rate: f64,
     prepared: bool,
+    /// Whether anything has played since it was prepared or cleared: before
+    /// that a band switched on or off is simply set, after it it fades.
+    played: bool,
     /// Transient-mode stream buffers (steady L/R) — the main scratch
     /// carries the transient stream in place.
     scratch_sl: Vec<f64>,
@@ -468,6 +485,7 @@ impl FtsEq {
             gain_scale: 1.0,
             sample_rate,
             prepared: false,
+            played: false,
             scratch_sl: Vec::new(),
             scratch_sr: Vec::new(),
             side_ref: Vec::new(),
@@ -490,7 +508,7 @@ impl FtsEq {
     /// enabled band with `spectral` on and a non-zero dynamic range.
     fn sync_spectral_regions(&mut self) {
         self.spectral_regions.clear();
-        for slot in &self.bands {
+        for (band, slot) in self.bands.iter().enumerate() {
             let (used, on) = (slot.used, slot.enabled);
             if !(used && on && slot.spectral.on) {
                 continue;
@@ -512,7 +530,7 @@ impl FtsEq {
                 .spectral
                 .times_ms
                 .unwrap_or_else(|| (3.0 * scale(slot.dynamics.attack_pct), 80.0 * scale(slot.dynamics.release_pct)));
-            self.spectral_regions.push(crate::dynamics::spectral::SpectralRegion {
+            let region = crate::dynamics::spectral::SpectralRegion {
                 freq_hz: freq,
                 q,
                 shape: match shape {
@@ -542,9 +560,10 @@ impl FtsEq {
                 auto,
                 density: (slot.spectral.density / 100.0).clamp(0.0, 1.0),
                 tilt: slot.spectral.tilt,
-            });
+            };
+            self.spectral_regions.push((band, region));
         }
-        self.spectral.set_regions(&self.spectral_regions);
+        self.spectral.set_bands(&self.spectral_regions, self.played);
     }
 
     /// Whether the spectral engine is currently in the signal path.
@@ -583,14 +602,36 @@ impl FtsEq {
     #[must_use]
     pub fn live_dyn_gain_db(&self, band: usize) -> Option<f64> {
         let slot = self.bands.get(band)?;
-        let active = |slot: &BandSlot| slot.used && slot.enabled && slot.spectral.on && slot.dynamics.range_db.abs() > 1.0e-3;
-        if active(slot) {
-            let region = self.bands.iter().take(band).filter(|b| active(b)).count();
-            return Some(-self.spectral.region_reduction_db(region));
+        if slot.used && slot.enabled && slot.spectral.on && slot.dynamics.range_db.abs() > 1.0e-3 {
+            return Some(-self.spectral.region_reduction_db(band));
         }
         (slot.dyn_active || slot.dyn_modulated)
             .then(|| self.dyn_bands.get(band).map(crate::dynamics::DynBand::live_gain_db))
             .flatten()
+    }
+
+    /// What band `band` is doing now, for a panel ([`BandReading`]).
+    #[must_use]
+    pub fn band_reading(&self, band: usize) -> BandReading {
+        let Some(slot) = self.bands.get(band).filter(|slot| slot.used && slot.enabled) else {
+            return BandReading::default();
+        };
+        let set = slot.gain_db * self.gain_scale;
+        if slot.dyn_active || slot.dyn_modulated {
+            let Some(dynamic) = self.dyn_bands.get(band) else {
+                return BandReading::default();
+            };
+            return BandReading {
+                gain_db: dynamic.live_gain_db(),
+                trigger_db: Some(dynamic.detector.level_db()),
+                threshold_db: Some(dynamic.detector.effective_threshold().0),
+            };
+        }
+        // A spectral band moves around the gain it's set to.
+        BandReading {
+            gain_db: set + self.live_dyn_gain_db(band).unwrap_or(0.0),
+            ..BandReading::default()
+        }
     }
 
     /// The spectral engine's latency, whether or not it's in the path now:
@@ -618,6 +659,7 @@ impl FtsEq {
         u32::try_from(phase_latency.saturating_add(spectral_latency).saturating_add(character_latency)).unwrap_or(u32::MAX)
     }
     pub fn prepare(&mut self, sample_rate: f64, block_size: u32) {
+        self.played = false;
         self.sample_rate = sample_rate.max(1.0);
         self.auto_grid_hz.clear();
         for sh in &mut self.character_shaper {
@@ -942,6 +984,7 @@ impl FtsEq {
 
     /// Clear audio history without coefficient design or allocation.
     pub fn reset(&mut self) {
+        self.played = false;
         self.eq.reset();
         self.eq_b.reset();
         self.eq_os.reset();
@@ -1124,6 +1167,12 @@ impl FtsEq {
             slot.used = false;
             slot.dyn_active = false;
             slot.dyn_modulated = false;
+            if let Some(band) = self.dyn_bands.get_mut(index) {
+                band.params.enabled = false;
+                if !self.played {
+                    band.snap_switch();
+                }
+            }
             for chain in [&mut self.eq, &mut self.eq_b, &mut self.eq_os, &mut self.eq_os_b] {
                 if let Some(band) = chain.band_mut(index) {
                     band.enabled = false;

@@ -24,13 +24,17 @@
 
 use dsp_core::num;
 
-use crate::algorithm::{AlgorithmParams, ReverbAlgorithm, SpringDwell, SpringParams};
+use crate::algorithm::{AlgorithmParams, DECAY_BANDS, DecayBand, ReverbAlgorithm, SpringDwell, SpringParams};
+use crate::primitives::loop_eq::{self, LoopEq};
 use crate::primitives::one_pole::Lp1;
 use crate::primitives::spectral_delay::SpectralDelay;
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::delay_line::DelayLine;
 
 use std::f64::consts::PI;
+
+/// A spring's loop gain until the decay sets it.
+const OWN_LOOP_GAIN: f64 = 0.8;
 
 /// One physical spring with dispersion + feedback loop.
 struct SpringUnit {
@@ -53,6 +57,8 @@ struct SpringUnit {
     mod_rate: f64,
     mod_depth: f64,
     /// Feedback state.
+    /// The decay bands in the loop.
+    decay_eq: LoopEq,
     feedback: f64,
 }
 
@@ -96,13 +102,37 @@ impl SpringUnit {
             delay_samples,
             damp,
             dc_blocker: DcBlocker::with_cutoff(38.0, 48000.0), // matches the old 0.995 pole
-            loop_gain: 0.8,
+            loop_gain: OWN_LOOP_GAIN,
             chirp_eq,
             mod_phase: 0.0,
             mod_rate: mod_rate / sample_rate,
             mod_depth,
+            decay_eq: LoopEq::new(),
             feedback: 0.0,
         }
+    }
+
+    /// What a trip along the spring and back loses at `hz`, dB, without the
+    /// Decay Rate EQ. (The dispersion loses nothing, and the drive's knee
+    /// nothing of a tail.)
+    fn natural_loss_db(&self, hz: f64, sample_rate: f64) -> f64 {
+        let z = loop_eq::unit_delay(hz, sample_rate);
+        let gain = self.loop_gain * self.damp.response(z).norm() * self.dc_blocker.gain_at(hz, sample_rate);
+        loop_eq::loss_db(gain) + loop_eq::interpolation_loss_db(hz, sample_rate)
+    }
+
+    fn set_decay_curve(&mut self, bands: &[DecayBand; DECAY_BANDS], sample_rate: f64) {
+        let mut eq = core::mem::take(&mut self.decay_eq);
+        eq.set(bands, sample_rate, |hz| self.natural_loss_db(hz, sample_rate));
+        self.decay_eq = eq;
+    }
+
+    /// How long the spring rings at `hz`, s: its dispersion holds some
+    /// frequencies back, so their trips take longer.
+    fn tail_t60(&self, hz: f64, sample_rate: f64) -> f64 {
+        let trip = num::count_to_f64(self.delay_samples) + self.dispersion.group_delay_at(hz, sample_rate);
+        let loss = self.natural_loss_db(hz, sample_rate) - self.decay_eq.db_at(hz, sample_rate);
+        loop_eq::loop_t60(trip / sample_rate, loss)
     }
 
     fn reset(&mut self) {
@@ -112,6 +142,7 @@ impl SpringUnit {
         self.damp.reset();
         self.dc_blocker.reset();
         self.feedback = 0.0;
+        self.decay_eq.reset();
         self.mod_phase = 0.0;
     }
 
@@ -151,7 +182,7 @@ impl SpringUnit {
         // spring models (Gamper/Parker/Välimäki DAFx-11, g_lf ≈ −0.8)
         // fit alternating-polarity echoes — the flip each pass is part
         // of the "drip" character.
-        self.feedback = clean * -self.loop_gain;
+        self.feedback = self.decay_eq.tick(clean * -self.loop_gain, 0);
 
         // Output: dispersed signal through the chirp EQ (low-mid
         // resonance emphasizing the chirp body).
@@ -257,12 +288,19 @@ impl ReverbAlgorithm for Spring {
         *self = Self::new(sample_rate);
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        let springs = [&self.a, &self.b, &self.c].into_iter().take(self.num_springs);
+        Some(loop_eq::parallel_t60(springs.map(|s| (s.tail_t60(hz, self.sample_rate), 1.0))))
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Decay → loop gain (dwell control)
         // 0.0 → short splashy decay, 1.0 → long sustain
         let gain = params.decay.mul_add(0.45, 0.5); // 0.5 to 0.95
         self.a.loop_gain = gain;
         self.b.loop_gain = gain;
+        // The third spring has a decay of its own.
+        self.c.loop_gain = OWN_LOOP_GAIN;
 
         // Size → echo delay length (spring physical length)
         let delay_a = params.size.mul_add(35.0, 20.0); // 20ms to 55ms
@@ -307,6 +345,14 @@ impl ReverbAlgorithm for Spring {
         let mod_rate_b = mod_rate_a * 0.7;
         self.a.mod_rate = mod_rate_a / self.sample_rate;
         self.b.mod_rate = mod_rate_b / self.sample_rate;
+
+        // Decay Rate EQ, in each spring's loop.
+        for spring in [&mut self.a, &mut self.b, &mut self.c] {
+            if params.held() {
+                spring.loop_gain *= loop_eq::holding_gain(self.sample_rate, |hz| spring.natural_loss_db(hz, self.sample_rate));
+            }
+            spring.set_decay_curve(&params.decay_bands, self.sample_rate);
+        }
     }
 
     fn set_spring_params(&mut self, params: &SpringParams) -> bool {

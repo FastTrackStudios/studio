@@ -189,6 +189,15 @@ pub struct LoFiDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
+    /// How far what's held is the mean of the samples it stands for (0 to
+    /// 1), not one of them. One of them can be louder than the rest, and a
+    /// loop that also smears gathers its sound onto those: it climbs at any
+    /// feedback past a half. The mean never adds anything.
+    pub even: f64,
     /// Bit depth for quantization (4–32).
     pub bit_depth: f64,
     /// Sample rate divisor (1–64). 1 = no reduction.
@@ -237,6 +246,8 @@ pub struct LoFiDelay {
     // Sample-rate reduction state
     sr_counter: f64,
     sr_hold: f64,
+    /// The samples since the last held one, summed.
+    sr_sum: f64,
     // Noise PRNG
     rng: XorShift32,
 }
@@ -257,6 +268,7 @@ impl LoFiDelay {
         Self {
             time_ms: 250.0,
             feedback: 0.4,
+            pass: 1.0,
             bit_depth: 12.0,
             sample_rate_div: 4.0,
             grit: 0.0,
@@ -285,6 +297,8 @@ impl LoFiDelay {
             lfo_phase: 0.0,
             sr_counter: 0.0,
             sr_hold: 0.0,
+            sr_sum: 0.0,
+            even: 0.0,
             rng: XorShift32::new(0xCAFE_BABE),
         }
     }
@@ -325,6 +339,14 @@ impl LoFiDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back, _| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let mut smooth_delay = self.smoother.tick();
@@ -338,7 +360,7 @@ impl LoFiDelay {
 
         let max_read = num::count_to_f64(self.delay.len()) - 4.0;
         let read_pos = smooth_delay.clamp(1.0, max_read);
-        let clean = self.delay.read_cubic(read_pos);
+        let clean = self.delay.read_cubic(read_pos) * self.pass;
 
         // Degraded path. Order matters (spec): grit saturation FIRST so
         // its harmonics alias through the sample-rate hold.
@@ -348,9 +370,14 @@ impl LoFiDelay {
             degraded = (degraded * drive).tanh() / self.grit.mul_add(1.5, 1.0);
         }
         self.sr_counter += 1.0;
+        self.sr_sum += degraded;
         if self.sr_counter >= self.sample_rate_div {
-            self.sr_counter = 0.0;
             self.sr_hold = degraded;
+            if self.even > 0.0 {
+                self.sr_hold += self.even * (self.sr_sum / self.sr_counter - degraded);
+            }
+            self.sr_counter = 0.0;
+            self.sr_sum = 0.0;
         }
         degraded = self.sr_hold;
         degraded = Self::quantize(degraded, self.bit_depth);
@@ -379,7 +406,7 @@ impl LoFiDelay {
 
         fb = fb.clamp(-1.5, 1.5);
 
-        self.delay.write(input + fb);
+        self.delay.write(record(input, fb, clean));
         self.feedback_sample = fb;
 
         // dVinyl: dynamic half rides the wet envelope, static half is
@@ -402,6 +429,11 @@ impl LoFiDelay {
         output
     }
 
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
+    }
+
     #[must_use]
     pub const fn last_feedback(&self) -> f64 {
         self.feedback_sample
@@ -422,6 +454,7 @@ impl LoFiDelay {
         self.lfo_phase = 0.0;
         self.sr_counter = 0.0;
         self.sr_hold = 0.0;
+        self.sr_sum = 0.0;
     }
 }
 

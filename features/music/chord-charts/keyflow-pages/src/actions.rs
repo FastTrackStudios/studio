@@ -8,7 +8,7 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{Articulation, BarMark, ChartViewAction, Navigation, Starts};
+use chart::{Articulation, BarMark, ChartViewAction, Navigation, Starts, Swell};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
@@ -253,6 +253,8 @@ pub enum Mark {
     Sign(Navigation),
     /// The bar starts a line, or a page.
     Break(Starts),
+    /// Louder or softer little by little over the selected bars.
+    Hairpin(Swell),
 }
 
 /// The meters the palette offers, as MuseScore's does.
@@ -268,6 +270,7 @@ impl Mark {
         all.extend([Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
         all.extend(Navigation::ALL.map(Mark::Sign));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
+        all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
         all
     }
 
@@ -289,6 +292,8 @@ impl Mark {
             Mark::Sign(sign) => format!("sign.{}", sign.words().to_lowercase().replace('.', "").replace(' ', "-")),
             Mark::Break(Starts::Line) => "break.line".into(),
             Mark::Break(Starts::Page) => "break.page".into(),
+            Mark::Hairpin(Swell::Crescendo) => "hairpin.crescendo".into(),
+            Mark::Hairpin(Swell::Diminuendo) => "hairpin.diminuendo".into(),
         }
     }
 
@@ -306,6 +311,8 @@ impl Mark {
             Mark::Sign(sign) => sign.words().into(),
             Mark::Break(Starts::Line) => "Start a line here".into(),
             Mark::Break(Starts::Page) => "Start a page here".into(),
+            Mark::Hairpin(Swell::Crescendo) => "Crescendo over the selected bars".into(),
+            Mark::Hairpin(Swell::Diminuendo) => "Diminuendo over the selected bars".into(),
         }
     }
 
@@ -323,14 +330,17 @@ impl Mark {
             Mark::Sign(sign) => sign.words().into(),
             Mark::Break(Starts::Line) => "New line".into(),
             Mark::Break(Starts::Page) => "New page".into(),
+            Mark::Hairpin(Swell::Crescendo) => "cresc.".into(),
+            Mark::Hairpin(Swell::Diminuendo) => "dim.".into(),
         }
     }
 
-    /// The chart's mark it writes, a tempo at `tempo`.
+    /// The chart's mark it writes, a tempo at `tempo`, a dynamic on beat 1,
+    /// a hairpin over a bar.
     #[must_use]
     pub fn bar_mark(self, tempo: u32) -> BarMark {
         match self {
-            Mark::Dynamic(n) => BarMark::Dynamic { level: Mark::dynamic(n).into() },
+            Mark::Dynamic(n) => BarMark::Dynamic { level: Mark::dynamic(n).into(), beat: 1 },
             Mark::Tempo => BarMark::Tempo { bpm: tempo },
             Mark::Meter(numerator, denominator) => BarMark::Meter { numerator, denominator, once: false },
             Mark::RepeatStart => BarMark::RepeatStart,
@@ -338,14 +348,18 @@ impl Mark {
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
             Mark::Break(starts) => BarMark::Break { starts },
+            Mark::Hairpin(swell) => BarMark::Hairpin { swell, bars: 1 },
         }
     }
 
-    /// Whether a bar with `marks` has this one (a tempo: any tempo).
+    /// Whether a bar with `marks` has this one (a tempo: any tempo; a
+    /// dynamic: on any beat; a hairpin: over any bars).
     #[must_use]
     pub fn on(self, marks: &[BarMark]) -> bool {
         marks.iter().any(|had| match (self, had) {
             (Mark::Tempo, BarMark::Tempo { .. }) => true,
+            (Mark::Dynamic(n), BarMark::Dynamic { level, .. }) => Mark::dynamic(n) == level,
+            (Mark::Hairpin(swell), BarMark::Hairpin { swell: had, .. }) => swell == *had,
             (mark, had) => mark.bar_mark(0) == *had,
         })
     }

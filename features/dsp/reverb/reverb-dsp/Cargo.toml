@@ -14,7 +14,9 @@ reverb.workspace = true
 crossbeam-channel = "0.5"
 dsp-core = { workspace = true, features = ["audio", "modulation"] }
 pitch-dsp.workspace = true
+parking_lot = "0.12"
 realfft = "3.0"
+rtrb = "0.3.3"
 symphonium = { version = "0.6", default-features = false, features = ["wav", "pcm", "fft-resampler"] }
 thiserror = { workspace = true, features = ["std"] }
 

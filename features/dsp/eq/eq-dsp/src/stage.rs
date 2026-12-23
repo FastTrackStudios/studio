@@ -6,9 +6,10 @@
 //! both play a stage through it, so a parameter means one thing on both.
 //! Moved from `eq-engine` as it was: no arithmetic changed.
 
-use eq::{BAND_PARAMETERS, BANDS, PARAMETER_COUNT, STAGE_PARAMETERS, hardware as steps, id};
+use eq::{BAND_PARAMETERS, BANDS, BYPASS_START, PARAMETER_COUNT, STAGE_PARAMETERS, hardware as steps, id};
 
 use crate::Placement;
+use crate::analyzer::{AnalyzerSettings, Resolution, Speed};
 use crate::hardware::hardware_eq::{Api550aSettings, HardwareEqModel, HardwareEqSettings, PultecEqp1aSettings, SslChannelSettings};
 use crate::hardware::neve_1073::{Neve1073Hpf, Neve1073LowFreq, Neve1073MidFreq, Neve1073Model, Neve1073Settings};
 use crate::host::{CanonicalBandConfig, CanonicalBandDynamics, CanonicalEq};
@@ -49,6 +50,35 @@ impl Values {
         self.0[eq::band_position(band, id).expect("an eq band parameter")]
     }
 
+    /// Whether band `band` sounds: in use and not bypassed.
+    #[must_use]
+    pub fn sounds(&self, band: usize) -> bool {
+        on(self.0[STAGE_PARAMETERS + band * BAND_PARAMETERS]) && !on(self.0[BYPASS_START + band])
+    }
+
+    /// `settings` with the resolution, speed, tilt and freeze these hold.
+    #[must_use]
+    pub fn analyzer(&self, settings: AnalyzerSettings) -> AnalyzerSettings {
+        let v = &self.0[ANALYZER..ANALYZER + 4];
+        AnalyzerSettings {
+            resolution: match index(v[0]) {
+                0 => Resolution::Low,
+                2 => Resolution::High,
+                3 => Resolution::Maximum,
+                _ => Resolution::Medium,
+            },
+            speed: match index(v[1]) {
+                0 => Speed::Slow,
+                2 => Speed::Fast,
+                3 => Speed::VeryFast,
+                _ => Speed::Medium,
+            },
+            tilt_db_per_oct: v[2] as f32,
+            freeze: on(v[3]),
+            ..settings
+        }
+    }
+
     /// The model these select, as an index into `eq::MODELS`.
     #[must_use]
     pub fn model(&self) -> usize {
@@ -75,6 +105,7 @@ const PHASE_MODE: usize = AUTO_RANGE + 1;
 const LINEAR_PHASE_RES: usize = AUTO_RANGE + 2;
 const PROPORTIONAL_Q: usize = AUTO_RANGE + 3;
 const PHASE_INVERT: usize = AUTO_RANGE + 4;
+const ANALYZER: usize = BYPASS_START + BANDS;
 
 /// The places above (each model's first), checked against the contract's
 /// ids by a test.
@@ -103,6 +134,11 @@ pub fn places() -> Vec<(usize, &'static str)> {
         (LINEAR_PHASE_RES, id::LINEAR_PHASE_RES),
         (PROPORTIONAL_Q, id::PROPORTIONAL_Q),
         (PHASE_INVERT, id::PHASE_INVERT),
+        (BYPASS_START, "bypass_1"),
+        (ANALYZER, id::ANALYZER_RESOLUTION),
+        (ANALYZER + 1, id::ANALYZER_SPEED),
+        (ANALYZER + 2, id::ANALYZER_TILT),
+        (ANALYZER + 3, id::ANALYZER_FREEZE),
     ]
 }
 
@@ -214,7 +250,7 @@ pub fn sync(stage: &mut Stage, values: &Values) {
         2 => stage.neve.set_settings(neve(v)),
         3 => stage.api.set_settings(HardwareEqSettings::Api(api(v))),
         4 | 5 => stage.ssl.set_settings(HardwareEqSettings::Ssl(ssl(v, stage.model == 4))),
-        _ => parametric(&mut stage.parametric, v),
+        _ => parametric(&mut stage.parametric, values),
     }
     stage.output_gain = output_gain(v[OUTPUT]);
 }
@@ -240,7 +276,8 @@ pub fn output_gain(db: f64) -> f64 {
 }
 
 /// The parametric engine's half of the shell's `sync_params`.
-fn parametric(eq: &mut CanonicalEq, v: &[f64; PARAMETER_COUNT]) {
+fn parametric(eq: &mut CanonicalEq, values: &Values) {
+    let v = &values.0;
     let band = |b: usize, field: usize| v[STAGE_PARAMETERS + b * BAND_PARAMETERS + field];
     // Delta (the EQ's output less its input) wins over a band's focus.
     let focused = (0..BANDS).find(|b| on(band(*b, 6)));
@@ -249,10 +286,10 @@ fn parametric(eq: &mut CanonicalEq, v: &[f64; PARAMETER_COUNT]) {
         eq.set_canonical_band(
             b,
             CanonicalBandConfig {
-                // The plug-in has no "used": a band it carries exists, and
-                // `on` says whether it sounds.
+                // Every band exists; one not in use is only off, as a
+                // bypassed one is.
                 used: true,
-                enabled: on(band(b, 0)),
+                enabled: values.sounds(b),
                 shape: index(band(b, 1)) as u32,
                 freq_hz: band(b, 2),
                 gain_db: band(b, 3),

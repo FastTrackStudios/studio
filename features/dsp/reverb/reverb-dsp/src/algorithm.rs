@@ -39,6 +39,10 @@ pub struct AlgorithmParams {
     /// collapse it onto `low_decay_mult` / `high_decay_mult`
     /// ([`decay_bands_collapsed`]).
     pub decay_bands: [DecayBand; DECAY_BANDS],
+    /// A multiple of the decay time, for the loops whose decay is a
+    /// feedback (Freeverb, Magneto); the chain has already scaled the time
+    /// of every other engine. 1.0 = as it is.
+    pub decay_rate: f64,
 }
 
 /// Number of Decay Rate EQ bands.
@@ -152,6 +156,14 @@ pub fn decay_bands_collapsed(bands: &[DecayBand; DECAY_BANDS]) -> (f64, f64) {
     (decay_rate_at(bands, 100.0), decay_rate_at(bands, 6000.0))
 }
 
+impl AlgorithmParams {
+    /// The tail is to hold: what the chain asks for while frozen.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.decay >= FREEZE_DECAY
+    }
+}
+
 impl Default for AlgorithmParams {
     fn default() -> Self {
         Self {
@@ -167,6 +179,7 @@ impl Default for AlgorithmParams {
             high_decay_mult: 1.0,
             band_crossover_hz: 700.0,
             decay_bands: [DecayBand::default(); DECAY_BANDS],
+            decay_rate: 1.0,
         }
     }
 }
@@ -809,6 +822,23 @@ pub trait ReverbAlgorithm: Send {
         }
     }
 
+    /// How long the tail rings at `hz` with the current settings, s (RT60;
+    /// infinite where the loop holds): worked out from the coefficients the
+    /// loop runs on, so it is what plays. `None` where no loop makes the
+    /// tail (a convolution, reflections, a shaped window). Not for the
+    /// audio thread.
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        let _ = hz;
+        None
+    }
+
+    /// [`tail_t60`](Self::tail_t60) at every bin a panel draws, for an
+    /// algorithm whose frequencies feed each other (a pitch shifter in the
+    /// loop). `None`: each frequency rings on its own.
+    fn tail_curve(&self) -> Option<[f64; crate::spectra::BINS]> {
+        None
+    }
+
     /// Keyed from outside, from now on: an algorithm that opens a window on
     /// each hit (Non-Linear) opens it on [`trigger`](Self::trigger) only,
     /// never on its input's own onsets, which on a drum sum full of bleed
@@ -1149,8 +1179,10 @@ impl EngineTraits for AlgorithmType {
         matches!(self, AlgorithmType::Cloud)
     }
 
-    /// Whether this engine realizes the Decay Rate EQ exactly, in its own
-    /// feedback path (`Fdn::set_decay_curve`).
+    /// Whether this engine realizes the Decay Rate EQ in its own feedback
+    /// path (`Fdn::set_decay_curve`, [`crate::primitives::loop_eq`]): every
+    /// engine whose tail recirculates (the contract's
+    /// [`AlgorithmType::decay_bands`]).
     ///
     /// Engines that do must NOT also have the curve collapsed onto the legacy
     /// `low_decay_mult` / `high_decay_mult` pair — that would apply it twice,
@@ -1163,7 +1195,7 @@ impl EngineTraits for AlgorithmType {
     /// site, so wiring `set_decay_curve` into another engine means updating
     /// one place rather than silently double-applying.
     fn realizes_decay_curve(self) -> bool {
-        matches!(self, AlgorithmType::Hall | AlgorithmType::Room | AlgorithmType::Random)
+        self.decay_bands()
     }
 
     /// The `(min, max)` reverberation time in seconds that this engine's

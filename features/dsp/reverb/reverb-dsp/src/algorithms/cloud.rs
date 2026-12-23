@@ -27,7 +27,7 @@
 
 use dsp_core::num;
 
-use crate::algorithm::{AlgorithmParams, CLOUD_T60, CloudParams, ReverbAlgorithm, decay_to_t60};
+use crate::algorithm::{AlgorithmParams, CLOUD_T60, CloudParams, ReverbAlgorithm, decay_to_t60, t60_to_decay};
 use crate::primitives::cloud_ring::{CloudRing, EARLY_TO_TAP, InputChain};
 use crate::primitives::one_pole::{Hp1, Lp1};
 use dsp_core::audio::biquad::{Biquad, FilterType};
@@ -365,6 +365,7 @@ pub struct Cloud {
     crossfeed: f64,
     ensemble: Ensemble,
     ensemble_level: f64,
+    size: f64,
     sample_rate: f64,
 }
 
@@ -379,6 +380,7 @@ impl Cloud {
             crossfeed: 0.2,
             ensemble: Ensemble::new(sample_rate),
             ensemble_level: 0.0,
+            size: 0.5,
             sample_rate,
         };
         cloud.set_params(&AlgorithmParams::default());
@@ -409,6 +411,17 @@ impl ReverbAlgorithm for Cloud {
         self.ensemble.set_sample_rate(sample_rate);
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        // The ring's own time there, and what that time measured to
+        // (`calibration`): the first pass alone rings for seconds.
+        let time = self.ring.time_at(hz);
+        if !time.is_finite() {
+            return Some(time);
+        }
+        let decay = t60_to_decay(time, CLOUD_T60.0, CLOUD_T60.1);
+        Some(crate::calibration::table(reverb::AlgorithmType::Cloud, 0).map_or(time, |t| t.measured(decay, self.size)))
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         let sr = self.sample_rate;
         let ms = |v: f64| v * 1e-3 * sr;
@@ -417,6 +430,7 @@ impl ReverbAlgorithm for Cloud {
         // gain per trip, and Freeze's infinite holds the ring.
         self.ring.set_t60(decay_to_t60(params.decay, CLOUD_T60.0, CLOUD_T60.1));
         self.ring.set_size(params.size);
+        self.size = params.size;
 
         // Diffusion: the gain of every allpass, input chain and tank (zero =
         // pure delay, as on BigSky).
@@ -455,6 +469,9 @@ impl ReverbAlgorithm for Cloud {
         // band), otherwise a low-pass on the ring's recirculation.
         self.ring
             .set_damping((params.damping > 0.05).then(|| 20_000.0 * 10f64.powf(-params.damping * 1.3)));
+
+        // Decay Rate EQ, on the ring's decay edges.
+        self.ring.set_decay_curve(&params.decay_bands);
 
         // Low End — BigSky's static one-pole high-pass, ≈ 300 − 23·LowEnd
         // Hz. The chain's `low_end` reaches us as `low_decay_mult`; undo

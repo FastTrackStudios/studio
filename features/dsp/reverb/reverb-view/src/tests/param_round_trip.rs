@@ -176,6 +176,15 @@ fn lane_and_stack_globals_are_present() {
         }
     }
     expected.extend(["summode", "stktrim"].map(ToString::to_string));
+    // What each stage gained since comes after all of it: a host keeps a
+    // parameter by its place.
+    for stage in 0..MAX_STAGES {
+        let more = reverb::parameters().into_iter().skip(reverb::FIRST_PARAMETER_COUNT);
+        expected.extend(more.map(|p| match p.id {
+            parameters::ParameterId::Name(id) => reverb::stage_id(stage, &id),
+            parameters::ParameterId::Number(n) => n.to_string(),
+        }));
+    }
     let start = stage1_ids().len() * MAX_STAGES;
     assert_eq!(all[start..], expected[..]);
 
@@ -204,7 +213,7 @@ fn persist_keys_keep_their_names() {
         for key in ["profile_id", "ir_path"] {
             let key = format!("s{n}_{key}");
             assert!(
-                keys.iter().any(|k| *k == key),
+                keys.contains(&key),
                 "missing persist key {key}: {keys:?}"
             );
         }

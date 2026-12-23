@@ -164,3 +164,22 @@ fn an_owner_is_written_as_fx_chains_chain_was() {
     }
     assert!(Owner::Track(TrackId(9)) < Owner::Input(TrackId(1)) && Owner::Master < Owner::Monitoring, "tracks, inputs, items, master, monitoring");
 }
+
+#[test]
+fn an_old_delays_slot_that_leaves_its_times_out_keeps_them() {
+    // Its number of milliseconds, sync off and a dotted eighth waiting,
+    // as the build that wrote it had them.
+    let mut old = slot(20, "fts:delay", "Echo");
+    old.params = vec![ParamValue { index: 1, value: 0.4 }];
+    let block = block_of(&old).expect("maps");
+    assert_eq!((block.params["1"], block.params["3"], block.params["4"], block.params["5"]), (0.4, 0.0, 0.5, 0.5));
+    // And written as a slot again it says so.
+    let again = slot_of(&block).expect("a slot");
+    assert!(again.params.contains(&ParamValue { index: 3, value: 0.0 }), "{:?}", again.params);
+    assert_eq!(block_of(&again).expect("maps"), block);
+    // An add in a saved history is that slot too; one made now is synced.
+    let replayed = chain_action(&FxAction::AddEffect { chain: Owner::Master, slot: old, at: None }).expect("maps");
+    assert!(matches!(replayed, signal::ChainAction::AddBlock { block, .. } if block.params["3"] == 0.0));
+    let new = slot_of(&Block::signal("21", "delay")).expect("a slot");
+    assert!(new.params.contains(&ParamValue { index: 3, value: 1.0 }), "{:?}", new.params);
+}

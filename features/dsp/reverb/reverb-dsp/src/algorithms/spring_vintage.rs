@@ -15,7 +15,8 @@
 
 use dsp_core::num;
 
-use crate::algorithm::{AlgorithmParams, ReverbAlgorithm, SpringDwell, SpringParams};
+use crate::algorithm::{AlgorithmParams, DECAY_BANDS, DecayBand, ReverbAlgorithm, SpringDwell, SpringParams};
+use crate::primitives::loop_eq::{self, LoopEq};
 use crate::primitives::one_pole::Lp1;
 use crate::primitives::spectral_delay::SpectralDelay;
 use dsp_core::audio::dc_blocker::DcBlocker;
@@ -34,6 +35,8 @@ struct VintageSpringUnit {
     mod_phase: f64,
     mod_rate: f64,
     mod_depth: f64,
+    /// The decay bands in the loop.
+    decay_eq: LoopEq,
     feedback: f64,
     /// Saturation drive (0.0 = clean, 1.0+ = overdriven).
     drive: f64,
@@ -69,9 +72,33 @@ impl VintageSpringUnit {
             mod_phase: initial_phase,
             mod_rate: mod_rate / sample_rate,
             mod_depth,
+            decay_eq: LoopEq::new(),
             feedback: 0.0,
             drive: 0.5,
         }
+    }
+
+    /// What a trip along the spring and back loses at `hz`, dB, without the
+    /// Decay Rate EQ. (The dispersion loses nothing, and the drive's knee
+    /// nothing of a tail.)
+    fn natural_loss_db(&self, hz: f64, sample_rate: f64) -> f64 {
+        let z = loop_eq::unit_delay(hz, sample_rate);
+        let gain = self.loop_gain * self.damp.response(z).norm() * self.dc_blocker.gain_at(hz, sample_rate);
+        loop_eq::loss_db(gain) + loop_eq::interpolation_loss_db(hz, sample_rate)
+    }
+
+    fn set_decay_curve(&mut self, bands: &[DecayBand; DECAY_BANDS], sample_rate: f64) {
+        let mut eq = core::mem::take(&mut self.decay_eq);
+        eq.set(bands, sample_rate, |hz| self.natural_loss_db(hz, sample_rate));
+        self.decay_eq = eq;
+    }
+
+    /// How long the spring rings at `hz`, s: its dispersion holds some
+    /// frequencies back, so their trips take longer.
+    fn tail_t60(&self, hz: f64, sample_rate: f64) -> f64 {
+        let trip = num::count_to_f64(self.delay_samples) + self.dispersion.group_delay_at(hz, sample_rate);
+        let loss = self.natural_loss_db(hz, sample_rate) - self.decay_eq.db_at(hz, sample_rate);
+        loop_eq::loop_t60(trip / sample_rate, loss)
     }
 
     fn reset(&mut self) {
@@ -80,6 +107,7 @@ impl VintageSpringUnit {
         self.damp.reset();
         self.dc_blocker.reset();
         self.feedback = 0.0;
+        self.decay_eq.reset();
     }
 
     #[inline]
@@ -121,7 +149,7 @@ impl VintageSpringUnit {
         let damped = self.damp.tick(delayed);
         let clean = self.dc_blocker.tick(damped);
 
-        self.feedback = clean * self.loop_gain;
+        self.feedback = self.decay_eq.tick(clean * self.loop_gain, 0);
 
         dispersed
     }
@@ -245,6 +273,11 @@ impl ReverbAlgorithm for SpringVintage {
         *self = Self::new(sample_rate);
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        let springs = [&self.spring_a, &self.spring_b, &self.spring_c].into_iter().take(self.num_active);
+        Some(loop_eq::parallel_t60(springs.map(|s| (s.tail_t60(hz, self.sample_rate), 1.0))))
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Decay → loop gain (vintage tanks can go into self-oscillation)
         let gain = params.decay.mul_add(0.5, 0.45); // 0.45 to 0.95
@@ -300,6 +333,14 @@ impl ReverbAlgorithm for SpringVintage {
         self.spring_a.drive = drive;
         self.spring_b.drive = drive;
         self.spring_c.drive = drive;
+
+        // Decay Rate EQ, in each spring's loop.
+        for spring in [&mut self.spring_a, &mut self.spring_b, &mut self.spring_c] {
+            if params.held() {
+                spring.loop_gain *= loop_eq::holding_gain(self.sample_rate, |hz| spring.natural_loss_db(hz, self.sample_rate));
+            }
+            spring.set_decay_curve(&params.decay_bands, self.sample_rate);
+        }
 
         // Extra B → number of active springs (named param wins).
         self.num_active = self.named_springs.unwrap_or(if params.extra_b < 0.33 {

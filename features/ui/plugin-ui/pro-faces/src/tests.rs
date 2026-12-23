@@ -52,6 +52,10 @@ fn the_eq_pros_manifest_checks() {
     assert_eq!(q.writes[0].0, "q_3");
     assert!((q.writes[0].1.to_engine(1.0) - ::eq::Q_SCALE).abs() < 1e-9);
     assert!(face.control("eq/dynthr_24").is_some());
+    // The graph's switch on is the band not bypassed.
+    let on = face.control("eq/b3_on").expect("band 3's switch on the graph");
+    assert_eq!(on.writes[0].0, "bypass_3");
+    assert_eq!((on.writes[0].1.to_engine(1.0), on.writes[0].1.to_engine(0.0)), (0.0, 1.0));
 }
 
 #[test]
@@ -218,11 +222,11 @@ fn the_delay_and_reverb_pictures_follow_the_hosts_tempo() {
     let held = |pairs: &[(&str, f64)]| pairs.iter().map(|(k, v)| ((*k).to_string(), *v)).collect::<effect_face::Held>();
 
     let echo = face(&delay());
-    // Synced on a dotted eighth (its default) at 100 bpm: 450 ms, not the free time.
-    let synced = held(&[(::delay::id::TIME_SYNC, 1.0), (::delay::id::TIME_LEFT, 500.0), (effect_face::TEMPO, 100.0)]);
+    // Synced on an eighth (as a new one opens) at 100 bpm: 300 ms, not the free time.
+    let synced = held(&[(::delay::id::TIME_LEFT, 500.0), (effect_face::TEMPO, 100.0)]);
     assert_eq!(at(&echo, &synced, "delay/bpm_picture"), 100.0);
-    assert!((at(&echo, &synced, "delay/time_picture") - 450.0).abs() < 1e-9);
-    assert_eq!(at(&echo, &held(&[(::delay::id::TIME_LEFT, 500.0)]), "delay/time_picture"), 500.0);
+    assert!((at(&echo, &synced, "delay/time_picture") - 300.0).abs() < 1e-9);
+    assert_eq!(at(&echo, &held(&[(::delay::id::TIME_SYNC, 0.0), (::delay::id::TIME_LEFT, 500.0)]), "delay/time_picture"), 500.0);
 
     let space = face(&reverb());
     let synced = held(&[(::reverb::id::DECAY_MODE, 2.0), (::reverb::id::DECAY_NOTE, 3.0), (effect_face::TEMPO, 60.0)]);

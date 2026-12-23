@@ -68,6 +68,7 @@ impl FtsEq {
         if !self.prepared || buf_l.len() != buf_r.len() || buf_l.len() > self.side_ref.len() {
             return;
         }
+        self.played = true;
         let keyed = match key {
             Some((kl, kr)) if kl.len() >= buf_l.len() && kr.len() >= buf_l.len() => {
                 for (slot, (l, r)) in self.key_ref.iter_mut().zip(kl.iter().zip(kr.iter())) {
@@ -80,13 +81,15 @@ impl FtsEq {
 
         // Fully-idle block (ZeroLatency only — NaturalPhase and LinearPhase carry
         // deterministic latency even when flat, so impulses always land at latency()).
-        let any_dyn = self.bands.iter().any(|slot| slot.dyn_active || slot.dyn_modulated);
+        // A dynamic band switched off is still at work until it has faded out.
+        let any_dyn = self.bands.iter().any(|slot| slot.dyn_active || slot.dyn_modulated)
+            || self.dyn_bands.iter().any(crate::dynamics::DynBand::is_switching);
         if self.phase_mode == crate::PhaseMode::ZeroLatency
             && self.character == 0
             && self.listen.is_none()
             && !self.transient_mode
             && !any_dyn
-            && !self.spectral.has_regions()
+            && !self.spectral.in_path()
             && !self.eq.has_active_bands()
             && (self.output_gain_db + self.auto_gain_db + character_gain_db(self.character)).abs() < 1.0e-9
             && self.output_pan.abs() < 1.0e-9
@@ -271,6 +274,17 @@ impl FtsEq {
                     }
                 }
                 for (d, slot) in dyn_bands.iter_mut().zip(slots.iter()) {
+                    if d.is_switching() {
+                        for (((l, r), s), diff) in left
+                            .iter_mut()
+                            .zip(right.iter_mut())
+                            .zip(heard(slot.side.key))
+                            .zip(&self.difference_ref)
+                        {
+                            d.tick_switching(l, r, *s, *diff);
+                        }
+                        continue;
+                    }
                     if !slot.dyn_active {
                         continue;
                     }
@@ -285,11 +299,16 @@ impl FtsEq {
                 }
                 // Per-band spectral dynamics (engaged only while at
                 // least one band has its spectral toggle on).
-                if spectral.has_regions() {
+                if spectral.in_path() {
                     let key = key.filter(|_| keyed);
+                    let switching = spectral.is_switching();
                     for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
                         let frame = key.map(|(kl, kr)| (kl[i], kr[i]));
-                        (*l, *r) = spectral.tick_keyed(*l, *r, frame);
+                        (*l, *r) = if switching {
+                            spectral.tick_switching(*l, *r, frame)
+                        } else {
+                            spectral.tick_keyed(*l, *r, frame)
+                        };
                     }
                 }
                 // Character's waveshaper sits at the OUTPUT — its own makeup

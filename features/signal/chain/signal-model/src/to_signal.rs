@@ -90,6 +90,8 @@ pub fn block(old: &Block, block_type: BlockType, id: &str, name: &str) -> Result
     for parameter in old.parameters() {
         block.params.insert(parameter.id().into(), f64::from(parameter.real()));
     }
+    // The rig library is from before a delay opened synced.
+    block.state_delay_times(signal::Since::Before);
     Ok(block)
 }
 

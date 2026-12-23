@@ -78,6 +78,10 @@ pub struct PageBar {
     /// The words sung from it, when the chart has them.
     #[serde(default)]
     pub lyric: Option<String>,
+    /// The words of its later verses: each verse's number, from 2, and what
+    /// is sung from the bar.
+    #[serde(default)]
+    pub verses: Vec<(u32, String)>,
     /// When it plays on the song, seconds: once, or once a pass of a repeat.
     #[serde(default)]
     pub plays: Vec<(f64, f64)>,
@@ -157,7 +161,8 @@ pub enum ChartAction {
     MoveSection { section: u32, to: u32 },
     /// The key from bar `bar` on (`A`, `Bb`, `F#m`).
     SetKey { bar: u32, key: String },
-    /// `words` sung from bar `bar` (blank: none).
+    /// `words` sung from bar `bar` (blank: none). `:2.5 ` first starts them
+    /// on that beat; `2. ` before it makes them the second verse's.
     SetLyric { bar: u32, words: String },
     /// A mark on bar `bar` (a dynamic, a tempo or meter change, a repeat
     /// sign, an ending, a D.S.), or taken off it (`on` false). A mark of the
@@ -247,8 +252,12 @@ pub enum HeaderField {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "mark", rename_all = "snake_case")]
 pub enum BarMark {
-    /// How loud from here (`ppp` to `fff`, `sf`, `sfz`, `fp`).
-    Dynamic { level: String },
+    /// How loud from its beat `beat` on (`ppp` to `fff`, `sf`, `sfz`, `fp`).
+    Dynamic {
+        level: String,
+        #[serde(default = "first_beat")]
+        beat: u8,
+    },
     /// The tempo from this bar, in beats a minute.
     Tempo { bpm: u32 },
     /// The meter from this bar on, or this bar only (`once`).
@@ -263,6 +272,21 @@ pub enum BarMark {
     Navigation { sign: Navigation },
     /// The bar starts a line or a page of the chart, whatever fits before it.
     Break { starts: Starts },
+    /// Louder or softer little by little, from this bar's start to the end
+    /// of the last of `bars` bars, all in its section.
+    Hairpin { swell: Swell, bars: u8 },
+}
+
+fn first_beat() -> u8 {
+    1
+}
+
+/// Which way a [`BarMark::Hairpin`] goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Swell {
+    Crescendo,
+    Diminuendo,
 }
 
 /// What a [`BarMark::Break`] starts with its bar.
@@ -584,13 +608,14 @@ impl ChartPage {
 pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
     let refuse = |why: &str| Err(ChartRefusal::NotAMark { why: String::from(why) });
     match mark {
-        BarMark::Dynamic { level } if !DYNAMICS.contains(&level.as_str()) => refuse("a dynamic is ppp to fff, sf, sfz or fp"),
+        BarMark::Dynamic { level, .. } if !DYNAMICS.contains(&level.as_str()) => refuse("a dynamic is ppp to fff, sf, sfz or fp"),
         BarMark::Tempo { bpm } if !(10..=999).contains(bpm) => refuse("a tempo is 10 to 999 beats a minute"),
         BarMark::Meter { numerator, denominator, .. } if !(1..=32).contains(numerator) || !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64) => {
             refuse("a meter is 1 to 32 beats of a whole, half, quarter… to a 64th")
         }
         BarMark::RepeatEnd { times } if !(2..=9).contains(times) => refuse("a repeat is played 2 to 9 times"),
         BarMark::Ending { number } if !(1..=9).contains(number) => refuse("an ending is numbered 1 to 9"),
+        BarMark::Hairpin { bars, .. } if !(1..=64).contains(bars) => refuse("a hairpin is over 1 to 64 bars"),
         BarMark::Dynamic { .. }
         | BarMark::Tempo { .. }
         | BarMark::Meter { .. }
@@ -598,7 +623,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::RepeatEnd { .. }
         | BarMark::Ending { .. }
         | BarMark::Navigation { .. }
-        | BarMark::Break { .. } => Ok(()),
+        | BarMark::Break { .. }
+        | BarMark::Hairpin { .. } => Ok(()),
     }
 }
 

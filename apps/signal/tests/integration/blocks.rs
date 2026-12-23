@@ -6,10 +6,11 @@
 //! - `just signal-blocks` (`UPDATE_BLOCKS=1 cargo test -p signal-app --test integration blocks::`)
 //!   rewrites the two files and `docs/signal/face-gaps.txt`.
 //! - Without it, a file that differs from what the code says is red, and so
-//!   is a gap (an algorithm with no face, a parameter no face control
-//!   reaches, a binding row whose control isn't on its face) that isn't in
-//!   `face-gaps.txt`, or one listed there that is fixed. Fix a gap and take
-//!   its line out; never add one to get green.
+//!   is a gap (an algorithm with no face, a parameter neither a face
+//!   control nor the effect's Pro page reaches, a binding row whose control
+//!   isn't on its face) that isn't in `face-gaps.txt`, or one listed there
+//!   that is fixed. Fix a gap and take its line out; never add one to get
+//!   green.
 //!
 //! The face a block wears is chosen here as the FX row chooses it
 //! (`signal-live-view`'s `fx_row::face_editor`, through its `face_choice`):
@@ -25,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use face_library::{Library, Origin};
 use parameters::{Parameter, Unit};
 use serde_json::{Value, json};
 
@@ -172,6 +174,8 @@ struct KindReport {
     algorithms: Vec<Algorithm>,
     /// Binding rows whose leaf no control of the face has: `(face, leaf)`.
     dead: BTreeSet<(String, String)>,
+    /// The parameters its Pro page has a control for.
+    on_pro: BTreeSet<String>,
 }
 
 /// The names of a kind's algorithms: its algorithm parameter's choices, or
@@ -224,7 +228,7 @@ fn worn(doc: &Value, kind: &str, variant: &Variant) -> Option<Worn> {
 /// `anywhere` is every control of every face (`ns/leaf`): a binding whose
 /// control no face has is dead; one the worn face lacks but another face
 /// of its namespace has (the tremolo's Mode, on the vibrato) is not.
-fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, anywhere: &BTreeSet<String>, web: &BTreeSet<String>) -> Inventory {
+fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, anywhere: &BTreeSet<String>, web: &BTreeSet<String>, on_pro: &dyn Fn(&str) -> BTreeSet<String>) -> Inventory {
     let kinds = KINDS
         .iter()
         .map(|kind| {
@@ -264,7 +268,7 @@ fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, anywhere
                     Algorithm { index, name, face, named, bound }
                 })
                 .collect();
-            KindReport { id: kind.id, web: web.contains(kind.id), algorithm: kind.algorithm, parameters, algorithms, dead }
+            KindReport { id: kind.id, web: web.contains(kind.id), algorithm: kind.algorithm, parameters, algorithms, dead, on_pro: on_pro(kind.id) }
         })
         .collect();
     Inventory { kinds }
@@ -322,7 +326,8 @@ fn markdown(inventory: &Inventory) -> String {
     let _ = writeln!(out, "most, fitted whole, at any window size. A browser draws no face: every block is edited there by its parameter");
     let _ = writeln!(out, "cards (`fx_row::face_editor` is native only). \"Web\" says whether a browser makes the block at all.\n");
     let _ = writeln!(out, "**Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the");
-    let _ = writeln!(out, "FX row's MORE button), so \"not reached by any face\" below means \"edited on a card, not on the face\".\n");
+    let _ = writeln!(out, "FX row's MORE button) and, where the effect has one, a control on its Pro page, so \"not reached by any face\"");
+    let _ = writeln!(out, "below means \"edited there, not on the face\".\n");
     let _ = writeln!(out, "**Status.** *its own*: a face only this algorithm wears. *family face*: one face for several algorithms.");
     let _ = writeln!(out, "*the kind's face*: one face for the whole kind. *fallback*: no face names it, so it wears the kind's default.\n");
     for kind in &inventory.kinds {
@@ -379,6 +384,8 @@ fn data(inventory: &Inventory) -> String {
 }
 
 /// Every gap, one line each: what `face-gaps.txt` lists until it's fixed.
+/// A parameter on the effect's Pro page is none: a hardware face shows what
+/// the hardware has, and the engine has more.
 fn gaps(inventory: &Inventory) -> Vec<String> {
     let mut out = Vec::new();
     for kind in &inventory.kinds {
@@ -389,7 +396,7 @@ fn gaps(inventory: &Inventory) -> Vec<String> {
                 _ => {}
             }
         }
-        for key in never_bound(kind) {
+        for key in never_bound(kind).into_iter().filter(|key| !kind.on_pro.contains(key)) {
             out.push(format!("{}.{key}: no face control", kind.id));
         }
         for (face, leaf) in &kind.dead {
@@ -400,6 +407,15 @@ fn gaps(inventory: &Inventory) -> Vec<String> {
         out.push(format!("{id}: not inventoried"));
     }
     out
+}
+
+/// The parameters `effect`'s factory Pro page has a control for: all its
+/// schema names, or the library would have refused the package.
+fn pro_parameters(library: &Library, schemas: &[effect_face::Schema], effect: &str) -> BTreeSet<String> {
+    if library.pro(effect).is_none() {
+        return BTreeSet::new();
+    }
+    schemas.iter().filter(|s| s.effect == effect).flat_map(|s| s.ids().map(str::to_owned).collect::<Vec<_>>()).collect()
 }
 
 pub fn root() -> PathBuf {
@@ -447,7 +463,11 @@ fn the_inventory_is_what_the_code_says_and_every_gap_is_listed() {
     let leaves = face_leaves();
     let leaves_of = |file: &str| leaves.get(file).cloned().unwrap_or_default();
     let anywhere: BTreeSet<String> = leaves.values().flatten().cloned().collect();
-    let inventory = inventory(&doc, &leaves_of, &anywhere, &web_kinds(&root));
+    let schemas = effect_schemas::all();
+    let library = Library::open(vec![(root.join("features/ui/plugin-ui/face-library/factory"), Origin::Factory)], schemas.clone());
+    assert!(library.refused().is_empty(), "{:#?}", library.refused());
+    let on_pro = |effect: &str| pro_parameters(&library, &schemas, effect);
+    let inventory = inventory(&doc, &leaves_of, &anywhere, &web_kinds(&root), &on_pro);
     let update = std::env::var_os("UPDATE_BLOCKS").is_some();
     let docs = root.join("docs/signal");
     std::fs::create_dir_all(&docs).expect("docs/signal");
@@ -456,7 +476,7 @@ fn the_inventory_is_what_the_code_says_and_every_gap_is_listed() {
     let found = gaps(&inventory);
     let listed_path = docs.join("face-gaps.txt");
     if update {
-        let header = "# Every block, algorithm and parameter still without a face or a binding: apps/signal/tests/integration/blocks.rs's list.\n# Fix one and delete its line; never add one to get green.\n";
+        let header = "# Every block, algorithm and parameter still without a face, a binding or a place on its effect's Pro page: apps/signal/tests/integration/blocks.rs's list.\n# Fix one and delete its line; never add one to get green.\n";
         std::fs::write(&listed_path, format!("{header}{}\n", found.join("\n"))).expect("face-gaps.txt");
         return;
     }

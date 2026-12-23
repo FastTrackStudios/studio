@@ -12,6 +12,7 @@ use std::{
 };
 
 use serde::de::DeserializeOwned;
+use signal::{Block, Since};
 use signal_performance::{PresetError, presets::BlockPreset};
 
 use crate::write_json;
@@ -50,13 +51,22 @@ pub fn list(root: &Path, kind: &str) -> Vec<String> {
     names
 }
 
-/// Preset `name` of kind `kind`.
+/// Preset `name` of kind `kind`. A delay's that gives a time and not
+/// whether it's synced is from before a delay opened synced: it is in
+/// milliseconds, and says so.
 ///
 /// # Errors
 ///
 /// It couldn't be read, or isn't a preset.
 pub fn load(root: &Path, kind: &str, name: &str) -> Result<BlockPreset, PresetError> {
-    read(root, kind, name)
+    let mut preset: BlockPreset = read(root, kind, name)?;
+    if ["time_l", "time_r"].iter().any(|time| preset.params.contains_key(*time)) {
+        let mut block = Block::signal(kind, kind);
+        block.params = preset.params;
+        block.state_delay_times(Since::Before);
+        preset.params = block.params;
+    }
+    Ok(preset)
 }
 
 /// Preset `name` of kind (or module) `kind`, as a `T`: a block preset, a
@@ -158,11 +168,31 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut delay = signal::Block::signal("delay", "delay");
         delay.params.insert("mix".into(), 0.3);
+        delay.state_delay_times(Since::Now);
         let time = signal_performance::presets::ModulePreset { blocks: vec![delay, signal::Block::signal("verb", "reverb")] };
         save(dir.path(), "Time", "Ambience · Hall", &time).unwrap();
         assert_eq!(kinds(dir.path()), ["Time"]);
         assert_eq!(list(dir.path(), "Time"), ["Ambience · Hall"]);
         assert_eq!(read::<signal_performance::presets::ModulePreset>(dir.path(), "Time", "Ambience · Hall").unwrap(), time);
+    }
+
+    #[test]
+    fn an_old_delay_preset_keeps_its_milliseconds() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |kind: &str, name: &str, json: &str| {
+            fs::create_dir_all(dir.path().join(kind)).unwrap();
+            fs::write(file(dir.path(), kind, name), json).unwrap();
+        };
+        write("delay", "Slap", r#"{"params": {"time_l": 110.0, "time_r": 110.0}}"#);
+        let slap = load(dir.path(), "delay", "Slap").unwrap().params;
+        assert_eq!((slap["time_l"], slap["time_sync"], slap["div_l"], slap["div_r"]), (110.0, 0.0, 10.0, 10.0));
+        // One that sets no time leaves the block's as they are.
+        write("delay", "Wetter", r#"{"params": {"mix": 0.6}}"#);
+        assert_eq!(load(dir.path(), "delay", "Wetter").unwrap().params.len(), 1);
+        // A module preset's blocks are read as any saved block.
+        write("Time", "Old", r#"{"blocks": [{"id": "delay", "kind": {"signal": "delay"}, "params": {"time_l": 420.0}}]}"#);
+        let time = read::<signal_performance::presets::ModulePreset>(dir.path(), "Time", "Old").unwrap();
+        assert_eq!((time.blocks[0].params["time_sync"], time.blocks[0].params["div_l"]), (0.0, 10.0));
     }
 
     #[test]

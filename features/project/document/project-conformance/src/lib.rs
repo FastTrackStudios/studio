@@ -969,6 +969,51 @@ pub fn undo_takes_back_one_step_and_redo_brings_it_back<P: Project>(new: impl Fn
     assert_eq!(project.state(), ProjectState::default(), "the whole build was one step");
 }
 
+/// The view a block is shown through, a face or any of an effect's Pros, is
+/// saved with the project and undone, and the values dialled stay.
+pub fn a_blocks_view_is_saved_and_undone<P: Project>(new: impl Fn() -> P) {
+    let project = new();
+    project.execute_all(song().building_actions()).expect("a valid project builds");
+    let (layer, id) = (MAIN.to_string(), "7".to_string());
+    let mut added = block("7", "fts:eq", "EQ");
+    added.params.insert("gain_1".into(), 3.0);
+    let add = ChainAction::AddBlock {
+        layer: layer.clone(),
+        block: added,
+        at: None,
+    };
+    project.execute(on_track_1(add)).expect("room for it");
+    let plain = project.state();
+    for view in ["someone.eq.night", "fts.eq.pultec"] {
+        let face = Some(view.to_string());
+        project
+            .execute(on_track_1(ChainAction::SetBlockFace {
+                layer: layer.clone(),
+                block: id.clone(),
+                face,
+            }))
+            .expect("a view");
+    }
+    let shown = project.state();
+    assert_ne!(shown, plain);
+    assert_eq!(
+        ProjectState::default().apply_all(&shown.building_actions()),
+        Ok(shown.clone()),
+        "saved"
+    );
+    let view = || {
+        let state = project.state();
+        let (_, _, block) = state.effects.block(7).expect("the block");
+        (block.face.clone(), block.params["gain_1"])
+    };
+    let undo = || project.execute(ProjectAction::History(HistoryAction::Undo));
+    assert_eq!(view(), (Some("fts.eq.pultec".into()), 3.0));
+    assert_eq!(undo(), Ok(()));
+    assert_eq!(view(), (Some("someone.eq.night".into()), 3.0));
+    assert_eq!(undo(), Ok(()));
+    assert_eq!(project.state(), plain);
+}
+
 /// A grouped gesture and a snapshot recall each change several strips in
 /// one step: one undo takes all of it back.
 pub fn a_grouped_gesture_and_a_recall_are_one_step<P: Project>(new: impl Fn() -> P) {
@@ -1073,6 +1118,11 @@ macro_rules! suite {
             #[test]
             fn undo_takes_back_one_step_and_redo_brings_it_back() {
                 $crate::undo_takes_back_one_step_and_redo_brings_it_back($new);
+            }
+
+            #[test]
+            fn a_blocks_view_is_saved_and_undone() {
+                $crate::a_blocks_view_is_saved_and_undone($new);
             }
 
             #[test]

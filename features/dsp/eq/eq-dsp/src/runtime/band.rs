@@ -92,6 +92,15 @@ pub struct Band {
     sample_rate: f64,
 }
 
+/// A switched band's step a sample toward heard or not: about 5 ms.
+pub(crate) fn bypass_coeff(sample_rate: f64) -> f64 {
+    if sample_rate.to_bits() == 48_000.0_f64.to_bits() {
+        0.004
+    } else {
+        1.0 - 0.996_f64.powf(48_000.0 / sample_rate)
+    }
+}
+
 #[derive(Clone)]
 struct Transition {
     sections: [Tdf2Section; MAX_SECTIONS],
@@ -127,11 +136,7 @@ impl Band {
             }
         }
         self.sample_rate = filter.sample_rate();
-        self.ramp_coeff = if self.sample_rate.to_bits() == 48_000.0_f64.to_bits() {
-            0.004
-        } else {
-            1.0 - 0.996_f64.powf(48_000.0 / self.sample_rate)
-        };
+        self.ramp_coeff = bypass_coeff(self.sample_rate);
         self.num_sections = filter.raw().len();
         self.use_df1 = filter.direct_form_one();
         self.output_gain = 1.0;
@@ -183,11 +188,7 @@ impl Band {
             return;
         }
         self.sample_rate = sample_rate;
-        self.ramp_coeff = if sample_rate.to_bits() == 48_000.0_f64.to_bits() {
-            0.004
-        } else {
-            1.0 - 0.996_f64.powf(48_000.0 / sample_rate)
-        };
+        self.ramp_coeff = bypass_coeff(sample_rate);
 
         if !self.enabled {
             return;

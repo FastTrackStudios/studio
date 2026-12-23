@@ -146,6 +146,13 @@ impl DelayLine {
         }
     }
 
+    /// Hold just what `other` holds. Allocates nothing: the lines are of one
+    /// length.
+    pub fn copy_from(&mut self, other: &DelayLine) {
+        self.buffer.copy_from_slice(&other.buffer);
+        self.write_pos = other.write_pos;
+    }
+
     // r[impl dsp.delay.clear]
     pub fn clear(&mut self) {
         self.buffer.fill(0.0);

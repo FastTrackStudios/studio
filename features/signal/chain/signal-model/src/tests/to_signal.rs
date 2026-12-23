@@ -92,3 +92,13 @@ fn a_parallel_module_is_refused() {
     );
     assert!(matches!(module_presets(&old, &[]), Err(Unconvertible::Parallel { .. })));
 }
+
+#[test]
+fn an_old_rig_delay_keeps_its_milliseconds() {
+    let time = BlockParameter::ranged("time_l", "Time L", 420.0, ParameterRange::linear(1.0, 4_000.0, Unit::Milliseconds));
+    let snapshot = Snapshot::new(SnapshotId::from_uuid(seed_id("echo")), "Echo", Block::from_parameters(vec![time]));
+    let old = Preset::with_default_snapshot(PresetId::from_uuid(seed_id("delay")), "Echo", BlockType::Delay, snapshot);
+    let params = &block_presets(&reloaded(&old)).expect("converts")[0].block.params;
+    assert!((params["time_l"] - 420.0).abs() < 0.1);
+    assert_eq!((params["time_sync"], params["div_l"], params["div_r"]), (0.0, 10.0, 10.0));
+}
