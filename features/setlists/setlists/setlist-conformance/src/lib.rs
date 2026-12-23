@@ -125,7 +125,12 @@ pub fn it_finds_a_reference_by_its_title<S: SetlistStore>(new: impl Fn() -> S) {
         .expect("it's added");
     let found = || store.resolve(id("sunday")).expect("it resolves").availability[0].clone();
     put(&store, Song { session: None, ..Song::titled("Love") });
-    assert_eq!(found(), Availability::NotHere(NotHere::NotInLibrary), "Love is another song");
+    // An id someone chose, as near the entry's as one can be.
+    put(&store, Song { id: SongId("reference_love".into()), session: None, ..Song::titled("Another") });
+    assert_eq!(found(), Availability::NotHere(NotHere::NotInLibrary), "Love and Another are other songs");
+    let entrys = store.setlists().get(&id("sunday")).and_then(|set| set.entries[0].song().cloned()).expect("a song");
+    let taken = LibraryAction::PutSong { song: Song { id: entrys, ..Song::titled("Another") }, folder: None };
+    assert!(store.change_library(taken).is_err(), "no song takes a reference's id");
     let own = Song { id: SongId("ai-love".into()), session: None, ..Song::titled("愛 Love") };
     put(&store, own);
     assert_eq!(found(), Availability::NotHere(NotHere::NoSession), "this is it, with no session yet");

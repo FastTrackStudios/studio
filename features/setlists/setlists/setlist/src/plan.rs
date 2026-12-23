@@ -207,11 +207,12 @@ pub(crate) fn same_title(one: &str, other: &str) -> bool {
 }
 
 /// The id of an entry for a song called `title` that isn't in the library:
-/// `reference_<title>`, numbered past another title's in `entries`. A song
-/// is never made with one (`song::slug` makes no `_`), so whatever joins
-/// the library later, the entry is found by its title or not at all.
+/// `reference:<title>`, numbered past another title's in `entries`. It's
+/// no song's: a song's id has no `:` (`SongId::is_valid`), so the library
+/// refuses one. Whatever joins the library later, the entry is found by its
+/// title or not at all.
 pub(crate) fn reference_id(title: &str, library: &Library, entries: &[Entry]) -> SongId {
-    let mut base = alloc::format!("reference_{}", song::slug(title).unwrap_or_else(|| "song".into()));
+    let mut base = alloc::format!("reference:{}", song::slug(title).unwrap_or_else(|| "song".into()));
     // Room for its number, whatever the title's length.
     base.truncate(song::ID_MAX - 8);
     let anothers = |id: &SongId| {
