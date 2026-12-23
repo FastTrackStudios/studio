@@ -1470,8 +1470,18 @@ async function noNetwork(root, node, size) {
     await ben.edit("Am");
     check(at("it is edited"), await ben.until(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')?.getAttribute("aria-label") !== ${JSON.stringify(was)}`), `${was} -> ${await ben.firstChord()}`);
     check(at("and said not to be saved yet"), await ben.saved("failed"));
+    // The page gone with the change not written (no warning asked: a phone just kills it), and opened again.
+    const gone = () => ben.evaluate(`void (window.onbeforeunload = null)`);
+    const mine = await ben.firstChord();
+    await gone();
+    check(at("closed and opened again, still nothing answering"), (await ben.open()) && (await ben.until(`(${banner}).includes("No connection")`)));
+    await ben.click('[data-library-chart="Harbor Lights"]');
+    check(at("the change is still in the song"), (await ben.until(ben.engraved, 30000)) && (await ben.firstChord()) === mine, `${mine} -> ${await ben.firstChord()}`);
+    await ben.shot("change-kept");
+    await gone();
     await site.back();
-    check(at("saved by itself once the network is back"), await ben.saved());
+    check(at("opened again with the network back"), (await ben.open()) && (await ben.until(`(${banner}).includes("Your songs")`)));
+    check(at("what the closed page couldn't write is saved by itself"), await ben.saved());
     const now = await stored(node, SONG);
     check(at("on Drive, changed"), now !== null && now !== drives, `${drives?.length} -> ${now?.length} bytes`);
   } finally {

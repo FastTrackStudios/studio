@@ -16,6 +16,7 @@
 //!   it goes.
 
 pub mod browser;
+pub mod memory;
 
 use std::cell::Cell;
 use std::pin::pin;

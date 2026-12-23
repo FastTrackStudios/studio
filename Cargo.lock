@@ -12048,6 +12048,7 @@ dependencies = [
  "drive-walk",
  "pollster",
  "project",
+ "serde",
  "session-chart",
  "session-text",
  "tempo-map",

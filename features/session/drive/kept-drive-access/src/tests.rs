@@ -1,49 +1,10 @@
-use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
-use std::rc::Rc;
-
 use drive_access::{DocPath, DriveAccess as _, DriveError, OrgId};
 use drive_access_conformance::Fixture;
 use drive_access_fake::{FakeDrive, Network, hash_of};
 use pollster::block_on;
 
-use crate::{Device, Kept};
-
-/// A device's store in memory; `impatient`: it waits for nothing.
-#[derive(Clone, Default)]
-struct Memory {
-    things: Rc<RefCell<BTreeMap<String, Vec<u8>>>>,
-    impatient: Rc<Cell<bool>>,
-    left: Rc<Cell<bool>>,
-}
-
-impl Device for Memory {
-    async fn get(&self, key: &str) -> Option<Vec<u8>> {
-        self.things.borrow().get(key).cloned()
-    }
-
-    async fn put(&self, key: &str, bytes: Vec<u8>) {
-        self.things.borrow_mut().insert(key.to_owned(), bytes);
-    }
-
-    async fn remove(&self, key: &str) {
-        self.things.borrow_mut().remove(key);
-    }
-
-    async fn clear(&self) {
-        self.things.borrow_mut().clear();
-    }
-
-    async fn patience(&self) {
-        if !self.impatient.get() {
-            std::future::pending::<()>().await;
-        }
-    }
-
-    fn left(&self) -> bool {
-        self.left.get()
-    }
-}
+use crate::Kept;
+use crate::memory::Memory;
 
 fn band() -> OrgId {
     OrgId("band".to_owned())

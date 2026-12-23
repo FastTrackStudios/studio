@@ -9,11 +9,14 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess, DriveError};
+use kept_drive_access::Device;
 use keyflow_drive::{Account, Debounce, Listed, Saved};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow, new_chart_text};
 use keyflow_pages::supply::{Banner, Brought, Placer, Reader, Saving, Supply, Taken, Taker};
 use project::Project as _;
+
+use crate::unwritten::Unwritten;
 
 /// How long after the last change the song is written.
 pub const SAVE_AFTER_MS: u32 = 800;
@@ -110,8 +113,10 @@ pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, unsaved: &
 }
 
 /// The charts kept on Drive as they change.
-pub struct Keeper<D> {
+pub struct Keeper<D, S> {
     account: Account<D>,
+    /// Where each is put away until it is written.
+    unwritten: Unwritten<S>,
     keyflow: Keyflow,
     unsaved: Unsaved,
     /// Whether a failed write is waiting to be tried again.
@@ -131,11 +136,12 @@ enum NotKept {
     Ever(Saving),
 }
 
-impl<D: DriveAccess + Clone + 'static> Keeper<D> {
+impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
     #[must_use]
-    pub fn new(account: Account<D>, keyflow: Keyflow, unsaved: Unsaved) -> Rc<Keeper<D>> {
+    pub fn new(account: Account<D>, keyflow: Keyflow, unsaved: Unsaved, unwritten: Unwritten<S>) -> Rc<Keeper<D, S>> {
         Rc::new(Keeper {
             account,
+            unwritten,
             keyflow,
             unsaved,
             again: Cell::new(false),
@@ -161,12 +167,30 @@ impl<D: DriveAccess + Clone + 'static> Keeper<D> {
         });
     }
 
+    /// What an earlier page put away, if anything, written now.
+    pub fn resume(self: &Rc<Self>) {
+        if self.unsaved.settled() {
+            return;
+        }
+        let this = self.clone();
+        dioxus::core::spawn_forever(async move {
+            let mut saving = this.keyflow.saving;
+            saving.set(Saving::Saving);
+            this.flush().await;
+        });
+    }
+
     /// What's waiting written, one song at a time, then what changed meanwhile.
     pub async fn flush(self: &Rc<Self>) {
         let mut saving = self.keyflow.saving;
         let mut next = self.unsaved.begin();
         while let Some((song, chart)) = next {
-            let said = match self.write(&song, &chart).await {
+            self.unwritten.put(&self.account, &song, &chart).await;
+            let wrote = self.write(&song, &chart).await;
+            if !matches!(wrote, Err(NotKept::Yet(_))) {
+                self.unwritten.done(&song).await;
+            }
+            let said = match wrote {
                 // Nothing to write (what a merge made the window read again): what was said stands.
                 Ok(None) => self.said.borrow().clone().unwrap_or(Saving::Saved),
                 Ok(Some(said)) => {

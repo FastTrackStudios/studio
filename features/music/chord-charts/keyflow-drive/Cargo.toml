@@ -17,6 +17,8 @@ drive-walk.workspace = true
 project.workspace = true
 chart.workspace = true
 session-text.workspace = true
+# A change not written yet, as the page keeps it for its next opening.
+serde.workspace = true
 session-chart.workspace = true
 # A chart's page, the check that a song made of its text keeps it.
 chart-editing.workspace = true

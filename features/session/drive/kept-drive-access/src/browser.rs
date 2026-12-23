@@ -1,9 +1,11 @@
-//! What a browser keeps: its Cache storage, for this origin alone, under one
+//! What a browser keeps: its Cache storage, for this origin alone, under a
 //! name of ours. (It may let it go when the device is short of room.)
 
 /// This browser. `left` says whether whoever was signed in signed out.
 #[derive(Debug, Clone, Copy)]
 pub struct Browser {
+    /// What the browser calls this store of its: what one keeps isn't in another.
+    pub name: &'static str,
     pub left: fn() -> bool,
 }
 
@@ -15,7 +17,6 @@ mod page {
     use super::Browser;
     use crate::Device;
 
-    const NAME: &str = "kept-drive";
     /// How long Drive is waited for when what was asked is kept, ms.
     const PATIENCE_MS: i32 = 6000;
 
@@ -24,8 +25,8 @@ mod page {
         web_sys::window()?.caches().ok()
     }
 
-    async fn cache() -> Option<web_sys::Cache> {
-        JsFuture::from(caches()?.open(NAME)).await.ok()?.dyn_into().ok()
+    async fn cache(name: &str) -> Option<web_sys::Cache> {
+        JsFuture::from(caches()?.open(name)).await.ok()?.dyn_into().ok()
     }
 
     /// A key as the address it is kept under (never fetched).
@@ -35,14 +36,14 @@ mod page {
 
     impl Device for Browser {
         async fn get(&self, key: &str) -> Option<Vec<u8>> {
-            let found = JsFuture::from(cache().await?.match_with_str(&address(key))).await.ok()?;
+            let found = JsFuture::from(cache(self.name).await?.match_with_str(&address(key))).await.ok()?;
             let response: web_sys::Response = found.dyn_into().ok()?;
             let bytes = JsFuture::from(response.array_buffer().ok()?).await.ok()?;
             Some(js_sys::Uint8Array::new(&bytes).to_vec())
         }
 
         async fn put(&self, key: &str, bytes: Vec<u8>) {
-            let Some(cache) = cache().await else { return };
+            let Some(cache) = cache(self.name).await else { return };
             let body = js_sys::Uint8Array::from(bytes.as_slice());
             if let Ok(response) = web_sys::Response::new_with_opt_js_u8_array(Some(&body)) {
                 let _ = JsFuture::from(cache.put_with_str(&address(key), &response)).await;
@@ -50,14 +51,14 @@ mod page {
         }
 
         async fn remove(&self, key: &str) {
-            if let Some(cache) = cache().await {
+            if let Some(cache) = cache(self.name).await {
                 let _ = JsFuture::from(cache.delete_with_str(&address(key))).await;
             }
         }
 
         async fn clear(&self) {
             if let Some(caches) = caches() {
-                let _ = JsFuture::from(caches.delete(NAME)).await;
+                let _ = JsFuture::from(caches.delete(self.name)).await;
             }
         }
 
