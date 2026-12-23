@@ -213,10 +213,16 @@ fn none_clicks(cases: &[Case], but: &[&str]) {
     assert!(wrong.is_empty(), "times the tone's own step:\n{wrong}");
 }
 
-#[test]
-fn switching_a_new_control_mid_tone_never_clicks() {
+/// Every new control, one half of them or the other.
+fn half(which: usize) -> impl Iterator<Item = Switch> {
+    switches().into_iter().enumerate().filter(move |(at, _)| at % 2 == which).map(|(_, switch)| switch)
+}
+
+/// Half the controls switched from the defaults. (In halves, so that they
+/// run beside each other.)
+fn none_clicks_mid_tone(which: usize) {
     let mut cases: Vec<Case> = Vec::new();
-    for switch in switches() {
+    for switch in half(which) {
         if switch.1 == id::FREEZE {
             cases.push((&[], switch.clone(), true));
         }
@@ -225,20 +231,120 @@ fn switching_a_new_control_mid_tone_never_clicks() {
     none_clicks(&cases, &[]);
 }
 
-/// The same from states where the sides already differ.
 #[test]
-fn switching_a_new_control_never_clicks_when_the_sides_differ() {
-    let mut cases: Vec<Case> = Vec::new();
-    for state in STATES {
-        for switch in switches() {
-            // (A state that sets the control itself has nothing to switch it from.)
-            if state.iter().all(|(id, _)| *id != switch.1) {
-                cases.push((state, switch, false));
-            }
-        }
+fn switching_a_new_control_mid_tone_never_clicks() {
+    none_clicks_mid_tone(0);
+}
+
+#[test]
+fn switching_another_new_control_mid_tone_never_clicks() {
+    none_clicks_mid_tone(1);
+}
+
+/// The same from a state where the sides already differ.
+fn none_clicks_from(state: &'static [(&'static str, f64)], which: usize) {
+    // (A state that sets the control itself has nothing to switch it from.)
+    let mut cases: Vec<Case> = half(which).filter(|switch| state.iter().all(|(id, _)| *id != switch.1)).map(|switch| (state, switch, false)).collect();
+    if which == 0 {
         cases.push((state, (&[], id::FREEZE.to_string(), 0.0, 1.0), true));
     }
     none_clicks(&cases, &[]);
+}
+
+/// A test for each half of the controls from each of [`STATES`].
+macro_rules! never_clicks_from {
+    ($($name:ident: $state:expr, $half:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            none_clicks_from(STATES[$state], $half);
+        }
+    )*};
+}
+
+never_clicks_from! {
+    nothing_clicks_with_a_side_inverted: 0, 0;
+    nothing_else_clicks_with_a_side_inverted: 0, 1;
+    nothing_clicks_with_the_sides_crossed: 1, 0;
+    nothing_else_clicks_with_the_sides_crossed: 1, 1;
+    nothing_clicks_with_a_filter_panned: 2, 0;
+    nothing_else_clicks_with_a_filter_panned: 2, 1;
+    nothing_clicks_in_a_ping_pong: 3, 0;
+    nothing_else_clicks_in_a_ping_pong: 3, 1;
+    nothing_clicks_with_unlinked_times_that_jump: 4, 0;
+    nothing_else_clicks_with_unlinked_times_that_jump: 4, 1;
+}
+
+/// The three that play both sides from one loop.
+const ONE_FOR_BOTH: [&str; 3] = ["multitap", "drum", "spectral"];
+
+fn at(name: &str) -> usize {
+    delay::profiles::PROFILES.iter().position(|p| p.id == name).unwrap()
+}
+
+/// With something on in the loop those three run a machine a side, and go
+/// back to one some seconds after it's off: that's not heard, whatever the
+/// two were playing (their times had been apart).
+#[test]
+fn going_back_to_one_machine_never_clicks() {
+    let mut wrong = String::new();
+    std::thread::scope(|scope| {
+        let mut runs = Vec::new();
+        for name in ONE_FOR_BOTH {
+            for (id, on, from_the_start) in [(id::INVERT_LEFT, 1.0, false), (id::CROSS, 0.4, false), (id::STEREO, 1.0, false), (id::DIFFUSION, 0.5, true), (id::BOOST, 0.2, true)] {
+                runs.push(scope.spawn(move || {
+                    let mut start = vec![(id::LINK, 0.0), (id::TIME_LEFT, 230.0), (id::TIME_RIGHT, 345.0)];
+                    if from_the_start {
+                        start.push((id, on));
+                    }
+                    let mut player = Player::new(set(at(name), &start));
+                    player.skew = 160;
+                    player.play(1.0, hum);
+                    let mut steady = step(&player.play(1.0, hum));
+                    if !from_the_start {
+                        player.turn(id, on);
+                        player.play(2.0, hum);
+                    }
+                    player.turn(id, 0.0);
+                    player.play(1.5, hum);
+                    let after = step(&player.play(9.0, hum));
+                    steady = steady.max(step(&player.play(1.0, hum)));
+                    let back = !player.delay.chain.runs_two();
+                    (back && after < 3.0 * steady).then_some(()).ok_or(format!("{name} {id}: {:.1} times the tone's own step, back to one: {back}\n", after / steady))
+                }));
+            }
+        }
+        for run in runs {
+            wrong += &run.join().expect("a run").err().unwrap_or_default();
+        }
+    });
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// Until their sides differ those three play the left's time on both, from
+/// the first sample: made, or reset, with something on in the loop.
+#[test]
+fn both_sides_start_at_the_time_they_play() {
+    let mut wrong = String::new();
+    for name in ONE_FOR_BOTH {
+        for loops in [(id::DIFFUSION, 0.5), (id::BOOST, 0.2), (id::PITCH, 5.0)] {
+            for jumps in [0.0, 1.0] {
+                for reset in [false, true] {
+                    let [linked, apart] = [400.0, 900.0].map(|right| {
+                        let mut player = Player::new(set(at(name), &[(id::LINK, 0.0), (id::TIME_LEFT, 400.0), (id::TIME_RIGHT, right), (id::TIME_CHANGE, jumps), loops]));
+                        if reset {
+                            player.play(0.5, hum);
+                            dsp_core::audio::Processor::reset(&mut *player.delay.chain);
+                        }
+                        player.play(1.0, |n| if n % 24_000 < 480 { hum(n) } else { 0.0 })
+                    });
+                    if linked != apart {
+                        wrong += &format!("{name} {loops:?} jumps {jumps} reset {reset}\n");
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "the right side started at its own time:\n{wrong}");
 }
 
 /// A time that jumps with the pitch kept, up and down, alone and with what
@@ -318,33 +424,45 @@ fn the_repeats_go_on_when_the_sides_are_made_to_differ() {
 
 /// Whatever is in the loop, below 100 % feedback a note dies away: it's no
 /// louder after 20 s than the machine leaves it with nothing in the loop.
-#[test]
-fn a_coloured_loop_never_climbs() {
+fn never_climbs(feedback: f64) {
     let burst = |n: usize| if n < 14_400 { (n.wrapping_mul(7_919) % 1_009) as f64 / 1_009.0 * 0.4 - 0.2 } else { 0.0 };
     let found = each_machine(|at, name| {
         let mut wrong = String::new();
-        for feedback in [0.7, 0.8, 0.95] {
-            let left = |more: &[(&str, f64)]| {
-                let mut all = vec![(id::FEEDBACK, feedback), (id::TONE, 1.0)];
-                all.extend_from_slice(more);
-                let mut player = Player::new(set(at, &all));
-                player.play(5.0, burst);
-                let early = loudness(&player.play(1.0, burst)[0]);
-                player.play(14.0, burst);
-                (early, loudness(&player.play(1.0, burst)[0]))
-            };
-            let plain = left(&[]).1;
-            for more in [&[(id::DIFFUSION, 0.1)][..], &[(id::DIFFUSION, 0.3)], &[(id::DIFFUSION, 0.6)], &[(id::DIFFUSION, 1.0)], &[(id::DIFFUSION, 1.0), (id::DIFFUSION_SIZE, 0.0)], &[(id::PITCH, 5.0)], &[(id::PITCH, -7.0), (id::DIFFUSION, 0.8)]] {
-                let (early, late) = left(more);
-                if late > 0.8 * early && late > 1.2 * plain + 1e-3 {
-                    wrong += &format!("{name} at {feedback} {more:?}: {early:.5} after 5 s, {late:.5} after 20, {plain:.5} plain\n");
-                }
+        let left = |more: &[(&str, f64)]| {
+            let mut all = vec![(id::FEEDBACK, feedback), (id::TONE, 1.0)];
+            all.extend_from_slice(more);
+            let mut player = Player::new(set(at, &all));
+            player.play(5.0, burst);
+            let early = loudness(&player.play(1.0, burst)[0]);
+            player.play(14.0, burst);
+            (early, loudness(&player.play(1.0, burst)[0]))
+        };
+        let plain = left(&[]).1;
+        for more in [&[(id::DIFFUSION, 0.1)][..], &[(id::DIFFUSION, 0.3)], &[(id::DIFFUSION, 0.6)], &[(id::DIFFUSION, 1.0)], &[(id::DIFFUSION, 1.0), (id::DIFFUSION_SIZE, 0.0)], &[(id::PITCH, 5.0)], &[(id::PITCH, -7.0), (id::DIFFUSION, 0.8)]] {
+            let (early, late) = left(more);
+            if late > 0.8 * early && late > 1.2 * plain + 1e-3 {
+                wrong += &format!("{name} at {feedback} {more:?}: {early:.5} after 5 s, {late:.5} after 20, {plain:.5} plain\n");
             }
         }
         wrong
     });
     let wrong: String = found.into_iter().collect();
     assert!(wrong.is_empty(), "{wrong}");
+}
+
+#[test]
+fn a_coloured_loop_never_climbs_at_70() {
+    never_climbs(0.7);
+}
+
+#[test]
+fn a_coloured_loop_never_climbs_at_80() {
+    never_climbs(0.8);
+}
+
+#[test]
+fn a_coloured_loop_never_climbs_at_95() {
+    never_climbs(0.95);
 }
 
 /// A quiet note, then nothing: at 40 % feedback it's gone, however smeared.
@@ -373,18 +491,23 @@ fn a_smeared_loop_dies_away() {
 /// the level stays where the loop's ceiling and the machine's heads put it.
 #[test]
 fn no_settings_run_off() {
-    let mut seed = 11_u64;
-    let mut random = move || {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        (seed >> 11) as f64 / (1_u64 << 53) as f64
-    };
+    const RUNS: usize = 6;
     let parameters = delay::parameters();
-    let mut wrong = String::new();
-    let mut loudest = (0.0, "");
-    for (at, profile) in delay::profiles::PROFILES.iter().enumerate() {
-        for run in 0..6 {
+    let found = each_machine(|at, name| {
+        let mut seed = 11_u64;
+        let mut random = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        // One row of numbers for all the machines: this one's part of it.
+        for _ in 0..at * RUNS * (1 + 8 * 25) {
+            random();
+        }
+        let mut wrong = String::new();
+        let mut loudest = 0.0_f64;
+        for run in 0..RUNS {
             let mut player = Player::new(set(at, &[(id::DIFFUSION, random())]));
             for _ in 0..8 {
                 for _ in 0..12 {
@@ -394,16 +517,16 @@ fn no_settings_run_off() {
                 let _ = player.controller.set_index(delay::position(id::DIFFUSION).unwrap() as u32, Normalized::new(random()));
                 player.controller.collect();
                 let peak = peak(&player.play(0.4, |n| hum(n) + if n % 7_000 < 50 { 0.3 } else { 0.0 }));
-                if peak > loudest.0 {
-                    loudest = (peak, profile.id);
-                }
+                loudest = loudest.max(peak);
                 if peak.is_nan() || peak >= 6.0 {
-                    wrong += &format!("{} run {run}: {peak:.1}\n", profile.id);
+                    wrong += &format!("{name} run {run}: {peak:.1}\n");
                 }
             }
         }
-    }
-    eprintln!("the loudest is {:.2}, on {}", loudest.0, loudest.1);
+        (loudest, wrong)
+    });
+    eprintln!("the loudest is {:.2}", found.iter().map(|f| f.0).fold(0.0, f64::max));
+    let wrong: String = found.into_iter().map(|f| f.1).collect();
     assert!(wrong.is_empty(), "{wrong}");
 }
 

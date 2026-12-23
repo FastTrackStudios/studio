@@ -282,6 +282,9 @@ pub struct DelayChain {
     apart: bool,
     /// How long they have, samples.
     agreed: f64,
+    /// How far the second has handed the right side back to the first: what
+    /// they play can differ where what they hold doesn't (a cloud's grains).
+    hand_back: Ramp,
     loop_fx: LoopFx,
     colours: [Colour; 2],
     jumps: [Jump; 2],
@@ -419,6 +422,12 @@ impl Default for DelayChain {
 }
 
 impl DelayChain {
+    /// Whether a machine that can play both sides runs one for each now.
+    #[must_use]
+    pub const fn runs_two(&self) -> bool {
+        self.apart
+    }
+
     #[must_use]
     pub fn new() -> Self {
         let mut lr_smoother = ParamSmoother::new(8.0);
@@ -473,6 +482,7 @@ impl DelayChain {
             gate: Ramp::new(),
             apart: false,
             agreed: 0.0,
+            hand_back: Ramp::new(),
             loop_fx: LoopFx::new(),
             colours: [Colour::new(false), Colour::new(true)],
             jumps: [Jump::new(), Jump::new()],
@@ -781,14 +791,22 @@ impl DelayChain {
         if stereo_field && loops && !self.apart {
             self.apart = true;
             self.agreed = 0.0;
-            // (With nothing played yet, each side starts at its own time.)
-            if !fresh {
+            self.hand_back = Ramp::new();
+            // (With nothing played yet, sides that differ each start at their
+            // own time.)
+            if !fresh || !self.in_loop.sides_differ() {
                 self.delay_r.join(&self.delay_l);
             }
-        } else if self.apart && !loops && self.agreed > AGREED_S * self.sample_rate {
+        } else if self.apart && !loops && self.hand_back.now >= 1.0 {
             self.apart = false;
         }
         let apart = self.apart;
+        // Over 10 ms, and back again if the loop has something on meanwhile.
+        self.hand_back.aim(!loops && self.agreed > AGREED_S * self.sample_rate);
+        let hand_step = 1.0 / (0.01 * self.sample_rate);
+        if fresh && stereo_field {
+            self.jumps[1].reset(base_time_r);
+        }
         let colours = self.colours.iter().any(Colour::active);
         let jumps = self.delay_l.can_jump() && (self.time_jumps || self.jumps.iter().any(|j| j.gain < 1.0));
         if !jumps {
@@ -1002,10 +1020,9 @@ impl DelayChain {
                 let wet = if apart {
                     // Each heard on its own side: the one machine's image
                     // while the loops agree.
-                    let wet = (
-                        self.delay_l.tick_at_stereo_loop(in_l, at[0], |input, own, raw| record(0, input, own, raw)).0,
-                        self.delay_r.tick_at_stereo_loop(in_r, at[1], |input, own, raw| record(1, input, own, raw)).1,
-                    );
+                    let (left, one) = self.delay_l.tick_at_stereo_loop(in_l, at[0], |input, own, raw| record(0, input, own, raw));
+                    let (_, right) = self.delay_r.tick_at_stereo_loop(in_r, at[1], |input, own, raw| record(1, input, own, raw));
+                    let wet = (left, right + self.hand_back.tick(hand_step) * (one - right));
                     self.agreed = if (laid[0] - laid[1]).abs() < AGREES { self.agreed + 1.0 } else { 0.0 };
                     wet
                 } else if stereo_field {
