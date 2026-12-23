@@ -2,7 +2,9 @@
 //! algorithm) across the top with what it is for, the echo picture
 //! (frame's `viz.delay_taps`) beside the levels and the mix, and below
 //! them the two times (free, or as note values when synced), the
-//! feedback loop and the machine's character.
+//! feedback loop and the machine's character, then where the repeats sit
+//! between the sides, how they're held and coloured, and (a page each) the
+//! filters in the loop and the placed taps.
 //!
 //! The picture's taps follow Time L (its note's length at the host's tempo
 //! when synced) and its beat grid the host's tempo; feedback and mix reach
@@ -17,9 +19,10 @@ use crate::kit::{self, ACCENT, DIM, FAINT, GROUND, Input, Sheet};
 
 const NS: &str = "delay";
 const W: f64 = 1200.0;
-const H: f64 = 640.0;
+const H: f64 = 1056.0;
 const POWER: &str = "delay/on";
 const PROFILE: &str = "delay/profile";
+const PAGE: &str = "delay/loop_page";
 
 /// The delay's Pro.
 ///
@@ -33,7 +36,7 @@ pub fn delay() -> Pro {
     Pro {
         effect: "delay",
         name: "Delay",
-        description: "Every part of the delay: its fourteen machines, both times free or synced to a note, the link, the feedback loop's tone and duck, and the machine's drive, wow, flutter and character.",
+        description: "Every part of the delay: its fourteen machines, both times free or synced to a note, the link, the feedback loop's tone, duck and six filters, ping-pong, cross feedback, freeze, diffusion and pitch, sixteen placed taps, and the machine's drive, wow, flutter and character.",
         schema: effect_schemas::DELAY_VERSION,
         scene,
         size: (W, H),
@@ -74,6 +77,82 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     time(b, sheet, page, (12.0, 388.0, 470.0, 240.0));
     feedback(b, sheet, page, (490.0, 388.0, 300.0, 240.0));
     character(b, sheet, page, (798.0, 388.0, 390.0, 240.0));
+    sides(b, sheet, page, (12.0, 636.0, 580.0, 128.0));
+    colour(b, sheet, page, (600.0, 636.0, 588.0, 128.0));
+    pages(b, sheet, page, (12.0, 772.0, 1176.0, 274.0));
+}
+
+/// Where the repeats sit: ping-pong, what crosses, which side is turned
+/// over, and the wet's pan and width.
+fn sides(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Sides", rect);
+    kit::segments(b, sheet, s, delay::id::STEREO, (14.0, 30.0, 250.0, 26.0), &["Stereo", "Ping-Pong L", "Ping-Pong R"]);
+    kit::toggle(b, sheet, s, delay::id::INVERT_LEFT, "INVERT L", (14.0, 70.0, 120.0, 28.0));
+    kit::toggle(b, sheet, s, delay::id::INVERT_RIGHT, "INVERT R", (144.0, 70.0, 120.0, 28.0));
+    let knobs = [
+        (delay::id::BOOST, "Boost"),
+        (delay::id::CROSS, "Cross"),
+        (delay::id::PAN, "Pan"),
+        (delay::id::WIDTH, "Width"),
+    ];
+    for (at, (id, short)) in knobs.iter().enumerate() {
+        kit::knob(b, sheet, s, id, short, (310.0 + at as f64 * 74.0, 64.0), 40.0);
+    }
+}
+
+/// Holding the loop, how a time changes, and the smear and the shift.
+fn colour(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Repeats", rect);
+    kit::toggle(b, sheet, s, delay::id::FREEZE, "FREEZE", (14.0, 30.0, 96.0, 28.0));
+    kit::toggle(b, sheet, s, delay::id::DUCK_LOOP, "DUCK LOOP", (118.0, 30.0, 96.0, 28.0));
+    kit::cycle(b, sheet, s, delay::id::TIME_CHANGE, "TIME", (14.0, 70.0, 200.0, 28.0));
+    kit::knob(b, sheet, s, delay::id::DIFFUSION, "Diffusion", (262.0, 64.0), 40.0);
+    kit::knob(b, sheet, s, delay::id::DIFFUSION_SIZE, "Size", (334.0, 64.0), 40.0);
+    kit::knob(b, sheet, s, delay::id::PITCH, "Pitch", (406.0, 64.0), 40.0);
+    kit::cycle(b, sheet, s, delay::id::DIFFUSION_PLACE, "SMEAR", (450.0, 30.0, 126.0, 28.0));
+    kit::cycle(b, sheet, s, delay::id::PITCH_PLACE, "SHIFT", (450.0, 70.0, 126.0, 28.0));
+}
+
+/// The loop's filters and the placed taps, a page each.
+fn pages(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Loop", rect);
+    kit::local_segments(b, sheet, s, "loop_page", "Loop", &["Filters", "Taps"], (60.0, 4.0, 220.0, 22.0));
+    let inner = (0.0, 30.0, rect.2, rect.3 - 30.0);
+
+    let filters = kit::shown_when(b, s, "Filters", inner, PAGE, &[0.0]);
+    kit::cycle(b, sheet, filters, delay::id::FILTER_ROUTING, "JOINED", (852.0, 0.0, 170.0, 22.0));
+    kit::toggle(b, sheet, filters, delay::id::FILTER_AUTO_MUTE, "AUTO MUTE", (1030.0, 0.0, 136.0, 22.0));
+    let each = (rect.2 - 20.0) / delay::filters::BANDS as f64;
+    for band in 1..=delay::filters::BANDS {
+        let id = |id: &str| delay::numbered(id, band);
+        let w = each - 6.0;
+        let column = kit::section(b, filters, "", (((band - 1) as f64).mul_add(each, 10.0), 28.0, w, 208.0));
+        kit::toggle(b, sheet, column, &id(delay::id::FILTER_ON), &format!("FILTER {band}"), (6.0, 6.0, 82.0, 22.0));
+        kit::step_chip(b, sheet, column, &id(delay::id::FILTER_SHAPE), (94.0, 6.0, w - 100.0, 22.0));
+        kit::knob(b, sheet, column, &id(delay::id::FILTER_FREQUENCY), "Freq", (w * 0.27, 74.0), 40.0);
+        kit::knob(b, sheet, column, &id(delay::id::FILTER_GAIN), "Gain", (w * 0.73, 74.0), 40.0);
+        kit::knob(b, sheet, column, &id(delay::id::FILTER_Q), "Q", (w * 0.2, 164.0), 28.0);
+        kit::knob(b, sheet, column, &id(delay::id::FILTER_PAN), "Pan", (w * 0.5, 164.0), 28.0);
+        kit::step_chip(b, sheet, column, &id(delay::id::FILTER_SLOPE), (w * 0.67, 152.0, w * 0.33 - 6.0, 22.0));
+    }
+
+    let taps = kit::shown_when(b, s, "Taps", inner, PAGE, &[1.0]);
+    kit::toggle(b, sheet, taps, delay::id::TAPS, "TAPS", (12.0, 8.0, 84.0, 26.0));
+    kit::label(b, taps, "MAIN", (12.0, 50.0, 84.0), 8.5, DIM, TextAlign::Center);
+    kit::knob(b, sheet, taps, delay::id::MAIN_LEVEL, "Level", (54.0, 96.0), 40.0);
+    kit::knob(b, sheet, taps, delay::id::MAIN_PAN, "Pan", (54.0, 186.0), 40.0);
+    let each = (rect.2 - 116.0) / delay::PLACED_TAPS as f64;
+    for tap in 1..=delay::PLACED_TAPS {
+        let id = |id: &str| delay::numbered(id, tap);
+        let x = ((tap - 1) as f64).mul_add(each, 108.0);
+        kit::toggle(b, sheet, taps, &id(delay::id::TAP_ON), &tap.to_string(), (x, 8.0, each - 6.0, 26.0));
+        for (at, (which, name, centre)) in [(delay::id::TAP_TIME, "time", false), (delay::id::TAP_LEVEL, "level", false), (delay::id::TAP_PAN, "pan", true)].into_iter().enumerate() {
+            kit::lane(b, sheet, taps, &id(which), ((each - 26.0) / 2.0 + x, 52.0 + at as f64 * 64.0, 20.0, 42.0), centre);
+            if tap == 1 {
+                kit::label(b, taps, name, (x - 6.0, 42.0 + at as f64 * 64.0, each + 6.0), 7.5, FAINT, TextAlign::Center);
+            }
+        }
+    }
 }
 
 /// The contract's parameter `id`, as it is.

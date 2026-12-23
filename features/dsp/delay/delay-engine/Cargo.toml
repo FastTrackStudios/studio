@@ -20,6 +20,8 @@ time.workspace = true
 transport.workspace = true
 architect = { workspace = true, features = ["rt"] }
 thiserror = { workspace = true, features = ["std"] }
+# The repeats' spectrum, worked out on the reader's thread.
+realfft = "3.0"
 
 [dev-dependencies]
 dsp-core = { workspace = true, features = ["audio", "golden"] }

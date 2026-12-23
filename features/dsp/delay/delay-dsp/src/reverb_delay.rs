@@ -207,9 +207,17 @@ impl ReverbDelay {
     /// # Panics
     ///
     /// Panics if `mod_phase` is indexed out of bounds (invariant: m is always 0 or 1).
-    pub fn tick(&mut self, input: f64, _ch: usize) -> f64 {
+    pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back| input + back)
+    }
+
+    /// [`tick`](Self::tick), what enters the tank decided by `record`. The
+    /// tank is a network of four loops with no single way back, so what
+    /// comes back is given as nothing: `record` acts once, on the way in.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, _ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
         // Pre-delay (smoothed against zipper on the TIME knob).
-        self.predelay.write(input);
+        self.predelay.write(record(input, 0.0));
         self.pre_smoother.set_target(self.time_ms * 0.001 * self.sample_rate);
         let pre_pos = self
             .pre_smoother
@@ -283,6 +291,11 @@ impl ReverbDelay {
 
         self.feedback_sample = wet * self.line_g;
         wet
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.pre_smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
     }
 
     #[must_use]

@@ -436,11 +436,18 @@ impl TapeDelay {
     /// Each head reads at its ratio × base time. All heads share the same
     /// wow/flutter modulation (physically correct — same tape transport).
     /// Feedback is derived from the combined output.
+    pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input and what comes back round the loop (their sum, in `tick`).
     #[expect(
         clippy::too_many_lines,
         reason = "one pass of the tape transport: motor speed and inertia, wow, flutter, crinkle, the three heads, saturation, the feedback filters and the DC blocker. It is long because a tape machine has that many stages in series, and each helper would need most of the same locals"
     )]
-    pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
         // Fast transport = higher fidelity: half the mechanical instability
         // (wow/flutter/crinkle) for the same knob settings.
         let speed_scale = match self.tape_speed {
@@ -656,7 +663,7 @@ impl TapeDelay {
             20_000.0f64.min(self.sample_rate * 0.45)
         };
         self.record_aa.set_cutoff(aa_cutoff, self.sample_rate);
-        let write_in = self.record_aa.tick(input + fb);
+        let write_in = self.record_aa.tick(record(input, fb));
 
         let cap = num::count_to_f64(self.tape.len());
         let old_pos = self.write_phase;

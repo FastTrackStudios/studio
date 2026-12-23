@@ -107,7 +107,7 @@ fn the_places_it_reads_are_the_contracts() {
     let places = crate::places();
     assert_eq!(places.len(), delay::PARAMETER_COUNT);
     for (at, name) in places {
-        assert_eq!(delay::position(name), Some(at), "{name}");
+        assert_eq!(delay::position(&name), Some(at), "{name}");
     }
 }
 
@@ -237,23 +237,24 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
     assert!(changes > 0 && peak > 0.0, "it played while {changes} changes were made");
 }
 
-/// Every profile, every parameter, each set to three values: the audio
-/// thread allocates nothing in the blocks after (a profile's new engines
-/// are built by the controller).
+/// Every profile, every parameter in turn, each set to three values, one on
+/// top of the other: the audio thread allocates nothing in the blocks after
+/// (a new chain's engines are built by the controller). The profile itself
+/// goes last, so each profile's own parameters are the ones measured.
 #[test]
 fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
     let mut allocated = Vec::new();
     for profile in 0..delay::profiles::PROFILES.len() {
-        for index in 0..delay::PARAMETER_COUNT as u32 {
-            for value in [0.0, 0.37, 1.0] {
-                let mut values = Values::default();
-                values.0[0] = profile as f64;
-                let (controller, mut delay) = Delay::with_values(values, RATE, FRAMES);
-                let mut rig = Rig::new(&delay, &FORMAT);
-                let mut block = Block::new(0, FRAMES, RATE);
-                rig.clear_inputs(FRAMES);
-                rig.run(&mut delay, &block);
-                block = block.next();
+        for value in [0.0, 0.37, 1.0] {
+            let mut values = Values::default();
+            values.0[0] = profile as f64;
+            let (controller, mut delay) = Delay::with_values(values, RATE, FRAMES);
+            let mut rig = Rig::new(&delay, &FORMAT);
+            let mut block = Block::new(0, FRAMES, RATE);
+            rig.clear_inputs(FRAMES);
+            rig.run(&mut delay, &block);
+            block = block.next();
+            for index in (1..delay::PARAMETER_COUNT as u32).chain([0]) {
                 controller.set_index(index, Normalized::new(value)).expect("a delay parameter");
                 let ((), calls) = architect::rt::allocator_calls(|| {
                     for _ in 0..3 {
@@ -262,6 +263,7 @@ fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
                         block = block.next();
                     }
                 });
+                controller.collect();
                 if calls > 0 {
                     allocated.push(format!("{} {:?} = {value}: {calls}", delay::profiles::PROFILES[profile].id, delay::parameters()[index as usize].id));
                 }
@@ -270,7 +272,6 @@ fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
     }
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
 }
-
 
 #[test]
 fn the_tone_is_a_high_cut_from_500_hz_to_20_khz_even_in_pitch() {

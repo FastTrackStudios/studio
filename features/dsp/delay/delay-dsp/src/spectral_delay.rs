@@ -437,17 +437,30 @@ impl SpectralDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
-        self.tick_inner(input, ch, false).0
+        self.tick_loop(input, ch, |input, back| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input and what comes back round the loop (their sum, in `tick`).
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
+        self.tick_inner(input, ch, false, &mut record).0
     }
 
     /// Stereo tick: each grain lands in the stereo field per its
     /// spawn-time random pan (scaled by `spread`). Feedback stays a
     /// mono plain tap, identical to [`Self::tick`].
     pub fn tick_stereo(&mut self, input: f64) -> (f64, f64) {
-        self.tick_inner(input, 0, true)
+        self.tick_stereo_loop(input, |input, back| input + back)
     }
 
-    fn tick_inner(&mut self, input: f64, ch: usize, stereo: bool) -> (f64, f64) {
+    /// [`tick_stereo`](Self::tick_stereo) with [`tick_loop`](Self::tick_loop)'s `record`.
+    #[inline]
+    pub fn tick_stereo_loop(&mut self, input: f64, record: impl FnMut(f64, f64) -> f64) -> (f64, f64) {
+        self.tick_inner(input, 0, true, record)
+    }
+
+    fn tick_inner(&mut self, input: f64, ch: usize, stereo: bool, mut record: impl FnMut(f64, f64) -> f64) -> (f64, f64) {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick();
@@ -543,10 +556,15 @@ impl SpectralDelay {
         fb = self.decay_tilt_eq.tick(fb, ch);
         fb = fb.clamp(-1.5, 1.5);
 
-        self.delay.write(input + fb);
+        self.delay.write(record(input, fb));
         self.feedback_sample = fb;
 
         (wet_l, wet_r)
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
     }
 
     #[must_use]

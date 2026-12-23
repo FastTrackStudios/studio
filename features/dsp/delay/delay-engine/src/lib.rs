@@ -29,16 +29,26 @@
 //! tempo heard starts the delay afresh at the synced time (nothing has
 //! played yet in a graph: the timeline is there from the first block).
 
+use std::sync::Arc;
+
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
-use delay::{MAX_TIME_MS, MIN_TIME_MS, PARAMETER_COUNT, id};
+use delay::filters::{BANDS, Band, Routing, Shape};
+use delay::{DelayStyle, MAX_TIME_MS, MIN_TIME_MS, PARAMETER_COUNT, PLACED_TAPS, id, numbered, place};
 use delay_dsp::DelayChain;
+use delay_dsp::{loop_fx, pattern};
+use delay_dsp::taps::Placed;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 use transport::{Follow, Run, Timeline};
+
+mod meters;
+
+pub use delay_dsp::pattern::Repeat;
+pub use meters::Meters;
 
 /// How many chains may be on their way at once (sent, or back and not yet freed).
 const IN_FLIGHT: usize = 4;
@@ -96,10 +106,31 @@ const MIX: usize = 13;
 const CHARACTER_A: usize = 14;
 const CHARACTER_B: usize = 15;
 
+/// The places in a group, from its start ([`place`]).
+mod side {
+    pub const BOOST: usize = 0;
+    pub const STEREO: usize = 1;
+    pub const CROSS: usize = 2;
+    pub const INVERT_LEFT: usize = 3;
+    pub const INVERT_RIGHT: usize = 4;
+    pub const PAN: usize = 5;
+    pub const WIDTH: usize = 6;
+}
+mod colour {
+    pub const FREEZE: usize = 0;
+    pub const DUCK_LOOP: usize = 1;
+    pub const TIME_CHANGE: usize = 2;
+    pub const DIFFUSION: usize = 3;
+    pub const DIFFUSION_SIZE: usize = 4;
+    pub const DIFFUSION_PLACE: usize = 5;
+    pub const PITCH: usize = 6;
+    pub const PITCH_PLACE: usize = 7;
+}
+
 /// The places above, checked against the contract's ids (by a test).
 #[must_use]
-pub fn places() -> Vec<(usize, &'static str)> {
-    vec![
+pub fn places() -> Vec<(usize, String)> {
+    let mut all: Vec<(usize, String)> = [
         (PROFILE, id::PROFILE),
         (TIME_LEFT, id::TIME_LEFT),
         (TIME_RIGHT, id::TIME_RIGHT),
@@ -116,7 +147,106 @@ pub fn places() -> Vec<(usize, &'static str)> {
         (MIX, id::MIX),
         (CHARACTER_A, id::CHARACTER_A),
         (CHARACTER_B, id::CHARACTER_B),
+        (place::FILTER_ROUTING, id::FILTER_ROUTING),
+        (place::FILTER_ROUTING + 1, id::FILTER_AUTO_MUTE),
+        (place::SIDES + side::BOOST, id::BOOST),
+        (place::SIDES + side::STEREO, id::STEREO),
+        (place::SIDES + side::CROSS, id::CROSS),
+        (place::SIDES + side::INVERT_LEFT, id::INVERT_LEFT),
+        (place::SIDES + side::INVERT_RIGHT, id::INVERT_RIGHT),
+        (place::SIDES + side::PAN, id::PAN),
+        (place::SIDES + side::WIDTH, id::WIDTH),
+        (place::COLOUR + colour::FREEZE, id::FREEZE),
+        (place::COLOUR + colour::DUCK_LOOP, id::DUCK_LOOP),
+        (place::COLOUR + colour::TIME_CHANGE, id::TIME_CHANGE),
+        (place::COLOUR + colour::DIFFUSION, id::DIFFUSION),
+        (place::COLOUR + colour::DIFFUSION_SIZE, id::DIFFUSION_SIZE),
+        (place::COLOUR + colour::DIFFUSION_PLACE, id::DIFFUSION_PLACE),
+        (place::COLOUR + colour::PITCH, id::PITCH),
+        (place::COLOUR + colour::PITCH_PLACE, id::PITCH_PLACE),
+        (place::TAPS, id::TAPS),
+        (place::TAPS + 1, id::MAIN_LEVEL),
+        (place::TAPS + 2, id::MAIN_PAN),
     ]
+    .map(|(at, id)| (at, id.to_string()))
+    .to_vec();
+    for band in 0..BANDS {
+        let ids = [
+            id::FILTER_ON,
+            id::FILTER_SHAPE,
+            id::FILTER_FREQUENCY,
+            id::FILTER_GAIN,
+            id::FILTER_Q,
+            id::FILTER_SLOPE,
+            id::FILTER_PAN,
+        ];
+        all.extend(ids.iter().zip(place::FILTERS + band * place::FILTER..).map(|(id, at)| (at, numbered(id, band + 1))));
+    }
+    for tap in 0..PLACED_TAPS {
+        let ids = [id::TAP_ON, id::TAP_TIME, id::TAP_LEVEL, id::TAP_PAN];
+        all.extend(ids.iter().zip(place::TAPS + 3 + tap * place::TAP..).map(|(id, at)| (at, numbered(id, tap + 1))));
+    }
+    all
+}
+
+/// The loop's filters as `values` have them, and how they're joined.
+#[must_use]
+pub fn filters(values: &Values) -> ([Band; BANDS], Routing) {
+    let index = |v: f64| v.round().max(0.0) as usize;
+    let bands = core::array::from_fn(|band| {
+        let at = place::FILTERS + band * place::FILTER;
+        let [on, shape, hz, gain_db, q, slope, pan] = core::array::from_fn(|k| values.0[at + k]);
+        Band {
+            on: on >= 0.5,
+            shape: Shape::from_index(index(shape)),
+            hz,
+            gain_db,
+            q,
+            slope: index(slope),
+            pan,
+        }
+    });
+    (bands, Routing::from_index(index(values.0[place::FILTER_ROUTING])))
+}
+
+/// What the loop does to a repeat, as `values` have it.
+fn in_loop(values: &Values) -> loop_fx::Settings {
+    let v = &values.0;
+    let (bands, routing) = filters(values);
+    let place_of = |at: usize| v[place::COLOUR + at] < 0.5;
+    loop_fx::Settings {
+        bands,
+        routing,
+        auto_mute: v[place::FILTER_ROUTING + 1] >= 0.5,
+        cross: v[place::SIDES + side::CROSS],
+        invert: [v[place::SIDES + side::INVERT_LEFT] >= 0.5, v[place::SIDES + side::INVERT_RIGHT] >= 0.5],
+        ping_pong: v[place::SIDES + side::STEREO] >= 0.5,
+        pushed: v[place::SIDES + side::BOOST] > 0.0,
+        diffusion: if place_of(colour::DIFFUSION_PLACE) { v[place::COLOUR + colour::DIFFUSION] } else { 0.0 },
+        diffusion_size: v[place::COLOUR + colour::DIFFUSION_SIZE],
+        pitch: if place_of(colour::PITCH_PLACE) { v[place::COLOUR + colour::PITCH] } else { 0.0 },
+    }
+}
+
+/// The machine's own level and pan, and the placed taps.
+fn taps(values: &Values) -> (Placed, [Placed; PLACED_TAPS]) {
+    let v = &values.0;
+    let main = Placed {
+        on: true,
+        share: 1.0,
+        level: v[place::TAPS + 1],
+        pan: v[place::TAPS + 2],
+    };
+    let placed = core::array::from_fn(|tap| {
+        let at = place::TAPS + 3 + tap * place::TAP;
+        Placed {
+            on: v[at] >= 0.5,
+            share: v[at + 1],
+            level: v[at + 2],
+            pan: v[at + 3],
+        }
+    });
+    (main, placed)
 }
 
 /// A time in ms: `free_ms`, or (synced) note value `note` at `tempo` (bpm;
@@ -128,6 +258,16 @@ fn time_ms(sync: bool, free_ms: f64, note: f64, tempo: Option<f64>) -> f64 {
         division: MusicalTime::from_param(note.round() as i32),
     }
     .resolve_ms_clamped(tempo, MIN_TIME_MS, MAX_TIME_MS)
+}
+
+/// Both sides' times, ms.
+fn times(values: &Values, tempo: Option<f64>) -> [f64; 2] {
+    let v = &values.0;
+    let sync = v[TIME_SYNC] >= 0.5;
+    let left = time_ms(sync, v[TIME_LEFT], v[NOTE_LEFT], tempo);
+    // Link mirrors the left time onto the right, note value included.
+    let right = if v[LINK] >= 0.5 { left } else { time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo) };
+    [left, right]
 }
 
 /// The feedback loop's high cut, Hz, for tone `tone` (0 to 1): 500 Hz to
@@ -153,13 +293,10 @@ pub fn sync(chain: &mut DelayChain, values: &Values, config: AudioConfig) {
 /// [`sync`], a synced time at `tempo` (bpm).
 pub fn sync_at(chain: &mut DelayChain, values: &Values, config: AudioConfig, tempo: Option<f64>) {
     let v = &values.0;
-    let sync = v[TIME_SYNC] >= 0.5;
-    let left = time_ms(sync, v[TIME_LEFT], v[NOTE_LEFT], tempo);
-    // Link mirrors the left time onto the right, note value included.
-    let right = if v[LINK] >= 0.5 { left } else { time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo) };
+    let [left, right] = times(values, tempo);
     for (engine, time) in [(&mut chain.delay_l, left), (&mut chain.delay_r, right)] {
         engine.time_ms = time;
-        engine.feedback = v[FEEDBACK];
+        engine.feedback = v[FEEDBACK] + v[place::SIDES + side::BOOST];
         // Tone is the feedback loop's high cut.
         engine.hicut_freq = tone_hz(v[TONE]);
         engine.drive = v[DRIVE];
@@ -168,10 +305,25 @@ pub fn sync_at(chain: &mut DelayChain, values: &Values, config: AudioConfig, tem
         engine.flutter_depth = v[FLUTTER];
     }
     // The amount doubles as the switch (0 is off).
-    chain.ducking_enabled = v[DUCK] > 0.001;
+    chain.duck_gate = v[place::COLOUR + colour::DUCK_LOOP] >= 0.5;
+    chain.ducking_enabled = v[DUCK] > 0.001 || chain.duck_gate;
     chain.ducker.amount = v[DUCK];
     chain.ducker.threshold = 0.1;
     chain.mix = v[MIX];
+    chain.in_loop = in_loop(values);
+    chain.starts_right = v[place::SIDES + side::STEREO] >= 1.5;
+    [chain.pan_l, chain.pan_r] = pattern::line_pans(v[place::SIDES + side::PAN]);
+    chain.width = v[place::SIDES + side::WIDTH];
+    chain.freeze = v[place::COLOUR + colour::FREEZE] >= 0.5;
+    chain.time_jumps = v[place::COLOUR + colour::TIME_CHANGE] >= 0.5;
+    let after = |place: usize, amount: usize| if v[place::COLOUR + place] >= 0.5 { v[place::COLOUR + amount] } else { 0.0 };
+    chain.after = (
+        after(colour::DIFFUSION_PLACE, colour::DIFFUSION),
+        v[place::COLOUR + colour::DIFFUSION_SIZE],
+        after(colour::PITCH_PLACE, colour::PITCH),
+    );
+    chain.taps.on = v[place::TAPS] >= 0.5;
+    (chain.taps.main, chain.taps.placed) = taps(values);
     chain.update(config);
 }
 
@@ -200,11 +352,16 @@ pub fn config(rate: SampleRate, max_frames: u32) -> AudioConfig {
 
 /// Whether going from `before` to `after` needs a new chain, built on the
 /// control side: another profile (its engines are built anew, which
-/// allocates). A new chain starts with no repeats, as the plug-in's
-/// engines did on a profile change.
+/// allocates), or a machine that plays both sides from one loop having to
+/// run one for each (the other's would hold nothing, or something old). A
+/// new chain starts with no repeats, as the plug-in's engines did on a
+/// profile change.
 #[must_use]
 pub fn rebuilds(before: &Values, after: &Values) -> bool {
+    let style = after.profile().style;
     before.profile() != after.profile()
+        || matches!(style, DelayStyle::Drum | DelayStyle::MultiTap | DelayStyle::Spectral)
+            && in_loop(before).sides_differ() != in_loop(after).sides_differ()
 }
 
 /// Why a parameter wasn't set.
@@ -220,6 +377,57 @@ impl From<Busy> for DelayError {
     fn from(_: Busy) -> DelayError {
         DelayError::Busy
     }
+}
+
+/// The first `most` repeats of a delay set to `values`, at `tempo` (bpm; for
+/// a synced time), up to `until_ms`, earliest first: the machine's real taps
+/// and heads, the placed ones, and how the loop throws them between the
+/// sides. Runs no sound: a panel asks when a value changes.
+#[must_use]
+pub fn repeats(values: &Values, tempo: Option<f64>, until_ms: f64, most: usize) -> Vec<pattern::Repeat> {
+    let v = &values.0;
+    let style = values.profile().style;
+    let times = times(values, tempo);
+    let (least, longest) = style.time_range_ms();
+    let loops = in_loop(values);
+    let field = matches!(style, DelayStyle::Drum | DelayStyle::MultiTap | DelayStyle::Spectral);
+    let bounces = loops.ping_pong && style != DelayStyle::Reverb;
+    let one_tap = matches!(
+        style,
+        DelayStyle::Tape | DelayStyle::Clean | DelayStyle::Bbd | DelayStyle::LoFi | DelayStyle::Shimmer | DelayStyle::Pitch | DelayStyle::Filter
+    );
+    // One machine for both sides plays the left's time.
+    let split = field && loops.sides_differ();
+    let times = if field && !split { [times[0]; 2] } else { times };
+    pattern::repeats(
+        &pattern::Setup {
+            style,
+            time_ms: times.map(|t| t.clamp(least, longest)),
+            feedback: v[FEEDBACK] + v[place::SIDES + side::BOOST],
+            cross: loops.cross,
+            invert: loops.invert,
+            ping_pong: loops.ping_pong.then_some(usize::from(v[place::SIDES + side::STEREO] >= 1.5)),
+            frozen: v[place::COLOUR + colour::FREEZE] >= 0.5,
+            offset_ms: if field || bounces { 0.0 } else { SIDE_OFFSET_MS },
+            late_ms: if loops.pitch == 0.0 || one_tap { 0.0 } else { loop_fx::LATE_MS },
+            width: v[place::SIDES + side::WIDTH],
+            pan: v[place::SIDES + side::PAN],
+            taps: (v[place::TAPS] >= 0.5).then(|| taps(values)),
+        },
+        until_ms,
+        most,
+    )
+}
+
+/// How late the right side plays, ms (the chain's own default, which the
+/// parameters don't reach): what spreads a linked pair.
+const SIDE_OFFSET_MS: f64 = 8.0;
+
+/// The filters' curve on one side (0 left) as `values` have them, in dB at
+/// each of `hz`: one trip round the loop. `rate` is the engine's.
+pub fn filter_curve(values: &Values, side: usize, rate: f64, hz: &[f64], out: &mut [f64]) {
+    let (bands, routing) = filters(values);
+    delay_dsp::loop_filter::response(&bands, routing, side, rate, hz, out);
 }
 
 /// The delay.
@@ -239,6 +447,10 @@ pub struct Delay {
     /// What new chains are made for.
     #[control]
     format: AudioConfig,
+    /// What a panel draws of it.
+    #[control]
+    shown: Arc<Meters>,
+    meters: Arc<Meters>,
     /// Replaced chains, back to the control side to be freed.
     returns: GiveBack<Box<DelayChain>>,
     #[control]
@@ -294,10 +506,13 @@ impl Delay {
     fn assemble(values: Values, chain: Box<DelayChain>, config: AudioConfig) -> (DelayController, DelayProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let frames = config.max_buffer_size;
+        let meters = Arc::new(Meters::new(config.sample_rate));
         // The chain is made already: nothing is published until a value is set.
         Delay::pair(
             (values, delay::parameters()),
             config,
+            Arc::clone(&meters),
+            meters,
             returns,
             collector,
             chain,
@@ -362,6 +577,21 @@ impl DelayController {
     #[must_use]
     pub fn values(&self) -> Values {
         self.held.lock().0
+    }
+
+    /// The wet signal's levels and spectrum, and what went in over the last
+    /// seconds: what lights a panel's repeats.
+    #[must_use]
+    pub fn meters(&self) -> Arc<Meters> {
+        Arc::clone(&self.shown.lock())
+    }
+
+    /// The first `most` repeats as the delay is set, at `tempo` (bpm; for a
+    /// synced time), up to `until_ms`: when each comes, how loud on each
+    /// side ([`repeats`]).
+    #[must_use]
+    pub fn repeats(&self, tempo: Option<f64>, until_ms: f64, most: usize) -> Vec<pattern::Repeat> {
+        repeats(&self.values(), tempo, until_ms, most)
     }
 
     /// Free the chains that have come back. Returns how many.
@@ -438,6 +668,7 @@ impl Processor for DelayProcessor {
                 *into = f64::from(*from);
             }
         }
+        let mut seen = self.meters.begin(&self.left[..frames], &self.right[..frames]);
         // The block in runs of the timeline, each at its tempo.
         self.runs.clear();
         if let Some(timeline) = inputs.get::<Timeline>(1) {
@@ -466,14 +697,15 @@ impl Processor for DelayProcessor {
             let from = (run.offset as usize).max(at).min(frames);
             let end = end.max(from).min(frames);
             if from > at {
-                self.chain.process(&mut self.left[at..from], &mut self.right[at..from]);
+                self.chain.process_heard(&mut self.left[at..from], &mut self.right[at..from], |wet| seen.wet(wet));
             }
-            self.chain.process(&mut self.left[from..end], &mut self.right[from..end]);
+            self.chain.process_heard(&mut self.left[from..end], &mut self.right[from..end], |wet| seen.wet(wet));
             at = end;
         }
         if at < frames {
-            self.chain.process(&mut self.left[at..frames], &mut self.right[at..frames]);
+            self.chain.process_heard(&mut self.left[at..frames], &mut self.right[at..frames], |wet| seen.wet(wet));
         }
+        seen.end();
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {

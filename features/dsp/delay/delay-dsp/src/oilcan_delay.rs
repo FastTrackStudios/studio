@@ -94,13 +94,13 @@ impl OilCanDelay {
     const SHORT_RATIO: f64 = 0.55;
     /// Disc-rotation period relative to the (long-head) first echo.
     /// > 1.0: the ghost recurs later than the first echo (off-kilter).
-    const ROTATION_RATIO: f64 = 1.45;
+    pub(crate) const ROTATION_RATIO: f64 = 1.45;
     /// Write-head charge-transfer efficiency: the write only PARTIALLY
     /// re-charges the disc each revolution (`disc[w] = α·in + (1−α)·disc[w]`,
     /// Tel-Ray no-erase physics), so 1−α of last revolution's charge
     /// survives every lap — the ghost-echo recurrence falls out of the
     /// write equation instead of being a bolted-on tap.
-    const WRITE_ALPHA: f64 = 0.6;
+    pub(crate) const WRITE_ALPHA: f64 = 0.6;
 
     #[must_use]
     pub fn new() -> Self {
@@ -172,6 +172,13 @@ impl OilCanDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input and what comes back round the loop (their sum, in `tick`).
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick();
@@ -243,7 +250,7 @@ impl OilCanDelay {
         // every rotation compounds it (matches FILTER acting at
         // Repeats = 0 on the real unit).
         let residue = self.delay.read_cubic(rotation_pos);
-        let mut record = self.lp.tick(input + fb, ch);
+        let mut record = self.lp.tick(record(input, fb), ch);
         if self.murk_active {
             record = self.murk_hp.tick(record, ch);
         }
@@ -252,6 +259,11 @@ impl OilCanDelay {
         self.feedback_sample = fb;
 
         output
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
     }
 
     #[must_use]

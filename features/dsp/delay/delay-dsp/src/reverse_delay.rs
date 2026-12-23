@@ -130,6 +130,13 @@ impl ReverseDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input and what comes back round the loop (their sum, in `tick`).
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
         let grain_len = num::f64_to_index(self.time_ms * 0.001 * self.sample_rate).max(64);
         self.grain_samples = grain_len;
 
@@ -145,7 +152,7 @@ impl ReverseDelay {
         }
 
         // Record forward (input + recirculated reversed repeats).
-        self.delay.write(input + self.feedback_sample);
+        self.delay.write(record(input, self.feedback_sample));
 
         // Delay-line modulation (wobble on the reversed read heads).
         let mod_off = if self.mod_depth > 0.0 {

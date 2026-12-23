@@ -129,10 +129,182 @@ pub struct DelayStageParams {
     #[persist = "profile_id"]
     pub profile_id: parking_lot::RwLock<String>,
 
-    /// Where this delay sits in the stack (`use`, `on`, `lane`). Last, so
-    /// the params above keep their pre-stack order.
+    /// Where this delay sits in the stack (`use`, `on`, `lane`). After the
+    /// params above, so they keep their pre-stack order.
     #[nested]
     pub place: crate::fx::stack_host::StagePlacement,
+
+    // Everything below was added after `place`, at the end so what was
+    // there keeps its order. Each starts out of the way: a session saved
+    // without it plays as it did.
+    /// The filters in the loop (ids `fb_on_1`…`fb_pan_6`).
+    #[nested(array, group = "Loop Filter")]
+    pub filters: [FilterParams; delay::filters::BANDS],
+    /// How they're joined (`delay::filters::Routing`).
+    #[id = "fb_routing"]
+    pub filter_routing: IntParam,
+    /// Fade out a loop that rings by itself once its input is silent.
+    #[id = "fb_automute"]
+    pub filter_auto_mute: BoolParam,
+
+    /// More feedback than `feedback` has, the loop saturating.
+    #[id = "fb_boost"]
+    pub boost: FloatParam,
+    /// Two delays, or a ping-pong and the side it starts on.
+    #[id = "stereo"]
+    pub stereo: IntParam,
+    /// How much of what comes back to a side is the other side's.
+    #[id = "fb_cross"]
+    pub cross: FloatParam,
+    #[id = "fb_inv_l"]
+    pub invert_l: BoolParam,
+    #[id = "fb_inv_r"]
+    pub invert_r: BoolParam,
+    /// The repeats' place between the sides, and their width.
+    #[id = "pan"]
+    pub pan: FloatParam,
+    #[id = "width"]
+    pub width: FloatParam,
+
+    /// Hold what's in the loop and hear nothing new.
+    #[id = "freeze"]
+    pub freeze: BoolParam,
+    /// Close the loop while the input plays.
+    #[id = "fb_duck"]
+    pub duck_loop: BoolParam,
+    /// A changed time bends the pitch, or keeps it.
+    #[id = "time_change"]
+    pub time_change: IntParam,
+    #[id = "diffusion"]
+    pub diffusion: FloatParam,
+    #[id = "diff_size"]
+    pub diffusion_size: FloatParam,
+    #[id = "diff_place"]
+    pub diffusion_place: IntParam,
+    #[id = "pitch"]
+    pub pitch: FloatParam,
+    #[id = "pitch_place"]
+    pub pitch_place: IntParam,
+
+    /// The placed taps, and the machine's own level and pan beside them.
+    #[id = "taps"]
+    pub taps: BoolParam,
+    #[id = "main_level"]
+    pub main_level: FloatParam,
+    #[id = "main_pan"]
+    pub main_pan: FloatParam,
+    /// Ids `tap_on_1`…`tap_pan_15`.
+    #[nested(array, group = "Tap")]
+    pub placed: [TapParams; delay::PLACED_TAPS],
+}
+
+/// One filter in the feedback loop.
+#[derive(Params)]
+pub struct FilterParams {
+    #[id = "fb_on"]
+    pub on: BoolParam,
+    #[id = "fb_shape"]
+    pub shape: IntParam,
+    #[id = "fb_freq"]
+    pub freq_hz: FloatParam,
+    #[id = "fb_gain"]
+    pub gain_db: FloatParam,
+    #[id = "fb_q"]
+    pub q: FloatParam,
+    #[id = "fb_slope"]
+    pub slope: IntParam,
+    #[id = "fb_pan"]
+    pub pan: FloatParam,
+}
+
+/// One placed tap.
+#[derive(Params)]
+pub struct TapParams {
+    #[id = "tap_on"]
+    pub on: BoolParam,
+    /// Its time as a share of the delay's.
+    #[id = "tap_time"]
+    pub time: FloatParam,
+    #[id = "tap_level"]
+    pub level: FloatParam,
+    #[id = "tap_pan"]
+    pub pan: FloatParam,
+}
+
+/// A share shown as a percentage, up to `max`.
+fn percent(name: &'static str, max: f32, default: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max })
+        .with_unit("%")
+        .with_value_to_string(formatters::v2s_f32_percentage(0))
+        .with_string_to_value(formatters::s2v_f32_percentage())
+}
+
+/// A place between the sides, −1 left to 1 right.
+fn balance(name: &'static str) -> FloatParam {
+    FloatParam::new(name, 0.0, FloatRange::Linear { min: -1.0, max: 1.0 })
+        .with_value_to_string(formatters::v2s_f32_panning())
+        .with_string_to_value(formatters::s2v_f32_panning())
+}
+
+/// One of `names`, by its place.
+fn choice(name: &'static str, names: &'static [&'static str], default: usize) -> IntParam {
+    IntParam::new(name, default as i32, IntRange::Linear { min: 0, max: names.len() as i32 - 1 })
+        .with_value_to_string(Arc::new(move |v| names.get(v.max(0) as usize).map_or_else(|| "—".to_string(), |n| (*n).to_string())))
+}
+
+impl FilterParams {
+    fn new(at: usize) -> Self {
+        use delay::filters::{Band, MAX_GAIN_DB, MAX_HZ, MAX_Q, MIN_HZ, MIN_Q, SLOPE_NAMES, Shape};
+        let start = Band::new(at);
+        Self {
+            on: BoolParam::new("Filter On", start.on),
+            shape: choice("Filter Shape", &Shape::NAMES, start.shape.to_index()),
+            freq_hz: FloatParam::new(
+                "Filter Freq",
+                start.hz as f32,
+                FloatRange::Skewed {
+                    min: MIN_HZ as f32,
+                    max: MAX_HZ as f32,
+                    factor: FloatRange::skew_factor(-2.0),
+                },
+            )
+            .with_value_to_string(formatters::v2s_f32_hz_then_khz(1))
+            .with_string_to_value(formatters::s2v_f32_hz_then_khz()),
+            gain_db: FloatParam::new(
+                "Filter Gain",
+                start.gain_db as f32,
+                FloatRange::Linear {
+                    min: -MAX_GAIN_DB as f32,
+                    max: MAX_GAIN_DB as f32,
+                },
+            )
+            .with_unit(" dB")
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            q: FloatParam::new(
+                "Filter Q",
+                start.q as f32,
+                FloatRange::Skewed {
+                    min: MIN_Q as f32,
+                    max: MAX_Q as f32,
+                    factor: FloatRange::skew_factor(-1.5),
+                },
+            )
+            .with_value_to_string(formatters::v2s_f32_rounded(2)),
+            slope: choice("Filter Slope", &SLOPE_NAMES, start.slope),
+            pan: balance("Filter Pan"),
+        }
+    }
+}
+
+impl TapParams {
+    fn new(at: usize) -> Self {
+        Self {
+            on: BoolParam::new("Tap On", false),
+            time: percent("Tap Time", 1.0, (at + 1) as f32 / (delay::PLACED_TAPS + 1) as f32),
+            level: percent("Tap Level", 1.0, 0.5),
+            pan: balance("Tap Pan"),
+        }
+    }
 }
 
 /// The full parameter tree: the stage pool, the lanes, and the stack
@@ -316,6 +488,38 @@ impl DelayStageParams {
 
             profile_id: parking_lot::RwLock::new(String::new()),
             place: crate::fx::stack_host::StagePlacement::new(first, MAX_STAGES),
+
+            filters: std::array::from_fn(FilterParams::new),
+            filter_routing: choice("Filter Routing", &delay::filters::Routing::NAMES, 0),
+            filter_auto_mute: BoolParam::new("Filter Auto Mute", false),
+            boost: percent("Feedback Boost", delay::MAX_BOOST as f32, 0.0),
+            stereo: choice("Stereo Mode", &delay::STEREO_NAMES, 0),
+            cross: percent("Cross Feedback", 1.0, 0.0),
+            invert_l: BoolParam::new("Invert L", false),
+            invert_r: BoolParam::new("Invert R", false),
+            pan: balance("Wet Pan"),
+            width: percent("Width", 2.0, 1.0),
+            freeze: BoolParam::new("Freeze", false),
+            duck_loop: BoolParam::new("Duck Loop", false),
+            time_change: choice("Time Change", &delay::TIME_CHANGE_NAMES, 0),
+            diffusion: percent("Diffusion", 1.0, 0.0),
+            diffusion_size: percent("Diffusion Size", 1.0, 0.5),
+            diffusion_place: choice("Diffusion Place", &delay::PLACE_NAMES, 0),
+            pitch: FloatParam::new(
+                "Pitch",
+                0.0,
+                FloatRange::Linear {
+                    min: -delay::MAX_PITCH as f32,
+                    max: delay::MAX_PITCH as f32,
+                },
+            )
+            .with_unit(" st")
+            .with_value_to_string(formatters::v2s_f32_rounded(2)),
+            pitch_place: choice("Pitch Place", &delay::PLACE_NAMES, 0),
+            taps: BoolParam::new("Taps", false),
+            main_level: percent("Main Level", 1.0, 1.0),
+            main_pan: balance("Main Pan"),
+            placed: std::array::from_fn(TapParams::new),
         }
     }
 }

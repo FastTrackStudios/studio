@@ -225,6 +225,13 @@ impl BbdDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input and what comes back round the loop (their sum, in `tick`).
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick().max(16.0);
@@ -260,7 +267,7 @@ impl BbdDelay {
         // feedback > 1 self-oscillates from the floor). The Holters–
         // Parker core then handles AA filtering, the clocked buckets
         // (per-write bucket loss via the shaper), and reconstruction.
-        let compressed = self.comp_env.compress(input + self.fb_prev);
+        let compressed = self.comp_env.compress(record(input, self.fb_prev));
         let x = compressed.clamp(-1.5, 1.5);
         let shaped = (self.thd_b * x * x).mul_add(-x, (self.thd_a * x).mul_add(-x, x));
         let write_in = self.thd_dc.tick(shaped).mul_add(1.0, self.rng.next_bipolar() * 1.0e-3);

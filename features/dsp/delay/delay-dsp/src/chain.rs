@@ -11,7 +11,9 @@ use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::num;
 
 use crate::engine::{DelayEngine, DelayStyle};
+use crate::loop_fx::{self, Colour, LoopFx};
 use crate::modulation::{Diffuser, DuckingFollower};
+use crate::taps::Taps;
 
 // r[impl delay.chain.signal-flow]
 /// Stereo mode for the delay chain.
@@ -246,7 +248,23 @@ pub struct DelayChain {
     /// ducking to the standard duck).
     pub duck_gate: bool,
 
+    /// What the loop does to each repeat on its way round, whatever the
+    /// machine ([`LoopFx`]). At its default, nothing.
+    pub in_loop: loop_fx::Settings,
+    /// A ping-pong ([`loop_fx::Settings::ping_pong`]) starts on the right.
+    pub starts_right: bool,
+    /// The smear (0 to 1), its size and the shift (semitones) of the
+    /// repeats once they've left the loop: the same for every repeat.
+    pub after: (f64, f64, f64),
+    /// A changed time jumps (faded, the pitch kept) instead of gliding.
+    pub time_jumps: bool,
+    /// The placed taps, and the machine's own level and pan beside them.
+    pub taps: Taps,
+
     // Internal
+    loop_fx: LoopFx,
+    colours: [Colour; 2],
+    jumps: [Jump; 2],
     diffuser_l: Diffuser,
     diffuser_r: Diffuser,
     pub ducker: DuckingFollower,
@@ -300,6 +318,53 @@ pub struct DelayChain {
     pan_r_smoother: ParamSmoother,
 }
 
+/// One side's way to a changed time without bending the pitch: once the new
+/// time has held still, fade out, be there, fade in.
+struct Jump {
+    /// The time playing, and the one last asked for, ms.
+    playing: f64,
+    asked: f64,
+    /// Samples since the time last moved, and since it first differed.
+    still: f64,
+    waited: f64,
+    gain: f64,
+}
+
+impl Jump {
+    const fn new() -> Jump {
+        Jump { playing: 0.0, asked: 0.0, still: 0.0, waited: 0.0, gain: 1.0 }
+    }
+
+    fn reset(&mut self, time: f64) {
+        *self = Jump { playing: time, asked: time, ..Jump::new() };
+    }
+
+    /// The time to play for `time`, and whether it was jumped to just now.
+    #[inline]
+    fn tick(&mut self, time: f64, rate: f64) -> (f64, bool) {
+        let step = 1.0 / (0.004 * rate);
+        let moved = (time - self.playing).abs() > 1e-3;
+        if (time - self.asked).abs() > 1e-6 {
+            self.asked = time;
+            self.still = 0.0;
+        }
+        self.still += 1.0;
+        self.waited = if moved { self.waited + 1.0 } else { 0.0 };
+        // Still for 10 ms, or moving for 60.
+        if moved && (self.still > 0.01 * rate || self.waited > 0.06 * rate) {
+            self.gain = (self.gain - step).max(0.0);
+            if self.gain == 0.0 {
+                self.playing = time;
+                self.waited = 0.0;
+                return (time, true);
+            }
+        } else {
+            self.gain = (self.gain + step).min(1.0);
+        }
+        (self.playing, false)
+    }
+}
+
 impl Default for DelayChain {
     fn default() -> Self {
         Self::new()
@@ -347,6 +412,14 @@ impl DelayChain {
             pan_l: -1.0,
             pan_r: 1.0,
             duck_gate: false,
+            in_loop: loop_fx::Settings::default(),
+            starts_right: false,
+            after: (0.0, 0.5, 0.0),
+            time_jumps: false,
+            taps: Taps::new(),
+            loop_fx: LoopFx::new(),
+            colours: [Colour::new(false), Colour::new(true)],
+            jumps: [Jump::new(), Jump::new()],
 
             diffuser_l: Diffuser::new(48000.0, false),
             diffuser_r: Diffuser::new(48000.0, true),
@@ -435,6 +508,15 @@ impl Processor for DelayChain {
         self.lp_r.reset();
         self.pan_l_smoother.reset(self.pan_l);
         self.pan_r_smoother.reset(self.pan_r);
+
+        self.loop_fx.reset();
+        self.taps.reset();
+        for (jump, time) in self.jumps.iter_mut().zip([self.eff_time_l, self.eff_time_r]) {
+            jump.reset(time);
+        }
+        for colour in &mut self.colours {
+            colour.reset();
+        }
     }
 
     fn update(&mut self, config: AudioConfig) {
@@ -535,6 +617,16 @@ impl Processor for DelayChain {
         self.pingpong_dc_l.set_cutoff(10.0, config.sample_rate);
         self.pingpong_dc_r.set_cutoff(10.0, config.sample_rate);
 
+        // What the loop does, the colours after it and the placed taps.
+        let trips = if self.delay_l.style() == DelayStyle::Rhythm { 8.0 } else { 1.5 };
+        self.loop_fx
+            .set(&self.in_loop, config.sample_rate, self.eff_time_l.max(self.eff_time_r) * trips);
+        let (smear, size, pitch) = self.after;
+        for colour in &mut self.colours {
+            colour.set(smear, size, pitch, config.sample_rate);
+        }
+        self.taps.update(config.sample_rate);
+
         // Update LR offset smoother and delay line
         self.lr_offset_smoother.set_time_ms(5.0, config.sample_rate);
         self.lr_offset_smoother.set_target(self.lr_offset_ms);
@@ -547,11 +639,20 @@ impl Processor for DelayChain {
     }
 
     // r[impl delay.chain.process]
+    fn process(&mut self, left: &mut [f64], right: &mut [f64]) {
+        self.process_heard(left, right, |_| {});
+    }
+}
+
+impl DelayChain {
+    /// [`process`](Processor::process), each sample of the repeats alone
+    /// (left and right, at the output's level, before the mix) given to
+    /// `heard`: what a meter of them reads.
     #[expect(
         clippy::too_many_lines,
         reason = "one per-sample signal path — input level, diffusion, stereo routing, feel/prime detune, accent and groove, the two engines, ducking, width, pan, mix. Splitting it into helpers would hand each one a dozen live locals and make the order of the chain harder to read, not easier"
     )]
-    fn process(&mut self, left: &mut [f64], right: &mut [f64]) {
+    pub fn process_heard(&mut self, left: &mut [f64], right: &mut [f64], mut heard: impl FnMut([f64; 2])) {
         let n = left.len().min(right.len());
 
         // Cache delay times in samples for accent/groove phase tracking.
@@ -571,6 +672,26 @@ impl Processor for DelayChain {
         };
 
         let stereo_field = self.delay_l.is_stereo_field_style();
+
+        // The loop's own effects and the taps: asked once a block, so that
+        // a delay with none of them runs as it always has.
+        let tank = self.delay_l.style() == DelayStyle::Reverb;
+        let bounces = self.in_loop.ping_pong && !tank;
+        let loops = self.loop_fx.active();
+        let taps = self.taps.active();
+        if !taps {
+            self.taps.rest();
+        }
+        // One machine for both sides, unless the sides' loops differ.
+        let split = stereo_field && self.in_loop.sides_differ();
+        let colours = self.colours.iter().any(Colour::active);
+        let jumps = self.time_jumps && self.delay_l.can_jump();
+        if !jumps {
+            // Glided to meanwhile: where it would jump from once it's on.
+            self.jumps[0].reset(base_time_l);
+            self.jumps[1].reset(base_time_r);
+        }
+        let late_ms = if self.delay_l.one_tap() { self.loop_fx.latency() * 1000.0 / self.sample_rate } else { 0.0 };
 
         for (slot_l, slot_r) in left.iter_mut().zip(right.iter_mut()).take(n) {
             let dry_l = *slot_l;
@@ -629,6 +750,12 @@ impl Processor for DelayChain {
 
             // Compute delay input based on stereo mode
             let (in_l, in_r) = match self.stereo_mode {
+                // Everything into the side it starts on: the other hears
+                // only what's thrown across.
+                _ if bounces => {
+                    let mono = (diff_in_l + diff_in_r) * 0.5;
+                    if self.starts_right { (0.0, mono) } else { (mono, 0.0) }
+                }
                 StereoMode::Stereo => (diff_in_l, diff_in_r),
                 StereoMode::Mono => {
                     let mono = (diff_in_l + diff_in_r) * 0.5;
@@ -673,6 +800,20 @@ impl Processor for DelayChain {
             time_l = time_l.max(0.1);
             time_r = time_r.max(0.1);
 
+            // --- A changed time, jumped to ---
+            let mut jumped = [1.0; 2];
+            if jumps {
+                for (ch, (engine, time)) in [(&mut self.delay_l, &mut time_l), (&mut self.delay_r, &mut time_r)].into_iter().enumerate() {
+                    let (playing, now) = self.jumps[ch].tick(*time, self.sample_rate);
+                    *time = playing;
+                    jumped[ch] = self.jumps[ch].gain;
+                    if now {
+                        engine.jump(playing - late_ms);
+                        self.taps.jump(ch, playing);
+                    }
+                }
+            }
+
             // --- In-loop feedback trim (repeat dynamics + gate duck) ---
             // Computed BEFORE the engines tick so the trim shapes this
             // sample's recirculation. The ducker runs here (it only needs
@@ -707,8 +848,8 @@ impl Processor for DelayChain {
                 const GATE_KNEE: f64 = 0.05;
                 fb_trim *= 1.0 - (self.ducker.envelope() / GATE_KNEE).clamp(0.0, 1.0);
             }
-            self.delay_l.set_feedback_trim(fb_trim);
-            self.delay_r.set_feedback_trim(fb_trim);
+            self.delay_l.set_feedback_trim(fb_trim * jumped[0]);
+            self.delay_r.set_feedback_trim(fb_trim * jumped[1]);
 
             // Stereo-field styles (Drum / MultiTap / Spectral) run ONE
             // stereo engine on the mono sum — that's what makes per-head
@@ -718,12 +859,60 @@ impl Processor for DelayChain {
             // cross-feed) is bypassed for these styles: their stereo
             // image comes from the element pans. Other styles keep the
             // classic two-mono-engine topology untouched.
-            let (mut wet_l, mut wet_r) = if stereo_field {
+            let (mut wet_l, mut wet_r) = if loops || taps {
+                self.loop_fx.begin(freeze_amt);
+                // What came back on each side a sample ago: what's thrown
+                // across. The diffuse machine has no one way back.
+                let back = if tank { [0.0; 2] } else { [self.delay_l.last_feedback(), self.delay_r.last_feedback()] };
+                let fx = &mut self.loop_fx;
+                let mut laid = [0.0; 2];
+                let mut record = |ch: usize, input: f64, own: f64| {
+                    let x = if loops { fx.record(ch, input, own, back[1 - ch]) } else { input + own };
+                    laid[ch] = x;
+                    x
+                };
+                let at = [time_l - late_ms, time_r - late_ms];
+                let wet = if stereo_field && !split {
+                    let mono = (in_l + in_r) * 0.5;
+                    let wet = self.delay_l.tick_at_stereo_loop(mono, at[0], |input, own| record(0, input, own));
+                    laid[1] = laid[0];
+                    wet
+                } else if stereo_field && !bounces {
+                    // The same sound into both, each heard on its own side:
+                    // the one machine's image while the loops agree.
+                    let mono = (in_l + in_r) * 0.5;
+                    (
+                        self.delay_l.tick_at_stereo_loop(mono, at[0], |input, own| record(0, input, own)).0,
+                        self.delay_r.tick_at_stereo_loop(mono, at[1], |input, own| record(1, input, own)).1,
+                    )
+                } else {
+                    (
+                        self.delay_l.tick_at_loop(in_l, 0, at[0], |input, own| record(0, input, own)),
+                        self.delay_r.tick_at_loop(in_r, 1, at[1], |input, own| record(1, input, own)),
+                    )
+                };
+                if taps {
+                    self.taps.tick(laid, wet.into(), [time_l, time_r]).into()
+                } else {
+                    wet
+                }
+            } else if stereo_field {
                 let mono_in = (in_l + in_r) * 0.5;
                 self.delay_l.tick_at_stereo(mono_in, time_l)
             } else {
                 (self.delay_l.tick_at(in_l, 0, time_l), self.delay_r.tick_at(in_r, 1, time_r))
             };
+
+            if jumps {
+                wet_l *= jumped[0];
+                wet_r *= jumped[1];
+            }
+
+            // --- The smear and the shift after the loop ---
+            if colours {
+                wet_l = self.colours[0].tick(wet_l);
+                wet_r = self.colours[1].tick(wet_r);
+            }
 
             // --- Diffusion (post mode: applied after delay output) ---
             if !self.diffusion_in_loop && self.diffusion_enabled {
@@ -803,7 +992,7 @@ impl Processor for DelayChain {
             // --- LR offset: delay the R channel ---
             // Skipped for stereo-field styles: their L/R relationship IS
             // the head/tap/grain panning; a fixed R shift would smear it.
-            if width > 0.001 && !stereo_field {
+            if width > 0.001 && !stereo_field && !bounces {
                 self.lr_offset_smoother.set_target(self.lr_offset_ms);
                 let offset_ms = self.lr_offset_smoother.tick();
                 let offset_samples = offset_ms * self.sample_rate / 1000.0;
@@ -836,6 +1025,7 @@ impl Processor for DelayChain {
             // --- Output level ---
             wet_l *= output_level;
             wet_r *= output_level;
+            heard([wet_l, wet_r]);
 
             // Mix dry/wet
             *slot_l = dry_l.mul_add(1.0 - mix, wet_l * mix);

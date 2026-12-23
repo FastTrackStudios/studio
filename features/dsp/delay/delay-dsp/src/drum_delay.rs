@@ -222,7 +222,7 @@ impl DrumDelay {
     /// alignment) everything hitting the drum, so both the first echo
     /// and every regeneration carry the character, compounding per pass.
     #[inline]
-    fn recirculate(&mut self, input: f64, fb_sum: f64, ch: usize) {
+    fn recirculate(&mut self, input: f64, fb_sum: f64, ch: usize, mut hook: impl FnMut(f64, f64) -> f64) {
         let mut fb = fb_sum * self.feedback;
         if self.lo_cut > 0.01 {
             fb = self.lo_cut_filter.tick(fb, ch);
@@ -230,7 +230,7 @@ impl DrumDelay {
         fb = self.decay_tilt_eq.tick(fb, ch);
         fb = fb.clamp(-1.5, 1.5);
 
-        let mut record = input + fb;
+        let mut record = hook(input, fb);
         if self.grit > 0.001 {
             let drive = self.grit.mul_add(5.0, 1.0);
             record = (record * drive).tanh() / drive.tanh();
@@ -244,6 +244,13 @@ impl DrumDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input and what comes back round the loop (their sum, in `tick`).
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
         let wobbled_delay = self.advance_clock();
         let max_read = num::count_to_f64(self.delay.len()) - 4.0;
 
@@ -262,7 +269,7 @@ impl DrumDelay {
             }
         }
 
-        self.recirculate(input, fb_sum, ch);
+        self.recirculate(input, fb_sum, ch, &mut record);
         output
     }
 
@@ -273,6 +280,12 @@ impl DrumDelay {
     /// every later head simultaneously and the image collapses to
     /// center, while last-head-only feedback preserves the rotation.
     pub fn tick_stereo(&mut self, input: f64) -> (f64, f64) {
+        self.tick_stereo_loop(input, |input, back| input + back)
+    }
+
+    /// [`tick_stereo`](Self::tick_stereo) with [`tick_loop`](Self::tick_loop)'s `record`.
+    #[inline]
+    pub fn tick_stereo_loop(&mut self, input: f64, mut record: impl FnMut(f64, f64) -> f64) -> (f64, f64) {
         let wobbled_delay = self.advance_clock();
         let max_read = num::count_to_f64(self.delay.len()) - 4.0;
 
@@ -296,8 +309,13 @@ impl DrumDelay {
             }
         }
 
-        self.recirculate(input, fb_sum, 0);
+        self.recirculate(input, fb_sum, 0, &mut record);
         (out_l, out_r)
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
     }
 
     #[must_use]
