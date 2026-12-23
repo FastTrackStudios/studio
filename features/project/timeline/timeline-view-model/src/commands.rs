@@ -234,25 +234,42 @@ pub fn song_end(project: &ProjectState) -> f64 {
     items.chain(regions).chain(markers).fold(1.0, f64::max)
 }
 
-/// The tracks drawn `factor` times as tall, kept inside the contract's range.
 /// Quick-swap on `tracks`: each one's active comp's area under `at` taken
-/// from the next lane (or, `back`, the one before). A track with no comp
+/// from the next lane (or, `back`, the one before), and the same on every
+/// track of its edit group ([`ProjectState::comped_across_group`]): a
+/// group is swapped once, by its first track here. Where the group can't
+/// follow, each of `tracks` in it is swapped alone. A track with no comp
 /// playing, or no area there, is left as it is.
 fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bool) -> Vec<ProjectAction> {
-    tracks
-        .iter()
-        .filter_map(|track| {
-            let owner = Owner::Track(*track);
-            let comping = project.comping(owner);
-            let comp = comping.active_comp()?;
-            let index = u32::try_from(comp.area_at(at)?).ok()?;
-            let action = CompingAction::SwapCompArea { comp: comp.id, index, back };
-            comping.apply(&action).ok()?;
-            Some(LaneAction { owner, action }.into())
-        })
-        .collect()
+    let (mut together, mut apart) = (Vec::new(), Vec::new());
+    let mut out: Vec<ProjectAction> = Vec::new();
+    for track in tracks {
+        let group = project.editing.group_of(*track).map(|group| group.id);
+        if group.is_some_and(|group| together.contains(&group)) {
+            continue;
+        }
+        let owner = Owner::Track(*track);
+        let comping = project.comping(owner);
+        let Some(comp) = comping.active_comp() else { continue };
+        let Some(index) = comp.area_at(at).and_then(|index| u32::try_from(index).ok()) else { continue };
+        let action = CompingAction::SwapCompArea { comp: comp.id, index, back };
+        if comping.apply(&action).is_err() {
+            continue;
+        }
+        let follows = !group.is_some_and(|group| apart.contains(&group));
+        let spread = follows.then(|| project.comped_across_group(*track, core::slice::from_ref(&action)).ok()).flatten();
+        if let Some(spread) = spread {
+            together.extend(group);
+            out.extend(spread.into_iter().map(ProjectAction::from));
+        } else {
+            apart.extend(group);
+            out.push(LaneAction { owner, action }.into());
+        }
+    }
+    out
 }
 
+/// The tracks drawn `factor` times as tall, kept inside the contract's range.
 fn rows_by(view: &timeline::View, factor: f64) -> Edit {
     TimelineAction::SetRows { rows: (view.rows * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS) }.into()
 }
@@ -479,6 +496,18 @@ mod tests {
         assert_eq!(asked(Command::SwapCompArea { back: true }, &project, &drums), edit(on(DRUMS, swap(true))));
         let past = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }, TimelineAction::SetEditCursor { at: 5.0 }]);
         assert!(asked(Command::SwapCompArea { back: false }, &project, &past).is_empty(), "no area under the cursor");
+        // Drums and Bass an edit group: Drums' swap is the group's, Bass not swapped twice.
+        let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Band", editing::Preset::plain());
+        group.tracks = vec![editing::GroupTrack::new(DRUMS, []), editing::GroupTrack::new(BASS, [])];
+        let grouped = project.apply(&editing::EditingAction::AddEditGroup { group }.into()).expect("groups");
+        let [Asked::Edit(Edit::Together(spread))] = &asked(Command::SwapCompArea { back: false }, &grouped, &both)[..] else { panic!("one step") };
+        let done = grouped.apply_all(spread).expect("applies");
+        let lanes = |track| done.comping(Owner::Track(track)).comp(CompId(9)).map(|comp| comp.areas.iter().map(|area| area.lane).collect::<Vec<_>>());
+        assert_eq!(lanes(DRUMS), Some(vec![LaneId(1), LaneId(3)]));
+        assert_eq!(lanes(BASS), lanes(DRUMS), "the group swapped once, together");
+        // Bass without the lane Drums swaps to: each swapped alone, once.
+        let renamed = grouped.apply(&on(BASS, CompingAction::RenameLane { id: LaneId(3), name: "other".into() })).expect("renames");
+        assert_eq!(asked(Command::SwapCompArea { back: false }, &renamed, &both), edit(Edit::Together(vec![on(DRUMS, swap(false)), on(BASS, swap(false))])));
     }
 
     #[test]
