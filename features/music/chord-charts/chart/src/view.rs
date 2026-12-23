@@ -124,8 +124,12 @@ pub enum ChartViewAction {
     /// In note input, the selected chord written in beat slashes or in its
     /// note value, whichever it isn't (/).
     ToggleSpelling,
-    /// The chord on the selected beat pushed an eighth early, or back (').
-    TogglePush,
+    /// The chord on the selected beat pushed an eighth early (') or a
+    /// sixteenth ("), or back on its beat.
+    TogglePush {
+        #[serde(default)]
+        by: crate::Push,
+    },
     /// A bar added after the selected one (Insert).
     InsertBar,
     /// The selected section's name typed (Enter).

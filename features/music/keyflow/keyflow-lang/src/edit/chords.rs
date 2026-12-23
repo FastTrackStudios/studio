@@ -120,10 +120,20 @@ fn commands(chord: &ChordInstance) -> (String, String) {
     (before.join(" "), after.join(" "))
 }
 
+/// `measure`'s chords as its text has them: a section's first chord, when
+/// it's pushed, is read with a silence before it that isn't written.
+#[must_use]
+pub fn written(measure: &Measure) -> &[ChordInstance] {
+    match measure.chords.as_slice() {
+        [silence, first, ..] if silence.original_token == "s" && matches!(first.push_pull, Some((true, _))) => &measure.chords[1..],
+        chords => chords,
+    }
+}
+
 /// How far before the beat it is written on `c` sounds: an eighth for one
 /// apostrophe, a sixteenth for two, a thirty-second for three. None for a
 /// chord not pushed, or pushed by a tuplet's value.
-fn push_ticks(c: &chord_chart::chart::types::ChordInstance) -> u32 {
+fn push_ticks(c: &ChordInstance) -> u32 {
     use chord_chart::chord::PushPullBase;
     match &c.push_pull {
         Some((true, amount)) if matches!(amount.base, PushPullBase::Standard) => TICKS_PER_WHOLE >> (2 + u32::from(amount.level.min(3))),
@@ -167,6 +177,7 @@ impl ChordBar {
     pub fn from_measure(measure: &Measure) -> Self {
         let time = measure.time_signature;
         let length = bar_ticks(time);
+        let chords = written(measure);
         let mut bar = Self {
             length,
             events: Vec::new(),
@@ -191,7 +202,7 @@ impl ChordBar {
                 == length
             // A pushed chord's rhythm reads its length from where it is
             // written; where it sounds is its place.
-            && !measure.chords.iter().any(|c| c.push_pull.is_some());
+            && !chords.iter().any(|c| c.push_pull.is_some());
         if !rhythm_fills {
             // A chord sounds until the next one: each lasts from where it
             // starts to where the next starts (the last, to the barline).
@@ -199,8 +210,7 @@ impl ChordBar {
             // eighth or a sixteenth before that, and its mark pushes it
             // again when the bar is read back; one pushed onto the downbeat
             // sounds in the bar before, and is this bar's first.
-            let starts: Vec<u32> = measure
-                .chords
+            let starts: Vec<u32> = chords
                 .iter()
                 .map(|c| {
                     let sounds = ticks_of(&c.position.total_duration, time);
@@ -232,7 +242,7 @@ impl ChordBar {
                     RhythmElement::Chord(_) | RhythmElement::Space(_) => None,
                 })
                 .collect();
-            for (i, c) in measure.chords.iter().enumerate() {
+            for (i, c) in chords.iter().enumerate() {
                 let end = starts.get(i + 1).copied().unwrap_or(length);
                 let stops = rests.iter().copied().find(|r| *r > starts[i] && *r < end).unwrap_or(end);
                 slots.push((Slot::Chord(token(&c.original_token)), stops - starts[i]));
@@ -243,7 +253,7 @@ impl ChordBar {
                     how.push((Spelling::Value, String::new(), String::new(), false));
                 }
             }
-            if measure.chords.is_empty() {
+            if chords.is_empty() {
                 slots.push((if opens_on_rest { Slot::Rest } else { Slot::Hold }, length));
                 how.push((Spelling::Value, String::new(), String::new(), false));
             }
@@ -713,6 +723,22 @@ pub fn with_mark(token: &str, mark: &str) -> Option<String> {
     ))
 }
 
+/// How many `'` `token` is pushed by: one an eighth early, two a sixteenth.
+/// A push by a tuplet's value (`'tC`) counts as one.
+#[must_use]
+pub fn push_of(token: &str) -> usize {
+    parts(token).map_or_else(|| usize::from(token.starts_with('\'')), |(marks, ..)| marks.matches('\'').count())
+}
+
+/// `token` pushed by `quotes` `'` (none: on its beat), in the place of the
+/// push it has, its other marks kept: `>G` is `>'G`.
+#[must_use]
+pub fn with_push(token: &str, quotes: usize) -> String {
+    let marks = parts(token).map_or_else(|| token.len() - token.trim_start_matches('\'').len(), |(marks, ..)| marks.len());
+    let (marks, chord) = token.split_at(marks);
+    format!("{}{}{chord}", marks.replace('\'', ""), "'".repeat(quotes))
+}
+
 /// How `measure`'s chords were read, beat by beat, in the words a
 /// musician checks a typed bar against: `Em7 1 beat, A7 3 beats`. A beat is
 /// the meter's (a quarter in 4/4); a part of one is written as a fraction
@@ -835,6 +861,9 @@ mod tests {
         assert_eq!(with_mark("!'G", ".").as_deref(), Some("!.'G"));
         assert_eq!(with_mark("G", "~"), None);
         assert_eq!(with_mark("/", ">"), None);
+        assert_eq!((push_of("G"), push_of(">'G"), push_of("''G/B"), push_of("'tC")), (0, 1, 2, 1));
+        assert_eq!(with_push(">'G", 2), ">''G");
+        assert_eq!(with_push("''b7", 0), "b7");
     }
 
     #[test]

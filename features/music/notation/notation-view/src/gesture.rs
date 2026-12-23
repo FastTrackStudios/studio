@@ -12,7 +12,7 @@
 //! selected section is renamed by pressing it again or Enter, and moved by
 //! dropping its label on another's.
 
-use chart::{ChartAction, ChartPage, ChartViewAction, SlotKind};
+use chart::{ChartAction, ChartPage, ChartViewAction, Push, SlotKind};
 
 use tool::Geometry;
 pub use crate::keys::Held;
@@ -431,7 +431,8 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
             edit(kept, if page.check(&carry).is_ok() { carry } else { ChartAction::SetRest { bar, beat } })
         }
         (A::ChartDelete, Selected::Bar(bar)) => edit(kept, ChartAction::RemoveBar { bar }),
-        (A::TogglePush, Selected::Beat { bar, beat }) => edit(kept, ChartAction::SetPush { bar, beat, pushed: !is_pushed(page, bar, beat) }),
+        // Pushed that far already: back on its beat.
+        (A::TogglePush { by }, Selected::Beat { bar, beat }) => edit(kept, ChartAction::SetPush { bar, beat, pushed: push_on(page, bar, beat) != Some(by), by }),
         (A::InsertBar, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { to: bar, .. }) => {
             edit(Editing { selected: Selected::Bar(bar + 1), typing: None }, ChartAction::AddBar { after: bar })
         }
@@ -439,11 +440,13 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
     }
 }
 
-/// Whether the chord written on `beat` of `bar` is pushed.
-fn is_pushed(page: &ChartPage, bar: u32, beat: u32) -> bool {
-    page.bar(bar).is_some_and(|b| {
-        let at = (beat - 1) * b.beat_ticks();
-        b.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { pushed: true, .. }))
+/// How far the chord written on `beat` of `bar` is pushed.
+fn push_on(page: &ChartPage, bar: u32, beat: u32) -> Option<Push> {
+    let bar = page.bar(bar)?;
+    let at = (beat - 1) * bar.beat_ticks();
+    bar.slots.iter().find(|slot| slot.at == at).and_then(|slot| match slot.kind {
+        SlotKind::Chord { pushed, .. } => pushed,
+        _ => None,
     })
 }
 

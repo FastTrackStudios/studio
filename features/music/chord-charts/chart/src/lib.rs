@@ -120,9 +120,9 @@ pub struct Slot {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SlotKind {
-    /// A chord, as written (`F#m7`, `D/F#`); `pushed`: it sounds an eighth
-    /// before where it's written.
-    Chord { symbol: String, pushed: bool },
+    /// A chord, as written (`F#m7`, `D/F#`); `pushed`: how long before where
+    /// it's written it sounds.
+    Chord { symbol: String, pushed: Option<Push> },
     /// No chord: the band stops.
     Rest,
     /// The chord before still sounding.
@@ -144,9 +144,15 @@ pub enum ChartAction {
     /// The chord written on `beat` taken out: the chord before it in the
     /// bar carries on over its beats.
     CarryOver { bar: u32, beat: u32 },
-    /// The chord written on `beat` sounds an eighth early (`pushed`), or on
-    /// its beat.
-    SetPush { bar: u32, beat: u32, pushed: bool },
+    /// The chord written on `beat` sounds early (`pushed`) `by` an eighth
+    /// (when it isn't said) or a sixteenth, or on its beat.
+    SetPush {
+        bar: u32,
+        beat: u32,
+        pushed: bool,
+        #[serde(default)]
+        by: Push,
+    },
     /// A new bar after bar `after` in its section, empty (a rest) until a
     /// chord is typed on it; `after` 0 is before the first bar.
     AddBar { after: u32 },
@@ -193,6 +199,49 @@ pub enum ChartAction {
     AddSection { after: u32, name: String, bars: u32 },
     /// One of the chart's header lines written (blank: taken off).
     SetHeader { field: HeaderField, value: String },
+}
+
+/// How early a pushed chord sounds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Push {
+    /// `'`: an eighth before its beat.
+    #[default]
+    Eighth,
+    /// `''`: a sixteenth before its beat.
+    Sixteenth,
+}
+
+impl Push {
+    pub const ALL: [Push; 2] = [Push::Eighth, Push::Sixteenth];
+
+    /// How many `'` it's written with.
+    #[must_use]
+    pub const fn quotes(self) -> usize {
+        match self {
+            Push::Eighth => 1,
+            Push::Sixteenth => 2,
+        }
+    }
+
+    /// The push written with `written` `'`, if any.
+    #[must_use]
+    pub const fn read(written: usize) -> Option<Push> {
+        match written {
+            0 => None,
+            1 => Some(Push::Eighth),
+            _ => Some(Push::Sixteenth),
+        }
+    }
+
+    /// What it's called: `an eighth`, `a sixteenth`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Push::Eighth => "an eighth",
+            Push::Sixteenth => "a sixteenth",
+        }
+    }
 }
 
 /// What a chord is played with: a mark over or under it.

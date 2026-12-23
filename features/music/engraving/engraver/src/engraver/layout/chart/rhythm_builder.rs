@@ -704,14 +704,22 @@ fn extract_from_slash(
     for (chord_idx, chord) in chords.iter().enumerate() {
         let is_push = chord.push_pull.as_ref().is_some_and(|(is_push, _)| *is_push);
 
+        // The silence a section's pushed first chord is read with (it isn't
+        // written, and lasts nothing): that chord is still the bar's first.
+        let is_unwritten = chord.original_token == "s" && chords.get(chord_idx + 1).is_some_and(|next| matches!(next.push_pull, Some((true, _))));
+        if is_unwritten {
+            continue;
+        }
+
         let chord_duration_beats = match &chord.rhythm {
             ChordRhythm::Slashes { count, .. } => *count as usize,
             _ => 1,
         };
 
         // Push affects the PREVIOUS beat (where the anticipation lands)
+        // of this bar: the first chord's is in the bar before.
         if is_push
-            && chord_idx > 0
+            && cumulative_beats > 0
             && let Some((_, amount)) = &chord.push_pull
         {
             let target_beat = cumulative_beats.saturating_sub(1);

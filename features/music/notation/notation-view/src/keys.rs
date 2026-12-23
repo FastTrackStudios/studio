@@ -13,7 +13,7 @@
 //! recommendation. MuseScore has no keys for "input by duration" or for the
 //! syntax mode; here they are Shift+N and Ctrl+T.
 
-use chart::ChartViewAction as A;
+use chart::{ChartViewAction as A, Push};
 use keyflow_lang::edit::{Mode, Op, Value};
 
 /// Keys held with a key.
@@ -90,7 +90,8 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('k' | 'K', false, false) => Some(A::TypeKeyChange),
         ('l', true, false) => Some(A::TypeWords),
         ('e', true, false) => Some(A::TypeCue),
-        ('\'', false, false) => Some(A::TogglePush),
+        ('\'', false, false) => Some(A::TogglePush { by: Push::Eighth }),
+        ('"', false, false) => Some(A::TogglePush { by: Push::Sixteenth }),
         ('/', false, false) => Some(A::ToggleSpelling),
         (_, false, false) => note.map(|letter| if c.is_uppercase() { A::AddToChord { letter } } else { A::ChartLetter { letter } }),
         _ => None,
@@ -162,7 +163,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),
         A::AddToChord { letter } => Some(Op::AddToChord(letter.to_ascii_uppercase())),
         // Normal mode's, whatever the mode: the selection's.
-        A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::ToggleChordMark { .. } | A::ToggleSpelling | A::TogglePush | A::InsertBar | A::RenameSection => None,
+        A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::ToggleChordMark { .. } | A::ToggleSpelling | A::TogglePush { .. } | A::InsertBar | A::RenameSection => None,
     }
 }
 

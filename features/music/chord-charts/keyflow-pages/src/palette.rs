@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use keyflow_lang::edit::InputState;
 use notation_view::gesture::Selected;
 
-use chart::{Articulation, BarMark, Navigation, Swell};
+use chart::{Articulation, BarMark, Navigation, Push, Swell};
 
 use crate::actions::{Action, InputMode, Mark, NOTE_VALUES, SectionKind};
 use crate::parts::{ACCENT, Glyph};
@@ -85,7 +85,8 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         cell(Action::Rest, Face::Glyph(Glyph::Rest)),
         text(Action::SilentSpace, "s"),
         text(Action::Triplet, "3"),
-        text(Action::Push, "'"),
+        text(Action::Push(Push::Eighth), "'"),
+        text(Action::Push(Push::Sixteenth), "''"),
         text(Action::Articulate(Articulation::Accent), ">"),
         text(Action::Articulate(Articulation::Staccato), "·"),
         text(Action::Articulate(Articulation::Marcato), "^"),
@@ -198,7 +199,7 @@ pub fn needs_selection(action: Action) -> bool {
     match action {
         Action::Degree(_)
         | Action::TypeChord
-        | Action::Push
+        | Action::Push(_)
         | Action::Tie
         | Action::Rest
         | Action::SilentSpace

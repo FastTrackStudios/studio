@@ -96,3 +96,21 @@ fn a_push_that_keeps_sounding_is_tied_into_its_beat() {
     let plain = render("T - X\n#Bm 112bpm 4/4\n\nVS 1\nDsus2 // D //\n");
     assert_eq!(count(&plain.scene, "push_tie"), 0);
 }
+
+/// The first chord of a section pushed over the barline: the bar before
+/// draws the push, and its own bar is four plain beats.
+#[test]
+fn a_sections_first_chord_pushed_leaves_its_own_bar_plain() {
+    let chart = |push: &str| format!("T - X\n#G 112bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\n{push}Em\n");
+    let onsets = |source: &str, measure: usize| {
+        let result = render(source);
+        let mut ticks: Vec<i32> = result.beat_positions.iter().filter(|beat| beat.measure == measure).map(|beat| beat.tick).collect();
+        ticks.dedup();
+        ticks
+    };
+    assert_eq!(onsets(&chart(""), 2).iter().filter(|tick| **tick < 1920).count(), 4, "four beats: {:?}", onsets(&chart(""), 2));
+    for (push, early) in [("'", 1680), ("''", 1800)] {
+        assert_eq!(onsets(&chart(push), 2), onsets(&chart(""), 2), "{push}: the chorus's bar");
+        assert!(onsets(&chart(push), 1).contains(&early), "{push}: the push is in the verse's last bar: {:?}", onsets(&chart(push), 1));
+    }
+}

@@ -322,7 +322,7 @@ impl Fast {
                     .filter_map(|slot| {
                         let at = f64::from(slot.at) / beat + 1.0;
                         match &slot.kind {
-                            chart::SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", if *pushed { "'" } else { "" })),
+                            chart::SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", "'".repeat(pushed.map_or(0, chart::Push::quotes)))),
                             chart::SlotKind::Rest => Some(format!("r@{at}")),
                             chart::SlotKind::Hold => None,
                         }

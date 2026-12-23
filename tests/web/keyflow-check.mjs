@@ -1251,6 +1251,34 @@ async function editing(root, node, put, elsewhere) {
     await pressed(ben, "z", "KeyZ", CTRL);
     await pressed(ben, "z", "KeyZ", CTRL);
     check(at("verses: Undo twice takes them back"), await ben.until(`(${details}).length > 0 && !(${details}).includes("words")`));
+    // A chord pushed a sixteenth early, then an eighth in its place, then back on its beat.
+    const early = (words) => ben.until(`(${details}).includes(${JSON.stringify(words)})`);
+    await ben.click('[data-anchor][data-kind="bar"][data-bar="2"]');
+    await nowait(300);
+    for (let n = 0; n < 4 && !(await ben.evaluate(`/Beat\\s+1\\b/.test(${details})`)); n++) {
+      await pressed(ben, "ArrowLeft", "ArrowLeft", 0);
+      await nowait(200);
+    }
+    await ben.click('[data-palette="chord.push-sixteenth"]');
+    check(at("push: a sixteenth early, from the palette"), await early("pushed a sixteenth"), (await ben.evaluate(details)).replace(/\s+/g, " ").slice(0, 160));
+    await ben.shot("push-sixteenth");
+    await pressed(ben, "'", "Quote", 0);
+    check(at("push: ' makes it an eighth"), (await early("pushed an eighth")) && !(await ben.evaluate(`(${details}).includes("sixteenth")`)));
+    await pressed(ben, "'", "Quote", 0);
+    check(at("push: ' again puts it on its beat"), await ben.until(`(${details}).includes("Chord") && !(${details}).includes("pushed")`));
+    for (let n = 0; n < 3; n++) await pressed(ben, "z", "KeyZ", CTRL);
+    // The chorus's first chord, over the barline into the verse: still bar 3's own, and put back.
+    await ben.click('[data-anchor][data-kind="bar"][data-bar="3"]');
+    await nowait(300);
+    for (let n = 0; n < 4 && !(await ben.evaluate(`/Beat\\s+1\\b/.test(${details})`)); n++) {
+      await pressed(ben, "ArrowLeft", "ArrowLeft", 0);
+      await nowait(200);
+    }
+    await pressed(ben, "'", "Quote", 0);
+    check(at("push: a section's first chord"), (await early("pushed an eighth")) && (await ben.until(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="3"]')`)));
+    await ben.shot("push-section");
+    await pressed(ben, "z", "KeyZ", CTRL);
+    check(at("push: Undo puts it back"), await ben.until(`(${details}).includes("Chord") && !(${details}).includes("pushed")`));
     // The clef, chosen in Info: treble, then bass again.
     const clef = (name) => ben.until(`document.querySelector('[data-clef="${name}"]')?.dataset.lit === "true"`);
     await ben.click('[data-clef="treble"]');
