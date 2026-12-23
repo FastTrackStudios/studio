@@ -385,6 +385,11 @@ patch-change-fake = { path = "features/items/patch-changes/patch-change-fake" }
 patch-change-local = { path = "features/items/patch-changes/patch-change-local" }
 peak-store = { path = "features/project/media/peak-store" }
 people = { path = "features/setlists/people/people" }
+people-account = { path = "features/setlists/people/people-account" }
+people-conformance = { path = "features/setlists/people/people-conformance" }
+people-fake = { path = "features/setlists/people/people-fake" }
+people-files = { path = "features/setlists/people/people-files" }
+people-text = { path = "features/setlists/people/people-text" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
