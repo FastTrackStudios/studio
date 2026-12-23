@@ -39,9 +39,11 @@ fn summed(rate: f64, p: &AlgorithmParams, seed: u64, input: &[f64]) -> Vec<f64> 
     hp.set_freq(p.extra_a.mul_add(480.0, 20.0), rate);
     lp.set_freq((1.0 - p.damping).mul_add(14_000.0, 1500.0), rate);
     let input: Vec<f64> = input.iter().map(|x| hp.tick(*x)).collect();
+    // The silence after it adds nothing, thousands of taps over.
+    let sounding = input.iter().rposition(|x| *x != 0.0).map_or(0, |last| last + 1);
     let mut out = vec![0.0; input.len()];
     for (at, gain) in taps(rate, p, seed) {
-        for (y, x) in out.iter_mut().skip(at).zip(&input) {
+        for (y, x) in out.iter_mut().skip(at).zip(&input[..sounding]) {
             *y += gain * x;
         }
     }
