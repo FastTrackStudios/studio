@@ -418,7 +418,7 @@ pub fn with_header(text: &str, tempo: Option<f64>, meter: Option<(u16, u16)>) ->
     };
     let head = |line: &str| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        !words.is_empty() && words.iter().all(|w| is_tempo(w) || is_meter(w) || is_key(w))
+        !words.is_empty() && words.iter().all(|w| is_tempo(w) || is_meter(w) || is_key(w) || chart::CLEFS.contains(w))
     };
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let title = lines.iter().position(|line| !line.trim().is_empty())?;

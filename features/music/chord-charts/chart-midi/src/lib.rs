@@ -292,6 +292,10 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
     if let Some(media) = &settings.media {
         written.push(("media".into(), format!("\"{media}\"")));
     }
+    // Named on the header line, and kept as the setting it is.
+    if let Some(clef) = chart.initial_clef {
+        written.push(("clef".into(), clef.word().into()));
+    }
     for (name, value) in written {
         add(&mut item, 0, custom(names::SETTING, [name, value]));
     }
@@ -880,20 +884,21 @@ fn text(
     }
     let first_meter = bars.first().map_or((4, 4), |b| b.meter);
     head.push(format!("{}/{}", first_meter.0, first_meter.1));
+    let settings = || at_zero.iter().filter(|n| n.name == names::SETTING).filter_map(|n| if let [name, value] = n.values.as_slice() { Some((name.as_str(), value)) } else { None });
+    head.extend(settings().filter(|(name, _)| *name == "clef").map(|(_, clef)| clef.clone()));
     let _ = writeln!(out, "{}", head.join(" "));
     let _ = writeln!(out, "\\title \"{title}\"");
     if let Some(subtitle) = field("subtitle") {
         let _ = writeln!(out, "\\subtitle \"{subtitle}\"");
     }
-    for setting in at_zero.iter().filter(|n| n.name == names::SETTING) {
-        if let [name, value] = setting.values.as_slice() {
-            match name.as_str() {
-                "downbeat" | "swing" | "media" | "push" => {
-                    let _ = writeln!(out, "\\{name} {value}");
-                }
-                _ => {
-                    let _ = writeln!(out, "\\{name} = {value}");
-                }
+    for (name, value) in settings() {
+        match name {
+            "clef" => {}
+            "downbeat" | "swing" | "media" | "push" => {
+                let _ = writeln!(out, "\\{name} {value}");
+            }
+            _ => {
+                let _ = writeln!(out, "\\{name} = {value}");
             }
         }
     }

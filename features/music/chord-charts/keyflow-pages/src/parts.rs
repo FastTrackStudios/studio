@@ -602,6 +602,37 @@ fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hi
     }
 }
 
+/// The clef the chart's staves open with, chosen: bass is how a chart with
+/// none written is drawn, so choosing it takes the word off the header.
+#[component]
+fn ClefChoice(clef: String) -> Element {
+    let keyflow: Keyflow = use_context();
+    let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 26.0 };
+    let now = if clef.is_empty() { chart::CLEFS[0].to_owned() } else { clef };
+    rsx! {
+        div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
+            span { style: "flex:none; width:70px; color:{DIM};", "Clef" }
+            div { style: "flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; gap:4px;",
+                for (n, name) in chart::CLEFS.into_iter().enumerate() {
+                    button {
+                        key: "{name}",
+                        "data-clef": "{name}",
+                        "data-lit": "{now == name}",
+                        aria_pressed: "{now == name}",
+                        style: format!(
+                            "height:{height}px; padding:0 9px; box-sizing:border-box; border-radius:8px; border:1px solid {RIM}; background:{}; color:{}; font-size:12px; font-weight:700; text-transform:capitalize; cursor:pointer;",
+                            if now == name { ACCENT } else { "#171016" },
+                            if now == name { "#0B0B0F" } else { INK },
+                        ),
+                        onclick: move |_| keyflow.set_header_line(chart::HeaderField::Clef, if n == 0 { String::new() } else { name.to_owned() }),
+                        "{name}"
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The selected section's bar count, typed: Enter makes it that many bars
 /// (added at its end, or taken from it), one step.
 #[component]
@@ -682,7 +713,7 @@ fn Inspector() -> Element {
             vec![("Section", section.name.clone()), ("Bars", section.bars.len().to_string())]
         }),
     };
-    let chart_editing::Header { title, subtitle, credit, count } = chart_editing::header_of(&keyflow.chart.read().text);
+    let chart_editing::Header { title, subtitle, credit, count, clef } = chart_editing::header_of(&keyflow.chart.read().text);
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
             if keyflow.phone() {
@@ -693,6 +724,7 @@ fn Inspector() -> Element {
             HeaderInput { field: chart::HeaderField::Subtitle, label: "Subtitle", value: subtitle, hint: "under the title (blank: none)" }
             HeaderInput { field: chart::HeaderField::Credit, label: "Written by", value: credit, hint: "Transcribed By …" }
             HeaderInput { field: chart::HeaderField::CountIn, label: "Count-in", value: count, hint: "bars (0: none)" }
+            ClefChoice { clef }
             crate::shown::ShownForChoice {}
             div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Inspector" }
             if let Selected::Section(n) = selected
