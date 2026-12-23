@@ -16,21 +16,26 @@ use dsp_core::audio::smoothing::ParamSmoother;
 use pitch_dsp::spectral::SpectralShifter;
 
 use crate::loop_filter::Bank;
-use crate::modulation::Diffuser;
+use crate::smear::Smear;
 
 /// Where the loop starts to saturate, and what it never passes.
 const KNEE: f64 = 0.8;
 pub const CEILING: f64 = 1.2;
+/// What a frozen loop never passes: where the machines clamp their own.
+const HELD_TOP: f64 = 1.5;
 /// The shifter's frame, samples at 48 kHz: short enough for a repeat's
 /// attack, long enough for a bass note. Its sound is a frame late.
 const FRAME: usize = 2048;
 /// How late the shifter makes a repeat, ms (at 48 kHz: at another rate the
 /// frame is the nearest power of two).
 pub const LATE_MS: f64 = FRAME as f64 / 48.0;
-/// Below this the input is silent (−80 dB).
-const SILENT: f64 = 1e-4;
-/// Above this a loop that doesn't fade is ringing by itself (−60 dB).
+/// Below this the input is silent (−60 dB): a noisy preamp still is.
+const SILENT: f64 = 1e-3;
+/// Above this a loop that doesn't fade is ringing by itself (−60 dB), if
+/// it's also this many times what the input's noise reaches: noise builds
+/// up in a long loop, and that's no ringing.
 const RINGING: f64 = 1e-3;
+const OVER_NOISE: f64 = 20.0;
 
 /// Straight through below the knee, held under [`CEILING`] above it.
 #[inline]
@@ -123,56 +128,69 @@ fn shifter(rate: f64) -> SpectralShifter {
 }
 
 /// A smear and a pitch shift, faded in when they're used: in the loop, or
-/// after the delay.
+/// after the delay. Once one has faded out, what it held is forgotten.
 pub struct Colour {
-    diffuser: Diffuser,
+    smear: Smear,
     shifter: SpectralShifter,
-    smear: ParamSmoother,
+    /// How much of each is heard.
+    smeared: ParamSmoother,
     shifted: ParamSmoother,
+    /// Whether a shift is asked for, and the samples the shifter has been
+    /// given since it was: heard once its frames hold nothing but sound.
+    shift: bool,
+    fed: usize,
     right: bool,
     rate: f64,
-    size: f64,
 }
 
 impl Colour {
     #[must_use]
     pub fn new(right: bool) -> Colour {
         let mut colour = Colour {
-            diffuser: Diffuser::new(48_000.0, right),
+            smear: Smear::new(right, 48_000.0),
             shifter: shifter(48_000.0),
-            smear: ParamSmoother::new(0.0),
+            smeared: ParamSmoother::new(0.0),
             shifted: ParamSmoother::new(0.0),
+            shift: false,
+            fed: 0,
             right,
-            rate: 0.0,
-            size: -1.0,
+            rate: 48_000.0,
         };
-        colour.set(0.0, 0.5, 0.0, 48_000.0);
+        colour.set_times();
         colour
+    }
+
+    fn set_times(&mut self) {
+        // The smear's lines take longer to fill than the shift's fade.
+        for (smoother, ms) in [(&mut self.smeared, 25.0), (&mut self.shifted, 8.0)] {
+            smoother.set_time_ms(ms, self.rate);
+            smoother.set_epsilon(1e-4);
+        }
     }
 
     /// Smear `diffusion` of it at `size`, and shift it by `pitch`
     /// semitones. Allocates only when `rate` changes.
     pub fn set(&mut self, diffusion: f64, size: f64, pitch: f64, rate: f64) {
-        let retuned = (self.rate - rate).abs() > 1e-9;
-        if retuned {
+        if (self.rate - rate).abs() > 1e-9 {
             self.rate = rate;
             self.shifter = shifter(rate);
-            for smoother in [&mut self.smear, &mut self.shifted] {
-                smoother.set_time_ms(8.0, rate);
-                smoother.set_epsilon(1e-4);
-            }
+            self.smear = Smear::new(self.right, rate);
+            self.fed = 0;
+            self.set_times();
         }
-        if retuned || (self.size - size).abs() > 1e-9 {
-            self.size = size;
-            self.diffuser.size = size;
-            self.diffuser.smear = 0.6;
-            self.diffuser.update(rate, self.right);
+        let off = self.smeared.value() == 0.0 && self.smeared.target() == 0.0;
+        self.smear.set_size(size, !off);
+        if off && diffusion > 0.0 {
+            // Start from clear lines, the sound fading in.
+            self.smear.forget();
         }
-        self.smear.set_target(diffusion.clamp(0.0, 1.0));
-        if pitch != 0.0 {
+        self.smeared.set_target(diffusion.clamp(0.0, 1.0));
+        self.shift = pitch != 0.0;
+        if self.shift {
             self.shifter.speed = ratio(pitch);
+        } else {
+            self.shifted.set_target(0.0);
         }
-        self.shifted.set_target(if pitch == 0.0 { 0.0 } else { 1.0 });
     }
 
     /// How late the shift is, samples.
@@ -181,41 +199,73 @@ impl Colour {
         self.shifter.latency()
     }
 
+    /// Whether the shift is heard (or fading in).
+    #[must_use]
+    pub fn shifting(&self) -> bool {
+        self.shifted.target() > 0.0
+    }
+
+    /// Samples until everything a frame overlaps is sound.
+    fn full(&self) -> usize {
+        self.shifter.latency().saturating_mul(2)
+    }
+
     #[must_use]
     pub fn active(&self) -> bool {
-        [&self.smear, &self.shifted].iter().any(|s| s.value() > 0.0 || s.target() > 0.0)
+        self.shift || self.fed > 0 || [&self.smeared, &self.shifted].iter().any(|s| s.value() > 0.0 || s.target() > 0.0)
     }
 
     #[inline]
     pub fn tick(&mut self, x: f64) -> f64 {
         let mut y = x;
-        if self.smear.value() > 0.0 || self.smear.target() > 0.0 {
-            let amount = self.smear.tick();
-            y += amount * (self.diffuser.tick(y) - y);
+        if self.smeared.value() > 0.0 || self.smeared.target() > 0.0 {
+            let amount = self.smeared.tick();
+            y += amount * (self.smear.tick(y) - y);
         }
-        if self.shifted.value() > 0.0 || self.shifted.target() > 0.0 {
+        if self.shift || self.fed > 0 {
+            let shifted = self.shifter.tick(y);
+            self.fed = self.fed.saturating_add(1).min(self.full());
+            if self.shift && self.fed == self.full() {
+                self.shifted.set_target(1.0);
+            }
             let amount = self.shifted.tick();
-            y += amount * (self.shifter.tick(y) - y);
+            y += amount * (shifted - y);
+            if !self.shift && amount == 0.0 {
+                self.shifter.reset();
+                self.fed = 0;
+            }
         }
         y
     }
 
+    /// Forget what's ringing, and be where it's set.
     pub fn reset(&mut self) {
-        self.diffuser.reset();
+        self.smear.reset();
         self.shifter.reset();
-        for smoother in [&mut self.smear, &mut self.shifted] {
-            let target = smoother.target();
-            smoother.set_immediate(target);
-        }
+        // Nothing sounded before: silence is all a frame can hold.
+        self.fed = if self.shift { self.full() } else { 0 };
+        self.shifted.set_immediate(if self.shift { 1.0 } else { 0.0 });
+        let target = self.smeared.target();
+        self.smeared.set_immediate(target);
     }
 }
 
+/// `now`, one step of `step` nearer `to`.
+#[inline]
+fn toward(now: f64, to: f64, step: f64) -> f64 {
+    if (to - now).abs() <= step { to } else { now + step.copysign(to - now) }
+}
+
 /// Listens for a loop that rings by itself: its input silent, and its peak
-/// no lower than a while ago.
+/// no lower than a while ago. One for both sides, which hear each other: a
+/// ping-pong's far side has no input of its own.
 struct Listener {
     left: u32,
     quiet: bool,
+    /// The loudest of the loop and of its input this window, and the loop's
+    /// in the last.
     peak: f64,
+    noise: f64,
     before: f64,
     muted: bool,
     gain: f64,
@@ -223,36 +273,42 @@ struct Listener {
 
 impl Listener {
     const fn new() -> Listener {
-        Listener { left: 0, quiet: false, peak: 0.0, before: 0.0, muted: false, gain: 1.0 }
+        Listener { left: 0, quiet: false, peak: 0.0, noise: 0.0, before: 0.0, muted: false, gain: 1.0 }
     }
 
-    /// The loop's gain, given what went in and what came of it. Looks every
-    /// `window` samples.
+    /// Hear one sample: the louder side's input, and what came of it. Looks
+    /// every `window` samples.
     #[inline]
-    fn gain(&mut self, input: f64, out: f64, window: u32, rate: f64) -> f64 {
-        if input.abs() > SILENT {
+    fn hear(&mut self, input: f64, out: f64, window: u32) {
+        if input > SILENT {
             self.quiet = false;
             self.muted = false;
         }
-        self.peak = self.peak.max(out.abs());
+        self.peak = self.peak.max(out);
+        self.noise = self.noise.max(input);
         if self.left == 0 {
             // Two whole windows of silence, and it hasn't fallen between them.
-            if self.quiet && self.before > RINGING && self.peak >= self.before * 0.99 {
+            if self.quiet && self.before > RINGING && self.peak >= self.before * 0.99 && self.peak > self.noise * OVER_NOISE {
                 self.muted = true;
             }
             self.before = if self.quiet { self.peak } else { 0.0 };
             self.quiet = true;
-            self.peak = 0.0;
+            (self.peak, self.noise) = (0.0, 0.0);
             self.left = window;
         }
         self.left -= 1;
-        // Out over 50 ms, back in 5.
-        if self.muted {
-            self.gain = (self.gain - 1.0 / (0.05 * rate)).max(0.0);
-        } else {
-            self.gain = (self.gain + 1.0 / (0.005 * rate)).min(1.0);
-        }
-        self.gain
+    }
+
+    /// Hear nothing, and start over afterwards.
+    #[inline]
+    fn rest(&mut self) {
+        *self = Listener { gain: self.gain, ..Listener::new() };
+    }
+
+    /// One sample nearer shut or open: out over 50 ms, back in 5.
+    #[inline]
+    fn fade(&mut self, rate: f64) {
+        self.gain = if self.muted { toward(self.gain, 0.0, 1.0 / (0.05 * rate)) } else { toward(self.gain, 1.0, 1.0 / (0.005 * rate)) };
     }
 }
 
@@ -262,8 +318,10 @@ struct Side {
     /// What a frozen loop records: unfiltered, but as late as the shifter
     /// makes the rest, so its length stays.
     held: DelayLine,
-    listener: Listener,
     sign: f64,
+    /// What the machine read off its line this sample, as loud as it was
+    /// recorded.
+    raw: f64,
 }
 
 /// The loop's own effects, for both sides.
@@ -271,10 +329,23 @@ pub struct LoopFx {
     settings: Settings,
     rate: f64,
     sides: [Side; 2],
+    listener: Listener,
+    /// The louder side's input and loop, this sample.
+    heard: [f64; 2],
     cross: f64,
-    /// One sample's step of the cross and the signs.
+    /// How far a frozen loop crosses over whole.
+    bounce: f64,
+    /// How far the saturation is in.
+    pressed: f64,
+    /// One sample's step of the cross, the signs and the saturation.
     step: f64,
     freeze: f64,
+    /// Each side's read of a sample ago, and its gain while a changed time
+    /// fades across.
+    raws: [f64; 2],
+    passes: [f64; 2],
+    /// How late the loop makes a repeat, samples.
+    late: f64,
     /// How long the listener listens at a time, samples.
     window: u32,
     active: bool,
@@ -296,12 +367,19 @@ impl LoopFx {
                 filters: Bank::new(ch),
                 colour: Colour::new(ch == 1),
                 held: DelayLine::new(FRAME + 8),
-                listener: Listener::new(),
                 sign: 1.0,
+                raw: 0.0,
             }),
+            listener: Listener::new(),
+            heard: [0.0; 2],
             cross: 0.0,
+            bounce: 0.0,
+            pressed: 0.0,
             step: 1.0 / (0.005 * 48_000.0),
             freeze: 0.0,
+            raws: [0.0; 2],
+            passes: [1.0; 2],
+            late: 0.0,
             window: 24_000,
             active: false,
         }
@@ -324,10 +402,6 @@ impl LoopFx {
             if retuned {
                 side.held = DelayLine::new(side.colour.latency().saturating_add(8));
             }
-            if !self.active {
-                // Nothing of the loop sounded: start where it's set.
-                side.listener = Listener::new();
-            }
         }
         self.active = true;
     }
@@ -338,14 +412,21 @@ impl LoopFx {
     }
 
     /// Whether the loop needs [`record`](Self::record): something is set,
-    /// or still fading out. Asked once a block.
-    pub fn active(&mut self) -> bool {
+    /// or still fading out. Asked once a block, `frozen` while the loop is
+    /// held or being let go: its length stays what it was till then.
+    pub fn active(&mut self, frozen: bool) -> bool {
         if self.active && self.settings.neutral() {
             let still = self.cross == 0.0
-                && self.sides.iter().all(|s| !s.filters.active() && !s.colour.active() && s.sign == 1.0 && s.listener.gain == 1.0);
+                && self.pressed == 0.0
+                && self.listener.gain == 1.0
+                && self.sides.iter().all(|s| !s.filters.active() && !s.colour.active() && s.sign == 1.0);
             if still {
                 self.active = false;
             }
+        }
+        if !frozen {
+            let colour = &self.sides[0].colour;
+            self.late = if colour.shifting() { dsp_core::num::count_to_f64(colour.latency()) } else { 0.0 };
         }
         self.active
     }
@@ -353,63 +434,76 @@ impl LoopFx {
     /// How late the loop makes a repeat, samples: the shifter's frame.
     #[must_use]
     pub fn latency(&self) -> f64 {
-        if self.settings.pitch == 0.0 { 0.0 } else { dsp_core::num::count_to_f64(self.sides[0].colour.latency()) }
+        self.late
     }
 
     /// Once a sample, before the sides' [`record`](Self::record): how far
-    /// the loop is frozen (0 to 1).
+    /// the loop is frozen (0 to 1), and each side's gain while a changed
+    /// time fades across.
     #[inline]
-    pub fn begin(&mut self, freeze: f64) {
+    pub fn begin(&mut self, freeze: f64, passes: [f64; 2]) {
+        let ping_pong = if self.settings.ping_pong { 1.0 } else { 0.0 };
         self.freeze = freeze;
-        // A frozen loop keeps to its own side (or, ping-pong, to the
-        // other's) and the right way up: it has to come back as it was.
-        let pinned = if self.settings.ping_pong { 1.0 } else { 0.0 };
-        let frozen = freeze > 0.0;
-        let cross = if frozen || self.settings.ping_pong { pinned } else { self.settings.cross };
-        let toward = |now: f64, to: f64, step: f64| if (to - now).abs() <= step { to } else { now + step.copysign(to - now) };
-        self.cross = toward(self.cross, cross, self.step);
+        self.passes = passes;
+        self.raws = [self.sides[0].raw, self.sides[1].raw];
+        self.cross = toward(self.cross, if self.settings.ping_pong { 1.0 } else { self.settings.cross }, self.step);
+        self.bounce = toward(self.bounce, ping_pong, self.step);
+        self.pressed = toward(self.pressed, if self.settings.neutral() { 0.0 } else { 1.0 }, self.step);
         for (side, invert) in self.sides.iter_mut().zip(self.settings.invert) {
-            side.sign = toward(side.sign, if invert && !frozen { -1.0 } else { 1.0 }, 2.0 * self.step);
+            side.sign = toward(side.sign, if invert { -1.0 } else { 1.0 }, 2.0 * self.step);
         }
+        if self.settings.auto_mute && freeze <= 0.0 {
+            self.listener.hear(self.heard[0], self.heard[1], self.window);
+        } else {
+            // A frozen loop doesn't fall, and isn't ringing.
+            self.listener.rest();
+        }
+        self.listener.fade(self.rate);
+        self.heard = [0.0; 2];
     }
 
-    /// What side `ch` records: `input`, and what came back on this side
-    /// (`own`) and on the other (`other`).
+    /// What side `ch` records: `input`, what came back on this side (`own`)
+    /// and on the other (`other`), and what the machine read off its line
+    /// before its feedback and filters (`raw`), which is what a frozen loop
+    /// records.
     #[inline]
-    pub fn record(&mut self, ch: usize, input: f64, own: f64, other: f64) -> f64 {
-        let cross = self.cross;
-        let late = self.latency();
+    pub fn record(&mut self, ch: usize, input: f64, own: f64, other: f64, raw: f64) -> f64 {
         let side = &mut self.sides[ch];
-        let back = side.sign * cross.mul_add(other - own, own);
-        let x = input + back;
+        let x = input + side.sign * self.cross.mul_add(other - own, own);
         let mut y = side.colour.tick(side.filters.tick(x));
-        if self.settings.auto_mute {
-            let gain = side.listener.gain(input, y, self.window, self.rate);
-            if self.freeze <= 0.0 {
-                y *= gain;
-            }
+        let [heard_in, heard_out] = &mut self.heard;
+        *heard_in = heard_in.max(input.abs());
+        *heard_out = heard_out.max(y.abs());
+        y *= self.listener.gain;
+        if self.pressed > 0.0 {
+            y += self.pressed * (saturate(y) - y);
         }
-        if late > 0.0 || self.freeze > 0.0 {
-            side.held.write(x);
-            if self.freeze > 0.0 {
-                let held = if late > 0.0 { side.held.read_cubic(late) } else { x };
-                y += self.freeze * (held - y);
-            }
+        // A frozen loop keeps to its own side (or, ping-pong, to the
+        // other's) and the right way up: it has to come back as it was. And
+        // nothing presses its peaks, or every trip would wear it away.
+        side.raw = raw.clamp(-HELD_TOP, HELD_TOP) * self.passes[ch];
+        let kept = input + self.bounce.mul_add(self.raws[1 - ch] - side.raw, side.raw);
+        side.held.write(kept);
+        if self.freeze > 0.0 {
+            let held = if self.late > 0.0 { side.held.read_cubic(self.late) } else { kept };
+            y += self.freeze * (held - y);
         }
-        // Frozen, nothing pushes the loop, and pressing its peaks down once
-        // a trip would wear it away.
-        let pressed = saturate(y);
-        self.freeze.mul_add(y - pressed, pressed)
+        y
     }
 
     /// Forget what's ringing, and be where it's set.
     pub fn reset(&mut self) {
+        self.bounce = if self.settings.ping_pong { 1.0 } else { 0.0 };
         self.cross = if self.settings.ping_pong { 1.0 } else { self.settings.cross };
+        self.pressed = if self.settings.neutral() { 0.0 } else { 1.0 };
+        self.listener = Listener::new();
+        self.heard = [0.0; 2];
+        self.raws = [0.0; 2];
         for (side, invert) in self.sides.iter_mut().zip(self.settings.invert) {
             side.filters.reset();
             side.colour.reset();
             side.held.clear();
-            side.listener = Listener::new();
+            side.raw = 0.0;
             side.sign = if invert { -1.0 } else { 1.0 };
         }
         self.active = true;

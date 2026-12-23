@@ -127,13 +127,14 @@ impl ShimmerDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
-        self.tick_loop(input, ch, |input, back| input + back)
+        self.tick_loop(input, ch, |input, back, _| input + back)
     }
 
     /// [`tick`](Self::tick), what is recorded decided by `record` from the
-    /// input and what comes back round the loop (their sum, in `tick`).
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
     #[inline]
-    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick();
@@ -171,7 +172,7 @@ impl ShimmerDelay {
         // block it inside the loop.
         fb = self.dc_blocker.tick(fb.clamp(-1.5, 1.5));
 
-        self.delay.write(record(input, fb));
+        self.delay.write(record(input, fb, normal_output));
         self.feedback_sample = fb;
 
         output

@@ -62,6 +62,9 @@ pub struct OilCanDelay {
     pub grit: f64,
     /// Decay EQ tilt (shared engine param).
     pub decay_tilt: f64,
+    /// How far the loop is held (0 to 1): what wears a repeat away on its
+    /// way round stands aside by as much.
+    pub hold: f64,
 
     delay: DelayLine,
     lp: Biquad,
@@ -113,6 +116,7 @@ impl OilCanDelay {
             mod_rate: 0.9,
             grit: 0.1,
             decay_tilt: 0.0,
+            hold: 0.0,
             delay: DelayLine::new(48000 * 2),
             lp: Biquad::new(),
             murk_hp: Biquad::new(),
@@ -172,13 +176,14 @@ impl OilCanDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
-        self.tick_loop(input, ch, |input, back| input + back)
+        self.tick_loop(input, ch, |input, back, _| input + back)
     }
 
     /// [`tick`](Self::tick), what is recorded decided by `record` from the
-    /// input and what comes back round the loop (their sum, in `tick`).
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
     #[inline]
-    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick();
@@ -234,6 +239,7 @@ impl OilCanDelay {
         // tank grew until it clipped. Repeats spans the regen the residue
         // leaves room for, so the top of the knob is the longest sustain
         // that still dies away.
+        let raw = output * (Self::WRITE_ALPHA - 0.02);
         let mut fb = output * self.feedback * (Self::WRITE_ALPHA - 0.02);
         fb = sin_clip(fb * 1.2) / 1.2;
         fb = self.splatter_tick(fb);
@@ -250,9 +256,13 @@ impl OilCanDelay {
         // every rotation compounds it (matches FILTER acting at
         // Repeats = 0 on the real unit).
         let residue = self.delay.read_cubic(rotation_pos);
-        let mut record = self.lp.tick(record(input, fb), ch);
+        let kept = record(input, fb, raw);
+        let mut record = self.lp.tick(kept, ch);
         if self.murk_active {
             record = self.murk_hp.tick(record, ch);
+        }
+        if self.hold > 0.0 {
+            record += self.hold * (kept - record);
         }
         self.delay
             .write(Self::WRITE_ALPHA.mul_add(record, (1.0 - Self::WRITE_ALPHA) * residue));

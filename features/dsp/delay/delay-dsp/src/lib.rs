@@ -36,6 +36,7 @@ pub mod rhythm_delay;
 pub mod shimmer_delay;
 pub mod spectral_delay;
 pub mod tape_delay;
+pub mod smear;
 pub mod taps;
 pub mod tilt;
 

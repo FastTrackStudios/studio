@@ -32,6 +32,9 @@ pub struct ReverseDelay {
     pub filter_q: f64,
     /// Decay EQ tilt (-1.0 = darken repeats, 0 = neutral, +1.0 = brighten).
     pub decay_tilt: f64,
+    /// How loud what's played is, where this side doesn't get it (a
+    /// ping-pong's far side): its onsets are this side's too.
+    pub key: f64,
     /// Smear (0.0–1.0): allpass diffusion softening the reversed
     /// attacks / enhancing the swell (`TimeLine` "Smear" 0–18).
     pub smear: f64,
@@ -45,6 +48,8 @@ pub struct ReverseDelay {
     hicut: Biquad,
     diffuser: Diffuser,
     feedback_sample: f64,
+    /// What was read a sample ago, before the feedback and the filters.
+    raw_prev: f64,
     sample_rate: f64,
     /// Current position within the grain cycle (`0..2·grain_samples`).
     grain_pos: usize,
@@ -81,6 +86,7 @@ impl ReverseDelay {
             hicut_freq: 0.0,
             filter_q: 0.707,
             decay_tilt: 0.0,
+            key: 0.0,
             smear: 0.0,
             mod_rate_hz: 0.8,
             mod_depth: 0.0,
@@ -89,6 +95,7 @@ impl ReverseDelay {
             hicut: Biquad::new(),
             diffuser: Diffuser::new(48000.0, false),
             feedback_sample: 0.0,
+            raw_prev: 0.0,
             sample_rate: 48000.0,
             grain_pos: 0,
             grain_samples: 12000, // 250ms at 48kHz
@@ -130,18 +137,19 @@ impl ReverseDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
-        self.tick_loop(input, ch, |input, back| input + back)
+        self.tick_loop(input, ch, |input, back, _| input + back)
     }
 
     /// [`tick`](Self::tick), what is recorded decided by `record` from the
-    /// input and what comes back round the loop (their sum, in `tick`).
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
     #[inline]
-    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let grain_len = num::f64_to_index(self.time_ms * 0.001 * self.sample_rate).max(64);
         self.grain_samples = grain_len;
 
         // ── Onset detection: re-sync the window cycle to the attack ──
-        let level = input.abs();
+        let level = input.abs().max(self.key);
         let coeff = if level > self.env { self.env_attack } else { self.env_release };
         self.env += (level - self.env) * coeff;
         if self.armed && self.env > Self::ONSET_ON {
@@ -152,7 +160,7 @@ impl ReverseDelay {
         }
 
         // Record forward (input + recirculated reversed repeats).
-        self.delay.write(record(input, self.feedback_sample));
+        self.delay.write(record(input, self.feedback_sample, self.raw_prev));
 
         // Delay-line modulation (wobble on the reversed read heads).
         let mod_off = if self.mod_depth > 0.0 {
@@ -193,6 +201,7 @@ impl ReverseDelay {
             .unwrap_or(0);
 
         // Feedback path
+        self.raw_prev = output;
         let mut fb = output * self.feedback;
         if self.hicut_freq > 0.0 {
             fb = self.hicut.tick(fb, ch);
@@ -252,6 +261,7 @@ impl ReverseDelay {
         self.decay_tilt_eq.reset();
         self.diffuser.reset();
         self.feedback_sample = 0.0;
+        self.raw_prev = 0.0;
         self.grain_pos = 0;
         self.env = 0.0;
         self.armed = true;

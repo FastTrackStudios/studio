@@ -114,6 +114,7 @@ impl Taps {
             }
             for tap in &mut self.taps {
                 tap.share.set_time(0.05, rate);
+                tap.share.set_epsilon(1e-5);
             }
             self.written = CLEAR;
             self.first = true;

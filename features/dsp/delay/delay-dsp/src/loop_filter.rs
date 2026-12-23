@@ -188,6 +188,10 @@ impl Running {
             self.amount = (self.amount + fade).min(to);
         } else if self.amount > to {
             self.amount = (self.amount - fade).max(to);
+            if self.amount == 0.0 {
+                // What it rang with isn't to be heard when it comes back.
+                self.clear();
+            }
         } else if to == 0.0 {
             if same {
                 return self.wanted.on && share > 0.0;

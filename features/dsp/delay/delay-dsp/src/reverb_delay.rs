@@ -76,6 +76,9 @@ pub struct ReverbDelay {
     pub trem_depth: f64,
     /// Decay EQ tilt (shared engine param; applied to the wet output).
     pub decay_tilt: f64,
+    /// How far the loop is held (0 to 1): what wears a repeat away on its
+    /// way round stands aside by as much.
+    pub hold: f64,
 
     predelay: DelayLine,
     pre_smoother: ParamSmoother,
@@ -125,6 +128,7 @@ impl ReverbDelay {
             trem_rate_hz: 4.0,
             trem_depth: 0.0,
             decay_tilt: 0.0,
+            hold: 0.0,
             predelay: DelayLine::new(num::f64_to_index(sr * Self::MAX_PRE_S).saturating_add(1024)),
             pre_smoother: ParamSmoother::new(0.0),
             diffusers: [Allpass::new(ms(DIFF_MS[0]), DIFF_G), Allpass::new(ms(DIFF_MS[1]), DIFF_G)],
@@ -208,16 +212,16 @@ impl ReverbDelay {
     ///
     /// Panics if `mod_phase` is indexed out of bounds (invariant: m is always 0 or 1).
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
-        self.tick_loop(input, ch, |input, back| input + back)
+        self.tick_loop(input, ch, |input, back, _| input + back)
     }
 
     /// [`tick`](Self::tick), what enters the tank decided by `record`. The
     /// tank is a network of four loops with no single way back, so what
     /// comes back is given as nothing: `record` acts once, on the way in.
     #[inline]
-    pub fn tick_loop(&mut self, input: f64, _ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
+    pub fn tick_loop(&mut self, input: f64, _ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         // Pre-delay (smoothed against zipper on the TIME knob).
-        self.predelay.write(record(input, 0.0));
+        self.predelay.write(record(input, 0.0, 0.0));
         self.pre_smoother.set_target(self.time_ms * 0.001 * self.sample_rate);
         let pre_pos = self
             .pre_smoother
@@ -259,16 +263,19 @@ impl ReverbDelay {
         let mut damped = outs;
         if !self.damp_open {
             for (d, damp_filter) in damped.iter_mut().zip(&mut self.damp) {
-                *d = damp_filter.tick(*d);
+                let darker = damp_filter.tick(*d);
+                *d = if self.hold > 0.0 { self.hold.mul_add(*d - darker, darker) } else { darker };
             }
         }
+
+        let line_g = if self.hold > 0.0 { self.hold.mul_add(1.0 - self.line_g, self.line_g) } else { self.line_g };
 
         // Householder feedback: y_i = x_i − (2/4)·Σx.
         let sum: f64 = damped.iter().sum();
         let inject = [1.0, -1.0, 1.0, -1.0];
         for ((d, line), inj) in damped.iter().zip(&mut self.lines).zip(inject.iter()) {
             let mixed = 0.5_f64.mul_add(-sum, *d);
-            line.write((x * inj).mul_add(0.5, mixed * self.line_g));
+            line.write((x * inj).mul_add(0.5, mixed * line_g));
         }
 
         // Wet tap: alternating signs decorrelate the line sum.

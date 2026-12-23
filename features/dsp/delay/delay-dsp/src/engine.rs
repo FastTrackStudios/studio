@@ -191,6 +191,17 @@ pub struct DelayEngine {
     /// filters and tilt bypassed so repeats don't decay. The chain
     /// mutes the loop input while frozen.
     pub frozen: bool,
+    /// How far the loop is held (0 to 1), set every sample: a freeze that
+    /// comes and goes as it plays. What the machine records is the chain's
+    /// to hold ([`tick_at_loop`](Self::tick_at_loop)); this is for what a
+    /// machine does to it after that, and for the tank.
+    pub hold: f64,
+    /// Feedback on top of `feedback`, set every sample by the chain, which
+    /// ramps it.
+    pub boost: f64,
+    /// How loud what's played is, where this side doesn't get it. Reverse
+    /// only: it starts its grains on the attacks.
+    pub key: f64,
 
     /// Machine voice selector (`TimeLine` MX: dTape MX/Classic, dBucket
     /// MX/Classic, Digital 24/96 / ADM / 12-bit / Classic). Plumbing
@@ -349,6 +360,9 @@ impl DelayEngine {
             wow_shape: WobbleShape::Sine,
             wow_phase_offset: 0.0,
             frozen: false,
+            hold: 0.0,
+            boost: 0.0,
+            key: 0.0,
             voice: 0,
             feedback_trim: 1.0,
             drum_heads: GOLDEN_HEADS.map(|position| DrumHead {
@@ -407,7 +421,7 @@ impl DelayEngine {
     /// ignored — hold means hold), otherwise `feedback × trim`.
     #[inline]
     fn eff_feedback(&self) -> f64 {
-        if self.frozen { 1.0 } else { self.feedback * self.feedback_trim }
+        if self.frozen { 1.0 } else { (self.feedback + self.boost) * self.feedback_trim }
     }
 
     /// Apply a Drum head-spacing preset: rewrites the four heads'
@@ -463,7 +477,7 @@ impl DelayEngine {
     pub fn update(&mut self, sample_rate: f64) {
         // Freeze pins feedback at 1.0 and bypasses the in-loop filters
         // and tilt so held repeats do not decay.
-        let feedback = if self.frozen { 1.0 } else { self.feedback };
+        let feedback = if self.frozen { 1.0 } else { self.feedback + self.boost };
         let hicut_freq = if self.frozen { 0.0 } else { self.hicut_freq };
         let locut_freq = if self.frozen { 0.0 } else { self.locut_freq };
         let decay_tilt = if self.frozen { 0.0 } else { self.decay_tilt };
@@ -745,13 +759,14 @@ impl DelayEngine {
     /// public `time_ms` parameter is not touched; each style's internal
     /// time smoother chases the value passed here.
     pub fn tick_at(&mut self, input: f64, ch: usize, time_ms: f64) -> f64 {
-        self.tick_at_loop(input, ch, time_ms, |input, back| input + back)
+        self.tick_at_loop(input, ch, time_ms, |input, back, _| input + back)
     }
 
     /// [`tick_at`](Self::tick_at), what the machine records decided by
-    /// `record` from its input and what comes back round its loop.
+    /// `record` from its input, what comes back round its loop, and what it
+    /// read off its line for that, before the feedback and the filters.
     #[inline]
-    pub fn tick_at_loop(&mut self, input: f64, ch: usize, time_ms: f64, record: impl FnMut(f64, f64) -> f64) -> f64 {
+    pub fn tick_at_loop(&mut self, input: f64, ch: usize, time_ms: f64, record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let fb = self.eff_feedback();
         let tape_longest = self.tape_longest_head();
         match &mut self.inner {
@@ -766,6 +781,7 @@ impl DelayEngine {
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Bbd(d) => {
+                d.hold = self.hold;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
@@ -781,6 +797,7 @@ impl DelayEngine {
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Reverse(d) => {
+                d.key = self.key;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
@@ -796,11 +813,13 @@ impl DelayEngine {
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Drum(d) => {
+                d.hold = self.hold;
                 d.time_ms = time_ms.clamp(DrumDelay::MIN_TIME_MS, DrumDelay::MAX_TIME_MS);
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
             }
             EngineInner::OilCan(d) => {
+                d.hold = self.hold;
                 d.time_ms = time_ms.clamp(OilCanDelay::MIN_TIME_MS, OilCanDelay::MAX_TIME_MS);
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
@@ -821,6 +840,7 @@ impl DelayEngine {
                 d.tick_loop(input, ch, record)
             }
             EngineInner::Reverb(d) => {
+                d.hold = self.hold;
                 d.time_ms = time_ms;
                 d.feedback = fb;
                 d.tick_loop(input, ch, record)
@@ -840,16 +860,17 @@ impl DelayEngine {
     /// (Drum / `MultiTap` / Spectral). Other styles fall back to their
     /// mono tick duplicated to both sides.
     pub fn tick_at_stereo(&mut self, input: f64, time_ms: f64) -> (f64, f64) {
-        self.tick_at_stereo_loop(input, time_ms, |input, back| input + back)
+        self.tick_at_stereo_loop(input, time_ms, |input, back, _| input + back)
     }
 
     /// [`tick_at_stereo`](Self::tick_at_stereo) with
     /// [`tick_at_loop`](Self::tick_at_loop)'s `record`.
     #[inline]
-    pub fn tick_at_stereo_loop(&mut self, input: f64, time_ms: f64, record: impl FnMut(f64, f64) -> f64) -> (f64, f64) {
+    pub fn tick_at_stereo_loop(&mut self, input: f64, time_ms: f64, record: impl FnMut(f64, f64, f64) -> f64) -> (f64, f64) {
         let fb = self.eff_feedback();
         match &mut self.inner {
             EngineInner::Drum(d) => {
+                d.hold = self.hold;
                 d.time_ms = time_ms.clamp(DrumDelay::MIN_TIME_MS, DrumDelay::MAX_TIME_MS);
                 d.feedback = fb;
                 d.tick_stereo_loop(input, record)

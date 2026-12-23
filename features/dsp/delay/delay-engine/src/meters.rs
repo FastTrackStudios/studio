@@ -8,7 +8,7 @@
 //! atomic load a block.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use realfft::{RealFftPlanner, RealToComplex};
 
@@ -38,6 +38,11 @@ impl Level {
     fn set(&self, to: f32) {
         self.0.store(to.to_bits(), Ordering::Relaxed);
     }
+    /// At least `to` (not negative, so its bits are in its order). In one
+    /// go: a reader that takes the peak meanwhile isn't given it twice.
+    fn raise(&self, to: f32) {
+        self.0.fetch_max(to.to_bits(), Ordering::Relaxed);
+    }
 }
 
 /// The delay's meters. Levels are linear peaks (1 is full scale).
@@ -45,6 +50,9 @@ pub struct Meters {
     rate: f64,
     /// Samples left to write for whoever read last.
     wanted: AtomicU32,
+    /// Whether what's here has been kept up since somebody last began to
+    /// read. If not, it's old, and the processor clears it first.
+    kept: AtomicBool,
     /// The loudest of the wet since the last read, left and right.
     wet: [Level; 2],
     window: Box<[Level]>,
@@ -61,6 +69,7 @@ impl Meters {
         Meters {
             rate,
             wanted: AtomicU32::new(0),
+            kept: AtomicBool::new(false),
             wet: [Level::new(), Level::new()],
             window: (0..WINDOW).map(|_| Level::new()).collect(),
             transform: RealFftPlanner::new().plan_fft_forward(WINDOW),
@@ -71,15 +80,19 @@ impl Meters {
         }
     }
 
-    fn want(&self) {
+    /// Ask for the next seconds. Whether what's here now is current.
+    fn want(&self) -> bool {
         self.wanted.store((KEPT_S * self.rate) as u32, Ordering::Relaxed);
+        self.kept.load(Ordering::Acquire)
     }
 
     /// The loudest of the repeats since this was last asked, left and right:
     /// feed `wet`.
     #[must_use]
     pub fn wet(&self) -> [f32; 2] {
-        self.want();
+        if !self.want() {
+            return [0.0; 2];
+        }
         [0, 1].map(|ch| f32::from_bits(self.wet[ch].0.swap(0, Ordering::Relaxed)))
     }
 
@@ -88,7 +101,9 @@ impl Meters {
     /// Feed `spectrum_wet`. Works it out here, on the reader's thread.
     #[must_use]
     pub fn spectrum(&self) -> [f32; BINS] {
-        self.want();
+        if !self.want() {
+            return [SILENT_DB; BINS];
+        }
         let from = self.written.load(Ordering::Acquire);
         let mut samples: Vec<f32> = (0..WINDOW)
             .map(|i| {
@@ -122,7 +137,9 @@ impl Meters {
     /// the repeat that comes that long after it. Up to ten seconds.
     #[must_use]
     pub fn input_ago(&self, ago_ms: f64) -> [f32; 2] {
-        self.want();
+        if !self.want() {
+            return [0.0; 2];
+        }
         let back = (ago_ms / POINT_MS).round().max(0.0) as usize;
         if back >= POINTS - 1 {
             return [0.0; 2];
@@ -136,7 +153,16 @@ impl Meters {
     pub(crate) fn begin(&self, left: &[f64], right: &[f64]) -> Block<'_> {
         let wanted = self.wanted.load(Ordering::Relaxed);
         let on = wanted > 0;
+        if !on {
+            self.kept.store(false, Ordering::Relaxed);
+        }
         if on {
+            if !self.kept.load(Ordering::Relaxed) {
+                for level in self.wet.iter().chain(&self.window).chain(self.input.iter().flatten()) {
+                    level.set(0.0);
+                }
+                self.kept.store(true, Ordering::Release);
+            }
             self.wanted.store(wanted.saturating_sub(left.len() as u32), Ordering::Relaxed);
             let per_point = (POINT_MS * 0.001 * self.rate) as usize;
             let (mut at, mut point) = (self.at.load(Ordering::Relaxed), self.point.load(Ordering::Relaxed));
@@ -199,7 +225,7 @@ impl Block<'_> {
         if self.on {
             self.meters.written.store(self.written, Ordering::Release);
             for (level, peak) in self.meters.wet.iter().zip(self.peak) {
-                level.set(level.get().max(peak as f32));
+                level.raise(peak as f32);
             }
         }
     }

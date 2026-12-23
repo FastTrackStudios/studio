@@ -228,13 +228,14 @@ impl PitchDelay {
     // r[impl delay.pitch.tick]
     /// Process one sample. Returns the (blended) delay-line output.
     pub fn tick(&mut self, input: f64) -> f64 {
-        self.tick_loop(input, |input, back| input + back)
+        self.tick_loop(input, |input, back, _| input + back)
     }
 
     /// [`tick`](Self::tick), what is recorded decided by `record` from the
-    /// input and what comes back round the loop (their sum, in `tick`).
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
     #[inline]
-    pub fn tick_loop(&mut self, input: f64, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
+    pub fn tick_loop(&mut self, input: f64, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         // Smooth delay time
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
@@ -277,7 +278,7 @@ impl PitchDelay {
         // subsonic offset over many recirculations — block it inside the loop.
         let clamped_fb = self.dc_blocker.tick(limited_fb.clamp(-1.5, 1.5));
 
-        self.delay.write(record(input, clamped_fb));
+        self.delay.write(record(input, clamped_fb, dry_tap));
         self.feedback_sample = clamped_fb;
 
         output

@@ -437,13 +437,14 @@ impl SpectralDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
-        self.tick_loop(input, ch, |input, back| input + back)
+        self.tick_loop(input, ch, |input, back, _| input + back)
     }
 
     /// [`tick`](Self::tick), what is recorded decided by `record` from the
-    /// input and what comes back round the loop (their sum, in `tick`).
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
     #[inline]
-    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64) -> f64) -> f64 {
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         self.tick_inner(input, ch, false, &mut record).0
     }
 
@@ -451,16 +452,16 @@ impl SpectralDelay {
     /// spawn-time random pan (scaled by `spread`). Feedback stays a
     /// mono plain tap, identical to [`Self::tick`].
     pub fn tick_stereo(&mut self, input: f64) -> (f64, f64) {
-        self.tick_stereo_loop(input, |input, back| input + back)
+        self.tick_stereo_loop(input, |input, back, _| input + back)
     }
 
     /// [`tick_stereo`](Self::tick_stereo) with [`tick_loop`](Self::tick_loop)'s `record`.
     #[inline]
-    pub fn tick_stereo_loop(&mut self, input: f64, record: impl FnMut(f64, f64) -> f64) -> (f64, f64) {
+    pub fn tick_stereo_loop(&mut self, input: f64, record: impl FnMut(f64, f64, f64) -> f64) -> (f64, f64) {
         self.tick_inner(input, 0, true, record)
     }
 
-    fn tick_inner(&mut self, input: f64, ch: usize, stereo: bool, mut record: impl FnMut(f64, f64) -> f64) -> (f64, f64) {
+    fn tick_inner(&mut self, input: f64, ch: usize, stereo: bool, mut record: impl FnMut(f64, f64, f64) -> f64) -> (f64, f64) {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick();
@@ -534,7 +535,8 @@ impl SpectralDelay {
 
         // Feedback from a plain (non-granular) tap so regeneration stays
         // rhythmically anchored.
-        let mut fb = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read)) * self.feedback;
+        let plain = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read));
+        let mut fb = plain * self.feedback;
 
         // Spectral signature in the regen path: two first-order
         // allpasses (phase dispersion) + a gentle high shelf, so
@@ -556,7 +558,7 @@ impl SpectralDelay {
         fb = self.decay_tilt_eq.tick(fb, ch);
         fb = fb.clamp(-1.5, 1.5);
 
-        self.delay.write(record(input, fb));
+        self.delay.write(record(input, fb, plain));
         self.feedback_sample = fb;
 
         (wet_l, wet_r)

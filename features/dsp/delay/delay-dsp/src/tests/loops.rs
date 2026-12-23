@@ -11,6 +11,7 @@ use dsp_core::audio::{AudioConfig, Processor};
 use crate::chain::DelayChain;
 use crate::loop_filter::{Bank, response};
 use crate::loop_fx::{CEILING, LoopFx, Settings, saturate};
+use crate::smear::Smear;
 use crate::taps::Placed;
 
 const RATE: f64 = 48_000.0;
@@ -419,15 +420,36 @@ fn placed_taps_play_at_their_time_level_and_side() {
 #[test]
 fn a_loop_set_back_to_nothing_steps_aside() {
     let mut fx = LoopFx::new();
-    assert!(!fx.active());
+    assert!(!fx.active(false));
     fx.set(&Settings { cross: 0.5, pitch: 3.0, ..Settings::default() }, RATE, 200.0);
-    assert!(fx.active());
+    assert!(fx.active(false));
     fx.set(&Settings::default(), RATE, 200.0);
     for _ in 0..4_800 {
-        fx.begin(0.0);
+        fx.active(false);
+        fx.begin(0.0, [1.0; 2]);
         for ch in 0..2 {
-            fx.record(ch, 0.1, 0.0, 0.0);
+            fx.record(ch, 0.1, 0.0, 0.0, 0.0);
         }
     }
-    assert!(!fx.active());
+    assert!(!fx.active(false));
+}
+
+/// The smear moves sound about in time and nothing else: every frequency
+/// comes out as loud as it went in, at every size, on both sides.
+#[test]
+fn the_smear_leaves_every_frequency_as_loud_as_it_was() {
+    let mut worst = 0.0_f64;
+    for right in [false, true] {
+        for size in [0.0, 0.5, 1.0] {
+            let mut smear = Smear::new(right, RATE);
+            smear.set_size(size, false);
+            let heard: Vec<f64> = (0..480_000).map(|n| smear.tick(if n == 0 { 1.0 } else { 0.0 })).collect();
+            for hz in [0.0, 20.0, 57.0, 103.0, 440.0, 1_000.0, 2_900.0, 6_000.0, 15_000.0] {
+                let db = 20.0 * gain_at(&heard, hz).log10();
+                worst = worst.max(db.abs());
+                assert!(db.abs() < 0.01, "size {size}, right {right}: {db:.2} dB at {hz} Hz");
+            }
+        }
+    }
+    eprintln!("the smear is within {worst:.3} dB of level");
 }
