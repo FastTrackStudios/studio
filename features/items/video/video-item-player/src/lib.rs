@@ -21,6 +21,18 @@
 //!   one sent and is counted on its clip ([`FrameCache::late`]): the graph
 //!   thread never waits, reads a file or allocates.
 //!
+//! **Offline** ([`VideoItems::offline`]) nothing is late: a render takes
+//! as long as it needs, so a frame not decoded yet is waited for, as
+//! `media::Window` waits for its sound, and every render shows the same
+//! pictures however busy the machine is. Only a frame that can't be decoded
+//! repeats the last one there.
+//!
+//! **The pool is shared** by every clip. A clip that has played gives its
+//! frames back, and one still ahead leaves [`RESERVE`] free. The nearest is
+//! decoded first, and when it has no slot the farthest gives its frames
+//! back (a playhead sent back leaves clips ahead of it full). So the clip
+//! playing always has slots to decode into, however many items a song has.
+//!
 //! The picture and its linked sound stay together because they are timed
 //! by the same item fields (`video_item::keep_linked` moves both) and the
 //! same timeline frame.
@@ -51,15 +63,41 @@ pub const CACHED: u64 = 16;
 pub const BEHIND: u64 = 3;
 /// How long a replaced frame is kept before its slot is written again.
 pub const KEEP: Duration = Duration::from_millis(250);
+/// Pool slots a clip still ahead leaves free for the ones playing: a whole
+/// cache, and as many again replaced and waiting out [`KEEP`].
+pub const RESERVE: usize = 2 * CACHED as usize;
+/// Offline, how often a render waiting for a frame looks again, and how long
+/// it waits before it goes on without it (the reader stopped).
+const REST: Duration = Duration::from_micros(100);
+const MOST_WAIT: Duration = Duration::from_secs(10);
 
 const EMPTY: u64 = u64::MAX;
+/// Wanted before a clip is first asked for, and once it has played: no frame.
+const NOTHING: u64 = u64::MAX;
+
+/// What a round of [`FrameCache::fill`] came to.
+#[derive(Default)]
+struct Filled {
+    decoded: usize,
+    /// The frame it had no slot for, with none on its way back.
+    short: Option<u64>,
+    /// Its clip was still ahead when it had none: the reserve isn't its.
+    ahead: bool,
+}
 
 /// A clip's decoded frames near where it plays: slots of (source frame,
 /// handle), read by the graph thread without waiting, filled by the reader.
 pub struct FrameCache {
     slots: Box<[AtomicU64]>,
     wanted: AtomicU64,
+    /// How long until its clip shows, ms: 0 while it does.
+    away: AtomicU64,
     late: AtomicU64,
+    /// The frame the reader last tried and couldn't decode: a render waiting
+    /// for it goes on without it.
+    refused: AtomicU64,
+    /// Offline: a frame not there yet is waited for.
+    waits: bool,
 }
 
 impl std::fmt::Debug for FrameCache {
@@ -75,9 +113,19 @@ impl FrameCache {
     pub fn new() -> FrameCache {
         FrameCache {
             slots: (0..CACHED).map(|_| AtomicU64::new(EMPTY)).collect(),
-            wanted: AtomicU64::new(0),
+            wanted: AtomicU64::new(NOTHING),
+            away: AtomicU64::new(u64::MAX),
             late: AtomicU64::new(0),
+            refused: AtomicU64::new(EMPTY),
+            waits: false,
         }
+    }
+
+    /// This cache, read by an offline render: [`frame`](Self::frame) waits
+    /// for what isn't decoded yet.
+    #[must_use]
+    pub fn waiting(self) -> FrameCache {
+        FrameCache { waits: true, ..self }
     }
 
     /// The handle of source frame `frame`, if it's decoded. Real-time safe.
@@ -86,9 +134,49 @@ impl FrameCache {
         (slot != EMPTY && slot >> 32 == frame).then_some(FrameHandle(slot as u32))
     }
 
+    /// The handle of source frame `frame`, to show now. Playing, the same as
+    /// [`get`](Self::get): real-time safe. Offline ([`waiting`](Self::waiting))
+    /// the reader is asked for a frame that isn't there and waited for;
+    /// `None` only when it can't be decoded.
+    fn frame(&self, frame: u64) -> Option<FrameHandle> {
+        if let Some(handle) = self.get(frame) {
+            return Some(handle);
+        }
+        if !self.waits {
+            return None;
+        }
+        // Tried again now, whatever the reader made of it before.
+        self.refused.store(EMPTY, Ordering::Relaxed);
+        self.want(frame);
+        let started = Instant::now();
+        while started.elapsed() < MOST_WAIT {
+            std::thread::sleep(REST);
+            if let Some(handle) = self.get(frame) {
+                return Some(handle);
+            }
+            if self.refused.load(Ordering::Acquire) == frame {
+                return None;
+            }
+        }
+        None
+    }
+
     /// The clip plays from `frame` now. Real-time safe.
     pub fn want(&self, frame: u64) {
+        self.away.store(0, Ordering::Relaxed);
         self.wanted.store(frame, Ordering::Relaxed);
+    }
+
+    /// The clip will play from `frame`, in `seconds`. Real-time safe.
+    fn want_in(&self, seconds: f64, frame: u64) {
+        self.away.store(((seconds * 1_000.0) as u64).max(1), Ordering::Relaxed);
+        self.wanted.store(frame, Ordering::Relaxed);
+    }
+
+    /// The clip has played: its frames are the others' to use. Real-time safe.
+    fn played(&self) {
+        self.away.store(u64::MAX, Ordering::Relaxed);
+        self.wanted.store(NOTHING, Ordering::Relaxed);
     }
 
     /// Frames shown late (the last one repeated in their place) so far.
@@ -101,20 +189,34 @@ impl FrameCache {
     }
 
     /// Decode up to `most` frames from where it's wanted that aren't
-    /// there; what each replaces goes to `retired`. How many it decoded.
-    fn fill(&self, reader: &mut dyn FrameReader, pool: &FramePool, retired: &mut Vec<(FrameHandle, Instant)>, most: usize) -> usize {
+    /// there; what each replaces goes to `retired`. A clip still ahead stops
+    /// at the pool's [`RESERVE`], and one that has played lets go of what it
+    /// has.
+    fn fill(&self, reader: &mut dyn FrameReader, pool: &FramePool, retired: &mut Vec<(FrameHandle, Instant)>, most: usize) -> Filled {
         let frames = reader.info().frames;
         let wanted = self.wanted.load(Ordering::Relaxed);
-        let mut decoded = 0;
+        if wanted == NOTHING {
+            self.empty(retired);
+            return Filled::default();
+        }
+        let mut filled = Filled::default();
         for frame in wanted..(wanted + CACHED - BEHIND).min(frames) {
-            if decoded == most {
+            if filled.decoded == most {
                 break;
             }
             if self.get(frame).is_some() {
                 continue;
             }
-            let Some(writing) = pool.take() else { break };
+            let ahead = self.away.load(Ordering::Relaxed) > 0;
+            let slot = if ahead && pool.slots() - pool.held() <= RESERVE { None } else { pool.take() };
+            let Some(writing) = slot else {
+                // With frames on their way back, there will be a slot.
+                filled.short = retired.is_empty().then_some(frame);
+                filled.ahead = ahead;
+                break;
+            };
             if reader.frame(frame, &writing).is_err() {
+                self.refused.store(frame, Ordering::Release);
                 break; // dropped: its slot is free again
             }
             let handle = writing.finish(frame);
@@ -122,19 +224,21 @@ impl FrameCache {
             if old != EMPTY {
                 retired.push((FrameHandle(old as u32), Instant::now()));
             }
-            decoded += 1;
+            filled.decoded += 1;
         }
-        decoded
+        filled
     }
 
-    /// Every frame it holds, let go.
-    fn empty(&self, retired: &mut Vec<(FrameHandle, Instant)>) {
+    /// Every frame it holds, let go. Whether it held any.
+    fn empty(&self, retired: &mut Vec<(FrameHandle, Instant)>) -> bool {
+        let before = retired.len();
         for slot in self.slots.iter() {
             let old = slot.swap(EMPTY, Ordering::AcqRel);
             if old != EMPTY {
                 retired.push((FrameHandle(old as u32), Instant::now()));
             }
         }
+        retired.len() > before
     }
 }
 
@@ -222,7 +326,26 @@ fn pass(shared: &Shared, retired: &mut Vec<(FrameHandle, Instant)>) -> usize {
         }
         played
     });
-    clips.iter_mut().map(|(cache, reader)| cache.fill(reader.as_mut(), &shared.pool, retired, 4)).sum()
+    // The nearest first: the ones ahead share what the playing ones leave.
+    // How far each is, read once: the graph thread moves it meanwhile.
+    let mut order: Vec<(u64, usize)> = clips.iter().enumerate().map(|(n, (cache, _))| (cache.away.load(Ordering::Relaxed), n)).collect();
+    order.sort_unstable();
+    let mut decoded = 0;
+    for (place, &(away, n)) in order.iter().enumerate() {
+        let (cache, reader) = &mut clips[n];
+        let filled = cache.fill(reader.as_mut(), &shared.pool, retired, 4);
+        decoded += filled.decoded;
+        let Some(frame) = filled.short else { continue };
+        // No slot, and none on its way: the farthest clip that holds frames
+        // gives them back. With none farther, this many clips playing at once
+        // have them all. (One only ahead isn't refused: it may have started
+        // since, and has the reserve then.)
+        let gave = order[place + 1..].iter().rev().filter(|(far, _)| *far > away).any(|&(_, n)| clips[n].0.empty(retired));
+        if !gave && !filled.ahead {
+            clips[n].0.refused.store(frame, Ordering::Release);
+        }
+    }
+    decoded
 }
 
 /// One video item, as the processor plays it.
@@ -301,7 +424,7 @@ impl Processor for VideoItemPlayerProcessor {
         PORTS
     }
 
-    /// One block. Real-time safe.
+    /// One block. Real-time safe (offline, it waits for its frames).
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let (Some(timeline), Some(out)) = (inputs.get::<Timeline>(0), outputs.get_mut::<Video>(0)) else {
             return;
@@ -326,11 +449,16 @@ fn play(schedule: &Schedule, run: &Run, hz: f64, last: &mut Option<FrameHandle>,
     let at = seconds(first);
     for clip in &schedule.clips {
         // Where it plays now, or its first frame while it's ahead.
-        if at < clip.end {
-            let from = if at < clip.start { clip.frame_at(clip.start) } else { clip.frame_at(at) };
-            if let Some(frame) = from {
+        if at < clip.start {
+            if let Some(frame) = clip.frame_at(clip.start) {
+                clip.cache.want_in(clip.start - at, frame);
+            }
+        } else if at < clip.end {
+            if let Some(frame) = clip.frame_at(at) {
                 clip.cache.want(frame);
             }
+        } else {
+            clip.cache.played();
         }
     }
     let mut sent = 0;
@@ -343,7 +471,7 @@ fn play(schedule: &Schedule, run: &Run, hz: f64, last: &mut Option<FrameHandle>,
         let now = top.map(|(clip, frame)| (clip.id, frame));
         if offset == 0 || now != showing {
             let handle = match top {
-                Some((clip, frame)) => match clip.cache.get(frame) {
+                Some((clip, frame)) => match clip.cache.frame(frame) {
                     Some(handle) => Some(handle),
                     None => {
                         clip.cache.missed();
@@ -399,6 +527,9 @@ pub struct VideoItems {
     pub reader: Arc<Reader>,
     /// The black frame shown where no item does, held for good.
     pub black: Option<FrameHandle>,
+    /// Whether its players wait for the frame they show
+    /// ([`offline`](Self::offline)).
+    waits: bool,
 }
 
 impl VideoItems {
@@ -413,7 +544,23 @@ impl VideoItems {
             decoder,
             reader: Arc::new(Reader::start(pool, Duration::from_millis(2))?),
             black,
+            waits: false,
         })
+    }
+
+    /// This player part for an offline render: a player waits for the frame
+    /// it shows rather than showing the one before it.
+    #[must_use]
+    pub fn offline(self) -> VideoItems {
+        VideoItems { waits: true, ..self }
+    }
+
+    /// What tells one track's player (`controller`'s processor) its items.
+    pub fn follower(&self, controller: VideoItemPlayerController) -> Follower {
+        Follower {
+            waits: self.waits,
+            ..Follower::new(controller, self.decoder.clone(), self.reader.clone(), self.black)
+        }
     }
 }
 
@@ -429,14 +576,7 @@ impl KindPlayer for VideoItems {
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
         let (controller, processor) = VideoItemPlayer::pair();
-        let follower = Follower {
-            controller,
-            decoder: self.decoder.clone(),
-            reader: self.reader.clone(),
-            black: self.black,
-            caches: Mutex::new(HashMap::new()),
-        };
-        (Box::new(processor), Box::new(follower))
+        (Box::new(processor), Box::new(self.follower(controller)))
     }
 }
 
@@ -446,6 +586,8 @@ pub struct Follower {
     decoder: VideoDecoderRef,
     reader: Arc<Reader>,
     black: Option<FrameHandle>,
+    /// Whether the player waits for the frame it shows (offline).
+    waits: bool,
     /// Each item's cache, by the media it plays.
     caches: Mutex<HashMap<ItemId, (MediaId, Arc<FrameCache>)>>,
 }
@@ -459,6 +601,7 @@ impl Follower {
             decoder,
             reader,
             black,
+            waits: false,
             caches: Mutex::new(HashMap::new()),
         }
     }
@@ -485,7 +628,8 @@ impl Follower {
             Some((source, cache)) if source == video.source => cache,
             _ => {
                 let reader = self.decoder.open(&video.source).ok()?;
-                let cache = Arc::new(FrameCache::new());
+                let cache = FrameCache::new();
+                let cache = Arc::new(if self.waits { cache.waiting() } else { cache });
                 self.reader.add(cache.clone(), reader);
                 cache
             }
