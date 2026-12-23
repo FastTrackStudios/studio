@@ -90,7 +90,7 @@ impl ChartLayoutEngine {
         SystemRow { label_height, row_height }
     }
 
-    /// The gap a paginated system leaves under itself.
+    /// The gap a system leaves under itself, on a page or in a column.
     ///
     /// A rule needs less air around it than a staff does, and two
     /// lines carrying no text need less than the full band. This
@@ -263,7 +263,15 @@ pub(super) fn draws_above_staff(measures: &[Measure]) -> bool {
 /// systems are placed and when the vertical compactor closes up after them, so
 /// the page breaks taken during layout survive the compaction.
 pub(super) fn bare_system_gap(config: &ChartLayoutConfig) -> f64 {
-    (config.spatium * 5.0).max(8.0)
+    // A column with its sections named over the staff is a phone's: half the
+    // air, for the chords of the next line keep the two apart already.
+    let spaces = if config.section_labels_over_staff { 2.5 } else { 5.0 };
+    (config.spatium * spaces).max(8.0)
+}
+
+/// Does a chord of this bar carry a fermata (drawn over its symbol)?
+pub(super) fn holds_a_fermata(measure: &Measure) -> bool {
+    measure.chords.iter().any(|chord| chord.commands.iter().any(|command| matches!(command, crate::chart::commands::Command::Fermata)))
 }
 
 /// The gap above and below a folded row.

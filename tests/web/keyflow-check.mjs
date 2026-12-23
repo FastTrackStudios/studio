@@ -268,6 +268,9 @@ async function walk(origin, size) {
       const room = footTop - barsBottom;
       const seen = view ? Math.min(view.bottom, footTop) - Math.max(view.y, barsBottom) : 0;
       check(at("the chart fills the width"), !!view && view.w >= iw * 0.95, view && `${view.w} of ${iw}`);
+      // The page itself, not only its view: a hairline of ground round it, and no empty strip over it.
+      const paper = await evaluate(`(() => { const e = document.querySelector("[data-engraved-page] svg[data-page], [data-engraved-page] [data-anchor]")?.closest('[style*="margin"]'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; })()`);
+      if (size.width < size.height) check(at("the page is as wide as the screen, right under the top bar"), !!paper && paper.w >= iw * 0.96 && paper.x >= 0 && paper.y - barsBottom <= 12, JSON.stringify({ paper, barsBottom }));
       check(at("the chart is most of the room between the top bar and the foot"), seen >= room * 0.9, `${Math.round(seen)} of ${Math.round(room)}`);
       if (size.width > size.height) check(at("turned, the chart shows clearly more than before (180 px)"), seen >= 230, `${Math.round(seen)}`);
       else check(at("upright, the chart shows most of the screen"), seen >= ih * 0.6, `${Math.round(seen)} of ${ih}`);

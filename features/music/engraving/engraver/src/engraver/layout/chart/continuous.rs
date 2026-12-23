@@ -7,7 +7,7 @@ use super::bar_body::{BarFrame, BarRun};
 use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
 use super::system_widths::SystemBars;
 use super::timeline::{BarOnTimeline, bar_beat_positions, chart_first_chord_is_pushed, count_in_measure_count};
-use super::vertical_spacing::{SystemRow, bare_system_gap};
+use super::vertical_spacing::{SystemOnPage, SystemRow, draws_above_staff, holds_a_fermata};
 use super::{
     BeatPosition, ChartLayoutEngine, ChartLayoutResult, MeasureLayoutParams, chord_layout, chord_renderer, constants,
     detect_push_spillbacks, detect_section_start_spillback, engine_helpers, lyric_lane, measure_pass, melody_note_extent,
@@ -164,8 +164,21 @@ impl ChartLayoutEngine {
                 } else {
                     self.config.spatium * 4.5
                 };
-                let staff_y = total_height + system_top_reserve + melody_extra_above;
-                let system_height = system_top_reserve + melody_extra_above + row_height + melody_extra_below + system_bottom_reserve;
+                let system_measures: Vec<_> = measure_indices.iter().filter_map(|idx| chart_section.measures().get(*idx).cloned()).collect();
+                let labelled = sys_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header();
+                // A folded row's rule carries its name already.
+                let headed = labelled && self.config.section_labels_over_staff && !section_folded;
+                // The heading is over the first bar: only what that bar writes
+                // above its chords is in its way.
+                let ink_above = system_measures.first().is_some_and(|bar| draws_above_staff(std::slice::from_ref(bar)) || holds_a_fermata(bar));
+                // One chord-symbol baseline for the line, raised for any
+                // articulations on it. A tight column's lines leave no slack
+                // for that, so the line makes the room itself.
+                let system_artic_lift = chord_renderer::system_articulation_lift(system_measures.iter(), self.config.spatium);
+                let raised = if self.config.section_labels_over_staff { system_artic_lift } else { 0.0 };
+                let heading_lead = if headed { self.section_heading_lead(global_system_index == 0, ink_above) } else { 0.0 };
+                let staff_y = total_height + heading_lead + raised + system_top_reserve + melody_extra_above;
+                let system_height = heading_lead + raised + system_top_reserve + melody_extra_above + row_height + melody_extra_below + system_bottom_reserve;
 
                 let prefix = system_prefix(
                     chart,
@@ -217,7 +230,18 @@ impl ChartLayoutEngine {
 
                 // Add section label for first system of section (skip for count-in)
                 let mut section_start_dynamic_stack = None;
-                if sys_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header() {
+                if headed {
+                    let letter = section_letters.get(&section_idx).copied();
+                    root.add_child(self.create_section_heading(
+                        &chart_section.section,
+                        content_x,
+                        staff_y - melody_extra_above - system_artic_lift,
+                        ink_above,
+                        letter,
+                        id_counter,
+                    ));
+                    id_counter += 1;
+                } else if labelled && !self.config.section_labels_over_staff {
                     let letter = section_letters.get(&section_idx).copied();
                     let y_slots =
                         self.repeat_pass_dynamic_slots(&chart_section.section, 0.0, self.config.margins.left, staff_y, staff_height, &ctx);
@@ -280,12 +304,6 @@ impl ChartLayoutEngine {
                 // Measures now start directly at measure 1.
 
                 let mut system_skyline = notation_renderer::MeasureSkyline::new();
-                // One chord-symbol baseline for the line, raised for any
-                // articulations on it.
-                let system_artic_lift = chord_renderer::system_articulation_lift(
-                    measure_indices.iter().filter_map(|&i| chart_section.measures().get(i)),
-                    self.config.spatium,
-                );
                 for (local_measure_idx, &measure_idx) in measure_indices.iter().enumerate() {
                     if let Some(measure) = chart_section.measures().get(measure_idx) {
                         let this_measure_width = distributed_widths.get(local_measure_idx).copied().unwrap_or(base_measure_width);
@@ -371,11 +389,15 @@ impl ChartLayoutEngine {
                     }
                 }
 
-                let spacing = if section_folded {
-                    bare_system_gap(&self.config)
-                } else {
-                    self.config.system_spacing
-                };
+                let spacing = self.gap_after_system(&SystemOnPage {
+                    chart,
+                    section_idx,
+                    systems,
+                    sys_idx,
+                    section_folded,
+                    system_measures: &system_measures,
+                    system_lyrics,
+                });
                 total_height += system_height + spacing;
                 global_system_index += 1;
             }

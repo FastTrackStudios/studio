@@ -132,9 +132,36 @@ fn a_phone_s_width_lays_the_chart_out_again_as_one_column_that_fits() {
 }
 
 #[test]
-fn every_section_label_names_its_section_and_its_first_bar() {
+fn a_phone_s_column_is_as_wide_as_the_screen_and_a_page_keeps_its_margin() {
+    use crate::engraving::{COLUMN_MARGIN, SCALE, VIEW_MARGIN};
+    let (room, margin) = Room::for_view(390.0);
+    let Room::Reflow { width } = room else { panic!("a phone reflows: {room:?}") };
+    assert_eq!(margin, COLUMN_MARGIN);
+    assert!((width * SCALE + 2.0 * margin - 390.0).abs() < 0.01, "{width}");
+    let (room, margin) = Room::for_view(1000.0);
+    assert_eq!((room, margin), (Room::for_width(1000.0 - 2.0 * VIEW_MARGIN), VIEW_MARGIN));
+}
+
+#[test]
+fn a_phone_s_chart_has_as_many_bars_a_line_as_the_page() {
+    // The widest line of each: a plain chart's four, on both.
+    let widest = |text: &str, room| {
+        let geometry = engrave(text, 1, room).unwrap().geometry;
+        let mut lines = std::collections::BTreeMap::<i64, usize>::new();
+        for bar in geometry.of_kind("bar") {
+            *lines.entry(bar.rect.y.round() as i64).or_default() += 1;
+        }
+        lines.into_values().max().unwrap_or(0)
+    };
     for (name, text) in fixtures() {
-        let geometry = engrave(&text, 1, Room::FULL).unwrap().geometry;
+        assert_eq!(widest(&text, Room::for_view(390.0).0), widest(&text, Room::FULL), "{name}");
+    }
+}
+
+#[test]
+fn every_section_label_names_its_section_and_its_first_bar() {
+    for ((name, text), room) in fixtures().into_iter().flat_map(|fixture| [(fixture.clone(), Room::FULL), (fixture, Room::for_view(390.0).0)]) {
+        let geometry = engrave(&text, 1, room).unwrap().geometry;
         let page = page(&text);
         let labels: Vec<_> = geometry.of_kind("section").collect();
         assert!(!labels.is_empty(), "{name} has section labels");
