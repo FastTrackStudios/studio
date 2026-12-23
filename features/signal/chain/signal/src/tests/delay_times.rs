@@ -1,5 +1,7 @@
 //! A delay saved before it opened synced keeps its times, in every form a
-//! block is saved in here; one made now opens on the song's eighth.
+//! block is saved in here; one made now opens on the song's eighth. That the
+//! new values are the `delay` contract's is `old-signal-import`'s test
+//! (`tests/delay_times.rs`): this crate knows no processor's contract.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -19,23 +21,6 @@ fn times(block: &Block, want: [(&str, f64); 3]) {
 
 fn read(json: &str) -> Block {
     serde_json::from_str(json).expect("a block")
-}
-
-#[test]
-fn the_new_values_are_the_delay_contracts() {
-    let named = Block::signal("dly", "delay");
-    let mut named = named;
-    named.state_delay_times(Since::Now);
-    let mut numbered = Block::signal("7", "delay");
-    numbered.state_delay_times(Since::Now);
-    assert_eq!((named.params.len(), numbered.params.len()), (3, 3));
-    for (at, p) in delay::parameters().iter().enumerate() {
-        let ::parameters::ParameterId::Name(id) = &p.id else { panic!("named") };
-        if let Some(value) = named.params.get(id) {
-            assert_eq!(*value, p.default, "{id}");
-            assert_eq!(numbered.params[&alloc::format!("{at}")], p.normalize(p.default).get(), "{id} by number");
-        }
-    }
 }
 
 #[test]
