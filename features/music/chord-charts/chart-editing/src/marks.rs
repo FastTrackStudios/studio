@@ -4,7 +4,7 @@
 //!   over it `^"D.S. al Coda"`, a tempo `->120`, a meter `T3/4` (`!T3/4`
 //!   this bar only), a break `\break` or `\pageBreak`;
 //! - around it: `|:` before it, `:|` (`:|x3`) after it;
-//! - a line before it: `dyn mf`, `hairpin < 1..+3` (a bar sharing its line is put on a line
+//! - a line before it: `dyn mf`, `dyn f@3` (from beat 3), `hairpin < 1..+3` (a bar sharing its line is put on a line
 //!   of its own first: a line break ends a bar, so the bars stay as they are).
 //!
 //! Whatever is written, the bars must be the bars they were: an edit that
@@ -24,14 +24,21 @@ use crate::page::drawn_bars;
 pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, on: bool) -> Result<String, ChartRefusal> {
     let bars = drawn_bars(chart);
     let (start, end) = span(text, chart, bar)?;
-    let above = |kind: &str, new: Option<String>| {
-        line_above(text, start, kind, new).ok_or_else(|| ChartRefusal::CannotEdit {
+    let above = |old: &dyn Fn(&str) -> bool, new: Option<String>| {
+        line_above(text, start, old, new).ok_or_else(|| ChartRefusal::CannotEdit {
             bar,
             why: "its line is played again (`x2`): put the bar on a line of its own first".to_owned(),
         })
     };
     let edited = match mark {
-        BarMark::Dynamic { level } => above(DYNAMIC, on.then(|| format!("{DYNAMIC}{level}")))?,
+        BarMark::Dynamic { level, beat } => {
+            let beats = bars.get(bar.wrapping_sub(1) as usize).map_or(0, |measure| measure.time_signature.0);
+            if *beat == 0 || (beats > 0 && *beat > beats) {
+                return Err(ChartRefusal::NoSuchBeat { bar, beat: (*beat).into() });
+            }
+            let place = if *beat == 1 { String::new() } else { format!("@{beat}") };
+            above(&|line| read_dynamic(line).is_some_and(|(_, at)| at == *beat), on.then(|| format!("{DYNAMIC}{level}{place}")))?
+        }
         BarMark::Hairpin { swell, bars: over } => {
             let left = bars_left(chart, bar);
             if on && usize::from(*over) > left {
@@ -41,7 +48,7 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
                 Swell::Crescendo => "<",
                 Swell::Diminuendo => ">",
             };
-            above(HAIRPIN, on.then(|| format!("{HAIRPIN}{sign} 1..+{}", over.saturating_sub(1))))?
+            above(&|line| line.starts_with(HAIRPIN), on.then(|| format!("{HAIRPIN}{sign} 1..+{}", over.saturating_sub(1))))?
         }
         BarMark::RepeatStart => repeat_start(text, start, on),
         BarMark::RepeatEnd { times } => repeat_end(text, end, on.then_some(*times)),
@@ -74,7 +81,7 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
         .then(|| lines_above(text, line_start(text, start)))
         .into_iter()
         .flatten()
-        .filter_map(|(_, line)| Some(BarMark::Dynamic { level: line.strip_prefix(DYNAMIC)?.trim().to_owned() }))
+        .filter_map(|(_, line)| read_dynamic(line).map(|(level, beat)| BarMark::Dynamic { level: level.to_owned(), beat }))
         .collect();
     let hairpins = drawn_bars(&chart).get(bar.wrapping_sub(1) as usize).map(|measure| measure.hairpins.clone()).unwrap_or_default();
     marks.extend(hairpins.iter().map(|hairpin| BarMark::Hairpin {
@@ -119,6 +126,15 @@ fn line_start(text: &str, at: usize) -> usize {
 const DYNAMIC: &str = "dyn ";
 const HAIRPIN: &str = "hairpin ";
 
+/// The dynamic a line sets, and the beat it is on (`dyn f@3 above`).
+fn read_dynamic(line: &str) -> Option<(&str, u8)> {
+    let token = line.strip_prefix(DYNAMIC)?.split_whitespace().next()?;
+    match token.split_once('@') {
+        Some((level, beat)) => Some((level, beat.parse().ok()?)),
+        None => Some((token, 1)),
+    }
+}
+
 /// Whether bar text `start` is the first on its line (its `|:` may be
 /// before it).
 fn first_on_line(text: &str, start: usize) -> bool {
@@ -157,9 +173,8 @@ fn bars_left(chart: &Chart, bar: u32) -> usize {
     0
 }
 
-/// The line of its `kind` above the bar at `start` made `new`, or taken
-/// off. None when the bar would have to leave a line played again (`x2`).
-fn line_above(text: &str, start: usize, kind: &str, new: Option<String>) -> Option<String> {
+/// The `old` line above the bar at `start` made `new`, or taken off. None when the bar would have to leave a line played again (`x2`).
+fn line_above(text: &str, start: usize, old: impl Fn(&str) -> bool, new: Option<String>) -> Option<String> {
     let line = line_start(text, start);
     if first_on_line(text, start) {
         let mut out = text.to_owned();
@@ -167,7 +182,7 @@ fn line_above(text: &str, start: usize, kind: &str, new: Option<String>) -> Opti
         if let Some(new) = new {
             out.insert_str(line, &format!("{new}\n"));
         }
-        for ((a, b), _) in lines_above(text, line).into_iter().filter(|(_, words)| words.starts_with(kind)).rev() {
+        for ((a, b), _) in lines_above(text, line).into_iter().filter(|(_, words)| old(words)).rev() {
             out.replace_range(a..b, "");
         }
         return Some(out);

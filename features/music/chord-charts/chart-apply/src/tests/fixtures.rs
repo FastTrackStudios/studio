@@ -220,7 +220,7 @@ const MATRIX: &[Row] = &[
     ),
     row("text cues above and below", Some(Feature::StaffText), Yes, Yes, Partly("one a bar, below"), No, Yes),
     row("instrument cues", Some(Feature::Cue), Yes, Yes, Partly("one a bar"), No, Yes),
-    row("dynamics, mid-bar dynamics", Some(Feature::Dynamic), Yes, Yes, Partly("at a bar's start"), Partly("at a bar's start"), Yes),
+    row("dynamics, mid-bar dynamics", Some(Feature::Dynamic), Yes, Yes, Yes, Yes, Yes),
     row("hairpins", Some(Feature::Hairpin), Yes, Yes, Partly("over whole bars"), Partly("over whole bars"), Yes),
     row("key changes", Some(Feature::KeyChange), Yes, Yes, Yes, No, Yes),
     row("meter changes, one-bar and lasting", Some(Feature::Meter), Yes, Yes, Partly("lasting only"), Partly("lasting only"), Yes),

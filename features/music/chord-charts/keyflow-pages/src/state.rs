@@ -596,9 +596,10 @@ impl Keyflow {
     fn mark(self, mark: crate::actions::Mark) -> Result<(), String> {
         use chart::{BarMark, ChartAction};
         use notation_view::gesture::Selected;
-        let (from, to) = match self.page.peek().selected {
-            Selected::Beat { bar, .. } | Selected::Bar(bar) => (bar, bar),
-            Selected::Bars { from, to } => (from.min(to), from.max(to)),
+        let (from, to, at) = match self.page.peek().selected {
+            Selected::Beat { bar, beat } => (bar, bar, beat),
+            Selected::Bar(bar) => (bar, bar, 1),
+            Selected::Bars { from, to } => (from.min(to), from.max(to), 1),
             Selected::Section(_) | Selected::Nothing => return Err("Select a bar to mark".to_owned()),
         };
         let mut written = mark.bar_mark(*self.tempo_mark.peek());
@@ -607,11 +608,13 @@ impl Keyflow {
         let range = from != to;
         let from = chart_editing::long_rest_at(&text, from).map_or(from, |(first, _)| first);
         let to = chart_editing::long_rest_at(&text, to).map_or(to, |(_, last)| last);
-        if let BarMark::Hairpin { bars, .. } = &mut written {
-            *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX);
+        match &mut written {
+            BarMark::Hairpin { bars, .. } => *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX),
+            BarMark::Dynamic { beat, .. } => *beat = u8::try_from(at).unwrap_or(u8::MAX),
+            _ => {}
         }
         let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
-        let on = !mark.on(&chart_editing::bar_marks(&text, bar));
+        let on = !mark.on(&crate::palette::marks_on(&text, bar, at));
         let mut actions = vec![ChartAction::SetBarMark { bar, mark: written.clone(), on }];
         if on && range {
             match written {

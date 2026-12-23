@@ -335,11 +335,12 @@ impl Mark {
         }
     }
 
-    /// The chart's mark it writes, a tempo at `tempo`, a hairpin over a bar.
+    /// The chart's mark it writes, a tempo at `tempo`, a dynamic on beat 1,
+    /// a hairpin over a bar.
     #[must_use]
     pub fn bar_mark(self, tempo: u32) -> BarMark {
         match self {
-            Mark::Dynamic(n) => BarMark::Dynamic { level: Mark::dynamic(n).into() },
+            Mark::Dynamic(n) => BarMark::Dynamic { level: Mark::dynamic(n).into(), beat: 1 },
             Mark::Tempo => BarMark::Tempo { bpm: tempo },
             Mark::Meter(numerator, denominator) => BarMark::Meter { numerator, denominator, once: false },
             Mark::RepeatStart => BarMark::RepeatStart,
@@ -352,11 +353,12 @@ impl Mark {
     }
 
     /// Whether a bar with `marks` has this one (a tempo: any tempo; a
-    /// hairpin: over any bars).
+    /// dynamic: on any beat; a hairpin: over any bars).
     #[must_use]
     pub fn on(self, marks: &[BarMark]) -> bool {
         marks.iter().any(|had| match (self, had) {
             (Mark::Tempo, BarMark::Tempo { .. }) => true,
+            (Mark::Dynamic(n), BarMark::Dynamic { level, .. }) => Mark::dynamic(n) == level,
             (Mark::Hairpin(swell), BarMark::Hairpin { swell: had, .. }) => swell == *had,
             (mark, had) => mark.bar_mark(0) == *had,
         })

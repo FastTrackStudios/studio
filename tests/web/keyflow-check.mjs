@@ -1176,6 +1176,17 @@ async function editing(root, node, put, elsewhere) {
     await ben.shot("hairpin");
     await pressed(ben, "z", "KeyZ", CTRL);
     check(at("hairpin: Undo takes it off"), await lit(false));
+    // A dynamic goes on the selected beat: its cell is lit there, and not on the beat beside it.
+    const loud = (wanted) => ben.until(`document.querySelector('[data-palette="mark.dynamic.mf"]')?.dataset.lit === "${wanted}"`);
+    await ben.click(page);
+    await nowait(300);
+    await pressed(ben, "ArrowRight", "ArrowRight", 0);
+    await ben.click('[data-palette="mark.dynamic.mf"]');
+    check(at("dynamics: mf goes on the selected beat"), await loud(true));
+    await ben.shot("beat-dynamic");
+    await pressed(ben, "ArrowLeft", "ArrowLeft", 0);
+    check(at("dynamics: and not on the beat before it"), await loud(false));
+    await pressed(ben, "z", "KeyZ", CTRL);
     // Two verses typed on a bar, each its own row; both taken back.
     const sing = async (words) => {
       await ben.click(page);

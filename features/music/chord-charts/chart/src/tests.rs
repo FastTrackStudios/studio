@@ -126,9 +126,9 @@ fn a_chart_views_action_is_named_as_a_key_binding_writes_it() {
 fn a_bar_is_marked_with_what_a_chart_can_write_and_nothing_else() {
     let page = page();
     let mark = |bar, mark| page.check(&ChartAction::SetBarMark { bar, mark, on: true });
-    assert_eq!(mark(2, BarMark::Dynamic { level: "mf".into() }), Ok(()));
+    assert_eq!(mark(2, BarMark::Dynamic { level: "mf".into(), beat: 3 }), Ok(()));
     assert_eq!(mark(9, BarMark::RepeatStart), Err(ChartRefusal::NoSuchBar { bar: 9 }));
-    assert!(matches!(mark(1, BarMark::Dynamic { level: "loud".into() }), Err(ChartRefusal::NotAMark { .. })));
+    assert!(matches!(mark(1, BarMark::Dynamic { level: "loud".into(), beat: 1 }), Err(ChartRefusal::NotAMark { .. })));
     assert_eq!(mark(1, BarMark::Tempo { bpm: 140 }), Ok(()));
     assert!(matches!(mark(1, BarMark::Tempo { bpm: 5 }), Err(ChartRefusal::NotAMark { .. })));
     assert_eq!(mark(1, BarMark::Meter { numerator: 7, denominator: 8, once: false }), Ok(()));
