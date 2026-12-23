@@ -2,8 +2,7 @@
 //!
 //! Late reverberation modeled as a sparse FIR whose taps are randomly
 //! positioned ±1 impulses with an exponential decay envelope. Smooth,
-//! diffuse, transparent — and CPU-light because each output sample only
-//! sums a few thousand sparse taps regardless of IR length.
+//! diffuse, transparent.
 //!
 //! References:
 //! - Karjalainen & Järveläinen, "Reverberation Modeling Using Velvet
@@ -13,22 +12,29 @@
 //! - Amalgamated Signals "Nepenthe" — open-source velvet reverb.
 //!
 //! Architecture:
-//!   Input → 1-pole HP/LP shaping → Predelay buffer → Two independent
-//!   velvet FIRs (L/R) with exponential envelope and 4 sub-bands of
-//!   decay (low/low-mid/high-mid/high) → Output.
+//!   Input → 1-pole HP → two independent velvet FIRs (L/R) with an
+//!   exponential envelope → 1-pole LP → Output.
+//!
+//! The noise is thousands of taps long and its spacing is a dozen samples
+//! or so: summing it tap by tap took most of a core (#182). Only the taps
+//! less than a block back are summed; the rest go through
+//! [`TailConvolver`], which gives the same output, at the same sample, to
+//! within rounding, from the sample a parameter moves too.
 
 use dsp_core::num;
+use realfft::RealFftPlanner;
 
 use crate::algorithm::{AlgorithmParams, ReverbAlgorithm};
 use crate::primitives::lcg_random::LcgRandom;
 use crate::primitives::one_pole::{Hp1, Lp1};
+use crate::primitives::tail_convolver::{BLOCK, TailConvolver};
 
 const MAX_TAIL_SECONDS: f64 = 5.0;
 /// Average impulse density per second. Above ~1500/s the result is
 /// perceptually indistinguishable from Gaussian white noise reverb.
 const DENSITY_HZ: f64 = 2000.0;
 
-/// The densest the pattern gets: `rebuild_firs` scales [`DENSITY_HZ`] by
+/// The densest the pattern gets: [`Noise::at`] scales [`DENSITY_HZ`] by
 /// up to 2 (full diffusion).
 const MAX_DENSITY_HZ: f64 = DENSITY_HZ * 2.0;
 
@@ -37,88 +43,165 @@ fn spacing_for(density_hz: f64) -> f64 {
     (48000.0_f64 / density_hz).max(1.0)
 }
 
-/// The smallest whole spacing `rebuild` can use.
+/// The smallest whole spacing a [`Noise`] has.
 fn min_spacing() -> usize {
     num::f64_to_index(spacing_for(MAX_DENSITY_HZ)).max(1)
 }
 
-/// One velvet-noise FIR. Stores sparse (offset, `signed_gain`) taps and a
-/// circular input buffer.
+/// What the parameters say of both sides' noise.
+#[derive(Clone, Copy)]
+struct Noise {
+    /// Its length, which is also its fall by 60 dB, samples.
+    length: usize,
+    /// Average spacing between impulses, samples (Karjalainen 2007).
+    spacing: f64,
+}
+
+impl Noise {
+    fn at(length_s: f64, diffusion: f64, sample_rate: f64) -> Self {
+        Self {
+            length: num::f64_to_index(length_s * sample_rate).min(longest(sample_rate)),
+            spacing: spacing_for(DENSITY_HZ * diffusion.mul_add(1.5, 0.5)),
+        }
+    }
+
+    /// Partitions of [`BLOCK`] samples after the first block.
+    fn partitions(self) -> usize {
+        self.length.div_ceil(BLOCK).saturating_sub(1)
+    }
+
+    /// Where the impulse of grid cell `cell` falls, given its draw. Later
+    /// cells fall later. `None` past the noise's end.
+    fn position(self, cell: usize, jitter: f64) -> Option<usize> {
+        let whole = num::f64_to_index(self.spacing).max(1);
+        if cell >= self.length / whole {
+            return None;
+        }
+        let jitter = jitter * (num::count_to_f64(whole) - 1.0);
+        let at = num::f64_to_index(num::count_to_f64(cell).mul_add(self.spacing, jitter));
+        (at < self.length).then_some(at)
+    }
+
+    /// Exponential envelope: gain = 10^(-3 · at / t60).
+    fn envelope(self, at: usize) -> f64 {
+        10f64.powf(-3.0 * num::count_to_f64(at) / num::count_to_f64(self.length).max(1.0))
+    }
+}
+
+/// The longest noise there is, samples.
+fn longest(sample_rate: f64) -> usize {
+    num::f64_to_index(sample_rate * MAX_TAIL_SECONDS)
+}
+
+/// What the generator drew for one grid cell: where in the cell its impulse
+/// falls (0..1), and its sign.
+struct Draw {
+    jitter: f64,
+    sign: f64,
+}
+
+/// One velvet-noise FIR: the taps of the first block summed as they are,
+/// the rest convolved.
 struct VelvetFir {
-    buffer: Vec<f64>,
-    buffer_size: usize,
+    /// The generator's draws, a cell each, for the longest and densest
+    /// noise: the same whatever the parameters, so any part of the noise
+    /// can be made on its own.
+    draws: Vec<Draw>,
+    /// The last [`BLOCK`] samples of input.
+    recent: [f64; BLOCK],
     write_idx: usize,
-    /// (`delay_samples`, `signed_gain`) — gain folds tap sign and the
-    /// exponential decay envelope at that position.
-    taps: Vec<(usize, f64)>,
+    /// The taps of the first block: (`delay_samples`, `signed_gain`) — gain
+    /// folds tap sign and the exponential decay envelope at that position.
+    near: Vec<(usize, f64)>,
+    far: TailConvolver,
 }
 
 impl VelvetFir {
-    fn new(max_samples: usize) -> Self {
-        let buffer_size = max_samples.next_power_of_two().max(2);
+    fn new(sample_rate: f64, seed: u64, planner: &mut RealFftPlanner<f64>) -> Self {
+        let longest = longest(sample_rate);
+        let mut rng = LcgRandom::new(seed);
+        let draws = (0..=longest / min_spacing())
+            .map(|_| {
+                let jitter = rng.next_float();
+                // Sign: ±1 with equal probability.
+                let sign = if rng.next_float() < 0.5 { -1.0 } else { 1.0 };
+                Draw { jitter, sign }
+            })
+            .collect();
         Self {
-            buffer: vec![0.0; buffer_size],
-            buffer_size,
+            draws,
+            recent: [0.0; BLOCK],
             write_idx: 0,
-            // Room for the densest pattern `rebuild` can lay over the whole
-            // buffer, so a rebuild from `set_params` never allocates. A fixed
-            // 16384 did not cover it: 5 s at 4000 taps/s is 20000, and the
-            // push past capacity reallocated on the audio thread.
-            taps: Vec::with_capacity(buffer_size / min_spacing() + 1),
+            near: Vec::with_capacity(BLOCK / min_spacing() + 1),
+            far: TailConvolver::new(longest, planner),
         }
     }
 
-    /// Rebuild the sparse impulse pattern.
-    /// * `length_samples` — IR length (sets RT60).
-    /// * `density_hz` — taps per second.
-    /// * `t60` — exponential 60dB decay time in samples.
-    /// * `seed` — randomization seed.
-    fn rebuild(&mut self, length_samples: usize, density_hz: f64, t60: f64, seed: u64) {
-        let length = length_samples.min(self.buffer_size.saturating_sub(1));
-        let mut rng = LcgRandom::new(seed);
-        // Average spacing between impulses (Karjalainen 2007).
-        let avg_spacing = spacing_for(density_hz);
-        let spacing = num::f64_to_index(avg_spacing);
-        let count = length.checked_div(spacing.max(1)).unwrap_or(0);
-
-        self.taps.clear();
-        for k in 0..count {
-            // Random position within the k-th grid cell.
-            let jitter = rng.next_float() * (num::count_to_f64(spacing) - 1.0);
-            let pos = num::f64_to_index(num::count_to_f64(k).mul_add(avg_spacing, jitter));
-            if pos >= length {
+    /// Visit the taps of the block of `noise` starting `from` samples back,
+    /// as (samples into the block, signed gain).
+    fn taps_of_block(draws: &[Draw], noise: Noise, from: usize, mut tap: impl FnMut(usize, f64)) {
+        // The first cell that can reach the block: a cell's impulse falls
+        // less than a spacing after the cell's start.
+        let first = num::f64_to_index(num::count_to_f64(from) / noise.spacing).saturating_sub(1);
+        for (cell, draw) in draws.iter().enumerate().skip(first) {
+            let Some(at) = noise.position(cell, draw.jitter) else { break };
+            let Some(into) = at.checked_sub(from) else { continue };
+            if into >= BLOCK {
                 break;
             }
-            // Sign: ±1 with equal probability.
-            let sign = if rng.next_float() < 0.5 { -1.0 } else { 1.0 };
-            // Exponential envelope: gain = 10^(-3 * pos / t60).
-            let env = 10f64.powf(-3.0 * num::count_to_f64(pos) / t60.max(1.0));
-            self.taps.push((pos, sign * env));
+            tap(into, draw.sign * noise.envelope(at));
         }
+    }
+
+    fn set_near(&mut self, noise: Noise) {
+        let Self { draws, near, .. } = self;
+        near.clear();
+        Self::taps_of_block(draws, noise, 0, |at, gain| {
+            // Room for the densest block was made in `new`.
+            if near.len() < near.capacity() {
+                near.push((at, gain));
+            }
+        });
+    }
+
+    /// Take up `noise`, over everything heard: from the next sample on, the
+    /// output is as if it had always been this noise. No allocation.
+    fn set(&mut self, noise: Noise) {
+        self.set_near(noise);
+        self.far.truncate(noise.partitions());
+        for partition in 0..noise.partitions().min(self.far.capacity()) {
+            let mut taps = [0.0; BLOCK];
+            let from = partition.saturating_add(1).saturating_mul(BLOCK);
+            Self::taps_of_block(&self.draws, noise, from, |at, gain| {
+                if let Some(tap) = taps.get_mut(at) {
+                    *tap = gain;
+                }
+            });
+            self.far.set_partition(partition, &taps);
+        }
+        self.far.taps_changed();
     }
 
     fn reset(&mut self) {
-        self.buffer.fill(0.0);
+        self.recent.fill(0.0);
         self.write_idx = 0;
+        self.far.reset();
     }
 
     #[inline]
     fn tick(&mut self, input: f64) -> f64 {
-        if let Some(cell) = self.buffer.get_mut(self.write_idx) {
+        const MASK: usize = BLOCK - 1;
+        if let Some(cell) = self.recent.get_mut(self.write_idx & MASK) {
             *cell = input;
         }
-        let mask = self.buffer_size.saturating_sub(1);
-
         let mut acc = 0.0;
-        for &(delay, gain) in &self.taps {
-            let idx = (self.write_idx.wrapping_add(self.buffer_size).wrapping_sub(delay)) & mask;
-            if let Some(&sample) = self.buffer.get(idx) {
+        for &(delay, gain) in &self.near {
+            if let Some(&sample) = self.recent.get(self.write_idx.wrapping_sub(delay) & MASK) {
                 acc += sample * gain;
             }
         }
-
-        self.write_idx = self.write_idx.wrapping_add(1) & mask;
-        acc
+        self.write_idx = self.write_idx.wrapping_add(1) & MASK;
+        acc + self.far.tick(input)
     }
 }
 
@@ -149,10 +232,10 @@ pub fn length_span(size: f64) -> (f64, f64) {
 impl Velvet {
     #[must_use]
     pub fn new(sample_rate: f64) -> Self {
-        let max_samples = num::f64_to_index(sample_rate * MAX_TAIL_SECONDS).saturating_add(32);
+        let mut planner = RealFftPlanner::new();
         let mut v = Self {
-            fir_l: VelvetFir::new(max_samples),
-            fir_r: VelvetFir::new(max_samples),
+            fir_l: VelvetFir::new(sample_rate, 0x00C0_FFEE, &mut planner),
+            fir_r: VelvetFir::new(sample_rate, 0x0BAD_BEEF, &mut planner),
             hp_l: Hp1::new(),
             hp_r: Hp1::new(),
             lp_l: Lp1::new(),
@@ -176,15 +259,12 @@ impl Velvet {
         self.size.mul_add(0.5, self.decay * 0.5).mul_add(MAX_TAIL_SECONDS - 0.2, 0.2)
     }
 
+    /// The noise the parameters ask for, on both sides.
     fn rebuild_firs(&mut self) {
         // Length: 0.2s..MAX_TAIL_SECONDS, scaled jointly by size & decay.
-        let length_s = self.length_s();
-        let length_samples = num::f64_to_index(length_s * self.sample_rate);
-        let t60_samples = num::count_to_f64(length_samples);
-        let density = DENSITY_HZ * self.diffusion.mul_add(1.5, 0.5);
-
-        self.fir_l.rebuild(length_samples, density, t60_samples, 0x00C0_FFEE);
-        self.fir_r.rebuild(length_samples, density, t60_samples, 0x0BAD_BEEF);
+        let noise = Noise::at(self.length_s(), self.diffusion, self.sample_rate);
+        self.fir_l.set(noise);
+        self.fir_r.set(noise);
     }
 }
 

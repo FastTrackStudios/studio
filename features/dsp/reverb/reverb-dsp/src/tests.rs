@@ -21,4 +21,5 @@ mod spectra;
 mod tail;
 mod stability;
 mod true_stereo;
+mod velvet;
 mod voice_params;
