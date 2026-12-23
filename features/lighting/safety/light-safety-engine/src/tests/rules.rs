@@ -39,6 +39,16 @@ fn a_twelve_hertz_flash_comes_out_at_three_or_less() {
     assert!(limited > 0);
 }
 
+/// A paired venue's ceiling is laid over the show's rules as they are
+/// (`show_import::pairing::rig`), so the show's own can be above it.
+#[test]
+fn the_venues_ceiling_holds_whatever_the_shows_own_is() {
+    let rules = SafetyRules { venue_ceiling_hz: light_safety::BROADCAST_MAX_HZ, ..SafetyRules::default() };
+    assert!(rules.strobe.max_hz > rules.venue_ceiling_hz);
+    let (out, _) = flash(12, 4, &rules);
+    assert_eq!(peak_hz(&out, HZ), 3);
+}
+
 #[test]
 fn a_two_hertz_flash_passes_untouched() {
     let rules = SafetyRules::default().apply(&light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::BROADCAST_MAX_HZ }).unwrap();
@@ -196,4 +206,18 @@ fn panic_gives_a_fixture_with_no_dimmer_one_at_zero() {
     clamp(&mut map, &rules, &mut state, FRAME);
     assert_eq!((map.get(&(1, Attribute::Dimmer)), map.get(&(2, Attribute::Dimmer))), (Some(&0.0), Some(&0.0)));
     assert_eq!(map.get(&(9, Attribute::Dimmer)), None, "one that survives a blackout is left as it is");
+}
+
+/// Lit, dark in a panic, lit again: two flashes, though the panic's frame
+/// had no dimmer for the fixture.
+#[test]
+fn a_panic_with_no_dimmer_in_the_frame_is_remembered_as_dark() {
+    let lit = SafetyRules::default().apply(&SafetyAction::SetStrobe { max_hz: 1.0, enabled: true }).unwrap();
+    let panic = lit.apply(&SafetyAction::Panic).unwrap();
+    let mut state = SafetyState::new([1], []);
+    assert_eq!(clamp(&mut values(&[(1, 1.0)], &[]), &lit, &mut state, FRAME).strobe_limited, 0);
+    clamp(&mut values(&[], &[]), &panic, &mut state, FRAME);
+    let mut again = values(&[(1, 1.0)], &[]);
+    assert_eq!(clamp(&mut again, &lit, &mut state, FRAME).strobe_limited, 1);
+    assert_eq!(again[&(1, Attribute::Dimmer)], 0.0, "one flash a second: this one waits");
 }

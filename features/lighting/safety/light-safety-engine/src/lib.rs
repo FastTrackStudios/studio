@@ -13,8 +13,9 @@
 //! 3. **Protected** fixtures: the dimmer held to `min_level..=max_level`.
 //! 4. **The strobe ceiling**: a flash is the dimmer rising from below a
 //!    quarter to half or more (`light_frames::flashing`'s hysteresis). When
-//!    a fixture's next rise would make more than `max_hz` flashes in the
-//!    last second, the dimmer holds its previous level for the frame (the
+//!    a fixture's next rise would make more than `max_hz` flashes (the
+//!    show's or its venue's, whichever is lower: a paired venue's ceiling is
+//!    laid over the show's own rule) in the last second, the dimmer holds its previous level for the frame (the
 //!    flash is suppressed, or delayed until the second has room).
 //!
 //! A fixture the state wasn't made with isn't rate-limited (it has no
@@ -187,7 +188,7 @@ impl Frame {
         // the clock's rounding).
         let window = step.mul_add(-0.5, 1.0);
         #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a ceiling of 0 to 22 flashes, floored")]
-        let allowed = (rules.strobe.max_hz.max(0.0).floor() as usize).min(FLASH_MEMORY);
+        let allowed = (rules.strobe.max_hz.min(rules.venue_ceiling_hz).max(0.0).floor() as usize).min(FLASH_MEMORY);
         Frame {
             now: state.now,
             since: state.now - window,
@@ -269,10 +270,12 @@ pub fn clamp(values: &mut Map<'_, (ChanId, Attribute), f32>, rules: &SafetyRules
         }
     }
     if rules.panic {
-        for memory in state.fixtures.iter().filter(|m| !m.guard.is_some_and(|g| g.survives_blackout)) {
+        for memory in state.fixtures.iter_mut().filter(|m| !m.guard.is_some_and(|g| g.survives_blackout)) {
             let dimmer = (memory.chan, Attribute::Dimmer);
             if !values.contains_key(&dimmer) {
-                values.insert(dimmer, 0.0);
+                // Remembered as dark, so lit again after the panic is a flash.
+                let (dark, _) = intensity(memory, 0.0, frame);
+                values.insert(dimmer, dark);
             }
         }
     }
