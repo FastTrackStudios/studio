@@ -388,6 +388,7 @@ pub fn catalog(face: &Face) -> Catalog {
                 range.steps = Some(c.labels.len() as u32);
             }
             let mut info = ParamInfo::new(c.address.clone(), c.label.clone(), range).with_default_real(c.default);
+            info.bipolar = c.bipolar;
             if !c.labels.is_empty() {
                 info.kind = ParamKind::Choice { options: c.labels.clone() };
             }

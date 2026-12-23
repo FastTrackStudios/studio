@@ -287,6 +287,12 @@ impl PanelSurface {
         self.heard(done.calls)
     }
 
+    /// The picture at `t` ms, its nodes as they stand then.
+    #[cfg(test)]
+    pub(crate) fn scene(&self, t: f64) -> frame::document::proto::Scene {
+        self.embed.runtime().frame(t)
+    }
+
     /// Whether the panel should be painted: something changed since it last
     /// was, or something in it moves. `false`: painting it again would draw
     /// the same picture.

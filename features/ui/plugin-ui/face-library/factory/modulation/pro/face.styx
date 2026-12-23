@@ -39,6 +39,7 @@ controls {
         label "Mix"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param mix, law @linear{slope 0.01, at 0}})
     }
@@ -53,6 +54,7 @@ controls {
         label "Depth"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param depth, law @linear{slope 0.01, at 0}})
     }
@@ -74,6 +76,7 @@ controls {
         label "Knob A"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param knoba, law @linear{slope 0.01, at 0}})
     }
@@ -81,6 +84,7 @@ controls {
         label "Knob B"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param knobb, law @linear{slope 0.01, at 0}})
     }
@@ -88,6 +92,7 @@ controls {
         label "Knob C"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param knobc, law @linear{slope 0.01, at 0}})
     }
@@ -95,6 +100,7 @@ controls {
         label "Knob D"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param knobd, law @linear{slope 0.01, at 0}})
     }

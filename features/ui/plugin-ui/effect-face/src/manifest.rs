@@ -135,6 +135,11 @@ pub struct ControlSpec {
     /// range is above zero.
     #[facet(default)]
     pub log: bool,
+    /// It has two sides: its arc is drawn from the middle, not from the
+    /// low end. Unless said, a control is when its range is even about its
+    /// default (a gain from -12 to 12 at 0).
+    #[facet(default)]
+    pub bipolar: Option<bool>,
     /// Its unit, for its readout (`dB`, `ms`, `%`); empty: a plain number.
     #[facet(default)]
     pub unit: String,

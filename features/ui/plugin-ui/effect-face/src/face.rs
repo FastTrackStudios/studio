@@ -128,6 +128,8 @@ pub struct Control {
     pub default: f64,
     pub labels: Vec<String>,
     pub log: bool,
+    /// Its arc is drawn from the middle: it has two sides.
+    pub bipolar: bool,
     pub unit: String,
     pub writes: Vec<(String, Checked)>,
     pub unbound: Option<String>,
