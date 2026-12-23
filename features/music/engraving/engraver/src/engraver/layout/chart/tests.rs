@@ -2657,6 +2657,31 @@ fn a_section_named_over_its_staff_leaves_the_width_to_the_music() {
     }
 }
 
+/// The words under a line of a phone's column keep only the room they need:
+/// the next line's chords are clear of them, and close.
+#[test]
+fn a_column_s_words_leave_no_empty_band_under_them() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let mut config = ChartLayoutConfig::master_rhythm();
+    config.section_labels_over_staff = true;
+    config.tight_system_spacing = true;
+    let text = "Words - Test\n#G 100bpm 4/4\n\nVS 8\nG C D G\nG C D G\n[lyrics lrc]\n@1 Hold on @3 to the steady\n@5 ground\n";
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("it reads");
+    let layout = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 460.0 }, &config);
+    let words = layout
+        .scene
+        .iter_with_transforms()
+        .flat_map(|(node, at)| node.commands.iter().map(move |command| (command.clone(), at)))
+        .find_map(|(command, at)| match command {
+            PaintCommand::Text { text, position, .. } if text.contains("steady") || text.contains("Hold") => Some((at * position).y),
+            _ => None,
+        })
+        .expect("the words are drawn");
+    let next = layout.beat_positions.iter().map(|beat| beat.staff_y).filter(|top| *top > words).fold(f64::INFINITY, f64::min);
+    let sp = config.spatium;
+    assert!((5.0 * sp..10.0 * sp).contains(&(next - words)), "the next staff is {} spaces under the words", (next - words) / sp);
+}
+
 /// A column in pages breaks between lines: every staff is wholly on one
 /// page, and none is lost.
 #[test]
