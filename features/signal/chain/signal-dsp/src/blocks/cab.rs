@@ -16,7 +16,7 @@ use crate::param::{ParamSpec, Unit};
 /// The longest IR kept: 4096 taps, about 85 ms at 48 kHz.
 pub const MAX_TAPS: usize = 4096;
 
-const PARAMS: &[ParamSpec] = &[ParamSpec::new("level", "Level", Unit::Db, -24.0, 24.0, 0.0)];
+pub(super) const PARAMS: &[ParamSpec] = &[ParamSpec::new("level", "Level", Unit::Db, -24.0, 24.0, 0.0)];
 
 pub struct Cab {
     /// Reversed: the last tap lines up with the newest sample.

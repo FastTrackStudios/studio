@@ -49,6 +49,18 @@ pub fn chain(preset: &Chain, making: Making) -> Result<Made, String> {
     signal_chain(preset, making).map(chain_made)
 }
 
+/// How many numbered parameters [`chain`]'s effect has, without building
+/// it: the instance's own, then every block's. `None` when a block's aren't
+/// known here (another kind, an algorithm this machine doesn't have).
+pub fn numbered(preset: &Chain) -> Option<usize> {
+    let blocks = preset.lanes.iter().flat_map(|layer| &layer.blocks);
+    blocks.map(|block| match &block.kind {
+        signal::BlockKind::Signal(name) => signal_dsp::blocks::parameter_ids(name, block.algorithm.as_deref()).map(|ids| ids.len()),
+        signal::BlockKind::Plugin(_) => None,
+    })
+    .try_fold(signal_engine::HOST_PARAMETERS, |count, more| Some(count + more?))
+}
+
 /// What a chain's blocks load (a cabinet's impulse response, a capture):
 /// the files their assets name, read from disk when the chain is built.
 struct Files;

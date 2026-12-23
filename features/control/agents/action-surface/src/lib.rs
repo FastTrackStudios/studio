@@ -260,6 +260,12 @@ fn unknown_field(input: &serde_json::Value, args: &serde_json::Map<String, Value
     args.keys().find(|key| !known.contains_key(*key)).cloned()
 }
 
+/// An effect or a parameter that doesn't exist.
+fn is_a_wrong_name(why: &effect_chains::EffectsError) -> bool {
+    use signal::SignalError::{NoSuchEffect, UnknownParameter};
+    matches!(why, effect_chains::EffectsError::Signal(NoSuchEffect { .. } | UnknownParameter { .. }))
+}
+
 /// A refusal as a fault: its class, what to read, whether trying again can
 /// work, and the refusal itself (`{"contract": …, "error": …}`) as detail.
 pub fn fault_of(refusal: &Refusal) -> Fault {
@@ -274,6 +280,9 @@ pub fn fault_of(refusal: &Refusal) -> Fault {
         Refusal::Transport(_) | Refusal::TransportLink(_) => (Class::Refused, &["read.get_transport"]),
         Refusal::ProjectHistory(_) => (Class::Conflict, &["project_history_read.list_history"]),
         Refusal::Jobs(_) => (Class::Refused, &["jobs.list_jobs"]),
+        // What there is instead is in its words; a chain's own refusals are read from the chains.
+        Refusal::Effects(why) if is_a_wrong_name(why) => (Class::NotFound, &["effects_read.list_chains"]),
+        Refusal::Effects(_) => (Class::Refused, &["effects_read.list_chains"]),
         _ => (Class::Refused, &["read.get_project"]),
     };
     let message = match refusal {

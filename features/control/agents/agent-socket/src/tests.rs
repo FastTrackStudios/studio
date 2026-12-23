@@ -22,6 +22,8 @@ impl Host for Fake {
         self.asked.lock().unwrap().push((window, name.clone(), request.by));
         match &request.action {
             Action::Mixer(_) => Err(Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) })),
+            // A chain's own refusal, inside the effects'.
+            Action::Effects(_) => Err(serde_json::from_value(json!({ "contract": "effects", "error": "no_such_layer", "layer": "Nope" })).unwrap()),
             Action::Item(item) => Ok(Some(serde_json::to_value(item).unwrap())),
             _ => Ok(Some(json!({ "ran": name }))),
         }
@@ -86,6 +88,11 @@ fn a_client_found_by_its_session_runs_actions_and_gets_answers_and_refusals_back
     assert_eq!(played.unwrap(), Some(json!({ "ran": "transport.play" })));
     let refused = client.run(Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "mixer.set_mute", "id": 4, "muted": true })).unwrap()).unwrap() });
     assert!(matches!(refused, Err(Refusal::Mixer(_))), "{refused:?}");
+    // One contract's refusal inside another's crosses as its words, not as one that doesn't read.
+    let effects = json!({ "action": "effects.bypass_chain", "owner": "master", "bypass": true });
+    let refused = client.run(Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(effects).unwrap()).unwrap() }).unwrap_err();
+    assert!(matches!(refused, Refusal::Effects(_)), "{refused:?}");
+    assert_eq!(refused.to_string(), "there's no layer Nope");
     client.use_window(Some(0));
     // An action with a field called `by` of its own crosses whole.
     let slip = Action::from_value(serde_json::from_value(json!({ "action": "item.slip_item", "id": 1, "by": 0.5 })).unwrap()).unwrap();
