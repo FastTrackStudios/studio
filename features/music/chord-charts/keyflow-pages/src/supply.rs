@@ -27,6 +27,9 @@ pub struct Supply {
     /// The window opens on Home even when it has charts it could open (the
     /// examples shown to someone not signed in: Home is where Sign in is).
     pub home_first: bool,
+    /// Prints the chart and saves it as a file ([`crate::handout`]); none:
+    /// the window doesn't offer to.
+    pub hand_out: Option<crate::handout::HandsOut>,
 }
 
 /// The song read: the entry again with its chart in it, or why it can't be.

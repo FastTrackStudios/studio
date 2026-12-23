@@ -229,6 +229,8 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Accidental(_)
         | Action::Palette
         | Action::NewChart
+        | Action::Print
+        | Action::SaveFile
         | Action::Transpose(_)
         | Action::AddSection(_)
         | Action::Undo

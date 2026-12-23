@@ -147,6 +147,11 @@ pub enum Action {
     /// A new chart in the library, opened: a title, a key, a tempo and a
     /// meter, and one section of empty bars to write in.
     NewChart,
+    /// The chart printed as this window shows it, or kept as a PDF by the
+    /// print dialog ([`crate::handout`]).
+    Print,
+    /// The chart saved as a `.kf` file.
+    SaveFile,
     /// Our last step taken back (each person's own: someone else's edits stay).
     Undo,
     /// The last step taken back done again.
@@ -438,6 +443,8 @@ impl Action {
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
             Action::NewChart,
+            Action::Print,
+            Action::SaveFile,
             Action::Undo,
             Action::Redo,
             Action::Palette,
@@ -502,6 +509,8 @@ impl Action {
             Action::SaveSnippet => "snippet.save".into(),
             Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::NewChart => "chart.new".into(),
+            Action::Print => "chart.print".into(),
+            Action::SaveFile => "chart.save-file".into(),
             Action::Undo => "edit.undo".into(),
             Action::Redo => "edit.redo".into(),
             Action::Palette => "panel.palette".into(),
@@ -577,6 +586,8 @@ impl Action {
             Action::SaveSnippet => "Keep the bars as a snippet".into(),
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::NewChart => "New chart".into(),
+            Action::Print => "Print, or save as PDF".into(),
+            Action::SaveFile => "Save as a .kf file".into(),
             Action::Undo => "Undo".into(),
             Action::Redo => "Redo".into(),
             Action::Palette => "Palette".into(),
@@ -639,6 +650,8 @@ impl Action {
             Action::SectionLater => "Ctrl+Alt+↓",
             Action::UnlinkSection => "Ctrl+U",
             Action::NewChart => "Ctrl+N",
+            Action::Print => "Ctrl+P",
+            Action::SaveFile => "Ctrl+Alt+S",
             Action::Undo => "Ctrl+Z",
             Action::Redo => "Ctrl+Shift+Z",
             Action::Palette => "Ctrl+B",
@@ -756,6 +769,8 @@ impl Action {
             | Action::SaveSnippet
             | Action::InsertSnippet(_)
             | Action::NewChart
+            | Action::Print
+            | Action::SaveFile
             | Action::CloseSheet
             | Action::Articulate(_)
             | Action::AddSection(_)
@@ -779,6 +794,8 @@ impl Action {
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
             ("b", true, false, false) => Some(Action::Palette),
             ("n", true, false, false) => Some(Action::NewChart),
+            ("p", true, false, false) => Some(Action::Print),
+            ("s", true, true, _) => Some(Action::SaveFile),
             ("c", true, false, false) => Some(Action::CopyBars),
             ("v", true, false, false) => Some(Action::PasteBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),

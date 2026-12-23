@@ -410,6 +410,7 @@ impl Keyflow {
                     }
                     Err(why) => Some(why),
                 },
+                Action::Print | Action::SaveFile => self.hand_out(action),
                 Action::Undo => self.history(project::HistoryAction::Undo),
                 Action::Redo => self.history(project::HistoryAction::Redo),
                 _ => None,
