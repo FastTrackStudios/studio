@@ -315,6 +315,85 @@ fn a_send_reapers_lines_cannot_hold_is_listed() {
     assert!(!written.text.contains("HWOUT"), "{}", written.text);
 }
 
+/// `project` with every envelope timed in beats, through its tempo map.
+fn in_beats(project: &ProjectState) -> ProjectState {
+    let actions: Vec<project::ProjectAction> = project
+        .automation
+        .envelopes()
+        .iter()
+        .map(|envelope| {
+            automation::AutomationAction::SetEnvelopeTime {
+                id: envelope.id,
+                time: automation::EnvelopeTime::Beats,
+                tempo: project.tempo.clone(),
+            }
+            .into()
+        })
+        .collect();
+    let timed = project.apply_all(&actions).expect("each is timed in beats");
+    assert!(timed.automation.envelopes().iter().all(|envelope| envelope.time == automation::EnvelopeTime::Beats));
+    timed
+}
+
+/// REAPER keeps an envelope's points in seconds: one timed in beats is
+/// written where it plays, whatever it's on. A receive's three, then a
+/// track's, the master's, an item's and an effect's in projects REAPER saved.
+#[test]
+fn envelopes_timed_in_beats_are_written_as_the_same_ones_timed_in_seconds() {
+    let fixture = |name: &str| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes").join(name);
+        std::fs::read_to_string(path).expect("the fixture")
+    };
+    for text in [SENDS.to_string(), fixture("reaper-saved-envelopes.RPP"), fixture("reaper-saved-parmenv.RPP")] {
+        let seconds = read(&text);
+        assert!(seconds.automation.envelopes().len() >= 4, "it has envelopes");
+        let (from_beats, from_seconds) = (write(&in_beats(&seconds)), write(&seconds));
+        assert_eq!(from_beats.text, from_seconds.text);
+        assert_eq!(from_beats.not_written, from_seconds.not_written);
+    }
+}
+
+/// Through a tempo that halves at 2 s: beats 4, 5 and 6 are 2, 3 and 4 s in.
+#[test]
+fn a_beat_timed_envelope_follows_the_tempo_map_to_its_seconds() {
+    use automation::{Envelope, EnvelopeId, EnvelopeTime, Target};
+    use curve::{Point, Shape};
+    use track::{Track, TrackId};
+    let points = [(0.0, 1.0), (4.0, 0.5), (5.0, 0.25), (6.0, 1.0)].map(|(at, value)| Point { shape: Shape::Linear, ..Point::new(at, value) });
+    let mut project = ProjectState::from_parts([Track::new(TrackId(1), "Vox")], [])
+        .apply_all(&[
+            tempo_map::TempoAction::SetSongTempo { bpm: 120.0 }.into(),
+            tempo_map::TempoAction::AddTempoPoint { point: tempo_map::TempoPoint::new(2.0, 60.0) }.into(),
+        ])
+        .unwrap();
+    project.automation = automation::Automation::from_envelopes([Envelope {
+        time: EnvelopeTime::Beats,
+        points: points.to_vec(),
+        ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)).address())
+    }]);
+    let written = write(&project);
+    assert!(!written.not_written.iter().any(|entry| matches!(entry.what, What::Envelopes { .. })), "{:?}", written.not_written);
+    let back = read(&written.text);
+    let [envelope] = back.automation.envelopes() else { panic!("one envelope:\n{}", written.text) };
+    assert_eq!(envelope.time, EnvelopeTime::Seconds);
+    let read_back: Vec<(f64, f64)> = envelope.points.iter().map(|point| (point.at, point.value)).collect();
+    assert_eq!(read_back, [(0.0, 1.0), (2.0, 0.5), (3.0, 0.25), (4.0, 1.0)]);
+    assert_eq!(project.automation.envelopes()[0].time, EnvelopeTime::Beats, "the project itself is left as it is");
+}
+
+/// Its items and their pool count beats with it, and another envelope may
+/// play the pool in seconds: listed, not written in the wrong place.
+#[test]
+fn a_beat_timed_envelope_playing_automation_items_is_listed() {
+    let written = write(&in_beats(&read(ENVELOPES)));
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(said.iter().any(|what| matches!(what, What::Envelopes { count: 1 })), "the one with an item: {said:?}");
+    assert!(!written.text.contains("<VOLENV2"), "{}", written.text);
+    for chunk in ["<PANENV2", "<MUTEENV", "<WIDTHENV", "<VOLENV3"] {
+        assert!(written.text.contains(chunk), "{chunk} in:\n{}", written.text);
+    }
+}
+
 #[test]
 fn an_envelope_it_cannot_write_yet_is_listed() {
     use automation::{Envelope, EnvelopeId, Target};

@@ -20,16 +20,46 @@
 //!   in the project, as REAPER saves them) and **an item's** volume, pan and
 //!   mute (`VOLENV`, `PANENV`, `MUTEENV` in the item, timed from its start).
 //!
+//! - **One timed in beats** is written in seconds ([`in_seconds`]), as
+//!   REAPER keeps every envelope: where its points play now. It reads back
+//!   as one timed in seconds, so a later tempo change no longer moves it.
+//!
 //! A send's envelopes are written with its send (`sends`), an effect
 //! parameter's with its effect (`effects`). Not yet: a hardware output's,
-//! and envelopes timed in beats; each is listed.
+//! and one timed in beats that plays automation items; each is listed.
 
-use automation::{Envelope, EnvelopeTime, Target};
+use std::borrow::Cow;
+
+use automation::{AutomationAction, Envelope, EnvelopeTime, Target};
 use parameters::{Address, Holder, strip};
 use project::ProjectState;
 use rpp::types::RppSerialize;
 use rpp::types::envelope::{AutomationItem as Placed, Envelope as Chunk, EnvelopePoint, EnvelopePointShape, PooledEnvelope};
 use track::TrackId;
+
+/// `project` with its envelopes timed in beats timed in seconds, each point
+/// where the engine plays it (through the tempo map, by the contract's own
+/// conversion). One that plays automation items stays in beats, and so is
+/// listed: its items and their pool's curve count beats with it, and an
+/// envelope timed in seconds may play the same pool.
+pub(crate) fn in_seconds(project: &ProjectState) -> Cow<'_, ProjectState> {
+    let mut timed = Cow::Borrowed(project);
+    for envelope in project.automation.envelopes() {
+        if envelope.time == EnvelopeTime::Seconds || project.automation_items.on(envelope.id).next().is_some() {
+            continue;
+        }
+        let action = AutomationAction::SetEnvelopeTime {
+            id: envelope.id,
+            time: EnvelopeTime::Seconds,
+            tempo: project.tempo.clone(),
+        };
+        // Refused, it stays in beats: listed, never written wrong.
+        if let Ok(automation) = timed.automation.apply(&action) {
+            timed.to_mut().automation = automation;
+        }
+    }
+    timed
+}
 
 /// The chunk `envelope` is written as on track `track`, if it's one of the
 /// track's own that can be.
