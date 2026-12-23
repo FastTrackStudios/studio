@@ -340,7 +340,8 @@ fn silent_items(state: &ProjectState, heard: &[ProjectAction]) -> Vec<ProjectAct
 }
 
 /// A copy of the song, playing offline, lined up: what it renders starts
-/// where the song does, not as late as its graph is.
+/// where the song does, not as late as its graph is. Dropped, its plug-ins'
+/// instances go with it.
 struct Copy {
     engine: Engine,
     lined_up: bool,
@@ -352,6 +353,7 @@ impl Drop for Copy {
     fn drop(&mut self) {
         self.slept
             .fetch_add(self.engine.effects_slept(), std::sync::atomic::Ordering::Relaxed);
+        self.engine.release_plugins();
     }
 }
 
@@ -402,9 +404,9 @@ impl EngineMixdown {
         // the copy makes instances of its own (the live ones play on,
         // untouched) and loads that state into them (old Studio's render
         // ran copies: `locate_pdc`/`pdc_tests`, old_pdc.rs).
-        let (hosting, built_ins, video, states) = {
+        let (hosting, built_ins, states) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            (mix.hosting.clone(), mix.built_ins.clone(), mix.video_making.clone(), if self.live { mix.plugin_states() } else { Vec::new() })
+            (mix.hosting.clone(), mix.built_ins.clone(), if self.live { mix.plugin_states() } else { Vec::new() })
         };
         // Playing from `from` on its first block, the metronome off: a
         // render starts there, nothing faded in (a `Play` would fade in
@@ -430,21 +432,22 @@ impl EngineMixdown {
             built_ins,
         )
         .map_err(|why| why.to_string())?;
-        if let Some(video) = video {
-            copy.register_video(video).map_err(|why| why.to_string())?;
-        }
-        copy.media_in(Path::new(&self.folder()));
+        // Already the copy: refused below, it lets go of what it made.
+        let copy = Copy {
+            engine: copy,
+            lined_up: false,
+            slept: Arc::clone(&self.slept),
+        };
+        // No video part: only the copy's sound is kept, and a render would
+        // wait for every picture of the song.
+        copy.engine.media_in(Path::new(&self.folder()));
         let mut actions = state.building_actions();
         let heard = hearing(&state, hears)?;
         actions.extend(silent_items(&state, &heard));
         actions.extend(heard);
-        copy.project.execute_all(actions).map_err(|why| why.to_string())?;
-        copy.load_plugin_states(states);
-        Ok(Copy {
-            engine: copy,
-            lined_up: false,
-            slept: Arc::clone(&self.slept),
-        })
+        copy.engine.project.execute_all(actions).map_err(|why| why.to_string())?;
+        copy.engine.load_plugin_states(states);
+        Ok(copy)
     }
 }
 

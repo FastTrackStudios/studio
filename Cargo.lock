@@ -10664,6 +10664,7 @@ dependencies = [
  "png 0.17.16",
  "skrifa 0.44.0",
  "tool",
+ "usvg 0.48.1",
 ]
 
 [[package]]
@@ -11274,6 +11275,7 @@ dependencies = [
  "launcher-model",
  "libc",
  "library-bundle",
+ "mcp-client",
  "midi-sync",
  "progress-view-model",
  "project",
@@ -13795,6 +13797,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59dbb09ed53f8e4f314e353dc6c1853ae5b4c480a668a422657804a544ea9f65"
 
 [[package]]
+name = "mcp-client"
+version = "26.12.3"
+dependencies = [
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "md-5"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14380,6 +14390,7 @@ name = "mixer-view"
 version = "26.12.3"
 dependencies = [
  "audio-controls",
+ "components",
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
@@ -14407,6 +14418,7 @@ name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
  "effect-chains",
+ "group",
  "key-bindings",
  "mixer",
  "plugin-host",
@@ -16694,8 +16706,55 @@ dependencies = [
 name = "people"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "schemars",
  "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "people-account"
+version = "26.12.3"
+dependencies = [
+ "account",
+ "people",
+ "session",
+]
+
+[[package]]
+name = "people-conformance"
+version = "26.12.3"
+dependencies = [
+ "people",
+]
+
+[[package]]
+name = "people-fake"
+version = "26.12.3"
+dependencies = [
+ "people",
+ "people-conformance",
+]
+
+[[package]]
+name = "people-files"
+version = "26.12.3"
+dependencies = [
+ "people",
+ "people-conformance",
+ "people-text",
+ "tempfile",
+]
+
+[[package]]
+name = "people-text"
+version = "26.12.3"
+dependencies = [
+ "music-catalog",
+ "people",
+ "proptest",
+ "styx-tree",
  "thiserror 2.0.21",
 ]
 
@@ -20163,6 +20222,7 @@ dependencies = [
  "dioxus",
  "launcher-model",
  "libc",
+ "mcp-client",
  "serde_json",
  "studio",
  "studio-web",
@@ -20420,6 +20480,7 @@ version = "26.12.3"
 dependencies = [
  "event-report",
  "people",
+ "people-text",
  "proptest",
  "setlist",
  "setlist-conformance",
@@ -20837,6 +20898,7 @@ dependencies = [
  "libc",
  "library-bundle",
  "limiter",
+ "mcp-client",
  "modulation",
  "nam",
  "objc2 0.6.5",
@@ -22394,6 +22456,7 @@ dependencies = [
  "futures-timer",
  "fx-bay",
  "golden-template",
+ "group",
  "headless-window",
  "history",
  "hound",
@@ -24392,6 +24455,7 @@ dependencies = [
  "editing",
  "effect-chains",
  "golden-template",
+ "group",
  "item",
  "key-bindings",
  "lighting-item",

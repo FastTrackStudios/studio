@@ -752,4 +752,19 @@ fn a_two_lane_comp_renders_to_hand_worked_samples() {
         b: true,
     };
     assert_eq!(first_difference(&lane_two, &by_hand(0, 28_800, &[whole], &[])), None);
+    // The comp flattened onto a lane of its own, as `command.flatten_comp`
+    // does it, and that lane played: the comp's samples, every one.
+    engine.project.execute(on(C::SetActiveComp { id: Some(CompId(1)) })).expect("chosen again");
+    let state = engine.project.state();
+    let comping = state.comping(Owner::Track(TrackId(1)));
+    let mut id = 20;
+    let next = || {
+        id += 1;
+        ItemId(id)
+    };
+    let flat = audio_item::comp::flatten(state.items.on(TrackId(1)), &comping, |_| None, LaneId(3), next);
+    let mut flattened = vec![on(C::AddLane { lane: Lane::new(LaneId(3), "C1"), at: None })];
+    flattened.extend(flat.into_iter().map(|item| ItemAction::AddItem { item }.into()));
+    flattened.push(on(C::PlayLane { lane: LaneId(3) }));
+    assert_eq!(first_difference(&run(flattened), &comped), None, "a null against the comp");
 }

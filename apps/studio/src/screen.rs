@@ -1222,7 +1222,7 @@ impl Screen {
         let armed = !selected.iter().all(|track| project.mixer.strip(*track).armed);
         let actions = selected
             .into_iter()
-            .map(|id| Action::from(mixer::MixerAction::SetRecordArm { id, armed }))
+            .filter_map(|id| named(mixer_view_model::gang::action(&project, mixer::MixerAction::SetRecordArm { id, armed }, false)))
             .collect();
         self.run_actions(actions);
     }
@@ -1623,7 +1623,7 @@ impl Screen {
                 Some(action) => action,
                 None => {
                     let mut refused = self.refused;
-                    refused.set(Some("a grouped mixer edit has no action of its own yet".into()));
+                    refused.set(Some("an old effect slot's edit has no action of its own".into()));
                     return;
                 }
             },
@@ -1634,7 +1634,7 @@ impl Screen {
                     Some(actions) => self.run_actions(actions),
                     None => {
                         let mut refused = self.refused;
-                        refused.set(Some("a grouped mixer edit has no action of its own yet".into()));
+                        refused.set(Some("an old effect slot's edit has no action of its own".into()));
                     }
                 }
                 return;
@@ -4424,13 +4424,13 @@ pub fn MixerPanelHere() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.mixer);
     // What the mixer is drawn from and nothing else, each kept until it
-    // changes: the project's tracks, mixer, routing and effects (an item
-    // moved, a note written, draws no strip again), and the timeline's
+    // changes: the project's tracks, mixer, routing, effects and groups (an
+    // item moved, a note written, draws no strip again), and the timeline's
     // selected tracks and shut folders (an edit cursor moved neither).
     let (project_now, timeline_now) = (screen.project, screen.timeline);
     let project = use_memo(move || {
         let project = project_now.read();
-        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), ..project::ProjectState::default() }
+        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), groups: project.groups.clone(), ..project::ProjectState::default() }
     });
     let timeline = use_memo(move || {
         let timeline = timeline_now.read();

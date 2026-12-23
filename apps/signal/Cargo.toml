@@ -89,6 +89,8 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+# tests/integration/mcp.rs, ipad.rs and window_mcp.rs: the client of `signal mcp`.
+mcp-client.workspace = true
 # tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
 # tests/integration/live.rs, tests/integration/window_mcp.rs: the window's actions.

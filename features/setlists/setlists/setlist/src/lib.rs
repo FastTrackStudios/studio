@@ -1048,20 +1048,21 @@ impl Setlists {
                 next.published.entry(setlist.clone()).or_default().push(sent);
             }
             SetlistAction::PutPerson { person } => {
-                person.check()?;
+                person.check_among(self.people.values())?;
                 next.people.insert(person.key.clone(), person.clone());
             }
             SetlistAction::RemovePerson { person } => {
                 if !self.people.contains_key(person) {
                     return Err(people::PeopleError::NoSuchPerson { person: person.clone() }.into());
                 }
-                if let Some(by) = self.where_is(person) {
+                let on_a_team = || self.teams.values().find(|team| team.member(person).is_some()).map(|team| alloc::format!("team `{}`", team.id));
+                if let Some(by) = self.where_is(person).or_else(on_a_team) {
                     return Err(SetlistError::PersonInUse { person: person.clone(), by });
                 }
                 next.people.remove(person);
             }
             SetlistAction::PutTeam { team } => {
-                team.check(|person| self.people.contains_key(person))?;
+                team.check_change(self.teams.get(&team.id), |person| self.people.contains_key(person))?;
                 next.teams.insert(team.id.clone(), team.clone());
             }
             SetlistAction::RemoveTeam { team } => {
@@ -1071,19 +1072,17 @@ impl Setlists {
         Ok(next)
     }
 
-    /// Where `person` is still named: a setlist's lineup, a crew, a team.
-    fn where_is(&self, person: &PersonKey) -> Option<String> {
+    /// Where `person` is still named by a plan: a setlist's lineup, a crew.
+    /// What the people's own store can't see (`people::Elsewhere`).
+    pub fn where_is(&self, person: &PersonKey) -> Option<String> {
         let in_lineup = |lineup: &Lineup| lineup.people().contains(&person);
         if let Some(setlist) = self.setlists.values().find(|setlist| in_lineup(&setlist.details.lineup)) {
             return Some(alloc::format!("setlist `{}`", setlist.id));
         }
-        if let Some(event) = self.events.values().find(|event| in_lineup(&event.crew)) {
-            return Some(alloc::format!("event `{}`'s crew", event.id));
-        }
-        self.teams
+        self.events
             .values()
-            .find(|team| team.people.contains(person))
-            .map(|team| alloc::format!("team `{}`", team.id))
+            .find(|event| in_lineup(&event.crew))
+            .map(|event| alloc::format!("event `{}`'s crew", event.id))
     }
 
     /// The monitors a setlist's players may be given: its event's.

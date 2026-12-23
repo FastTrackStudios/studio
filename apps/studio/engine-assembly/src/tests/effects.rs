@@ -29,7 +29,7 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
         let sound = Arc::clone(host);
         Hosting {
             host: Arc::clone(host) as plugin_host::PluginHostRef,
-            sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
+            sound: Box::new(move |instance, rate, _| sound.processor(instance, rate)),
             reloading: None,
             feed: None,
             catalog: None,
@@ -796,6 +796,65 @@ fn a_gate_keyed_by_a_send_into_its_tracks_channels_3_and_4_opens_on_the_key() {
     assert!(peak(&opened) > 0.1, "keyed by the send: it opens ({})", peak(&opened));
 }
 
+/// The click on tracks 1 and 2, track 2's through a gate its own click is
+/// too quiet to open, keyed by what track 1 sends into its channels 3 and 4
+/// before its fader; the gate's block says `key`, and `late_on` has a
+/// compressor doing nothing but looking 2 ms ahead first in its chain. Built
+/// in one step, as a session opens or renders. What's heard is track 2.
+fn keyed_gate(key: Option<&str>, late_on: Option<u64>) -> Vec<f32> {
+    let (gates, comps) = (gate::parameters(), comp::parameters());
+    let on_gate = |id: &str, plain| value_of(&gates, gate::position(id).unwrap(), plain);
+    let on_comp = |id: &str, plain| value_of(&comps, comp::position(id).unwrap(), plain);
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    click_track(&engine, 2, 0.0);
+    let on = |track, block| {
+        let action = ChainAction::AddBlock { layer: MAIN.into(), block, at: None };
+        ProjectAction::Effects(EffectsAction { owner: Owner::Track(TrackId(track)), action })
+    };
+    let ahead = [on_comp(comp::id::LOOKAHEAD, 2.0), on_comp(comp::id::THRESHOLD, 0.0), on_comp(comp::id::RATIO, 1.0)];
+    let mut song: Vec<ProjectAction> = late_on.map(|track| on(track, with_values(slot(10, "fts:comp"), &ahead))).into_iter().collect();
+    let gate = with_values(slot(20, "fts:gate"), &[on_gate(gate::id::KEY, 1.0), on_gate(gate::id::THRESHOLD, -20.0)]);
+    song.push(on(2, Block { key: key.map(str::to_owned), ..gate }));
+    song.push(routing::RoutingAction::SetParentSend { track: TrackId(1), on: false }.into());
+    let to = routing::Destination::Track { track: TrackId(2), channels: routing::Channels { start: 2, count: 2 } };
+    let send = routing::Send { tap: routing::Tap::PreFader, ..routing::Send::new(routing::SendId(1), TrackId(1), to) };
+    song.push(routing::RoutingAction::AddSend { send }.into());
+    engine.project.execute_all(song).unwrap();
+    from_the_start(&engine, 24_000)
+}
+
+/// A built-in that says it listens to the sidechain hears it, as one that
+/// says nothing does when it's the first that could: with two on a track,
+/// saying so is how the second is keyed. (It was run as a chain listening to
+/// a layer called `sidechain`, which there is none of, and never opened.)
+#[test]
+fn a_built_in_marked_for_the_sidechain_is_keyed_by_the_channels_it_names() {
+    let peak = |heard: &[f32]| heard.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    let unmarked = keyed_gate(None, None);
+    assert!(peak(&unmarked) > 0.1, "keyed: it opens ({})", peak(&unmarked));
+    for key in ["sidechain", "sidechain:3-4"] {
+        assert_eq!(keyed_gate(Some(key), None), unmarked, "{key}");
+    }
+    let other = keyed_gate(Some("sidechain:5-6"), None);
+    assert!(peak(&other) < 1e-4, "it listens to 5 and 6, and nothing is sent there ({})", peak(&other));
+    // A compressor before it takes a key too: marked, the gate gets it.
+    let second = keyed_gate(Some("sidechain"), Some(2));
+    assert!(peak(&second) > 0.1, "the second effect on the track, keyed ({})", peak(&second));
+}
+
+/// The key and the sound it opens meet on the same frame whichever of them
+/// comes late: 2 ms of look-ahead (96 frames) on the track the key comes
+/// from moves what's heard by its 96 frames and changes nothing else.
+#[test]
+fn a_keyed_gate_opens_on_the_sample_when_its_key_is_late() {
+    const LATE: usize = 96;
+    let (plain, heard) = (keyed_gate(Some("sidechain"), None), keyed_gate(Some("sidechain"), Some(1)));
+    let worst = heard[LATE..].iter().zip(&plain).map(|(heard, plain)| (heard - plain).abs()).fold(0.0_f32, f32::max);
+    assert!(worst < 1e-3, "off by {worst}");
+    assert!(heard[..LATE].iter().all(|s| s.abs() < 1e-4), "nothing before it");
+}
+
 /// Soloing the gated track keeps its key: the track keying it isn't
 /// soloed, yet it feeds the gate (`mixer`'s solo rule, old `with_keys`):
 /// soloing a kick mic doesn't shut the gate its trigger keys. (Before,
@@ -1241,7 +1300,7 @@ impl processor::Processor for Muted {
 fn engine_with_muted_plug_ins(host: &Arc<FakeHost>) -> Engine {
     let hosting = Hosting {
         host: Arc::clone(host) as plugin_host::PluginHostRef,
-        sound: Box::new(|_, _| Ok(Box::new(Muted) as Box<dyn processor::Processor>)),
+        sound: Box::new(|_, _, _| Ok(Box::new(Muted) as Box<dyn processor::Processor>)),
         reloading: None,
         feed: None,
         catalog: None,

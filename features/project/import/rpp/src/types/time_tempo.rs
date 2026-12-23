@@ -20,7 +20,8 @@ pub struct TempoTimePoint {
     /// Envelope shape (0=linear, 1=square, etc.)
     pub shape: i32,
     /// Time signature encoded as 65536 * denominator + numerator
-    /// e.g., 4/4 = 65536 * 4 + 4 = 262148
+    /// e.g., 4/4 = 65536 * 4 + 4 = 262148. Two 16-bit halves of 32 bits: in
+    /// the file they're one number without a sign.
     pub time_signature_encoded: Option<i32>,
     /// Whether this point is selected
     pub selected: bool,
@@ -74,8 +75,9 @@ impl TempoTimePoint {
         let shape = tokens[3].as_number().ok_or("Invalid shape")? as i32;
 
         let time_signature_encoded = if tokens.len() > 4 {
-            let encoded = tokens[4].as_number().ok_or("Invalid time signature")? as i32;
-            if encoded > 0 { Some(encoded) } else { None }
+            let encoded = tokens[4].as_number().ok_or("Invalid time signature")?;
+            // None at 0; a denominator from 32,768 up takes the 32nd bit.
+            (encoded >= 1.0).then_some((encoded as u32).cast_signed())
         } else {
             None
         };
@@ -156,10 +158,15 @@ impl TempoTimePoint {
     /// Returns (numerator, denominator) or None if not set
     pub fn time_signature(&self) -> Option<(i32, i32)> {
         self.time_signature_encoded.map(|encoded| {
-            let denominator = encoded / 65536;
-            let numerator = encoded % 65536;
-            (numerator, denominator)
+            let bits = encoded.cast_unsigned();
+            ((bits & 0xffff).cast_signed(), (bits >> 16).cast_signed())
         })
+    }
+
+    /// `numerator`/`denominator` as [`time_signature_encoded`](Self::time_signature_encoded)
+    /// holds it: 16 bits each.
+    pub fn encoded_time_signature(numerator: u16, denominator: u16) -> i32 {
+        ((u32::from(denominator) << 16) | u32::from(numerator)).cast_signed()
     }
 
     /// Get time signature as a string (e.g., "4/4")

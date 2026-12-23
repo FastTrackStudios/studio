@@ -9,4 +9,6 @@ mod fx_slots;
 pub use fx_slots::{EMBED_H, EmbeddedFx, EmbeddedFxGuis, EmbeddedFxRenderer, FxSlotStack, use_embedded_fx_guis};
 // The mixer's state, shared with the arrangement's track panel: its own
 // crate (`mixer-store`), named here under the paths the controls use.
-pub(crate) use mixer_store::{Execute, Held, MeterFeed, commit, run, use_execute, use_live_track, use_strips, use_track_store};
+pub(crate) use mixer_store::{
+    Execute, Held, MeterFeed, commit, commit_group, run, use_execute, use_live_track, use_strips, use_track_store, written,
+};

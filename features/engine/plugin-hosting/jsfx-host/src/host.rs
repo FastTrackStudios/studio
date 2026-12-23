@@ -346,6 +346,14 @@ impl PluginHost for JsfxHost {
         Ok(self.describe(plugin)?.ports)
     }
 
+    /// A JSFX has no such mode.
+    fn set_offline(&self, instance: InstanceId, _offline: bool) -> Result<(), PluginError> {
+        self.with(instance, |hosted| match hosted.lifecycle {
+            Lifecycle::Inactive => Ok(()),
+            _ => Err(PluginError::AlreadyActive),
+        })
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.with(instance, |hosted| {
             let state = JsfxState::from_bytes(&state.0);

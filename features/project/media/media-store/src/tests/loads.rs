@@ -2,14 +2,7 @@
 //! on the store's loading threads, whoever asked is woken, and a failure is
 //! said once.
 
-use std::{
-    path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use media::{Loading, MediaError, MediaId, MediaStore};
 use time::SampleRate;
@@ -41,16 +34,22 @@ fn a_file_asked_for_later_loads_off_the_callers_thread_and_wakes_whoever_asked()
     let folder = tempfile::tempdir().unwrap();
     write(&folder.path().join("short.wav"), 44_100, 44_100);
     let store = store(folder.path());
-    let woken = Arc::new(AtomicUsize::new(0));
-    let counting = Arc::clone(&woken);
+    let (wake, woken) = std::sync::mpsc::channel();
+    let wake = std::sync::Mutex::new(wake);
     store.on_loaded(Arc::new(move || {
-        counting.fetch_add(1, Ordering::SeqCst);
+        let _ = wake.lock().unwrap().send(()); // The test may be over.
     }));
     assert_eq!(store.load_later("short.wav".into()), Loading::Pending, "asked: on its way");
     assert_eq!(store.load_later("short.wav".into()), Loading::Pending, "asked again: the same load");
     assert!(store.wait_loaded(Duration::from_secs(30)), "it ends");
     assert_eq!(store.loads_pending(), 0);
-    assert_eq!(woken.load(Ordering::SeqCst), 1, "woken once, for the one load");
+    // A load ends a moment before its wake is heard (`MediaStore::loads_ended`).
+    assert_eq!(woken.recv_timeout(Duration::from_secs(30)), Ok(()), "whoever asked is woken");
+    assert_eq!(
+        (store.loads_ended(), woken.try_recv().is_err()),
+        (1, true),
+        "once, for the one load"
+    );
     assert_eq!(store.load_later("short.wav".into()), Loading::Ready);
     // What it holds is what loading it on the spot holds.
     let held = store.audio("short.wav".into()).expect("held");

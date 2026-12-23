@@ -8,6 +8,7 @@ use audio_item::AudioItem;
 use effect_chains::{EffectsAction, Owner};
 use item::{ItemAction, ItemId};
 use loading::{ProblemKind, Stage, StageState};
+use media::MediaStore as _;
 use project::{Project, ProjectAction};
 use signal::{Block, ChainAction, MAIN};
 use crate::{Config, Engine, Output};
@@ -135,6 +136,32 @@ fn opening_a_session_reports_each_file_and_effect_and_its_problems_to_the_end() 
         ],
         "found and kept as they happened (a track's effects are made before its player loads); the load went on"
     );
+}
+
+/// A file's load ends a moment before the mix follows it, and following it
+/// is what counts it. A load finished in that moment waits for it, so it's
+/// never over with a file short. (The mix held here: the moment lasts.)
+#[test]
+fn a_load_finished_as_its_last_file_arrives_waits_until_it_is_followed() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("Media")).unwrap();
+    tone(&root.path().join("Media/Tone.wav"), 48_000);
+    let engine = engine();
+    engine.new_session(root.path()).unwrap();
+    engine.wait_for_media();
+    engine.loading.begin("Song", loading::Opening::Session);
+    {
+        let _following_waits = engine.mix.lock().unwrap();
+        assert_eq!(engine.media.load_later("Media/Tone.wav".into()), media::Loading::Pending);
+        assert!(engine.media.wait_loaded(std::time::Duration::from_secs(30)), "loaded");
+        engine.loading.finish();
+        assert!(!engine.loading.progress().unwrap().finished(), "the file isn't followed yet");
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !engine.loading.progress().unwrap().finished() {
+        assert!(std::time::Instant::now() < deadline, "never over: {:?}", engine.loading.progress());
+        std::thread::yield_now();
+    }
 }
 
 #[test]

@@ -99,7 +99,7 @@ pub fn it_keeps_events_lineups_and_people<S: SetlistStore>(new: impl Fn() -> S) 
         .map(|(k, n)| SetlistAction::PutPerson { person: Person::named(k, n) })
         .collect();
     steps.extend([
-        SetlistAction::PutTeam { team: Team { id: TeamId::new("band"), name: "Band".into(), people: vec![key("amy-north")], notes: String::new() } },
+        SetlistAction::PutTeam { team: Team { id: TeamId::new("band"), name: "Band".into(), people: vec![key("amy-north").into()], notes: String::new(), org: None } },
         SetlistAction::PutEvent {
             event: Event {
                 monitors: vec!["IEM 3".into()],

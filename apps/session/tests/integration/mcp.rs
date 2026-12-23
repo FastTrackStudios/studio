@@ -15,17 +15,21 @@
 //! recorded audio measure silence.
 
 use std::{
-    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Child, Command, Stdio},
     time::{Duration, Instant, SystemTime},
 };
 
+use mcp_client::Mcp;
 use serde_json::{Value, json};
 
 const RECITAL: &str = "/run/media/Development/studio-data/recital";
 const MULTITRACK: &str = "Seven Nation Army";
 const CHARTED: &str = "Fire";
+/// The show link's port: one the system picks as Session binds it. A port
+/// found free beforehand can be another test's by then, and a Session that
+/// can't have its show link's port ends.
+const ANY_PORT: &str = "0";
 
 /// What a recital song's copy is made of: its session and its song file.
 fn song_files(title: &str) -> [String; 2] {
@@ -88,7 +92,7 @@ impl Copy {
     }
 
     fn start(&self) -> Mcp {
-        Mcp::start(
+        start(
             self.root.path(),
             self.runtime.path(),
             &["--library", self.library.to_str().expect("utf-8"), "--setlist", "test"],
@@ -114,135 +118,43 @@ impl Copy {
     }
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0))
-        .expect("a port")
-        .local_addr()
-        .expect("bound")
-        .port()
+/// `session mcp …`, its home, data and runtime folders under `root` and `runtime`.
+fn command(root: &Path, runtime: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_session"));
+    command
+        .arg("mcp")
+        .args(args)
+        .env("OTEL_SDK_DISABLED", "true")
+        .env("XDG_RUNTIME_DIR", runtime)
+        .env("HOME", root.join("home"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_DATA_HOME", root.join("data"))
+        .env("STUDIO_SHOW_PORT", ANY_PORT);
+    command
 }
 
-/// `session mcp …` and a client of it.
-struct Mcp {
-    child: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    next: u64,
-    init: Value,
+/// [`command`] started, and a client of it.
+fn start(root: &Path, runtime: &Path, args: &[&str]) -> Mcp {
+    let mcp = Mcp::start(command(root, runtime, args));
+    assert_eq!(mcp.init["serverInfo"]["name"], "Session", "{}", mcp.init);
+    mcp
 }
 
-impl Mcp {
-    fn command(root: &Path, runtime: &Path, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_session"));
-        command
-            .arg("mcp")
-            .args(args)
-            .env("OTEL_SDK_DISABLED", "true")
-            .env("XDG_RUNTIME_DIR", runtime)
-            .env("HOME", root.join("home"))
-            .env("XDG_CONFIG_HOME", root.join("config"))
-            .env("XDG_DATA_HOME", root.join("data"))
-            .env("STUDIO_SHOW_PORT", free_port().to_string());
-        command
-    }
+/// Offer more of the tool sets (the start list is small on purpose).
+fn offer(mcp: &mut Mcp, sets: &[&str]) {
+    mcp.must("tools", json!({ "sets": sets }));
+}
 
-    fn start(root: &Path, runtime: &Path, args: &[&str]) -> Mcp {
-        let mut child = Mcp::command(root, runtime, args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .expect("session mcp starts");
-        let input = child.stdin.take().expect("its stdin");
-        let output = BufReader::new(child.stdout.take().expect("its stdout"));
-        let mut mcp = Mcp {
-            child,
-            input,
-            output,
-            next: 0,
-            init: Value::Null,
-        };
-        mcp.init = mcp.ask(
-            "initialize",
-            json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": "test" }, "capabilities": {} }),
-        );
-        assert_eq!(mcp.init["serverInfo"]["name"], "Session", "{}", mcp.init);
-        writeln!(mcp.input, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).expect("sent");
-        mcp
-    }
+/// Open the setlist's song at `entry`, as the live engine's reads need
+/// (`perform_go_to_song` is for a window to take: a headless server
+/// answers after a minute that none did).
+fn open(mcp: &mut Mcp, entry: u64) {
+    mcp.must("perform_open_setlist", json!({ "setlist": "test", "from": entry }));
+}
 
-    fn ask(&mut self, method: &str, params: Value) -> Value {
-        self.next += 1;
-        writeln!(
-            self.input,
-            "{}",
-            json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params })
-        )
-        .expect("sent");
-        loop {
-            let mut line = String::new();
-            assert!(
-                self.output.read_line(&mut line).expect("read") > 0,
-                "session mcp closed while asked {method}"
-            );
-            let reply: Value = serde_json::from_str(&line).expect("JSON");
-            if reply["id"] == json!(self.next) {
-                return reply.get("result").cloned().unwrap_or_else(|| panic!("{method}: {reply}"));
-            }
-        }
-    }
-
-    /// A tool's answer (its text read as JSON), or what refused it.
-    fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
-        let result = self.ask("tools/call", json!({ "name": tool, "arguments": args }));
-        let text = result["content"]
-            .as_array()
-            .and_then(|parts| parts.iter().find(|part| part["type"] == "text"))
-            .and_then(|part| part["text"].as_str())
-            .unwrap_or_default()
-            .to_owned();
-        if result["isError"] == true {
-            return Err(text);
-        }
-        Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
-    }
-
-    fn must(&mut self, tool: &str, args: Value) -> Value {
-        self.call(tool, args.clone()).unwrap_or_else(|why| panic!("{tool} {args}: {why}"))
-    }
-
-    fn tools(&mut self) -> Vec<String> {
-        self.ask("tools/list", json!({}))["tools"]
-            .as_array()
-            .expect("tools")
-            .iter()
-            .map(|tool| tool["name"].as_str().unwrap_or_default().to_owned())
-            .collect()
-    }
-
-    /// Offer more of the tool sets (the start list is small on purpose).
-    fn offer(&mut self, sets: &[&str]) {
-        self.must("tools", json!({ "sets": sets }));
-    }
-
-    /// Open the setlist's song at `entry`, as the live engine's reads need
-    /// (`perform_go_to_song` is for a window to take: a headless server
-    /// answers after a minute that none did).
-    fn open(&mut self, entry: u64) {
-        self.must("perform_open_setlist", json!({ "setlist": "test", "from": entry }));
-    }
-
-    /// The song, whole (what `read_get_project` answers).
-    fn project(&mut self) -> Value {
-        self.must("read_get_project", json!({}))
-    }
-
-    /// The server ends with its stdin; the headless Session it started with it.
-    fn end(mut self) {
-        drop(self.input);
-        let status = self.child.wait().expect("it ends");
-        assert!(status.success(), "session mcp ended {status}");
-    }
+/// The song, whole (what `read_get_project` answers).
+fn read_project(mcp: &mut Mcp) -> Value {
+    mcp.must("read_get_project", json!({}))
 }
 
 /// Answering control sockets' cards left in a runtime folder.
@@ -307,7 +219,7 @@ fn session_mcp_is_sessions_own_server_with_its_jobs_and_never_the_lights() {
     let library = root.path().join("library");
     std::fs::create_dir_all(library.join("Songs")).expect("made");
     std::fs::create_dir_all(library.join("Setlists")).expect("made");
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &["--library", library.to_str().expect("utf-8")]);
+    let mut mcp = start(root.path(), runtime.path(), &["--library", library.to_str().expect("utf-8")]);
     assert!(
         mcp.init["instructions"].as_str().unwrap_or_default().contains("multitrack"),
         "{}",
@@ -357,7 +269,7 @@ fn session_mcp_is_sessions_own_server_with_its_jobs_and_never_the_lights() {
         .call("tools", json!({ "sets": ["lighting"] }))
         .expect_err("not a set of Session's");
     assert!(refused.contains("lighting"), "{refused}");
-    mcp.offer(&["all"]);
+    offer(&mut mcp, &["all"]);
     let all = mcp.tools();
     assert!(
         all.contains(&"effects_add_block".to_owned()) && all.contains(&"comping_create_comp".to_owned()),
@@ -401,7 +313,7 @@ fn session_mcp_attaches_only_to_a_running_session() {
         .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
         .expect("a folder under target/");
     let runtime = tempfile::Builder::new().prefix("ssm").tempdir_in("/tmp").expect("a runtime folder");
-    let none = Mcp::command(root.path(), runtime.path(), &[])
+    let none = command(root.path(), runtime.path(), &[])
         .stdin(Stdio::null())
         .output()
         .expect("runs");
@@ -411,7 +323,7 @@ fn session_mcp_attaches_only_to_a_running_session() {
         said.contains("no Session is running") && said.contains("session mcp --start"),
         "{said}"
     );
-    let help = Mcp::command(root.path(), runtime.path(), &["--help"])
+    let help = command(root.path(), runtime.path(), &["--help"])
         .stdin(Stdio::null())
         .output()
         .expect("runs");
@@ -434,7 +346,7 @@ fn session_mcp_attaches_only_to_a_running_session() {
         .env("XDG_DATA_HOME", root.path().join("data"))
         .env("STUDIO_SONGS", library.join("Songs"))
         .env("STUDIO_SETLISTS", library.join("Setlists"))
-        .env("STUDIO_SHOW_PORT", free_port().to_string())
+        .env("STUDIO_SHOW_PORT", ANY_PORT)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -446,7 +358,7 @@ fn session_mcp_attaches_only_to_a_running_session() {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(cards(runtime.path()), 1, "the Session answers on its control socket");
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &[]);
+    let mut mcp = start(root.path(), runtime.path(), &[]);
     let setlists = mcp.must("read_get_setlists", json!({}));
     assert!(setlists["setlists"].is_object(), "{setlists}");
     mcp.end();
@@ -480,7 +392,7 @@ fn an_agent_mixes_a_song_gain_stages_balances_adds_a_plug_in_and_gets_back_to_a_
     let Some(copy) = Copy::make() else { return };
     let mut mcp = copy.start();
     mcp.must("studio_use_song", json!({ "song": MULTITRACK }));
-    let project = mcp.project();
+    let project = read_project(&mut mcp);
     let guide = track(&project, "Guide", None);
     let (guide_id, guide_gain) = (id(guide), guide["gain"].as_f64().expect("a gain"));
     let drums = track(&project, "Drums", None);
@@ -519,7 +431,7 @@ fn an_agent_mixes_a_song_gain_stages_balances_adds_a_plug_in_and_gets_back_to_a_
     mcp.must("mixer_set_mute", json!({ "id": guide_id, "muted": false }));
 
     // Tone: a Signal EQ block on the kick, in a layer of its own, set and bypassed.
-    mcp.offer(&["mix"]);
+    offer(&mut mcp, &["mix"]);
     let owner = json!({ "track": kick_id });
     mcp.must(
         "effects_add_layer",
@@ -555,7 +467,7 @@ fn an_agent_mixes_a_song_gain_stages_balances_adds_a_plug_in_and_gets_back_to_a_
     assert!(refused.contains("decimal number"), "{refused}");
 
     // What moved, as the document has it.
-    let moved = mcp.project();
+    let moved = read_project(&mut mcp);
     let (kick_now, drums_now) = (track(&moved, "DRUMS - KICK", kick["parent"].as_u64()), track(&moved, "Drums", None));
     assert_eq!(
         (kick_now["trim"].as_f64(), kick_now["pan"].as_f64(), drums_now["gain"].as_f64()),
@@ -571,7 +483,7 @@ fn an_agent_mixes_a_song_gain_stages_balances_adds_a_plug_in_and_gets_back_to_a_
     // Wrong? The snapshot puts the faders back.
     mcp.must("mix_snapshot_compare_snapshot", json!({ "id": 1 }));
     mcp.must("mix_snapshot_recall_snapshot", json!({ "id": 1 }));
-    let back = mcp.project();
+    let back = read_project(&mut mcp);
     assert_eq!(
         track(&back, "Drums", None)["gain"],
         drums["gain"],
@@ -591,7 +503,7 @@ fn an_agent_mixes_a_song_gain_stages_balances_adds_a_plug_in_and_gets_back_to_a_
 
     let mut again = copy.start();
     again.must("studio_use_song", json!({ "song": MULTITRACK }));
-    let found = again.project();
+    let found = read_project(&mut again);
     assert_eq!(
         (
             track(&found, "Drums", None)["gain"].as_f64(),
@@ -613,7 +525,7 @@ fn an_agent_mixes_a_song_gain_stages_balances_adds_a_plug_in_and_gets_back_to_a_
 fn an_agent_mixes_the_drums_alignment_leveling_the_fader_and_a_gate_with_a_way_back() {
     let Some(copy) = Copy::make() else { return };
     let mut mcp = copy.start();
-    mcp.offer(&["mix", "edit", "listen"]);
+    offer(&mut mcp, &["mix", "edit", "listen"]);
     let tools = mcp.tools();
     for needed in [
         "edit_level",
@@ -631,8 +543,8 @@ fn an_agent_mixes_the_drums_alignment_leveling_the_fader_and_a_gate_with_a_way_b
     }
 
     // 0. The song open (the edit reads need the live engine), the kit read, the ways back.
-    mcp.open(1);
-    let project = mcp.project();
+    open(&mut mcp, 1);
+    let project = read_project(&mut mcp);
     let drums = track(&project, "Drums", None);
     let drums_id = id(drums);
     let kit = id(track(&project, "Drum Kit", Some(drums_id)));
@@ -716,7 +628,7 @@ fn an_agent_mixes_the_drums_alignment_leveling_the_fader_and_a_gate_with_a_way_b
     assert!(chain.to_string().contains("Gate"), "{chain}");
 
     // The snapshot is the way back for faders and polarity; the variants are kept; saved.
-    let now = mcp.project();
+    let now = read_project(&mut mcp);
     assert_eq!(
         (
             track(&now, "DRUMS - KICK", Some(kit))["inverted"].clone(),
@@ -731,7 +643,7 @@ fn an_agent_mixes_the_drums_alignment_leveling_the_fader_and_a_gate_with_a_way_b
         now["mix_variants"]
     );
     mcp.must("mix_snapshot_recall_snapshot", json!({ "id": 1 }));
-    let undone = mcp.project();
+    let undone = read_project(&mut mcp);
     assert_eq!(
         (
             track(&undone, "DRUMS - KICK", Some(kit))["inverted"].clone(),
@@ -748,7 +660,7 @@ fn an_agent_mixes_the_drums_alignment_leveling_the_fader_and_a_gate_with_a_way_b
 
     let mut again = copy.start();
     again.must("studio_use_song", json!({ "song": MULTITRACK }));
-    let found = again.project();
+    let found = read_project(&mut again);
     assert_eq!(
         (
             track(&found, "DRUMS - KICK", Some(kit))["inverted"].clone(),
@@ -772,9 +684,9 @@ fn an_agent_mixes_the_drums_alignment_leveling_the_fader_and_a_gate_with_a_way_b
 fn an_agent_edits_items_and_comps_lanes_with_a_way_back() {
     let Some(copy) = Copy::make() else { return };
     let mut mcp = copy.start();
-    mcp.offer(&["edit", "comp"]);
+    offer(&mut mcp, &["edit", "comp"]);
     mcp.must("studio_use_song", json!({ "song": MULTITRACK }));
-    let project = mcp.project();
+    let project = read_project(&mut mcp);
     let items = project["items"].as_array().expect("items");
     let longest = items
         .iter()
@@ -796,7 +708,7 @@ fn an_agent_edits_items_and_comps_lanes_with_a_way_back() {
     mcp.must("item_move_item", json!({ "id": fresh, "track": on, "position": at + 61.0 }));
     mcp.must("item_slip_item", json!({ "id": item, "by": 0.012 }));
     mcp.must("item_set_fades", json!({ "id": item, "fade_in": 0.01, "fade_out": 0.02 }));
-    let edited = mcp.project();
+    let edited = read_project(&mut mcp);
     let find = |project: &Value, item: u64| {
         project["items"]
             .as_array()
@@ -833,7 +745,7 @@ fn an_agent_edits_items_and_comps_lanes_with_a_way_back() {
         "comping_comp_whole_lane",
         json!({ "comp": 8001, "lane": 7002, "start": 10.0, "end": 20.0, "owner": { "track": on } }),
     );
-    let comped = mcp.project();
+    let comped = read_project(&mut mcp);
     let comping = &comped["compings"][0]["comping"];
     assert_eq!(
         (
@@ -847,7 +759,7 @@ fn an_agent_edits_items_and_comps_lanes_with_a_way_back() {
 
     // One step back takes the comp's area out and leaves the lanes; the edits stay.
     mcp.must("history_undo", json!({}));
-    let undone = mcp.project();
+    let undone = read_project(&mut mcp);
     assert_eq!(
         undone["compings"][0]["comping"]["comps"][0]["areas"],
         json!([]),
@@ -866,7 +778,7 @@ fn an_agent_edits_items_and_comps_lanes_with_a_way_back() {
 
     let mut again = copy.start();
     again.must("studio_use_song", json!({ "song": MULTITRACK }));
-    let found = again.project();
+    let found = read_project(&mut again);
     assert_eq!(
         found["items"].as_array().map(Vec::len),
         Some(items.len() + 1),
@@ -890,7 +802,7 @@ fn an_agent_edits_items_and_comps_lanes_with_a_way_back() {
 fn an_agent_prepares_a_setlist_order_keys_transitions_and_the_guide() {
     let Some(copy) = Copy::make() else { return };
     let mut mcp = copy.start();
-    mcp.offer(&["songs", "transport"]);
+    offer(&mut mcp, &["songs", "transport"]);
     let set = mcp.must("read_get_setlist", json!({ "setlist": "test" }));
     let titles = |set: &Value| {
         set["setlist"]["entries"]
@@ -950,7 +862,7 @@ fn an_agent_prepares_a_setlist_order_keys_transitions_and_the_guide() {
 
     // Each song's click and cues: the guide's tracks, the tempo, the markers; the click on.
     mcp.must("studio_use_song", json!({ "song": MULTITRACK }));
-    let project = mcp.project();
+    let project = read_project(&mut mcp);
     for name in ["Guide", "Click", "Cues"] {
         assert!(
             project["tracks"].as_array().expect("tracks").iter().any(|t| t["name"] == name),
@@ -969,7 +881,7 @@ fn an_agent_prepares_a_setlist_order_keys_transitions_and_the_guide() {
 
     // Played through: the set opens on its first song (the song pointed at is the open one again).
     mcp.must("studio_use_song", json!({ "song": null }));
-    mcp.open(2);
+    open(&mut mcp, 2);
     assert_eq!(mcp.must("read_get_followed_song", json!({}))["title"], CHARTED);
     mcp.must("perform_next_song", json!({}));
     assert_eq!(mcp.must("read_get_followed_song", json!({}))["title"], MULTITRACK);
@@ -991,8 +903,8 @@ fn an_agent_prepares_a_setlist_order_keys_transitions_and_the_guide() {
 fn an_agent_updates_a_charts_lyrics_and_section_names_and_finds_them_again() {
     let Some(copy) = Copy::make() else { return };
     let mut mcp = copy.start();
-    mcp.offer(&["chart"]);
-    mcp.open(2);
+    offer(&mut mcp, &["chart"]);
+    open(&mut mcp, 2);
     let chart = mcp.must("read_get_chart", json!({}));
     assert_eq!(chart["source"], "chart", "Fire has a written chart");
     assert_eq!(chart["sections"][0]["name"], "Intro");
@@ -1030,7 +942,7 @@ fn an_agent_updates_a_charts_lyrics_and_section_names_and_finds_them_again() {
     );
 
     let mut again = copy.start();
-    again.open(2);
+    open(&mut again, 2);
     let found = again.must("read_get_chart", json!({}));
     assert!(
         found["text"]
@@ -1053,11 +965,11 @@ fn an_agent_updates_a_charts_lyrics_and_section_names_and_finds_them_again() {
 fn an_agent_saves_notes_for_a_song_and_reads_them_back() {
     let Some(copy) = Copy::make() else { return };
     let mut mcp = copy.start();
-    mcp.open(2);
+    open(&mut mcp, 2);
     // The song opens as the setlist's call returns, or a moment after under load: wait for its sections.
     let until = Instant::now() + Duration::from_secs(60);
     let section = loop {
-        let project = mcp.project();
+        let project = read_project(&mut mcp);
         let first = project["marks"]["regions"].as_array().and_then(|regions| regions.iter().find_map(|region| region["name"].as_str())).map(str::to_owned);
         match first {
             Some(section) => break section,
@@ -1101,7 +1013,7 @@ fn an_agent_saves_notes_for_a_song_and_reads_them_back() {
     assert!(copy.session_text(CHARTED).contains("drums too loud in the monitors"), "the session holds the anchored note");
 
     let mut again = copy.start();
-    again.open(2);
+    open(&mut again, 2);
     let found = again.must("song_notes_read", json!({ "song": CHARTED }));
     assert_eq!(found["anchored"][0]["text"], "drums too loud in the monitors", "{found}");
     assert_eq!(found["anchored"][0]["at"]["section"], json!(section));

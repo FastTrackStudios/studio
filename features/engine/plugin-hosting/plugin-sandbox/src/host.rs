@@ -58,7 +58,9 @@ pub struct Setup {
     pub launch: Arc<dyn Launch>,
     /// Finds and describes plug-ins (its scan runs out of process).
     pub catalog: PluginHostRef,
-    /// How long the audio thread waits for a block.
+    /// How long the audio thread waits for a block (a sound made for an
+    /// offline render, `PluginSound::offline_sound`, waits as
+    /// [`Wait::Offline`] whatever this says).
     pub wait: Wait,
     /// How long a call waits for the child's answer before it's taken as
     /// hung.
@@ -129,6 +131,9 @@ struct Hosted {
     /// The main it was asked to run wide, and its ports after: what a
     /// reloaded child asks for again.
     main: Mutex<Option<(u16, plugin_host::Ports)>>,
+    /// Whether it was told it's rendered offline, once it was: what a
+    /// reloaded child tells it again.
+    offline: Mutex<Option<bool>>,
 }
 
 impl Hosted {
@@ -492,6 +497,7 @@ impl PluginHost for SandboxHost {
             watch,
             serving: Mutex::default(),
             main: Mutex::default(),
+            offline: Mutex::default(),
         };
         lock(&self.0.instances).insert(instance, Arc::new(hosted));
         Ok(instance)
@@ -570,6 +576,15 @@ impl PluginHost for SandboxHost {
         Ok(ports)
     }
 
+    /// Its child hosts the live engine's instances of the plug-in too:
+    /// each is told its own.
+    fn set_offline(&self, instance: InstanceId, offline: bool) -> Result<(), PluginError> {
+        let hosted = self.hosted(instance)?;
+        hosted.child().ask::<()>(instance, Request::SetOffline { offline }, self.0.setup.answer_within)?;
+        *lock(&hosted.offline) = Some(offline);
+        Ok(())
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.ask(instance, Request::LoadState { state })
     }
@@ -596,6 +611,20 @@ impl PluginHost for SandboxHost {
 /// child, waited for by the engine up to the deadline.
 impl PluginSound for SandboxHost {
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        self.sound_waiting(instance, rate, self.0.setup.wait)
+    }
+
+    /// Every block waited for, on a host made to play live too: a render's
+    /// copy of the song plays as fast as it can, so a live deadline passed
+    /// some of its blocks dry (#1612).
+    fn offline_sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        self.sound_waiting(instance, rate, Wait::Offline)
+    }
+}
+
+impl SandboxHost {
+    /// `instance`'s sound, each of its blocks waited for as `wait` says.
+    fn sound_waiting(&self, instance: InstanceId, rate: f32, wait: Wait) -> Result<Box<dyn Processor>, PluginError> {
         let hosted = self.hosted(instance)?;
         let child = hosted.child();
         let max_frames = match self.instance(instance)?.lifecycle {
@@ -630,7 +659,7 @@ impl PluginSound for SandboxHost {
         let latency: u32 = child.ask(instance, Request::Sound { region: path.clone(), rate }, self.0.setup.answer_within)?;
         *lock(&hosted.serving) = Some((path, rate));
         let block = Duration::from_secs_f64(f64::from(max_frames) / f64::from(rate.max(1.0)));
-        let deadline = match self.0.setup.wait {
+        let deadline = match wait {
             Wait::Live { deadline } => deadline.min(block / 2),
             Wait::Offline => self.0.setup.answer_within,
         };
@@ -736,9 +765,14 @@ impl SandboxHost {
         let lifecycle = old.ask::<Instance>(instance, Request::Instance, within)?.lifecycle;
         self.load(new, instance, Arc::clone(&hosted.watch))?;
         let bytes = saved.0.len() as u64;
-        let serving = lock(&hosted.serving).clone();
-        let main = lock(&hosted.main).as_ref().map(|(channels, _)| *channels);
-        if let Err(why) = carry(new, instance, saved, &lifecycle, main, serving, within) {
+        let kept = Kept {
+            state: saved,
+            main: lock(&hosted.main).as_ref().map(|(channels, _)| *channels),
+            offline: *lock(&hosted.offline),
+            lifecycle,
+            serving: lock(&hosted.serving).clone(),
+        };
+        if let Err(why) = carry(new, instance, kept, within) {
             lock(&new.watches).remove(&instance);
             // It's left in the old child: a refusal here changes nothing.
             let _ = new.ask::<()>(instance, Request::Release, within);
@@ -748,16 +782,29 @@ impl SandboxHost {
     }
 }
 
-/// Give `instance` in `child` the state, the main layout, the lifecycle and the region it
-/// had in its old one.
-fn carry(child: &Child, instance: InstanceId, saved: State, lifecycle: &Lifecycle, main: Option<u16>, serving: Option<(PathBuf, f32)>, within: Duration) -> Result<(), PluginError> {
-    if !saved.0.is_empty() {
-        child.ask::<()>(instance, Request::LoadState { state: saved }, within)?;
+/// What an instance had in its old child: its state, its main layout, how
+/// it was told it renders, its lifecycle and the region it's served from.
+struct Kept {
+    state: State,
+    main: Option<u16>,
+    offline: Option<bool>,
+    lifecycle: Lifecycle,
+    serving: Option<(PathBuf, f32)>,
+}
+
+/// Give `instance` in `child` what it had in its old one.
+fn carry(child: &Child, instance: InstanceId, kept: Kept, within: Duration) -> Result<(), PluginError> {
+    let Kept { state, main, offline, lifecycle, serving } = kept;
+    if !state.0.is_empty() {
+        child.ask::<()>(instance, Request::LoadState { state }, within)?;
     }
     if let Some(channels) = main {
         child.ask::<plugin_host::Ports>(instance, Request::SetMainChannels { channels }, within)?;
     }
-    if let Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames } = *lifecycle {
+    if let Some(offline) = offline {
+        child.ask::<()>(instance, Request::SetOffline { offline }, within)?;
+    }
+    if let Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames } = lifecycle {
         let activate = InstanceAction::Activate { instance, rate, max_frames };
         child.ask::<()>(instance, Request::Execute { action: activate }, within)?;
     }
