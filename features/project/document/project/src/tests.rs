@@ -1162,6 +1162,70 @@ mod edit_groups {
         let parts = crate::Parts::from(project.clone());
         assert_eq!(ProjectState::from(parts), project);
     }
+
+    /// Kick and Snare (tracks 1 and 2) in group G, each with takes "Take 1"
+    /// and "Take 2" on lanes of their own ids (the snare's numbered apart),
+    /// and an Overhead (3) outside it with the same takes.
+    fn kit() -> ProjectState {
+        let tracks = [track::Track::new(TrackId(1), "Kick"), track::Track::new(TrackId(2), "Snare"), track::Track::new(TrackId(3), "Overhead")];
+        let mut project = ProjectState::from_parts(tracks, []);
+        for (track, first) in [(1, 1), (2, 11), (3, 21)] {
+            for take in 0..2 {
+                let lane = Lane::new(LaneId(first + take), alloc::format!("Take {}", take + 1));
+                let action = LaneAction { owner: Owner::Track(TrackId(track)), action: C::AddLane { lane, at: None } };
+                project = project.apply(&ProjectAction::Lanes(action)).unwrap();
+            }
+        }
+        let mut group = EditGroup::new(G, "Drums", Preset::plain());
+        group.tracks = vec![GroupTrack::new(TrackId(1), []), GroupTrack::new(TrackId(2), [])];
+        project.apply(&E::AddEditGroup { group }.into()).unwrap()
+    }
+
+    fn done(project: &ProjectState, actions: &[LaneAction]) -> ProjectState {
+        let actions: vec::Vec<ProjectAction> = actions.iter().cloned().map(ProjectAction::Lanes).collect();
+        project.apply_all(&actions).unwrap()
+    }
+
+    #[test]
+    fn a_swipe_on_one_track_of_a_group_comps_every_track_of_it_from_the_same_take() {
+        use comping::{Area, Choice, CompId};
+        let kit = kit();
+        let swipe = [
+            C::CreateComp { id: CompId(1), name: "Comp".into() },
+            C::SetActiveComp { id: Some(CompId(1)) },
+            C::AddCompArea { comp: CompId(1), area: Area { fade_in: 0.01, fade_out: 0.02, ..Area::new(1.0, 3.0, LaneId(2)) } },
+        ];
+        let comped = done(&kit, &kit.comped_across_group(TrackId(1), &swipe).unwrap());
+        let snare = comped.comping(Owner::Track(TrackId(2)));
+        let Some(Choice::Comp(id)) = snare.active() else { panic!("the snare plays its comp: {:?}", snare.active()) };
+        let comp = snare.comp(id).unwrap();
+        assert_eq!(comp.name, "Comp");
+        let area = Area { fade_in: 0.01, fade_out: 0.02, ..Area::new(1.0, 3.0, LaneId(12)) };
+        assert_eq!(comp.areas, [area], "the same times and fades, from its own Take 2");
+        assert!(comped.comping(Owner::Track(TrackId(3))).comps().is_empty(), "the overhead isn't in the group");
+        // An edge moved on the snare: the kick's area moves with it.
+        let moved = comped.comped_across_group(TrackId(2), &[C::MoveCompAreaEdge { comp: id, index: 0, edge: comping::Edge::End, to: 2.5 }]).unwrap();
+        let moved = done(&comped, &moved);
+        let kick = moved.comping(Owner::Track(TrackId(1)));
+        assert_eq!(kick.comp(CompId(1)).unwrap().areas[0].end, 2.5);
+        assert_eq!(kick.comp(CompId(1)).unwrap().areas[0].lane, LaneId(2));
+    }
+
+    #[test]
+    fn a_track_of_the_group_without_the_take_is_refused_and_one_outside_a_group_comps_alone() {
+        use comping::{Area, CompId};
+        let mut kit = kit();
+        let rename = LaneAction { owner: Owner::Track(TrackId(2)), action: C::RenameLane { id: LaneId(12), name: "Spare".into() } };
+        kit = kit.apply(&ProjectAction::Lanes(rename)).unwrap();
+        let swipe = [C::CreateComp { id: CompId(1), name: "Comp".into() }, C::AddCompArea { comp: CompId(1), area: Area::new(0.0, 1.0, LaneId(2)) }];
+        assert_eq!(
+            kit.comped_across_group(TrackId(1), &swipe),
+            Err(ProjectError::Project(ProjectRefusal::LanesDiffer { lane: "Take 2".into(), tracks: vec![TrackId(2)] }))
+        );
+        let alone = [C::CreateComp { id: CompId(1), name: "Comp".into() }, C::AddCompArea { comp: CompId(1), area: Area::new(0.0, 1.0, LaneId(22)) }];
+        let actions = kit.comped_across_group(TrackId(3), &alone).unwrap();
+        assert!(actions.iter().all(|action| action.owner == Owner::Track(TrackId(3))), "{actions:?}");
+    }
 }
 
 mod lighting {
