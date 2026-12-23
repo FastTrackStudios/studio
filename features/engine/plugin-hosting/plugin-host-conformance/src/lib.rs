@@ -37,6 +37,7 @@ pub fn it_runs_an_instance_by_the_lifecycle_rule<H: PluginHost>(new: impl Fn() -
     let instance = host.instantiate(plugin.clone()).expect("it makes an instance");
     let made = host.instance(instance).unwrap();
     assert_eq!((made.plugin, made.lifecycle), (plugin, Lifecycle::Inactive));
+    host.set_offline(instance, true).expect("inactive, it's told how it renders");
 
     let steps = [
         InstanceAction::Activate {
@@ -53,6 +54,8 @@ pub fn it_runs_an_instance_by_the_lifecycle_rule<H: PluginHost>(new: impl Fn() -
         expected = expected.apply(&step).expect("the steps are in order");
         host.execute(step).expect("each step in order is taken");
         assert_eq!(host.instance(instance).unwrap().lifecycle, expected);
+        let told = if expected == Lifecycle::Inactive { Ok(()) } else { Err(PluginError::AlreadyActive) };
+        assert_eq!(host.set_offline(instance, false), told, "{expected:?}");
     }
     assert_eq!(host.execute(InstanceAction::Deactivate { instance }), Err(PluginError::NotActive));
     assert_eq!(host.execute(InstanceAction::StartProcessing { instance }), Err(PluginError::NotActive));
@@ -61,6 +64,7 @@ pub fn it_runs_an_instance_by_the_lifecycle_rule<H: PluginHost>(new: impl Fn() -
     host.release(instance).unwrap();
     assert_eq!(host.instance(instance), Err(PluginError::NoSuchInstance { id: instance }));
     assert_eq!(host.release(instance), Err(PluginError::NoSuchInstance { id: instance }));
+    assert_eq!(host.set_offline(instance, true), Err(PluginError::NoSuchInstance { id: instance }));
     let gone = InstanceAction::StartProcessing { instance };
     assert_eq!(host.execute(gone), Err(PluginError::NoSuchInstance { id: instance }));
 }

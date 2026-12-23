@@ -45,7 +45,8 @@ pub(crate) struct Made {
     _handler: ComWrapper<ComponentHandler>,
     /// Its module, kept loaded while it lives.
     _module: Rc<Module>,
-    /// Set up for `kOffline` processing (the host's [`Setup::offline`](crate::Setup::offline)).
+    /// Set up for `kOffline` processing (the host's [`Setup::offline`](crate::Setup::offline),
+    /// or what the instance was told since).
     pub offline: bool,
 }
 

@@ -120,6 +120,8 @@ struct Running {
     probe: Arc<AtomicI64>,
     /// Let go: kept here for what it ran and told, answering nothing.
     released: bool,
+    /// Told it's rendered offline.
+    offline: bool,
 }
 
 /// A host whose plug-ins are this test's processors.
@@ -183,6 +185,16 @@ impl InProcess {
             .values()
             .filter(|running| self.plugs[running.plug].id == id)
             .map(|running| running.released)
+            .collect()
+    }
+
+    /// Whether each instance of plug-in `id` made so far was told it's
+    /// rendered offline, in the order they were made.
+    pub fn offline(&self, id: &str) -> Vec<bool> {
+        self.lock()
+            .values()
+            .filter(|running| self.plugs[running.plug].id == id)
+            .map(|running| running.offline)
             .collect()
     }
 
@@ -283,6 +295,7 @@ impl PluginHost for InProcess {
                 ran: Arc::new(AtomicU64::new(0)),
                 probe: Arc::new(AtomicI64::new(i64::MIN)),
                 released: false,
+                offline: false,
             },
         );
         Ok(instance)
@@ -369,6 +382,16 @@ impl PluginHost for InProcess {
     fn set_main_channels(&self, instance: InstanceId, _channels: u16) -> Result<plugin_host::Ports, PluginError> {
         let plugin = self.instance(instance)?.plugin;
         Ok(self.describe(plugin)?.ports)
+    }
+
+    fn set_offline(&self, instance: InstanceId, offline: bool) -> Result<(), PluginError> {
+        self.with(instance, |_, running| match running.lifecycle {
+            Lifecycle::Inactive => {
+                running.offline = offline;
+                Ok(())
+            }
+            _ => Err(PluginError::AlreadyActive),
+        })
     }
 
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {

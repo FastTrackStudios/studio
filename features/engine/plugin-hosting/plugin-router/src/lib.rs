@@ -235,6 +235,11 @@ impl PluginHost for PluginRouter {
         backend.host.set_main_channels(inner, channels)
     }
 
+    fn set_offline(&self, instance: InstanceId, offline: bool) -> Result<(), PluginError> {
+        let (backend, inner) = self.route(instance)?;
+        backend.host.set_offline(inner, offline)
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         let (backend, inner) = self.route(instance)?;
         backend.host.load_state(inner, state)

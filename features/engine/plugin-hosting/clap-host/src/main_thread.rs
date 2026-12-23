@@ -151,6 +151,8 @@ pub(crate) struct Hosted {
     pub window: Option<u64>,
     pub clap_notes: bool,
     pub max_frames: u32,
+    /// Told it renders offline (CLAP's `render`).
+    pub offline: bool,
     /// Old builds swapped out under a running processor, waiting for their
     /// audio halves to come back to be deactivated.
     pub retiring: Vec<PluginInstance<Host>>,
@@ -177,6 +179,18 @@ fn take_back(hosted: &mut Hosted, mut audio: PluginAudioProcessor<Host>) -> Opti
         old.deactivate(stopped);
     }
     None
+}
+
+/// Tell `instance` how it renders (CLAP's `render`), before it's activated:
+/// offline there's no deadline, so a plug-in may do a start's whole work in
+/// its block (Signal rebuilds every start exactly). One without the
+/// extension doesn't mind; one that refuses renders as it would live, which
+/// is still sound.
+fn tell_offline(instance: &mut PluginInstance<Host>, offline: bool) {
+    let mut handle = instance.plugin_handle();
+    if let Some(render) = handle.get_extension::<PluginRender>() {
+        let _ = render.set(&mut handle, if offline { RenderMode::Offline } else { RenderMode::Realtime });
+    }
 }
 
 /// Everything the main thread owns.
@@ -247,7 +261,7 @@ impl State {
 
     /// Make an instance of `plugin` from `bundle`, inactive.
     pub fn make(&mut self, id: InstanceId, plugin: PluginId, bundle: &Path) -> Result<Arc<Link>, PluginError> {
-        let Created { mut instance, notices, fts } = self.create(&plugin, bundle, None)?;
+        let Created { mut instance, notices, fts } = self.create(&plugin, bundle, None, self.offline)?;
         let ports = crate::scan::helper::ports(&mut instance);
         let clap_notes = clap_notes(&mut instance);
         let link = Arc::new(Link::new(parameters(&mut instance)));
@@ -269,6 +283,7 @@ impl State {
                 window: None,
                 clap_notes,
                 max_frames: 0,
+                offline: self.offline,
                 retiring: Vec::new(),
                 swapped_back: None,
                 fts,
@@ -281,7 +296,7 @@ impl State {
     /// `init`), and what it will ask of the host.
     /// A new build of a running instance shares its `fts` (its timeline and
     /// claim carry over); a new instance gets its own.
-    fn create(&mut self, plugin: &PluginId, bundle: &Path, fts: Option<Arc<crate::fts::Fts>>) -> Result<Created, PluginError> {
+    fn create(&mut self, plugin: &PluginId, bundle: &Path, fts: Option<Arc<crate::fts::Fts>>, offline: bool) -> Result<Created, PluginError> {
         let failed = |why: String| PluginError::LoadFailed {
             id: plugin.to_string(),
             why,
@@ -307,16 +322,8 @@ impl State {
         .map_err(|why| failed(format!("it didn't start: {why}")))?;
         fts.set_plugin(instance.raw_instance());
         let mut instance = instance;
-        if self.offline {
-            // CLAP's `render`, before its first activation: no deadline, so
-            // a plug-in may do a start's whole work in its block (Signal
-            // rebuilds every start exactly). One without the extension
-            // doesn't mind.
-            let mut handle = instance.plugin_handle();
-            if let Some(render) = handle.get_extension::<PluginRender>() {
-                // Refused: it renders as it would live, which is still sound.
-                let _ = render.set(&mut handle, RenderMode::Offline);
-            }
+        if offline {
+            tell_offline(&mut instance, true);
         }
         Ok(Created { instance, notices, fts })
     }
@@ -327,8 +334,8 @@ impl State {
     /// sends it back to be deactivated here ([`State::answer_requests`]).
     pub fn swap_in(&mut self, instance: InstanceId, copy: &Path, state: &[u8]) -> Result<(), String> {
         let running = self.hosted(instance).map_err(|why| why.to_string())?;
-        let (plugin, fts) = (running.plugin.clone(), Arc::clone(&running.fts));
-        let Created { instance: mut new, notices, .. } = self.create(&plugin, copy, Some(fts)).map_err(|why| why.to_string())?;
+        let (plugin, fts, offline) = (running.plugin.clone(), Arc::clone(&running.fts), running.offline);
+        let Created { instance: mut new, notices, .. } = self.create(&plugin, copy, Some(fts), offline).map_err(|why| why.to_string())?;
         let hosted = self.hosted(instance).map_err(|why| why.to_string())?;
         let (Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames }) = hosted.lifecycle else {
             return Err("it isn't active".into());
@@ -410,6 +417,20 @@ impl State {
         })?;
         hosted.ports = crate::scan::helper::ports(&mut hosted.instance);
         Ok(hosted.ports.clone())
+    }
+
+    /// Whether `instance` renders offline from its next activation. Refused
+    /// while active.
+    pub fn set_offline(&mut self, instance: InstanceId, offline: bool) -> Result<(), PluginError> {
+        let hosted = self.hosted(instance)?;
+        if hosted.lifecycle != Lifecycle::Inactive {
+            return Err(PluginError::AlreadyActive);
+        }
+        if hosted.offline != offline {
+            tell_offline(&mut hosted.instance, offline);
+            hosted.offline = offline;
+        }
+        Ok(())
     }
 
     /// Activate at `rate` in blocks of at most `max_frames` (CLAP's

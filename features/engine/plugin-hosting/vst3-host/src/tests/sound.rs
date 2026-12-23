@@ -234,3 +234,19 @@ fn an_offline_host_sets_its_plug_ins_up_to_render_offline() {
         assert_eq!(probe, if offline { 1.0 } else { 0.0 }, "offline: {offline}");
     }
 }
+
+/// One instance of a live host told it's rendered offline is, as a render's
+/// copy of the song is; the one beside it still plays in real time.
+#[test]
+fn an_instance_of_a_live_host_told_it_renders_offline_is_set_up_so() {
+    use plugin_host::PluginHost as _;
+    let host = Vst3Host::new(Setup { offline: false, ..host_setup() });
+    let [live, copy] = [(), ()].map(|()| host.instantiate(gain_delay()).unwrap());
+    host.set_offline(copy, true).unwrap();
+    for (instance, told) in [(live, 0.0), (copy, 1.0)] {
+        host.execute(InstanceAction::Activate { instance, rate: RATE, max_frames: 64 }).unwrap();
+        let state = host.save_state(instance).unwrap();
+        let (component, _) = state.vst3_parts().expect("a VST3's state");
+        assert_eq!(f64::from_le_bytes(component[8..16].try_into().unwrap()), told);
+    }
+}

@@ -516,6 +516,14 @@ impl PluginHost for AuHost {
         Ok(self.describe(plugin)?.ports)
     }
 
+    /// Not told yet: an Audio Unit has a property for it (`kAudioUnitProperty_OfflineRender`).
+    fn set_offline(&self, instance: InstanceId, _offline: bool) -> Result<(), PluginError> {
+        self.with_instance(instance, |hosted| match hosted.lifecycle {
+            Lifecycle::Inactive => Ok(()),
+            _ => Err(PluginError::AlreadyActive),
+        })
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.with_instance(instance, |hosted| load(hosted.unit.0, &state.0).map_err(|why| PluginError::BadState { why }))
     }
