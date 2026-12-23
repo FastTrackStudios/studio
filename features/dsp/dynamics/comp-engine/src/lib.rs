@@ -21,6 +21,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 mod bands;
+mod levels;
+mod live;
 use audio::Audio;
 pub use bands::multiband_config;
 use comp::{CompressionStyle, PARAMETER_COUNT, SC_EQ_BANDS, id};
@@ -28,9 +30,10 @@ use dsp_core::audio::AudioConfig;
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
 use dynamics_dsp::comp::multiband::MultiBandCompressor;
 use dynamics_dsp::comp::{
-    CharacterMode, CompChain, CompressorConfig, DynamicsMode, La2aControls, MeterSnapshot, Model, OversampleFactor, ProCControls,
+    CharacterMode, CompChain, CompressorConfig, DynamicsMode, La2aControls, MeterSnapshot, Model, OversampleFactor, Parallel, ProCControls,
     ProcessSpec, SidechainBand, SidechainSource, StereoLinkMode,
 };
+pub use live::{Reader, Readings, SPECTRUM_BINS};
 use multiband_dsp::LINEAR_DELAY;
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -62,6 +65,8 @@ impl Default for MeterHistoryPoint {
 /// Lock-free, wait-free metering bridge published on every audio block.
 pub struct CompMeters {
     bands: bands::Display,
+    /// What's measured only while a panel reads it.
+    live: live::Live,
     input_l: AtomicU32,
     input_r: AtomicU32,
     output_l: AtomicU32,
@@ -83,10 +88,17 @@ impl Default for CompMeters {
 impl CompMeters {
     #[must_use]
     pub fn new() -> Self {
+        Self::at(48_000.0)
+    }
+
+    /// Of a compressor playing at `rate`.
+    #[must_use]
+    pub fn at(rate: f64) -> Self {
         let floor = (-120.0_f32).to_bits();
         let zero = 0.0_f32.to_bits();
         Self {
             bands: bands::Display::default(),
+            live: live::Live::new(rate),
             input_l: AtomicU32::new(floor),
             input_r: AtomicU32::new(floor),
             output_l: AtomicU32::new(floor),
@@ -211,6 +223,29 @@ impl Values {
         self.0[comp::position(id).expect("a compressor parameter")]
     }
 
+    /// The wet share, 0 to 2: the mix, and what goes past 100 %.
+    #[must_use]
+    pub fn mix(&self) -> f64 {
+        self.0[MIX] * (1.0 + self.0[MIX_OVER])
+    }
+
+    /// Where the wet signal sits, and the dry one beside it.
+    #[must_use]
+    pub fn parallel(&self) -> Parallel {
+        let v = &self.0;
+        let dry_gain = if v[DRY_GAIN] <= comp::DRY_OFF_DB {
+            0.0
+        } else {
+            10_f64.powf(v[DRY_GAIN] / 20.0)
+        };
+        Parallel {
+            wet_pan: v[WET_PAN],
+            dry_gain,
+            dry_pan: v[DRY_PAN],
+            mid_side: v[PAN_MODE] >= 0.5,
+        }
+    }
+
     /// Whether these select the measured LA-2A model.
     #[must_use]
     pub fn is_la2a(&self) -> bool {
@@ -265,6 +300,19 @@ const OVERSAMPLING: usize = 66;
 const DUCKING: usize = 67;
 const HOLD_SYNC: usize = 68;
 const HOLD_NOTE: usize = 69;
+const AUTO_THRESHOLD: usize = comp::EXTRAS_START;
+const SC_LEVEL: usize = AUTO_THRESHOLD + 1;
+const CHARACTER_PLACE: usize = AUTO_THRESHOLD + 2;
+const WET_PAN: usize = AUTO_THRESHOLD + 3;
+const DRY_GAIN: usize = AUTO_THRESHOLD + 4;
+const DRY_PAN: usize = AUTO_THRESHOLD + 5;
+const PAN_MODE: usize = AUTO_THRESHOLD + 6;
+const INPUT_PAN: usize = AUTO_THRESHOLD + 7;
+const OUTPUT_LEVEL: usize = AUTO_THRESHOLD + 8;
+const OUTPUT_PAN: usize = AUTO_THRESHOLD + 9;
+const MIX_OVER: usize = AUTO_THRESHOLD + 10;
+/// On and slope, for each side-chain band.
+const SIDECHAIN_EXTRAS: usize = comp::EXTRAS_START + comp::EXTRAS;
 
 /// The places above, with the contract's ids (checked by a test).
 #[must_use]
@@ -388,6 +436,8 @@ pub fn pro_c_config(values: &Values, tempo: Option<f64>, lookahead_ms: f64, over
             freq_hz: v[at + 1],
             gain_db: v[at + 2],
             q: v[at + 3],
+            on: v[SIDECHAIN_EXTRAS + 2 * band] >= 0.5,
+            slope: v[SIDECHAIN_EXTRAS + 2 * band + 1].round().max(0.0) as u32,
         }
     });
 
@@ -433,10 +483,14 @@ pub fn pro_c_config(values: &Values, tempo: Option<f64>, lookahead_ms: f64, over
         aux_expander_ratio: v[EXPANDER_RATIO],
         aux_upward_threshold_db: v[UPWARD_THRESHOLD],
         aux_upward_ratio: v[UPWARD_RATIO],
+        auto_threshold: v[AUTO_THRESHOLD] >= 0.5,
+        sc_level_db: v[SC_LEVEL],
+        drive_first: v[CHARACTER_PLACE] >= 0.5,
     };
 
     let mut cfg = CompressorConfig::new(Model::ProC(controls));
-    cfg.mix = v[MIX];
+    (cfg.mix, cfg.mix_over) = (v[MIX], v[MIX_OVER]);
+    cfg.parallel = values.parallel();
     cfg.stereo_link = v[LINK];
     cfg
 }
@@ -517,6 +571,11 @@ impl Stage {
         if (wanted || self.multi) && self.granted.is_some_and(|g| g != latency_of(values, self.rate)) {
             return;
         }
+        if self.multi != wanted {
+            // The one that comes in last heard the program when it left.
+            self.bank.come_back();
+            self.chain.come_back();
+        }
         self.multi = wanted;
         if wanted {
             self.bank.apply(multiband_config(values));
@@ -527,7 +586,8 @@ impl Stage {
                 peak_reduction: v[LA2A_PEAK_REDUCTION],
                 gain: v[LA2A_GAIN],
             }));
-            controls.mix = v[MIX];
+            (controls.mix, controls.mix_over) = (v[MIX], v[MIX_OVER]);
+            controls.parallel = values.parallel();
             controls.stereo_link = v[LINK];
             if self.model != Some(controls)
                 && let Ok(spec) = ProcessSpec::new(self.rate, 1)
@@ -629,6 +689,8 @@ pub struct Comp {
     control_meters: Arc<CompMeters>,
     meters: Arc<CompMeters>,
     stage: Box<Stage>,
+    levels: levels::Levels,
+    measuring: Box<live::Measuring>,
     playing: Values,
     tempo: Option<f64>,
     follow: Follow,
@@ -663,13 +725,15 @@ impl Comp {
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (CompController, CompProcessor) {
         let cap = max_frames.max(1) as usize;
         let stage = Stage::new(&values, rate, max_frames);
-        let meters = Arc::new(CompMeters::new());
+        let meters = Arc::new(CompMeters::at(f64::from(rate.hz())));
         Comp::pair(
             (values, comp::parameters()),
             f64::from(rate.hz()),
             Arc::clone(&meters),
             meters,
             Box::new(stage),
+            levels::Levels::new(&values, f64::from(rate.hz())),
+            Box::new(live::Measuring::new(f64::from(rate.hz()))),
             values,
             None,
             Follow::default(),
@@ -686,13 +750,15 @@ impl Comp {
     pub fn with_stage(stage: Stage) -> (CompController, CompProcessor) {
         let rate = stage.rate;
         let cap = stage.chain.max_block_size().max(512);
-        let meters = Arc::new(CompMeters::new());
+        let meters = Arc::new(CompMeters::at(rate));
         Comp::pair(
             (Values::default(), comp::parameters()),
             rate,
             Arc::clone(&meters),
             meters,
             Box::new(stage),
+            levels::Levels::new(&Values::default(), rate),
+            Box::new(live::Measuring::new(rate)),
             Values::default(),
             None,
             Follow::default(),
@@ -806,6 +872,7 @@ impl Processor for CompProcessor {
             let values = *self.values.read();
             self.playing = values;
             self.stage.sync_at(&values, self.tempo);
+            self.levels.aim(&values);
         }
 
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
@@ -821,6 +888,15 @@ impl Processor for CompProcessor {
             for (into, from) in dst[..frames].iter_mut().zip(input.channel(ch.min(in_last))) {
                 *into = f64::from(*from);
             }
+        }
+
+        let watched = self.meters.live.is_watched();
+        self.stage.chain.listen_to_key(watched && !self.stage.multi);
+        self.levels.enter(&mut self.left[..frames], &mut self.right[..frames]);
+        if watched {
+            self.measuring.enter(&self.meters, &self.left[..frames], &self.right[..frames]);
+        } else {
+            self.measuring.rest(&self.meters);
         }
 
         let wants_external = self.stage.multi
@@ -889,6 +965,8 @@ impl Processor for CompProcessor {
                 .process_block(&mut self.left[at..frames], &mut self.right[at..frames], key_slice);
         }
 
+        let peaks = self.levels.leave(&mut self.left[..frames], &mut self.right[..frames]);
+
         for (ch, buf) in [(0, &self.left), (1, &self.right)] {
             if ch < out.channels() {
                 for (into, from) in out.channel_mut(ch)[..frames].iter_mut().zip(&buf[..frames]) {
@@ -897,6 +975,24 @@ impl Processor for CompProcessor {
             }
         }
 
+        let mut snapshot = if self.stage.multi {
+            self.stage.bank.meter
+        } else {
+            self.stage.chain.meter()
+        };
+        if let Some(peaks) = peaks {
+            snapshot.output_db = peaks;
+        }
+        if watched {
+            // Bands have keys and thresholds of their own.
+            let (key, threshold) = if self.stage.multi {
+                (&[][..], self.playing.0[THRESHOLD])
+            } else {
+                (self.stage.chain.key_heard(), self.stage.chain.threshold_db())
+            };
+            self.measuring
+                .leave(&self.meters, &self.left[..frames], &self.right[..frames], key, threshold);
+        }
         if self.stage.multi {
             self.meters.bands.publish(
                 &self.left[..frames],
@@ -904,10 +1000,9 @@ impl Processor for CompProcessor {
                 self.stage.rate,
                 self.stage.bank.reduction,
             );
-            self.meters.publish(self.stage.bank.meter);
-        } else {
-            self.meters.publish(self.stage.chain.meter());
         }
+        self.meters.live.went_through_bands(self.stage.multi);
+        self.meters.publish(snapshot);
     }
 }
 

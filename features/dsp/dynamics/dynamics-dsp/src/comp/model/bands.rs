@@ -2,7 +2,7 @@
 //! Each band uses the same gain computer, envelope and detector as wideband
 //! processing. Colour is applied once after the bands are summed.
 use super::{
-    AdaptiveEnvelope, ChannelModel, Compressor, DynamicsCurve, PeakRmsDetector, ProCControls, StereoLinkMode, Transparent,
+    AdaptiveEnvelope, ChannelModel, CharacterStage, Compressor, DynamicsCurve, PeakRmsDetector, ProCControls, StereoLinkMode, Transparent,
     configure_envelope, db_gain, style_spec,
 };
 use crate::comp::biquad::Biquad;
@@ -81,12 +81,43 @@ impl crate::comp::GainComputer for BandCurve {
     }
 }
 
+/// How long the drive takes to change places.
+const SWITCH_SECONDS: f64 = 0.01;
+
+/// The drive where it was before it changed places, fading out.
+struct Leaving {
+    /// 0 (gone) to 1.
+    much: f64,
+    colour: [CharacterStage; 2],
+    /// The signal through the crossovers, driven if the drive came first.
+    audio: Splitter,
+}
+
+impl Leaving {
+    fn split(&mut self, audio: [f64; 2], driven_first: bool, passes: impl Fn(usize) -> bool) -> [[f64; 2]; 3] {
+        use crate::comp::components::Coloration as _;
+        self.audio.split(core::array::from_fn(|ch| {
+            if driven_first && !passes(ch) {
+                self.colour[ch].process(audio[ch])
+            } else {
+                audio[ch]
+            }
+        }))
+    }
+}
+
 type Band = Compressor<PeakRmsDetector, BandCurve, AdaptiveEnvelope, Transparent>;
 
 pub(super) struct ThreeBands {
     sr: f64,
     audio: Splitter,
     key: Splitter,
+    /// The undriven signal through the same crossovers, while the drive
+    /// comes first: what the mix blends against.
+    clean: Splitter,
+    /// Whether the drive comes first; unknown until something plays.
+    colour_first: Option<bool>,
+    leaving: Leaving,
     channels: [[Band; 2]; 3],
     feedback: [[f64; 2]; 3],
 }
@@ -103,6 +134,13 @@ impl ThreeBands {
         let mut result = Self {
             sr,
             key: audio.clone(),
+            clean: audio.clone(),
+            colour_first: None,
+            leaving: Leaving {
+                much: 0.0,
+                colour: core::array::from_fn(|_| CharacterStage::new(sr)),
+                audio: audio.clone(),
+            },
             audio,
             channels: core::array::from_fn(|index| {
                 let mut channel = band.clone();
@@ -118,6 +156,9 @@ impl ThreeBands {
     pub(super) fn reset(&mut self) {
         self.audio = Splitter::new(self.sr);
         self.key = self.audio.clone();
+        self.clean = self.audio.clone();
+        self.colour_first = None;
+        self.leaving.much = 0.0;
         self.feedback = [[0.0; 2]; 3];
         for cell in self.channels.iter_mut().flatten() {
             cell.reset();
@@ -146,7 +187,21 @@ impl ThreeBands {
         settings: BandMix,
     ) -> ([f64; 2], [f64; 2]) {
         use crate::comp::components::Coloration as _;
-        let bands = self.audio.split(audio);
+        let passes = |ch: usize| matches!((settings.mode, ch), (StereoLinkMode::MidOnly, 1) | (StereoLinkMode::SideOnly, 0));
+        if self.colour_first.replace(settings.colour_first).is_some_and(|was| was != settings.colour_first) {
+            self.change_places(settings.colour_first, cores);
+        }
+        let bands = if settings.colour_first {
+            let driven = core::array::from_fn(|ch| match &mut cores[ch] {
+                ChannelModel::ProC(core) if !passes(ch) => core.coloration.process(audio[ch]),
+                _ => audio[ch],
+            });
+            self.audio.split(driven)
+        } else {
+            self.audio.split(audio)
+        };
+        let left = (self.leaving.much > 0.0).then(|| self.leaving.split(audio, !settings.colour_first, passes));
+        let mut left_wet = [0.0; 2];
         let keys = self.key.split(key);
         let mut wet = [0.0; 2];
         let mut dry = [0.0; 2];
@@ -168,26 +223,73 @@ impl ThreeBands {
                 self.feedback[i][ch] = y;
                 dry[ch] += x;
                 wet[ch] += y;
+                if let Some(left) = &left {
+                    left_wet[ch] += left[i][ch] * db_gain(-cell.gain_reduction_db());
+                }
                 if x.abs() > strongest[ch] {
                     strongest[ch] = x.abs();
                     gr[ch] = cell.gain_reduction_db();
                 }
             }
         }
+        if settings.colour_first {
+            let [low, middle, high] = self.clean.split(audio);
+            dry = core::array::from_fn(|ch| low[ch] + middle[ch] + high[ch]);
+        }
         for (ch, channel) in cores.iter_mut().enumerate() {
             let ChannelModel::ProC(core) = channel else { continue };
-            if matches!((settings.mode, ch), (StereoLinkMode::MidOnly, 1) | (StereoLinkMode::SideOnly, 0)) {
+            if passes(ch) {
                 gr[ch] = 0.0;
                 dry[ch] = audio[ch];
                 wet[ch] = audio[ch] * settings.trim;
+            } else if settings.colour_first {
+                wet[ch] *= db_gain(core.makeup_db);
             } else {
                 wet[ch] = core.coloration.process(wet[ch] * db_gain(core.makeup_db));
+            }
+            if left.is_some() && !passes(ch) {
+                let mut gone = left_wet[ch] * db_gain(core.makeup_db);
+                if settings.colour_first {
+                    gone = self.leaving.colour[ch].process(gone);
+                }
+                wet[ch] = self.leaving.much.mul_add(gone - wet[ch], wet[ch]);
             }
             // Mix against the sum of the uncompressed bands so parallel
             // compression cannot cancel at either crossover.
             wet[ch] = settings.mix.mul_add(wet[ch] - dry[ch], dry[ch]);
         }
+        if left.is_some() {
+            self.leaving.much = (self.leaving.much - 1.0 / (SWITCH_SECONDS * self.sr)).max(0.0);
+        }
         (wet, gr)
+    }
+
+    /// The drive comes `first` from this frame on, or no longer does: what
+    /// played goes on beside it, fading out. Back before it was gone, the
+    /// two swap.
+    fn change_places(&mut self, first: bool, cores: &mut [ChannelModel; 2]) {
+        let back = self.leaving.much > 0.0;
+        for (channel, colour) in cores.iter_mut().zip(&mut self.leaving.colour) {
+            let ChannelModel::ProC(core) = channel else { continue };
+            if back {
+                core::mem::swap(&mut core.coloration, colour);
+            } else {
+                *colour = core.coloration.clone();
+            }
+        }
+        if back {
+            core::mem::swap(&mut self.audio, &mut self.leaving.audio);
+        } else {
+            self.leaving.audio = self.audio.clone();
+            if !first {
+                self.audio = self.clean.clone();
+            }
+        }
+        if first {
+            // What left is the undriven signal's.
+            self.clean = self.leaving.audio.clone();
+        }
+        self.leaving.much = 1.0 - self.leaving.much;
     }
 }
 
@@ -196,5 +298,6 @@ pub(super) struct BandMix {
     pub link: f64,
     pub feedback: f64,
     pub trim: f64,
+    pub colour_first: bool,
     pub mix: f64,
 }

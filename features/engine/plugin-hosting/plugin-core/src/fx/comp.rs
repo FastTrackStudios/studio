@@ -348,6 +348,91 @@ pub struct CompStageParams {
     pub lane: IntParam,
 }
 
+/// What a stage gained once hosts had saved its parameters' places. It
+/// isn't in [`CompStageParams`], where it would move every later stage and
+/// the lanes: the plug-in has these after everything else. A new parameter
+/// goes last in the whole plug-in again, not here.
+#[derive(Params)]
+pub struct CompAddedParams {
+    /// The threshold follows the program's own level.
+    #[id = "autothr"]
+    pub auto_threshold: BoolParam,
+    /// Gain on the detector's key, before its EQ.
+    #[id = "sclevel"]
+    pub sc_level_db: FloatParam,
+    /// Drive after the gain stage, or before it.
+    #[id = "charplace"]
+    pub character_place: IntParam,
+    #[id = "wetpan"]
+    pub wet_pan: FloatParam,
+    /// The uncompressed signal added beside the wet; the bottom adds none.
+    #[id = "drygain"]
+    pub dry_gain_db: FloatParam,
+    #[id = "drypan"]
+    pub dry_pan: FloatParam,
+    /// What the pans balance: left and right, or mid and side.
+    #[id = "panmode"]
+    pub pan_mode: IntParam,
+    #[id = "inpan"]
+    pub input_pan: FloatParam,
+    /// Level after the mix.
+    #[id = "outlevel"]
+    pub output_level_db: FloatParam,
+    #[id = "outpan"]
+    pub output_pan: FloatParam,
+    /// The mix past 100 %.
+    #[id = "mixover"]
+    pub mix_over: FloatParam,
+    #[nested(array, group = "Sidechain EQ")]
+    pub sc_extras: [ScBandExtras; SC_EQ_BANDS],
+}
+
+/// What a sidechain EQ band gained after [`ScBandParams`].
+#[derive(Params)]
+pub struct ScBandExtras {
+    /// Off: not heard, the rest kept.
+    #[id = "scon"]
+    pub on: BoolParam,
+    /// A cut's slope, by its place in `comp::SC_SLOPES`.
+    #[id = "scslope"]
+    pub slope: IntParam,
+}
+
+fn added_level(name: &str, min: f32, default: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min, max: 36.0 })
+        .with_unit(" dB")
+        .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+
+fn added_pan(name: &str) -> FloatParam {
+    FloatParam::new(name, 0.0, FloatRange::Linear { min: -1.0, max: 1.0 }).with_value_to_string(formatters::v2s_f32_rounded(2))
+}
+
+impl Default for CompAddedParams {
+    fn default() -> Self {
+        Self {
+            auto_threshold: BoolParam::new("Auto Threshold", false),
+            sc_level_db: added_level("SC Level", -36.0, 0.0),
+            character_place: compressor_choice("Drive Place", &["Post", "Pre"]),
+            wet_pan: added_pan("Wet Pan"),
+            dry_gain_db: added_level("Dry Gain", ::comp::DRY_OFF_DB as f32, ::comp::DRY_OFF_DB as f32),
+            dry_pan: added_pan("Dry Pan"),
+            pan_mode: compressor_choice("Pan Mode", &["Left / Right", "Mid / Side"]),
+            input_pan: added_pan("Input Pan"),
+            output_level_db: added_level("Output Level", -36.0, 0.0),
+            output_pan: added_pan("Output Pan"),
+            mix_over: FloatParam::new("Mix Over", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
+            sc_extras: std::array::from_fn(|_| ScBandExtras {
+                on: BoolParam::new("SC On", true),
+                slope: compressor_choice("SC Slope", ::comp::SC_SLOPES),
+            }),
+        }
+    }
+}
+
 /// What the timing controls can reach, in milliseconds — the same bounds
 /// their parameters declare. Named so the sync clamp cannot drift from them:
 /// a whole note at 60 BPM is four seconds and the release stops at three.
@@ -556,6 +641,24 @@ pub struct CompParams {
     #[id = "stktrim"]
     pub output_trim_db: FloatParam,
 
+    /// What each stage gained later: after everything that shipped before it.
+    #[nested]
+    pub added1: CompAddedParams,
+    #[nested(id_prefix = "s2", group = "Stage 2")]
+    pub added2: CompAddedParams,
+    #[nested(id_prefix = "s3", group = "Stage 3")]
+    pub added3: CompAddedParams,
+    #[nested(id_prefix = "s4", group = "Stage 4")]
+    pub added4: CompAddedParams,
+    #[nested(id_prefix = "s5", group = "Stage 5")]
+    pub added5: CompAddedParams,
+    #[nested(id_prefix = "s6", group = "Stage 6")]
+    pub added6: CompAddedParams,
+    #[nested(id_prefix = "s7", group = "Stage 7")]
+    pub added7: CompAddedParams,
+    #[nested(id_prefix = "s8", group = "Stage 8")]
+    pub added8: CompAddedParams,
+
     /// The editor's form factor — Responsive, a rack size, a 500-series
     /// module. Persisted by id for the same reason the profile is.
     #[persist = "editor_form"]
@@ -584,6 +687,25 @@ impl CompParams {
             5 => &self.stage6,
             6 => &self.stage7,
             7 => &self.stage8,
+            _ => panic!("stage {i} out of range"),
+        }
+    }
+
+    /// What stage `i` (0-based) gained later.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `i >= MAX_STAGES`.
+    pub fn added(&self, i: usize) -> &CompAddedParams {
+        match i {
+            0 => &self.added1,
+            1 => &self.added2,
+            2 => &self.added3,
+            3 => &self.added4,
+            4 => &self.added5,
+            5 => &self.added6,
+            6 => &self.added7,
+            7 => &self.added8,
             _ => panic!("stage {i} out of range"),
         }
     }
@@ -642,6 +764,14 @@ impl Default for CompParams {
             output_trim_db: FloatParam::new("Stack Trim", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
                 .with_unit(" dB")
                 .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            added1: CompAddedParams::default(),
+            added2: CompAddedParams::default(),
+            added3: CompAddedParams::default(),
+            added4: CompAddedParams::default(),
+            added5: CompAddedParams::default(),
+            added6: CompAddedParams::default(),
+            added7: CompAddedParams::default(),
+            added8: CompAddedParams::default(),
             editor_form: parking_lot::RwLock::new(String::new()),
             focused_stage: parking_lot::RwLock::new(String::new()),
         }
@@ -1067,5 +1197,113 @@ mod multiband_tests {
                 assert!(map.iter().any(|(key, _, _)| key == &id), "{id}");
             }
         }
+    }
+
+    /// Automation is saved by position, so nothing that has shipped may
+    /// move: new parameters go last. The list is main's before the added
+    /// ones came, written out rather than built from the structs.
+    #[test]
+    fn the_parameters_that_shipped_keep_their_positions() {
+        const FIRST: [&str; 36] = [
+            "threshold",
+            "ratio",
+            "attack",
+            "release",
+            "knee",
+            "makeup",
+            "mix",
+            "link",
+            "atk_sync",
+            "atk_div",
+            "rel_sync",
+            "rel_div",
+            "style",
+            "charmode",
+            "drive",
+            "ingain",
+            "automake",
+            "rmsmix",
+            "feedback",
+            "hold",
+            "lookahead",
+            "inertia",
+            "inertiadecay",
+            "schp",
+            "sclp",
+            "range",
+            "expthresh",
+            "expratio",
+            "upthresh",
+            "upratio",
+            "ceiling",
+            "la2a_peak_reduction",
+            "la2a_gain",
+            "profile",
+            "macro1",
+            "macro2",
+        ];
+        const THEN: [&str; 12] = [
+            "mode",
+            "autorel",
+            "linkmode",
+            "msmode",
+            "scsrc",
+            "scaudit",
+            "oversample",
+            "ducking",
+            "hold_sync",
+            "hold_div",
+            "bands",
+            "phase",
+        ];
+        const BAND: [&str; 15] = [
+            "threshold",
+            "ratio",
+            "attack",
+            "release",
+            "knee",
+            "range",
+            "style",
+            "mode",
+            "mix",
+            "scsrc",
+            "schp",
+            "sclp",
+            "solo",
+            "mute",
+            "bypass",
+        ];
+        let mut one: Vec<String> = FIRST.map(String::from).to_vec();
+        for band in 1..=6 {
+            one.extend(["scshape", "scfreq", "scgain", "scq"].map(|id| format!("{id}_{band}")));
+        }
+        one.extend(THEN.map(String::from));
+        one.extend((1..=5).map(|split| format!("split_{split}")));
+        for band in 1..=6 {
+            one.extend(BAND.map(|id| format!("mb_{id}_{band}")));
+        }
+        one.extend(["use", "on", "lane"].map(String::from));
+
+        let mut shipped = one.clone();
+        for stage in 2..=8 {
+            shipped.extend(one.iter().map(|id| format!("s{stage}_{id}")));
+        }
+        for lane in 1..=8 {
+            shipped.extend(["lgain", "lmute", "lsolo"].map(|id| format!("{id}_{lane}")));
+        }
+        shipped.extend(["summode", "stktrim"].map(String::from));
+        assert_eq!(shipped.len(), 1386);
+
+        let ids: Vec<String> = CompParams::default().param_map().into_iter().map(|(id, ..)| id).collect();
+        for (at, id) in shipped.iter().enumerate() {
+            assert_eq!(
+                ids.get(at),
+                Some(id),
+                "position {at} was {id}; add new parameters after the last one"
+            );
+        }
+        // And what came first of all since.
+        assert_eq!(ids.get(shipped.len()).map(String::as_str), Some("autothr"));
+        assert_eq!(ids.len(), shipped.len() + 8 * 23);
     }
 }

@@ -12,7 +12,7 @@ what is still missing: `face-gaps.txt`.
 | More set-ups the FX row picks a face for by the block's name or capture (`#` —) | 9 |
 | Algorithms with a face | 113 |
 | Algorithms with a face of their own | 60 |
-| Parameters a face control reaches | 250 of 2236 |
+| Parameters a face control reaches | 250 of 2259 |
 
 **How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the
 iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box
@@ -104,26 +104,26 @@ Not reached by any face: `model`, `output_gain`, `delta`, `db_range`, `gain_scal
 
 ## comp
 
-Web: yes. Algorithm parameter: `profile`. Parameters: 167.
+Web: yes. Algorithm parameter: `profile`. Parameters: 190.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Control | its own | `56-comp-scope-ipad` | `56-comp-scope` | `56-comp-scope-ipad` | — | 5 of 167 |
-| 1 | 1176 | its own | `140-comp-1176` | `140-comp-1176` | — | — | 5 of 167 |
-| 2 | LA-2A | its own | `143-comp-la2a` | `143-comp-la2a` | — | — | 2 of 167 |
-| 3 | CL 1B | its own | `144-comp-cl1b` | `144-comp-cl1b` | — | — | 5 of 167 |
-| 4 | Fairchild 670 | its own | `145-comp-fairchild` | `145-comp-fairchild` | — | — | 2 of 167 |
-| 5 | Manley Vari-Mu | its own | `146-comp-vari-mu` | `146-comp-vari-mu` | — | — | 4 of 167 |
-| 6 | SSL Bus | its own | `147-comp-ssl-bus` | `147-comp-ssl-bus` | — | — | 5 of 167 |
-| 7 | dbx 160 | its own | `148-comp-dbx160` | `148-comp-dbx160` | — | — | 3 of 167 |
-| 8 | Distressor | family face | `55-post-comp-distressor` | `55-post-comp-distressor` | — | `55-post-comp-distressor-phone` | 5 of 167 |
-| 9 | 1176 Silver | its own | `141-comp-1176-silver` | `141-comp-1176-silver` | — | — | 5 of 167 |
-| 10 | 1176 LN | its own | `142-comp-1176-ln` | `142-comp-1176-ln` | — | — | 5 of 167 |
-| — | a block named Post Comp | family face | `55-post-comp-distressor` | `55-post-comp-distressor` | — | `55-post-comp-distressor-phone` | 5 of 167 |
+| 0 | Control | its own | `56-comp-scope-ipad` | `56-comp-scope` | `56-comp-scope-ipad` | — | 5 of 190 |
+| 1 | 1176 | its own | `140-comp-1176` | `140-comp-1176` | — | — | 5 of 190 |
+| 2 | LA-2A | its own | `143-comp-la2a` | `143-comp-la2a` | — | — | 2 of 190 |
+| 3 | CL 1B | its own | `144-comp-cl1b` | `144-comp-cl1b` | — | — | 5 of 190 |
+| 4 | Fairchild 670 | its own | `145-comp-fairchild` | `145-comp-fairchild` | — | — | 2 of 190 |
+| 5 | Manley Vari-Mu | its own | `146-comp-vari-mu` | `146-comp-vari-mu` | — | — | 4 of 190 |
+| 6 | SSL Bus | its own | `147-comp-ssl-bus` | `147-comp-ssl-bus` | — | — | 5 of 190 |
+| 7 | dbx 160 | its own | `148-comp-dbx160` | `148-comp-dbx160` | — | — | 3 of 190 |
+| 8 | Distressor | family face | `55-post-comp-distressor` | `55-post-comp-distressor` | — | `55-post-comp-distressor-phone` | 5 of 190 |
+| 9 | 1176 Silver | its own | `141-comp-1176-silver` | `141-comp-1176-silver` | — | — | 5 of 190 |
+| 10 | 1176 LN | its own | `142-comp-1176-ln` | `142-comp-1176-ln` | — | — | 5 of 190 |
+| — | a block named Post Comp | family face | `55-post-comp-distressor` | `55-post-comp-distressor` | — | `55-post-comp-distressor-phone` | 5 of 190 |
 
 Reached by a face: `threshold`, `ratio`, `attack`, `release`, `knee`, `makeup`, `ingain`, `la2a_peak_reduction`, `la2a_gain`.
 
-Not reached by any face: `mix`, `link`, `atk_sync`, `atk_div`, `rel_sync`, `rel_div`, `style`, `charmode`, `drive`, `automake`, `rmsmix`, `feedback`, `hold`, `lookahead`, `inertia`, `inertiadecay`, `schp`, `sclp`, `range`, `expthresh`, `expratio`, `upthresh`, `upratio`, `ceiling`, `profile`, `macro1`, `macro2`, `scshape_1`, `scfreq_1`, `scgain_1`, `scq_1`, `scshape_2`, `scfreq_2`, `scgain_2`, `scq_2`, `scshape_3`, `scfreq_3`, `scgain_3`, `scq_3`, `scshape_4`, `scfreq_4`, `scgain_4`, `scq_4`, `scshape_5`, `scfreq_5`, `scgain_5`, `scq_5`, `scshape_6`, `scfreq_6`, `scgain_6`, `scq_6`, `mode`, `autorel`, `linkmode`, `msmode`, `scsrc`, `scaudit`, `oversample`, `ducking`, `hold_sync`, `hold_div`, `bands`, `phase`, `split_1`, `split_2`, `split_3`, `split_4`, `split_5`, `mb_threshold_1`, `mb_ratio_1`, `mb_attack_1`, `mb_release_1`, `mb_knee_1`, `mb_range_1`, `mb_style_1`, `mb_mode_1`, `mb_mix_1`, `mb_scsrc_1`, `mb_schp_1`, `mb_sclp_1`, `mb_solo_1`, `mb_mute_1`, `mb_bypass_1`, `mb_threshold_2`, `mb_ratio_2`, `mb_attack_2`, `mb_release_2`, `mb_knee_2`, `mb_range_2`, `mb_style_2`, `mb_mode_2`, `mb_mix_2`, `mb_scsrc_2`, `mb_schp_2`, `mb_sclp_2`, `mb_solo_2`, `mb_mute_2`, `mb_bypass_2`, `mb_threshold_3`, `mb_ratio_3`, `mb_attack_3`, `mb_release_3`, `mb_knee_3`, `mb_range_3`, `mb_style_3`, `mb_mode_3`, `mb_mix_3`, `mb_scsrc_3`, `mb_schp_3`, `mb_sclp_3`, `mb_solo_3`, `mb_mute_3`, `mb_bypass_3`, `mb_threshold_4`, `mb_ratio_4`, `mb_attack_4`, `mb_release_4`, `mb_knee_4`, `mb_range_4`, `mb_style_4`, `mb_mode_4`, `mb_mix_4`, `mb_scsrc_4`, `mb_schp_4`, `mb_sclp_4`, `mb_solo_4`, `mb_mute_4`, `mb_bypass_4`, `mb_threshold_5`, `mb_ratio_5`, `mb_attack_5`, `mb_release_5`, `mb_knee_5`, `mb_range_5`, `mb_style_5`, `mb_mode_5`, `mb_mix_5`, `mb_scsrc_5`, `mb_schp_5`, `mb_sclp_5`, `mb_solo_5`, `mb_mute_5`, `mb_bypass_5`, `mb_threshold_6`, `mb_ratio_6`, `mb_attack_6`, `mb_release_6`, `mb_knee_6`, `mb_range_6`, `mb_style_6`, `mb_mode_6`, `mb_mix_6`, `mb_scsrc_6`, `mb_schp_6`, `mb_sclp_6`, `mb_solo_6`, `mb_mute_6`, `mb_bypass_6`.
+Not reached by any face: `mix`, `link`, `atk_sync`, `atk_div`, `rel_sync`, `rel_div`, `style`, `charmode`, `drive`, `automake`, `rmsmix`, `feedback`, `hold`, `lookahead`, `inertia`, `inertiadecay`, `schp`, `sclp`, `range`, `expthresh`, `expratio`, `upthresh`, `upratio`, `ceiling`, `profile`, `macro1`, `macro2`, `scshape_1`, `scfreq_1`, `scgain_1`, `scq_1`, `scshape_2`, `scfreq_2`, `scgain_2`, `scq_2`, `scshape_3`, `scfreq_3`, `scgain_3`, `scq_3`, `scshape_4`, `scfreq_4`, `scgain_4`, `scq_4`, `scshape_5`, `scfreq_5`, `scgain_5`, `scq_5`, `scshape_6`, `scfreq_6`, `scgain_6`, `scq_6`, `mode`, `autorel`, `linkmode`, `msmode`, `scsrc`, `scaudit`, `oversample`, `ducking`, `hold_sync`, `hold_div`, `bands`, `phase`, `split_1`, `split_2`, `split_3`, `split_4`, `split_5`, `mb_threshold_1`, `mb_ratio_1`, `mb_attack_1`, `mb_release_1`, `mb_knee_1`, `mb_range_1`, `mb_style_1`, `mb_mode_1`, `mb_mix_1`, `mb_scsrc_1`, `mb_schp_1`, `mb_sclp_1`, `mb_solo_1`, `mb_mute_1`, `mb_bypass_1`, `mb_threshold_2`, `mb_ratio_2`, `mb_attack_2`, `mb_release_2`, `mb_knee_2`, `mb_range_2`, `mb_style_2`, `mb_mode_2`, `mb_mix_2`, `mb_scsrc_2`, `mb_schp_2`, `mb_sclp_2`, `mb_solo_2`, `mb_mute_2`, `mb_bypass_2`, `mb_threshold_3`, `mb_ratio_3`, `mb_attack_3`, `mb_release_3`, `mb_knee_3`, `mb_range_3`, `mb_style_3`, `mb_mode_3`, `mb_mix_3`, `mb_scsrc_3`, `mb_schp_3`, `mb_sclp_3`, `mb_solo_3`, `mb_mute_3`, `mb_bypass_3`, `mb_threshold_4`, `mb_ratio_4`, `mb_attack_4`, `mb_release_4`, `mb_knee_4`, `mb_range_4`, `mb_style_4`, `mb_mode_4`, `mb_mix_4`, `mb_scsrc_4`, `mb_schp_4`, `mb_sclp_4`, `mb_solo_4`, `mb_mute_4`, `mb_bypass_4`, `mb_threshold_5`, `mb_ratio_5`, `mb_attack_5`, `mb_release_5`, `mb_knee_5`, `mb_range_5`, `mb_style_5`, `mb_mode_5`, `mb_mix_5`, `mb_scsrc_5`, `mb_schp_5`, `mb_sclp_5`, `mb_solo_5`, `mb_mute_5`, `mb_bypass_5`, `mb_threshold_6`, `mb_ratio_6`, `mb_attack_6`, `mb_release_6`, `mb_knee_6`, `mb_range_6`, `mb_style_6`, `mb_mode_6`, `mb_mix_6`, `mb_scsrc_6`, `mb_schp_6`, `mb_sclp_6`, `mb_solo_6`, `mb_mute_6`, `mb_bypass_6`, `autothr`, `sclevel`, `charplace`, `wetpan`, `drygain`, `drypan`, `panmode`, `inpan`, `outlevel`, `outpan`, `mixover`, `scon_1`, `scslope_1`, `scon_2`, `scslope_2`, `scon_3`, `scslope_3`, `scon_4`, `scslope_4`, `scon_5`, `scslope_5`, `scon_6`, `scslope_6`.
 
 ## gate
 
