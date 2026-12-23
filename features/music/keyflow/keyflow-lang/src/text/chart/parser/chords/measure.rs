@@ -111,6 +111,7 @@ impl<'a> ChartParser<'a> {
             && !token.chars().all(|c| matches!(c, '/' | '.' | '%'))
             && !token.starts_with('%')
             && !token.starts_with(['r', 's'])
+            && crate::text::rests::parse_rest_run(token).is_none()
     }
 
     /// Where, in beats from the bar start, the bar's last chord begins: the

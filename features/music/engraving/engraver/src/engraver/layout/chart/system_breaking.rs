@@ -1,7 +1,7 @@
 //! System breaking: which bars share a line, and how wide a bar must be
 //! before it can share one.
 
-use super::{ChartLayoutEngine, symbol_spacing, width_dist};
+use super::{ChartLayoutEngine, rest_runs, symbol_spacing, width_dist};
 use crate::engraver::layout::text_metrics::TextFontMetrics;
 use crate::engraver::layout::tlayout::HarmonyStyle;
 use crate::time::MusicalPositionExt as _;
@@ -19,7 +19,28 @@ impl ChartLayoutEngine {
     /// folded and compact modes do — packs bars in until the symbols run into
     /// each other, and a bar of six chords at eight bars a line prints as one
     /// smear.
+    ///
+    /// A long rest (`R1*4`) is one bar here: it takes one bar's place on the
+    /// line, and never breaks across two.
     pub(super) fn group_measures_into_systems(
+        &self,
+        measures: &[crate::chart::types::Measure],
+        content_width: f64,
+        measured_min: &[f64],
+    ) -> Vec<Vec<usize>> {
+        let units = rest_runs::units(measures);
+        if units.len() == measures.len() {
+            return self.group_bars_into_systems(measures, content_width, measured_min);
+        }
+        let firsts: Vec<_> = units.iter().map(|unit| measures[unit.start].clone()).collect();
+        let first_mins: Vec<f64> = units.iter().map(|unit| measured_min.get(unit.start).copied().unwrap_or(0.0)).collect();
+        self.group_bars_into_systems(&firsts, content_width, &first_mins)
+            .into_iter()
+            .map(|system| system.into_iter().flat_map(|unit| units[unit].clone()).collect())
+            .collect()
+    }
+
+    fn group_bars_into_systems(
         &self,
         measures: &[crate::chart::types::Measure],
         content_width: f64,

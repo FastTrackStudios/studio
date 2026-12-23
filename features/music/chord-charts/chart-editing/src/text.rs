@@ -8,11 +8,12 @@
 //! its line, its section's bar count and its lyric lane's bar numbers; a
 //! section is its header line and the lines down to the next one.
 
-use chart::{Articulation, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
+use chart::{Articulation, BarMark, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
 use chord_chart::Chart;
-use keyflow_lang::edit::{ChordBar, Slot as Line};
+use keyflow_lang::edit::{ChordBar, Slot as Line, long_rests};
 use keyflow_lang::edit::commit::splice_syntax;
 use keyflow_lang::text::chart::{parse_chart, read_chart};
+use keyflow_lang::text::rests::rest_run;
 
 use crate::page::{drawn, drawn_bars};
 
@@ -32,6 +33,9 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         return Ok(started);
     }
     let chart = read_chart(text).map_err(ChartRefusal::does_not_read)?;
+    if let Some(edited) = inside_a_long_rest(text, &chart, action)? {
+        return Ok(edited);
+    }
     let edited = match action {
         ChartAction::SetChord { bar, beat, chord } => chord_line(text, &chart, *bar, *beat, |line, at| {
             let end = next_written(line, at);
@@ -105,6 +109,69 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
     };
     read_chart(&edited).map_err(ChartRefusal::does_not_read)?;
     Ok(edited)
+}
+
+/// The first and last bar of the multi-measure rest (`R1*4`) that bar
+/// `bar` of `text` is in; None when it's in none.
+#[must_use]
+pub fn long_rest_at(text: &str, bar: u32) -> Option<(u32, u32)> {
+    let chart = read_chart(text).ok()?;
+    let run = drawn_bars(&chart).get(bar.checked_sub(1)? as usize)?.rest_run?;
+    let first = bar - u32::try_from(run.index).ok()?;
+    Some((first, first + u32::try_from(run.bars).ok()? - 1))
+}
+
+/// What makes bars `from` to `to` of `text` rests: one long rest, or one in
+/// each section and meter when the bars cross from one to another.
+///
+/// # Errors
+///
+/// [`ChartRefusal`]: the text doesn't read, or has no such bars.
+pub fn rests_over(text: &str, from: u32, to: u32) -> Result<Vec<ChartAction>, ChartRefusal> {
+    let chart = read_chart(text).map_err(ChartRefusal::does_not_read)?;
+    let bars: Vec<(usize, (u8, u8))> = chart
+        .sections
+        .iter()
+        .filter(|section| drawn(section))
+        .enumerate()
+        .flat_map(|(section, bars)| bars.measures().iter().map(move |bar| (section, bar.time_signature)))
+        .collect();
+    let first = from.saturating_sub(1) as usize;
+    let selected = bars.get(first..to as usize).filter(|selected| !selected.is_empty()).ok_or(ChartRefusal::NoSuchBar { bar: to })?;
+    let mut bar = from;
+    let runs = selected.chunk_by(|a, b| a == b).map(|run| {
+        let write = ChartAction::WriteBars { bar, bars: rest_run(run.len(), run[0].1) };
+        bar += u32::try_from(run.len()).unwrap_or(u32::MAX);
+        write
+    });
+    Ok(runs.collect())
+}
+
+/// `action` on a bar inside a multi-measure rest (`R1*4`), which has one
+/// text for all its bars: written out, edited, and the rests still side by
+/// side made one again. None when it isn't on one, or is written around the
+/// whole of it (a repeat's start before its first bar).
+fn inside_a_long_rest(text: &str, chart: &Chart, action: &ChartAction) -> Result<Option<String>, ChartRefusal> {
+    let bars = drawn_bars(chart);
+    let run = |bar: u32| bars.get(bar.wrapping_sub(1) as usize).and_then(|measure| measure.rest_run);
+    // The bar, and how many bars more there are after it.
+    let (bar, more) = match action {
+        ChartAction::AddBar { after } if run(*after).is_some_and(|run| !run.is_last()) => (*after, 1),
+        ChartAction::RemoveBar { bar } if run(*bar).is_some() => (*bar, -1),
+        ChartAction::SetBarMark { bar, mark: BarMark::RepeatEnd { .. }, .. } if run(*bar).is_some_and(|run| !run.is_last()) => (*bar, 0),
+        ChartAction::SetBarMark { bar, mark, .. } if !matches!(mark, BarMark::RepeatEnd { .. }) && run(*bar).is_some_and(|run| !run.is_first()) => (*bar, 0),
+        ChartAction::SetKey { bar, .. } | ChartAction::SetCue { bar, .. } if run(*bar).is_some_and(|run| !run.is_first()) => (*bar, 0),
+        _ => return Ok(None),
+    };
+    // The language counts a count-in's bars too.
+    let before: usize = chart.sections.iter().take_while(|section| !drawn(section)).map(|section| section.measures().len()).sum();
+    let why = |why: String| ChartRefusal::CannotEdit { bar, why };
+    let Some((apart, rest)) = long_rests::written_out(text, chart, before + bar as usize - 1).map_err(why)? else {
+        return Ok(None);
+    };
+    let edited = edit_text(&apart, action)?;
+    let end = rest.end.saturating_add_signed(more);
+    long_rests::joined(&edited, rest.start..end).map(Some).map_err(why)
 }
 
 /// The articulations the chord written on `beat` of `bar` has (none when

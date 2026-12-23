@@ -13,6 +13,7 @@ use crate::text::chart::types::{ChordInstance, Measure, RhythmElement};
 use crate::text::chord::{ChordRhythm, NotationSystem};
 use crate::text::key::Key;
 use crate::text::parsing::TextSpan;
+use crate::text::rests;
 use crate::text::sections::SectionType;
 use crate::text::time::{AbsolutePosition, MusicalDuration, MusicalPosition, MusicalPositionExt, TimeSignature, TimeSignatureExt};
 use chord_chart::chart::{Placement, RepeatMark, StaffText};
@@ -289,6 +290,12 @@ impl<'a> ChartParser<'a> {
             // was. `%3` is three of them — `%` on its own is `%1`.
             if let Some(repeats) = Self::parse_measure_repeat(token_str) {
                 self.push_simile(&mut st, repeats);
+                continue;
+            }
+
+            // `R1*4`: four bars of rest, drawn as one.
+            if let Some(bars) = rests::parse_rest_run(token_str) {
+                self.push_rest_run(&mut st, bars);
                 continue;
             }
 
@@ -913,6 +920,16 @@ fn bar_spans(
             for b in first..mark.after.min(bars) {
                 range[b] = Some((s, e));
                 shared[b] = n > 1;
+            }
+            continue;
+        }
+        if let Some(n) = rests::parse_rest_run(token) {
+            // `R1*N`: its N bars have one text, what leads into it included.
+            let first = mark.after.saturating_sub(n).max(mark.before);
+            let start = range.get(first).copied().flatten().map_or(s, |(a, _)| a.min(s));
+            for b in first..mark.after.min(bars) {
+                range[b] = Some((start, e));
+                shared[b] = true;
             }
             continue;
         }

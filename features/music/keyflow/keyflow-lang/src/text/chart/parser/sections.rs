@@ -596,6 +596,7 @@ impl<'a> ChartParser<'a> {
                         *slot = own;
                     }
                 }
+                crate::text::rests::renumber(&mut template);
                 // Note: if template is shorter, padding is handled below like for explicit content
                 template
             } else if let Some(count) = measure_count {

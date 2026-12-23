@@ -725,11 +725,14 @@ fn collect_measures(score: &ScorePartwise) -> Vec<Measure> {
     let mut open_voltas: std::collections::HashMap<String, OpenVolta> = std::collections::HashMap::new();
     let mut previous_chord: Option<ChordInstance> = None;
     let mut slash_notation_active = false;
+    // Where each `<multiple-rest>` starts, and its bars.
+    let mut long_rests: Vec<(usize, usize)> = Vec::new();
 
     for part in &score.content.part {
         for el in &part.content {
             if let PartElement::Measure(m) = el {
                 let (measure_uses_slashes, next_slash_state) = measure_slash_application(m, slash_notation_active);
+                long_rests.extend(long_rest(m).map(|bars| (out.len(), bars)));
                 measure_from_xml(
                     m,
                     &mut out,
@@ -750,7 +753,42 @@ fn collect_measures(score: &ScorePartwise) -> Vec<Measure> {
     open_wedges.clear();
     open_voltas.clear();
 
+    for (first, bars) in long_rests {
+        // Only bars that do rest: a score may say so over bars it plays in.
+        let rests = |bar: &Measure| bar.chords.is_empty() && bar.melodies.iter().all(|melody| melody.notes.iter().all(|note| note.pitch == "r"));
+        let Some(run) = out.get_mut(first..first + bars).filter(|run| bars > 1 && run.iter().all(rests)) else {
+            continue;
+        };
+        run.iter_mut().for_each(|bar| bar.melodies.clear());
+        // What's written over a later bar of it starts another.
+        for rest in run.chunk_by_mut(|_, next| !leads(next)) {
+            let bars = rest.len();
+            for (index, bar) in rest.iter_mut().enumerate().filter(|_| bars > 1) {
+                bar.rest_run = Some(chord_chart::chart::RestRun { index, bars });
+            }
+        }
+    }
+
     out
+}
+
+/// Whether something is written before the music of `bar`: words, a
+/// dynamic, an ending, a repeat's start.
+fn leads(bar: &Measure) -> bool {
+    !(bar.staff_text.is_empty() && bar.text_cues.is_empty() && bar.dynamics.is_empty() && bar.classical_dynamics.is_empty())
+        || bar.volta_start.is_some()
+        || matches!(bar.start_repeat, RepeatMark::Forward)
+}
+
+/// How many bars the `<multiple-rest>` that starts in `xml` is, if one does.
+fn long_rest(xml: &musicxml::elements::Measure) -> Option<usize> {
+    xml.content.iter().find_map(|el| {
+        let MeasureElement::Attributes(attrs) = el else { return None };
+        attrs.content.measure_style.iter().find_map(|style| match &style.content {
+            MeasureStyleContents::MultipleRest(rest) => usize::try_from(rest.content.0).ok(),
+            _ => None,
+        })
+    })
 }
 
 fn close_open_voltas_at_new_section(measures: &mut [Measure], open_voltas: &mut std::collections::HashMap<String, OpenVolta>) {

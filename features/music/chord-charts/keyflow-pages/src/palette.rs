@@ -115,6 +115,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 text(Action::Transpose(-1), "Transpose ↓"),
                 text(Action::CopyBars, "Copy bars"),
                 text(Action::PasteBars, "Paste bars"),
+                text(Action::LongRest, "Long rest"),
             ],
         },
         Section {
@@ -203,6 +204,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Articulate(_)
         | Action::CopyBars
         | Action::PasteBars
+        | Action::LongRest
         | Action::AddBar
         | Action::RemoveBar
         | Action::RenameSection

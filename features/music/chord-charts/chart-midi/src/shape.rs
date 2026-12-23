@@ -28,6 +28,7 @@ pub enum Feature {
     Push,
     Articulation,
     Rest,
+    LongRest,
     Space,
     Cue,
     StaffText,
@@ -55,6 +56,7 @@ impl Feature {
             Feature::Push => "pushes",
             Feature::Articulation => "articulations",
             Feature::Rest => "rests",
+            Feature::LongRest => "multi-measure rests",
             Feature::Space => "spaces",
             Feature::Cue => "instrument cues",
             Feature::StaffText => "text cues",
@@ -129,6 +131,9 @@ fn bar_facts(m: &Measure, facts: &mut Vec<(Feature, String)>) {
     }
     if m.repeat_count > 1 || !matches!(m.start_repeat, chord_chart::chart::RepeatMark::None) || !matches!(m.end_repeat, chord_chart::chart::RepeatMark::None) || m.volta_start.is_some() {
         facts.push((Feature::Repeat, format!("{} {:?} {:?} {:?}", m.repeat_count, m.start_repeat, m.end_repeat, m.volta_start)));
+    }
+    if let Some(run) = m.rest_run {
+        facts.push((Feature::LongRest, format!("{} of {}", run.index + 1, run.bars)));
     }
     if m.simile {
         facts.push((Feature::Simile, "%".into()));

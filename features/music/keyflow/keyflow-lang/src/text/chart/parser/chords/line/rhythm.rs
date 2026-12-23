@@ -8,8 +8,9 @@ use crate::text::chart::parser::chords::measure::dotted_slash_beats;
 use crate::text::chart::types::{ChordInstance, Measure, RestInstance, RhythmElement, SpaceInstance};
 use crate::text::chord::{ChordRhythm, LilySyntax};
 use crate::text::parsing::Lexer;
+use crate::text::rests;
 use crate::text::time::{AbsolutePosition, MusicalDuration, MusicalPosition, MusicalPositionExt};
-use chord_chart::chart::RepeatMark;
+use chord_chart::chart::{RepeatMark, RestRun};
 
 /// How far a bar's beat tally may sit from the meter and still count as
 /// full. Durations are kept to a thousandth of a beat, so a triplet rounds
@@ -543,6 +544,21 @@ impl<'a> ChartParser<'a> {
             return true;
         }
         false
+    }
+
+    /// `R1*4`: `bars` bars of rest, each filling its bar, that know they are
+    /// one rest.
+    pub(super) fn push_rest_run(&self, st: &mut LineState, bars: usize) {
+        let rest = rests::bar_rest(st.current_measure.time_signature);
+        for _ in 0..bars {
+            for value in rest.split(' ') {
+                self.place_rest(st, value, value);
+            }
+        }
+        let first = st.measures.len().saturating_sub(bars);
+        for (index, measure) in st.measures[first..].iter_mut().enumerate() {
+            measure.rest_run = (bars > 1).then_some(RestRun { index, bars });
+        }
     }
 
     /// A standalone space (`s1`, `s4`, …) as a rhythm element. Returns `false`

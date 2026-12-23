@@ -116,6 +116,9 @@ pub enum Action {
     CopyBars,
     /// The bars kept written from the selected bar on.
     PasteBars,
+    /// The selected bars written as one long rest (`R1*4`): a
+    /// multi-measure rest, one thick bar with the count over it.
+    LongRest,
     /// A bar added after the selected one.
     AddBar,
     /// The selected bar out.
@@ -397,7 +400,7 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
-        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::PasteBars]);
+        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::PasteBars, Action::LongRest]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
         all.extend([Action::Mix(1), Action::Mix(-1)]);
         all.push(Action::SaveSnippet);
@@ -452,6 +455,7 @@ impl Action {
             Action::Transpose(_) => "chart.transpose-down".into(),
             Action::CopyBars => "bars.copy".into(),
             Action::PasteBars => "bars.paste".into(),
+            Action::LongRest => "bars.long-rest".into(),
             Action::AddBar => "chart.add-bar".into(),
             Action::RemoveBar => "chart.remove-bar".into(),
             Action::RenameSection => "chart.rename-section".into(),
@@ -525,6 +529,7 @@ impl Action {
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
             Action::CopyBars => "Copy the bars".into(),
             Action::PasteBars => "Paste the bars".into(),
+            Action::LongRest => "The selected bars one long rest".into(),
             Action::AddBar => "Add a bar".into(),
             Action::RemoveBar => "Remove the bar".into(),
             Action::RenameSection => "Rename the section".into(),
@@ -575,7 +580,7 @@ impl Action {
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
-            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) => "palette",
+            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
             Action::Mix(_) => "]",
@@ -724,6 +729,7 @@ impl Action {
             | Action::Transpose(_)
             | Action::CopyBars
             | Action::PasteBars
+            | Action::LongRest
             | Action::Undo
             | Action::Redo
             | Action::Mix(_) => Does::Own,

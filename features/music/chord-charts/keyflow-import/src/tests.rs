@@ -468,3 +468,26 @@ fn twenty_thousand_lines_do_not_panic() {
     let lines = "[C]la [G]la\n".repeat(20_000);
     let _ = import("lines.cho", lines.as_bytes());
 }
+
+#[test]
+fn a_score_s_long_rest_is_one_rest_up_to_what_is_written_in_it() {
+    let bar = |n: u32, inside: &str| format!("<measure number=\"{n}\">{inside}</measure>");
+    let rest = "<note><rest measure=\"yes\"/><duration>4</duration></note>";
+    let words = "<direction><direction-type><words>Bass in</words></direction-type></direction>";
+    let long = format!("<attributes><measure-style><multiple-rest>5</multiple-rest></measure-style></attributes>{rest}");
+    let bars = [
+        bar(1, "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><harmony><root><root-step>C</root-step></root><kind>major</kind></harmony><note><rest/><duration>4</duration></note>"),
+        bar(2, &long),
+        bar(3, rest),
+        bar(4, rest),
+        bar(5, &format!("{words}{rest}")),
+        bar(6, rest),
+    ];
+    let score = format!(
+        "<?xml version=\"1.0\"?><score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Band</part-name></score-part></part-list><part id=\"P1\">{}</part></score-partwise>",
+        bars.concat()
+    );
+    let done = imported("rests.musicxml", score.as_bytes());
+    assert!(done.text.contains("R1*3") && done.text.contains("\"Bass in\" R1*2"), "{}", done.text);
+    assert_eq!(bars_of(&done.text), [6], "{}", done.text);
+}

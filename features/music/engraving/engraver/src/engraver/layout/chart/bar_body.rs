@@ -11,6 +11,7 @@ use super::bar_chords::BarChordFrame;
 use super::section_plan::{MeterRun, SectionPlan, change_highlight_color, key_change_indicator_node};
 use super::{ChartLayoutEngine, MeasureLayoutParams, chord_layout, chord_renderer, constants, measure_pass, melody_note_extent, notation_renderer};
 use crate::Chart;
+use crate::chart::RestRun;
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::segment_list::SegmentList;
 use crate::engraver::layout::tlayout::BarlineType;
@@ -337,7 +338,10 @@ impl ChartLayoutEngine {
 
         measure_x += this_measure_width;
 
-        root.add_child(self.draw_barline(measure_x, staff_y, staff_height, Self::end_barline_type(measure)));
+        // Inside a long rest there is no barline.
+        if measure.rest_run.is_none_or(RestRun::is_last) {
+            root.add_child(self.draw_barline(measure_x, staff_y, staff_height, Self::end_barline_type(measure)));
+        }
 
         // How many times the repeat plays, over its closing
         // barline — the same mark the paginated path draws,

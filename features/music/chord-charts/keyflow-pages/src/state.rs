@@ -309,6 +309,17 @@ impl Keyflow {
                     let _ = self.keys().select(selected);
                     self.page.write().selected = selected;
                 }
+                // What leads into a long rest goes before the whole of it,
+                // wherever in it was clicked.
+                if matches!(action, Action::KeyChange | Action::Words | Action::Cue)
+                    && let Some((bar, _)) = self.selected_bars()
+                    && let Some((first, _)) = chart_editing::long_rest_at(&self.chart.peek().text, bar)
+                    && first != bar
+                {
+                    let selected = notation_view::gesture::Selected::Bar(first);
+                    let _ = self.keys().select(selected);
+                    self.page.write().selected = selected;
+                }
                 self.keys.peek().run(view).err()
             }
             Does::Slots(slots) => self.show_panel(action, slots),
@@ -350,6 +361,7 @@ impl Keyflow {
                     Err(why) => Some(why),
                 },
                 Action::PasteBars => self.paste_bars().err(),
+                Action::LongRest => self.long_rest().err(),
                 Action::Transpose(by) => self.transpose(by).err(),
                 Action::SaveSnippet => match self.save_snippet() {
                     Ok(kept) => {
@@ -563,6 +575,22 @@ impl Keyflow {
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
+    /// The selected bars one long rest (one a section, when they cross into
+    /// another), whatever was written on them.
+    fn long_rest(self) -> Result<(), String> {
+        let (from, to) = self.selected_bars().filter(|(from, to)| from != to).ok_or("Select the bars to rest for: two or more")?;
+        let mut done = Ok(());
+        self.change(|chart| {
+            // All of them or none: a refusal leaves the chart as it was.
+            let mut rested = chart.clone();
+            done = chart_editing::rests_over(&chart.text, from, to).and_then(|rests| rests.iter().try_for_each(|rest| rested.apply(rest)));
+            if done.is_ok() {
+                *chart = rested;
+            }
+        });
+        done.map_err(|why| why.to_string())
+    }
+
     /// `mark` on the selected bar, or off it when it's there. A range of
     /// bars repeated: its start and its end.
     fn mark(self, mark: crate::actions::Mark) -> Result<(), String> {
@@ -574,10 +602,15 @@ impl Keyflow {
             Selected::Section(_) | Selected::Nothing => return Err("Select a bar to mark".to_owned()),
         };
         let written = mark.bar_mark(*self.tempo_mark.peek());
+        // A long rest is marked as the one bar it's drawn as.
+        let text = self.chart.peek().text.clone();
+        let range = from != to;
+        let from = chart_editing::long_rest_at(&text, from).map_or(from, |(first, _)| first);
+        let to = chart_editing::long_rest_at(&text, to).map_or(to, |(_, last)| last);
         let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
-        let on = !mark.on(&chart_editing::bar_marks(&self.chart.peek().text, bar));
+        let on = !mark.on(&chart_editing::bar_marks(&text, bar));
         let mut actions = vec![ChartAction::SetBarMark { bar, mark: written.clone(), on }];
-        if on && from != to {
+        if on && range {
             match written {
                 BarMark::RepeatStart => actions.push(ChartAction::SetBarMark { bar: to, mark: BarMark::RepeatEnd { times: 2 }, on }),
                 BarMark::RepeatEnd { .. } => actions.push(ChartAction::SetBarMark { bar: from, mark: BarMark::RepeatStart, on }),

@@ -427,6 +427,13 @@ impl ChartLayoutEngine {
             result.scene = simile_scene(measure_width, ctx, id_base);
         }
 
+        // Nor do a long rest's bars change but in what's drawn: its first bar
+        // draws the whole of it, the others nothing (`rest_runs`).
+        if let Some(run) = measure.rest_run {
+            let from = super::chord_layout::get_chord_rest_positions(&result).first().copied().unwrap_or(0.0);
+            result.scene = super::rest_runs::scene(&result.scene, run, from, measure_width, ctx, id_base);
+        }
+
         result
     }
 

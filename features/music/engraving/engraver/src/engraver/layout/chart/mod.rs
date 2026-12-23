@@ -29,6 +29,7 @@ mod paginated;
 pub mod pipeline;
 pub mod playback;
 pub mod prefix_renderer;
+mod rest_runs;
 pub mod rhythm_builder;
 pub mod section_layout;
 mod section_plan;

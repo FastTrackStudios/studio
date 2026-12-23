@@ -260,7 +260,18 @@ impl<'a> ChartParser<'a> {
     fn tag_line_spans(&mut self, line: &str, measures: &mut [Measure]) {
         // A barlined line: its bars are its cells, when they are as many.
         if line.contains('|') {
-            let cells = crate::text::chart::parser::bar_cells(line);
+            // A long rest's cell (`"Drums" R1*4`) is the text of all its bars.
+            // One with more in it (`C R1*4`) says no bar's own.
+            let mut cells = Vec::new();
+            for (start, len) in crate::text::chart::parser::bar_cells(line) {
+                let cell = &line[start..start + len];
+                let bars = match cell.split_whitespace().next_back().and_then(crate::text::rests::parse_rest_run) {
+                    Some(_) if cell.split_whitespace().count() > 1 + crate::edit::commit::lead(cell).split_whitespace().count() => return,
+                    Some(bars) => bars,
+                    None => 1,
+                };
+                cells.resize(cells.len() + bars, (start, len));
+            }
             let copies = measures.iter().skip(cells.len()).all(|m| m.source_span.is_none());
             if cells.len() <= measures.len() && copies {
                 let repeated = cells.len() < measures.len();

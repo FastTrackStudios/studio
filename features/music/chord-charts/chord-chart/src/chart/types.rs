@@ -232,6 +232,27 @@ impl RestInstance {
     }
 }
 
+/// A bar's place in a multi-measure rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Facet)]
+pub struct RestRun {
+    /// Which of its bars this is, from 0.
+    pub index: usize,
+    /// How many bars it is.
+    pub bars: usize,
+}
+
+impl RestRun {
+    #[must_use]
+    pub const fn is_first(self) -> bool {
+        self.index == 0
+    }
+
+    #[must_use]
+    pub const fn is_last(self) -> bool {
+        self.index + 1 == self.bars
+    }
+}
+
 /// Represents a space in the rhythm (invisible placeholder - measure will be filled with auto slashes)
 #[derive(Debug, Clone, PartialEq, Facet)]
 pub struct SpaceInstance {
@@ -391,6 +412,12 @@ pub struct Measure {
     /// have said so.
     pub simile: bool,
 
+    /// The multi-measure rest this bar is part of, written `R1*4`. Each of
+    /// its bars is here, a whole bar's rest, so playback and the bars' count
+    /// see them; the page draws them as one wide rest with its number.
+    #[facet(default)]
+    pub rest_run: Option<RestRun>,
+
     /// Text cues for instrument directions
     pub text_cues: Vec<TextCue>,
 
@@ -476,6 +503,7 @@ impl Measure {
             time_signature: (4, 4), // Default to 4/4
             repeat_count: 1,        // Default to no repeat
             simile: false,
+            rest_run: None,
             text_cues: Vec::new(),
             dynamics: Vec::new(),
             classical_dynamics: Vec::new(),

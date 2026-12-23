@@ -566,6 +566,14 @@ fn own_parts(text: &str, measures: &[chord_chart::Measure]) -> Vec<Option<(usize
             .take_while(|m| m.source_span.is_some_and(|s| s.start == span.start && s.len == span.len))
             .count();
         let end = span.start + span.len;
+        // A long rest (`R1*4`) is its first bar's to write; the parser makes
+        // the others again.
+        if measures[i].rest_run.is_some() {
+            out.push(trimmed(text, span.start, end));
+            out.extend(std::iter::repeat_n(None, group - 1));
+            i += group;
+            continue;
+        }
         let mut cursor = span.start;
         for (k, measure) in measures[i..i + group].iter().enumerate() {
             let (start, stop) = match measure.own_part {

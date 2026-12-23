@@ -1,9 +1,9 @@
 //! How a system's bars share its width: each bar's content weight and
 //! measured minimum, distributed across the line by the spring model.
 
-use super::{ChartLayoutEngine, ChartMeasurements, constants, measure_pass, spacing, symbol_spacing, width_dist};
+use super::{ChartLayoutEngine, ChartMeasurements, constants, measure_pass, rest_runs, spacing, symbol_spacing, width_dist};
 use crate::Chart;
-use crate::chart::Measure;
+use crate::chart::{Measure, RestRun};
 use crate::engraver::layout::text_metrics::TextFontMetrics;
 use crate::engraver::layout::tlayout::HarmonyStyle;
 use crate::sections::SectionType;
@@ -35,6 +35,16 @@ pub(super) struct SystemWidths {
     /// The scale the line's chord symbols draw at: below 1.0 when a full
     /// line's dense bars would otherwise squeeze its sparse ones.
     pub(super) symbol_scale: f64,
+}
+
+impl SystemBars<'_> {
+    /// The line's bars as drawn: a long rest (`R1*4`) is one, its first.
+    fn drawn(&self) -> impl Iterator<Item = &Measure> {
+        self.measure_indices
+            .iter()
+            .filter_map(|&i| self.measures.get(i))
+            .filter(|m| m.rest_run.is_none_or(RestRun::is_first))
+    }
 }
 
 impl SystemWidths {
@@ -86,7 +96,7 @@ impl ChartLayoutEngine {
     /// natural width, and a full line may draw its symbols smaller.
     pub(super) fn paginated_system_widths(&self, bars: &SystemBars<'_>) -> SystemWidths {
         let measures_area_width = bars.measures_area_width;
-        let num_measures = bars.measure_indices.len();
+        let num_measures = bars.drawn().count();
         let max_measures = self.config.max_measures_per_system;
 
         // Count-in is now rendered in the header, not on the first system.
@@ -115,9 +125,7 @@ impl ChartLayoutEngine {
         // The line's length in 4/4 bars: a 5/4 bar is a bar and a quarter, so
         // a short line holding it gets that much more room.
         let bar_lengths: f64 = bars
-            .measure_indices
-            .iter()
-            .filter_map(|&i| bars.measures.get(i))
+            .drawn()
             .map(|m| {
                 let (num, den) = m.time_signature;
                 f64::from(num) / f64::from(den.max(1))
@@ -189,7 +197,7 @@ impl ChartLayoutEngine {
     /// out against the full bars-per-line grid, symbols at full size.
     pub(super) fn continuous_system_widths(&self, bars: &SystemBars<'_>) -> SystemWidths {
         let measures_area_width = bars.measures_area_width;
-        let num_measures = bars.measure_indices.len();
+        let num_measures = bars.drawn().count();
         let max_measures = self.config.max_measures_per_system;
 
         // Count-in is now rendered in the header, not on the first system.
@@ -262,8 +270,42 @@ impl ChartLayoutEngine {
             .unzip()
     }
 
-    /// Share `total_width_to_distribute` across the bars, and log why.
+    /// Share `total_width_to_distribute` across the bars: a long rest gets
+    /// one bar's share, and its bars that share evenly.
     fn distribute_bars(
+        &self,
+        bars: &SystemBars<'_>,
+        measure_weights: &[f64],
+        measure_min_widths: &[f64],
+        total_width_to_distribute: f64,
+        base_measure_width: f64,
+        is_short_system: bool,
+    ) -> Vec<f64> {
+        let on_line: Vec<Measure> = bars.measure_indices.iter().filter_map(|&i| bars.measures.get(i)).cloned().collect();
+        let units = rest_runs::units(&on_line);
+        if units.len() == on_line.len() {
+            return self.distribute_drawn_bars(bars, measure_weights, measure_min_widths, total_width_to_distribute, base_measure_width, is_short_system);
+        }
+        let firsts = |values: &[f64]| -> Vec<f64> { units.iter().filter_map(|unit| values.get(unit.start).copied()).collect() };
+        let indices: Vec<usize> = units.iter().filter_map(|unit| bars.measure_indices.get(unit.start).copied()).collect();
+        let drawn = SystemBars { measure_indices: &indices, ..*bars };
+        let shares = self.distribute_drawn_bars(
+            &drawn,
+            &firsts(measure_weights),
+            &firsts(measure_min_widths),
+            total_width_to_distribute,
+            base_measure_width,
+            is_short_system,
+        );
+        units
+            .iter()
+            .zip(shares)
+            .flat_map(|(unit, share)| std::iter::repeat_n(share / unit.len() as f64, unit.len()))
+            .collect()
+    }
+
+    /// Share `total_width_to_distribute` across the bars, and log why.
+    fn distribute_drawn_bars(
         &self,
         bars: &SystemBars<'_>,
         measure_weights: &[f64],

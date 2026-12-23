@@ -3,9 +3,11 @@
 use super::tokens::tokenize_with_spans;
 use crate::text::chart::parser::ChartParser;
 use crate::text::key::Key;
+use crate::text::rests;
 
 /// A token in a bar that takes no beats: a tempo (`->120`), a meter
-/// (`T3/4`, `!T3/4`), an ending (`[1]`, `[1,2]`), a key (`#A`, `bEb`). Given
+/// (`T3/4`, `!T3/4`), an ending (`[1]`, `[1,2]`), a key (`#A`, `bEb`), and a
+/// rest of whole bars (`R1*4`), which has its own length. Given
 /// a share of the bar it stole beats from the chords, and with a length
 /// (`->120_2`) it stopped reading as what it was and was lost.
 fn takes_no_beats(token: &str) -> bool {
@@ -14,7 +16,7 @@ fn takes_no_beats(token: &str) -> bool {
     });
     let ending = token.starts_with('[') && token.ends_with(']');
     let key = token.len() <= 3 && (token.starts_with('#') || token.starts_with('b')) && Key::parse(token).is_ok();
-    token.starts_with("->") || meter || ending || key
+    token.starts_with("->") || meter || ending || key || rests::parse_rest_run(token).is_some()
 }
 
 /// What a chord that takes `beats` of a bar of `bar` beats (each a

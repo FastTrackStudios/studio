@@ -407,3 +407,72 @@ fn a_snippets_bars_are_written_over_the_bars_from_the_selection_and_past_the_end
     assert_eq!(page_of(&past, &tempo(), "Lantern Marks").expect("it reads").bars().count(), 7, "one bar past the end is added");
 }
 
+
+const RESTS: &str = "Lantern Rests - Studio\n#G 100bpm 4/4\n\nVS 8\nG\nR1*6\nC\n";
+
+fn rests_after(action: &ChartAction) -> String {
+    let edited = edit_text(RESTS, action).unwrap_or_else(|why| panic!("{action:?}: {why}"));
+    let bars = edited.split_once("\n\n").expect("a header").1.to_owned();
+    assert!(page_of(&edited, &tempo(), "Lantern Rests").is_ok(), "{edited}");
+    bars
+}
+
+#[test]
+fn an_edit_inside_a_long_rest_leaves_the_rest_whole_around_it() {
+    use chart::BarMark;
+    assert_eq!(crate::long_rest_at(RESTS, 1), None);
+    assert_eq!(crate::long_rest_at(RESTS, 4), Some((2, 7)));
+    let mark = |bar, mark| ChartAction::SetBarMark { bar, mark, on: true };
+    for (action, want) in [
+        (ChartAction::SetChord { bar: 4, beat: 1, chord: "D".into() }, "VS 8\nG\nR1*2 | D | R1*3\nC\n"),
+        (ChartAction::AddBar { after: 4 }, "VS 9\nG\nR1*7\nC\n"),
+        (ChartAction::RemoveBar { bar: 2 }, "VS 7\nG\nR1*5\nC\n"),
+        (ChartAction::RemoveBar { bar: 7 }, "VS 7\nG\nR1*5\nC\n"),
+        (ChartAction::SetKey { bar: 4, key: "A".into() }, "VS 8\nG\nR1*2\n#A R1*4\nC\n"),
+        (ChartAction::SetCue { bar: 5, cue: "Drums".into() }, "VS 8\nG\nR1*3\n\"Drums\" R1*3\nC\n"),
+        (ChartAction::SetCue { bar: 2, cue: "Drums".into() }, "VS 8\nG\n\"Drums\" R1*6\nC\n"),
+        (mark(2, BarMark::RepeatStart), "VS 8\nG\n|: R1*6\nC\n"),
+        (mark(7, BarMark::RepeatEnd { times: 2 }), "VS 8\nG\nR1*6 :|\nC\n"),
+        (mark(4, BarMark::Tempo { bpm: 80 }), "VS 8\nG\nR1*2\n->80 R1*4\nC\n"),
+    ] {
+        assert_eq!(rests_after(&action), want, "{action:?}");
+    }
+}
+
+#[test]
+fn a_long_rest_s_marks_are_its_first_bar_s_and_its_repeat_ends_on_its_last() {
+    use chart::BarMark;
+    let marked = "Lantern Rests - Studio\n#G 100bpm 4/4\n\nVS 5\nG\n|: [1] R1*3 :|\nC\n";
+    assert_eq!(crate::bar_marks(marked, 2), [BarMark::Ending { number: 1 }, BarMark::RepeatStart]);
+    assert_eq!(crate::bar_marks(marked, 3), []);
+    assert_eq!(crate::bar_marks(marked, 4), [BarMark::RepeatEnd { times: 2 }]);
+}
+
+#[test]
+fn bars_across_sections_and_meters_rest_in_each() {
+    let song = "Lantern Rests - Studio\n#G 100bpm 4/4\n\nVS 3\nG\nC\nD\n\nCH 4\nEm\nC\nT3/4 G\nD\n";
+    let rests = |from, to| {
+        let mut text = song.to_owned();
+        for rest in crate::rests_over(song, from, to).expect("there are such bars") {
+            text = edit_text(&text, &rest).unwrap_or_else(|why| panic!("{rest:?}: {why}\n{text}"));
+        }
+        assert_eq!(page_of(&text, &tempo(), "Lantern Rests").expect("it reads").bars().count(), 7, "{text}");
+        (1..=7).map(|bar| crate::long_rest_at(&text, bar)).collect::<Vec<_>>()
+    };
+    let (verse, chorus, waltz) = (Some((2, 3)), Some((4, 5)), Some((6, 7)));
+    assert_eq!(rests(2, 7), [None, verse, verse, chorus, chorus, waltz, waltz]);
+    assert_eq!(rests(2, 4), [None, verse, verse, None, None, None, None]);
+    assert!(crate::rests_over(song, 6, 8).is_err());
+}
+
+#[test]
+fn bars_are_made_a_long_rest_and_one_is_copied_whole_or_in_part() {
+    let written = edit_text(MARKED, &ChartAction::WriteBars { bar: 2, bars: "R1*3".into() }).expect("bars 2 to 4");
+    assert_eq!(crate::long_rest_at(&written, 3), Some((2, 4)), "{written}");
+    assert_eq!(page_of(&written, &tempo(), "Lantern Marks").expect("it reads").bars().count(), 6, "written over, not added");
+    for (from, to, bars) in [(1, 7, "G | R1*6"), (2, 3, "R1*2"), (6, 8, "R1*2 | C"), (4, 4, "r1")] {
+        let snippet = crate::snippet_of(RESTS, from, to, "Rests").expect("they are written");
+        assert!(snippet.contains(&format!("VS {}\n", to - from + 1)), "{snippet}");
+        assert_eq!(crate::bars_text(&snippet).as_deref(), Ok(bars), "bars {from} to {to}");
+    }
+}

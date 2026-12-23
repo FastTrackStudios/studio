@@ -144,3 +144,15 @@ fn a_chart_is_voiced_for_the_piano_bass_low_and_the_voices_close() {
     let moved: u32 = chords[0][1..].iter().zip(&chords[1][1..]).map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
     assert!(moved <= 4, "the voices lead: {:?} to {:?}", &chords[0][1..], &chords[1][1..]);
 }
+
+#[test]
+fn a_long_rest_comes_back_as_one() {
+    for meter in ["4/4", "3/4", "6/8", "5/4"] {
+        for line in ["R1*4\nC", "C\n\"Drums\" R1*3\nG", "^\"D.S. al Coda\" R1*8", "R1*2\nr1\nC", "->90 R1*2\nT2/4 R1*3\nC"] {
+            let text = format!("Song - Band\n#Db 90bpm {meter}\n\nCount 1\n\nVS\n{}\n", if meter == "4/4" { line.to_owned() } else { line.replace("\nr1", "") });
+            let (chart, back, written) = round_trip(&text);
+            assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}\ncame back\n{written}");
+            assert!(shape::shape(&back).features().contains(&Feature::LongRest), "{written}");
+        }
+    }
+}

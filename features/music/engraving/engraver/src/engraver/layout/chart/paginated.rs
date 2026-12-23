@@ -17,7 +17,7 @@ use super::{
 };
 use super::{spacing, width_dist};
 use crate::Chart;
-use crate::chart::Measure;
+use crate::chart::{Measure, RestRun};
 use crate::engraver::layout::context::LayoutContextOwned;
 use crate::engraver::layout::orchestrator::{PageLayout, SystemLayout};
 use crate::engraver::layout::segment::SegmentType;
@@ -715,9 +715,12 @@ impl ChartLayoutEngine {
                             BarlineType::Single if final_bar == Some((section_idx, measure_idx)) => BarlineType::End,
                             other => other,
                         };
-                        let barline = self.draw_barline(measure_x, staff_y, staff_height, barline_type);
-                        record_system_ink_bottom(&mut system_ink_bottom, &mut system_height_contributors, &barline, "barline");
-                        root.add_child(barline);
+                        // Inside a long rest there is none.
+                        if measure.rest_run.is_none_or(RestRun::is_last) {
+                            let barline = self.draw_barline(measure_x, staff_y, staff_height, barline_type);
+                            record_system_ink_bottom(&mut system_ink_bottom, &mut system_height_contributors, &barline, "barline");
+                            root.add_child(barline);
+                        }
 
                         // How many times the repeat plays, over its closing
                         // barline — including the `x2` a bare repeat implies.

@@ -469,6 +469,20 @@ fn a_songs_bars_keep_their_marks_through_the_typed_chart() {
 }
 
 #[test]
+fn a_songs_bars_rest_as_one_and_stay_the_songs() {
+    let mut song = song();
+    let text = text_of(&song, &open(&song).expect("a chart"));
+    for rest in chart_editing::rests_over(&text, 2, 5).expect("there are such bars") {
+        let actions = edit(&song, &rest).unwrap_or_else(|why| panic!("{rest:?}: {why}"));
+        song = song.apply_all(&actions).expect("the actions run");
+    }
+    let text = text_of(&song, &open(&song).expect("a chart"));
+    assert_eq!(chart_editing::long_rest_at(&text, 3), Some((2, 4)), "{text}");
+    assert_eq!(text.matches("r1").count(), 1, "the chorus's one bar rests alone: {text}");
+    assert_eq!(regions(&song).len(), regions(&self::song()).len());
+}
+
+#[test]
 fn a_songs_chart_heads_with_the_songs_tempo() {
     let song = song();
     let faster = song
