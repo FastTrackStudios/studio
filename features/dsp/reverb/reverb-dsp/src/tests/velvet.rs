@@ -68,6 +68,9 @@ fn burst(rate: f64, frames: usize, seconds: f64, seed: u64) -> Vec<f64> {
 
 /// The largest difference between them, dB below the largest of `want`.
 fn difference_db(want: &[f64], got: &[f64]) -> f64 {
+    assert_eq!(want.len(), got.len());
+    // A NaN would pass for no difference below.
+    assert!(got.iter().all(|x| x.is_finite()), "a sample that isn't finite");
     let peak = want.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
     let worst = want.iter().zip(got).fold(0.0_f64, |m, (a, b)| m.max((a - b).abs()));
     assert!(peak > 0.1, "silent");
@@ -123,6 +126,29 @@ fn a_moved_parameter_is_all_there_within_a_tenth_of_a_second() {
         let want = summed(RATE, &after, 0x00C0_FFEE, &input);
         let off = difference_db(&want[settled..], &got[settled..]);
         assert!(off < -240.0, "{from:?} to {to:?}: {off:.0} dB");
+    }
+}
+
+/// Turned twice and played: nothing was heard before the hit, so it gets
+/// the new noise alone, wherever in a block it falls and however far the
+/// first turn had been taken in.
+#[test]
+fn a_hit_after_silence_hears_only_the_newest_setting() {
+    const RATE: f64 = 48_000.0;
+    let (first, second) = (params(1.0, 1.0, 0.0), params(1.0, 1.0, 1.0));
+    let mut hit = vec![0.0; (6.0 * RATE) as usize];
+    hit[0] = 1.0;
+    let want = summed(RATE, &second, 0x00C0_FFEE, &hit);
+    for silence in [1, 32, 100, 511, 512, 1500, 3000] {
+        let mut velvet = Velvet::new(RATE);
+        velvet.set_params(&first);
+        for _ in 0..silence {
+            velvet.tick(0.0, 0.0);
+        }
+        velvet.set_params(&second);
+        let got: Vec<f64> = hit.iter().map(|x| velvet.tick(*x, 0.0).0).collect();
+        let off = difference_db(&want, &got);
+        assert!(off < -240.0, "{silence} samples between the turns: {off:.0} dB");
     }
 }
 
