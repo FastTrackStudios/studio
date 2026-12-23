@@ -1,6 +1,4 @@
 ---
-"dsp-core" = "minor"
-"eq-engine" = "none"
 "saturation-dsp" = "minor"
 "saturation-engine" = "minor"
 "effect-schemas" = "minor"
