@@ -214,6 +214,31 @@ fn reversed_followers_move_the_other_way() {
     assert_eq!(ganged[1..], [M::SetPan { id: t(2).into(), pan: -0.25 }, M::SetPan { id: t(3).into(), pan: 0.25 }]);
 }
 
+/// The first fader at the top stops them all, so the balance between them
+/// is still there when they come down again.
+#[test]
+fn a_group_pushed_into_the_top_stops_together_and_keeps_its_offsets() {
+    let gain = |action: &M| match action {
+        M::SetVolume { gain, .. } => *gain,
+        other => panic!("a volume: {other:?}"),
+    };
+    let near = mixer(&[M::SetVolume { id: t(2).into(), gain: 2.0 }, M::SetVolume { id: t(3).into(), gain: 0.5 }]);
+    let up = drums().ganged(&near, &M::SetVolume { id: t(1).into(), gain: 3.0 });
+    assert_eq!(up.iter().map(gain).collect::<Vec<_>>(), [2.0, MAX_GAIN, 1.0], "twice as loud is as far as 2 goes");
+    let there = mixer(&up);
+    let stuck = drums().ganged(&there, &M::SetVolume { id: t(1).into(), gain: 3.0 });
+    assert_eq!(stuck, up, "no further");
+    let down = drums().ganged(&there, &M::SetVolume { id: t(1).into(), gain: 1.0 });
+    assert_eq!(down.iter().map(gain).collect::<Vec<_>>(), [1.0, 2.0, 0.5], "back where they were");
+    // A reversed one goes up as the lead comes down: it stops them too.
+    let reversed = ok(&drums(), SetModifier { id: g(1), track: t(2), modifier: Modifier::VolumeReverse, on: true });
+    let down = reversed.ganged(&near, &M::SetVolume { id: t(1).into(), gain: 0.25 });
+    assert_eq!(down.iter().map(gain).collect::<Vec<_>>(), [0.5, MAX_GAIN, 0.25]);
+    // Silence is silence: nothing goes up on the way there.
+    let silent = reversed.ganged(&near, &M::SetVolume { id: t(1).into(), gain: 0.0 });
+    assert_eq!(silent.iter().map(gain).collect::<Vec<_>>(), [0.0, 0.0, 0.0]);
+}
+
 #[test]
 fn from_silence_followers_are_set_to_the_leads_volume() {
     let silent = mixer(&[M::SetVolume { id: t(1).into(), gain: 0.0 }]);
@@ -226,8 +251,6 @@ fn buttons_and_width_gang_and_results_stay_in_range() {
     let near = mixer(&[M::SetPan { id: t(2).into(), pan: 0.9 }, M::SetVolume { id: t(2).into(), gain: 3.0 }]);
     let ganged = drums().ganged(&near, &M::SetPan { id: t(1).into(), pan: 0.5 });
     assert_eq!(ganged[1], M::SetPan { id: t(2).into(), pan: 1.0 });
-    let ganged = drums().ganged(&near, &M::SetVolume { id: t(1).into(), gain: 2.0 });
-    assert_eq!(ganged[1], M::SetVolume { id: t(2).into(), gain: MAX_GAIN });
     let ganged = drums().ganged(&near, &M::SetWidth { id: t(1).into(), width: 0.5 });
     assert_eq!(ganged[1], M::SetWidth { id: t(2).into(), width: 0.5 });
     for (action, follower) in [

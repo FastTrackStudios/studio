@@ -13,6 +13,7 @@
 //! - [`visible`]: the rows a shut folder leaves showing, with their depth.
 //! - [`gesture`]: what each press and drag on a strip asks for, as a
 //!   [`ProjectAction`]; the screen hands it to the one `execute` it's given.
+//! - [`gang`]: the same with the strip's group: who moves along, and how.
 //! - [`fader`]: the fader's taper (old `daw-ui` `controls/fader.rs`).
 //! - [`input`]: what a strip's input field says.
 //!
@@ -32,6 +33,7 @@ use track::TrackId;
 
 pub mod fader;
 pub mod entry;
+pub mod gang;
 pub mod gesture;
 pub mod hit;
 pub mod input;

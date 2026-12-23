@@ -22,6 +22,7 @@ tool.workspace = true
 value-drag.workspace = true
 
 [dev-dependencies]
+group.workspace = true
 key-bindings.workspace = true
 tool-conformance.workspace = true
 signal.workspace = true

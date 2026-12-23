@@ -14407,6 +14407,7 @@ name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
  "effect-chains",
+ "group",
  "key-bindings",
  "mixer",
  "plugin-host",
@@ -22394,6 +22395,7 @@ dependencies = [
  "futures-timer",
  "fx-bay",
  "golden-template",
+ "group",
  "headless-window",
  "history",
  "hound",
@@ -24392,6 +24394,7 @@ dependencies = [
  "editing",
  "effect-chains",
  "golden-template",
+ "group",
  "item",
  "key-bindings",
  "lighting-item",

@@ -1158,7 +1158,8 @@ impl Panel {
             }
             _ => None,
         };
-        edit.map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(edit)]))
+        let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(keys));
+        edit.map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(crate::gesture::with_its_group(&scene.project, edit, alone))]))
     }
 }
 
@@ -1185,7 +1186,9 @@ impl Tool for Panel {
             }
             Input::Release { at, held: keys } => {
                 if let Some((knob, strip, value, grab)) = self.knob.take() {
-                    return Out::Commit(vec![Act::Edit(crate::gesture::knob_release(knob, strip, value, grab as f32, at.y as f32, keys.shift))]);
+                    let edit = crate::gesture::knob_release(knob, strip, value, grab as f32, at.y as f32, keys.shift);
+                    let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(*keys));
+                    return Out::Commit(vec![Act::Edit(crate::gesture::with_its_group(&self.scene.borrow().project, edit, alone))]);
                 }
                 let dragged = self.row.take().and_then(|mut row| {
                     if row.going.is_some() {
