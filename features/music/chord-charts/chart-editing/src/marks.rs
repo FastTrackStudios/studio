@@ -265,7 +265,10 @@ fn is_key_token(word: &str) -> bool {
 /// in the bar's text.
 fn read_prefix(token: &str) -> Option<BarMark> {
     if let Some(inner) = token.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
-        return inner.parse().ok().map(|number| BarMark::Ending { number });
+        // `[1]`, `[1:2]` (two bars of it), `[1,2]` (both times: its first).
+        let numbers = inner.split_once(':').map_or(inner, |(numbers, _)| numbers);
+        let number = numbers.split(',').next()?.trim().parse().ok()?;
+        return Some(BarMark::Ending { number });
     }
     if let Some(words) = token.strip_prefix("^\"").and_then(|t| t.strip_suffix('"')) {
         return Navigation::from_words(words).map(|sign| BarMark::Navigation { sign });

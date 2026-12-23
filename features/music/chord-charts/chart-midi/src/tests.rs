@@ -148,7 +148,7 @@ fn a_chart_is_voiced_for_the_piano_bass_low_and_the_voices_close() {
 #[test]
 fn a_long_rest_comes_back_as_one() {
     for meter in ["4/4", "3/4", "6/8", "5/4"] {
-        for line in ["R1*4\nC", "C\n\"Drums\" R1*3\nG", "^\"D.S. al Coda\" R1*8", "R1*2\nr1\nC", "->90 R1*2\nT2/4 R1*3\nC"] {
+        for line in ["R1*4\nC", "C\n\"Drums\" R1*3\nG", "|: R1*2 | C :|", "^\"D.S. al Coda\" R1*8", "R1*2\nr1\nC", "->90 R1*2\nT2/4 R1*3\nC"] {
             let text = format!("Song - Band\n#Db 90bpm {meter}\n\nCount 1\n\nVS\n{}\n", if meter == "4/4" { line.to_owned() } else { line.replace("\nr1", "") });
             let (chart, back, written) = round_trip(&text);
             assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}\ncame back\n{written}");

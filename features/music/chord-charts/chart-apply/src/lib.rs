@@ -201,11 +201,17 @@ fn laid_out(chart: &Chart) -> Result<Layout, NotApplied> {
             at: beats_at(index as f64 * opening.bar_seconds()),
         })
         .collect();
-    bars.extend(played.iter().map(|bar| chart_midi::PlacedBar {
-        section: bar.section,
-        index: bar.index,
-        pass: bar.pass,
-        at: beats_at(bar.start),
+    // The first time a bar is played is the one the chart is read back from:
+    // a second ending's, on the repeat's second pass.
+    let mut times: BTreeMap<(usize, usize), u32> = BTreeMap::new();
+    bars.extend(played.iter().map(|bar| {
+        let pass = times.entry((bar.section, bar.index)).and_modify(|times| *times += 1).or_insert(1);
+        chart_midi::PlacedBar {
+            section: bar.section,
+            index: bar.index,
+            pass: *pass,
+            at: beats_at(bar.start),
+        }
     }));
     Ok(Layout {
         bars,

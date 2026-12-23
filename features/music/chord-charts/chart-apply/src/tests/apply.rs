@@ -5,6 +5,9 @@
 //! tempo change, a pickup bar, the names, the key, a song laid out
 //! already, and text that isn't a chart.
 
+use chord_chart::Chart;
+use keyflow_lang::text::chart::parse_chart;
+
 use crate::{Applied, END, NotApplied, SECTIONS_LANE, SONG_LANE, apply, apply_with_lyrics, layout};
 use marker::{MarkId, Region};
 use project::{ProjectAction, ProjectState};
@@ -584,4 +587,26 @@ fn a_section_the_chart_still_has_keeps_its_region_and_its_id() {
     // Taken out again: only the bridge's region goes.
     let (back, _) = laid(&longer, &thrice);
     assert_eq!(section_ids(&back), before);
+}
+
+#[test]
+fn repeats_and_endings_come_back_from_the_chart_item() {
+    for body in [
+        "VS 6\n|: G | Em7 | [1] C | D :| [2] C | G",
+        "VS 5\n|: Am7 | [1:2] D7 | D7 :| [2:2] D7 | G",
+        "VS 4\n|: G | C :|x3 D | G",
+        "VS 4\n|: G | C :|: D | G :|",
+        "VS 4\n|: G | [1,2] C | D :|x3 [3] D",
+        "VS 6\n|: [1] R1*3 :| [2] R1*2 | G",
+        "VS 2\n|: G | D :|\n\nCH 2\n|: C | T3/4 D :|\n\nOUT 1\nG",
+    ] {
+        let text = format!("Song - Test\n120bpm 4/4 #G\n\nCount 1\n\n{body}\n");
+        let chart = parse_chart(&text).expect("reads");
+        let laid = layout(&text).expect("is laid");
+        let back = chart_midi::read(&chart_midi::write(&chart, &laid.bars)).expect("reads back");
+        let shape = |chart: &Chart| chart_midi::shape::shape(chart);
+        let again = parse_chart(&back).unwrap_or_else(|why| panic!("{why}\n{back}"));
+        assert_eq!(shape(&chart).differences(&shape(&again)), [], "{body}\ncame back\n{back}");
+        assert_eq!(layout(&back).expect("is laid").bars, laid.bars, "played the same:\n{back}");
+    }
 }
