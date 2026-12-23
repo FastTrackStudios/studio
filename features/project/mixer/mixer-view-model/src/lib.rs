@@ -13,8 +13,13 @@
 //! - [`visible`]: the rows a shut folder leaves showing, with their depth.
 //! - [`gesture`]: what each press and drag on a strip asks for, as a
 //!   [`ProjectAction`]; the screen hands it to the one `execute` it's given.
+//! - [`gang`]: the same with the strip's group: who moves along, and how.
 //! - [`fader`]: the fader's taper (old `daw-ui` `controls/fader.rs`).
+//! - [`groups`]: which groups and VCAs a strip is in, and the list its
+//!   group button opens.
 //! - [`input`]: what a strip's input field says.
+//! - [`sends`]: a strip's sends and receives, their gestures, and the list
+//!   its sends section opens ([`list`]).
 //!
 //! A strip's colour is its track's (the mixer's look), so the track panel,
 //! its items and the strip are one colour.
@@ -22,7 +27,7 @@
 //! **Unavailable** (the contracts can't say it yet; each is a fixed value
 //! here, so the screens compile and draw it as "none"): its automation mode ([`AutomationMode`]),
 //! whether it's hidden from the track panel or the mixer (always shown),
-//! fixed lanes and comping, groups and VCAs, and its height and width.
+//! fixed lanes and comping, and its height and width.
 
 use mixer::{Input, Levels, Monitoring, StripId};
 use project::{ProjectAction, ProjectState};
@@ -32,11 +37,15 @@ use track::TrackId;
 
 pub mod fader;
 pub mod entry;
+pub mod gang;
 pub mod gesture;
+pub mod groups;
 pub mod hit;
 pub mod input;
+pub mod list;
 pub mod meters;
 pub mod pointer;
+pub mod sends;
 
 /// A track's automation mode as old Studio drew it. **Unavailable**: the
 /// `automation` contract keeps a mode per envelope, not per track, so every
@@ -119,6 +128,9 @@ pub struct Strip {
     /// ([`visible_in_mixer`] drops it): `mixer::Look`'s.
     pub hidden_in_arrangement: bool,
     pub hidden_in_mixer: bool,
+    /// The groups it moves with, and the VCAs it leads or follows, by slot.
+    pub groups: Vec<u32>,
+    pub vcas: Vec<u32>,
 }
 
 impl Strip {
@@ -164,6 +176,8 @@ impl Strip {
             height: None,
             hidden_in_arrangement: false,
             hidden_in_mixer: false,
+            groups: Vec::new(),
+            vcas: Vec::new(),
         }
     }
 }
@@ -217,6 +231,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
             let strip = project.mixer.strip(track.id);
             let next_depth = depths.get(index + 1).copied().unwrap_or(0);
             let input_chain = block_count(project, effect_chains::Owner::Input(track.id));
+            let (groups, vcas) = groups::slots(project, track.id);
             Strip {
                 id: track.id.into(),
                 guid: guid_of(track.id.into()),
@@ -254,6 +269,8 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 height: track.height,
                 hidden_in_arrangement: project.mixer.look(track.id).hidden_in_arrangement,
                 hidden_in_mixer: project.mixer.look(track.id).hidden_in_mixer,
+                groups,
+                vcas,
             }
         })
         .collect()
@@ -299,6 +316,8 @@ pub fn master(project: &ProjectState) -> Strip {
         height: None,
         hidden_in_arrangement: false,
         hidden_in_mixer: false,
+        groups: Vec::new(),
+        vcas: Vec::new(),
     }
 }
 

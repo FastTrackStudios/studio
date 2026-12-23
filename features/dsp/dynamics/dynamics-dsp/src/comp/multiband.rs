@@ -212,6 +212,13 @@ impl MultiBandCompressor {
         }
     }
 
+    /// See [`CompressorProcessor::come_back`].
+    pub fn come_back(&mut self) {
+        for processor in &mut self.processors {
+            processor.come_back();
+        }
+    }
+
     /// The shelves start from nothing, at the gains as set: what they held
     /// is from when they were last heard.
     fn enter_shelves(&mut self) {
@@ -321,21 +328,15 @@ impl MultiBandCompressor {
 /// Hann-windowed Goertzel measurements on the display thread.
 #[must_use]
 pub fn spectrum(window: &[f32], rate: f64) -> Vec<f32> {
-    spectrum_of(window, rate, 96)
-}
-
-/// [`spectrum`] at `points` frequencies, 20 Hz to 20 kHz evenly in octaves.
-#[must_use]
-pub fn spectrum_of(window: &[f32], rate: f64, points: u32) -> Vec<f32> {
     let size = window.len() as f64;
     let samples: Vec<_> = window
         .iter()
         .enumerate()
         .map(|(i, x)| f64::from(*x) * (1. - (core::f64::consts::TAU * i as f64 / size).cos()))
         .collect();
-    (0..points)
+    (0..96)
         .map(|i| {
-            let hz = 20. * 1000_f64.powf(f64::from(i) / f64::from(points - 1));
+            let hz = 20. * 1000_f64.powf(f64::from(i) / 95.);
             let c = 2. * (core::f64::consts::TAU * hz / rate).cos();
             let (a, b) = samples.iter().fold((0., 0.), |(a, b), x| (x + c * a - b, a));
             let power = (a * a + b * b - c * a * b) * 4. / (size * size);

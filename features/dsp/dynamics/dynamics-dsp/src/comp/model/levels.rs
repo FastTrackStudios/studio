@@ -8,8 +8,10 @@ use super::db_gain;
 /// louder channel): a program there plays the same with the automatic
 /// threshold on or off.
 pub const PROGRAM_DB: f64 = -18.0;
-/// Quieter than this the program is a gap, and the average waits.
-const GATE: f64 = 1e-6;
+/// Quieter than this the program is a gap, and the average waits. Louder
+/// than the other, it is no sound at all (nor is what isn't a number), and
+/// would never be averaged away.
+const HEARD: core::ops::Range<f64> = 1e-6..1e6;
 /// How long the program level looks back.
 const PROGRAM_SECONDS: f64 = 3.0;
 /// Frames between moves of the automatic threshold.
@@ -102,6 +104,12 @@ impl Glide {
     #[must_use]
     pub fn rests_at(&self, gain: f64) -> bool {
         self.now == gain && self.to == gain
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn is_moving(&self) -> bool {
+        self.now != self.to
     }
 
     #[inline]
@@ -276,7 +284,7 @@ impl Program {
             return 0.0;
         }
         let square = level * level;
-        if on && square > GATE {
+        if on && HEARD.contains(&square) {
             self.heard = (self.heard + 1.0).min(PROGRAM_SECONDS * self.rate);
             self.square += (square - self.square) / self.heard;
         }
@@ -287,6 +295,11 @@ impl Program {
             self.offset_db += (to - self.offset_db) * (f64::from(EVERY) / (0.03 * self.rate)).min(1.0);
             if (self.offset_db - to).abs() < 1e-3 {
                 self.offset_db = to;
+            }
+            if !on && self.offset_db == 0.0 {
+                // Switched on again, it follows what plays then.
+                self.reset();
+                return 0.0;
             }
         }
         self.wait -= 1;

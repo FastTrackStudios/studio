@@ -22,8 +22,13 @@ from there arrives in Keyflow (below).
 
 ## Today (walked 2026-12-15)
 
-There is no `apps/keyflow` yet. keyflow.fasttrackstudio.app serves the
-keyflow repository's site: a landing ("Chart Writing, Accelerated · Open
+**Since this walk** (2026-12-22): `apps/keyflow` is built, for the desktop,
+a phone and the web. It lists the account's charts, makes and imports them,
+and transposes one; it has no sets, no parts and no part links, so the
+journey still stops at step 3. The walk hasn't been made again in it.
+
+As walked: there was no `apps/keyflow`, and keyflow.fasttrackstudio.app
+served the keyflow repository's site: a landing ("Chart Writing, Accelerated · Open
 Source, No Account Required", [j2-06](shots/j2-06-keyflow-first-open.jpg)) and
 an editor of **one chart** as text beside its engraving
 ([j2-08](shots/j2-08-keyflow-editor.jpg)).
@@ -44,7 +49,7 @@ wall ([j2-01](shots/j2-01-fts-open-in-browser.jpg)), and a share link that
 isn't there is a blank "Session couldn't open: share link isn't there"
 ([j2-05](shots/j2-05-share-link-bad.jpg)).
 
-**Today: blocked at step 3** (one chart, no set). Done never reached.
+**Then: blocked at step 3** (one chart, no set). Done never reached.
 
 ## The shortest path (designed)
 
@@ -110,8 +115,8 @@ Hints, once each: "Each part gets its own charts, in its key" (step 3),
 
 `apps/keyflow/tests/integration.rs`, `onboarding::rehearsal_charts`,
 `#[ignore = "integration: Keyflow headless on a fresh data folder, a fake Drive and issuer"]`.
-**TODO:** `apps/keyflow` doesn't exist yet; the skeleton sits where its test
-program will be and is not built until the crate's `Cargo.toml` is.
+It is built with `apps/keyflow` and ignored; every step in it is still a
+`todo` naming the gap in its way.
 
 - **Arrange:** a fresh data folder; `drive-access-fake` holding a small
   library (five songs, three with charts and sessions, two titles only); a
@@ -128,7 +133,7 @@ program will be and is not built until the crate's `Cargo.toml` is.
 
 | # | gap | owner |
 |---|---|---|
-| 1 | `apps/keyflow`: the app crate, a thin binary over the chart crates (engraver, `song`, `part-charts`), web first at keyflow.fasttrackstudio.app, opening on the chart set list (the keyflow repository's site moves to `/_site/` as the other apps' landings) | Keyflow thread |
+| 1 | ~~`apps/keyflow`: the app crate~~ built, web included; it opens on a list of charts. Left: opening on the chart set list (2) | Keyflow thread |
 | 2 | chart sets: a set of songs from the account's library, opened, ordered, saved on the device and on sign-in in the vault | Keyflow thread |
 | 3 | parts: the toggles and the per-part preview from `part-charts`, transpose per song | Keyflow thread |
 | 4 | share a part by link; the part link opens Keyflow's guest view on that part | Keyflow thread |
@@ -142,4 +147,4 @@ program will be and is not built until the crate's `Cargo.toml` is.
 | 12 | Planning Center connector (shared with live tracks #13) | FastTrackStudio thread |
 | 13 | Keyflow's window in a headless harness with a `ManualClock`, for the test | Keyflow thread |
 
-**Top 5:** 1, 2, 3, 4, 5.
+**Top 5:** 2, 3, 4, 5, 6.

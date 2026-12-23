@@ -36,6 +36,7 @@ fn each_person_once_with_all_they_play_then_everyone() {
             contact: String::new(),
             colour: None,
             notes: String::new(),
+            account: None,
         }],
         [],
     );

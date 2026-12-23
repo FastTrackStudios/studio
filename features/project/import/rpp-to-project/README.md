@@ -34,8 +34,9 @@ and their pools, `AUTOMODE`, the receives (`AUXRECV`) and hardware outputs
 (`HWOUT`) and each receive's envelopes, the master's volume and pan
 envelopes (`MASTERVOLENV2`, `MASTERPANENV2`, as REAPER saves them) and an
 item's volume, pan and mute envelopes; a hardware output's, an effect's or
-the master's trim or width envelope, and one timed in beats, are listed as
-not written. A track's chain of JS effects, VST3s, VST2s, CLAPs and Audio
+the master's trim or width envelope, and one timed in beats that plays
+automation items, are listed as not written (any other timed in beats is
+written in seconds, where it plays). A track's chain of JS effects, VST3s, VST2s, CLAPs and Audio
 Units is written too, each as REAPER finds it, with its state (a VST3 by
 its class id, a VST2 by its file, a CLAP by its id, an AU by its name);
 one holding anything else (Studio's own blocks) is listed whole. A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`,

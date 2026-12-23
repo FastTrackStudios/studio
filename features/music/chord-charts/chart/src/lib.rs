@@ -246,7 +246,13 @@ pub enum HeaderField {
     Credit,
     /// The count-in's bars before the first (0: none).
     CountIn,
+    /// The clef its staves open with, one of [`CLEFS`] (blank: bass, as a
+    /// chart with none written is drawn).
+    Clef,
 }
+
+/// The clefs a chart's header can name.
+pub const CLEFS: [&str; 4] = ["bass", "treble", "alto", "tenor"];
 
 /// What a bar is marked with, as a palette offers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -591,6 +597,9 @@ impl ChartPage {
                 }
                 if *field == HeaderField::CountIn && !value.trim().is_empty() && !value.trim().parse::<u8>().is_ok_and(|bars| bars <= 8) {
                     return Err(ChartRefusal::NotAMark { why: String::from("a count-in is 0 to 8 bars") });
+                }
+                if *field == HeaderField::Clef && !value.trim().is_empty() && !CLEFS.contains(&value.trim()) {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a chart's clef is bass, treble, alto or tenor") });
                 }
                 Ok(())
             }

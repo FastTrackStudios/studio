@@ -235,6 +235,18 @@ pub fn progress(project: &ProjectState, grab: Grab, at: PointerAt, held: Held, b
     }
 }
 
+/// `actions` on track `track`'s comping as one step, made on every track of
+/// its edit group too ([`ProjectState::comped_across_group`]); where the
+/// group can't follow (a track of it without the take), on the track alone.
+pub(crate) fn comped_across_group(project: &ProjectState, track: TrackId, actions: &[CompingAction]) -> Edit {
+    let alone = || actions.iter().map(|action| LaneAction { owner: Owner::Track(track), action: action.clone() }).collect();
+    let spread: Vec<LaneAction> = project.comped_across_group(track, actions).unwrap_or_else(|_| alone());
+    match <[LaneAction; 1]>::try_from(spread) {
+        Ok([one]) => Edit::Project(one.into()),
+        Err(many) => Edit::Together(many.into_iter().map(project::ProjectAction::from).collect()),
+    }
+}
+
 fn item_gesture(item: &Item, how: Reshape, track: TrackId, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Gesture {
     Gesture::Item { item: item.id, how, track, start, end, fade_in, fade_out }
 }
@@ -269,17 +281,14 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
         Grab::Range { from } => stretch(from, at.seconds).map_or_else(Vec::new, |range| one(TimelineAction::SetTimeSelection { range: Some(range) }.into())),
         Grab::Swipe { track, comp, lane, from } => {
             let Some(Range { start, end }) = stretch(from, at.seconds) else { return Vec::new() };
-            let on_track = |action: CompingAction| project::ProjectAction::from(LaneAction { owner: Owner::Track(track), action });
-            let swiped = on_track(CompingAction::AddCompArea { comp, area: Area::new(start, end, lane) });
-            if project.comping(Owner::Track(track)).comps().iter().any(|made| made.id == comp) {
-                return one(Edit::Project(swiped));
-            }
-            // The takes' first comp, made and chosen, then swiped into: one step.
-            one(Edit::Together(vec![
-                on_track(CompingAction::CreateComp { id: comp, name: "Comp".into() }),
-                on_track(CompingAction::SetActiveComp { id: Some(comp) }),
-                swiped,
-            ]))
+            let swiped = CompingAction::AddCompArea { comp, area: Area::new(start, end, lane) };
+            let actions = if project.comping(Owner::Track(track)).comps().iter().any(|made| made.id == comp) {
+                vec![swiped]
+            } else {
+                // The takes' first comp, made and chosen, then swiped into: one step.
+                vec![CompingAction::CreateComp { id: comp, name: "Comp".into() }, CompingAction::SetActiveComp { id: Some(comp) }, swiped]
+            };
+            one(comped_across_group(project, track, &actions))
         }
         Grab::Marquee { from, add } => {
             let Some(range) = stretch(from.seconds, at.seconds) else { return Vec::new() };
@@ -589,6 +598,26 @@ mod tests {
         let grab = press(&project(), &Timeline::default(), at(1.0, GUITAR), Some(TAKE_2), PPS, Held::NONE, &Bindings::default()).expect("grabs");
         let action = CompingAction::AddCompArea { comp: COMP, area: Area::new(1.0, 3.0, TAKE_2) };
         assert_eq!(release(&project(), &Timeline::default(), grab, at(3.0, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), Some(Edit::Project(LaneAction { owner: Owner::Track(GUITAR), action }.into())));
+    }
+
+    #[test]
+    fn a_swipe_on_a_track_of_an_edit_group_comps_the_group_as_one_step() {
+        use editing::{EditGroup, EditGroupId, EditingAction, GroupTrack, Preset};
+        let on_bass = |action| ProjectAction::from(LaneAction { owner: Owner::Track(BASS), action });
+        let mut group = EditGroup::new(EditGroupId(1), "Band", Preset::plain());
+        group.tracks = vec![GroupTrack::new(GUITAR, []), GroupTrack::new(BASS, [])];
+        let grouped = project()
+            .apply_all(&[
+                on_bass(CompingAction::AddLane { lane: Lane::new(LaneId(7), "Take 2"), at: None }),
+                EditingAction::AddEditGroup { group }.into(),
+            ])
+            .expect("builds");
+        let grab = press(&grouped, &Timeline::default(), at(1.0, GUITAR), Some(TAKE_2), PPS, Held::NONE, &Bindings::default()).expect("grabs");
+        let [Edit::Together(actions)] = &release(&grouped, &Timeline::default(), grab, at(3.0, GUITAR), Held::NONE, &Bindings::default())[..] else { panic!("one step") };
+        let done = grouped.apply_all(actions).expect("applies");
+        let bass = done.comping(Owner::Track(BASS));
+        let comp = bass.comps().iter().find(|comp| comp.name == "Comp").expect("the bass has the comp");
+        assert_eq!(comp.areas, [Area::new(1.0, 3.0, LaneId(7))], "from its own Take 2");
     }
 
     #[test]

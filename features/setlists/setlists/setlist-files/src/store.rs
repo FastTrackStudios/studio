@@ -15,7 +15,7 @@ use std::{
 use setlist::{
     Availability, Event, EventId, FileProblem, NotHere, Piece, Resolved, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists,
 };
-use people::{Org, Person, PersonKey, Team, TeamId};
+use people::{Org, Person, PersonKey, Team, TeamId, sharing_an_account};
 use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
 
 use crate::{
@@ -112,6 +112,15 @@ fn problem(path: &Path, why: impl ToString) -> FileProblem {
 }
 
 fn text_problem(path: &Path, why: &TextError) -> FileProblem {
+    FileProblem {
+        path: shown(path),
+        line: why.line,
+        column: why.column,
+        why: why.problem.to_string(),
+    }
+}
+
+fn people_problem(path: &Path, why: &people_text::TextError) -> FileProblem {
     FileProblem {
         path: shown(path),
         line: why.line,
@@ -247,6 +256,11 @@ impl<F: Files> FolderStore<F> {
         loaded.library = Library::from_songs(library);
         let mut found = Found::default();
         self.setlists_in(&self.folders.setlists.clone(), 0, &mut found, &mut loaded);
+        for (person, first) in sharing_an_account(&found.people) {
+            let path = &loaded.person_files[&person.key];
+            let why = format!("`{}` has the same account: take it off one of them", first.key);
+            loaded.problems.push(problem(path, why));
+        }
         let revisions = self.revisions_in(&mut loaded);
         loaded.setlists = Setlists::from_parts(found.setlists, found.events)
             .with_people(found.people, found.teams)
@@ -370,26 +384,26 @@ impl<F: Files> FolderStore<F> {
                         Err(why) => loaded.problems.push(text_problem(&path, &why)),
                     }
                 }
-                PERSON => match text::person_from_text(&text) {
+                PERSON => match people_text::person_from_text(&text) {
                     Ok(one) if loaded.person_files.contains_key(&one.key) => loaded.problems.push(taken("person", &one.key)),
                     Ok(one) => {
                         loaded.person_files.insert(one.key.clone(), path);
                         found.people.push(one);
                     }
-                    Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                    Err(why) => loaded.problems.push(people_problem(&path, &why)),
                 },
                 ORG => match text::org_from_text(&text) {
                     Ok(one) if found.orgs.iter().any(|org| org.id == one.id) => loaded.problems.push(taken("organization", &one.id)),
                     Ok(one) => found.orgs.push(one),
                     Err(why) => loaded.problems.push(text_problem(&path, &why)),
                 },
-                TEAM => match text::team_from_text(&text) {
+                TEAM => match people_text::team_from_text(&text) {
                     Ok(one) if loaded.team_files.contains_key(&one.id) => loaded.problems.push(taken("team", &one.id)),
                     Ok(one) => {
                         loaded.team_files.insert(one.id.clone(), path);
                         found.teams.push(one);
                     }
-                    Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                    Err(why) => loaded.problems.push(people_problem(&path, &why)),
                 },
                 _ => {
                     let old = old::is_old(&text);
@@ -484,10 +498,16 @@ impl<F: Files> FolderStore<F> {
     /// `<name>.<extension>` in the setlists' folder, numbered when taken.
     fn new_file(&self, name: &str, extension: &str, taken: &[&Path]) -> PathBuf {
         let base = folder_for(name).map_or_else(|| "Setlist".to_string(), |path| path.as_str().replace('/', " "));
+        self.free_file(&self.folders.setlists, &base, extension, taken)
+    }
+
+    /// `<name>.<extension>` in `folder`, numbered when something is there
+    /// (a file that didn't read included) or it's one of `taken`.
+    fn free_file(&self, folder: &Path, name: &str, extension: &str, taken: &[&Path]) -> PathBuf {
         (1..)
             .map(|n| match n {
-                1 => self.folders.setlists.join(format!("{base}.{extension}")),
-                n => self.folders.setlists.join(format!("{base} ({n}).{extension}")),
+                1 => folder.join(format!("{name}.{extension}")),
+                n => folder.join(format!("{name} ({n}).{extension}")),
             })
             .find(|path| !self.files.exists(path) && !taken.contains(&path.as_path()))
             .expect("some number is free")
@@ -530,8 +550,8 @@ impl<F: Files> FolderStore<F> {
             before.people().map(|p| (&p.key, p)).collect(),
             after.people().map(|p| (&p.key, p)).collect(),
             &loaded.person_files,
-            |key| people_folder.join(format!("{key}.{PERSON}")),
-            text::person_to_text,
+            |key| self.free_file(&people_folder, &key.0, PERSON, &[]),
+            people_text::person_to_text,
         )?;
         let teams_folder = self.folders.setlists.join(TEAMS_FOLDER);
         write_changed(
@@ -539,8 +559,8 @@ impl<F: Files> FolderStore<F> {
             before.teams().map(|t| (&t.id, t)).collect(),
             after.teams().map(|t| (&t.id, t)).collect(),
             &loaded.team_files,
-            |id| teams_folder.join(format!("{id}.{TEAM}")),
-            text::team_to_text,
+            |id| self.free_file(&teams_folder, &id.0, TEAM, &[]),
+            people_text::team_to_text,
         )
     }
 

@@ -41,6 +41,10 @@ pub struct OilCanDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// Head mode.
     pub heads: OilCanHeads,
     /// Wobble depth (0.0–1.0). Oil cans wobble a lot; default is high.
@@ -62,6 +66,9 @@ pub struct OilCanDelay {
     pub grit: f64,
     /// Decay EQ tilt (shared engine param).
     pub decay_tilt: f64,
+    /// How far the loop is held (0 to 1): what wears a repeat away on its
+    /// way round stands aside by as much.
+    pub hold: f64,
 
     delay: DelayLine,
     lp: Biquad,
@@ -94,25 +101,27 @@ impl OilCanDelay {
     const SHORT_RATIO: f64 = 0.55;
     /// Disc-rotation period relative to the (long-head) first echo.
     /// > 1.0: the ghost recurs later than the first echo (off-kilter).
-    const ROTATION_RATIO: f64 = 1.45;
+    pub(crate) const ROTATION_RATIO: f64 = 1.45;
     /// Write-head charge-transfer efficiency: the write only PARTIALLY
     /// re-charges the disc each revolution (`disc[w] = α·in + (1−α)·disc[w]`,
     /// Tel-Ray no-erase physics), so 1−α of last revolution's charge
     /// survives every lap — the ghost-echo recurrence falls out of the
     /// write equation instead of being a bolted-on tap.
-    const WRITE_ALPHA: f64 = 0.6;
+    pub(crate) const WRITE_ALPHA: f64 = 0.6;
 
     #[must_use]
     pub fn new() -> Self {
         Self {
             time_ms: 400.0,
             feedback: 0.45,
+            pass: 1.0,
             heads: OilCanHeads::Long,
             wobble: 0.6,
             tone_hz: 2500.0,
             mod_rate: 0.9,
             grit: 0.1,
             decay_tilt: 0.0,
+            hold: 0.0,
             delay: DelayLine::new(48000 * 2),
             lp: Biquad::new(),
             murk_hp: Biquad::new(),
@@ -172,6 +181,14 @@ impl OilCanDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back, _| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick();
@@ -211,7 +228,7 @@ impl OilCanDelay {
 
         // Pickup makeup: writes are α-scaled by the partial re-charge,
         // the playback amp brings the first echo back to unity.
-        let makeup = 1.0 / Self::WRITE_ALPHA;
+        let makeup = self.pass / Self::WRITE_ALPHA;
         let output = match self.heads {
             OilCanHeads::Long => self.delay.read_cubic(long_pos) * makeup,
             OilCanHeads::Short => self.delay.read_cubic(short_pos) * makeup,
@@ -227,6 +244,7 @@ impl OilCanDelay {
         // tank grew until it clipped. Repeats spans the regen the residue
         // leaves room for, so the top of the knob is the longest sustain
         // that still dies away.
+        let raw = output * Self::WRITE_ALPHA;
         let mut fb = output * self.feedback * (Self::WRITE_ALPHA - 0.02);
         fb = sin_clip(fb * 1.2) / 1.2;
         fb = self.splatter_tick(fb);
@@ -242,16 +260,29 @@ impl OilCanDelay {
         // in the RECORD path, so the first echo is already dark and
         // every rotation compounds it (matches FILTER acting at
         // Repeats = 0 on the real unit).
-        let residue = self.delay.read_cubic(rotation_pos);
-        let mut record = self.lp.tick(input + fb, ch);
+        let residue = self.delay.read_cubic(rotation_pos) * self.pass;
+        let kept = record(input, fb, raw);
+        let mut record = self.lp.tick(kept, ch);
         if self.murk_active {
             record = self.murk_hp.tick(record, ch);
         }
-        self.delay
-            .write(Self::WRITE_ALPHA.mul_add(record, (1.0 - Self::WRITE_ALPHA) * residue));
+        if self.hold > 0.0 {
+            record += self.hold * (kept - record);
+        }
+        let mut charge = Self::WRITE_ALPHA.mul_add(record, (1.0 - Self::WRITE_ALPHA) * residue);
+        if self.hold > 0.0 {
+            // Held, a turn leaves what it read: nothing lost, no ghost.
+            charge += self.hold * (kept - charge);
+        }
+        self.delay.write(charge);
         self.feedback_sample = fb;
 
         output
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
     }
 
     #[must_use]

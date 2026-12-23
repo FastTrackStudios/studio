@@ -12,7 +12,7 @@ what is still missing: `face-gaps.txt`.
 | More set-ups the FX row picks a face for by the block's name or capture (`#` —) | 9 |
 | Algorithms with a face | 113 |
 | Algorithms with a face of their own | 60 |
-| Parameters a face control reaches | 250 of 2137 |
+| Parameters a face control reaches | 250 of 2259 |
 
 **How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the
 iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box
@@ -20,7 +20,8 @@ most, fitted whole, at any window size. A browser draws no face: every block is 
 cards (`fx_row::face_editor` is native only). "Web" says whether a browser makes the block at all.
 
 **Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the
-FX row's MORE button), so "not reached by any face" below means "edited on a card, not on the face".
+FX row's MORE button) and, where the effect has one, a control on its Pro page, so "not reached by any face"
+below means "edited there, not on the face".
 
 **Status.** *its own*: a face only this algorithm wears. *family face*: one face for several algorithms.
 *the kind's face*: one face for the whole kind. *fallback*: no face names it, so it wears the kind's default.
@@ -61,28 +62,28 @@ Not reached by any face: `pre_sync`, `pre_div`, `width`, `diffusion`, `bass`, `c
 
 ## delay
 
-Web: yes. Algorithm parameter: `profile`. Parameters: 16.
+Web: yes. Algorithm parameter: `profile`. Parameters: 138.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Digital | family face | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 16 |
-| 1 | Filtered | its own | `72-dly-filter` | `72-dly-filter` | `72-dly-filter-ipad` | `72-dly-filter-phone` | 5 of 16 |
-| 2 | Tape | its own | `60-dly-tape` | `60-dly-tape` | `60-dly-tape-ipad` | `60-dly-tape-phone` | 5 of 16 |
-| 3 | Oil Can | its own | `69-dly-oil-can` | `69-dly-oil-can` | `69-dly-oil-can-ipad` | `69-dly-oil-can-phone` | 5 of 16 |
-| 4 | Bucket Brigade | its own | `62-dly-analog` | `62-dly-analog` | `62-dly-analog-ipad` | `62-dly-analog-phone` | 5 of 16 |
-| 5 | Lo-Fi | its own | `63-dly-lo-fi` | `63-dly-lo-fi` | `63-dly-lo-fi-ipad` | `63-dly-lo-fi-phone` | 5 of 16 |
-| 6 | Pitch | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 16 |
-| 7 | Shimmer | its own | `64-dly-shimmer` | `64-dly-shimmer` | `64-dly-shimmer-ipad` | `64-dly-shimmer-phone` | 5 of 16 |
-| 8 | Multi-Tap | its own | `70-dly-multitap` | `70-dly-multitap` | `70-dly-multitap-ipad` | `70-dly-multitap-phone` | 5 of 16 |
-| 9 | Rhythmic | its own | `67-dly-rhythm` | `67-dly-rhythm` | `67-dly-rhythm-ipad` | `67-dly-rhythm-phone` | 6 of 16 |
-| 10 | Drum | its own | `68-dly-drum` | `68-dly-drum` | `68-dly-drum-ipad` | `68-dly-drum-phone` | 5 of 16 |
-| 11 | Reverse | its own | `65-dly-reverse` | `65-dly-reverse` | `65-dly-reverse-ipad` | `65-dly-reverse-phone` | 5 of 16 |
-| 12 | Spectral | its own | `71-dly-spectral` | `71-dly-spectral` | `71-dly-spectral-ipad` | `71-dly-spectral-phone` | 5 of 16 |
-| 13 | Diffuse | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 16 |
+| 0 | Digital | family face | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 138 |
+| 1 | Filtered | its own | `72-dly-filter` | `72-dly-filter` | `72-dly-filter-ipad` | `72-dly-filter-phone` | 5 of 138 |
+| 2 | Tape | its own | `60-dly-tape` | `60-dly-tape` | `60-dly-tape-ipad` | `60-dly-tape-phone` | 5 of 138 |
+| 3 | Oil Can | its own | `69-dly-oil-can` | `69-dly-oil-can` | `69-dly-oil-can-ipad` | `69-dly-oil-can-phone` | 5 of 138 |
+| 4 | Bucket Brigade | its own | `62-dly-analog` | `62-dly-analog` | `62-dly-analog-ipad` | `62-dly-analog-phone` | 5 of 138 |
+| 5 | Lo-Fi | its own | `63-dly-lo-fi` | `63-dly-lo-fi` | `63-dly-lo-fi-ipad` | `63-dly-lo-fi-phone` | 5 of 138 |
+| 6 | Pitch | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 138 |
+| 7 | Shimmer | its own | `64-dly-shimmer` | `64-dly-shimmer` | `64-dly-shimmer-ipad` | `64-dly-shimmer-phone` | 5 of 138 |
+| 8 | Multi-Tap | its own | `70-dly-multitap` | `70-dly-multitap` | `70-dly-multitap-ipad` | `70-dly-multitap-phone` | 5 of 138 |
+| 9 | Rhythmic | its own | `67-dly-rhythm` | `67-dly-rhythm` | `67-dly-rhythm-ipad` | `67-dly-rhythm-phone` | 6 of 138 |
+| 10 | Drum | its own | `68-dly-drum` | `68-dly-drum` | `68-dly-drum-ipad` | `68-dly-drum-phone` | 5 of 138 |
+| 11 | Reverse | its own | `65-dly-reverse` | `65-dly-reverse` | `65-dly-reverse-ipad` | `65-dly-reverse-phone` | 5 of 138 |
+| 12 | Spectral | its own | `71-dly-spectral` | `71-dly-spectral` | `71-dly-spectral-ipad` | `71-dly-spectral-phone` | 5 of 138 |
+| 13 | Diffuse | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 138 |
 
 Reached by a face: `time_l`, `time_sync`, `div_l`, `feedback`, `duck`, `mix`.
 
-Not reached by any face: `profile`, `time_r`, `div_r`, `link`, `tone`, `drive`, `wow`, `flutter`, `chara`, `charb`.
+Not reached by any face: `profile`, `time_r`, `div_r`, `link`, `tone`, `drive`, `wow`, `flutter`, `chara`, `charb`, `fb_on_1`, `fb_shape_1`, `fb_freq_1`, `fb_gain_1`, `fb_q_1`, `fb_slope_1`, `fb_pan_1`, `fb_on_2`, `fb_shape_2`, `fb_freq_2`, `fb_gain_2`, `fb_q_2`, `fb_slope_2`, `fb_pan_2`, `fb_on_3`, `fb_shape_3`, `fb_freq_3`, `fb_gain_3`, `fb_q_3`, `fb_slope_3`, `fb_pan_3`, `fb_on_4`, `fb_shape_4`, `fb_freq_4`, `fb_gain_4`, `fb_q_4`, `fb_slope_4`, `fb_pan_4`, `fb_on_5`, `fb_shape_5`, `fb_freq_5`, `fb_gain_5`, `fb_q_5`, `fb_slope_5`, `fb_pan_5`, `fb_on_6`, `fb_shape_6`, `fb_freq_6`, `fb_gain_6`, `fb_q_6`, `fb_slope_6`, `fb_pan_6`, `fb_routing`, `fb_automute`, `fb_boost`, `stereo`, `fb_cross`, `fb_inv_l`, `fb_inv_r`, `pan`, `width`, `freeze`, `fb_duck`, `time_change`, `diffusion`, `diff_size`, `diff_place`, `pitch`, `pitch_place`, `taps`, `main_level`, `main_pan`, `tap_on_1`, `tap_time_1`, `tap_level_1`, `tap_pan_1`, `tap_on_2`, `tap_time_2`, `tap_level_2`, `tap_pan_2`, `tap_on_3`, `tap_time_3`, `tap_level_3`, `tap_pan_3`, `tap_on_4`, `tap_time_4`, `tap_level_4`, `tap_pan_4`, `tap_on_5`, `tap_time_5`, `tap_level_5`, `tap_pan_5`, `tap_on_6`, `tap_time_6`, `tap_level_6`, `tap_pan_6`, `tap_on_7`, `tap_time_7`, `tap_level_7`, `tap_pan_7`, `tap_on_8`, `tap_time_8`, `tap_level_8`, `tap_pan_8`, `tap_on_9`, `tap_time_9`, `tap_level_9`, `tap_pan_9`, `tap_on_10`, `tap_time_10`, `tap_level_10`, `tap_pan_10`, `tap_on_11`, `tap_time_11`, `tap_level_11`, `tap_pan_11`, `tap_on_12`, `tap_time_12`, `tap_level_12`, `tap_pan_12`, `tap_on_13`, `tap_time_13`, `tap_level_13`, `tap_pan_13`, `tap_on_14`, `tap_time_14`, `tap_level_14`, `tap_pan_14`, `tap_on_15`, `tap_time_15`, `tap_level_15`, `tap_pan_15`.
 
 ## eq
 

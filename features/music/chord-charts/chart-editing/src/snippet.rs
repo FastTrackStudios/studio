@@ -130,7 +130,7 @@ fn is_head_word(word: &str) -> bool {
     let meter = word
         .split_once('/')
         .is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()));
-    key || tempo || meter || matches!(word, "bass" | "treble")
+    key || tempo || meter || crate::lines::is_clef(word)
 }
 
 /// How the section holding `measure` is headed, without its bar count: its

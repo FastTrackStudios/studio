@@ -24,6 +24,10 @@ pub struct ShimmerDelay {
     pub time_ms: f64,
     /// Feedback amount (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// Pitch ratio (0.5–4.0). 2.0 = octave up, 1.498 = fifth up.
     pub pitch_ratio: f64,
     /// Shimmer mix (0.0–1.0). Blend between pitched and unpitched feedback.
@@ -71,6 +75,7 @@ impl ShimmerDelay {
         Self {
             time_ms: 250.0,
             feedback: 0.4,
+            pass: 1.0,
             pitch_ratio: 2.0,
             shimmer_mix: 0.5,
             hicut_freq: 8000.0,
@@ -127,6 +132,14 @@ impl ShimmerDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back, _| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick();
@@ -134,13 +147,13 @@ impl ShimmerDelay {
         let max_read = num::count_to_f64(self.delay.len()) - 4.0;
 
         // === Normal (unpitched) read ===
-        let normal_output = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read));
+        let normal_output = self.delay.read_cubic(smooth_delay.clamp(1.0, max_read)) * self.pass;
 
         // === Pitched read: tap `latency()` early (the shifter's latency is
         // its frame — constant and speed-independent), so both paths land
         // at the delay time.
         let tap_delay = (smooth_delay - self.shifter_latency).clamp(1.0, max_read);
-        let tap = self.delay.read_cubic(tap_delay);
+        let tap = self.delay.read_cubic(tap_delay) * self.pass;
         self.shifter.speed = self.pitch_ratio;
         let pitched_output = self.shifter.tick(tap);
 
@@ -164,10 +177,15 @@ impl ShimmerDelay {
         // block it inside the loop.
         fb = self.dc_blocker.tick(fb.clamp(-1.5, 1.5));
 
-        self.delay.write(input + fb);
+        self.delay.write(record(input, fb, normal_output));
         self.feedback_sample = fb;
 
         output
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
     }
 
     #[must_use]

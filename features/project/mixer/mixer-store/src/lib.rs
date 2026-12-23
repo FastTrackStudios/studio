@@ -19,5 +19,5 @@ pub use drafts::{Drafts, Held};
 pub use folders::use_folder_state;
 pub use meters::{MeterFeed, Meters, use_meters};
 pub use reach::{Execute, run, use_execute};
-pub use sync::commit;
+pub use sync::{commit, commit_group, written};
 pub use track_store::{TrackStore, use_live_track, use_strips, use_track, use_track_store};

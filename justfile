@@ -85,6 +85,11 @@ pr-verify-full n *args:
 layout-baseline:
     python3 -I scripts/layout-gate.py --record
 
+# `--record` lowers the budget after removing some; `--record --allow-worse` raises it (say why in the pull request).
+# Cargo.lock's outside packages against lockfile-budget.txt: red when there are more, or more in several versions
+lockfile-budget *args:
+    python3 -I scripts/lockfile-budget.py {{args}}
+
 # Add a crate: `just new contract tempo-map project/tempo`, `just new impl transport-engine project/transport`
 new kind name feature="":
     cargo xtask new {{kind}} {{name}} {{feature}}
@@ -428,6 +433,10 @@ tests-md *args:
 # The test targets behind `required-features` (the effects' parameter round trips, which need the plug-in shell), each package with its own features; TESTS.md includes them
 test-gated:
     python3 scripts/tests-md.py --gated
+
+# The crates of 300 lines or more with no test that runs, the largest first; compiles nothing (`--lines 1000`, `--json`)
+test-gaps *args:
+    python3 -I scripts/test-gaps.py {{args}}
 
 # Check every package on its own (a feature another package switches on doesn't count)
 each-alone *args:

@@ -48,6 +48,8 @@ launcher-model.workspace = true
 dioxus = { workspace = true, features = ["web"] }
 
 [dev-dependencies]
+# tests/integration/mcp.rs and devices.rs: the client of `ignition mcp`.
+mcp-client.workspace = true
 # tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
 # tests/integration/devices.rs: a relay in process, an agent reaching a linked Ignition through it.

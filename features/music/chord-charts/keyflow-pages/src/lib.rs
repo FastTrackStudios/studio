@@ -33,6 +33,7 @@ pub mod playback;
 pub mod parts;
 pub mod remote;
 pub mod retime;
+pub mod shown;
 pub mod state;
 pub mod supply;
 pub mod theory;

@@ -47,7 +47,7 @@ const FIELDS: &[&str] = &[
     "track.volume_label_w", "meter.left", "meter.right", "meter.hold_left", "meter.hold_right", "meter.peak", "meter.clip", "ui.hover",
     "ui.pressed", "meter.rms_left", "meter.rms_right", "track.width", "track.pan_mode", "track.pan_left", "track.pan_right",
     "track.solo_safe", "track.icon", "track.trim", "track.trim_label", "track.output", "track.notes", "track.has_notes", "folder.tint",
-    "folder.level",
+    "folder.level", "track.group", "track.vca",
 ];
 
 /// The compiled Tailwind chrome classes the mixer panel uses. Exported so

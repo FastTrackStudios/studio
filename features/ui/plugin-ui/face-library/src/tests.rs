@@ -134,6 +134,26 @@ fn a_persons_package_replaces_the_factorys_and_reloads_when_saved() {
     assert!(library.refused().is_empty());
 }
 
+#[test]
+fn a_persons_second_pro_is_found_by_name_and_stands_in_for_nothing() {
+    let local = scratch("second-pro");
+    copy(&factory().join("comp/pro"), &local.join("mine"));
+    let manifest = local.join("mine").join(manifest::FILE);
+    let original = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, original.replace("id fts.comp.pro", "id me.comp.pro")).unwrap();
+    let mut library = Library::open(vec![(factory(), Origin::Factory), (local, Origin::Local)], effect_schemas::all());
+    assert!(library.refused().is_empty(), "{:#?}", library.refused());
+    assert!(library.find("me.comp.pro").is_some());
+    assert_eq!(library.pro("comp").unwrap().face.id(), "fts.comp.pro");
+
+    // Under the factory's id it is the effect's own Pro.
+    std::fs::write(&manifest, original).unwrap();
+    bump(&manifest);
+    assert!(library.reload_if_changed());
+    let pro = library.pro("comp").unwrap();
+    assert_eq!((pro.face.id(), &pro.origin), ("fts.comp.pro", &Origin::Local));
+}
+
 /// A file's time moved on, so a write within the clock's resolution is
 /// still seen as a change.
 fn bump(path: &Path) {

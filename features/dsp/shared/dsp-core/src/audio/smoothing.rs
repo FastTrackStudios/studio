@@ -10,6 +10,7 @@ use crate::audio::envelope::EnvelopeFollower;
 ///
 /// Smoothly interpolates toward a target value using an exponential one-pole
 /// filter. Snaps to target when within epsilon to avoid endless chasing.
+#[derive(Clone)]
 pub struct ParamSmoother {
     follower: EnvelopeFollower,
     target: f64,

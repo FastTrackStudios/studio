@@ -23,7 +23,8 @@
 //! is only ever written inside the session folder: media outside it (a
 //! `../` id, an absolute one) is cached in the session's own `Peaks/`,
 //! never beside the file, which may be someone's recording on a drive that
-//! is not to be written.
+//! is not to be written. Only [`build_beside`](media::PeakStore::build_beside)
+//! writes there: whoever calls it was asked to.
 
 use std::{
     collections::HashMap,
@@ -102,8 +103,8 @@ impl PeakFiles {
         self.version.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// The peaks of `id` (at `path`) read from its file, the cache written.
-    fn compute(&self, id: &MediaId, path: &Path) -> Result<(ReaPeaks, Option<PathBuf>), MediaError> {
+    /// The peaks of `id` (at `path`) read from its file.
+    fn compute(&self, id: &MediaId, path: &Path) -> Result<ReaPeaks, MediaError> {
         let mut frames = self.media.read(id.clone())?;
         let channels = frames.channels().max(1);
         let total = frames.frames();
@@ -132,18 +133,19 @@ impl PeakFiles {
         outcome?;
         let mut peaks = builder.finish();
         peaks.source_stamp = sessionpeaks::media_stamp(path).unwrap_or(0);
-        // Beside the file only inside the session; else in the session's own
-        // `Peaks/`; with no session, nowhere.
-        let written = if self.inside(path) {
-            sessionpeaks::write(path, &peaks).ok()
-        } else {
-            self.carried(id).and_then(|at| {
-                std::fs::create_dir_all(at.parent()?).ok()?;
-                peaks.write(&at).ok()?;
-                Some(at)
-            })
-        };
-        Ok((peaks, written))
+        Ok(peaks)
+    }
+
+    /// `peaks` cached for `id` (at `path`): beside the file only inside the
+    /// session; else in the session's own `Peaks/`; with no session, nowhere.
+    fn cache(&self, id: &MediaId, path: &Path, peaks: &ReaPeaks) -> Option<PathBuf> {
+        if self.inside(path) {
+            return sessionpeaks::write(path, peaks).ok();
+        }
+        let at = self.carried(id)?;
+        std::fs::create_dir_all(at.parent()?).ok()?;
+        peaks.write(&at).ok()?;
+        Some(at)
     }
 }
 
@@ -171,11 +173,35 @@ impl media::PeakStore for PeakFiles {
                 path: cache.display().to_string(),
             });
         }
-        let (peaks, written) = self.compute(&id, &path)?;
+        let peaks = self.compute(&id, &path)?;
+        let written = self.cache(&id, &path, &peaks);
         self.hold(id, peaks_of(&peaks));
         Ok(Built::File {
             path: written.map(|path| path.display().to_string()),
         })
+    }
+
+    fn build_beside(&self, id: MediaId) -> Result<Built, MediaError> {
+        let path = self.path(&id);
+        if !path.is_file() {
+            return Err(MediaError::NotFound { id });
+        }
+        // The first that's current: ours beside the file, which is all a
+        // shared song is served with; else REAPER's, or the session's own
+        // copy, which save reading the audio and are written there as ours.
+        let ours = sessionpeaks::cache_path(&path);
+        let (peaks, built) = match current_cache(&path, self.carried(&id).as_deref()) {
+            Some((cache, peaks)) if ours.as_ref() == Some(&cache) => (peaks, Built::Cache { path: cache.display().to_string() }),
+            other => {
+                let peaks = other.map_or_else(|| self.compute(&id, &path), |(_, peaks)| Ok(peaks))?;
+                let written = sessionpeaks::write(&path, &peaks).ok();
+                (peaks, Built::File { path: written.map(|path| path.display().to_string()) })
+            }
+        };
+        if self.peaks(id.clone()).is_none() {
+            self.hold(id, peaks_of(&peaks));
+        }
+        Ok(built)
     }
 
     fn set_folder(&self, folder: String) {

@@ -235,6 +235,11 @@ impl PluginHost for PluginRouter {
         backend.host.set_main_channels(inner, channels)
     }
 
+    fn set_offline(&self, instance: InstanceId, offline: bool) -> Result<(), PluginError> {
+        let (backend, inner) = self.route(instance)?;
+        backend.host.set_offline(inner, offline)
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         let (backend, inner) = self.route(instance)?;
         backend.host.load_state(inner, state)
@@ -275,6 +280,11 @@ impl PluginSound for PluginRouter {
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
         let (backend, inner) = self.route(instance)?;
         backend.sound.sound(inner, rate)
+    }
+
+    fn offline_sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        let (backend, inner) = self.route(instance)?;
+        backend.sound.offline_sound(inner, rate)
     }
 }
 

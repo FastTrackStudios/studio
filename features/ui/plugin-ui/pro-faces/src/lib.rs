@@ -190,6 +190,17 @@ pub fn write(pro: &Pro, folder: &Path) -> Result<(), String> {
     std::fs::write(folder.join("face.styx"), manifest(pro)).map_err(|e| format!("face.styx: {e}"))
 }
 
+/// Whether a control starting halfway is an amount all the same (a mix at
+/// 50 %, a threshold at -30 dB): its arc is drawn from the low end, where it
+/// would be taken for two-sided. A gain about 0 isn't, nor a scale about
+/// 100 % (0 to 200).
+fn is_an_amount((min, max): (f64, f64), default: f64) -> bool {
+    let halfway = (default - f64::midpoint(min, max)).abs() <= (max - min) * 1e-6;
+    let about_zero = min < 0.0 && max > 0.0;
+    let about_whole = min == 0.0 && (max == 200.0 || max == 2.0);
+    halfway && !about_zero && !about_whole
+}
+
 /// `pro`'s manifest text.
 #[must_use]
 pub fn manifest(pro: &Pro) -> String {
@@ -245,6 +256,8 @@ pub fn manifest(pro: &Pro) -> String {
         }
         if c.log() {
             let _ = writeln!(out, "        log true");
+        } else if labels.is_empty() && is_an_amount((min, max), default) {
+            let _ = writeln!(out, "        bipolar false");
         }
         if !c.unit().is_empty() {
             let _ = writeln!(out, "        unit {}", quoted(c.unit()));
@@ -310,6 +323,8 @@ fn mapped(out: &mut String, c: &ProControl, shown: &Parameter, law: &str) {
     }
     if as_shown.log() {
         let _ = writeln!(out, "        log true");
+    } else if labels.is_empty() && is_an_amount((min, max), shown.default) {
+        let _ = writeln!(out, "        bipolar false");
     }
     if !as_shown.unit().is_empty() {
         let _ = writeln!(out, "        unit {}", quoted(as_shown.unit()));

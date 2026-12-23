@@ -23,9 +23,9 @@ pub struct Naming {
     pub shown: String,
 }
 
-/// An ALSA port's names, from its client's name and its own.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn alsa(client: &str, port: &str) -> Naming {
+/// An ALSA port's names, from its client's name and its own; a
+/// [`crate::fake`] port's too.
+pub(crate) fn alsa(client: &str, port: &str) -> Naming {
     Naming {
         lasting: format!("{client}:{port}"),
         shown: port.to_string(),
@@ -39,7 +39,7 @@ pub struct Names(alsa::Seq);
 #[cfg(target_os = "linux")]
 impl Names {
     pub fn open() -> Result<Names, MidiDeviceError> {
-        alsa::Seq::open(None, None, true).map(Names).map_err(super::driver)
+        alsa::Seq::open(None, None, true).map(Names).map_err(super::driver_error)
     }
 
     /// The names of the port midir's `handle` (`24:0`) is, unless it's

@@ -24,7 +24,8 @@ pub enum Change {
     },
     /// The block switched off (`true`) or on: `bypass_block`.
     Bypass(bool),
-    /// Show the block through this face package, or its Pro (`None`).
+    /// Show the block through this package (a face, another Pro), or the
+    /// effect's own Pro (`None`).
     Face(Option<String>),
     /// The block's file, its asset (a capture, an impulse response):
     /// `set_block_asset`.
@@ -68,26 +69,33 @@ pub fn changes(edits: Vec<Edit>) -> Vec<Change> {
 }
 
 /// The package a block of `effect` set to show `face` is drawn with: that
-/// face, or the effect's Pro when it has none or the library hasn't got it
-/// (a face from a library this person doesn't have).
+/// one (a face or a Pro), or the effect's own Pro when it has none or the
+/// library hasn't got it ([`is_missing`]).
 #[must_use]
 pub fn shown<'a>(library: &'a Library, effect: &str, face: Option<&str>) -> Option<&'a Arc<Package>> {
-    face.and_then(|id| library.find(id))
-        .filter(|p| p.face.manifest().effect == effect)
-        .or_else(|| library.pro(effect))
+    face.and_then(|id| installed(library, effect, id)).or_else(|| library.pro(effect))
+}
+
+fn installed<'a>(library: &'a Library, effect: &str, id: &str) -> Option<&'a Arc<Package>> {
+    library.find(id).filter(|p| p.face.manifest().effect == effect)
+}
+
+/// Whether the view a block of `effect` saved isn't in this library (it
+/// comes from one this person doesn't have): its Pro stands in, and the
+/// block keeps its choice for when it's there.
+#[must_use]
+pub fn is_missing(library: &Library, effect: &str, face: Option<&str>) -> bool {
+    face.is_some_and(|id| installed(library, effect, id).is_none())
 }
 
 /// The changes that switch a block of `effect` holding `held` to `to` (a
-/// face's id, or `None` for the Pro): the view, and the algorithm the face
-/// shows when another is selected. Nothing else: what was dialled anywhere
-/// is kept.
+/// package's id, or `None` for the effect's own Pro): the view, and the
+/// algorithm a face shows when another is selected. Nothing else: what was
+/// dialled anywhere is kept.
 #[must_use]
 pub fn switch(library: &Library, effect: &str, to: Option<&str>, held: &Held) -> Vec<Change> {
     let Some(id) = to else { return vec![Change::Face(None)] };
-    let Some(package) = library
-        .find(id)
-        .filter(|p| p.face.manifest().effect == effect && p.face.kind() == PackageKind::Face)
-    else {
+    let Some(package) = installed(library, effect, id) else {
         return Vec::new();
     };
     let mut out = vec![Change::Face(Some(id.to_string()))];
@@ -98,9 +106,10 @@ pub fn switch(library: &Library, effect: &str, to: Option<&str>, held: &Held) ->
 /// One view a block can be switched to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Choice {
-    /// The face's id; `None` is the Pro.
+    /// The package's id; `None` is the effect's own Pro.
     pub id: Option<String>,
     pub name: String,
+    pub kind: PackageKind,
     /// The algorithm a face shows (its schema's id).
     pub algorithm: Option<String>,
     /// Whether it shows the algorithm the block runs now (a Pro shows any).
@@ -108,34 +117,33 @@ pub struct Choice {
 }
 
 /// The views a block of `effect` holding `held` can be shown through: its
-/// Pro, then every face of the effect (the ones for its running algorithm
-/// first).
+/// own Pro, every other Pro by name, then its faces (the ones for its
+/// running algorithm first).
 #[must_use]
 pub fn choices(library: &Library, effect: &str, held: &Held) -> Vec<Choice> {
-    let mut faces: Vec<Choice> = library
+    let own = library.pro(effect).map(|p| p.face.id());
+    let mut out: Vec<Choice> = library
         .packages()
         .iter()
-        .filter(|p| p.face.manifest().effect == effect && p.face.kind() == PackageKind::Face)
-        .map(|p| Choice {
-            id: Some(p.face.id().to_string()),
-            name: p.face.manifest().name.clone(),
-            algorithm: p.face.manifest().algorithm.clone(),
-            fits: p.face.shows(held),
+        .filter(|p| p.face.manifest().effect == effect)
+        .map(|p| {
+            let own = own == Some(p.face.id());
+            Choice {
+                id: (!own).then(|| p.face.id().to_string()),
+                name: if own { OWN_PRO.into() } else { p.face.manifest().name.clone() },
+                kind: p.face.kind(),
+                algorithm: p.face.manifest().algorithm.clone(),
+                fits: p.face.shows(held),
+            }
         })
         .collect();
-    faces.sort_by_key(|c| !c.fits);
-    let mut out = Vec::with_capacity(faces.len() + 1);
-    if library.pro(effect).is_some() {
-        out.push(Choice {
-            id: None,
-            name: "Pro".into(),
-            algorithm: None,
-            fits: true,
-        });
-    }
-    out.extend(faces);
+    // Stable: within each, the library's order, which is by name.
+    out.sort_by_key(|c| (c.id.is_some(), c.kind == PackageKind::Face, !c.fits));
     out
 }
+
+/// What the effect's own Pro is called where its views are listed.
+const OWN_PRO: &str = "Pro";
 
 /// What a face shown on `held` marks: the Pro settings it can't show, by
 /// the parameters' names. Empty on a Pro.
@@ -178,8 +186,9 @@ pub fn label(library: &Library, effect: &str, face: Option<&str>, held: &Held) -
         };
         names.get(schema.value(held, &algorithms.param).round().max(0.0) as usize).cloned()
     });
-    let view = if package.face.kind() == PackageKind::Pro {
-        "Pro".to_string()
+    let own = library.pro(effect).is_some_and(|p| p.face.id() == package.face.id());
+    let view = if own {
+        OWN_PRO.to_string()
     } else {
         package.face.manifest().name.clone()
     };

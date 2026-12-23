@@ -233,6 +233,11 @@ pub fn saturation() -> Schema {
     }
 }
 
+/// The delay's feeds: the chain's levels, and the repeats alone, before the
+/// mix: their level (linear peak, left and right) and spectrum (dB, 20 Hz to
+/// 20 kHz even in pitch), from `delay-engine`'s `Meters`.
+const DELAY_FEEDS: &[&str] = &["input", "output", "wet", "spectrum_wet"];
+
 /// The delay's schema version.
 pub const DELAY_VERSION: u32 = 1;
 
@@ -254,7 +259,7 @@ pub fn delay() -> Schema {
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
         }),
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: DELAY_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
 }
 
@@ -476,9 +481,8 @@ mod tests {
         assert_eq!(modulation().algorithm_value("flanger"), Some(("profile", 11.0)));
         assert_eq!(modulation().parameters.len(), ::modulation::PARAMETER_COUNT);
         assert_eq!(reverb().feeds, REVERB_FEEDS);
-        for schema in [delay(), modulation()] {
-            assert_eq!(schema.feeds, ["input", "output"], "{}: only the chain's levels", schema.effect);
-        }
+        assert_eq!(delay().feeds, DELAY_FEEDS);
+        assert_eq!(modulation().feeds, ["input", "output"], "only the chain's levels");
     }
 
     #[test]

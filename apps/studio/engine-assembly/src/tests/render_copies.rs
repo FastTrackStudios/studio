@@ -2,7 +2,9 @@
 //! made by the live engine's host and loaded with the live instances'
 //! state: so it hears what playback hears, a change made on a plug-in
 //! itself included (its own editor, which the project doesn't hold), and
-//! the live instances play on untouched.
+//! the live instances play on untouched. The host is the live engine's,
+//! made to play against a device's clock; the render isn't, so it waits for
+//! every block of a sandboxed plug-in (#1612).
 
 use super::old_support;
 
@@ -96,4 +98,124 @@ fn a_render_hears_a_value_set_on_the_live_plug_in_itself_and_leaves_it_alone() {
     let instances = host.instances_of(GAIN_ID);
     assert_eq!(instances.len(), 2, "the render made an instance of its own");
     assert_eq!(host.value(live, ParameterId::Number(0)).unwrap().get(), 0.25, "the live instance kept its value");
+}
+
+/// A render's instances go when it's done, the live one stays: every render
+/// left another set of the song's plug-ins loaded, for as long as the app ran.
+#[test]
+fn a_render_lets_its_plug_ins_go_and_leaves_the_live_one() {
+    let host = host();
+    let song = Song::new("copies-released", 128, Some(&host));
+    song.track(1, "Tone", None);
+    song.audio(1, 1, 0.0, &vec![0.5; 8_192]);
+    song.effect(Owner::Track(TrackId(1)), 10, &format!("clap:{GAIN_ID}"), &[(0, 1.0)]);
+    let _ = song.engine();
+    assert_eq!(host.released(GAIN_ID), [false]);
+    render_master(&song);
+    render_master(&song);
+    let released = host.released(GAIN_ID);
+    assert!(released.len() > 1, "a render made an instance of its own");
+    assert!(!released[0], "the live one plays on");
+    assert!(released[1..].iter().all(|gone| *gone), "each render's let go: {released:?}");
+}
+
+/// As REAPER renders: a plug-in that has other algorithms for it (KClip3's
+/// oversampling) uses them in the file, and goes on in real time live.
+#[test]
+fn a_render_tells_its_plug_ins_they_render_offline_and_the_live_one_plays_on() {
+    let host = host();
+    let config = crate::Config { output: crate::Output::Null, block_frames: 128, ..crate::Config::default() };
+    let song = Song::configured("copies-offline", Some(&host), config);
+    song.track(1, "Tone", None);
+    song.audio(1, 1, 0.0, &vec![0.5; 8_192]);
+    song.effect(Owner::Track(TrackId(1)), 10, &format!("clap:{GAIN_ID}"), &[(0, 1.0)]);
+    render_master(&song);
+    let offline = host.offline(GAIN_ID);
+    assert!(offline.len() > 1, "a render made an instance of its own");
+    assert!(!offline[0], "the live one plays in real time");
+    assert!(offline[1..].iter().all(|told| *told), "each render's told: {offline:?}");
+}
+
+/// A sandboxed plug-in's child on a thread of this process, hosting the
+/// fake host's plug-ins: no process, no plug-in on disk.
+struct ThreadChild;
+
+impl plugin_sandbox::launch::Launch for ThreadChild {
+    fn launch(&self, _: &plugin_host::Descriptor) -> std::io::Result<plugin_sandbox::launch::Launched> {
+        use plugin_sandbox::child::{self, Opened};
+        use std::io::BufReader;
+        let (asked, to) = std::io::pipe()?;
+        let (from, answers) = std::io::pipe()?;
+        let thread = std::thread::spawn(move || {
+            let host = Arc::new(plugin_host_fake::FakeHost::new());
+            // Ends with its pipe, as the engine lets it go.
+            let _ = child::run(
+                &move |_, _| Ok(Opened { host: host.clone(), sound: host.clone(), feed: None }),
+                Box::new(BufReader::new(asked)),
+                Box::new(answers),
+            );
+        });
+        Ok(plugin_sandbox::launch::Launched {
+            to: Box::new(to),
+            from: Box::new(BufReader::new(from)),
+            process: Box::new(Threaded(thread)),
+        })
+    }
+}
+
+struct Threaded(std::thread::JoinHandle<()>);
+
+impl plugin_sandbox::launch::Process for Threaded {
+    fn ended(&mut self) -> Option<String> {
+        self.0.is_finished().then(|| "its thread ended".into())
+    }
+
+    fn kill(&mut self) {}
+}
+
+/// The fake host's plug-ins in a sandbox made for an engine playing live,
+/// its deadline one no child can meet: live, each block passes dry.
+fn sandboxed() -> effect_making::Hosting {
+    use plugin_audio::PluginSound as _;
+    let sandbox = plugin_sandbox::SandboxHost::new(plugin_sandbox::Setup {
+        launch: Arc::new(ThreadChild),
+        catalog: Arc::new(plugin_host_fake::FakeHost::new()),
+        wait: plugin_sandbox::Wait::Live { deadline: std::time::Duration::ZERO },
+        answer_within: std::time::Duration::from_secs(20),
+        regions: std::env::temp_dir(),
+        actions: None,
+        most_processes: 4,
+    });
+    let sound = sandbox.clone();
+    effect_making::Hosting {
+        host: Arc::new(sandbox),
+        sound: Box::new(move |instance, rate, rendering| match rendering {
+            effect_making::Rendering::Live => sound.sound(instance, rate),
+            effect_making::Rendering::Offline => sound.offline_sound(instance, rate),
+        }),
+        reloading: None,
+        feed: None,
+        catalog: None,
+        late_answers: None,
+    }
+}
+
+#[test]
+fn a_render_from_an_engine_on_a_devices_clock_passes_no_block_of_a_sandboxed_plug_in_dry() {
+    let config = crate::Config { output: crate::Output::Null, block_frames: 128, ..crate::Config::default() };
+    let song = Song::hosting("copies-sandboxed", Some(sandboxed()), config);
+    song.track(1, "Tone", None);
+    const LEVEL: f32 = 0.5;
+    song.audio(1, 1, 0.0, &vec![LEVEL; 96_000]);
+    let catalog = plugin_host_fake::FakeHost::new();
+    let described = catalog.instantiate(plugin_host_fake::gain()).unwrap();
+    let minus_twelve = catalog.parameters(described).unwrap()[0].normalize(-12.0).get();
+    song.effect(Owner::Track(TrackId(1)), 10, &plugin_host_fake::gain().to_string(), &[(0, minus_twelve)]);
+
+    let master = render_master(&song);
+    assert!(master.len() >= 96_000, "the whole song: {} frames", master.len());
+    // The item's own edges aside (a render's block is longer).
+    let wet = LEVEL * 10.0_f32.powf(-12.0 / 20.0);
+    let dry: Vec<usize> = (256..95_744).filter(|frame| (master[*frame] - wet).abs() > 1e-3).collect();
+    assert!(dry.is_empty(), "{} frames without the plug-in, the first {:?} at {}", dry.len(), dry.first(), master[dry[0]]);
 }

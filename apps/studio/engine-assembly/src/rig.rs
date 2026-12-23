@@ -79,11 +79,12 @@ pub(crate) fn same_patches(old: Option<&str>, new: Option<&str>) -> bool {
     matches!((ids(old), ids(new)), (Some(old), Some(new)) if old == new)
 }
 
-/// Two chains the same but for their blocks' values, bypass and the
-/// macros' positions: a change that goes to the running patch as values.
+/// Two chains the same but for their blocks' values, bypass and views and
+/// the macros' positions: a change that goes to the running patch as values
+/// (a view changes nothing in it).
 fn same_but_values(a: &Chain, b: &Chain) -> bool {
     let bare = |chain: &Chain| {
-        let mut chain = chain.clone();
+        let mut chain = chain.clone().without_views();
         chain.macros.iter_mut().for_each(|knob| knob.value = parameters::Normalized::new(0.0));
         for block in chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()) {
             block.params.clear();

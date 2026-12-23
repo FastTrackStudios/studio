@@ -88,11 +88,17 @@ impl Default for CompMeters {
 impl CompMeters {
     #[must_use]
     pub fn new() -> Self {
+        Self::at(48_000.0)
+    }
+
+    /// Of a compressor playing at `rate`.
+    #[must_use]
+    pub fn at(rate: f64) -> Self {
         let floor = (-120.0_f32).to_bits();
         let zero = 0.0_f32.to_bits();
         Self {
             bands: bands::Display::default(),
-            live: live::Live::default(),
+            live: live::Live::new(rate),
             input_l: AtomicU32::new(floor),
             input_r: AtomicU32::new(floor),
             output_l: AtomicU32::new(floor),
@@ -483,7 +489,7 @@ pub fn pro_c_config(values: &Values, tempo: Option<f64>, lookahead_ms: f64, over
     };
 
     let mut cfg = CompressorConfig::new(Model::ProC(controls));
-    cfg.mix = values.mix();
+    (cfg.mix, cfg.mix_over) = (v[MIX], v[MIX_OVER]);
     cfg.parallel = values.parallel();
     cfg.stereo_link = v[LINK];
     cfg
@@ -565,6 +571,11 @@ impl Stage {
         if (wanted || self.multi) && self.granted.is_some_and(|g| g != latency_of(values, self.rate)) {
             return;
         }
+        if self.multi != wanted {
+            // The one that comes in last heard the program when it left.
+            self.bank.come_back();
+            self.chain.come_back();
+        }
         self.multi = wanted;
         if wanted {
             self.bank.apply(multiband_config(values));
@@ -575,7 +586,7 @@ impl Stage {
                 peak_reduction: v[LA2A_PEAK_REDUCTION],
                 gain: v[LA2A_GAIN],
             }));
-            controls.mix = values.mix();
+            (controls.mix, controls.mix_over) = (v[MIX], v[MIX_OVER]);
             controls.parallel = values.parallel();
             controls.stereo_link = v[LINK];
             if self.model != Some(controls)
@@ -714,7 +725,7 @@ impl Comp {
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (CompController, CompProcessor) {
         let cap = max_frames.max(1) as usize;
         let stage = Stage::new(&values, rate, max_frames);
-        let meters = Arc::new(CompMeters::new());
+        let meters = Arc::new(CompMeters::at(f64::from(rate.hz())));
         Comp::pair(
             (values, comp::parameters()),
             f64::from(rate.hz()),
@@ -739,7 +750,7 @@ impl Comp {
     pub fn with_stage(stage: Stage) -> (CompController, CompProcessor) {
         let rate = stage.rate;
         let cap = stage.chain.max_block_size().max(512);
-        let meters = Arc::new(CompMeters::new());
+        let meters = Arc::new(CompMeters::at(rate));
         Comp::pair(
             (Values::default(), comp::parameters()),
             rate,
@@ -885,7 +896,7 @@ impl Processor for CompProcessor {
         if watched {
             self.measuring.enter(&self.meters, &self.left[..frames], &self.right[..frames]);
         } else {
-            self.measuring.rest();
+            self.measuring.rest(&self.meters);
         }
 
         let wants_external = self.stage.multi
@@ -973,8 +984,14 @@ impl Processor for CompProcessor {
             snapshot.output_db = peaks;
         }
         if watched {
+            // Bands have keys and thresholds of their own.
+            let (key, threshold) = if self.stage.multi {
+                (&[][..], self.playing.0[THRESHOLD])
+            } else {
+                (self.stage.chain.key_heard(), self.stage.chain.threshold_db())
+            };
             self.measuring
-                .leave(&self.meters, &self.left[..frames], &self.right[..frames], &self.stage.chain);
+                .leave(&self.meters, &self.left[..frames], &self.right[..frames], key, threshold);
         }
         if self.stage.multi {
             self.meters.bands.publish(

@@ -588,6 +588,10 @@ impl Bench {
         use signal_view_model::SignalEdit;
         match edit {
             SignalEdit::Effects(action) => self.run(Edit::Project(project::ProjectAction::Effects(action))).map_err(|why| why.to_string()),
+            SignalEdit::Together(actions) => {
+                let actions = actions.into_iter().map(project::ProjectAction::Effects).collect();
+                self.run(Edit::Together(actions)).map_err(|why| why.to_string())
+            }
             SignalEdit::Presets(action) => {
                 let mut edits = self.preset_edits;
                 edits.write().push(action.clone());

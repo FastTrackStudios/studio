@@ -84,8 +84,9 @@ fn signal_chain(preset: &Chain, making: Making) -> Result<(signal_engine::SlotPa
 /// # Errors
 /// No patches, or a block that couldn't be built.
 pub fn build(patches: &Patches, making: Making, make_block: MakeBlock) -> Result<(Arc<PatchesControl>, PatchesProcessor), PatchesError> {
+    let rendering = making.rendering;
     let make: signal_engine::patches::MakeBlock = Arc::new(move |block: &signal::Block, made_for: signal_engine::patches::Making| {
-        let Made { processor, parameters, collect, .. } = make_block(block, Making { rate: made_for.rate, max_frames: made_for.max_frames, channels: 2 }).map_err(|why| why.to_string())?;
+        let Made { processor, parameters, collect, .. } = make_block(block, Making { rate: made_for.rate, max_frames: made_for.max_frames, channels: 2, rendering }).map_err(|why| why.to_string())?;
         Ok(MadeBlock {
             processor,
             // The latency a value asks for isn't compensated inside a patch.

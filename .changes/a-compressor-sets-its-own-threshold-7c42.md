@@ -2,6 +2,8 @@
 "comp" = "minor"
 "dynamics-dsp" = "minor"
 "comp-engine" = "minor"
+"dsp-core" = "minor"
+"eq-engine" = "patch"
 "dynamics-view" = "patch"
 "plugin-core" = "minor"
 "effect-schemas" = "minor"
