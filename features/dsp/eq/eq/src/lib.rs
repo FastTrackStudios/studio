@@ -76,11 +76,11 @@ pub const PHASE_MODES: &[&str] = &["Zero Latency", "Natural Phase", "Linear Phas
 pub const LINEAR_PHASE_RESOLUTIONS: &[&str] = &["Low", "Medium", "High", "Very High", "Maximum"];
 /// Gain-dependent Q interaction modes.
 pub const PROPORTIONAL_Q_MODES: &[&str] = &["Off", "Gain-Q", "Classic"];
-/// The graph's dB range (display only).
 /// The analyser's window in samples (`analyzer_resolution`).
 pub const ANALYZER_RESOLUTIONS: &[&str] = &["1024", "2048", "4096", "8192"];
 /// How fast the analyser falls (`analyzer_speed`).
 pub const ANALYZER_SPEEDS: &[&str] = &["Slow", "Medium", "Fast", "Very Fast"];
+/// The graph's dB range (display only).
 pub const DB_RANGES: &[&str] = &["3 dB", "6 dB", "12 dB", "18 dB", "24 dB", "30 dB"];
 /// The slope's top: Pro-Q's steps, continuous to 6 (36 dB/oct), then 48,
 /// 72, 96 dB/oct and the brickwall at 10.
