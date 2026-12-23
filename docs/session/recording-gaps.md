@@ -78,9 +78,14 @@ for a session reopened, too), and #1633 keeps the port's id beside the number.
   samples, looping, or a loopback from the outputs; the offline device takes
   it (`with_input`), and `Engine::play_at_inputs` feeds an offline engine.
   `engine-assembly/tests/studio_parts` starts engines as the app does.
-- **MIDI in:** the engine's MIDI input tests (`midi_in.rs`,
-  `midi_record.rs`) need a sequencer (ALSA, CoreMIDI) until #1663, which
-  plugs made-up keyboards into the engine's own ports.
+- **MIDI in:** `midi_ports::fake::Computer`
+  (`features/engine/devices/midi-ports/src/fake.rs`): a computer to plug
+  keyboards and synths into. `Computer::ports` gives the real `MidiPorts`
+  over it, so the audio thread reads them as it reads hardware; a message
+  has arrived when it's been sent, stamped by `midi_ports::Clock::manual`.
+  `midi_in.rs`, `midi_record.rs`, `midi_out.rs` and `follow.rs` use it, on
+  every platform. The computer's own driver is tested on virtual ports in
+  `midi-ports/src/tests/system.rs`, skipped where there's no sequencer.
 - **The journey:** `deterministic::Journey` (#1376) and the first-run
   skeletons in each app's `tests/integration/onboarding.rs`. The recording
   journey belongs beside them, one `#[ignore]` test through the five steps,

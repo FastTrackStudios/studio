@@ -21,7 +21,7 @@ use std::sync::Arc;
 use crate::{Config, Engine, Output};
 use item::{ItemAction, ItemId};
 use midi_item::{Body, CurveShape, Event, EventId, Message, MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
-use midi_ports::{Clock, MidiPorts};
+use midi_ports::{Clock, fake::Computer};
 use mixer::{Input, MixerAction, Monitoring};
 use project::{Project, ProjectAction};
 use test_plugins::legato::{self, LIVE_TRANSITION_MS, RATE};
@@ -366,7 +366,7 @@ fn played_on_the_keyboard(live: Option<&str>) -> Vec<(usize, usize, usize)> {
     let engine = engine();
     let _ = engine.transport.execute(TransportAction::Stop);
     let clock = Clock::manual(0);
-    let ports = Arc::new(MidiPorts::new("signal clap tests", clock.clone()).expect("the MIDI driver answers"));
+    let ports = Arc::new(Computer::new().ports("signal clap tests", clock.clone()).unwrap());
     engine.open_midi(ports);
     engine
         .project
@@ -508,7 +508,7 @@ fn keys_played_along_with_the_timeline_play_live_while_the_timeline_stays_on_its
     let patch = patch();
     let engine = ready(&patch);
     let clock = Clock::manual(0);
-    let ports = Arc::new(MidiPorts::new("signal clap tests", clock.clone()).expect("the MIDI driver answers"));
+    let ports = Arc::new(Computer::new().ports("signal clap tests", clock.clone()).unwrap());
     engine.open_midi(ports);
     // Monitored while it plays (Auto is tape-style: off while playing).
     engine
@@ -891,7 +891,7 @@ mod real_time {
     #[ignore = "real time: plays about 30 s on the null device's clock"]
     fn played_along_in_real_time_the_keys_play_the_live_version_and_the_timeline_its_clicks() {
         let played = played();
-        let ports = Arc::new(MidiPorts::new("signal clap tests", midi_ports::Clock::monotonic()).expect("the MIDI driver answers"));
+        let ports = Arc::new(Computer::new().ports("signal clap tests", midi_ports::Clock::monotonic()).unwrap());
         played.engine.open_midi(ports);
         played
             .engine
@@ -1016,7 +1016,7 @@ fn reaper_null_session_half() {
     let engine = engine_with_blocks(KEYS_BLOCK);
     let _ = engine.transport.execute(TransportAction::Stop);
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("signal clap tests", clock.clone()).expect("the MIDI driver answers")));
+    engine.open_midi(Arc::new(Computer::new().ports("signal clap tests", clock.clone()).unwrap()));
     engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(2), "Keys") }.into()).unwrap();
     signal_on(&engine, 2, &patch);
     engine

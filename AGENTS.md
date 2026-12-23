@@ -89,6 +89,8 @@ gate and clippy (reported only).
 - A test that is known to fail is named in `scripts/known-failures.txt`
   (`<binary>::<test>`): it still runs, and is reported, not red. A failure that
   isn't listed is red. Fix a test and delete its line; never add one to get green.
+- A git dependency is pinned by `rev` or `tag`. One that follows a `branch` needs a
+  comment on its line or just above saying why; the layout gate is red without it.
 - fmt and clippy are not in `PR checks`: the tree isn't rustfmt-clean and clippy
   has findings. Add each the day it passes on `main`.
 

@@ -1,10 +1,10 @@
 //! Following an outside player end to end (#1158): a generated MIDI
 //! stream (clock with Song Position Pointer and the song note, or MIDI
-//! Time Code with its full-frame sysex) sent through one of the computer's
-//! virtual MIDI ports (ALSA, CoreMIDI) into the engine, `link_tick` run as
-//! the control loop runs it, and the transport, the follow state and the
-//! lights read back. The MIDI ports' clock is a manual one, so every
-//! message's stamp is the test's.
+//! Time Code with its full-frame sysex) played into the engine's MIDI ports
+//! by a device plugged into a computer made here (`midi_ports::fake`),
+//! `link_tick` run as the control loop runs it, and the transport, the
+//! follow state and the lights read back. The MIDI ports' clock is a manual
+//! one, so every message's stamp is the test's.
 
 use super::studio_parts;
 use super::follow_support;
@@ -13,8 +13,7 @@ use std::sync::Arc;
 
 use actions::{Action, Refusal, Request};
 use midi_device::{Direction, MidiDevice as _};
-use midi_ports::{Clock, MidiPorts};
-use midir::{MidiOutputConnection, os::unix::VirtualOutput};
+use midi_ports::{Clock, MidiPorts, fake::{Computer, Source}};
 use project::Project as _;
 use serde_json::{Value, json};
 use crate::{Config, Engine, Output};
@@ -60,13 +59,13 @@ fn offline() -> Engine {
     studio_parts::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline")
 }
 
-/// An engine with the lit song, following `source` on a virtual port of
-/// its own, and the sender into it.
+/// An engine with the lit song, following `source` on a MIDI port, and
+/// the device that plays into it.
 struct Rig {
     engine: Engine,
     ports: Arc<MidiPorts>,
     clock: Clock,
-    sender: MidiOutputConnection,
+    sender: Source,
 }
 
 impl Rig {
@@ -76,17 +75,14 @@ impl Rig {
         Rig::on(engine, kind, what)
     }
 
-    /// `engine`, following `kind` on a virtual port of its own.
+    /// `engine`, following `kind` on the port of a device called `what`.
     fn on(engine: Engine, kind: &str, what: &str) -> Rig {
         let clock = Clock::manual(0);
-        let ports = Arc::new(MidiPorts::new("studio follow tests", clock.clone()).unwrap());
+        let computer = Computer::new();
+        let ports = Arc::new(computer.ports("studio follow tests", clock.clone()).unwrap());
         engine.open_midi(ports.clone());
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let name = format!("studio-follow-{}-{n} {what}", std::process::id());
-        let sender = midir::MidiOutput::new("studio follow sender").unwrap().create_virtual(&name).unwrap();
-        until("the port is listed", || ports.state().ports.iter().any(|p| p.name == name && p.direction == Direction::Input));
-        let id = ports.state().ports.into_iter().find(|p| p.name == name && p.direction == Direction::Input).unwrap().id.0;
+        let sender = computer.source("studio follow sender", what);
+        let id = ports.state().ports.into_iter().find(|p| p.name == what && p.direction == Direction::Input).unwrap().id.0;
         run(&engine, "transport_link.follow_clock", json!({"source": {"kind": kind, "port": id}})).unwrap();
         Rig { engine, ports, clock, sender }
     }
@@ -95,8 +91,8 @@ impl Rig {
     fn send(&mut self, at_us: u64, bytes: &[u8]) {
         let before = self.ports.listened();
         self.clock.set(at_us);
-        self.sender.send(bytes).unwrap();
-        until("heard", || self.ports.listened() > before);
+        self.sender.send(bytes);
+        assert_eq!(self.ports.listened(), before + 1, "heard as it's sent");
     }
 
     fn tick(&self, now_us: u64) -> transport_link::Following {
@@ -1128,7 +1124,7 @@ fn ableton_over_osc_is_followed_within_23_ms() {
     let engine = offline();
     engine.project.execute_all(follow_support::lit_song().building_actions()).unwrap();
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio follow osc", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio follow osc", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
     run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
@@ -1364,7 +1360,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
         song.note = None;
     }
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio remote", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio remote", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
@@ -1444,7 +1440,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
         song.note = None;
     }
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio modes", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio modes", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
@@ -1506,7 +1502,7 @@ fn live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent() {
         song.note = None;
     }
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio remote across", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio remote across", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
@@ -1557,7 +1553,7 @@ fn the_follow_lines_up_what_is_heard_from_both() {
     std::fs::write(&file, serde_json::to_string(&table).unwrap()).unwrap();
     engine.keep_follow_table(file.clone());
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio follow offset", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio follow offset", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();

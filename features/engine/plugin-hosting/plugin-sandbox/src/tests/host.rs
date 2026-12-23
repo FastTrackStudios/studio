@@ -157,13 +157,20 @@ fn sandbox() -> (SandboxHost, Arc<Children>) {
 
 /// A sandbox running at most `most` children.
 fn sandbox_of_at_most(most: usize) -> (SandboxHost, Arc<Children>) {
+    let wait = crate::Wait::Live {
+        deadline: Duration::from_millis(500),
+    };
+    sandbox_waiting(most, wait)
+}
+
+/// A sandbox running at most `most` children, its live blocks waited for
+/// as `wait` says.
+fn sandbox_waiting(most: usize, wait: crate::Wait) -> (SandboxHost, Arc<Children>) {
     let children = Arc::new(Children::default());
     let host = SandboxHost::new(Setup {
         launch: Arc::new(ThreadLaunch(Arc::clone(&children))),
         catalog: Arc::new(FakeHost::new()),
-        wait: crate::Wait::Live {
-            deadline: Duration::from_millis(500),
-        },
+        wait,
         answer_within: Duration::from_millis(500),
         regions: std::env::temp_dir(),
         actions: None,
@@ -242,6 +249,24 @@ fn a_sandboxed_instance_s_sound_follows_its_values() {
         std::thread::yield_now();
     }
     assert!((heard - 0.501).abs() < 0.01, "-6 dB: {heard}");
+    host.release(instance).unwrap();
+}
+
+/// A render's copy of the song shares the live engine's host (#1612): its
+/// sound waits for every block, from the first, where a live one gives up.
+#[test]
+fn an_offline_sound_waits_for_every_block_on_a_host_that_plays_live() {
+    let (host, _) = sandbox_waiting(4, crate::Wait::Live { deadline: Duration::ZERO });
+    let instance = active(&host);
+    let gain = host.parameters(instance).unwrap()[0].clone();
+    host.set_value(instance, gain.id.clone(), gain.normalize(-6.0)).unwrap();
+    let mut sound = host.offline_sound(instance, RATE as f32).unwrap();
+    let mut rig = rig(&*sound);
+    for n in 0..500 {
+        let heard = block(&mut rig, &mut *sound, n, 1.0);
+        assert!((heard - 0.501).abs() < 0.01, "block {n} passed dry: {heard}");
+    }
+    assert_eq!(host.late(instance), Ok(0));
     host.release(instance).unwrap();
 }
 

@@ -24,8 +24,11 @@ use time::SampleRate;
 /// and, when the host can, reloading rebuilt bundles.
 pub struct Hosting {
     pub host: PluginHostRef,
+    /// An instance's sound at a rate, for an engine that renders so: a
+    /// render's copy of the song shares its live engine's host and still
+    /// waits for every block.
     #[allow(clippy::type_complexity)]
-    pub sound: Box<dyn Fn(InstanceId, f32) -> Result<Box<dyn Processor>, PluginError> + Send + Sync>,
+    pub sound: Box<dyn Fn(InstanceId, f32, Rendering) -> Result<Box<dyn Processor>, PluginError> + Send + Sync>,
     pub reloading: Option<plugin_host::ReloadingRef>,
     /// Giving each instance its track's timeline, and reading its claim of
     /// their playback, when the host can (`host-timeline/1`).
@@ -137,6 +140,8 @@ pub struct Making {
     /// main that wide when it has such a layout, as REAPER runs one. 2 on a
     /// stereo chain.
     pub channels: u16,
+    /// How the engine they play in renders.
+    pub rendering: Rendering,
 }
 
 /// A block's numbered values as an engine's controller takes them:

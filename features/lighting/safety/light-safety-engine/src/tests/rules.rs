@@ -2,7 +2,7 @@
 
 use fixture::Attribute;
 use light_safety::{Protected, SafetyAction, SafetyRules};
-use crate::{Guard, SafetyReading, SafetyState, clamp};
+use crate::{Guard, SafetyReading, SafetyState, clamp, clamp_dimmer_bytes};
 use patch::Selection;
 
 use crate::tests::{peak_hz, values};
@@ -37,6 +37,16 @@ fn a_twelve_hertz_flash_comes_out_at_three_or_less() {
     assert!(peak <= 3, "{peak} flashes in a second");
     assert_eq!(peak, 3, "it still flashes, at the ceiling");
     assert!(limited > 0);
+}
+
+/// A paired venue's ceiling is laid over the show's rules as they are
+/// (`show_import::pairing::rig`), so the show's own can be above it.
+#[test]
+fn the_venues_ceiling_holds_whatever_the_shows_own_is() {
+    let rules = SafetyRules { venue_ceiling_hz: light_safety::BROADCAST_MAX_HZ, ..SafetyRules::default() };
+    assert!(rules.strobe.max_hz > rules.venue_ceiling_hz);
+    let (out, _) = flash(12, 4, &rules);
+    assert_eq!(peak_hz(&out, HZ), 3);
 }
 
 #[test]
@@ -135,4 +145,79 @@ fn a_guard_made_by_hand_and_by_rules_agree() {
     let guard = Guard { min_level: 0.3, max_level: 0.8, survives_blackout: true };
     let by_hand = SafetyState::new([1, 2, 9], [(9, guard)]);
     assert_eq!(format!("{from_rules:?}"), format!("{by_hand:?}"));
+}
+
+/// A rig rebuilt in the middle of a chase (an edit, a press on the desk)
+/// keeps count: the busiest second across the rebuild is still under the
+/// ceiling.
+#[test]
+fn a_rebuilt_state_carries_the_last_seconds_flashes_on() {
+    let rules = SafetyRules::default().apply(&SafetyAction::SetVenueCeiling { hz: light_safety::BROADCAST_MAX_HZ }).unwrap();
+    let run = |carry: bool| {
+        let mut state = SafetyState::new([1, 2], []);
+        let mut map = values(&[(2, 0.0)], &[]);
+        let mut out = Vec::new();
+        for k in 0..HZ * 4 {
+            // Rebuilt every ten frames, the rig one fixture bigger.
+            if k % 10 == 9 {
+                let mut next = SafetyState::new([1, 2, 3], []);
+                if carry {
+                    next.carry_from(&state, Some);
+                }
+                state = next;
+            }
+            map.insert((2, Attribute::Dimmer), if k % 4 < 2 { 1.0 } else { 0.0 });
+            clamp(&mut map, &rules, &mut state, FRAME);
+            out.push(map[&(2, Attribute::Dimmer)]);
+        }
+        peak_hz(&out, HZ)
+    };
+    assert!(run(false) > 3, "forgotten at each rebuild, the ceiling is passed");
+    assert_eq!(run(true), 3);
+}
+
+/// Carried by where a channel was: dimmer bytes are counted by index, and
+/// an edit to the patch moves them.
+#[test]
+fn a_carried_memory_follows_its_channel_and_keeps_its_own_guard() {
+    let rules = SafetyRules::default().apply(&SafetyAction::SetStrobe { max_hz: 1.0, enabled: true }).unwrap();
+    let mut old = SafetyState::for_channels(1);
+    assert_eq!(clamp_dimmer_bytes(&mut [255], &[0], &rules, &mut old, FRAME).strobe_limited, 0);
+    clamp_dimmer_bytes(&mut [0], &[0], &rules, &mut old, FRAME);
+    let mut next = SafetyState::for_channels(2);
+    next.carry_from(&old, |i| i.checked_sub(1));
+    let mut bytes = [255, 255];
+    let reading = clamp_dimmer_bytes(&mut bytes, &[0, 1], &rules, &mut next, FRAME);
+    assert_eq!((bytes, reading.strobe_limited), ([255, 0], 1), "the second flashed a moment ago, when it was the first");
+
+    let guard = Guard { min_level: 0.3, max_level: 0.8, survives_blackout: true };
+    let mut guarded = SafetyState::new([9], [(9, guard)]);
+    guarded.carry_from(&SafetyState::new([9], []), Some);
+    let mut map = values(&[(9, 1.0)], &[]);
+    clamp(&mut map, &rules, &mut guarded, FRAME);
+    assert_eq!(map[&(9, Attribute::Dimmer)], 0.8);
+}
+
+#[test]
+fn panic_gives_a_fixture_with_no_dimmer_one_at_zero() {
+    let (rules, mut state) = house();
+    let rules = rules.apply(&SafetyAction::Panic).unwrap();
+    let mut map = values(&[], &[]);
+    clamp(&mut map, &rules, &mut state, FRAME);
+    assert_eq!((map.get(&(1, Attribute::Dimmer)), map.get(&(2, Attribute::Dimmer))), (Some(&0.0), Some(&0.0)));
+    assert_eq!(map.get(&(9, Attribute::Dimmer)), None, "one that survives a blackout is left as it is");
+}
+
+/// Lit, dark in a panic, lit again: two flashes, though the panic's frame
+/// had no dimmer for the fixture.
+#[test]
+fn a_panic_with_no_dimmer_in_the_frame_is_remembered_as_dark() {
+    let lit = SafetyRules::default().apply(&SafetyAction::SetStrobe { max_hz: 1.0, enabled: true }).unwrap();
+    let panic = lit.apply(&SafetyAction::Panic).unwrap();
+    let mut state = SafetyState::new([1], []);
+    assert_eq!(clamp(&mut values(&[(1, 1.0)], &[]), &lit, &mut state, FRAME).strobe_limited, 0);
+    clamp(&mut values(&[], &[]), &panic, &mut state, FRAME);
+    let mut again = values(&[(1, 1.0)], &[]);
+    assert_eq!(clamp(&mut again, &lit, &mut state, FRAME).strobe_limited, 1);
+    assert_eq!(again[&(1, Attribute::Dimmer)], 0.0, "one flash a second: this one waits");
 }

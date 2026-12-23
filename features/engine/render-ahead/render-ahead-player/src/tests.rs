@@ -375,6 +375,85 @@ fn a_render_ahead_that_panics_has_no_rounds() {
     wait_until(|| p.ahead_rounds().is_none());
 }
 
+/// [`Ramp`] whose steps the block may have: `begin` asks `may`, and where
+/// each chunk was rendered from is kept.
+struct Asked<F> {
+    ramp: Ramp,
+    may: F,
+    from: Arc<std::sync::Mutex<Vec<f64>>>,
+}
+
+impl<F: FnMut() -> bool + Send> Ahead for Asked<F> {
+    fn begin(&mut self) -> bool {
+        (self.may)()
+    }
+    fn render(&mut self, at: f64, frames: usize, feed: &mut Feed) {
+        self.from.lock().unwrap().push(at);
+        self.ramp.render(at, frames, feed);
+    }
+    fn print(&mut self) -> u64 {
+        self.ramp.print()
+    }
+    fn wrap(&self) -> Option<Wrap> {
+        None
+    }
+}
+
+/// A player and a render ahead of [`Asked`]; where it rendered from.
+fn asking(may: impl FnMut() -> bool + Send + 'static) -> (Player, AheadThread, Arc<Counters>, Arc<std::sync::Mutex<Vec<f64>>>) {
+    let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
+    let (p, rings) = Player::new(control.clone(), counters.clone(), 128, 16);
+    let from = Arc::default();
+    let ahead = Asked { ramp: Ramp(Arc::new(AtomicU64::new(0))), may, from: Arc::clone(&from) };
+    let thread = AheadThread::start(Box::new(ahead), rings, control, counters.clone(), Prefs::at(48_000), 48_000, Box::new(|| {}));
+    (p, thread, counters, from)
+}
+
+/// The block has the steps (it took them back between the render ahead's
+/// look and its render): nothing is rendered and no empty chunk handed
+/// over, for as long as it has them. Handed back, the run goes on from
+/// where it was.
+#[test]
+fn a_chunk_it_may_not_render_is_not_handed_over() {
+    let free = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let may = Arc::clone(&free);
+    let (mut p, _thread, counters, _) = asking(move || may.load(Ordering::SeqCst));
+    p.restart(0.0, 128, 0);
+    let from = p.ahead_rounds().expect("running");
+    wait_until(|| p.ahead_rounds().is_some_and(|now| now > from + 20));
+    assert!(!p.covers(128), "nothing to play");
+    assert_eq!(count(&counters.frames), 0, "nothing rendered");
+    free.store(true, Ordering::SeqCst);
+    wait_until(|| p.ready(128));
+    assert_eq!(p.window(0.0, 128, None), Heard::Took(Some(1)));
+    assert_eq!(p.heard().master[..4], [0.0, 0.0, 1.0, 1.0], "the song from its first frame");
+}
+
+/// A new run started while the render ahead was on its way to render the
+/// one before (the block took the steps back and handed them over again):
+/// it renders none of the old place with them.
+#[test]
+fn a_run_started_as_it_takes_hold_is_the_run_it_renders() {
+    let (asks, asked) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let (mut p, _thread, _, from) = asking(move || {
+        // The first time only: once the test is done waiting, at once.
+        if asks.send(()).is_ok() {
+            let _ = wait.recv();
+        }
+        true
+    });
+    p.restart(0.0, 128, 0);
+    asked.recv().expect("it's about to render the run from 0");
+    p.pause();
+    p.restart(9_600.0, 128, 0);
+    drop(asked);
+    drop(go);
+    wait_until(|| p.ready(128));
+    assert_eq!(from.lock().unwrap().first(), Some(&9_600.0), "nothing rendered from 0");
+    assert_eq!(p.window(9_600.0, 128, None), Heard::Took(Some(1)));
+}
+
 /// On its own thread the render ahead keeps ahead of the playhead, and
 /// every block hears exactly the frames for where it is: no gap, one run.
 #[test]

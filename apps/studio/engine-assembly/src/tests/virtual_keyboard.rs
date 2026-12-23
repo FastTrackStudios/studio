@@ -6,7 +6,7 @@
 //! hears and records none of them.
 //!
 //! The ports' clock is the test's, so where the notes land is worked out,
-//! not timed; no device and no virtual port of the computer's is made.
+//! not timed; the computer is one made here, with no device plugged in.
 
 use super::studio_parts;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::{Config, Engine, Output};
 use midi_device::MidiDevice as _;
 use midi_item::MidiItem;
-use midi_ports::{Clock, MidiPorts};
+use midi_ports::{Clock, fake::Computer};
 use mixer::{Input, MixerAction, Monitoring};
 use project::{Project, ProjectAction};
 use recording::RecorderAction;
@@ -96,7 +96,7 @@ fn notes_played_into_the_virtual_keyboard_are_heard_and_recorded_on_an_armed_tra
     engine.new_session(folder.path()).unwrap();
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     let clock = Clock::manual(0);
-    let ports = Arc::new(MidiPorts::new("studio keyboard tests", clock.clone()).expect("the MIDI driver answers"));
+    let ports = Arc::new(Computer::new().ports("studio keyboard tests", clock.clone()).unwrap());
     assert!(
         ports
             .state()
@@ -174,9 +174,7 @@ fn a_note_with_the_ports_shut_or_out_of_range_is_refused() {
         matches!(refused, Err(actions::Refusal::MidiDevice(midi_device::MidiDeviceError::Driver(_)))),
         "no ports, nothing to play into: {refused:?}"
     );
-    engine.open_midi(Arc::new(
-        MidiPorts::new("studio keyboard tests", Clock::manual(0)).expect("the MIDI driver answers"),
-    ));
+    engine.open_midi(Arc::new(Computer::new().ports("studio keyboard tests", Clock::manual(0)).unwrap()));
     let refused = engine.run(actions::Request {
         by: session::Author::LOCAL,
         action: note(17),
