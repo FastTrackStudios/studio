@@ -24,7 +24,7 @@ fn engine(effects: &Path) -> Engine {
     let sound = host.clone();
     let hosting = Hosting {
         host: Arc::new(host),
-        sound: Box::new(move |instance, rate| sound.sound(instance, rate)),
+        sound: Box::new(move |instance, rate, _| sound.sound(instance, rate)),
         reloading: None,
         feed: None,
         catalog: None,

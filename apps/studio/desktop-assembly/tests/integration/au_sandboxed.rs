@@ -50,7 +50,7 @@ fn an_au_plays_sandboxed_through_studios_hosting_and_a_kill_leaves_its_slot_dry(
     })
     .unwrap();
     host.execute(InstanceAction::StartProcessing { instance }).unwrap();
-    let mut sound = (hosting.sound)(instance, RATE as f32).unwrap();
+    let mut sound = (hosting.sound)(instance, RATE as f32, effect_making::Rendering::Live).unwrap();
     let mut rig = Rig::new(
         &*sound,
         &Buffers {

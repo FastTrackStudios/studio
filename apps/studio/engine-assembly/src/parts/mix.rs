@@ -145,6 +145,9 @@ pub(crate) struct Mix {
     /// What effects are made for: the longest block, and its channels.
     pub(crate) max_frames: u32,
     pub(crate) channels: u16,
+    /// How this engine renders: a render's copy offline, whatever the
+    /// engine it copies (and shares its plug-in host with) does.
+    pub(crate) rendering: effect_making::Rendering,
     /// Changes made but not yet handed to the real-time side.
     pub(crate) uncommitted: bool,
     /// The device's input, as each track's input node reads it.
@@ -1345,6 +1348,7 @@ impl Mix {
                     rate: self.rate,
                     max_frames: self.max_frames,
                     channels,
+                    rendering: self.rendering,
                 };
                 self.made_effects += 1;
                 let mut patches = None;

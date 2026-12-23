@@ -23,6 +23,7 @@ fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
         rate: time::SampleRate::constant(48_000),
         max_frames: 512,
         channels: 2,
+        rendering: effect_making::Rendering::Live,
     };
     let effects = StudioEffects::<false>;
     for name in ENGINES {
@@ -53,5 +54,5 @@ fn every_name_is_one_this_makes() {
         assert!(effects.parameters(name).is_some(), "{name}");
     }
     assert!(effects.takes("signal").is_none(), "a chain is the engine's");
-    assert!(matches!(effects.make("nothing", &signal::Block::signal("1", "nothing"), Making { rate: time::SampleRate::constant(48_000), max_frames: 64, channels: 2 }), Err(Unmade::NoSuchBuiltIn { .. })));
+    assert!(matches!(effects.make("nothing", &signal::Block::signal("1", "nothing"), Making { rate: time::SampleRate::constant(48_000), max_frames: 64, channels: 2, rendering: effect_making::Rendering::Live }), Err(Unmade::NoSuchBuiltIn { .. })));
 }

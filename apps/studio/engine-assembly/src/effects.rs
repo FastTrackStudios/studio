@@ -391,7 +391,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
             max_frames: making.max_frames,
         })
         .and_then(|()| host.execute(InstanceAction::StartProcessing { instance }))
-        .and_then(|()| (hosting.sound)(instance, making.rate.hz() as f32));
+        .and_then(|()| (hosting.sound)(instance, making.rate.hz() as f32, making.rendering));
     let processor = match started {
         Ok(processor) => processor,
         Err(error) => {
