@@ -319,10 +319,13 @@ impl Plan {
 
     /// Parent sends, then every strip and the master's, field by field.
     fn mixer(&mut self, to: &ProjectState) {
-        for track in to.tracks.all() {
-            let on = to.routing.parent_send(track.id);
-            if self.state.routing.parent_send(track.id) != on {
-                self.push(RoutingAction::SetParentSend { track: track.id, on });
+        // The ones going off first, whatever the tracks' order: one may only
+        // be loop-free on, with the sends, because another is off (#1609).
+        for on in [false, true] {
+            for track in to.tracks.all() {
+                if to.routing.parent_send(track.id) == on && self.state.routing.parent_send(track.id) != on {
+                    self.push(RoutingAction::SetParentSend { track: track.id, on });
+                }
             }
         }
         // The mixer's settings before the strips (with exclusive solo still

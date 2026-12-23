@@ -1499,6 +1499,32 @@ fn an_edit_groups_events_and_zones_are_edited_one_action_each() {
     );
 }
 
+/// Three nested folders and a send whose way round turns about: turning the
+/// middle one's parent send on closes a loop until the inner one's is off,
+/// though it comes first in the tracks' order (#1609).
+#[test]
+fn a_parent_send_going_on_waits_for_the_one_going_off_that_would_close_a_loop() {
+    let [outer, middle, inner] = [TrackId(1), TrackId(2), TrackId(3)];
+    let folders = [Track::new(outer, "Outer"), Track { parent: Some(outer), ..Track::new(middle, "Middle") }, Track { parent: Some(middle), ..Track::new(inner, "Inner") }];
+    let nested = ProjectState::from_parts(folders, []);
+    let off = |track| ProjectAction::from(RoutingAction::SetParentSend { track, on: false });
+    let send = |from, to| Send::to_track(SendId(1), from, to);
+    let add = |send| ProjectAction::from(RoutingAction::AddSend { send });
+    let from = nested.apply_all(&[off(middle), add(send(inner, outer))]).unwrap();
+    let to = nested.apply_all(&[off(inner), add(send(outer, inner))]).unwrap();
+
+    let actions = import(&to_text(&to), &from).unwrap();
+    assert_eq!(
+        actions,
+        [
+            RoutingAction::SetSendRoute { id: SendId(1), from: outer, to: send(outer, inner).to }.into(),
+            off(inner),
+            RoutingAction::SetParentSend { track: middle, on: true }.into(),
+        ]
+    );
+    assert_eq!(from.apply_all(&actions), Ok(to));
+}
+
 #[test]
 fn an_import_from_nothing_builds_the_project() {
     let song = song();
