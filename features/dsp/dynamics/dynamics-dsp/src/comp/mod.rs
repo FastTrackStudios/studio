@@ -44,7 +44,7 @@ pub use components::{
     GainComputer, HardKnee, LevelDetector, PeakDetector, PeakRmsDetector, Transparent,
 };
 pub use model::{
-    CompressorConfig, CompressorProcessor, Error, GenericControls, Glide, La2aControls, MeterSnapshot, Model, Parallel, Place,
+    CompressorConfig, CompressorProcessor, Error, GenericControls, Glide, La2aControls, MeterSnapshot, Model, Pan, Parallel,
     PreparedCompressor, ProCControls, ProcessSpec, SidechainBand, SidechainSource, StereoLinkMode, balance, biquad_magnitude_db,
 };
 pub use multiband::{CompressionBand, MultiBandCompressor};

@@ -4,7 +4,7 @@
 mod dynamic;
 #[cfg(test)]
 mod low_key_tests;
-use super::{CompressorConfig, CompressorProcessor, MeterSnapshot, Model, Parallel, ProCControls, ProcessSpec, SidechainSource};
+use super::{CompressorConfig, CompressorProcessor, Glide, MeterSnapshot, Model, Parallel, ProCControls, ProcessSpec, SidechainSource};
 use multiband_dsp::BandSplitter;
 use multiband_dsp::{LINEAR_DELAY, Phase};
 
@@ -74,6 +74,10 @@ pub struct MultiBandCompressor {
     key_delay: Vec<[f64; 2]>,
     key_cursor: usize,
     use_shelves: bool,
+    /// How much of what's heard the shelves make, the summed bands the
+    /// rest: all or nothing, but for a moment after a change.
+    shelved: Glide,
+    played: bool,
     pub reduction: [f64; 6],
     pub meter: MeterSnapshot,
 }
@@ -137,6 +141,8 @@ impl MultiBandCompressor {
             key_delay: vec![[0.; 2]; LINEAR_DELAY],
             key_cursor: 0,
             use_shelves: false,
+            shelved: Glide::resting_at(0.),
+            played: false,
             smooth: 1. - (-1. / (0.005 * rate)).exp(),
             reduction: [0.; 6],
             meter: MeterSnapshot::default(),
@@ -163,7 +169,8 @@ impl MultiBandCompressor {
         }
         // Solo/mute require isolated audio. TTM also has its own parallel
         // reference so it must retain its actual audio output.
-        // So does a dry signal beside the bands.
+        // So does a dry signal beside the bands. Past 100 % a band's gain
+        // can cross zero, which no shelf's can.
         self.use_shelves = cfg.phase == Phase::Dynamic
             && cfg.parallel.is_none()
             && cfg.bands[..cfg.count].iter().all(|b| {
@@ -173,7 +180,10 @@ impl MultiBandCompressor {
                     && b.controls.drive == 0.
                     && b.controls.output_gain_db == 0.
                     && !b.controls.auto_makeup
+                    && cfg.mix * b.mix <= 1.
             });
+        let enter = self.use_shelves && self.shelved.rests_at(0.);
+        self.shelved.aim(if self.use_shelves { 1. } else { 0. }, self.spec.sample_rate());
         let solo = cfg.bands[..cfg.count].iter().any(|b| b.solo);
         for (i, b) in cfg.bands.iter().take(cfg.count).enumerate() {
             let mut c = b.controls;
@@ -191,9 +201,27 @@ impl MultiBandCompressor {
         }
         self.output = 10_f64.powf(cfg.output_db / 20.);
         self.config = cfg;
+        if enter {
+            self.enter_shelves();
+        }
         if topology {
             self.reset();
         }
+        if !self.played {
+            self.shelved.snap();
+        }
+    }
+
+    /// The shelves start from nothing, at the gains as set: what they held
+    /// is from when they were last heard.
+    fn enter_shelves(&mut self) {
+        for shelf in &mut self.shelves {
+            shelf.reset();
+        }
+        self.blend = self
+            .config
+            .bands
+            .map(|b| if b.bypass { 0. } else { (b.mix * self.config.mix).min(1.) });
     }
 
     pub fn reset(&mut self) {
@@ -201,12 +229,10 @@ impl MultiBandCompressor {
         for processor in &mut self.processors {
             processor.reset();
         }
-        for shelf in &mut self.shelves {
-            shelf.reset();
-        }
+        self.enter_shelves();
+        self.shelved.snap();
         self.delay.fill([0.; 2]);
         self.key_delay.fill([0.; 2]);
-        self.blend = self.config.bands.map(|b| if b.bypass { 0. } else { b.mix * self.config.mix });
         self.level = self.target;
         self.gain = self.output;
         self.reduction = [0.; 6];
@@ -219,6 +245,7 @@ impl MultiBandCompressor {
     }
 
     pub fn process_frame(&mut self, input: [f64; 2], key: [f64; 2]) -> [f64; 2] {
+        self.played = true;
         let key = if self.config.phase == Phase::Linear {
             let delayed = core::mem::replace(&mut self.key_delay[self.key_cursor], key);
             self.key_cursor = (self.key_cursor + 1) % LINEAR_DELAY;
@@ -255,8 +282,12 @@ impl MultiBandCompressor {
         self.delay[self.cursor] = input;
         let at = (self.cursor + self.delay.len() - self.processors[0].lookahead_samples()) % self.delay.len();
         self.cursor = (self.cursor + 1) % self.delay.len();
-        if self.use_shelves {
+        if self.shelved.rests_at(1.) {
             out = self.dynamic_output(self.delay[at], raw);
+        } else if !self.shelved.rests_at(0.) {
+            let shelved = self.dynamic_output(self.delay[at], raw);
+            let much = self.shelved.step();
+            out = core::array::from_fn(|ch| much.mul_add(shelved[ch] - out[ch], out[ch]));
         }
         self.gain += self.smooth * (self.output - self.gain);
         let out = out.map(|x| x * self.gain);
@@ -273,14 +304,9 @@ impl MultiBandCompressor {
         let mut higher = 1.;
         for i in (0..self.config.count).rev() {
             let b = self.config.bands[i];
-            let target = if b.bypass { 0. } else { b.mix * self.config.mix };
+            let target = if b.bypass { 0. } else { (b.mix * self.config.mix).min(1.) };
             self.blend[i] += self.smooth * (target - self.blend[i]);
-            let mut gain = 1. + self.blend[i] * (10_f64.powf(-raw[i] / 20.) - 1.);
-            // Past 100 % the sum can cross zero, which no shelf can: the
-            // band goes silent there.
-            if self.blend[i] > 1. {
-                gain = gain.max(1e-3);
-            }
+            let gain = 1. + self.blend[i] * (10_f64.powf(-raw[i] / 20.) - 1.);
             if i == self.config.count - 1 {
                 audio = audio.map(|x| x * gain);
             } else {

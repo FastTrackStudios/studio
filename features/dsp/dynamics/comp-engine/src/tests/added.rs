@@ -126,14 +126,18 @@ fn a_mix_of_two_hundred_percent_doubles_what_the_compressor_does() {
         assert!(wet.iter().zip(&dry).any(|(a, b)| (a - b).abs() > 0.01), "it compressed");
         assert!(worst < 2e-3, "{worst} off with {more:?}");
     }
-    // Bands on moving shelves: the same path at any mix, turned down more.
+    let peak_of = |level: f32| 20.0 * level.log10();
+    // Shelves up to 100 %, the bands summed past it: well inside a band the
+    // two agree.
     let peak = |over: f64| {
         let set = [("bands", 1.0), ("mb_threshold_2", -20.0), ("mb_ratio_2", 2.0), (id::MIX_OVER, over)];
-        Playing::new(&set).tone(200, 1_000.0, [0.25; 2])[0]
+        Playing::new(&set).tone(200, 3_000.0, [0.25; 2])[0]
     };
-    // 4 dB down of its own is 0.63: twice the difference leaves 0.26.
-    near(peak(0.0), -16.0, 0.6);
-    near(peak(1.0), -23.6, 1.6);
+    let once = peak(0.0);
+    near(once, -16.0, 0.6);
+    // What's left of the tone after the difference is taken twice.
+    let left = 2.0 * 10_f32.powf((once - peak_of(0.25)) / 20.0) - 1.0;
+    near(peak(1.0), peak_of(0.25 * left), 0.3);
 }
 
 #[test]

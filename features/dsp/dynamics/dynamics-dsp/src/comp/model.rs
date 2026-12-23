@@ -11,7 +11,7 @@
 mod bands;
 mod levels;
 
-pub use levels::{Glide, Parallel, Place, balance};
+pub use levels::{Glide, Pan, Parallel, balance};
 use levels::{KeyTap, ParallelMix, Program};
 
 use ::comp::{CompressionStyle, MAX_LOOKAHEAD_MS, SC_EQ_BANDS};
@@ -735,9 +735,8 @@ impl SidechainFilterBank {
                 let active = band.is_active();
                 self.band_active[i] = active;
                 if !active {
-                    if reset_states || rate_changed {
-                        self.band_filters[i].reset();
-                    }
+                    // Not to come back with what it held when it left.
+                    self.band_filters[i].reset();
                     self.steep_count[i] = 0;
                     continue;
                 }
@@ -915,7 +914,8 @@ impl ChannelModel {
                 coloration.snap();
                 let mut core = Compressor::new(detector, curve, envelope, coloration);
                 core.makeup_db = c.output_gain_db;
-                core.colour_first = c.drive_first;
+                core.place_colour(c.drive_first, effective_sr);
+                core.snap_colour();
                 Self::ProC(core)
             }
         }
@@ -1083,6 +1083,9 @@ pub struct CompressorProcessor {
     in_gain_memo: (f64, f64),
     out_gain_memo: (f64, f64),
     parallel: ParallelMix,
+    /// How far the mix comes after the dry signal beside it, instead of
+    /// inside a style that has its own: 0 to 1.
+    mix_last: Glide,
     key_gain: Glide,
     program: Program,
     tap: KeyTap,
@@ -1134,6 +1137,10 @@ impl CompressorProcessor {
             in_gain_memo: (0.0, 1.0),
             out_gain_memo: (0.0, 1.0),
             parallel: ParallelMix::new(prepared.config.parallel, prepared.effective_rate()),
+            mix_last: Glide::at(
+                if prepared.config.parallel.is_none() { 0.0 } else { 1.0 },
+                prepared.effective_rate(),
+            ),
             key_gain: Glide::at(prepared.config.key_gain(), prepared.effective_rate()),
             program: Program::new(prepared.effective_rate()),
             // The simple models are made on the audio thread, and the chain
@@ -1158,6 +1165,7 @@ impl CompressorProcessor {
 
         let rate = prepared.effective_rate();
         self.parallel.aim(prepared.config.parallel, rate);
+        self.aim_mix(rate);
         self.key_gain.aim(prepared.config.key_gain(), rate);
         self.program.set_rate(rate);
         match prepared.config.model {
@@ -1211,7 +1219,7 @@ impl CompressorProcessor {
                         core.gain_computer.aux_upward_ratio = curve.aux_upward_ratio;
                         configure_envelope(&mut core.envelope, &c, spec, effective_sr);
                         core.coloration.configure(effective_sr, c.character_mode, c.drive, c.ceiling);
-                        core.colour_first = c.drive_first;
+                        core.place_colour(c.drive_first, effective_sr);
                     }
                 }
             }
@@ -1266,6 +1274,8 @@ impl CompressorProcessor {
         self.sc_filters.reset();
         self.feedback = [0.0; 2];
         self.parallel.snap();
+        self.aim_mix(self.spec.sample_rate * self.oversampler.factor().ratio() as f64);
+        self.mix_last.snap();
         self.key_gain.snap();
         self.program.reset();
         self.meter = MeterSnapshot::default();
@@ -1275,6 +1285,7 @@ impl CompressorProcessor {
             for channel in &mut self.channels {
                 if let ChannelModel::ProC(core) = channel {
                     core.coloration.snap();
+                    core.snap_colour();
                 }
             }
         }
@@ -1311,10 +1322,40 @@ impl CompressorProcessor {
         [left, right]
     }
 
-    /// How much of the wet signal the last blend takes: a style that mixes
-    /// against its own crossovers has mixed already.
-    fn outer_mix(&self, c: &ProCControls, mix: f64) -> f64 {
-        if self.parallel.is_idle() { c.outer_mix(mix) } else { mix }
+    /// The mix comes last from here on, or inside again.
+    fn aim_mix(&mut self, rate: f64) {
+        self.mix_last.aim(if self.parallel.is_idle() { 0.0 } else { 1.0 }, rate);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn move_mix(&mut self, c: &ProCControls) {
+        self.aim_mix(self.spec.sample_rate * c.oversampling.ratio() as f64);
+        self.mix_last.step();
+    }
+
+    /// How much of the wet signal a style with its own crossovers takes
+    /// against them, and how much the last blend takes of that: `mix` in
+    /// all, whichever does it, and on its way from one to the other.
+    #[inline]
+    fn mixes(&self, c: &ProCControls, mix: f64) -> (f64, f64) {
+        let last = self.mix_last.now();
+        if last == 0.0 {
+            return (mix, c.outer_mix(mix));
+        }
+        Self::mixes_apart(c, mix, last)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn mixes_apart(c: &ProCControls, mix: f64, last: f64) -> (f64, f64) {
+        if last == 1.0 || !c.uses_three_bands() {
+            return (1.0, mix);
+        }
+        let inside = (1.0 - last) * c.outer_mix(mix);
+        let wet = mix * (inside + last);
+        let outer = wet + inside * (1.0 - mix);
+        (if outer > 0.0 { wet / outer } else { 1.0 }, outer)
     }
 
     /// Keep what the detector hears (its key behind the level and the EQ)
@@ -1489,7 +1530,10 @@ impl CompressorProcessor {
 
         let out_gain_only = self.cached_out_gain(out_db);
         // With a dry signal beside it, the mix has to come last.
-        let mixes_inside = self.parallel.is_idle();
+        if self.mix_last.now() != if self.parallel.is_idle() { 0.0 } else { 1.0 } {
+            self.move_mix(c);
+        }
+        let (inner_mix, outer_mix) = self.mixes(c, mix);
         let (wet_proc, gr_db) = if c.uses_three_bands()
             && let Some(bands) = &mut self.bands
         {
@@ -1499,7 +1543,7 @@ impl CompressorProcessor {
                 feedback,
                 trim: out_gain_only,
                 colour_first: c.drive_first,
-                mix: if mixes_inside { mix } else { 1.0 },
+                mix: inner_mix,
             };
             bands.process(proc_audio, proc_sc, &mut self.channels, settings)
         } else {
@@ -1517,7 +1561,7 @@ impl CompressorProcessor {
         // At higher rates the dry signal stays outside the FIR filters.
         // Blend after decimation so that 0% wet nulls with delayed dry.
         let mix = if c.oversampling == OversampleFactor::Off {
-            self.outer_mix(c, mix)
+            outer_mix
         } else {
             1.0
         };
@@ -1677,7 +1721,7 @@ impl CompressorProcessor {
                                     && !c.sc_audition
                                     && let Some(sm) = self.smooth
                                 {
-                                    blend[i / factor] = self.outer_mix(&c, sm.mix);
+                                    blend[i / factor] = self.mixes(&c, sm.mix).1;
                                     let gain = self.cached_in_gain(sm.input_gain_db);
                                     dry[i / factor][0] *= gain;
                                     dry[i / factor][1] *= gain;

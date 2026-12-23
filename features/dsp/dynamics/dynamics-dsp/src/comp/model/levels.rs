@@ -22,27 +22,6 @@ pub fn balance(pan: f64) -> [f64; 2] {
     [1.0 - pan.clamp(0.0, 1.0), 1.0 + pan.clamp(-1.0, 0.0)]
 }
 
-/// Two gains on a stereo frame: on left and right, or on mid and side.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Place {
-    pub gains: [f64; 2],
-    pub mid_side: bool,
-}
-
-impl Place {
-    #[inline]
-    #[must_use]
-    pub fn of(self, [left, right]: [f64; 2]) -> [f64; 2] {
-        let [a, b] = self.gains;
-        if self.mid_side {
-            let (mid, side) = (0.5 * (left + right) * a, 0.5 * (left - right) * b);
-            [mid + side, mid - side]
-        } else {
-            [left * a, right * b]
-        }
-    }
-}
-
 /// The wet signal's place, and a dry signal added to it before the mix.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Parallel {
@@ -73,9 +52,9 @@ impl Parallel {
         [self.wet_pan, self.dry_pan].iter().all(|pan| (-1.0..=1.0).contains(pan)) && (0.0..=100.0).contains(&self.dry_gain)
     }
 
-    fn gains(&self) -> [f64; 4] {
-        let ([wet_a, wet_b], [dry_a, dry_b]) = (balance(self.wet_pan), balance(self.dry_pan));
-        [wet_a, wet_b, dry_a * self.dry_gain, dry_b * self.dry_gain]
+    /// The wet signal's and the dry one's.
+    fn gains(&self) -> [[f64; 2]; 2] {
+        [balance(self.wet_pan), balance(self.dry_pan).map(|gain| gain * self.dry_gain)]
     }
 }
 
@@ -88,6 +67,16 @@ pub struct Glide {
 }
 
 impl Glide {
+    /// Stays at `gain` until it's aimed.
+    #[must_use]
+    pub const fn resting_at(gain: f64) -> Self {
+        Self {
+            now: gain,
+            to: gain,
+            coeff: 1.0,
+        }
+    }
+
     #[must_use]
     pub fn at(gain: f64, rate: f64) -> Self {
         let mut glide = Self {
@@ -109,9 +98,16 @@ impl Glide {
     }
 
     /// Whether it stays at `gain`.
+    #[inline]
     #[must_use]
     pub fn rests_at(&self, gain: f64) -> bool {
         self.now == gain && self.to == gain
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn now(&self) -> f64 {
+        self.now
     }
 
     #[inline]
@@ -126,43 +122,89 @@ impl Glide {
     }
 }
 
+/// Two gains on a stereo frame, on left and right or on mid and side, each
+/// on its way to where it was set. Kept as what each side gives itself and
+/// the other, so going from one pair to the other glides like a gain does.
+#[derive(Debug, Clone, Copy)]
+pub struct Pan {
+    left: Glide,
+    right: Glide,
+    /// From each side to the other: nothing on left and right.
+    cross: Glide,
+}
+
+impl Pan {
+    #[must_use]
+    pub fn at(gains: [f64; 2], mid_side: bool, rate: f64) -> Self {
+        let [left, right, cross] = Self::matrix(gains, mid_side).map(|gain| Glide::at(gain, rate));
+        Self { left, right, cross }
+    }
+
+    fn matrix([a, b]: [f64; 2], mid_side: bool) -> [f64; 3] {
+        if mid_side {
+            let own = f64::midpoint(a, b);
+            [own, own, 0.5 * (a - b)]
+        } else {
+            [a, b, 0.0]
+        }
+    }
+
+    pub fn aim(&mut self, gains: [f64; 2], mid_side: bool, rate: f64) {
+        let [left, right, cross] = Self::matrix(gains, mid_side);
+        self.left.aim(left, rate);
+        self.right.aim(right, rate);
+        self.cross.aim(cross, rate);
+    }
+
+    pub fn snap(&mut self) {
+        self.left.snap();
+        self.right.snap();
+        self.cross.snap();
+    }
+
+    /// Whether it stays at one gain, the same for both sides.
+    #[must_use]
+    pub fn rests_at(&self, gain: f64) -> bool {
+        self.left.rests_at(gain) && self.right.rests_at(gain) && self.cross.rests_at(0.0)
+    }
+
+    #[inline]
+    pub fn step(&mut self, [left, right]: [f64; 2]) -> [f64; 2] {
+        let (own_left, own_right, cross) = (self.left.step(), self.right.step(), self.cross.step());
+        [left * own_left + right * cross, right * own_right + left * cross]
+    }
+}
+
 /// [`Parallel`], playing.
 #[derive(Debug, Clone)]
 pub(super) struct ParallelMix {
-    gains: [Glide; 4],
-    mid_side: bool,
+    wet: Pan,
+    dry: Pan,
     idle: bool,
 }
 
-const ALONE: [f64; 4] = [1.0, 1.0, 0.0, 0.0];
-
 impl ParallelMix {
     pub(super) fn new(parallel: Parallel, rate: f64) -> Self {
-        let mut mix = Self {
-            gains: parallel.gains().map(|gain| Glide::at(gain, rate)),
-            mid_side: parallel.mid_side,
-            idle: true,
-        };
+        let [wet, dry] = parallel.gains().map(|gains| Pan::at(gains, parallel.mid_side, rate));
+        let mut mix = Self { wet, dry, idle: true };
         mix.settle();
         mix
     }
 
     fn settle(&mut self) {
-        self.idle = self.gains.iter().zip(ALONE).all(|(glide, rest)| glide.rests_at(rest));
+        self.idle = self.wet.rests_at(1.0) && self.dry.rests_at(0.0);
     }
 
     pub(super) fn aim(&mut self, parallel: Parallel, rate: f64) {
-        for (glide, gain) in self.gains.iter_mut().zip(parallel.gains()) {
-            glide.aim(gain, rate);
-        }
-        self.mid_side = parallel.mid_side;
+        let [wet, dry] = parallel.gains();
+        self.wet.aim(wet, parallel.mid_side, rate);
+        self.dry.aim(dry, parallel.mid_side, rate);
         self.settle();
     }
 
     pub(super) fn snap(&mut self) {
-        for glide in &mut self.gains {
-            glide.snap();
-        }
+        self.wet.snap();
+        self.dry.snap();
         self.settle();
     }
 
@@ -171,20 +213,14 @@ impl ParallelMix {
         self.idle
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn mix(&mut self, wet: [f64; 2], dry: [f64; 2]) -> [f64; 2] {
-        if self.idle {
-            return wet;
-        }
-        let [wet_a, wet_b, dry_a, dry_b] = self.gains.each_mut().map(Glide::step);
-        let place = |gains, frame| {
-            Place {
-                gains,
-                mid_side: self.mid_side,
-            }
-            .of(frame)
-        };
-        let (wet, dry) = (place([wet_a, wet_b], wet), place([dry_a, dry_b], dry));
+        if self.idle { wet } else { self.placed(wet, dry) }
+    }
+
+    #[inline(never)]
+    fn placed(&mut self, wet: [f64; 2], dry: [f64; 2]) -> [f64; 2] {
+        let (wet, dry) = (self.wet.step(wet), self.dry.step(dry));
         self.settle();
         [wet[0] + dry[0], wet[1] + dry[1]]
     }
