@@ -495,9 +495,20 @@ fn a_real_plug_ins_own_change_is_saved_while_its_window_is_open() {
     click_track(&engine, 1);
     add(&engine, 1, gain_slot(10, -6.0));
     from_the_start(&engine, u64::from(BLOCK));
+    // The plug-in's own text for its gain. A busy machine (the whole suite
+    // on every core) can be slow to make its sandboxed instance: until
+    // then the slot lists no text, so a block is played and it's asked
+    // again, for a minute at most.
     let gain_text = |engine: &Engine| {
-        let listed = run(engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "gain"})).unwrap().unwrap();
-        listed[0]["value"].as_str().unwrap().to_owned()
+        let began = std::time::Instant::now();
+        loop {
+            let listed = run(engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "gain"})).unwrap().unwrap();
+            if let Some(text) = listed[0]["value"].as_str() {
+                return text.to_owned();
+            }
+            assert!(began.elapsed() < std::time::Duration::from_secs(60), "no value text in a minute: {listed}");
+            from_the_start(engine, u64::from(BLOCK));
+        }
     };
     assert_eq!(gain_text(&engine), "-6.00 dB");
     let listed = run(&engine, "plugin_query.list_effects", json!({"track": 1})).unwrap().unwrap();

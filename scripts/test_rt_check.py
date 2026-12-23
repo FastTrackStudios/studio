@@ -125,6 +125,17 @@ class Finding(unittest.TestCase):
         )
         self.assertEqual([(g.path.as_posix(), g.target) for g in guards], [("a/tests/it/no_alloc.rs", "it")])
 
+    def test_a_target_file_with_its_modules_in_a_folder_of_its_name_is_that_target(self):
+        guards = self.guards(
+            {
+                "a/Cargo.toml": manifest("a"),
+                "a/tests/integration.rs": "mod integration { mod host; }",
+                "a/tests/integration/host.rs": GUARDED,
+                "a/tests/support/mod.rs": GUARDED,
+            }
+        )
+        self.assertEqual([(g.path.as_posix(), g.target) for g in guards], [("a/tests/integration/host.rs", "integration")])
+
     def test_a_custom_test_target_keeps_its_name(self):
         [guard] = self.guards(
             {
