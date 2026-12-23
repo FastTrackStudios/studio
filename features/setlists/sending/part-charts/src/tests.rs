@@ -177,6 +177,7 @@ fn set() -> Setlist {
                 key: Some(Key::major(4)),
                 tempo: None,
                 part: None,
+                plan: setlist::SongPlan::default(),
             }),
             entry(4, Piece::song(SongId("gone".into()), "Gone")),
         ],

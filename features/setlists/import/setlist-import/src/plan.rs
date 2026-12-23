@@ -119,6 +119,7 @@ pub fn plan_shaped(note: &Note, id: &SetlistId, show: Option<&Planned>, shape: &
                     key: song.key,
                     tempo: None,
                     part: Some(*part),
+                    plan: setlist::SongPlan::default(),
                 },
                 _ => Piece::song(song.id.clone(), &song.title),
             };

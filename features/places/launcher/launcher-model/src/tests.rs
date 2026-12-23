@@ -135,6 +135,7 @@ fn resolved() -> Resolved {
                 key: None,
                 tempo: Some(72.0),
                 part: None,
+                plan: setlist::SongPlan::default(),
             },
         ),
     ];

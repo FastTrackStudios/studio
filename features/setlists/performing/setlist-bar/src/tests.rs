@@ -259,6 +259,7 @@ fn a_part_of_a_show_shows_its_part_of_the_show() {
         key: None,
         tempo: None,
         part: Some(setlist::Part { start, end }),
+        plan: setlist::SongPlan::default(),
     };
     let resolved = Resolved {
         setlist: Setlist {
@@ -280,7 +281,7 @@ fn a_part_of_a_show_shows_its_part_of_the_show() {
 
 #[test]
 fn a_part_of_a_session_with_no_regions_still_fills_as_it_plays() {
-    let piece = Piece::Song { song: SongId("show".into()), title: "Drive".into(), artist: None, arrangement: None, key: None, tempo: None, part: Some(setlist::Part { start: 100.0, end: 300.0 }) };
+    let piece = Piece::Song { song: SongId("show".into()), title: "Drive".into(), artist: None, arrangement: None, key: None, tempo: None, part: Some(setlist::Part { start: 100.0, end: 300.0 }), plan: setlist::SongPlan::default() };
     let resolved = Resolved {
         setlist: Setlist { id: SetlistId("set".into()), name: "Show".into(), details: Default::default(), entries: vec![entry(1, piece)] },
         availability: vec![here()],

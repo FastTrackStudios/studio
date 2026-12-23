@@ -14,7 +14,7 @@ pub use changes::{Change, ChangeKind, Changes, between, changes};
 use people::{PeopleError, PersonKey, TeamKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use setlist::{Event, EventId, EventReport, Lineup, Piece, Position, Setlist, SetlistError, Setlists, SlotItem, Takes, TimeOfDay};
+use setlist::{Event, EventId, EventReport, Lineup, Position, Setlist, SetlistError, Setlists, SlotItem, Takes, TimeOfDay};
 
 /// One person in a set: who, what they play (each position with when),
 /// their monitor and notes.
@@ -379,7 +379,7 @@ fn summary(setlists: &Setlists, set: &Setlist, times: &str) -> SetSummary {
         .enumerate()
         .map(|(at, entry)| SongLine {
             number: at + 1,
-            title: title_of(&entry.piece),
+            title: entry.piece.title(),
             extras: lineup
                 .positions
                 .iter()
@@ -543,14 +543,6 @@ fn first_name(name: &str) -> &str {
     name.split_whitespace().next().unwrap_or(name)
 }
 
-fn title_of(piece: &Piece) -> String {
-    match piece {
-        Piece::Song { title, song, .. } if title.is_empty() => song.0.clone(),
-        Piece::Song { title, .. } | Piece::Item { title, .. } => title.clone(),
-        Piece::Section { name } => name.clone(),
-    }
-}
-
 /// Entry `id`'s number among the set's songs, from 1 (0 when it isn't one).
 fn song_number(set: &Setlist, id: setlist::EntryId) -> usize {
     set.songs().position(|e| e.id == id).map_or(0, |at| at + 1)
@@ -558,7 +550,7 @@ fn song_number(set: &Setlist, id: setlist::EntryId) -> usize {
 
 fn song_label(set: &Setlist, id: setlist::EntryId) -> String {
     match set.entry(id) {
-        Some(entry) => format!("song {}, {}", song_number(set, id), title_of(&entry.piece)),
+        Some(entry) => format!("song {}, {}", song_number(set, id), entry.piece.title()),
         None => format!("entry {id}"),
     }
 }

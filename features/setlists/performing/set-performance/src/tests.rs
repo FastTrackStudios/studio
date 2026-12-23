@@ -139,6 +139,7 @@ fn sunday() -> (Performer<FakeEngine>, FakeEngine) {
             arrangement: None,
             key: Some(Key::major(2)),
             tempo: None, part: None,
+            plan: setlist::SongPlan { capo: 2, ..setlist::SongPlan::default() },
         },
         Piece::song(SongId("missing".into()), ""),
         Piece::song(SongId("three".into()), ""),
@@ -200,6 +201,7 @@ fn a_song_is_played_in_its_entry_s_key() {
     let key = engine.project().key.key().unwrap();
     assert_eq!(key.root, 2);
     assert_eq!(performer.followed().unwrap().key, Some(Key::major(2)));
+    assert_eq!(performer.followed().unwrap().plan.capo, 2, "the date's choices, for whoever serves them");
 }
 
 #[test]
@@ -490,6 +492,7 @@ fn show() -> (Performer<FakeEngine>, FakeEngine) {
             key: None,
             tempo: None,
             part: Some(setlist::Part { start, end }),
+            plan: setlist::SongPlan::default(),
         };
         store.execute(SetlistAction::AddEntry { setlist: id(), piece, at: None }).unwrap();
     }

@@ -474,7 +474,7 @@ impl<E: Engine> Performer<E> {
         let performance = inner.stage.performance.as_ref()?;
         let resolved = inner.resolved.as_ref()?;
         let (entry, availability) = resolved.find(performance.current)?;
-        let (Piece::Song { song, title, key, .. }, Availability::Here { folder, chart, key: own, .. }) = (&entry.piece, availability) else {
+        let (Piece::Song { song, title, key, plan, .. }, Availability::Here { folder, chart, key: own, .. }) = (&entry.piece, availability) else {
             return None;
         };
         Some(Followed {
@@ -485,6 +485,7 @@ impl<E: Engine> Performer<E> {
             folder: folder.clone(),
             chart: chart.clone(),
             key: key.or(*own),
+            plan: plan.clone(),
         })
     }
 }
