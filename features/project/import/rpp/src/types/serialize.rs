@@ -1023,7 +1023,7 @@ impl RppSerialize for TempoTimeEnvelope {
         for pt in &self.points {
             out.push_str(&format!("{}PT {:.12} {:.10} {}", inner, pt.position, pt.tempo, pt.shape));
             if let Some(ts) = pt.time_signature_encoded {
-                out.push_str(&format!(" {}", ts));
+                out.push_str(&format!(" {}", ts.cast_unsigned()));
                 // When time signature is present, emit the full PT line
                 out.push_str(&format!(
                     " {} {} {} \"{}\" {} {} {}",
@@ -1118,7 +1118,7 @@ fn write_tempo_point(out: &mut String, indent: &str, pt: &super::time_tempo::Tem
     if more {
         out.push_str(&format!(
             " {} {} {} {} \"{}\" {} {} {}",
-            pt.time_signature_encoded.unwrap_or(0),
+            pt.time_signature_encoded.unwrap_or(0).cast_unsigned(),
             b(pt.selected),
             pt.unknown1,
             pt.bezier_tension,

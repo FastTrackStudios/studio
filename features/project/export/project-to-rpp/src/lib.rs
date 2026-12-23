@@ -222,8 +222,9 @@ fn tempo(project: &ProjectState, text: &mut String) {
             tempo: point.bpm,
             shape: point.shape.to_reaper(),
             time_signature_encoded: point.signature.map(|signature| {
-                let (beats, unit) = meter_of(signature);
-                unit * 65_536 + beats
+                // Both fit: the tempo map keeps no meter that doesn't.
+                let half = |n: u32| u16::try_from(n).unwrap_or(u16::MAX);
+                TempoTimePoint::encoded_time_signature(half(signature.numerator), half(signature.denominator))
             }),
             // REAPER's flag on every point it saves with a meter.
             unknown1: i32::from(point.signature.is_some()),

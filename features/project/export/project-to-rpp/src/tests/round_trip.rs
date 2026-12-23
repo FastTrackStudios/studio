@@ -336,6 +336,22 @@ fn a_tempo_map_with_no_point_at_the_start_is_given_one() {
     assert!(!write(&ProjectState::default()).text.contains("TEMPOENVEX"), "no changes, no map");
 }
 
+/// Every meter the tempo map takes, up to 65,535 over 65,535: a denominator
+/// from 32,768 up sets the number's top bit.
+#[test]
+fn a_meter_at_the_edge_of_its_sixteen_bits_is_written_and_read_back() {
+    use tempo_map::{TempoAction, TempoPoint, TimeSignature};
+    let meters = [(3, 32_767), (3, 32_768), (u32::from(u16::MAX), 1), (1, u32::from(u16::MAX)), (u32::from(u16::MAX), u32::from(u16::MAX))];
+    for (beats, unit) in meters {
+        let point = TempoPoint { signature: Some(TimeSignature::new(beats, unit)), ..TempoPoint::new(0.0, 120.0) };
+        let first = ProjectState::default().apply(&TempoAction::AddTempoPoint { point }.into()).expect("the contract takes it");
+        let written = write(&first);
+        let encoded = format!("PT 0.000000000000 120.0000000000 1 {} ", u64::from(unit) * 65_536 + u64::from(beats));
+        assert!(written.text.contains(&encoded), "{encoded} in:\n{}", written.text);
+        assert_eq!(read(&written.text).tempo.points(), first.tempo.points(), "{beats}/{unit}");
+    }
+}
+
 /// REAPER keeps an automation item's place in quarter notes beside its
 /// seconds: through the tempo map, now that it's in the file.
 #[test]
