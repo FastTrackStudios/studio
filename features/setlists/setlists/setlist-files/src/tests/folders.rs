@@ -248,7 +248,7 @@ fn an_event_its_people_and_teams_are_files_a_person_would_find() {
     for (key, name) in [("amy-north", "Amy North"), ("tess-vale", "Tess Vale")] {
         store.execute(SetlistAction::PutPerson { person: Person::named(key, name) }).unwrap();
     }
-    let team = Team { id: TeamId::new("tech"), name: "Tech".into(), people: vec![people::PersonKey::new("tess-vale")], notes: String::new() };
+    let team = Team { id: TeamId::new("tech"), name: "Tech".into(), people: vec![people::PersonKey::new("tess-vale").into()], notes: String::new(), org: None };
     store.execute(SetlistAction::PutTeam { team }).unwrap();
     let event = Event {
         crew: Lineup { positions: vec![Position::held("foh", "tess-vale")], players: Vec::new() },
@@ -277,6 +277,22 @@ fn an_event_its_people_and_teams_are_files_a_person_would_find() {
     assert_eq!(again.event(&EventId("spring".into())), Some(&event));
     assert_eq!(again.people().count(), 2);
     assert!(store.problems().is_empty(), "{:?}", store.problems());
+}
+
+/// Someone added under a key whose file is there but doesn't read (another
+/// Studio's newer form, a slip of the hand) gets a file beside it.
+#[test]
+fn a_new_persons_file_never_replaces_one_that_doesnt_read() {
+    let root = tempfile::tempdir().unwrap();
+    let store = store(root.path());
+    let people = root.path().join("Setlists/People");
+    fs::create_dir_all(&people).unwrap();
+    let broken = "version 2\nkey amy-north\nname \"Amy North\"\nphone 5\n";
+    fs::write(people.join("amy-north.person"), broken).unwrap();
+    store.execute(SetlistAction::PutPerson { person: Person::named("amy-north", "Amy North") }).unwrap();
+    assert_eq!(fs::read_to_string(people.join("amy-north.person")).unwrap(), broken);
+    assert!(people.join("amy-north (2).person").is_file());
+    assert_eq!(store.setlists().people().count(), 1);
 }
 
 #[test]

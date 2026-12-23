@@ -16703,8 +16703,55 @@ dependencies = [
 name = "people"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "schemars",
  "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "people-account"
+version = "26.12.3"
+dependencies = [
+ "account",
+ "people",
+ "session",
+]
+
+[[package]]
+name = "people-conformance"
+version = "26.12.3"
+dependencies = [
+ "people",
+]
+
+[[package]]
+name = "people-fake"
+version = "26.12.3"
+dependencies = [
+ "people",
+ "people-conformance",
+]
+
+[[package]]
+name = "people-files"
+version = "26.12.3"
+dependencies = [
+ "people",
+ "people-conformance",
+ "people-text",
+ "tempfile",
+]
+
+[[package]]
+name = "people-text"
+version = "26.12.3"
+dependencies = [
+ "music-catalog",
+ "people",
+ "proptest",
+ "styx-tree",
  "thiserror 2.0.21",
 ]
 
@@ -20430,6 +20477,7 @@ version = "26.12.3"
 dependencies = [
  "event-report",
  "people",
+ "people-text",
  "proptest",
  "setlist",
  "setlist-conformance",

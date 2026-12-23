@@ -156,3 +156,37 @@ song-key, set-playback and what they stand on: +1 each, `song-key` +6 as the
 song and setlist contracts name its `Key`) and the account crates stand on
 `session` (+5 for session, timeline, track, tempo-map, timebase, time,
 processor).
+
+## 5. The people store (#983), left for the integrator
+
+`people::PeopleStore` isn't wired or in the action table yet: today the
+`setlist.put_person`, `remove_person`, `put_team` and `remove_team` rows
+change people. When a screen or an agent needs one change at a time (an
+access, an account), the store is
+
+```rust
+let setlists: SetlistStoreRef = engine.setlist_store()?;
+let people = people_files::FolderPeople::new(folders.setlists.clone(), Box::new(move |person| setlists.setlists().where_is(person)));
+```
+
+wrapped in `Traced`, and the table's lines are
+
+```text
+People("people", people::PeopleAction, people::PeopleAction) {
+    AddPerson "add_person" Changes,
+    RenamePerson "rename_person" Changes,
+    SetSeats "set_seats" Changes,
+    DescribePerson "describe_person" Changes,
+    LinkAccount "link_account" Changes,
+    RemovePerson "delete_person" Destroys,
+    CreateTeam "create_team" Changes,
+    LinkOrganisation "link_organisation" Changes,
+    AddToTeam "add_to_team" Changes,
+    SetAccess "set_access" Changes,
+    RemoveFromTeam "remove_from_team" Destroys,
+    RemoveTeam "delete_team" Destroys,
+}
+```
+
+(`remove_person` and `remove_team` are the setlist's names today; if the
+setlist's four go, these take them.)

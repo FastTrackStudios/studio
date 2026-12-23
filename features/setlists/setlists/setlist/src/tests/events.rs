@@ -784,13 +784,14 @@ fn people_and_teams_are_put_and_removed() {
     let team = Team {
         id: TeamId::new("students"),
         name: "Students".into(),
-        people: vec![key("amy-north")],
+        people: vec![key("amy-north").into()],
         notes: String::new(),
+        org: None,
     };
     let state = run(&state, SetlistAction::PutTeam { team: team.clone() });
     assert_eq!(state.team(&team.id), Some(&team));
     let unknown = Team {
-        people: vec![key("nobody")],
+        people: vec![key("nobody").into()],
         ..team.clone()
     };
     assert_eq!(
@@ -831,6 +832,47 @@ fn people_and_teams_are_put_and_removed() {
         ),
         people::PeopleError::NoName.into()
     );
+}
+
+/// The people's own rules hold whichever store a change comes through.
+#[test]
+fn a_put_keeps_a_teams_last_owner_and_one_person_an_account() {
+    use people::{Access, Member, PeopleError};
+    let owned = Team {
+        id: TeamId::new("crew"),
+        name: "Crew".into(),
+        people: vec![
+            Member {
+                person: key("amy-north"),
+                access: Access::Owner,
+            },
+            key("lee-cho").into(),
+        ],
+        notes: String::new(),
+        org: None,
+    };
+    let state = run(&people_and_sets(), SetlistAction::PutTeam { team: owned.clone() });
+    let ownerless = Team {
+        people: vec![key("amy-north").into(), key("lee-cho").into()],
+        ..owned.clone()
+    };
+    assert_eq!(
+        refused(&state, SetlistAction::PutTeam { team: ownerless }),
+        PeopleError::LastOwner { team: owned.id }.into()
+    );
+    let signed_up = |of: &str, name: &str| SetlistAction::PutPerson {
+        person: Person {
+            account: Some("u-1".into()),
+            ..Person::named(of, name)
+        },
+    };
+    let state = run(&state, signed_up("amy-north", "Amy North"));
+    let state = run(&state, signed_up("amy-north", "Amy N."));
+    assert_eq!(
+        refused(&state, signed_up("lee-cho", "Lee Cho")),
+        PeopleError::AccountTaken { person: key("amy-north") }.into()
+    );
+    assert_eq!(state.where_is(&key("amy-north")), None, "a team isn't a plan");
 }
 
 #[test]

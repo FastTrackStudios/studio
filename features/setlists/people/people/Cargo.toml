@@ -9,7 +9,16 @@ description = "People, seats and teams with no account: a person is a name in a 
 [package.metadata.style]
 kind = "contract"
 
+[features]
+# `FakePeopleStore`, for other crates' tests.
+fake = ["architect/fake"]
+
 [dependencies]
+architect.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["fake"] }
+serde_json.workspace = true

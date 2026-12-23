@@ -1,4 +1,5 @@
-//! Songs, setlists, events, people and teams as text: Styx, like a session's `.session`.
+//! Songs, setlists, events and organizations as text: Styx, like a session's `.session`
+//! (a person's and a team's files are `people-text`'s).
 //! One field a line, in a fixed order, what's at its default left out,
 //! ids written in the text, a `version` line first. Reading refuses with
 //! the line and column of what's wrong.
@@ -9,7 +10,7 @@ use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
     Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
-use people::{Org, OrgId, Person, PersonKey, SeatId, Team, TeamId};
+use people::{Org, OrgId, PersonKey, SeatId};
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
 use styx_tree::{Payload, ScalarKind, Span, Value};
@@ -553,49 +554,6 @@ pub fn event_to_text(event: &Event) -> String {
             let _ = writeln!(out, "    {}", slot_text(slot));
         }
         out.push_str(")\n");
-    }
-    out
-}
-
-/// A person's file.
-pub fn person_to_text(person: &Person) -> String {
-    let Person {
-        key,
-        name,
-        seats,
-        contact,
-        colour: person_colour,
-        notes,
-    } = person;
-    let mut out = format!("// A person: Studio reads and writes it.\nversion {VERSION}\n");
-    line(&mut out, "key", &text(&key.0));
-    line(&mut out, "name", &quoted(name));
-    if !seats.is_empty() {
-        line(&mut out, "seats", &list(&seats.iter().map(|s| text(&s.0)).collect::<Vec<_>>()));
-    }
-    if !contact.is_empty() {
-        line(&mut out, "contact", &quoted(contact));
-    }
-    if let Some(value) = person_colour {
-        line(&mut out, "colour", &colour(*value));
-    }
-    if !notes.is_empty() {
-        line(&mut out, "notes", &quoted(notes));
-    }
-    out
-}
-
-/// A team's file.
-pub fn team_to_text(team: &Team) -> String {
-    let Team { id, name, people, notes } = team;
-    let mut out = format!("// A team: Studio reads and writes it. People are named by their key.\nversion {VERSION}\n");
-    line(&mut out, "id", &text(&id.0));
-    line(&mut out, "name", &quoted(name));
-    if !people.is_empty() {
-        line(&mut out, "people", &list(&people.iter().map(|p| text(&p.0)).collect::<Vec<_>>()));
-    }
-    if !notes.is_empty() {
-        line(&mut out, "notes", &quoted(notes));
     }
     out
 }
@@ -1233,22 +1191,6 @@ pub fn series_from_text(text: &str) -> Result<Event> {
     })
 }
 
-/// A person from their file's text.
-pub fn person_from_text(text: &str) -> Result<Person> {
-    parse(text, |reader, fields| {
-        let key_value = reader.required(fields, "key")?;
-        let mut person = Person::named(&reader.text(key_value)?, &reader.text(reader.required(fields, "name")?)?);
-        if let Some(v) = fields.take("seats") {
-            person.seats = reader.texts(v)?.into_iter().map(SeatId).collect();
-        }
-        person.contact = fields.take("contact").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
-        person.colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
-        person.notes = fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
-        person.check().map_err(|why| reader.refused(key_value, why))?;
-        Ok(person)
-    })
-}
-
 /// An organization from its file's text.
 pub fn org_from_text(text: &str) -> Result<Org> {
     parse(text, |reader, fields| {
@@ -1268,29 +1210,5 @@ pub fn org_from_text(text: &str) -> Result<Org> {
         };
         org.check().map_err(|why| reader.refused(id_value, why))?;
         Ok(org)
-    })
-}
-
-/// A team from its file's text.
-pub fn team_from_text(text: &str) -> Result<Team> {
-    parse(text, |reader, fields| {
-        let id_value = reader.required(fields, "id")?;
-        let team = Team {
-            id: TeamId(reader.text(id_value)?),
-            name: reader.text(reader.required(fields, "name")?)?,
-            people: fields
-                .take("people")
-                .map(|v| reader.texts(v))
-                .transpose()?
-                .unwrap_or_default()
-                .into_iter()
-                .map(PersonKey)
-                .collect(),
-            notes: fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default(),
-        };
-        // Who's in it is checked against the people when it's changed: a
-        // person's file not synced yet never stops the team loading.
-        team.check(|_| true).map_err(|why| reader.refused(id_value, why))?;
-        Ok(team)
     })
 }
