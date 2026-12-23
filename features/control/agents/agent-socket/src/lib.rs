@@ -460,6 +460,54 @@ fn opens(pass: &str, offered: &str) -> bool {
     pass.len() == offered.len() && pass.bytes().zip(offered.bytes()).fold(0u8, |differ, (a, b)| differ | (a ^ b)) == 0
 }
 
+/// A client's requests run, and the history step it opened, if one is open:
+/// when the client goes with it open (it ended, crashed, was stopped), the
+/// step is ended for it, kept and called unfinished, so nobody else's edits
+/// join it.
+struct OpenSteps<'h> {
+    host: &'h dyn Host,
+    open: Option<Opened>,
+}
+
+struct Opened {
+    name: String,
+    by: session::Author,
+    window: Option<usize>,
+    song: Option<String>,
+}
+
+impl OpenSteps<'_> {
+    fn run(&mut self, window: Option<usize>, song: Option<&str>, request: Request) -> Result<Option<Value>, Refusal> {
+        use history::HistoryAction::{BeginHistoryStep, EndHistoryStep};
+        let by = request.by;
+        let step = match &request.action {
+            actions::Action::ProjectHistory(step) => Some(step.clone()),
+            _ => None,
+        };
+        let ran = match song {
+            Some(song) => self.host.run_on(song, request),
+            None => self.host.run(window, request),
+        };
+        match step {
+            Some(BeginHistoryStep { name, .. }) if ran.is_ok() => self.open = Some(Opened { name, by, window, song: song.map(str::to_owned) }),
+            Some(EndHistoryStep { .. }) if ran.is_ok() => self.open = None,
+            _ => {}
+        }
+        ran
+    }
+}
+
+impl Drop for OpenSteps<'_> {
+    fn drop(&mut self) {
+        let Some(Opened { name, by, window, song }) = self.open.take() else { return };
+        let end = history::HistoryAction::EndHistoryStep { name: name.clone(), unfinished: true };
+        if let Err(why) = self.run(window, song.as_deref(), Request { by, action: end.into() }) {
+            // Closed already (it was left too long, or its song is shut).
+            tracing::info!(%name, %why, "a client went with a history step open, and it couldn't be ended");
+        }
+    }
+}
+
 /// One client: its hello, then each request answered in turn.
 fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> io::Result<()> {
     let mut out = stream.try_clone()?;
@@ -471,6 +519,8 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
     }
     hello["windows"] = host.windows();
     writeln!(out, "{}", json!({ "hello": hello }))?;
+    // Closed when this client goes, however it goes.
+    let mut steps = OpenSteps { host, open: None };
     for line in lines {
         let line = line?;
         if line.trim().is_empty() {
@@ -495,10 +545,7 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                 .and_then(actions::Action::from_value)
                 .map(|action| Request { by, action });
             match parsed {
-                Ok(parsed) => match match song {
-                    Some(song) => host.run_on(song, parsed),
-                    None => host.run(window, parsed),
-                } {
+                Ok(parsed) => match steps.run(window, song, parsed) {
                     Ok(answer) => json!({ "id": id, "ok": answer }),
                     Err(refusal) => json!({ "id": id, "refused": refusal }),
                 },

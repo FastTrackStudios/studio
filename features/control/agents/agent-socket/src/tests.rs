@@ -223,3 +223,28 @@ fn a_pointer_command_line_that_doesnt_read_is_refused_with_the_usage() {
     assert!(Pointing::from_args(&args("--fly 1,1")).unwrap_err().contains("--fly?"));
     assert!(Pointing::from_args(&[]).unwrap_err().contains("nothing to do"));
 }
+
+/// A client that goes with a history step open has it ended for it, where
+/// it was opened; one that ended its own has nothing left to end.
+#[test]
+fn a_step_left_open_is_closed_when_its_client_leaves() {
+    let (dir, host, _serving) = serving();
+    let step = |name: &str, fields: Value| {
+        let mut value = fields;
+        value["action"] = json!(name);
+        Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(value).unwrap()).unwrap() }
+    };
+    let asked = || host.asked.lock().unwrap().iter().map(|(_, name, _)| name.clone()).collect::<Vec<_>>();
+    let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    client.run(step("project_history.begin_history_step", json!({ "name": "Agent: a" }))).unwrap();
+    client.run(step("project_history.end_history_step", json!({ "name": "Agent: a" }))).unwrap();
+    client.run(step("project_history.begin_history_step", json!({ "name": "Agent: b" }))).unwrap();
+    drop(client);
+    // The server hears of it on its own thread: asked until it has.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while asked().len() < 4 && std::time::Instant::now() < until {
+        std::thread::yield_now();
+    }
+    let (begin, end) = ("project_history.begin_history_step".to_owned(), "project_history.end_history_step".to_owned());
+    assert_eq!(asked(), [begin.clone(), end.clone(), begin, end]);
+}

@@ -285,6 +285,7 @@ fn run_document(
             let Some(engine_action) = engine_action_of(other) else {
                 return Err(needs_the_song_open(other, folder));
             };
+            doc.close_abandoned(history::When(now_seconds()));
             let edits = document_actions(parts, &doc.state(), &engine_action).map_err(Refusal::from)?;
             project::Project::execute_all(doc, edits).map_err(Refusal::from)?;
             let name = other.name().to_string();

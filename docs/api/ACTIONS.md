@@ -1402,7 +1402,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
-| `begin_history_step` | From now, every step joins one named step until it ends, undone and redone as one. | changes | `name`, `timeout_s`? | 1.0 |
+| `begin_history_step` | From now, every step joins one named step until it ends: one undo. | changes | `name`, `timeout_s`? | 1.0 |
 | `end_history_step` | End the named step open now. | changes | `name` | 1.0 |
 | `mark_history` | Name the point the document is at now, to go back to by name. | changes | `name` | 1.0 |
 | `remove_history_mark` | Take a mark's name away; the steps stay. | changes | `name` | 1.0 |

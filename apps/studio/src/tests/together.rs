@@ -270,7 +270,7 @@ fn a_batch_in_a_window_is_sent_once_when_its_step_closes() {
     assert_eq!(cody.borrow().sent(), sent, "nothing sent while the step is open");
     room.pump();
     assert_ne!(room.engine.project.state().mixer.strip(TrackId(1)).gain, 0.95, "the engine hasn't the batch yet");
-    step(history::HistoryAction::EndHistoryStep { name: "Agent: batch".into() });
+    step(history::HistoryAction::EndHistoryStep { name: "Agent: batch".into(), unfinished: false });
     assert_eq!(cody.borrow().sent(), sent + 1, "the batch, in one update");
     room.pump();
     assert_eq!(room.engine.project.state(), cody.borrow().project(), "the engine has what the window has");

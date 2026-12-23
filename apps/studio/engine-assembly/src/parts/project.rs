@@ -172,6 +172,7 @@ impl Engine {
     pub fn run_batch(&self, batch: actions::Batch) -> Result<u64, actions::BatchError> {
         use actions::{BatchError, Refusal};
         batch.check()?;
+        history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
         let now = self.changes().revision();
         if let Some(expected) = batch.if_revision
             && expected != now

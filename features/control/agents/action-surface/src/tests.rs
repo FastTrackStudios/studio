@@ -29,6 +29,7 @@ impl Runner for Fake {
             }
             // The project as its edits left it (the history's own step marks aren't edits).
             Action::Read(actions::read::ReadAction::GetProject) => Ok(Some(json!({ "edits": changes.iter().filter(|name| !name.starts_with("project_history.")).count() }))),
+            Action::ProjectHistoryRead(_) => Ok(Some(json!({ "changes": { "revision": changes.len() } }))),
             Action::Mixer(_) => Err(Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) })),
             action if action.is_document_edit() || matches!(action, Action::ProjectHistory(_) | Action::History(_)) => {
                 changes.push(name);
@@ -175,4 +176,27 @@ fn an_old_name_runs_the_new_action_and_says_what_to_call_it() {
     assert!(surface.ops().iter().all(|op| op.name != "transport.start"));
     assert_eq!(surface.call("transport.play", json!({})).unwrap(), json!({ "ran": "transport.play" }));
     assert_eq!(surface.call("transport.begin", json!({})).unwrap_err().class, Class::NotFound);
+}
+
+#[test]
+fn a_group_in_a_step_the_caller_opened_joins_it_and_a_discarded_one_goes_back_to_where_it_began() {
+    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    let add = |id: u64| surface.call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } })).unwrap();
+    let count = |name: &str| surface.runner().log.lock().unwrap().iter().filter(|ran| *ran == name).count();
+    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a" })).unwrap();
+    for id in 1..=3 {
+        surface.begin_group("Batch").unwrap();
+        add(id);
+        surface.end_group("Batch", true).unwrap();
+    }
+    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (1, 0), "one step, still open");
+    surface.begin_group("Batch").unwrap();
+    add(4);
+    surface.end_group("Batch", false).unwrap();
+    assert_eq!((count("project_history.restore_history"), count("history.undo")), (1, 0), "its own part alone is taken back");
+    surface.call("project_history.end_history_step", json!({ "name": "Agent: a" })).unwrap();
+    // The step ended: the next group is a step of its own again.
+    surface.begin_group("Batch").unwrap();
+    surface.end_group("Batch", true).unwrap();
+    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (2, 2));
 }
