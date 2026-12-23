@@ -15,6 +15,7 @@ mic-modeling-dsp.workspace = true
 parameters.workspace = true
 processor.workspace = true
 audio.workspace = true
+dsp-core.workspace = true
 time.workspace = true
 architect = { workspace = true, features = ["rt"] }
 thiserror = { workspace = true, features = ["std"] }

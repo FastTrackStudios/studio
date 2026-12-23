@@ -138,5 +138,6 @@ time.workspace = true
 transport.workspace = true
 midi.workspace = true
 audio.workspace = true
+dsp-core = { workspace = true, features = ["golden"] }
 # A VST3 through Studio's hosting, sandboxed (tests/vst3_sandboxed.rs).
 test-plugins.workspace = true

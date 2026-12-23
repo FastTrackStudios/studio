@@ -9,6 +9,7 @@
 mod live;
 mod multiband;
 use audio::Audio;
+use dsp_core::playable;
 pub use live::{Reader, Readings, SPECTRUM_BINS};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -552,7 +553,7 @@ impl Processor for SaturationProcessor {
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
             for (into, from) in buffer[..frames].iter_mut().zip(input.channel(channel.min(last))) {
-                *into = *from;
+                *into = playable(*from);
             }
         }
         let watched = self.live.is_watched();

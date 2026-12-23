@@ -17,11 +17,13 @@ plugin-instance.workspace = true
 parameters.workspace = true
 processor.workspace = true
 audio.workspace = true
+dsp-core.workspace = true
 time.workspace = true
 architect = { workspace = true, features = ["rt"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
+dsp-core = { workspace = true, features = ["golden"] }
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true
 # A cabinet impulse response written to a file (tests/play.rs).

@@ -30,9 +30,11 @@ pub mod meter;
 pub mod modulation;
 pub mod time;
 
+pub mod broken;
 pub mod channel;
 pub mod num;
 
+pub use broken::playable;
 pub use channel::{Channel, PerChannel};
 pub use num::{
     count_to_f32, count_to_f64, count_to_i32, f32_to_index, f64_to_index, floor_f64, floor_to_i32, i32_to_f32, i64_to_f64, narrow,
