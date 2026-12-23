@@ -24,6 +24,9 @@ anyrender.workspace = true
 anyrender_vello_cpu.workspace = true
 # Pixel snapshots (MIT or Apache-2.0).
 png = "0.17"
+# An inline SVG read with the window's font (MIT or Apache-2.0): Blitz's own
+# version, whose tree it paints.
+usvg = { version = "0.48", default-features = false, features = ["text"] }
 # Which characters the window's font draws (MIT or Apache-2.0).
 skrifa = "0.44"
 

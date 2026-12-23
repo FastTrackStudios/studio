@@ -17,3 +17,6 @@ devenv.local.nix
 
 # Python bytecode: running scripts/test_*.py must not leave the worktree dirty (pr-verify refuses a dirty one)
 __pycache__/
+
+# What a picture test drew when it differs from its snapshot, to compare (headless-window).
+*.new.png
