@@ -130,7 +130,10 @@ pub enum EffectsError {
     NotOffline { block: String },
     #[error("{from} to {to} isn't a stretch of time")]
     BadRange { from: f64, to: f64 },
+    /// The chain's own refusal, written as it writes itself (its own
+    /// `error` word), so it reads back as itself.
     #[error(transparent)]
+    #[serde(untagged)]
     Signal(SignalError),
 }
 

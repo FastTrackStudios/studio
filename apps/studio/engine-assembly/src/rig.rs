@@ -68,7 +68,7 @@ pub fn profile_of(block: &signal::Block) -> Option<Profile> {
 
 /// The patches `block` holds, if it's a Signal fx with patches (a profile,
 /// patches alone, or a rig saved by `signal-live`).
-fn patches_of(block: &signal::Block) -> Option<Patches> {
+pub(crate) fn patches_of(block: &signal::Block) -> Option<Patches> {
     is_signal(block).then(|| patches_in(block.state.as_deref())).flatten()
 }
 

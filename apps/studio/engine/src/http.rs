@@ -211,7 +211,7 @@ fn batched(engine: &Engine, body: action_call::Value) -> Result<u64, actions::Ba
 /// A request as a front end sends it, run.
 fn ran(engine: &Engine, body: action_call::Value) -> Result<Option<Value>, actions::Refusal> {
     let request = actions::Request::from_value(body)?;
-    engine.run(request)
+    engine.run_from_outside(request)
 }
 
 /// A session's command (`new`, `open`, `save`, `import`) on a path on
@@ -378,12 +378,13 @@ async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> R
 
 // ── MCP ─────────────────────────────────────────────────────────────────
 
-/// The engine as the action surface's runner: every request through `run`.
+/// The engine as the action surface's runner: every request through
+/// `run_from_outside`.
 struct Engined(Arc<Engine>);
 
 impl action_surface::Runner for Engined {
     fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
-        self.0.run(request)
+        self.0.run_from_outside(request)
     }
 }
 

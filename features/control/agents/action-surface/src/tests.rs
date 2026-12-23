@@ -88,6 +88,15 @@ fn a_call_runs_the_request_and_a_refusal_is_a_typed_fault_naming_its_contract() 
 }
 
 #[test]
+fn an_effect_or_a_parameter_that_isnt_there_is_not_found_with_what_there_is() {
+    let why = signal::SignalError::UnknownParameter { block: "3".into(), kind: "reverb".into(), parameter: "decya".into(), nearest: ["decay".into()].into(), has: ["mix".into(), "decay".into()].into() };
+    let fault = fault_of(&Refusal::Effects(why.into()));
+    assert_eq!((fault.class, fault.detail["error"].clone(), fault.detail["nearest"].clone()), (Class::NotFound, json!("unknown_parameter"), json!(["decay"])));
+    assert!(fault.message.contains("did you mean decay?"), "{}", fault.message);
+    assert_eq!(fault.see, ["effects_read.list_chains"]);
+}
+
+#[test]
 fn a_window_refusal_says_no_window_is_attached() {
     let fault = fault_of(&Refusal::Action(actions::ActionError::WindowsOwn { name: "dock.toggle_dock".into() }));
     assert_eq!(fault.class, Class::Unavailable);

@@ -17,7 +17,7 @@ use crate::param::{ParamSpec, Unit};
 /// The `nam` contract's trims, in its order (`nam::number`): ids and range
 /// its. Saved as `input` and `output` before (`crate::legacy` reads those).
 #[allow(clippy::cast_possible_truncation)]
-const PARAMS: &[ParamSpec] = &[
+pub(super) const PARAMS: &[ParamSpec] = &[
     ParamSpec::new(nam::id::INPUT, "Input Gain", Unit::Db, nam::MIN_TRIM_DB as f32, nam::MAX_TRIM_DB as f32, 0.0),
     ParamSpec::new(nam::id::OUTPUT, "Output Gain", Unit::Db, nam::MIN_TRIM_DB as f32, nam::MAX_TRIM_DB as f32, 0.0),
 ];

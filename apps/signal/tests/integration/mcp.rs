@@ -257,8 +257,7 @@ fn an_agent_builds_a_rig_reads_it_back_saves_it_and_finds_it_again() {
             json!({ "owner": owner, "layer": "Nope", "block": block(90_001, "eq", "") }),
         )
         .expect_err("refused");
-    // (Over the socket this refusal reaches the client as `no_such_layer`, not as words: a gap, docs/signal/mcp.md.)
-    assert!(layer.contains("no layer Nope") || layer.contains("no_such_layer"), "{layer}");
+    assert!(layer.contains("no layer Nope"), "{layer}");
     let id = mcp
         .call(
             "effects_add_block",
@@ -273,6 +272,14 @@ fn an_agent_builds_a_rig_reads_it_back_saves_it_and_finds_it_again() {
         )
         .expect_err("refused");
     assert!(track.contains("isn't there"), "{track}");
+    // A kind nobody makes, named with the nearest there is.
+    let kind = mcp
+        .call(
+            "effects_add_block",
+            json!({ "owner": owner, "layer": "Main", "block": block(90_001, "compressor", "Leveller") }),
+        )
+        .expect_err("refused");
+    assert!(kind.contains("no effect compressor") && kind.contains("comp"), "{kind}");
     assert!(blocks(&mut mcp, guitar).is_empty(), "nothing was added by a refused call");
 
     // Built as one undo step: an EQ, a compressor, a plate-ish reverb.
@@ -295,6 +302,17 @@ fn an_agent_builds_a_rig_reads_it_back_saves_it_and_finds_it_again() {
     mcp.must(
         "effects_bypass_block",
         json!({ "owner": owner, "layer": "Main", "block": "90002", "bypass": true }),
+    );
+    // A parameter it hasn't, named with the ones it has.
+    let parameter_refused = mcp
+        .call(
+            "effects_set_block_parameter",
+            json!({ "owner": owner, "layer": "Main", "block": "90003", "parameter": "decya", "value": 0.5 }),
+        )
+        .expect_err("refused");
+    assert!(
+        parameter_refused.contains("no parameter decya") && parameter_refused.contains("did you mean decay"),
+        "{parameter_refused}"
     );
     let chain = blocks(&mut mcp, guitar);
     let ids: Vec<&str> = chain.iter().filter_map(|block| block["id"].as_str()).collect();
@@ -529,9 +547,19 @@ fn an_agent_programs_a_songs_changes_as_scenes_per_section_and_finds_them_again(
     again.end();
 }
 
+/// The song's session text with `from` written as `to`: as an older (or a
+/// newer) app saved it.
+fn rewritten(library: &Path, title: &str, from: &str, to: &str) {
+    let path = library.join("Songs").join(title).join(format!("{title}.session"));
+    let text = std::fs::read_to_string(&path).expect("the session's text");
+    assert!(text.contains(from), "{from} is in {}", path.display());
+    std::fs::write(&path, text.replace(from, to)).expect("written");
+}
+
 /// check-a-rig: what an agent reads to find what's wrong, without a
-/// refusal telling it: a kind that doesn't exist, a plug-in, a block
-/// that's off, a send that goes nowhere; the one send it may change.
+/// refusal telling it: a kind that doesn't exist (in a session saved with
+/// it), a plug-in, a block that's off, a send that goes nowhere; the one
+/// send it may change.
 #[test]
 fn an_agent_checks_a_rig_for_kinds_that_do_not_exist_plugins_blocks_off_and_routing() {
     const OWN: [&str; 17] = [
@@ -564,11 +592,26 @@ fn an_agent_checks_a_rig_for_kinds_that_do_not_exist_plugins_blocks_off_and_rout
         "effects_add_block",
         json!({ "owner": owner, "layer": "Main", "block": block(93_001, "eq", "Fine") }),
     );
-    // Not refused, and plays nothing: a kind nobody made.
+    // A kind nobody makes: refused of an agent now, and opened as it is in a session that has it.
+    let refused = mcp
+        .call(
+            "effects_add_block",
+            json!({ "owner": owner, "layer": "Main", "block": block(93_002, "flanger-9000", "Typo") }),
+        )
+        .expect_err("refused");
+    assert!(
+        refused.contains("no effect flanger-9000") && refused.contains("modulation"),
+        "{refused}"
+    );
     mcp.must(
         "effects_add_block",
-        json!({ "owner": owner, "layer": "Main", "block": block(93_002, "flanger-9000", "Typo") }),
+        json!({ "owner": owner, "layer": "Main", "block": block(93_002, "de-esser", "Typo") }),
     );
+    mcp.must("project_file_save_session", json!({}));
+    mcp.end();
+    rewritten(&library, title, "fts:de-esser", "fts:flanger-9000");
+    let mut mcp = start(root.path(), runtime.path(), &library);
+    mcp.must("studio_use_song", json!({ "song": title }));
     mcp.must("effects_add_block", json!({ "owner": owner, "layer": "Main", "block": { "id": "93003", "kind": { "plugin": { "format": "vst3", "id": "no-such-plugin", "name": "Ghost Amp" } } } }));
     mcp.must(
         "effects_add_block",

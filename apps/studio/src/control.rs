@@ -491,6 +491,8 @@ fn button_named(button: Option<&str>) -> Result<::tool::Button, String> {
 
 impl agent_socket::Host for Host {
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
+        // An effect or a parameter nothing here has, refused before a window takes it.
+        self.engine.check_from_outside(&request.action)?;
         if self.windows == 0 {
             return self.engine.run(request);
         }

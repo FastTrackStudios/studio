@@ -9,6 +9,7 @@
 //! that those didn't name (modules, layers, macros, a track's effect
 //! settings). Presets are [`crate::PresetAction`].
 
+use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -317,6 +318,32 @@ pub enum SignalError {
     FeedsItself { layer: String },
     #[error("preset {id} holds a {holds}, not a {wanted}")]
     WrongLevel { id: String, holds: Level, wanted: Level },
+    /// One of Signal's own that nothing here makes. The chain can't tell
+    /// (it only holds names): the engine's registry does, for a new
+    /// request, never for a session opened. `nearest`: the kinds there are
+    /// that read like it, or all of them when none does.
+    #[error("there's no effect {kind} (block {block}); there is {}", nearest.join(", "))]
+    NoSuchEffect { block: String, kind: String, nearest: Vec<String> },
+    /// A parameter one of Signal's own doesn't have, told as
+    /// [`NoSuchEffect`](Self::NoSuchEffect) is. `has`: every one it has, a
+    /// numbered family written once (`freq_1…freq_24`).
+    #[error("{kind} has no parameter {parameter} (block {block}){}; it has {}", did_you_mean(nearest), listed(has))]
+    UnknownParameter {
+        block: String,
+        kind: String,
+        parameter: String,
+        // Boxed: a refusal is passed about by value, and this is its widest.
+        nearest: Box<[String]>,
+        has: Box<[String]>,
+    },
+}
+
+fn did_you_mean(nearest: &[String]) -> String {
+    if nearest.is_empty() { String::new() } else { alloc::format!(", did you mean {}?", nearest.join(" or ")) }
+}
+
+fn listed(names: &[String]) -> String {
+    if names.is_empty() { "none by name".to_string() } else { names.join(", ") }
 }
 
 /// The levels a chain is composed at, and a preset is saved at.
