@@ -195,3 +195,30 @@ fn a_second_verse_is_a_lane_of_its_own_under_the_first() {
     let refused = edit_text(&first, &ChartAction::SetLyric { bar: 1, words: "3. Last".into() });
     assert_eq!(refused, Err(ChartRefusal::CannotEdit { bar: 1, why: "its section has no verse 2 yet".into() }));
 }
+
+#[test]
+fn a_bar_of_seven_with_one_chord_takes_another() {
+    let chart = "Song\n#G 97bpm 7/8\n\nVS 2\nG\nC // D /////\n";
+    let split = edited(chart, ChartAction::SetChord { bar: 1, beat: 5, chord: "Em".into() });
+    assert!(split.contains("\nG //// Em ///\n"), "{split}");
+    let tempo = tempo_map::TempoMap::constant(97.0, tempo_map::TimeSignature { numerator: 7, denominator: 8 });
+    let page = crate::page_of(&split, &tempo, "x").expect("a page");
+    let starts = |bar: u32| page.bar(bar).map(|bar| bar.slots.iter().filter(|slot| matches!(slot.kind, chart::SlotKind::Chord { .. })).map(|slot| slot.at / bar.beat_ticks() + 1).collect::<Vec<_>>());
+    assert_eq!((starts(1), starts(2)), (Some(vec![1, 5]), Some(vec![1, 3])));
+}
+
+#[test]
+fn a_clef_goes_on_the_header_line_and_comes_off_it() {
+    let clef = |value: &str| ChartAction::SetHeader { field: HeaderField::Clef, value: value.into() };
+    let treble = edited(CHART, clef("treble"));
+    assert!(treble.starts_with("Song\n#C 120bpm 4/4 treble\n\nVS 2"), "{treble}");
+    assert_eq!(crate::header_of(&treble).clef, "treble");
+    let alto = edited(&treble, clef("alto"));
+    assert!(alto.starts_with("Song\n#C 120bpm 4/4 alto\n"), "{alto}");
+    assert_eq!(edited(&alto, clef("")), CHART);
+    let bare = "Song\nTranscribed By Me\n\nVS 1\nG\n";
+    let named = edited(bare, clef("treble"));
+    assert!(named.starts_with("Song\nTranscribed By Me\n4/4 treble\n\nVS 1"), "{named}");
+    assert_eq!(edit_text(CHART, &clef("soprano")), Err(ChartRefusal::NotAMark { why: "a chart's clef is bass, treble, alto or tenor".into() }));
+    assert_eq!(crate::header_of("Song\n\nVS 1\nbass\n").clef, "", "a cue's word isn't the clef");
+}

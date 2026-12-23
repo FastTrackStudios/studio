@@ -435,7 +435,21 @@ fn ChartCentre() -> Element {
     // The last page that read: a chart typed into a state that doesn't
     // read keeps its last engraving up while the text panel says why.
     let page = keyflow.last_page.read().clone();
+    // Shown for someone else's instrument: their text and page, bar for bar
+    // the chart's; one that can't be moved shows as written, and says why.
+    let moved = use_memo(move || (keyflow.shown_for)().of(&keyflow.chart.read()));
+    let shown_for = (keyflow.shown_for)();
+    let (text, page) = match &*moved.read() {
+        Some(Ok((text, page))) => (text.clone(), page.clone()),
+        Some(Err(_)) | None => (chart.text.clone(), page),
+    };
     let execute = use_callback(move |action: ChartAction| {
+        if let Some(name) = (keyflow.shown_for)().name() {
+            return Err(match &*moved.peek() {
+                Some(Err(why)) => why.clone(),
+                _ => format!("Shown for {name}: choose As written in Info to edit"),
+            });
+        }
         let mut refused = None;
         keyflow.change(|chart| refused = chart.apply(&action).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
@@ -458,11 +472,11 @@ fn ChartCentre() -> Element {
         div { "data-slot-centre": "chart", style: "position:absolute; inset:0; display:flex; background:#0A0609;",
             EngravedPage {
                 width: keyflow.chart_room(),
-                text: chart.text.clone(),
+                text,
                 page,
                 execute,
                 revision: chart.revision,
-                song: chart.title.clone(),
+                song: shown_for.titled(&chart.title),
                 // A phone's top bar names the song already: its line says how the changes are kept.
                 line: keyflow.phone().then(|| crate::notes::phone_line(&keyflow.saving.read()).to_owned()),
                 playhead,

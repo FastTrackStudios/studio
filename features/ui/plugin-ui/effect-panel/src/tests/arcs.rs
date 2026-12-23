@@ -60,7 +60,7 @@ fn every_factory_pros_two_sided_knob_draws_nothing_at_zero() {
                 change.apply(&mut held, &mut None);
             }
             panel.show(&held);
-            if panel.scene(0.0).node(arc).expect("the arc").visible {
+            if panel.scene_with(0.0, arc).node(arc).expect("the arc").visible {
                 wrong.push(address);
             }
         }

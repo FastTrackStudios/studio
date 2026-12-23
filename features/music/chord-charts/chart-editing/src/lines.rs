@@ -21,6 +21,8 @@ pub struct Header {
     pub credit: String,
     /// The count-in's bars, as written.
     pub count: String,
+    /// The clef named on the header line, as written.
+    pub clef: String,
 }
 
 /// The header of the chart `text`, as its fields show it.
@@ -35,7 +37,33 @@ pub fn header_of(text: &str) -> Header {
         .map(|line| line["transcribed by".len()..].trim().to_owned())
         .unwrap_or_default();
     let count = lines.iter().find_map(|line| line.strip_prefix("Count ")).map(|n| n.trim().to_owned()).unwrap_or_default();
-    Header { title: format!("{name}{rest}"), subtitle: subtitle.to_owned(), credit, count }
+    // Above the first section only: a chart's `bass` further down is a cue.
+    let clef = text
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| line.is_empty() || line.starts_with(';'))
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .find(|line| is_key_line(line))
+        .and_then(|line| line.split_whitespace().find(|word| is_clef(word)))
+        .unwrap_or_default()
+        .to_owned();
+    Header { title: format!("{name}{rest}"), subtitle: subtitle.to_owned(), credit, count, clef }
+}
+
+/// A clef as a header line names it.
+pub(crate) fn is_clef(word: &str) -> bool {
+    chart::CLEFS.contains(&word) || matches!(word, "perc" | "percussion")
+}
+
+/// Whether `line` is the header's line of key, tempo, meter and clef
+/// (`#G 97bpm 4/4 treble`).
+fn is_key_line(line: &str) -> bool {
+    let is_meter = |word: &str| word.split_once('/').is_some_and(|(a, b)| a.parse::<u8>().is_ok() && b.parse::<u8>().is_ok());
+    let is_tempo = |word: &str| word.strip_suffix("bpm").is_some_and(|bpm| bpm.parse::<f64>().is_ok());
+    let is_key = |word: &str| chart::is_key(word.strip_prefix(['#', 'b']).unwrap_or(word));
+    let mut words = line.split_whitespace().peekable();
+    words.peek().is_some() && words.all(|word| is_meter(word) || is_tempo(word) || is_key(word) || is_clef(word))
 }
 
 /// A title line's parts: its name, its `(Subtitle)` if it has one, and
@@ -240,6 +268,31 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     Ok(splice(text, vec![((at, at), new)]))
                 }
                 (None, None) => Err(ChartRefusal::NoChart),
+            }
+        }
+        HeaderField::Clef => {
+            if !value.is_empty() && !chart::CLEFS.contains(&value) {
+                return Err(ChartRefusal::NotAMark { why: "a chart's clef is bass, treble, alto or tenor".to_owned() });
+            }
+            let title = title.ok_or(ChartRefusal::NoChart)?;
+            // On the line that says the key and the meter; a chart with none
+            // gets one, its meter said with it.
+            match head.iter().skip(1).find(|(_, line)| is_key_line(line)) {
+                Some(line) => {
+                    let mut words: Vec<&str> = line.1.split_whitespace().filter(|word| !is_clef(word)).collect();
+                    if !value.is_empty() {
+                        words.push(value);
+                    }
+                    let new = if words.is_empty() { String::new() } else { format!("{}\n", words.join(" ")) };
+                    Ok(splice(text, vec![(range(line), new)]))
+                }
+                None if value.is_empty() => Ok(text.to_owned()),
+                None => {
+                    let credit = head.iter().find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
+                    let at = range(credit.copied().unwrap_or(title)).1;
+                    let (top, bottom) = chart.initial_time_signature.map_or((4, 4), |ts| (ts.numerator, ts.denominator));
+                    Ok(splice(text, vec![((at, at), format!("{top}/{bottom} {value}\n"))]))
+                }
             }
         }
         HeaderField::CountIn => {

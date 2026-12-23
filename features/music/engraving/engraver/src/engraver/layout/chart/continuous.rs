@@ -351,7 +351,6 @@ impl ChartLayoutEngine {
                                 section_start_dynamic_stack: section_start_dynamic_stack.clone(),
                                 chart_measurements: &chart_measurements,
                                 global_section_measure_offset,
-                                time_signature,
                                 harmony_style: &harmony_style,
                                 text_metrics: &text_metrics,
                                 ctx: &ctx,
