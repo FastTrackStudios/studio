@@ -234,17 +234,18 @@ pub fn song_end(project: &ProjectState) -> f64 {
     items.chain(regions).chain(markers).fold(1.0, f64::max)
 }
 
-/// The tracks drawn `factor` times as tall, kept inside the contract's range.
 /// Quick-swap on `tracks`: each one's active comp's area under `at` taken
 /// from the next lane (or, `back`, the one before), and the same on every
 /// track of its edit group ([`ProjectState::comped_across_group`]): a
-/// group is swapped once, by its first track here. A track with no comp
+/// group is swapped once, by its first track here. Where the group can't
+/// follow, each of `tracks` in it is swapped alone. A track with no comp
 /// playing, or no area there, is left as it is.
 fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bool) -> Vec<ProjectAction> {
-    let mut swapped: Vec<TrackId> = Vec::new();
-    let mut out = Vec::new();
+    let (mut together, mut apart) = (Vec::new(), Vec::new());
+    let mut out: Vec<ProjectAction> = Vec::new();
     for track in tracks {
-        if swapped.contains(track) {
+        let group = project.editing.group_of(*track).map(|group| group.id);
+        if group.is_some_and(|group| together.contains(&group)) {
             continue;
         }
         let owner = Owner::Track(*track);
@@ -255,19 +256,20 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         if comping.apply(&action).is_err() {
             continue;
         }
-        let spread = project
-            .comped_across_group(*track, core::slice::from_ref(&action))
-            .unwrap_or_else(|_| vec![LaneAction { owner, action }]);
-        for action in spread {
-            if let Owner::Track(done) = action.owner {
-                swapped.push(done);
-            }
-            out.push(action.into());
+        let follows = !group.is_some_and(|group| apart.contains(&group));
+        let spread = follows.then(|| project.comped_across_group(*track, core::slice::from_ref(&action)).ok()).flatten();
+        if let Some(spread) = spread {
+            together.extend(group);
+            out.extend(spread.into_iter().map(ProjectAction::from));
+        } else {
+            apart.extend(group);
+            out.push(LaneAction { owner, action }.into());
         }
     }
     out
 }
 
+/// The tracks drawn `factor` times as tall, kept inside the contract's range.
 fn rows_by(view: &timeline::View, factor: f64) -> Edit {
     TimelineAction::SetRows { rows: (view.rows * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS) }.into()
 }
@@ -503,6 +505,9 @@ mod tests {
         let lanes = |track| done.comping(Owner::Track(track)).comp(CompId(9)).map(|comp| comp.areas.iter().map(|area| area.lane).collect::<Vec<_>>());
         assert_eq!(lanes(DRUMS), Some(vec![LaneId(1), LaneId(3)]));
         assert_eq!(lanes(BASS), lanes(DRUMS), "the group swapped once, together");
+        // Bass without the lane Drums swaps to: each swapped alone, once.
+        let renamed = grouped.apply(&on(BASS, CompingAction::RenameLane { id: LaneId(3), name: "other".into() })).expect("renames");
+        assert_eq!(asked(Command::SwapCompArea { back: false }, &renamed, &both), edit(Edit::Together(vec![on(DRUMS, swap(false)), on(BASS, swap(false))])));
     }
 
     #[test]
