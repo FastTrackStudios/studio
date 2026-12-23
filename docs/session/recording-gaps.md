@@ -10,71 +10,66 @@ engine command line or MCP):
 4. add a MIDI track with an instrument, record from a keyboard;
 5. play it back, undo and redo, save and reopen.
 
-How this was found: by reading the code on `main` at `dd17b6d08`
-(2026-12-15), the UI down to the engine, and the tests that cover each
-step. The app wasn't run on battleship before the work moved to Voyager,
-so every line below is still to be confirmed in the running app (`session
-look`, or the app's MCP `studio.look`), and each confirmed or corrected
-there.
+Walked again on 2026-12-23, on `main` at `0aa74505a`: a debug build on a Mac,
+headless (`session --headless --keep`, then `session look` and `session do`),
+in an empty home folder. "Seen" below is what that window drew or did. What
+a headless window can't be made to do (press inside a track's row, open its
+input menu, hear a sound card) is read from the code and its tests, and says
+"by the code". Nothing here was recorded from a real interface or keyboard.
+
+The first version of this page (2026-12-15, #1387) listed seven gaps. Four
+are closed: choosing a MIDI input, a screen to turn a MIDI port on, Save, and
+arm, input and monitor on the mixer's strips.
 
 ## The walk
 
 | # | Step | Today | Where |
 |---|---|---|---|
-| 1 | Open Session | works | `apps/session/src/main.rs` → `studio::launch::main_as(Product::Session)`. With no arguments it reopens the latest session, or makes an empty one (`apps/studio/src/launch/mod.rs`). |
-| 2 | New session | works | Toolbar **New**, Session only (`apps/studio/src/screen.rs`, around 2786–2839) → `launcher::press_new` → `Engine::new_session` (`apps/studio/engine-assembly/src/parts/session.rs`). |
-| 3a | Add a track | works | Toolbar **+ Track**, or double-click the empty track panel (`timeline-view/src/tcp.rs`) → `TrackAction::AddTrack`. Every track is the same kind: there's no audio, MIDI or instrument track to choose. |
-| 3b | Arm | works | The track panel's `arm` (`tcp.rs`) → `MixerAction::SetRecordArm`. Not on the mixer strips. |
-| 3c | Pick its input | works for audio | The track panel's `input` opens `InputList` (`tcp.rs`, from 148): no input, each open channel by the card's name, the stereo pairs, the input device. → `MixerAction::SetInput` (`Input::Audio`, `Input::Stereo`). The desktop engine opens up to 64 inputs. |
-| 3d | Monitor | works | `monitor` steps off, on, auto → `SetMonitoring` (`tests/input_monitoring.rs`). |
-| 3e | Record audio | works | Toolbar **Record** or the transport bar → `RecorderAction::ToggleRecording`. The recorder writes WAV takes (`features/project/recording/recorder/src/writer.rs`) and each lands as an item (#1241; stereo takes #1287). |
-| 4a | A track with an instrument | partial | Add a track, then the **Signal** screenset (`screen.rs`, "pick a track in the mixer"): its chain editor's catalog has `fts:synth` and `fts:sampler`. Hosted plug-ins aren't offered there: the catalog is built with `catalog(Vec::new())` (`screen.rs:2882`). Nothing in the timeline or the add-track gesture says so. |
-| 4b | Pick the keyboard | **missing** | `InputList` offers audio channels and stereo pairs only, never `Input::Midi` (`tcp.rs:153–156` use `input_choices` and `stereo_choices`; `mixer-view-model/src/input.rs` can name a MIDI input but nothing offers one). No screen turns a MIDI port on (below). |
-| 4c | Record MIDI | engine only | The engine plays an instrument from live MIDI and records MIDI takes (`engine-assembly/tests/midi_in.rs`, `midi_record.rs`); from the UI it can't be reached (4b). Recorded items edit in the **MIDI** screenset. |
-| 5a | Play back | works | Toolbar **Play/Stop**. |
-| 5b | Undo, redo | keys only | Ctrl+Z, Ctrl+Shift+Z (REAPER's 40029/40030, `key-profiles/src/commands.rs`) → `HistoryAction`. No button or menu. |
-| 5c | Save | **missing** | Ctrl+S (40026) is in the not-yet list (`key-profiles/src/commands/not_yet.rs:21`) and no control sends `project_file.save_session`. Every step is kept in `.session-history` as it happens, so nothing is lost; only the `.session` text waits for a save (MCP, `studio do`). A newcomer looking for Save finds nothing. |
-| 5d | Reopen | works | Toolbar **Open ▾** lists recent sessions; a fresh start reopens the latest. Save and reopen is tested over MCP (`apps/session/tests/integration/mcp.rs`). |
+| 1 | Open Session | works | Started plainly, the window reopens the latest session, or a new one when there's none (`apps/studio/src/launch/mod.rs`, by the code). Started with options, it opens on Home, with **New project** and the recent sessions (seen). |
+| 2 | New session | works, seen | **New project** on Home, Ctrl/Cmd+N, the title bar's New icon, or File ▸ New Session… on a Mac → `command.new_project`. It's `Songs/Untitled` in the library. |
+| 3a | Add a track | works, seen | The **+** over the track panel, or the large **+** under the last track. Both make the same plain track. In the Record and Organize modes a rail of track kinds (Keys, Synth, Lead Vocals…) adds that kind's tracks (`toolbars.rs`, by the code). |
+| 3b | Arm | works, seen | The round button on the track's row, and on its mixer strip → `mixer.set_record_arm`. |
+| 3c | Pick its input | works; menu by the code | An armed row shows its input field (**No input ▾**), as does the mixer strip: No input, Mono, Stereo, MIDI, monitoring, the audio device (`features/ui/kit/input-select`). |
+| 3d | Monitor | works, seen | **Mon** beside the input field, the strip's monitor button, or the input menu: on, off, auto. |
+| 3e | Record audio | works; not tried here | **Record** in the title bar, or `R`. The recorder writes WAV takes (`features/project/recording/recorder/src/writer.rs`) and each lands as an item. |
+| 4a | A track with an instrument | partial | Add a track, then its instrument: **synth** or **sampler** from the **Signal** screenset's Built in list (seen), or an installed plug-in from the browser's Plug-ins, whose **+** puts it on the selected track (by the code). The Signal screenset's own **Hosted** list is always empty (seen; `screen.rs`, `catalog(Vec::new())`). |
+| 4b | Pick the keyboard | works in two places | The input menu's **MIDI ▸** lists every input the computer has, each with its channels, and the virtual keyboard. A hardware port is still off until it's turned on in Settings ▸ MIDI (`apps/studio/src/settings.rs`, `MidiPage`), and the menu doesn't say so (below). |
+| 4c | Record MIDI | works, seen | With the track armed on the virtual keyboard, three seconds of recording left a MIDI item on it. Notes from a port are the engine's tests (`midi_in.rs`, `midi_record.rs`). |
+| 5a | Play back | works | **Play** and **Stop** in the title bar, or Space. |
+| 5b | Undo, redo | keys; on a Mac, the Edit menu too | `u` or Ctrl/Cmd+Z, and Ctrl+R or Ctrl+Shift+Z (`factory-settings/keymaps/studio/editing.styx`). No button in the window. |
+| 5c | Save | works, seen | Ctrl/Cmd+S; on a Mac, File ▸ Save → `project_file.save_session`, which writes `Untitled.session`. The menu bar is the Mac's only: on Linux the key is the one way, and nothing on screen names it. |
+| 5d | Reopen | works, seen | The session was in Home's recent list after a restart, and opened from there as it was left. |
 
-## MIDI inputs: off, and picked by place in a list
+## MIDI inputs: off until Settings, and picked by place in a list
 
-Two things stand between a keyboard and a track, even once the UI offers
-MIDI:
+- **A new hardware port starts off**, as REAPER has them
+  (`midi-device/src/lib.rs`, `InputSettings`), and only an enabled input gets
+  a slot on the audio thread. Seen: with an Axe-Fx III plugged in, only the
+  virtual keyboard was on. Choosing a port in a track's input menu sends
+  `mixer.set_input` alone, so the track shows the keyboard's name and hears
+  nothing until it's turned on in Settings ▸ MIDI.
+- **A track's input names a port by its place in the list** (#1633).
+  `Input::Midi { device: Some(n) }` is the n-th hardware input the computer
+  lists (`engine-assembly/src/parts/midi.rs`, `input_slot`), so a track set to
+  one keyboard can hear another after a replug or on another machine, and a
+  port that isn't there routes to nothing with no word.
 
-- **Every MIDI port starts off.** The app opens the computer's MIDI at
-  start (`apps/studio/src/devices.rs:91` → `Engine::open_system_midi`), but
-  a new input's settings are `enabled: false`, as REAPER has them
-  (`midi-device/src/lib.rs`, `InputSettings`). Only an enabled input gets a
-  slot on the audio thread (`midi-ports/src/lib.rs`, around 369–376), and
-  only `MidiDeviceAction::EnableInput` turns one on. No screen sends it, so
-  in the app no keyboard is ever heard.
-- **A track's input names a port by its place in the list.**
-  `Input::Midi { device: Some(n) }` is the n-th MIDI input the computer
-  lists (REAPER's device number; `engine-assembly/src/parts/mix.rs`,
-  `Live::route`). The list counts every input, disabled ones and `Midi
-  Through` included, and the order follows what's plugged in, so a track
-  set to the Launchkey can hear the S88 after a replug or on another
-  machine. A port that isn't enabled routes to nothing (`usize::MAX`), with
-  no word. `device: None` (every input) hears only the enabled ones.
-
-What to do: choosing a keyboard in a track's input list turns that port on
+What to do: choosing a keyboard in a track's input menu turns that port on
 (the engine enabling any input a track names is the robust place: it holds
-for a session reopened, too), and a track's MIDI input is kept by the
-port's name or id beside the number, so a replug doesn't move it.
+for a session reopened, too), and #1633 keeps the port's id beside the number.
 
 ## The gaps, in the order the journey meets them
 
-1. **No kind of track to add.** `+ Track` makes a plain track; an
-   instrument track (a MIDI input and `fts:synth` on it) is several screens
-   away. Wanted: `+ Track` offers Audio and Instrument.
-2. **No instrument from the timeline**, and the Signal screenset's catalog
-   has no hosted plug-ins (`catalog(Vec::new())`).
-3. **No MIDI in the input list** (4b).
-4. **MIDI ports start off, with no screen to turn one on**, and a track's
-   MIDI input is a place in a list (above).
-5. **No Save**: Ctrl+S unbound, no button (5c).
-6. **Undo and redo by keys only** (5b).
-7. Arm, input and monitor only on the track panel, not on mixer strips.
+1. **No instrument track to add.** Both **+** make a plain track; one that
+   plays from a keyboard takes an instrument, a MIDI input and a port turned
+   on, in three places. Wanted: **+** offers Audio and Instrument.
+2. **The Signal screenset's Hosted list is empty**, while the browser has the
+   installed plug-ins.
+3. **A keyboard chosen on a track stays silent until Settings ▸ MIDI turns its
+   port on**, and the track doesn't say so.
+4. **A track's MIDI input is a place in a list** (#1633).
+5. **Off a Mac there is no menu bar**, so Save, Undo and Redo are keys that
+   nothing on screen names.
 
 ## Testing it deterministically
 
@@ -91,21 +86,24 @@ port's name or id beside the number, so a replug doesn't move it.
   `midi_in.rs`, `midi_record.rs`, `midi_out.rs` and `follow.rs` use it, on
   every platform. The computer's own driver is tested on virtual ports in
   `midi-ports/src/tests/system.rs`, skipped where there's no sequencer.
-- **The journey:** `deterministic::Journey` is proposed in #1376
-  (`test(onboarding)`, open), with first-run skeletons; the recording
+- **The journey:** `deterministic::Journey` (#1376) and the first-run
+  skeletons in each app's `tests/integration/onboarding.rs`. The recording
   journey belongs beside them, one `#[ignore]` test through the five steps,
   and a page in `docs/onboarding/` (none covers recording yet).
-- **Seeing the app:** `studio look` (`apps/studio/src/agent.rs`,
-  `control.rs`) prints a window as JSON (`--elements` for its elements),
-  draws its picture with `--out`, and presses with `--press <selector>`;
-  `<app> mcp` serves `studio.windows`, `studio.use_window`, `studio.look`.
-  For Session it should be `session look` (not yet tried).
+- **Seeing the app:** `session look` prints a window as JSON (`--elements`
+  for its elements), draws its picture with `--out`, and presses with
+  `--press <selector>`; `session do <action>` runs an action. Give the
+  headless app and these commands the same `HOME` and `XDG_RUNTIME_DIR` to
+  keep them off your own library. `--press` finds elements of the page, not
+  the areas painted inside a track's row or a mixer strip; `session point`
+  does, but only in a window on screen.
 
 ## Already there
 
-Recording tests: the recorder's own (`recorder/tests/recorder.rs`), the
+Recording tests: the recorder's own (`recorder/src/tests/recorder.rs`), the
 engine's `recording.rs` (stereo, an input-less armed track),
 `recording_latency.rs`, `input_monitoring.rs`, `midi_record.rs`,
-`midi_in.rs`, `instruments.rs`, `device.rs`, and two studios recording
-together (`apps/studio/tests/recording_together.rs`). The input picker,
-monitoring and 64 inputs came in #1286; stereo takes in #1287.
+`midi_in.rs`, `instruments.rs`, `device.rs` (all in
+`engine-assembly/src/tests/`), the input menu's
+(`input-select/src/tests.rs`), and two studios recording together
+(`apps/studio/src/tests/recording_together.rs`).

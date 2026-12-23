@@ -15,9 +15,9 @@ launch, and ranks what must be built.
 | who | app | done when | today | designed |
 |---|---|---|---|---|
 | [Live tracks for church](live-tracks.md) | Session (+ fasttrackstudio.app) | their own first song plays with tracks and click, under 5 minutes; Sunday's set saved to their account under 15 | **blocked** at step 3 (sign-in wall), 9 with a new account (no org); 4 steps on the demo, if you know `/demo` exists | 4 steps to the first song; 9 to the saved set |
-| [Rehearsal charts](rehearsal-charts.md) | Keyflow | every part the band needs has a link that opens that part of the set, under 10 minutes for 5 songs | **blocked** at step 3 (Keyflow's site edits one chart; no sets, parts or transpose) | 7 steps for the sender, 1 for each musician |
+| [Rehearsal charts](rehearsal-charts.md) | Keyflow | every part the band needs has a link that opens that part of the set, under 10 minutes for 5 songs | **blocked** at step 3 when walked, 2026-12-15 (Keyflow's site edited one chart). Keyflow is an app since then, with a list of charts and transpose; still no sets, parts or part links | 7 steps for the sender, 1 for each musician |
 | [Guitar rig](guitar-rig.md) | Signal | hears their guitar through a factory patch and changes patch, under 2 minutes | **4 steps** (3 to hear it, 1 patch press), works, with jargon on screen | 3 steps (2 to hear it) |
-| [Band member following the chart](band-member.md) | Keyflow, following Session | their part's chart follows Session's playback within two taps, under 30 seconds | **blocked** at step 1 (no Keyflow app; following Session needs a host and a pass on a command line) | 2 steps |
+| [Band member following the chart](band-member.md) | Keyflow, following Session | their part's chart follows Session's playback within two taps, under 30 seconds | **blocked** at step 1 when walked, 2026-12-15 (no Keyflow app). There is one now; it doesn't follow Session's playback yet | 2 steps |
 | [Light show](light-show.md) | Ignition | their show's first song plays with lights following its sections on the 3D stage, under 10 minutes; DMX to their rig 10 minutes later | **blocked** at step 2 (sign-in wall); the demo has no way to add a rig or a song | 6 steps to the stage; 3 more to DMX |
 
 A step is one deliberate act: a press, a choice, a typed value, a file
@@ -118,12 +118,12 @@ One opt-in test per journey, in the app crate's one `tests/integration.rs`
 | journey | test | crate |
 |---|---|---|
 | live tracks | `onboarding::live_tracks_for_church` | `apps/session` |
-| rehearsal charts | `onboarding::rehearsal_charts` | `apps/keyflow` (TODO: the crate doesn't exist yet; the file sits where it will be, not built) |
-| band member | `onboarding::band_member_follows_the_chart` | `apps/keyflow` (same) |
+| rehearsal charts | `onboarding::rehearsal_charts` | `apps/keyflow` |
+| band member | `onboarding::band_member_follows_the_chart` | `apps/keyflow` |
 | guitar rig | `onboarding::guitar_rig` | `apps/signal` |
 | light show | `onboarding::light_show` | `apps/ignition` |
 
-`just test-onboarding` runs all five (the two Keyflow ones once `apps/keyflow` is a crate). Each one:
+`just test-onboarding` runs all five. Each one:
 
 - starts from a **fresh data folder** (a temp dir as `data_dir`, no config,
   no account, no remembered place) and the app's real headless window
@@ -157,8 +157,10 @@ Each journey page ranks its own. The ones several share, ranked:
 1. **The web apps land behind a sign-in wall** (Session, Ignition):
    `/home` with no account must open the app on its demo, not
    "Sign in to open your setlists". (web thread, small)
-2. **There is no Keyflow app**, and two journeys start in it: `apps/keyflow`
-   opening on its chart set list, web first. (Keyflow thread)
+2. **Keyflow has no chart sets**, and two journeys start in it. The app is
+   built (`apps/keyflow`, desktop, phone and web) and opens on a list of
+   charts; sets, parts, part links and following Session are not.
+   (Keyflow thread)
 3. **`app.fasttrackstudio.app` serves an empty page** and
    fasttrackstudio.app/home is the old combined Studio's site: the hub
    isn't reachable. (FastTrackStudio thread, infra)
