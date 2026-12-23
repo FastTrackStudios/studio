@@ -38,6 +38,7 @@ pub mod chain;
 pub mod ir;
 pub mod primitives;
 pub mod spectra;
+pub mod tail;
 
 pub use algorithm::{
     AlgorithmParams, BloomParams, ChamberColor, ChamberParams, ChoirVoice, ChoraleParams, ChoraleResonance, ChoraleVowel,
@@ -47,6 +48,7 @@ pub use algorithm::{
 };
 pub use chain::{InfiniteMode, ReverbChain};
 pub use spectra::{Spectra, SpectraFrame};
+pub use tail::Tail;
 
 #[cfg(test)]
 mod tests;

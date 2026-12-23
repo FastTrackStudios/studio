@@ -12,6 +12,9 @@ use crate::primitives::allpass_diffuser::AllpassDiffuser;
 use crate::primitives::fdn::{Fdn, MixMatrix};
 use dsp_core::audio::envelope::EnvelopeFollower;
 
+/// 60 dB, in time constants of an exponential.
+const T60_PER_TAU: f64 = 6.907_755_278_982_137;
+
 pub struct Swell {
     // Reverb core
     fdn_l: Fdn,
@@ -24,6 +27,8 @@ pub struct Swell {
     level: f64,
     rate: f64, // How fast the reverb builds
     target: f64,
+    /// The envelope follower's release, s.
+    release_s: f64,
     sample_rate: f64,
 }
 
@@ -42,6 +47,7 @@ impl Swell {
             level: 0.0,
             rate: 0.0001,
             target: 0.0,
+            release_s: 0.5,
             sample_rate,
         }
     }
@@ -73,6 +79,12 @@ impl ReverbAlgorithm for Swell {
         *self = Self::new(sample_rate);
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        // The tank, and the level that lets it fade once the sound stops.
+        let tank = Fdn::pair_t60(&self.fdn_l, &self.fdn_r, hz, self.sample_rate);
+        Some(1.0 / (1.0 / tank + 1.0 / (T60_PER_TAU * self.release_s)))
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Decay
         let decay = params.decay.mul_add(0.48, 0.5);
@@ -84,6 +96,10 @@ impl ReverbAlgorithm for Swell {
         self.fdn_l.set_damping_coeff(damp_coeff);
         self.fdn_r.set_damping_coeff(damp_coeff);
 
+        // Decay Rate EQ, in the feedback path.
+        self.fdn_l.set_loop_curve(&params.decay_bands, self.sample_rate);
+        self.fdn_r.set_loop_curve(&params.decay_bands, self.sample_rate);
+
         // Swell rate (extra_a: slow → fast build)
         self.rate = params.extra_a.mul_add(0.0005, 0.00001);
 
@@ -91,6 +107,7 @@ impl ReverbAlgorithm for Swell {
         let attack_ms = (1.0 - params.extra_a).mul_add(200.0, 20.0);
         let release_ms = params.extra_b.mul_add(2000.0, 100.0);
         self.env_follower.set_times_ms(attack_ms, release_ms, self.sample_rate);
+        self.release_s = release_ms * 1e-3;
 
         // Diffusion
         let stages = num::f64_to_index(params.diffusion * 10.0);

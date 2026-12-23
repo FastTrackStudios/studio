@@ -132,6 +132,10 @@ impl ReverbAlgorithm for Random {
         *self = Self::new(sample_rate);
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        Some(Fdn::pair_t60(&self.fdn_l, &self.fdn_r, hz, self.sample_rate))
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         let new_size = Self::size_for(params.size);
         if (new_size - self.size).abs() > 0.01 {

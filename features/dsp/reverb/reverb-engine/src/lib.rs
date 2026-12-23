@@ -40,7 +40,7 @@ use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use transport::{Follow, Run, Timeline};
 use reverb::{DECAY_BANDS, PARAMETER_COUNT, POST_EQ_BANDS, id};
-use reverb_dsp::{ReverbChain, Spectra};
+use reverb_dsp::{ReverbChain, Spectra, Tail};
 use reverb_dsp::algorithm::DecayBand;
 use reverb_dsp::chain::PostEqBand;
 use time::{Block, SampleRate};
@@ -264,6 +264,15 @@ impl From<Busy> for ReverbError {
     }
 }
 
+/// A tail and what it was worked out for, on a chain of the control side's
+/// own that never plays.
+struct Told {
+    chain: Box<ReverbChain>,
+    values: Values,
+    tempo: Option<f64>,
+    tail: Tail,
+}
+
 /// The reverb.
 #[architect::processor(name = "reverb")]
 pub struct Reverb {
@@ -288,6 +297,12 @@ pub struct Reverb {
     /// Its spectra, for a panel; the playing chain holds the other end.
     #[control]
     spectra: Arc<Spectra>,
+    /// The tempo the synced times play at, bpm (0 before any).
+    #[measure]
+    playing_at: f64,
+    /// The tail last worked out ([`ReverbController::tail`]).
+    #[control]
+    told: Option<Told>,
     chain: Box<ReverbChain>,
     /// The values `chain` was made with, or last had written in.
     playing: Values,
@@ -345,6 +360,7 @@ impl Reverb {
             returns,
             collector,
             spectra,
+            None,
             chain,
             values,
             None,
@@ -414,6 +430,41 @@ impl ReverbController {
     #[must_use]
     pub fn spectra(&self) -> Arc<Spectra> {
         Arc::clone(&self.spectra.lock())
+    }
+
+    /// How long its tail rings at each frequency, and altogether, with the
+    /// parameters as they are set and synced times at the tempo playing: in
+    /// seconds, infinite where it holds ([`Tail`]).
+    ///
+    /// Worked out on this thread from a chain that never plays, and kept
+    /// until a parameter or the tempo changes: a panel asks every frame.
+    /// The first after a change costs well under a millisecond on a looped
+    /// engine; the convolution's and Reflections' are measured from their
+    /// impulse response, which takes some tens.
+    #[must_use]
+    pub fn tail(&self) -> Tail {
+        let values = self.values();
+        let tempo = Some(self.playing_at()).filter(|bpm| *bpm > 0.0);
+        let mut told = self.told.lock();
+        if let Some(told) = told.as_ref()
+            && told.values == values
+            && told.tempo == tempo
+        {
+            return told.tail;
+        }
+        let mut chain = match told.take() {
+            Some(told) if !rebuilds(&told.values, &values) => told.chain,
+            _ => {
+                let (rate, max_frames) = *self.format.lock();
+                Box::new(chain(&values, rate, max_frames))
+            }
+        };
+        sync_at(&mut chain, &values, tempo);
+        // Its smoothers land.
+        chain.reset();
+        let tail = chain.tail();
+        *told = Some(Told { chain, values, tempo, tail });
+        tail
     }
 
     /// Free the chains that have come back. Returns how many.
@@ -507,6 +558,7 @@ impl Processor for ReverbProcessor {
             if self.tempo != Some(run.bpm) {
                 let first = self.tempo.is_none();
                 self.tempo = Some(run.bpm);
+                self.playing_at.set(run.bpm);
                 if first {
                     // The first tempo heard is where playing starts: begin
                     // at the synced times (the plug-in knew the host's tempo

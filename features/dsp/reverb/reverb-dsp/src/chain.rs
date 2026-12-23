@@ -17,6 +17,7 @@ use crate::ir::engine::{ProcessedIr, ReshapeJob};
 use crate::algorithm::EngineTraits;
 use crate::ir::prepared::PreparedIrPair;
 use crate::spectra::SpectraTap;
+use crate::tail::Tail;
 use dsp_core::audio::envelope::EnvelopeFollower;
 use dsp_core::audio::smoothing::ParamSmoother;
 use dsp_core::modulation::{EnvFollower, Modulator, TransportInfo};
@@ -787,6 +788,47 @@ impl ReverbChain {
             Some(t) => Some(t.reach(self.params.size)),
             None => self.algorithm_type.t60_range(self.variant),
         }
+    }
+
+    /// How long the reverb rings at each frequency and altogether, with the
+    /// settings it has ([`crate::tail`]). Not for the audio thread, and not
+    /// for a chain that plays: an algorithm with no loop has its impulse
+    /// response rendered here, which leaves it cleared.
+    pub fn tail(&mut self) -> Tail {
+        /// The longest response rendered.
+        const LONGEST_S: f64 = 8.0;
+        if self.algorithm_type == AlgorithmType::NonLinear {
+            // The window a hit opens; its shape isn't a decay.
+            let (shortest, span) = crate::algorithms::nonlinear::WINDOW_S;
+            return Tail::even(self.effective_params().decay.mul_add(span, shortest));
+        }
+        if let Some(curve) = self.algorithm.tail_curve() {
+            return Tail::from_bins(&curve);
+        }
+        if self.algorithm.tail_t60(1000.0).is_some() {
+            return Tail::from_curve(|hz| self.algorithm.tail_t60(hz).unwrap_or(0.0));
+        }
+        self.algorithm.reset();
+        let frames = num::f64_to_index(LONGEST_S * self.sample_rate);
+        let quiet = num::f64_to_index(0.25 * self.sample_rate);
+        let (mut left, mut right) = (Vec::with_capacity(frames), Vec::with_capacity(frames));
+        let (mut peak, mut heard) = (0.0_f64, 0);
+        for n in 0..frames {
+            let x = if n == 0 { 1.0 } else { 0.0 };
+            let (l, r) = self.algorithm.tick(x, x);
+            let level = l.abs().max(r.abs());
+            peak = peak.max(level);
+            if level > peak * 1e-4 {
+                heard = n;
+            }
+            left.push(l);
+            right.push(r);
+            if n > heard.saturating_add(quiet) && peak > 0.0 {
+                break;
+            }
+        }
+        self.algorithm.reset();
+        crate::tail::measured(&left, &right, self.sample_rate)
     }
 
     /// The reverberation-time range the active engine's `decay` spans.

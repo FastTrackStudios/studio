@@ -15,6 +15,7 @@ use dsp_core::num;
 
 use crate::algorithm::{AlgorithmParams, BloomParams, ReverbAlgorithm};
 use crate::primitives::allpass_diffuser::AllpassDiffuser;
+use crate::primitives::loop_eq::{self, LoopEq};
 use crate::primitives::one_pole::Lp1;
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::delay_line::DelayLine;
@@ -27,6 +28,11 @@ const NUM_LINES: usize = 4;
 /// These are the core delay times that define the spacing between bloom echoes.
 const BASE_DELAYS_L: [usize; NUM_LINES] = [1453, 2311, 3571, 4909];
 const BASE_DELAYS_R: [usize; NUM_LINES] = [1607, 2539, 3797, 5101];
+
+/// How much of the voices' rotation each one takes back in.
+const COUPLING: f64 = 0.15;
+/// How far the rotation mixes the voices.
+const ROTATION: f64 = 0.3;
 
 /// A single feedback delay voice with its own diffuser, damping, and modulation.
 struct BloomVoice {
@@ -82,6 +88,8 @@ pub struct Bloom {
     /// Feedback state per voice (stored between ticks for cross-coupling)
     fb_l: [f64; NUM_LINES],
     fb_r: [f64; NUM_LINES],
+    /// The decay bands in each left and right voice pair's loop.
+    decay_eq: [LoopEq; NUM_LINES],
 
     /// Output tone filter
     tone_lp_l: Lp1,
@@ -165,6 +173,7 @@ impl Bloom {
             voices_r,
             fb_l: [0.0; NUM_LINES],
             fb_r: [0.0; NUM_LINES],
+            decay_eq: core::array::from_fn(|_| LoopEq::new()),
             tone_lp_l,
             tone_lp_r,
             decay_gain: 0.7,
@@ -175,6 +184,19 @@ impl Bloom {
             pog_up2,
             sample_rate,
         }
+    }
+
+    /// What a voice loses at `hz` a trip, dB, without the Decay Rate EQ:
+    /// its damping, DC blocker and decay, and what the rotation hands back
+    /// of its own.
+    fn natural_loss_db(&self, hz: f64) -> f64 {
+        let Some(voice) = self.voices_l.first() else {
+            return 0.0;
+        };
+        let own = ROTATION.mul_add(-0.5, 1.0) * self.stereo_width.mul_add(-0.175, 1.0);
+        let gain = self.decay_gain * (self.decay_gain * COUPLING).mul_add(own, 1.0);
+        let damped = voice.damping.response(loop_eq::unit_delay(hz, self.sample_rate)).norm();
+        loop_eq::loss_db(gain * damped * voice.dc_block.gain_at(hz, self.sample_rate))
     }
 
     /// Mix matrix for cross-coupling between delay lines within a channel.
@@ -204,6 +226,9 @@ impl ReverbAlgorithm for Bloom {
         }
         self.fb_l = [0.0; NUM_LINES];
         self.fb_r = [0.0; NUM_LINES];
+        for eq in &mut self.decay_eq {
+            eq.reset();
+        }
         self.tone_lp_l.reset();
         self.tone_lp_r.reset();
         self.pog_up1.reset();
@@ -214,6 +239,16 @@ impl ReverbAlgorithm for Bloom {
         let harmonics = self.harmonics_level;
         *self = Self::new(sample_rate);
         self.harmonics_level = harmonics;
+    }
+
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        let [eq, ..] = &self.decay_eq;
+        let loss = self.natural_loss_db(hz) - eq.db_at(hz, self.sample_rate);
+        let voices = self.voices_l.iter().chain(&self.voices_r);
+        Some(loop_eq::parallel_t60(voices.map(|v| {
+            let trip = v.current_delay + num::count_to_f64(v.diffuser.total_delay());
+            (loop_eq::loop_t60(trip / self.sample_rate, loss), 1.0)
+        })))
     }
 
     fn set_params(&mut self, params: &AlgorithmParams) {
@@ -279,6 +314,16 @@ impl ReverbAlgorithm for Bloom {
 
         // -- Extra B: stereo width (cross-coupling between L/R) --
         self.stereo_width = params.extra_b;
+
+        // Decay Rate EQ: every voice loses the same a trip.
+        let mut eq = core::array::from_fn(|_| LoopEq::new());
+        core::mem::swap(&mut eq, &mut self.decay_eq);
+        let [first, rest @ ..] = &mut eq;
+        first.set(&params.decay_bands, sr, |hz| self.natural_loss_db(hz));
+        for eq in rest {
+            eq.follow(first);
+        }
+        self.decay_eq = eq;
     }
 
     fn set_bloom_params(&mut self, params: &BloomParams) -> bool {
@@ -312,8 +357,8 @@ impl ReverbAlgorithm for Bloom {
 
         // === Step 2: Read feedback from delay lines ===
         // Apply internal cross-coupling between voices for density
-        let mixed_l = Self::rotate_mix(&self.fb_l, 0.3);
-        let mixed_r = Self::rotate_mix(&self.fb_r, 0.3);
+        let mixed_l = Self::rotate_mix(&self.fb_l, ROTATION);
+        let mixed_r = Self::rotate_mix(&self.fb_r, ROTATION);
 
         // === Step 3: Stereo cross-coupling ===
         // Blend some of the opposite channel's feedback for width
@@ -328,12 +373,12 @@ impl ReverbAlgorithm for Bloom {
         let decay = self.decay_gain;
         let inv_n = 1.0 / num::count_to_f64(NUM_LINES);
 
-        for (((voice_l, voice_r), ((fb_l_in, fb_r_in), (new_l, new_r))), _) in self
+        for (((voice_l, voice_r), ((fb_l_in, fb_r_in), (new_l, new_r))), eq) in self
             .voices_l
             .iter_mut()
             .zip(self.voices_r.iter_mut())
             .zip(mixed_l.iter().zip(mixed_r.iter()).zip(new_fb_l.iter_mut().zip(new_fb_r.iter_mut())))
-            .zip(0..NUM_LINES)
+            .zip(self.decay_eq.iter_mut())
         {
             // Left channel voice
             {
@@ -346,11 +391,11 @@ impl ReverbAlgorithm for Bloom {
                 // Feedback path: damping → diffuser → DC block
                 let damped = voice.damping.tick(delayed);
                 let diffused = voice.diffuser.tick(damped);
-                let clean = voice.dc_block.tick(diffused);
+                let clean = eq.tick(voice.dc_block.tick(diffused), 0);
 
                 // Mix: input + feedback (with stereo cross-feed)
                 let fb_in = fb_l_in.mul_add(direct, fb_r_in * cross);
-                let write_val = (fb_in * decay).mul_add(0.15, diffused_l.mul_add(inv_n, clean * decay));
+                let write_val = (fb_in * decay).mul_add(COUPLING, diffused_l.mul_add(inv_n, clean * decay));
 
                 voice.delay.write(write_val);
                 *new_l = clean * decay;
@@ -365,10 +410,10 @@ impl ReverbAlgorithm for Bloom {
 
                 let damped = voice.damping.tick(delayed);
                 let diffused = voice.diffuser.tick(damped);
-                let clean = voice.dc_block.tick(diffused);
+                let clean = eq.tick(voice.dc_block.tick(diffused), 1);
 
                 let fb_in = fb_r_in.mul_add(direct, fb_l_in * cross);
-                let write_val = (fb_in * decay).mul_add(0.15, diffused_r.mul_add(inv_n, clean * decay));
+                let write_val = (fb_in * decay).mul_add(COUPLING, diffused_r.mul_add(inv_n, clean * decay));
 
                 voice.delay.write(write_val);
                 *new_r = clean * decay;

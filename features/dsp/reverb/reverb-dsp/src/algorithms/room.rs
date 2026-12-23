@@ -270,6 +270,14 @@ impl ReverbAlgorithm for Room {
         true
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        Some(if self.vintage {
+            self.barr.tail_t60(hz)
+        } else {
+            Fdn::pair_t60(&self.fdn_l, &self.fdn_r, hz, self.sample_rate)
+        })
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Keep the Classic-voice Barr ring in sync.
         self.last_decay = params.decay;
@@ -280,6 +288,7 @@ impl ReverbAlgorithm for Room {
         };
         self.barr.set_t60(barr_t60);
         self.barr.set_damping((1.0 - params.damping).mul_add(8000.0, 1500.0));
+        self.barr.set_decay_curve(&params.decay_bands);
 
         // Size → scale all delay lengths (0.1x closet to 1.5x large studio)
         let new_size = Self::size_for(params.size);

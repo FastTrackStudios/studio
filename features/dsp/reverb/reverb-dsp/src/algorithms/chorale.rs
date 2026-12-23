@@ -9,7 +9,9 @@ use dsp_core::num;
 use crate::algorithm::{AlgorithmParams, ChoirVoice, ChoraleParams, ChoraleVowel, ReverbAlgorithm};
 use crate::primitives::allpass_diffuser::AllpassDiffuser;
 use crate::primitives::fdn::{Fdn, MixMatrix};
+use crate::primitives::loop_eq;
 use crate::primitives::one_pole::Lp1;
+use crate::primitives::pitched_tail::{self, Voice};
 use dsp_core::audio::biquad::{Biquad, FilterType};
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::grain_pitch::GrainPitchShifter;
@@ -153,6 +155,9 @@ fn vowel(idx: usize) -> &'static [Formant; 5] {
 
 const N_FORMANTS: usize = 5;
 
+/// Half a grain, and the diffusion after it, s.
+const VOICE_DELAY_S: f64 = 0.05;
+
 pub struct Chorale {
     // Reverb core
     fdn_l: Fdn,
@@ -182,6 +187,8 @@ pub struct Chorale {
     vowel_mix: f64, // 0.0 = "ah", 1.0 = "oo"
     // Legacy choir level from extra_a (used when mx.choir_level is None).
     legacy_amount: f64,
+    /// What the voices are turned down by for the decay bands' boosts.
+    band_trim: f64,
     // BigSky MX Chorale params (choir level / voice range / per-voice
     // randomization).
     mx: ChoraleParams,
@@ -231,6 +238,7 @@ impl Chorale {
             amount: 0.5,
             vowel_mix: 0.0,
             legacy_amount: 0.5 * 0.6,
+            band_trim: 1.0,
             mx: ChoraleParams::default(),
             rng: 0x9E37_79B9,
             rand_speed: [0.0; 2],
@@ -427,6 +435,21 @@ impl ReverbAlgorithm for Chorale {
         self.set_chorale_params(&mx);
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        Some(Fdn::pair_t60(&self.fdn_l, &self.fdn_r, hz, self.sample_rate))
+    }
+
+    fn tail_curve(&self) -> Option<[f64; crate::spectra::BINS]> {
+        let sr = self.sample_rate;
+        let power = |hz: f64| {
+            let z = loop_eq::unit_delay(hz, sr);
+            let vowel: f64 = self.formants_l.iter().map(|f| loop_eq::biquad_response(f, z).norm()).product();
+            let returned = self.amount * vowel * self.fb_damp_l.response(z).norm() * self.fb_dc_l.gain_at(hz, sr);
+            returned * returned
+        };
+        Some(pitched_tail::t60s(|hz| self.fdn_l.tank(hz, sr), &[Voice { speed: 2.0, power, delay: self.fdn_l.trip_s(sr) + VOICE_DELAY_S }]))
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Decay
         let decay = params.decay.mul_add(0.55, 0.4);
@@ -438,10 +461,22 @@ impl ReverbAlgorithm for Chorale {
         self.fdn_l.set_damping_coeff(damp_coeff);
         self.fdn_r.set_damping_coeff(damp_coeff);
 
+        // Decay Rate EQ, in the tank's feedback path. Bands that lengthen
+        // the tail raise what the tank returns of the voices fed back to
+        // it, so the voices come down by as much.
+        self.fdn_l.set_loop_curve(&params.decay_bands, self.sample_rate);
+        self.fdn_r.set_loop_curve(&params.decay_bands, self.sample_rate);
+        self.band_trim = if self.fdn_l.has_decay_curve() {
+            let raised = self.fdn_l.peak_gain(self.sample_rate).clamp(decay, 0.999_9);
+            (raised.mul_add(-raised, 1.0) / decay.mul_add(-decay, 1.0)).sqrt()
+        } else {
+            1.0
+        };
+
         // Chorale amount (extra_a) — legacy mapping, overridable by
         // the MX Choir level param.
         self.legacy_amount = params.extra_a * 0.6;
-        self.amount = self.mx.choir_level.map_or(self.legacy_amount, |v| v.clamp(0.0, 1.0) * 0.6);
+        self.amount = self.mx.choir_level.map_or(self.legacy_amount, |v| v.clamp(0.0, 1.0) * 0.6) * self.band_trim;
 
         // Vowel selection (extra_b: 0=ah, 0.33=ee, 0.66=oh, 1.0=oo)
         self.vowel_mix = params.extra_b;
@@ -461,7 +496,7 @@ impl ReverbAlgorithm for Chorale {
         let voice_changed = params.voice != self.mx.voice;
         let mod_off = params.mod_amount <= 1e-9 && self.mx.mod_amount > 1e-9;
         self.mx = *params;
-        self.amount = self.mx.choir_level.map_or(self.legacy_amount, |v| v.clamp(0.0, 1.0) * 0.6);
+        self.amount = self.mx.choir_level.map_or(self.legacy_amount, |v| v.clamp(0.0, 1.0) * 0.6) * self.band_trim;
         if mod_off {
             // Land the randomized offsets back on neutral.
             self.rand_speed = [0.0; 2];

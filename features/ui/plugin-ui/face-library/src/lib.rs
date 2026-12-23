@@ -424,9 +424,20 @@ pub fn feed_kind(feed: &str) -> FeedKind {
             of: frame::feed::proto::ScalarKind::Level,
             len: HISTORY,
         },
+        // A decay time at each of a spectrum's frequencies, and one for all.
+        "tail_curve" => FeedKind::History {
+            of: frame::feed::proto::ScalarKind::Scalar { range: tail_range() },
+            len: u32::from(SPECTRUM_BINS),
+        },
+        "tail_seconds" => FeedKind::Scalar { range: tail_range() },
         f if f.starts_with("spectrum") => FeedKind::spectrum(SPECTRUM_BINS),
         _ => FeedKind::Level { channels: 2 },
     }
+}
+
+/// A decay time's scale, s; a tail that holds is drawn at its top.
+fn tail_range() -> Range {
+    Range::log(0.05, 120.0, Unit::Seconds)
 }
 
 /// Points in a trace, bins in a spectrum.

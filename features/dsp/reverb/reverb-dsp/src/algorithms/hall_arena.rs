@@ -269,6 +269,10 @@ impl ReverbAlgorithm for HallArena {
         true
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        Some(Fdn::pair_t60(&self.fdn_l, &self.fdn_r, hz, self.sample_rate))
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Size — arena ranges from large venue to stadium
         let new_size = Self::size_for(params.size); // 1.5x to 5.0x

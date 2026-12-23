@@ -6,6 +6,8 @@
 
 use std::f64::consts::PI;
 
+use realfft::num_complex::Complex64;
+
 /// One-pole lowpass filter.
 ///
 /// `y[n] = b0 * x[n] + a1 * y[n-1]`
@@ -82,6 +84,12 @@ impl Lp1 {
             self.output = self.b0.mul_add(input, self.a1 * self.output);
         }
         self.output
+    }
+
+    /// Its response at `z⁻¹` = `z`.
+    #[must_use]
+    pub fn response(&self, z: Complex64) -> Complex64 {
+        Complex64::from(self.b0) / (Complex64::from(1.0) - z * self.a1)
     }
 
     /// [`tick`](Self::tick) over every sample of `buf`, in place, with the

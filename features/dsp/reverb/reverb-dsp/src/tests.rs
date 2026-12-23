@@ -17,6 +17,7 @@ mod reverb_block;
 mod reverb_keyed;
 mod reverb_reset;
 mod spectra;
+mod tail;
 mod stability;
 mod true_stereo;
 mod voice_params;

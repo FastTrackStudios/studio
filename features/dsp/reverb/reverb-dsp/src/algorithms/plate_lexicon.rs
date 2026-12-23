@@ -20,6 +20,7 @@ use dsp_core::num;
 use crate::algorithm::{AlgorithmParams, ReverbAlgorithm};
 use crate::primitives::allpass::Allpass;
 use crate::primitives::modulated_allpass::ModulatedAllpass;
+use crate::primitives::loop_eq::{self, LoopEq};
 use crate::primitives::one_pole::Lp1;
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::delay_line::DelayLine;
@@ -85,6 +86,10 @@ impl Loop {
     }
 }
 
+/// The round trip through both loops, s: their delays and allpasses at
+/// their reference rate.
+const LOOP_SECONDS: f64 = (547.0 + 3571.0 + 1187.0 + 2833.0 + 709.0 + 3373.0 + 1493.0 + 2999.0) / 30_000.0;
+
 pub struct PlateLexicon {
     // Input bandwidth control
     bandwidth: Lp1,
@@ -102,6 +107,8 @@ pub struct PlateLexicon {
     dc_a: DcBlocker,
     dc_b: DcBlocker,
     decay: f64,
+    /// The decay bands, one pass per half (left tank, right tank).
+    decay_eq: LoopEq,
     s: f64, // sample rate scale factor
     sample_rate: f64,
 }
@@ -173,9 +180,19 @@ impl PlateLexicon {
             dc_a: DcBlocker::new(),
             dc_b: DcBlocker::new(),
             decay: 0.7,
+            decay_eq: LoopEq::new(),
             s,
             sample_rate,
         }
+    }
+}
+
+impl PlateLexicon {
+    /// What one loop half loses at `hz`, dB, without the Decay Rate EQ.
+    fn half_loss_db(&self, hz: f64) -> f64 {
+        let z = loop_eq::unit_delay(hz, self.sample_rate);
+        let gain = self.decay * self.decay * self.loop_a.damp1.response(z).norm();
+        loop_eq::loss_db(gain * self.dc_a.gain_at(hz, self.sample_rate))
     }
 }
 
@@ -189,10 +206,18 @@ impl ReverbAlgorithm for PlateLexicon {
         }
         self.loop_a.reset();
         self.loop_b.reset();
+        self.decay_eq.reset();
     }
 
     fn set_sample_rate(&mut self, sample_rate: f64) {
         *self = Self::new(sample_rate);
+    }
+
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        // A round trip goes through both halves, each with its share of the
+        // loss and one pass of the Decay Rate EQ.
+        let loss = self.half_loss_db(hz) - self.decay_eq.db_at(hz, self.sample_rate);
+        Some(loop_eq::loop_t60(LOOP_SECONDS, 2.0 * loss))
     }
 
     fn set_params(&mut self, params: &AlgorithmParams) {
@@ -229,6 +254,10 @@ impl ReverbAlgorithm for PlateLexicon {
         self.loop_a.ap2.set_modulation(1.2, mod_depth * 0.7, self.sample_rate);
         self.loop_b.ap1.set_modulation(0.9, mod_depth, self.sample_rate);
         self.loop_b.ap2.set_modulation(1.1, mod_depth * 0.7, self.sample_rate);
+        // The Decay Rate EQ, from what a half loses now.
+        let mut eq = core::mem::take(&mut self.decay_eq);
+        eq.set(&params.decay_bands, self.sample_rate, |hz| self.half_loss_db(hz));
+        self.decay_eq = eq;
     }
 
     #[inline]
@@ -254,7 +283,7 @@ impl ReverbAlgorithm for PlateLexicon {
         self.loop_a.delay1.write(a_ap1);
         let a_d1 = self.loop_a.delay1.read(num::f64_to_index(3571.0 * s));
         // Damping + decay
-        let a_damped = self.loop_a.damp1.tick(a_d1) * self.decay;
+        let a_damped = self.decay_eq.tick(self.loop_a.damp1.tick(a_d1) * self.decay, 0);
         // AP2 (modulated — extra modulation point vs Dattorro)
         let a_ap2 = self.loop_a.ap2.tick(a_damped);
         // Delay 2
@@ -264,7 +293,7 @@ impl ReverbAlgorithm for PlateLexicon {
         let b_ap1 = self.loop_b.ap1.tick(x + fb_b * self.decay);
         self.loop_b.delay1.write(b_ap1);
         let b_d1 = self.loop_b.delay1.read(num::f64_to_index(3373.0 * s));
-        let b_damped = self.loop_b.damp1.tick(b_d1) * self.decay;
+        let b_damped = self.decay_eq.tick(self.loop_b.damp1.tick(b_d1) * self.decay, 1);
         let b_ap2 = self.loop_b.ap2.tick(b_damped);
         self.loop_b.delay2.write(b_ap2);
 

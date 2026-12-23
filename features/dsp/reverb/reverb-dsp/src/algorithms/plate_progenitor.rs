@@ -19,6 +19,7 @@ use dsp_core::num;
 use crate::algorithm::{AlgorithmParams, ReverbAlgorithm};
 use crate::primitives::allpass::Allpass;
 use crate::primitives::modulated_allpass::ModulatedAllpass;
+use crate::primitives::loop_eq::{self, LoopEq};
 use crate::primitives::one_pole::Lp1;
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::delay_line::DelayLine;
@@ -108,6 +109,11 @@ impl Tank {
     }
 }
 
+/// The round trip through both tanks, s: their delays and allpasses at
+/// their reference rate.
+const LOOP_SECONDS: f64 =
+    (617.0 + 439.0 + 4597.0 + 1559.0 + 887.0 + 3823.0 + 773.0 + 521.0 + 4357.0 + 1801.0 + 1019.0 + 3467.0) / 29_761.0;
+
 pub struct PlateProgenitor {
     // Input bandwidth
     bandwidth: Lp1,
@@ -125,6 +131,8 @@ pub struct PlateProgenitor {
     dc_b: DcBlocker,
     decay: f64,
     bass_mult: f64, // Bass decay multiplier
+    /// The decay bands, one pass per half (left tank, right tank).
+    decay_eq: LoopEq,
     s: f64,
     sample_rate: f64,
 }
@@ -201,9 +209,20 @@ impl PlateProgenitor {
             dc_b: DcBlocker::new(),
             decay: 0.7,
             bass_mult: 1.0,
+            decay_eq: LoopEq::new(),
             s,
             sample_rate,
         }
+    }
+}
+
+impl PlateProgenitor {
+    /// What one half loses at `hz`, dB, without the Decay Rate EQ.
+    fn half_loss_db(&self, hz: f64) -> f64 {
+        let z = loop_eq::unit_delay(hz, self.sample_rate);
+        let highs = -self.tank_a.bass_split.response(z) + 1.0;
+        let damped = self.tank_a.hf_damping.response(z) * self.bass_mult + highs * (1.0 - self.bass_mult);
+        loop_eq::loss_db(self.decay * self.decay * damped.norm() * self.dc_a.gain_at(hz, self.sample_rate))
     }
 }
 
@@ -217,10 +236,18 @@ impl ReverbAlgorithm for PlateProgenitor {
         }
         self.tank_a.reset();
         self.tank_b.reset();
+        self.decay_eq.reset();
     }
 
     fn set_sample_rate(&mut self, sample_rate: f64) {
         *self = Self::new(sample_rate);
+    }
+
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        // A round trip goes through both halves, each with its share of the
+        // loss and one pass of the Decay Rate EQ.
+        let loss = self.half_loss_db(hz) - self.decay_eq.db_at(hz, self.sample_rate);
+        Some(loop_eq::loop_t60(LOOP_SECONDS, 2.0 * loss))
     }
 
     fn set_params(&mut self, params: &AlgorithmParams) {
@@ -269,6 +296,10 @@ impl ReverbAlgorithm for PlateProgenitor {
         self.tank_a.ap3.set_modulation(1.1, mod_depth * 0.6, self.sample_rate);
         self.tank_b.ap1.set_modulation(0.8, mod_depth, self.sample_rate);
         self.tank_b.ap3.set_modulation(1.0, mod_depth * 0.6, self.sample_rate);
+        // The Decay Rate EQ, from what a half loses now.
+        let mut eq = core::mem::take(&mut self.decay_eq);
+        eq.set(&params.decay_bands, self.sample_rate, |hz| self.half_loss_db(hz));
+        self.decay_eq = eq;
     }
 
     #[inline]
@@ -299,7 +330,7 @@ impl ReverbAlgorithm for PlateProgenitor {
         let a_lp = self.tank_a.hf_damping.tick(a_d1);
         // Bass control: blend between full signal and HP-filtered
         let a_hp_part = a_d1 - self.tank_a.bass_split.tick(a_d1); // highpassed
-        let a_damped = (a_lp * self.bass_mult + a_hp_part * (1.0 - self.bass_mult)) * self.decay;
+        let a_damped = self.decay_eq.tick((a_lp * self.bass_mult + a_hp_part * (1.0 - self.bass_mult)) * self.decay, 0);
 
         // AP3 (modulated) → AP4 → Delay2
         let a3 = self.tank_a.ap3.tick(a_damped);
@@ -314,7 +345,7 @@ impl ReverbAlgorithm for PlateProgenitor {
 
         let b_lp = self.tank_b.hf_damping.tick(b_d1);
         let b_hp_part = b_d1 - self.tank_b.bass_split.tick(b_d1);
-        let b_damped = (b_lp * self.bass_mult + b_hp_part * (1.0 - self.bass_mult)) * self.decay;
+        let b_damped = self.decay_eq.tick((b_lp * self.bass_mult + b_hp_part * (1.0 - self.bass_mult)) * self.decay, 1);
 
         let b3 = self.tank_b.ap3.tick(b_damped);
         let b4 = self.tank_b.ap4.tick(b3);

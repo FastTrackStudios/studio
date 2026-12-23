@@ -34,7 +34,9 @@
 
 use dsp_core::num;
 
+use super::loop_eq::{self, LoopEq};
 use super::one_pole::Lp1;
+use crate::algorithm::{DECAY_BANDS, DecayBand};
 use dsp_core::audio::delay_line::DelayLine;
 use dsp_core::audio::denormal::flush;
 
@@ -80,6 +82,9 @@ const EDGE_GAIN: f64 = 1.0396;
 const EDGE_GAIN_INNER: f64 = 0.8916;
 /// The decay edges' one-pole low-pass, Hz (its pole is 0.183 at 48 kHz).
 const EDGE_LP_HZ: f64 = 12_970.0;
+/// Where the edges' low-pass stands for the whole band the decay times were
+/// measured over.
+const REFERENCE_HZ: f64 = 3_000.0;
 /// BigSky's floor: the decay of its first pass alone.
 const FLOOR_T60: f64 = 4.5;
 /// The largest size scale the buffers are sized for.
@@ -309,6 +314,10 @@ pub struct CloudRing {
     edge_inner: f64,
     edge_lp: bool,
     damp_hz: f64,
+    /// The decay bands on the edges into the other half and on the inner
+    /// ones (half A, half B).
+    outer_eq: LoopEq,
+    inner_eq: LoopEq,
 }
 
 impl CloudRing {
@@ -359,6 +368,8 @@ impl CloudRing {
             edge_inner: 0.0,
             edge_lp: true,
             damp_hz: EDGE_LP_HZ,
+            outer_eq: LoopEq::new(),
+            inner_eq: LoopEq::new(),
         };
         ring.set_damping(None);
         ring.set_size(0.5);
@@ -440,6 +451,54 @@ impl CloudRing {
         }
     }
 
+    /// The Decay Rate EQ, on every decay edge, each designed from what the
+    /// edge loses. Call it after the time and the damping are set.
+    pub fn set_decay_curve(&mut self, bands: &[DecayBand; DECAY_BANDS]) {
+        let mut eqs = (core::mem::take(&mut self.outer_eq), core::mem::take(&mut self.inner_eq));
+        eqs.0.set(bands, self.sample_rate, |hz| loop_eq::loss_db(self.edge * self.edge_lp_gain(hz)));
+        eqs.1.set(bands, self.sample_rate, |hz| loop_eq::loss_db(self.edge_inner * self.edge_lp_gain(hz)));
+        (self.outer_eq, self.inner_eq) = eqs;
+    }
+
+    /// The edges' low-pass at `hz`.
+    fn edge_lp_gain(&self, hz: f64) -> f64 {
+        let [half, _] = &self.halves;
+        if self.edge_lp { half.lp1.response(loop_eq::unit_delay(hz, self.sample_rate)).norm() } else { 1.0 }
+    }
+
+    /// The decay-time setting whose edges have the gain these have at `hz`,
+    /// s: what the tank is set to, moved by the edges' low-pass and the
+    /// decay bands there. Below the floor nothing recirculates to move.
+    #[must_use]
+    pub fn time_at(&self, hz: f64) -> f64 {
+        let lp = self.edge_lp_gain(hz) / self.edge_lp_gain(REFERENCE_HZ);
+        let eq_db = self.outer_eq.db_at(hz, self.sample_rate) + self.inner_eq.db_at(hz, self.sample_rate);
+        if !self.edge_lp && eq_db.abs() < 1e-6 {
+            return f64::INFINITY;
+        }
+        let edges = self.edge * self.edge_inner * lp * lp * 10.0_f64.powf(eq_db / 20.0);
+        let g = (edges / (EDGE_GAIN * EDGE_GAIN_INNER)).max(0.0).sqrt().powf(1.0 / self.scale);
+        let first = DECAY_G[0];
+        let last = DECAY_G[DECAY_G.len() - 1];
+        if g >= 0.999_99 {
+            f64::INFINITY
+        } else if g <= first.1 {
+            self.t60.min(first.0)
+        } else if g >= last.1 {
+            last.0 * last.1.ln() / g.ln()
+        } else {
+            DECAY_G.windows(2).find(|w| g <= w[1].1).map_or(last.0, |w| {
+                let ((t0, g0), (t1, g1)) = (w[0], w[1]);
+                t0 * (t1 / t0).powf((g - g0) / (g1 - g0))
+            })
+        }
+    }
+
+    /// How much faster than its own the first pass is made to fall, 1/s.
+    fn floor_tilt(&self) -> f64 {
+        if self.t60 < FLOOR_T60 { 1.0 / self.t60 - 1.0 / FLOOR_T60 } else { 0.0 }
+    }
+
     fn update_gains(&mut self) {
         let t = self.t60;
         let first = DECAY_G[0];
@@ -475,7 +534,7 @@ impl CloudRing {
         }
         // Shorter than BigSky's floor (which it cannot go): tilt the first
         // pass itself down to the time asked for.
-        let tilt = if t < FLOOR_T60 { 1.0 / t - 1.0 / FLOOR_T60 } else { 0.0 };
+        let tilt = self.floor_tilt();
         let fall = |t_s: f64| 10f64.powf(-3.0 * t_s * tilt);
         for tap in &mut self.taps {
             tap.gain = tap.base * fall(tap.t_s);
@@ -503,6 +562,8 @@ impl CloudRing {
             half.lp1.reset();
             half.lp2.reset();
         }
+        self.outer_eq.reset();
+        self.inner_eq.reset();
     }
 
     /// One sample: both inputs enter the stages together.
@@ -528,12 +589,12 @@ impl CloudRing {
         let b_on = b.line1.read(b.line1_len);
         let edge = |f: &mut Lp1, s: f64, gain: f64| gain * if lp { f.tick(s) } else { s };
         // Each half's first allpass hears the input and the OTHER half's end.
-        let into_a = x + edge(&mut b.lp2, b_back, self.edge);
-        let into_b = x + edge(&mut a.lp2, a_back, self.edge);
-        for (half, into, on) in [(&mut *a, into_a, a_on), (&mut *b, into_b, b_on)] {
+        let into_a = x + self.outer_eq.tick(edge(&mut b.lp2, b_back, self.edge), 1);
+        let into_b = x + self.outer_eq.tick(edge(&mut a.lp2, a_back, self.edge), 0);
+        for (channel, half, into, on) in [(0, &mut *a, into_a, a_on), (1, &mut *b, into_b, b_on)] {
             let y1 = half.first.tick(into);
             half.line1.write(flush(y1));
-            let y2 = half.second.tick(edge(&mut half.lp1, on, self.edge_inner));
+            let y2 = half.second.tick(self.inner_eq.tick(edge(&mut half.lp1, on, self.edge_inner), channel));
             half.line2.write(flush(y2 + x));
         }
         // `read(1)` is the sample just written: a delay of k is read(k + 1).

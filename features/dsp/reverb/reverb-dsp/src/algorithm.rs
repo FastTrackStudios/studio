@@ -809,6 +809,23 @@ pub trait ReverbAlgorithm: Send {
         }
     }
 
+    /// How long the tail rings at `hz` with the current settings, s (RT60;
+    /// infinite where the loop holds): worked out from the coefficients the
+    /// loop runs on, so it is what plays. `None` where no loop makes the
+    /// tail (a convolution, reflections, a shaped window). Not for the
+    /// audio thread.
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        let _ = hz;
+        None
+    }
+
+    /// [`tail_t60`](Self::tail_t60) at every bin a panel draws, for an
+    /// algorithm whose frequencies feed each other (a pitch shifter in the
+    /// loop). `None`: each frequency rings on its own.
+    fn tail_curve(&self) -> Option<[f64; crate::spectra::BINS]> {
+        None
+    }
+
     /// Keyed from outside, from now on: an algorithm that opens a window on
     /// each hit (Non-Linear) opens it on [`trigger`](Self::trigger) only,
     /// never on its input's own onsets, which on a drum sum full of bleed
@@ -1149,8 +1166,10 @@ impl EngineTraits for AlgorithmType {
         matches!(self, AlgorithmType::Cloud)
     }
 
-    /// Whether this engine realizes the Decay Rate EQ exactly, in its own
-    /// feedback path (`Fdn::set_decay_curve`).
+    /// Whether this engine realizes the Decay Rate EQ in its own feedback
+    /// path (`Fdn::set_decay_curve`, [`crate::primitives::loop_eq`]): every
+    /// engine whose tail recirculates (the contract's
+    /// [`AlgorithmType::decay_bands`]).
     ///
     /// Engines that do must NOT also have the curve collapsed onto the legacy
     /// `low_decay_mult` / `high_decay_mult` pair — that would apply it twice,
@@ -1163,7 +1182,7 @@ impl EngineTraits for AlgorithmType {
     /// site, so wiring `set_decay_curve` into another engine means updating
     /// one place rather than silently double-applying.
     fn realizes_decay_curve(self) -> bool {
-        matches!(self, AlgorithmType::Hall | AlgorithmType::Room | AlgorithmType::Random)
+        self.decay_bands()
     }
 
     /// The `(min, max)` reverberation time in seconds that this engine's
