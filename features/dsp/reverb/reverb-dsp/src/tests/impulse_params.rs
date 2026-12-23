@@ -250,10 +250,9 @@ fn feedback_recirculates_and_stays_stable() {
         .chunks(num::f64_to_index(SR))
         .map(|second| second.iter().fold(0.0f64, |m, s| m.max(s.abs())))
         .collect();
-    // It rings: the soft clamp in the loop holds it at one level (5.2 here).
-    // It overshoots on the way there (10.6 in the second second), and once
-    // there it doesn't grow.
-    assert!(peaks.iter().all(|peak| *peak < 12.0), "fb=1.0 ran away: {peaks:?}");
+    // It overshoots, then rings at one level that the soft clamp in the
+    // loop holds, and doesn't grow.
+    assert!(peaks.iter().all(|peak| *peak < 10.0), "fb=1.0 ran away: {peaks:?}");
     assert!(peaks[4..].iter().all(|peak| *peak < 6.0), "fb=1.0 doesn't settle: {peaks:?}");
     assert!(peaks[9] <= peaks[4] * 1.001, "fb=1.0 grows: {peaks:?}");
 }

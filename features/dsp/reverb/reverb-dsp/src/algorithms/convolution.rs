@@ -1625,13 +1625,17 @@ mod tests {
         let mut in_place = PartitionedConv::new(&mut RealFftPlanner::new());
         in_place.reserve(4);
         assert!(in_place.load_ir_in_place(&ir));
-        for (way, conv) in [("built", &mut built), ("in place", &mut in_place)] {
-            // The make-up gain, and the inverse transform's own.
-            let scale = conv.gain * num::count_to_f64(FFT_LEN);
-            let got = play(conv, &input);
-            for (n, (want, got)) in summed(&ir, &input).iter().zip(&got).enumerate() {
-                assert!((want * scale - got).abs() < 1e-12, "{way}: {got} at {n}, {} summed", want * scale);
-            }
+        // The make-up gain, 2 over the IR's root energy, said here rather
+        // than read from either.
+        let gain = 2.0 / ir.iter().map(|tap| tap * tap).sum::<f64>().sqrt();
+        assert!(gain > 0.01, "{gain}");
+        let want: Vec<f64> = summed(&ir, &input).iter().map(|y| y * gain).collect();
+        let (built, in_place) = (play(&mut built, &input), play(&mut in_place, &input));
+        assert!(built.iter().any(|y| y.abs() > 0.1), "silent");
+        for (n, want) in want.iter().enumerate() {
+            assert!((want - built[n]).abs() < 1e-12, "built: {} at {n}, {want} summed", built[n]);
+            assert!((want - in_place[n]).abs() < 1e-12, "in place: {} at {n}, {want} summed", in_place[n]);
+            assert_eq!(built[n].to_bits(), in_place[n].to_bits(), "the two ways differ at {n}");
         }
     }
 
