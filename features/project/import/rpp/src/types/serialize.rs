@@ -1035,6 +1035,9 @@ impl RppSerialize for TempoTimeEnvelope {
                     pt.unknown3,
                     pt.unknown4,
                 ));
+            } else if pt.bezier_tension != 0.0 {
+                // As REAPER saves a curve with no meter: `PT 4.095 300 5 0 0 0 1`.
+                out.push_str(&format!(" 0 {} {} {}", b(pt.selected), pt.unknown1, pt.bezier_tension));
             }
             out.push('\n');
         }
