@@ -96,6 +96,56 @@ class LayoutGate(unittest.TestCase):
             self.assertEqual(gate.compare(known, known), ([], []))
 
 
+class FollowedBranches(unittest.TestCase):
+    """A git dependency that follows a branch needs a comment that says why."""
+
+    def named(self, manifest: str, path: str = "Cargo.toml") -> list[str]:
+        """The dependencies the gate names in `manifest`, read back from its problem lines."""
+        lines = gate.branch_problems({path: manifest})
+        self.assertEqual(len(gate.problems("\n".join(lines))), len(set(lines)), "each line is a problem the gate reads")
+        return [line.split("`")[1] for line in lines]
+
+    def test_a_branch_with_no_comment_is_a_problem_in_every_kind_of_table(self):
+        for table in ("dependencies", "dev-dependencies", "workspace.dependencies", "target.'cfg(unix)'.build-dependencies", 'patch."https://x.y/z"'):
+            with self.subTest(table):
+                self.assertEqual(self.named(f'[{table}]\nkit = {{ git = "https://x.y/kit", branch = "next" }}\n'), ["kit"])
+        self.assertEqual(self.named('[dependencies.kit]\ngit = "https://x.y/kit"\nbranch = "next"\n'), ["kit"])
+
+    def test_a_rev_a_tag_and_a_branch_named_in_a_comment_only_are_fine(self):
+        self.assertEqual(self.named('[dependencies]\n# Kit branch next, pinned.\nkit = { git = "https://x.y/kit", rev = "abc" }\npen = { git = "https://x.y/pen", tag = "v1" }\n'), [])
+
+    def test_a_comment_that_says_why_is_enough_on_the_line_or_just_above(self):
+        kit = 'kit = { git = "https://x.y/kit", branch = "next" }'
+        self.assertEqual(self.named(f"[dependencies]\n{kit} # follows the branch until 2.0 is cut\n"), [])
+        self.assertEqual(self.named(f"[dependencies]\n# Follows the branch\n# until 2.0 is cut.\n{kit}\n"), [])
+        self.assertEqual(self.named('[dependencies]\n# The branch is ours alone.\n[dependencies.kit]\ngit = "https://x.y/kit"\nbranch = "next"\n'), [])
+
+    def test_a_comment_about_something_else_is_not_enough(self):
+        kit = 'kit = { git = "https://x.y/kit", branch = "next" }'
+        self.assertEqual(self.named(f"[dependencies]\n# The widgets.\n{kit}\n"), ["kit"])
+        self.assertEqual(self.named(f"[dependencies]\n# Why this branch.\n\n{kit}\n"), ["kit"], "a blank line ends a comment")
+        self.assertEqual(self.named(f'[dependencies]\n# Why this branch.\npen = "1"\n{kit}\n'), ["kit"], "it was about the line under it")
+        self.assertEqual(self.named('[dependencies]\nkit = { git = "https://x.y/kit#branch", branch = "next" }\n'), ["kit"], "a # in a string is no comment")
+
+    def test_one_comment_above_covers_its_run_and_one_on_a_line_only_that_line(self):
+        def dep(name: str, comment: str = "") -> str:
+            return f'{name} = {{ git = "https://x.y/kit", branch = "next" }}{comment}\n'
+
+        self.assertEqual(self.named("[dependencies]\n# One branch for all three.\n" + dep("a") + dep("b") + dep("c")), [])
+        self.assertEqual(self.named("[dependencies]\n" + dep("a", " # this branch, because") + dep("b")), ["b"])
+
+    def test_trials_and_other_peoples_crates_are_left_alone(self):
+        manifest = '[dependencies]\nkit = { git = "https://x.y/kit", branch = "next" }\n'
+        for path in ("spikes/a/Cargo.toml", "vendor/b/Cargo.toml"):
+            self.assertEqual(self.named(manifest, path), [])
+        self.assertEqual(self.named(manifest, "features/a/b/c/Cargo.toml"), ["kit"])
+
+    def test_the_tree_follows_no_branch_the_baseline_does_not_know(self):
+        now = gate.problems("\n".join(gate.branch_problems(gate.tracked_manifests(gate.tracked_files()))))
+        worse, _ = gate.compare(now, gate.read_baseline(gate.BASELINE))
+        self.assertEqual(worse, [])
+
+
 LOG = """\
      Running unittests src/lib.rs (target/debug/deps/studio_mcp-905e15734ba0bf7b)
 test tests::good ... ok

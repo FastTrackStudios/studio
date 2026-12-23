@@ -17,6 +17,11 @@ tests (`src/tests/`), one program per crate. A test program in `tests/` is a
 problem, except `tests/integration.rs` (or `tests/integration/main.rs`), for
 tests that need the built binary or the main thread. `spikes/` is not checked.
 
+And one about manifests: a git dependency that follows a `branch` changes under
+us whenever someone pushes there, so it is a problem unless a comment on its
+line, or just above it, says why it follows a branch (the comment must hold the
+word "branch"). A `rev` or a `tag` needs none.
+
     scripts/layout-gate.py                 run `cargo xtask layout` and check it
     scripts/layout-gate.py --from FILE     check a saved output (the tests use this)
     scripts/layout-gate.py --record        write the baseline (refuses a worse one)
@@ -34,7 +39,9 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import tomllib
 from collections import defaultdict
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,6 +68,13 @@ POINTER_READ = re.compile(r"\bon(?:mouse|pointer)(?:down|up|move)\s*:|\bonwheel\
 INPUT_EXEMPT = re.compile(r"(^|/)(tests?|benches|examples|spikes|vendor|target)(/|\.rs$)|(^|/)tests\.rs$|^xtask/")
 # `<crate>/tests/<name>.rs` or `<crate>/tests/<name>/main.rs`, outside any `src/`.
 TEST_PROGRAM = re.compile(r"^(?!spikes/)((?:(?!/src/).)+)/tests/([\w-]+)(?:\.rs|/main\.rs)$")
+# A manifest line cut into its code and its comment: a `#` inside a string isn't one.
+MANIFEST_LINE = re.compile(r"""^((?:[^"'#]|"(?:[^"\\]|\\.)*"|'[^']*')*)(#.*)?$""")
+# The key a manifest line sets, or the last part of the table it opens.
+MANIFEST_KEY = re.compile(r"""^\s*(?:\[+(?:[^\]]*\.)?\s*)?["']?([\w-]+)["']?""")
+SETS_BRANCH = re.compile(r"""\bbranch\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+# Whose manifests aren't ours to hold to a rule: throwaway trials, and other people's crates.
+MANIFEST_EXEMPT = re.compile(r"^(spikes|vendor)/")
 
 
 def normalise(line: str) -> tuple[str, int]:
@@ -154,6 +168,66 @@ def input_problems(sources: dict[str, str]) -> list[str]:
     ]
 
 
+def followed_branches(manifest: object) -> Iterator[tuple[str, str]]:
+    """(dependency, branch) for each git dependency in a parsed manifest that names a branch, in every kind of table."""
+    if isinstance(manifest, dict):
+        for name, value in manifest.items():
+            if isinstance(value, dict) and "git" in value and isinstance(value.get("branch"), str):
+                yield name, value["branch"]
+            else:
+                yield from followed_branches(value)
+
+
+def explained_branches(text: str) -> set[tuple[str, str]]:
+    """(dependency, branch) for each `branch` a manifest sets with a comment that says why, on its line or just above.
+
+    A comment above covers the run of lines right under it that all follow a branch; one on a line covers that line.
+    """
+    found: set[tuple[str, str]] = set()
+    above = ""  # the comment lines just above
+    table, above_table = "", ""  # the open table's last name, and the comment on it
+    for line in text.splitlines():
+        code, comment = match.groups(default="") if (match := MANIFEST_LINE.match(line)) else (line, "")
+        if not code.strip():
+            above = f"{above} {comment}" if comment else ""  # a blank line ends the comment
+            continue
+        key = match.group(1) if (match := MANIFEST_KEY.match(code)) else ""
+        if code.lstrip().startswith("["):
+            table, above_table, above = key, f"{above} {comment}", ""
+        elif sets := SETS_BRANCH.search(code):
+            # `[dependencies.x]` and then `branch = "…"`, or `x = { git = "…", branch = "…" }`.
+            name, said = (table, above_table) if key == "branch" else (key, "")
+            if re.search(r"\bbranch", f"{said} {above} {comment}", re.IGNORECASE):
+                found.add((name, sets.group(1) or sets.group(2) or ""))
+        else:
+            above = ""
+    return found
+
+
+def branch_problems(manifests: dict[str, str]) -> list[str]:
+    """A `layout:` line for each git dependency that follows a branch with no comment saying why."""
+    problems: list[str] = []
+    for path, text in sorted(manifests.items()):
+        if MANIFEST_EXEMPT.match(path):
+            continue
+        try:
+            followed = list(followed_branches(tomllib.loads(text)))
+        except tomllib.TOMLDecodeError:
+            continue  # cargo says so itself
+        explained = explained_branches(text)
+        problems += [
+            f"layout: {path}: `{name}` follows the branch `{branch}` and no comment says why "
+            "(pin a rev or a tag, or say on its line or just above why it follows a branch)"
+            for name, branch in followed
+            if (name, branch) not in explained
+        ]
+    return problems
+
+
+def tracked_manifests(paths: list[str]) -> dict[str, str]:
+    return {path: (ROOT / path).read_text(errors="replace") for path in paths if Path(path).name == "Cargo.toml" and (ROOT / path).is_file()}
+
+
 def tracked_sources(paths: list[str]) -> dict[str, str]:
     return {path: (ROOT / path).read_text(errors="replace") for path in paths if path.endswith(".rs") and (ROOT / path).is_file()}
 
@@ -182,6 +256,7 @@ def main(argv: list[str]) -> int:
         files = tracked_files()
         output += "\n" + "\n".join(stray_test_programs(files))
         output += "\n" + "\n".join(input_problems(tracked_sources(files)))
+        output += "\n" + "\n".join(branch_problems(tracked_manifests(files)))
     found = problems(output)
     if status != 0 and not found:
         # The tool didn't run (a build error, no workspace): not "no problems".
