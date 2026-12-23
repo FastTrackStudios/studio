@@ -66,11 +66,17 @@ fn luma(pixels: &[u8], width: u32, (x, y): (u32, u32)) -> f32 {
     0.2126 * f32::from(pixels[at]) + 0.7152 * f32::from(pixels[at + 1]) + 0.0722 * f32::from(pixels[at + 2])
 }
 
+/// The `w`×`h` pixels from `(x, y)` of a picture `width` wide.
+fn crop(pixels: &[u8], width: u32, (x, y, w, h): (u32, u32, u32, u32)) -> Vec<u8> {
+    let row = |y: u32| (4 * (y * width + x)) as usize;
+    (y..y + h).flat_map(|y| pixels[row(y)..row(y) + 4 * w as usize].iter().copied()).collect()
+}
+
 #[test]
 fn the_drawn_waveform_follows_the_signals_loudness() {
     let (mut view, _, _) = mounted(Some(peaks()));
     let (wx, wy, ww, wh, points) = waveform_box(&view).expect("the item draws a waveform");
-    let (ix, iy, iw, _) = view.anchor("item:1").expect("the item");
+    let (ix, iy, iw, ih) = view.anchor("item:1").expect("the item");
     assert!(ww > 100.0 && wh > 10.0, "a waveform box of {ww}×{wh}");
     let (width, height, pixels) = view.pixels();
     // The item's own colour: the end of its label row, where no text is.
@@ -97,7 +103,9 @@ fn the_drawn_waveform_follows_the_signals_loudness() {
     }
     assert!(measured.len() > 20);
     assert!(measured.first() < measured.last(), "it grows");
-    headless_window::assert_pixels("waveform-growing", (width, height, pixels), 0.01);
+    // The item alone: the panel and the tool bar beside it are other tests'.
+    let item = crop(&pixels, width, (ix as u32, iy as u32, iw as u32, ih as u32));
+    headless_window::assert_pixels("waveform-growing", (iw as u32, ih as u32, item), 0.01);
 }
 
 #[test]

@@ -67,7 +67,7 @@
                                 span [] @297,308 23x14 "0.0 %"
                               div [data-switch=time_sync] @234,328 42x32
                                 span [] @234,328 42x13 "Time Sync"
-                                span [] @242,341 27x19 "Off"
+                                span [] @241,341 28x19 "On"
                               div [data-switch=profile] @280,328 42x32
                                 span [] @288,328 26x13 "Space"
                                 span [] @280,341 42x19 "Digital"
