@@ -150,12 +150,65 @@ fn the_last_track_is_reached_from_the_rightmost_strip_of_a_small_window() {
     hover(&mut window, "Send to", 300.0);
     hover(&mut window, "T22 … T30", 400.0);
     picture(&mut window, "at-the-edge.png");
-    for list in window.tree().elements.iter().filter(|element| element.attr("data-menu-flyout").is_some() || element.attr("data-menu").is_some()) {
+    for list in window
+        .tree()
+        .elements
+        .iter()
+        .filter(|element| element.attr("data-menu-flyout").is_some() || element.attr("data-menu").is_some())
+    {
         let (x, y, w, h) = list.rect;
-        assert!(x >= 0.0 && y >= 0.0 && x + w <= 900.5 && y + h <= 620.5, "a list whole in the window: {:?}", list.rect);
+        assert!(
+            x >= 0.0 && y >= 0.0 && x + w <= 900.5 && y + h <= 620.5,
+            "a list whole in the window: {:?}",
+            list.rect
+        );
         assert_eq!(list.rect, list.shown, "and not cut off");
     }
     pick(&mut window, "T22 … T30", "T30", 500.0);
     let sends = cody.borrow().project().routing.sends().to_vec();
-    assert_eq!(sends.iter().map(|send| (send.from, send.to_track_id())).collect::<Vec<_>>(), [(TrackId(10), Some(TrackId(30)))]);
+    assert_eq!(
+        sends.iter().map(|send| (send.from, send.to_track_id())).collect::<Vec<_>>(),
+        [(TrackId(10), Some(TrackId(30)))]
+    );
+}
+
+#[test]
+fn a_strips_group_button_makes_a_group_of_the_selected_tracks_and_opens_it() {
+    let (mut room, cody, mut window, screen) = mixing();
+    let select = |tracks: Vec<TrackId>| timeline::TimelineAction::SelectTracks {
+        tracks,
+        how: timeline::Pick::Only,
+    };
+    window.in_runtime(|| screen.run_action(select(vec![KICK, SNARE]).into()));
+    settle(&mut window, 100.0);
+    press(&mut window, &screen, "mixer.group[track=Kick]", 200.0);
+    picture(&mut window, "new-group.png");
+    click(
+        &mut window,
+        &format!("[data-menu-item={}]", value("New group of the 2 selected tracks")),
+        300.0,
+    );
+    let groups = cody.borrow().project().groups;
+    let (id, group) = groups.all().next().expect("a group");
+    assert_eq!((id.0, group.name.as_str()), (1, "Drums"));
+    assert_eq!(group.members.keys().copied().collect::<Vec<_>>(), [KICK, SNARE]);
+    room.pump();
+    assert_eq!(room.engine.project.state().groups, groups, "and in the engine");
+    // Opened again: the strip's button has its slot, its rows what it links.
+    press(&mut window, &screen, "mixer.group[track=Snare]", 500.0);
+    hover(&mut window, "1 Drums", 600.0);
+    hover(&mut window, "Moves together", 650.0);
+    picture(&mut window, "a-group.png");
+    pick(&mut window, "Moves together", "Pan", 700.0);
+    assert!(
+        !cody
+            .borrow()
+            .project()
+            .groups
+            .get(id)
+            .expect("there")
+            .linked
+            .contains(&group::Family::Pan),
+        "pans move apart again"
+    );
 }

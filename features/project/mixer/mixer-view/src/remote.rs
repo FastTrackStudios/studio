@@ -212,6 +212,7 @@ pub fn committed(act: &mixer_view_model::pointer::Act) -> String {
         Act::Fold { .. } => "fold".to_owned(),
         Act::OpenInput { .. } => "open_input".to_owned(),
         Act::OpenSends { .. } => "open_sends".to_owned(),
+        Act::OpenGroups { .. } => "open_groups".to_owned(),
         Act::Type { entry, .. } => format!("type_{entry:?}").to_lowercase(),
     }
 }

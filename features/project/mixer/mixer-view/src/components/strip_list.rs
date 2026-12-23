@@ -33,7 +33,8 @@ pub fn StripList(
     named: &'static str,
     rows: Vec<Row>,
     left: f64,
-    top: f64, room: (f64, f64),
+    top: f64,
+    room: (f64, f64),
     onpick: EventHandler<Edit>,
     onchosen: EventHandler<()>,
 ) -> Element {
@@ -80,5 +81,64 @@ mod tests {
             .map(|(row, _)| matches!(row, ::components::MenuRow::Item { enabled: true, .. }))
             .collect();
         assert_eq!(picks, pickable);
+    }
+
+    /// The tallest of `rows` and every list in it, as the kit draws them, px.
+    fn tallest(rows: &[::components::MenuRow]) -> f64 {
+        let inside = rows.iter().map(|row| {
+            if let ::components::MenuRow::Submenu { rows, .. } = row {
+                tallest(rows)
+            } else {
+                0.0
+            }
+        });
+        inside.fold(::components::list_height(rows), f64::max)
+    }
+
+    /// Thirty tracks, each sending to the next ten, in eight groups and six
+    /// VCAs, two of them picked: every list the strip opens fits a mixer 300
+    /// tall, so its last choice can be reached.
+    #[test]
+    fn every_list_fits_a_short_mixer_however_much_is_in_the_song() {
+        use group::{Family, Group, GroupAction, GroupId, Member, Role};
+        let id = TrackId;
+        let mut project = project::ProjectState::from_parts((1..=30).map(|n| track::Track::new(id(n), format!("T{n}"))), []);
+        let sent = (2..=12)
+            .map(|to| (1, to))
+            .chain((13..=29).map(|from| (from, 30)))
+            .chain((13..=29).map(|from| (from, 1)));
+        for (from, to) in sent {
+            let mixer_view_model::Edit::Project(add) = sends::add(&project, id(from), id(to)) else {
+                panic!("the project's")
+            };
+            project = project.apply(&add).expect("sends");
+        }
+        for slot in 1..=14 {
+            let vca = slot > 8;
+            let linked = if vca { [Family::Vca].into() } else { Family::gang() };
+            let members = [
+                (id(1), Member::new(Role::Follow)),
+                (id(u64::from(slot) + 1), Member::new(Role::Lead)),
+            ]
+            .into();
+            let group = Group {
+                linked,
+                members,
+                ..Group::new(format!("Group {slot}"))
+            };
+            project = project
+                .apply(&GroupAction::PutGroup { id: GroupId(slot), group }.into())
+                .expect("groups");
+        }
+        let groups = menu_rows(&mixer_view_model::groups::menu(&project, id(1), &[id(1), id(2)]));
+        let list = menu_rows(&sends::menu(&project, id(1)));
+        assert!(
+            tallest(&groups) <= 300.0 && tallest(&list) <= 300.0,
+            "{} {}",
+            tallest(&groups),
+            tallest(&list)
+        );
+        let last = ::components::flatten(&groups).last().map(|(row, _)| (*row).clone());
+        assert_eq!(last, Some(::components::MenuRow::item("Grouping on", true)));
     }
 }

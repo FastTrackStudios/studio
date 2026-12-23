@@ -14394,6 +14394,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "group",
  "input-select",
  "kurbo 0.13.1",
  "level-scale",
