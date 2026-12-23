@@ -118,6 +118,8 @@ struct Running {
     values: Arc<Values>,
     ran: Arc<AtomicU64>,
     probe: Arc<AtomicI64>,
+    /// Let go: kept here for what it ran and told, answering nothing.
+    released: bool,
 }
 
 /// A host whose plug-ins are this test's processors.
@@ -171,6 +173,16 @@ impl InProcess {
             .iter()
             .filter(|(_, running)| self.plugs[running.plug].id == id)
             .map(|(instance, _)| *instance)
+            .collect()
+    }
+
+    /// Whether each instance of plug-in `id` made so far has been let go,
+    /// in the order they were made.
+    pub fn released(&self, id: &str) -> Vec<bool> {
+        self.lock()
+            .values()
+            .filter(|running| self.plugs[running.plug].id == id)
+            .map(|running| running.released)
             .collect()
     }
 
@@ -230,7 +242,7 @@ impl InProcess {
 
     fn with<T>(&self, instance: InstanceId, f: impl FnOnce(&Plug, &mut Running) -> Result<T, PluginError>) -> Result<T, PluginError> {
         let mut running = self.lock();
-        let running = running.get_mut(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+        let running = running.get_mut(&instance).filter(|running| !running.released).ok_or(PluginError::NoSuchInstance { id: instance })?;
         f(&self.plugs[running.plug], running)
     }
 }
@@ -270,16 +282,17 @@ impl PluginHost for InProcess {
                 }),
                 ran: Arc::new(AtomicU64::new(0)),
                 probe: Arc::new(AtomicI64::new(i64::MIN)),
+                released: false,
             },
         );
         Ok(instance)
     }
 
     fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
-        self.lock()
-            .remove(&instance)
-            .map(drop)
-            .ok_or(PluginError::NoSuchInstance { id: instance })
+        self.with(instance, |_, running| {
+            running.released = true;
+            Ok(())
+        })
     }
 
     fn instance(&self, instance: InstanceId) -> Result<Instance, PluginError> {

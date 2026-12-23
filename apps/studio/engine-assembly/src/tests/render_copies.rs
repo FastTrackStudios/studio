@@ -100,6 +100,25 @@ fn a_render_hears_a_value_set_on_the_live_plug_in_itself_and_leaves_it_alone() {
     assert_eq!(host.value(live, ParameterId::Number(0)).unwrap().get(), 0.25, "the live instance kept its value");
 }
 
+/// A render's instances go when it's done, the live one stays: every render
+/// left another set of the song's plug-ins loaded, for as long as the app ran.
+#[test]
+fn a_render_lets_its_plug_ins_go_and_leaves_the_live_one() {
+    let host = host();
+    let song = Song::new("copies-released", 128, Some(&host));
+    song.track(1, "Tone", None);
+    song.audio(1, 1, 0.0, &vec![0.5; 8_192]);
+    song.effect(Owner::Track(TrackId(1)), 10, &format!("clap:{GAIN_ID}"), &[(0, 1.0)]);
+    let _ = song.engine();
+    assert_eq!(host.released(GAIN_ID), [false]);
+    render_master(&song);
+    render_master(&song);
+    let released = host.released(GAIN_ID);
+    assert!(released.len() > 1, "a render made an instance of its own");
+    assert!(!released[0], "the live one plays on");
+    assert!(released[1..].iter().all(|gone| *gone), "each render's let go: {released:?}");
+}
+
 /// A sandboxed plug-in's child on a thread of this process, hosting the
 /// fake host's plug-ins: no process, no plug-in on disk.
 struct ThreadChild;

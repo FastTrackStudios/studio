@@ -340,7 +340,8 @@ fn silent_items(state: &ProjectState, heard: &[ProjectAction]) -> Vec<ProjectAct
 }
 
 /// A copy of the song, playing offline, lined up: what it renders starts
-/// where the song does, not as late as its graph is.
+/// where the song does, not as late as its graph is. Dropped, its plug-ins'
+/// instances go with it.
 struct Copy {
     engine: Engine,
     lined_up: bool,
@@ -352,6 +353,7 @@ impl Drop for Copy {
     fn drop(&mut self) {
         self.slept
             .fetch_add(self.engine.effects_slept(), std::sync::atomic::Ordering::Relaxed);
+        self.engine.release_plugins();
     }
 }
 
@@ -430,21 +432,23 @@ impl EngineMixdown {
             built_ins,
         )
         .map_err(|why| why.to_string())?;
+        // Already the copy: refused below, it lets go of what it made.
+        let copy = Copy {
+            engine: copy,
+            lined_up: false,
+            slept: Arc::clone(&self.slept),
+        };
         if let Some(video) = video {
-            copy.register_video(video).map_err(|why| why.to_string())?;
+            copy.engine.register_video(video).map_err(|why| why.to_string())?;
         }
-        copy.media_in(Path::new(&self.folder()));
+        copy.engine.media_in(Path::new(&self.folder()));
         let mut actions = state.building_actions();
         let heard = hearing(&state, hears)?;
         actions.extend(silent_items(&state, &heard));
         actions.extend(heard);
-        copy.project.execute_all(actions).map_err(|why| why.to_string())?;
-        copy.load_plugin_states(states);
-        Ok(Copy {
-            engine: copy,
-            lined_up: false,
-            slept: Arc::clone(&self.slept),
-        })
+        copy.engine.project.execute_all(actions).map_err(|why| why.to_string())?;
+        copy.engine.load_plugin_states(states);
+        Ok(copy)
     }
 }
 
