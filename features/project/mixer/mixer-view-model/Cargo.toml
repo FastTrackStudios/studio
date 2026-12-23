@@ -13,6 +13,8 @@ kind = "library"
 project.workspace = true
 track.workspace = true
 mixer.workspace = true
+# A strip's groups: its button and its list.
+group.workspace = true
 routing.workspace = true
 effect-chains.workspace = true
 timeline.workspace = true
@@ -22,7 +24,6 @@ tool.workspace = true
 value-drag.workspace = true
 
 [dev-dependencies]
-group.workspace = true
 key-bindings.workspace = true
 tool-conformance.workspace = true
 signal.workspace = true

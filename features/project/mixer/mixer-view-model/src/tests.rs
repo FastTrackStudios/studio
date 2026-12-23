@@ -11,6 +11,7 @@ use crate::gesture::{self, Feel};
 use crate::{Edit, fader, input};
 
 mod gang;
+mod groups;
 mod meters;
 mod pointer;
 mod sends;
