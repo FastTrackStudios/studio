@@ -315,7 +315,11 @@ impl MultibandProcessor {
     /// What band `band`'s dynamics add to its level now, dB (0 past the last).
     #[must_use]
     pub fn band_dynamics_db(&self, band: usize) -> f64 {
-        if band < self.band_count { self.bands[band].dynamics_db() } else { 0. }
+        if band < self.band_count {
+            self.bands[band].dynamics_db()
+        } else {
+            0.
+        }
     }
 
     /// Where the modulation stands.
