@@ -15,6 +15,7 @@
 //! ([`PanelSurface::needs_draw`]).
 
 use std::cell::RefCell;
+use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -23,16 +24,16 @@ use anyrender::Scene;
 use blitz_dom::Widget;
 use blitz_dom::node::ComputedStyles;
 use blitz_traits::events::{BlitzPointerId, BlitzWheelDelta, MouseEventButton, UiEvent};
-use dioxus::html::input_data::keyboard_types::NamedKey;
+use dioxus::html::input_data::keyboard_types::{Code, NamedKey};
 use dioxus::prelude::*;
 use effect_face::Held;
 use face_library::Library;
 use frame::embed::{AnyRender, Button, Modifiers};
-use frame::surface::runtime::Key as FaceKey;
+use frame::surface::runtime::{Key as FaceKey, KeyCode};
 use kurbo::Affine;
 
 use crate::hand::{Hand, Heard, Modifier, Press};
-use crate::surface::PanelSurface;
+use crate::surface::{KeyPress, PanelSurface};
 use crate::view::{self, Change};
 
 /// How often the library folders are looked at for a saved file.
@@ -63,6 +64,29 @@ pub fn use_tempo(bpm: impl Fn() -> Option<f64> + 'static) {
         let now = Tempo(bpm());
         if *shared.peek() != now {
             shared.set(now);
+        }
+    });
+}
+
+/// Whether the window of the panels below has the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowFocus(pub bool);
+
+/// Tell every panel below when its window loses the keyboard: set what this
+/// returns from the window's own focus event, which the page isn't told of.
+/// A key held then comes up in another window, so the panels let theirs go.
+pub fn use_window_focus() -> Signal<WindowFocus> {
+    use_context_provider(|| Signal::new(WindowFocus(true)))
+}
+
+/// `playing` let go of when the window loses the keyboard ([`WindowFocus`]):
+/// `on_heard` has what that did.
+fn use_let_go(playing: &Playing, on_heard: impl Fn(Heard) + 'static) {
+    let focus = try_use_context::<Signal<WindowFocus>>();
+    let playing = playing.clone();
+    use_effect(move || {
+        if focus.is_some_and(|focus| !focus.read().0) {
+            on_heard(playing.unfocus());
         }
     });
 }
@@ -113,15 +137,21 @@ struct Played {
     /// Held while text on the face is typed into: the window's own keys
     /// stand aside.
     typing: Option<keyboard_focus::Claim>,
+    /// What was done, until the drawing hands it on.
+    heard: Heard,
+    /// Has the drawing hand on what was done, and the window draw it.
+    update: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Played {
-    fn new(package: Arc<face_library::Package>) -> Played {
+    fn new(package: Arc<face_library::Package>, update: Arc<dyn Fn() + Send + Sync>) -> Played {
         Played {
             panel: PanelSurface::new(package),
             hand: Hand::default(),
             started: Instant::now(),
             typing: None,
+            heard: Heard::default(),
+            update,
         }
     }
 
@@ -141,6 +171,24 @@ impl Played {
         }
         done
     }
+
+    /// `heard` for the drawing to hand on.
+    fn hear(&mut self, heard: Heard) {
+        if heard.is_empty() {
+            return;
+        }
+        self.heard.and(heard);
+        (self.update)();
+    }
+
+    /// It goes away: what is pressed on it let go, and all it hasn't handed
+    /// on yet.
+    fn close(&mut self) -> Heard {
+        let last = self.act(Hand::close);
+        let mut heard = std::mem::take(&mut self.heard);
+        heard.and(last);
+        heard
+    }
 }
 
 /// The panel drawn now, for the element around it to hand keys to: the
@@ -155,11 +203,35 @@ impl PartialEq for Playing {
 }
 
 impl Playing {
-    /// `act` done to the panel drawn now; `None` before there is one.
+    /// `act` done to the panel drawn now, and drawn if it shows; `None`
+    /// before there is one. (An event on the drawing itself is drawn by the
+    /// window; a key goes to the element around it.)
     fn act<R>(&self, act: impl FnOnce(&mut Hand, &mut PanelSurface, f64) -> R) -> Option<R> {
         let played = self.0.borrow().clone()?;
-        let done = played.borrow_mut().act(act);
+        let mut played = played.borrow_mut();
+        let done = played.act(act);
+        if played.panel.needs_draw() {
+            (played.update)();
+        }
         Some(done)
+    }
+
+    /// `played` is the panel drawn from now on: what the one before it still
+    /// had to say.
+    fn put(&self, played: &Rc<RefCell<Played>>) -> Heard {
+        let before = self.0.borrow_mut().replace(Rc::clone(played));
+        before.map(|p| p.borrow_mut().close()).unwrap_or_default()
+    }
+
+    /// `played` is drawn no more: what it still had to say, unless another
+    /// took its place and said it.
+    fn take(&self, played: &Rc<RefCell<Played>>) -> Heard {
+        let mut now = self.0.borrow_mut();
+        if !now.as_ref().is_some_and(|n| Rc::ptr_eq(n, played)) {
+            return Heard::default();
+        }
+        *now = None;
+        played.borrow_mut().close()
     }
 
     /// Whether the face is using the keyboard.
@@ -178,7 +250,13 @@ impl Playing {
             option: mods.alt(),
         };
         let key = face_key(&e.key())?;
-        self.act(|hand, panel, t| hand.key(panel, key, mods, t))?
+        let press = KeyPress {
+            key,
+            cap: cap(e.code()),
+            mods,
+            repeats: e.is_auto_repeating(),
+        };
+        self.act(|hand, panel, t| hand.key(panel, press, t))?
     }
 
     fn key_up(&self, e: &KeyboardEvent) -> Heard {
@@ -186,7 +264,7 @@ impl Playing {
             self.act(|hand, panel, _| hand.modifier(panel, modifier, false));
             return Heard::default();
         }
-        let changes = face_key(&e.key()).and_then(|key| self.act(|_, panel, t| panel.key_up(key, t)));
+        let changes = face_key(&e.key()).and_then(|key| self.act(|_, panel, t| panel.key_up(key, cap(e.code()), t)));
         Heard {
             changes: changes.unwrap_or_default(),
             ..Heard::default()
@@ -194,10 +272,7 @@ impl Playing {
     }
 
     fn unfocus(&self) -> Heard {
-        Heard {
-            changes: self.act(|_, panel, t| panel.unfocus(t)).unwrap_or_default(),
-            ..Heard::default()
-        }
+        self.act(Hand::unfocus).unwrap_or_default()
     }
 }
 
@@ -209,6 +284,18 @@ fn modifier(key: &Key) -> Option<Modifier> {
         Key::Named(NamedKey::Control) | Key::Named(NamedKey::Meta) => Some(Modifier::Command),
         _ => None,
     }
+}
+
+/// The key cap `code` names, as the face tells caps apart; `None` when the
+/// window doesn't know it.
+fn cap(code: Code) -> Option<KeyCode> {
+    if code == Code::Unidentified {
+        return None;
+    }
+    let mut hasher = std::hash::DefaultHasher::new();
+    code.hash(&mut hasher);
+    // Any number that is the same going down and coming up.
+    Some(KeyCode(hasher.finish() as u32))
 }
 
 /// A window's key as the face hears it; `None` for one no face uses.
@@ -351,6 +438,7 @@ pub fn EffectPanel(
             on_change.call(changes);
         }
     });
+    use_let_go(&playing, move |heard| on_heard.call(heard));
     let picker = picking.read().clone().and_then(|key| {
         let (_, spec) = package.face.files().find(|(k, _)| *k == key)?;
         Some((key, spec.label.clone(), spec.accepts.clone()))
@@ -596,15 +684,25 @@ fn Drawn(
     on_heard: EventHandler<Heard>,
 ) -> Element {
     let Shared(package) = package;
+    // Another view, or a package read again, is another drawing: the last
+    // one's button is let go and its changes said first.
     let played: Rc<RefCell<Played>> = use_hook(|| {
-        let played = Rc::new(RefCell::new(Played::new(Arc::clone(&package))));
-        *playing.0.borrow_mut() = Some(Rc::clone(&played));
+        let update = dioxus::dioxus_vdom::schedule_update();
+        let played = Rc::new(RefCell::new(Played::new(Arc::clone(&package), update)));
+        let last = playing.put(&played);
+        if !last.is_empty() {
+            spawn(async move { on_heard.call(last) });
+        }
         played
     });
-    let heard: Rc<RefCell<Heard>> = use_hook(|| Rc::new(RefCell::new(Heard::default())));
-    let update = use_hook(|| {
-        let schedule = dioxus::dioxus_vdom::schedule_update();
-        Arc::new(move || schedule()) as Arc<dyn Fn() + Send + Sync>
+    use_drop({
+        let (playing, played) = (playing.clone(), Rc::clone(&played));
+        move || {
+            let last = playing.take(&played);
+            if !last.is_empty() {
+                on_heard.call(last);
+            }
+        }
     });
     let mut shown: Signal<Option<Held>> = use_signal(|| None);
     if shown.peek().as_ref() != Some(&held) {
@@ -623,12 +721,10 @@ fn Drawn(
     let attr = use_hook(|| {
         dioxus_native_dom::CustomWidgetAttr::new(Painted {
             played: Rc::clone(&played),
-            heard: Rc::clone(&heard),
-            update: update.clone(),
             view: Affine::IDENTITY,
         })
     });
-    let taken = std::mem::take(&mut *heard.borrow_mut());
+    let taken = std::mem::take(&mut played.borrow_mut().heard);
     if !taken.is_empty() {
         spawn(async move { on_heard.call(taken) });
     }
@@ -639,8 +735,6 @@ fn Drawn(
 
 struct Painted {
     played: Rc<RefCell<Played>>,
-    heard: Rc<RefCell<Heard>>,
-    update: Arc<dyn Fn() + Send + Sync>,
     /// The package's placement in the element: its scale and offset.
     view: Affine,
 }
@@ -654,16 +748,9 @@ impl Painted {
 
     /// `act` done by the hand, and what it did handed on.
     fn hand(&self, act: impl FnOnce(&mut Hand, &mut PanelSurface, f64) -> Heard) {
-        let heard = self.played.borrow_mut().act(act);
-        self.hear(heard);
-    }
-
-    fn hear(&self, heard: Heard) {
-        if heard.is_empty() {
-            return;
-        }
-        self.heard.borrow_mut().and(heard);
-        (self.update)();
+        let mut played = self.played.borrow_mut();
+        let heard = played.act(act);
+        played.hear(heard);
     }
 }
 
@@ -754,14 +841,11 @@ impl Widget for Painted {
         let fit = (bw / w).min(bh / h).max(0.01);
         let offset = ((bw - w * fit) / 2.0, (bh - h * fit) / 2.0);
         self.view = Affine::translate(offset) * Affine::scale(fit);
-        let changes = {
-            let mut played = self.played.borrow_mut();
-            let t = played.t();
-            let changes = played.panel.poll(t);
-            played.panel.paint(&mut AnyRender(&mut scene), Affine::scale(scale) * self.view, t);
-            changes
-        };
-        self.hear(Heard {
+        let mut played = self.played.borrow_mut();
+        let t = played.t();
+        let changes = played.panel.poll(t);
+        played.panel.paint(&mut AnyRender(&mut scene), Affine::scale(scale) * self.view, t);
+        played.hear(Heard {
             changes,
             ..Heard::default()
         });
@@ -795,6 +879,7 @@ pub fn EffectView(
             on_change.call(heard.changes);
         }
     };
+    use_let_go(&playing, on_heard);
     rsx! {
         div { "data-effect-view": "{effect}", "data-face": "{package.face.id()}", style: "width:100%; height:100%; outline:none;",
             onkeydown: {

@@ -1,12 +1,14 @@
 //! A hand on a small package, as a window sends it: the standard controls
 //! first, everything else to the face.
 
-use frame::embed::{Button, Modifiers};
-use frame::surface::runtime::Key;
+use frame::embed::{Button, Modifiers, Recording};
+use frame::surface::runtime::{Key, KeyCode};
+use kurbo::Affine;
 
 use super::small;
 use crate::PanelSurface;
 use crate::hand::{Hand, Heard, Modifier, Press};
+use crate::surface::KeyPress;
 use crate::view::Change;
 use effect_face::Held;
 
@@ -26,6 +28,19 @@ struct Bench {
     held: Held,
     t: f64,
 }
+
+/// `key` going down, by nothing but its name.
+fn pressed(key: Key) -> KeyPress {
+    KeyPress {
+        key,
+        cap: None,
+        mods: NONE,
+        repeats: false,
+    }
+}
+
+/// The band [`small`] draws: letters act on it once it's picked.
+const BAND: (f64, f64) = (260.0, 190.0);
 
 impl Bench {
     fn new(name: &str) -> Bench {
@@ -88,8 +103,24 @@ impl Bench {
     }
 
     fn key(&mut self, key: Key) -> Option<Heard> {
-        let heard = self.hand.key(&mut self.panel, key, NONE, self.t)?;
+        self.press_key(pressed(key))
+    }
+
+    fn press_key(&mut self, press: KeyPress) -> Option<Heard> {
+        let heard = self.hand.key(&mut self.panel, press, self.t)?;
         Some(self.echo(heard))
+    }
+
+    /// Painted until it is still, two seconds at most: whether it is.
+    fn rests(&mut self) -> bool {
+        for _ in 0..125 {
+            self.t += 16.0;
+            self.panel.paint(&mut Recording::new(), Affine::IDENTITY, self.t);
+            if !self.panel.needs_draw() {
+                return true;
+            }
+        }
+        false
     }
 
     fn holds(&self, id: &str) -> f64 {
@@ -198,7 +229,7 @@ fn space_holds_the_button_last_pressed_until_it_comes_up() {
     assert_eq!(bench.holds("hold"), 1.0);
     // It repeats while it is held, and is still the button's.
     assert_eq!(bench.key(Key::Space).expect("the button's").changes, []);
-    let changes = bench.panel.key_up(Key::Space, bench.t);
+    let changes = bench.panel.key_up(Key::Space, None, bench.t);
     assert_eq!(
         changes,
         [Change::Parameter {
@@ -219,12 +250,122 @@ fn space_holds_the_button_last_pressed_until_it_comes_up() {
 }
 
 #[test]
+fn space_after_a_click_on_a_switch_is_the_hosts() {
+    let mut bench = Bench::new("space-switch");
+    for (address, id, on) in [("tone/bright", "bright", 1.0), ("tone/mode", "mode", 1.0)] {
+        let at = bench.at(address);
+        bench.click(at, NONE);
+        assert_eq!(bench.holds(id), on);
+        for key in [Key::Space, Key::Enter] {
+            assert_eq!(bench.key(key), None, "{key:?} on {id}");
+            // Held, it repeats.
+            let again = KeyPress {
+                repeats: true,
+                ..pressed(key)
+            };
+            assert_eq!(bench.press_key(again), None, "{key:?} on {id}");
+            assert_eq!(bench.panel.key_up(key, None, bench.t), []);
+        }
+        assert_eq!(bench.holds(id), on, "nothing flipped it back");
+    }
+}
+
+#[test]
+fn a_repeating_space_starts_nothing_and_moves_to_nothing() {
+    let mut bench = Bench::new("space-repeats");
+    let (hold, bright) = (bench.at("tone/hold"), bench.at("tone/bright"));
+    let again = KeyPress {
+        repeats: true,
+        ..pressed(Key::Space)
+    };
+    // Down before the button was touched: the host's all along.
+    bench.click(hold, NONE);
+    assert_eq!(bench.press_key(again), None);
+    assert_eq!(bench.holds("hold"), 0.0);
+    // Down on the button, a switch clicked meanwhile: the switch isn't its.
+    bench.key(Key::Space).expect("the button's");
+    bench.click(bright, NONE);
+    bench.press_key(again);
+    assert_eq!(bench.holds("bright"), 1.0);
+}
+
+#[test]
+fn a_letter_is_the_hosts_and_with_alt_the_picked_bands() {
+    let mut bench = Bench::new("letters");
+    bench.click(BAND, NONE);
+    let held = bench.held.clone();
+    for mods in [NONE, SHIFT] {
+        let press = KeyPress {
+            mods,
+            ..pressed(Key::Char('m'))
+        };
+        assert_eq!(bench.press_key(press), None);
+    }
+    assert_eq!(bench.held, held);
+    let alt = KeyPress {
+        mods: OPTION,
+        ..pressed(Key::Char('m'))
+    };
+    bench.press_key(alt).expect("the band's");
+    assert_eq!(bench.holds("drive"), 4.0);
+}
+
+#[test]
+fn a_character_that_comes_up_as_another_is_let_go() {
+    // From a window that knows the key cap, and from one that doesn't.
+    for (name, cap) in [("cap", Some(KeyCode(2))), ("no-cap", None)] {
+        let mut bench = Bench::new(name);
+        bench.click(BAND, NONE);
+        let one = KeyPress {
+            cap,
+            mods: OPTION,
+            ..pressed(Key::Char('1'))
+        };
+        bench.press_key(one).expect("the band's");
+        assert_eq!(bench.holds("drive"), 5.0);
+        // Shift went down meanwhile.
+        let changes = bench.panel.key_up(Key::Char('!'), cap, bench.t);
+        bench.echo(Heard {
+            changes,
+            ..Heard::default()
+        });
+        assert_eq!(bench.holds("drive"), 6.0, "{name}: what its coming up does");
+        assert!(bench.rests(), "{name}: painted for good");
+    }
+}
+
+#[test]
 fn a_key_the_face_makes_nothing_of_is_the_hosts() {
     let mut bench = Bench::new("hosts-keys");
     let at = bench.at("tone/drive");
     bench.click(at, NONE);
     assert_eq!(bench.key(Key::Space), None);
     assert_eq!(bench.key(Key::Char('q')), None);
+}
+
+#[test]
+fn a_panel_closed_mid_drag_gives_the_last_place_dragged_to() {
+    // Dragged 40 up in moves too close for each to be given at once.
+    let dragged = |name: &str| {
+        let mut bench = Bench::new(name);
+        let (x, y) = bench.at("tone/drive");
+        bench.down((x, y), Button::Left, NONE);
+        for up in 1..=40 {
+            let heard = bench.hand.moved(&mut bench.panel, (x, y - f64::from(up)), NONE, bench.t);
+            bench.t += 0.1;
+            for change in &heard.changes {
+                change.apply(&mut bench.held, &mut None);
+            }
+        }
+        (bench, (x, y - 40.0))
+    };
+    let (mut let_go, at) = dragged("let-go");
+    let_go.up(at, Button::Left);
+    let (mut closed, _) = dragged("closed");
+    assert!(closed.holds("drive") < let_go.holds("drive"), "some of it is held back");
+    let last = closed.hand.close(&mut closed.panel, closed.t);
+    closed.echo(last);
+    assert_eq!(closed.holds("drive"), let_go.holds("drive"));
 }
 
 #[test]

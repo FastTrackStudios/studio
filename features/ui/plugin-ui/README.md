@@ -207,8 +207,8 @@ Alt+double-click, a click on the header's readout, or Enter types its value
 What the standard doesn't take is the face's: a double-click where no
 parameter's control is, a right-click (a menu), the wheel with its modifiers,
 Shift, Alt, Ctrl and Cmd each by itself (also changed during a drag), the
-pointer leaving, and the keys the keymap below doesn't bind, going down and
-coming up.
+pointer leaving, and some of the keys the keymap below doesn't bind (after the
+table).
 
 A panel's keys are the plug-in's own keymap (`plugin-input`, the `control`
 context, which a person can rebind in any host), acting on the control last
@@ -222,8 +222,24 @@ touched, or the first one if none was:
 | Home / End | `control.to_min` / `control.to_max` | the ends |
 | Backspace / Delete | `control.reset` | its default |
 
-A key neither the keymap nor the face takes goes on to the host's window. While a value
-is typed, the window's keys stand aside.
+Of the other keys the window's own come first, so Space plays and letters are
+the window's shortcuts whatever was last clicked on the face. The face has:
+
+- every key while text on it is typed into; while a menu is open or a shape is
+  being drawn, every one but plain letters;
+- Space (and Enter, where no keymap has it), held on the momentary button or
+  the footswitch last pressed, until it comes up. On a switch, a list or a
+  trigger they are the window's;
+- a letter with Alt, for what is picked (a band's placement);
+- the named keys (Escape, Delete, the arrows in a mixer strip, which has no
+  keymap) when they do something there.
+
+Any other key goes on to the host's window, and so does one that repeats
+without having gone down on the face. While a value is typed, the window's keys
+stand aside. What is held on the face, by a key or by the pointer, is let go
+when the panel shows another view, is read again or closes; what a key holds,
+also when its window loses the keyboard. The page can't see that, so an app's
+window says it: `effect_panel::window::use_window_focus`.
 
 ## Changing an effect's parameters
 

@@ -20823,6 +20823,7 @@ dependencies = [
  "dioxus-native",
  "dirs",
  "drum-trigger",
+ "effect-panel",
  "eq",
  "frame",
  "gate",

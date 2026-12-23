@@ -2,11 +2,9 @@
 //! it. The standard controls first (a double-click on a parameter resets
 //! it, Alt+double-click types its value), everything else to the face.
 
-use frame::embed::{Button, Modifiers, Pointer};
-use frame::surface::runtime::Key;
-
-use crate::surface::PanelSurface;
+use crate::surface::{KeyPress, PanelSurface};
 use crate::view::Change;
+use frame::embed::{Button, Modifiers, Pointer};
 
 /// Two presses this close in time and place are a double-click.
 const DOUBLE_MS: f64 = 320.0;
@@ -71,6 +69,8 @@ pub struct Hand {
     last: Option<(f64, (f64, f64))>,
     /// The left button is down on the face.
     holds: bool,
+    /// Where the pointer last was.
+    at: (f64, f64),
     mods: Modifiers,
 }
 
@@ -78,6 +78,7 @@ impl Hand {
     /// A button went down.
     pub fn press(&mut self, panel: &mut PanelSurface, press: Press, t: f64) -> Heard {
         let (x, y) = press.at;
+        self.at = press.at;
         self.hold(panel, press.mods);
         match press.button {
             Button::Left => {}
@@ -122,6 +123,7 @@ impl Hand {
 
     /// The pointer moved, with `mods` held.
     pub fn moved(&mut self, panel: &mut PanelSurface, (x, y): (f64, f64), mods: Modifiers, t: f64) -> Heard {
+        self.at = (x, y);
         self.hold(panel, mods);
         changed(panel.pointer(Pointer::Move { x, y }, t))
     }
@@ -158,6 +160,22 @@ impl Hand {
         changed(panel.pointer(Pointer::Leave, t))
     }
 
+    /// The window lost the keyboard: the keys held on the face, the
+    /// modifiers too, are let go. A drag goes on.
+    pub fn unfocus(&mut self, panel: &mut PanelSurface, t: f64) -> Heard {
+        self.hold(panel, Modifiers::default());
+        changed(panel.unfocus(t))
+    }
+
+    /// The panel goes away under the hand, for another view or for good:
+    /// what is pressed on it is let go where it is, and its last changes are
+    /// these.
+    pub fn close(&mut self, panel: &mut PanelSurface, t: f64) -> Heard {
+        let mut heard = self.release(panel, self.at, Button::Left, t);
+        heard.and(changed(panel.close(t)));
+        heard
+    }
+
     /// The wheel turned `notches` up at a point.
     pub fn wheel(&mut self, panel: &mut PanelSurface, (x, y): (f64, f64), notches: f64, mods: Modifiers, t: f64) -> Heard {
         self.hold(panel, mods);
@@ -177,9 +195,9 @@ impl Hand {
 
     /// A key went down on the face: what it did, or `None` when the face
     /// has no use for it.
-    pub fn key(&mut self, panel: &mut PanelSurface, key: Key, mods: Modifiers, t: f64) -> Option<Heard> {
-        self.hold(panel, mods);
-        panel.key(key, mods, t).map(changed)
+    pub fn key(&mut self, panel: &mut PanelSurface, press: KeyPress, t: f64) -> Option<Heard> {
+        self.hold(panel, press.mods);
+        panel.key(press, t).map(changed)
     }
 
     fn hold(&mut self, panel: &mut PanelSurface, mods: Modifiers) {

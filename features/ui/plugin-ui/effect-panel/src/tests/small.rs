@@ -33,6 +33,7 @@ pub fn tone() -> Schema {
             Parameter::new("drive", "Drive", Unit::Number { decimals: 1 }, 0.0, 10.0, 2.0),
             Parameter::choice("mode", "Mode", &MODES),
             Parameter::toggle("hold", "Hold", false),
+            Parameter::toggle("bright", "Bright", false),
         ],
         algorithm: None,
         feeds: ["input", "gain_reduction", "input_history", "spectrum", "tail_curve"]
@@ -97,7 +98,8 @@ fn knob(at: u128, address: &str, x: f64) -> String {
 }
 
 /// The document: 400 × 240. A knob for the gain and one for the drive, the
-/// mode (a press or a right-click opens its menu), a button held down, a pad a double-click acts
+/// mode (a press or a right-click opens its menu), a button held down, a
+/// switch, a band letters act on once it is picked, a pad a double-click acts
 /// on, a level meter, and a panel that comes over the drive knob.
 fn document(look: &Look) -> String {
     let left = look.left;
@@ -136,6 +138,24 @@ fn document(look: &Look) -> String {
         mode: ButtonMode::Momentary,
     })
     .bound(Binding::param("tone/hold"));
+    let bright = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).bound(Binding::param("tone/bright"));
+    // Picked by a click; a letter then acts on it, as on an EQ's band.
+    let drives = |value| {
+        vec![Command::Set {
+            addr: ParamAddr::new("tone/drive"),
+            value,
+        }]
+    };
+    let rule = |key: &str, commands, release| KeyRule {
+        key: key.into(),
+        commands,
+        release,
+    };
+    let band = Control::new(ControlKind::Button { mode: ButtonMode::Trigger }).interacting(Interact {
+        selectable: true,
+        keys: vec![rule("m", drives(4.0), vec![]), rule("1", drives(5.0), drives(6.0))],
+        ..Interact::default()
+    });
     let pad = Control::new(ControlKind::Button { mode: ButtonMode::Trigger }).interacting(Interact {
         double_click: vec![Command::Set {
             addr: ParamAddr::new("tone/drive"),
@@ -189,6 +209,20 @@ fn document(look: &Look) -> String {
         ),
         el(
             "Frame",
+            id(42),
+            "name=\"bright\" x=240 y=140 w=40 h=20 fill=\"#404448\"",
+            Some(&bright),
+            "",
+        ),
+        el(
+            "Frame",
+            id(43),
+            "name=\"band\" x=240 y=180 w=40 h=20 fill=\"#404448\"",
+            Some(&band),
+            "",
+        ),
+        el(
+            "Frame",
             id(50),
             "name=\"pad\" x=20 y=140 w=200 h=80 fill=\"#101010\"",
             Some(&pad),
@@ -228,6 +262,7 @@ const CONTROLS: &str = r#"
     "tone/drive" { label Drive, range (0 10), default 2, writes ({param drive}) }
     "tone/mode" { label Mode, range (0 2), default 0, labels (Tube Tape Fold), writes ({param mode}) }
     "tone/hold" { label Hold, range (0 1), default 0, labels (Off On), writes ({param hold}) }
+    "tone/bright" { label Bright, range (0 1), default 0, labels (Off On), writes ({param bright}) }
 "#;
 
 fn manifest(id: &str, name: &str, kind: &str, controls: &str, meters: &str) -> String {

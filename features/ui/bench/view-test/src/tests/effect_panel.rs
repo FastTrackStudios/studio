@@ -10,7 +10,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use effect_face::{Held, Schema};
 use effect_panel::view::Change;
-use effect_panel::window::{EffectPanel, use_faces_provider};
+use effect_panel::window::{EffectPanel, EffectView, WindowFocus, use_faces_provider, use_window_focus};
 use face_library::{Library, Origin};
 use headless_window::Headless;
 use parameters::{Parameter, Unit};
@@ -24,12 +24,17 @@ const PEDAL: &str = "test.tone.pedal";
 const DRIVE: &str = r#""tone/drive" { label Drive, range (0 10), default 2, writes ({param drive}) }"#;
 const HOLD: &str = r#""tone/hold" { label Hold, range (0 1), default 0, labels (Off On), writes ({param hold}) }"#;
 
+const BRIGHT: &str = r#""tone/bright" { label Bright, range (0 1), default 0, labels (Off On), writes ({param bright}) }"#;
+
 /// A control on `address`, `x` along a 400 × 240 face.
 fn control(node: u8, address: &str, kind: &str, x: u32) -> String {
     format!(
         r##"<Frame id="00000000-0000-0000-0000-0000000000{node}" name="{address}" x={x} y=20 w=40 h=40 fill="#404448" control={{{{"kind":{kind},"binding":{{"source":{{"Param":{{"addr":"{address}"}}}},"curve":"Linear","min":0.0,"max":1.0}},"slots":[]}}}}></Frame>"##
     )
 }
+
+/// A button that opens a menu of two rows under it, and the menu.
+const MENU: &str = r##"<Frame id="00000000-0000-0000-0000-000000000050" name="more" x=80 y=140 w=40 h=40 fill="#404448" control={{"kind":{"Button":{"mode":"Trigger"}},"slots":[],"interact":{"opens":"00000000-0000-0000-0000-000000000051"}}}></Frame><Frame id="00000000-0000-0000-0000-000000000051" name="menu" w=100 h=40 fill="#303030" control={{"kind":{"Menu":{"items":[{"row":"00000000-0000-0000-0000-000000000052"},{"row":"00000000-0000-0000-0000-000000000053"}],"context":null}},"slots":[]}}><Frame id="00000000-0000-0000-0000-000000000052" name="row 0" w=100 h=20 fill="#50545c"></Frame><Frame id="00000000-0000-0000-0000-000000000053" name="row 1" y=20 w=100 h=20 fill="#50545c"></Frame></Frame>"##;
 
 fn write(folder: &Path, (id, name, kind): (&str, &str, &str), controls: &str, ground: &str, body: &str) {
     std::fs::create_dir_all(folder).expect("a package folder");
@@ -51,20 +56,21 @@ fn library(name: &str) -> Library {
     let (factory, own) = (root.join("factory"), root.join("own"));
     let knob = |x| control(20, "tone/drive", r#"{"Knob":{"sweep_degrees":270.0}}"#, x);
     let hold = |x| control(41, "tone/hold", r#"{"Button":{"mode":"Momentary"}}"#, x);
-    let both = format!("{DRIVE}\n{HOLD}");
+    let bright = |x| control(42, "tone/bright", r#"{"Button":{"mode":"Toggle"}}"#, x);
+    let all = format!("{DRIVE}\n{HOLD}\n{BRIGHT}");
     write(
         &factory.join("bench"),
         (BENCH, "Bench", "pro"),
-        &both,
+        &all,
         "#20242c",
-        &(knob(80) + &hold(210)),
+        &(knob(80) + &hold(210) + &bright(340) + MENU),
     );
     write(
         &own.join("night"),
         (NIGHT, "Night", "pro"),
-        &both,
+        &all,
         "#3a1430",
-        &(knob(180) + &hold(310)),
+        &(knob(180) + &hold(310) + &bright(20)),
     );
     write(&factory.join("pedal"), (PEDAL, "Pedal", "face"), DRIVE, "#206040", &knob(180));
     let tone = Schema {
@@ -73,6 +79,7 @@ fn library(name: &str) -> Library {
         parameters: vec![
             Parameter::new("drive", "Drive", Unit::Number { decimals: 1 }, 0.0, 10.0, 2.0),
             Parameter::toggle("hold", "Hold", false),
+            Parameter::toggle("bright", "Bright", false),
         ],
         algorithm: None,
         feeds: Vec::new(),
@@ -87,30 +94,55 @@ fn library(name: &str) -> Library {
 struct Host {
     block: Rc<RefCell<(Held, Option<String>)>>,
     asked: Rc<RefCell<Vec<Change>>>,
+    /// Drawn alone, as a mixer strip does: the view without its header.
+    strip: bool,
+    /// The keys that came as far as the window, going down.
+    passed: Rc<RefCell<Vec<String>>>,
+    page: Rc<RefCell<Option<Page>>>,
+}
+
+/// What the page around the panel is made from, to change while it is up.
+#[derive(Clone, Copy)]
+struct Page {
+    shown: Signal<(Held, Option<String>)>,
+    open: Signal<bool>,
+    focus: Signal<WindowFocus>,
+    /// How often the library was read again.
+    reads: Signal<u64>,
 }
 
 #[component]
 fn Root() -> Element {
     let host = use_context::<Host>();
     let library = use_context::<Rc<RefCell<Option<Library>>>>();
-    use_faces_provider(|| library.borrow_mut().take().expect("the test's library"));
+    let faces = use_faces_provider(|| library.borrow_mut().take().expect("the test's library"));
     let mut shown = use_signal(|| host.block.borrow().clone());
+    let open = use_signal(|| true);
+    let focus = use_window_focus();
     let (held, face) = shown.read().clone();
+    let (strip, passed) = (host.strip, Rc::clone(&host.passed));
+    *host.page.borrow_mut() = Some(Page {
+        shown,
+        open,
+        focus,
+        reads: faces.generation,
+    });
+    let on_change = move |changes: Vec<Change>| {
+        let mut block = host.block.borrow_mut();
+        for change in &changes {
+            let (held, face) = &mut *block;
+            change.apply(held, face);
+        }
+        host.asked.borrow_mut().extend(changes);
+        shown.set(block.clone());
+    };
     rsx! {
         div { style: "width:800px; height:520px;",
-            EffectPanel {
-                effect: "tone",
-                held,
-                face,
-                on_change: move |changes: Vec<Change>| {
-                    let mut block = host.block.borrow_mut();
-                    for change in &changes {
-                        let (held, face) = &mut *block;
-                        change.apply(held, face);
-                    }
-                    host.asked.borrow_mut().extend(changes);
-                    shown.set(block.clone());
-                },
+            onkeydown: move |e: KeyboardEvent| passed.borrow_mut().push(e.key().to_string()),
+            if open() && strip {
+                EffectView { effect: "tone", held, face, on_change }
+            } else if open() {
+                EffectPanel { effect: "tone", held, face, on_change }
             }
         }
     }
@@ -124,7 +156,11 @@ struct Opened {
 
 /// A panel on a `tone` block showing `face`, over the small library.
 fn opened(name: &str, held: Held, face: Option<&str>) -> Opened {
-    let host = Host::default();
+    opened_as(name, held, face, false)
+}
+
+fn opened_as(name: &str, held: Held, face: Option<&str>, strip: bool) -> Opened {
+    let host = Host { strip, ..Host::default() };
     host.block.borrow_mut().0 = held;
     host.block.borrow_mut().1 = face.map(str::to_string);
     let vdom = VirtualDom::new(Root)
@@ -146,6 +182,45 @@ impl Opened {
         self.window.pixels();
     }
 
+    /// Where `(x, y)` of the drawing is: 400 × 240, in the middle of a box as
+    /// wide as the window.
+    fn on_face(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        let (left, top, width, height) = self.window.find("[data-package]").expect("the face");
+        let fit = (width / 400.0).min(height / 240.0);
+        (
+            left + (width - 400.0 * fit) / 2.0 + x * fit,
+            top + (height - 240.0 * fit) / 2.0 + y * fit,
+        )
+    }
+
+    /// A click on the face, and what was asked for until then forgotten.
+    fn click(&mut self, at: (f32, f32)) {
+        self.hold(at);
+        self.window.up(self.on_face(at), self.now);
+        self.host.asked.borrow_mut().clear();
+    }
+
+    /// The button pressed on the face, and not let go.
+    fn hold(&mut self, at: (f32, f32)) {
+        self.now += 1000.0;
+        self.window.down(self.on_face(at), self.now);
+    }
+
+    /// `change` made to the page around the panel.
+    fn page(&mut self, change: impl FnOnce(Page)) {
+        let page = self.host.page.borrow().expect("the page is up");
+        self.window.in_runtime(|| change(page));
+        self.window.settle(self.now);
+    }
+
+    fn asked(&self) -> Vec<Change> {
+        self.host.asked.borrow().clone()
+    }
+
+    fn passed(&self) -> Vec<String> {
+        self.host.passed.borrow().clone()
+    }
+
     fn view(&self) -> String {
         for id in [BENCH, NIGHT, PEDAL] {
             if self.window.find(&format!("[data-face=\"{id}\"]")).is_some() {
@@ -158,6 +233,16 @@ impl Opened {
     fn face(&self) -> Option<String> {
         self.host.block.borrow().1.clone()
     }
+}
+
+/// Where the Bench has its hold button, its switch and the button that opens
+/// its menu.
+const HOLD_AT: (f32, f32) = (230.0, 30.0);
+const BRIGHT_AT: (f32, f32) = (360.0, 40.0);
+const MORE_AT: (f32, f32) = (100.0, 160.0);
+
+fn holds(value: f64) -> Change {
+    Change::Parameter { id: "hold".into(), value }
 }
 
 #[test]
@@ -206,12 +291,7 @@ fn a_view_that_isnt_installed_is_said_and_kept() {
 #[test]
 fn keys_go_to_the_plugins_keymap_and_what_it_leaves_to_the_face() {
     let mut opened = opened("keys", Held::new(), None);
-    // The face is 400 × 240 in a box as wide as the window: find the hold
-    // button by its place in the drawing.
-    let (left, top, width, height) = opened.window.find("[data-package]").expect("the face");
-    let fit = (width / 400.0).min(height / 240.0);
-    let (x0, y0) = (left + (width - 400.0 * fit) / 2.0, top + (height - 240.0 * fit) / 2.0);
-    let hold = (x0 + 230.0 * fit, y0 + 30.0 * fit);
+    let hold = opened.on_face(HOLD_AT);
     opened.window.down(hold, 1000.0);
     opened.window.up(hold, 1000.0);
     opened.window.settle(1000.0);
@@ -220,21 +300,13 @@ fn keys_go_to_the_plugins_keymap_and_what_it_leaves_to_the_face() {
     // Space isn't in the keymap: the button's, held until it comes up.
     opened.window.key_down(" ", 1100.0);
     opened.window.settle(1100.0);
-    let down = Change::Parameter {
-        id: "hold".into(),
-        value: 1.0,
-    };
-    let up = Change::Parameter {
-        id: "hold".into(),
-        value: 0.0,
-    };
-    assert_eq!(*opened.host.asked.borrow(), std::slice::from_ref(&down));
+    assert_eq!(opened.asked(), [holds(1.0)]);
     opened.window.key_up(" ", 1200.0);
     opened.window.settle(1200.0);
-    assert_eq!(*opened.host.asked.borrow(), [down, up]);
+    assert_eq!(opened.asked(), [holds(1.0), holds(0.0)]);
 
     // An arrow is: a step on the control last touched.
-    let drive = (x0 + 100.0 * fit, y0 + 40.0 * fit);
+    let drive = opened.on_face((100.0, 40.0));
     opened.window.down(drive, 2000.0);
     opened.window.up(drive, 2000.0);
     opened.window.settle(2000.0);
@@ -247,4 +319,81 @@ fn keys_go_to_the_plugins_keymap_and_what_it_leaves_to_the_face() {
     };
     assert_eq!(id, "drive");
     assert!((value - 2.2).abs() < 1e-6, "{value}");
+}
+
+#[test]
+fn space_after_a_click_on_a_switch_reaches_the_window() {
+    for strip in [false, true] {
+        let mut opened = opened_as(&format!("space-{strip}"), Held::new(), None, strip);
+        opened.click(BRIGHT_AT);
+        assert_eq!(opened.host.block.borrow().0["bright"], 1.0);
+        opened.window.key_down(" ", opened.now);
+        opened.window.key_repeat(" ", opened.now);
+        opened.window.key_up(" ", opened.now);
+        assert_eq!(opened.asked(), [], "strip: {strip}");
+        assert_eq!(opened.passed(), [" ", " "], "strip: {strip}");
+        // On the button that is held down it is the button's.
+        opened.click(HOLD_AT);
+        opened.window.key_down(" ", opened.now);
+        opened.window.key_repeat(" ", opened.now);
+        opened.window.key_up(" ", opened.now);
+        assert_eq!(opened.asked(), [holds(1.0), holds(0.0)], "strip: {strip}");
+        assert_eq!(opened.passed(), [" ", " "], "strip: {strip}");
+    }
+}
+
+#[test]
+fn a_key_held_as_the_window_loses_the_keyboard_is_let_go() {
+    for strip in [false, true] {
+        let mut opened = opened_as(&format!("focus-{strip}"), Held::new(), None, strip);
+        opened.click(HOLD_AT);
+        opened.window.key_down(" ", opened.now);
+        assert_eq!(opened.asked(), [holds(1.0)]);
+        opened.page(|mut page| page.focus.set(WindowFocus(false)));
+        assert_eq!(opened.asked(), [holds(1.0), holds(0.0)], "strip: {strip}");
+        opened.page(|mut page| page.focus.set(WindowFocus(true)));
+        assert_eq!(opened.asked().len(), 2);
+    }
+}
+
+#[test]
+fn a_key_that_moves_in_an_open_menu_asks_for_a_frame() {
+    let mut opened = opened("menu-key", Held::new(), None);
+    opened.click(MORE_AT);
+    opened.window.pixels();
+    opened.window.take_ran();
+    opened.window.key_down("ArrowDown", opened.now);
+    assert!(opened.window.take_ran(), "the window is told to draw");
+}
+
+/// How a panel goes away, and the change to the page that does it.
+type Way = (&'static str, fn(Page));
+
+#[test]
+fn another_view_a_reload_or_a_closed_panel_lets_go_what_is_pressed() {
+    let ways: [Way; 3] = [
+        ("view", |mut page| page.shown.write().1 = Some(NIGHT.into())),
+        ("reload", |mut page| *page.reads.write() += 1),
+        ("closed", |mut page| page.open.set(false)),
+    ];
+    for strip in [false, true] {
+        for (name, change) in ways {
+            for by_key in [false, true] {
+                let mut opened = opened_as(&format!("gone-{name}-{strip}-{by_key}"), Held::new(), None, strip);
+                if by_key {
+                    opened.click(HOLD_AT);
+                    opened.window.key_down(" ", opened.now);
+                } else {
+                    opened.hold(HOLD_AT);
+                }
+                assert_eq!(opened.asked(), [holds(1.0)]);
+                opened.page(change);
+                assert_eq!(
+                    opened.asked(),
+                    [holds(1.0), holds(0.0)],
+                    "{name}, strip: {strip}, by a key: {by_key}"
+                );
+            }
+        }
+    }
 }
