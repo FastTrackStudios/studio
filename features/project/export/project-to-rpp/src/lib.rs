@@ -17,16 +17,18 @@
 //!   receive's envelopes ([`sends`]);
 //! - its own envelopes (volume, pan, width, mute, trim, and any kept by
 //!   REAPER's name), their points, shapes and state, its automation items
-//!   and the pools they play, and its automation mode ([`envelopes`]).
-//!
+//!   and the pools they play, and its automation mode ([`envelopes`]);
+//! - the master's volume and pan envelopes, and an item's volume, pan and
+//!   mute; an envelope timed in beats, in seconds, as REAPER keeps them all;
 //! - a track's effects, when every one of them is a JS effect, a VST3, a
 //!   VST2, a CLAP or an Audio Unit: its `<FXCHAIN>`, each plug-in as REAPER
-//!   finds it, with its state ([`effects`]).
+//!   finds it, with its state and its parameters' envelopes ([`effects`]).
 //!
-//! The rest is listed: other effects, other envelopes (a hardware output's, an
-//! effect's, an item's, the master's, one timed in beats), a send REAPER's
-//! lines can't hold ([`sends`]), MIDI and video
-//! items, takes, lanes and comps, groups, and the other things in [`What`].
+//! The rest is listed: other effects, other envelopes (a hardware output's, a
+//! JS slider's, the master's trim or width, one timed in beats that plays
+//! automation items), a send REAPER's lines can't hold ([`sends`]), MIDI and
+//! video items, takes, lanes and comps, groups, and the other things in
+//! [`What`].
 
 use std::fmt::Write as _;
 
@@ -127,6 +129,7 @@ impl Notes {
 
 /// The project as a REAPER project's text, and what it can't hold.
 pub fn write(project: &ProjectState) -> Written {
+    let project = &*envelopes::in_seconds(project);
     let mut notes = Notes::default();
     let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");
     // The mixer's pan law and mode. REAPER reads a pan mode only with its
