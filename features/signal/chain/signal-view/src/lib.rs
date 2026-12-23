@@ -515,10 +515,11 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         // for any effect (the compressor's own readings say them already).
         if feeds.is_empty()
             && let Some(read) = own_feeds
-            && let Some(own) = read.of.call(block.id.clone())
         {
+            // Before its feeds: a panel drawn while its effect is still being
+            // made has none, and is drawn again on the next beat.
             let _ = read.beat.read();
-            feeds = own;
+            feeds = read.of.call(block.id.clone()).unwrap_or_default();
         }
         if !feeds.iter().any(|(name, _)| name == "input")
             && let Some(live) = taps
