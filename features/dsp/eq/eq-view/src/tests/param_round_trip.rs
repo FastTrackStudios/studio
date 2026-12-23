@@ -170,8 +170,8 @@ const OLD_BANDS: usize = 24;
 /// The stack placement each stage appends (`fx.stack.params`).
 const PLACEMENT_IDS: &[&str] = &["use", "on", "lane"];
 
-/// Pro-Q 4 parity parameters appended after stack placement so pre-stack
-/// indices remain unchanged.
+/// Parameters appended after stack placement so pre-stack indices remain
+/// unchanged, the bands' bypasses and the analyser's after them.
 const APPENDED_STAGE_IDS: &[&str] = &["phase_mode", "linear_phase_res", "proportional_q", "phase_invert"];
 
 /// Stage 1's pre-stack ids in param-map order: the old plugin's, then the placement.
@@ -192,6 +192,8 @@ fn stage1_ids() -> Vec<String> {
 fn full_stage_ids() -> Vec<String> {
     let mut ids = stage1_ids();
     ids.extend(APPENDED_STAGE_IDS.iter().map(ToString::to_string));
+    ids.extend((1..=OLD_BANDS).map(|band| format!("bypass_{band}")));
+    ids.extend(["resolution", "speed", "tilt", "freeze"].map(|id| format!("analyzer_{id}")));
     ids
 }
 

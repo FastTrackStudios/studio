@@ -80,6 +80,19 @@ struct BandSlot {
     dyn_modulated_gain: f64,
 }
 
+/// What a band is doing now: a panel's moving curve and trigger meter.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct BandReading {
+    /// Its gain with its dynamics on it, dB: the set gain while it's
+    /// static, 0 while it's off.
+    pub gain_db: f64,
+    /// The level its dynamics hear, dB, and the threshold it's held
+    /// against (the learned one on Auto). `None` for a band that is static
+    /// or spectral (which has a level per bin, not one).
+    pub trigger_db: Option<f64>,
+    pub threshold_db: Option<f64>,
+}
+
 /// The raw dynamics parameters, formerly a six-tuple.
 #[derive(Debug, Clone, Copy)]
 struct DynSettings {
@@ -591,6 +604,30 @@ impl FtsEq {
         (slot.dyn_active || slot.dyn_modulated)
             .then(|| self.dyn_bands.get(band).map(crate::dynamics::DynBand::live_gain_db))
             .flatten()
+    }
+
+    /// What band `band` is doing now, for a panel ([`BandReading`]).
+    #[must_use]
+    pub fn band_reading(&self, band: usize) -> BandReading {
+        let Some(slot) = self.bands.get(band).filter(|slot| slot.used && slot.enabled) else {
+            return BandReading::default();
+        };
+        let set = slot.gain_db * self.gain_scale;
+        if slot.dyn_active || slot.dyn_modulated {
+            let Some(dynamic) = self.dyn_bands.get(band) else {
+                return BandReading::default();
+            };
+            return BandReading {
+                gain_db: dynamic.live_gain_db(),
+                trigger_db: Some(dynamic.detector.level_db()),
+                threshold_db: Some(dynamic.detector.effective_threshold().0),
+            };
+        }
+        // A spectral band moves around the gain it's set to.
+        BandReading {
+            gain_db: set + self.live_dyn_gain_db(band).unwrap_or(0.0),
+            ..BandReading::default()
+        }
     }
 
     /// The spectral engine's latency, whether or not it's in the path now:

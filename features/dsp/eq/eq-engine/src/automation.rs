@@ -122,6 +122,11 @@ impl EqController {
                 return Err(EqError::NotAutomatable);
             }
         }
+        if let Some(band) = index.checked_sub(BYPASS_START).filter(|band| *band < BANDS)
+            && on(held.0.values.0[STAGE_PARAMETERS + band * BAND_PARAMETERS + 12])
+        {
+            return Err(EqError::NotAutomatable);
+        }
         let plain = held.1[index].plain(value);
         self.send_edits(Edit {
             frame,

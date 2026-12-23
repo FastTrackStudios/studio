@@ -451,6 +451,17 @@ impl Engine {
         node.compressor_meters.as_ref().filter(|_| node.on).map(|read| read())
     }
 
+    /// What the slot's effect shows of itself while it plays, by its
+    /// schema's feed names, if it has anything to and is on. Reading is what
+    /// keeps it measuring: ask only for a panel that's drawn.
+    pub fn effect_feeds(&self, slot: u64) -> Option<Vec<(String, Vec<f64>)>> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let node = mix.effects.get(&Effect::Block(slot))?;
+        let read = node.feeds.clone().filter(|_| node.on)?;
+        drop(mix);
+        Some(read())
+    }
+
     pub fn effects(&self) -> Vec<EffectReport> {
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.effects

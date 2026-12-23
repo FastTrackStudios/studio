@@ -41,7 +41,10 @@ pub const BAND_PARAMETERS: usize = 21;
 /// Parameters of a stage before its bands.
 pub const STAGE_PARAMETERS: usize = 53;
 /// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 5;
+pub const PARAMETER_COUNT: usize = BYPASS_START + BANDS + 4;
+/// Where the bands' bypasses start in [`parameters`]: after everything the
+/// contract had before them, so no older parameter's number moved.
+pub const BYPASS_START: usize = STAGE_PARAMETERS + BANDS * BAND_PARAMETERS + 5;
 
 /// A band's shapes, by the engine's canonical index (`eq-dsp`'s
 /// `FilterShape::from_canonical_index`, which its tests hold equal; moved
@@ -74,6 +77,10 @@ pub const LINEAR_PHASE_RESOLUTIONS: &[&str] = &["Low", "Medium", "High", "Very H
 /// Gain-dependent Q interaction modes.
 pub const PROPORTIONAL_Q_MODES: &[&str] = &["Off", "Gain-Q", "Classic"];
 /// The graph's dB range (display only).
+/// The analyser's window in samples (`analyzer_resolution`).
+pub const ANALYZER_RESOLUTIONS: &[&str] = &["1024", "2048", "4096", "8192"];
+/// How fast the analyser falls (`analyzer_speed`).
+pub const ANALYZER_SPEEDS: &[&str] = &["Slow", "Medium", "Fast", "Very Fast"];
 pub const DB_RANGES: &[&str] = &["3 dB", "6 dB", "12 dB", "18 dB", "24 dB", "30 dB"];
 /// The slope's top: Pro-Q's steps, continuous to 6 (36 dB/oct), then 48,
 /// 72, 96 dB/oct and the brickwall at 10.
@@ -162,6 +169,13 @@ pub mod id {
     pub const LINEAR_PHASE_RES: &str = "linear_phase_res";
     pub const PROPORTIONAL_Q: &str = "proportional_q";
     pub const PHASE_INVERT: &str = "phase_invert";
+    /// A band kept as it is but not heard (`bypass_3`), apart from its
+    /// being in use ([`BAND_ON`]).
+    pub const BAND_BYPASS: &str = "bypass";
+    pub const ANALYZER_RESOLUTION: &str = "analyzer_resolution";
+    pub const ANALYZER_SPEED: &str = "analyzer_speed";
+    pub const ANALYZER_TILT: &str = "analyzer_tilt";
+    pub const ANALYZER_FREEZE: &str = "analyzer_freeze";
 }
 
 /// A band's parameters' ids, in their order within the band.
@@ -201,6 +215,12 @@ pub fn stage_id(stage: usize, id: &str) -> String {
 #[must_use]
 pub fn band_id(id: &str, band: usize) -> String {
     format!("{id}_{}", band + 1)
+}
+
+/// Where band `band`'s bypass is in [`parameters`].
+#[must_use]
+pub const fn bypass_position(band: usize) -> usize {
+    BYPASS_START + band
 }
 
 /// Where band `band`'s parameter `id` (a [`BAND_IDS`] one) is in
@@ -396,6 +416,14 @@ pub fn parameters() -> Vec<Parameter> {
     all.push(choice(id::LINEAR_PHASE_RES, "Linear Phase Resolution", LINEAR_PHASE_RESOLUTIONS, 1));
     all.push(choice(id::PROPORTIONAL_Q, "Proportional Q", PROPORTIONAL_Q_MODES, 0));
     all.push(Parameter::toggle(id::PHASE_INVERT, "Phase Invert", false));
+    for b in 0..BANDS {
+        all.push(Parameter::toggle(&*band_id(id::BAND_BYPASS, b), format!("B{} Bypass", b + 1), false));
+    }
+    // How the analyser reads: nothing here changes the sound.
+    all.push(choice(id::ANALYZER_RESOLUTION, "Analyzer Resolution", ANALYZER_RESOLUTIONS, 1));
+    all.push(choice(id::ANALYZER_SPEED, "Analyzer Speed", ANALYZER_SPEEDS, 1));
+    all.push(Parameter::new(id::ANALYZER_TILT, "Analyzer Tilt", Unit::Other(String::from("dB/oct")), 0.0, 6.0, 4.5));
+    all.push(Parameter::toggle(id::ANALYZER_FREEZE, "Analyzer Freeze", false));
     all
 }
 

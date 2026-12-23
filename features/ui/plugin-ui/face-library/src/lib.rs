@@ -430,6 +430,11 @@ pub fn feed_kind(feed: &str) -> FeedKind {
             len: u32::from(SPECTRUM_BINS),
         },
         "tail_seconds" => FeedKind::Scalar { range: tail_range() },
+        // One band's, by its number: a moving gain, a level, a threshold.
+        f if f.starts_with("band_gain_") => FeedKind::Scalar {
+            range: Range::linear(-36.0, 36.0, Unit::Db),
+        },
+        f if f.starts_with("band_trigger_") || f.starts_with("band_threshold_") => FeedKind::Level { channels: 1 },
         f if f.starts_with("spectrum") => FeedKind::spectrum(SPECTRUM_BINS),
         _ => FeedKind::Level { channels: 2 },
     }

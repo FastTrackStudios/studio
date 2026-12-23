@@ -209,6 +209,13 @@ pub enum PointerOn {
     Window,
 }
 
+/// What the keymap was made from: your changes, when your files last changed,
+/// and your mouse map.
+type KeysFrom = (Option<key_bindings::Profile>, Option<std::time::SystemTime>, Vec<key_bindings::MouseBinding>);
+
+/// Media files and their lengths, seconds, from the thread that looks.
+type MediaScan = std::sync::mpsc::Receiver<Vec<(String, f64)>>;
+
 /// The window's handles: what it draws, each a signal, and the Studio
 /// behind them.
 #[derive(Clone)]
@@ -346,7 +353,7 @@ pub struct Screen {
     keys: Rc<RefCell<key_bindings::KeyBindings>>,
     /// What the keymap was made from: your changes, and when your files last
     /// changed. Made again when either moves (`follow_keymap`).
-    keys_from: Rc<RefCell<(Option<key_bindings::Profile>, Option<std::time::SystemTime>, Vec<key_bindings::MouseBinding>)>>,
+    keys_from: Rc<RefCell<KeysFrom>>,
     /// The mouse map in use: the factory's with your changes over it (the
     /// arrangement's drags read it, `timeline_view_model::bindings`).
     pub mouse: timeline_view_model::bindings::MouseMap,
@@ -435,10 +442,12 @@ pub struct Screen {
     /// The scan of the session's media folder under way, on its own
     /// thread: the folder may be on a network or FUSE drive (Drive), where
     /// reading it took seconds, and the window froze for them.
-    media_scan: Rc<RefCell<Option<std::sync::mpsc::Receiver<Vec<(String, f64)>>>>>,
+    media_scan: Rc<RefCell<Option<MediaScan>>>,
     /// What the engine's taps heard of the chain the Signal panel shows
     /// (None: no engine here, or no panel), read every [`LIVE_EVERY_FRAMES`].
     pub live: Signal<Option<signal_view::Live>>,
+    /// Counts those reads: a panel with feeds of its own reads them again.
+    live_beat: Signal<u64>,
     taps: Rc<RefCell<crate::live::Taps>>,
     /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
     pub presets: Signal<signal::Presets>,
@@ -614,6 +623,7 @@ impl Screen {
             media: Signal::new(Vec::new()),
             media_scan: Rc::new(RefCell::new(None)),
             live: Signal::new(None),
+            live_beat: Signal::new(0),
             taps: Rc::default(),
             presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
             theme_files: Rc::default(),
@@ -2183,6 +2193,8 @@ impl Screen {
         if *live.peek() != read {
             live.set(read);
         }
+        let mut beat = self.live_beat;
+        beat += 1;
     }
 
     /// `action` run by the engine (its own span, with where it came from):
@@ -4197,6 +4209,13 @@ pub(crate) fn SignalPanelHere() -> Element {
     let has_engine = screen.platform.hub.is_some();
     if has_engine {
         use_context_provider(|| signal_view::LiveTaps(tapped.into()));
+        let reading = screen.clone();
+        let of = use_callback(move |block: String| {
+            let hub = reading.platform.hub.as_ref()?.borrow();
+            hub.engine().effect_feeds(block.parse().ok()?)
+        });
+        let beat = screen.live_beat;
+        use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
     }
     let presets: Vec<signal_view::PresetEntry> = {
         let kept = screen.presets.read();

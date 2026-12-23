@@ -807,6 +807,28 @@ pub struct EqStageParams {
     /// Output polarity invert.
     #[id = "phase_invert"]
     pub phase_invert: FloatParam,
+
+    // ── Appended after `phase_invert` ─────────────────────────────────────
+    /// Each band kept as it is but not heard, apart from its being in use.
+    #[nested(array, group = "Bypass")]
+    pub bypass: [BandBypass; NUM_BANDS],
+
+    /// How the analyser reads; none of it changes the sound.
+    #[id = "analyzer_resolution"]
+    pub analyzer_resolution: IntParam,
+    #[id = "analyzer_speed"]
+    pub analyzer_speed: IntParam,
+    #[id = "analyzer_tilt"]
+    pub analyzer_tilt: FloatParam,
+    #[id = "analyzer_freeze"]
+    pub analyzer_freeze: FloatParam,
+}
+
+/// One band's bypass (`bypass_1`…`bypass_24`).
+#[derive(Params)]
+pub struct BandBypass {
+    #[id = "bypass"]
+    pub bypass: FloatParam,
 }
 
 impl Default for EqStageParams {
@@ -1129,6 +1151,16 @@ impl EqStageParams {
             )
             .with_value_to_string(on_off_string("Invert", "Normal"))
             .with_string_to_value(on_off_value("Invert", "Normal")),
+
+            bypass: std::array::from_fn(|band| BandBypass {
+                bypass: on_off(format!("B{} Bypass", band + 1)),
+            }),
+            analyzer_resolution: IntParam::new("Analyzer Resolution", 1, IntRange::Linear { min: 0, max: 3 })
+                .with_value_to_string(index_string(::eq::ANALYZER_RESOLUTIONS)),
+            analyzer_speed: IntParam::new("Analyzer Speed", 1, IntRange::Linear { min: 0, max: 3 })
+                .with_value_to_string(index_string(::eq::ANALYZER_SPEEDS)),
+            analyzer_tilt: FloatParam::new("Analyzer Tilt", 4.5, FloatRange::Linear { min: 0.0, max: 6.0 }).with_unit(" dB/oct"),
+            analyzer_freeze: on_off("Analyzer Freeze".to_string()),
         }
     }
 }
@@ -1282,6 +1314,9 @@ fn on_off_string(on: &'static str, off: &'static str) -> Arc<dyn Fn(f32) -> Stri
     })
 }
 
+/// Reads a typed value as a parameter's plain one.
+type ReadsText = Arc<dyn Fn(&str) -> Option<f32> + Send + Sync>;
+
 /// Reads back what [`on_off_string`] prints.
 ///
 /// A switch shown as "In"/"Out" is still a parameter a host will offer as a
@@ -1291,7 +1326,7 @@ fn on_off_string(on: &'static str, off: &'static str) -> Arc<dyn Fn(f32) -> Stri
 fn on_off_value(
     on: &'static str,
     off: &'static str,
-) -> Arc<dyn Fn(&str) -> Option<f32> + Send + Sync> {
+) -> ReadsText {
     Arc::new(move |s| {
         let s = s.trim();
         if s.eq_ignore_ascii_case(on) || s.eq_ignore_ascii_case("on") || s == "1" {

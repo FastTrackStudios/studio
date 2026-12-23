@@ -615,3 +615,99 @@ fn loaded_slot_prepares_named_and_numbered_values_before_the_first_callback() {
     assert_eq!(controller.values().get(id::OUTPUT), 18.0);
     assert!((controller.values().band(2, id::BAND_DYN_RANGE) + 6.0).abs() < 1e-9);
 }
+
+/// Blocks of a tone at `level` through `eq`.
+fn play_tone(eq: &mut crate::EqProcessor, rig: &mut Rig, from: u64, blocks: u64, hz: f32, level: f32) {
+    for n in from..from + blocks {
+        rig.clear_inputs(FRAMES);
+        for channel in 0..2 {
+            for (i, sample) in rig.input::<Audio>(0).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                let at = (n * u64::from(FRAMES)) as usize + i;
+                *sample = level * (std::f32::consts::TAU * hz * at as f32 / 48_000.0).sin();
+            }
+        }
+        architect::rt::assert_no_alloc(|| rig.run(eq, &Block::new(n * u64::from(FRAMES), FRAMES, RATE)));
+    }
+}
+
+fn with(set: &[(&str, usize, f64)]) -> Values {
+    let mut values = Values::default();
+    for (field, band, value) in set {
+        let at = eq::position(&eq::band_id(field, *band)).or_else(|| eq::position(field)).unwrap();
+        values.0[at] = *value;
+    }
+    values
+}
+
+/// Bypassed is exactly the band switched off, latency included; its being
+/// in use is kept.
+#[test]
+fn a_bypassed_band_is_heard_as_one_switched_off() {
+    let band = [(id::BAND_FREQ, 2, 1_000.0), (id::BAND_GAIN, 2, 12.0), (id::BAND_DYN_RANGE, 2, -6.0)];
+    let play = |extra: &[(&str, usize, f64)]| {
+        let (_, mut eq) = Eq::with_values(with(&[&band[..], extra].concat()), RATE, FRAMES);
+        let mut rig = Rig::new(&eq, &FORMAT);
+        play_tone(&mut eq, &mut rig, 0, 20, 1_000.0, 0.25);
+        (rig.output::<Audio>(0).unwrap().channel(0).to_vec(), eq.latency())
+    };
+    let bypassed = play(&[(id::BAND_ON, 2, 1.0), (id::BAND_BYPASS, 2, 1.0)]);
+    let off = play(&[(id::BAND_ON, 2, 0.0)]);
+    let heard = play(&[(id::BAND_ON, 2, 1.0)]);
+    assert_eq!(bypassed, off);
+    assert_ne!(heard, off);
+    // A bypassed spectral band asks for no latency.
+    let spectral = [(id::BAND_ON, 2, 1.0), (id::BAND_SPECTRAL, 2, 1.0)];
+    assert!(play(&spectral).1 > 0);
+    assert_eq!(play(&[&spectral[..], &[(id::BAND_BYPASS, 2, 1.0)]].concat()).1, 0);
+    let (controller, _eq) = Eq::with_values(with(&spectral), RATE, FRAMES);
+    let at = eq::bypass_position(2);
+    assert_eq!(controller.schedule(0, at, Normalized::new(1.0)), Err(EqError::NotAutomatable));
+}
+
+/// What a panel draws: the band's moved gain, the level that moves it and
+/// the threshold it's held against, and the spectra; nothing measured
+/// until it looks, and nothing once it's gone.
+#[test]
+fn a_reader_sees_a_bands_gain_move_and_nothing_is_measured_unread() {
+    let dynamic = [
+        (id::BAND_ON, 2, 1.0),
+        (id::BAND_GAIN, 2, 3.0),
+        (id::BAND_DYN_RANGE, 2, -9.0),
+        (id::BAND_DYN_AUTO, 2, 0.0),
+        (id::BAND_DYN_THRESHOLD, 2, -40.0),
+        (id::BAND_ON, 3, 1.0),
+        (id::BAND_GAIN, 3, 4.0),
+        (id::BAND_FREQ, 3, 8_000.0),
+        (id::BAND_GAIN, 4, 5.0),
+        (id::ANALYZER_TILT, 0, 0.0),
+        (id::ANALYZER_RESOLUTION, 0, 2.0),
+    ];
+    let (controller, mut eq) = Eq::with_values(with(&dynamic), RATE, FRAMES);
+    let reader = controller.reader();
+    let mut rig = Rig::new(&eq, &FORMAT);
+    let _primed = reader.read();
+    play_tone(&mut eq, &mut rig, 0, 100, 1_000.0, 0.5);
+    let seen = reader.read();
+    assert!((seen.trigger_db[2] + 6.0).abs() < 1.0, "a half-scale tone: {}", seen.trigger_db[2]);
+    assert_eq!(seen.threshold_db[2], -40.0);
+    assert!((seen.gain_db[2] + 6.0).abs() < 0.2, "3 dB moved 9 down: {}", seen.gain_db[2]);
+    assert_eq!((seen.gain_db[3], seen.trigger_db[3]), (4.0, -120.0), "static");
+    assert_eq!(seen.gain_db[4], 0.0, "not in use");
+    let peak = |db: &[f32]| (0..db.len()).max_by(|a, b| db[*a].total_cmp(&db[*b])).unwrap() as f32;
+    let hz = |point: f32| 20.0 * 1000_f32.powf(point / (crate::SPECTRUM_BINS - 1) as f32);
+    assert!((hz(peak(&seen.input_db)) / 1_000.0 - 1.0).abs() < 0.06);
+    assert!(seen.sidechain_db.iter().all(|db| *db < -80.0), "no key");
+    assert_eq!(controller.analyzer().settings().resolution, eq_dsp::analyzer::Resolution::High);
+    let feeds = seen.feeds();
+    assert_eq!(feeds.len(), 3 + 3 * eq::BANDS);
+    assert!(feeds.contains(&("band_gain_4".into(), vec![4.0])));
+
+    // Unread for a second, it stops measuring: a new gain isn't seen.
+    play_tone(&mut eq, &mut rig, 100, 200, 1_000.0, 0.5);
+    let gain = eq::band_position(3, id::BAND_GAIN).unwrap();
+    controller.set_index(gain as u32, eq::parameters()[gain].normalize(-2.0)).unwrap();
+    play_tone(&mut eq, &mut rig, 300, 4, 1_000.0, 0.5);
+    assert_eq!(reader.read().gain_db[3], 4.0, "nothing measured since");
+    play_tone(&mut eq, &mut rig, 304, 1, 1_000.0, 0.5);
+    assert!((reader.read().gain_db[3] + 2.0).abs() < 1e-3, "measured again once read");
+}

@@ -30,6 +30,8 @@
 //! tempo change under a synced convolution decay remakes it on the audio
 //! thread, allocation-free but slow, 4 to 15 ms.)
 
+mod live;
+
 use std::sync::Arc;
 
 use architect::rt::{self, Busy, Collector, GiveBack};
@@ -44,6 +46,8 @@ use reverb_dsp::{ReverbChain, Spectra, Tail};
 use reverb_dsp::algorithm::{DECAY_RATE_MIN, DecayBand};
 use reverb_dsp::chain::{Placement, PostEqBand};
 use time::{Block, SampleRate};
+
+pub use live::LONGEST_TAIL_S;
 
 /// How many chains may be on their way at once (sent, or back and not yet freed).
 const IN_FLIGHT: usize = 4;

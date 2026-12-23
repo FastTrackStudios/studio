@@ -74,6 +74,20 @@ pub struct Live {
 #[derive(Clone, Copy)]
 pub struct LiveTaps(pub ReadSignal<Live>);
 
+/// A block's feeds: each one's name and its values.
+pub type Feeds = Vec<(String, Vec<f64>)>;
+
+/// The way to a block's own feeds (its bands' moving gains, its spectra), as
+/// context, for a host with an engine. Asked by each panel drawn, for its
+/// own block, so an effect nobody's looking at measures nothing.
+#[derive(Clone, Copy)]
+pub struct ReadFeeds {
+    /// A block's feeds now, by its id: `None` for one that has none.
+    pub of: Callback<String, Option<Feeds>>,
+    /// Moves each time the feeds are worth reading again.
+    pub beat: ReadSignal<u64>,
+}
+
 /// Every chain gesture there is, and its binding; one the editor can't do
 /// yet says so and why (the page lists them all, so a gap is seen).
 pub const GESTURES: &[(&str, &str)] = &[
@@ -459,6 +473,7 @@ fn Block(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, regis
 #[component]
 fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, registry: Registry, form: FormFactor, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
     let taps = try_use_context::<LiveTaps>();
+    let own_feeds = try_use_context::<ReadFeeds>();
     let selected = (form == FormFactor::Panel && matches!(block.processor.as_str(), "fts:comp" | "fts:de-esser")).then(|| block.id.clone());
     let meters = use_memo(use_reactive!(|selected| {
         let id = selected.as_ref()?;
@@ -499,6 +514,13 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         // The chain's taps either side of the block: its levels in and out,
         // for any effect (the compressor's own readings say them already).
         if feeds.is_empty()
+            && let Some(read) = own_feeds
+            && let Some(own) = read.of.call(block.id.clone())
+        {
+            let _ = read.beat.read();
+            feeds = own;
+        }
+        if !feeds.iter().any(|(name, _)| name == "input")
             && let Some(live) = taps
         {
             let levels = live.0.read().levels.clone();
