@@ -12,14 +12,6 @@
 # null device had 28 late blocks while the rest of the suite ran beside it.
 studio_engine::tests::device::the_engine_plays_two_seconds_to_the_null_device_with_no_dropout
 
-# CI-environment only: timing on a loaded machine. plugin-scan's helpers are
-# real processes raced against a wall clock (CI failed the cut-short scan, a
-# local run under load the wanted-first one); timeline-view's growing waveform
-# drew 1.21% of pixels off against 1% on the runner, and passes on a desktop.
-plugin_scan::tests::a_scan_cut_short_keeps_what_it_read
-plugin_scan::tests::a_wanted_plug_ins_bundle_is_read_first
-timeline_view::tests::waveforms::the_drawn_waveform_follows_the_signals_loudness
-
 # macOS only (airlock's full suite, 2026-12-21). Under `cargo test --workspace`
 # the chain view's Built-in list draws as wrapped chips holding more built-ins
 # (unison, mic-modeling, drum-trigger, amp-sim) than its snapshot's plain list:
