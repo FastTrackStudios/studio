@@ -232,7 +232,9 @@ people ({person tess-vale, access owner} {person kim-ode, access planner} ollie-
 - **With no account** a person is their key: `people-account`'s `person_id`
   is the same on every machine with the file, and signed out I'm whoever
   has the configured name. **Signed in** I'm whoever's file has my account;
-  someone who only has my name is asked about, never assumed. A team may be
+  someone who only has my name is asked about, never assumed. Two people
+  with one account (two machines' files that disagree) is a problem both
+  stores report, and nobody is me until it's off one of them. A team may be
   an organisation (`org`): its members are proposed for the team, their
   access from their role (owner, admin → planner, member).
 - **Two stores, the same files.** `SetlistStore` (`put_person`,

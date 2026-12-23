@@ -15,7 +15,7 @@ use std::{
 use setlist::{
     Availability, Event, EventId, FileProblem, NotHere, Piece, Resolved, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists,
 };
-use people::{Org, Person, PersonKey, Team, TeamId};
+use people::{Org, Person, PersonKey, Team, TeamId, sharing_an_account};
 use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
 
 use crate::{
@@ -256,6 +256,11 @@ impl<F: Files> FolderStore<F> {
         loaded.library = Library::from_songs(library);
         let mut found = Found::default();
         self.setlists_in(&self.folders.setlists.clone(), 0, &mut found, &mut loaded);
+        for (person, first) in sharing_an_account(&found.people) {
+            let path = &loaded.person_files[&person.key];
+            let why = format!("`{}` has the same account: take it off one of them", first.key);
+            loaded.problems.push(problem(path, why));
+        }
         let revisions = self.revisions_in(&mut loaded);
         loaded.setlists = Setlists::from_parts(found.setlists, found.events)
             .with_people(found.people, found.teams)

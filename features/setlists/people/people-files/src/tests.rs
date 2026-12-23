@@ -125,3 +125,62 @@ fn a_file_that_doesnt_read_is_a_problem_and_is_never_written_over() {
     assert_eq!(store.read("People/amy-north.person"), broken);
     assert!(store.read("People/amy-north (2).person").contains("key amy-north\n"));
 }
+
+#[test]
+fn two_people_with_one_account_is_a_problem() {
+    let store = fresh();
+    for (key, name) in [("amy", "Amy"), ("amy-north", "Amy North"), ("lee", "Lee")] {
+        let account = if key == "lee" { "u-lee" } else { "u-amy" };
+        store.write(
+            &format!("People/{key}.person"),
+            &format!("version 2\nkey {key}\nname \"{name}\"\naccount {account}\n"),
+        );
+    }
+    assert_eq!(store.people().people().count(), 3, "both load: a lineup may name either");
+    let problems = store.problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].path.ends_with("amy-north.person") && problems[0].why.contains("`amy` has the same account"));
+    // Taking it off one of them settles it.
+    store
+        .execute(PeopleAction::LinkAccount {
+            person: PersonKey::new("amy-north"),
+            account: None,
+        })
+        .unwrap();
+    assert_eq!(store.problems(), []);
+}
+
+/// What was sent with a published setlist isn't who's on the team now.
+#[test]
+fn whats_published_is_never_read_or_written() {
+    let store = fresh();
+    let sent = "version 2\nid tech\nname \"As sent\"\n";
+    store.write("Published/sunday/tech.team", sent);
+    store.write("Teams/tech.team", "version 2\nid tech\nname Tech\n");
+    assert_eq!(
+        store.people().team(&TeamId::new("tech")).map(|team| team.name.clone()),
+        Some("Tech".into())
+    );
+    assert_eq!(store.problems(), []);
+    store.execute(PeopleAction::RemoveTeam { team: TeamId::new("tech") }).unwrap();
+    assert_eq!(store.read("Published/sunday/tech.team"), sent);
+    assert_eq!(store.people().teams().count(), 0);
+}
+
+/// The setlists' store writes in this folder too: a file it's halfway
+/// through is its own.
+#[test]
+fn a_file_another_store_is_writing_is_never_written_over() {
+    let store = fresh();
+    store.write("People/amy.person.writing", "half of ano");
+    store.write("People/amy.person.2.writing", "and another");
+    store.execute(add("amy", "Amy")).unwrap();
+    assert!(store.read("People/amy.person").contains("name \"Amy\"\n"));
+    assert_eq!(store.read("People/amy.person.writing"), "half of ano");
+    assert_eq!(store.read("People/amy.person.2.writing"), "and another");
+    assert_eq!(
+        fs::read_dir(store.path("People")).unwrap().count(),
+        3,
+        "nothing of ours is left beside it"
+    );
+}

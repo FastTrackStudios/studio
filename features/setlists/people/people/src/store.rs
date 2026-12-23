@@ -119,6 +119,15 @@ impl People {
         self.people.values().find(|person| same_name(&person.name, name))
     }
 
+    /// Whoever has `account`. One person, or none; more when files that
+    /// disagree were synced in ([`sharing_an_account`]), and then nobody is
+    /// certainly them.
+    pub fn with_account(&self, account: &str) -> impl Iterator<Item = &Person> {
+        self.people
+            .values()
+            .filter(move |person| person.account.as_deref() == Some(account))
+    }
+
     /// Every team, by id.
     pub fn teams(&self) -> impl Iterator<Item = &Team> {
         self.teams.values()
@@ -295,6 +304,26 @@ impl People {
         self.teams.insert(team.id.clone(), team);
         Ok(())
     }
+}
+
+/// Each person whose account someone before them (by key) has too, and who:
+/// what no action makes, but two machines' files can say. For a store to
+/// report beside what it read.
+pub fn sharing_an_account<'p>(people: impl IntoIterator<Item = &'p Person>) -> Vec<(&'p Person, &'p Person)> {
+    let mut people: Vec<&Person> = people.into_iter().collect();
+    people.sort_unstable_by_key(|person| &person.key);
+    let mut first: BTreeMap<&str, &Person> = BTreeMap::new();
+    let mut sharing = Vec::new();
+    for person in people {
+        let Some(account) = person.account.as_deref() else { continue };
+        match first.get(account) {
+            Some(other) => sharing.push((person, *other)),
+            None => {
+                first.insert(account, person);
+            }
+        }
+    }
+    sharing
 }
 
 fn same_name(one: &str, other: &str) -> bool {

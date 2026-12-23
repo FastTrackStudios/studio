@@ -34,6 +34,9 @@ pub enum Mine {
     /// and no account. Probably me: ask, and never give anyone access by a
     /// name alone (whoever signs up chooses theirs).
     SameName(PersonKey),
+    /// These all have my account: files that disagree, synced in. Nobody is
+    /// me until it's taken off all but one.
+    Unclear(Vec<PersonKey>),
 }
 
 impl Mine {
@@ -41,14 +44,15 @@ impl Mine {
     pub fn known(&self) -> Option<&PersonKey> {
         match self {
             Mine::Known(person) => Some(person),
-            Mine::New(_) | Mine::SameName(_) => None,
+            Mine::New(_) | Mine::SameName(_) | Mine::Unclear(_) => None,
         }
     }
 
-    /// What makes it certain, once I say so; none: it already is.
+    /// What makes it certain, once I say so; none: it already is, or it
+    /// takes choosing whose account it is.
     pub fn settle(&self, state: &AccountState) -> Option<PeopleAction> {
         match self {
-            Mine::Known(_) => None,
+            Mine::Known(_) | Mine::Unclear(_) => None,
             Mine::New(person) => Some(PeopleAction::AddPerson { person: person.clone() }),
             Mine::SameName(person) => Some(PeopleAction::LinkAccount {
                 person: person.clone(),
@@ -67,8 +71,11 @@ pub fn me_as_person(state: &AccountState, people: &People) -> Mine {
     let Some(account) = &me.account else {
         return named.map_or_else(|| Mine::New(people.newcomer(&me.name)), |person| Mine::Known(person.key.clone()));
     };
-    if let Some(person) = with_account(people, account) {
-        return Mine::Known(person.key.clone());
+    let mine: Vec<PersonKey> = people.with_account(account).map(|person| person.key.clone()).collect();
+    match mine.as_slice() {
+        [] => {}
+        [one] => return Mine::Known(one.clone()),
+        _ => return Mine::Unclear(mine),
     }
     match named.filter(|person| person.account.is_none()) {
         Some(person) => Mine::SameName(person.key.clone()),
@@ -78,10 +85,6 @@ pub fn me_as_person(state: &AccountState, people: &People) -> Mine {
             ..people.newcomer(&me.name)
         }),
     }
-}
-
-fn with_account<'p>(people: &'p People, account: &str) -> Option<&'p Person> {
-    people.people().find(|person| person.account.as_deref() == Some(account))
 }
 
 /// A member of an organisation, as the account server lists them.
@@ -127,7 +130,7 @@ pub enum Why {
 /// What would make `team` its organisation's `members`: each member not in
 /// it added, and the access of those who are mirrored from their role. Who
 /// is on the team and not a member is left alone (they may have no
-/// account). Accepting every proposal in order is never refused. Owners
+/// account), and so is a member whose account several people here have. Accepting every proposal in order is never refused. Owners
 /// come first, so another may stop being one; a team's only owner stays
 /// one when no member is.
 ///
@@ -162,13 +165,15 @@ pub fn propose(people: &People, team: &TeamId, members: &[OrgMember]) -> Result<
 fn proposal(people: &People, team: &TeamId, member: &OrgMember) -> Option<Proposal> {
     let access = access_of(member.role);
     let on = |person: &PersonKey| people.team(team).and_then(|team| team.member(person)).map(|on| on.access);
-    let (person, why, first) = match with_account(people, &member.account) {
-        Some(person) => match on(&person.key) {
+    let theirs: Vec<&Person> = people.with_account(&member.account).collect();
+    let (person, why, first) = match theirs.as_slice() {
+        [person] => match on(&person.key) {
             Some(now) if now == access => return None,
             Some(_) => (person.key.clone(), Why::Access, None),
             None => (person.key.clone(), Why::NotOnTeam, None),
         },
-        None => match looks_like(people, member) {
+        [_, _, ..] => return None,
+        [] => match looks_like(people, member) {
             Some(person) => {
                 let link = PeopleAction::LinkAccount {
                     person: person.key.clone(),
@@ -208,17 +213,14 @@ fn proposal(people: &People, team: &TeamId, member: &OrgMember) -> Option<Propos
 
 /// Someone with no account who has the member's email, else their name.
 fn looks_like<'p>(people: &'p People, member: &OrgMember) -> Option<&'p Person> {
-    let reached = |person: &&Person| {
-        member
-            .email
-            .as_ref()
-            .is_some_and(|email| person.contact.trim().eq_ignore_ascii_case(email.trim()))
-    };
-    people
-        .people()
-        .filter(|person| person.account.is_none())
-        .find(reached)
-        .or_else(|| people.named(&member.name).filter(|person| person.account.is_none()))
+    let unlinked = |person: &&Person| person.account.is_none();
+    // A blank address is no address: most people here have none either.
+    let email = member.email.as_deref().map(str::trim).filter(|email| !email.is_empty());
+    let reached = email.and_then(|email| {
+        let same = |person: &&Person| person.contact.trim().eq_ignore_ascii_case(email);
+        people.people().filter(unlinked).find(same)
+    });
+    reached.or_else(|| people.named(&member.name).filter(unlinked))
 }
 
 #[cfg(test)]

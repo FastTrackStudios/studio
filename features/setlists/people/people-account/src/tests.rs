@@ -225,3 +225,54 @@ fn a_team_that_isnt_here_has_no_proposals() {
     let gone = TeamId::new("gone");
     assert_eq!(propose(&the_band(), &gone, &[]), Err(PeopleError::NoSuchTeam { team: gone }));
 }
+
+#[test]
+fn a_member_with_no_address_isnt_someone_else_with_none() {
+    let nobody_says = |email: Option<&str>| {
+        let member = OrgMember {
+            email: email.map(Into::into),
+            ..member("u-kim", "Kim Ode", OrgRole::Owner)
+        };
+        // Amy and Sam have no contact written down.
+        propose(&the_band(), &band(), &[member]).expect("the team is here")
+    };
+    for email in [None, Some(""), Some(" ")] {
+        let proposals = nobody_says(email);
+        assert_eq!(
+            proposals.iter().map(|one| (one.person.0.as_str(), one.why)).collect::<Vec<_>>(),
+            [("kim-ode", Why::New)],
+            "{email:?}"
+        );
+    }
+}
+
+/// Two machines' files say two people have one account: neither is taken
+/// to be whose it is.
+#[test]
+fn an_account_two_people_have_is_nobodys_until_its_settled() {
+    let both = [with_an_account("amy", "Amy", "u-1"), with_an_account("cody", "Cody Wright", "u-1")];
+    let owns = Team {
+        id: band(),
+        name: "The Band".into(),
+        people: vec![Member {
+            person: key("amy"),
+            access: Access::Owner,
+        }],
+        notes: String::new(),
+        org: None,
+    };
+    let people = People::from_parts(both, [owns]);
+    let state = signed_in("u-1", "Cody Wright");
+    let mine = me_as_person(&state, &people);
+    assert_eq!(mine, Mine::Unclear(vec![key("amy"), key("cody")]));
+    assert_eq!((mine.known(), mine.settle(&state)), (None, None));
+    assert_eq!(
+        propose(&people, &band(), &[member("u-1", "Cody Wright", OrgRole::Member)]),
+        Ok(Vec::new())
+    );
+    let off_amy = PeopleAction::LinkAccount {
+        person: key("amy"),
+        account: None,
+    };
+    assert_eq!(me_as_person(&state, &run(&people, &off_amy)), Mine::Known(key("cody")));
+}

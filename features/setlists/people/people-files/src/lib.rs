@@ -2,7 +2,8 @@
 //! [`PeopleStore`] with no account and no network. The folder is the
 //! setlists' (`studio-config`'s `setlists`), where these files have always
 //! been: a person is `People/<key>.person`, a team `Teams/<id>.team`
-//! (anywhere under the folder is read), the text `people-text`'s, so this
+//! (anywhere under the folder but the setlists' `Published` revisions is
+//! read), the text `people-text`'s, so this
 //! store and the setlists' (`setlist-files`) read and write the same files.
 //!
 //! Every answer reads the folder again, so a file another machine synced
@@ -11,12 +12,15 @@
 
 use std::{
     collections::BTreeMap,
-    io::ErrorKind,
+    fs::File,
+    io::{ErrorKind, Write as _},
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
 
-use people::{Elsewhere, People, PeopleAction, PeopleError, PeopleProblem, PeopleStore, Person, PersonKey, Team, TeamId};
+use people::{
+    Elsewhere, People, PeopleAction, PeopleError, PeopleProblem, PeopleStore, Person, PersonKey, Team, TeamId, sharing_an_account,
+};
 use people_text::{TextError, person_from_text, person_to_text, team_from_text, team_to_text};
 
 /// A person's file: `People/<key>.person`.
@@ -26,6 +30,10 @@ pub const TEAM: &str = "team";
 /// Where new people's and teams' files go.
 pub const PEOPLE_FOLDER: &str = "People";
 pub const TEAMS_FOLDER: &str = "Teams";
+
+/// The setlists' published revisions, at the top of the folder: what was
+/// sent, never read as what is, nor written.
+const PUBLISHED_FOLDER: &str = "Published";
 
 /// How deep the folder is looked through.
 const DEPTH: usize = 8;
@@ -61,6 +69,14 @@ impl FolderPeople {
     fn load(&self) -> Loaded {
         let mut loaded = Loaded::default();
         read_folder(&self.folder, 0, &mut loaded);
+        let shared = sharing_an_account(loaded.people.values().map(|(person, _)| person))
+            .into_iter()
+            .map(|(person, first)| {
+                let path = &loaded.people[&person.key].1;
+                problem(path, format!("`{}` has the same account: take it off one of them", first.key))
+            });
+        let shared: Vec<PeopleProblem> = shared.collect();
+        loaded.problems.extend(shared);
         loaded
     }
 }
@@ -105,7 +121,10 @@ fn read_folder(folder: &Path, depth: usize, loaded: &mut Loaded) {
     };
     for path in entries {
         if path.is_dir() {
-            read_folder(&path, depth + 1, loaded);
+            let published = depth == 0 && path.file_name().is_some_and(|name| name == PUBLISHED_FOLDER);
+            if !published {
+                read_folder(&path, depth + 1, loaded);
+            }
             continue;
         }
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
@@ -180,15 +199,36 @@ fn new_file(folder: &Path, name: &str, extension: &str) -> PathBuf {
     path
 }
 
-/// A file beside it, then renamed over it: whole, or not at all.
+/// A file beside it, then renamed over it: whole, or not at all. The file
+/// beside it is this write's alone, made new, so another store (the
+/// setlists' writes here too) or another Studio never shares it.
 fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let mut writing = path.as_os_str().to_owned();
-    writing.push(".writing");
-    std::fs::write(&writing, text)?;
-    std::fs::rename(&writing, path)
+    let (writing, mut file) = staging(path)?;
+    let written = file.write_all(text.as_bytes()).and_then(|()| {
+        drop(file);
+        std::fs::rename(&writing, path)
+    });
+    if written.is_err() {
+        // What failed is what's said, not that this couldn't be tidied.
+        let _ = std::fs::remove_file(&writing);
+    }
+    written
+}
+
+/// A new file beside `path`: `<file>.writing`, numbered past any there.
+fn staging(path: &Path) -> std::io::Result<(PathBuf, File)> {
+    let mut n = 1;
+    loop {
+        let mut name = path.as_os_str().to_owned();
+        name.push(if n == 1 { ".writing".into() } else { format!(".{n}.writing") });
+        match File::create_new(&name) {
+            Err(why) if why.kind() == ErrorKind::AlreadyExists => n += 1,
+            made => return Ok((name.into(), made?)),
+        }
+    }
 }
 
 fn files_error(path: &Path, why: &std::io::Error) -> PeopleError {

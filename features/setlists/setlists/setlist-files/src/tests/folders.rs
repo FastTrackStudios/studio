@@ -295,6 +295,25 @@ fn a_new_persons_file_never_replaces_one_that_doesnt_read() {
     assert_eq!(store.setlists().people().count(), 1);
 }
 
+/// Two machines each gave a person of their own the same account, and both
+/// files synced in: both load (a lineup may name either), and it's said.
+#[test]
+fn two_people_with_one_account_is_a_problem() {
+    let root = tempfile::tempdir().unwrap();
+    let store = store(root.path());
+    let people = root.path().join("Setlists/People");
+    fs::create_dir_all(&people).unwrap();
+    for (key, name) in [("amy", "Amy"), ("amy-north", "Amy North")] {
+        fs::write(people.join(format!("{key}.person")), format!("version 2\nkey {key}\nname \"{name}\"\naccount u-amy\n")).unwrap();
+    }
+    assert_eq!(store.setlists().people().count(), 2);
+    let problems = store.problems();
+    assert!(
+        problems.iter().any(|one| one.path.ends_with("amy-north.person") && one.why.contains("`amy` has the same account")),
+        "{problems:?}"
+    );
+}
+
 #[test]
 fn an_old_series_file_is_read_and_written_back_as_an_event() {
     use setlist::{Date, Details, EventId};
