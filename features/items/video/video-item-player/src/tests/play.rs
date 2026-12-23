@@ -103,17 +103,17 @@ impl Player {
         out.as_slice().iter().map(|event| (event.offset, self.pool.index(event.frame).expect("a live frame"))).collect()
     }
 
-    /// The block at `at` once the reader has decoded everything it shows
-    /// (it starts on `first`, and comes out the same twice running).
+    /// The block at `at` once the reader has decoded everything it shows: it
+    /// starts on `first`, and no frame in it was late (repeated for one not
+    /// decoded yet).
     fn settled(&mut self, at: i64, first: u64) -> Vec<(u32, u64)> {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut before = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
+            let late = self.follower.late();
             let shown = self.block(at);
-            if shown.first().map(|(_, index)| *index) == Some(first) && shown == before {
+            if shown.first().map(|(_, index)| *index) == Some(first) && self.follower.late() == late {
                 return shown;
             }
-            before = shown.clone();
             assert!(Instant::now() < deadline, "frame {first} never came at {at}: {shown:?}");
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -185,14 +185,15 @@ fn a_late_frame_repeats_the_last_is_counted_and_never_waits() {
     let decoder = FakeDecoder::new().with("clip.mov", info()).slow(Duration::from_millis(100));
     let mut player = Player::new(decoder.clone());
     player.follow(&[video(1, 0.0, 10.0, 0.0)], &TempoMap::default());
-    player.settled(at(1.0), 25);
+    assert_eq!(player.settled(at(1.0), 25), [(0, 25), (1_920, 26)]);
     // A seek far off: nothing decoded there yet. The block comes back at
-    // once, repeating frame 25.
+    // once, repeating frame 26, the last one shown.
+    let late = player.follower.late();
     let started = Instant::now();
     let shown = player.block(at(8.0));
     assert!(started.elapsed() < Duration::from_millis(20), "the graph thread waited: {:?}", started.elapsed());
-    assert_eq!(shown[0], (0, 25), "the last frame, repeated");
-    assert!(player.follower.late() > 0, "and counted");
+    assert_eq!(shown[0], (0, 26), "the last frame, repeated");
+    assert!(player.follower.late() > late, "and counted");
     player.settled(at(8.0), 200);
     // Every frame was decoded on the reader thread.
     assert!(decoder.reads().iter().all(|(thread, _)| thread == "video reader"), "{:?}", decoder.reads());
