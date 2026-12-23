@@ -48,7 +48,7 @@ use dsp_core::audio::smoothing::ParamSmoother;
 
 use crate::algorithm::{AlgorithmParams, ConvolutionModParams, ImpulseParams, IrSlot, ReverbAlgorithm};
 use crate::ir::IrAsset;
-use crate::ir::prepared::{BLOCK, FFT_LEN, IrTrash, PreparedIr, PreparedIrPair, SPECTRUM_LEN};
+use crate::ir::prepared::{BLOCK, FFT_LEN, IrTrash, PreparedIr, PreparedIrPair, SPECTRUM_LEN, write_partition};
 use crate::ir::transforms::IrTransforms;
 use crate::primitives::modulated_allpass::ModulatedAllpass;
 use crate::primitives::modulated_delay::ModulatedDelay;
@@ -249,12 +249,8 @@ impl PartitionedConv {
         for (p, spec) in self.ir_partitions.iter_mut().enumerate() {
             let start = p.saturating_mul(BLOCK);
             let end = start.saturating_add(BLOCK).min(ir.len());
-            // As `PreparedIr::build`: the partition in the second half.
             let mut padded = [0.0_f64; FFT_LEN];
-            let end_pos = BLOCK.saturating_add(end.saturating_sub(start));
-            if let (Some(dst), Some(src)) = (padded.get_mut(BLOCK..end_pos), ir.get(start..end)) {
-                dst.copy_from_slice(src);
-            }
+            write_partition(&mut padded, ir.get(start..end).unwrap_or_default());
             // Lengths fixed at construction: the transform can't fail.
             let _ = self.fft_fwd.process(&mut padded, spec);
         }
@@ -1580,5 +1576,85 @@ impl ReverbAlgorithm for Convolution {
         }
 
         (wet_l, wet_r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dsp_core::golden::signal::{noise, widen};
+
+    /// `ir`'s taps summed one by one over `input`, [`BLOCK`] late.
+    fn summed(ir: &[f64], input: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0; input.len()];
+        for (at, tap) in ir.iter().enumerate() {
+            for (y, x) in out.iter_mut().skip(BLOCK + at).zip(input) {
+                *y += tap * x;
+            }
+        }
+        out
+    }
+
+    /// Play `input`, a sample at a time.
+    fn play(conv: &mut PartitionedConv, input: &[f64]) -> Vec<f64> {
+        let mut block = [0.0; BLOCK];
+        let mut out = Vec::with_capacity(input.len());
+        for (n, x) in input.iter().enumerate() {
+            out.push(conv.next_output());
+            block[n % BLOCK] = *x;
+            if n % BLOCK == BLOCK - 1 {
+                conv.process_block(&block);
+                conv.output_block_read = 0;
+            }
+        }
+        out
+    }
+
+    /// Whichever way the IR was loaded, and wherever in its partition a tap
+    /// falls (#1670: half of them came out 1024 samples from the others).
+    #[test]
+    fn it_plays_the_sum_of_the_irs_taps_a_block_late() {
+        let ir: Vec<f64> = widen(&noise(3 * BLOCK + 77, 3))
+            .iter()
+            .enumerate()
+            .map(|(n, x)| x * 0.998_f64.powi(n as i32))
+            .collect();
+        let input = widen(&noise(12 * BLOCK, 4));
+        let mut built = PartitionedConv::new(&mut RealFftPlanner::new());
+        built.load_ir(&ir);
+        let mut in_place = PartitionedConv::new(&mut RealFftPlanner::new());
+        in_place.reserve(4);
+        assert!(in_place.load_ir_in_place(&ir));
+        for (way, conv) in [("built", &mut built), ("in place", &mut in_place)] {
+            // The make-up gain, and the inverse transform's own.
+            let scale = conv.gain * num::count_to_f64(FFT_LEN);
+            let got = play(conv, &input);
+            for (n, (want, got)) in summed(&ir, &input).iter().zip(&got).enumerate() {
+                assert!((want * scale - got).abs() < 1e-12, "{way}: {got} at {n}, {} summed", want * scale);
+            }
+        }
+    }
+
+    /// Two impulses, a tap each side of a partition's middle: each comes out
+    /// as late as the other.
+    #[test]
+    fn every_tap_is_as_late_as_every_other_wherever_the_hit_falls() {
+        for tap in [0, 100, 300, 511, 700] {
+            for at in [0, 100, 300, 500, 600] {
+                let mut ir = vec![0.0; 2 * BLOCK];
+                ir[tap] = 1.0;
+                let mut conv = PartitionedConv::new(&mut RealFftPlanner::new());
+                conv.load_ir(&ir);
+                let mut input = vec![0.0; 6 * BLOCK];
+                input[at] = 1.0;
+                let heard: Vec<usize> = play(&mut conv, &input)
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, y)| y.abs() > 1e-9)
+                    .map(|(n, _)| n)
+                    .collect();
+                assert_eq!(heard, [at + tap + BLOCK], "tap {tap}, hit at {at}");
+            }
+        }
     }
 }

@@ -82,10 +82,10 @@ reflections 3 83435bbc2d07f69e
 reflections 4 c2f3a61ef85a2df1
 reflections 5 27da437165089797
 reflections 6 44290f86adf2f0b6
-convolution 0 8e314a2f1bfea951
-convolution 1 feff3301a99fc640
-convolution 2 1be01e7d3be3c3db
-convolution 3 59b3f4daf63b7464
-convolution 4 37dd5be8c16bc5b4
-convolution 5 1be01e7d3be3c3db
-convolution 6 a0045bbbf66129dd
+convolution 0 bd43a61191f0d483
+convolution 1 71b96a588387b102
+convolution 2 de3e457fa6ecd952
+convolution 3 3c69f5aa37d7c178
+convolution 4 ab78238097525fd0
+convolution 5 de3e457fa6ecd952
+convolution 6 7bd7188c58dd789a
