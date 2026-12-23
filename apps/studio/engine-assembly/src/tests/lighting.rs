@@ -359,8 +359,9 @@ fn dmx_outputs_are_patched_and_listed_by_name() {
 
 /// Flashes on par 1 over two seconds of an 8 Hz strobe on the Left pars
 /// (the item starts at 1 s; the wire read each frame from 1 s to 3 s), with
-/// the show's strobe ceiling at `ceiling` Hz (none: the default).
-fn flashes_under(ceiling: Option<f32>) -> usize {
+/// the show's strobe ceiling at `ceiling` Hz (none: the default); and what
+/// `lights_read.safety` says after.
+fn flashes_under(ceiling: Option<f32>) -> (usize, serde_json::Value) {
     use project::Project as _;
     use crate::{Config, EngineAction, Output};
     let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
@@ -384,17 +385,20 @@ fn flashes_under(ceiling: Option<f32>) -> usize {
         flashes += usize::from(was < 64 && now >= 128);
         was = now;
     }
-    flashes
+    let safety = press(&engine, serde_json::json!({ "action": "lights_read.safety" }));
+    (flashes, safety)
 }
 
 /// The show's strobe ceiling reaches the wire (`light_safety`): a strobe
 /// flashing at 8 Hz is held to the ceiling's flashes in the bytes the
-/// engine sends.
+/// engine sends, and the engine says it's holding them.
 #[test]
 fn a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes() {
-    let free = flashes_under(None);
+    let (free, safety) = flashes_under(None);
+    assert_eq!((&safety["panic"], &safety["strobes_off"], &safety["ever"]["flashes"]), (&false.into(), &false.into(), &0.into()), "{safety}");
     assert!(free >= 6, "the strobe flashes several times a second under the default ceiling: {free} in 2 s");
-    let held = flashes_under(Some(1.0));
+    let (held, safety) = flashes_under(Some(1.0));
+    assert!(safety["ever"]["flashes"].as_u64() > Some(0) && safety["ever"]["heads_dark"] == 0, "{safety}");
     assert!(held <= 3, "at most a flash a second (and one at the start): {held} in 2 s");
 }
 

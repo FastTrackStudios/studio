@@ -1139,7 +1139,8 @@ impl ItemLights {
         }
         if let Some((rules, _)) = self.safety.as_ref() {
             for (slot, dimmers, state) in &mut self.byte_safety {
-                light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, frame_seconds);
+                let held = light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, frame_seconds);
+                self.reading.strobe_limited += held.strobe_limited;
             }
         }
         &self.frame
@@ -1190,6 +1191,9 @@ impl crate::tick::Evaluate for ItemLights {
     /// transport stands still: its frames are the engine clock's.
     fn hand_on(&self) -> bool {
         self.safety.as_ref().is_some_and(|(_, state)| state.moving())
+    }
+    fn safety(&self) -> light_safety_engine::SafetyReading {
+        self.reading
     }
     fn take_hand(&mut self, hand: &mut DeskOverlay) {
         std::mem::swap(&mut self.state.overlay, hand);

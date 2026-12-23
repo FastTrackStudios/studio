@@ -33,7 +33,7 @@ use processor::{Inputs, Outputs, Port, Processor};
 use show_cook::Stage;
 use show_cook::items::{Lists, lists};
 use show_cook::live_items::{DeskOverlay, ItemLights, Played, PlayingItems, ShowAs, prepare_overlay};
-use show_cook::tick::{self, Control, Running, Stamp, Tick};
+use show_cook::tick::{self, Control, Running, SafetyTotals, Stamp, Tick};
 use std::sync::atomic::Ordering;
 use tempo_map::TempoMap;
 use time::{Block, SampleRate};
@@ -124,6 +124,13 @@ impl LightingItemPlayerController {
     #[must_use]
     pub fn late(&self) -> u64 {
         self.control.shared().dropped.load(Ordering::Relaxed)
+    }
+
+    /// The fixtures the safety rules held: in the last frame, and a frame at
+    /// a time, ever.
+    #[must_use]
+    pub fn safety(&self) -> (SafetyTotals, SafetyTotals) {
+        self.control.safety()
     }
 
     /// Frames not evaluated by the time they were due, ever.
@@ -397,6 +404,23 @@ impl LightingSource {
             shared.stage_changed = true;
             shared.whole = true;
         }
+    }
+
+    /// The fixtures the safety rules held, over every player: in the last
+    /// frame, and a frame at a time, ever.
+    #[must_use]
+    pub fn safety(&self) -> (SafetyTotals, SafetyTotals) {
+        let players: Vec<Arc<Core>> = self.lock().players.iter().filter_map(Weak::upgrade).collect();
+        let add = |a: SafetyTotals, b: SafetyTotals| SafetyTotals {
+            strobe_limited: a.strobe_limited + b.strobe_limited,
+            clamped: a.clamped + b.clamped,
+            stopped: a.stopped + b.stopped,
+            darkened: a.darkened + b.darkened,
+        };
+        players
+            .iter()
+            .map(|player| player.controller.lock().unwrap_or_else(PoisonError::into_inner).safety())
+            .fold(<(SafetyTotals, SafetyTotals)>::default(), |(now, ever), (n, e)| (add(now, n), add(ever, e)))
     }
 
     /// The show's desk and palettes from now on (the assembly sets them

@@ -230,6 +230,7 @@ impl Engine {
             (effect.collect)();
         }
         mix.say_silent_plugins(&state);
+        mix.report_light_safety();
         mix.graph.report();
         drop(mix);
         let status = self.device_status();
