@@ -14389,6 +14389,7 @@ name = "mixer-view"
 version = "26.12.3"
 dependencies = [
  "audio-controls",
+ "components",
  "dioxus",
  "dioxus-ssr",
  "effect-chains",

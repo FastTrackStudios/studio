@@ -155,6 +155,9 @@ fn rows_checked(rows: &[MenuRow]) -> bool {
     })
 }
 
+/// What a row's style adds: nothing, or a dim row's colour.
+const DIM: [&str; 2] = ["", "color:#5d6169;"];
+
 /// A list's box: the menu's and each submenu's.
 const LIST_STYLE: &str = "box-sizing:border-box; padding:5px; outline:none; border-radius:9px; background:#1d1e22; border:1px solid #34363c; \
                           box-shadow:0 10px 28px rgba(0,0,0,0.45); font-family:-apple-system, 'SF Pro Text', system-ui, sans-serif; font-size:13px;";
@@ -334,12 +337,13 @@ fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, lit
                     },
                     MenuRow::Item { label, checked, enabled } => rsx! {
                         div {
+                            // Dim inline too: a host that loads no stylesheet still shows it can't be picked.
                             key: "{n}",
                             class: "fts-menu-item",
                             "data-menu-item": "{label}",
                             "data-lit": "{lit() == Some(n)}",
                             "data-enabled": "{enabled}",
-                            style: "height:24px; display:flex; align-items:center; gap:4px; padding:0 10px 0 6px; border-radius:5px; cursor:default;",
+                            style: "height:24px; display:flex; align-items:center; gap:4px; padding:0 10px 0 6px; border-radius:5px; cursor:default; {DIM[usize::from(!enabled)]}",
                             onmouseenter: move |_| {
                                 hovered(false);
                                 if enabled {

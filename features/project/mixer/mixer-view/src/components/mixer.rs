@@ -80,6 +80,8 @@ pub fn MixerPanel(
     let strip_h = measured_h.read().unwrap_or(height);
     // A strip's input menu, open: whose, and where in the strips' box.
     let mut choosing_input = use_signal(|| None::<(Track, f64, f64)>);
+    // A strip's sends, open: whose, and where.
+    let mut sends_open = use_signal(|| None::<(track::TrackId, f64, f64)>);
 
     // A lone strip's own hold (`super::strip`), none held in the panel:
     // the panel's pointer is the mixer's tool, run by the tool host.
@@ -285,6 +287,11 @@ pub fn MixerPanel(
                     pointer::Act::OpenInput { guid } => {
                         if let Some(track) = strip(&guid) {
                             choosing_input.set(Some((track, at.0, super::input_menu::menu_top(at.1, f64::from(strip_h)))));
+                        }
+                    }
+                    pointer::Act::OpenSends { guid } => {
+                        if let Some(StripId::Track(track)) = mixer_view_model::id_of(&guid) {
+                            sends_open.set(Some((track, at.0, super::input_menu::menu_top(at.1, f64::from(strip_h)))));
                         }
                     }
                     pointer::Act::Type { guid, entry } => {
@@ -543,6 +550,16 @@ pub fn MixerPanel(
                 div { "data-strips": "origin", "data-geometry": "mixer", style: "position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none;" }
                 if let Some((track, left, top)) = choosing_input() {
                     super::input_menu::StripInputMenu { track, left, top, onchosen: move |()| choosing_input.set(None) }
+                }
+                if let Some((track, left, top)) = sends_open() {
+                    super::strip_list::StripList {
+                        named: "sends",
+                        rows: mixer_view_model::sends::menu(&project, track),
+                        left,
+                        top,
+                        onpick: move |edit: Edit| run(execute, "sends", edit),
+                        onchosen: move |()| sends_open.set(None),
+                    }
                 }
                 // A value typed over a control: Enter sets it (a refusal
                 // keeps the field open and says why), Escape leaves it.
