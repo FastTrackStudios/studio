@@ -39,6 +39,5 @@ key-bindings.workspace = true
 delay.workspace = true
 reverb.workspace = true
 effect-schemas.workspace = true
-headless-window.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

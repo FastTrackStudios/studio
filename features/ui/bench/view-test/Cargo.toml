@@ -32,6 +32,11 @@ headless-window.workspace = true
 blitz-traits.workspace = true
 
 [dev-dependencies]
+# An effect's panel: its picker, its face, its keys (src/tests/effect_panel.rs).
+effect-panel = { workspace = true, features = ["window"] }
+effect-face.workspace = true
+face-library.workspace = true
+parameters.workspace = true
 # A knob turned by the wheel as a real window sends it (tests/wheel.rs).
 fts-audio-ui.workspace = true
 comping.workspace = true

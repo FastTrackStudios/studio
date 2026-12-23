@@ -17,8 +17,6 @@ mod hand;
 mod rest;
 mod small;
 mod views;
-#[cfg(feature = "window")]
-mod window;
 
 const LA2A: &str = "fts.comp.la2a-gray";
 
