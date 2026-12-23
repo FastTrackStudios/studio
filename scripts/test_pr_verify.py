@@ -134,6 +134,19 @@ class Fmt(unittest.TestCase):
         self.assertIn("1 already unformatted", description)
         self.assertIn("old.rs", detail)
 
+    def test_a_rustfmt_that_prints_a_difference_and_exits_0_found_the_file_unformatted(self):
+        # What rustfmt does with a file on stdin. Stood in for by a script: these tests need no toolchain.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            rustfmt = Path(folder) / "rustfmt"
+            rustfmt.write_text("#!/bin/sh\nif grep -q 'fn  x'; then echo 'Diff in <stdin>:1:'; fi\n")
+            rustfmt.chmod(0o755)
+            self.assertTrue(pv.rustfmt_clean("fn x() {}\n", str(rustfmt), "2024", Path(folder)))
+            self.assertFalse(pv.rustfmt_clean("fn  x( ){ }\n", str(rustfmt), "2024", Path(folder)))
+            rustfmt.write_text("#!/bin/sh\ncat >/dev/null; echo 'error: expected item' >&2; exit 1\n")
+            self.assertFalse(pv.rustfmt_clean("fn", str(rustfmt), "2024", Path(folder)), "one that doesn't parse isn't clean")
+
     def test_no_rust_touched_is_green(self):
         self.assertEqual(pv.judge_fmt([])[0], "success")
 
