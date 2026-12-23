@@ -1,6 +1,9 @@
 # `cargo xtask layout` problems that are known: scripts/layout-gate.py fails on any
 # problem not listed here, or a recompile count above its number. It only goes down:
 # `scripts/layout-gate.py --record` after fixing some. Format: count<TAB>problem.
+0	Cargo.toml: `nice-plug-core` follows the branch `fts-baseview-03` and no comment says why (pin a rev or a tag, or say on its line or just above why it follows a branch)
+0	Cargo.toml: `nice-plug-dioxus` follows the branch `fts-baseview-03` and no comment says why (pin a rev or a tag, or say on its line or just above why it follows a branch)
+0	Cargo.toml: `nice-plug` follows the branch `fts-baseview-03` and no comment says why (pin a rev or a tag, or say on its line or just above why it follows a branch)
 4	amp-sim-engine: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 4	comp-engine: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 4	deesser-engine: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
