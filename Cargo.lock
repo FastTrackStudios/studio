@@ -17187,6 +17187,7 @@ dependencies = [
  "nice-plug",
  "nice-plug-dioxus",
  "parking_lot",
+ "plugin-core",
  "plugin-input",
  "reverb",
  "reverb-dsp",

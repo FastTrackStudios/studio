@@ -48,7 +48,9 @@ pub const MAX_STAGES: usize = 8;
 ///
 /// [`DelayParams`] holds [`MAX_STAGES`] of these. Fields **must keep their
 /// order and ids** — hosts persist VST3 state by index, and stage 1's ids are
-/// the pre-stack plugin's.
+/// the pre-stack plugin's. Nothing can be added here: it would move every
+/// later stage and the lanes. A new parameter goes last in [`DelayLoopParams`],
+/// or in a new group after it if that has shipped.
 #[derive(Params)]
 pub struct DelayStageParams {
     /// Which of the seven families' profiles is active, as an index into
@@ -133,10 +135,15 @@ pub struct DelayStageParams {
     /// params above, so they keep their pre-stack order.
     #[nested]
     pub place: crate::fx::stack_host::StagePlacement,
+}
 
-    // Everything below was added after `place`, at the end so what was
-    // there keeps its order. Each starts out of the way: a session saved
-    // without it plays as it did.
+/// The rest of one delay: what is in its loop, its sides and its taps.
+///
+/// Apart from [`DelayStageParams`] because it came later: [`DelayParams`]
+/// lists these after everything else, so what was there keeps its position.
+/// Each starts out of the way: a session saved without it plays as it did.
+#[derive(Params)]
+pub struct DelayLoopParams {
     /// The filters in the loop (ids `fb_on_1`…`fb_pan_6`).
     #[nested(array, group = "Loop Filter")]
     pub filters: [FilterParams; delay::filters::BANDS],
@@ -232,7 +239,7 @@ pub struct TapParams {
 }
 
 /// A share shown as a percentage, up to `max`.
-fn percent(name: &'static str, max: f32, default: f32) -> FloatParam {
+fn percent(name: impl Into<String>, max: f32, default: f32) -> FloatParam {
     FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max })
         .with_unit("%")
         .with_value_to_string(formatters::v2s_f32_percentage(0))
@@ -240,14 +247,14 @@ fn percent(name: &'static str, max: f32, default: f32) -> FloatParam {
 }
 
 /// A place between the sides, −1 left to 1 right.
-fn balance(name: &'static str) -> FloatParam {
+fn balance(name: impl Into<String>) -> FloatParam {
     FloatParam::new(name, 0.0, FloatRange::Linear { min: -1.0, max: 1.0 })
         .with_value_to_string(formatters::v2s_f32_panning())
         .with_string_to_value(formatters::s2v_f32_panning())
 }
 
 /// One of `names`, by its place.
-fn choice(name: &'static str, names: &'static [&'static str], default: usize) -> IntParam {
+fn choice(name: impl Into<String>, names: &'static [&'static str], default: usize) -> IntParam {
     IntParam::new(name, default as i32, IntRange::Linear { min: 0, max: names.len() as i32 - 1 })
         .with_value_to_string(Arc::new(move |v| names.get(v.max(0) as usize).map_or_else(|| "—".to_string(), |n| (*n).to_string())))
 }
@@ -256,11 +263,12 @@ impl FilterParams {
     fn new(at: usize) -> Self {
         use delay::filters::{Band, MAX_GAIN_DB, MAX_HZ, MAX_Q, MIN_HZ, MIN_Q, SLOPE_NAMES, Shape};
         let start = Band::new(at);
+        let name = |what: &str| format!("Filter {} {what}", at + 1);
         Self {
-            on: BoolParam::new("Filter On", start.on),
-            shape: choice("Filter Shape", &Shape::NAMES, start.shape.to_index()),
+            on: BoolParam::new(name("On"), start.on),
+            shape: choice(name("Shape"), &Shape::NAMES, start.shape.to_index()),
             freq_hz: FloatParam::new(
-                "Filter Freq",
+                name("Freq"),
                 start.hz as f32,
                 FloatRange::Skewed {
                     min: MIN_HZ as f32,
@@ -271,7 +279,7 @@ impl FilterParams {
             .with_value_to_string(formatters::v2s_f32_hz_then_khz(1))
             .with_string_to_value(formatters::s2v_f32_hz_then_khz()),
             gain_db: FloatParam::new(
-                "Filter Gain",
+                name("Gain"),
                 start.gain_db as f32,
                 FloatRange::Linear {
                     min: -MAX_GAIN_DB as f32,
@@ -281,7 +289,7 @@ impl FilterParams {
             .with_unit(" dB")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             q: FloatParam::new(
-                "Filter Q",
+                name("Q"),
                 start.q as f32,
                 FloatRange::Skewed {
                     min: MIN_Q as f32,
@@ -290,19 +298,20 @@ impl FilterParams {
                 },
             )
             .with_value_to_string(formatters::v2s_f32_rounded(2)),
-            slope: choice("Filter Slope", &SLOPE_NAMES, start.slope),
-            pan: balance("Filter Pan"),
+            slope: choice(name("Slope"), &SLOPE_NAMES, start.slope),
+            pan: balance(name("Pan")),
         }
     }
 }
 
 impl TapParams {
     fn new(at: usize) -> Self {
+        let name = |what: &str| format!("Tap {} {what}", at + 1);
         Self {
-            on: BoolParam::new("Tap On", false),
-            time: percent("Tap Time", 1.0, (at + 1) as f32 / (delay::PLACED_TAPS + 1) as f32),
-            level: percent("Tap Level", 1.0, 0.5),
-            pan: balance("Tap Pan"),
+            on: BoolParam::new(name("On"), false),
+            time: percent(name("Time"), 1.0, (at + 1) as f32 / (delay::PLACED_TAPS + 1) as f32),
+            level: percent(name("Level"), 1.0, 0.5),
+            pan: balance(name("Pan")),
         }
     }
 }
@@ -351,6 +360,25 @@ pub struct DelayParams {
     /// persisted so the editor reopens where it was left.
     #[persist = "focused_stage"]
     pub focused_stage: parking_lot::RwLock<String>,
+
+    // Added later, so last: a host's and Studio's automation is saved by
+    // position. The ids are the stages' own (`fb_boost`, `s2_fb_boost`).
+    #[nested]
+    pub loop1: DelayLoopParams,
+    #[nested(id_prefix = "s2", group = "Stage 2")]
+    pub loop2: DelayLoopParams,
+    #[nested(id_prefix = "s3", group = "Stage 3")]
+    pub loop3: DelayLoopParams,
+    #[nested(id_prefix = "s4", group = "Stage 4")]
+    pub loop4: DelayLoopParams,
+    #[nested(id_prefix = "s5", group = "Stage 5")]
+    pub loop5: DelayLoopParams,
+    #[nested(id_prefix = "s6", group = "Stage 6")]
+    pub loop6: DelayLoopParams,
+    #[nested(id_prefix = "s7", group = "Stage 7")]
+    pub loop7: DelayLoopParams,
+    #[nested(id_prefix = "s8", group = "Stage 8")]
+    pub loop8: DelayLoopParams,
 }
 
 impl Default for DelayParams {
@@ -369,6 +397,14 @@ impl Default for DelayParams {
             output_trim_db: crate::fx::stack_host::output_trim_param(),
             editor_form: parking_lot::RwLock::new(String::new()),
             focused_stage: parking_lot::RwLock::new(String::new()),
+            loop1: DelayLoopParams::default(),
+            loop2: DelayLoopParams::default(),
+            loop3: DelayLoopParams::default(),
+            loop4: DelayLoopParams::default(),
+            loop5: DelayLoopParams::default(),
+            loop6: DelayLoopParams::default(),
+            loop7: DelayLoopParams::default(),
+            loop8: DelayLoopParams::default(),
         }
     }
 }
@@ -488,7 +524,13 @@ impl DelayStageParams {
 
             profile_id: parking_lot::RwLock::new(String::new()),
             place: crate::fx::stack_host::StagePlacement::new(first, MAX_STAGES),
+        }
+    }
+}
 
+impl Default for DelayLoopParams {
+    fn default() -> Self {
+        Self {
             filters: std::array::from_fn(FilterParams::new),
             filter_routing: choice("Filter Routing", &delay::filters::Routing::NAMES, 0),
             filter_auto_mute: BoolParam::new("Filter Auto Mute", false),
@@ -643,6 +685,26 @@ impl DelayParams {
         }
     }
 
+    /// Stage `i`'s loop, sides and taps (0-based).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `i >= MAX_STAGES`.
+    #[must_use]
+    pub fn stage_loop(&self, i: usize) -> &DelayLoopParams {
+        match i {
+            0 => &self.loop1,
+            1 => &self.loop2,
+            2 => &self.loop3,
+            3 => &self.loop4,
+            4 => &self.loop5,
+            5 => &self.loop6,
+            6 => &self.loop7,
+            7 => &self.loop8,
+            _ => panic!("stage {i} out of range"),
+        }
+    }
+
     /// All stages, in pool order.
     pub fn stages(&self) -> impl Iterator<Item = &DelayStageParams> {
         (0..MAX_STAGES).map(|i| self.stage(i))
@@ -741,6 +803,30 @@ mod tests {
         assert!(matches!(old.params["s8_div_r"], ParamValue::I32(10)));
         assert!(matches!(old.params["s2_time_sync"], ParamValue::Bool(true)), "what it says stays");
         assert!(matches!(old.params["time_l"], ParamValue::F32(ms) if ms == 420.0));
+    }
+
+    /// Automation is saved by position, so nothing that has shipped may
+    /// move: new parameters go last. The list is main's before the loop's
+    /// parameters came, written out rather than built from the structs.
+    #[test]
+    fn the_parameters_that_shipped_keep_their_positions() {
+        const STAGE: [&str; 19] = [
+            "profile", "time_l", "time_r", "time_sync", "div_l", "div_r", "link", "feedback", "tone", "drive", "wow", "flutter", "duck", "mix", "chara", "charb", "use", "on", "lane",
+        ];
+        let mut shipped: Vec<String> = STAGE.map(String::from).to_vec();
+        for stage in 2..=8 {
+            shipped.extend(STAGE.map(|id| format!("s{stage}_{id}")));
+        }
+        for lane in 1..=8 {
+            shipped.extend(["lgain", "lmute", "lsolo"].map(|id| format!("{id}_{lane}")));
+        }
+        shipped.extend(["summode", "stktrim"].map(String::from));
+        assert_eq!(shipped.len(), 178);
+
+        let ids: Vec<String> = DelayParams::default().param_map().into_iter().map(|(id, ..)| id).collect();
+        for (at, id) in shipped.iter().enumerate() {
+            assert_eq!(ids.get(at), Some(id), "position {at} was {id}; add new parameters after the last one");
+        }
     }
 
     #[test]
