@@ -46,6 +46,7 @@ fn project() -> ProjectState {
         MixerAction::SetInput {
             id: BASS,
             input: Some(Input::Audio { channel: 2 }),
+            port: None,
         }
         .into(),
     ];

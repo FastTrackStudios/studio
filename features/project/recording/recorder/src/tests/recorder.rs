@@ -140,7 +140,7 @@ impl Bench {
                 LaneId(lanes)
             },
             ticks: &|seconds| (seconds * 2.0 * 960.0).round() as i64,
-            midi_slot: &|device| Some(u16::from(device)),
+            midi_slot: &|_, device| Some(u16::from(device)),
         })
     }
 
@@ -323,7 +323,7 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
                 LaneId(lanes + 500)
             },
             ticks: &|_| 0,
-            midi_slot: &|_| None,
+            midi_slot: &|_, _| None,
         })
         .unwrap();
     assert_eq!(items_of(&done), [Some(LaneId(7))], "lane 7 is free after the first second");

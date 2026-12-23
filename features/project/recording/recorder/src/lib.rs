@@ -154,9 +154,10 @@ pub struct StopContext<'a> {
     pub next_lane: &'a mut dyn FnMut() -> LaneId,
     /// The project's ticks at a time in seconds (for a MIDI take's notes).
     pub ticks: &'a dyn Fn(f64) -> i64,
-    /// The input slot a MIDI input's device number (the mixer's) is open
-    /// on, if it is: a track naming a device records that slot only.
-    pub midi_slot: &'a dyn Fn(u8) -> Option<u16>,
+    /// The input slot a track's MIDI input device (the mixer's number, and
+    /// the port the track keeps beside it) is open on, if it is: a track
+    /// naming a device records that slot only.
+    pub midi_slot: &'a dyn Fn(TrackId, u8) -> Option<u16>,
 }
 
 /// One action a finished recording leaves, in order: a lane added or
@@ -525,7 +526,7 @@ fn midi_data(
     rate: u32,
     midi: &[(TrackId, Input)],
     ticks: &dyn Fn(f64) -> i64,
-    midi_slot: &dyn Fn(u8) -> Option<u16>,
+    midi_slot: &dyn Fn(TrackId, u8) -> Option<u16>,
 ) -> KindData {
     let listens = midi.iter().find(|(track, _)| *track == take.track).map(|(_, input)| *input);
     let (device, channel) = match listens {
@@ -533,7 +534,7 @@ fn midi_data(
         _ => (None, None),
     };
     let wanted = |slot: u16, status: u8| {
-        device.is_none_or(|device| midi_slot(device) == Some(slot)) && channel.is_none_or(|channel| (status & 0x0f) + 1 == channel)
+        device.is_none_or(|device| midi_slot(take.track, device) == Some(slot)) && channel.is_none_or(|channel| (status & 0x0f) + 1 == channel)
     };
     let seconds = |frame: i64| frame as f64 / f64::from(rate.max(1));
     let (from, to) = (take.position, take.position + take.length);

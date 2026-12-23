@@ -148,7 +148,7 @@ pub fn live() -> Fixture {
         "live",
         &[
             TrackAction::AddTrack { track: Track::new(GUITAR, "Guitar") }.into(),
-            ProjectAction::Mixer(MixerAction::SetInput { id: GUITAR, input: Some(Input::Audio { channel: 0 }) }),
+            ProjectAction::Mixer(MixerAction::SetInput { id: GUITAR, input: Some(Input::Audio { channel: 0 }), port: None }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: GUITAR, armed: true }),
             ProjectAction::Mixer(MixerAction::SetMonitoring { id: GUITAR, monitoring: Monitoring::On }),
         ],

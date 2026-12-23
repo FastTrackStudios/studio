@@ -16,7 +16,7 @@ fn project(monitoring: Monitoring) -> ProjectState {
     let id = TrackId(1);
     let actions: Vec<ProjectAction> = vec![
         TrackAction::AddTrack { track: Track::new(id, "Guitar") }.into(),
-        MixerAction::SetInput { id, input: Some(Input::Audio { channel: 2 }) }.into(),
+        MixerAction::SetInput { id, input: Some(Input::Audio { channel: 2 }), port: None }.into(),
         MixerAction::SetRecordArm { id, armed: true }.into(),
         MixerAction::SetMonitoring { id, monitoring }.into(),
     ];

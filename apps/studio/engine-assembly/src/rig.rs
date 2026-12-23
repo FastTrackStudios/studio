@@ -351,7 +351,7 @@ impl crate::Engine {
             actions.push(track::TrackAction::AddTrack { track: track::Track::new(track, name) }.into());
         }
         actions.extend([
-            ProjectAction::Mixer(mixer::MixerAction::SetInput { id: track, input: Some(mixer::Input::Audio { channel }) }),
+            ProjectAction::Mixer(mixer::MixerAction::SetInput { id: track, input: Some(mixer::Input::Audio { channel }), port: None }),
             ProjectAction::Mixer(mixer::MixerAction::SetRecord { id: track, record: mixer::Record::MonitorOnly }),
             ProjectAction::Mixer(mixer::MixerAction::SetRecordArm { id: track, armed: true }),
             ProjectAction::Mixer(mixer::MixerAction::SetMonitoring { id: track, monitoring: mixer::Monitoring::On }),

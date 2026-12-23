@@ -85,6 +85,7 @@ fn click_and_mic(engine: &Engine) {
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(2),
                 input: Some(Input::Audio { channel: 0 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed: true }),
         ])
@@ -308,7 +309,7 @@ fn an_armed_track_monitor_only_is_heard_and_records_nothing() {
             ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring: mixer::Monitoring::On }),
             ProjectAction::Mixer(MixerAction::SetRecord { id: TrackId(2), record: mixer::Record::MonitorOnly }),
             TrackAction::AddTrack { track: Track::new(TrackId(3), "Vox") }.into(),
-            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(3), input: Some(Input::Audio { channel: 0 }) }),
+            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(3), input: Some(Input::Audio { channel: 0 }), port: None }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(3), armed: true }),
         ])
         .unwrap();

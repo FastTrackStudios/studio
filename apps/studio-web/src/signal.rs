@@ -54,7 +54,7 @@ pub fn signal_track() -> Vec<project::ProjectAction> {
     let id = TrackId(SIGNAL_TRACK);
     vec![
         TrackAction::AddTrack { track: Track::new(id, "Signal") }.into(),
-        MixerAction::SetInput { id, input: Some(Input::Audio { channel: SIGNAL_INPUT }) }.into(),
+        MixerAction::SetInput { id, input: Some(Input::Audio { channel: SIGNAL_INPUT }), port: None }.into(),
         MixerAction::SetRecordArm { id, armed: true }.into(),
         MixerAction::SetMonitoring { id, monitoring: Monitoring::On }.into(),
     ]
@@ -180,7 +180,7 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     let mut started = use_signal(|| None::<Started>);
     let mut failed = use_signal(|| None::<String>);
     let mut loading = use_signal(|| false);
-    let mut mode = use_signal(|| stored::mode());
+    let mut mode = use_signal(stored::mode);
     let mut practice = use_signal(|| Practice { browser: stored::agent().as_deref().and_then(browser_word).map(str::to_owned), ..Practice::default() });
     let mut live = use_signal(|| LiveLink { address: stored::address(), has_pass: !stored::pass().is_empty(), state: LinkState::Off });
     let mut remote = use_signal(|| None::<Rc<Remote>>);

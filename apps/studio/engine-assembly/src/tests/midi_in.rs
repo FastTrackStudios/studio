@@ -97,6 +97,7 @@ fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<
                     device: Some(u8::try_from(device).unwrap()),
                     channel: None,
                 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed }),

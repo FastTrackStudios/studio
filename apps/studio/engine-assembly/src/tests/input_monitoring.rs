@@ -61,6 +61,7 @@ fn played(monitoring: Option<Monitoring>) -> Vec<f32> {
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(2),
                 input: Some(Input::Audio { channel: 0 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetRecordArm {
                 id: TrackId(2),
@@ -142,7 +143,7 @@ fn mic(armed: bool, guard: bool) -> Engine {
                 action: signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None },
             }),
             TrackAction::AddTrack { track: Track::new(TrackId(2), "Mic") }.into(),
-            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(2), input: Some(Input::Audio { channel: 0 }) }),
+            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(2), input: Some(Input::Audio { channel: 0 }), port: None }),
             ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring: Monitoring::On }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed }),
             ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain: 0.5 }),

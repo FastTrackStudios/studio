@@ -82,6 +82,7 @@ fn notes_played_on_a_port_while_recording_become_a_midi_take_on_their_stamped_fr
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(1),
                 input: Some(Input::Midi { device: Some(device), channel: None }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring: Monitoring::Auto }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed: true }),

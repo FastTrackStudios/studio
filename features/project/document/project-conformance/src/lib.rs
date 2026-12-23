@@ -280,6 +280,7 @@ fn mixing_actions() -> Vec<ProjectAction> {
         MixerAction::SetMidiOutput {
             id: TrackId(2),
             output: Some(mixer::MidiOutput { device: 3, channel: Some(10) }),
+            port: Some(mixer::MidiPort::new("out:Synth", "Synth")),
         }
         .into(),
         MixerAction::SetNotes {

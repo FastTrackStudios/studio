@@ -92,6 +92,15 @@ pub struct Strip {
     pub input_monitor: Monitoring,
     /// What it records from, if anything.
     pub record_input: Option<Input>,
+    /// The MIDI port that input is, kept beside its number.
+    pub input_port: Option<mixer::MidiPort>,
+    /// Where its MIDI goes out, if anywhere, and the port that is.
+    pub midi_output: Option<mixer::MidiOutput>,
+    pub output_port: Option<mixer::MidiPort>,
+    /// Its MIDI input, or its MIDI output, isn't on this computer now:
+    /// [`input::mark_missing`] says so, where the ports are known.
+    pub input_missing: bool,
+    pub output_missing: bool,
     /// Whether it goes to its folder (or the master).
     pub parent_send: bool,
     /// Its folder, as text, if it's in one.
@@ -152,6 +161,11 @@ impl Strip {
             automation_mode: AutomationMode::Unavailable,
             input_monitor: defaults.monitoring,
             record_input: defaults.input,
+            input_port: None,
+            midi_output: defaults.midi_output,
+            output_port: None,
+            input_missing: false,
+            output_missing: false,
             parent_send: true,
             parent_guid: None,
             folder_depth: 0,
@@ -242,6 +256,11 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 automation_mode: AutomationMode::Unavailable,
                 input_monitor: strip.monitoring,
                 record_input: strip.input,
+                input_port: project.mixer.ports(track.id).input.clone(),
+                midi_output: strip.midi_output,
+                output_port: project.mixer.ports(track.id).output.clone(),
+                input_missing: false,
+                output_missing: false,
                 parent_send: project.routing.parent_send(track.id),
                 parent_guid: track.parent.map(|parent| guid_of(parent.into())),
                 folder_depth: next_depth as i32 - depths[index] as i32,
@@ -287,6 +306,11 @@ pub fn master(project: &ProjectState) -> Strip {
         automation_mode: AutomationMode::Unavailable,
         input_monitor: Monitoring::Off,
         record_input: None,
+        input_port: None,
+        midi_output: None,
+        output_port: None,
+        input_missing: false,
+        output_missing: false,
         parent_send: true,
         parent_guid: None,
         folder_depth: 0,

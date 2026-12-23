@@ -65,7 +65,7 @@ mixing {pan-mode stereo-pan, pan-law 0.5}
 tracks (
     {id 1, name Drums, gain -3.098039199714864dB, pan -0.5, solo true, input @audio(4)}
     {id 2, name "Kick \"In\"", parent 1, height 24}
-    {id 3, name Bass, gain -12.041199826559248dB, monitor auto, input @midi{device 2}, parent-send false}
+    {id 3, name Bass, gain -12.041199826559248dB, monitor auto, input @midi{device 2, port "in:Keystation 61", name "Keystation 61"}, parent-send false}
 )
 items (
     {id 10, track 2, kind audio, at 1, length 1, rate 2, fade-in 0.125, fade-in-shape fast-start, lane 1, snap 0.25, pitch -3, color #22c55e, notes "the good one", data {source "Media/kick.wav"}}

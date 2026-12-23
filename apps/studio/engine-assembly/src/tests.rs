@@ -40,6 +40,7 @@ mod midi;
 mod midi_in;
 mod midi_out;
 mod midi_record;
+mod midi_replug;
 mod virtual_keyboard;
 mod no_allocation;
 mod offline;

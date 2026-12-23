@@ -112,9 +112,12 @@ impl Engine {
                     .unwrap_or(0);
                 let lanes = |track: TrackId| state.compings.get(Owner::Track(track)).cloned().unwrap_or_default();
                 let items = |track: TrackId| state.items.on(track).cloned().collect::<Vec<_>>();
-                // A MIDI input's device number, as the MIDI ports have it open.
+                // A track's MIDI input device, as the MIDI ports have it open.
                 let ports = self.midi_ports();
-                let midi_slot = |device: u8| -> Option<u16> { crate::parts::midi::input_slot(ports.as_ref()?, device).and_then(|slot| u16::try_from(slot).ok()) };
+                let midi_slot = |track: TrackId, device: u8| -> Option<u16> {
+                    let port = state.mixer.ports(track).input.as_ref();
+                    crate::parts::midi::input_slot(ports.as_ref()?, device, port).and_then(|slot| u16::try_from(slot).ok())
+                };
                 let ticks = |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
                 let stopped = self.recorder.stop(recorder::StopContext {
                     compensation,

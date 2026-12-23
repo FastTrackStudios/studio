@@ -387,6 +387,7 @@ fn played_on_the_keyboard(live: Option<&str>) -> Vec<(usize, usize, usize)> {
                     device: Some(mixer::VIRTUAL_KEYBOARD),
                     channel: None,
                 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetMonitoring {
                 id: TrackId(2),
@@ -520,6 +521,7 @@ fn keys_played_along_with_the_timeline_play_live_while_the_timeline_stays_on_its
                     device: Some(mixer::VIRTUAL_KEYBOARD),
                     channel: None,
                 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetMonitoring {
                 id: TrackId(1),
@@ -897,7 +899,7 @@ mod real_time {
             .engine
             .project
             .execute_all(vec![
-                ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(1), input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: None }) }),
+                ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(1), input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: None }), port: None }),
                 ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring: Monitoring::On }),
                 ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed: true }),
             ])
@@ -1022,7 +1024,7 @@ fn reaper_null_session_half() {
     engine
         .project
         .execute_all(vec![
-            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(2), input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: None }) }),
+            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(2), input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: None }), port: None }),
             ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring: Monitoring::On }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed: true }),
         ])

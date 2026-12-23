@@ -127,6 +127,7 @@ pub(crate) fn open(found: &Found, source: &ModelSource, media: &Path) -> Opened 
                 hidden_in_arrangement: false,
                 hidden_in_mixer: !from.visible_in_mixer,
             },
+            ports: mixer::TrackPorts::default(),
             timebase: None,
         });
         if !from.parent_send {

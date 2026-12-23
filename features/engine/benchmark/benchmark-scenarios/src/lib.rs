@@ -179,7 +179,7 @@ impl Scenario {
             let track = TrackId(id());
             actions.push(TrackAction::AddTrack { track: Track::new(track, "Keys") }.into());
             add_effect(&mut actions, &mut layout, Owner::Track(track), "fts:synth");
-            actions.push(MixerAction::SetInput { id: track, input: Some(Input::Midi { device: Some(device), channel: None }) }.into());
+            actions.push(MixerAction::SetInput { id: track, input: Some(Input::Midi { device: Some(device), channel: None }), port: None }.into());
             actions.push(MixerAction::SetMonitoring { id: track, monitoring: Monitoring::On }.into());
             layout.instrument = Some(track);
         }
@@ -190,7 +190,7 @@ impl Scenario {
 /// Track `track` armed, monitoring the sound card's first input.
 fn live_audio(track: TrackId) -> [ProjectAction; 3] {
     [
-        MixerAction::SetInput { id: track, input: Some(Input::Audio { channel: 0 }) }.into(),
+        MixerAction::SetInput { id: track, input: Some(Input::Audio { channel: 0 }), port: None }.into(),
         MixerAction::SetMonitoring { id: track, monitoring: Monitoring::On }.into(),
         MixerAction::SetRecordArm { id: track, armed: true }.into(),
     ]

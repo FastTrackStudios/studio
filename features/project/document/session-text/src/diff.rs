@@ -32,7 +32,7 @@ use group::{Group, GroupAction, GroupId};
 use patch::{PatchAction, Patched};
 use show::{Cue, CueId, CueList, CueListId, Part, Position, ShowAction};
 use mix_snapshot::{Snapshot, SnapshotAction};
-use mixer::{MixerAction, StripId};
+use mixer::{MixerAction, StripId, TrackPorts};
 use project::{
     ProjectAction, ProjectState, strip_actions,
     lanes::{LaneAction, Owner},
@@ -348,12 +348,14 @@ impl Plan {
             self.push(action);
         }
         for track in to.tracks.all() {
-            let actions = strip_actions(track.id.into(), &self.state.mixer.strip(track.id), &to.mixer.strip(track.id));
+            let now = (&self.state.mixer.strip(track.id), self.state.mixer.ports(track.id));
+            let actions = strip_actions(track.id.into(), now, (&to.mixer.strip(track.id), to.mixer.ports(track.id)));
             for action in actions {
                 self.push(action);
             }
         }
-        for action in strip_actions(StripId::MASTER, &self.state.mixer.master, &to.mixer.master) {
+        let none = TrackPorts::default();
+        for action in strip_actions(StripId::MASTER, (&self.state.mixer.master, &none), (&to.mixer.master, &none)) {
             self.push(action);
         }
         for action in later {
