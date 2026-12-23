@@ -197,7 +197,7 @@ struct InSection {
     pbar_inv: C,
     /// Base weight Ts·r.
     g0: C,
-    /// Per-input-tick advance p̄^{2·`ts_bbd`}.
+    /// Per-half-tick advance p̄^{`ts_bbd`}.
     aplus: C,
     /// Running p̄^{tn}.
     arec: C,
@@ -214,7 +214,7 @@ struct OutSection {
     pbar: C,
     /// Weight base (r/p)·p̄.
     gp_pbar: C,
-    /// Per-output-tick advance p̄^{−2·`ts_bbd`}.
+    /// Per-half-tick advance p̄^{−`ts_bbd`}.
     aplus: C,
     /// Running p̄^{−tn}.
     arec: C,
@@ -345,7 +345,7 @@ impl BbdCore {
     pub fn set_clock_samples(&mut self, delay_samples: f64) {
         let delay = delay_samples.max(16.0);
         self.ts_bbd = delay / (2.0 * num::count_to_f64(self.stages));
-        let dt = 2.0 * self.ts_bbd;
+        let dt = self.ts_bbd;
         for (in_section, out_section) in self.in_sections.iter_mut().zip(&mut self.out_sections) {
             in_section.aplus = in_section.phat.scale(dt).exp();
             out_section.aplus = out_section.phat.scale(-dt).exp();
@@ -382,8 +382,7 @@ impl BbdCore {
                 // Input tick: evaluate the AA filter bank at this exact
                 // clock instant and charge the bucket.
                 let mut v = 0.0;
-                for section in &mut self.in_sections {
-                    section.arec = section.arec.mul(section.aplus);
+                for section in &self.in_sections {
                     let g = section.g0.mul(section.arec);
                     v += section.x.mul(g).re;
                 }
@@ -402,13 +401,19 @@ impl BbdCore {
                 let y = self.buffer.get(self.ptr).copied().unwrap_or(0.0);
                 let delta = y - self.y_bbd_old;
                 self.y_bbd_old = y;
-                for (section, accum) in self.out_sections.iter_mut().zip(&mut out_accum) {
-                    section.arec = section.arec.mul(section.aplus);
+                for (section, accum) in self.out_sections.iter().zip(&mut out_accum) {
                     *accum = accum.add(section.gp_pbar.mul(section.arec).scale(delta));
                 }
             }
             self.even_on = !self.even_on;
             self.tn += self.ts_bbd;
+            // Both banks follow `tn` through every half-tick, so a tick reads
+            // the weight of its own instant: a weight taken ahead of its tick
+            // grows as e^(p·`ts_bbd`), without bound on a slow clock.
+            for (in_section, out_section) in self.in_sections.iter_mut().zip(&mut self.out_sections) {
+                in_section.arec = in_section.arec.mul(in_section.aplus);
+                out_section.arec = out_section.arec.mul(out_section.aplus);
+            }
         }
         self.tn -= 1.0;
 

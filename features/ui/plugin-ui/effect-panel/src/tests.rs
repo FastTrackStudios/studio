@@ -11,6 +11,13 @@ use face_library::{Library, Origin};
 use super::view::{self, Change};
 use super::*;
 
+mod arcs;
+mod feeds;
+mod hand;
+mod rest;
+mod small;
+mod views;
+
 const LA2A: &str = "fts.comp.la2a-gray";
 
 fn library() -> Library {
@@ -690,16 +697,26 @@ fn a_delay_face_writes_its_time_and_a_phaser_plays_the_flanger() {
 fn the_pro_veils_what_the_selected_algorithm_doesnt_read() {
     let library = library();
     // The core: its threshold reachable, the LA-2A model's knobs veiled.
-    let block = Block { held: Held::new(), face: None };
+    let block = Block {
+        held: Held::new(),
+        face: None,
+    };
     let pro = panel(&library, &block);
     let threshold = pro.centre_of("comp/threshold").unwrap();
     let la2a = pro.centre_of("comp/la2a_peak_reduction").unwrap();
     assert_eq!(pro.control_at(threshold.0, threshold.1).as_deref(), Some("comp/threshold"));
     assert_eq!(pro.control_at(la2a.0, la2a.1), None, "the LA-2A's knob is veiled on the core");
     // The LA-2A: the other way round, and the mix still reachable.
-    let block = Block { held: [("profile".to_string(), 2.0)].into_iter().collect(), face: None };
+    let block = Block {
+        held: [("profile".to_string(), 2.0)].into_iter().collect(),
+        face: None,
+    };
     let mut pro = panel(&library, &block);
-    assert_eq!(pro.control_at(threshold.0, threshold.1), None, "the threshold is veiled on the LA-2A");
+    assert_eq!(
+        pro.control_at(threshold.0, threshold.1),
+        None,
+        "the threshold is veiled on the LA-2A"
+    );
     assert_eq!(pro.control_at(la2a.0, la2a.1).as_deref(), Some("comp/la2a_peak_reduction"));
     let mix = pro.centre_of("comp/mix").unwrap();
     assert_eq!(pro.control_at(mix.0, mix.1).as_deref(), Some("comp/mix"));
@@ -786,7 +803,9 @@ fn an_amp_face_selects_nothing_and_its_gain_is_the_input() {
 /// Where the "Choose…" chip of picker `key` sits: the control under the
 /// pointer is the picker's readout, its chip a little in from the right.
 fn chip_of(panel: &PanelSurface, key: &str) -> (f64, f64) {
-    let (x, y) = panel.centre_of(&format!("{key}/name")).unwrap_or_else(|| panic!("the {key} picker"));
+    let (x, y) = panel
+        .centre_of(&format!("{key}/name"))
+        .unwrap_or_else(|| panic!("the {key} picker"));
     // The well is 364 wide; its chip ends 10 in from its right edge.
     (x + 364.0 / 2.0 - 10.0 - 47.0, y)
 }
@@ -796,7 +815,10 @@ fn the_amps_pickers_choose_its_capture_and_cabinet() {
     let library = library();
     let package = view::shown(&library, "amp-sim", None).expect("the amp's Pro");
     let mut pro = PanelSurface::new(Arc::clone(package));
-    let files = effect_face::Files { asset: None, state: Some(r#"{"amp":"rig-library/guitar/models/Deluxe Reverb.nam","cab":"irs/2x12.wav"}"#.into()) };
+    let files = effect_face::Files {
+        asset: None,
+        state: Some(r#"{"amp":"rig-library/guitar/models/Deluxe Reverb.nam","cab":"irs/2x12.wav"}"#.into()),
+    };
     pro.show(&Held::new());
     pro.show_files(&files);
     // Pressing Choose asks for the picker; it changes nothing on the block.
@@ -804,7 +826,11 @@ fn the_amps_pickers_choose_its_capture_and_cabinet() {
     let changes = pro.click(chip, 0.0);
     assert_eq!(changes, vec![Change::Pick("amp/choose_amp".into())]);
     // A file chosen: the amp's state with its capture, the cabinet kept.
-    let Some(Change::State(Some(state))) = view::choose_file(&pro.package().face, "amp/choose_amp", "rig-library/guitar/models/AC30.nam", &files) else { panic!("a state") };
+    let Some(Change::State(Some(state))) =
+        view::choose_file(&pro.package().face, "amp/choose_amp", "rig-library/guitar/models/AC30.nam", &files)
+    else {
+        panic!("a state")
+    };
     assert!(state.contains("AC30.nam") && state.contains("irs/2x12.wav"), "{state}");
     shot(&mut pro, "amp-sim-pro-files.png");
 }
@@ -814,7 +840,12 @@ fn the_capture_players_picker_writes_its_asset() {
     let library = library();
     let package = view::shown(&library, "nam", None).expect("the capture player's Pro");
     let pro = PanelSurface::new(Arc::clone(package));
-    let chosen = view::choose_file(&pro.package().face, "nam/choose", "rig-library/guitar/models/AC30.nam", &effect_face::Files::default());
+    let chosen = view::choose_file(
+        &pro.package().face,
+        "nam/choose",
+        "rig-library/guitar/models/AC30.nam",
+        &effect_face::Files::default(),
+    );
     assert_eq!(chosen, Some(Change::Asset(Some("rig-library/guitar/models/AC30.nam".into()))));
 }
 
@@ -826,7 +857,9 @@ fn a_picker_offers_the_accepted_files_by_name() {
     std::fs::write(root.join("rig-library/guitar/models/Deluxe Reverb.nam"), b"x").unwrap();
     std::fs::write(root.join("rig-library/guitar/models/AC30.NAM"), b"x").unwrap();
     std::fs::write(root.join("rig-library/guitar/models/notes.txt"), b"x").unwrap();
-    let offered = crate::files::under(std::slice::from_ref(&root), &["nam".to_string()], |p| p.strip_prefix(&root).unwrap().to_string_lossy().into_owned());
+    let offered = crate::files::under(std::slice::from_ref(&root), &["nam".to_string()], |p| {
+        p.strip_prefix(&root).unwrap().to_string_lossy().into_owned()
+    });
     let names: Vec<&str> = offered.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(names, vec!["AC30", "Deluxe Reverb"]);
     assert_eq!(offered[1].path, "rig-library/guitar/models/Deluxe Reverb.nam");
@@ -841,21 +874,40 @@ fn the_pictures_follow_the_knobs() {
     let face = &pro.face;
     let at = |held: &Held, address: &str| face.values(held).into_iter().find(|(a, _)| a == address).map(|(_, v)| v);
     let tape = delay::profiles::PROFILES.iter().position(|p| p.id == "tape").unwrap() as f64;
-    let held: Held = [("feedback".to_string(), 0.9), ("mix".to_string(), 0.25), ("profile".to_string(), tape)].into_iter().collect();
+    let held: Held = [
+        ("feedback".to_string(), 0.9),
+        ("mix".to_string(), 0.25),
+        ("profile".to_string(), tape),
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(at(&held, "delay/feedback_picture"), Some(0.9));
     assert_eq!(at(&held, "delay/mix_picture"), Some(0.25));
     assert_eq!(at(&held, "delay/family_picture"), Some(1.0), "tape draws as the tape family");
     let mut panel = PanelSurface::new(Arc::clone(pro));
     panel.show(&held);
     shot(&mut panel, "delay-pro-feedback-high.png");
-    let low: Held = [("feedback".to_string(), 0.15), ("mix".to_string(), 0.25), ("profile".to_string(), tape)].into_iter().collect();
+    let low: Held = [
+        ("feedback".to_string(), 0.15),
+        ("mix".to_string(), 0.25),
+        ("profile".to_string(), tape),
+    ]
+    .into_iter()
+    .collect();
     panel.show(&low);
     shot(&mut panel, "delay-pro-feedback-low.png");
     // The tape face: its echo picture's time is the engine's.
     let tape_face = library.find("fts.delay.tape").expect("the tape face");
-    let values: BTreeMap<String, f64> = tape_face.face.values(&[("time_l".to_string(), 640.0)].into_iter().collect()).into_iter().collect();
+    let values: BTreeMap<String, f64> = tape_face
+        .face
+        .values(&[("time_l".to_string(), 640.0)].into_iter().collect())
+        .into_iter()
+        .collect();
     assert_eq!(values.get("dly/time").copied(), Some(640.0));
-    assert!(!tape_face.face.manifest().description.contains("Time;"), "the picture's time isn't listed as unconnected");
+    assert!(
+        !tape_face.face.manifest().description.contains("Time;"),
+        "the picture's time isn't listed as unconnected"
+    );
 }
 
 /// Enter types into the control last touched, or else the first that
@@ -865,11 +917,28 @@ fn enter_types_into_the_control_last_touched() {
     let library = library();
     let pro = library.pro("comp").expect("the compressor's Pro");
     let face = &pro.face;
-    let first = face.controls().iter().find(|c| c.role == effect_face::Role::Engine).expect("a knob").address.clone();
+    let first = face
+        .controls()
+        .iter()
+        .find(|c| c.role == effect_face::Role::Engine)
+        .expect("a knob")
+        .address
+        .clone();
     assert_eq!(view::typed_into(face, None), Some(first.clone()));
-    let other = face.controls().iter().filter(|c| c.role == effect_face::Role::Engine).nth(1).expect("a second knob").address.clone();
+    let other = face
+        .controls()
+        .iter()
+        .filter(|c| c.role == effect_face::Role::Engine)
+        .nth(1)
+        .expect("a second knob")
+        .address
+        .clone();
     assert_eq!(view::typed_into(face, Some(&other)), Some(other));
-    assert_eq!(view::typed_into(face, Some(effect_face::BYPASS)), Some(first.clone()), "the power switch isn't typed");
+    assert_eq!(
+        view::typed_into(face, Some(effect_face::BYPASS)),
+        Some(first.clone()),
+        "the power switch isn't typed"
+    );
     assert_eq!(view::typed_into(face, Some("no/such")), Some(first));
 }
 
@@ -880,18 +949,27 @@ fn the_plugin_keymaps_keys_act_on_the_control_last_touched() {
     use plugin_input::controls::{ControlKey, Fineness};
     let library = library();
     let pro = library.pro("comp").expect("the compressor's Pro");
-    let knobs: Vec<&effect_face::Control> = pro.face.controls().iter().filter(|c| c.role == effect_face::Role::Engine && c.labels.is_empty()).collect();
+    let knobs: Vec<&effect_face::Control> = pro
+        .face
+        .controls()
+        .iter()
+        .filter(|c| c.role == effect_face::Role::Engine && c.labels.is_empty())
+        .collect();
     let knob = knobs.first().expect("a knob");
     let held = Held::new();
 
     // The factory keymap's Enter, in the focused control's context.
     let mut input = plugin_input::PluginInput::factory(plugin_input::Offered::new("effects"));
-    let plugin_input::KeyDown::Run(call) = input.key_down(&plugin_input::controls::context(), "Enter", key_bindings::Modifiers::default()) else {
+    let plugin_input::KeyDown::Run(call) = input.key_down(&plugin_input::controls::context(), "Enter", key_bindings::Modifiers::default())
+    else {
         panic!("Enter is bound for a focused control");
     };
     assert_eq!(ControlKey::named(&call.name), Some(ControlKey::TypeValue));
 
-    assert_eq!(view::keyed(pro, &held, Some(&knob.address), ControlKey::TypeValue), Some(view::Keyed::Type(knob.address.clone())));
+    assert_eq!(
+        view::keyed(pro, &held, Some(&knob.address), ControlKey::TypeValue),
+        Some(view::Keyed::Type(knob.address.clone()))
+    );
     let Some(view::Keyed::Changes(up)) = view::keyed(pro, &held, Some(&knob.address), ControlKey::StepUp(Fineness::Plain)) else {
         panic!("a step up changes the knob");
     };
@@ -904,10 +982,22 @@ fn the_plugin_keymaps_keys_act_on_the_control_last_touched() {
     };
     let (low, high) = knob.bounds();
     let start = knob.default.clamp(low, high);
-    assert!(value(&up) >= start && value(&down) <= start, "{} up, {} down, from {start}", value(&up), value(&down));
+    assert!(
+        value(&up) >= start && value(&down) <= start,
+        "{} up, {} down, from {start}",
+        value(&up),
+        value(&down)
+    );
     assert!(value(&up) > value(&down));
-    let Some(view::Keyed::Changes(max)) = view::keyed(pro, &held, Some(&knob.address), ControlKey::ToMax) else { panic!("to the top") };
-    assert!((value(&max) - high).abs() < 1e-6 || (value(&max) - knob.range.1).abs() < 1e-6, "{} is the top of {:?}", value(&max), knob.range);
+    let Some(view::Keyed::Changes(max)) = view::keyed(pro, &held, Some(&knob.address), ControlKey::ToMax) else {
+        panic!("to the top")
+    };
+    assert!(
+        (value(&max) - high).abs() < 1e-6 || (value(&max) - knob.range.1).abs() < 1e-6,
+        "{} is the top of {:?}",
+        value(&max),
+        knob.range
+    );
 }
 
 /// A capture-player block on an amp face: the amp simulator's package,
@@ -921,7 +1011,12 @@ fn a_capture_player_shows_the_amp_simulators_face() {
     let mut panel = PanelSurface::new(Arc::clone(package));
     panel.show(&Held::new());
     let changes = view::changes(package.face.edit("ac30/drive", 0.75).expect("the gain turns"));
-    assert!(changes.iter().any(|c| matches!(c, Change::Parameter { id, .. } if id == "input_db")), "{changes:?}");
+    assert!(
+        changes
+            .iter()
+            .any(|c| matches!(c, Change::Parameter { id, .. } if id == "input_db")),
+        "{changes:?}"
+    );
     shot(&mut panel, "nam-ac30.png");
 }
 
@@ -933,14 +1028,28 @@ fn the_delays_picture_and_a_typed_note_follow_the_hosts_tempo() {
     let at = |held: &Held, address: &str| pro.face.values(held).into_iter().find(|(a, _)| a == address).map(|(_, v)| v);
     // Synced on a dotted eighth: its length at the song's tempo.
     let song = |bpm: f64| -> Held {
-        [("time_sync", 1.0), ("div_l", 10.0), ("feedback", 0.6), ("mix", 0.4), (effect_face::TEMPO, bpm)].into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+        [
+            ("time_sync", 1.0),
+            ("div_l", 10.0),
+            ("feedback", 0.6),
+            ("mix", 0.4),
+            (effect_face::TEMPO, bpm),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect()
     };
     assert_eq!(at(&song(90.0), "delay/time_picture"), Some(500.0));
     assert_eq!(at(&song(90.0), "delay/bpm_picture"), Some(90.0));
     assert_eq!(at(&song(150.0), "delay/time_picture"), Some(300.0));
     // A synced note is the same share of a beat at any tempo, so its
     // picture is too; a free time sits against the song's beat grid.
-    let free = |bpm: f64| -> Held { [("time_l", 375.0), ("feedback", 0.6), ("mix", 0.4), (effect_face::TEMPO, bpm)].into_iter().map(|(k, v)| (k.to_string(), v)).collect() };
+    let free = |bpm: f64| -> Held {
+        [("time_l", 375.0), ("feedback", 0.6), ("mix", 0.4), (effect_face::TEMPO, bpm)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect()
+    };
     panel.show(&free(90.0));
     shot(&mut panel, "delay-pro-free-at-90.png");
     panel.show(&free(150.0));
@@ -948,10 +1057,22 @@ fn the_delays_picture_and_a_typed_note_follow_the_hosts_tempo() {
     panel.show(&song(150.0));
     // A quarter note typed on the free time, at the song's 150: 400 ms.
     let typed = panel.typed("delay/time", "1/4").unwrap();
-    assert_eq!(typed, vec![Change::Parameter { id: "time_l".into(), value: 400.0 }]);
+    assert_eq!(
+        typed,
+        vec![Change::Parameter {
+            id: "time_l".into(),
+            value: 400.0
+        }]
+    );
     // No tempo from the host: 120.
     panel.show(&Held::new());
-    assert_eq!(panel.typed("delay/time", "1/4").unwrap(), vec![Change::Parameter { id: "time_l".into(), value: 500.0 }]);
+    assert_eq!(
+        panel.typed("delay/time", "1/4").unwrap(),
+        vec![Change::Parameter {
+            id: "time_l".into(),
+            value: 500.0
+        }]
+    );
 }
 
 #[test]
@@ -962,7 +1083,11 @@ fn a_cpu_drawn_picture_shows_the_machines_family() {
         let pro = view::shown(&library, effect, None).unwrap();
         let mut panel = PanelSurface::new(Arc::clone(pro));
         let at = profiles.iter().position(|p| *p == profile).unwrap() as f64;
-        panel.show(&[("profile".to_string(), at), ("feedback".to_string(), 0.6), ("mix".to_string(), 0.4)].into_iter().collect());
+        panel.show(
+            &[("profile".to_string(), at), ("feedback".to_string(), 0.6), ("mix".to_string(), 0.4)]
+                .into_iter()
+                .collect(),
+        );
         shot(&mut panel, &format!("{effect}-family-{profile}.png"));
         panel.png(1.0, 0.0).unwrap()
     };
@@ -970,7 +1095,30 @@ fn a_cpu_drawn_picture_shows_the_machines_family() {
     let (digital, tape) = (draw("delay", "digital", &delays), draw("delay", "tape", &delays));
     assert_ne!(digital, tape, "tape draws its own mark on the CPU");
     let spaces: Vec<&str> = reverb::profiles::PROFILES.iter().map(|p| p.id).collect();
-    let plates: Vec<&str> = reverb::profiles::CATEGORIES.iter().find(|c| c.id == "plate").unwrap().profiles.to_vec();
-    let springs: Vec<&str> = reverb::profiles::CATEGORIES.iter().find(|c| c.id == "spring").unwrap().profiles.to_vec();
+    let plates: Vec<&str> = reverb::profiles::CATEGORIES
+        .iter()
+        .find(|c| c.id == "plate")
+        .unwrap()
+        .profiles
+        .to_vec();
+    let springs: Vec<&str> = reverb::profiles::CATEGORIES
+        .iter()
+        .find(|c| c.id == "spring")
+        .unwrap()
+        .profiles
+        .to_vec();
     assert_ne!(draw("reverb", plates[0], &spaces), draw("reverb", springs[0], &spaces));
+}
+
+/// Every factory package draws, and draws the same twice; `PANEL_SHOTS`
+/// keeps the pictures, to hold a new Frame revision against the last.
+#[test]
+fn every_factory_package_draws() {
+    let library = library();
+    for package in library.packages() {
+        let mut panel = PanelSurface::new(Arc::clone(package));
+        panel.show(&Held::new());
+        assert!(!panel.png(1.0, 0.0).expect("a picture").is_empty(), "{}", package.face.id());
+        shot(&mut panel, &format!("package-{}.png", package.face.id()));
+    }
 }

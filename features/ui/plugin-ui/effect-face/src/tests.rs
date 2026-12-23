@@ -494,3 +494,24 @@ fn a_synced_view_needs_a_time_and_the_parameters_it_names() {
     assert!(refusal.reasons.iter().any(|r| r.contains("no parameter \"sync\"")), "{refusal}");
     assert!(refusal.reasons.iter().any(|r| r.contains("only a time")), "{refusal}");
 }
+
+#[test]
+fn a_control_is_two_sided_when_its_range_is_even_about_its_default_or_it_says_so() {
+    let peak = |edit: &dyn Fn(String) -> String| {
+        let face = load(&edit(LA2A.to_string()), &schema(), "la2a").expect("a face");
+        face.control("opto/peak_reduction").expect("the control").bipolar
+    };
+    assert!(!peak(&|t| t), "0 to 100 at 45");
+    assert!(peak(&|t| t.replace("default 45", "default 50")), "0 to 100 at 50");
+    assert!(
+        !peak(&|t| t.replace("default 45", "default 50\n        bipolar false")),
+        "an amount, it says"
+    );
+    assert!(
+        peak(&|t| t.replace("default 45", "default 45\n        bipolar true")),
+        "two-sided, it says"
+    );
+    // A switch has no middle.
+    let face = la2a();
+    assert!(!face.control("opto/limit").expect("the switch").bipolar);
+}

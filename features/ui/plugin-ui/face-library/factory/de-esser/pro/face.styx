@@ -31,6 +31,7 @@ controls {
         label "Threshold"
         range (-60 0)
         default -30
+        bipolar false
         unit "dB"
         writes ({param threshold})
     }

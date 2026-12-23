@@ -228,9 +228,22 @@ fn ring(
         });
     }
     let root = frame::surface::kit::place(b, parent, "knob.plugin_ring", &place).unwrap_or_else(|e| panic!("{e}"));
+    if from_zero(parameter) {
+        b.controls.get_mut(&root).expect("a knob is a control").arc_from = Some(0.0);
+    }
     let (w, _) = size_of(b, root);
     move_to(b, root, cx - w / 2.0, cy - size / 2.0);
     root
+}
+
+/// Whether `parameter` is two-sided about 0 and its middle doesn't say so:
+/// it goes further one way (-48 to 6 dB), or starts elsewhere (an interval,
+/// an octave up). The arc of one that starts in its middle is drawn from
+/// there anyway.
+fn from_zero(parameter: &Parameter) -> bool {
+    let (min, max) = (parameter.min, parameter.max);
+    let even = min + max == 0.0;
+    min < 0.0 && max > 0.0 && (even || parameter.default == 0.0) && !(even && parameter.default == 0.0)
 }
 
 /// A lit chip for toggle parameter `id`.

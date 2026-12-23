@@ -89,6 +89,7 @@ controls {
         label "Tone"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tone, law @linear{slope 0.01, at 0}})
     }
@@ -124,6 +125,7 @@ controls {
         label "Character A"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param chara, law @linear{slope 0.01, at 0}})
     }
@@ -131,6 +133,7 @@ controls {
         label "Character B"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param charb, law @linear{slope 0.01, at 0}})
     }

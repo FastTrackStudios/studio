@@ -12,7 +12,6 @@ kind = "library"
 [dependencies]
 signal-performance.workspace = true
 signal.workspace = true
-delay.workspace = true
 dsp-core.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true

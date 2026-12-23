@@ -558,12 +558,21 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
     }
 }
 
-/// A panel's changes as the chain's edits: a gesture's parameter writes as
-/// one (one undo step), the view and the on/off as their own.
+/// A panel's changes, run: a refusal is said on the window's line.
 pub(crate) fn send_panel_changes(execute: Callback<SignalEdit, Result<(), String>>, whose: ChainOwner, layer: &str, id: &str, changes: Vec<effect_panel::Change>) {
+    if let Some(edit) = panel_edit(whose, layer, id, changes) {
+        let _ = execute.call(edit); // A refusal is said on the window's line.
+    }
+}
+
+/// One gesture's changes as one edit, so one undo takes all of it back: a
+/// view chosen with the algorithm it shows is the two together. `None` when
+/// nothing changed the block.
+fn panel_edit(whose: ChainOwner, layer: &str, id: &str, changes: Vec<effect_panel::Change>) -> Option<SignalEdit> {
     let mut writes = Vec::new();
+    let mut edits = Vec::new();
     for change in changes {
-        let sent = match change {
+        edits.push(match change {
             effect_panel::Change::Parameter { id: parameter, value } => {
                 writes.push((ParameterId::name(parameter), value));
                 continue;
@@ -574,12 +583,23 @@ pub(crate) fn send_panel_changes(execute: Callback<SignalEdit, Result<(), String
             effect_panel::Change::State(state) => edit::set_state(whose, layer, id, state),
             // The panel's own question: it never reaches a host.
             effect_panel::Change::Pick(_) => continue,
-        };
-        let _ = execute.call(sent);
+        });
     }
     if !writes.is_empty() {
-        let _ = execute.call(edit::panel(whose, layer, id, writes, None));
+        edits.push(edit::panel(whose, layer, id, writes, None));
     }
+    if edits.len() < 2 {
+        return edits.pop();
+    }
+    let actions = edits
+        .into_iter()
+        .flat_map(|edit| match edit {
+            SignalEdit::Effects(action) => vec![action],
+            SignalEdit::Together(actions) => actions,
+            SignalEdit::Presets(_) | SignalEdit::Plugin(_) => unreachable!("a panel's changes are all edits of its block"),
+        })
+        .collect();
+    Some(SignalEdit::Together(actions))
 }
 
 /// A block's values as a panel reads them: by parameter id, its on/off too.

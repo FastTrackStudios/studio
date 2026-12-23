@@ -94,6 +94,10 @@ pub struct Headless {
     nudged: (f32, f32),
     /// The runner's clock when the window last settled.
     now_ms: f64,
+    /// An event sent since [`Headless::take_ran`] made something run.
+    ran: bool,
+    /// The key being sent is one held ([`Headless::key_repeat`]).
+    repeating: bool,
 }
 
 /// How far, in pixels, Blitz lets two presses be apart and still count as
@@ -136,6 +140,8 @@ impl Headless {
             pressed: None,
             nudged: (0.0, 0.0),
             now_ms,
+            ran: false,
+            repeating: false,
         };
         headless.settle(now_ms);
         headless
@@ -239,7 +245,15 @@ impl Headless {
 
     fn send(&mut self, event: UiEvent, now_ms: f64) {
         self.document.handle_ui_event(event);
-        self.settle(now_ms);
+        self.ran |= self.settle(now_ms);
+    }
+
+    /// Whether anything ran (a render, a task) for the events sent since
+    /// this was last asked: a window draws another frame when something
+    /// did. After an event for which nothing did, it goes on showing the
+    /// last one.
+    pub fn take_ran(&mut self) -> bool {
+        std::mem::take(&mut self.ran)
     }
 
     /// A press at `at`. Blitz makes a second press a double click by the
@@ -346,6 +360,13 @@ impl Headless {
         self.key_as(name, &[KeyState::Pressed], now_ms);
     }
 
+    /// A key held, repeating as a system repeats it.
+    pub fn key_repeat(&mut self, name: &str, now_ms: f64) {
+        self.repeating = true;
+        self.key_as(name, &[KeyState::Pressed], now_ms);
+        self.repeating = false;
+    }
+
     /// A key let go.
     pub fn key_up(&mut self, name: &str, now_ms: f64) {
         self.key_as(name, &[KeyState::Released], now_ms);
@@ -360,7 +381,7 @@ impl Headless {
                 code: Code::Unidentified,
                 modifiers: self.held,
                 location: Location::Standard,
-                is_auto_repeating: false,
+                is_auto_repeating: self.repeating,
                 is_composing: false,
                 state,
                 text: single.then(|| name.into()),

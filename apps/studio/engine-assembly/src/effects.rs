@@ -289,9 +289,10 @@ pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
 }
 
 /// A chain of `block` alone, as it's run when its processor can't take it
-/// (its bypass and wet are its slot's, around the chain).
+/// (its bypass and wet are its slot's, around the chain; its view is the
+/// window's).
 pub fn chain_of_one(block: &Block) -> signal::Chain {
-    let mut alone = block.clone();
+    let mut alone = block.clone().without_view();
     (alone.bypass, alone.unloaded, alone.wet) = (false, false, 1.0);
     signal::Chain::serial(block.id.clone(), vec![alone])
 }
