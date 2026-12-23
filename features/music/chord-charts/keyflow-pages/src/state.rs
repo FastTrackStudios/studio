@@ -70,6 +70,9 @@ pub struct Keyflow {
     /// The room the chart alone last had, px: the window's width then, and
     /// the height ([`Keyflow::page_height`]).
     pub(crate) stage: Signal<Option<(f64, f64)>>,
+    /// Who this window shows the chart for ([`crate::shown`]): kept from
+    /// one song to the next.
+    pub shown_for: Signal<crate::shown::ShownFor>,
     /// The Text panel's hints on (off at first: they get in the way).
     pub hints: Signal<bool>,
     /// What plays the chart (the app's piano); none: silent.
@@ -238,6 +241,7 @@ impl Keyflow {
             bare: Signal::new(true),
             stage: Signal::new(None),
             hints: Signal::new(false),
+            shown_for: Signal::new(crate::shown::ShownFor::default()),
             said: Signal::new(None),
             note: Signal::new(None),
             player: Signal::new(player),
