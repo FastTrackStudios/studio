@@ -110,6 +110,21 @@ fn a_meter_falls_to_rest_after_its_last_reading() {
 }
 
 #[test]
+fn a_tail_is_painted_until_it_has_died_away() {
+    let mut window = Window::on(&small::dying_away("tail"));
+    window.panel.feed("spectrum", &[-10.0; 128], window.t);
+    window.wait(200.0);
+    let sounding = drawn(&mut window.panel, window.t);
+    window.panel.feed("spectrum", &[-90.0; 128], window.t);
+    // 80 dB of it: 1.3 s.
+    let painted = window.wait(1000.0);
+    assert!(painted >= 1000 / 17, "{painted} frames");
+    assert!(drawn(&mut window.panel, window.t) != sounding);
+    window.wait(1000.0);
+    window.assert_at_rest("died away");
+}
+
+#[test]
 fn what_runs_on_time_never_rests() {
     let look = small::Look {
         lamp: true,

@@ -35,7 +35,7 @@ pub fn tone() -> Schema {
             Parameter::toggle("hold", "Hold", false),
         ],
         algorithm: None,
-        feeds: ["input", "gain_reduction", "input_history", "spectrum", "decay_curve"]
+        feeds: ["input", "gain_reduction", "input_history", "spectrum", "tail_curve"]
             .map(String::from)
             .to_vec(),
     }
@@ -294,19 +294,42 @@ pub fn package(name: &str, look: &Look) -> Arc<Package> {
     Arc::clone(library.find(BENCH).expect("the package"))
 }
 
+const HZ: Axis = Axis::Log {
+    f_min: 20.0,
+    f_max: 20_000.0,
+};
+
 /// A package showing feed `feed` in one plot, by its name alone.
 pub fn plotting(name: &str, feed: &str) -> Arc<Package> {
-    let root = scratch(name);
-    let plot = Control::new(ControlKind::Plot {
-        x: Axis::Log {
-            f_min: 20.0,
-            f_max: 20_000.0,
-        },
+    let plot = ControlKind::Plot {
+        x: HZ,
         y: PlotRange::linear(0.0, 10.0),
         style: PlotStyle::Line,
-    })
-    .bound(Binding::stream("tone/plot"))
-    .slot(SlotRole::Trace, id(61));
+    };
+    let plot = Control::new(plot).bound(Binding::stream("tone/plot"));
+    one_plot(name, plot, &format!("\"tone/plot\" {feed}"))
+}
+
+/// A package showing the spectrum's tail die away, 60 dB a second.
+pub fn dying_away(name: &str) -> Arc<Package> {
+    let tail = ControlKind::Curve {
+        provider: "spectrum.decay".into(),
+        inputs: vec![
+            CurveInput::feed("spectrum", "tone/spectrum"),
+            CurveInput::constant("decay", 1.0),
+            CurveInput::constant("floor", -90.0),
+        ],
+        series: Some("held".into()),
+        style: PlotStyle::Line,
+        x: HZ,
+        y: PlotRange::linear(-90.0, 0.0),
+    };
+    one_plot(name, Control::new(tail), "\"tone/spectrum\" spectrum")
+}
+
+fn one_plot(name: &str, plot: Control, meters: &str) -> Arc<Package> {
+    let root = scratch(name);
+    let plot = plot.slot(SlotRole::Trace, id(61));
     let body = el(
         "Frame",
         id(60),
@@ -318,11 +341,7 @@ pub fn plotting(name: &str, feed: &str) -> Arc<Package> {
         ),
     );
     let document = page(&el("Frame", id(9), "name=\"face\" w=400 h=240 fill=\"#101010\"", None, &body));
-    write(
-        &root.join("one"),
-        &manifest(PEDAL, "Plot", "face", "", &format!("\"tone/plot\" {feed}")),
-        &document,
-    );
+    write(&root.join("one"), &manifest(PEDAL, "Plot", "face", "", meters), &document);
     let library = Library::open(vec![(root, Origin::Factory)], vec![tone()]);
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
     Arc::clone(library.find(PEDAL).expect("the package"))

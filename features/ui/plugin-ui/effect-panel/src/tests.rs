@@ -12,6 +12,7 @@ use super::view::{self, Change};
 use super::*;
 
 mod arcs;
+mod feeds;
 mod hand;
 mod rest;
 mod small;
