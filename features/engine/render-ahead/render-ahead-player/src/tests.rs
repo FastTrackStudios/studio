@@ -591,7 +591,10 @@ impl Drop for Over<'_> {
 /// over goes stale and is replaced), and the player asked whether a block
 /// is covered, for tens of thousands of blocks. Whether the block was
 /// short of frames (a fade to silence and back) or not, the real-time
-/// thread's blocks allocate and free nothing.
+/// thread's blocks allocate and free nothing. As the render ahead itself,
+/// its stand-in never has more than [`POOL`] chunks out: what the player can
+/// give back always fits the ring it goes back through, however long either
+/// thread is kept waiting.
 #[test]
 fn blocks_allocate_nothing_while_the_render_ahead_hands_over_edits_and_takes_back() {
     let (mut p, mut rings, control, _) = player(32);
@@ -601,12 +604,14 @@ fn blocks_allocate_nothing_while_the_render_ahead_hands_over_edits_and_takes_bac
     let edits = AtomicU64::new(0);
     let blocks = std::thread::scope(|scope| {
         scope.spawn(|| {
-            let (mut next, mut edition, mut made) = (0u64, 0u64, 0u64);
+            let (mut next, mut edition, mut made, mut out) = (0u64, 0u64, 0u64, 0usize);
             while !done.load(Ordering::Relaxed) {
                 // What the player gave back is freed here, off the real-time side.
-                while rings.spent.pop().is_ok() {}
+                while rings.spent.pop().is_ok() {
+                    out -= 1;
+                }
                 let played = control.played.load(Ordering::Relaxed);
-                if next >= played + 4096 || rings.filled.is_full() {
+                if next >= played + 4096 || out == POOL || rings.filled.is_full() {
                     std::thread::yield_now();
                     continue;
                 }
@@ -620,6 +625,7 @@ fn blocks_allocate_nothing_while_the_render_ahead_hands_over_edits_and_takes_bac
                 let _ = rings.filled.push(chunk(generation, edition, next, 512, edition as f32 + 1.0));
                 next += 512;
                 made += 1;
+                out += 1;
             }
         });
         let over = Over(&done);
