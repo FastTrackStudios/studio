@@ -219,6 +219,7 @@ fn Lead() -> Element {
     let keyflow: Keyflow = use_context();
     let space = keyflow.space();
     let title = navigation::title(space, &keyflow.last_page.read().title);
+    let title = if space == SpaceId::Chart { (keyflow.shown_for)().titled(&title) } else { title };
     rsx! {
         div { style: "display:flex; align-items:center; gap:2px; min-width:0;",
             if let Some(back) = navigation::back(space) {

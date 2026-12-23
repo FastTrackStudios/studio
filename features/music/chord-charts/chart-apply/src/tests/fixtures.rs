@@ -260,7 +260,7 @@ const MATRIX: &[Row] = &[
     row("cue notes", None, No, No, No, No, No),
     row("beaming control", None, No, Partly("automatic only"), No, No, No),
     row("clefs", None, Partly("in the header"), Yes, No, No, Partly("in the header")),
-    row("transposing parts", None, No, No, No, No, No),
+    row("transposing parts", None, No, Partly("the whole chart, for one reader"), No, No, No),
     row("layout breaks", None, Yes, Yes, Yes, Yes, Yes),
 ];
 

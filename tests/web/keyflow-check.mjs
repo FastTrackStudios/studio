@@ -1207,6 +1207,19 @@ async function editing(root, node, put, elsewhere) {
     await pressed(ben, "z", "KeyZ", CTRL);
     await pressed(ben, "z", "KeyZ", CTRL);
     check(at("verses: Undo twice takes them back"), await ben.until(`(${details}).length > 0 && !(${details}).includes("words")`));
+    // Shown for a B♭ instrument: a tone higher on the page, the chart itself and its key as written.
+    const key = () => ben.evaluate(`document.querySelector('[data-panel="inspector"]')?.innerText.match(/Chord\\s+(\\S+)/)?.[1] ?? ""`);
+    await ben.click(page);
+    await nowait(300);
+    const chordWas = await key();
+    await moves("shown for B♭, the page reads a tone higher", () => ben.click('[data-shown-for="Bb"]'), `(now) => { const a = now.split("|"), b = ${JSON.stringify(written)}.split("|"); return a.length === b.length && a.every((chord, n) => chord !== b[n]); }`);
+    check(at("shown for B♭: the chart is as written"), (await key()) === chordWas, `${chordWas} -> ${await key()}`);
+    await ben.shot("shown-for-bb");
+    await ben.click(page);
+    await nowait(300);
+    await pressed(ben, "Delete", "Delete", 0);
+    await nowait(500);
+    await moves("shown for B♭: the page isn't edited, and as written is the chart again", () => ben.click('[data-shown-for="Written"]'), was);
     if (!infoWas) await info();
     await ben.click('[data-anchor][data-kind="bar"][data-bar="1"]');
     await nowait(300);
