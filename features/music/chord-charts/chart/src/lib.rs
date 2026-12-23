@@ -179,9 +179,10 @@ pub enum ChartAction {
     /// rule passes it and `chart-editing` refuses it with
     /// [`ChartRefusal::DoesNotRead`] at its line and column.
     SetChartText { text: String },
-    /// A cue over bar `bar` (blank: none): words for the band (`Tracks
-    /// only`), or an instrument's (`@drums Fill`: the instrument, then its
-    /// words).
+    /// A cue on bar `bar`, in the place of the one like it: words for the
+    /// band under it (`Tracks only`) or over it (`^Lift`), or an
+    /// instrument's beside the others' (`@drums Fill`: the instrument, then
+    /// its words; none: its cue gone). Blank: every cue of the bar gone.
     SetCue { bar: u32, cue: String },
     /// The chord written on `beat` of `bar` accented, short or held, or not
     /// (`on` false).

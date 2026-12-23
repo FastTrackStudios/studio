@@ -6,9 +6,10 @@
 
 use chart::{ChartRefusal, HeaderField};
 use chord_chart::Chart;
+use chord_chart::chart::cues::InstrumentGroup;
 use keyflow_lang::edit::ChordBar;
 
-use crate::text::{block, header, header_name, places, sections, splice};
+use crate::text::{block, header, header_name, sections, splice};
 
 /// A chart's header as its fields show it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -84,64 +85,46 @@ fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     value.starts_with([' ', '\t']).then(|| value.trim().trim_matches('"'))
 }
 
-/// Bar `bar`'s cue set to `cue` (blank: its cues gone). `@drums Fill` is
-/// the drums' (`@drums "Fill"`, on the line above the bar); anything else
-/// is the band's (`"Tracks only" C`, before the bar's chords).
+/// Bar `bar`'s cue set to `cue`, in the place of the one like it there:
+///
+/// - `Tracks only`: words for the band, under the bar (`"Tracks only" C`);
+///   `^Lift`: over it (`^"Lift" C`). After what the bar's text opens with, a
+///   tempo or an ending.
+/// - `@drums Fill`: the drums' (`@drums "Fill"`, on the line above the bar),
+///   beside the other instruments'; `@drums:3 Fill` on beat 3; `@drums`
+///   alone takes theirs off.
+/// - Blank: every cue of the bar gone.
 pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String, ChartRefusal> {
-    let places = places(text, chart)?;
-    let place = places.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
-    let first_on_line = places.iter().position(|other| other.line == place.line) == Some(bar as usize - 1);
-    if !first_on_line {
-        return Err(ChartRefusal::CannotEdit { bar, why: "it shares its line with the bar before: a cue goes on a line's first bar".to_owned() });
-    }
+    use crate::marks::{line_above, on_a_line_of_its_own, span, words_cue_replaced};
     let cue = cue.trim();
-    let (start, end) = place.line;
-    let line = &text[start..end];
-    // The bar's own text cue taken off its line, and an instrument's cue
-    // on the line above taken away.
-    let bare = strip_text_cue(line);
-    let above = instrument_line_above(text, start);
-    let mut edits = Vec::new();
-    let (line, instrument) = match cue.strip_prefix('@') {
-        Some(rest) => {
-            let (who, words) = rest.split_once(' ').unwrap_or((rest, ""));
-            (bare.clone(), Some(format!("@{} \"{}\"\n", who.trim(), words.trim())))
-        }
-        None if cue.is_empty() => (bare.clone(), None),
-        None => (format!("\"{cue}\" {bare}"), None),
+    let (start, end) = span(text, chart, bar)?;
+    let instrument = cue.strip_prefix('@').map(|rest| rest.split_once(char::is_whitespace).unwrap_or((rest, "")));
+    let text = match (instrument, cue.strip_prefix('^')) {
+        (Some(_), _) => text.to_owned(),
+        (None, Some(over)) => words_cue_replaced(text, start, end, Some((over.trim(), true))),
+        (None, None) => words_cue_replaced(text, start, end, (!cue.is_empty()).then_some((cue, false))),
     };
-    // A new instrument line is written with the bar's line: one edit there.
-    let line = match (above, instrument) {
-        (Some(range), Some(new)) => {
-            edits.push((range, new));
-            line
+    let edited = match instrument {
+        Some((who, words)) => {
+            let words = words.trim();
+            line_above(&text, start, |line| cued(line).is_some_and(|had| had == cued_as(who)), (!words.is_empty()).then(|| format!("@{who} \"{words}\"")))
         }
-        (Some(range), None) if cue.is_empty() => {
-            edits.push((range, String::new()));
-            line
-        }
-        (None, Some(new)) => format!("{new}{line}"),
-        _ => line,
+        None if cue.is_empty() => line_above(&text, start, |line| line.starts_with('@'), None),
+        None => Some(text),
     };
-    edits.push(((start, end), line));
-    Ok(splice(text, edits))
+    edited.ok_or_else(|| on_a_line_of_its_own(bar))
 }
 
-/// `line` without a text cue at its start (`"Tracks only" C` → `C`).
-fn strip_text_cue(line: &str) -> String {
-    let trimmed = line.trim_start();
-    if let Some(rest) = trimmed.strip_prefix('"')
-        && let Some(close) = rest.find('"')
-    {
-        return rest[close + 1..].trim_start().to_owned();
-    }
-    line.to_owned()
+/// Whose a cue line (`@drums:3 "Fill"`) is, and the beat it is on.
+fn cued(line: &str) -> Option<(InstrumentGroup, &str)> {
+    let rest = line.strip_prefix('@')?;
+    Some(cued_as(rest[..rest.find('"').unwrap_or(rest.len())].trim()))
 }
 
-/// The instrument cue line (`@drums "Fill"`) above the line at `start`, its
-/// dynamics between them or not, as a byte range, if there is one.
-fn instrument_line_above(text: &str, start: usize) -> Option<(usize, usize)> {
-    crate::marks::lines_above(text, start).into_iter().rfind(|(_, words)| words.starts_with('@')).map(|(range, _)| range)
+/// `drums:3` as whose cue it is and its beat (`drums`: none said).
+fn cued_as(who: &str) -> (InstrumentGroup, &str) {
+    let (name, beat) = who.split_once(':').unwrap_or((who, ""));
+    (InstrumentGroup::parse(name), beat)
 }
 
 /// A new section called `name` (a note in brackets after it) of `bars`
