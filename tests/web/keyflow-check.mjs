@@ -1207,6 +1207,13 @@ async function editing(root, node, put, elsewhere) {
     await pressed(ben, "z", "KeyZ", CTRL);
     await pressed(ben, "z", "KeyZ", CTRL);
     check(at("verses: Undo twice takes them back"), await ben.until(`(${details}).length > 0 && !(${details}).includes("words")`));
+    // The clef, chosen in Info: treble, then bass again.
+    const clef = (name) => ben.until(`document.querySelector('[data-clef="${name}"]')?.dataset.lit === "true"`);
+    await ben.click('[data-clef="treble"]');
+    check(at("clef: Treble is the chart's"), await clef("treble"));
+    await ben.shot("clef-treble");
+    await ben.click('[data-clef="bass"]');
+    check(at("clef: Bass is again"), await clef("bass"));
     // Shown for a B♭ instrument: a tone higher on the page, the chart itself and its key as written.
     const key = () => ben.evaluate(`document.querySelector('[data-panel="inspector"]')?.innerText.match(/Chord\\s+(\\S+)/)?.[1] ?? ""`);
     await ben.click(page);

@@ -527,3 +527,15 @@ fn a_bar_is_made_to_start_a_line_or_a_page_and_let_go() {
     let chord = edit_text(&line, &ChartAction::SetChord { bar: 4, beat: 1, chord: "Am".into() }).expect("the bar takes a chord");
     assert_eq!(crate::bar_marks(&chord, 4), [at(Starts::Line)], "{chord}");
 }
+
+/// The clef is the chart's own: it comes back from the notated MIDI the
+/// song keeps.
+#[test]
+fn a_clef_is_kept_in_the_song() {
+    let mut fresh = ids(8000);
+    let before = song();
+    let actions = edit(&before, "Morning Lantern", &ChartAction::SetHeader { field: chart::HeaderField::Clef, value: "treble".into() }, &mut fresh).expect("done");
+    let after = before.apply_all(&actions).unwrap();
+    let text = crate::chart_text(&after, "Morning Lantern").expect("its text");
+    assert_eq!(crate::header_of(&text).clef, "treble", "{text}");
+}
