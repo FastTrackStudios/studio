@@ -1459,18 +1459,22 @@ const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-await Promise.all(sizes.filter((size) => !only || only.includes(size.name)).map((size) => walk(origin, size).catch((why) => check(`${size.name}: the walk went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
+// PARTS=walks,account,editing,recording,imports,signed-out: only these, so that
+// two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
+const parts = process.env.PARTS?.split(",");
+const part = (name) => !parts || parts.includes(name);
+await Promise.all(sizes.filter((size) => part("walks") && (!only || only.includes(size.name))).map((size) => walk(origin, size).catch((why) => check(`${size.name}: the walk went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 // Playback, a phone's and a desktop's (each its own browser), after the walks.
-await Promise.all(["phone", "desktop"].filter((name) => !only || only.includes(name)).map((name) => plays(origin, sized(name)).catch((why) => check(`${name}: playback went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
+await Promise.all(["phone", "desktop"].filter((name) => part("walks") && (!only || only.includes(name))).map((name) => plays(origin, sized(name)).catch((why) => check(`${name}: playback went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 server?.close();
 if (process.env.DRIVE_NODE) {
   const put = (process.env.DRIVE_PUT ?? "").split(" ").filter(Boolean);
-  await account(root, process.env.DRIVE_NODE, put, process.env.KEYFLOW_ELSEWHERE);
-  await editing(root, process.env.DRIVE_NODE);
-  if (process.env.KEYFLOW_SONGS && process.env.TAKE_MP3) await playsARecording(root, process.env.DRIVE_NODE, put);
-  await imports(root, process.env.DRIVE_NODE, sized("desktop"), "i");
-  await importsOnAPhone(root, process.env.DRIVE_NODE);
-  await signedOut(root, process.env.DRIVE_NODE);
+  if (part("account")) await account(root, process.env.DRIVE_NODE, put, process.env.KEYFLOW_ELSEWHERE);
+  if (part("editing")) await editing(root, process.env.DRIVE_NODE);
+  if (part("recording") && process.env.KEYFLOW_SONGS && process.env.TAKE_MP3) await playsARecording(root, process.env.DRIVE_NODE, put);
+  if (part("imports")) await imports(root, process.env.DRIVE_NODE, sized("desktop"), "i");
+  if (part("imports")) await importsOnAPhone(root, process.env.DRIVE_NODE);
+  if (part("signed-out")) await signedOut(root, process.env.DRIVE_NODE);
 } else {
   console.log("skip account pass: no DRIVE_NODE (tests/web/keyflow-drive.sh sets one up)");
 }

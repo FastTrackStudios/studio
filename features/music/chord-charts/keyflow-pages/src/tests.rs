@@ -531,6 +531,20 @@ mod import {
     }
 
     #[test]
+    fn a_long_library_is_searched_and_a_short_one_is_not() {
+        #[component]
+        fn Many() -> Element {
+            let library: Vec<Entry> = (1..=9).map(|n| Entry { title: format!("Song {n}"), from: String::new(), text: super::CHART.into(), song: None, snippet: false, unread: true }).collect();
+            rsx! { KeyflowWindow { title: "Keyflow", library, open: None, supply: Some(Supply { home_first: true, ..Supply::default() }) } }
+        }
+        let mut many = Headless::new(VirtualDom::new(Many), SIZE, 0.0);
+        many.settle(10.0);
+        assert!(drawn(&many, "[data-library-search]"), "nine charts have a search");
+        let (one, _) = window(None);
+        assert!(!drawn(&one, "[data-library-search]"), "one chart needs none");
+    }
+
+    #[test]
     fn home_offers_import_beside_new_chart() {
         let (window, _) = window(None);
         assert!(drawn(&window, "[data-action=\"chart.import\"]"), "Import is on Home");
