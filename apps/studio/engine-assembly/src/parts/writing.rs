@@ -9,6 +9,12 @@
 //! faders). An effect's parameter is written the same way and heard once
 //! its slot holds values (#1098); until then its touch writes, unheard
 //! while held.
+//!
+//! A hosted plug-in's parameter moved in its own window with no envelope
+//! being written is the plug-in's own value: its whole state is kept in the
+//! document when the gesture ends (or, for a plug-in that sends values
+//! with no gestures, once they've been quiet for [`QUIET`]), so it's saved
+//! and undone like any edit (#1638).
 
 #[allow(unused_imports)]
 use crate::*;
@@ -28,8 +34,15 @@ pub(crate) struct Writing {
     /// what changed. Asking is a round trip to a sandboxed plug-in's
     /// process, and a mix has hundreds.
     open_editors: Mutex<std::collections::BTreeSet<plugin_host::InstanceId>>,
+    /// Blocks whose plug-in's window set a value of its own, not yet kept
+    /// in the document, and when it last did.
+    unkept: Mutex<BTreeMap<u64, std::time::Instant>>,
     settings: automation_writing::Writing,
 }
+
+/// How long a window's values with no gesture around them stay quiet
+/// before the plug-in's state is kept.
+pub(crate) const QUIET: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl Default for Writing {
     fn default() -> Writing {
@@ -39,12 +52,38 @@ impl Default for Writing {
             holds: Mutex::default(),
             editors: Mutex::default(),
             open_editors: Mutex::default(),
+            unkept: Mutex::default(),
             settings,
         }
     }
 }
 
 impl Writing {
+    /// The instances whose editors are open.
+    pub(crate) fn open_editors(&self) -> std::collections::BTreeSet<plugin_host::InstanceId> {
+        self.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Every block a window changed that isn't kept yet, forgotten here.
+    pub(crate) fn take_unkept(&self) -> Vec<u64> {
+        std::mem::take(&mut *self.unkept.lock().unwrap_or_else(PoisonError::into_inner)).into_keys().collect()
+    }
+
+    /// The blocks to keep now: each changed whose gesture `ended`, or
+    /// whose values went quiet with none of its parameters held (`held`).
+    fn due(&self, ended: &[u64], held: &std::collections::BTreeSet<u64>, now: std::time::Instant) -> Vec<u64> {
+        let mut unkept = self.unkept.lock().unwrap_or_else(PoisonError::into_inner);
+        let due: Vec<u64> = unkept
+            .iter()
+            .filter(|(block, at)| !held.contains(block) && (ended.contains(block) || now.duration_since(**at) >= QUIET))
+            .map(|(block, _)| *block)
+            .collect();
+        for block in &due {
+            unkept.remove(block);
+        }
+        due
+    }
+
     /// `instance`'s editor opened (`true`) or closed: whether its changes
     /// are asked for.
     pub(crate) fn editor_shown(&self, instance: plugin_host::InstanceId, open: bool) {
@@ -69,15 +108,16 @@ enum FaderOf {
 /// to the writer at `at`: a gesture's begin and end bracket a touch on the
 /// parameter (by its stable id); a value outside a gesture is a value with
 /// no touch sense. A refused touch (someone else holds it) leaves the
-/// plug-in's own value as it is.
+/// plug-in's own value as it is. Whether a gesture ended.
 fn editor_changes(
     writer: &AutomationWriter,
     editing: &mut BTreeMap<Address, automation_writing::Touch>,
     block: u64,
     changes: Vec<plugin_host::ParameterChange>,
     at: f64,
-) {
+) -> bool {
     use plugin_host::ParameterChange;
+    let ended = changes.iter().any(|change| matches!(change, ParameterChange::End { .. }));
     for change in changes {
         let _ = match change {
             ParameterChange::Begin { parameter } => {
@@ -99,6 +139,7 @@ fn editor_changes(
             },
         };
     }
+    ended
 }
 
 /// The fader and which of its two holds (volume 0, pan 1) `address` is.
@@ -171,13 +212,39 @@ impl Engine {
         }
         let writer = &self.writing.writer;
         let mut editing = self.writing.editors.lock().unwrap_or_else(PoisonError::into_inner);
-        for (block, changes) in changed {
-            editor_changes(writer, &mut editing, block, changes, at);
+        let mut ended = Vec::new();
+        // A value set in a window with no envelope written: the plug-in's
+        // own, its state kept once its gesture ends (or it goes quiet).
+        let written = writer.writing();
+        let now = std::time::Instant::now();
+        for (block, changes) in &changed {
+            let own = changes.iter().any(|change| match change {
+                plugin_host::ParameterChange::Value { parameter, .. } => !written.contains(&Address::new(Holder::Slot(*block), parameter.clone())),
+                _ => false,
+            });
+            if own {
+                self.writing.unkept.lock().unwrap_or_else(PoisonError::into_inner).insert(*block, now);
+            }
         }
+        for (block, changes) in changed {
+            if editor_changes(writer, &mut editing, block, changes, at) {
+                ended.push(block);
+            }
+        }
+        let held: std::collections::BTreeSet<u64> = editing
+            .keys()
+            .filter_map(|address| match address.holder {
+                Holder::Slot(block) => Some(block),
+                _ => None,
+            })
+            .collect();
         drop(editing);
         writer.expire(at);
         // A refused write is the project's own refusal, reported there.
         let _ = self.deliver_writing();
+        // What a window set as the plug-in's own, kept in the document.
+        let due = self.writing.due(&ended, &held, now);
+        self.keep_plugin_states(&due);
     }
 
     /// What each block whose instance is in `shown` changed by its editor.

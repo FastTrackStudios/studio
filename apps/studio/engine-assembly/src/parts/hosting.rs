@@ -322,6 +322,10 @@ impl Engine {
                 if let Some(instance) = instances.get(slot) {
                     self.writing.editor_shown(*instance, open && done.is_ok());
                 }
+                // Closed: what was done in it is kept in the document.
+                if !open {
+                    self.keep_plugin_states(&[*slot]);
+                }
                 done.map_err(refused)
             }
             PluginQuery::ReloadPlugin { path } => match reloading {
@@ -332,6 +336,86 @@ impl Engine {
                 None => Err(actions::Refusal::PluginQuery(plugin_host::ReloadError::NotABundle { path: path.clone() })),
             },
         })
+    }
+
+    /// Each of `blocks`' hosted plug-in's state as its instance holds it now,
+    /// kept in the document as the block's state (one step for them all,
+    /// `SetBlockState`), where it differs from the block's: what was done in
+    /// a plug-in's own window, saved with the session and undone like any
+    /// edit. The instance isn't made again or reloaded for it: its node
+    /// knows the state is its own already ([`EffectNode::kept`]). Asked off
+    /// the audio thread; a sandboxed plug-in that doesn't answer is given up
+    /// on within its sandbox's wait, its block left as it was.
+    pub(crate) fn keep_plugin_states(&self, blocks: &[u64]) {
+        use base64::Engine as _;
+        use plugin_host::PluginHost as _;
+        if blocks.is_empty() {
+            return;
+        }
+        let read: Vec<(u64, String)> = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(hosting) = mix.hosting.as_deref() else { return };
+            let host = Arc::clone(&hosting.host);
+            let instances: Vec<(u64, InstanceId)> = blocks
+                .iter()
+                .filter_map(|block| Some((*block, mix.effects.get(&Effect::Block(*block))?.instance?)))
+                .collect();
+            drop(mix);
+            instances
+                .into_iter()
+                .filter_map(|(block, instance)| Some((block, base64::engine::general_purpose::STANDARD.encode(host.save_state(instance).ok()?.0))))
+                .collect()
+        };
+        let state = self.project.state();
+        let mut actions = Vec::new();
+        let mut kept = Vec::new();
+        for (block, text) in read {
+            let id = block.to_string();
+            let Some((owner, layer, was)) = state.effects.chains().iter().find_map(|owned| {
+                owned
+                    .chain
+                    .lanes
+                    .iter()
+                    .find_map(|layer| layer.blocks.iter().find(|b| b.id == id).map(|b| (owned.owner, layer.name.clone(), b.state.clone())))
+            }) else {
+                continue;
+            };
+            if was.as_deref() == Some(text.as_str()) {
+                continue;
+            }
+            actions.push(project::ProjectAction::Effects(effect_chains::EffectsAction {
+                owner,
+                action: signal::ChainAction::SetBlockState { layer, block: id, state: Some(text.clone()) },
+            }));
+            kept.push((block, text));
+        }
+        if actions.is_empty() {
+            return;
+        }
+        {
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            for (block, text) in kept {
+                if let Some(node) = mix.effects.get_mut(&Effect::Block(block)) {
+                    node.kept = Some(text);
+                }
+            }
+        }
+        if let Err(why) = self.project.execute_all(actions) {
+            tracing::warn!(?why, "a plug-in's state not kept");
+        }
+    }
+
+    /// The blocks whose hosted plug-ins' windows are open.
+    pub(crate) fn blocks_with_open_editors(&self) -> Vec<u64> {
+        let open = self.writing.open_editors();
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.effects
+            .iter()
+            .filter_map(|(effect, node)| match (effect, node.instance) {
+                (Effect::Block(block), Some(instance)) if open.contains(&instance) => Some(*block),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Load each hosted effect's `state` (by node) into this engine's own

@@ -197,7 +197,14 @@ impl Engine {
     }
 
     /// Write the session's text, `<folder>/<name>.session`. Gives the file.
+    /// What was done in a plug-in's window still open, or not yet kept, is
+    /// kept first.
     pub fn save(&self) -> Result<std::path::PathBuf, OpenError> {
+        let mut blocks = self.blocks_with_open_editors();
+        blocks.extend(self.writing.take_unkept());
+        blocks.sort_unstable();
+        blocks.dedup();
+        self.keep_plugin_states(&blocks);
         Ok(self.session.save()?)
     }
 

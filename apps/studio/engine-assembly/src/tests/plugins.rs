@@ -481,3 +481,49 @@ fn a_send_into_channels_3_and_4_keys_a_hosted_plug_ins_sidechain() {
     let both = ratio(&render(true, vec![effect_block(10, &sidechain, ""), marked]));
     assert!((both - 10.0).abs() < 0.5, "keyed once, by the marked one ({both})");
 }
+
+/// A real sandboxed plug-in's own value changed as its window changes it
+/// (in its own process, the document not told), saved while the window is
+/// open: the session opened in a new engine has a new sandboxed instance at
+/// that value (#1638).
+#[test]
+fn a_real_plug_ins_own_change_is_saved_while_its_window_is_open() {
+    use plugin_host::PluginHost as _;
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine();
+    engine.new_session(&folder.path().join("Song")).unwrap();
+    click_track(&engine, 1);
+    add(&engine, 1, gain_slot(10, -6.0));
+    from_the_start(&engine, u64::from(BLOCK));
+    // The plug-in's own text for its gain. A busy machine (the whole suite
+    // on every core) can be slow to make its sandboxed instance: until
+    // then the slot lists no text, so a block is played and it's asked
+    // again, for a minute at most.
+    let gain_text = |engine: &Engine| {
+        let began = std::time::Instant::now();
+        loop {
+            let listed = run(engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "gain"})).unwrap().unwrap();
+            if let Some(text) = listed[0]["value"].as_str() {
+                return text.to_owned();
+            }
+            assert!(began.elapsed() < std::time::Duration::from_secs(60), "no value text in a minute: {listed}");
+            from_the_start(engine, u64::from(BLOCK));
+        }
+    };
+    assert_eq!(gain_text(&engine), "-6.00 dB");
+    let listed = run(&engine, "plugin_query.list_effects", json!({"track": 1})).unwrap().unwrap();
+    let instance = plugin_host::InstanceId(listed[0]["instance"].as_u64().expect("its instance"));
+    let host = engine.plugin_host().expect("hosting");
+    let gain = host.parameters(instance).unwrap()[0].id.clone();
+    host.set_value(instance, gain, parameters::Normalized::new((-20.0 + 60.0) / 72.0)).unwrap();
+    engine.writing.editor_shown(instance, true);
+    assert_eq!(gain_text(&engine), "-20.00 dB", "the plug-in holds it; the document doesn't");
+    // Played a block: the plug-in has taken it into its own state.
+    from_the_start(&engine, u64::from(BLOCK));
+    let saved = engine.save().unwrap();
+    drop(engine);
+    let again = self::engine();
+    again.open(&saved).unwrap();
+    from_the_start(&again, u64::from(BLOCK));
+    assert_eq!(gain_text(&again), "-20.00 dB", "kept in the session, loaded into the new instance");
+}

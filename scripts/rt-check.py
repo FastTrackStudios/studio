@@ -105,9 +105,11 @@ def target_of(root: Path, crate: Path, path: Path, manifest: dict) -> tuple[bool
     if parts[0] == "tests":
         if len(parts) == 2:
             return True, Path(parts[1]).stem
-        # tests/<name>/main.rs is a target; its other files are its modules, and any
-        # other folder (support, fixtures) belongs to the targets that include it.
-        if (root / crate / "tests" / parts[1] / "main.rs").is_file() and len(parts) > 2:
+        # tests/<name>/main.rs is a target, and so is tests/<name>.rs with its modules
+        # in tests/<name>/: the folder's files are its modules. Any other folder
+        # (support, fixtures) belongs to the targets that include it.
+        tests = root / crate / "tests"
+        if len(parts) > 2 and ((tests / parts[1] / "main.rs").is_file() or (tests / f"{parts[1]}.rs").is_file()):
             return True, parts[1]
         return False, None
     if parts[0] == "src":
