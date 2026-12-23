@@ -1,10 +1,12 @@
-//! A track's effects as REAPER keeps them: its `<FXCHAIN>`, each slot a
-//! `BYPASS` line and its plug-in's block, as the import (`rpp-to-project`'s
-//! `carry::chain`) reads them back.
+//! A track's and the master's effects as REAPER keeps them: a chain block,
+//! each slot a `BYPASS` line and its plug-in's block, as the import
+//! (`rpp-to-project`'s `carry::chain`) reads them back.
 //!
-//! Written so far: a track's chain whose every slot is one of these, each
-//! on or bypassed, online or offline, and the chain itself on or off (the
-//! track's `FX` line):
+//! Written so far: a track's chain, its input chain (`<FXCHAIN_REC>`) and
+//! the master's (`<MASTERFXLIST>` in the project) whose every slot is one
+//! of these, each on or bypassed, online or offline, and the chain itself
+//! on or off (the track's `FX` line, the project's `MASTER_FX`; an input
+//! chain has no such switch):
 //!
 //! - **a JS effect:** `<JS path "">`, its slider line, and what its
 //!   `@serialize` wrote in a `<JS_SER>` block, as REAPER saves one;
@@ -36,8 +38,8 @@
 //! Not yet, each listed: a chain holding anything else (Studio's own
 //! blocks, a VST2 played as its VST3), a slot set other than through its
 //! state (a parameter value, a wet below full), a chain that isn't a plain
-//! list (pins, keys, lanes), an input chain, an item's, the master's, a JS
-//! slider's envelope made here (no range read with it: the slider's is the
+//! list (pins, keys, lanes), an item's chain, an input chain switched off
+//! as one, a JS slider's envelope made here (no range read with it: the slider's is the
 //! script's), a slot's own bypass envelope, and a parameter envelope
 //! playing automation items.
 
@@ -242,11 +244,10 @@ fn parameter_envelopes(project: &ProjectState, slot: &Slot) -> String {
     text
 }
 
-/// Whether `envelope` is written with its slot's block in a track's chain.
+/// Whether `envelope` is written with its slot's block in a written chain.
 pub(crate) fn parameter_written(project: &ProjectState, envelope: &Envelope) -> bool {
     project.effects.chains().iter().any(|owned| {
-        let Owner::Track(track) = owned.owner else { return false };
-        matches!(chain(project, track), Some(Ok(_)))
+        matches!(written_chain(project, owned.owner), Some(Ok(_)))
             && effect_chains::slots::slots_of(&owned.chain).is_ok_and(|slots| slots.iter().any(|slot| parameter_of(project, slot, envelope).is_some()))
     })
 }
@@ -297,11 +298,13 @@ fn block(project: &ProjectState, slot: &Slot) -> Option<String> {
     Some(text)
 }
 
-/// Track `track`'s chain as an `FX` line and its `<FXCHAIN>`, if it has
-/// one and every slot of it is written; `None` for no chain.
-pub(crate) fn chain(project: &ProjectState, track: TrackId) -> Option<Result<String, usize>> {
-    let chain = project.effects.chain(Owner::Track(track))?;
-    // A bypassed chain is the track's `FX 0`; its slots are as they'd play.
+/// `owner`'s chain played as it would be with its own switch on, and its
+/// slots' blocks, if it has one and every slot of it is written; `None`
+/// for no chain, the slots it can't write otherwise.
+fn slots_written(project: &ProjectState, owner: Owner) -> Option<Result<(bool, String), usize>> {
+    let chain = project.effects.chain(owner)?;
+    // A bypassed chain is its owner's switch (`FX 0`, `MASTER_FX 0`); its
+    // slots are as they'd play.
     let playing = signal::Chain {
         bypass: false,
         ..chain.clone()
@@ -316,15 +319,47 @@ pub(crate) fn chain(project: &ProjectState, track: TrackId) -> Option<Result<Str
     let Some(blocks) = blocks else {
         return Some(Err(slots.len()));
     };
-    let mut text = format!(
-        "    FX {}\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n",
-        u8::from(!chain.bypass)
-    );
-    for block in blocks {
-        text.push_str(&block);
+    Some(Ok((chain.bypass, blocks.concat())))
+}
+
+/// The chain header REAPER opens each `<FXCHAIN>`-like block with.
+const HEADER: &str = "      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n";
+
+/// Track `track`'s chain as an `FX` line and its `<FXCHAIN>`, if it has
+/// one and every slot of it is written; `None` for no chain.
+pub(crate) fn chain(project: &ProjectState, track: TrackId) -> Option<Result<String, usize>> {
+    Some(slots_written(project, Owner::Track(track))?.map(|(bypass, blocks)| format!("    FX {}\n    <FXCHAIN\n{HEADER}{blocks}    >\n", u8::from(!bypass))))
+}
+
+/// Track `track`'s input chain (what it records through) as its
+/// `<FXCHAIN_REC>`, as REAPER saves one after the track's `<FXCHAIN>`.
+/// REAPER has no switch for the whole input chain: a bypassed one isn't
+/// written.
+pub(crate) fn input_chain(project: &ProjectState, track: TrackId) -> Option<Result<String, usize>> {
+    let chain = project.effects.chain(Owner::Input(track))?;
+    if chain.bypass {
+        return Some(Err(effect_chains::slots::slots_of(chain).map_or(1, |slots| slots.len().max(1))));
     }
-    text.push_str("    >\n");
-    Some(Ok(text))
+    Some(slots_written(project, Owner::Input(track))?.map(|(_, blocks)| format!("    <FXCHAIN_REC\n{HEADER}{blocks}    >\n")))
+}
+
+/// The master's chain as the project's `MASTER_FX` line and its
+/// `<MASTERFXLIST>`, one level further out than a track's.
+pub(crate) fn master_chain(project: &ProjectState) -> Option<Result<String, usize>> {
+    Some(slots_written(project, Owner::Master)?.map(|(bypass, blocks)| {
+        let inner: String = format!("{HEADER}{blocks}").lines().map(|line| format!("{}\n", line.strip_prefix("  ").unwrap_or(line))).collect();
+        format!("  MASTER_FX {}\n  <MASTERFXLIST\n{inner}  >\n", u8::from(!bypass))
+    }))
+}
+
+/// `owner`'s chain as it's written, if it's one of the chains written.
+fn written_chain(project: &ProjectState, owner: Owner) -> Option<Result<String, usize>> {
+    match owner {
+        Owner::Track(track) => chain(project, track),
+        Owner::Input(track) => input_chain(project, track),
+        Owner::Master => master_chain(project),
+        Owner::Item(_) | Owner::Monitoring => None,
+    }
 }
 
 /// How many slots the project's chains hold that aren't written.
@@ -334,11 +369,11 @@ pub(crate) fn unwritten(project: &ProjectState) -> usize {
         .chains()
         .iter()
         .map(|owned| match owned.owner {
-            Owner::Track(track) => match chain(project, track) {
+            Owner::Track(_) | Owner::Input(_) | Owner::Master => match written_chain(project, owned.owner) {
                 Some(Err(count)) => count,
                 _ => 0,
             },
-            _ => effect_chains::slots::slots_of(&owned.chain).map_or(1, |slots| slots.len()),
+            Owner::Item(_) | Owner::Monitoring => effect_chains::slots::slots_of(&owned.chain).map_or(1, |slots| slots.len()),
         })
         .sum()
 }

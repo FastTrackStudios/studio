@@ -21,9 +21,11 @@
 //!   and the pools they play, and its automation mode ([`envelopes`]);
 //! - the master's volume and pan envelopes, and an item's volume, pan and
 //!   mute; an envelope timed in beats, in seconds, as REAPER keeps them all;
-//! - a track's effects, when every one of them is a JS effect, a VST3, a
-//!   VST2, a CLAP or an Audio Unit: its `<FXCHAIN>`, each plug-in as REAPER
-//!   finds it, with its state and its parameters' envelopes ([`effects`]).
+//! - a track's effects, its input effects and the master's, when every one
+//!   of a chain is a JS effect, a VST3, a VST2, a CLAP or an Audio Unit:
+//!   its `<FXCHAIN>` (`<FXCHAIN_REC>`, `<MASTERFXLIST>`), each plug-in as
+//!   REAPER finds it, with its state and its parameters' envelopes
+//!   ([`effects`]).
 //!
 //! The rest is listed: other effects, other envelopes (the master's trim or
 //! width, one timed in beats that plays automation items), a send REAPER's lines can't hold ([`sends`]), MIDI and
@@ -150,6 +152,9 @@ pub fn write(project: &ProjectState) -> Written {
         if let Some(name) = envelopes::master_chunk_of(envelope) {
             text.push_str(&envelopes::chunk(project, envelope, name, &mut instances, bpm, "  "));
         }
+    }
+    if let Some(Ok(chain)) = effects::master_chain(project) {
+        text.push_str(&chain);
     }
     let depths = depths(tracks);
     for (n, track) in tracks.iter().enumerate() {
@@ -413,6 +418,9 @@ fn write_track(
         }
     }
     if let Some(Ok(chain)) = effects::chain(project, track.id) {
+        text.push_str(&chain);
+    }
+    if let Some(Ok(chain)) = effects::input_chain(project, track.id) {
         text.push_str(&chain);
     }
     for item in project.items.all().iter().filter(|item| item.track == track.id) {

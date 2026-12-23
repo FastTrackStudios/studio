@@ -44,8 +44,9 @@ fn every_fixture_is_found() {
     // 6 sessions + 3 setlist songs + 4 tempo/key fixtures + REAPER's
     // serialized JS + 5 resources + the envelopes, the VST3, the CLAP, AU
     // and VST2, their parameters' envelopes and two JS effects' sliders'
-    // envelopes, and a hardware output's envelopes, REAPER saved.
-    assert_eq!(fixtures().len(), 25, "{:#?}", fixtures());
+    // envelopes, a hardware output's envelopes, and the master's and an
+    // input chain's effects, REAPER saved.
+    assert_eq!(fixtures().len(), 26, "{:#?}", fixtures());
 }
 
 #[test]

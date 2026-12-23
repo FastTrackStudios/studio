@@ -1405,10 +1405,12 @@ impl Track {
                     }
 
                     if options.parse_fx_chain && (nested_block.name == "FXCHAIN" || nested_block.name == "FXCHAIN_REC") {
+                        // The input chain (`FXCHAIN_REC`) is its own, not the track's.
+                        let into = if nested_block.name == "FXCHAIN_REC" { &mut track.input_fx } else { &mut track.fx_chain };
                         match FxChain::from_block(nested_block) {
-                            Ok(parsed) => track.fx_chain = Some(parsed),
+                            Ok(parsed) => *into = Some(parsed),
                             Err(_) => {
-                                track.fx_chain = Some(FxChain {
+                                *into = Some(FxChain {
                                     window_rect: None,
                                     show: 0,
                                     last_sel: 0,
