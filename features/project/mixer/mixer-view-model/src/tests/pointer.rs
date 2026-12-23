@@ -132,6 +132,12 @@ fn a_value_is_typed_by_alt_double_click_the_readout_or_enter() {
 }
 
 #[test]
+fn a_press_on_the_sends_opens_the_strips_list() {
+    let mut tool = MixerTool::new(scene());
+    assert_eq!(press(&mut tool, "sends", 0.0, Held::NONE, 1), Out::Commit(vec![Act::OpenSends { guid: "1".into() }]));
+}
+
+#[test]
 fn a_folders_step_folds_it() {
     let mut tool = MixerTool::new(scene());
     let out = tool.input(&tool::Geometry::default(), &Input::Press { at: Point { x: 0.0, y: 0.0 }, mark: None, anchors: vec!["step:1".into()], held: Held::NONE, button: tool::Button::Left, clicks: 1 });

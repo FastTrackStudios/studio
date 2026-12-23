@@ -16,6 +16,8 @@
 //! - [`gang`]: the same with the strip's group: who moves along, and how.
 //! - [`fader`]: the fader's taper (old `daw-ui` `controls/fader.rs`).
 //! - [`input`]: what a strip's input field says.
+//! - [`sends`]: a strip's sends and receives, their gestures, and the list
+//!   its sends section opens ([`list`]).
 //!
 //! A strip's colour is its track's (the mixer's look), so the track panel,
 //! its items and the strip are one colour.
@@ -37,8 +39,10 @@ pub mod gang;
 pub mod gesture;
 pub mod hit;
 pub mod input;
+pub mod list;
 pub mod meters;
 pub mod pointer;
+pub mod sends;
 
 /// A track's automation mode as old Studio drew it. **Unavailable**: the
 /// `automation` contract keeps a mode per envelope, not per track, so every
