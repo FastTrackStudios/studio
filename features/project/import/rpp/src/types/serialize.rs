@@ -1023,7 +1023,7 @@ impl RppSerialize for TempoTimeEnvelope {
         for pt in &self.points {
             out.push_str(&format!("{}PT {:.12} {:.10} {}", inner, pt.position, pt.tempo, pt.shape));
             if let Some(ts) = pt.time_signature_encoded {
-                out.push_str(&format!(" {}", ts));
+                out.push_str(&format!(" {}", ts.cast_unsigned()));
                 // When time signature is present, emit the full PT line
                 out.push_str(&format!(
                     " {} {} {} \"{}\" {} {} {}",
@@ -1035,6 +1035,9 @@ impl RppSerialize for TempoTimeEnvelope {
                     pt.unknown3,
                     pt.unknown4,
                 ));
+            } else if pt.bezier_tension != 0.0 {
+                // As REAPER saves a curve with no meter: `PT 4.095 300 5 0 0 0 1`.
+                out.push_str(&format!(" 0 {} {} {}", b(pt.selected), pt.unknown1, pt.bezier_tension));
             }
             out.push('\n');
         }
@@ -1115,7 +1118,7 @@ fn write_tempo_point(out: &mut String, indent: &str, pt: &super::time_tempo::Tem
     if more {
         out.push_str(&format!(
             " {} {} {} {} \"{}\" {} {} {}",
-            pt.time_signature_encoded.unwrap_or(0),
+            pt.time_signature_encoded.unwrap_or(0).cast_unsigned(),
             b(pt.selected),
             pt.unknown1,
             pt.bezier_tension,

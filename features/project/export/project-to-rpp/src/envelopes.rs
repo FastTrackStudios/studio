@@ -12,8 +12,9 @@
 //! - **State:** `ACT` (not bypassed), `VIS`, `ARM`, `LANEHEIGHT`,
 //!   `DEFSHAPE`; each point's shape and bezier tension.
 //! - **Automation items:** `POOLEDENVINST` on the envelope, the pools as
-//!   the project's `<POOLEDENV>` blocks (their times in quarter notes at the
-//!   first tempo, a fader-scaled volume pool's gains as fader positions,
+//!   the project's `<POOLEDENV>` blocks (an item's place in quarter notes
+//!   through the tempo map, a pool's curve in quarter notes at the first
+//!   tempo, so an item where the tempo is another plays it at that one; a fader-scaled volume pool's gains as fader positions,
 //!   the baseline as REAPER's centre).
 //!
 //! - **The master's** volume and pan (`MASTERVOLENV2`, `MASTERPANENV2`,
@@ -147,6 +148,12 @@ fn point(at: f64, value: f64, point_shape: curve::Shape, tension: f64) -> Envelo
     }
 }
 
+/// Quarter notes from `at` seconds for `length` more, through the tempo map.
+fn quarters_between(project: &ProjectState, at: f64, length: f64) -> f64 {
+    let quarters = |seconds: f64| project.tempo.beats_at(time::Seconds(seconds)).0;
+    quarters(at + length) - quarters(at)
+}
+
 /// Seconds as quarter notes at `bpm`, as the import reads them back.
 fn quarters(seconds: f64, bpm: f64) -> f64 {
     if bpm > 0.0 { seconds * bpm / 60.0 } else { seconds }
@@ -169,8 +176,8 @@ pub(crate) fn chunk(project: &ProjectState, envelope: &Envelope, name: &str, fir
             baseline: item.baseline + item.amplitude / 2.0,
             amplitude: item.amplitude,
             loop_enabled: item.loops,
-            position_qn: quarters(item.at, bpm),
-            length_qn: quarters(item.length, bpm),
+            position_qn: quarters_between(project, 0.0, item.at),
+            length_qn: quarters_between(project, item.at, item.length),
             instance_index: *first_instance,
             muted: item.muted,
             start_offset_qn: quarters(item.offset, bpm),

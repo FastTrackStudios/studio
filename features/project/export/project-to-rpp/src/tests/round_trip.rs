@@ -41,10 +41,6 @@ fn every_session_fixture_reads_back_as_the_same_project() {
 fn what_it_cannot_write_is_listed() {
     let text = r#"<REAPER_PROJECT 0.1 "7.0/test" 0
   TEMPO 120 4 4 0
-  <TEMPOENVEX
-    PT 0 120 0
-    PT 4 90 0
-  >
   <TRACK
     NAME "Synth"
     <ITEM
@@ -65,7 +61,6 @@ fn what_it_cannot_write_is_listed() {
 "#;
     let written = write(&read(text));
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(said.iter().any(|what| matches!(what, What::TempoChanges { .. })), "{said:?}");
     assert!(
         said.iter().any(|what| matches!(what, What::Kind { kind } if kind == "midi")),
         "{said:?}"
@@ -291,6 +286,85 @@ fn a_send_envelope_lands_on_the_send_and_comes_back() {
     );
     assert_eq!(second, first, "read, written and read again, the same project");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+/// Tempo maps REAPER saved: steps, ramps, curves bent both ways, tempos from
+/// 40 to 300 and a meter change. Each point comes back as it was, and so
+/// does where every beat falls.
+#[test]
+fn tempo_maps_reaper_saved_are_written_back_point_for_point() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures");
+    let (mut curved, mut metered) = (0, 0);
+    for name in ["tempo-calibration.RPP", "tempo-calibration-edge.RPP", "tempo-map-advanced.RPP"] {
+        let first = read(&std::fs::read_to_string(fixtures.join(name)).expect("the fixture"));
+        let points = first.tempo.points();
+        assert!(points.len() > 5, "{name}: it has a tempo map");
+        curved += points.iter().filter(|point| point.tension != 0.0).count();
+        metered += points.iter().filter(|point| point.signature.is_some()).count();
+        let written = write(&first);
+        let second = read(&written.text);
+        assert_eq!(second.tempo, first.tempo, "{name}:\n{}", written.text);
+        assert_eq!(write(&second).text, written.text, "{name}: written again, the same text");
+    }
+    assert!(curved > 0 && metered > 0, "{curved} curves, {metered} meters");
+}
+
+/// The first change after the start: a point at 0 holds the tempo before
+/// it, as in every map REAPER saves, and every beat stays where it was.
+#[test]
+fn a_tempo_map_with_no_point_at_the_start_is_given_one() {
+    use tempo_map::{TempoAction, TempoPoint, TempoShape, TimeSignature};
+    let waltz = TempoPoint { signature: Some(TimeSignature::new(3, 4)), shape: TempoShape::Linear, ..TempoPoint::new(2.0, 90.0) };
+    let first = ProjectState::default()
+        .apply_all(&[
+            TempoAction::SetSongTempo { bpm: 120.0 }.into(),
+            TempoAction::AddTempoPoint { point: waltz }.into(),
+            TempoAction::AddTempoPoint { point: TempoPoint::new(6.0, 150.0) }.into(),
+        ])
+        .unwrap();
+    let written = write(&first);
+    assert!(written.text.contains("PT 0.000000000000 120.0000000000 1\n"), "{}", written.text);
+    // 3/4: 4 times 65,536, and 3.
+    assert!(written.text.contains("PT 2.000000000000 90.0000000000 0 262147 0 1 0 "), "{}", written.text);
+    let second = read(&written.text);
+    assert_eq!(second.tempo.points().len(), 3);
+    for tenth in 0..100 {
+        let at = time::Seconds(f64::from(tenth) / 10.0);
+        assert_eq!(second.tempo.beats_at(at), first.tempo.beats_at(at), "{at:?}");
+        assert_eq!(second.tempo.signature_at(at), first.tempo.signature_at(at), "{at:?}");
+    }
+    assert!(!write(&ProjectState::default()).text.contains("TEMPOENVEX"), "no changes, no map");
+}
+
+/// Every meter the tempo map takes, up to 65,535 over 65,535: a denominator
+/// from 32,768 up sets the number's top bit.
+#[test]
+fn a_meter_at_the_edge_of_its_sixteen_bits_is_written_and_read_back() {
+    use tempo_map::{TempoAction, TempoPoint, TimeSignature};
+    let meters = [(3, 32_767), (3, 32_768), (u32::from(u16::MAX), 1), (1, u32::from(u16::MAX)), (u32::from(u16::MAX), u32::from(u16::MAX))];
+    for (beats, unit) in meters {
+        let point = TempoPoint { signature: Some(TimeSignature::new(beats, unit)), ..TempoPoint::new(0.0, 120.0) };
+        let first = ProjectState::default().apply(&TempoAction::AddTempoPoint { point }.into()).expect("the contract takes it");
+        let written = write(&first);
+        let encoded = format!("PT 0.000000000000 120.0000000000 1 {} ", u64::from(unit) * 65_536 + u64::from(beats));
+        assert!(written.text.contains(&encoded), "{encoded} in:\n{}", written.text);
+        assert_eq!(read(&written.text).tempo.points(), first.tempo.points(), "{beats}/{unit}");
+    }
+}
+
+/// REAPER keeps an automation item's place in quarter notes beside its
+/// seconds: through the tempo map, now that it's in the file.
+#[test]
+fn an_automation_item_after_a_tempo_change_sits_on_its_beat() {
+    let halved = read(ENVELOPES)
+        .apply(&tempo_map::TempoAction::AddTempoPoint { point: tempo_map::TempoPoint::new(2.0, 60.0) }.into())
+        .unwrap();
+    let written = write(&halved);
+    // From 4 s for 4 s: 4 quarters to the change, 2 after it, then 4 long.
+    let line = written.text.lines().find(|line| line.contains("POOLEDENVINST")).expect("its item");
+    let fields: Vec<f64> = line.split_whitespace().skip(1).map(|field| field.parse().expect("a number")).collect();
+    assert_eq!((fields[1], fields[2]), (4.0, 4.0), "in seconds: {line}");
+    assert_eq!((fields[9], fields[10]), (6.0, 4.0), "in quarter notes: {line}");
 }
 
 #[test]
