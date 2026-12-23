@@ -1001,6 +1001,7 @@ impl Processor for CompProcessor {
                 self.stage.bank.reduction,
             );
         }
+        self.meters.live.went_through_bands(self.stage.multi);
         self.meters.publish(snapshot);
     }
 }

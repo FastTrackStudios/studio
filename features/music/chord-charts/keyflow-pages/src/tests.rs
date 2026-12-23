@@ -311,6 +311,28 @@ mod window {
     }
 
     #[test]
+    fn a_bar_made_shorter_than_the_beat_selected_has_its_last_beat_selected() {
+        use crate::actions::{Action, Mark};
+        let mut window = window();
+        let mut at = 0.0;
+        // → takes the first beat, → → → on to beat 4.
+        for _ in 0..4 {
+            at += 50.0;
+            window.press("ArrowRight", at);
+        }
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let selected = |window: &mut Headless| window.in_runtime(|| keyflow.page.peek().selected);
+        assert_eq!(selected(&mut window), notation_view::gesture::Selected::Beat { bar: 1, beat: 4 });
+        window.in_runtime(|| keyflow.run(Action::Mark(Mark::OneBar(2, 4))));
+        assert_eq!(selected(&mut window), notation_view::gesture::Selected::Beat { bar: 1, beat: 2 }, "at once");
+        for _ in 0..3 {
+            at += 50.0;
+            window.settle(at);
+        }
+        assert_eq!(selected(&mut window), notation_view::gesture::Selected::Beat { bar: 1, beat: 2 }, "and once the page has said what it has");
+    }
+
+    #[test]
     fn a_chord_selected_on_the_chart_selects_its_text() {
         let mut window = window();
         let mut at = 0.0;
@@ -506,6 +528,20 @@ mod import {
         let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
         let why = window.in_runtime(|| keyflow.import_bytes("a.cho", CHORDPRO.as_bytes())).expect_err("nowhere to keep it");
         assert!(why.contains("folder"), "{why}");
+    }
+
+    #[test]
+    fn a_long_library_is_searched_and_a_short_one_is_not() {
+        #[component]
+        fn Many() -> Element {
+            let library: Vec<Entry> = (1..=9).map(|n| Entry { title: format!("Song {n}"), from: String::new(), text: super::CHART.into(), song: None, snippet: false, unread: true }).collect();
+            rsx! { KeyflowWindow { title: "Keyflow", library, open: None, supply: Some(Supply { home_first: true, ..Supply::default() }) } }
+        }
+        let mut many = Headless::new(VirtualDom::new(Many), SIZE, 0.0);
+        many.settle(10.0);
+        assert!(drawn(&many, "[data-library-search]"), "nine charts have a search");
+        let (one, _) = window(None);
+        assert!(!drawn(&one, "[data-library-search]"), "one chart needs none");
     }
 
     #[test]
@@ -826,6 +862,9 @@ mod palette {
         }
         assert_eq!(Action::Mark(Mark::Sign(Navigation::DalSegnoAlCoda)).id(), "mark.sign.ds-al-coda");
         assert_eq!(Action::named("mark.meter.6-8"), Some(Action::Mark(Mark::Meter(6, 8))));
+        let one = Mark::OneBar(2, 4);
+        assert_eq!(Action::named("mark.one-bar.2-4"), Some(Action::Mark(one)));
+        assert!(one.on(&[BarMark::Meter { numerator: 2, denominator: 4, once: true }]) && !Mark::Meter(2, 4).on(&[one.bar_mark(0)]), "one bar's meter isn't the meter from it on");
         let tempo = sections(None, false, 132, &[]).into_iter().find(|section| section.id == "tempo").expect("a tempo palette");
         assert!(tempo.cells.iter().any(|cell| cell.face == crate::palette::Face::Text("♩ = 132".into())), "the tempo it writes, shown");
         assert_eq!(matching(sections(None, false, 120, &[]), "al coda").iter().map(|s| s.id).collect::<Vec<_>>(), ["signs"]);

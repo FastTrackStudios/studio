@@ -214,10 +214,10 @@ async function walk(origin, size) {
   const pagesTurn = async () => {
     const alone = () => evaluate(`document.querySelector("[data-keyflow-window]")?.dataset.chartOnly === "true"`);
     const pageTops = () => evaluate(`[...document.querySelectorAll("[data-page]")].map((e) => { const r = e.getBoundingClientRect(); return { y: r.y, bottom: r.bottom }; })`);
-    // The pages once `there` holds of them, or as they are after five seconds: a turn is animated, slowly on a busy machine.
+    // The pages once `there` holds of them, or as they are after fifteen seconds: a turn is animated, and a busy machine draws few frames (two seconds at a load of 170).
     const pagesOnce = async (there) => {
       let tops = await pageTops();
-      for (const end = Date.now() + 5000; !there(tops) && Date.now() < end; tops = await pageTops()) await wait(100);
+      for (const end = Date.now() + 15000; !there(tops) && Date.now() < end; tops = await pageTops()) await wait(100);
       return tops;
     };
     const words = () => evaluate(`document.querySelector("[data-phone=transport-row]")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
@@ -1187,6 +1187,39 @@ async function editing(root, node, put, elsewhere) {
     await pressed(ben, "ArrowLeft", "ArrowLeft", 0);
     check(at("dynamics: and not on the beat before it"), await loud(false));
     await pressed(ben, "z", "KeyZ", CTRL);
+    // A bar of 2/4 in the song's meter: its own cell lit, not the lasting one; with a marcato on its chord.
+    const cell = (id) => ben.evaluate(`document.querySelector('[data-palette="${id}"]')?.dataset.lit ?? ""`);
+    const short = (wanted) => ben.until(`document.querySelector('[data-palette="mark.one-bar.2-4"]')?.dataset.lit === "${wanted}"`);
+    await ben.click(page);
+    await nowait(300);
+    await ben.click('[data-palette="mark.one-bar.2-4"]');
+    check(at("one bar's meter: 2/4 is this bar's only"), (await short(true)) && (await cell("mark.meter.2-4")) === "false");
+    const signs = `document.querySelectorAll('[data-anchor][data-kind="mark"][data-bar="1"]').length`;
+    const bare = await ben.evaluate(signs);
+    // From the short bar's last beat, where the selection went, to its chord on beat 1.
+    await pressed(ben, "ArrowLeft", "ArrowLeft", 0);
+    await ben.click('[data-palette="chord.marcato"]');
+    check(at("marcato: it is drawn on the selected chord"), await ben.until(`${signs} === ${bare + 1}`), `${bare} -> ${await ben.evaluate(signs)}`);
+    await ben.shot("one-bar-marcato");
+    await pressed(ben, "z", "KeyZ", CTRL);
+    await pressed(ben, "z", "KeyZ", CTRL);
+    check(at("one bar's meter: Undo takes it off"), await short(false));
+    // Two instruments' cues typed on a bar, both there; then taken back.
+    const cues = `document.querySelectorAll('[data-anchor][data-kind="cue"][data-bar="1"]').length`;
+    const cued = await ben.evaluate(cues);
+    for (const cue of ["@drums Fill", "@keys Pad"]) {
+      await ben.click(page);
+      await nowait(300);
+      await ben.click('[data-palette="chart.cue"]');
+      for (const letter of cue) await pressed(ben, letter, /[a-z]/i.test(letter) ? `Key${letter.toUpperCase()}` : letter === " " ? "Space" : "Digit2", 0);
+      await pressed(ben, "Enter", "Enter", 0);
+      await nowait(300);
+    }
+    check(at("cues: the drums' and the keys' are both on the bar"), await ben.until(`${cues} === ${cued + 2}`), `${cued} -> ${await ben.evaluate(cues)}`);
+    await ben.shot("two-cues");
+    await pressed(ben, "z", "KeyZ", CTRL);
+    await pressed(ben, "z", "KeyZ", CTRL);
+    check(at("cues: Undo twice takes them back"), await ben.until(`${cues} === ${cued}`));
     // Two verses typed on a bar, each its own row; both taken back.
     const sing = async (words) => {
       await ben.click(page);
@@ -1214,6 +1247,21 @@ async function editing(root, node, put, elsewhere) {
     await ben.shot("clef-treble");
     await ben.click('[data-clef="bass"]');
     check(at("clef: Bass is again"), await clef("bass"));
+    // Printed: the chart alone, a sheet of paper for each of its pages; the page is itself again after.
+    await ben.evaluate(`window.print = () => { window.printed = document.title; }`);
+    await ben.click('[data-hand-out="chart.print"]');
+    check(at("print: the print dialog is asked for, under the chart's name"), await ben.until(`window.printed === "Harbor Lights"`), await ben.evaluate(`window.printed ?? "not asked"`));
+    const sheets = await ben.evaluate(`document.querySelectorAll("#keyflow-paper svg").length`);
+    const pdf = Buffer.from((await ben.page("Page.printToPDF", { preferCSSPageSize: true, printBackground: true })).data, "base64");
+    if (shots) await writeFile(join(shots, "print.pdf"), pdf);
+    const printed = (pdf.toString("latin1").match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
+    check(at("print: every page of the chart is one sheet"), sheets > 0 && printed === sheets, `${sheets} pages, ${printed} sheets`);
+    await ben.click(page);
+    check(at("print: the next press puts the page back"), await ben.until(`!document.getElementById("keyflow-paper") && document.title !== "Harbor Lights"`));
+    // Saved as a file: its name and what is in it.
+    await ben.evaluate(`HTMLAnchorElement.prototype.click = async function () { const text = await (await fetch(this.href)).text(); window.kept = { name: this.download, text }; }`);
+    await ben.click('[data-hand-out="chart.save-file"]');
+    check(at("save as .kf: the chart is the file"), await ben.until(`window.kept?.name === "Harbor Lights.kf" && window.kept.text.startsWith("Harbor Lights")`), await ben.evaluate(`JSON.stringify(window.kept ?? null)?.slice(0, 120)`));
     // Shown for a B♭ instrument: a tone higher on the page, the chart itself and its key as written.
     const key = () => ben.evaluate(`document.querySelector('[data-panel="inspector"]')?.innerText.match(/Chord\\s+(\\S+)/)?.[1] ?? ""`);
     await ben.click(page);
@@ -1411,18 +1459,22 @@ const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-await Promise.all(sizes.filter((size) => !only || only.includes(size.name)).map((size) => walk(origin, size).catch((why) => check(`${size.name}: the walk went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
+// PARTS=walks,account,editing,recording,imports,signed-out: only these, so that
+// two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
+const parts = process.env.PARTS?.split(",");
+const part = (name) => !parts || parts.includes(name);
+await Promise.all(sizes.filter((size) => part("walks") && (!only || only.includes(size.name))).map((size) => walk(origin, size).catch((why) => check(`${size.name}: the walk went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 // Playback, a phone's and a desktop's (each its own browser), after the walks.
-await Promise.all(["phone", "desktop"].filter((name) => !only || only.includes(name)).map((name) => plays(origin, sized(name)).catch((why) => check(`${name}: playback went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
+await Promise.all(["phone", "desktop"].filter((name) => part("walks") && (!only || only.includes(name))).map((name) => plays(origin, sized(name)).catch((why) => check(`${name}: playback went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 server?.close();
 if (process.env.DRIVE_NODE) {
   const put = (process.env.DRIVE_PUT ?? "").split(" ").filter(Boolean);
-  await account(root, process.env.DRIVE_NODE, put, process.env.KEYFLOW_ELSEWHERE);
-  await editing(root, process.env.DRIVE_NODE);
-  if (process.env.KEYFLOW_SONGS && process.env.TAKE_MP3) await playsARecording(root, process.env.DRIVE_NODE, put);
-  await imports(root, process.env.DRIVE_NODE, sized("desktop"), "i");
-  await importsOnAPhone(root, process.env.DRIVE_NODE);
-  await signedOut(root, process.env.DRIVE_NODE);
+  if (part("account")) await account(root, process.env.DRIVE_NODE, put, process.env.KEYFLOW_ELSEWHERE);
+  if (part("editing")) await editing(root, process.env.DRIVE_NODE);
+  if (part("recording") && process.env.KEYFLOW_SONGS && process.env.TAKE_MP3) await playsARecording(root, process.env.DRIVE_NODE, put);
+  if (part("imports")) await imports(root, process.env.DRIVE_NODE, sized("desktop"), "i");
+  if (part("imports")) await importsOnAPhone(root, process.env.DRIVE_NODE);
+  if (part("signed-out")) await signedOut(root, process.env.DRIVE_NODE);
 } else {
   console.log("skip account pass: no DRIVE_NODE (tests/web/keyflow-drive.sh sets one up)");
 }

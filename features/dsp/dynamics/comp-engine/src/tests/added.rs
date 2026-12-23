@@ -319,3 +319,55 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_allocating_nothing() {
     assert_eq!(seen.band_reduction[3..], [0.0; 3], "unused");
     assert_eq!(banded.comp.latency(), 0);
 }
+
+/// One sample that is no number, or endless, is gone from the loudness
+/// a second later.
+#[test]
+fn the_loudness_survives_a_broken_sample() {
+    for broken in [f32::NAN, f32::INFINITY, f32::MAX] {
+        let mut playing = Playing::new(&OPEN);
+        let reader = playing.controller.reader();
+        let _primed = reader.read();
+        playing.tone(100, 1_000.0, [0.5; 2]);
+        playing.tone(1, 1_000.0, [broken, 0.5]);
+        let feeds = reader.read().feeds();
+        assert!(feeds.iter().all(|(_, values)| values.iter().all(|x| x.is_finite())), "{broken}");
+        playing.tone(100, 1_000.0, [0.5; 2]);
+        let _still_looking = reader.read();
+        playing.tone(120, 1_000.0, [0.5; 2]);
+        let seen = reader.read();
+        near(seen.input_loudness, -6.0, 0.5);
+        assert!(seen.output_loudness > -30.0, "{broken}: {}", seen.output_loudness);
+    }
+}
+
+/// Bands switched on tell no reduction until they play: here the host has
+/// yet to give them the delay of the linear phase.
+#[test]
+fn bands_yet_to_play_tell_no_reduction() {
+    let mut playing = Playing::new(&[("bands", 2.0), ("phase", 2.0), ("mb_threshold_2", -40.0), ("mb_ratio_2", 8.0)]);
+    let banded = playing.controller.values();
+    let mut without = banded;
+    without.0[comp::WIDEBAND] = 0.0;
+    playing.comp.compensate(playing.controller.latency());
+    let reader = playing.controller.reader();
+    let _primed = reader.read();
+    playing.tone(100, 300.0, [0.5; 2]);
+    assert!(reader.read().band_reduction[1] > 10.0);
+
+    playing.controller.set_values(without);
+    playing.comp.compensate(0);
+    playing.tone(20, 300.0, [0.5; 2]);
+    assert_eq!(reader.read().band_reduction, [0.0; 6]);
+    playing.controller.set_values(banded);
+    assert_eq!(reader.read().band_reduction, [0.0; 6], "set, but no block played");
+    playing.tone(20, 300.0, [0.001; 2]);
+    assert_eq!(reader.read().band_reduction, [0.0; 6], "played, but still waiting");
+    playing.comp.compensate(comp_latency(&banded));
+    playing.tone(60, 300.0, [0.5; 2]);
+    assert!(reader.read().band_reduction[1] > 10.0);
+}
+
+fn comp_latency(values: &Values) -> u32 {
+    Comp::with_values(*values, RATE, FRAMES).0.latency()
+}

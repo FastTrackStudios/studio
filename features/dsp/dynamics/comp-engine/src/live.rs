@@ -37,6 +37,9 @@ pub(crate) struct Live {
     output_mean: [AtomicU32; METER_HISTORY_LEN],
     /// The place in the history measuring began at.
     since: AtomicUsize,
+    /// Whether the last block went through the bands: bands just set may
+    /// still wait for their latency, over an older reduction.
+    banded: AtomicBool,
 }
 
 impl Live {
@@ -56,16 +59,26 @@ impl Live {
             input_mean: std::array::from_fn(|_| at(NO_HISTORY_DB)),
             output_mean: std::array::from_fn(|_| at(NO_HISTORY_DB)),
             since: AtomicUsize::new(0),
+            banded: AtomicBool::new(false),
         }
     }
 
     pub fn is_watched(&self) -> bool {
         self.watched.is_watched()
     }
+
+    /// The last block went through the bands or didn't; if it did, their
+    /// reductions are told already.
+    pub fn went_through_bands(&self, banded: bool) {
+        self.banded.store(banded, Ordering::Release);
+    }
 }
 
+/// No louder than a panel can draw, however broken a sample was.
+const LOUDEST_DB: f64 = 200.0;
+
 fn store(to: &AtomicU32, db: f64) {
-    to.store((db as f32).to_bits(), Ordering::Relaxed);
+    to.store((db.min(LOUDEST_DB) as f32).to_bits(), Ordering::Relaxed);
 }
 
 fn load(from: &AtomicU32) -> f32 {
@@ -115,6 +128,11 @@ impl Loudness {
             self.sum += l.mul_add(l, r * r);
             self.frames += 1;
             if self.frames == self.step_frames {
+                if !self.sum.is_finite() {
+                    // One broken sample would stay in the filters for good.
+                    self.reset();
+                    continue;
+                }
                 self.steps[self.step] = self.sum / self.frames as f64;
                 self.step = (self.step + 1) % self.steps.len();
                 (self.sum, self.frames) = (0.0, 0);
@@ -291,8 +309,7 @@ impl Reader {
                 })
                 .collect()
         };
-        let bands = (self.values)().0[comp::WIDEBAND].round() as usize;
-        let reductions = self.meters.bands.reductions();
+        let banded = live.banded.load(Ordering::Acquire);
         Readings {
             output: spectrum(&live.output),
             input: spectrum(&live.input),
@@ -303,7 +320,7 @@ impl Reader {
             threshold: load(&live.threshold),
             input_mean: history(&live.input_mean),
             output_mean: history(&live.output_mean),
-            band_reduction: std::array::from_fn(|band| if bands > 0 && band <= bands { reductions[band] } else { 0.0 }),
+            band_reduction: if banded { self.meters.bands.reductions() } else { [0.0; 6] },
         }
     }
 }

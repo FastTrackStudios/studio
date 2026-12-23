@@ -147,6 +147,11 @@ pub enum Action {
     /// A new chart in the library, opened: a title, a key, a tempo and a
     /// meter, and one section of empty bars to write in.
     NewChart,
+    /// The chart printed as this window shows it, or kept as a PDF by the
+    /// print dialog ([`crate::handout`]).
+    Print,
+    /// The chart saved as a `.kf` file.
+    SaveFile,
     /// Our last step taken back (each person's own: someone else's edits stay).
     Undo,
     /// The last step taken back done again.
@@ -246,6 +251,8 @@ pub enum Mark {
     Tempo,
     /// The meter from the bar on.
     Meter(u8, u8),
+    /// The meter of this bar only, the one before it back after.
+    OneBar(u8, u8),
     RepeatStart,
     /// A repeat's end, played this many times in all.
     RepeatEnd(u8),
@@ -267,6 +274,7 @@ impl Mark {
         let mut all: Vec<Mark> = (0..chart::DYNAMICS.len()).map(|n| Mark::Dynamic(n as u8)).collect();
         all.push(Mark::Tempo);
         all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
+        all.extend(METERS.map(|(n, d)| Mark::OneBar(n, d)));
         all.extend([Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
         all.extend(Navigation::ALL.map(Mark::Sign));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
@@ -285,6 +293,7 @@ impl Mark {
             Mark::Dynamic(n) => format!("dynamic.{}", Mark::dynamic(n)),
             Mark::Tempo => "tempo".into(),
             Mark::Meter(n, d) => format!("meter.{n}-{d}"),
+            Mark::OneBar(n, d) => format!("one-bar.{n}-{d}"),
             Mark::RepeatStart => "repeat.start".into(),
             Mark::RepeatEnd(2) => "repeat.end".into(),
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
@@ -304,6 +313,7 @@ impl Mark {
             Mark::Dynamic(n) => format!("Dynamic {}", Mark::dynamic(n)),
             Mark::Tempo => "Tempo change".into(),
             Mark::Meter(n, d) => format!("Meter {n}/{d}"),
+            Mark::OneBar(n, d) => format!("Meter {n}/{d}, this bar only"),
             Mark::RepeatStart => "Start repeat".into(),
             Mark::RepeatEnd(2) => "End repeat".into(),
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
@@ -322,7 +332,7 @@ impl Mark {
         match self {
             Mark::Dynamic(n) => Mark::dynamic(n).into(),
             Mark::Tempo => format!("♩ = {tempo}"),
-            Mark::Meter(n, d) => format!("{n}/{d}"),
+            Mark::Meter(n, d) | Mark::OneBar(n, d) => format!("{n}/{d}"),
             Mark::RepeatStart => "|:".into(),
             Mark::RepeatEnd(2) => ":|".into(),
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
@@ -343,6 +353,7 @@ impl Mark {
             Mark::Dynamic(n) => BarMark::Dynamic { level: Mark::dynamic(n).into(), beat: 1 },
             Mark::Tempo => BarMark::Tempo { bpm: tempo },
             Mark::Meter(numerator, denominator) => BarMark::Meter { numerator, denominator, once: false },
+            Mark::OneBar(numerator, denominator) => BarMark::Meter { numerator, denominator, once: true },
             Mark::RepeatStart => BarMark::RepeatStart,
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
@@ -412,6 +423,7 @@ impl Action {
             Action::Cue,
             Action::Articulate(Articulation::Accent),
             Action::Articulate(Articulation::Staccato),
+            Action::Articulate(Articulation::Marcato),
             Action::Articulate(Articulation::Fermata),
             Action::Articulate(Articulation::Stop),
             Action::AddBar,
@@ -431,6 +443,8 @@ impl Action {
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
             Action::NewChart,
+            Action::Print,
+            Action::SaveFile,
             Action::Undo,
             Action::Redo,
             Action::Palette,
@@ -472,6 +486,7 @@ impl Action {
             Action::Cue => "chart.cue".into(),
             Action::Articulate(Articulation::Accent) => "chord.accent".into(),
             Action::Articulate(Articulation::Staccato) => "chord.staccato".into(),
+            Action::Articulate(Articulation::Marcato) => "chord.marcato".into(),
             Action::Articulate(Articulation::Fermata) => "chord.fermata".into(),
             Action::Articulate(Articulation::Stop) => "chord.stop".into(),
             Action::AddSection(kind) => format!("section.add-{}", kind.face().trim_end_matches('…').to_lowercase()),
@@ -494,6 +509,8 @@ impl Action {
             Action::SaveSnippet => "snippet.save".into(),
             Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::NewChart => "chart.new".into(),
+            Action::Print => "chart.print".into(),
+            Action::SaveFile => "chart.save-file".into(),
             Action::Undo => "edit.undo".into(),
             Action::Redo => "edit.redo".into(),
             Action::Palette => "panel.palette".into(),
@@ -541,6 +558,7 @@ impl Action {
             Action::Cue => "Cue".into(),
             Action::Articulate(Articulation::Accent) => "Accent".into(),
             Action::Articulate(Articulation::Staccato) => "Staccato".into(),
+            Action::Articulate(Articulation::Marcato) => "Marcato".into(),
             Action::Articulate(Articulation::Fermata) => "Fermata".into(),
             Action::Articulate(Articulation::Stop) => "Band stops".into(),
             Action::AddSection(SectionKind::Other) => "A section of your own (name it)".into(),
@@ -568,6 +586,8 @@ impl Action {
             Action::SaveSnippet => "Keep the bars as a snippet".into(),
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::NewChart => "New chart".into(),
+            Action::Print => "Print, or save as PDF".into(),
+            Action::SaveFile => "Save as a .kf file".into(),
             Action::Undo => "Undo".into(),
             Action::Redo => "Redo".into(),
             Action::Palette => "Palette".into(),
@@ -615,7 +635,7 @@ impl Action {
             Action::Cue => "Ctrl+E",
             Action::Articulate(Articulation::Accent) => "Shift+V",
             Action::Articulate(Articulation::Staccato) => "Shift+S",
-            Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
+            Action::Articulate(Articulation::Marcato | Articulation::Fermata | Articulation::Stop) => "palette",
             Action::AddSection(_) => "palette",
             Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
             Action::Transpose(_) => "Ctrl+Shift+↓",
@@ -630,6 +650,8 @@ impl Action {
             Action::SectionLater => "Ctrl+Alt+↓",
             Action::UnlinkSection => "Ctrl+U",
             Action::NewChart => "Ctrl+N",
+            Action::Print => "Ctrl+P",
+            Action::SaveFile => "Ctrl+Alt+S",
             Action::Undo => "Ctrl+Z",
             Action::Redo => "Ctrl+Shift+Z",
             Action::Palette => "Ctrl+B",
@@ -747,6 +769,8 @@ impl Action {
             | Action::SaveSnippet
             | Action::InsertSnippet(_)
             | Action::NewChart
+            | Action::Print
+            | Action::SaveFile
             | Action::CloseSheet
             | Action::Articulate(_)
             | Action::AddSection(_)
@@ -770,6 +794,8 @@ impl Action {
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
             ("b", true, false, false) => Some(Action::Palette),
             ("n", true, false, false) => Some(Action::NewChart),
+            ("p", true, false, false) => Some(Action::Print),
+            ("s", true, true, _) => Some(Action::SaveFile),
             ("c", true, false, false) => Some(Action::CopyBars),
             ("v", true, false, false) => Some(Action::PasteBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),

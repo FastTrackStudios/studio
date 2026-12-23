@@ -571,7 +571,10 @@ fn MixPill() -> Element {
 #[component]
 fn Home() -> Element {
     let keyflow: Keyflow = use_context();
-    let (snippets, library): (Vec<Entry>, Vec<Entry>) = keyflow.library.read().iter().cloned().partition(|entry| entry.snippet);
+    let query = use_signal(String::new);
+    let (snippets, library, all) = crate::home::listed(&keyflow.library.read(), &query.read());
+    let empty = crate::home::nothing(all, &query.read(), "No charts yet");
+    let first = library.first().cloned();
     rsx! {
         div { "data-home": "", style: "position:absolute; inset:0; overflow:auto; padding:32px 40px; background:#0A0609; color:{INK};",
             // Files dropped here are Import's.
@@ -597,8 +600,9 @@ fn Home() -> Element {
                             "New chart"
                         }
                     }
+                    crate::home::Search { query, all, first }
                     if library.is_empty() {
-                        div { style: "color:{DIM};", "No charts yet" }
+                        div { style: "color:{DIM};", "{empty}" }
                     }
                     for (n, entry) in library.into_iter().enumerate() {
                         LibraryRow { key: "{n}", entry }

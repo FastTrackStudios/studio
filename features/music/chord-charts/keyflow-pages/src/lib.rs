@@ -21,6 +21,7 @@
 pub mod actions;
 pub mod arrangement;
 pub mod chart;
+pub mod handout;
 pub mod home;
 pub mod import;
 pub mod link;
