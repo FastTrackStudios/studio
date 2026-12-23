@@ -559,8 +559,10 @@ pub(crate) fn chain(
             if !from.automation_items.is_empty() {
                 notes.add(place, What::AutomationItems { count: from.automation_items.len() });
             }
-            // A parameter's envelope runs 0 to its range's top (`range_max`).
-            let scale = if from.range_max > 0.0 { from.range_max } else { 1.0 };
+            // A parameter's points are in its own units (an Audio Unit's
+            // cutoff in hertz), over the range its header gives: ours run
+            // 0 to 1 over it, and the range is kept to write them back.
+            let range = automation::ParameterRange { minimum: from.minimum, maximum: from.maximum, default: from.default_value };
             envelopes.push(Envelope {
                 // `PT time value shape [time signature] [selected] [unknown] [tension]`.
                 points: from
@@ -569,12 +571,12 @@ pub(crate) fn chain(
                     .map(|point| Point {
                         shape: Shape::from_reaper(point.flags.first().map_or(0, |shape| *shape as i32)),
                         tension: point.flags.get(4).copied().unwrap_or(0.0),
-                        ..Point::new(point.time, point.value / scale)
+                        ..Point::new(point.time, range.normalize(point.value))
                     })
                     .collect(),
-                // REAPER's envelope mode is the track's in Studio: the
-                // most frequent of a track's becomes its mode.
-                saved_mode: Some(mode(from.mode)),
+                // A `<PARMENV>` keeps no mode (its header's second field is
+                // the range's bottom): the track's is the track's own.
+                range: Some(range),
                 bypassed: !from.active,
                 visible: from.visible,
                 armed: from.armed,

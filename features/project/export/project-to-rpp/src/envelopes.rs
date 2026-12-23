@@ -20,10 +20,9 @@
 //!   in the project, as REAPER saves them) and **an item's** volume, pan and
 //!   mute (`VOLENV`, `PANENV`, `MUTEENV` in the item, timed from its start).
 //!
-//! A send's envelopes are written with its send (`sends`). Not yet: a
-//! hardware output's, an effect parameter's
-//! (needs the effects), an item's or the master's, and envelopes timed in
-//! beats; each is listed.
+//! A send's envelopes are written with its send (`sends`), an effect
+//! parameter's with its effect (`effects`). Not yet: a hardware output's,
+//! and envelopes timed in beats; each is listed.
 
 use automation::{Envelope, EnvelopeTime, Target};
 use parameters::{Address, Holder, strip};

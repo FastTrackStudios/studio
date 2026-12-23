@@ -23,15 +23,25 @@
 //!
 //! Each of those proved with REAPER rendering what it saved and what this
 //! wrote from it: alike, sample for sample, every plug-in changing the
-//! sound. Not yet, each listed: a chain holding anything else (Studio's
-//! own blocks, a VST2 played as its VST3), a slot set other than through its
+//! sound.
+//!
+//! **A parameter's envelope** on a VST3, VST2, CLAP or Audio Unit slot is a
+//! `<PARMENV index minimum maximum default>` block after the slot's
+//! plug-in, its points in the parameter's own units over the range it was
+//! read with (REAPER takes them so, and reads the range from the plug-in,
+//! not the header); one made here runs 0 to 1.
+//!
+//! Not yet, each listed: a chain holding anything else (Studio's own
+//! blocks, a VST2 played as its VST3), a slot set other than through its
 //! state (a parameter value, a wet below full), a chain that isn't a plain
-//! list (pins, keys, lanes), an input chain, an item's, the master's, and
-//! an effect parameter's envelope.
+//! list (pins, keys, lanes), an input chain, an item's, the master's, a JS
+//! slider's envelope (its range isn't kept), a slot's own bypass envelope,
+//! and a parameter envelope playing automation items.
 
 use std::fmt::Write as _;
 
 use base64::Engine as _;
+use automation::{Envelope, EnvelopeTime, ParameterRange, SLOT_BYPASS, Target};
 use effect_chains::{Owner, old::Slot};
 use project::ProjectState;
 use track::TrackId;
@@ -187,8 +197,58 @@ fn au_block(slot: &Slot, id: &str) -> Option<String> {
     Some(text)
 }
 
-/// Slot `slot`'s block, if it's one this writes, set only through its state.
-fn block(slot: &Slot) -> Option<String> {
+/// Whether slot `slot`'s plug-in is one whose parameters' envelopes are
+/// written: a VST3, VST2, CLAP or Audio Unit.
+fn normalised(slot: &Slot) -> bool {
+    slot.effect.0.split_once(':').is_some_and(|(format, _)| matches!(format, "vst3" | "vst" | "clap" | "au" | "auv3"))
+}
+
+/// The parameter `envelope` is of, if it's one written with its slot `slot`:
+/// timed in seconds, playing no automation items, not the slot's bypass.
+fn parameter_of(project: &ProjectState, slot: &Slot, envelope: &Envelope) -> Option<u32> {
+    let Target::Parameter { slot: of, index } = Target::from_address(&envelope.target)? else { return None };
+    let written = of == slot.id
+        && index != SLOT_BYPASS
+        && normalised(slot)
+        && envelope.time == EnvelopeTime::Seconds
+        && project.automation_items.on(envelope.id).next().is_none();
+    written.then_some(index)
+}
+
+/// The range a parameter envelope made here (none read with it) runs over.
+const NORMALIZED: ParameterRange = ParameterRange { minimum: 0.0, maximum: 1.0, default: 0.5 };
+
+/// Slot `slot`'s parameter envelopes, each a `<PARMENV>` block, its points
+/// in the parameter's own units.
+fn parameter_envelopes(project: &ProjectState, slot: &Slot) -> String {
+    let bpm = project.tempo.tempo_at(time::Seconds(0.0));
+    let mut text = String::new();
+    for envelope in project.automation.envelopes() {
+        let Some(index) = parameter_of(project, slot, envelope) else { continue };
+        let range = envelope.range.unwrap_or(NORMALIZED);
+        let plain = Envelope {
+            points: envelope.points.iter().map(|point| curve::Point { value: range.plain(point.value), ..*point }).collect(),
+            ..envelope.clone()
+        };
+        let header = format!("PARMENV {index} {} {} {}", range.minimum, range.maximum, range.default);
+        let mut instances = 0;
+        text.push_str(&crate::envelopes::chunk(project, &plain, &header, &mut instances, bpm, "      "));
+    }
+    text
+}
+
+/// Whether `envelope` is written with its slot's block in a track's chain.
+pub(crate) fn parameter_written(project: &ProjectState, envelope: &Envelope) -> bool {
+    project.effects.chains().iter().any(|owned| {
+        let Owner::Track(track) = owned.owner else { return false };
+        matches!(chain(project, track), Some(Ok(_)))
+            && effect_chains::slots::slots_of(&owned.chain).is_ok_and(|slots| slots.iter().any(|slot| parameter_of(project, slot, envelope).is_some()))
+    })
+}
+
+/// Slot `slot`'s block, if it's one this writes, set only through its
+/// state, with its parameters' envelopes.
+fn block(project: &ProjectState, slot: &Slot) -> Option<String> {
     if slot.wet != 1.0 || !slot.params.is_empty() {
         return None;
     }
@@ -204,9 +264,10 @@ fn block(slot: &Slot) -> Option<String> {
     if let Some(plugin) = plugin {
         let plugin = plugin?;
         return Some(format!(
-            "      BYPASS {} {} 0\n{plugin}      FLOATPOS 0 0 0 0\n      WAK 0 0\n",
+            "      BYPASS {} {} 0\n{plugin}      FLOATPOS 0 0 0 0\n{}      WAK 0 0\n",
             u8::from(!slot.enabled),
-            u8::from(slot.offline)
+            u8::from(slot.offline),
+            parameter_envelopes(project, slot)
         ));
     }
     let path = slot.effect.0.strip_prefix("js:")?;
@@ -244,7 +305,7 @@ pub(crate) fn chain(project: &ProjectState, track: TrackId) -> Option<Result<Str
     if slots.is_empty() {
         return None;
     }
-    let blocks: Option<Vec<String>> = slots.iter().map(block).collect();
+    let blocks: Option<Vec<String>> = slots.iter().map(|slot| block(project, slot)).collect();
     let Some(blocks) = blocks else {
         return Some(Err(slots.len()));
     };

@@ -138,12 +138,19 @@ pub struct FxParamRef {
 pub struct FxParamEnvelope {
     /// Which parameter this envelope controls
     pub param: FxParamRef,
-    /// Automation mode (0=trim/read, 1=read, 2=touch, 3=write, 4=latch)
-    pub mode: i32,
-    /// Range maximum (often 1 or 10)
-    pub range_max: f64,
-    /// Default value
+    /// The parameter's lowest value, in its own units: what REAPER read
+    /// from the plug-in (0 for a VST's, -1 or 10 for some CLAPs' and AUs').
+    /// REAPER doesn't read it back (it asks the plug-in); the points are
+    /// in these units.
+    pub minimum: f64,
+    /// The parameter's highest value, in its own units (1 for a VST's).
+    pub maximum: f64,
+    /// The parameter's default value, in its own units.
     pub default_value: f64,
+    /// The header's last field: the parameter's and plug-in's names
+    /// (`"Cutoff Frequency / Lowpass"`), when REAPER wrote one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// Envelope GUID
     pub eguid: Option<String>,
     /// Whether the envelope is active
@@ -1026,7 +1033,7 @@ pub fn parse_parmenv(lines: &[&str]) -> FxParamEnvelope {
 
 /// Parse a `<PARMENV ...>...</>` block into an `FxParamEnvelope`.
 ///
-/// Format: `<PARMENV <param_ref> <mode> <range_max> <default_value>`
+/// Format: `<PARMENV <param_ref> <minimum> <maximum> <default_value> ["<label>"]`
 /// followed by EGUID, ACT, VIS, ARM, DEFSHAPE, PT lines.
 fn parse_param_envelope(block_lines: &[&str], preserve_raw_block: bool) -> FxParamEnvelope {
     let header = block_lines.first().copied().unwrap_or("");
@@ -1046,15 +1053,20 @@ fn parse_param_envelope(block_lines: &[&str], preserve_raw_block: bool) -> FxPar
         FxParamRef { index: 0, name: None }
     };
 
-    let mode = tokens.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-    let range_max = tokens.get(2).and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    let minimum = tokens.get(1).and_then(|s| s.parse().ok()).unwrap_or(0.0);
+    let maximum = tokens.get(2).and_then(|s| s.parse().ok()).unwrap_or(1.0);
     let default_value = tokens.get(3).and_then(|s| s.parse().ok()).unwrap_or(0.0);
+    let label = header_trimmed
+        .split_once('"')
+        .and_then(|(_, rest)| rest.rsplit_once('"'))
+        .map(|(label, _)| label.to_string());
 
     let mut env = FxParamEnvelope {
         param,
-        mode,
-        range_max,
+        minimum,
+        maximum,
         default_value,
+        label,
         eguid: None,
         active: false,
         visible: false,
@@ -1434,12 +1446,13 @@ impl RppSerialize for FxParamEnvelope {
 
         // Reconstruct from fields
         out.push_str(&format!(
-            "{}<PARMENV {} {} {} {}\n",
+            "{}<PARMENV {} {} {} {}{}\n",
             indent,
             self.param.format_rpp(),
-            self.mode,
-            self.range_max,
+            self.minimum,
+            self.maximum,
             self.default_value,
+            self.label.as_ref().map_or_else(String::new, |label| format!(" \"{label}\"")),
         ));
 
         let inner = format!("{}  ", indent);
@@ -2307,8 +2320,7 @@ mod tests {
             let env = &p.param_envelopes[0];
             assert_eq!(env.param.index, 0);
             assert_eq!(env.param.name.as_deref(), Some("_Gain_Low_Shelf"));
-            assert_eq!(env.mode, 0);
-            assert!((env.range_max - 1.0).abs() < f64::EPSILON);
+            assert_eq!((env.minimum, env.maximum), (0.0, 1.0));
             assert!((env.default_value - 0.25).abs() < f64::EPSILON);
             assert_eq!(env.eguid.as_deref(), Some("{04662523-EE11-472A-9969-FA5DBCFB2170}"));
             assert!(env.active);
@@ -2359,6 +2371,21 @@ mod tests {
         } else {
             panic!("Expected Plugin");
         }
+    }
+
+    #[test]
+    fn a_parmenv_header_is_the_parameters_range_default_and_label() {
+        // As REAPER 7 wrote them for an Audio Unit's cutoff and a CLAP's level.
+        let au = parse_parmenv(&["<PARMENV 0:0 10 23760 11885 \"Cutoff Frequency / Lowpass\"", "ACT 1 -1", "PT 0 500 0", ">"]);
+        assert_eq!((au.minimum, au.maximum, au.default_value), (10.0, 23760.0, 11885.0));
+        assert_eq!(au.label.as_deref(), Some("Cutoff Frequency / Lowpass"));
+        assert_eq!(au.points[0].value, 500.0, "in the parameter's own units");
+        let clap = parse_parmenv(&["<PARMENV 556:556 -1 1 0 \"Output Level / Pro-Q 4\"", ">"]);
+        assert_eq!((clap.minimum, clap.maximum, clap.default_value), (-1.0, 1.0, 0.0));
+        let bare = parse_parmenv(&["<PARMENV 1:_Gain 0 1 0.25", ">"]);
+        assert_eq!((bare.minimum, bare.maximum, bare.label), (0.0, 1.0, None));
+        let written = FxParamEnvelope { raw_block: String::new(), ..au }.to_rpp_string();
+        assert!(written.starts_with("<PARMENV 0:0 10 23760 11885 \"Cutoff Frequency / Lowpass\"\n"), "{written}");
     }
 
     #[test]
@@ -2456,7 +2483,7 @@ mod tests {
             assert_eq!(p.param_envelopes[1].param.name.as_deref(), Some("_Freq"));
             assert!(p.param_envelopes[1].active);
             assert!(p.param_envelopes[1].armed);
-            assert!((p.param_envelopes[1].range_max - 10.0).abs() < f64::EPSILON);
+            assert_eq!((p.param_envelopes[1].minimum, p.param_envelopes[1].maximum), (0.0, 10.0));
             assert_eq!(p.param_envelopes[1].points.len(), 2);
 
             // TCP params
