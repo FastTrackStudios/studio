@@ -49,6 +49,8 @@ launcher-model.workspace = true
 dioxus = { workspace = true, features = ["web"] }
 
 [dev-dependencies]
+# tests/integration/mcp.rs: the client of `session mcp`.
+mcp-client.workspace = true
 # tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
 libc.workspace = true

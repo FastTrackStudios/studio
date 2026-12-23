@@ -240,6 +240,7 @@ lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
 ignition-arrangement = { path = "features/lighting/ignition/ignition-arrangement" }
 midi-editor = { path = "features/items/midi/midi-editor" }
 notes-view = { path = "features/project/notes/notes-view" }
+mcp-client = { path = "features/control/agents/mcp-client" }
 media-bay = { path = "features/project/media/media-bay" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }
 part-charts = { path = "features/setlists/sending/part-charts" }
