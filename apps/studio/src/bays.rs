@@ -238,6 +238,18 @@ pub(crate) fn FxBayHere() -> Element {
     }
 }
 
+/// The routing matrix, on this window's project.
+#[component]
+pub(crate) fn RoutingMatrixHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let running = screen.clone();
+    let execute = move |actions: Vec<Action>| running.run_actions(actions);
+    rsx! {
+        routing_matrix::RoutingMatrix { project, execute }
+    }
+}
+
 /// The Track Manager, on this window's project and track selection.
 #[component]
 pub(crate) fn TrackManagerHere() -> Element {

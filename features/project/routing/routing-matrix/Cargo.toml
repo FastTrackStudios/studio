@@ -1,0 +1,27 @@
+[package]
+name = "routing-matrix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The routing matrix: every track against where its sound goes, a send made, changed and taken off where they meet, and what would feed back marked"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a cell shows: the tracks, their folders and sends.
+project.workspace = true
+track.workspace = true
+mixer.workspace = true
+routing.workspace = true
+# A send's row and its gestures, as the mixer has them, and the list its strip opens.
+mixer-view-model.workspace = true
+mixer-view.workspace = true
+# What a gesture sends: a named action, one `execute` each.
+actions.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# The table drawn and pressed with no screen.
+headless-window.workspace = true
