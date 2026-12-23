@@ -1247,6 +1247,21 @@ async function editing(root, node, put, elsewhere) {
     await ben.shot("clef-treble");
     await ben.click('[data-clef="bass"]');
     check(at("clef: Bass is again"), await clef("bass"));
+    // Printed: the chart alone, a sheet of paper for each of its pages; the page is itself again after.
+    await ben.evaluate(`window.print = () => { window.printed = document.title; }`);
+    await ben.click('[data-hand-out="chart.print"]');
+    check(at("print: the print dialog is asked for, under the chart's name"), await ben.until(`window.printed === "Harbor Lights"`), await ben.evaluate(`window.printed ?? "not asked"`));
+    const sheets = await ben.evaluate(`document.querySelectorAll("#keyflow-paper svg").length`);
+    const pdf = Buffer.from((await ben.page("Page.printToPDF", { preferCSSPageSize: true, printBackground: true })).data, "base64");
+    if (shots) await writeFile(join(shots, "print.pdf"), pdf);
+    const printed = (pdf.toString("latin1").match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
+    check(at("print: every page of the chart is one sheet"), sheets > 0 && printed === sheets, `${sheets} pages, ${printed} sheets`);
+    await ben.click(page);
+    check(at("print: the next press puts the page back"), await ben.until(`!document.getElementById("keyflow-paper") && document.title !== "Harbor Lights"`));
+    // Saved as a file: its name and what is in it.
+    await ben.evaluate(`HTMLAnchorElement.prototype.click = async function () { const text = await (await fetch(this.href)).text(); window.kept = { name: this.download, text }; }`);
+    await ben.click('[data-hand-out="chart.save-file"]');
+    check(at("save as .kf: the chart is the file"), await ben.until(`window.kept?.name === "Harbor Lights.kf" && window.kept.text.startsWith("Harbor Lights")`), await ben.evaluate(`JSON.stringify(window.kept ?? null)?.slice(0, 120)`));
     // Shown for a B♭ instrument: a tone higher on the page, the chart itself and its key as written.
     const key = () => ben.evaluate(`document.querySelector('[data-panel="inspector"]')?.innerText.match(/Chord\\s+(\\S+)/)?.[1] ?? ""`);
     await ben.click(page);
