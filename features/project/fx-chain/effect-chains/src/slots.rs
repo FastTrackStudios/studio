@@ -32,7 +32,7 @@ use alloc::{
 use crate::old::{ChainSlots, EffectId, FxAction, Slot};
 use crate::{BlockId, EffectChains, EffectsAction, EffectsMove, Owner, OwnedChain, ParamValue};
 use plugin_host::PluginId;
-use signal::{Block, BlockKind, Chain, ChainAction, MAIN};
+use signal::{Block, BlockKind, Chain, ChainAction, MAIN, Since};
 
 /// Why a slot or a chain has no form on the other side.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -69,6 +69,8 @@ pub fn block_of(slot: &Slot) -> Result<Block, MappingError> {
     block.wet = slot.wet;
     block.state.clone_from(&slot.state);
     block.params = slot.params.iter().map(|p| (p.index.to_string(), p.value)).collect();
+    // A slot is a saved form: a delay that leaves its times out is an old one.
+    block.state_delay_times(Since::Before);
     Ok(block)
 }
 
@@ -109,6 +111,9 @@ pub fn slot_of(block: &Block) -> Result<Slot, MappingError> {
     if let Some((_, what)) = more.into_iter().find(|(has, _)| *has) {
         return Err(MappingError::NotFlat { what });
     }
+    // Written stating its times, as a block is.
+    let mut block = block.clone();
+    block.state_delay_times(Since::Now);
     let mut params = Vec::with_capacity(block.params.len());
     for (key, value) in &block.params {
         let index = key.parse::<u32>().ok().filter(|n| n.to_string() == *key).ok_or_else(|| MappingError::NamedValue {

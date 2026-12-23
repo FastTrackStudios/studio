@@ -251,13 +251,11 @@ impl DelayStageParams {
             .with_unit(" ms")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
 
-            // Off by default: a delay that silently re-times itself the
-            // moment it is dropped on a track is a surprise, and the
-            // free-running default below is already musical.
-            time_sync: crate::time_params::sync_param("Time Sync", false),
-            // 1/8D — which at 120 BPM is exactly the 375 ms default above,
-            // so switching to Sync on a 120 BPM session changes nothing and
-            // the control reads as the same delay in the other language.
+            // On by default: a new delay plays in time with the song from
+            // the first note. A slap is the one that wants milliseconds, and
+            // says so.
+            time_sync: crate::time_params::sync_param("Time Sync", true),
+            // An eighth on both sides.
             div_l: crate::time_params::division_param("Time L Div", DEFAULT_DIV),
             div_r: crate::time_params::division_param("Time R Div", DEFAULT_DIV),
 
@@ -330,15 +328,33 @@ impl DelayStageParams {
 pub const MIN_TIME_MS: f64 = 1.0;
 pub const MAX_TIME_MS: f64 = 4000.0;
 
-/// The note the times lock to until someone picks another.
-///
-/// A dotted eighth: the delay behind most of the guitar parts anyone has
-/// wanted to copy, and at 120 BPM it is 375 ms — the same as the free-running
-/// default, so the two modes agree out of the box.
+/// The note the times lock to until someone picks another: a straight
+/// eighth.
 pub const DEFAULT_DIV: dsp_core::time::MusicalTime = dsp_core::time::MusicalTime::new(
     dsp_core::time::NoteValue::Eighth,
-    dsp_core::time::Flavour::Dotted,
+    dsp_core::time::Flavour::Straight,
 );
+
+/// Keep the times of a state saved before a new delay opened synced: a
+/// value it lacks was that build's default (milliseconds, a dotted eighth
+/// waiting), and would read as today's otherwise. A shell calls it from its
+/// `Plugin::filter_state`, which sees every saved state before it loads.
+///
+/// A state with every value (what this build saves) is left as it is.
+pub fn keep_old_times(state: &mut nice_plug::prelude::PluginState) {
+    use nice_plug::plugin::ParamValue;
+    let dotted = dsp_core::time::MusicalTime::new(dsp_core::time::NoteValue::Eighth, dsp_core::time::Flavour::Dotted);
+    let dotted = i32::try_from(dotted.index()).expect("21 note values");
+    for stage in 0..MAX_STAGES {
+        for (id, old) in [
+            (delay::id::TIME_SYNC, ParamValue::Bool(false)),
+            (delay::id::NOTE_LEFT, ParamValue::I32(dotted)),
+            (delay::id::NOTE_RIGHT, ParamValue::I32(dotted)),
+        ] {
+            state.params.entry(delay::stage_id(stage, id)).or_insert(old);
+        }
+    }
+}
 
 impl DelayStageParams {
     /// The left time as the audio thread should read it: milliseconds, with
@@ -500,4 +516,33 @@ pub fn profile_badge(profile_id: &str) -> String {
         _ => "DLY",
     }
     .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use nice_plug::{plugin::{ParamValue, PluginState}, prelude::Params};
+
+    use super::*;
+
+    /// A plug-in state from before a delay opened synced: the values it
+    /// lacks were milliseconds and a dotted eighth.
+    #[test]
+    fn a_state_saved_without_the_times_keeps_its_milliseconds() {
+        let mut old: PluginState = serde_json::from_str(r#"{"version": "", "params": {"time_l": {"f32": 420.0}, "s2_time_sync": {"bool": true}}, "fields": {}}"#).expect("a saved state");
+        keep_old_times(&mut old);
+        let ids: Vec<String> = DelayParams::default().param_map().into_iter().map(|(id, ..)| id).collect();
+        assert!(old.params.keys().all(|id| ids.contains(id)), "each is one of the plug-in's: {:?}", old.params.keys());
+        assert!(matches!(old.params["time_sync"], ParamValue::Bool(false)));
+        assert!(matches!(old.params["div_l"], ParamValue::I32(10)));
+        assert!(matches!(old.params["s8_div_r"], ParamValue::I32(10)));
+        assert!(matches!(old.params["s2_time_sync"], ParamValue::Bool(true)), "what it says stays");
+        assert!(matches!(old.params["time_l"], ParamValue::F32(ms) if ms == 420.0));
+    }
+
+    #[test]
+    fn a_new_delay_is_synced_to_an_eighth_on_both_sides() {
+        let stage = DelayStageParams::new(true);
+        assert_eq!((stage.time_l_ms(Some(120.0)), stage.time_r_ms(Some(120.0))), (250.0, 250.0));
+        assert_eq!(stage.time_l_ms(None), 375.0, "no tempo: the milliseconds");
+    }
 }

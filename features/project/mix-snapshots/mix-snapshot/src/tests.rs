@@ -480,3 +480,20 @@ fn a_snapshot_saved_from_slots_loads_with_its_values_by_key() {
     let again: FxMix = serde_json::from_value(serde_json::to_value(&read).unwrap()).unwrap();
     assert_eq!(again, read, "and saved by key");
 }
+
+#[test]
+fn an_old_snapshot_of_a_delay_puts_its_milliseconds_back() {
+    // Taken before a delay opened synced: its sync and notes left out.
+    let mut song = Song::new();
+    song.run(&[Change::Effects(EffectsAction {
+        owner: Chain::Master,
+        action: ChainAction::AddBlock { layer: signal::MAIN.into(), block: Block::signal("8", "delay"), at: None },
+    })]);
+    let params = |song: &Song| song.effects.block(8).expect("the delay").2.params.clone();
+    assert_eq!(params(&song)["3"], 1.0, "a new delay is synced");
+    let mut old = song.snapshot(None, Some(&[Category::FxParams]));
+    old.fx.get_mut(&BlockId(8)).expect("kept").params = BTreeMap::from([("1".into(), 0.4)]);
+    song.recall(&old, None);
+    let back = params(&song);
+    assert_eq!((back["1"], back["3"], back["4"], back["5"]), (0.4, 0.0, 0.5, 0.5));
+}

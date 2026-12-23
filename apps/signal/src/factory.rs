@@ -145,6 +145,46 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
+    /// Every block of kind delay in `value`, wherever it is, and every
+    /// delay preset's own values.
+    fn delays(value: &serde_json::Value, out: &mut Vec<serde_json::Value>) {
+        if value.pointer("/kind/signal").and_then(|k| k.as_str()) == Some("delay") {
+            out.push(value.clone());
+        }
+        match value {
+            serde_json::Value::Array(all) => all.iter().for_each(|v| delays(v, out)),
+            serde_json::Value::Object(all) => all.values().for_each(|v| delays(v, out)),
+            _ => {}
+        }
+    }
+
+    /// Every factory delay plays the time it did before a new delay opened
+    /// synced: what a file says is kept, and a note one leaves out is the
+    /// dotted eighth it was.
+    #[test]
+    fn every_factory_delay_keeps_its_times() {
+        let factory = Path::new(env!("CARGO_MANIFEST_DIR")).join("factory");
+        let mut found = Vec::new();
+        for rel in files(&factory).iter().filter(|rel| rel.ends_with(".json")) {
+            let text = std::fs::read_to_string(factory.join(rel)).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{rel}: {e}"));
+            delays(&value, &mut found);
+            if rel.starts_with("presets/blocks/delay/") {
+                let mut block = serde_json::json!({"id": "delay", "kind": {"signal": "delay"}});
+                block["params"] = value["params"].clone();
+                found.push(block);
+            }
+        }
+        assert!(found.len() > 100, "{} delays", found.len());
+        for raw in found {
+            let block: signal::Block = serde_json::from_value(raw.clone()).unwrap_or_else(|e| panic!("{e}: {raw}"));
+            for (key, was) in [("time_sync", 0.0), ("div_l", 10.0), ("div_r", 10.0)] {
+                let said = raw["params"][key].as_f64().unwrap_or(was);
+                assert_eq!(block.params[key], said, "{key} of {raw}");
+            }
+        }
+    }
+
     #[test]
     fn the_factory_fills_in_updates_what_the_user_left_and_never_overwrites_their_edits() {
         let (factory, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

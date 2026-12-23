@@ -47,12 +47,13 @@ pub fn synced_times(chain: &Chain, bpm: f64) -> Vec<SyncedTimeOf> {
         return out;
     }
     for block in chain.lanes.iter().flat_map(|lane| &lane.blocks) {
-        if block.kind != BlockKind::Signal("delay".to_owned()) || block.params.get("time_sync").copied().unwrap_or(0.0) < 0.5 {
+        if block.kind != BlockKind::Signal("delay".to_owned()) || block.params.get("time_sync").copied().unwrap_or(1.0) < 0.5 {
             continue;
         }
-        let left = block.params.get("div_l").copied().unwrap_or(0.0);
+        let note = f64::from(delay::DEFAULT_NOTE);
+        let left = block.params.get("div_l").copied().unwrap_or(note);
         let linked = block.params.get("link").copied().unwrap_or(1.0) >= 0.5;
-        let right = if linked { left } else { block.params.get("div_r").copied().unwrap_or(left) };
+        let right = if linked { left } else { block.params.get("div_r").copied().unwrap_or(note) };
         for (parameter, division) in [("time_l", left), ("time_r", right)] {
             out.push(SyncedTimeOf {
                 block: block.id.clone(),

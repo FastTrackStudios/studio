@@ -427,5 +427,5 @@ fn processing_allocates_nothing() {
 fn the_contracts_note_values_are_dsp_cores() {
     use dsp_core::time::{Flavour, MusicalTime, NoteValue};
     assert_eq!(delay::NOTE_VALUES as usize, MusicalTime::COUNT);
-    assert_eq!(delay::DEFAULT_NOTE as usize, MusicalTime::new(NoteValue::Eighth, Flavour::Dotted).index());
+    assert_eq!(delay::DEFAULT_NOTE as usize, MusicalTime::new(NoteValue::Eighth, Flavour::Straight).index());
 }

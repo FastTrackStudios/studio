@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use signal::{Block, BlockKind, Chain};
+use signal::{Block, BlockKind, Chain, Since};
 use signal_performance::Profile;
 use signal_performance::presets::{BlockPreset, ModulePreset};
 
@@ -111,7 +111,13 @@ pub fn apply_block(chain: &mut Chain, kind: &str, preset: &BlockPreset, target: 
         None if kind == "nam" => return Err("no capture block in this patch: pick a capture first".to_owned()),
         None => {
             let id = free_id(blocks, kind);
-            insert(blocks, Block::signal(id.clone(), kind));
+            // A preset doesn't say what it leaves out; a delay's is its
+            // old times.
+            let mut new = Block::signal(id.clone(), kind);
+            if !preset.params.is_empty() {
+                new.state_delay_times(Since::Before);
+            }
+            insert(blocks, new);
             id
         }
     };
@@ -232,6 +238,15 @@ mod tests {
         assert_eq!(ids(&patch), ["gate", "amp", "delay", "verb", "limit"]);
         assert_eq!(patch.lanes[0].blocks[2].params["mix"], 0.4);
         assert_eq!(patch.lanes[0].blocks[3].params["mix"], 0.3);
+    }
+
+    #[test]
+    fn a_delay_preset_added_as_a_new_block_keeps_the_times_it_leaves_out() {
+        let mut patch = chain(&[("amp", "nam")]);
+        let preset = BlockPreset { params: BTreeMap::from([("feedback".into(), 0.5)]), bypass: false };
+        assert_eq!(apply_block(&mut patch, "delay", &preset, None), Ok("delay".to_owned()));
+        let delay = patch.lanes[0].blocks.iter().find(|b| b.id == "delay").expect("added");
+        assert_eq!((delay.params["feedback"], delay.params["time_sync"], delay.params["div_l"]), (0.5, 0.0, 10.0));
     }
 
     #[test]

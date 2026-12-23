@@ -624,6 +624,9 @@ fn blocks(
                 let mut block = Block::signal(id, kind);
                 block.name = name.to_owned();
                 block.params = params;
+                // Free: its notes are the ones it had before a delay opened
+                // synced.
+                block.state_delay_times(signal::Since::Before);
                 block.bypass = old.bypass;
                 out.push(block);
             }
