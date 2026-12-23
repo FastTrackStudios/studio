@@ -35,17 +35,30 @@ struct Plugged {
     outputs: Vec<Output>,
 }
 
+/// Who hears a port, apart from the computer's lock: it's called with that
+/// let go, so what it does may send, plug in or unplug (a device that loops
+/// back what it hears).
+type Hearer = Arc<Mutex<Hear>>;
+
+fn hearer(hear: Hear) -> Hearer {
+    Arc::new(Mutex::new(hear))
+}
+
+fn tell(hearer: &Hearer, message: &[u8]) {
+    (hearer.lock().unwrap_or_else(PoisonError::into_inner))(message);
+}
+
 struct Input {
     number: u64,
     naming: naming::Naming,
     /// Who has it open, by connection.
-    open: Vec<(u64, Hear)>,
+    open: Vec<(u64, Hearer)>,
 }
 
 struct Output {
     number: u64,
     naming: naming::Naming,
-    hear: Hear,
+    hear: Hearer,
 }
 
 impl Plugged {
@@ -96,7 +109,7 @@ impl Computer {
         plugged.outputs.push(Output {
             number,
             naming: naming::alsa(client, name),
-            hear: Box::new(hear),
+            hear: hearer(Box::new(hear)),
         });
         Destination {
             computer: self.clone(),
@@ -119,10 +132,17 @@ impl Source {
     /// Send one message: whoever has the port open has heard it when this
     /// returns.
     pub fn send(&mut self, message: &[u8]) {
-        let mut plugged = self.computer.lock();
-        let input = plugged.inputs.iter_mut().find(|input| input.number == self.number);
-        for (_, hear) in input.into_iter().flat_map(|input| &mut input.open) {
-            hear(message);
+        let open: Vec<Hearer> = {
+            let plugged = self.computer.lock();
+            let input = plugged.inputs.iter().find(|input| input.number == self.number);
+            input
+                .into_iter()
+                .flat_map(|input| &input.open)
+                .map(|(_, hear)| hear.clone())
+                .collect()
+        };
+        for hear in &open {
+            tell(hear, message);
         }
     }
 }
@@ -210,7 +230,7 @@ impl InputPort for Port {
             .iter_mut()
             .find(|input| input.number == self.number)
             .ok_or_else(unplugged)?;
-        input.open.push((connection, hear));
+        input.open.push((connection, hearer(hear)));
         Ok(Box::new(Hearing {
             computer: self.computer.clone(),
             connection,
@@ -248,13 +268,12 @@ impl OutputPort for Port {
 
 impl OpenOutput for Port {
     fn send(&mut self, message: &[u8]) -> Result<(), MidiDeviceError> {
-        let mut plugged = self.computer.lock();
-        let output = plugged
-            .outputs
-            .iter_mut()
-            .find(|output| output.number == self.number)
-            .ok_or_else(unplugged)?;
-        (output.hear)(message);
+        let hear = {
+            let plugged = self.computer.lock();
+            let output = plugged.outputs.iter().find(|output| output.number == self.number);
+            output.ok_or_else(unplugged)?.hear.clone()
+        };
+        tell(&hear, message);
         Ok(())
     }
 }

@@ -165,13 +165,21 @@ class CiTests(unittest.TestCase):
             self.assertEqual(tests.read_known(path, "darwin"), {"everywhere::t", "only_mac::t"})
             self.assertEqual(tests.read_known(path, "linux"), {"everywhere::t", "only_linux::t"})
 
-    def test_tests_that_skip_themselves_here_are_named_and_a_machine_with_a_sequencer_says_nothing(self):
-        import tempfile
-
-        self.assertIn("midi_ports::tests::system", "\n".join(tests.skipped_here("linux", "/no/such/sequencer")))
-        self.assertEqual(tests.skipped_here("darwin", "/no/such/sequencer"), [])
-        with tempfile.NamedTemporaryFile() as sequencer:
-            self.assertEqual(tests.skipped_here("linux", sequencer.name), [])
+    def test_a_test_that_skipped_itself_is_named_from_what_the_run_said(self):
+        log = (
+            "     Running unittests src/lib.rs (target/debug/deps/midi_ports-1)\n"
+            "skipped: tests::system::a_note: no ALSA sequencer here (/dev/snd/seq: No such file)\n"
+            "test tests::system::a_note ... ok\n"
+            "test tests::ports::fine ... skipped: tests::system::an_id: no ALSA sequencer here (denied)\n"
+            "ok\n"
+            "skipped: no recital library here\n"
+        )
+        code, report = self.judge(log, set(), code=0)
+        self.assertEqual(code, 0)
+        text = "\n".join(report)
+        self.assertIn("midi_ports::tests::system::a_note: no ALSA sequencer here (/dev/snd/seq: No such file)", text)
+        self.assertIn("midi_ports::tests::system::an_id: no ALSA sequencer here (denied)", text)
+        self.assertNotIn("skipped", "\n".join(self.judge("test a ... ok\n", set(), code=0)[1]))
 
     def test_the_failures_are_written_with_cargos_own_way_to_run_them_again(self):
         verdict = tests.Verdict()

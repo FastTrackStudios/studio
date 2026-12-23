@@ -260,6 +260,34 @@ fn a_listener_hears_every_message_stamped_until_it_stops() {
     );
 }
 
+/// A device that plays back what it hears, on a port of its own: a message
+/// sent to it has come back when `send` returns.
+#[test]
+fn a_device_that_loops_back_what_it_hears_is_heard() {
+    let computer = fake::Computer::new();
+    let ports = computer.ports("studio tests", Clock::manual(0)).unwrap();
+    let mut back = computer.source("Loop", "Back");
+    let _loop = computer.destination("Loop", "There", move |message| back.send(message));
+    let (there, back) = (PortId::from("out:Loop:There"), PortId::from("in:Loop:Back"));
+    ports
+        .execute(MidiDeviceAction::EnableOutput {
+            port: there.clone(),
+            enabled: true,
+        })
+        .unwrap();
+    ports
+        .execute(MidiDeviceAction::EnableInput {
+            port: back.clone(),
+            enabled: true,
+        })
+        .unwrap();
+    let (to, heard) = std::sync::mpsc::channel();
+    ports.listen(&back, to).unwrap();
+    ports.send(there, vec![0x90, 60, 100]).unwrap();
+    assert_eq!(heard.try_recv(), Ok((0, vec![0x90, 60, 100])));
+    assert_eq!(ports.arrived(), 1, "and for the audio thread");
+}
+
 /// Two identical devices (the same client and port names): told apart by
 /// number, each keeping its id while the other is away, and getting its
 /// own back when plugged in again.

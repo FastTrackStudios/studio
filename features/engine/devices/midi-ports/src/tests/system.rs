@@ -4,9 +4,10 @@
 //! make virtual ports.
 //!
 //! **Skipped where there's no sequencer** (Linux without a `/dev/snd/seq`
-//! this process may open: a CI runner, a container). Each test says so on
-//! stderr, and `scripts/ci-tests.py` names the skip in its report. Where
-//! there is one, a driver that won't answer fails them.
+//! this process may open: a CI runner, a container). Each test that skips
+//! says so on the program's own stderr, which libtest doesn't keep to itself,
+//! and `scripts/ci-tests.py` reports it from there. Where there is one, a
+//! driver that won't answer fails them.
 //!
 //! Every test's ports carry a name of their own: the ports are the
 //! computer's, shared by every test running at once. A message crosses the
@@ -22,14 +23,17 @@ use midir::os::unix::{VirtualInput, VirtualOutput};
 
 use crate::{Clock, MidiPorts};
 
-/// Whether this process can reach a sequencer; said on stderr when not.
-fn sequencer() -> bool {
+/// Whether this process can reach a sequencer; when not, that `test` skips
+/// is said.
+fn sequencer(test: &str) -> bool {
     if !cfg!(target_os = "linux") {
         return true;
     }
     let opened = std::fs::OpenOptions::new().read(true).write(true).open("/dev/snd/seq");
     if let Err(why) = &opened {
-        eprintln!("skipped: no ALSA sequencer here (/dev/snd/seq: {why})");
+        // Written straight out: `eprintln!` is kept by libtest and shown only for a failure.
+        let said = format!("skipped: tests::system::{test}: no ALSA sequencer here (/dev/snd/seq: {why})\n");
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), said.as_bytes()); // Nobody to tell if it can't be said.
     }
     opened.is_ok()
 }
@@ -115,7 +119,7 @@ impl Devices {
 
 #[test]
 fn the_computer_s_own_ports_keep_the_contract_s_promises() {
-    if !sequencer() {
+    if !sequencer("the_computer_s_own_ports_keep_the_contract_s_promises") {
         return;
     }
     use midi_device_conformance as promise;
@@ -133,7 +137,7 @@ fn the_computer_s_own_ports_keep_the_contract_s_promises() {
 
 #[test]
 fn a_message_crosses_the_os_in_and_out() {
-    if !sequencer() {
+    if !sequencer("a_message_crosses_the_os_in_and_out") {
         return;
     }
     let (ports, devices, heard) = (ports(), Devices::new(), Heard::default());
@@ -176,7 +180,7 @@ fn a_message_crosses_the_os_in_and_out() {
 #[cfg(target_os = "linux")]
 #[test]
 fn on_alsa_an_id_is_client_and_port_name() {
-    if !sequencer() {
+    if !sequencer("on_alsa_an_id_is_client_and_port_name") {
         return;
     }
     let (ports, devices) = (ports(), Devices::new());
