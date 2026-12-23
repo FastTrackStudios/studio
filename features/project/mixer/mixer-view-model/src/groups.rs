@@ -124,6 +124,32 @@ fn set_part(id: GroupId, group: &Group, track: TrackId, role: Option<Role>) -> G
     GroupAction::PutGroup { id, group: next }
 }
 
+/// `family` linked in `group` or not, the other way at a press. In a group
+/// with a VCA too, a member of the VCA alone stays out of what's linked, and
+/// the last family stays linked: with none, the group would be its VCA, and
+/// who was in it forgotten.
+fn link_row(id: GroupId, group: &Group, family: Family) -> Row {
+    let mut linked = group.linked.clone();
+    let on = linked.remove(&family);
+    let with_vca = linked.contains(&Family::Vca);
+    if on && with_vca && linked.len() == 1 {
+        return Row::Dim(format!("{}: the last it links besides its VCA", family_name(family)));
+    }
+    if !on {
+        linked.insert(family);
+    }
+    if on || !with_vca {
+        return pick(family_name(family), on, GroupAction::SetLinked { id, linked });
+    }
+    let mut next = Group { linked, ..group.clone() };
+    for (track, member) in &mut next.members {
+        if part(group, *track).is_none() {
+            member.except.insert(family, None);
+        }
+    }
+    pick(family_name(family), false, GroupAction::PutGroup { id, group: next })
+}
+
 /// One group's rows for `track`: in it or not, its part, what it links. Its
 /// part in the group's VCA, if it has one, is the VCA's list's.
 fn group_rows(project: &ProjectState, id: GroupId, group: &Group, track: TrackId) -> Vec<Row> {
@@ -143,14 +169,10 @@ fn group_rows(project: &ProjectState, id: GroupId, group: &Group, track: TrackId
         ];
         rows.extend(parts.map(|(role, label)| to(label, part == role, Some(role))));
     }
-    let links = Family::ALL.into_iter().filter(|family| *family != Family::Vca).map(|family| {
-        let mut linked = group.linked.clone();
-        let on = !linked.remove(&family);
-        if on {
-            linked.insert(family);
-        }
-        pick(family_name(family), !on, GroupAction::SetLinked { id, linked })
-    });
+    let links = Family::ALL
+        .into_iter()
+        .filter(|family| *family != Family::Vca)
+        .map(|family| link_row(id, group, family));
     rows.push(Row::Sub("Moves together".into(), links.collect()));
     rows.extend([
         Row::Separator,

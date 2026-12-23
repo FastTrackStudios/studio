@@ -250,3 +250,39 @@ fn joining_and_changing_part_in_a_group_with_a_vca_leaves_the_vca_as_it_is() {
         (None, Some(Role::Lead))
     );
 }
+
+/// What a group with a VCA links is switched off and on: who is in the VCA
+/// alone is in nothing more for it, and the last family can't be switched
+/// off, which would leave no way back.
+#[test]
+fn linking_a_family_again_leaves_a_track_of_the_vca_alone_out_of_it() {
+    let project = mixed();
+    let links = |project: &ProjectState| inside(inside(&groups::menu(project, KICK, &[]), "1 Drums"), "Moves together").to_vec();
+    let mut now = project.clone();
+    for family in ["Pan", "Volume", "Mute"] {
+        let off = after(&now, choice(&links(&now), family));
+        assert!(!choice(&links(&off), family).0, "{family} off");
+        now = after(&off, choice(&links(&off), family));
+        assert_eq!(now.groups, project.groups, "{family} off and on: as it was");
+    }
+    let others = [
+        "Pan",
+        "Width",
+        "Mute",
+        "Solo",
+        "Record arm",
+        "Polarity",
+        "Automation mode",
+        "Item edits",
+    ];
+    let volume = others
+        .into_iter()
+        .fold(project.clone(), |project, family| after(&project, choice(&links(&project), family)));
+    let last: Vec<Row> = links(&volume).into_iter().filter(|row| matches!(row, Row::Dim(_))).collect();
+    assert_eq!(last, [Row::Dim("Volume: the last it links besides its VCA".into())]);
+    // And all of them back: the drums and the bass still only in the VCA.
+    let back = others
+        .into_iter()
+        .fold(volume, |project, family| after(&project, choice(&links(&project), family)));
+    assert_eq!(back.groups, project.groups);
+}
