@@ -270,15 +270,29 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
     out
 }
 
+/// Ids none of `taken` is, each once: past the highest while there are
+/// any, then the gaps.
+fn fresh_ids(taken: impl IntoIterator<Item = u64>) -> impl FnMut() -> u64 {
+    let mut taken: std::collections::BTreeSet<u64> = taken.into_iter().collect();
+    move || {
+        let past = taken.last().map_or(Some(1), |last| last.checked_add(1));
+        let id = past.or_else(|| (1..=u64::MAX).find(|id| !taken.contains(id))).unwrap_or_default();
+        taken.insert(id);
+        id
+    }
+}
+
 /// The comp playing on each of `tracks` made into plain items on a lane of
 /// its own, that lane chosen: what's heard doesn't change
 /// ([`audio_item::comp::flatten`], the rule the comp plays by), and it is
 /// items to edit from then on. The comp and its takes are left, to go back
-/// to. The lane is the first of `C1`, `C2`… the track hasn't, as REAPER names
-/// a comp's, so a recording takes it for no take. A track with no comp
-/// playing, or with nothing under it, is left as it is.
+/// to. Its audio only, which is all a comp plays: a track's other items
+/// sound whichever lane they're on. The lane is the first of `C1`, `C2`… the
+/// track hasn't, as REAPER names a comp's, so a recording takes it for no
+/// take. A track with no comp playing, or with no audio under it, is left as
+/// it is.
 fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectAction> {
-    let mut next = crate::drag::next_item_id(project);
+    let mut item_id = fresh_ids(project.items.all().iter().map(|item| item.id.0));
     let mut out = Vec::new();
     for track in tracks {
         let owner = Owner::Track(*track);
@@ -286,12 +300,9 @@ fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectActio
         if comping.active_comp().is_none() {
             continue;
         }
-        let lane = comping::LaneId(comping.lanes().iter().map(|lane| lane.id.0).max().unwrap_or(0) + 1);
-        let id = || {
-            next += 1;
-            item::ItemId(next - 1)
-        };
-        let items = audio_item::comp::flatten(project.items.on(*track), &comping, |item| project.compings.get(Owner::Item(item)), lane, id);
+        let lane = comping::LaneId(fresh_ids(comping.lanes().iter().map(|lane| lane.id.0))());
+        let audio = project.items.on(*track).filter(|item| item.kind == audio_item::KIND);
+        let items = audio_item::comp::flatten(audio, &comping, |item| project.compings.get(Owner::Item(item)), lane, || item::ItemId(item_id()));
         if items.is_empty() {
             continue;
         }
@@ -589,6 +600,25 @@ mod tests {
         assert_eq!(lanes.comp(CompId(1)), comped.comping(Owner::Track(KEYS)).comp(CompId(1)));
         // A lane plays now, no comp: nothing to flatten.
         assert!(asked(Command::FlattenComp, &after, &tracks).is_empty());
+
+        // Takes that snap past where a piece ends, a MIDI item on a lane (it
+        // sounds whatever the comp says: not to be doubled), and the highest
+        // ids taken.
+        let mut awkward: Vec<ProjectAction> = [101, 102].map(|id| ItemAction::SetSnapOffset { id: ItemId(id), seconds: 5.0 }.into()).into();
+        let mut notes = item::Item::new(ItemId(u64::MAX), KEYS, "midi", 1.0, 8.0);
+        notes.lane = Some(LaneId(1));
+        awkward.push(ItemAction::AddItem { item: notes }.into());
+        awkward.push(on(CompingAction::AddLane { lane: Lane::new(LaneId(u64::MAX), "3"), at: None }));
+        let comped = comped.apply_all(&awkward).expect("builds");
+        let [Asked::Edit(Edit::Together(flat))] = &asked(Command::FlattenComp, &comped, &tracks)[..] else { panic!("one step") };
+        let after = comped.apply_all(flat).expect("every piece is an item that can be kept");
+        let kinds = |project: &ProjectState, kind: &str| project.items.on(KEYS).filter(|item| item.kind == kind).count();
+        assert_eq!((kinds(&after, "midi"), kinds(&after, "audio")), (1, kinds(&comped, "audio") + 2));
+        // MIDI alone on the lanes: the comp plays none of it.
+        let midi_only = comped.apply_all(&[101, 102].map(|id| ItemAction::RemoveItem { id: ItemId(id) }.into())).expect("removes");
+        let audio = midi_only.items.on(KEYS).filter(|item| item.kind == "audio" && item.lane.is_some()).count();
+        assert_eq!(audio, 0);
+        assert!(asked(Command::FlattenComp, &midi_only, &tracks).is_empty());
     }
 
     #[test]

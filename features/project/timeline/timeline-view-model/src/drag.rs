@@ -394,7 +394,7 @@ fn tracks_between(project: &ProjectState, a: Option<TrackId>, b: Option<TrackId>
 }
 
 /// An item id past every item's.
-pub(crate) fn next_item_id(project: &ProjectState) -> u64 {
+fn next_item_id(project: &ProjectState) -> u64 {
     project.items.all().iter().map(|item| item.id.0).max().unwrap_or(0) + 1
 }
 
