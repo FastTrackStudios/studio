@@ -278,6 +278,8 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 self.refused.borrow_mut().insert(at.to_owned());
                 Err(NotKept::Ever(read_only()))
             }
+            // Put away on the device meanwhile (`unwritten`).
+            Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(Saving::Failed("no connection. Kept on this device until there is one".to_owned()))),
             Err(why) => Err(NotKept::Yet(Saving::Failed(format!("{}: {why}. Trying again shortly", chart.title)))),
         }
     }
