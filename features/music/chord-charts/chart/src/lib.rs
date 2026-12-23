@@ -252,8 +252,12 @@ pub enum HeaderField {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "mark", rename_all = "snake_case")]
 pub enum BarMark {
-    /// How loud from here (`ppp` to `fff`, `sf`, `sfz`, `fp`).
-    Dynamic { level: String },
+    /// How loud from its beat `beat` on (`ppp` to `fff`, `sf`, `sfz`, `fp`).
+    Dynamic {
+        level: String,
+        #[serde(default = "first_beat")]
+        beat: u8,
+    },
     /// The tempo from this bar, in beats a minute.
     Tempo { bpm: u32 },
     /// The meter from this bar on, or this bar only (`once`).
@@ -271,6 +275,10 @@ pub enum BarMark {
     /// Louder or softer little by little, from this bar's start to the end
     /// of the last of `bars` bars, all in its section.
     Hairpin { swell: Swell, bars: u8 },
+}
+
+fn first_beat() -> u8 {
+    1
 }
 
 /// Which way a [`BarMark::Hairpin`] goes.
@@ -600,7 +608,7 @@ impl ChartPage {
 pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
     let refuse = |why: &str| Err(ChartRefusal::NotAMark { why: String::from(why) });
     match mark {
-        BarMark::Dynamic { level } if !DYNAMICS.contains(&level.as_str()) => refuse("a dynamic is ppp to fff, sf, sfz or fp"),
+        BarMark::Dynamic { level, .. } if !DYNAMICS.contains(&level.as_str()) => refuse("a dynamic is ppp to fff, sf, sfz or fp"),
         BarMark::Tempo { bpm } if !(10..=999).contains(bpm) => refuse("a tempo is 10 to 999 beats a minute"),
         BarMark::Meter { numerator, denominator, .. } if !(1..=32).contains(numerator) || !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64) => {
             refuse("a meter is 1 to 32 beats of a whole, half, quarter… to a 64th")

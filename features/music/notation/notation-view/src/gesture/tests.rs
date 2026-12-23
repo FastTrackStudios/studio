@@ -260,6 +260,8 @@ fn ctrl_l_types_a_bar_s_words_afresh() {
     assert_eq!(key(&page, &typed, "Enter", plain()).action, Some(ChartAction::SetLyric { bar: 3, words: ":2 hi".into() }));
     let blank = Editing { selected: Selected::Bar(3), typing: Some(Typing { entry: Entry::Words, text: String::new(), selected: false }) };
     assert_eq!(key(&page, &blank, "Enter", plain()).action, None, "nothing typed: the words kept");
+    let placed = Editing { selected: Selected::Bar(3), typing: Some(Typing { entry: Entry::Words, text: ":3 ".into(), selected: false }) };
+    assert_eq!(key(&page, &placed, "Enter", plain()).action, None, "nor when only their place is there");
     let dash = Editing { selected: Selected::Bar(3), typing: Some(Typing { entry: Entry::Words, text: "-".into(), selected: false }) };
     assert_eq!(key(&page, &dash, "Enter", plain()).action, Some(ChartAction::SetLyric { bar: 3, words: String::new() }), "a lone dash: no words");
 }

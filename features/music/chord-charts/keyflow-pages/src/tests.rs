@@ -829,7 +829,7 @@ mod palette {
     #[test]
     fn a_mark_the_selected_bar_has_is_lit() {
         let input = InputState::default();
-        let marks = [BarMark::Dynamic { level: "mf".into() }, BarMark::Tempo { bpm: 90 }, BarMark::RepeatEnd { times: 3 }];
+        let marks = [BarMark::Dynamic { level: "mf".into(), beat: 1 }, BarMark::Tempo { bpm: 90 }, BarMark::RepeatEnd { times: 3 }];
         let mf = chart::DYNAMICS.iter().position(|d| *d == "mf").expect("mf") as u8;
         assert!(lit(Action::Mark(Mark::Dynamic(mf)), &input, &marks));
         assert!(!lit(Action::Mark(Mark::Dynamic(mf + 1)), &input, &marks));

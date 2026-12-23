@@ -456,8 +456,9 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
         match (typed.entry, editing.selected) {
             (Entry::Chord, Selected::Beat { bar, beat }) => (!text.is_empty()).then(|| ChartAction::SetChord { bar, beat, chord: text.clone() }),
             (Entry::Key, _) => bar.filter(|_| !text.is_empty()).map(|bar| ChartAction::SetKey { bar, key: text.clone() }),
-            // Nothing typed keeps the words; a lone `-` takes them away.
-            (Entry::Words, _) if text.is_empty() => None,
+            // Nothing typed (or only the place it started with) keeps the
+            // words; a lone `-` takes them away.
+            (Entry::Words, _) if text.is_empty() || text.strip_prefix(':').is_some_and(|at| at.chars().all(|c| c.is_ascii_digit() || c == '.')) => None,
             (Entry::Words, _) => bar.map(|bar| ChartAction::SetLyric { bar, words: if text == "-" { String::new() } else { text.clone() } }),
             // Blank takes the cue away.
             (Entry::Cue, _) => bar.map(|bar| ChartAction::SetCue { bar, cue: text.clone() }),
