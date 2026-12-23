@@ -149,6 +149,11 @@ pub struct DynBand {
     side_makeup: f64,
     applied_gain_db: f64,
     gain_smooth_coeff: f64,
+    /// How much of its filter is heard, 0 (none) to 1, on its way there
+    /// while it is switched: the static band's ~5 ms, so a switch never
+    /// clicks ([`Self::tick_switching`]).
+    presence: f64,
+    presence_coeff: f64,
     sample_rate: f64,
 }
 
@@ -167,6 +172,8 @@ impl DynBand {
             side_makeup: 1.0,
             applied_gain_db: 0.0,
             gain_smooth_coeff: 0.0,
+            presence: 1.0,
+            presence_coeff: 0.0,
             sample_rate,
         };
         b.update(sample_rate);
@@ -177,6 +184,7 @@ impl DynBand {
     /// Never call per sample.
     pub fn update(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
+        self.presence_coeff = crate::runtime::band::bypass_coeff(sample_rate);
         // The detector's span is the band's range, so the drive it reports is
         // decibels over threshold rather than a fraction of a fixed window —
         // see `DetectorParams::span_db`. Without this the curve's slope grows
@@ -372,6 +380,51 @@ impl DynBand {
         self.apply(left, right, d, false);
     }
 
+    /// Whether it filters the sound, once any switch has landed.
+    const fn filters(&self) -> bool {
+        self.params.enabled && !self.params.modulate_only
+    }
+
+    /// Whether it is partway between heard and not: it wants
+    /// [`tick_switching`](Self::tick_switching) until it lands.
+    pub(crate) const fn is_switching(&self) -> bool {
+        let landed = if self.filters() { 1.0 } else { 0.0 };
+        self.presence.to_bits() != f64::to_bits(landed)
+    }
+
+    /// Land any switch at once: what is loaded starts as it is set.
+    pub(crate) const fn snap_switch(&mut self) {
+        self.presence = if self.filters() { 1.0 } else { 0.0 };
+    }
+
+    /// [`tick_linked`](Self::tick_linked) while it is being switched on or
+    /// off: its filter fades in, or out at the gain it had. Once out, the
+    /// sound its filters held is dropped, so it can't be heard when the band
+    /// comes back; what its detector has learned stays.
+    pub(crate) fn tick_switching(&mut self, left: &mut f64, right: &mut f64, side: f64, difference: f64) {
+        let (dry_left, dry_right) = (*left, *right);
+        let landing = if self.filters() {
+            self.tick_linked(left, right, side, difference);
+            1.0
+        } else {
+            self.filter_sample(left, right);
+            0.0
+        };
+        self.presence += (landing - self.presence) * self.presence_coeff;
+        if (landing - self.presence).abs() < 1.0e-4 {
+            self.presence = landing;
+        }
+        *left = self.presence.mul_add(*left - dry_left, dry_left);
+        *right = self.presence.mul_add(*right - dry_right, dry_right);
+        if self.presence == 0.0 {
+            self.filter.reset();
+            // A band that only modulates is still listening through these.
+            if !self.params.enabled {
+                self.reset_side();
+            }
+        }
+    }
+
     fn drive(&mut self, left: f64, right: f64, side: f64, difference: f64) -> f64 {
         let component = match self.params.placement {
             _ if self.params.keyed => side,
@@ -436,7 +489,12 @@ impl DynBand {
             self.applied_gain_db = target;
         }
         self.filter.set_gain_db(self.applied_gain_db);
+        self.filter_sample(left, right);
+    }
 
+    /// Its filter as it stands, on the part of the image it works on.
+    #[inline]
+    fn filter_sample(&mut self, left: &mut f64, right: &mut f64) {
         match self.params.placement {
             Placement::Stereo => {
                 *left = self.filter.tick(0, *left);
@@ -463,13 +521,18 @@ impl DynBand {
 
     pub const fn reset(&mut self) {
         self.filter.reset();
+        self.reset_side();
+        self.detector.reset();
+        self.applied_gain_db = self.params.base_gain_db;
+        self.snap_switch();
+    }
+
+    const fn reset_side(&mut self) {
         self.side_bp.reset();
         self.side_hp.reset();
         self.side_lp.reset();
         self.side_hp2.reset();
         self.side_lp2.reset();
-        self.detector.reset();
-        self.applied_gain_db = self.params.base_gain_db;
     }
 }
 

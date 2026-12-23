@@ -312,6 +312,19 @@ impl Detector {
         (self.sample_rate / 1000.0) as u32
     }
 
+    /// The level it hears now, dB, as the threshold is held against: over
+    /// the programme's own in relative mode.
+    #[must_use]
+    pub fn level_db(&self) -> f64 {
+        // √2: a full-scale sine reads full scale, as in `tick_level`.
+        let level = 10.0 * (2.0 * self.ms_state.max(self.right_ms)).max(1.0e-20).log10();
+        if self.params.relative {
+            level - 10.0 * self.prog_ms_state.max(1.0e-20).log10()
+        } else {
+            level
+        }
+    }
+
     /// Effective (threshold, knee) — learned values while auto is on.
     #[must_use]
     pub fn effective_threshold(&self) -> (f64, f64) {

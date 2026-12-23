@@ -90,7 +90,9 @@ fn Panel(face: FaceProps) -> Element {
                     if value(&eq::band_id(id::BAND_ON, i), 0.0) > 0.5 {
                         {let x = x_at(value(&eq::band_id(id::BAND_FREQ, i), 1000.));
                         let y = 135. - value(&eq::band_id(id::BAND_GAIN, i), 0.) * 7.;
-                        rsx! { g { style: "cursor:move",
+                        // A bypassed band is still here to edit, and faint.
+                        let opacity = if value(&eq::band_id(id::BAND_BYPASS, i), 0.) > 0.5 { "0.4" } else { "1" };
+                        rsx! { g { style: "cursor:move", opacity,
                             onmousedown: move |evt| {
                                 evt.prevent_default();
                                 let p=evt.client_coordinates();
@@ -159,8 +161,10 @@ fn Panel(face: FaceProps) -> Element {
                 for i in 0..eq::BANDS {
                     {let active = value(&eq::band_id(id::BAND_ON, i), 0.0) > 0.5;
                     let ink = if active || band == i { "#080f17" } else { "#d4dfeb" };
+                    let bypassed = active && value(&eq::band_id(id::BAND_BYPASS, i), 0.) > 0.5;
+                    let (mark, title) = if bypassed { ("line-through", "Bypassed") } else { ("none", "") };
                     let color = if band == i { "#90e7d5" } else if active { "#abc5ff" } else { "#343f4d" };
-                    rsx! { button { style: "background:{color};border:0;color:{ink};min-width:26px;flex:1;padding:5px 0;border-radius:3px;font-weight:650;cursor:pointer",
+                    rsx! { button { title, style: "text-decoration:{mark};background:{color};border:0;color:{ink};min-width:26px;flex:1;padding:5px 0;border-radius:3px;font-weight:650;cursor:pointer",
                         onclick: move |_| selected.set(i), "{i+1}" } }}
                 }
             }
@@ -175,7 +179,7 @@ fn Panel(face: FaceProps) -> Element {
                 span { style: "color:#96a5b8;margin-left:auto", "Double-click to reset · Alt + double-click to type" }
             }
             div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:12px 10px",
-                for field in eq::BAND_IDS {
+                for field in eq::BAND_IDS.into_iter().chain([id::BAND_BYPASS]) {
                     {control(&face, &eq::band_id(field, band), snap() && field == id::BAND_FREQ)}
                 }
             }
@@ -416,6 +420,7 @@ mod tests {
             ("dynrange_1", -4.),
             ("spectral_1", 1.),
             ("character", mode - 1.),
+            ("bypass_4", 1.),
         ] {
             values[eq::position(id).unwrap()] = value;
         }
@@ -442,5 +447,56 @@ mod tests {
                 .unwrap();
             }
         }
+    }
+
+    /// Every band but the first two bypassed and not in use; a bell drawn
+    /// into the third, and what the panel sent for it.
+    #[component]
+    fn Sketched() -> Element {
+        let parameters = eq::parameters();
+        let mut values = parameters.iter().map(|p| p.default).collect::<Vec<_>>();
+        for band in 2..eq::BANDS {
+            values[eq::bypass_position(band)] = 1.;
+        }
+        let mut sent = use_hook(|| CopyValue::new(Vec::new()));
+        let face = FaceProps {
+            session: None,
+            parameters,
+            values,
+            form: FormFactor::Panel,
+            name: "EQ".into(),
+            processor: PROCESSOR.into(),
+            bypassed: false,
+            on_change: EventHandler::new(move |(id, value): (parameters::ParameterId, f64)| sent.write().push(format!("{id:?}={value}"))),
+            on_bypass: None,
+        };
+        let band = tools::add_bells(&face, &[(1_000., 6., 1.)]);
+        rsx! { "{band:?} {sent.read().join(\" \")}" }
+    }
+
+    #[test]
+    fn a_bell_drawn_into_a_bypassed_band_is_heard() {
+        let html = dioxus_ssr::render_element(rsx! { Sketched {} });
+        assert!(
+            html.contains("Some(2)") && html.contains("bypass_3") && html.contains("on_3"),
+            "{html}"
+        );
+        assert!(!html.contains("bypass_4"), "{html}");
+    }
+
+    #[test]
+    fn a_bypassed_band_is_flat_and_shown_as_bypassed() {
+        let of = |bypassed: f64| {
+            let value = move |id: &str, fallback: f64| match id {
+                "on_3" => 1.,
+                "gain_3" => 12.,
+                "bypass_3" => bypassed,
+                _ => fallback,
+            };
+            response(&value, &[1_000.])[0]
+        };
+        assert!(of(0.) > 3. && of(1.).abs() < 0.1, "{} and {}", of(0.), of(1.));
+        let html = dioxus_ssr::render_element(rsx! { Fixture { mode: 1. } });
+        assert!(html.contains("line-through") && html.contains("Bypass"));
     }
 }

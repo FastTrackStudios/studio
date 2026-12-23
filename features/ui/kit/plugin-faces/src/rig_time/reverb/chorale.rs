@@ -202,8 +202,22 @@ fn chart(b: &mut Builder<'_>, parent: NodeId, at: (f64, f64, f64, f64), compact:
     );
     let spread = format!("(0.45 + 0.55 * norm({VERB}/size))");
     let reach = w.min(h) * 0.42;
-    // Its aura: the field its voices fill.
+    // The voices: each its own place in the cluster, as (across, down) of its
+    // reach.
+    let n = if compact { 9 } else { 14 };
+    let places: Vec<(f64, f64)> = (0..n)
+        .map(|i| {
+            let f = f64::from(i);
+            (
+                crate::reverb::jitter(f * 1.91 + 0.3),
+                crate::reverb::jitter(f * 2.73 + 1.1) * 0.7,
+            )
+        })
+        .collect();
+    // Its aura: the field its voices fill, about the middle of them.
     let r = reach * 1.2;
+    let (sx, sy) = places.iter().fold((0.0, 0.0), |(sx, sy), (x, y)| (sx + x, sy + y));
+    let middle = (sx / f64::from(n) * reach, sy / f64::from(n) * reach);
     let aura = b.add(
         parent,
         draw::circle(
@@ -241,7 +255,12 @@ fn chart(b: &mut Builder<'_>, parent: NodeId, at: (f64, f64, f64, f64), compact:
                 .dynamics(Dynamics::spring(120.0, 18.0)),
         );
     };
-    follow(b, aura, &format!("{:.1}", -r), &format!("{:.1}", -r));
+    follow(
+        b,
+        aura,
+        &format!("{:.2} * {spread} - {r:.1}", middle.0),
+        &format!("{:.2} * {spread} - {r:.1}", middle.1),
+    );
     motion::add(
         b,
         aura,
@@ -251,14 +270,9 @@ fn chart(b: &mut Builder<'_>, parent: NodeId, at: (f64, f64, f64, f64), compact:
             .pivot(0.5, 0.5)
             .dynamics(Dynamics::spring(160.0, 22.0)),
     );
-    // The voices: each its own place in the cluster, drifting about it.
-    let n = if compact { 9 } else { 14 };
-    for i in 0..n {
-        let f = f64::from(i);
-        let (jx, jy) = (
-            crate::reverb::jitter(f * 1.91 + 0.3),
-            crate::reverb::jitter(f * 2.73 + 1.1),
-        );
+    // Each voice drifts about its place.
+    for (i, (jx, jy)) in places.into_iter().enumerate() {
+        let f = i as f64;
         let rv = if i % 3 == 0 { 2.8 } else { 2.0 };
         let v = draw::circle(
             "voice",
@@ -285,7 +299,7 @@ fn chart(b: &mut Builder<'_>, parent: NodeId, at: (f64, f64, f64, f64), compact:
             b,
             v,
             &format!("{:.2} * {spread} + {}", jx * reach, wob(1.3)),
-            &format!("{:.2} * {spread} + {}", jy * reach * 0.7, wob(2.9)),
+            &format!("{:.2} * {spread} + {}", jy * reach, wob(2.9)),
         );
         motion::add(
             b,

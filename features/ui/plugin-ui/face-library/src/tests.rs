@@ -134,6 +134,26 @@ fn a_persons_package_replaces_the_factorys_and_reloads_when_saved() {
     assert!(library.refused().is_empty());
 }
 
+#[test]
+fn a_persons_second_pro_is_found_by_name_and_stands_in_for_nothing() {
+    let local = scratch("second-pro");
+    copy(&factory().join("comp/pro"), &local.join("mine"));
+    let manifest = local.join("mine").join(manifest::FILE);
+    let original = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, original.replace("id fts.comp.pro", "id me.comp.pro")).unwrap();
+    let mut library = Library::open(vec![(factory(), Origin::Factory), (local, Origin::Local)], effect_schemas::all());
+    assert!(library.refused().is_empty(), "{:#?}", library.refused());
+    assert!(library.find("me.comp.pro").is_some());
+    assert_eq!(library.pro("comp").unwrap().face.id(), "fts.comp.pro");
+
+    // Under the factory's id it is the effect's own Pro.
+    std::fs::write(&manifest, original).unwrap();
+    bump(&manifest);
+    assert!(library.reload_if_changed());
+    let pro = library.pro("comp").unwrap();
+    assert_eq!((pro.face.id(), &pro.origin), ("fts.comp.pro", &Origin::Local));
+}
+
 /// A file's time moved on, so a write within the clock's resolution is
 /// still seen as a change.
 fn bump(path: &Path) {
@@ -200,4 +220,23 @@ fn an_amp_face_serves_both_amp_effects_from_one_folder() {
     assert_eq!(player.face.manifest().effect, "nam");
     assert_eq!(simulator.folder, player.folder);
     assert!(!factory().join("nam/ac30").exists(), "carried once");
+}
+
+/// A tail's times are looked up by frequency, against the spectrum they
+/// belong to: the same points over the same band, down to no time at all.
+#[test]
+fn a_tails_times_lie_on_the_spectrums_band() {
+    use frame::feed::proto::FeedKind;
+    let band = |feed: &str| match super::feed_kind(feed) {
+        FeedKind::Spectrum {
+            bins,
+            f_min,
+            f_max,
+            floor_db,
+        } => Some((bins, f_min, f_max, floor_db)),
+        _ => None,
+    };
+    let (bins, f_min, f_max, _) = band("spectrum_wet").expect("a spectrum");
+    assert_eq!(band("tail_curve"), Some((bins, f_min, f_max, 0.0)));
+    assert_eq!(band("tail_seconds"), None, "one time for the whole");
 }

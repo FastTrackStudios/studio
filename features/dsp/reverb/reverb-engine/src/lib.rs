@@ -30,6 +30,9 @@
 //! tempo change under a synced convolution decay remakes it on the audio
 //! thread, allocation-free but slow, 4 to 15 ms.)
 
+mod live;
+mod tails;
+
 use std::sync::Arc;
 
 use architect::rt::{self, Busy, Collector, GiveBack};
@@ -44,6 +47,9 @@ use reverb_dsp::{ReverbChain, Spectra, Tail};
 use reverb_dsp::algorithm::{DECAY_RATE_MIN, DecayBand};
 use reverb_dsp::chain::{Placement, PostEqBand};
 use time::{Block, SampleRate};
+
+pub use live::LONGEST_TAIL_S;
+use tails::{Asked, Tails};
 
 /// How many chains may be on their way at once (sent, or back and not yet freed).
 const IN_FLIGHT: usize = 4;
@@ -301,15 +307,6 @@ impl From<Busy> for ReverbError {
     }
 }
 
-/// A tail and what it was worked out for, on a chain of the control side's
-/// own that never plays.
-struct Told {
-    chain: Box<ReverbChain>,
-    values: Values,
-    tempo: Option<f64>,
-    tail: Tail,
-}
-
 /// The reverb.
 #[architect::processor(name = "reverb")]
 pub struct Reverb {
@@ -339,7 +336,7 @@ pub struct Reverb {
     playing_at: f64,
     /// The tail last worked out ([`ReverbController::tail`]).
     #[control]
-    told: Option<Told>,
+    tails: Tails,
     chain: Box<ReverbChain>,
     /// The values `chain` was made with, or last had written in.
     playing: Values,
@@ -397,7 +394,7 @@ impl Reverb {
             returns,
             collector,
             spectra,
-            None,
+            Tails::default(),
             chain,
             values,
             None,
@@ -474,34 +471,19 @@ impl ReverbController {
     /// seconds, infinite where it holds ([`Tail`]).
     ///
     /// Worked out on this thread from a chain that never plays, and kept
-    /// until a parameter or the tempo changes: a panel asks every frame.
-    /// The first after a change costs well under a millisecond on a looped
-    /// engine; the convolution's and Reflections' are measured from their
-    /// impulse response, which takes some tens.
+    /// until a parameter that shapes it changes. That is slow: some 10 ms
+    /// for a looped engine, up to 100 for the convolution, whose impulse
+    /// response is made and measured (`examples/tail_cost.rs`). A panel asks
+    /// for [`feeds`](Self::feeds), which never waits for it.
     #[must_use]
     pub fn tail(&self) -> Tail {
-        let values = self.values();
+        self.tails.lock().clone().now(self.asked())
+    }
+
+    /// The tail to work out: the parameters as set, the tempo playing.
+    fn asked(&self) -> Asked {
         let tempo = Some(self.playing_at()).filter(|bpm| *bpm > 0.0);
-        let mut told = self.told.lock();
-        if let Some(told) = told.as_ref()
-            && told.values == values
-            && told.tempo == tempo
-        {
-            return told.tail;
-        }
-        let mut chain = match told.take() {
-            Some(told) if !rebuilds(&told.values, &values) => told.chain,
-            _ => {
-                let (rate, max_frames) = *self.format.lock();
-                Box::new(chain(&values, rate, max_frames))
-            }
-        };
-        sync_at(&mut chain, &values, tempo);
-        // Its smoothers land.
-        chain.reset();
-        let tail = chain.tail();
-        *told = Some(Told { chain, values, tempo, tail });
-        tail
+        Asked::new(&self.values(), tempo, *self.format.lock())
     }
 
     /// Free the chains that have come back. Returns how many.

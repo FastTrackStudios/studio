@@ -89,6 +89,7 @@ controls {
         label "Tone"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tone, law @linear{slope 0.01, at 0}})
     }
@@ -124,6 +125,7 @@ controls {
         label "Character A"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param chara, law @linear{slope 0.01, at 0}})
     }
@@ -131,6 +133,7 @@ controls {
         label "Character B"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param charb, law @linear{slope 0.01, at 0}})
     }
@@ -213,6 +216,7 @@ controls {
         label "Diffusion Size"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param diff_size, law @linear{slope 0.01, at 0}})
     }
@@ -590,6 +594,7 @@ controls {
         label "Tap 1 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_1, law @linear{slope 0.01, at 0}})
     }
@@ -617,6 +622,7 @@ controls {
         label "Tap 2 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_2, law @linear{slope 0.01, at 0}})
     }
@@ -644,6 +650,7 @@ controls {
         label "Tap 3 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_3, law @linear{slope 0.01, at 0}})
     }
@@ -671,6 +678,7 @@ controls {
         label "Tap 4 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_4, law @linear{slope 0.01, at 0}})
     }
@@ -698,6 +706,7 @@ controls {
         label "Tap 5 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_5, law @linear{slope 0.01, at 0}})
     }
@@ -725,6 +734,7 @@ controls {
         label "Tap 6 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_6, law @linear{slope 0.01, at 0}})
     }
@@ -752,6 +762,7 @@ controls {
         label "Tap 7 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_7, law @linear{slope 0.01, at 0}})
     }
@@ -772,6 +783,7 @@ controls {
         label "Tap 8 Time"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_time_8, law @linear{slope 0.01, at 0}})
     }
@@ -779,6 +791,7 @@ controls {
         label "Tap 8 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_8, law @linear{slope 0.01, at 0}})
     }
@@ -806,6 +819,7 @@ controls {
         label "Tap 9 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_9, law @linear{slope 0.01, at 0}})
     }
@@ -833,6 +847,7 @@ controls {
         label "Tap 10 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_10, law @linear{slope 0.01, at 0}})
     }
@@ -860,6 +875,7 @@ controls {
         label "Tap 11 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_11, law @linear{slope 0.01, at 0}})
     }
@@ -887,6 +903,7 @@ controls {
         label "Tap 12 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_12, law @linear{slope 0.01, at 0}})
     }
@@ -914,6 +931,7 @@ controls {
         label "Tap 13 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_13, law @linear{slope 0.01, at 0}})
     }
@@ -941,6 +959,7 @@ controls {
         label "Tap 14 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_14, law @linear{slope 0.01, at 0}})
     }
@@ -968,6 +987,7 @@ controls {
         label "Tap 15 Level"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param tap_level_15, law @linear{slope 0.01, at 0}})
     }

@@ -7982,8 +7982,10 @@ dependencies = [
  "parameters",
  "plugin-input",
  "reverb",
+ "serde_json",
  "studio-utils",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -9203,7 +9205,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=eecf752c9e0d908b394e881af4bb0c66618af6a9#eecf752c9e0d908b394e881af4bb0c66618af6a9"
+source = "git+https://github.com/FastTrackStudios/frame?rev=a7efb4364179e27631848a13566aa7d2c304568f#a7efb4364179e27631848a13566aa7d2c304568f"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -20821,7 +20823,11 @@ dependencies = [
  "dioxus-native",
  "dirs",
  "drum-trigger",
+ "effect-face",
+ "effect-panel",
+ "effect-schemas",
  "eq",
+ "face-library",
  "frame",
  "gate",
  "headless-window",
@@ -26494,12 +26500,16 @@ dependencies = [
  "blitz-traits",
  "comping",
  "dioxus",
+ "effect-face",
+ "effect-panel",
+ "face-library",
  "fts-audio-ui",
  "headless-window",
  "item",
  "key-bindings",
  "media",
  "mixer",
+ "parameters",
  "peniko 0.6.1",
  "project",
  "theme",

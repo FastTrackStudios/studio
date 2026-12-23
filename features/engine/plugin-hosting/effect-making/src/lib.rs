@@ -108,10 +108,17 @@ pub type Collect = Box<dyn Fn() + Send + Sync>;
 /// Read on the screen clock, outside the audio callback.
 pub type CompressorMeters = Box<dyn Fn() -> comp::MeterReadings + Send + Sync>;
 
+/// What an effect's panel draws of it while it plays, by the names its
+/// schema gives them (`spectrum`, `band_gain_3`), read on the screen clock.
+/// The effect measures only while this is being read. Shared, so the engine
+/// lets go of its mix before reading: one may take a while to work out.
+pub type EffectFeeds = std::sync::Arc<dyn Fn() -> Vec<(String, Vec<f64>)> + Send + Sync>;
+
 /// A slot's effect, made: the processor for the graph, and what follows the
 /// slot's parameter values into it.
 pub struct Made {
     pub compressor_meters: Option<CompressorMeters>,
+    pub feeds: Option<EffectFeeds>,
     pub processor: Box<dyn Processor>,
     pub parameters: Parameters,
     /// The most latency the effect can have, for its slot's dry line.

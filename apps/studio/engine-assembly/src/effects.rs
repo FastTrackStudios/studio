@@ -217,6 +217,7 @@ fn silent_in_session(id: &PluginId) -> bool {
 fn silent_no_op() -> Made {
     Made {
         compressor_meters: None,
+        feeds: None,
         processor: Box::new(SilentNoOp::new()),
         parameters: Box::new(|_: &effect_making::Values| None),
         most_latency: 0,
@@ -288,9 +289,10 @@ pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
 }
 
 /// A chain of `block` alone, as it's run when its processor can't take it
-/// (its bypass and wet are its slot's, around the chain).
+/// (its bypass and wet are its slot's, around the chain; its view is the
+/// window's).
 pub fn chain_of_one(block: &Block) -> signal::Chain {
-    let mut alone = block.clone();
+    let mut alone = block.clone().without_view();
     (alone.bypass, alone.unloaded, alone.wet) = (false, false, 1.0);
     signal::Chain::serial(block.id.clone(), vec![alone])
 }
@@ -404,6 +406,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     let most_latency = processor.latency().max(making.rate.hz());
     Ok(Made {
         compressor_meters: None,
+        feeds: None,
         processor,
         parameters: Box::new(move |values: &Values| {
             for (index, value) in slot_values(values) {

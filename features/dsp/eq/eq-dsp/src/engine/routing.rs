@@ -155,9 +155,10 @@ impl FtsEq {
             return;
         };
         d.params.enabled = go_dynamic || modulated;
-        d.params.modulate_only = modulated;
+        // Switched off, it keeps the settings it had while it fades out.
         if go_dynamic || modulated {
             const BASE_RELEASE_MS: f64 = 300.0;
+            d.params.modulate_only = modulated;
             d.params.shape = dyn_shape.unwrap_or(crate::dynamics::DynShape::Bell);
             d.params.freq_hz = freq;
             d.params.q = q;
@@ -255,6 +256,9 @@ impl FtsEq {
             };
             d.detector.params.release_ms = base_rel * 8.0f64.powf((rel.clamp(0.0, 100.0) - 50.0) / 50.0);
             d.update(self.sample_rate);
+        }
+        if !self.played {
+            d.snap_switch();
         }
     }
 }

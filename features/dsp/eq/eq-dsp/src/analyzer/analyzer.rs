@@ -24,11 +24,15 @@ use crate::analyzer::smoother::SpectrumSmoother;
 use crate::analyzer::tilter::SpectrumTilter;
 use crate::analyzer::window::{WindowKind, build_scaled};
 
+use dsp_core::audio::watched::Watched;
 use std::sync::Arc;
 
 const FLOOR_DB: f32 = -200.0;
 /// Rings hold a few max-size frames so a slow UI tick never loses recent audio.
 const RING_FRAMES: usize = 4;
+
+/// How long one look keeps the audio thread feeding: the rings' length.
+const LOOK_FRAMES: u32 = (Resolution::MAX_FFT_SIZE * RING_FRAMES) as u32;
 
 /// Power (already window-normalized) to dB.
 #[inline]
@@ -57,9 +61,24 @@ pub struct AudioFeed {
     pre: RingProducer,
     post: RingProducer,
     sidechain: RingProducer,
+    watched: Arc<Watched>,
 }
 
 impl AudioFeed {
+    /// Whether anybody has read the analyser lately: when nobody has,
+    /// there's nothing to push for.
+    #[inline]
+    #[must_use]
+    pub fn is_watched(&self) -> bool {
+        self.watched.is_watched()
+    }
+
+    /// A block of `frames` was played: once a block, after its pushes.
+    #[inline]
+    pub fn played(&self, frames: u32) {
+        self.watched.played(frames);
+    }
+
     /// Push pre-EQ mono samples (caller applies any stereo reduction).
     #[inline]
     pub fn push_pre(&mut self, samples: &[f32]) {
@@ -193,6 +212,7 @@ pub struct Analyzer {
     snapshot: RwLock<AnalyzerSnapshot>,
     settings: RwLock<AnalyzerSettings>,
     label: RwLock<String>,
+    watched: Arc<Watched>,
 }
 
 struct AnalyzerState {
@@ -244,6 +264,9 @@ impl Analyzer {
             snapshot: RwLock::new(AnalyzerSnapshot::default()),
             settings: RwLock::new(AnalyzerSettings::default()),
             label: RwLock::new(String::new()),
+            // Watched until its rings are full: the first look has something
+            // to show.
+            watched: Arc::new(Watched::new(LOOK_FRAMES)),
         });
 
         *analyzer.shared.analyzer.lock() = Arc::downgrade(&analyzer);
@@ -251,6 +274,7 @@ impl Analyzer {
             pre: pre_tx,
             post: post_tx,
             sidechain: sc_tx,
+            watched: Arc::clone(&analyzer.watched),
         };
         (analyzer, feed)
     }
@@ -304,6 +328,7 @@ impl Analyzer {
         // pull one level, even when two editors compare against each other.
         let source = self.state.lock().external_source;
         if let Some(peer) = source.and_then(sharing::analyzer) {
+            peer.watched.look(LOOK_FRAMES);
             let pending = peer.state.lock().post.consumer.available();
             if pending > 0 {
                 peer.analyze(refresh_hz);
@@ -313,6 +338,7 @@ impl Analyzer {
     }
 
     fn analyze(&self, refresh_hz: f32) {
+        self.watched.look(LOOK_FRAMES);
         let settings = *self.settings.read();
         let mut guard = self.state.lock();
         // Reborrow the guard once to a plain `&mut` so disjoint field borrows
