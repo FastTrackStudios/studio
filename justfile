@@ -429,6 +429,10 @@ tests-md *args:
 test-gated:
     python3 scripts/tests-md.py --gated
 
+# The crates of 300 lines or more with no test that runs, the largest first; compiles nothing (`--lines 1000`, `--json`)
+test-gaps *args:
+    python3 -I scripts/test-gaps.py {{args}}
+
 # Check every package on its own (a feature another package switches on doesn't count)
 each-alone *args:
     python3 scripts/tests-md.py --each-alone {{args}}
