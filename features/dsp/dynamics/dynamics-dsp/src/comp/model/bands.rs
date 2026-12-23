@@ -87,6 +87,9 @@ pub(super) struct ThreeBands {
     sr: f64,
     audio: Splitter,
     key: Splitter,
+    /// The undriven signal through the same crossovers, while the drive
+    /// comes first: what the mix blends against.
+    clean: Splitter,
     channels: [[Band; 2]; 3],
     feedback: [[f64; 2]; 3],
 }
@@ -103,6 +106,7 @@ impl ThreeBands {
         let mut result = Self {
             sr,
             key: audio.clone(),
+            clean: audio.clone(),
             audio,
             channels: core::array::from_fn(|index| {
                 let mut channel = band.clone();
@@ -118,6 +122,7 @@ impl ThreeBands {
     pub(super) fn reset(&mut self) {
         self.audio = Splitter::new(self.sr);
         self.key = self.audio.clone();
+        self.clean = self.audio.clone();
         self.feedback = [[0.0; 2]; 3];
         for cell in self.channels.iter_mut().flatten() {
             cell.reset();
@@ -146,7 +151,16 @@ impl ThreeBands {
         settings: BandMix,
     ) -> ([f64; 2], [f64; 2]) {
         use crate::comp::components::Coloration as _;
-        let bands = self.audio.split(audio);
+        let passes = |ch: usize| matches!((settings.mode, ch), (StereoLinkMode::MidOnly, 1) | (StereoLinkMode::SideOnly, 0));
+        let bands = if settings.colour_first {
+            let driven = core::array::from_fn(|ch| match &mut cores[ch] {
+                ChannelModel::ProC(core) if !passes(ch) => core.coloration.process(audio[ch]),
+                _ => audio[ch],
+            });
+            self.audio.split(driven)
+        } else {
+            self.audio.split(audio)
+        };
         let keys = self.key.split(key);
         let mut wet = [0.0; 2];
         let mut dry = [0.0; 2];
@@ -174,12 +188,18 @@ impl ThreeBands {
                 }
             }
         }
+        if settings.colour_first {
+            let [low, middle, high] = self.clean.split(audio);
+            dry = core::array::from_fn(|ch| low[ch] + middle[ch] + high[ch]);
+        }
         for (ch, channel) in cores.iter_mut().enumerate() {
             let ChannelModel::ProC(core) = channel else { continue };
-            if matches!((settings.mode, ch), (StereoLinkMode::MidOnly, 1) | (StereoLinkMode::SideOnly, 0)) {
+            if passes(ch) {
                 gr[ch] = 0.0;
                 dry[ch] = audio[ch];
                 wet[ch] = audio[ch] * settings.trim;
+            } else if settings.colour_first {
+                wet[ch] *= db_gain(core.makeup_db);
             } else {
                 wet[ch] = core.coloration.process(wet[ch] * db_gain(core.makeup_db));
             }
@@ -196,5 +216,6 @@ pub(super) struct BandMix {
     pub link: f64,
     pub feedback: f64,
     pub trim: f64,
+    pub colour_first: bool,
     pub mix: f64,
 }

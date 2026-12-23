@@ -89,6 +89,8 @@ pub fn controls_from_face(face: &FaceProps) -> ProCControls {
             freq_hz,
             gain_db,
             q,
+            on: plain_of(face, &band_id(id::SC_ON, band), 1.0) >= 0.5,
+            slope: plain_of(face, &band_id(id::SC_SLOPE, band), 0.0).round().max(0.0) as u32,
         }
     });
 
@@ -108,6 +110,9 @@ pub fn controls_from_face(face: &FaceProps) -> ProCControls {
         input_gain_db: plain_of(face, id::INPUT, 0.0),
         output_gain_db: plain_of(face, id::MAKEUP, 0.0),
         auto_makeup: plain_of(face, id::AUTO_MAKEUP, 0.0) >= 0.5,
+        auto_threshold: plain_of(face, id::AUTO_THRESHOLD, 0.0) >= 0.5,
+        sc_level_db: plain_of(face, id::SC_LEVEL, 0.0),
+        drive_first: plain_of(face, id::CHARACTER_PLACE, 0.0) >= 0.5,
         rms_mix: plain_of(face, id::RMS_MIX, 0.0),
         feedback: plain_of(face, id::FEEDBACK, 0.0),
         drive: plain_of(face, id::DRIVE, 0.0),

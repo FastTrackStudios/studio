@@ -1,6 +1,6 @@
 //! Parameter translation and lock-free spectrum handoff. The control side
 //! computes the spectrum from a rolling window, outside the audio callback.
-use super::{AtomicU32, AtomicUsize, MAKEUP, MIX, Ordering, Stage, Values};
+use super::{AUTO_THRESHOLD, AtomicU32, AtomicUsize, MAKEUP, Ordering, SC_LEVEL, Stage, Values};
 use comp::{BAND_PARAMS, BAND_START, CompressionStyle, WIDEBAND};
 use dynamics_dsp::comp::{CompressionBand, DynamicsMode, ProCControls, SidechainSource, multiband::MultibandConfig};
 use multiband_dsp::Phase;
@@ -24,6 +24,8 @@ pub fn multiband_config(values: &Values) -> MultibandConfig {
                 sc_source: SidechainSource::from_id(b[9].round() as i32),
                 sidechain_hp_hz: b[10],
                 sidechain_lp_hz: b[11],
+                auto_threshold: v[AUTO_THRESHOLD] >= 0.5,
+                sc_level_db: v[SC_LEVEL],
                 ..Default::default()
             },
             mix: b[8],
@@ -41,7 +43,8 @@ pub fn multiband_config(values: &Values) -> MultibandConfig {
         },
         edges: core::array::from_fn(|i| v[WIDEBAND + 2 + i]),
         bands,
-        mix: v[MIX],
+        mix: values.mix(),
+        parallel: values.parallel(),
         output_db: v[MAKEUP],
         lookahead_ms: v[super::LOOKAHEAD],
     }

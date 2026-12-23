@@ -346,6 +346,60 @@ pub struct CompStageParams {
     /// lane, stages run serially in stage-number order.
     #[id = "lane"]
     pub lane: IntParam,
+
+    // ── Appended after the stack placement: hosts keep the order. ─────────
+    /// The threshold follows the program's own level.
+    #[id = "autothr"]
+    pub auto_threshold: BoolParam,
+    /// Gain on the detector's key, before its EQ.
+    #[id = "sclevel"]
+    pub sc_level_db: FloatParam,
+    /// Drive after the gain stage, or before it.
+    #[id = "charplace"]
+    pub character_place: IntParam,
+    #[id = "wetpan"]
+    pub wet_pan: FloatParam,
+    /// The uncompressed signal added beside the wet; the bottom adds none.
+    #[id = "drygain"]
+    pub dry_gain_db: FloatParam,
+    #[id = "drypan"]
+    pub dry_pan: FloatParam,
+    /// What the pans balance: left and right, or mid and side.
+    #[id = "panmode"]
+    pub pan_mode: IntParam,
+    #[id = "inpan"]
+    pub input_pan: FloatParam,
+    /// Level after the mix.
+    #[id = "outlevel"]
+    pub output_level_db: FloatParam,
+    #[id = "outpan"]
+    pub output_pan: FloatParam,
+    /// The mix past 100 %.
+    #[id = "mixover"]
+    pub mix_over: FloatParam,
+    #[nested(array, group = "Sidechain EQ")]
+    pub sc_extras: [ScBandExtras; SC_EQ_BANDS],
+}
+
+/// What a sidechain EQ band gained after [`ScBandParams`].
+#[derive(Params)]
+pub struct ScBandExtras {
+    /// Off: not heard, the rest kept.
+    #[id = "scon"]
+    pub on: BoolParam,
+    /// A cut's slope, by its place in `comp::SC_SLOPES`.
+    #[id = "scslope"]
+    pub slope: IntParam,
+}
+
+fn added_level(name: &str, min: f32, default: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min, max: 36.0 })
+        .with_unit(" dB")
+        .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+
+fn added_pan(name: &str) -> FloatParam {
+    FloatParam::new(name, 0.0, FloatRange::Linear { min: -1.0, max: 1.0 }).with_value_to_string(formatters::v2s_f32_rounded(2))
 }
 
 /// What the timing controls can reach, in milliseconds — the same bounds
@@ -675,6 +729,24 @@ impl CompStageParams {
     #[must_use]
     pub fn new(first: bool) -> Self {
         Self {
+            auto_threshold: BoolParam::new("Auto Threshold", false),
+            sc_level_db: added_level("SC Level", -36.0, 0.0),
+            character_place: compressor_choice("Drive Place", &["Post", "Pre"]),
+            wet_pan: added_pan("Wet Pan"),
+            dry_gain_db: added_level("Dry Gain", ::comp::DRY_OFF_DB as f32, ::comp::DRY_OFF_DB as f32),
+            dry_pan: added_pan("Dry Pan"),
+            pan_mode: compressor_choice("Pan Mode", &["Left / Right", "Mid / Side"]),
+            input_pan: added_pan("Input Pan"),
+            output_level_db: added_level("Output Level", -36.0, 0.0),
+            output_pan: added_pan("Output Pan"),
+            mix_over: FloatParam::new("Mix Over", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
+            sc_extras: std::array::from_fn(|_| ScBandExtras {
+                on: BoolParam::new("SC On", true),
+                slope: compressor_choice("SC Slope", ::comp::SC_SLOPES),
+            }),
             bands: compressor_choice("Bands", &["Wide", "2", "3", "4", "5", "6"]),
             phase: IntParam::new("Phase", 1, IntRange::Linear { min: 0, max: 2 })
                 .with_value_to_string(label_formatter(&["Minimum", "Dynamic", "Linear"])),

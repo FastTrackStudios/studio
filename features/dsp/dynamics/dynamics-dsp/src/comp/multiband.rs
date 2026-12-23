@@ -4,7 +4,7 @@
 mod dynamic;
 #[cfg(test)]
 mod low_key_tests;
-use super::{CompressorConfig, CompressorProcessor, MeterSnapshot, Model, ProCControls, ProcessSpec, SidechainSource};
+use super::{CompressorConfig, CompressorProcessor, MeterSnapshot, Model, Parallel, ProCControls, ProcessSpec, SidechainSource};
 use multiband_dsp::BandSplitter;
 use multiband_dsp::{LINEAR_DELAY, Phase};
 
@@ -38,6 +38,8 @@ pub struct MultibandConfig {
     pub mix: f64,
     pub output_db: f64,
     pub lookahead_ms: f64,
+    /// Where every band's wet signal sits, and the dry one beside it.
+    pub parallel: Parallel,
 }
 
 impl Default for MultibandConfig {
@@ -50,6 +52,7 @@ impl Default for MultibandConfig {
             mix: 1.,
             output_db: 0.,
             lookahead_ms: 0.,
+            parallel: Parallel::NONE,
         }
     }
 }
@@ -99,7 +102,7 @@ fn prepare_low_key(c: &mut ProCControls) -> bool {
             shape: 4,
             freq_hz: hz,
             q,
-            gain_db: 0.0,
+            ..super::SidechainBand::default()
         };
     }
     // Hold for two cycles at the corner so slower fundamentals do not
@@ -160,7 +163,9 @@ impl MultiBandCompressor {
         }
         // Solo/mute require isolated audio. TTM also has its own parallel
         // reference so it must retain its actual audio output.
+        // So does a dry signal beside the bands.
         self.use_shelves = cfg.phase == Phase::Dynamic
+            && cfg.parallel.is_none()
             && cfg.bands[..cfg.count].iter().all(|b| {
                 !b.mute
                     && !b.solo
@@ -177,6 +182,7 @@ impl MultiBandCompressor {
             let sustained = i == 0 && prepare_low_key(&mut c);
             let mut model = CompressorConfig::new(Model::ProC(c));
             model.mix = if b.bypass { 0. } else { cfg.mix * b.mix };
+            model.parallel = cfg.parallel;
             if let Ok(prepared) = model.prepare(self.spec) {
                 let _ = self.processors[i].apply(&prepared);
                 self.processors[i].use_sustained_recovery(sustained);
@@ -269,7 +275,12 @@ impl MultiBandCompressor {
             let b = self.config.bands[i];
             let target = if b.bypass { 0. } else { b.mix * self.config.mix };
             self.blend[i] += self.smooth * (target - self.blend[i]);
-            let gain = 1. + self.blend[i] * (10_f64.powf(-raw[i] / 20.) - 1.);
+            let mut gain = 1. + self.blend[i] * (10_f64.powf(-raw[i] / 20.) - 1.);
+            // Past 100 % the sum can cross zero, which no shelf can: the
+            // band goes silent there.
+            if self.blend[i] > 1. {
+                gain = gain.max(1e-3);
+            }
             if i == self.config.count - 1 {
                 audio = audio.map(|x| x * gain);
             } else {
@@ -284,15 +295,21 @@ impl MultiBandCompressor {
 /// Hann-windowed Goertzel measurements on the display thread.
 #[must_use]
 pub fn spectrum(window: &[f32], rate: f64) -> Vec<f32> {
+    spectrum_of(window, rate, 96)
+}
+
+/// [`spectrum`] at `points` frequencies, 20 Hz to 20 kHz evenly in octaves.
+#[must_use]
+pub fn spectrum_of(window: &[f32], rate: f64, points: u32) -> Vec<f32> {
     let size = window.len() as f64;
     let samples: Vec<_> = window
         .iter()
         .enumerate()
         .map(|(i, x)| f64::from(*x) * (1. - (core::f64::consts::TAU * i as f64 / size).cos()))
         .collect();
-    (0..96)
+    (0..points)
         .map(|i| {
-            let hz = 20. * 1000_f64.powf(f64::from(i) / 95.);
+            let hz = 20. * 1000_f64.powf(f64::from(i) / f64::from(points - 1));
             let c = 2. * (core::f64::consts::TAU * hz / rate).cos();
             let (a, b) = samples.iter().fold((0., 0.), |(a, b), x| (x + c * a - b, a));
             let power = (a * a + b * b - c * a * b) * 4. / (size * size);

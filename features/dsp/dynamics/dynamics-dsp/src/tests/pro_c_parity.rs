@@ -550,6 +550,7 @@ fn sidechain_eq_response_and_audition_match_filter_design() {
         freq_hz: 1000.0,
         gain_db: 9.0,
         q: 2.0,
+        ..SidechainBand::default()
     };
 
     let measure_db = |freq_hz: f64| -> f64 {
@@ -594,6 +595,7 @@ fn sidechain_eq_response_and_audition_match_filter_design() {
         freq_hz: 1000.0,
         gain_db: 6.0,
         q: 1.4,
+        ..SidechainBand::default()
     };
     let mut biquad = dsp_core::audio::biquad::Biquad::new();
     biquad.set(dsp_core::audio::biquad::FilterType::Peak { gain_db: 6.0 }, 1000.0, 1.4, SR);
@@ -893,6 +895,7 @@ fn bench_style(style: CompressionStyle) {
             freq_hz: 3000.0,
             gain_db: 3.0,
             q: 1.0,
+            ..SidechainBand::default()
         };
         let mut proc = make_processor(controls, 0.85, 1.0, block_size);
         let src_l: Vec<f64> = (0..block_size).map(|i| 0.6 * (2.0 * PI * 440.0 * i as f64 / SR).sin()).collect();

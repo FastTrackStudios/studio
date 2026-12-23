@@ -49,8 +49,30 @@ pub fn comp() -> Schema {
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
         }),
-        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: comp_feeds(),
     }
+}
+
+/// The compressor's feeds beside every dynamics effect's: spectra (its key's
+/// behind the side-chain's level and EQ), momentary loudness, the key's
+/// level, the threshold in force and the mean beside the peak history; and
+/// per band (`band_reduction_3`) its gain reduction.
+const COMP_FEEDS: &[&str] = &[
+    "spectrum",
+    "spectrum_input",
+    "spectrum_sidechain",
+    "input_loudness",
+    "output_loudness",
+    "sidechain",
+    "auto_threshold",
+    "input_mean_history",
+    "output_mean_history",
+];
+
+fn comp_feeds() -> Vec<String> {
+    let bands = (0..=comp::CROSSOVERS.len()).map(|band| comp::band_id("band_reduction", band));
+    let whole = DYNAMICS_FEEDS.iter().chain(COMP_FEEDS).map(|f| (*f).to_string());
+    whole.chain(bands).collect()
 }
 
 /// The gate's schema version.

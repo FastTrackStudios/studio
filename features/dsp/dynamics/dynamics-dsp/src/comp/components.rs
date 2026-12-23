@@ -1126,6 +1126,8 @@ pub struct Compressor<D, G, E, C = Transparent> {
     pub gain_computer: G,
     pub envelope: E,
     pub coloration: C,
+    /// Colour the input before the gain cell instead of its output.
+    pub colour_first: bool,
     pub makeup_db: f64,
     reduction_db: f64,
     /// The gain computer's quiet level, and the linear amplitude surely
@@ -1146,6 +1148,7 @@ impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D
             gain_computer,
             envelope,
             coloration,
+            colour_first: false,
             makeup_db: 0.0,
             reduction_db: 0.0,
             quiet: (f64::NAN, f64::NEG_INFINITY),
@@ -1174,7 +1177,12 @@ impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D
             None => 0.0,
         };
         self.reduction_db = self.envelope.reduction_db(target);
-        self.coloration.process(input * db_gain(self.makeup_db - self.reduction_db))
+        let gain = db_gain(self.makeup_db - self.reduction_db);
+        if self.colour_first {
+            self.coloration.process(input) * gain
+        } else {
+            self.coloration.process(input * gain)
+        }
     }
     pub const fn gain_reduction_db(&self) -> f64 {
         self.reduction_db

@@ -12,7 +12,7 @@ use crate::kit::{self, ACCENT, AMBER, DIM, FAINT, GROUND, RED, Sheet};
 
 const NS: &str = "comp";
 const W: f64 = 1200.0;
-const H: f64 = 950.0;
+const H: f64 = 1062.0;
 const POWER: &str = "comp/on";
 
 /// The compressor's Pro.
@@ -73,6 +73,8 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     expansion(b, sheet, page, (926.0, 660.0, 262.0, 136.0));
     sidechain(b, sheet, page, (12.0, 804.0, 918.0, 136.0));
     model(b, sheet, page, (938.0, 804.0, 250.0, 136.0));
+    parallel(b, sheet, page, (12.0, 948.0, 700.0, 104.0));
+    sidechain_bands(b, sheet, page, (720.0, 948.0, 468.0, 104.0));
     inert(b, page);
 }
 
@@ -300,6 +302,42 @@ fn model(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, 
     kit::knob(b, sheet, s, comp::id::MACRO_2, "Macro 2", (214.0, 72.0), 28.0);
 }
 
+/// The automatic threshold, where the drive sits, and every level and
+/// balance around the gain stage.
+fn parallel(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Threshold · Drive · Balance", rect);
+    kit::toggle(b, sheet, s, comp::id::AUTO_THRESHOLD, "AUTO THR", (10.0, 24.0, 104.0, 22.0));
+    kit::label(b, s, "DRIVE", (10.0, 54.0, 60.0), 8.0, FAINT, TextAlign::Left);
+    kit::segments(b, sheet, s, comp::id::CHARACTER_PLACE, (10.0, 68.0, 104.0, 22.0), &[]);
+    kit::label(b, s, "PANS", (124.0, 54.0, 60.0), 8.0, FAINT, TextAlign::Left);
+    kit::segments(b, sheet, s, comp::id::PAN_MODE, (124.0, 68.0, 90.0, 22.0), &["L/R", "M/S"]);
+    let knobs: [(&str, &str); 8] = [
+        (comp::id::SC_LEVEL, "SC Level"),
+        (comp::id::INPUT_PAN, "In Pan"),
+        (comp::id::WET_PAN, "Wet Pan"),
+        (comp::id::DRY_GAIN, "Dry"),
+        (comp::id::DRY_PAN, "Dry Pan"),
+        (comp::id::MIX_OVER, "Mix +"),
+        (comp::id::OUTPUT_LEVEL, "Out"),
+        (comp::id::OUTPUT_PAN, "Out Pan"),
+    ];
+    for (at, (id, short)) in knobs.iter().enumerate() {
+        kit::knob(b, sheet, s, id, short, (252.0 + at as f64 * 58.0, 50.0), 28.0);
+    }
+}
+
+/// Each side-chain band on or off, and what its cut falls at (dB/oct).
+fn sidechain_bands(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Side-chain bands · Cut slope", rect);
+    for band in 0..comp::SC_EQ_BANDS {
+        let x = 10.0 + band as f64 * 75.0;
+        let on = comp::band_id(comp::id::SC_ON, band);
+        let slope = comp::band_id(comp::id::SC_SLOPE, band);
+        kit::toggle(b, sheet, s, &on, &format!("B{}", band + 1), (x, 28.0, 69.0, 24.0));
+        kit::cycle(b, sheet, s, &slope, "", (x, 62.0, 69.0, 24.0));
+    }
+}
+
 /// What the selected profile doesn't read, veiled: the measured LA-2A model
 /// reads only its own Peak Reduction and Gain, the mix and the stereo link;
 /// every other profile runs the extended core, which doesn't read the
@@ -317,6 +355,7 @@ fn inert(b: &mut Builder<'_>, page: NodeId) {
         (12.0, 804.0, 918.0, 136.0),
         (1014.0, 72.0, 160.0, 90.0),
         (1089.0, 197.0, 92.0, 32.0),
+        (18.0, 968.0, 114.0, 78.0),
     ] {
         kit::veil(b, page, rect, &profile, &[la2a], false, why);
     }
