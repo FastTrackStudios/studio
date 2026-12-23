@@ -503,6 +503,7 @@ impl ModulationEngine {
             *st = SourceState::new((i + 1) as u64);
         }
         self.values = [0.0; MAX_MOD_SOURCES];
+        self.heard = [0.0; MAX_MOD_SOURCES];
         self.previous = ModOffsets::default();
         self.key = 0.;
         self.controllers.fill(0.);

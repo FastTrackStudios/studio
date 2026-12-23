@@ -12,7 +12,7 @@ kind = "library"
 [features]
 default = ["std"]
 # Profiles, preamp analysis, and the multiband Saturn engine need std.
-std = ["dep:wide","dep:eq-dsp", "dep:realfft", "dsp-core/modulation", "dsp-core/audio"]
+std = ["dep:wide","dep:eq-dsp", "dep:realfft", "dsp-core/modulation"]
 
 [dependencies]
 wide = { version = "0.7.33", optional = true }

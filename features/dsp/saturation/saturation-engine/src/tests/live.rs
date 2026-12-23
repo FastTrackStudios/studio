@@ -1,6 +1,6 @@
 //! What a panel reads of the saturator while it plays.
 
-use crate::{Saturation, SaturationProcessor, Values};
+use crate::{Saturation, SaturationController, SaturationProcessor, Values};
 use audio::Audio;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
@@ -39,13 +39,17 @@ fn tone(saturation: &mut SaturationProcessor, rig: &mut Rig, from: u64, blocks: 
     }
 }
 
+fn silent(levels: &[f32]) -> bool {
+    levels.iter().all(|db| *db < -100.0)
+}
+
 fn hz(levels: &[f32]) -> f32 {
     let at = (0..levels.len()).max_by(|a, b| levels[*a].total_cmp(&levels[*b])).unwrap();
     20.0 * 1000_f32.powf(at as f32 / (crate::SPECTRUM_BINS - 1) as f32)
 }
 
 #[test]
-fn a_reader_sees_the_bands_and_what_moves_them_and_nothing_is_measured_unread() {
+fn a_reader_sees_the_bands_and_what_moves_them_and_nothing_allocates() {
     use saturation::multiband::ModTarget;
     let targets = saturation::multiband::ModTarget::COUNT;
     let target = (0..targets).find(|at| ModTarget::from_index(*at) != ModTarget::None).unwrap();
@@ -99,7 +103,7 @@ fn a_reader_sees_the_bands_and_what_moves_them_and_nothing_is_measured_unread() 
 }
 
 #[test]
-fn without_bands_only_the_spectra_move() {
+fn without_bands_only_the_spectra_move_and_nothing_allocates() {
     let (controller, mut saturation) = Saturation::with_values(Values::default(), RATE, FRAMES);
     let reader = controller.reader();
     let mut rig = rig(&saturation);
@@ -109,4 +113,99 @@ fn without_bands_only_the_spectra_move() {
     assert!((hz(&seen.output) / 1_000.0 - 1.0).abs() < 0.06);
     assert_eq!(seen.sources, [0.0; 8]);
     assert_eq!(seen.band_drive, [0.0; 6]);
+}
+
+fn set(controller: &SaturationController, name: &str, value: f64) {
+    let at = saturation::position(name).unwrap_or_else(|| panic!("{name}"));
+    let value = saturation::parameters()[at].normalize(value);
+    controller.set_index(at as u32, value).unwrap();
+}
+
+/// Three bands, the tone in the third, which a follower hears.
+const THREE: &[(&str, f64)] = &[
+    ("mb_enabled", 1.0),
+    ("mb_band_count", 2.0),
+    ("mb_drive_3", 0.5),
+    ("mod_kind_1", 2.0),
+    ("mod_mode_1", 0.0),
+];
+
+#[test]
+fn a_panel_opened_again_sees_nothing_from_the_last_time_and_nothing_allocates() {
+    let (controller, mut saturation) = Saturation::with_values(with(THREE), RATE, FRAMES);
+    let reader = controller.reader();
+    let mut rig = rig(&saturation);
+    let first = reader.read();
+    tone(&mut saturation, &mut rig, 0, 60, 0.5);
+    assert!(!silent(&reader.read().bands[2]));
+    // Closed for longer than a look lasts.
+    tone(&mut saturation, &mut rig, 60, 200, 0.5);
+    assert_eq!(reader.read(), first, "the first look finds nothing");
+    // One block on, what's drawn is of that block alone.
+    tone(&mut saturation, &mut rig, 260, 1, 0.0);
+    let seen = reader.read();
+    assert!(silent(&seen.input), "the tone from before it closed");
+    tone(&mut saturation, &mut rig, 261, 60, 0.5);
+    assert!((hz(&reader.read().bands[2]) / 1_000.0 - 1.0).abs() < 0.06);
+}
+
+#[test]
+fn bands_taken_away_leave_no_reading_and_nothing_allocates() {
+    let (controller, mut saturation) = Saturation::with_values(with(THREE), RATE, FRAMES);
+    let reader = controller.reader();
+    let mut rig = rig(&saturation);
+    let _primed = reader.read();
+    tone(&mut saturation, &mut rig, 0, 60, 0.5);
+    let seen = reader.read();
+    assert!(!silent(&seen.bands[2]) && seen.heard[0] > -20.0);
+
+    // Two bands: the third goes quiet, and the second has the tone.
+    set(&controller, "mb_band_count", 1.0);
+    tone(&mut saturation, &mut rig, 60, 60, 0.5);
+    let seen = reader.read();
+    assert!(silent(&seen.bands[2]), "the third band's from before");
+    assert_eq!((seen.band_drive[2], seen.band_dynamics[2]), (0.0, 0.0));
+    assert!(seen.band_input[2] < -100.0);
+    assert!(!silent(&seen.bands[1]));
+
+    // None, then again over silence.
+    set(&controller, "mb_enabled", 0.0);
+    tone(&mut saturation, &mut rig, 120, 20, 0.5);
+    let seen = reader.read();
+    assert!(seen.bands.iter().all(|band| silent(band)));
+    assert!(seen.heard[0] < -100.0 && seen.band_input[1] < -100.0);
+    assert!(!silent(&seen.output));
+    set(&controller, "mb_enabled", 1.0);
+    tone(&mut saturation, &mut rig, 140, 1, 0.0);
+    let seen = reader.read();
+    assert!(seen.bands.iter().all(|band| silent(band)), "the bands' from before");
+    assert!(seen.heard[0] < -100.0, "{}", seen.heard[0]);
+}
+
+#[test]
+fn the_spectra_tell_the_same_tone_at_any_rate() {
+    for hertz in [44_100, 96_000, 192_000] {
+        let rate = SampleRate::constant(hertz);
+        let (controller, mut saturation) = Saturation::with_values(with(THREE), rate, FRAMES);
+        let reader = controller.reader();
+        let mut rig = rig(&saturation);
+        let _primed = reader.read();
+        // Longer than the crossovers take to settle, shorter than a look.
+        for n in 0..u64::from(hertz / FRAMES / 2) {
+            rig.clear_inputs(FRAMES);
+            for channel in 0..2 {
+                for (i, sample) in rig.input::<Audio>(0).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                    let at = (n * u64::from(FRAMES) + i as u64) as f64;
+                    *sample = 0.25 * (std::f64::consts::TAU * 1_000.0 * at / f64::from(hertz)).sin() as f32;
+                }
+            }
+            rig.run(&mut saturation, &Block::new(n * u64::from(FRAMES), FRAMES, rate));
+        }
+        let seen = reader.read();
+        for levels in [&seen.input, &seen.output, &seen.bands[2]] {
+            assert!((hz(levels) / 1_000.0 - 1.0).abs() < 0.06, "{} at {hertz}", hz(levels));
+        }
+        let loudest = seen.input.iter().copied().fold(f32::MIN, f32::max);
+        assert!((loudest + 12.0).abs() < 1.6, "{loudest} dB at {hertz}");
+    }
 }

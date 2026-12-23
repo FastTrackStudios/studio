@@ -4,50 +4,19 @@
 //! while somebody reads. Without bands only the spectra in and out move.
 
 use super::SaturationController;
+use dsp_core::audio::spectrum::{self, Levels, Ring};
 use dsp_core::audio::watched::Watched;
 use saturation::{MAX_BANDS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, multiband::PADS};
-use saturation_dsp::multiband::{MultibandProcessor, monitor};
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use saturation_dsp::multiband::MultibandProcessor;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Points across a spectrum, 20 Hz to 20 kHz evenly in octaves.
 pub const SPECTRUM_BINS: usize = 128;
-/// Frames one look keeps the audio thread measuring for.
-const LOOK_FRAMES: u32 = 32_768;
-const SILENT_DB: f32 = -120.0;
+/// How long one look keeps the audio thread measuring.
+const LOOK_SECONDS: f64 = 0.7;
+const SILENT_DB: f32 = spectrum::SILENT_DB;
 const AXES: usize = 2 * PADS;
-
-/// The last samples of one signal.
-struct Ring {
-    kept: Box<[AtomicU32]>,
-    next: AtomicUsize,
-}
-
-impl Default for Ring {
-    fn default() -> Self {
-        Self {
-            kept: (0..monitor::WINDOW).map(|_| AtomicU32::new(0)).collect(),
-            next: AtomicUsize::new(0),
-        }
-    }
-}
-
-impl Ring {
-    fn keep(&self, samples: impl Iterator<Item = f32>) {
-        let mut at = self.next.load(Ordering::Relaxed);
-        for sample in samples {
-            self.kept[at].store(sample.to_bits(), Ordering::Relaxed);
-            at = (at + 1) % self.kept.len();
-        }
-        self.next.store(at, Ordering::Release);
-    }
-
-    fn read(&self) -> Vec<f32> {
-        let from = self.next.load(Ordering::Acquire);
-        let (new, old) = (&self.kept[..from], &self.kept[from..]);
-        old.iter().chain(new).map(load).collect()
-    }
-}
 
 fn store(to: &AtomicU32, value: f64) {
     to.store((value as f32).to_bits(), Ordering::Relaxed);
@@ -62,7 +31,6 @@ fn decibels(linear: f32) -> f32 {
 }
 
 /// One band's numbers: levels linear, the rest as [`Readings`] says them.
-#[derive(Default)]
 struct Band {
     sound: Ring,
     input: AtomicU32,
@@ -74,6 +42,12 @@ struct Band {
 /// Shared between the audio thread and a reader.
 pub(crate) struct Live {
     watched: Watched,
+    /// Whether what's here has been kept up since somebody began to look.
+    /// If not it's from the last time, and no reader is told it.
+    current: AtomicBool,
+    /// Whether the last block went through the bands: without them nothing
+    /// below `bands` moves.
+    banded: AtomicBool,
     input: Ring,
     output: Ring,
     bands: [Band; MAX_BANDS],
@@ -84,13 +58,26 @@ pub(crate) struct Live {
     axes: [AtomicU32; AXES],
 }
 
-impl Default for Live {
-    fn default() -> Self {
+fn middle<'a>(left: &'a [f32], right: &'a [f32]) -> impl Iterator<Item = f32> + 'a {
+    left.iter().zip(right).map(|(l, r)| f32::midpoint(*l, *r))
+}
+
+impl Live {
+    pub fn new(rate: f64) -> Self {
+        let ring = || Ring::new(spectrum::window(rate));
         Self {
             watched: Watched::default(),
-            input: Ring::default(),
-            output: Ring::default(),
-            bands: Default::default(),
+            current: AtomicBool::new(false),
+            banded: AtomicBool::new(false),
+            input: ring(),
+            output: ring(),
+            bands: std::array::from_fn(|_| Band {
+                sound: ring(),
+                input: AtomicU32::default(),
+                output: AtomicU32::default(),
+                drive: AtomicU32::default(),
+                dynamics: AtomicU32::default(),
+            }),
             sources: Default::default(),
             phases: Default::default(),
             heard: Default::default(),
@@ -98,30 +85,47 @@ impl Default for Live {
             axes: Default::default(),
         }
     }
-}
 
-fn middle<'a>(left: &'a [f32], right: &'a [f32]) -> impl Iterator<Item = f32> + 'a {
-    left.iter().zip(right).map(|(l, r)| f32::midpoint(*l, *r))
-}
-
-impl Live {
     pub fn is_watched(&self) -> bool {
         self.watched.is_watched()
     }
 
+    /// Nobody looks.
+    pub fn rest(&self) {
+        self.current.store(false, Ordering::Relaxed);
+    }
+
     /// What's about to be played.
     pub fn enter(&self, left: &[f32], right: &[f32]) {
+        if !self.current.load(Ordering::Relaxed) {
+            self.input.silence();
+            self.output.silence();
+            self.banded.store(false, Ordering::Relaxed);
+        }
         self.input.keep(middle(left, right));
     }
 
     /// What left, and where the bands stand (`None` without them).
     pub fn leave(&self, left: &[f32], right: &[f32], playing: Option<&MultibandProcessor>) {
         self.output.keep(middle(left, right));
+        if let Some(playing) = playing {
+            self.leave_bands(playing, left.len());
+        }
+        self.banded.store(playing.is_some(), Ordering::Relaxed);
+        self.current.store(true, Ordering::Release);
         self.watched.played(left.len() as u32);
-        let Some(playing) = playing else { return };
+    }
+
+    fn leave_bands(&self, playing: &MultibandProcessor, frames: usize) {
+        let began = !self.banded.load(Ordering::Relaxed);
         let meters = playing.meters();
         for (at, (band, meter)) in self.bands.iter().zip(&meters.bands).enumerate() {
-            band.sound.keep(playing.kept(at).iter().copied());
+            if began {
+                band.sound.silence();
+            }
+            // One past the last band is silent, whatever it played before.
+            let kept = playing.kept(at).iter().copied();
+            band.sound.keep(kept.chain(std::iter::repeat(0.0)).take(frames));
             store(&band.input, f64::from(meter.input_peak));
             store(&band.output, f64::from(meter.output_peak));
             store(&band.drive, f64::from(meter.effective_drive));
@@ -168,6 +172,25 @@ pub struct Readings {
 }
 
 impl Readings {
+    /// Before anything is measured.
+    fn nothing() -> Self {
+        let silent = || vec![SILENT_DB; SPECTRUM_BINS];
+        Self {
+            output: silent(),
+            input: silent(),
+            bands: vec![silent(); MAX_BANDS],
+            band_input: [SILENT_DB; MAX_BANDS],
+            band_output: [SILENT_DB; MAX_BANDS],
+            band_drive: [0.0; MAX_BANDS],
+            band_dynamics: [0.0; MAX_BANDS],
+            sources: [0.0; MAX_MOD_SOURCES],
+            phases: [0.0; MAX_MOD_SOURCES],
+            heard: [SILENT_DB; MAX_MOD_SOURCES],
+            slots: [0.0; MAX_MOD_SLOTS],
+            axes: [0.0; AXES],
+        }
+    }
+
     /// These by the names a face's meters bind (`effect-schemas`).
     #[must_use]
     pub fn feeds(&self) -> Vec<(String, Vec<f64>)> {
@@ -206,42 +229,42 @@ impl Readings {
 /// the audio thread measuring for the next half second or so.
 pub struct Reader {
     live: Arc<Live>,
-    multiband: Box<dyn Fn() -> bool + Send + Sync>,
     rate: f64,
-    analyzer: Mutex<monitor::Analyzer>,
+    levels: Levels,
 }
 
 impl Reader {
-    /// The saturator now.
+    /// The saturator now. The first look after a while finds nothing: it
+    /// only starts the measuring.
     #[must_use]
     pub fn read(&self) -> Readings {
         let live = &self.live;
-        live.watched.look(LOOK_FRAMES);
-        let mut analyzer = self.analyzer.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut spectrum = |ring: &Ring| analyzer.levels(&ring.read(), self.rate, SPECTRUM_BINS);
-        let on = (self.multiband)();
-        let silent = || vec![SILENT_DB; SPECTRUM_BINS];
-        let band = |of: fn(&Band) -> &AtomicU32| std::array::from_fn(|at| if on { load(of(&live.bands[at])) } else { 0.0 });
-        fn all<const N: usize>(on: bool, from: &[AtomicU32; N]) -> [f32; N] {
-            std::array::from_fn(|at| if on { load(&from[at]) } else { 0.0 })
+        live.watched.look((LOOK_SECONDS * self.rate) as u32);
+        if !live.current.load(Ordering::Acquire) {
+            return Readings::nothing();
         }
-        Readings {
+        let spectrum = |ring: &Ring| self.levels.of(ring, SPECTRUM_BINS);
+        let whole = Readings {
             output: spectrum(&live.output),
             input: spectrum(&live.input),
-            bands: live
-                .bands
-                .iter()
-                .map(|band| if on { spectrum(&band.sound) } else { silent() })
-                .collect(),
+            ..Readings::nothing()
+        };
+        if !live.banded.load(Ordering::Relaxed) {
+            return whole;
+        }
+        let band = |of: fn(&Band) -> &AtomicU32| std::array::from_fn(|at| load(of(&live.bands[at])));
+        Readings {
+            bands: live.bands.iter().map(|band| spectrum(&band.sound)).collect(),
             band_input: band(|b| &b.input).map(decibels),
             band_output: band(|b| &b.output).map(decibels),
             band_drive: band(|b| &b.drive),
             band_dynamics: band(|b| &b.dynamics),
-            sources: all(on, &live.sources),
-            phases: all(on, &live.phases),
-            heard: all(on, &live.heard).map(decibels),
-            slots: all(on, &live.slots),
-            axes: all(on, &live.axes),
+            sources: live.sources.each_ref().map(load),
+            phases: live.phases.each_ref().map(load),
+            heard: live.heard.each_ref().map(load).map(decibels),
+            slots: live.slots.each_ref().map(load),
+            axes: live.axes.each_ref().map(load),
+            ..whole
         }
     }
 }
@@ -250,12 +273,11 @@ impl SaturationController {
     /// What a panel reads while it's open.
     #[must_use]
     pub fn reader(&self) -> Reader {
-        let held = self.held.clone();
+        let rate = self.spec.lock().sample_rate;
         Reader {
             live: Arc::clone(&self.control_live.lock()),
-            multiband: Box::new(move || held.lock().0.multiband()),
-            rate: self.spec.lock().sample_rate,
-            analyzer: Mutex::default(),
+            rate,
+            levels: Levels::new(rate),
         }
     }
 }

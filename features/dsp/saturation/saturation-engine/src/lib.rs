@@ -380,7 +380,7 @@ impl Saturation {
             .with_offline(offline);
         let prepared = playing.config().prepare(spec).expect("valid slot parameters");
         let bands = MultibandProcessor::new(&prepared).expect("prepared filters");
-        let live = Arc::new(live::Live::default());
+        let live = Arc::new(live::Live::new(spec.sample_rate));
         Saturation::pair(
             spec,
             Box::new(bands),
@@ -558,6 +558,8 @@ impl Processor for SaturationProcessor {
         let watched = self.live.is_watched();
         if watched {
             self.live.enter(&self.left[..frames], &self.right[..frames]);
+        } else {
+            self.live.rest();
         }
         self.bands.keep_bands(watched);
         if self.playing.multiband() {
