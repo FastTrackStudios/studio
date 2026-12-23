@@ -1213,7 +1213,7 @@ async function editing(root, node, put, elsewhere) {
     await nowait(300);
     const chordWas = await key();
     await moves("shown for B♭, the page reads a tone higher", () => ben.click('[data-shown-for="Bb"]'), `(now) => { const a = now.split("|"), b = ${JSON.stringify(written)}.split("|"); return a.length === b.length && a.every((chord, n) => chord !== b[n]); }`);
-    check(at("shown for B♭: the chart is as written"), (await key()) === chordWas, `${chordWas} -> ${await key()}`);
+    check(at("shown for B♭: the chart is as written"), chordWas !== "" && (await key()) === chordWas, `${chordWas} -> ${await key()}`);
     await ben.shot("shown-for-bb");
     await ben.click(page);
     await nowait(300);

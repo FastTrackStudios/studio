@@ -164,7 +164,6 @@ impl ChartLayoutEngine {
                     section_start_dynamic_stack: None,
                     chart_measurements: &chart_measurements,
                     global_section_measure_offset: offsets.get(&section).copied().unwrap_or(0),
-                    time_signature,
                     harmony_style: &harmony_style,
                     text_metrics: &text_metrics,
                     ctx: &ctx,

@@ -284,6 +284,13 @@ impl ChordBar {
                 _ => Value::ALL.into_iter().map(Duration::triplet).find(|d| d.ticks() == len),
             };
             let Some(duration) = one else {
+                // A chord too: struck once and held on over the rest of it
+                // (a 7/8 or 5/4 bar of one chord).
+                if matches!(slot, Slot::Chord(_)) && parts.iter().map(|d| d.ticks()).sum::<u32>() == len {
+                    let held = std::iter::once(slot.clone()).chain(std::iter::repeat(Slot::Hold));
+                    bar.events.extend(held.zip(parts).map(|(slot, duration)| ChordEvent { slot, duration }));
+                    continue;
+                }
                 // A rest, or a chord held on, of no one value (a 5/4 bar's
                 // `r1`): one after another, as many as it takes.
                 if matches!(slot, Slot::Rest | Slot::Hold) {
@@ -788,6 +795,19 @@ mod tests {
         assert_eq!(bar.to_text().as_deref(), Ok("G / r4 r2"), "beat 3 seen");
         bar.overwrite(96, 48, &Slot::Chord("C".into()));
         assert_eq!(bar.to_text().as_deref(), Ok("G_4 C_8 r8 r2"), "the and of 2's rest, then beat 3's");
+    }
+
+    #[test]
+    fn a_chord_filling_a_bar_of_seven_or_five_is_held_and_can_be_edited() {
+        for (meter, length, split) in [("7/8", 336, "G // D /////"), ("5/4", 480, "G // D ///")] {
+            let chart = parse_chart(&format!("T - A\n#G {meter}\n\nVS 1\nG\n")).unwrap();
+            let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[0]);
+            assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Chord("G".into()), length)]), "{meter}");
+            assert_eq!(bar.to_text().as_deref(), Ok("G"), "{meter}: as it was written");
+            let from = bar.beat * 2;
+            bar.overwrite(from, length - from, &Slot::Chord("D".into()));
+            assert_eq!(bar.to_text().as_deref(), Ok(split), "{meter}");
+        }
     }
 
     #[test]
