@@ -54,11 +54,14 @@ fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option
     let total = piece.fade_in.seconds + piece.fade_out.seconds;
     if total > piece.length {
         let scale = piece.length / total;
-        piece.fade_in.seconds *= scale;
-        // What's left, never a rounding more: an item's fades must fit it.
-        piece.fade_out.seconds = (piece.length - piece.fade_in.seconds).max(0.0);
-        while piece.fade_in.seconds + piece.fade_out.seconds > piece.length {
-            piece.fade_out.seconds = piece.fade_out.seconds.next_down();
+        // An item's fades must fit it, to the last bit: the first no longer
+        // than the piece by a rounding, the second what's left. Their sum can
+        // still round up when what's left is itself rounded up, and then by
+        // no more than its own last place: one step down is enough.
+        piece.fade_in.seconds = (piece.fade_in.seconds * scale).min(piece.length);
+        piece.fade_out.seconds = piece.length - piece.fade_in.seconds;
+        if piece.fade_in.seconds + piece.fade_out.seconds > piece.length {
+            piece.fade_out.seconds = piece.fade_out.seconds.next_down().max(0.0);
         }
     }
     Some(piece)
@@ -318,6 +321,25 @@ mod tests {
             let piece = &pieces([&item], Some(&start), none)[0];
             assert!(piece.is_valid(), "to {end}: {piece:?}");
             assert!((piece.fade_in.seconds / piece.fade_out.seconds - 10.0).abs() < 1e-6, "each shortened alike");
+        }
+    }
+
+    /// A fade shortened to the whole of a piece, nothing at the other end:
+    /// `0.14 * (0.11 / 0.14)` is a rounding more than 0.11. And many more
+    /// lengths and fades, none left longer than its piece.
+    #[test]
+    fn a_fade_as_long_as_its_piece_fits_it_whatever_the_rounding() {
+        let cut_to = |length: f64, fade_in: f64, fade_out: f64| {
+            let item = Item { fade_in: Fade::linear(fade_in), ..take(1, 1, "a") };
+            cut(&item, 0.0, length, 0.0, fade_out).expect("a piece")
+        };
+        let piece = cut_to(0.11, 0.14, 0.0);
+        assert_eq!((piece.fade_in.seconds, piece.fade_out.seconds), (0.11, 0.0));
+        for n in 1..=2_000 {
+            let n = f64::from(n);
+            let (length, fade_in, fade_out) = (n * 0.001_3, n * 0.001_7, (n * 0.37) % 0.9);
+            let piece = cut_to(length, fade_in, fade_out);
+            assert!(piece.is_valid(), "{length} {fade_in} {fade_out}: {piece:?}");
         }
     }
 
