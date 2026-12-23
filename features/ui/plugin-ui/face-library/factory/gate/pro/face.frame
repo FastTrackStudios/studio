@@ -94,7 +94,7 @@
             <Rectangle name="peak" id="2690f4cd-5353-5cd5-ac50-1a007bfd7b58" w=12 h=2 fill="#d9dde5" />
           </Frame>
           <Text name="OUT" id="d422b62d-77e2-56f2-83fb-73dd2230c916" x=76 y=336 w=30 h=11 fill="#8b93a3" size=8>OUT</Text>
-          <Frame name="Output" id="535b840b-ec95-5b96-b785-054be4f09d01" x=34 y=390 w=52 h=69.36363636363636 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"gate/output"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"8598fff9-2761-5dfa-b1bf-0346d4356105","role":"ValueArc"},{"node":"5ce9ed32-cb4d-5209-a0bd-3142e906b36a","role":"Needle"},{"node":"dd58884b-f637-5be3-a787-ab3004df2680","role":"Value"},{"node":"ee203fdc-7336-5669-8e8f-f05349a10543","role":"Label"}]}}>
+          <Frame name="Output" id="535b840b-ec95-5b96-b785-054be4f09d01" x=34 y=390 w=52 h=69.36363636363636 control={{"arc_from":0.0,"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"gate/output"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"8598fff9-2761-5dfa-b1bf-0346d4356105","role":"ValueArc"},{"node":"5ce9ed32-cb4d-5209-a0bd-3142e906b36a","role":"Needle"},{"node":"dd58884b-f637-5be3-a787-ab3004df2680","role":"Value"},{"node":"ee203fdc-7336-5669-8e8f-f05349a10543","role":"Label"}]}}>
             <Frame name="knob" id="b425ed98-2822-5c3e-971c-9a179f95a091" x=6 w=40 h=40>
               <Vector name="track" id="d5592daa-f12e-5d8f-91b6-11caf81bff78" w=40 h=40 fill="#3a3b40" geometry="M 5.858 34.142 A 20.000 20.000 0 1 1 34.142 34.142 L 32.162 32.162 A 17.200 17.200 0 1 0 7.838 32.162 Z" />
               <Ellipse name="value arc" id="8598fff9-2761-5dfa-b1bf-0346d4356105" w=40 h=40 fill="#38bdf8" />

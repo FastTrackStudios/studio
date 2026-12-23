@@ -89,6 +89,7 @@ mod surface_meters;
 mod video;
 mod video_capture;
 mod video_linked;
+mod view_switch;
 mod web_fixtures;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.

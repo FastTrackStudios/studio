@@ -9,7 +9,7 @@ use parameters::Unit;
 
 use crate::face::{Control, Face, Role};
 use crate::law::{Checked, pair};
-use crate::manifest::{FORMAT, Manifest, PackageKind};
+use crate::manifest::{ControlSpec, FORMAT, Manifest, PackageKind};
 use crate::schema::Schema;
 
 /// Why a package was refused: every reason found, in the manifest's order.
@@ -34,6 +34,10 @@ impl std::error::Error for Refusal {}
 /// the engine does is held at the engine's end); one wholly outside it is a
 /// mistake.
 const SLACK: f64 = 0.01;
+
+/// How near the middle of its range a control's default counts as in it, as
+/// a share of the range (a printed scale's rounding).
+const EVEN: f64 = 1e-6;
 
 /// `manifest` as a face of `schema`'s effect.
 ///
@@ -193,6 +197,7 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
             default: spec.default,
             labels: spec.labels.clone(),
             log: spec.log,
+            bipolar: spec.bipolar.unwrap_or_else(|| is_even_about_default(spec, range)),
             unit: spec.unit.clone(),
             writes,
             unbound: spec.unbound.clone(),
@@ -311,6 +316,14 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
         extras,
     )
     .with_views(views))
+}
+
+/// Whether `spec`'s default sits in the middle of its travel: a knob with
+/// two sides. A switch or a choice has none, nor has a time or a frequency
+/// (a log).
+fn is_even_about_default(spec: &ControlSpec, (lo, hi): (f64, f64)) -> bool {
+    let middle = f64::midpoint(lo, hi);
+    spec.labels.is_empty() && !spec.log && !spec.bypass && (spec.default - middle).abs() <= (hi - lo).abs() * EVEN
 }
 
 fn algorithm_names(schema: &Schema) -> String {

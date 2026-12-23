@@ -44,6 +44,8 @@ signal-pages.workspace = true
 signal-assembly.workspace = true
 # A Mac window's buttons' room and its drag, given to the rig screen.
 signal-live-view.workspace = true
+# The effect panels, told when the window loses the keyboard.
+effect-panel = { workspace = true, features = ["window"] }
 # Where the library is: Studio's configuration.
 studio-config.workspace = true
 dirs = "7"

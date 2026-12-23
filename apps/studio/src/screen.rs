@@ -4161,6 +4161,7 @@ fn signal_parts() -> (face::Registry, signal_view_model::Catalog) {
 fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
     match edit {
         signal_view_model::SignalEdit::Effects(action) => screen.run_action(actions::Action::Effects(action)),
+        signal_view_model::SignalEdit::Together(actions) => screen.run_actions(actions.into_iter().map(actions::Action::Effects).collect()),
         signal_view_model::SignalEdit::Presets(action) => screen.run_action(actions::Action::Presets(action)),
         signal_view_model::SignalEdit::Plugin(query) => screen.run_action(actions::Action::PluginQuery(query)),
     }

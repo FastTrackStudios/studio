@@ -46,6 +46,7 @@ controls {
         label "Character"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param character, law @linear{slope 0.01, at 0}})
     }

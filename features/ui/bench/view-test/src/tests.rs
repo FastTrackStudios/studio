@@ -1,3 +1,4 @@
+mod effect_panel;
 mod frames;
 mod gestures;
 mod themes;

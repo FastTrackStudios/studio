@@ -76,16 +76,19 @@ fn StripFace(fx: EmbeddedFx) -> Element {
     // algorithm it runs, and a wide slot on a face draws the face itself.
     let packaged = try_use_context::<effect_panel::window::Faces>().and_then(|faces| {
         let effect = block.processor.strip_prefix("fts:")?.to_string();
-        faces.library.read().ok()?.pro(&effect)?;
-        Some(effect)
+        let library = faces.library.read().ok()?;
+        let shown = effect_panel::view::shown(&library, &effect, block.view.as_deref())?;
+        let is_face = shown.face.kind() == effect_face::PackageKind::Face;
+        drop(library);
+        Some((effect, is_face))
     });
-    if let Some(effect) = packaged {
+    if let Some((effect, is_face)) = packaged {
         let held = crate::panel_held(&block);
         let (layer, id) = (change_layer_for_panel.clone(), block.id.clone());
         let on_panel = move |changes: Vec<effect_panel::Change>| crate::send_panel_changes(execute, owner, &layer, &id, changes);
         // On a face: the face, at any width (the compact face would offer
-        // controls the algorithm ignores). On the Pro: the compact face.
-        let wide = block.view.is_some();
+        // controls the algorithm ignores). On a Pro: the compact face.
+        let wide = is_face;
         return rsx! {
             div { "data-strip-face": "{block.id}", style: "width:{fx.width}px; height:{fx.height}px; display:flex; flex-direction:column; overflow:hidden;",
                 effect_panel::window::ViewLabel { effect: effect.clone(), held: held.clone(), face: block.view.clone() }
