@@ -60,6 +60,8 @@ impl Catalog {
 pub enum SignalEdit {
     /// `effects.*`: a chain action on one owner's chain.
     Effects(EffectsAction),
+    /// Several of those done by one gesture, so undone by one undo.
+    Together(Vec<EffectsAction>),
     /// `presets.*`: saving or loading a preset at some level.
     Presets(PresetAction),
     /// `plugin_query.*`: a hosted plug-in's editor window opened.

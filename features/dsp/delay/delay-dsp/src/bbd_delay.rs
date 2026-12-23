@@ -113,6 +113,9 @@ pub struct BbdDelay {
     pub voice: BbdVoice,
     /// Decay EQ tilt (-1.0 = darken repeats, 0 = neutral, +1.0 = brighten).
     pub decay_tilt: f64,
+    /// How far the loop is held (0 to 1): what wears a repeat away on its
+    /// way round stands aside by as much.
+    pub hold: f64,
 
     decay_tilt_eq: DecayTilt,
     /// Holters–Parker combined BBD core: clocked bucket queue with the
@@ -124,6 +127,8 @@ pub struct BbdDelay {
     /// latency because the core consumes input and produces output in
     /// one interleaved pass.
     fb_prev: f64,
+    /// What was read a sample ago, before the feedback and the filters.
+    raw_prev: f64,
     // Feedback tone filter
     tone_filter: Biquad,
     feedback_sample: f64,
@@ -167,10 +172,12 @@ impl BbdDelay {
             lfo_phase_offset: 0.0,
             voice: BbdVoice::Mx,
             decay_tilt: 0.0,
+            hold: 0.0,
             decay_tilt_eq: DecayTilt::new(),
             core: BbdCore::new(),
             loss: BucketLoss::new(),
             fb_prev: 0.0,
+            raw_prev: 0.0,
             tone_filter: Biquad::new(),
             feedback_sample: 0.0,
             sample_rate: 48000.0,
@@ -225,6 +232,14 @@ impl BbdDelay {
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back, _| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let target_delay = self.time_ms * 0.001 * self.sample_rate;
         self.smoother.set_target(target_delay);
         let smooth_delay = self.smoother.tick().max(16.0);
@@ -254,13 +269,17 @@ impl BbdDelay {
             self.bucket_loss * 0.65f64.mul_add(1.0 - ratio, 0.35)
         };
 
+        if self.hold > 0.0 {
+            self.loss.sev *= 1.0 - self.hold;
+        }
+
         // Loop front half: compander compress + the BBD's
         // level-independent cubic THD (f(x) = x − a·x² − b·x³,
         // DC-blocked) + charge noise (~−60 dB, inside the loop so
         // feedback > 1 self-oscillates from the floor). The Holters–
         // Parker core then handles AA filtering, the clocked buckets
         // (per-write bucket loss via the shaper), and reconstruction.
-        let compressed = self.comp_env.compress(input + self.fb_prev);
+        let compressed = self.comp_env.compress(record(input, self.fb_prev, self.raw_prev));
         let x = compressed.clamp(-1.5, 1.5);
         let shaped = (self.thd_b * x * x).mul_add(-x, (self.thd_a * x).mul_add(-x, x));
         let write_in = self.thd_dc.tick(shaped).mul_add(1.0, self.rng.next_bipolar() * 1.0e-3);
@@ -271,6 +290,7 @@ impl BbdDelay {
         // Feedback path: tone filter (analog-voiced) → tilt → limit.
         // Closes with one sample of loop latency (the core consumes
         // input and produces output in one interleaved pass).
+        self.raw_prev = output;
         let mut fb = output * self.feedback;
         fb = self.tone_filter.tick(fb, ch);
         fb = self.decay_tilt_eq.tick(fb, ch);
@@ -289,6 +309,7 @@ impl BbdDelay {
         self.core.reset();
         self.loss.reset();
         self.fb_prev = 0.0;
+        self.raw_prev = 0.0;
         self.jitter_state = 0.0;
         self.comp_env.reset();
         self.exp_env.reset();
@@ -315,6 +336,24 @@ mod tests {
         d.clock_jitter = 0.0;
         d.update(SR);
         d
+    }
+
+    #[test]
+    fn a_shorter_time_mid_note_stays_at_the_notes_level() {
+        for (from, to) in [(500.0, 100.0), (1500.0, 47.0), (47.0, 1500.0)] {
+            let mut d = make(from);
+            d.feedback = 0.5;
+            let mut peak = 0.0f64;
+            for n in 0..96_000u32 {
+                if n == 48_000 {
+                    d.time_ms = to;
+                    d.update(SR);
+                }
+                let x = 0.5 * (f64::from(n) * 100.0 * std::f64::consts::TAU / SR).sin();
+                peak = peak.max(d.tick(x, 0).abs());
+            }
+            assert!(peak < 2.0, "{from} ms to {to} ms peaked at {peak}");
+        }
     }
 
     #[test]

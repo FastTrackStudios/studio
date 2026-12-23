@@ -5,37 +5,21 @@
 
 use super::common;
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use mcp_client::Turn;
 use serde_json::{Value, json};
 use signal_pages::{Mode, SignalHost};
 
 /// One JSON-RPC conversation with `signal mcp`, on its own thread: each of
-/// `calls` (method, params) in turn, the results given back.
-fn converse(mut child: std::process::Child, calls: Vec<(&'static str, Value)>) -> Vec<Value> {
-    let mut input = child.stdin.take().expect("its stdin");
-    let mut output = BufReader::new(child.stdout.take().expect("its stdout"));
-    let mut results = Vec::new();
-    for (id, (method, params)) in calls.into_iter().enumerate() {
-        writeln!(input, "{}", json!({ "jsonrpc": "2.0", "id": id + 1, "method": method, "params": params })).expect("sent");
-        if method == "initialize" {
-            writeln!(input, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).expect("sent");
-        }
-        loop {
-            let mut line = String::new();
-            assert!(output.read_line(&mut line).expect("read") > 0, "signal mcp closed while asked {method}");
-            let reply: Value = serde_json::from_str(&line).expect("JSON");
-            if reply["id"] == json!(id + 1) {
-                results.push(reply.get("result").cloned().unwrap_or_else(|| panic!("{method}: {reply}")));
-                break;
-            }
-        }
-    }
-    drop(input);
-    assert!(child.wait().expect("it ends").success());
+/// `calls` (method, params) in turn after `initialize`, every result given back.
+fn converse(turn: Turn, command: Command, calls: Vec<(&'static str, Value)>) -> Vec<Value> {
+    let mut mcp = turn.start(command);
+    let mut results = vec![mcp.init.clone()];
+    results.extend(calls.into_iter().map(|(method, params)| mcp.ask(method, params)));
+    mcp.end();
     results
 }
 
@@ -63,7 +47,8 @@ fn signal_mcp_attaches_to_the_window_lists_its_live_tools_and_steps_a_section() 
     )
     .expect("the window's socket");
 
-    let child = Command::new(env!("CARGO_BIN_EXE_signal"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_signal"));
+    command
         .arg("mcp")
         .arg("--socket")
         .arg(served.socket())
@@ -71,15 +56,9 @@ fn signal_mcp_attaches_to_the_window_lists_its_live_tools_and_steps_a_section() 
         .env("XDG_RUNTIME_DIR", runtime.path())
         .env("HOME", root.path().join("home"))
         .env("XDG_CONFIG_HOME", root.path().join("config"))
-        .env("XDG_DATA_HOME", root.path().join("data"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("signal mcp starts");
+        .env("XDG_DATA_HOME", root.path().join("data"));
     let tool = |name: &str, arguments: Value| ("tools/call", json!({ "name": name, "arguments": arguments }));
     let calls = vec![
-        ("initialize", json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": "test" }, "capabilities": {} })),
         ("tools/list", json!({})),
         tool("signal_live_get_profile", json!({})),
         tool("signal_live_set_song_cues", json!({ "song": 1, "cues": [{ "section": "Intro", "patch": "Clean Verb" }, { "section": "Verse", "patch": "Crunch" }] })),
@@ -90,7 +69,9 @@ fn signal_mcp_attaches_to_the_window_lists_its_live_tools_and_steps_a_section() 
         tool("effects_read_list_chains", json!({})),
     ];
     // The conversation on its thread; the window ticks on this one, as it does every 50 ms.
-    let talking = std::thread::spawn(move || converse(child, calls));
+    // Its turn first: what follows is timed.
+    let turn = Turn::take();
+    let talking = std::thread::spawn(move || converse(turn, command, calls));
     let until = Instant::now() + Duration::from_secs(60);
     while !talking.is_finished() {
         desktop.tick();

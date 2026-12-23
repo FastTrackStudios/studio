@@ -93,9 +93,10 @@ fn block_run<'s>(owner: Owner, chain: &Chain, layer: &Layer, block: &'s Block) -
     }
 }
 
-/// The whole of `chain` as one node.
+/// The whole of `chain` as one node. What its blocks are shown through is
+/// left out: another view picked is no other chain to run.
 fn chain_run(owner: Owner, chain: &Chain) -> Run<'static> {
-    let mut running = chain.clone();
+    let mut running = chain.clone().without_views();
     running.bypass = false;
     Run {
         owner,

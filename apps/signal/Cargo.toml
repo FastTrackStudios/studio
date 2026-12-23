@@ -44,6 +44,8 @@ signal-pages.workspace = true
 signal-assembly.workspace = true
 # A Mac window's buttons' room and its drag, given to the rig screen.
 signal-live-view.workspace = true
+# The effect panels, told when the window loses the keyboard.
+effect-panel = { workspace = true, features = ["window"] }
 # Where the library is: Studio's configuration.
 studio-config.workspace = true
 dirs = "7"
@@ -87,6 +89,8 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+# tests/integration/mcp.rs, ipad.rs and window_mcp.rs: the client of `signal mcp`.
+mcp-client.workspace = true
 # tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
 # tests/integration/live.rs, tests/integration/window_mcp.rs: the window's actions.
@@ -113,7 +117,10 @@ agent-socket.workspace = true
 actions.workspace = true
 libc.workspace = true
 # The block inventory and faces gallery (tests/integration/blocks.rs): every kind's
-# contract, for its parameters and algorithms, and the faces painted on the CPU.
+# contract, for its parameters and algorithms, its Pro page, and the faces painted on the CPU.
+effect-face.workspace = true
+effect-schemas.workspace = true
+face-library.workspace = true
 parameters.workspace = true
 delay.workspace = true
 reverb.workspace = true

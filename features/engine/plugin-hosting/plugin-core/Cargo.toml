@@ -67,6 +67,9 @@ parking_lot = { workspace = true, optional = true }
 fontique.workspace = true
 
 [dev-dependencies]
+# The delay's tests run in any test run: nothing else in the workspace turns
+# the feature on, and they keep its parameters where automation has them.
+plugin-core = { path = ".", features = ["fx-delay"] }
 # The editor's action list, rendered to markup in its test.
 dioxus-ssr.workspace = true
 serde_json.workspace = true

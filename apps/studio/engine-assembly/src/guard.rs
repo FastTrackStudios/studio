@@ -222,14 +222,13 @@ pub(crate) struct EngineAhead {
 }
 
 impl Ahead for EngineAhead {
+    fn begin(&mut self) -> bool {
+        self.holding = self.holding || self.pass.begin();
+        self.holding
+    }
+
     fn render(&mut self, at: f64, frames: usize, feed: &mut Feed) {
         feed.reset(frames, 0, 0);
-        if !self.holding {
-            if !self.pass.begin() {
-                return;
-            }
-            self.holding = true;
-        }
         let state = transport::Transport::state(&*self.transport);
         let lanes = self.pass.lanes();
         if self.scratch.len() != lanes {

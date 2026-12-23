@@ -14,7 +14,14 @@ Pro settings a face can't show (the lookahead, the side-chain EQ…) are kept
 and still heard; the face marks them ("Pro settings active") and its Clear
 puts them back to their defaults. The view is the block's (`face`, saved
 with the project, undoable): `effects.set_block_face {"owner", "layer",
-"block", "face": "fts.comp.la2a-gray"}`, or `"face": null` for the Pro.
+"block", "face": "fts.comp.la2a-gray"}`, or `"face": null` for the
+effect's own Pro.
+
+The panel's picker lists the effect's own Pro ("Pro": the factory's, or a
+person's package with its id), every other Pro by name, then the faces, the
+ones for the running algorithm first. Switching keeps every value. A block
+whose view isn't installed here is shown with the effect's own Pro, says so,
+and keeps its choice until another view is picked.
 
 | Crate | What it is |
 |---|---|
@@ -137,6 +144,17 @@ shows), is **local** (the face's own state: a meter's source), is the
 **bypass**, or is **unbound** with the reason. `log true` makes a knob's
 travel even in ratio. `unit` prints its readout.
 
+**Two sides.** A knob about a middle (a gain, a pan) draws its arc from the
+middle. It is taken for one when its range is even about its default (−12 to
+12 at 0) and it has no `labels` and no `log`; `bipolar true` or `false` says
+it outright: an amount that starts halfway (a mix at 50 %) is
+`bipolar false`.
+
+**Feeds.** A `meters` entry shows any feed the effect's schema lists: the
+panel hands each to the face by its name and knows none of them. What kind of
+reading a name is (a level, a spectrum, a decay time at each frequency) is
+said once, in `face_library::feed_kind`.
+
 **Laws** (a control's value → the parameter's; every one runs both ways):
 
 | Law | Meaning |
@@ -173,11 +191,24 @@ Each folder is looked at a few times a second: save a file, and every panel
 showing it redraws. A mistake leaves the factory's (or nothing) in its place
 until it is fixed, and says why.
 
+## Drawn while it moves
+
+A panel asks for frames while something in it moves (a control, a fade, a
+popover's delay, a transition, the fall of a meter's peak) and for none once
+the picture is still, so an open panel nobody plays costs nothing. A motion
+driven by time alone keeps it drawing only while it changes the picture.
+
 ## Standard controls
 
 On every package: double-click resets a control to its default;
 Alt+double-click, a click on the header's readout, or Enter types its value
 (in the control's units, or one of its labels), and Enter again sets it.
+
+What the standard doesn't take is the face's: a double-click where no
+parameter's control is, a right-click (a menu), the wheel with its modifiers,
+Shift, Alt, Ctrl and Cmd each by itself (also changed during a drag), the
+pointer leaving, and some of the keys the keymap below doesn't bind (after the
+table).
 
 A panel's keys are the plug-in's own keymap (`plugin-input`, the `control`
 context, which a person can rebind in any host), acting on the control last
@@ -191,8 +222,24 @@ touched, or the first one if none was:
 | Home / End | `control.to_min` / `control.to_max` | the ends |
 | Backspace / Delete | `control.reset` | its default |
 
-A key the keymap doesn't bind goes on to the host's window. While a value
-is typed, the window's keys stand aside.
+Of the other keys the window's own come first, so Space plays and letters are
+the window's shortcuts whatever was last clicked on the face. The face has:
+
+- every key while text on it is typed into; while a menu is open or a shape is
+  being drawn, every one but plain letters;
+- Space (and Enter, where no keymap has it), held on the momentary button or
+  the footswitch last pressed, until it comes up. On a switch, a list or a
+  trigger they are the window's;
+- a letter with Alt, for what is picked (a band's placement);
+- the named keys (Escape, Delete, the arrows in a mixer strip, which has no
+  keymap) when they do something there.
+
+Any other key goes on to the host's window, and so does one that repeats
+without having gone down on the face. While a value is typed, the window's keys
+stand aside. What is held on the face, by a key or by the pointer, is let go
+when the panel shows another view, is read again or closes; what a key holds,
+also when its window loses the keyboard. The page can't see that, so an app's
+window says it: `effect_panel::window::use_window_focus`.
 
 ## Changing an effect's parameters
 

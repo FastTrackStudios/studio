@@ -69,6 +69,26 @@ fn a_fader_dragged_previews_and_lets_go_as_one_edit_and_shift_is_ten_times_finer
     assert_eq!(moved(&mut tool, 10.0, Held::NONE), Out::Nothing, "let go: nothing held");
 }
 
+/// Alt moves one of a group alone: a fader begun with it stays alone
+/// however it ends, and a button pressed with it.
+#[test]
+fn alt_drags_and_presses_a_strip_without_its_group() {
+    let alt = Held { alt: true, ..Held::NONE };
+    let alone = |out: &Out<Act>| match out {
+        Out::Preview { actions, .. } | Out::Commit(actions) => matches!(actions.as_slice(), [Act::Set { alone: true, .. }]),
+        _ => false,
+    };
+    let mut tool = MixerTool::new(scene());
+    press(&mut tool, "fader", 100.0, alt, 1);
+    assert!(alone(&moved(&mut tool, 70.0, alt)));
+    let done = let_go(&mut tool, 70.0, Held::NONE);
+    assert!(alone(&done), "Alt let go before the button: {done:?}");
+    press(&mut tool, "fader", 100.0, Held::NONE, 1);
+    assert!(!alone(&let_go(&mut tool, 70.0, alt)), "begun with its group, it ends so");
+    let mute = press(&mut tool, "mute", 0.0, alt, 1);
+    assert!(matches!(mute, Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::EditAlone(_)])), "{mute:?}");
+}
+
 #[test]
 fn a_double_click_resets_and_the_mouse_map_decides_it() {
     let scene = scene();
@@ -109,6 +129,13 @@ fn a_value_is_typed_by_alt_double_click_the_readout_or_enter() {
     assert_eq!(enter(&mut tool), typed(Entry::Pan));
     over(&mut tool, "mute");
     assert_eq!(enter(&mut tool), Out::Pass, "a button has no value to type");
+}
+
+#[test]
+fn a_press_on_the_sends_or_the_groups_opens_the_strips_list() {
+    let mut tool = MixerTool::new(scene());
+    assert_eq!(press(&mut tool, "group", 0.0, Held::NONE, 1), Out::Commit(vec![Act::OpenGroups { guid: "1".into() }]));
+    assert_eq!(press(&mut tool, "sends", 0.0, Held::NONE, 1), Out::Commit(vec![Act::OpenSends { guid: "1".into() }]));
 }
 
 #[test]

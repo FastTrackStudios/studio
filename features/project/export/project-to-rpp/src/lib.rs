@@ -6,7 +6,8 @@
 //! What's written, each as the import reads it back (so a project read from
 //! a REAPER file, written, and read again is the same project):
 //!
-//! - the tempo and meter (`TEMPO`), when they don't change;
+//! - the tempo and meter (`TEMPO`) and every change of them, stepped, ramped
+//!   or curved (`TEMPOENVEX`);
 //! - markers and regions (`MARKER`), their numbers, names, colours and lanes;
 //! - every track in order, in its folder (`ISBUS`), its name, its strip
 //!   (`VOLPAN`, `MUTESOLO`, `IPHASE`) and whether it sends to its parent
@@ -17,16 +18,18 @@
 //!   receive's envelopes ([`sends`]);
 //! - its own envelopes (volume, pan, width, mute, trim, and any kept by
 //!   REAPER's name), their points, shapes and state, its automation items
-//!   and the pools they play, and its automation mode ([`envelopes`]).
-//!
+//!   and the pools they play, and its automation mode ([`envelopes`]);
+//! - the master's volume and pan envelopes, and an item's volume, pan and
+//!   mute; an envelope timed in beats, in seconds, as REAPER keeps them all;
 //! - a track's effects, when every one of them is a JS effect, a VST3, a
 //!   VST2, a CLAP or an Audio Unit: its `<FXCHAIN>`, each plug-in as REAPER
-//!   finds it, with its state ([`effects`]).
+//!   finds it, with its state and its parameters' envelopes ([`effects`]).
 //!
-//! The rest is listed: other effects, other envelopes (a hardware output's, an
-//! effect's, an item's, the master's, one timed in beats), a send REAPER's
-//! lines can't hold ([`sends`]), MIDI and video
-//! items, takes, lanes and comps, groups, and the other things in [`What`].
+//! The rest is listed: other effects, other envelopes (a hardware output's, a
+//! JS slider's, the master's trim or width, one timed in beats that plays
+//! automation items), a send REAPER's lines can't hold ([`sends`]), MIDI and
+//! video items, takes, lanes and comps, groups, and the other things in
+//! [`What`].
 
 use std::fmt::Write as _;
 
@@ -39,7 +42,10 @@ use item::{Fade, FadeShape, Item};
 use marker::{Marker, Region};
 use mixer::Strip;
 use project::ProjectState;
+use rpp::types::RppSerialize as _;
+use rpp::types::time_tempo::{TempoTimeEnvelope, TempoTimePoint};
 use serde::Serialize;
+use tempo_map::{TempoPoint, TimeSignature};
 use track::{Track, TrackId};
 
 /// A project, written.
@@ -80,8 +86,6 @@ pub enum Place {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "what", rename_all = "snake_case")]
 pub enum What {
-    /// Tempo or meter changes (`TEMPOENVEX`): the first tempo is written.
-    TempoChanges { count: usize },
     /// Effects (`FXCHAIN`), on a track, its input, an item or the master.
     Effects { count: usize },
     /// Envelopes (automation).
@@ -127,6 +131,7 @@ impl Notes {
 
 /// The project as a REAPER project's text, and what it can't hold.
 pub fn write(project: &ProjectState) -> Written {
+    let project = &*envelopes::in_seconds(project);
     let mut notes = Notes::default();
     let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");
     // The mixer's pan law and mode. REAPER reads a pan mode only with its
@@ -135,7 +140,7 @@ pub fn write(project: &ProjectState) -> Written {
     // written file and of the file it came from differ (a project REAPER
     // saved, rendered by REAPER both ways: exact with them).
     let _ = writeln!(text, "  PANLAW {}\n  PANMODE {}\n  PANLAWFLAGS 3", project.mixer.pan_law, project.mixer.pan_mode.to_reaper());
-    tempo(project, &mut text, &mut notes);
+    tempo(project, &mut text);
     marks(project, &mut text);
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
     text.push_str(&envelopes::pools(project, bpm));
@@ -203,15 +208,40 @@ fn native(color: u32) -> i64 {
     i64::from(0x0100_0000 | blue << 16 | green << 8 | red)
 }
 
-fn tempo(project: &ProjectState, text: &mut String, notes: &mut Notes) {
+/// The tempo and meter at the start (`TEMPO`), and the tempo map's points
+/// (`TEMPOENVEX`), each with its shape, its curve's tension and its meter.
+/// Every map REAPER saves starts with a point at 0, so one whose first
+/// change comes later is given one, holding the tempo until it.
+fn tempo(project: &ProjectState, text: &mut String) {
     let map = &project.tempo;
     let at_start = time::Seconds(0.0);
     let (bpm, signature) = (map.tempo_at(at_start), map.signature_at(at_start));
     let _ = writeln!(text, "  TEMPO {bpm} {} {} 0", signature.numerator, signature.denominator);
-    let changes = map.points().iter().filter(|point| point.at > 0.0).count();
-    if changes > 0 {
-        notes.add(&Place::Project, What::TempoChanges { count: changes });
+    let start = map.points().first().filter(|first| first.at > 0.0).map(|_| TempoPoint::new(0.0, bpm));
+    let mut envelope = TempoTimeEnvelope::new(bpm, meter_of(signature));
+    for point in start.iter().chain(map.points()) {
+        envelope.add_point(TempoTimePoint {
+            position: point.at,
+            tempo: point.bpm,
+            shape: point.shape.to_reaper(),
+            time_signature_encoded: point.signature.map(|signature| {
+                // Both fit: the tempo map keeps no meter that doesn't.
+                let half = |n: u32| u16::try_from(n).unwrap_or(u16::MAX);
+                TempoTimePoint::encoded_time_signature(half(signature.numerator), half(signature.denominator))
+            }),
+            // REAPER's flag on every point it saves with a meter.
+            unknown1: i32::from(point.signature.is_some()),
+            bezier_tension: point.tension,
+            ..TempoTimePoint::default()
+        });
     }
+    envelope.write_rpp(text, "  ");
+}
+
+/// A meter as REAPER's numbers: its beats, and the note one is.
+fn meter_of(signature: TimeSignature) -> (i32, i32) {
+    let number = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
+    (number(signature.numerator), number(signature.denominator))
 }
 
 fn marks(project: &ProjectState, text: &mut String) {
@@ -482,7 +512,6 @@ impl std::fmt::Display for Place {
 impl std::fmt::Display for What {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            What::TempoChanges { count } => write!(f, "{count} tempo or meter changes: only the first tempo is written"),
             What::Effects { count } => write!(f, "{count} effects"),
             What::Envelopes { count } => write!(f, "{count} envelopes"),
             What::Sends { count } => write!(f, "{count} sends and hardware outputs"),

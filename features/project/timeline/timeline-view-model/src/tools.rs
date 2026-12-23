@@ -1075,8 +1075,10 @@ pub const PANEL_CONTROLS: &[&str] = &["volume", "pan", "mute", "solo", "arm",
 /// double-click on the panel under the last track adds one.
 pub struct Panel {
     scene: SceneRef,
-    /// A knob held: which, whose, its value and where it was grabbed.
-    knob: Option<(crate::gesture::Knob, mixer::StripId, f64, f64)>,
+    /// A knob held: which, whose, its value and where it was grabbed, and
+    /// whether its track moves alone, as the press said (whatever keys are
+    /// held when it's let go).
+    knob: Option<(crate::gesture::Knob, mixer::StripId, f64, f64, bool)>,
     /// A row pressed away from its controls: a drag of its track (and the
     /// others selected with it) once it moves.
     row: Option<TrackDrag>,
@@ -1107,6 +1109,7 @@ impl Panel {
         let scene = self.scene.borrow();
         let strip = mixer_view_model::strips(&scene.project, Some(&scene.timeline)).into_iter().find(|strip| strip.id == mixer::StripId::Track(track));
         let mixed = |edit: Option<mixer_view_model::Edit>| edit.map(Edit::from);
+        let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(keys));
         let edit = match (control, strip.as_ref()) {
             (Some("name"), _) if clicks >= 2 => return Out::Commit(vec![Act::Rename(track)]),
             // A knob double-clicked: back to where it rests (unity, centre), as every value control.
@@ -1117,9 +1120,9 @@ impl Panel {
             (Some(knob @ ("volume" | "pan")), _) => {
                 let strip = scene.project.mixer.strip(track);
                 self.knob = Some(if knob == "volume" {
-                    (crate::gesture::Knob::Volume, mixer::StripId::Track(track), strip.gain, at.y)
+                    (crate::gesture::Knob::Volume, mixer::StripId::Track(track), strip.gain, at.y, alone)
                 } else {
-                    (crate::gesture::Knob::Pan, mixer::StripId::Track(track), strip.pan, at.y)
+                    (crate::gesture::Knob::Pan, mixer::StripId::Track(track), strip.pan, at.y, alone)
                 });
                 return Out::Nothing;
             }
@@ -1158,7 +1161,7 @@ impl Panel {
             }
             _ => None,
         };
-        edit.map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(edit)]))
+        edit.map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(crate::gesture::with_its_group(&scene.project, edit, alone))]))
     }
 }
 
@@ -1184,8 +1187,9 @@ impl Tool for Panel {
                 if self.row.as_mut().is_some_and(|row| row.moved(&scene, geometry, *at)) { Out::Preview { actions: Vec::new(), readout: None } } else { Out::Nothing }
             }
             Input::Release { at, held: keys } => {
-                if let Some((knob, strip, value, grab)) = self.knob.take() {
-                    return Out::Commit(vec![Act::Edit(crate::gesture::knob_release(knob, strip, value, grab as f32, at.y as f32, keys.shift))]);
+                if let Some((knob, strip, value, grab, alone)) = self.knob.take() {
+                    let edit = crate::gesture::knob_release(knob, strip, value, grab as f32, at.y as f32, keys.shift);
+                    return Out::Commit(vec![Act::Edit(crate::gesture::with_its_group(&self.scene.borrow().project, edit, alone))]);
                 }
                 let dragged = self.row.take().and_then(|mut row| {
                     if row.going.is_some() {

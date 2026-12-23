@@ -84,7 +84,7 @@ fn a_template_is_an_action_by_name_and_the_mode_one_too() {
 
 /// Drawn by Blitz: the rail's buttons pressed with the pointer, as a hand
 /// does; the pictures in `target/tmp/toolbars`.
-mod drawn {
+pub(super) mod drawn {
     use super::*;
     use crate::screen::{App, Platform, Screen, WindowSize};
 
@@ -96,7 +96,7 @@ mod drawn {
         0.0
     }
 
-    fn drawn(size: (u32, u32), studio: Rc<RefCell<Studio>>) -> (headless_window::Headless, Screen) {
+    pub(crate) fn drawn(size: (u32, u32), studio: Rc<RefCell<Studio>>, screenset: &str) -> (headless_window::Headless, Screen) {
         let slot = Rc::new(RefCell::new(None));
         let platform = Platform {
             kind: "headless",
@@ -105,7 +105,7 @@ mod drawn {
             now_ms,
             next_frame: never,
             screen: slot.clone(),
-            screenset: "Session".into(),
+            screenset: screenset.into(),
             presents: false,
             keeps_time: true,
             themes: None,
@@ -121,7 +121,7 @@ mod drawn {
         (window, screen)
     }
 
-    fn click(window: &mut headless_window::Headless, selector: &str, at_ms: f64) {
+    pub(crate) fn click(window: &mut headless_window::Headless, selector: &str, at_ms: f64) {
         let at = window.middle(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
         window.down(at, at_ms);
         window.up(at, at_ms + 30.0);
@@ -138,7 +138,7 @@ mod drawn {
     #[test]
     fn the_mode_is_changed_on_the_track_toolbar_and_a_rail_button_adds_its_tracks() {
         let (_room, cody) = person();
-        let (mut window, screen) = drawn((1600, 900), cody.clone());
+        let (mut window, screen) = drawn((1600, 900), cody.clone(), "Session");
         assert!(window.find("[data-left-toolbar]").is_none(), "no rail in Edit");
         // The mode's list, from the track toolbar; Organize picked.
         click(&mut window, "[data-mode]", 100.0);

@@ -21,7 +21,6 @@ mod effects;
 mod plugin_scan;
 mod engine;
 mod export;
-#[cfg(unix)]
 mod follow;
 mod graph;
 mod guide;
@@ -38,11 +37,8 @@ mod live_taps;
 mod loading;
 mod media_pin;
 mod midi;
-#[cfg(unix)]
 mod midi_in;
-#[cfg(unix)]
 mod midi_out;
-#[cfg(unix)]
 mod midi_record;
 mod virtual_keyboard;
 mod no_allocation;
@@ -89,6 +85,7 @@ mod surface_meters;
 mod video;
 mod video_capture;
 mod video_linked;
+mod view_switch;
 mod web_fixtures;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.

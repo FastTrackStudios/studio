@@ -41,21 +41,34 @@ pub type SceneRef = Rc<RefCell<Scene>>;
 
 /// What the tool asks the mixer to do.
 #[derive(Debug, Clone, PartialEq)]
-#[expect(clippy::large_enum_variant, reason = "an act is made once per input and applied; boxing the edit would change every match on it (as `hit::Press`)")]
 pub enum Act {
     /// One edit: a button, a reset, a folder shut or opened with the
-    /// timeline.
+    /// timeline. Its group goes along ([`crate::gang`]).
     Edit(Edit),
+    /// One edit of its strip alone, its group left: a button pressed with
+    /// Alt ([`pressed_alone`]).
+    EditAlone(Edit),
     /// A held control at `value`: drawn so while held (a preview), written
-    /// once let go (a commit).
-    Set { guid: String, drag: Drag, value: f64 },
+    /// once let go (a commit); its strip's `alone`, or its group's too.
+    Set { guid: String, drag: Drag, value: f64, alone: bool },
     /// A folder's own fold, for a mixer with no timeline to keep it.
     Fold { guid: String },
     /// A strip's input list, opened.
     OpenInput { guid: String },
+    /// A strip's sends, opened ([`crate::sends::menu`]).
+    OpenSends { guid: String },
+    /// A strip's groups, opened ([`crate::groups::menu`]).
+    OpenGroups { guid: String },
     /// A value typed over a strip's control: the host opens a field there,
     /// and what's typed is [`crate::entry::typed`]'s.
     Type { guid: String, entry: Entry },
+}
+
+/// Whether a button pressed with `held` is its strip's alone: with Alt, as
+/// the value map's factory has a fader dragged alone.
+#[must_use]
+pub fn pressed_alone(held: value_drag::Held) -> bool {
+    held.alt
 }
 
 /// What typing over a held control's value is: its fader's level, its
@@ -131,6 +144,9 @@ pub struct Grab {
     pub from: f64,
     pub from_y: f32,
     pub value: f64,
+    /// Begun as one of its group moved alone (`drag.adjust_alone`): it
+    /// stays so until it's let go, whatever keys are held then.
+    pub alone: bool,
 }
 
 /// What a press does on `strip` at `control`, `clicks` in a row with
@@ -143,19 +159,23 @@ pub fn press(strip: &Strip, control: Control, at_y: f32, held: value_drag::Held,
         let out = match values.double_click(place_of(drag), held) {
             Some(Does::Reset) => gesture::reset(drag, strip).map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(edit)])),
             Some(Does::TypeValue) => entry_of(drag).map_or(Out::Nothing, |entry| Out::Commit(vec![Act::Type { guid: strip.guid.clone(), entry }])),
-            Some(Does::Adjust | Does::AdjustFine) | None => Out::Nothing,
+            Some(Does::Adjust | Does::AdjustFine | Does::AdjustAlone) | None => Out::Nothing,
         };
         return (None, out);
     }
     match pressed {
+        Press::Edit(edit) if pressed_alone(held) => (None, Out::Commit(vec![Act::EditAlone(edit)])),
         Press::Edit(edit) => (None, Out::Commit(vec![Act::Edit(edit)])),
         Press::Hold(drag) if values.drag(place_of(drag), held).is_some() => {
             let from = gesture::grabbed(drag, strip);
-            let grab = Grab { guid: strip.guid.clone(), drag, from, from_y: at_y, value: from };
+            let alone = values.drag(place_of(drag), held) == Some(Does::AdjustAlone);
+            let grab = Grab { guid: strip.guid.clone(), drag, from, from_y: at_y, value: from, alone };
             (Some(grab), Out::Cursor("ns-resize".into()))
         }
         Press::Fold => (None, Out::Commit(vec![Act::Fold { guid: strip.guid.clone() }])),
         Press::Open(hit::Menu::Input) => (None, Out::Commit(vec![Act::OpenInput { guid: strip.guid.clone() }])),
+        Press::Open(hit::Menu::Sends) if strip.is_track() => (None, Out::Commit(vec![Act::OpenSends { guid: strip.guid.clone() }])),
+        Press::Open(hit::Menu::Group) if strip.is_track() => (None, Out::Commit(vec![Act::OpenGroups { guid: strip.guid.clone() }])),
         // Its readout, its name, its notes: typed over.
         Press::Type(entry) => (None, Out::Commit(vec![Act::Type { guid: strip.guid.clone(), entry }])),
         // The other lists: their hosts land with #856.
@@ -227,13 +247,13 @@ impl Tool for MixerTool {
                 let scene = self.scene.borrow();
                 let Some(grab) = &mut self.grab else { return Out::Nothing };
                 grab.value = dragged(grab, at.y as f32, keys(*held), &scene.values, scene.feel);
-                Out::Preview { actions: vec![Act::Set { guid: grab.guid.clone(), drag: grab.drag, value: grab.value }], readout: None }
+                Out::Preview { actions: vec![Act::Set { guid: grab.guid.clone(), drag: grab.drag, value: grab.value, alone: grab.alone }], readout: None }
             }
             Input::Release { at, held } => {
                 let scene = self.scene.borrow();
                 let Some(grab) = self.grab.take() else { return Out::Nothing };
                 let value = dragged(&grab, at.y as f32, keys(*held), &scene.values, scene.feel);
-                Out::Commit(vec![Act::Set { guid: grab.guid, drag: grab.drag, value }])
+                Out::Commit(vec![Act::Set { guid: grab.guid, drag: grab.drag, value, alone: grab.alone }])
             }
             Input::Cancel => {
                 self.grab = None;

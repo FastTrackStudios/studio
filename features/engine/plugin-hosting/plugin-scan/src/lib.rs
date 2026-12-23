@@ -662,24 +662,35 @@ mod tests {
         folder
     }
 
+    /// A catalog whose helpers may take a minute: what these tests hold up,
+    /// they hold up until something happens, however busy the machine.
     fn catalog(program: PathBuf, folder: &Path, cache: Option<PathBuf>) -> ScanCatalog {
         ScanCatalog::new(Setup {
             program,
             folders: vec![(Format::Clap, vec![folder.to_path_buf()])],
             cache,
-            timeout: Duration::from_secs(10),
+            timeout: Duration::from_secs(60),
         })
     }
 
+    /// Shell that waits until `condition` holds.
+    fn until(condition: &str) -> String {
+        format!("while ! {condition}; do sleep 0.02; done")
+    }
+
+    /// Each helper answers only once as many as a scan starts at once
+    /// ([`helpers_at_once`], a setting's say included) are reading: one
+    /// after another, the first would wait for ever.
     #[test]
     fn helpers_read_bundles_at_once() {
-        // Each read takes 0.4 s: one after another, 16 would take 6.4 s.
-        let folder = bundles("parallel", 16);
-        let program = helper("slow", &format!("sleep 0.4\necho '{PREFIX}{EMPTY}'"));
-        let started = Instant::now();
+        let at_once = helpers_at_once();
+        let folder = bundles("parallel", at_once);
+        let reading = folder.join("reading");
+        std::fs::create_dir(&reading).unwrap();
+        let all = until(&format!("[ \"$(ls '{}' | wc -l)\" -ge {at_once} ]", reading.display()));
+        let program = helper("together", &format!(": > '{}'/$$\n{all}\necho '{PREFIX}{EMPTY}'", reading.display()));
         let report = catalog(program, &folder, None).scan(Format::Clap);
         assert!(report.failed.is_empty(), "{report:?}");
-        assert!(started.elapsed() < Duration::from_secs(3), "{:?}: not read {HELPERS} at a time", started.elapsed());
     }
 
     #[test]
@@ -693,39 +704,47 @@ mod tests {
         assert_eq!(paths, expected);
     }
 
+    /// The last bundle, wanted, is the first one taken; the rest keep their
+    /// order. (Which helper says so first is the machine's business: they
+    /// start together.)
     #[test]
     fn a_wanted_plug_ins_bundle_is_read_first() {
         let folder = bundles("wanted", 30);
-        let order = folder.join("order");
-        let program = helper("ordering", &format!("echo \"$3\" >> '{}'\necho '{PREFIX}{EMPTY}'", order.display()));
-        let catalog = catalog(program, &folder, None);
+        let catalog = catalog(helper("wanted", &format!("echo '{PREFIX}{EMPTY}'")), &folder, None);
         catalog.want("CLAP: B27 (Someone)");
         assert_eq!(lock(&catalog.wanted).len(), 1);
-        catalog.scan(Format::Clap);
-        // It's the first one taken: among the first helpers to start (they
-        // start together, so not necessarily the first to say so).
-        let read = std::fs::read_to_string(&order).unwrap();
-        let wanted = folder.join("B27.clap").display().to_string();
-        assert!(read.lines().take(HELPERS).any(|line| line == wanted), "{read}");
+        let bundles = bundles_in(Format::Clap, std::slice::from_ref(&folder));
+        let queue = Mutex::new(bundles.iter().cloned().enumerate().collect::<VecDeque<_>>());
+        let taken: Vec<PathBuf> = std::iter::from_fn(|| catalog.next(&queue)).map(|(_, bundle)| bundle).collect();
+        let wanted = folder.join("B27.clap");
+        let rest = bundles.iter().filter(|bundle| **bundle != wanted);
+        assert_eq!(taken.iter().collect::<Vec<_>>(), std::iter::once(&wanted).chain(rest).collect::<Vec<_>>());
+        assert!(catalog.scan(Format::Clap).failed.is_empty(), "and the scan reads them all");
     }
 
+    /// The cache is written as the scan goes, not only at its end: the
+    /// first bundle is read once [`SAVE_EVERY`] has gone by, and the rest
+    /// wait until the test has seen the cache.
     #[test]
     fn a_scan_cut_short_keeps_what_it_read() {
-        // Bundle 0 is quick, every other one waits: the cache is written
-        // once SAVE_EVERY has gone by, not only at the end.
         let folder = bundles("cut-short", HELPERS + 1);
-        let cache = folder.join("cache.json");
-        let program = helper("cut", &format!("case \"$3\" in *B0.clap) ;; *) sleep {} ;; esac\necho '{PREFIX}{EMPTY}'", SAVE_EVERY.as_secs() + 1));
+        let (cache, seen) = (folder.join("cache.json"), folder.join("seen"));
+        let wait = until(&format!("[ -e '{}' ]", seen.display()));
+        let program = helper("cut", &format!("case \"$3\" in *B0.clap) sleep {} ;; *) {wait} ;; esac\necho '{PREFIX}{EMPTY}'", SAVE_EVERY.as_secs() + 1));
         let scanning = catalog(program, &folder, Some(cache.clone()));
         std::thread::scope(|scope| {
             scope.spawn(|| scanning.scan(Format::Clap));
             let began = Instant::now();
-            while !cache.exists() && began.elapsed() < SAVE_EVERY * 3 {
-                std::thread::sleep(Duration::from_millis(50));
+            while !cache.exists() && began.elapsed() < Duration::from_secs(50) {
+                std::thread::sleep(Duration::from_millis(20));
             }
-            assert!(cache.exists(), "nothing written while the scan went on");
-            assert!(scanning.watch().scanning == 1, "written before the scan ended");
+            let (written, going) = (cache.exists(), scanning.watch().scanning);
+            std::fs::write(&seen, "").unwrap(); // Before anything is asserted: the scan is waiting for it.
+            assert!(written, "nothing written while the scan went on");
+            assert_eq!(going, 1, "written before the scan ended");
         });
+        let kept = load_cache(&cache).expect("a cache");
+        assert_eq!(kept.len(), HELPERS + 1, "and whole at its end");
     }
 
     /// A catalog of a few bundles of each format, read in the background.

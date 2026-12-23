@@ -28,14 +28,15 @@ pub const VIDEO_FRAMES: u32 = 96;
 
 pub const VIDEO_SIZE: (u32, u32) = (480, 270);
 
-/// Makes each engine its video (the live one, and each copy a render
-/// plays the song through): a reader, a pool and a recorder of its own.
+/// Makes an engine its video: a reader, a pool and a recorder of its own.
 pub trait VideoMaking: Send + Sync {
-    /// An engine's video, started.
+    /// An engine's video, started. `offline`: the engine renders on demand
+    /// rather than to a sound card, so its players wait for the frame they
+    /// show instead of showing the one before it.
     ///
     /// # Errors
     /// Its reader or writer thread didn't start.
-    fn start(&self) -> std::io::Result<Arc<dyn Video>>;
+    fn start(&self, offline: bool) -> std::io::Result<Arc<dyn Video>>;
 }
 
 /// The video makers an engine is given, shared.

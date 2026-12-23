@@ -1225,6 +1225,7 @@ controls {
         label "Macro 1"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param macro1, law @linear{slope 0.01, at 0}})
     }
@@ -1232,6 +1233,7 @@ controls {
         label "Macro 2"
         range (0 100)
         default 50
+        bipolar false
         unit "%"
         writes ({param macro2, law @linear{slope 0.01, at 0}})
     }

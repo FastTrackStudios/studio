@@ -1,10 +1,10 @@
 //! Following an outside player end to end (#1158): a generated MIDI
 //! stream (clock with Song Position Pointer and the song note, or MIDI
-//! Time Code with its full-frame sysex) sent through one of the computer's
-//! virtual MIDI ports (ALSA, CoreMIDI) into the engine, `link_tick` run as
-//! the control loop runs it, and the transport, the follow state and the
-//! lights read back. The MIDI ports' clock is a manual one, so every
-//! message's stamp is the test's.
+//! Time Code with its full-frame sysex) played into the engine's MIDI ports
+//! by a device plugged into a computer made here (`midi_ports::fake`),
+//! `link_tick` run as the control loop runs it, and the transport, the
+//! follow state and the lights read back. The MIDI ports' clock is a manual
+//! one, so every message's stamp is the test's.
 
 use super::studio_parts;
 use super::follow_support;
@@ -13,8 +13,7 @@ use std::sync::Arc;
 
 use actions::{Action, Refusal, Request};
 use midi_device::{Direction, MidiDevice as _};
-use midi_ports::{Clock, MidiPorts};
-use midir::{MidiOutputConnection, os::unix::VirtualOutput};
+use midi_ports::{Clock, MidiPorts, fake::{Computer, Source}};
 use project::Project as _;
 use serde_json::{Value, json};
 use crate::{Config, Engine, Output};
@@ -60,13 +59,13 @@ fn offline() -> Engine {
     studio_parts::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline")
 }
 
-/// An engine with the lit song, following `source` on a virtual port of
-/// its own, and the sender into it.
+/// An engine with the lit song, following `source` on a MIDI port, and
+/// the device that plays into it.
 struct Rig {
     engine: Engine,
     ports: Arc<MidiPorts>,
     clock: Clock,
-    sender: MidiOutputConnection,
+    sender: Source,
 }
 
 impl Rig {
@@ -76,17 +75,14 @@ impl Rig {
         Rig::on(engine, kind, what)
     }
 
-    /// `engine`, following `kind` on a virtual port of its own.
+    /// `engine`, following `kind` on the port of a device called `what`.
     fn on(engine: Engine, kind: &str, what: &str) -> Rig {
         let clock = Clock::manual(0);
-        let ports = Arc::new(MidiPorts::new("studio follow tests", clock.clone()).unwrap());
+        let computer = Computer::new();
+        let ports = Arc::new(computer.ports("studio follow tests", clock.clone()).unwrap());
         engine.open_midi(ports.clone());
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let name = format!("studio-follow-{}-{n} {what}", std::process::id());
-        let sender = midir::MidiOutput::new("studio follow sender").unwrap().create_virtual(&name).unwrap();
-        until("the port is listed", || ports.state().ports.iter().any(|p| p.name == name && p.direction == Direction::Input));
-        let id = ports.state().ports.into_iter().find(|p| p.name == name && p.direction == Direction::Input).unwrap().id.0;
+        let sender = computer.source("studio follow sender", what);
+        let id = ports.state().ports.into_iter().find(|p| p.name == what && p.direction == Direction::Input).unwrap().id.0;
         run(&engine, "transport_link.follow_clock", json!({"source": {"kind": kind, "port": id}})).unwrap();
         Rig { engine, ports, clock, sender }
     }
@@ -95,8 +91,8 @@ impl Rig {
     fn send(&mut self, at_us: u64, bytes: &[u8]) {
         let before = self.ports.listened();
         self.clock.set(at_us);
-        self.sender.send(bytes).unwrap();
-        until("heard", || self.ports.listened() > before);
+        self.sender.send(bytes);
+        assert_eq!(self.ports.listened(), before + 1, "heard as it's sent");
     }
 
     fn tick(&self, now_us: u64) -> transport_link::Following {
@@ -938,10 +934,47 @@ fn which(sample: f32) -> Option<(u32, f64)> {
 /// song 2's items, no silence.
 #[test]
 fn a_switch_lands_whole_on_one_block() {
-    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
-    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = null_output();
+    make_ramp_songs(&engine, root.path());
+    a_switch_lands_whole(&engine, root.path());
+}
+
+/// The same with an engine that never opened the songs, as an app starts on
+/// a set: their files (short, so loaded whole) aren't in memory before the
+/// setlist makes them ready. Song 2 used to come in silent.
+#[test]
+fn a_switch_to_a_song_never_opened_before_is_heard() {
+    let root = tempfile::tempdir().unwrap();
+    make_ramp_songs(&offline(), root.path());
+    a_switch_lands_whole(&null_output(), root.path());
+}
+
+/// The same with the library reached through a link.
+#[cfg(unix)]
+#[test]
+fn a_switch_in_a_library_behind_a_link_is_heard() {
+    let root = tempfile::tempdir().unwrap();
+    let (real, link) = (root.path().join("real"), root.path().join("link"));
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let engine = null_output();
+    make_ramp_songs(&engine, &link);
+    a_switch_lands_whole(&engine, &link);
+}
+
+fn null_output() -> Engine {
+    studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output")
+}
+
+fn library(root: &std::path::Path) -> setlist_files::Folders {
+    setlist_files::Folders { songs: root.join("Songs"), setlists: root.join("Setlists") }
+}
+
+/// Songs 1 and 2 of the library at `root`, a ramp each ([`ramp_wav`]),
+/// saved through `engine`.
+fn make_ramp_songs(engine: &Engine, root: &std::path::Path) {
+    let folders = library(root);
     for (n, base) in [(1, 0.1_f32), (2, 0.6)] {
         let folder = folders.songs.join(format!("Song {n}"));
         engine.new_session(&folder).unwrap();
@@ -956,7 +989,12 @@ fn a_switch_lands_whole_on_one_block() {
         engine.save().unwrap();
         std::fs::remove_file(description).unwrap();
     }
-    engine.open_setlists(folders);
+}
+
+/// [`a_switch_lands_whole_on_one_block`] on `engine`, with the songs at `root`.
+fn a_switch_lands_whole(engine: &Engine, root: &std::path::Path) {
+    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    engine.open_setlists(library(root));
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("show".into());
     store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
@@ -966,18 +1004,18 @@ fn a_switch_lands_whole_on_one_block() {
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
     until("made ready", || engine.setlist_ready().unwrap().done);
-    run(&engine, "transport.set_metronome", json!({"on": false})).unwrap();
+    run(engine, "transport.set_metronome", json!({"on": false})).unwrap();
     let point = render::Point::post_fader(track::TrackId(1));
     engine.live_taps.open(&point, 4.0).unwrap();
-    run(&engine, "transport.play", json!({})).unwrap();
+    run(engine, "transport.play", json!({})).unwrap();
     let at = |engine: &Engine| {
         let state = engine.transport.state();
         state.rate.seconds(state.position_at(engine.transport.now())).0
     };
-    until_long("a second of song 1", || at(&engine) > 1.0);
+    until_long("a second of song 1", || at(engine) > 1.0);
     performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
-    until_long("song 2 landed", || at(&engine) < 0.9);
-    until_long("half a second of song 2", || at(&engine) > 0.5);
+    until_long("song 2 landed", || at(engine) < 0.9);
+    until_long("half a second of song 2", || at(engine) > 0.5);
     let heard = engine.live_taps.heard(&point, 1.5).expect("the tap");
     let left: Vec<f32> = heard.samples.iter().step_by(2).copied().collect();
     let read: Vec<Option<(u32, f64)>> = left.iter().map(|s| which(*s)).collect();
@@ -1128,7 +1166,7 @@ fn ableton_over_osc_is_followed_within_23_ms() {
     let engine = offline();
     engine.project.execute_all(follow_support::lit_song().building_actions()).unwrap();
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio follow osc", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio follow osc", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
     run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
@@ -1364,7 +1402,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
         song.note = None;
     }
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio remote", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio remote", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
@@ -1444,7 +1482,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
         song.note = None;
     }
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio modes", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio modes", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
@@ -1506,7 +1544,7 @@ fn live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent() {
         song.note = None;
     }
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio remote across", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio remote across", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
@@ -1557,7 +1595,7 @@ fn the_follow_lines_up_what_is_heard_from_both() {
     std::fs::write(&file, serde_json::to_string(&table).unwrap()).unwrap();
     engine.keep_follow_table(file.clone());
     let clock = Clock::manual(0);
-    engine.open_midi(Arc::new(MidiPorts::new("studio follow offset", clock.clone()).unwrap()));
+    engine.open_midi(Arc::new(Computer::new().ports("studio follow offset", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();

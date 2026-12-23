@@ -159,10 +159,12 @@ fn lane_and_stack_globals_are_present() {
     for id in &expected {
         assert!(all.contains(id), "missing {id}");
     }
-    // Nothing besides the stages, lanes and globals.
+    // Nothing besides the stages, lanes and globals, but each stage's later
+    // parameters, which come after all of them.
+    let later = delay::parameters().len() - PRE_STACK_IDS.len();
     assert_eq!(
         all.len(),
-        MAX_STAGES * stage1_ids().len() + 3 * MAX_STAGES + 2,
+        MAX_STAGES * (stage1_ids().len() + later) + 3 * MAX_STAGES + 2,
         "unexpected param ids: {all:?}"
     );
     let mut sorted = all.clone();

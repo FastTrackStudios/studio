@@ -1025,6 +1025,7 @@ actions! {
         DeleteSelectedItems "delete_selected_items" Destroys,
         SplitAtCursor "split_at_cursor" Changes,
         SwapCompArea "swap_comp_area" Changes,
+        FlattenComp "flatten_comp" Changes,
         MuteSelectedItems "mute_selected_items" Changes,
         SoloSelectedTracks "solo_selected_tracks" Changes,
         MuteSelectedTracks "mute_selected_tracks" Changes,

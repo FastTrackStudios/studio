@@ -328,7 +328,10 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
     let sound = router.clone();
     Hosting {
         host: Arc::new(architect::Traced(router.clone())),
-        sound: Box::new(move |instance, rate| plugin_audio::PluginSound::sound(&sound, instance, rate)),
+        sound: Box::new(move |instance, rate, rendering| match rendering {
+            effect_making::Rendering::Live => plugin_audio::PluginSound::sound(&sound, instance, rate),
+            effect_making::Rendering::Offline => plugin_audio::PluginSound::offline_sound(&sound, instance, rate),
+        }),
         reloading: Some(Arc::new(architect::Traced(router.clone()))),
         feed: Some(Arc::new(architect::Traced(router))),
         catalog: scanning,
@@ -380,7 +383,7 @@ pub fn clap(host: &clap_host::ClapHost) -> Hosting {
     let sound = host.clone();
     Hosting {
         host: Arc::new(architect::Traced(host.clone())),
-        sound: Box::new(move |instance, _rate| sound.processor(instance)),
+        sound: Box::new(move |instance, _rate, _rendering| sound.processor(instance)),
         reloading: Some(Arc::new(architect::Traced(host.clone()))),
         feed: Some(Arc::new(host.clone())),
         catalog: None,

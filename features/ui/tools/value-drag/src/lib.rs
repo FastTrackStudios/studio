@@ -51,6 +51,9 @@ pub enum Does {
     Adjust,
     /// Dragged, the value follows [`FINE`] times slower.
     AdjustFine,
+    /// Dragged, the value follows as [`Does::Adjust`], and what's grouped
+    /// with it stays: one fader of a group moved alone.
+    AdjustAlone,
     /// Double-clicked, the value goes back to its own (0 dB, centre, 1×).
     Reset,
     /// Double-clicked, a field opens to type the value.
@@ -166,14 +169,15 @@ impl Place {
             Place::TitlePosition => &[Adjust, AdjustFine],
             Place::TitleTempo => &[Adjust, AdjustFine, Reset, TypeValue],
             Place::TitleRate | Place::ZoomTime | Place::ZoomRows => &[Adjust, AdjustFine, Reset],
-            Place::MixerFader | Place::MixerPan | Place::MixerKnob => &[Adjust, AdjustFine, Reset, TypeValue],
+            Place::MixerFader | Place::MixerPan => &[Adjust, AdjustFine, AdjustAlone, Reset, TypeValue],
+            Place::MixerKnob => &[Adjust, AdjustFine, Reset, TypeValue],
         }
     }
 }
 
 impl Does {
     /// Every behaviour.
-    pub const ALL: [Does; 4] = [Does::Adjust, Does::AdjustFine, Does::Reset, Does::TypeValue];
+    pub const ALL: [Does; 5] = [Does::Adjust, Does::AdjustFine, Does::AdjustAlone, Does::Reset, Does::TypeValue];
 
     /// Its name in the mouse map.
     #[must_use]
@@ -181,6 +185,7 @@ impl Does {
         match self {
             Does::Adjust => "drag.adjust",
             Does::AdjustFine => "drag.adjust_fine",
+            Does::AdjustAlone => "drag.adjust_alone",
             Does::Reset => "double_click.reset",
             Does::TypeValue => "double_click.type_value",
         }
@@ -196,7 +201,7 @@ impl Does {
     #[must_use]
     pub fn trigger(self) -> Trigger {
         match self {
-            Does::Adjust | Does::AdjustFine => Trigger::Drag,
+            Does::Adjust | Does::AdjustFine | Does::AdjustAlone => Trigger::Drag,
             Does::Reset | Does::TypeValue => Trigger::DoubleClick,
         }
     }
@@ -225,7 +230,8 @@ pub struct ValueBindings {
 }
 
 impl Default for ValueBindings {
-    /// The factory's: a plain drag adjusts, Shift fine-adjusts; a double
+    /// The factory's: a plain drag adjusts, Shift fine-adjusts, Alt moves a
+    /// fader or a pan without its group; a double
     /// click resets where there's a value of its own (the tempo to the
     /// song's), else types one; Alt-double-click types.
     fn default() -> ValueBindings {
@@ -234,6 +240,7 @@ impl Default for ValueBindings {
             for (held, does) in [
                 (Held::NONE, Does::Adjust),
                 (Held::SHIFT, Does::AdjustFine),
+                (Held { alt: true, ..Held::NONE }, Does::AdjustAlone),
                 (Held::NONE, Does::Reset),
                 (Held::NONE, Does::TypeValue),
                 (Held { alt: true, ..Held::NONE }, Does::TypeValue),

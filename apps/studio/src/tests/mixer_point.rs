@@ -142,3 +142,86 @@ fn the_mixers_scroll_is_a_named_action_refused_with_no_mixer_shown() {
     let refused = window.does(|screen| screen.run_request(mixer::MixerViewAction::ScrollMixerTo { x: 0.0 }.into()));
     assert!(refused.is_err(), "the mixer hidden: {refused:?}");
 }
+
+/// A fader dragged on the mixer shown moves its group in the document and
+/// in the engine, as one step to undo; with Alt it moves alone.
+#[test]
+fn a_fader_dragged_moves_its_group_in_one_step_and_alone_with_alt() {
+    use super::common::{Room, Window, engine};
+    use group::{GroupAction, GroupId, Role};
+    use mixer::StripId;
+    use project::Project as _;
+    use track::{Track, TrackId};
+    let (kick, snare) = (TrackId(1), TrackId(2));
+    let engine = engine();
+    let song = project::ProjectState::from_parts([Track::new(kick, "Kick"), Track::new(snare, "Snare")], []);
+    let id = GroupId(1);
+    let mut build = song.building_actions();
+    build.push(
+        GroupAction::CreateGroup {
+            id,
+            name: "Drums".into(),
+            linked: None,
+        }
+        .into(),
+    );
+    build.extend([kick, snare].map(|track| {
+        project::ProjectAction::from(GroupAction::AddMember {
+            id,
+            track,
+            role: Role::Both,
+        })
+    }));
+    build.extend([(kick, 1.0), (snare, 0.5)].map(|(track, gain)| {
+        project::ProjectAction::from(mixer::MixerAction::SetVolume {
+            id: StripId::Track(track),
+            gain,
+        })
+    }));
+    engine.project.execute_all(build).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open_on(cody.clone(), Some(room.hub.clone()), "Edit");
+    window.settle();
+    let drag = |window: &mut Window, held: Held| {
+        let pressed = window
+            .does(|screen| {
+                crate::control::point_in(
+                    screen,
+                    PointerInput::Press {
+                        at: target("mixer.fader[track=Kick]"),
+                        held,
+                        button: Button::Left,
+                        clicks: 1,
+                    },
+                )
+            })
+            .expect("the mixer took it");
+        let at = |by: f64| {
+            let (x, y) = (pressed["at"][0].as_f64().expect("x"), pressed["at"][1].as_f64().expect("y"));
+            target(&format!("{x},{}", y + by))
+        };
+        window
+            .does(|screen| crate::control::point_in(screen, PointerInput::Move { to: at(20.0), held }))
+            .expect("dragged");
+        window
+            .does(|screen| crate::control::point_in(screen, PointerInput::Release { at: Some(at(20.0)), held }))
+            .expect("let go");
+    };
+    let gains = |project: &project::ProjectState| [kick, snare].map(|track| project.mixer.strip(track).gain);
+
+    drag(&mut window, Held::NONE);
+    room.pump();
+    let [k, s] = gains(&cody.borrow().project());
+    assert!(k < 1.0, "pulled down: {k}");
+    assert!((s / k - 0.5).abs() < 1e-9, "the snare along, 6 dB under it still: {k} {s}");
+    assert_eq!(gains(&room.engine.project.state()), [k, s], "and the engine plays both");
+    super::common::run(&cody, project::HistoryAction::Undo).expect("one step back");
+    assert_eq!(gains(&cody.borrow().project()), [1.0, 0.5], "one undo takes both back");
+
+    window.settle();
+    drag(&mut window, Held { alt: true, ..Held::NONE });
+    let [k, s] = gains(&cody.borrow().project());
+    assert!(k < 1.0 && s == 0.5, "the kick alone: {k} {s}");
+}

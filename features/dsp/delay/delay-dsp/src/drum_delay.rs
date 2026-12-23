@@ -93,6 +93,10 @@ pub struct DrumDelay {
     pub time_ms: f64,
     /// Global feedback scale applied to the per-head feedback sum (0.0–1.0).
     pub feedback: f64,
+    /// How much of what's read off the line gets through (0 to 1): shut
+    /// while the read jumps to a changed time, so nothing after it in the
+    /// machine hears the step.
+    pub pass: f64,
     /// The four playback heads.
     pub heads: [DrumHead; 4],
     /// Low-frequency shaping of the echoes: 0 = full low end,
@@ -108,6 +112,9 @@ pub struct DrumDelay {
     pub wobble: f64,
     /// Decay EQ tilt (shared engine param; applied in the feedback path).
     pub decay_tilt: f64,
+    /// How far the loop is held (0 to 1): what wears a repeat away on its
+    /// way round stands aside by as much.
+    pub hold: f64,
 
     delay: DelayLine,
     lo_cut_filter: Biquad,
@@ -148,12 +155,14 @@ impl DrumDelay {
         Self {
             time_ms: 400.0,
             feedback: 0.4,
+            pass: 1.0,
             heads,
             lo_cut: 0.2,
             hicut_freq: 0.0,
             grit: 0.0,
             wobble: 0.15,
             decay_tilt: 0.0,
+            hold: 0.0,
             delay: DelayLine::new(48000 * 3),
             lo_cut_filter: Biquad::new(),
             hicut_filter: Biquad::new(),
@@ -222,7 +231,7 @@ impl DrumDelay {
     /// alignment) everything hitting the drum, so both the first echo
     /// and every regeneration carry the character, compounding per pass.
     #[inline]
-    fn recirculate(&mut self, input: f64, fb_sum: f64, ch: usize) {
+    fn recirculate(&mut self, input: f64, fb_sum: f64, ch: usize, mut hook: impl FnMut(f64, f64, f64) -> f64) {
         let mut fb = fb_sum * self.feedback;
         if self.lo_cut > 0.01 {
             fb = self.lo_cut_filter.tick(fb, ch);
@@ -230,7 +239,8 @@ impl DrumDelay {
         fb = self.decay_tilt_eq.tick(fb, ch);
         fb = fb.clamp(-1.5, 1.5);
 
-        let mut record = input + fb;
+        let kept = hook(input, fb, fb_sum);
+        let mut record = kept;
         if self.grit > 0.001 {
             let drive = self.grit.mul_add(5.0, 1.0);
             record = (record * drive).tanh() / drive.tanh();
@@ -238,12 +248,23 @@ impl DrumDelay {
         if self.hicut_freq > 0.0 {
             record = self.hicut_filter.tick(record, ch);
         }
+        if self.hold > 0.0 {
+            record += self.hold * (kept - record);
+        }
 
         self.delay.write(record);
         self.feedback_sample = fb;
     }
 
     pub fn tick(&mut self, input: f64, ch: usize) -> f64 {
+        self.tick_loop(input, ch, |input, back, _| input + back)
+    }
+
+    /// [`tick`](Self::tick), what is recorded decided by `record` from the
+    /// input, what comes back round the loop (their sum, in `tick`) and what
+    /// was read off the line for it, before the feedback and the filters.
+    #[inline]
+    pub fn tick_loop(&mut self, input: f64, ch: usize, mut record: impl FnMut(f64, f64, f64) -> f64) -> f64 {
         let wobbled_delay = self.advance_clock();
         let max_read = num::count_to_f64(self.delay.len()) - 4.0;
 
@@ -255,14 +276,14 @@ impl DrumDelay {
                 continue;
             }
             let pos = (wobbled_delay * head.position).clamp(1.0, max_read);
-            let sample = self.delay.read_cubic(pos);
+            let sample = self.delay.read_cubic(pos) * self.pass;
             output += sample * gain;
             if head.feedback {
                 fb_sum += sample;
             }
         }
 
-        self.recirculate(input, fb_sum, ch);
+        self.recirculate(input, fb_sum, ch, &mut record);
         output
     }
 
@@ -273,6 +294,12 @@ impl DrumDelay {
     /// every later head simultaneously and the image collapses to
     /// center, while last-head-only feedback preserves the rotation.
     pub fn tick_stereo(&mut self, input: f64) -> (f64, f64) {
+        self.tick_stereo_loop(input, |input, back, _| input + back)
+    }
+
+    /// [`tick_stereo`](Self::tick_stereo) with [`tick_loop`](Self::tick_loop)'s `record`.
+    #[inline]
+    pub fn tick_stereo_loop(&mut self, input: f64, mut record: impl FnMut(f64, f64, f64) -> f64) -> (f64, f64) {
         let wobbled_delay = self.advance_clock();
         let max_read = num::count_to_f64(self.delay.len()) - 4.0;
 
@@ -285,7 +312,7 @@ impl DrumDelay {
                 continue;
             }
             let pos = (wobbled_delay * head.position).clamp(1.0, max_read);
-            let sample = self.delay.read_cubic(pos);
+            let sample = self.delay.read_cubic(pos) * self.pass;
             if gain > 0.0 {
                 let (gl, gr) = crate::pan_gains(head.pan);
                 out_l += sample * gain * gl;
@@ -296,8 +323,34 @@ impl DrumDelay {
             }
         }
 
-        self.recirculate(input, fb_sum, 0);
+        self.recirculate(input, fb_sum, 0, &mut record);
         (out_l, out_r)
+    }
+
+    /// Be at `time_ms` at once, with no glide from the time before.
+    pub fn jump(&mut self) {
+        self.smoother.set_immediate(self.time_ms * 0.001 * self.sample_rate);
+    }
+
+    /// Record what `other` just did: a second machine kept ready to
+    /// [`join`](Self::join).
+    #[inline]
+    pub fn follow(&mut self, other: &Self) {
+        self.delay.write(other.delay.read(1));
+    }
+
+    /// Go on as `other` would, having [followed](Self::follow) it. Allocates
+    /// nothing.
+    pub fn join(&mut self, other: &Self) {
+        self.lo_cut_filter.clone_from(&other.lo_cut_filter);
+        self.hicut_filter.clone_from(&other.hicut_filter);
+        self.decay_tilt_eq.clone_from(&other.decay_tilt_eq);
+        self.smoother.clone_from(&other.smoother);
+        self.rng.clone_from(&other.rng);
+        self.feedback_sample = other.feedback_sample;
+        self.wobble_phase = other.wobble_phase;
+        self.wobble_current = other.wobble_current;
+        self.wobble_target = other.wobble_target;
     }
 
     #[must_use]

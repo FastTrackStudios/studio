@@ -1,0 +1,214 @@
+//! The lists a mixer strip opens, in a window drawn by Blitz: its section
+//! pressed, a row picked with the pointer, and the document and the engine
+//! changed. The pictures are in `target/tmp/strip-lists`.
+
+use super::common::{Room, engine};
+use super::toolbars::drawn::{click, drawn};
+
+use std::{cell::RefCell, rc::Rc};
+
+use headless_window::Headless;
+use project::{Project as _, ProjectState};
+use timeline_view::PointerInput;
+use timeline_view_model::pointing::Target;
+use tool::{Button, Held};
+use track::{Track, TrackId};
+
+use crate::screen::Screen;
+use crate::studio::Studio;
+
+const DRUMS: TrackId = TrackId(1);
+const KICK: TrackId = TrackId(2);
+const SNARE: TrackId = TrackId(3);
+const VERB: TrackId = TrackId(4);
+
+/// [`mixing_over`] a Drums folder with a kick and a snare, and a reverb bus.
+fn mixing() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    let within = |id, name: &str| Track {
+        parent: Some(DRUMS),
+        ..Track::new(id, name)
+    };
+    let song = ProjectState::from_parts(
+        [
+            Track::new(DRUMS, "Drums"),
+            within(KICK, "Kick"),
+            within(SNARE, "Snare"),
+            Track::new(VERB, "Verb"),
+        ],
+        [],
+    );
+    mixing_over(song, (1600, 1100))
+}
+
+/// Cody's window, `size` big, with the mixer shown over `song`, every folder open.
+fn mixing_over(song: ProjectState, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    let engine = engine();
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, screen) = drawn(size, cody.clone(), "Mix");
+    // A song opens with its folders shut.
+    let folders: Vec<TrackId> = song.tracks.all().iter().filter_map(|track| track.parent).collect();
+    window.in_runtime(|| {
+        for track in folders {
+            screen.run_action(timeline::TimelineAction::FoldTrack { track, folded: false }.into());
+        }
+    });
+    settle(&mut window, 50.0);
+    (room, cody, window, screen)
+}
+
+fn settle(window: &mut Headless, at_ms: f64) {
+    for frame in 0..4 {
+        window.settle(at_ms + f64::from(frame) * 16.0);
+        let _ = window.pixels();
+    }
+}
+
+/// Press `target` on the mixer (`mixer.sends[track=Kick]`).
+fn press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
+    let at = Target::parse(target).expect("a target");
+    let input = PointerInput::Press {
+        at,
+        held: Held::NONE,
+        button: Button::Left,
+        clicks: 1,
+    };
+    window
+        .in_runtime(|| crate::control::point_in(screen, input))
+        .expect("the mixer took it");
+    settle(window, at_ms);
+}
+
+/// `text` as a selector's value has it: a space there is between steps, so
+/// one in a value is written as a hard one.
+fn value(text: &str) -> String {
+    text.replace(' ', "\u{a0}")
+}
+
+/// Pick the row `item` of submenu `of`.
+fn pick(window: &mut Headless, of: &str, item: &str, at_ms: f64) {
+    click(
+        window,
+        &format!("[data-menu-flyout={}] [data-menu-item={}]", value(of), value(item)),
+        at_ms,
+    );
+}
+
+/// The pointer on submenu `label`: its rows beside it.
+fn hover(window: &mut Headless, label: &str, at_ms: f64) {
+    let selector = format!("[data-menu-submenu={}]", value(label));
+    let at = window.middle(&selector).unwrap_or_else(|| panic!("{label} is on the list"));
+    window.move_to(at, false, at_ms);
+    settle(window, at_ms);
+    assert!(
+        window.find(&format!("[data-menu-flyout={}]", value(label))).is_some(),
+        "{label} opened"
+    );
+}
+
+fn picture(window: &mut Headless, name: &str) {
+    let out = std::path::Path::new(crate::tests::target_tmpdir()).join("strip-lists");
+    std::fs::create_dir_all(&out).expect("a folder for the pictures");
+    headless_window::write_png(&out.join(name), &window.pixels()).expect("pictured");
+}
+
+#[test]
+fn a_strips_sends_open_and_a_track_picked_there_is_sent_to() {
+    let (mut room, cody, mut window, screen) = mixing();
+    press(&mut window, &screen, "mixer.sends[track=Kick]", 200.0);
+    assert!(window.find("[data-menu-item=None]").is_some(), "no sends yet");
+    hover(&mut window, "Send to", 300.0);
+    picture(&mut window, "send-to.png");
+    pick(&mut window, "Send to", "Verb", 400.0);
+    let sends = cody.borrow().project().routing.sends().to_vec();
+    assert_eq!(
+        sends.iter().map(|send| (send.from, send.to_track_id())).collect::<Vec<_>>(),
+        [(KICK, Some(VERB))]
+    );
+    assert!(window.find("[data-menu]").is_none(), "picked: the list shut");
+    // Opened again: the send is there, and is muted from its row.
+    press(&mut window, &screen, "mixer.sends[track=Kick]", 600.0);
+    hover(&mut window, "Verb  0.0", 700.0);
+    picture(&mut window, "a-send.png");
+    pick(&mut window, "Verb  0.0", "Muted", 800.0);
+    assert!(cody.borrow().project().routing.sends()[0].muted);
+    room.pump();
+    assert!(room.engine.project.state().routing.sends()[0].muted, "and in the engine");
+}
+
+/// The strip at the right edge of a small window, over thirty tracks beside
+/// each other: its lists open to the left and up, whole, and the last track
+/// is picked there with the pointer.
+#[test]
+fn the_last_track_is_reached_from_the_rightmost_strip_of_a_small_window() {
+    let tracks = (1..=30).map(|n| Track::new(TrackId(n), format!("T{n}")));
+    let (_room, cody, mut window, screen) = mixing_over(ProjectState::from_parts(tracks, []), (900, 620));
+    // Strips are 86 wide: the tenth is the last wholly shown.
+    press(&mut window, &screen, "mixer.sends[track=T10]", 200.0);
+    hover(&mut window, "Send to", 300.0);
+    hover(&mut window, "T22 … T30", 400.0);
+    picture(&mut window, "at-the-edge.png");
+    for list in window
+        .tree()
+        .elements
+        .iter()
+        .filter(|element| element.attr("data-menu-flyout").is_some() || element.attr("data-menu").is_some())
+    {
+        let (x, y, w, h) = list.rect;
+        assert!(
+            x >= 0.0 && y >= 0.0 && x + w <= 900.5 && y + h <= 620.5,
+            "a list whole in the window: {:?}",
+            list.rect
+        );
+        assert_eq!(list.rect, list.shown, "and not cut off");
+    }
+    pick(&mut window, "T22 … T30", "T30", 500.0);
+    let sends = cody.borrow().project().routing.sends().to_vec();
+    assert_eq!(
+        sends.iter().map(|send| (send.from, send.to_track_id())).collect::<Vec<_>>(),
+        [(TrackId(10), Some(TrackId(30)))]
+    );
+}
+
+#[test]
+fn a_strips_group_button_makes_a_group_of_the_selected_tracks_and_opens_it() {
+    let (mut room, cody, mut window, screen) = mixing();
+    let select = |tracks: Vec<TrackId>| timeline::TimelineAction::SelectTracks {
+        tracks,
+        how: timeline::Pick::Only,
+    };
+    window.in_runtime(|| screen.run_action(select(vec![KICK, SNARE]).into()));
+    settle(&mut window, 100.0);
+    press(&mut window, &screen, "mixer.group[track=Kick]", 200.0);
+    picture(&mut window, "new-group.png");
+    click(
+        &mut window,
+        &format!("[data-menu-item={}]", value("New group of the 2 selected tracks")),
+        300.0,
+    );
+    let groups = cody.borrow().project().groups;
+    let (id, group) = groups.all().next().expect("a group");
+    assert_eq!((id.0, group.name.as_str()), (1, "Drums"));
+    assert_eq!(group.members.keys().copied().collect::<Vec<_>>(), [KICK, SNARE]);
+    room.pump();
+    assert_eq!(room.engine.project.state().groups, groups, "and in the engine");
+    // Opened again: the strip's button has its slot, its rows what it links.
+    press(&mut window, &screen, "mixer.group[track=Snare]", 500.0);
+    hover(&mut window, "1 Drums", 600.0);
+    hover(&mut window, "Moves together", 650.0);
+    picture(&mut window, "a-group.png");
+    pick(&mut window, "Moves together", "Pan", 700.0);
+    assert!(
+        !cody
+            .borrow()
+            .project()
+            .groups
+            .get(id)
+            .expect("there")
+            .linked
+            .contains(&group::Family::Pan),
+        "pans move apart again"
+    );
+}

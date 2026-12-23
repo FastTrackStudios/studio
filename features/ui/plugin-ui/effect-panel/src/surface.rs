@@ -9,13 +9,17 @@ use std::sync::Arc;
 
 use effect_face::{Held, Refused, Role};
 use face_library::Package;
-use frame::embed::{Button, DocumentView, Embed, EmbedHost, Modifiers, Pointer};
-use frame::surface::proto::{FeedFrame, ParamAddr, ParamValue, Source};
-use frame::surface::runtime::EngineCall;
-use frame::surface::runtime::Surface;
+use frame::document::proto::NodeId;
+use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, Pointer};
+use frame::surface::proto::{Axis, ButtonMode, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, Source};
+use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
+use crate::rest::{self, Watch};
 use crate::view::{Change, changes};
+
+/// Later than any edit is held back.
+const CLOSING_MS: f64 = 1000.0;
 
 /// A package, live.
 pub struct PanelSurface {
@@ -25,6 +29,24 @@ pub struct PanelSurface {
     local: BTreeMap<String, f64>,
     /// The block's values last shown.
     held: Held,
+    /// Something changed since the last paint.
+    stale: bool,
+    /// The last paint left something moving.
+    moving: bool,
+    /// Until when (ms) its meters fall by themselves.
+    falling_until: f64,
+    /// The longest trace in it: how many times the same reading still
+    /// scrolls it.
+    longest_trace: u32,
+    /// Each feed's last frame, and how many times over it came the same.
+    fed: BTreeMap<String, (Vec<f64>, u32)>,
+    watch: Watch,
+    /// A press is in the hand.
+    pressed: bool,
+    /// The keys the face took that are still down.
+    keys: Vec<HeldKey>,
+    /// The control the pointer last pressed: Space and Enter are for it.
+    touched: Option<NodeId>,
 }
 
 impl PanelSurface {
@@ -42,12 +64,30 @@ impl PanelSurface {
             .filter(|c| c.role == Role::Local)
             .map(|c| (c.address.clone(), c.default))
             .collect();
+        let watch = Watch::on(&package.scene);
+        let longest_trace = (embed.runtime().surface().controls.values())
+            .filter_map(|c| match c.kind {
+                ControlKind::Plot { x: Axis::Time { len }, .. } => Some(len),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
         let mut panel = PanelSurface {
             package,
             embed,
             local,
             held: Held::new(),
+            stale: true,
+            moving: false,
+            falling_until: 0.0,
+            longest_trace,
+            fed: BTreeMap::new(),
+            watch,
+            pressed: false,
+            keys: Vec::new(),
+            touched: None,
         };
+        panel.embed.set_key_ups(true);
         panel.show(&Held::new());
         panel
     }
@@ -79,6 +119,7 @@ impl PanelSurface {
             Some(ParamValue { addr, value })
         });
         self.embed.apply_values(normalized);
+        self.stale = true;
     }
 
     /// The block's files now: each picker shows its file's name (or "None").
@@ -89,10 +130,15 @@ impl PanelSurface {
             .files()
             .map(|(key, _)| frame::surface::proto::TextValue {
                 addr: ParamAddr::new(format!("{key}/name")),
-                text: self.package.face.file(key, files).map_or_else(|| "None".to_string(), |p| crate::view::file_name(&p)),
+                text: self
+                    .package
+                    .face
+                    .file(key, files)
+                    .map_or_else(|| "None".to_string(), |p| crate::view::file_name(&p)),
             })
             .collect();
         self.embed.runtime_mut().apply_texts(texts);
+        self.stale = true;
     }
 
     /// A frame of the effect's analysis feed `feed` (`gain_reduction`…),
@@ -105,10 +151,20 @@ impl PanelSurface {
             .filter(|(_, f)| *f == feed)
             .map(|(address, _)| address.to_string())
             .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let falls = ids
+            .iter()
+            .filter_map(|id| self.package.catalog.stream(&EntryId::new(id.clone())))
+            .map(|stream| rest::falls_for(&stream.kind, values))
+            .fold(0.0, f64::max);
+        self.falling_until = self.falling_until.max(t + falls);
+        self.stale |= self.is_news(feed, values);
         for id in ids {
             self.embed.apply_frame(
                 FeedFrame {
-                    id: frame::surface::proto::EntryId::new(id),
+                    id: EntryId::new(id),
                     values: values.to_vec(),
                 },
                 t,
@@ -116,17 +172,237 @@ impl PanelSurface {
         }
     }
 
+    /// Whether this frame of `feed` changes the picture: another reading,
+    /// or the same one still scrolling a trace.
+    fn is_news(&mut self, feed: &str, values: &[f64]) -> bool {
+        let same = |a: &[f64], b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits());
+        match self.fed.get_mut(feed) {
+            Some((last, times)) if same(last, values) => {
+                *times = times.saturating_add(1);
+                *times <= self.longest_trace
+            }
+            Some((last, times)) => {
+                values.clone_into(last);
+                *times = 0;
+                true
+            }
+            None => {
+                self.fed.insert(feed.to_string(), (values.to_vec(), 0));
+                true
+            }
+        }
+    }
+
     /// A pointer event, in the panel's designed coordinates: the block's
     /// changes it makes.
     pub fn pointer(&mut self, event: Pointer, t: f64) -> Vec<Change> {
-        let calls = self.embed.pointer(event, t).calls;
+        match event {
+            Pointer::Down { button: Button::Left, .. } | Pointer::DoubleClick { button: Button::Left, .. } => self.pressed = true,
+            Pointer::Up { button: Button::Left, .. } | Pointer::Leave => self.pressed = false,
+            Pointer::Down { .. } | Pointer::DoubleClick { .. } | Pointer::Up { .. } | Pointer::Move { .. } | Pointer::Wheel { .. } => {}
+        }
+        if let Pointer::Down {
+            x,
+            y,
+            button: Button::Left,
+            mods,
+        } = event
+            && self.embed.runtime().open_menus().is_empty()
+            && let Some(node) = self.embed.hit(x, y)
+        {
+            // With Cmd or Ctrl it may only reset it, and keys stay with the
+            // one before: then neither is known to have them.
+            self.touched = (!mods.alt).then_some(node);
+        }
+        // The pointer going over it can light a menu's row or move what
+        // follows it, which frame doesn't report as a change.
+        self.stale = true;
+        let done = self.embed.pointer(event, t);
+        self.done(done)
+    }
+
+    /// The modifier keys held now: a drag turns fine half-way.
+    pub fn modifiers(&mut self, mods: Modifiers) {
+        self.embed.set_modifiers(mods);
+        self.stale |= self.pressed;
+    }
+
+    /// The right button went down: the face's menu there, if it has one.
+    pub fn context_click(&mut self, x: f64, y: f64, t: f64) -> Vec<Change> {
+        let done = self.embed.context_click(x, y, t);
+        self.done(done)
+    }
+
+    /// The right button came up: a menu's row it was dragged onto is picked.
+    pub fn context_release(&mut self, x: f64, y: f64, t: f64) -> Vec<Change> {
+        let done = self.embed.context_release(x, y, t);
+        self.done(done)
+    }
+
+    /// A key went down, or repeats: what it did, or `None` when it's the
+    /// host's. That is settled before the face is asked, which would hand
+    /// it to the control last touched: Space flips a switch there, and the
+    /// host's Space plays.
+    pub fn key(&mut self, press: KeyPress, t: f64) -> Option<Vec<Change>> {
+        let held = self.keys.iter().any(|k| k.is(press.key, press.cap));
+        let wanted = self.wants_keyboard();
+        match press.key {
+            // A space typed is a letter.
+            Key::Space | Key::Char(_) if self.is_edited() => {}
+            // The window's own keys win: a menu open has no use for a
+            // letter, and with a band picked `m` would place it.
+            Key::Char(_) if press.mods.alt || press.mods.option => {}
+            Key::Char(_) => return None,
+            Key::Space | Key::Enter if wanted => {}
+            // Held on a button: nothing more until it comes up, whatever
+            // was touched since.
+            Key::Space | Key::Enter if held => return Some(Vec::new()),
+            Key::Space | Key::Enter if press.repeats || !self.is_on_a_held_button() => return None,
+            _ => {}
+        }
+        let key = match press.key {
+            Key::Space if self.is_edited() => Key::Char(' '),
+            key => key,
+        };
+        let before = self.embed.runtime().ui_mark();
+        let done = match press.cap {
+            Some(cap) => self.embed.key_at(key, cap, press.mods, t),
+            None => self.embed.key(key, press.mods, t),
+        };
+        // Frame hands every key to the control last touched, even one it
+        // makes nothing of: that one is the host's.
+        let named = matches!(key, Key::Char(_)) && done.handled;
+        let taken = wanted || held || named || !done.calls.is_empty() || self.embed.runtime().ui_mark() != before;
+        let changes = self.done(done);
+        if taken && !held {
+            self.keys.push(HeldKey {
+                key: press.key,
+                cap: press.cap,
+            });
+        }
+        self.stale |= taken;
+        taken.then_some(changes)
+    }
+
+    /// The control last touched is held down by a key as by the pointer: a
+    /// momentary button, a footswitch.
+    fn is_on_a_held_button(&self) -> bool {
+        let runtime = self.embed.runtime();
+        let on = runtime.selection().last().copied().or(self.touched);
+        on.and_then(|node| runtime.surface().controls.get(&node)).is_some_and(|control| {
+            matches!(
+                control.kind,
+                ControlKind::Button {
+                    mode: ButtonMode::Momentary
+                } | ControlKind::Footswitch { .. }
+            )
+        })
+    }
+
+    /// A key came up: nothing, when it wasn't the face's going down.
+    pub fn key_up(&mut self, key: Key, cap: Option<KeyCode>, t: f64) -> Vec<Change> {
+        let same = self.keys.iter().position(|k| k.is(key, cap));
+        // From a host that doesn't know the key cap, a character nothing
+        // went down as is one that Shift changed meanwhile.
+        let shifted = || self.keys.iter().position(|k| k.could_be(key, cap));
+        let Some(at) = same.or_else(shifted) else { return Vec::new() };
+        let went_down = self.keys.remove(at);
+        let done = match cap {
+            Some(cap) => self.embed.key_up_at(key, cap, t),
+            None => self.embed.key_up(went_down.key, t),
+        };
+        self.done(done)
+    }
+
+    /// The keyboard went elsewhere: every key held on the face is let go,
+    /// and what was being typed is entered.
+    pub fn unfocus(&mut self, t: f64) -> Vec<Change> {
+        if self.keys.is_empty() && !self.is_edited() {
+            return Vec::new();
+        }
+        self.keys.clear();
+        self.stale = true;
+        let mut calls = self.embed.release_keys(t).calls;
+        calls.extend(self.embed.runtime_mut().commit_edit());
         self.heard(calls)
+    }
+
+    /// Text on the face is being typed into.
+    #[must_use]
+    pub fn is_edited(&self) -> bool {
+        self.embed.runtime().editing().is_some()
+    }
+
+    /// The face is using the keyboard: text typed into, a menu open, a
+    /// drawing under way. Its keys come before the plug-in's keymap.
+    #[must_use]
+    pub fn wants_keyboard(&self) -> bool {
+        let runtime = self.embed.runtime();
+        self.is_edited() || !runtime.open_menus().is_empty() || runtime.is_drawing()
+    }
+
+    /// It goes away, another in its place or none: every key held on it is
+    /// let go, what was being typed is entered, and what a gesture held
+    /// back is given at last.
+    pub fn close(&mut self, t: f64) -> Vec<Change> {
+        let mut changes = self.unfocus(t);
+        changes.extend(self.poll(t + CLOSING_MS));
+        changes
     }
 
     /// Flush a gesture's coalesced edits (once a frame while one is live).
     pub fn poll(&mut self, t: f64) -> Vec<Change> {
         let calls = self.embed.poll(t);
         self.heard(calls)
+    }
+
+    fn done(&mut self, done: Handled) -> Vec<Change> {
+        self.stale |= done.redraw;
+        self.heard(done.calls)
+    }
+
+    /// The picture at `t` ms, its nodes as they stand then.
+    #[cfg(test)]
+    pub(crate) fn scene(&self, t: f64) -> frame::document::proto::Scene {
+        self.embed.runtime().frame(t)
+    }
+
+    /// Each control that draws a value arc: its address, and the arc's node.
+    #[cfg(test)]
+    pub(crate) fn arcs(&self) -> Vec<(String, NodeId)> {
+        let arc = |c: &frame::surface::proto::Control| {
+            let slot = c.slots.iter().find(|s| s.role == frame::surface::proto::SlotRole::ValueArc)?;
+            let Source::Param { addr } = &c.binding.as_ref()?.source else {
+                return None;
+            };
+            Some((addr.0.clone(), NodeId(slot.node)))
+        };
+        self.embed.runtime().surface().controls.values().filter_map(arc).collect()
+    }
+
+    /// Whether the panel should be painted: something changed since it last
+    /// was, or something in it moves. `false`: painting it again would draw
+    /// the same picture.
+    #[must_use]
+    pub fn needs_draw(&self) -> bool {
+        self.stale || self.moving
+    }
+
+    /// Whether something still moves in the picture just painted at `t` ms.
+    fn moves(&mut self, t: f64) -> bool {
+        let runtime = self.embed.runtime();
+        if runtime.transitioning() || self.pressed || self.keys.iter().any(|k| k.acts_on()) || self.is_edited() || t < self.falling_until {
+            self.watch.restart();
+            return true;
+        }
+        if !runtime.animating() {
+            self.watch.restart();
+            return false;
+        }
+        // A meter once fed, or a picture that reads the clock, counts as
+        // animating for good: whether it moves is whether it changes.
+        let now = runtime.frame(t);
+        self.watch.changing(now, t)
     }
 
     fn heard(&mut self, calls: Vec<EngineCall>) -> Vec<Change> {
@@ -152,6 +428,32 @@ impl PanelSurface {
         out
     }
 
+    /// The address of the parameter control at `(x, y)`: one the standard
+    /// double-click resets or types into. Text shown or typed there isn't
+    /// one.
+    #[must_use]
+    pub fn parameter_at(&self, x: f64, y: f64) -> Option<String> {
+        self.control_at(x, y).filter(|address| self.package.face.control(address).is_some())
+    }
+
+    /// Whether a double-click at `(x, y)` means something to the face
+    /// beyond two presses: a picture, a handle, text, a control the design
+    /// gives rules. (A button pressed twice is pressed twice.)
+    #[must_use]
+    pub fn takes_double_click(&self, x: f64, y: f64) -> bool {
+        let hit = self
+            .embed
+            .hit(x, y)
+            .and_then(|node| self.embed.runtime().surface().controls.get(&node));
+        hit.is_some_and(|control| {
+            control.interact.as_ref().is_some_and(|i| !i.is_empty())
+                || matches!(
+                    control.kind,
+                    ControlKind::Canvas { .. } | ControlKind::TextField { .. } | ControlKind::Handle { .. } | ControlKind::XyPad
+                )
+        })
+    }
+
     /// The address of the control at `(x, y)` (designed coordinates).
     #[must_use]
     pub fn control_at(&self, x: f64, y: f64) -> Option<String> {
@@ -175,6 +477,8 @@ impl PanelSurface {
     pub fn reset(&mut self, address: &str) -> Result<Vec<Change>, Refused> {
         if let Some(local) = self.local.get_mut(address) {
             *local = self.package.face.control(address).map_or(0.0, |c| c.default);
+            let held = std::mem::take(&mut self.held);
+            self.show(&held);
             return Ok(Vec::new());
         }
         self.package.face.reset(address).map(changes)
@@ -199,7 +503,10 @@ impl PanelSurface {
     /// Paint into `canvas` at `at` (a host's transform: its offset and
     /// scale), `t` ms in.
     pub fn paint(&mut self, canvas: &mut (impl frame::embed::Canvas + ?Sized), at: Affine, t: f64) {
+        self.embed.runtime_mut().set_clock(t / 1000.0);
         self.embed.paint(canvas, at, t);
+        self.stale = false;
+        self.moving = self.moves(t);
     }
 
     /// Painted at `scale` device pixels a point, as a PNG.
@@ -251,5 +558,51 @@ impl PanelSurface {
         })?;
         let b = runtime.hit_box(*node)?;
         Some((b.x + b.width / 2.0, b.y + b.height / 2.0))
+    }
+}
+
+/// A key going down on the panel, or repeating.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KeyPress {
+    pub key: Key,
+    /// The key cap, from a host that knows it: what the key types may
+    /// change before it comes up (`1` comes up as `!` with Shift down).
+    pub cap: Option<KeyCode>,
+    pub mods: Modifiers,
+    /// It is held, and went down before.
+    pub repeats: bool,
+}
+
+/// A key that is down on the face.
+#[derive(Debug, Clone, Copy)]
+struct HeldKey {
+    key: Key,
+    cap: Option<KeyCode>,
+}
+
+impl HeldKey {
+    /// Whether this is it: by the key cap where the host knows it, else by
+    /// what it types, whatever Shift did in between.
+    fn is(self, key: Key, cap: Option<KeyCode>) -> bool {
+        match (self.cap, cap, self.key, key) {
+            (Some(a), Some(b), _, _) => a == b,
+            (_, _, Key::Char(a), Key::Char(b)) => a.to_lowercase().eq(b.to_lowercase()),
+            (_, _, a, b) => a == b,
+        }
+    }
+
+    /// Whether `key`, which nothing went down as, can be it with Shift: a
+    /// letter only changes its case, a digit or a sign may become anything.
+    fn could_be(self, key: Key, cap: Option<KeyCode>) -> bool {
+        match (self.key, key) {
+            (Key::Char(a), Key::Char(b)) => (self.cap.is_none() || cap.is_none()) && !(a.is_alphabetic() && b.is_alphabetic()),
+            _ => false,
+        }
+    }
+
+    /// Whether what it does goes on while it is down (a footswitch's hold):
+    /// a character acts as it goes down and as it comes up.
+    fn acts_on(self) -> bool {
+        !matches!(self.key, Key::Char(_))
     }
 }

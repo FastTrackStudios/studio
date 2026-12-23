@@ -558,6 +558,44 @@ fn a_knob_dragged_is_one_edit_when_let_go() {
     assert_eq!(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: -16.0 }, held: none }), Out::Nothing, "let go once");
 }
 
+/// The guitar and the bass a group: the guitar's mute and its volume take
+/// the bass along, and with Alt they don't.
+#[test]
+fn a_panel_button_and_knob_take_the_tracks_group_along_unless_alt_is_held() {
+    use group::{GroupAction, GroupId, Role};
+    let scene = scene();
+    let id = GroupId(1);
+    let join = |track| ProjectAction::from(GroupAction::AddMember { id, track, role: Role::Both });
+    let make = GroupAction::CreateGroup { id, name: "Band".into(), linked: None };
+    let grouped = scene.borrow().project.apply_all(&[make.into(), join(GUITAR), join(BASS)]).expect("groups");
+    scene.borrow_mut().project = grouped.clone();
+    let after = |out: Out<Act>| match out {
+        Out::Commit(acts) => match acts.as_slice() {
+            [Act::Edit(Edit::Project(action))] => grouped.apply(action).expect("applies"),
+            other => panic!("one edit: {other:?}"),
+        },
+        other => panic!("committed: {other:?}"),
+    };
+    let mut panel = Panel::new(scene.clone());
+    let (none, alt) = (tool::Held::default(), tool::Held { alt: true, ..tool::Held::default() });
+    for (held, together) in [(none, true), (alt, false)] {
+        let muted = after(panel.input(&panel_geometry(), &press(Point { x: -50.0, y: 14.0 }, held)));
+        assert_eq!([GUITAR, BASS].map(|track| muted.mixer.strip(track).muted), [true, together]);
+        panel.input(&panel_geometry(), &press(Point { x: -110.0, y: 14.0 }, held));
+        let turned = after(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: 34.0 }, held }));
+        let [guitar, bass] = [GUITAR, BASS].map(|track| turned.mixer.strip(track).gain);
+        assert!(guitar < 1.0, "turned down: {guitar}");
+        assert_eq!(bass, if together { guitar } else { 1.0 });
+    }
+    // The press says which: Alt let go of, or taken up, in the middle of the
+    // drag changes nothing.
+    for (pressed, let_go, together) in [(alt, none, false), (none, alt, true)] {
+        panel.input(&panel_geometry(), &press(Point { x: -110.0, y: 14.0 }, pressed));
+        let turned = after(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: 34.0 }, held: let_go }));
+        assert_eq!(turned.mixer.strip(BASS).gain < 1.0, together);
+    }
+}
+
 #[test]
 fn a_click_on_a_row_selects_its_track_and_a_double_click_on_its_name_types_it() {
     let mut panel = Panel::new(scene());
