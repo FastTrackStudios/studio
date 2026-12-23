@@ -70,9 +70,6 @@ INPUT_EXEMPT = re.compile(r"(^|/)(tests?|benches|examples|spikes|vendor|target)(
 TEST_PROGRAM = re.compile(r"^(?!spikes/)((?:(?!/src/).)+)/tests/([\w-]+)(?:\.rs|/main\.rs)$")
 # A manifest line cut into its code and its comment: a `#` inside a string isn't one.
 MANIFEST_LINE = re.compile(r"""^((?:[^"'#]|"(?:[^"\\]|\\.)*"|'[^']*')*)(#.*)?$""")
-# The key a manifest line sets, or the last part of the table it opens.
-MANIFEST_KEY = re.compile(r"""^\s*(?:\[+(?:[^\]]*\.)?\s*)?["']?([\w-]+)["']?""")
-SETS_BRANCH = re.compile(r"""\bbranch\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 # Whose manifests aren't ours to hold to a rule: throwaway trials, and other people's crates.
 MANIFEST_EXEMPT = re.compile(r"^(spikes|vendor)/")
 
@@ -168,37 +165,53 @@ def input_problems(sources: dict[str, str]) -> list[str]:
     ]
 
 
-def followed_branches(manifest: object) -> Iterator[tuple[str, str]]:
-    """(dependency, branch) for each git dependency in a parsed manifest that names a branch, in every kind of table."""
-    if isinstance(manifest, dict):
-        for name, value in manifest.items():
-            if isinstance(value, dict) and "git" in value and isinstance(value.get("branch"), str):
-                yield name, value["branch"]
-            else:
-                yield from followed_branches(value)
+def branches(table: dict[str, object], at: tuple[str, ...] = ()) -> Iterator[tuple[tuple[str, ...], dict[str, object]]]:
+    """Each table under `table` that sets a `branch`, by its whole path (`target`, `cfg(unix)`, `dependencies`, `kit`)."""
+    if isinstance(table.get("branch"), str):
+        yield at, table
+    for name, value in table.items():
+        if isinstance(value, dict):
+            yield from branches(value, (*at, name))
 
 
-def explained_branches(text: str) -> set[tuple[str, str]]:
-    """(dependency, branch) for each `branch` a manifest sets with a comment that says why, on its line or just above.
+def parsed(code: str) -> dict[str, object]:
+    """One line of a manifest on its own, or nothing when it isn't whole (part of a list, of a long string)."""
+    try:
+        return tomllib.loads(code)
+    except tomllib.TOMLDecodeError:
+        return {}
 
-    A comment above covers the run of lines right under it that all follow a branch; one on a line covers that line.
+
+def opened_table(code: str) -> tuple[str, ...]:
+    """The path of the table a `[…]` line opens."""
+    path: tuple[str, ...] = ()
+    inside: object = parsed(code)
+    while isinstance(inside, dict) and inside:
+        name, inside = next(iter(inside.items()))
+        path = (*path, name)
+    return path
+
+
+def explained_branches(text: str) -> set[tuple[str, ...]]:
+    """The path of each `branch` a manifest sets with a comment that says why, on its line or just above.
+
+    A path, not a name: one table's comment says nothing about the same dependency in another table. A comment above
+    covers the run of lines right under it that all follow a branch; one on a line covers that line.
     """
-    found: set[tuple[str, str]] = set()
+    found: set[tuple[str, ...]] = set()
     above = ""  # the comment lines just above
-    table, above_table = "", ""  # the open table's last name, and the comment on it
+    table, above_table = (), ""  # the open table's path, and the comment on it
     for line in text.splitlines():
         code, comment = match.groups(default="") if (match := MANIFEST_LINE.match(line)) else (line, "")
         if not code.strip():
             above = f"{above} {comment}" if comment else ""  # a blank line ends the comment
-            continue
-        key = match.group(1) if (match := MANIFEST_KEY.match(code)) else ""
-        if code.lstrip().startswith("["):
-            table, above_table, above = key, f"{above} {comment}", ""
-        elif sets := SETS_BRANCH.search(code):
-            # `[dependencies.x]` and then `branch = "…"`, or `x = { git = "…", branch = "…" }`.
-            name, said = (table, above_table) if key == "branch" else (key, "")
-            if re.search(r"\bbranch", f"{said} {above} {comment}", re.IGNORECASE):
-                found.add((name, sets.group(1) or sets.group(2) or ""))
+        elif code.lstrip().startswith("["):
+            table, above_table, above = opened_table(code), f"{above} {comment}", ""
+        elif sets := [path for path, _ in branches(parsed(code))]:
+            # `x = { git = "…", branch = "…" }` is a table under the open one; a bare `branch = "…"` is the open one's.
+            said = f"{above} {comment}" if sets[0] else f"{above_table} {above} {comment}"
+            if re.search(r"\bbranch", said, re.IGNORECASE):
+                found.update((*table, *path) for path in sets)
         else:
             above = ""
     return found
@@ -211,15 +224,15 @@ def branch_problems(manifests: dict[str, str]) -> list[str]:
         if MANIFEST_EXEMPT.match(path):
             continue
         try:
-            followed = list(followed_branches(tomllib.loads(text)))
+            manifest = tomllib.loads(text)
         except tomllib.TOMLDecodeError:
             continue  # cargo says so itself
         explained = explained_branches(text)
         problems += [
-            f"layout: {path}: `{name}` follows the branch `{branch}` and no comment says why "
+            f"layout: {path}: `{at[-1]}` follows the branch `{dependency['branch']}` and no comment says why "
             "(pin a rev or a tag, or say on its line or just above why it follows a branch)"
-            for name, branch in followed
-            if (name, branch) not in explained
+            for at, dependency in branches(manifest)
+            if "git" in dependency and at not in explained
         ]
     return problems
 

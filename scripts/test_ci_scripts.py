@@ -102,7 +102,7 @@ class FollowedBranches(unittest.TestCase):
     def named(self, manifest: str, path: str = "Cargo.toml") -> list[str]:
         """The dependencies the gate names in `manifest`, read back from its problem lines."""
         lines = gate.branch_problems({path: manifest})
-        self.assertEqual(len(gate.problems("\n".join(lines))), len(set(lines)), "each line is a problem the gate reads")
+        self.assertEqual(sum(map(len, gate.problems("\n".join(lines)).values())), len(lines), "each line is a problem the gate counts")
         return [line.split("`")[1] for line in lines]
 
     def test_a_branch_with_no_comment_is_a_problem_in_every_kind_of_table(self):
@@ -133,6 +133,22 @@ class FollowedBranches(unittest.TestCase):
 
         self.assertEqual(self.named("[dependencies]\n# One branch for all three.\n" + dep("a") + dep("b") + dep("c")), [])
         self.assertEqual(self.named("[dependencies]\n" + dep("a", " # this branch, because") + dep("b")), ["b"])
+
+    def test_a_comment_in_one_table_does_not_cover_the_same_dependency_in_another(self):
+        kit = 'kit = { git = "https://x.y/kit", branch = "next" }'
+        why = " # this branch until 2.0 is cut"
+        unix, windows = "[target.'cfg(unix)'.dependencies]\n", "[target.'cfg(windows)'.dependencies]\n"
+        self.assertEqual(self.named(f"{unix}{kit}{why}\n\n{windows}{kit}\n"), ["kit"])
+        self.assertEqual(self.named(f"{unix}{kit}\n\n{windows}{kit}{why}\n"), ["kit"])
+        self.assertEqual(self.named(f"{unix}{kit}{why}\n\n{windows}{kit}{why}\n"), [])
+        self.assertEqual(self.named(f"[dependencies]\n{kit}{why}\n[dev-dependencies]\n{kit}\n[build-dependencies]\n{kit}\n"), ["kit", "kit"])
+        own_table = 'git = "https://x.y/kit"\nbranch = "next"'
+        self.assertEqual(self.named(f"[dependencies.kit]\n{own_table}{why}\n[dev-dependencies.kit]\n{own_table}\n"), ["kit"])
+
+    def test_dotted_keys_are_read_too(self):
+        dotted = '[dependencies]\nkit.git = "https://x.y/kit"\nkit.branch = "next"'
+        self.assertEqual(self.named(dotted + "\n"), ["kit"])
+        self.assertEqual(self.named(dotted + " # this branch until 2.0 is cut\n"), [])
 
     def test_trials_and_other_peoples_crates_are_left_alone(self):
         manifest = '[dependencies]\nkit = { git = "https://x.y/kit", branch = "next" }\n'
