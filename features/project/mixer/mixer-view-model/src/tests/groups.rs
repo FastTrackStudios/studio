@@ -1,7 +1,7 @@
 //! A strip's groups: its button's slots, and every choice of its list as
 //! the one action it is.
 
-use group::{Family, GroupAction, GroupId, Role};
+use group::{Family, Group, GroupAction, GroupId, Member, Role};
 use mixer::MixerAction;
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
@@ -146,11 +146,11 @@ fn a_new_vca_leads_the_selected_tracks_and_a_loop_is_dim() {
     assert_eq!(down.mixer.strip(SNARE).gain, 1.0);
     let of = |project: &ProjectState, track: TrackId| groups::menu(project, track, &[]);
     let snares = of(&vca, SNARE);
-    let rows = inside(&snares, "1 Drums");
+    let rows = inside(inside(&snares, "VCAs: 1"), "1 Drums");
     assert!(choice(rows, "Follows it").0);
     let left = after(&vca, choice(rows, "Follows it"));
     assert_eq!(groups::slots(&left, SNARE), (vec![], vec![]));
-    let joined = after(&vca, choice(inside(&of(&vca, BASS), "1 Drums"), "Follows it"));
+    let joined = after(&vca, choice(inside(inside(&of(&vca, BASS), "VCAs: 1"), "1 Drums"), "Follows it"));
     assert_eq!(joined.groups.vca_leads(BASS).into_iter().collect::<Vec<_>>(), [DRUMS]);
     assert!(after(&vca, choice(rows, "Delete the VCA")).groups.is_empty());
     // The snare over the drums that already lead it: round and round.
@@ -160,5 +160,93 @@ fn a_new_vca_leads_the_selected_tracks_and_a_loop_is_dim() {
             .iter()
             .any(|row| matches!(row, Row::Dim(why) if why.starts_with("New VCA") && why.contains("its own VCA lead"))),
         "{loops:#?}"
+    );
+}
+
+/// One group that is both: the drums' fader the VCA over the kick and the
+/// snare, which also move together. The bass follows its VCA alone.
+fn mixed() -> ProjectState {
+    let vca = |role, own| Member {
+        except: [(Family::Vca, Some(own))].into(),
+        ..Member::new(role)
+    };
+    let members = [
+        (
+            DRUMS,
+            Member {
+                except: Family::gang().into_iter().map(|family| (family, None)).collect(),
+                ..Member::new(Role::Lead)
+            },
+        ),
+        (KICK, vca(Role::Both, Role::Follow)),
+        (SNARE, vca(Role::Lead, Role::Follow)),
+        (
+            BASS,
+            Member {
+                except: Family::gang().into_iter().map(|family| (family, None)).collect(),
+                ..Member::new(Role::Follow)
+            },
+        ),
+    ];
+    let linked = Family::gang().into_iter().chain([Family::Vca]).collect();
+    let group = Group {
+        linked,
+        members: members.into(),
+        ..Group::new("Drums")
+    };
+    project()
+        .apply(&GroupAction::PutGroup { id: GroupId(1), group }.into())
+        .expect("no loop")
+}
+
+/// In a group with a VCA too, a track's ordinary part changes alone: what
+/// leads and follows the VCA is as it was, through joining, every part, and
+/// leaving.
+#[test]
+fn joining_and_changing_part_in_a_group_with_a_vca_leaves_the_vca_as_it_is() {
+    let project = mixed();
+    let role = |project: &ProjectState, track, family| project.groups.get(GroupId(1)).expect("there").role(track, family);
+    let vcas = |project: &ProjectState| [DRUMS, KICK, SNARE, BASS].map(|track| role(project, track, Family::Vca));
+    let before = vcas(&project);
+    assert_eq!(
+        before,
+        [Some(Role::Lead), Some(Role::Follow), Some(Role::Follow), Some(Role::Follow)]
+    );
+    let rows = |project: &ProjectState, track| inside(&groups::menu(project, track, &[]), "1 Drums").to_vec();
+    // The bass, in the VCA alone, isn't in the group: it joins, takes each
+    // part, and leaves, and follows the VCA all along.
+    assert!(!choice(&rows(&project, BASS), "In this group").0);
+    let mut now = after(&project, choice(&rows(&project, BASS), "In this group"));
+    assert_eq!((role(&now, BASS, Family::Volume), vcas(&now)), (Some(Role::Both), before));
+    for (label, part) in [
+        ("Moves the others", Role::Lead),
+        ("Is moved", Role::Follow),
+        ("Moves the others and is moved", Role::Both),
+    ] {
+        now = after(&now, choice(&rows(&now, BASS), label));
+        assert_eq!(
+            (role(&now, BASS, Family::Volume), role(&now, BASS, Family::Pan), vcas(&now)),
+            (Some(part), Some(part), before),
+            "{label}"
+        );
+        assert!(choice(&rows(&now, BASS), label).0, "{label}: ticked");
+    }
+    let left = after(&now, choice(&rows(&now, BASS), "In this group"));
+    assert_eq!(left.groups, project.groups, "as it was before it joined");
+    // The lead of the VCA joins the group it leads, and is no less its lead.
+    let lead = after(&project, choice(&rows(&project, DRUMS), "In this group"));
+    assert_eq!((role(&lead, DRUMS, Family::Volume), vcas(&lead)), (Some(Role::Both), before));
+    // One with a part of its own in one family keeps it.
+    let apart = GroupAction::SetMemberRole {
+        id: GroupId(1),
+        track: KICK,
+        family: Some(Family::Mute),
+        role: None,
+    };
+    let apart = project.apply(&apart.into()).expect("allowed");
+    let leads = after(&apart, choice(&rows(&apart, KICK), "Moves the others"));
+    assert_eq!(
+        (role(&leads, KICK, Family::Mute), role(&leads, KICK, Family::Pan)),
+        (None, Some(Role::Lead))
     );
 }

@@ -64,50 +64,84 @@ fn pick(label: impl Into<String>, checked: bool, action: GroupAction) -> Row {
     }
 }
 
-/// `action` as a choice, or dim with why the groups refuse it.
-fn offered(project: &ProjectState, label: &str, action: GroupAction) -> Row {
+/// `action` as a choice, ticked if it's how things are, or dim with why the
+/// groups refuse it.
+fn offered(project: &ProjectState, label: &str, checked: bool, action: GroupAction) -> Row {
     match project.groups.apply(&project.tracks, &action) {
-        Ok(_) => pick(label, false, action),
+        Ok(_) => pick(label, checked, action),
         Err(why) => Row::Dim(format!("{label}: {why}")),
     }
 }
 
-/// One group's rows for `track`: in it or not, its part, what it links.
-fn group_rows(id: GroupId, group: &Group, track: TrackId) -> Vec<Row> {
-    let member = group.members.get(&track);
-    let mut rows = vec![match member {
-        Some(_) => pick("In this group", true, GroupAction::RemoveMember { id, track }),
-        None => pick(
-            "In this group",
-            false,
-            GroupAction::AddMember {
+/// What `track` does in `group` apart from its VCA: its role there, or none
+/// when it's no member, or a member of the VCA alone.
+fn part(group: &Group, track: TrackId) -> Option<Role> {
+    let member = group.members.get(&track)?;
+    let mut ordinary = group.linked.iter().filter(|family| **family != Family::Vca).peekable();
+    let gangs = ordinary.peek().is_none() || ordinary.any(|family| group.role(track, *family).is_some());
+    gangs.then_some(member.role)
+}
+
+/// `track` given `role` in `group` apart from its VCA (none: out of it), its
+/// part in the VCA left as it is. In a group with no VCA that is the plain
+/// action; in one with both, the group put back with that member changed, in
+/// one action, since the plain ones speak for every family at once.
+fn set_part(id: GroupId, group: &Group, track: TrackId, role: Option<Role>) -> GroupAction {
+    if !group.linked.contains(&Family::Vca) {
+        return match role {
+            None => GroupAction::RemoveMember { id, track },
+            Some(role) if group.members.contains_key(&track) => GroupAction::SetMemberRole {
                 id,
                 track,
-                role: Role::Both,
+                family: None,
+                role: Some(role),
             },
-        ),
-    }];
-    if let Some(member) = member {
+            Some(role) => GroupAction::AddMember { id, track, role },
+        };
+    }
+    let vca = group.role(track, Family::Vca);
+    let was = part(group, track).and_then(|_| group.members.get(&track)).cloned();
+    let modifiers = group.members.get(&track).map(|member| member.modifiers.clone()).unwrap_or_default();
+    let mut next = group.clone();
+    next.members.remove(&track);
+    let member = match (role, vca) {
+        (Some(role), _) => {
+            let mut member = was.unwrap_or_else(|| Member::new(role));
+            member.role = role;
+            member.except.insert(Family::Vca, vca);
+            Some(member)
+        }
+        (None, Some(vca)) => {
+            let ordinary = group.linked.iter().filter(|family| **family != Family::Vca);
+            Some(Member {
+                except: ordinary.map(|family| (*family, None)).collect(),
+                ..Member::new(vca)
+            })
+        }
+        (None, None) => None,
+    };
+    next.members.extend(member.map(|member| (track, Member { modifiers, ..member })));
+    GroupAction::PutGroup { id, group: next }
+}
+
+/// One group's rows for `track`: in it or not, its part, what it links. Its
+/// part in the group's VCA, if it has one, is the VCA's list's.
+fn group_rows(project: &ProjectState, id: GroupId, group: &Group, track: TrackId) -> Vec<Row> {
+    let part = part(group, track);
+    let to = |label: &str, checked: bool, role: Option<Role>| offered(project, label, checked, set_part(id, group, track, role));
+    let mut rows = vec![to(
+        "In this group",
+        part.is_some(),
+        if part.is_some() { None } else { Some(Role::Both) },
+    )];
+    if let Some(part) = part {
         rows.push(Row::Heading("Its part".into()));
-        rows.extend(
-            [
-                (Role::Both, "Moves the others and is moved"),
-                (Role::Lead, "Moves the others"),
-                (Role::Follow, "Is moved"),
-            ]
-            .map(|(role, label)| {
-                pick(
-                    label,
-                    member.role == role,
-                    GroupAction::SetMemberRole {
-                        id,
-                        track,
-                        family: None,
-                        role: Some(role),
-                    },
-                )
-            }),
-        );
+        let parts = [
+            (Role::Both, "Moves the others and is moved"),
+            (Role::Lead, "Moves the others"),
+            (Role::Follow, "Is moved"),
+        ];
+        rows.extend(parts.map(|(role, label)| to(label, part == role, Some(role))));
     }
     let links = Family::ALL.into_iter().filter(|family| *family != Family::Vca).map(|family| {
         let mut linked = group.linked.clone();
@@ -194,7 +228,8 @@ pub fn new_vca(project: &ProjectState, lead: TrackId, tracks: &[TrackId]) -> Opt
 
 /// The list strip `track`'s group button opens, with these tracks
 /// `selected`: every group, what it can start with them, its VCAs, and
-/// whether grouping is on at all.
+/// whether grouping is on at all. No list in it is taller than a mixer
+/// short enough to still show the button.
 #[must_use]
 pub fn menu(project: &ProjectState, track: TrackId, selected: &[TrackId]) -> Vec<Row> {
     let mut rows = vec![Row::Heading("Groups".into())];
@@ -204,7 +239,7 @@ pub fn menu(project: &ProjectState, track: TrackId, selected: &[TrackId]) -> Vec
         .groups
         .all()
         .filter(|(_, group)| !vca_alone(group))
-        .map(|(id, group)| Row::Sub(called(id, group), group_rows(id, group, track)))
+        .map(|(id, group)| Row::Sub(called(id, group), group_rows(project, id, group, track)))
         .collect();
     if groups.is_empty() {
         rows.push(Row::Dim("None".into()));
@@ -220,9 +255,9 @@ pub fn menu(project: &ProjectState, track: TrackId, selected: &[TrackId]) -> Vec
         .collect();
     if picked.len() > 1 {
         let with = format!("New group of the {} selected tracks", picked.len());
-        rows.extend(new_group(project, &picked).map(|action| offered(project, &with, action)));
+        rows.extend(new_group(project, &picked).map(|action| offered(project, &with, false, action)));
         let over = "New VCA: this fader over the others";
-        rows.extend(new_vca(project, track, &picked).map(|action| offered(project, over, action)));
+        rows.extend(new_vca(project, track, &picked).map(|action| offered(project, over, false, action)));
     } else {
         rows.push(Row::Dim("New group: select its tracks first".into()));
     }
@@ -236,7 +271,7 @@ pub fn menu(project: &ProjectState, track: TrackId, selected: &[TrackId]) -> Vec
                 if is {
                     pick(label, true, GroupAction::UnassignVca { id, track })
                 } else {
-                    offered(project, label, GroupAction::AssignVca { id, track, lead })
+                    offered(project, label, false, GroupAction::AssignVca { id, track, lead })
                 }
             };
             let leads = role.is_some_and(Role::leads);
@@ -251,8 +286,8 @@ pub fn menu(project: &ProjectState, track: TrackId, selected: &[TrackId]) -> Vec
         })
         .collect();
     if !vcas.is_empty() {
-        rows.extend([Row::Separator, Row::Heading("VCAs".into())]);
-        rows.extend(folded(vcas, MOST / 2 - 2));
+        rows.push(Row::Separator);
+        rows.push(Row::Sub(format!("VCAs: {}", vcas.len()), folded(vcas, MOST)));
     }
     rows.extend([
         Row::Separator,
