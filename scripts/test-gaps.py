@@ -13,8 +13,9 @@ What counts as a test: a `#[test]` (or `#[tokio::test]` and the like), or a
 conformance suite run by its macro (`carrier_conformance::suite!`). Ones in a
 comment don't, and `#[ignore]`d ones don't: nothing runs them. Nor do examples
 in documentation: cargo runs them, but they show how a thing is called. A crate
-that has only such tests is listed, with that said beside it, and so is one
-whose tests are switched off (`test = false` in its manifest).
+that has only such tests is listed, with that said beside it. So is one whose
+tests are all in targets cargo doesn't run them in: one with `test = false` in
+its manifest, or an example or a bench without `test = true`.
 
 Lines are every line of the crate's own `.rs` files, its tests and generated
 code included, and not those of a crate in a folder below it. `spikes/` and
@@ -40,12 +41,17 @@ LINES = 300
 
 LEFT_OUT = re.compile(r"^(spikes|vendor)/")
 TEST_CODE = {"fake", "conformance"}
-# A run of attributes, so an `#[ignore]` on either side of a `#[test]` is seen with it.
-ATTRIBUTES = re.compile(r"(?:^[ \t]*#\[(?:[^\]\"]|\"(?:[^\"\\]|\\.)*\")*\][ \t]*\n?)+", re.M)
-IS_TEST = re.compile(r"#\[(?:\w+::)*test(?:\([^)]*\))?\]")
-IS_IGNORED = re.compile(r"#\[ignore\b")
+# The folders whose files (or folders) are each a target of their own, and the kind of target.
+FOLDERS = {"tests": "test", "examples": "example", "benches": "bench"}
+# One attribute: a `]` in a string, or closing brackets inside it, doesn't end it.
+ATTRIBUTE = r"#\[(?:[^\[\]\"]|\"(?:[^\"\\]|\\.)*\"|\[[^\[\]]*\])*\]"
+COMMENT = r"//[^\n]*|/\*[\s\S]*?\*/"
+# Every attribute of one item, with the blank lines and comments between them, so an `#[ignore]` is seen with its `#[test]`.
+ATTRIBUTES = re.compile(rf"^[ \t]*{ATTRIBUTE}(?:(?:\s|{COMMENT})*{ATTRIBUTE})*", re.M)
+TOKEN = re.compile(rf"{COMMENT}|({ATTRIBUTE})")
+IS_TEST = re.compile(r"#\[\s*(?:\w+::)*test\s*[\](]")
+IS_IGNORED = re.compile(r"#\[\s*ignore\b")
 SUITE = re.compile(r"^[ \t]*(?:\w+::)*\w+_conformance::\w+!", re.M)
-COMMENT = re.compile(r"^[ \t]*//.*$", re.M)
 # A code block in a documentation comment, by what follows its opening fence.
 DOC_BLOCK = re.compile(r"^[ \t]*//[/!] ?```([^\n`]*)\n(?:[ \t]*//[/!](?! ?```).*\n)*[ \t]*//[/!] ?```[ \t]*$", re.M)
 # The words that leave a block a test cargo runs.
@@ -58,19 +64,14 @@ class Crate:
     folder: str
     kind: str
     lines: int
-    tests: int
+    tests: int  # the ones that run
+    switched_off: int
     ignored: int
     doc_examples: int
-    off: bool
-
-    @property
-    def runs(self) -> int:
-        """The tests `just test` runs, documentation examples aside."""
-        return 0 if self.off else self.tests
 
     @property
     def note(self) -> str:
-        said = [f"{self.tests} switched off in its manifest"] if self.off and self.tests else []
+        said = [f"{self.switched_off} in targets that don't run them"] if self.switched_off else []
         said += [f"{self.ignored} ignored"] if self.ignored else []
         said += [f"{self.doc_examples} in its documentation"] if self.doc_examples else []
         return ", ".join(said)
@@ -79,11 +80,41 @@ class Crate:
 def count_tests(source: str) -> Counter[str]:
     """How many `tests`, `ignored` tests and `doc_examples` one file's text holds."""
     found = Counter(doc_examples=sum(set(re.split(r"[,\s]+", tag.strip())) <= DOC_RUNS for tag in DOC_BLOCK.findall(source)))
-    source = COMMENT.sub("", source)
     found["tests"] = len(SUITE.findall(source))
-    for block in ATTRIBUTES.findall(source):
-        found["ignored" if IS_IGNORED.search(block) else "tests"] += len(IS_TEST.findall(block))
+    for item in ATTRIBUTES.finditer(source):
+        attributes = [attribute for attribute in TOKEN.findall(item.group()) if attribute]
+        ignored = any(IS_IGNORED.match(attribute) for attribute in attributes)
+        found["ignored" if ignored else "tests"] += sum(bool(IS_TEST.match(attribute)) for attribute in attributes)
     return found
+
+
+def target(manifest: dict[str, object], path: str, has_library: bool) -> tuple[str, dict[str, object]]:
+    """The cargo target a file belongs to (`path` from its crate's folder): its kind, and its table in the manifest.
+
+    The one it's the root of, or whose folder it's in. Any other file is the library's, or the main binary's when
+    the crate has no library.
+    """
+    for kind in ("bin", *FOLDERS.values()):
+        for table in manifest.get(kind, []):
+            if table.get("path") == path:
+                return kind, table
+    parts = path.split("/")
+    if parts[0] in FOLDERS and len(parts) > 1:
+        kind, name = FOLDERS[parts[0]], parts[1].removesuffix(".rs")
+    elif parts[:2] == ["src", "bin"]:
+        kind, name = "bin", parts[2].removesuffix(".rs")
+    elif has_library and path != "src/main.rs":
+        return "lib", manifest.get("lib", {})
+    else:
+        main = [table for table in manifest.get("bin", []) if table.get("path") == "src/main.rs"]
+        kind, name = "bin", main[0]["name"] if main else manifest["package"]["name"]
+    return kind, next((table for table in manifest.get(kind, []) if table.get("name") == name), {})
+
+
+def runs_tests(manifest: dict[str, object], path: str, has_library: bool) -> bool:
+    """Whether `cargo test` runs the tests in a file: each target's table may say, and only examples and benches default to no."""
+    kind, table = target(manifest, path, has_library)
+    return bool(table.get("test", kind not in ("example", "bench")))
 
 
 def owner(path: str, folders: Iterable[str]) -> str | None:
@@ -98,10 +129,14 @@ def crates(files: dict[str, str]) -> list[Crate]:
     for path, text in files.items():
         if path.rpartition("/")[2] == "Cargo.toml" and "package" in (manifest := tomllib.loads(text)):
             manifests[path.rpartition("/")[0]] = manifest
+    libraries = {folder for folder, manifest in manifests.items() if "lib" in manifest or f"{folder}/src/lib.rs".lstrip("/") in files}
     counts: dict[str, Counter[str]] = {folder: Counter() for folder in manifests}
     for path, text in files.items():
         if path.endswith(".rs") and (folder := owner(path, manifests)) is not None:
-            counts[folder] += count_tests(text)
+            here = count_tests(text)
+            if not runs_tests(manifests[folder], path[len(folder) :].lstrip("/"), folder in libraries):
+                here["switched_off"] = here.pop("tests")
+            counts[folder] += here
             counts[folder]["lines"] += len(text.splitlines())
     found = []
     for folder, manifest in sorted(manifests.items()):
@@ -113,9 +148,9 @@ def crates(files: dict[str, str]) -> list[Crate]:
                 kind=package.get("metadata", {}).get("style", {}).get("kind", "?"),
                 lines=count["lines"],
                 tests=count["tests"],
+                switched_off=count["switched_off"],
                 ignored=count["ignored"],
                 doc_examples=0 if lib.get("doctest") is False else count["doc_examples"],
-                off=lib.get("test") is False,
             )
         )
     return found
@@ -123,7 +158,7 @@ def crates(files: dict[str, str]) -> list[Crate]:
 
 def gaps(found: list[Crate], at_least: int) -> list[Crate]:
     """The crates of `at_least` lines with no test that runs, the largest first."""
-    bare = [crate for crate in found if crate.kind not in TEST_CODE and crate.lines >= at_least and not crate.runs]
+    bare = [crate for crate in found if crate.kind not in TEST_CODE and crate.lines >= at_least and not crate.tests]
     return sorted(bare, key=lambda crate: (-crate.lines, crate.name))
 
 

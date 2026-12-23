@@ -50,6 +50,13 @@ class Counting(unittest.TestCase):
         self.assertEqual(counted('#[test]\n#[ignore = "needs a [device]"]\nfn a() {}\n'), (0, 1, 0))
         self.assertEqual(counted("#[ignore]\n#[test]\nfn a() {}\n\n#[test]\nfn b() {}\n"), (1, 1, 0))
 
+    def test_an_items_attributes_stay_together_across_comments_and_blank_lines(self):
+        for between in ("\n", "\n\n", " // why\n", "\n// why\n", "\n/// what it does\n\n", "\n/* why,\n at length */\n", " ", "\n#[cases([1, 2])]\n"):
+            with self.subTest(between):
+                self.assertEqual(counted(f"#[test]{between}#[ignore]\nfn a() {{}}\n"), (0, 1, 0))
+                self.assertEqual(counted(f"#[ignore]{between}#[test]\nfn a() {{}}\n"), (0, 1, 0))
+        self.assertEqual(counted("#[test]\n// Not #[ignore]: it's quick.\n#[should_panic]\nfn a() {}\n"), (1, 0, 0), "an attribute in a comment isn't one")
+
     def test_what_only_looks_like_a_test_is_not_one(self):
         for source in ("// #[test]\n", "/// Put `#[test]` on it.\n", "#[cfg(test)]\nmod tests;\n", "#[test_case]\nfn a() {}\n"):
             with self.subTest(source):
@@ -64,6 +71,40 @@ class Counting(unittest.TestCase):
         self.assertEqual(counted("/// ```text\n/// a\n/// ```\n///\n/// ```\n/// b();\n/// ```\n"), (0, 0, 1), "a closing fence opens nothing")
 
 
+class Targets(unittest.TestCase):
+    """A target's `test = false` is that target's alone."""
+
+    TEST = "#[test]\nfn a() {}\n"
+
+    def crate(self, rest: str, *paths: str):
+        """A library crate `a` with `rest` in its manifest and one test in each of `paths`: (tests that run, switched off)."""
+        files = {"a/Cargo.toml": manifest("a", rest=rest), **{f"a/{path}": self.TEST for path in paths}}
+        [crate] = gaps.crates(files)
+        return crate.tests, crate.switched_off
+
+    def test_a_library_switched_off_leaves_its_integration_test_running(self):
+        off = "[lib]\ntest = false\n"
+        self.assertEqual(self.crate(off, "src/lib.rs", "src/tests.rs", "tests/integration.rs"), (1, 2))
+        self.assertEqual(self.crate(off, "src/lib.rs", "src/main.rs", "src/bin/scan.rs"), (2, 1))
+
+    def test_a_binary_switched_off_leaves_the_library_running(self):
+        off = '[[bin]]\nname = "{}"\npath = "{}"\ntest = false\n'
+        self.assertEqual(self.crate(off.format("a", "src/main.rs"), "src/lib.rs", "src/tests.rs", "src/main.rs"), (2, 1))
+        self.assertEqual(self.crate(off.format("scan", "tools/scan.rs"), "src/lib.rs", "tools/scan.rs"), (1, 1))
+        self.assertEqual(self.crate('[[bin]]\nname = "scan"\ntest = false\n', "src/lib.rs", "src/bin/scan.rs", "src/bin/list.rs"), (2, 1))
+
+    def test_with_no_library_the_modules_are_the_main_binarys(self):
+        self.assertEqual(self.crate("", "src/main.rs", "src/tests.rs"), (2, 0))
+        self.assertEqual(self.crate('[[bin]]\nname = "tool"\npath = "src/main.rs"\ntest = false\n', "src/main.rs", "src/tests.rs", "tests/integration.rs"), (1, 2))
+
+    def test_an_integration_test_can_be_switched_off_with_its_modules(self):
+        self.assertEqual(self.crate('[[test]]\nname = "integration"\ntest = false\n', "src/lib.rs", "tests/integration/main.rs", "tests/integration/a.rs"), (1, 2))
+
+    def test_examples_and_benches_run_theirs_only_when_told_to(self):
+        self.assertEqual(self.crate("", "src/lib.rs", "examples/show.rs", "benches/speed.rs"), (1, 2))
+        self.assertEqual(self.crate('[[example]]\nname = "show"\ntest = true\n', "src/lib.rs", "examples/show.rs"), (2, 0))
+
+
 class Gaps(unittest.TestCase):
     TREE = {
         "Cargo.toml": "[workspace]\n",
@@ -76,6 +117,9 @@ class Gaps(unittest.TestCase):
         "a/small/src/lib.rs": "fn a() {}\n" * 20,
         "a/off/Cargo.toml": manifest("off", rest="[lib]\ntest = false\n"),
         "a/off/src/lib.rs": "fn a() {}\n" * 900 + "#[test]\nfn b() {}\n",
+        "a/outside/Cargo.toml": manifest("outside", rest="[lib]\ntest = false\n"),
+        "a/outside/src/lib.rs": "fn a() {}\n" * 400,
+        "a/outside/tests/integration.rs": "#[test]\nfn b() {}\n",
         "a/pretend/Cargo.toml": manifest("pretend", "fake"),
         "a/pretend/src/lib.rs": "fn a() {}\n" * 500,
         "app/Cargo.toml": manifest("app", "app"),
@@ -88,7 +132,7 @@ class Gaps(unittest.TestCase):
     def test_the_large_crates_with_no_test_that_runs_the_largest_first(self):
         found = gaps.gaps(gaps.crates(self.TREE), 300)
         self.assertEqual([crate.name for crate in found], ["off", "bare", "app"])
-        self.assertEqual([crate.note for crate in found], ["1 switched off in its manifest", "", "1 ignored"])
+        self.assertEqual([crate.note for crate in found], ["1 in targets that don't run them", "", "1 ignored"])
         self.assertIn("small", [crate.name for crate in gaps.gaps(gaps.crates(self.TREE), 20)])
 
     def test_a_crate_inside_anothers_folder_keeps_its_own_lines_and_tests(self):
@@ -99,14 +143,14 @@ class Gaps(unittest.TestCase):
     def test_the_report_counts_and_names_them(self):
         found = gaps.crates(self.TREE)
         text = gaps.report(gaps.gaps(found, 300), len(found), 300)
-        self.assertTrue(text.startswith("3 of 7 crates have 300 lines or more and no test that runs."), text)
-        self.assertIn("a/off  (tests: 1 switched off in its manifest)", text)
+        self.assertTrue(text.startswith("3 of 8 crates have 300 lines or more and no test that runs."), text)
+        self.assertIn("a/off  (tests: 1 in targets that don't run them)", text)
         self.assertEqual(gaps.report([], 7, 300), "0 of 7 crates have 300 lines or more and no test that runs.")
 
     def test_it_reads_this_repository(self):
         found = {crate.name: crate for crate in gaps.crates(gaps.tracked())}
         self.assertGreater(len(found), 300)
-        self.assertGreater(found["automation"].runs, 50, "a crate known to be tested")
+        self.assertGreater(found["automation"].tests, 50, "a crate known to be tested")
 
 
 if __name__ == "__main__":
