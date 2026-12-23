@@ -717,6 +717,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let pictures = Pictures::default();
     let keep_pitch = audio_item_player::KeepPitch::default();
     let hearing_now = Arc::new(Mutex::new(setlist::Hearing::Stems));
+    let rendering = if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live };
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         claimed: Default::default(),
@@ -779,6 +780,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         video_making: None,
         max_frames: format.max_frames,
         channels: config.channels,
+        rendering,
         uncommitted: false,
         guard: guard.as_ref().map(|guard| guard.shared.clone()),
         ahead: std::collections::BTreeSet::new(),
@@ -880,7 +882,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let engine = Engine {
         hearing_now,
         effect_watch: Mutex::new(None),
-        rendering: if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live },
+        rendering,
         clock,
         transport: heard.clone(),
         // What a person plays: in remote mode, the outside player's.

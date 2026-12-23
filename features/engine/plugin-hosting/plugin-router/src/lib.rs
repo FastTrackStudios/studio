@@ -276,6 +276,11 @@ impl PluginSound for PluginRouter {
         let (backend, inner) = self.route(instance)?;
         backend.sound.sound(inner, rate)
     }
+
+    fn offline_sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        let (backend, inner) = self.route(instance)?;
+        backend.sound.offline_sound(inner, rate)
+    }
 }
 
 /// Each backend that reloads is asked; the first that has instances of

@@ -121,3 +121,41 @@ fn ids_from_two_hosts_never_meet() {
     assert!(router.instance(here).is_ok());
     assert!(router.instance(sandboxed).is_err());
 }
+
+/// A backend's sound that says which it was asked for.
+struct Asked {
+    host: Arc<FakeHost>,
+    offline: std::sync::atomic::AtomicU32,
+}
+
+impl plugin_audio::PluginSound for Asked {
+    fn sound(&self, instance: plugin_host::InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, plugin_host::PluginError> {
+        self.host.processor(instance, rate)
+    }
+
+    fn offline_sound(&self, instance: plugin_host::InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, plugin_host::PluginError> {
+        self.offline.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.sound(instance, rate)
+    }
+}
+
+#[test]
+fn an_offline_sound_is_the_sandboxs_offline_one() {
+    use plugin_audio::PluginSound as _;
+    let (engine, sandbox) = (Arc::new(FakeHost::new()), Arc::new(FakeHost::new()));
+    let asked = Arc::new(Asked { host: sandbox.clone(), offline: Default::default() });
+    let router = PluginRouter::new(Setup {
+        formats: vec![(Format::Clap, backend(&engine))],
+        sandbox: Some(Sandbox {
+            backend: Backend { sound: asked.clone(), ..backend(&sandbox) },
+            formats: vec![Format::Clap],
+        }),
+        purpose: Purpose::Mix,
+    });
+    let instance = router.instantiate(gain()).unwrap();
+    router.execute(InstanceAction::Activate { instance, rate: 48_000, max_frames: 64 }).unwrap();
+    drop(router.sound(instance, 48_000.0).unwrap());
+    assert_eq!(asked.offline.load(std::sync::atomic::Ordering::Relaxed), 0);
+    drop(router.offline_sound(instance, 48_000.0).unwrap());
+    assert_eq!(asked.offline.load(std::sync::atomic::Ordering::Relaxed), 1);
+}

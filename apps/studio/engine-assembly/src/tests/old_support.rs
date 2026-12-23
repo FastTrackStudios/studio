@@ -141,7 +141,7 @@ impl InProcess {
         let sound = Arc::clone(self);
         Hosting {
             host: Arc::clone(self) as plugin_host::PluginHostRef,
-            sound: Box::new(move |instance, _rate| sound.sound(instance)),
+            sound: Box::new(move |instance, _rate, _| sound.sound(instance)),
             reloading: None,
             feed: None,
             catalog: None,
@@ -473,10 +473,16 @@ impl Song {
     /// An engine made as `config` says, hosting `host`'s plug-ins, its
     /// media in a fresh temp folder named for `name`.
     pub fn configured(name: &str, host: Option<&Arc<InProcess>>, config: Config) -> Song {
+        Song::hosting(name, host.map(InProcess::hosting), config)
+    }
+
+    /// [`configured`](Self::configured), its plug-ins hosted through
+    /// `hosting`.
+    pub fn hosting(name: &str, hosting: Option<Hosting>, config: Config) -> Song {
         let folder = std::env::temp_dir().join(format!("studio-engine-old-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
-        let engine = crate::tests::studio_parts::start_hosting(config, host.map(InProcess::hosting))
+        let engine = crate::tests::studio_parts::start_hosting(config, hosting)
         .expect("the offline output always opens");
         // A session, so renders go beside it (`<folder>/Song/Renders`).
         engine.new_session(&folder.join("Song")).expect("a session");

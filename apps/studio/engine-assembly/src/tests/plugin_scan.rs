@@ -198,7 +198,7 @@ fn engine_holding(scan: &Arc<Scan>, processor: &PluginId, name: &str) -> Engine 
     let sound = Arc::clone(&host);
     let hosting = Hosting {
         host: Arc::new(Scanning { host, scan: Arc::clone(scan) }) as plugin_host::PluginHostRef,
-        sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
+        sound: Box::new(move |instance, rate, _| sound.processor(instance, rate)),
         reloading: None,
         feed: None,
         catalog: Some(Arc::clone(scan) as Arc<dyn PluginCatalog>),

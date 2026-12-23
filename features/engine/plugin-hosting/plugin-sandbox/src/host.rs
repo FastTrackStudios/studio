@@ -58,7 +58,9 @@ pub struct Setup {
     pub launch: Arc<dyn Launch>,
     /// Finds and describes plug-ins (its scan runs out of process).
     pub catalog: PluginHostRef,
-    /// How long the audio thread waits for a block.
+    /// How long the audio thread waits for a block (a sound made for an
+    /// offline render, `PluginSound::offline_sound`, waits as
+    /// [`Wait::Offline`] whatever this says).
     pub wait: Wait,
     /// How long a call waits for the child's answer before it's taken as
     /// hung.
@@ -596,6 +598,20 @@ impl PluginHost for SandboxHost {
 /// child, waited for by the engine up to the deadline.
 impl PluginSound for SandboxHost {
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        self.sound_waiting(instance, rate, self.0.setup.wait)
+    }
+
+    /// Every block waited for, on a host made to play live too: a render's
+    /// copy of the song plays as fast as it can, so a live deadline passed
+    /// some of its blocks dry (#1612).
+    fn offline_sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        self.sound_waiting(instance, rate, Wait::Offline)
+    }
+}
+
+impl SandboxHost {
+    /// `instance`'s sound, each of its blocks waited for as `wait` says.
+    fn sound_waiting(&self, instance: InstanceId, rate: f32, wait: Wait) -> Result<Box<dyn Processor>, PluginError> {
         let hosted = self.hosted(instance)?;
         let child = hosted.child();
         let max_frames = match self.instance(instance)?.lifecycle {
@@ -630,7 +646,7 @@ impl PluginSound for SandboxHost {
         let latency: u32 = child.ask(instance, Request::Sound { region: path.clone(), rate }, self.0.setup.answer_within)?;
         *lock(&hosted.serving) = Some((path, rate));
         let block = Duration::from_secs_f64(f64::from(max_frames) / f64::from(rate.max(1.0)));
-        let deadline = match self.0.setup.wait {
+        let deadline = match wait {
             Wait::Live { deadline } => deadline.min(block / 2),
             Wait::Offline => self.0.setup.answer_within,
         };

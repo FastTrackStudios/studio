@@ -304,7 +304,7 @@ enum RigMove {
 /// Sweep the live rig: `None` when nothing allocated on this thread, else the call site.
 fn sweep_rig() -> Result<Option<String>, String> {
     let patches = made_up_rig();
-    let making = Making { rate: RATE, max_frames: FRAMES, channels: 2 };
+    let making = Making { rate: RATE, max_frames: FRAMES, channels: 2, rendering: effect_making::Rendering::Live };
     let (control, mut processor) = studio_parts::signal::build(&patches, making, crate::rig::make_block(studio_parts::built_in_effects::all())).map_err(|why| format!("signal patches: not built: {why}"))?;
     let mut moves = Vec::new();
     for (id, chain) in &patches.patches {
@@ -419,6 +419,7 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
         rate: RATE,
         max_frames: FRAMES,
         channels: 2,
+        rendering: effect_making::Rendering::Live,
     };
     let made = registry::make(&slot, &studio_parts::built_in_effects::all(), None, making).map_err(|why| format!("{name}: not made: {why:?}"))?;
     let (count, started) = (lists.len(), std::time::Instant::now());

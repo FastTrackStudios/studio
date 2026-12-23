@@ -29,7 +29,7 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
         let sound = Arc::clone(host);
         Hosting {
             host: Arc::clone(host) as plugin_host::PluginHostRef,
-            sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
+            sound: Box::new(move |instance, rate, _| sound.processor(instance, rate)),
             reloading: None,
             feed: None,
             catalog: None,
@@ -1241,7 +1241,7 @@ impl processor::Processor for Muted {
 fn engine_with_muted_plug_ins(host: &Arc<FakeHost>) -> Engine {
     let hosting = Hosting {
         host: Arc::clone(host) as plugin_host::PluginHostRef,
-        sound: Box::new(|_, _| Ok(Box::new(Muted) as Box<dyn processor::Processor>)),
+        sound: Box::new(|_, _, _| Ok(Box::new(Muted) as Box<dyn processor::Processor>)),
         reloading: None,
         feed: None,
         catalog: None,
