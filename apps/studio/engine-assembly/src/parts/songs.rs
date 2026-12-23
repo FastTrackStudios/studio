@@ -154,6 +154,10 @@ impl Engine {
             Some(_) if matches!(request.action, Action::Jobs(_)) => self.run(request),
             Some(doc) => match &request.action {
                 Action::Listen(listen) => self.listen_on_song(&doc, &target.folder, listen.clone()),
+                Action::Preview(asked) => {
+                    let preview = self.preview(doc.state(), None, asked);
+                    Ok(Some(serde_json::to_value(preview).expect("our own values serialize")))
+                }
                 // From outside the app, as every request on a song by name.
                 action @ Action::Effects(_) => {
                     self.check_effects(&doc.state(), action)?;

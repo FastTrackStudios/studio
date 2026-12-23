@@ -145,6 +145,8 @@ impl Engine {
             }
             // What happened since a revision: this engine's change log.
             Action::Watch(changes::WatchQuery::ChangesSince { since }) => Ok(answer(serde_json::to_value(self.changes().since(*since)))),
+            // What some actions would do, tried on a copy (`parts::preview`).
+            Action::Preview(asked) => Ok(answer(serde_json::to_value(self.preview(self.project.state(), Some(self.changes().revision()), asked)))),
             _ => unreachable!("routed here by `run`"),
         }
     }
