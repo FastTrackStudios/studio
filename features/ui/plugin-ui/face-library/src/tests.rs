@@ -201,3 +201,22 @@ fn an_amp_face_serves_both_amp_effects_from_one_folder() {
     assert_eq!(simulator.folder, player.folder);
     assert!(!factory().join("nam/ac30").exists(), "carried once");
 }
+
+/// A tail's times are looked up by frequency, against the spectrum they
+/// belong to: the same points over the same band, down to no time at all.
+#[test]
+fn a_tails_times_lie_on_the_spectrums_band() {
+    use frame::feed::proto::FeedKind;
+    let band = |feed: &str| match super::feed_kind(feed) {
+        FeedKind::Spectrum {
+            bins,
+            f_min,
+            f_max,
+            floor_db,
+        } => Some((bins, f_min, f_max, floor_db)),
+        _ => None,
+    };
+    let (bins, f_min, f_max, _) = band("spectrum_wet").expect("a spectrum");
+    assert_eq!(band("tail_curve"), Some((bins, f_min, f_max, 0.0)));
+    assert_eq!(band("tail_seconds"), None, "one time for the whole");
+}

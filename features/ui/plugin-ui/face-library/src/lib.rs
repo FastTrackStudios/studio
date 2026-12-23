@@ -424,11 +424,20 @@ pub fn feed_kind(feed: &str) -> FeedKind {
             of: frame::feed::proto::ScalarKind::Level,
             len: HISTORY,
         },
-        // A decay time at each of a spectrum's frequencies, and one for all.
-        "tail_curve" => FeedKind::History {
-            of: frame::feed::proto::ScalarKind::Scalar { range: tail_range() },
-            len: u32::from(SPECTRUM_BINS),
+        // A decay time, s, at each of a spectrum's frequencies: declared as
+        // one, since Frame gives only a spectrum's values a band, and a
+        // curve that lets each frequency ring its own time looks them up by
+        // it.
+        "tail_curve" => match FeedKind::spectrum(SPECTRUM_BINS) {
+            FeedKind::Spectrum { bins, f_min, f_max, .. } => FeedKind::Spectrum {
+                bins,
+                f_min,
+                f_max,
+                floor_db: 0.0,
+            },
+            other => other,
         },
+        // And one for all.
         "tail_seconds" => FeedKind::Scalar { range: tail_range() },
         // One band's, by its number: a moving gain, a level, a threshold.
         f if f.starts_with("band_gain_") => FeedKind::Scalar {
