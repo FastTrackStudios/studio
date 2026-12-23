@@ -1505,8 +1505,14 @@ async function signedOut(root, node) {
     await ben.shot("import-signed-out");
     await ben.page("Page.navigate", { url: `${site.origin}/?fixture` });
     check(at("?fixture still opens on a chart"), await ben.until(ben.engraved, 40000));
-  } finally {
     check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
+    // Nothing of an account here, and no network: said so, in a line.
+    for (const end = Date.now() + 40000; Date.now() < end; await nowait(300)) if (await ben.evaluate(`(async () => (await (await caches.open("keyflow-page")).keys()).some((r) => r.url.endsWith(".wasm")))()`)) break;
+    await site.cut();
+    check(at("with no network it still opens"), await ben.open());
+    const banner = `document.querySelector("[data-library-banner]")?.textContent ?? ""`;
+    check(at("and says there is no connection, in a line"), await ben.until(`(${banner}).startsWith("No connection") && (${banner}).length < 120`), await ben.evaluate(banner));
+  } finally {
     await ben.close();
     site.server.close();
   }
