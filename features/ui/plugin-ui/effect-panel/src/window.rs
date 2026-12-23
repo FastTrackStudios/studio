@@ -239,8 +239,8 @@ fn face_key(key: &Key) -> Option<FaceKey> {
     })
 }
 
-/// A block of `effect` holding `held`, shown through `face` (a face
-/// package's id, `None` its Pro). `feeds` are the effect's analysis feeds
+/// A block of `effect` holding `held`, shown through `face` (a package's
+/// id, `None` the effect's own Pro). `feeds` are the effect's analysis feeds
 /// now (`gain_reduction` → its values). `on_change` hears every change a
 /// gesture or the header asks for, together (send them as one undo step).
 #[component]
@@ -283,6 +283,9 @@ pub fn EffectPanel(
         return rsx! { div { style: "color:#8b93a3; padding:8px;", "No interface for {effect}." } };
     };
     let choices = view::choices(&library, &effect, &held);
+    // The saved view isn't here: its Pro stands in, and is what's lit.
+    let missing = face.clone().filter(|id| view::is_missing(&library, &effect, Some(id)));
+    let own_pro = library.pro(&effect).is_some_and(|p| p.face.id() == package.face.id());
     drop(library);
     let shown_id = package.face.id().to_string();
     let marked = view::pro_settings(&package.face, &held);
@@ -432,7 +435,7 @@ pub fn EffectPanel(
             div { style: "{bar}",
                 for choice in choices {
                     {
-                        let on = choice.id.as_deref() == face.as_deref() || (choice.id.is_none() && package.face.kind() == effect_face::PackageKind::Pro && face.is_none());
+                        let on = choice.id.as_deref().map_or(own_pro, |id| id == package.face.id());
                         let to = choice.id.clone();
                         let switch_to = switch_to.clone();
                         let title = if choice.fits { String::new() } else { format!("Switches the algorithm to {}", choice.algorithm.clone().unwrap_or_default()) };
@@ -440,6 +443,9 @@ pub fn EffectPanel(
                             button { "data-view": "{choice.id.clone().unwrap_or_else(|| \"pro\".into())}", title: "{title}", style: "{chip(on)}", onclick: move |_| switch_to(to.clone()), "{choice.name}" }
                         }
                     }
+                }
+                if let Some(id) = missing {
+                    span { "data-missing-view": "{id}", title: "This block was saved with the view {id}, which isn't installed here. Its choice is kept until another is picked.", style: "color:#8b93a3;", "{id} isn't installed" }
                 }
                 div { style: "flex:1;" }
                 if !marked.is_empty() {

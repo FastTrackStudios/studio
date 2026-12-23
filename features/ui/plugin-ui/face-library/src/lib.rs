@@ -11,7 +11,7 @@
 //! A person's package with a factory package's id replaces it (a fork
 //! edited in place); two of one person's with one id keep the first.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -50,6 +50,8 @@ pub struct Library {
     folders: Vec<(PathBuf, Origin)>,
     schemas: Vec<Schema>,
     packages: Vec<Arc<Package>>,
+    /// The ids the factory's packages have, whoever's package has one now.
+    factory: BTreeSet<String>,
     refused: Vec<Refusal>,
     stamp: u64,
 }
@@ -68,6 +70,7 @@ impl Library {
             folders,
             schemas,
             packages: Vec::new(),
+            factory: BTreeSet::new(),
             refused: Vec::new(),
             stamp: 0,
         };
@@ -89,6 +92,7 @@ impl Library {
         self.stamp = stamp(&self.folders);
         let mut by_id: BTreeMap<String, Arc<Package>> = BTreeMap::new();
         let mut refused = Vec::new();
+        let mut factory = BTreeSet::new();
         for (folder, origin) in &self.folders {
             let mut seen_here: Vec<String> = Vec::new();
             for package in package_folders(folder) {
@@ -108,6 +112,9 @@ impl Library {
                             continue;
                         }
                         seen_here.push(id.clone());
+                        if *origin == Origin::Factory {
+                            factory.insert(id.clone());
+                        }
                         by_id.insert(id, Arc::new(read));
                     }
                     Err(refusal) => refused.push(refusal),
@@ -129,6 +136,7 @@ impl Library {
                 ))
         });
         self.packages = packages;
+        self.factory = factory;
         self.refused = refused;
     }
 
@@ -150,8 +158,9 @@ impl Library {
         self.packages.iter().find(|p| p.face.id() == id)
     }
 
-    /// `effect`'s Pro: the person's own skin if they have one, else the
-    /// factory's.
+    /// `effect`'s own Pro, what a block that chose no view is shown with:
+    /// the factory's (or the person's fork of it, by its id), else the
+    /// first there is. A person's other Pros are chosen by name.
     #[must_use]
     pub fn pro(&self, effect: &str) -> Option<&Arc<Package>> {
         let pros = || {
@@ -159,7 +168,7 @@ impl Library {
                 .iter()
                 .filter(|p| p.face.kind() == PackageKind::Pro && p.face.manifest().effect == effect)
         };
-        pros().find(|p| p.origin == Origin::Local).or_else(|| pros().next())
+        pros().find(|p| self.factory.contains(p.face.id())).or_else(|| pros().next())
     }
 
     /// The faces of `effect` that show `algorithm`.
