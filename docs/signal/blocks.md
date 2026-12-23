@@ -12,7 +12,7 @@ what is still missing: `face-gaps.txt`.
 | More set-ups the FX row picks a face for by the block's name or capture (`#` —) | 9 |
 | Algorithms with a face | 113 |
 | Algorithms with a face of their own | 60 |
-| Parameters a face control reaches | 249 of 2045 |
+| Parameters a face control reaches | 249 of 2086 |
 
 **How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the
 iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box
@@ -27,37 +27,37 @@ FX row's MORE button), so "not reached by any face" below means "edited on a car
 
 ## reverb
 
-Web: yes. Algorithm parameter: `profile`. Parameters: 80.
+Web: yes. Algorithm parameter: `profile`. Parameters: 121.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Impulse Response | its own | `94-verb-convolution` | `94-verb-convolution` | `94-verb-convolution-ipad` | `94-verb-convolution-phone` | 6 of 80 |
-| 1 | Concert Hall | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 80 |
-| 2 | Cathedral | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 80 |
-| 3 | Arena | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 80 |
-| 4 | Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 80 |
-| 5 | Digital Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 80 |
-| 6 | Modern Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 80 |
-| 7 | Room | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 80 |
-| 8 | Chamber | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 80 |
-| 9 | Studio | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 80 |
-| 10 | Spring | family face | `83-verb-spring` | `83-verb-spring` | `83-verb-spring-ipad` | `83-verb-spring-phone` | 6 of 80 |
-| 11 | Vintage Spring | family face | `83-verb-spring` | `83-verb-spring` | `83-verb-spring-ipad` | `83-verb-spring-phone` | 6 of 80 |
-| 12 | Cloud | its own | `84-verb-cloud` | `84-verb-cloud` | `84-verb-cloud-ipad` | `84-verb-cloud-phone` | 7 of 80 |
-| 13 | Bloom | its own | `85-verb-bloom` | `85-verb-bloom` | `85-verb-bloom-ipad` | `85-verb-bloom-phone` | 6 of 80 |
-| 14 | Swell | its own | `90-verb-swell` | `90-verb-swell` | `90-verb-swell-ipad` | `90-verb-swell-phone` | 6 of 80 |
-| 15 | Velvet | its own | `92-verb-velvet` | `92-verb-velvet` | `92-verb-velvet-ipad` | `92-verb-velvet-phone` | 6 of 80 |
-| 16 | Shimmer | its own | `86-verb-shimmer` | `86-verb-shimmer` | `86-verb-shimmer-ipad` | `86-verb-shimmer-phone` | 6 of 80 |
-| 17 | Chorale | its own | `87-verb-chorale` | `87-verb-chorale` | `87-verb-chorale-ipad` | `87-verb-chorale-phone` | 7 of 80 |
-| 18 | Magneto | its own | `88-verb-magneto` | `88-verb-magneto` | `88-verb-magneto-ipad` | `88-verb-magneto-phone` | 6 of 80 |
-| 19 | Non-Linear | its own | `89-verb-nonlinear` | `89-verb-nonlinear` | `89-verb-nonlinear-ipad` | `89-verb-nonlinear-phone` | 8 of 80 |
-| 20 | Reflections | its own | `91-verb-reflections` | `91-verb-reflections` | `91-verb-reflections-ipad` | `91-verb-reflections-phone` | 6 of 80 |
-| 21 | Freeverb | its own | `93-verb-freeverb` | `93-verb-freeverb` | `93-verb-freeverb-ipad` | `93-verb-freeverb-phone` | 6 of 80 |
-| 22 | Random | its own | `95-verb-random` | `95-verb-random` | `95-verb-random-ipad` | `95-verb-random-phone` | 8 of 80 |
+| 0 | Impulse Response | its own | `94-verb-convolution` | `94-verb-convolution` | `94-verb-convolution-ipad` | `94-verb-convolution-phone` | 6 of 121 |
+| 1 | Concert Hall | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 121 |
+| 2 | Cathedral | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 121 |
+| 3 | Arena | family face | `81-verb-hall` | `81-verb-hall` | `81-verb-hall-ipad` | `81-verb-hall-phone` | 7 of 121 |
+| 4 | Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 121 |
+| 5 | Digital Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 121 |
+| 6 | Modern Plate | family face | `82-verb-plate` | `82-verb-plate` | `82-verb-plate-ipad` | `82-verb-plate-phone` | 8 of 121 |
+| 7 | Room | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 121 |
+| 8 | Chamber | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 121 |
+| 9 | Studio | family face | `80-verb-room` | `80-verb-room` | `80-verb-room-ipad` | `80-verb-room-phone` | 6 of 121 |
+| 10 | Spring | family face | `83-verb-spring` | `83-verb-spring` | `83-verb-spring-ipad` | `83-verb-spring-phone` | 6 of 121 |
+| 11 | Vintage Spring | family face | `83-verb-spring` | `83-verb-spring` | `83-verb-spring-ipad` | `83-verb-spring-phone` | 6 of 121 |
+| 12 | Cloud | its own | `84-verb-cloud` | `84-verb-cloud` | `84-verb-cloud-ipad` | `84-verb-cloud-phone` | 7 of 121 |
+| 13 | Bloom | its own | `85-verb-bloom` | `85-verb-bloom` | `85-verb-bloom-ipad` | `85-verb-bloom-phone` | 6 of 121 |
+| 14 | Swell | its own | `90-verb-swell` | `90-verb-swell` | `90-verb-swell-ipad` | `90-verb-swell-phone` | 6 of 121 |
+| 15 | Velvet | its own | `92-verb-velvet` | `92-verb-velvet` | `92-verb-velvet-ipad` | `92-verb-velvet-phone` | 6 of 121 |
+| 16 | Shimmer | its own | `86-verb-shimmer` | `86-verb-shimmer` | `86-verb-shimmer-ipad` | `86-verb-shimmer-phone` | 6 of 121 |
+| 17 | Chorale | its own | `87-verb-chorale` | `87-verb-chorale` | `87-verb-chorale-ipad` | `87-verb-chorale-phone` | 7 of 121 |
+| 18 | Magneto | its own | `88-verb-magneto` | `88-verb-magneto` | `88-verb-magneto-ipad` | `88-verb-magneto-phone` | 6 of 121 |
+| 19 | Non-Linear | its own | `89-verb-nonlinear` | `89-verb-nonlinear` | `89-verb-nonlinear-ipad` | `89-verb-nonlinear-phone` | 8 of 121 |
+| 20 | Reflections | its own | `91-verb-reflections` | `91-verb-reflections` | `91-verb-reflections-ipad` | `91-verb-reflections-phone` | 6 of 121 |
+| 21 | Freeverb | its own | `93-verb-freeverb` | `93-verb-freeverb` | `93-verb-freeverb-ipad` | `93-verb-freeverb-phone` | 6 of 121 |
+| 22 | Random | its own | `95-verb-random` | `95-verb-random` | `95-verb-random-ipad` | `95-verb-random-phone` | 8 of 121 |
 
 Reached by a face: `profile`, `decay`, `size`, `predelay`, `damping`, `tone`, `mix`, `modulation`, `shimint`, `decay_mode`, `decay_time`.
 
-Not reached by any face: `pre_sync`, `pre_div`, `width`, `diffusion`, `bass`, `chara`, `charb`, `springs`, `harmonics`, `singers`, `regen`, `chop`, `pshape_1`, `pfreq_1`, `pgain_1`, `pq_1`, `pshape_2`, `pfreq_2`, `pgain_2`, `pq_2`, `pshape_3`, `pfreq_3`, `pgain_3`, `pq_3`, `pshape_4`, `pfreq_4`, `pgain_4`, `pq_4`, `pshape_5`, `pfreq_5`, `pgain_5`, `pq_5`, `pshape_6`, `pfreq_6`, `pgain_6`, `pq_6`, `dshape_1`, `dfreq_1`, `drate_1`, `dq_1`, `dshape_2`, `dfreq_2`, `drate_2`, `dq_2`, `dshape_3`, `dfreq_3`, `drate_3`, `dq_3`, `dshape_4`, `dfreq_4`, `drate_4`, `dq_4`, `dshape_5`, `dfreq_5`, `drate_5`, `dq_5`, `dshape_6`, `dfreq_6`, `drate_6`, `dq_6`, `dshape_7`, `dfreq_7`, `drate_7`, `dq_7`, `dshape_8`, `dfreq_8`, `drate_8`, `dq_8`, `decay_div`.
+Not reached by any face: `pre_sync`, `pre_div`, `width`, `diffusion`, `bass`, `chara`, `charb`, `springs`, `harmonics`, `singers`, `regen`, `chop`, `pshape_1`, `pfreq_1`, `pgain_1`, `pq_1`, `pshape_2`, `pfreq_2`, `pgain_2`, `pq_2`, `pshape_3`, `pfreq_3`, `pgain_3`, `pq_3`, `pshape_4`, `pfreq_4`, `pgain_4`, `pq_4`, `pshape_5`, `pfreq_5`, `pgain_5`, `pq_5`, `pshape_6`, `pfreq_6`, `pgain_6`, `pq_6`, `dshape_1`, `dfreq_1`, `drate_1`, `dq_1`, `dshape_2`, `dfreq_2`, `drate_2`, `dq_2`, `dshape_3`, `dfreq_3`, `drate_3`, `dq_3`, `dshape_4`, `dfreq_4`, `drate_4`, `dq_4`, `dshape_5`, `dfreq_5`, `drate_5`, `dq_5`, `dshape_6`, `dfreq_6`, `drate_6`, `dq_6`, `dshape_7`, `dfreq_7`, `drate_7`, `dq_7`, `dshape_8`, `dfreq_8`, `drate_8`, `dq_8`, `decay_div`, `decay_rate`, `don_1`, `dnotch_1`, `don_2`, `dnotch_2`, `don_3`, `dnotch_3`, `don_4`, `dnotch_4`, `don_5`, `dnotch_5`, `don_6`, `dnotch_6`, `don_7`, `dnotch_7`, `don_8`, `dnotch_8`, `pon_1`, `pslope_1`, `pplace_1`, `pon_2`, `pslope_2`, `pplace_2`, `pon_3`, `pslope_3`, `pplace_3`, `pon_4`, `pslope_4`, `pplace_4`, `pon_5`, `pslope_5`, `pplace_5`, `pon_6`, `pslope_6`, `pplace_6`, `freeze`, `duck`, `gate`, `gate_hold`, `gate_sync`, `gate_div`.
 
 ## delay
 

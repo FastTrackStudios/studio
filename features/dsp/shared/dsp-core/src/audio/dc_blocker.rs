@@ -37,6 +37,15 @@ impl DcBlocker {
         self.r = (1.0 - 2.0 * PI * cutoff_hz / sample_rate).clamp(0.9, 0.99999);
     }
 
+    /// Its gain at `hz`: a feedback path loses this much of it each trip.
+    #[must_use]
+    pub fn gain_at(&self, hz: f64, sample_rate: f64) -> f64 {
+        let w = 2.0 * PI * hz / sample_rate;
+        // |1 − z⁻¹| / |1 − r·z⁻¹|
+        let across = |pole: f64| pole.mul_add(pole, 1.0) - 2.0 * pole * w.cos();
+        (across(1.0) / across(self.r).max(1e-18)).max(0.0).sqrt()
+    }
+
     #[inline]
     pub fn tick(&mut self, x: f64) -> f64 {
         self.y1 = flush(x - self.x1 + self.r * self.y1);

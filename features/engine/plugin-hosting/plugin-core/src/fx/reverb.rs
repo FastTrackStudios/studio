@@ -371,7 +371,151 @@ pub struct ReverbParams {
     /// UI state, persisted so the editor reopens where it was left.
     #[persist = "focused_stage"]
     pub focused_stage: parking_lot::RwLock<String>,
+
+    // ── Appended (never reorder anything above) ────────────────────────
+    //
+    // Hosts keep a VST3 parameter by its place, so what a stage gained since
+    // comes after the whole of the older tree, stage by stage, rather than
+    // inside `ReverbStageParams`, where it would move every later stage's.
+    #[nested]
+    pub more1: ReverbStageMore,
+    #[nested(id_prefix = "s2", group = "Stage 2")]
+    pub more2: ReverbStageMore,
+    #[nested(id_prefix = "s3", group = "Stage 3")]
+    pub more3: ReverbStageMore,
+    #[nested(id_prefix = "s4", group = "Stage 4")]
+    pub more4: ReverbStageMore,
+    #[nested(id_prefix = "s5", group = "Stage 5")]
+    pub more5: ReverbStageMore,
+    #[nested(id_prefix = "s6", group = "Stage 6")]
+    pub more6: ReverbStageMore,
+    #[nested(id_prefix = "s7", group = "Stage 7")]
+    pub more7: ReverbStageMore,
+    #[nested(id_prefix = "s8", group = "Stage 8")]
+    pub more8: ReverbStageMore,
 }
+
+/// What a stage has besides its [`ReverbStageParams`]: the decay rate over
+/// everything, the two EQs' switches, slopes and places, freeze, ducking and
+/// the gate. The contract's (`reverb::parameters`), in its order.
+#[derive(Params)]
+pub struct ReverbStageMore {
+    /// How much longer or shorter everything decays, ×0.25…×4.
+    #[id = "decay_rate"]
+    pub decay_rate: FloatParam,
+    /// Ids `don_1`…`dnotch_8`.
+    #[nested(array, group = "Decay EQ")]
+    pub decay_eq: [DecayBandMore; reverb_dsp::algorithm::DECAY_BANDS],
+    /// Ids `pon_1`…`pplace_6`.
+    #[nested(array, group = "Post EQ")]
+    pub post_eq: [PostBandMore; reverb_dsp::chain::POST_EQ_BANDS],
+    /// Hold the tail, and take nothing more in.
+    #[id = "freeze"]
+    pub freeze: BoolParam,
+    /// How far the reverb goes down while something plays.
+    #[id = "duck"]
+    pub duck: FloatParam,
+    /// Shut the reverb a hold after the input stops.
+    #[id = "gate"]
+    pub gate: BoolParam,
+    #[id = "gate_hold"]
+    pub gate_hold: FloatParam,
+    /// Read the hold as a note value against the host's tempo.
+    #[id = "gate_sync"]
+    pub gate_sync: BoolParam,
+    #[id = "gate_div"]
+    pub gate_div: IntParam,
+}
+
+/// A decay band's switches.
+#[derive(Params)]
+pub struct DecayBandMore {
+    #[id = "don"]
+    pub on: BoolParam,
+    /// A bell at the shortest decay there is, whatever its rate says.
+    #[id = "dnotch"]
+    pub notch: BoolParam,
+}
+
+/// A post band's switch, its cut's slope and what it is on.
+#[derive(Params)]
+pub struct PostBandMore {
+    #[id = "pon"]
+    pub on: BoolParam,
+    /// An index into [`reverb::POST_SLOPES_DB`].
+    #[id = "pslope"]
+    pub slope: IntParam,
+    /// An index into [`reverb::POST_PLACE_LABELS`].
+    #[id = "pplace"]
+    pub place: IntParam,
+}
+
+/// A choice from `labels`, shown and typed by name.
+fn choice_param(name: &'static str, labels: &'static [&'static str], default: usize) -> IntParam {
+    IntParam::new(
+        name,
+        default as i32,
+        IntRange::Linear {
+            min: 0,
+            max: (labels.len() - 1) as i32,
+        },
+    )
+    .with_value_to_string(Arc::new(|v| labels.get(v.max(0) as usize).map_or_else(|| "—".to_string(), |l| (*l).to_string())))
+    .with_string_to_value(Arc::new(|s| labels.iter().position(|l| l.eq_ignore_ascii_case(s.trim())).map(|i| i as i32)))
+}
+
+impl Default for ReverbStageMore {
+    fn default() -> Self {
+        Self {
+            decay_rate: FloatParam::new(
+                "Decay Rate All",
+                1.0,
+                FloatRange::Skewed {
+                    min: reverb::MIN_DECAY_RATE as f32,
+                    max: reverb::MAX_DECAY_RATE as f32,
+                    factor: FloatRange::skew_factor(-1.2),
+                },
+            )
+            .with_unit("%")
+            .with_value_to_string(formatters::v2s_f32_percentage(0))
+            .with_string_to_value(formatters::s2v_f32_percentage()),
+            decay_eq: std::array::from_fn(|_| DecayBandMore {
+                on: BoolParam::new("Decay On", true),
+                notch: BoolParam::new("Decay Notch", false),
+            }),
+            post_eq: std::array::from_fn(|_| PostBandMore {
+                on: BoolParam::new("Post On", true),
+                slope: choice_param("Post Slope", reverb::POST_SLOPE_LABELS, reverb::POST_DEFAULT_SLOPE),
+                place: choice_param("Post Place", reverb::POST_PLACE_LABELS, 0),
+            }),
+            freeze: BoolParam::new("Freeze", false),
+            duck: FloatParam::new("Ducking", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
+            gate: BoolParam::new("Gate", false),
+            gate_hold: FloatParam::new(
+                "Gate Hold",
+                reverb::GATE_HOLD_DEFAULT_MS as f32,
+                FloatRange::Skewed {
+                    min: reverb::MIN_GATE_HOLD_MS as f32,
+                    max: reverb::MAX_GATE_HOLD_MS as f32,
+                    factor: FloatRange::skew_factor(-2.0),
+                },
+            )
+            .with_unit(" ms")
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            gate_sync: crate::time_params::sync_param("Gate Sync", false),
+            gate_div: crate::time_params::division_param("Gate Div", GATE_DEFAULT_DIV),
+        }
+    }
+}
+
+/// The note the gate holds until someone picks another: a quarter.
+pub const GATE_DEFAULT_DIV: dsp_core::time::MusicalTime = dsp_core::time::MusicalTime::new(
+    dsp_core::time::NoteValue::Quarter,
+    dsp_core::time::Flavour::Straight,
+);
 
 /// Decay Mode's choices, by index.
 pub const DECAY_MODE_LABELS: &[&str] = &["%", "Time", "Sync"];
@@ -429,13 +573,15 @@ impl PostBandParams {
         }
     }
 
-    /// This band as the chain takes it.
+    /// This band as the chain takes it, on, on both sides and at 12 dB an
+    /// octave ([`PostBandMore`] has the rest).
     pub fn to_band(&self) -> reverb_dsp::chain::PostEqBand {
         reverb_dsp::chain::PostEqBand {
             shape: self.shape.value().max(0) as u32,
             freq_hz: f64::from(self.freq_hz.value()),
             gain_db: f64::from(self.gain_db.value()),
             q: f64::from(self.q.value()),
+            ..Default::default()
         }
     }
 }
@@ -844,6 +990,14 @@ impl Default for ReverbParams {
             output_trim_db: crate::fx::stack_host::output_trim_param(),
             editor_form: parking_lot::RwLock::new(String::new()),
             focused_stage: parking_lot::RwLock::new(String::new()),
+            more1: ReverbStageMore::default(),
+            more2: ReverbStageMore::default(),
+            more3: ReverbStageMore::default(),
+            more4: ReverbStageMore::default(),
+            more5: ReverbStageMore::default(),
+            more6: ReverbStageMore::default(),
+            more7: ReverbStageMore::default(),
+            more8: ReverbStageMore::default(),
         }
     }
 }
@@ -865,6 +1019,26 @@ impl ReverbParams {
             5 => &self.stage6,
             6 => &self.stage7,
             7 => &self.stage8,
+            _ => panic!("stage {i} out of range"),
+        }
+    }
+
+    /// The rest of stage `i` (0-based).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `i >= MAX_STAGES`.
+    #[must_use]
+    pub fn more(&self, i: usize) -> &ReverbStageMore {
+        match i {
+            0 => &self.more1,
+            1 => &self.more2,
+            2 => &self.more3,
+            3 => &self.more4,
+            4 => &self.more5,
+            5 => &self.more6,
+            6 => &self.more7,
+            7 => &self.more8,
             _ => panic!("stage {i} out of range"),
         }
     }

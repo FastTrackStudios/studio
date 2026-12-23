@@ -35,8 +35,12 @@ pub mod algorithms;
 pub mod analysis;
 pub mod calibration;
 pub mod chain;
+pub mod gate;
 pub mod ir;
+pub mod post_eq;
 pub mod primitives;
+pub mod spectra;
+pub mod tail;
 
 pub use algorithm::{
     AlgorithmParams, BloomParams, ChamberColor, ChamberParams, ChoirVoice, ChoraleParams, ChoraleResonance, ChoraleVowel,
@@ -45,6 +49,8 @@ pub use algorithm::{
     SwellType,
 };
 pub use chain::{InfiniteMode, ReverbChain};
+pub use spectra::{Spectra, SpectraFrame};
+pub use tail::Tail;
 
 #[cfg(test)]
 mod tests;

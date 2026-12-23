@@ -52,6 +52,23 @@ pub const DEFAULT_PROFILE: &str = "hall_concert";
 pub const DECAY_MODE_LABELS: &[&str] = &["%", "Time", "Sync"];
 pub const POST_SHAPE_LABELS: &[&str] = &["Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut"];
 pub const DECAY_SHAPE_LABELS: &[&str] = &["Bell", "Low Shelf", "High Shelf"];
+/// How steep a post band's low or high cut is, dB an octave, in the order
+/// of [`id::POST_SLOPE`]'s choices.
+pub const POST_SLOPES_DB: [u32; 9] = [6, 12, 18, 24, 30, 36, 48, 72, 96];
+pub const POST_SLOPE_LABELS: &[&str] = &["6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "30 dB/oct", "36 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct"];
+/// The slope a cut starts at: 12 dB an octave.
+pub const POST_DEFAULT_SLOPE: usize = 1;
+/// What a post band is on.
+pub const POST_PLACE_LABELS: &[&str] = &["Stereo", "Left", "Right", "Mid", "Side"];
+/// The decay rate over everything, as a multiple of the decay time.
+pub const MIN_DECAY_RATE: f64 = 0.25;
+pub const MAX_DECAY_RATE: f64 = 4.0;
+/// How long the gate holds after the input stops, ms, and what it starts at.
+pub const MIN_GATE_HOLD_MS: f64 = 10.0;
+pub const MAX_GATE_HOLD_MS: f64 = 4000.0;
+pub const GATE_HOLD_DEFAULT_MS: f64 = 250.0;
+/// The note value the gate's hold starts at (a quarter).
+pub const GATE_DEFAULT_NOTE: u32 = 6;
 
 /// The parameters' ids, as the plug-in has them (persisted: never change).
 pub mod id {
@@ -89,6 +106,28 @@ pub mod id {
     pub const DECAY_FREQ: &str = "dfreq";
     pub const DECAY_RATE: &str = "drate";
     pub const DECAY_Q: &str = "dq";
+
+    // Added after the plug-in's own, and appended after them everywhere.
+    /// How much longer or shorter everything decays.
+    pub const DECAY_RATE_ALL: &str = "decay_rate";
+    /// Each decay band's: whether it is on, and whether it is a notch (a
+    /// bell at the shortest rate there is, whatever its rate says).
+    pub const DECAY_ON: &str = "don";
+    pub const DECAY_NOTCH: &str = "dnotch";
+    /// Each post-EQ band's: whether it is on, how steep its cut is and what
+    /// it is on.
+    pub const POST_ON: &str = "pon";
+    pub const POST_SLOPE: &str = "pslope";
+    pub const POST_PLACE: &str = "pplace";
+    /// Hold the tail, and take nothing more in.
+    pub const FREEZE: &str = "freeze";
+    /// How far the reverb goes down while something plays.
+    pub const DUCK: &str = "duck";
+    /// The gate after the tail, and how long it holds after the input stops.
+    pub const GATE: &str = "gate";
+    pub const GATE_HOLD: &str = "gate_hold";
+    pub const GATE_SYNC: &str = "gate_sync";
+    pub const GATE_NOTE: &str = "gate_div";
 }
 
 /// Stage `stage`'s (0 is the first) id for parameter `id`: the first's are
@@ -121,6 +160,7 @@ pub fn band_default_hz(i: usize, count: usize) -> f64 {
 /// nice-plug's `skew_factor(x)`, 2^x, for the exponents used here.
 const SKEW_MINUS_2: f64 = 0.25;
 const SKEW_MINUS_1_5: f64 = 0.353_553_390_593_273_8;
+const SKEW_MINUS_1_2: f64 = 0.435_275_281_648_062_06;
 
 fn percent(id: &str, name: &str, default: f64) -> Parameter {
     Parameter::new(id, name, Unit::Percent, 0.0, 1.0, default)
@@ -153,8 +193,11 @@ fn band_q(id_base: &str, name: &str, i: usize) -> Parameter {
     band(id_base, i, Parameter::new(id_base, name, Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }))
 }
 
+/// How many of a stage's parameters come first, as the plug-in had them
+/// before [`id::DECAY_RATE_ALL`] and what follows it.
+pub const FIRST_PARAMETER_COUNT: usize = 21 + 4 * POST_EQ_BANDS + 4 * DECAY_BANDS + 3;
 /// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = 21 + 4 * POST_EQ_BANDS + 4 * DECAY_BANDS + 3;
+pub const PARAMETER_COUNT: usize = FIRST_PARAMETER_COUNT + 1 + 2 * DECAY_BANDS + 3 * POST_EQ_BANDS + 6;
 
 /// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
 #[must_use]
@@ -209,6 +252,36 @@ pub fn parameters() -> Vec<Parameter> {
         Parameter::new(id::DECAY_TIME, "Decay Time", Unit::Seconds, MIN_DECAY_S, MAX_DECAY_S, 2.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
     );
     all.push(note(id::DECAY_NOTE, "Decay Div", DECAY_DEFAULT_NOTE));
+    all.extend(more_parameters());
+    all
+}
+
+/// The parameters after the first [`FIRST_PARAMETER_COUNT`]. A new one goes
+/// after them: a slot keeps a parameter by its place. Each starts at what
+/// the reverb did without it.
+fn more_parameters() -> Vec<Parameter> {
+    let mut all = alloc::vec![
+        Parameter::new(id::DECAY_RATE_ALL, "Decay Rate All", Unit::Percent, MIN_DECAY_RATE, MAX_DECAY_RATE, 1.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_1_2 }),
+    ];
+    for i in 0..DECAY_BANDS {
+        all.push(band(id::DECAY_ON, i, Parameter::toggle(id::DECAY_ON, "Decay On", true)));
+        all.push(band(id::DECAY_NOTCH, i, Parameter::toggle(id::DECAY_NOTCH, "Decay Notch", false)));
+    }
+    for i in 0..POST_EQ_BANDS {
+        all.push(band(id::POST_ON, i, Parameter::toggle(id::POST_ON, "Post On", true)));
+        all.push(band(id::POST_SLOPE, i, choice(id::POST_SLOPE, "Post Slope", POST_SLOPE_LABELS, POST_DEFAULT_SLOPE)));
+        all.push(band(id::POST_PLACE, i, choice(id::POST_PLACE, "Post Place", POST_PLACE_LABELS, 0)));
+    }
+    all.extend([
+        Parameter::toggle(id::FREEZE, "Freeze", false),
+        percent(id::DUCK, "Ducking", 0.0),
+        Parameter::toggle(id::GATE, "Gate", false),
+        Parameter::new(id::GATE_HOLD, "Gate Hold", Unit::Milliseconds, MIN_GATE_HOLD_MS, MAX_GATE_HOLD_MS, GATE_HOLD_DEFAULT_MS)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::toggle(id::GATE_SYNC, "Gate Sync", false),
+        note(id::GATE_NOTE, "Gate Div", GATE_DEFAULT_NOTE),
+    ]);
     all
 }
 

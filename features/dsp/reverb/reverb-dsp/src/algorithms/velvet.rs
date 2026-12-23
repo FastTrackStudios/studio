@@ -138,6 +138,14 @@ pub struct Velvet {
     last_built_key: u64,
 }
 
+/// The noise's shortest length at `size`, and what the full decay adds to
+/// it, s.
+#[must_use]
+pub fn length_span(size: f64) -> (f64, f64) {
+    let half = 0.5 * (MAX_TAIL_SECONDS - 0.2);
+    (size.mul_add(half, 0.2), half)
+}
+
 impl Velvet {
     #[must_use]
     pub fn new(sample_rate: f64) -> Self {
@@ -163,9 +171,14 @@ impl Velvet {
         v
     }
 
+    /// The noise's length, which is also its fall by 60 dB, s.
+    fn length_s(&self) -> f64 {
+        self.size.mul_add(0.5, self.decay * 0.5).mul_add(MAX_TAIL_SECONDS - 0.2, 0.2)
+    }
+
     fn rebuild_firs(&mut self) {
         // Length: 0.2s..MAX_TAIL_SECONDS, scaled jointly by size & decay.
-        let length_s = self.size.mul_add(0.5, self.decay * 0.5).mul_add(MAX_TAIL_SECONDS - 0.2, 0.2);
+        let length_s = self.length_s();
         let length_samples = num::f64_to_index(length_s * self.sample_rate);
         let t60_samples = num::count_to_f64(length_samples);
         let density = DENSITY_HZ * self.diffusion.mul_add(1.5, 0.5);
@@ -188,6 +201,11 @@ impl ReverbAlgorithm for Velvet {
     fn set_sample_rate(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
         *self = Self::new(sample_rate);
+    }
+
+    fn tail_t60(&self, _hz: f64) -> Option<f64> {
+        // The noise's envelope, the same at every frequency.
+        Some(self.length_s())
     }
 
     fn set_params(&mut self, params: &AlgorithmParams) {

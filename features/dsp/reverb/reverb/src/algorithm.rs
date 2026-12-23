@@ -93,6 +93,16 @@ impl AlgorithmType {
         Self::Random,
     ];
 
+    /// Whether the decay bands shape this algorithm's tail: every one whose
+    /// tail recirculates, where a filter in the loop makes a frequency ring
+    /// longer or shorter. Convolution plays a recorded tail, Reflections and
+    /// Velvet a list of echoes, Non-Linear a shaped window: nothing goes
+    /// round, so there is no decay to set per frequency.
+    #[must_use]
+    pub const fn decay_bands(self) -> bool {
+        !matches!(self, Self::Convolution | Self::Reflections | Self::Velvet | Self::NonLinear)
+    }
+
     /// Which family of space this algorithm is — see [`Family`].
     #[must_use]
     pub const fn family(self) -> Family {

@@ -245,6 +245,10 @@ impl ReverbAlgorithm for RoomStudio {
         true
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        Some(Fdn::pair_t60(&self.fdn_l, &self.fdn_r, hz, self.sample_rate))
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Size — small to medium studio
         let new_size = Self::size_for(params.size); // 0.15x to 1.0x

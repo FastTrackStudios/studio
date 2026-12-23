@@ -14,7 +14,9 @@
 
 use dsp_core::num;
 
+use super::loop_eq::{self, LoopEq};
 use super::one_pole::Lp1;
+use crate::algorithm::{DECAY_BANDS, DecayBand};
 use dsp_core::audio::delay_line::DelayLine;
 
 /// One section's lengths at 32768 Hz (the FV-1-era base rate),
@@ -91,6 +93,7 @@ pub struct BarrLoop {
     mod_depth: f64,
     /// Ring state carried between samples.
     ring: f64,
+    decay_eq: LoopEq,
     sample_rate: f64,
 }
 
@@ -115,6 +118,7 @@ impl BarrLoop {
             mod_inc: 0.5 / sample_rate,
             mod_depth: 9.0 * k,
             ring: 0.0,
+            decay_eq: LoopEq::new(),
             sample_rate,
         };
         this.set_damping(6000.0);
@@ -136,6 +140,28 @@ impl BarrLoop {
         for s in &mut self.sections {
             s.damp.set_freq(cutoff_hz.clamp(500.0, 16_000.0), self.sample_rate);
         }
+    }
+
+    /// The Decay Rate EQ, once a trip round the ring. Call it after the
+    /// time and the damping are set.
+    pub fn set_decay_curve(&mut self, bands: &[DecayBand; DECAY_BANDS]) {
+        let mut eq = core::mem::take(&mut self.decay_eq);
+        eq.set(bands, self.sample_rate, |hz| self.natural_loss_db(hz));
+        self.decay_eq = eq;
+    }
+
+    /// What a trip loses at `hz`, dB, without the Decay Rate EQ.
+    fn natural_loss_db(&self, hz: f64) -> f64 {
+        let z = loop_eq::unit_delay(hz, self.sample_rate);
+        self.sections.iter().map(|s| loop_eq::loss_db(self.gain * s.damp.response(z).norm())).sum()
+    }
+
+    /// How long the ring rings at `hz`, s.
+    #[must_use]
+    pub fn tail_t60(&self, hz: f64) -> f64 {
+        let trip: f64 = self.sections.iter().map(|s| s.ap.iter().fold(num::count_to_f64(s.len), |len, ap| len + ap.len)).sum();
+        let loss = self.natural_loss_db(hz) - self.decay_eq.db_at(hz, self.sample_rate);
+        loop_eq::loop_t60(trip / self.sample_rate, loss)
     }
 
     /// One mono input sample → stereo out from the eight taps.
@@ -190,7 +216,7 @@ impl BarrLoop {
             v = ap1.tick(v, l1);
             sig = section.damp.tick(v);
         }
-        self.ring = sig;
+        self.ring = self.decay_eq.tick(sig, 0);
 
         (out_l, out_r)
     }
@@ -207,6 +233,7 @@ impl BarrLoop {
             ap.line.clear();
         }
         self.ring = 0.0;
+        self.decay_eq.reset();
         self.mod_phase = 0.0;
     }
 }

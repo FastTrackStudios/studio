@@ -515,6 +515,13 @@ fn synthesize_ir_into(ir: &mut Vec<f64>, sample_rate: f64, seconds: f64, seed: u
     }
 }
 
+/// The synthetic IR's shortest length at `size`, and what the full decay
+/// adds to it, s ([`synth_seconds`]).
+#[must_use]
+pub fn synth_span(size: f64) -> (f64, f64) {
+    (synth_seconds(size, 0.0), 2.5)
+}
+
 /// The synthetic IR's length in seconds for `size` and `decay`.
 fn synth_seconds(size: f64, decay: f64) -> f64 {
     size.mul_add(0.5, decay * 0.5).mul_add(5.0, 0.2)

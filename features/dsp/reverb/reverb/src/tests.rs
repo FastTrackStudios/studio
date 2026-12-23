@@ -21,6 +21,36 @@ fn every_parameter_keeps_its_rule_and_has_a_unique_id() {
     assert_eq!(position("nope"), None);
 }
 
+/// A slot keeps a value by its parameter's place, so none may move.
+#[test]
+fn every_parameter_stays_in_its_place() {
+    for (at, id) in [
+        (0, "profile"),
+        (20, "chop"),
+        (21, "pshape_1"),
+        (45, "dshape_1"),
+        (77, "decay_mode"),
+        (79, "decay_div"),
+        (80, "decay_rate"),
+        (81, "don_1"),
+        (82, "dnotch_1"),
+        (96, "dnotch_8"),
+        (97, "pon_1"),
+        (98, "pslope_1"),
+        (99, "pplace_1"),
+        (114, "pplace_6"),
+        (115, "freeze"),
+        (116, "duck"),
+        (117, "gate"),
+        (118, "gate_hold"),
+        (119, "gate_sync"),
+        (120, "gate_div"),
+    ] {
+        assert_eq!(position(id), Some(at), "{id}");
+    }
+    assert_eq!((FIRST_PARAMETER_COUNT, PARAMETER_COUNT), (80, 121));
+}
+
 #[test]
 fn the_space_is_a_choice_of_every_profile_opening_on_the_concert_hall() {
     let space = &parameters()[0];

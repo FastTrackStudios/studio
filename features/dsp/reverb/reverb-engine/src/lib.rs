@@ -30,6 +30,8 @@
 //! tempo change under a synced convolution decay remakes it on the audio
 //! thread, allocation-free but slow, 4 to 15 ms.)
 
+use std::sync::Arc;
+
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use dsp_core::audio::{AudioConfig, Processor as _};
@@ -38,9 +40,9 @@ use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use transport::{Follow, Run, Timeline};
 use reverb::{DECAY_BANDS, PARAMETER_COUNT, POST_EQ_BANDS, id};
-use reverb_dsp::ReverbChain;
-use reverb_dsp::algorithm::DecayBand;
-use reverb_dsp::chain::PostEqBand;
+use reverb_dsp::{ReverbChain, Spectra, Tail};
+use reverb_dsp::algorithm::{DECAY_RATE_MIN, DecayBand};
+use reverb_dsp::chain::{Placement, PostEqBand};
 use time::{Block, SampleRate};
 
 /// How many chains may be on their way at once (sent, or back and not yet freed).
@@ -108,6 +110,17 @@ const DECAY_EQ: usize = POST_EQ + 4 * POST_EQ_BANDS;
 const DECAY_MODE: usize = DECAY_EQ + 4 * DECAY_BANDS;
 const DECAY_TIME: usize = DECAY_MODE + 1;
 const DECAY_NOTE: usize = DECAY_MODE + 2;
+const DECAY_RATE_ALL: usize = DECAY_NOTE + 1;
+/// Two a decay band: on, notch.
+const DECAY_EQ_MORE: usize = DECAY_RATE_ALL + 1;
+/// Three a post band: on, slope, place.
+const POST_EQ_MORE: usize = DECAY_EQ_MORE + 2 * DECAY_BANDS;
+const FREEZE: usize = POST_EQ_MORE + 3 * POST_EQ_BANDS;
+const DUCK: usize = FREEZE + 1;
+const GATE: usize = FREEZE + 2;
+const GATE_HOLD: usize = FREEZE + 3;
+const GATE_SYNC: usize = FREEZE + 4;
+const GATE_NOTE: usize = FREEZE + 5;
 
 /// The places above, checked against the contract's ids (by a test).
 #[must_use]
@@ -137,6 +150,18 @@ pub fn places() -> Vec<(usize, &'static str)> {
         (DECAY_MODE, id::DECAY_MODE),
         (DECAY_TIME, id::DECAY_TIME),
         (DECAY_NOTE, id::DECAY_NOTE),
+        (DECAY_RATE_ALL, id::DECAY_RATE_ALL),
+        (DECAY_EQ_MORE, "don_1"),
+        (DECAY_EQ_MORE + 1, "dnotch_1"),
+        (POST_EQ_MORE, "pon_1"),
+        (POST_EQ_MORE + 1, "pslope_1"),
+        (POST_EQ_MORE + 2, "pplace_1"),
+        (FREEZE, id::FREEZE),
+        (DUCK, id::DUCK),
+        (GATE, id::GATE),
+        (GATE_HOLD, id::GATE_HOLD),
+        (GATE_SYNC, id::GATE_SYNC),
+        (GATE_NOTE, id::GATE_NOTE),
     ]
 }
 
@@ -182,19 +207,33 @@ pub fn sync_at(chain: &mut ReverbChain, values: &Values, tempo: Option<f64>) {
     chain.predelay_ms = synced(v[PREDELAY_SYNC] >= 0.5, v[PREDELAY], v[PREDELAY_NOTE], tempo).clamp(0.0, reverb::MAX_PREDELAY_S * 1000.0);
     chain.width = v[WIDTH];
     chain.mix = v[MIX];
-    for (band, at) in chain.post_eq.iter_mut().zip((POST_EQ..).step_by(4)) {
+    chain.decay_rate = v[DECAY_RATE_ALL];
+    chain.freeze = v[FREEZE] >= 0.5;
+    chain.duck_amount = v[DUCK];
+    chain.gate = v[GATE] >= 0.5;
+    chain.gate_hold_ms = synced(v[GATE_SYNC] >= 0.5, v[GATE_HOLD], v[GATE_NOTE], tempo);
+    for ((band, at), more) in chain.post_eq.iter_mut().zip((POST_EQ..).step_by(4)).zip((POST_EQ_MORE..).step_by(3)) {
         *band = PostEqBand {
             shape: v[at].round().max(0.0) as u32,
             freq_hz: v[at + 1],
             gain_db: v[at + 2],
             q: v[at + 3],
+            on: v[more] >= 0.5,
+            slope_db: reverb::POST_SLOPES_DB[(v[more + 1].round().max(0.0) as usize).min(reverb::POST_SLOPES_DB.len() - 1)],
+            placement: Placement::from_index(v[more + 2].round().max(0.0) as usize),
         };
     }
-    for (band, at) in chain.params.decay_bands.iter_mut().zip((DECAY_EQ..).step_by(4)) {
+    for ((band, at), more) in chain.params.decay_bands.iter_mut().zip((DECAY_EQ..).step_by(4)).zip((DECAY_EQ_MORE..).step_by(2)) {
+        if v[more] < 0.5 {
+            *band = DecayBand::default();
+            continue;
+        }
+        // A notch is a bell at the shortest decay there is.
+        let notch = v[more + 1] >= 0.5;
         *band = DecayBand {
-            shape: v[at].round().max(0.0) as u32,
+            shape: if notch { 0 } else { v[at].round().max(0.0) as u32 },
             freq_hz: v[at + 1],
-            rate: 10.0_f64.powf(v[at + 2] / 20.0),
+            rate: if notch { DECAY_RATE_MIN } else { 10.0_f64.powf(v[at + 2] / 20.0) },
             q: v[at + 3],
         };
     }
@@ -230,7 +269,7 @@ pub fn chain(values: &Values, rate: SampleRate, max_frames: u32) -> ReverbChain 
 
 /// Whether going from `before` to `after` needs a new chain, built on the
 /// control side: another profile (another algorithm), or the
-/// convolution's size or decay. reverb-dsp makes that one in place too,
+/// convolution's size, decay or decay rate. reverb-dsp makes that one in place too,
 /// allocation-free, but it synthesizes and transforms the IR again (up to
 /// 5.2 s, four of them): 4 to 15 ms in a release build, longer than a
 /// block, and again at each step of the decay's ramp. So the controller
@@ -244,7 +283,7 @@ pub fn chain(values: &Values, rate: SampleRate, max_frames: u32) -> ReverbChain 
 pub fn rebuilds(before: &Values, after: &Values) -> bool {
     let profile = after.profile();
     let changed = |at: usize| before.0[at] != after.0[at];
-    profile != before.profile() || (profile.algorithm == reverb::AlgorithmType::Convolution && (changed(SIZE) || changed(DECAY)))
+    profile != before.profile() || (profile.algorithm == reverb::AlgorithmType::Convolution && (changed(SIZE) || changed(DECAY) || changed(DECAY_RATE_ALL)))
 }
 
 /// Why a parameter wasn't set.
@@ -260,6 +299,15 @@ impl From<Busy> for ReverbError {
     fn from(_: Busy) -> ReverbError {
         ReverbError::Busy
     }
+}
+
+/// A tail and what it was worked out for, on a chain of the control side's
+/// own that never plays.
+struct Told {
+    chain: Box<ReverbChain>,
+    values: Values,
+    tempo: Option<f64>,
+    tail: Tail,
 }
 
 /// The reverb.
@@ -283,6 +331,15 @@ pub struct Reverb {
     returns: GiveBack<Box<ReverbChain>>,
     #[control]
     collector: Collector<Box<ReverbChain>>,
+    /// Its spectra, for a panel; the playing chain holds the other end.
+    #[control]
+    spectra: Arc<Spectra>,
+    /// The tempo the synced times play at, bpm (0 before any).
+    #[measure]
+    playing_at: f64,
+    /// The tail last worked out ([`ReverbController::tail`]).
+    #[control]
+    told: Option<Told>,
     chain: Box<ReverbChain>,
     /// The values `chain` was made with, or last had written in.
     playing: Values,
@@ -328,15 +385,19 @@ impl Reverb {
         Reverb::assemble(Values::default(), Box::new(chain), rate, max_frames)
     }
 
-    fn assemble(values: Values, chain: Box<ReverbChain>, rate: SampleRate, max_frames: u32) -> (ReverbController, ReverbProcessor) {
+    fn assemble(values: Values, mut chain: Box<ReverbChain>, rate: SampleRate, max_frames: u32) -> (ReverbController, ReverbProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let frames = max_frames as usize;
+        let (spectra, tap) = reverb_dsp::spectra::spectra(f64::from(rate.hz()));
+        chain.set_spectra(Some(tap));
         // The chain is made already: nothing is published until a value is set.
         Reverb::pair(
             (values, reverb::parameters()),
             (rate, max_frames),
             returns,
             collector,
+            spectra,
+            None,
             chain,
             values,
             None,
@@ -400,6 +461,49 @@ impl ReverbController {
         self.held.lock().0
     }
 
+    /// Its spectra: what goes in, the wet alone and what comes out
+    /// ([`Spectra::read`], on the thread that draws). Nothing is analysed,
+    /// or copied on the audio thread, while nobody reads them.
+    #[must_use]
+    pub fn spectra(&self) -> Arc<Spectra> {
+        Arc::clone(&self.spectra.lock())
+    }
+
+    /// How long its tail rings at each frequency, and altogether, with the
+    /// parameters as they are set and synced times at the tempo playing: in
+    /// seconds, infinite where it holds ([`Tail`]).
+    ///
+    /// Worked out on this thread from a chain that never plays, and kept
+    /// until a parameter or the tempo changes: a panel asks every frame.
+    /// The first after a change costs well under a millisecond on a looped
+    /// engine; the convolution's and Reflections' are measured from their
+    /// impulse response, which takes some tens.
+    #[must_use]
+    pub fn tail(&self) -> Tail {
+        let values = self.values();
+        let tempo = Some(self.playing_at()).filter(|bpm| *bpm > 0.0);
+        let mut told = self.told.lock();
+        if let Some(told) = told.as_ref()
+            && told.values == values
+            && told.tempo == tempo
+        {
+            return told.tail;
+        }
+        let mut chain = match told.take() {
+            Some(told) if !rebuilds(&told.values, &values) => told.chain,
+            _ => {
+                let (rate, max_frames) = *self.format.lock();
+                Box::new(chain(&values, rate, max_frames))
+            }
+        };
+        sync_at(&mut chain, &values, tempo);
+        // Its smoothers land.
+        chain.reset();
+        let tail = chain.tail();
+        *told = Some(Told { chain, values, tempo, tail });
+        tail
+    }
+
     /// Free the chains that have come back. Returns how many.
     pub fn collect(&self) -> usize {
         self.collector.lock().collect()
@@ -447,7 +551,8 @@ impl Processor for ReverbProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut arrived = false;
         while let Some((chain, values)) = self.chains.pop() {
-            let replaced = core::mem::replace(&mut self.chain, chain);
+            let mut replaced = core::mem::replace(&mut self.chain, chain);
+            self.chain.set_spectra(replaced.take_spectra());
             self.returns.give(replaced);
             self.playing = values;
             arrived = true;
@@ -490,6 +595,7 @@ impl Processor for ReverbProcessor {
             if self.tempo != Some(run.bpm) {
                 let first = self.tempo.is_none();
                 self.tempo = Some(run.bpm);
+                self.playing_at.set(run.bpm);
                 if first {
                     // The first tempo heard is where playing starts: begin
                     // at the synced times (the plug-in knew the host's tempo

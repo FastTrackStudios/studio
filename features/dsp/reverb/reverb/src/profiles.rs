@@ -38,6 +38,16 @@ pub struct Profile {
     pub voice: &'static str,
 }
 
+impl Profile {
+    /// Whether the decay bands (and the decay curve they draw) work on this
+    /// profile: a panel shows them off where they don't
+    /// ([`AlgorithmType::decay_bands`]).
+    #[must_use]
+    pub const fn decay_bands(&self) -> bool {
+        self.algorithm.decay_bands()
+    }
+}
+
 /// A rail entry: one family, and the profiles that cycle inside it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Category {

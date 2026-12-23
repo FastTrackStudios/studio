@@ -21,6 +21,7 @@ use crate::algorithm::{
 };
 use crate::primitives::allpass::Allpass;
 use crate::primitives::modulated_allpass::ModulatedAllpass;
+use crate::primitives::loop_eq::{self, LoopEq};
 use crate::primitives::one_pole::Lp1;
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::delay_line::DelayLine;
@@ -117,6 +118,9 @@ impl Tank {
     }
 }
 
+/// The figure-8's round trip, s: both tanks' delays and allpasses.
+const LOOP_SECONDS: f64 = PLATE_LOOP_SECONDS;
+
 pub struct Plate {
     // Input bandwidth control (1-pole LP)
     bandwidth: Lp1,
@@ -146,6 +150,8 @@ pub struct Plate {
     low_decay_mult: f64,
 
     // Cached scale factor
+    /// The decay bands, one pass per half (left tank, right tank).
+    decay_eq: LoopEq,
     s: f64,
     sample_rate: f64,
 }
@@ -205,6 +211,7 @@ impl Plate {
             lf_split_a: Lp1::new(),
             lf_split_b: Lp1::new(),
             low_decay_mult: 1.0,
+            decay_eq: LoopEq::new(),
             s,
             sample_rate,
         };
@@ -223,6 +230,19 @@ impl Plate {
     }
 }
 
+impl Plate {
+    /// What one half of the figure-8 loses at `hz`, dB, without the Decay
+    /// Rate EQ: its cross-feed's gain (the lows' apart), its damping and
+    /// decay, its DC blocker. The allpasses lose nothing.
+    fn half_loss_db(&self, hz: f64) -> f64 {
+        let z = loop_eq::unit_delay(hz, self.sample_rate);
+        let low = self.lf_split_a.response(z);
+        let cross = low * (self.decay * self.low_decay_mult).min(0.997) + (-low + 1.0) * self.decay;
+        let inner = self.tank_a.damp.response(z) * self.decay;
+        loop_eq::loss_db(cross.norm() * inner.norm() * self.dc_a.gain_at(hz, self.sample_rate))
+    }
+}
+
 impl ReverbAlgorithm for Plate {
     fn reset(&mut self) {
         self.dispersion.reset();
@@ -236,11 +256,19 @@ impl ReverbAlgorithm for Plate {
         }
         self.tank_a.reset();
         self.tank_b.reset();
+        self.decay_eq.reset();
     }
 
     fn set_sample_rate(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
         *self = Self::new(sample_rate);
+    }
+
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        // A round trip goes through both halves, each with its share of the
+        // loss and one pass of the Decay Rate EQ.
+        let loss = self.half_loss_db(hz) - self.decay_eq.db_at(hz, self.sample_rate);
+        Some(loop_eq::loop_t60(LOOP_SECONDS, 2.0 * loss))
     }
 
     fn set_params(&mut self, params: &AlgorithmParams) {
@@ -288,6 +316,10 @@ impl ReverbAlgorithm for Plate {
         let mod_depth = params.modulation * 24.0 * self.s;
         self.tank_a.ap1.set_modulation(1.0, mod_depth, self.sample_rate);
         self.tank_b.ap1.set_modulation(1.0, mod_depth, self.sample_rate);
+        // The Decay Rate EQ, from what a half loses now.
+        let mut eq = core::mem::take(&mut self.decay_eq);
+        eq.set(&params.decay_bands, self.sample_rate, |hz| self.half_loss_db(hz));
+        self.decay_eq = eq;
     }
 
     #[inline]
@@ -320,7 +352,7 @@ impl ReverbAlgorithm for Plate {
         self.tank_a.delay1.write(a_ap1_out);
         let a_d1_out = self.tank_a.delay1.read(num::f64_to_index(4453.0 * s));
         // damping LP → multiply by decay
-        let a_damped = self.tank_a.damp.tick(a_d1_out) * self.decay;
+        let a_damped = self.decay_eq.tick(self.tank_a.damp.tick(a_d1_out) * self.decay, 0);
         // decay_diffusion_2 AP
         let a_ap2_out = self.tank_a.ap2.tick(a_damped);
         // delay_5
@@ -334,7 +366,7 @@ impl ReverbAlgorithm for Plate {
         let b_ap1_out = self.tank_b.ap1.tick(x + fb_b);
         self.tank_b.delay1.write(b_ap1_out);
         let b_d1_out = self.tank_b.delay1.read(num::f64_to_index(4217.0 * s));
-        let b_damped = self.tank_b.damp.tick(b_d1_out) * self.decay;
+        let b_damped = self.decay_eq.tick(self.tank_b.damp.tick(b_d1_out) * self.decay, 1);
         let b_ap2_out = self.tank_b.ap2.tick(b_damped);
         self.tank_b.delay2.write(b_ap2_out);
 

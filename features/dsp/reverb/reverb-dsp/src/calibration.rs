@@ -56,6 +56,21 @@ impl DecayTable {
         (self.t60[0], self.t60[self.t60.len() - 1])
     }
 
+    /// The RT60 a `decay` measured to, s (between settings in log time;
+    /// clamped to the table's ends).
+    #[must_use]
+    pub fn measured(&self, decay: f64) -> f64 {
+        let points = self.decay.iter().zip(self.t60);
+        let mut below: Option<(f64, f64)> = None;
+        for (&d, &t) in points {
+            if decay <= d {
+                return below.map_or(t, |(d0, t0)| t0 * (t / t0).powf((decay - d0) / (d - d0)));
+            }
+            below = Some((d, t));
+        }
+        below.map_or(0.0, |(_, t)| t)
+    }
+
     /// The engine `decay` that measured to `t60_s` (interpolated in log
     /// time; clamped to the table's ends).
     #[must_use]
@@ -107,6 +122,21 @@ impl SizedTable {
         let (a, b) = (self.rows[i - 1].range(), self.rows[i].range());
         let lerp = |x: f64, y: f64| (x.ln() + f * (y.ln() - x.ln())).exp();
         (lerp(a.0, b.0), lerp(a.1, b.1))
+    }
+
+    /// The RT60 an engine `decay` measured to at `size`, s: between its
+    /// neighbouring sizes, in log time.
+    #[must_use]
+    pub fn measured(&self, decay: f64, size: f64) -> f64 {
+        let mut below: Option<(f64, f64)> = None;
+        for (&s, row) in self.sizes.iter().zip(self.rows) {
+            let t = row.measured(decay);
+            if size <= s {
+                return below.map_or(t, |(s0, t0)| t0 * (t / t0).powf((size - s0) / (s - s0)));
+            }
+            below = Some((s, t));
+        }
+        below.map_or(0.0, |(_, t)| t)
     }
 
     /// The engine `decay` that rings `t60_s` at `size`: each neighbouring

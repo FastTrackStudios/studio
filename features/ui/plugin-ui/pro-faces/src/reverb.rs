@@ -3,7 +3,8 @@
 //! `viz.reverb_space`) beside the levels, the mix and the width, then the
 //! decay (as a share, a time or a note), the pre-delay (free or a note),
 //! the tail's character, the algorithms' own controls, and the two EQs:
-//! the decay rate's by frequency, and the one after the tail.
+//! the decay rate's by frequency, and the one after the tail. Along the
+//! foot, what is done to the tail as a whole: freeze, ducking and the gate.
 //!
 //! The picture's decay is the decay time and its pre-delay the pre-delay
 //! (each its note's length at the host's tempo when synced), its beat grid
@@ -20,12 +21,13 @@ use crate::kit::{self, ACCENT, DIM, FAINT, GROUND, Input, Sheet};
 
 const NS: &str = "reverb";
 const W: f64 = 1200.0;
-const H: f64 = 878.0;
+const H: f64 = 1024.0;
 const POWER: &str = "reverb/on";
 const PROFILE: &str = "reverb/profile";
 const DECAY_MODE: &str = "reverb/decay_mode";
 const PRE_SYNC: &str = "reverb/pre_sync";
 const EQ_PAGE: &str = "reverb/eq_page";
+const GATE_SYNC: &str = "reverb/gate_sync";
 
 /// The reverb's Pro.
 ///
@@ -39,7 +41,7 @@ pub fn reverb() -> Pro {
     Pro {
         effect: "reverb",
         name: "Reverb",
-        description: "Every part of the reverb: its 23 spaces, the decay as a share, a time or a note, the pre-delay, size, damping, tone, diffusion, modulation and bass, each algorithm's own controls, the eight-band decay-rate EQ and the six-band EQ after the tail.",
+        description: "Every part of the reverb: its 23 spaces, the decay as a share, a time or a note, the pre-delay, size, damping, tone, diffusion, modulation and bass, each algorithm's own controls, the decay rate over everything and its eight-band EQ, the six-band EQ after the tail, freeze, ducking and the gate.",
         schema: effect_schemas::REVERB_VERSION,
         scene,
         size: (W, H),
@@ -85,8 +87,9 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
 
     decay(b, sheet, page, (12.0, 392.0, 560.0, 170.0));
     character(b, sheet, page, (580.0, 392.0, 608.0, 170.0));
-    algorithm(b, sheet, page, (12.0, 570.0, 372.0, 296.0));
-    eq(b, sheet, page, (392.0, 570.0, 796.0, 296.0));
+    algorithm(b, sheet, page, (12.0, 570.0, 372.0, 328.0));
+    eq(b, sheet, page, (392.0, 570.0, 796.0, 328.0));
+    tail(b, sheet, page, (12.0, 906.0, 1176.0, 106.0));
 }
 
 /// Frame's decay picture, its decay the decay time.
@@ -157,6 +160,26 @@ fn decay(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, 
     kit::note(sheet, reverb::id::PREDELAY_NOTE);
     let note = kit::strip_again(b, sheet, s, reverb::id::PREDELAY_NOTE, "NOTE", (290.0, 86.0, 112.0, 30.0));
     kit::only_when(b, note, PRE_SYNC, 1.0);
+
+    b.add(s, draw::rect("rule", 466.0, 26.0, 1.0, 128.0, draw::solid(kit::LINE)));
+    kit::knob(b, sheet, s, reverb::id::DECAY_RATE_ALL, "Rate", (513.0, 100.0), 52.0);
+}
+
+/// What is done to the tail as a whole: held, ducked under what plays, and
+/// gated a hold after it stops.
+fn tail(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
+    let s = kit::section(b, page, "Tail", rect);
+    kit::toggle(b, sheet, s, reverb::id::FREEZE, "FREEZE", (24.0, 42.0, 120.0, 32.0));
+    b.add(s, draw::rect("rule", 176.0, 20.0, 1.0, 72.0, draw::solid(kit::LINE)));
+    kit::knob(b, sheet, s, reverb::id::DUCK, "Ducking", (246.0, 52.0), 40.0);
+    b.add(s, draw::rect("rule", 316.0, 20.0, 1.0, 72.0, draw::solid(kit::LINE)));
+    kit::toggle(b, sheet, s, reverb::id::GATE, "GATE", (344.0, 42.0, 120.0, 32.0));
+    kit::toggle(b, sheet, s, reverb::id::GATE_SYNC, "SYNC", (484.0, 46.0, 70.0, 24.0));
+    let free = kit::knob(b, sheet, s, reverb::id::GATE_HOLD, "Hold", (636.0, 52.0), 40.0);
+    kit::only_when(b, free, GATE_SYNC, 0.0);
+    kit::note(sheet, reverb::id::GATE_NOTE);
+    let note = kit::strip_again(b, sheet, s, reverb::id::GATE_NOTE, "HOLD", (580.0, 42.0, 112.0, 30.0));
+    kit::only_when(b, note, GATE_SYNC, 1.0);
 }
 
 /// The tail's character.
@@ -230,8 +253,13 @@ fn eq(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64
             gain: (reverb::id::DECAY_RATE, "Rate"),
             q: reverb::id::DECAY_Q,
             shapes: &["Bell", "LS", "HS"],
+            on: reverb::id::DECAY_ON,
+            more: More::Notch,
         },
     );
+    // A space with no loop has no decay for the bands to change.
+    let without: Vec<f64> = (0_u32..).zip(reverb::profiles::PROFILES).filter(|(_, p)| !p.decay_bands()).map(|(at, _)| f64::from(at)).collect();
+    kit::veil(b, rate, (4.0, 0.0, rect.2 - 8.0, 284.0), PROFILE, &without, false, "This space takes no decay bands");
     let post = kit::shown_when(b, s, "After the Tail", inner, EQ_PAGE, &[1.0]);
     bands(
         b,
@@ -245,6 +273,8 @@ fn eq(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64
             gain: (reverb::id::POST_GAIN, "Gain"),
             q: reverb::id::POST_Q,
             shapes: &["Bell", "LS", "HS", "LC", "HC"],
+            on: reverb::id::POST_ON,
+            more: More::SlopeAndPlace,
         },
     );
 }
@@ -256,6 +286,16 @@ struct Band {
     gain: (&'static str, &'static str),
     q: &'static str,
     shapes: &'static [&'static str],
+    on: &'static str,
+    more: More,
+}
+
+/// What a band has under its knobs.
+enum More {
+    /// A decay band's notch.
+    Notch,
+    /// A post band's cut's slope, and what it is on.
+    SlopeAndPlace,
 }
 
 /// `count` band columns across `w`.
@@ -263,12 +303,23 @@ fn bands(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, count: usize, w
     let each = (w - 20.0) / count as f64;
     for at in 0..count {
         let id = |base: &str| reverb::band_id(base, at);
-        let column = kit::section(b, parent, "", (10.0 + at as f64 * each, 0.0, each - 6.0, 252.0));
+        let column = kit::section(b, parent, "", (10.0 + at as f64 * each, 0.0, each - 6.0, 284.0));
         let cw = each - 6.0;
-        kit::label(b, column, &format!("BAND {}", at + 1), (8.0, 8.0, 80.0), 8.5, DIM, TextAlign::Left);
+        kit::label(b, column, &format!("BAND {}", at + 1), (8.0, 8.0, 50.0), 8.5, DIM, TextAlign::Left);
+        kit::toggle(b, sheet, column, &id(band.on), "ON", (cw - 37.0, 4.0, 32.0, 18.0));
         kit::segments(b, sheet, column, &id(band.shape), (5.0, 26.0, cw - 10.0, 22.0), band.shapes);
         kit::knob(b, sheet, column, &id(band.freq), "Freq", (cw / 2.0, 96.0), 40.0);
         kit::knob(b, sheet, column, &id(band.gain.0), band.gain.1, (cw * 0.27, 200.0), 28.0);
         kit::knob(b, sheet, column, &id(band.q), "Q", (cw * 0.73, 200.0), 28.0);
+        match band.more {
+            More::Notch => {
+                kit::toggle(b, sheet, column, &id(reverb::id::DECAY_NOTCH), "NOTCH", (5.0, 254.0, cw - 10.0, 22.0));
+            }
+            More::SlopeAndPlace => {
+                let half = (cw - 14.0) / 2.0;
+                kit::step_chip(b, sheet, column, &id(reverb::id::POST_SLOPE), (5.0, 254.0, half, 22.0));
+                kit::step_chip(b, sheet, column, &id(reverb::id::POST_PLACE), (9.0 + half, 254.0, half, 22.0));
+            }
+        }
     }
 }

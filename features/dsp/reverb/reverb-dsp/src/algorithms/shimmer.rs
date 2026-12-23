@@ -28,11 +28,20 @@ use dsp_core::num;
 use crate::algorithm::{AlgorithmParams, ReverbAlgorithm, ShimmerFeedbackMode, ShimmerParams};
 use crate::primitives::allpass_diffuser::AllpassDiffuser;
 use crate::primitives::fdn::{Fdn, MixMatrix};
+use crate::primitives::loop_eq;
 use crate::primitives::one_pole::Lp1;
+use crate::primitives::pitched_tail::{self, Voice};
 use dsp_core::audio::biquad::{Biquad, FilterType};
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::one_pole::OnePoleHp;
 use pitch_dsp::spectral::SpectralShifter;
+
+/// From a voice's source to its return, s: fitted to the measured tails
+/// (the spectral shifter spreads a voice over its window, so part of it
+/// comes sooner than a plain delay's would).
+const VOICE_DELAY_S: f64 = 0.035;
+/// The tank's feedback while the tail is held.
+const HELD_DECAY: f64 = 0.999_9;
 
 pub struct Shimmer {
     // Reverb tank
@@ -75,6 +84,8 @@ pub struct Shimmer {
     /// What is actually fed back: `amount`, capped so the loop stays under
     /// unity gain (see `update_injection`).
     injection: f64,
+    /// Frozen.
+    held: bool,
     decay: f64,
     // MX param overlay (voice intervals / amount / feedback mode).
     mx: ShimmerParams,
@@ -111,6 +122,7 @@ impl Shimmer {
             out_hp_r: OnePoleHp::new(24.0, sample_rate),
             amount: 0.5,
             injection: 0.5,
+            held: false,
             decay: 0.8,
             mx: ShimmerParams::default(),
             legacy_speed: 2.0,
@@ -191,10 +203,17 @@ impl Shimmer {
     /// still builds — the regeneration is the sound — but always decays.
     fn update_injection(&mut self) {
         const MAX_LOOP_GAIN: f64 = 0.8;
-        let g = self.decay.clamp(0.0, 0.999);
+        // Decay bands that lengthen the tail raise what the tank returns.
+        let g = if self.fdn_l.has_decay_curve() {
+            self.decay.max(self.fdn_l.peak_gain())
+        } else {
+            self.decay
+        }
+        .clamp(0.0, 0.999);
         let tank = 1.0 / (1.0 - g * g).sqrt();
         let voices = if self.mx.voice2 { std::f64::consts::SQRT_2 } else { 1.0 };
-        self.injection = self.amount.min(MAX_LOOP_GAIN / (tank * voices));
+        // A held tail has no room for more: the voices stay out of it.
+        self.injection = if self.held { 0.0 } else { self.amount.min(MAX_LOOP_GAIN / (tank * voices)) };
         self.gov.configure(g, self.injection * voices, voices, self.sample_rate);
     }
 }
@@ -357,17 +376,57 @@ impl ReverbAlgorithm for Shimmer {
         true
     }
 
+    fn tail_t60(&self, hz: f64) -> Option<f64> {
+        Some(Fdn::pair_t60(&self.fdn_l, &self.fdn_r, hz, self.sample_rate))
+    }
+
+    fn tail_curve(&self) -> Option<[f64; crate::spectra::BINS]> {
+        if self.mx.feedback_mode == ShimmerFeedbackMode::Input {
+            // One layer from the input: nothing climbs.
+            return None;
+        }
+        let sr = self.sample_rate;
+        let returned = |power: f64| {
+            move |hz: f64| {
+                let z = loop_eq::unit_delay(hz, sr);
+                let damped = self.fb_damp_l.response(z).norm() * self.fb_dc_l.gain_at(hz, sr);
+                power * self.injection * self.injection * damped * damped
+            }
+        };
+        let tank = |hz: f64| self.fdn_l.tank(hz, sr);
+        let delay = VOICE_DELAY_S;
+        // Two voices share the level; on the same interval they add up.
+        Some(if self.mx.voice2 && !self.voice2_shared {
+            pitched_tail::t60s(
+                tank,
+                &[
+                    Voice { speed: self.shifter1_l.speed, power: returned(0.5), delay },
+                    Voice { speed: self.shifter2_l.speed, power: returned(0.5), delay },
+                ],
+            )
+        } else {
+            let power = if self.mx.voice2 { 2.0 } else { 1.0 };
+            pitched_tail::t60s(tank, &[Voice { speed: self.shifter1_l.speed, power: returned(power), delay }])
+        })
+    }
+
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Decay
-        self.decay = params.decay.mul_add(0.55, 0.4);
+        self.held = params.held();
+        self.decay = if self.held { HELD_DECAY } else { params.decay.mul_add(0.55, 0.4) };
         self.fdn_l.set_decay(self.decay);
         self.fdn_r.set_decay(self.decay);
         self.update_injection();
 
         // Damping
-        let damp_coeff = params.damping * 0.5;
+        let damp_coeff = if self.held { 0.0 } else { params.damping * 0.5 };
         self.fdn_l.set_damping_coeff(damp_coeff);
         self.fdn_r.set_damping_coeff(damp_coeff);
+
+        // Decay Rate EQ, in the tank's feedback path. (`apply_voice_config`
+        // below caps the voices for what the tank then returns.)
+        self.fdn_l.set_loop_curve(&params.decay_bands, self.sample_rate);
+        self.fdn_r.follow_loop_curve(&self.fdn_l);
 
         // Shimmer amount (extra_a) — legacy mapping, overridable by
         // the MX `amount` param.

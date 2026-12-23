@@ -320,3 +320,38 @@ fn sweeping_every_parameter_of_every_profile_while_it_plays_allocates_nothing() 
         assert_eq!(calls, 0, "{}: the audio thread called the allocator {calls} time(s)", reverb::profiles::PROFILES[profile].id);
     }
 }
+
+/// A panel's spectra keep coming when a new profile's chain replaces the
+/// playing one, and looking at them costs the audio thread no allocation.
+#[test]
+fn its_spectra_survive_a_new_profile_and_are_taken_without_allocating() {
+    let (controller, mut reverb) = Reverb::new(RATE, FRAMES);
+    let spectra = controller.spectra();
+    let mut rig = Rig::new(&reverb, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let seconds = f64::from(FRAMES) / f64::from(RATE.hz());
+    for name in ["hall_concert", "plate_classic", "room_medium"] {
+        controller.set(&ParameterId::name(id::PROFILE), Normalized::new(profile(name))).expect("room for a new chain");
+        // Long enough for the last profile's bars to have fallen.
+        let mut frame = spectra.read(seconds);
+        for n in 0..600 {
+            rig.clear_inputs(FRAMES);
+            if let Some(sound) = rig.input::<Audio>(0) {
+                for channel in 0..2 {
+                    for (k, sample) in sound.channel_mut(channel).iter_mut().enumerate() {
+                        *sample = input(n * FRAMES as usize + k, channel);
+                    }
+                }
+            }
+            let ((), calls) = architect::rt::allocator_calls(|| rig.run(&mut reverb, &block));
+            assert_eq!(calls, 0, "{name}: the audio thread allocated");
+            block = block.next();
+            frame = spectra.read(seconds);
+        }
+        controller.collect();
+        let peak = |bins: &[f32]| bins.iter().fold(f32::MIN, |p, b| p.max(*b));
+        for (what, bins) in [("input", &frame.input), ("wet", &frame.wet), ("output", &frame.output)] {
+            assert!(peak(bins) > -60.0, "{name}: the {what} spectrum is empty ({} dB)", peak(bins));
+        }
+    }
+}

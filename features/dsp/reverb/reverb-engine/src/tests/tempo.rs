@@ -29,6 +29,49 @@ fn eighth_pre_delay() -> Values {
     values
 }
 
+fn at_tempo(bpm: f64, start: u64) -> TimelineEvent {
+    TimelineEvent {
+        offset: 0,
+        position: Samples(i64::try_from(start).expect("a short test")),
+        playing: true,
+        bpm,
+        metronome: false,
+        rate: 1.0,
+        fraction: 0.0,
+        looping: Default::default(),
+        meter: Default::default(),
+    }
+}
+
+#[test]
+fn the_tail_it_tells_of_follows_the_parameters_and_the_tempo() {
+    let mut values = Values::default();
+    let at = |name: &str| reverb::position(name).expect("a reverb parameter");
+    values.0[at(id::DECAY_MODE)] = 2.0;
+    // A whole note: 2 s at 120 bpm, 4 s at 60.
+    let whole = (0..32).find(|n| (dsp_core::time::MusicalTime::from_param(*n).millis_at(120.0) - 2_000.0).abs() < 1.0).expect("a whole note");
+    values.0[at(id::DECAY_NOTE)] = f64::from(whole);
+    let (controller, mut reverb) = Reverb::with_values(values, RATE, FRAMES);
+    let mut rig = Rig::new(&reverb, &FORMAT);
+    let mut told = |bpm: f64, block: u64| {
+        rig.clear_inputs(FRAMES);
+        rig.input::<Timeline>(1).unwrap().push(at_tempo(bpm, block * u64::from(FRAMES)));
+        rig.run(&mut reverb, &Block::new(block * u64::from(FRAMES), FRAMES, RATE));
+        f64::from(controller.tail().overall)
+    };
+    let (fast, slow) = (told(120.0, 0), told(60.0, 1));
+    assert!((fast / 2.0 - 1.0).abs() < 0.15 && (slow / 4.0 - 1.0).abs() < 0.15, "{fast} s at 120, {slow} s at 60");
+
+    // A decay band moves the curve where it is, and only there.
+    let before = controller.tail();
+    values.0[at("drate_4")] = -12.0;
+    controller.set_all(reverb::parameters().iter().enumerate().map(|(n, p)| (n as u32, p.normalize(values.0[n])))).expect("no new chain");
+    let after = controller.tail();
+    let hz = values.0[at("dfreq_4")];
+    assert!(after.at(hz) < 0.4 * before.at(hz), "{} s, was {}", after.at(hz), before.at(hz));
+    assert!((after.at(hz / 32.0) / before.at(hz / 32.0) - 1.0).abs() < 0.1);
+}
+
 /// Where the reverb first sounds after a click on frame 1,000, the
 /// transport at `bpm` (or no timeline).
 fn first_sound(bpm: Option<f64>) -> usize {
@@ -45,17 +88,7 @@ fn first_sound(bpm: Option<f64>) -> usize {
             }
         }
         if let Some(bpm) = bpm {
-            rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
-                offset: 0,
-                position: Samples(start as i64),
-                playing: true,
-                bpm,
-                metronome: false,
-                rate: 1.0,
-                fraction: 0.0,
-                looping: Default::default(),
-                meter: Default::default(),
-            });
+            rig.input::<Timeline>(1).unwrap().push(at_tempo(bpm, block.start));
         }
         rig.run(&mut reverb, &block);
         heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
@@ -80,4 +113,42 @@ fn with_no_timeline_a_synced_pre_delay_plays_its_free_time() {
     // 20 ms (960 frames), the contract's default free pre-delay.
     assert!((1_000 + 960..1_000 + 960 + 2_000).contains(&free), "{free}");
     assert!(free < 1_000 + 12_000);
+}
+
+/// How long after a second of sound the gated reverb is still heard.
+fn gated_for(bpm: f64) -> usize {
+    let mut values = Values::default();
+    let at = |name: &str| reverb::position(name).expect("a reverb parameter");
+    values.0[at(id::MIX)] = 1.0;
+    values.0[at(id::PREDELAY)] = 0.0;
+    values.0[at(id::GATE)] = 1.0;
+    values.0[at(id::GATE_SYNC)] = 1.0;
+    let (_, mut reverb) = Reverb::with_values(values, RATE, FRAMES);
+    let mut rig = Rig::new(&reverb, &FORMAT);
+    let mut heard = Vec::new();
+    let mut block = Block::new(0, FRAMES, RATE);
+    while heard.len() < 3 * 48_000 {
+        rig.clear_inputs(FRAMES);
+        let start = heard.len();
+        if start < 48_000 {
+            for channel in 0..2 {
+                for (k, x) in rig.input::<Audio>(0).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                    *x = ((start + k) as f32 * 0.31).sin() * 0.5;
+                }
+            }
+        }
+        rig.input::<Timeline>(1).unwrap().push(at_tempo(bpm, block.start));
+        rig.run(&mut reverb, &block);
+        heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+        block = block.next();
+    }
+    heard.iter().rposition(|x| x.abs() > 1e-5).expect("the reverb sounds") - 48_000
+}
+
+#[test]
+fn a_synced_gate_holds_a_note_at_the_tempo() {
+    // A quarter: 500 ms at 120, a second at 60, and the time it takes to shut.
+    let (fast, slow) = (gated_for(120.0), gated_for(60.0));
+    assert!((24_000..34_000).contains(&fast), "{fast} frames at 120");
+    assert!((slow - fast).abs_diff(24_000) < 1_200, "{slow} frames at 60, {fast} at 120");
 }
