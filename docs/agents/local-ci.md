@@ -11,8 +11,9 @@ just pr-verify-full 1260  # every step, the tests and rt-check too: before a rel
 ```
 
 The fast checks are what a pull request needs: the compile is the check (`cargo check --workspace
---all-targets`), plus fmt on the touched files, clippy on the affected packages and the layout
-gate. The tests and rt-check are not run on a pull request: run `just pr-verify-full` between
+--all-targets`), plus fmt on the touched files, clippy on the affected packages, the layout
+gate, `Cargo.lock`'s budget and the gates' own tests (seconds, no build). The apps' tests and
+rt-check are not run on a pull request: run `just pr-verify-full` between
 releases (and `main`'s own run after each merge still runs the full suite).
 
 Run it from the devenv shell of any worktree, on any host. The PR must be ready
@@ -25,7 +26,7 @@ Run it from the devenv shell of any worktree, on any host. The PR must be ready
    (`../.pr-verify/pr-<n>`, kept for the next run's warm `target/`, removed
    after a merge).
 2. **Runs the steps**, each whatever the one before did, in the devenv shell
-   (`CARGO_INCREMENTAL=0`; the first four are `pr-merge`'s, the rest `pr-verify-full`'s):
+   (`CARGO_INCREMENTAL=0`; the first six are `pr-merge`'s, the rest `pr-verify-full`'s):
 
    | Status | What | Red when |
    |---|---|---|
@@ -33,9 +34,10 @@ Run it from the devenv shell of any worktree, on any host. The PR must be ready
    | `local/check` | `cargo check --workspace --all-targets --locked` | it fails |
    | `local/clippy` | `cargo clippy -D warnings` on the packages `cargo rail plan` names | a finding is in a file the PR touches |
    | `local/layout` | `scripts/layout-gate.py` | the layout is worse than `layout-baseline.txt` |
+   | `local/lockfile` | `scripts/lockfile-budget.py` | `Cargo.lock` has more outside packages, or more of them in several versions, than `lockfile-budget.txt` |
+   | `local/scripts` | the gates' own tests | one fails |
    | `local/tests` | `scripts/ci-tests.py`: the fast set plus the affected packages | a failure not in `scripts/known-failures.txt` that passes on the PR's merge base (see "A test that fails on main too"), or a test binary that hangs |
    | `local/rt-check` | `scripts/rt-check.py` | a real-time path allocates |
-   | `local/scripts` | the gates' own tests | one fails |
 
    A docs-only PR (Markdown no Rust source names) runs none of them and posts
    `local/docs`. If `check` fails, the steps after it say "not run".
