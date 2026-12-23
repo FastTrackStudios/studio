@@ -7,7 +7,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread,
 };
@@ -200,8 +200,9 @@ fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_def
 fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_profile() {
     let (controller, mut delay) = Delay::new(RATE, FRAMES);
     let done = Arc::new(AtomicBool::new(false));
+    let changes = Arc::new(AtomicU32::new(0));
     let turner = {
-        let done = done.clone();
+        let (done, changes) = (done.clone(), changes.clone());
         thread::spawn(move || {
             let mut n = 0_u32;
             while !done.load(Ordering::Relaxed) {
@@ -211,11 +212,16 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
                 let _ = controller.set_index(n % delay::PARAMETER_COUNT as u32, value);
                 controller.collect();
                 n += 1;
+                changes.store(n, Ordering::Relaxed);
             }
-            n
         })
     };
     let mut rig = Rig::new(&delay, &FORMAT);
+    // On a busy machine all the blocks can be played before the thread starts.
+    while changes.load(Ordering::Relaxed) == 0 {
+        thread::yield_now();
+    }
+    let before = changes.load(Ordering::Relaxed);
     let peak = architect::rt::assert_no_alloc(|| {
         let mut block = Block::new(0, FRAMES, RATE);
         let mut peak = 0.0_f32;
@@ -232,8 +238,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
         }
         peak
     });
+    let changes = changes.load(Ordering::Relaxed) - before;
     done.store(true, Ordering::Relaxed);
-    let changes = turner.join().unwrap();
+    turner.join().unwrap();
     assert!(changes > 0 && peak > 0.0, "it played while {changes} changes were made");
 }
 
