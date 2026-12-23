@@ -17,6 +17,7 @@ use web_drive_access::{WebDrive, sign_in};
 
 use crate::library::{self, Keeper};
 use crate::playback::Resolver;
+use crate::unwritten::Unwritten;
 
 /// What the page opens on.
 pub enum Start {
@@ -89,6 +90,7 @@ pub async fn start(base: &str, home: &str) -> Start {
     let drive = Kept::new(
         WebDrive::new(&config.drive, None),
         Browser {
+            name: "kept-drive",
             left: || !sign_in::has_signed_in(),
         },
     );
@@ -128,7 +130,13 @@ pub async fn start(base: &str, home: &str) -> Start {
             true,
         ));
     };
-    Start::Ready(account(drive, org, session.who).await)
+    // A store of its own: what isn't written outlasts a sign-in.
+    let device = Browser {
+        name: "keyflow-unwritten",
+        left: || false,
+    };
+    let unwritten = Unwritten::new(device, &org, session.who.as_deref());
+    Start::Ready(account(drive, unwritten, org, session.who).await)
 }
 
 /// The made-up charts, said to be examples (`why`), changes to them not kept.
@@ -178,15 +186,15 @@ async fn keep_ahead<D: DriveAccess, S: Device>(drive: Kept<D, S>, org: OrgId, so
 }
 
 /// `org`'s songs on `drive`, listed (none read).
-async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(drive: Kept<D, S>, org: OrgId, who: Option<String>) -> Ready {
+async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(drive: Kept<D, S>, unwritten: Unwritten<S>, org: OrgId, who: Option<String>) -> Ready {
     let account = Account::new(drive.clone(), org.clone());
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;
     let away = drive.away();
-    let (entries, said) = match &listed {
+    let (mut entries, said) = match &listed {
         Ok(songs) if away => (
             library::entries(songs),
-            "No connection: your songs as last seen here. Keep this page open until your changes are saved.".to_owned(),
+            "No connection: your songs as last seen here. Your changes are kept, and saved once it is back.".to_owned(),
         ),
         Ok(songs) if songs.is_empty() => (Vec::new(), format!("Your songs ({whose}): none yet. New chart makes the first.")),
         Ok(songs) => (library::entries(songs), format!("Your songs ({whose})")),
@@ -200,6 +208,20 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         press: Rc::new(web_page::reload),
     });
     let unsaved = library::Unsaved::default();
+    for chart in unwritten.resume(&account).await {
+        // One made with no network isn't on Drive to be listed.
+        if entries.iter().all(|entry| entry.from != chart.from) {
+            entries.push(Entry {
+                title: chart.title.clone(),
+                from: chart.from.clone(),
+                text: String::new(),
+                song: None,
+                snippet: false,
+                unread: true,
+            });
+        }
+        unsaved.changed(&chart.from.clone(), chart);
+    }
     let mut supply = library::supply(&account, &unsaved, Banner { text: said, offer });
     if listed.is_err() {
         // Nothing listed, nothing to make a new song's name from: no new chart until it is.
@@ -218,7 +240,8 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         }
     }));
     let keeps = Keeps(Rc::new(move |keyflow: Keyflow| {
-        let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
+        let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten.clone());
+        keeper.resume();
         Rc::new(move |chart: OpenChart| keeper.changed(chart))
     }));
     Ready {

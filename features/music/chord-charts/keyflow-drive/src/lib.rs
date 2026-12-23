@@ -13,6 +13,9 @@
 //!   overlap ([`Saved::Merged`]), else the page's version is kept as a second,
 //!   named song ([`Saved::Copied`]).
 //!
+//! - [`Account::waiting`], [`Account::resume`]: a change that couldn't be written,
+//!   as something to put away, and taken up again by a later page.
+//!
 //! Generic over `DriveAccess`: no I/O of its own, so the fake runs every rule.
 
 mod account;
@@ -22,7 +25,7 @@ mod merge;
 mod save;
 mod songs;
 
-pub use account::Account;
+pub use account::{Account, Waiting};
 pub use debounce::{Debounce, Ticket};
 pub use kept::{Changes, what_changed};
 pub use merge::merge;
