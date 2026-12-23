@@ -47,6 +47,25 @@ fn share_suffix(beats: f64, bar: f64, unit: u32) -> String {
     })
 }
 
+/// How `chords` chords share a bar of `beats` 1/`unit` beats that no one
+/// note divides: by its groups as it's counted, the threes of an eighths
+/// meter first (7/8 is 3+4, or 3+2+2), and 5/4 as 3+2. None for any other
+/// bar.
+fn uneven_shares(chords: usize, beats: f64, unit: u32) -> Option<&'static [u8]> {
+    let beats = [5_u8, 7].into_iter().find(|n| (beats - f64::from(*n)).abs() < 0.001)?;
+    match (chords, beats, unit) {
+        (2, 5, _) => Some(&[3, 2]),
+        (3, 5, _) => Some(&[2, 1, 2]),
+        (4, 5, _) => Some(&[2, 1, 1, 1]),
+        (2, 7, 8) => Some(&[3, 4]),
+        (2, 7, _) => Some(&[4, 3]),
+        (3, 7, 8) => Some(&[3, 2, 2]),
+        (3, 7, _) => Some(&[2, 2, 3]),
+        (4, 7, _) => Some(&[2, 2, 2, 1]),
+        _ => None,
+    }
+}
+
 impl<'a> ChartParser<'a> {
     /// Apply automatic durations to chords between measure separators
     /// If chords are between | separators, split the measure evenly
@@ -233,6 +252,9 @@ impl<'a> ChartParser<'a> {
             let should_apply_auto_duration = chords_needing_duration > 0;
 
             let suffix = share_suffix(duration_per_chord, beats_per_measure, beat_unit);
+            // Each chord's own, where the bar doesn't divide evenly.
+            let uneven = if chords_needing_duration == chord_count { uneven_shares(chord_count, beats_per_measure, beat_unit) } else { None };
+            let mut uneven = uneven.unwrap_or_default().iter().map(|beats| share_suffix(f64::from(*beats), beats_per_measure, beat_unit));
 
             // Rebuild segment with durations
             let mut segment_result = String::new();
@@ -274,7 +296,7 @@ impl<'a> ChartParser<'a> {
                     } else if should_apply_auto_duration {
                         // Add automatic duration
                         segment_result.push_str(token);
-                        segment_result.push_str(&suffix);
+                        segment_result.push_str(uneven.next().as_ref().unwrap_or(&suffix));
                     } else {
                         // No chords need duration, keep as is
                         segment_result.push_str(token);
