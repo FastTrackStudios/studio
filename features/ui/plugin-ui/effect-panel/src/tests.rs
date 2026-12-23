@@ -933,7 +933,7 @@ fn the_delays_picture_and_a_typed_note_follow_the_hosts_tempo() {
     let at = |held: &Held, address: &str| pro.face.values(held).into_iter().find(|(a, _)| a == address).map(|(_, v)| v);
     // Synced on a dotted eighth: its length at the song's tempo.
     let song = |bpm: f64| -> Held {
-        [("time_sync", 1.0), ("feedback", 0.6), ("mix", 0.4), (effect_face::TEMPO, bpm)].into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+        [("time_sync", 1.0), ("div_l", 10.0), ("feedback", 0.6), ("mix", 0.4), (effect_face::TEMPO, bpm)].into_iter().map(|(k, v)| (k.to_string(), v)).collect()
     };
     assert_eq!(at(&song(90.0), "delay/time_picture"), Some(500.0));
     assert_eq!(at(&song(90.0), "delay/bpm_picture"), Some(90.0));
