@@ -395,7 +395,9 @@ impl Groups {
                 let followers: Vec<(Follower, f64)> = self.followers(*origin, Family::Volume).into_iter().map(|follower| (follower, mixer.strip(follower.track).gain)).collect();
                 // As far as the first follower to reach the top lets it go:
                 // one going up with it, or a reversed one as it goes down.
-                let ratio = followers.iter().filter(|(_, now)| asked > 0.0 && *now > 1e-12).fold(asked, |ratio, (follower, now)| {
+                // A volume the mixer refuses is left as it is, for it to refuse.
+                let moves = asked > 0.0 && *gain <= MAX_GAIN;
+                let ratio = followers.iter().filter(|(_, now)| moves && *now > 1e-12).fold(asked, |ratio, (follower, now)| {
                     if follower.reversed { ratio.max(now / MAX_GAIN) } else { ratio.min(MAX_GAIN / now) }
                 });
                 if ratio != asked {

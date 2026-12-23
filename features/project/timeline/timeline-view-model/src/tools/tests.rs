@@ -587,6 +587,13 @@ fn a_panel_button_and_knob_take_the_tracks_group_along_unless_alt_is_held() {
         assert!(guitar < 1.0, "turned down: {guitar}");
         assert_eq!(bass, if together { guitar } else { 1.0 });
     }
+    // The press says which: Alt let go of, or taken up, in the middle of the
+    // drag changes nothing.
+    for (pressed, let_go, together) in [(alt, none, false), (none, alt, true)] {
+        panel.input(&panel_geometry(), &press(Point { x: -110.0, y: 14.0 }, pressed));
+        let turned = after(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: 34.0 }, held: let_go }));
+        assert_eq!(turned.mixer.strip(BASS).gain < 1.0, together);
+    }
 }
 
 #[test]
