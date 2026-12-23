@@ -29,14 +29,17 @@
 //! `<PARMENV index minimum maximum default>` block after the slot's
 //! plug-in, its points in the parameter's own units over the range it was
 //! read with (REAPER takes them so, and reads the range from the plug-in,
-//! not the header); one made here runs 0 to 1.
+//! not the header); one made here runs 0 to 1. A JS slider's envelope is
+//! written the same way when it was read with its range (the slider's,
+//! from REAPER's header).
 //!
 //! Not yet, each listed: a chain holding anything else (Studio's own
 //! blocks, a VST2 played as its VST3), a slot set other than through its
 //! state (a parameter value, a wet below full), a chain that isn't a plain
 //! list (pins, keys, lanes), an input chain, an item's, the master's, a JS
-//! slider's envelope (its range isn't kept), a slot's own bypass envelope,
-//! and a parameter envelope playing automation items.
+//! slider's envelope made here (no range read with it: the slider's is the
+//! script's), a slot's own bypass envelope, and a parameter envelope
+//! playing automation items.
 
 use std::fmt::Write as _;
 
@@ -204,12 +207,14 @@ fn normalised(slot: &Slot) -> bool {
 }
 
 /// The parameter `envelope` is of, if it's one written with its slot `slot`:
-/// timed in seconds, playing no automation items, not the slot's bypass.
+/// timed in seconds, playing no automation items, not the slot's bypass; on
+/// a JS slot, one read with its slider's range.
 fn parameter_of(project: &ProjectState, slot: &Slot, envelope: &Envelope) -> Option<u32> {
     let Target::Parameter { slot: of, index } = Target::from_address(&envelope.target)? else { return None };
+    let js = slot.effect.0.starts_with("js:") && envelope.range.is_some();
     let written = of == slot.id
         && index != SLOT_BYPASS
-        && normalised(slot)
+        && (normalised(slot) || js)
         && envelope.time == EnvelopeTime::Seconds
         && project.automation_items.on(envelope.id).next().is_none();
     written.then_some(index)
@@ -286,7 +291,9 @@ fn block(project: &ProjectState, slot: &Slot) -> Option<String> {
         }
         text.push_str("      >\n");
     }
-    let _ = writeln!(text, "      FLOATPOS 0 0 0 0\n      WAK 0 0");
+    let _ = writeln!(text, "      FLOATPOS 0 0 0 0");
+    text.push_str(&parameter_envelopes(project, slot));
+    let _ = writeln!(text, "      WAK 0 0");
     Some(text)
 }
 

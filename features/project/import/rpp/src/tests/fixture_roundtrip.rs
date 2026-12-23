@@ -43,8 +43,9 @@ fn typed(text: &str, path: &Path) -> ReaperProject {
 fn every_fixture_is_found() {
     // 6 sessions + 3 setlist songs + 4 tempo/key fixtures + REAPER's
     // serialized JS + 5 resources + the envelopes, the VST3, the CLAP, AU
-    // and VST2, and their parameters' envelopes, REAPER saved.
-    assert_eq!(fixtures().len(), 23, "{:#?}", fixtures());
+    // and VST2, their parameters' envelopes and two JS effects' sliders'
+    // envelopes, REAPER saved.
+    assert_eq!(fixtures().len(), 24, "{:#?}", fixtures());
 }
 
 #[test]
