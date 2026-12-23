@@ -307,14 +307,17 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
             if let Err(why) = session.prepare(&folder) {
                 tracing::warn!(folder = %folder.display(), %why, "a song couldn't be made ready: it opens when it's gone to");
             }
+            // Its media before its players: they're told what to play once,
+            // here, and not again as the song comes in, so a file still
+            // loading then would leave its item silent.
+            let reference = mix.lock().unwrap_or_else(PoisonError::into_inner).hearing;
+            let (loaded, streamed) = prepare_song(&media.0, &folder, reference);
             if let Some(project) = session.prepared_state(&folder) {
                 lighting.cook(&folder, &project);
                 let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
                 mix.check_items(&project);
-                mix.prepare_players(Cooking::key(&folder), &project);
+                mix.prepare_players(Cooking::key(&folder), &folder, &project);
             }
-            let reference = mix.lock().unwrap_or_else(PoisonError::into_inner).hearing;
-            let (loaded, streamed) = prepare_song(&media.0, &folder, reference);
             let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.ready += 1;
             state.loaded += loaded;

@@ -139,9 +139,6 @@ pub(crate) struct Mix {
     /// The built-in effects the app gave the engine (`register_effects`):
     /// none until it does. Shared with the mixdown too.
     pub(crate) built_ins: crate::effects::BuiltInsRef,
-    /// What made the engine's video (`register_video`), for the mixdown's
-    /// copies to make theirs: none until the app registers it.
-    pub(crate) video_making: Option<video_making::VideoMakingRef>,
     /// What effects are made for: the longest block, and its channels.
     pub(crate) max_frames: u32,
     pub(crate) channels: u16,
@@ -920,10 +917,12 @@ impl Mix {
         changed
     }
 
-    /// The players of `song` (its folder; `project` its project) made ready:
-    /// added to the graph parked, each following its items. Nothing for the
-    /// song open, or one ready already; lighting's are left to the switch.
-    pub(crate) fn prepare_players(&mut self, song: std::path::PathBuf, project: &ProjectState) {
+    /// The players of `song` (its folder as the disk names it; `folder` the
+    /// same as the setlist names it, `project` its project) made ready:
+    /// added to the graph parked, each following its items. Its media is
+    /// loaded already (`prepare_song`). Nothing for the song open, or one
+    /// ready already; lighting's are left to the switch.
+    pub(crate) fn prepare_players(&mut self, song: std::path::PathBuf, folder: &std::path::Path, project: &ProjectState) {
         if self.open_song.as_ref() == Some(&song) || self.ready.contains_key(&song) {
             return;
         }
@@ -952,10 +951,12 @@ impl Mix {
             let _ = self.graph.park(node, true);
             let mut sounding = followed(project, track, kind, &plays, &self.kinds, &mut checked);
             // Its media from its own folder: the store finds a relative name
-            // from the song open's, which isn't this one yet.
+            // from the song open's, which isn't this one yet. The folder as
+            // the setlist names it, as its media was loaded from: through a
+            // link, another path is another file to the store.
             for item in sounding.iter_mut().filter(|item| item.kind == audio_item::KIND) {
                 let relative = match item.data.get(audio_item::SOURCE) {
-                    Some(item::KindValue::Text(source)) if std::path::Path::new(source).is_relative() => Some(song.join(source).to_string_lossy().into_owned()),
+                    Some(item::KindValue::Text(source)) if std::path::Path::new(source).is_relative() => Some(folder.join(source).to_string_lossy().into_owned()),
                     _ => None,
                 };
                 if let Some(full) = relative {
