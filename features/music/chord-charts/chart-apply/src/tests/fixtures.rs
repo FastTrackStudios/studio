@@ -234,7 +234,7 @@ const MATRIX: &[Row] = &[
         No,
         Yes,
     ),
-    row("lyrics: verses", None, No, No, No, No, No),
+    row("lyrics: verses", None, Yes, Yes, Partly("one line per bar"), No, Yes),
     row(
         "melody lanes",
         Some(Feature::Melody),

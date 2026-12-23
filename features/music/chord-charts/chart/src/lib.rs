@@ -78,6 +78,10 @@ pub struct PageBar {
     /// The words sung from it, when the chart has them.
     #[serde(default)]
     pub lyric: Option<String>,
+    /// The words of its later verses: each verse's number, from 2, and what
+    /// is sung from the bar.
+    #[serde(default)]
+    pub verses: Vec<(u32, String)>,
     /// When it plays on the song, seconds: once, or once a pass of a repeat.
     #[serde(default)]
     pub plays: Vec<(f64, f64)>,
@@ -157,7 +161,8 @@ pub enum ChartAction {
     MoveSection { section: u32, to: u32 },
     /// The key from bar `bar` on (`A`, `Bb`, `F#m`).
     SetKey { bar: u32, key: String },
-    /// `words` sung from bar `bar` (blank: none).
+    /// `words` sung from bar `bar` (blank: none). `:2.5 ` first starts them
+    /// on that beat; `2. ` before it makes them the second verse's.
     SetLyric { bar: u32, words: String },
     /// A mark on bar `bar` (a dynamic, a tempo or meter change, a repeat
     /// sign, an ending, a D.S.), or taken off it (`on` false). A mark of the
