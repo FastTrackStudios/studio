@@ -230,7 +230,7 @@ fn no_settings_run_off() {
                 if peak > loudest.0 {
                     loudest = (peak, profile.id);
                 }
-                if !(peak < 6.0) {
+                if peak.is_nan() || peak >= 6.0 {
                     wrong += &format!("{} run {run}: {peak:.1}\n", profile.id);
                 }
             }
@@ -299,7 +299,9 @@ fn auto_mute_waits_while_the_loop_is_frozen() {
 #[test]
 fn nothing_old_is_heard_when_an_effect_comes_back() {
     let mut wrong = String::new();
-    let cases: [(&[(&str, f64)], &str, f64, f64); 9] = [
+    /// What's set, the control, and it on and off.
+    type Case<'a> = (&'a [(&'a str, f64)], &'a str, f64, f64);
+    let cases: [Case; 9] = [
         (&[], id::PITCH, 5.0, 0.0),
         (&[("pitch_place", 1.0)], id::PITCH, 5.0, 0.0),
         (&[], id::DIFFUSION, 1.0, 0.0),
