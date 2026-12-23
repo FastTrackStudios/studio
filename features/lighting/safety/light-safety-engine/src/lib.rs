@@ -5,7 +5,9 @@
 //! **The rule, in order, per fixture:**
 //! 1. **Panic** beats everything: every dimmer and every additive colour to
 //!    0, every shutter strobe closed, except a protected fixture that
-//!    `survives_blackout`, which is held to its range.
+//!    `survives_blackout`, which is held to its range. A fixture with no
+//!    dimmer of its own in the frame is given one at 0: its colour may come
+//!    from an intent, solved after this stage and scaled by the dimmer.
 //! 2. **No strobes** (`strobe.enabled == false`): every shutter strobe
 //!    channel (`Attribute::Strobe`) to 0.
 //! 3. **Protected** fixtures: the dimmer held to `min_level..=max_level`.
@@ -17,7 +19,9 @@
 //!
 //! A fixture the state wasn't made with isn't rate-limited (it has no
 //! memory); in a panic its dimmer still goes to 0. Remake the state when
-//! the rig or the protected list changes ([`SafetyState::new`]).
+//! the rig or the protected list changes ([`SafetyState::new`]), and give
+//! the new one what the old one remembers ([`SafetyState::carry_from`]), or
+//! every edit would let a second's flashes through again.
 //!
 //! [`clamp_dimmer_bytes`] is the strobe rule (and panic) over encoded DMX
 //! bytes, for proving it on recorded frames.
@@ -131,6 +135,18 @@ impl SafetyState {
         SafetyState::new((0..count).map(|i| ChanId::try_from(i).unwrap_or(ChanId::MAX)), [])
     }
 
+    /// Remember what `older` (which this replaces) does: its clock, and
+    /// each fixture's flashes and level. `was` is what a channel here was
+    /// there. The guards stay this one's. Allocates nothing.
+    pub fn carry_from(&mut self, older: &SafetyState, was: impl Fn(ChanId) -> Option<ChanId>) {
+        self.now = older.now;
+        for memory in &mut self.fixtures {
+            let Some(old) = was(memory.chan).and_then(|chan| older.fixtures.binary_search_by_key(&chan, |m| m.chan).ok()) else { continue };
+            let Memory { chan: _, guard: _, lit, level, flashes, next } = &older.fixtures[old];
+            (memory.lit, memory.level, memory.flashes, memory.next) = (*lit, *level, *flashes, *next);
+        }
+    }
+
     fn find(&mut self, chan: ChanId) -> Option<&mut Memory> {
         let i = self.fixtures.binary_search_by_key(&chan, |m| m.chan).ok()?;
         self.fixtures.get_mut(i)
@@ -223,7 +239,8 @@ fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
 }
 
 /// Clamp one frame's values (by fixture and attribute, 0 to 1) to `rules`,
-/// `frame_seconds` after the last frame. Allocates nothing.
+/// `frame_seconds` after the last frame. Allocates nothing but room in
+/// `values` for the dimmers a panic adds (a frame's arena).
 pub fn clamp(values: &mut Map<'_, (ChanId, Attribute), f32>, rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> SafetyReading {
     let frame = Frame::advance(rules, state, frame_seconds);
     let mut reading = SafetyReading {
@@ -249,6 +266,14 @@ pub fn clamp(values: &mut Map<'_, (ChanId, Attribute), f32>, rules: &SafetyRules
             },
             Attribute::ColorAdd { .. } if rules.panic && !state.guard(*chan).is_some_and(|g| g.survives_blackout) => *value = 0.0,
             _ => {}
+        }
+    }
+    if rules.panic {
+        for memory in state.fixtures.iter().filter(|m| !m.guard.is_some_and(|g| g.survives_blackout)) {
+            let dimmer = (memory.chan, Attribute::Dimmer);
+            if !values.contains_key(&dimmer) {
+                values.insert(dimmer, 0.0);
+            }
         }
     }
     reading
