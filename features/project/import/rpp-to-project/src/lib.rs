@@ -208,11 +208,11 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     parts.envelopes.extend(master_envelopes);
     // The sends first (their ids don't depend on anything after), so a
     // receive's envelopes can land on the send it became.
-    let (sends, receives) = carry::sends(file, &mut notes);
+    let (sends, made_of) = carry::sends(file, &mut notes);
     let mut items = Vec::new();
     parts
         .envelopes
-        .extend(carry::envelopes(None, &file.envelopes, &[], &mut numbers, &Place::Master, &mut notes, &mut items));
+        .extend(carry::envelopes(None, &file.envelopes, &carry::TrackSends::default(), &mut numbers, &Place::Master, &mut notes, &mut items));
     for (n, from) in file.tracks.iter().enumerate() {
         let id = track_id(n);
         let place = Place::Track {
@@ -250,7 +250,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
         parts.envelopes.extend(carry::envelopes(
             Some(id),
             &from.envelopes,
-            receives.get(n).map_or(&[][..], Vec::as_slice),
+            made_of.get(n).unwrap_or(&carry::TrackSends::default()),
             &mut numbers,
             &place,
             &mut notes,

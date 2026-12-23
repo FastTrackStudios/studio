@@ -1395,6 +1395,10 @@ impl Track {
                             if envelope.envelope_type.starts_with("AUX") {
                                 envelope.receive = track.receives.len().checked_sub(1);
                             }
+                            // A hardware output's follows its `HWOUT` line.
+                            if envelope.envelope_type.starts_with("HW") {
+                                envelope.hardware_output = track.hardware_outputs.len().checked_sub(1);
+                            }
                             track.envelopes.push(envelope);
                         }
                         continue;

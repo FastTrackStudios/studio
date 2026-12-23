@@ -143,6 +143,9 @@ fn requires_structured_tokens(block_name: &str) -> bool {
             | "AUXVOLENV"
             | "AUXPANENV"
             | "AUXMUTEENV"
+            | "HWVOLENV"
+            | "HWPANENV"
+            | "HWMUTEENV"
             | "PARMENV"
     )
 }

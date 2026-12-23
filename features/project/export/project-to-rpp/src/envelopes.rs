@@ -26,8 +26,8 @@
 //!   as one timed in seconds, so a later tempo change no longer moves it.
 //!
 //! A send's envelopes are written with its send (`sends`), an effect
-//! parameter's with its effect (`effects`). Not yet: a hardware output's,
-//! and one timed in beats that plays automation items; each is listed.
+//! parameter's with its effect (`effects`). Not yet: one timed in beats
+//! that plays automation items; it is listed.
 
 use std::borrow::Cow;
 
@@ -121,8 +121,8 @@ pub(crate) fn item_chunk_of(envelope: &Envelope) -> Option<(item::ItemId, &'stat
 /// turn-overs undone (each is its own inverse).
 fn written_value(chunk: &str, value: f64) -> f64 {
     match chunk {
-        "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
-        "PANENV" | "PANENV2" | "AUXPANENV" | "MASTERPANENV2" => -value,
+        "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" | "HWMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
+        "PANENV" | "PANENV2" | "AUXPANENV" | "HWPANENV" | "MASTERPANENV2" => -value,
         _ => value,
     }
 }
@@ -203,6 +203,7 @@ pub(crate) fn chunk(project: &ProjectState, envelope: &Envelope, name: &str, fir
         automation_items: items.collect(),
         extension_data: Vec::new(),
         receive: None,
+        hardware_output: None,
     };
     let mut text = String::new();
     written.write_rpp(&mut text, indent);

@@ -653,6 +653,12 @@ pub struct Envelope {
     /// (REAPER writes a receive's envelopes right after it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receive: Option<usize>,
+    /// A hardware output's envelope's (`HWVOLENV`, `HWPANENV`,
+    /// `HWMUTEENV`) output: the index, among the track's `HWOUT` lines, of
+    /// the one it follows (REAPER writes an output's envelopes right after
+    /// it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hardware_output: Option<usize>,
 }
 
 impl fmt::Display for Envelope {
@@ -692,6 +698,7 @@ impl Envelope {
             automation_items: Vec::new(),
             extension_data: Vec::new(),
             receive: None,
+            hardware_output: None,
         };
         for child in &block.children {
             // Nested blocks (`<EXT …>`) carry extension data we don't

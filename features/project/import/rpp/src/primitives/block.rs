@@ -39,6 +39,9 @@ impl BlockType {
             "ITEM" => BlockType::Item,
             "VOLENV" | "VOLENV2" | "VOLENV3" | "PANENV" | "PANENV2" | "MUTEENV" | "MUTEENV2" | "WIDTHENV" | "WIDTHENV2" | "AUXVOLENV"
             | "AUXPANENV" | "AUXMUTEENV" | "PARMENV" | "TRIMVOLENV" => BlockType::Envelope,
+            // A hardware output's, after its `HWOUT` line (a file REAPER
+            // saved: tests/fixtures/envelopes).
+            "HWVOLENV" | "HWPANENV" | "HWMUTEENV" => BlockType::Envelope,
             // The master's, in the project: REAPER saves them under these
             // names (a file it saved: tests/fixtures/envelopes).
             "MASTERVOLENV" | "MASTERVOLENV2" | "MASTERVOLENV3" | "MASTERPANENV" | "MASTERPANENV2" | "MASTERWIDTHENV" | "MASTERWIDTHENV2" => BlockType::Envelope,

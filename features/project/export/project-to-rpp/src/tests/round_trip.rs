@@ -468,22 +468,45 @@ fn a_beat_timed_envelope_playing_automation_items_is_listed() {
     }
 }
 
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): a track's
+/// hardware output with volume (fader-scaled), pan and mute envelopes,
+/// each with a bezier. They land on the output's send, are written straight
+/// after its `HWOUT` line as REAPER wrote them, and read back as they were.
 #[test]
-fn an_envelope_it_cannot_write_yet_is_listed() {
-    use automation::{Envelope, EnvelopeId, Target};
-    use routing::{Routing, Send, SendId};
-    use track::{Track, TrackId};
-    let mut project = ProjectState::from_parts([Track::new(TrackId(1), "Vox")], []);
-    project.routing = Routing::from_parts([Send::to_hardware(SendId(1), TrackId(1))], [], &project.tracks);
-    let envelope = Envelope::new(EnvelopeId(1), Target::SendVolume(SendId(1)).address());
-    project.automation = automation::Automation::from_envelopes([envelope]);
-    let written = write(&project);
+fn a_hardware_outputs_envelopes_are_written_after_its_line() {
+    use automation::Target;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-hardware-output-envelopes.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    let [output] = first.routing.sends() else { panic!("one hardware output: {:?}", first.routing.sends()) };
+    assert!(output.to_track_id().is_none(), "out of the sound card");
+    let values = |target: Target| -> Vec<f64> {
+        let envelope = first.automation.on(&target.address()).unwrap_or_else(|| panic!("{target:?} read"));
+        envelope.points.iter().map(|point| point.value).collect()
+    };
+    assert_eq!(values(Target::SendVolume(output.id)), [0.5, 1.0, 0.5], "gains");
+    assert_eq!(values(Target::SendPan(output.id)), [0.5, -0.5, 0.5], "REAPER's pan turned over");
+    assert_eq!(values(Target::SendMute(output.id)), [0.0, 1.0, 0.0], "REAPER's mute turned over: 1 plays");
+
+    let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
     assert!(
-        said.iter().any(|what| matches!(what, What::Envelopes { count: 1 })),
-        "a hardware output's envelope: {said:?}"
+        !said.iter().any(|what| matches!(what, What::Envelopes { .. } | What::Sends { .. })),
+        "the output and its envelopes are written: {said:?}"
     );
-    assert!(written.text.contains("HWOUT"), "its output is written");
+    let text = &written.text;
+    let line = text.find("HWOUT 2 ").expect("the output's line");
+    let at = |chunk: &str| text.find(chunk).unwrap_or_else(|| panic!("{chunk} in:\n{text}"));
+    assert!(line < at("<HWVOLENV") && at("<HWVOLENV") < at("<HWPANENV") && at("<HWPANENV") < at("<HWMUTEENV"), "after its line, in REAPER's order:\n{text}");
+    let volume = &text[at("<HWVOLENV")..at("<HWPANENV")];
+    assert!(volume.contains("VOLTYPE 1"), "fader-scaled, as REAPER saved it:\n{volume}");
+    assert!(volume.contains("PT 0.000000 0.500000 0"), "{volume}");
+    assert!(text[at("<HWPANENV")..].contains("PT 0.000000 -0.500000 0"), "REAPER's pan:\n{text}");
+    assert!(text[at("<HWMUTEENV")..].contains("PT 0.000000 1.000000 0"), "REAPER's mute:\n{text}");
+
+    let second = read(text);
+    assert_eq!(second.routing, first.routing, "the same output");
+    assert_eq!(second.automation, first.automation, "the same envelopes, on the same output:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
 
 /// A project REAPER saved itself (`rpp`'s `tests/fixtures/envelopes`): a
