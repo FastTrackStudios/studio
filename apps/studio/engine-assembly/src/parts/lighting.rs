@@ -737,6 +737,21 @@ fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
     out
 }
 
+/// Every channel of the rig (universe, channel from 0) that isn't light, a
+/// dimmer or a colour's emitter: where a head points, its wheels, its shutter.
+pub(crate) fn steady_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
+    let mut out = Vec::new();
+    for patched in rig.patch.fixtures() {
+        let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else { continue };
+        let light = |offset: u16| mode.channels.channels.iter().any(|(o, attr)| *o == offset && matches!(attr, fixture::Attribute::Dimmer | fixture::Attribute::ColorAdd { .. }));
+        for address in &patched.addresses {
+            let start = address.start_channel.saturating_sub(1);
+            out.extend((0..mode.channels.footprint).filter(|offset| !light(*offset)).map(|offset| (address.universe, start.saturating_add(offset))));
+        }
+    }
+    out
+}
+
 /// Every patched fixture's footprint in `sent` as bytes to hold: strobes
 /// closed (a frozen stage doesn't flash), each intensity marked.
 fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) -> Vec<Frozen> {
