@@ -27,7 +27,8 @@ pub struct Feed {
     shared: Arc<Shared>,
 }
 
-/// How many media files are still loading in the background.
+/// How many media files are still loading in the background, or have ended
+/// loading and aren't followed yet.
 pub(crate) type MediaPending = Arc<dyn Fn() -> usize + Send + Sync>;
 
 struct Shared {
@@ -39,6 +40,9 @@ struct Shared {
     finish_held: std::sync::atomic::AtomicBool,
     /// The media stage held open by `engine_done` for media still loading.
     media_held: std::sync::atomic::AtomicBool,
+    /// Held while [`Feed::media_arrived`] looks whether anything is still on
+    /// its way and lets go what was held for it: one at a time.
+    arriving: Mutex<()>,
     /// Bumped on every change: a reader redraws when it moves.
     version: AtomicU64,
     clock: Instant,
@@ -62,6 +66,7 @@ impl Default for Feed {
                 media_pending: Mutex::new(None),
                 finish_held: std::sync::atomic::AtomicBool::new(false),
                 media_held: std::sync::atomic::AtomicBool::new(false),
+                arriving: Mutex::new(()),
                 version: AtomicU64::new(0),
                 clock: Instant::now(),
             }),
@@ -83,6 +88,7 @@ impl Feed {
     /// A load of `name` begins (the one before it, finished or not, is let go).
     pub fn begin(&self, name: &str, opening: Opening) {
         let now = self.now_ms();
+        let _arriving = self.shared.arriving.lock().unwrap_or_else(PoisonError::into_inner);
         let mut loaded = self.loaded();
         loaded.progress = Some(Progress::began(name, opening, now));
         self.shared.finish_held.store(false, Ordering::Release);
@@ -173,11 +179,8 @@ impl Feed {
     /// The load is over: at once, or, while media still loads in the
     /// background, when the last of it arrives ([`media_arrived`](Self::media_arrived)).
     pub fn finish(&self) {
-        if self.media_loading() {
-            self.shared.finish_held.store(true, Ordering::Release);
-            return;
-        }
-        self.report(Report::Finished);
+        self.shared.finish_held.store(true, Ordering::Release);
+        self.media_arrived();
     }
 
     /// Where to ask how many media files are still loading.
@@ -191,8 +194,12 @@ impl Feed {
     }
 
     /// Media loaded in the background arrived: with none left, the media
-    /// stage is done and a finish held back for it happens.
+    /// stage is done and a finish held back for it happens. Whoever holds
+    /// something back calls it after: the last file may have arrived in
+    /// between, and then nobody else will. One at a time, so of the two the
+    /// second sees what the first did.
     pub(crate) fn media_arrived(&self) {
+        let _arriving = self.shared.arriving.lock().unwrap_or_else(PoisonError::into_inner);
         if self.media_loading() {
             return;
         }
@@ -367,9 +374,10 @@ impl Feed {
             if self.is(stage, loading::StageState::Skipped) {
                 continue;
             }
-            // Media still loading in the background: done when it arrives.
-            if stage == Stage::Media && self.media_loading() {
+            // Media may still load in the background: done when it has arrived.
+            if stage == Stage::Media {
                 self.shared.media_held.store(true, Ordering::Release);
+                self.media_arrived();
                 continue;
             }
             self.report(Report::StageDone { stage });
@@ -513,6 +521,45 @@ mod tests {
         feed.begin("Song", Opening::Session);
         Reporting { inner: Arc::new(media_store::FileStore::new(time::SampleRate::constant(rate))), feed, folder: Mutex::new(PathBuf::new()) }
     });
+
+    /// A load whose last file arrives while `act` asks whether any is still
+    /// on its way: on its thread, given the time to be done with it before
+    /// the answer (one) is back.
+    fn last_file_arrives_during(act: fn(&Feed)) -> Progress {
+        let feed = Feed::default();
+        feed.begin("Song", Opening::Session);
+        let last_file = Arc::new(Mutex::new(None));
+        let (arriving, thread) = (feed.clone(), last_file.clone());
+        let on_its_way = std::sync::atomic::AtomicUsize::new(1);
+        feed.wait_on_media(Arc::new(move || {
+            let was = on_its_way.swap(0, Ordering::SeqCst);
+            if was > 0 {
+                let (feed, (done, arrived)) = (arriving.clone(), std::sync::mpsc::channel());
+                *thread.lock().unwrap() = Some(std::thread::spawn(move || {
+                    feed.media_arrived();
+                    let _ = done.send(()); // Nobody waits for it once it's this late.
+                }));
+                let _ = arrived.recv_timeout(std::time::Duration::from_millis(200));
+            }
+            was
+        }));
+        act(&feed);
+        let thread = last_file.lock().unwrap().take().expect("it arrived");
+        thread.join().unwrap();
+        feed.progress().expect("a load")
+    }
+
+    #[test]
+    fn a_load_finished_while_its_last_file_arrives_is_over() {
+        let progress = last_file_arrives_during(Feed::finish);
+        assert!(progress.finished(), "{progress:?}");
+    }
+
+    #[test]
+    fn a_media_stage_done_while_its_last_file_arrives_is_done() {
+        let progress = last_file_arrives_during(Feed::engine_done);
+        assert_eq!(progress.stage(Stage::Media).state, loading::StageState::Done, "{progress:?}");
+    }
 
     #[test]
     fn a_load_counts_each_file_once_and_keeps_its_problems_going_on() {

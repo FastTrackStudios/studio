@@ -308,7 +308,7 @@ pub struct Engine {
     pub media: MediaStoreRef,
     /// The media store's ended loads as of the mix's last follow for them
     /// (`wait_for_media`).
-    media_followed: std::sync::atomic::AtomicU64,
+    media_followed: Arc<std::sync::atomic::AtomicU64>,
     /// What opening a session is doing right now (`loading`'s progress):
     /// what the splash, a window's in-place view and an agent read.
     pub loading: load_feed::Feed,
@@ -956,7 +956,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         midi_clock: midi_ports::Clock::monotonic(),
         parts: std::sync::RwLock::new(BTreeMap::new()),
         importing: std::sync::RwLock::new(None),
-        media_followed: std::sync::atomic::AtomicU64::new(0),
+        media_followed: Arc::default(),
     };
     // Media loaded in the background reaches the players as it arrives.
     engine.follow_media_as_it_loads();
