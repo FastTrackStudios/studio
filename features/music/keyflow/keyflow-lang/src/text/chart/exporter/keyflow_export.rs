@@ -768,7 +768,13 @@ fn hairpin_to_syntax(hairpin: &Hairpin) -> String {
         HairpinKind::Crescendo => "<",
         HairpinKind::Decrescendo => ">",
     };
-    let mut text = format!("hairpin {kind} {}..{}", hairpin.start_beat, hairpin.end_beat);
+    let end = match (hairpin.end_measure_offset, hairpin.end_beat) {
+        // To the end of that bar, however many beats it has.
+        (on, u8::MAX) => format!("+{on}"),
+        (0, beat) => beat.to_string(),
+        (on, beat) => format!("+{on}:{beat}"),
+    };
+    let mut text = format!("hairpin {kind} {}..{end}", hairpin.start_beat);
     if hairpin.placement == Placement::Above {
         text.push_str(" above");
     }

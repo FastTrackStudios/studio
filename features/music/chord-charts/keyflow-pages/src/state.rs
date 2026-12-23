@@ -601,12 +601,15 @@ impl Keyflow {
             Selected::Bars { from, to } => (from.min(to), from.max(to)),
             Selected::Section(_) | Selected::Nothing => return Err("Select a bar to mark".to_owned()),
         };
-        let written = mark.bar_mark(*self.tempo_mark.peek());
+        let mut written = mark.bar_mark(*self.tempo_mark.peek());
         // A long rest is marked as the one bar it's drawn as.
         let text = self.chart.peek().text.clone();
         let range = from != to;
         let from = chart_editing::long_rest_at(&text, from).map_or(from, |(first, _)| first);
         let to = chart_editing::long_rest_at(&text, to).map_or(to, |(_, last)| last);
+        if let BarMark::Hairpin { bars, .. } = &mut written {
+            *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX);
+        }
         let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
         let on = !mark.on(&chart_editing::bar_marks(&text, bar));
         let mut actions = vec![ChartAction::SetBarMark { bar, mark: written.clone(), on }];
@@ -614,7 +617,7 @@ impl Keyflow {
             match written {
                 BarMark::RepeatStart => actions.push(ChartAction::SetBarMark { bar: to, mark: BarMark::RepeatEnd { times: 2 }, on }),
                 BarMark::RepeatEnd { .. } => actions.push(ChartAction::SetBarMark { bar: from, mark: BarMark::RepeatStart, on }),
-                BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } => {}
+                BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } | BarMark::Hairpin { .. } => {}
             }
         }
         let mut refused = None;
