@@ -143,8 +143,10 @@ impl StreamingStore {
                 },
                 None => {}
             }
-            match self.peaks.build(MediaId(media.display().to_string())) {
-                Ok(Built::File { .. }) => prepared.peaks_made += 1,
+            // Beside the media: this folder is the one it was asked to prepare.
+            match self.peaks.build_beside(MediaId(media.display().to_string())) {
+                Ok(Built::File { path: Some(_) }) => prepared.peaks_made += 1,
+                Ok(Built::File { path: None }) => prepared.failed.push(format!("{relative}: its peaks couldn't be written beside it")),
                 Ok(Built::Cache { .. } | Built::Held) => prepared.peaks_current += 1,
                 Err(why) => prepared.failed.push(format!("{relative}: its peaks: {why}")),
             }

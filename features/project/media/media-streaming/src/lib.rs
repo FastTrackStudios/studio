@@ -185,6 +185,7 @@ pub struct Prepared {
     pub folder: String,
     pub proxies_made: u32,
     pub proxies_current: u32,
+    /// Peaks files written beside the media now, and those there already.
     pub peaks_made: u32,
     pub peaks_current: u32,
     /// The reference mix's file, when one was asked for.

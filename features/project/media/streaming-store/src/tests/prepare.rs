@@ -23,14 +23,22 @@ fn song(folder: &Path, name: &str) {
 }
 
 fn store(base: &Path) -> StreamingStore {
+    let built = Mutex::new(HashSet::new());
+    store_with(base, move |id| {
+        let path = format!("{}.sessionpeaks", id.0);
+        if built.lock().unwrap().insert(id) { Built::File { path: Some(path) } } else { Built::Cache { path } }
+    })
+}
+
+/// A store whose peaks, asked for beside a file, come to what `beside` says.
+fn store_with(base: &Path, beside: impl Fn(media::MediaId) -> Built + Send + Sync + 'static) -> StreamingStore {
     let media = FakeMediaStore::new();
     media.on_read(|_| {
         let tone: Vec<f32> = (0..48_000).map(|n| (n as f32 * 0.0576).sin() * 0.5).collect();
         Ok(Box::new(Planar { rate: 48_000, channels: vec![tone.clone(), tone] }))
     });
     let peaks = FakePeakStore::new();
-    let built = Mutex::new(HashSet::new());
-    peaks.on_build(move |id| Ok(if built.lock().unwrap().insert(id) { Built::File { path: None } } else { Built::Held }));
+    peaks.on_build_beside(move |id| Ok(beside(id)));
     StreamingStore::new(base, Arc::new(media), Arc::new(peaks))
 }
 
@@ -55,6 +63,18 @@ fn a_songs_media_gets_its_proxies_and_peaks_then_keeps_them() {
     assert!(!base.path().join("Same God/Media/Proxies/Bass.ogg.partial").exists());
     let again = store.prepare(prepare("Same God", false)).unwrap();
     assert_eq!((again[0].proxies_made, again[0].proxies_current, again[0].peaks_made, again[0].peaks_current), (0, 2, 0, 2));
+}
+
+/// Peaks made but not left in the folder aren't counted as made: what's
+/// shared has none, and it says so.
+#[test]
+fn peaks_that_could_not_be_written_are_a_failure_not_a_count() {
+    let base = tempfile::tempdir().unwrap();
+    song(base.path(), "Same God");
+    let prepared = store_with(base.path(), |_| Built::File { path: None }).prepare(prepare("Same God", false)).unwrap();
+    assert_eq!((prepared[0].peaks_made, prepared[0].peaks_current), (0, 0));
+    assert!(prepared[0].failed.contains(&"Media/Bass.wav: its peaks couldn't be written beside it".to_string()), "{:?}", prepared[0].failed);
+    assert_eq!(prepared[0].failed.len(), 2);
 }
 
 #[test]
