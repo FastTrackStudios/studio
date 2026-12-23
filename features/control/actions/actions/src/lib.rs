@@ -31,6 +31,11 @@
 //! no contract and read back as the first contract with that word; here
 //! [`Refusal`] carries its contract.
 //!
+//! **It is an API.** Programs outside Studio call these names, so what may
+//! change under one has a rule ([`API_VERSION`] and its module): a renamed
+//! action keeps its old name ([`ALIASES`]), one going away says so
+//! ([`DEPRECATED`]), and a test compares the table with the one published.
+//!
 //! **Adding an action** to any contract doesn't compile until its line is
 //! in the table at the bottom of this file: its name and its effect. That
 //! is the list old Studio kept by hand in each crate's `register` (and
@@ -53,9 +58,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use session::{Author, Permission};
 
+mod api;
 pub mod preview;
 mod refusals;
 
+pub use api::{ALIASES, API_VERSION, ARRIVED, Alias, ApiVersion, DEPRECATED, Deprecated, alias_in};
 pub use refusals::{Class, Reason, Retry};
 
 /// Reading what the engine holds: the actions that change nothing.
@@ -242,6 +249,7 @@ const COMMANDS: &str = "command";
 /// The entry `name` names in `catalog`: `contract.action`, or a bare
 /// action that only one contract has. The keymap's commands answer only
 /// to their whole name (`command.play`): a bare `play` is the transport's.
+/// A name nothing has now is looked for among the old ones ([`ALIASES`]).
 pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry, ActionError> {
     let parsed = action_call::Name::parse(name);
     let mut found = catalog.iter().filter(|entry| {
@@ -253,7 +261,10 @@ pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry,
     });
     match (found.next(), found.next()) {
         (Some(entry), None) => Ok(entry),
-        (None, _) => Err(ActionError::UnknownAction { name: name.to_owned() }),
+        (None, _) => match alias_in(ALIASES, name).filter(|alias| alias.new != name) {
+            Some(alias) => resolve(catalog, alias.new),
+            None => Err(ActionError::UnknownAction { name: name.to_owned() }),
+        },
         (Some(first), Some(second)) => Err(ActionError::Ambiguous {
             name: name.to_owned(),
             candidates: [first, second]

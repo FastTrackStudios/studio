@@ -156,3 +156,23 @@ fn watch_changes_gives_each_step_from_now_on() {
     assert_eq!(step["name"], "track.add_track");
     assert_eq!(changes.next_within(std::time::Duration::ZERO), Next::Quiet);
 }
+
+#[test]
+fn an_old_name_runs_the_new_action_and_says_what_to_call_it() {
+    const RENAMED: &[actions::Alias] = &[
+        actions::Alias { old: "transport.start", new: "transport.play", since: actions::API_VERSION, removed_in: 2 },
+        actions::Alias { old: "track.put_track", new: "track.add_track", since: actions::API_VERSION, removed_in: 2 },
+    ];
+    let surface = ActionSurface::with_aliases(Fake::default(), Author::LOCAL, RENAMED);
+    let deprecated = json!({ "use": "transport.play", "removed_in": 2 });
+    assert_eq!(surface.call("transport.start", json!({})).unwrap(), json!({ "ran": "transport.play", "deprecated": deprecated }));
+    // One that answers nothing answers the notice.
+    let added = surface.call("track.put_track", json!({ "track": { "id": 1, "name": "Kick" } })).unwrap();
+    assert_eq!(added, json!({ "deprecated": { "use": "track.add_track", "removed_in": 2 } }));
+    // Its arguments are the new one's, checked as they are.
+    assert_eq!(surface.call("transport.start", json!({ "loudly": true })).unwrap_err().class, Class::BadCall);
+    // Never listed, and the new name says nothing.
+    assert!(surface.ops().iter().all(|op| op.name != "transport.start"));
+    assert_eq!(surface.call("transport.play", json!({})).unwrap(), json!({ "ran": "transport.play" }));
+    assert_eq!(surface.call("transport.begin", json!({})).unwrap_err().class, Class::NotFound);
+}

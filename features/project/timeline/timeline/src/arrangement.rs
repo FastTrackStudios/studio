@@ -91,6 +91,7 @@ impl Arrangement {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ArrangementAction {
+    /// Draw the arrangement's items in this style.
     SetItemStyle { style: ItemStyle },
     /// Frame a page, or stop paging.
     SetPage {

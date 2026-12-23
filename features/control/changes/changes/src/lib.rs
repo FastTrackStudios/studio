@@ -140,6 +140,7 @@ impl ChangeLog {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum WatchQuery {
+    /// What was done since revision `since` (an answer's `next`), and by whom.
     ChangesSince {
         #[serde(default)]
         since: Option<u64>,

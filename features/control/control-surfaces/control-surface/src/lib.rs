@@ -434,6 +434,7 @@ fn check_mapping(surface: &Surface, mapping: &Mapping, is_action: &dyn Fn(&str) 
 pub enum SurfaceAction {
     /// A surface, with its controls and any mappings.
     AddSurface { surface: Surface },
+    /// Take a surface away, with its mappings.
     RemoveSurface { id: String },
     /// Map a control.
     MapControl { surface: String, mapping: Mapping },

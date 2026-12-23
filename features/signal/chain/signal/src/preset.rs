@@ -105,6 +105,7 @@ pub struct Presets {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PresetAction {
+    /// Keep a block, with its settings, as a preset.
     SaveBlockPreset {
         id: PresetId,
         name: String,
@@ -112,6 +113,7 @@ pub enum PresetAction {
         layer: String,
         block: String,
     },
+    /// Keep a module and its blocks as a preset.
     SaveModulePreset {
         id: PresetId,
         name: String,
@@ -119,12 +121,14 @@ pub enum PresetAction {
         layer: String,
         module: String,
     },
+    /// Keep a layer, with its blocks and modules, as a preset.
     SaveLayerPreset {
         id: PresetId,
         name: String,
         owner: Owner,
         layer: String,
     },
+    /// Keep an owner's whole chain as a preset.
     SaveChainPreset { id: PresetId, name: String, owner: Owner },
     /// A block preset into an existing block.
     LoadBlockPreset {
@@ -147,7 +151,9 @@ pub enum PresetAction {
     LoadLayerPreset { id: PresetId, owner: Owner, layer: String },
     /// A chain preset in place of the chain.
     LoadChainPreset { id: PresetId, owner: Owner },
+    /// Rename a preset.
     RenamePreset { id: PresetId, name: String },
+    /// Take a preset out of the library.
     DeletePreset { id: PresetId },
 }
 

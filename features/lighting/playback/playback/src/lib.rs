@@ -280,11 +280,13 @@ pub enum DeskAction {
     AddDeskEntry { column: ColumnId, entry: Entry, index: usize },
     /// Entry `entry.id` of `column` becomes `entry`.
     SetDeskEntry { column: ColumnId, entry: Entry },
+    /// Take an entry out of a column.
     RemoveDeskEntry { column: ColumnId, entry: EntryId },
     /// To `index` among its column's entries.
     MoveDeskEntry { column: ColumnId, entry: EntryId, index: usize },
     /// A saved look, at `index` among them (its cells as they are).
     AddLook { look: Look, index: usize },
+    /// Rename a look.
     RenameLook { look: LookId, name: String },
     /// Gone, with its cells.
     RemoveLook { look: LookId },

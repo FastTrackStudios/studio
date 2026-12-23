@@ -115,7 +115,9 @@ pub enum ShowAction {
     SetShowVenue { venue: String },
     /// Add an empty cue list.
     AddList { list: CueListId, name: String },
+    /// Take a cue list away, with its cues.
     RemoveList { list: CueListId },
+    /// Rename a cue list.
     RenameList { list: CueListId, name: String },
     /// Whether GO after the last cue goes to the first, and where a
     /// re-enabled list restarts.
@@ -128,6 +130,7 @@ pub enum ShowAction {
     AddCue { list: CueListId, index: usize, cue: Cue },
     /// Move a cue to `index`, keeping its number.
     MoveCue { list: CueListId, cue: CueId, index: usize },
+    /// Take a cue out of its list.
     DeleteCue { list: CueListId, cue: CueId },
     /// Copy a cue to `index` under a new id, numbered for its new place.
     CopyCue {
@@ -138,9 +141,13 @@ pub enum ShowAction {
     },
     /// Number every cue by its place: 1, 2, 3.
     RenumberCues { list: CueListId },
+    /// Name a cue.
     SetCueName { list: CueListId, cue: CueId, name: String },
+    /// Number a cue, or leave it without one.
     SetCueNumber { list: CueListId, cue: CueId, number: Option<f32> },
+    /// Write a cue's note.
     SetCueNote { list: CueListId, cue: CueId, note: String },
+    /// How a cue is drawn in its list, or as any other.
     SetCueAppearance {
         list: CueListId,
         cue: CueId,
@@ -162,6 +169,7 @@ pub enum ShowAction {
         cue: CueId,
         at: Option<Position>,
     },
+    /// Whether a cue's lights move to their places while they're dark, before it's taken.
     SetMoveInBlack { list: CueListId, cue: CueId, mib: Mib },
     /// The tracking switches: block, assert, cue-only.
     SetTracking {
@@ -177,6 +185,7 @@ pub enum ShowAction {
         cue: CueId,
         release: Vec<Attribute>,
     },
+    /// The commands a cue runs when it's taken, in place of what they were.
     SetCommands {
         list: CueListId,
         cue: CueId,
@@ -200,12 +209,14 @@ pub enum ShowAction {
     },
     /// Add a part (an effect, a bundle, a look) at the end of a cue's.
     AddPart { list: CueListId, cue: CueId, part: Part },
+    /// Put another part in place of a cue's part `index` (from 0).
     ReplacePart {
         list: CueListId,
         cue: CueId,
         index: usize,
         part: Part,
     },
+    /// Take part `index` (from 0) out of a cue.
     RemovePart { list: CueListId, cue: CueId, index: usize },
     /// Set one of an effect part's parameters (`depth`, `bars`, `duty`).
     SetEffectParam {

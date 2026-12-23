@@ -1345,6 +1345,7 @@ pub enum ItemAction {
         marker: TakeMarkerId,
         at: f64,
     },
+    /// Take a marker out of a take.
     RemoveTakeMarker {
         id: ItemId,
         lane: LaneId,

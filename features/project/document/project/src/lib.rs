@@ -403,6 +403,8 @@ pub enum ProjectAction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Gesture {
+    /// Do a mixer action to a track and to every track its groups have follow it, as moving its
+    /// control does.
     Gang {
         /// A mixer action (`mixer.*`), as the mixer reads it.
         #[schemars(schema_with = "a_mixer_action")]

@@ -1121,6 +1121,8 @@ pub fn catalog() -> serde_json::Value {
                 "contract": entry.name.contract,
                 "effect": entry.effect,
                 "needs": entry.needs,
+                "since": entry.since().to_string(),
+                "deprecated": entry.deprecated().map(|going| serde_json::json!({ "use": going.replaced_by, "removed_in": going.removed_in })),
             })
         })
         .collect();

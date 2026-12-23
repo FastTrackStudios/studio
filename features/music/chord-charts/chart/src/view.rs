@@ -43,6 +43,7 @@ pub enum ChartViewAction {
     },
     /// The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End).
     ChartToFirst,
+    /// The input's cursor to the chart's last note (Ctrl+End).
     ChartToLast,
     /// The note a semitone up or down (↑, ↓).
     StepPitch {
@@ -77,9 +78,11 @@ pub enum ChartViewAction {
     ToggleDot,
     /// The note twice as long, or half (W, Q).
     DoubleDuration,
+    /// The note half as long (Q).
     HalveDuration,
     /// The note a dot longer or shorter (Shift+W, Shift+Q).
     LengthenNote,
+    /// The note a dot shorter (Shift+Q).
     ShortenNote,
     /// The next note flat (-1), sharp (1) or natural (0) (-, +, =).
     SetAccidental {
