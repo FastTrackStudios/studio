@@ -1153,6 +1153,9 @@ fn ableton_over_osc_is_followed_within_23_ms() {
             expected.message(at, r.sent);
         }
         let want = expected.heard(at);
+        // All of it in before the clock moves on: a packet still on its way
+        // then would be stamped as the next burst's.
+        until("the burst arrived", || engine.link.lock().unwrap().osc_arrived.load(std::sync::atomic::Ordering::Acquire) == end as u64);
         until("the burst heard", || {
             engine.link_tick(at);
             let following = engine.following();
