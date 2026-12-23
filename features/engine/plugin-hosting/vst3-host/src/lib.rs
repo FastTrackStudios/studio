@@ -96,6 +96,7 @@ pub struct Setup {
     /// algorithms then (a clipper's oversampling, a dynamic EQ's detection):
     /// told `kRealtime` while REAPER said `kOffline`, the Coco mix's KClip3
     /// and keyed Pro-Q 4 came out 57 to 82 dB from REAPER's render.
+    /// What a new instance is told; [`PluginHost::set_offline`] says otherwise for one.
     pub offline: bool,
 }
 
@@ -509,6 +510,17 @@ impl PluginHost for Vst3Host {
         })
     }
 
+    /// `kOffline` or `kRealtime`, from its next activation.
+    fn set_offline(&self, instance: InstanceId, offline: bool) -> Result<(), PluginError> {
+        self.with_instance(instance, move |hosted| {
+            if !matches!(hosted.lifecycle, Lifecycle::Inactive) {
+                return Err(PluginError::AlreadyActive);
+            }
+            hosted.made.offline = offline;
+            Ok(())
+        })
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.with_instance(instance, move |hosted| {
             hosted.made.load(&state).map_err(|why| PluginError::BadState { why })?;
@@ -597,7 +609,6 @@ impl Reloading for Vst3Host {
         }
         let copy = copy_bundle(&bundle).map_err(|_| ReloadError::NotABundle { path: path.clone() })?;
         let windows = self.0.setup.windows.clone();
-        let offline = self.0.setup.offline;
         self.call(move |state| {
             let of_bundle: Vec<InstanceId> = state.instances.iter().filter(|(_, hosted)| hosted.bundle == bundle).map(|(id, _)| *id).collect();
             if of_bundle.is_empty() {
@@ -613,7 +624,7 @@ impl Reloading for Vst3Host {
                 state_bytes: 0,
             };
             for instance in of_bundle {
-                match remake(state, instance, &module, windows.as_ref(), offline) {
+                match remake(state, instance, &module, windows.as_ref()) {
                     Ok(bytes) => {
                         report.reloaded += 1;
                         report.state_bytes += bytes;
@@ -628,11 +639,11 @@ impl Reloading for Vst3Host {
 
 /// `instance` made again from `module`, with its state and lifecycle (an
 /// open editor opened again, in a new window).
-fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>, windows: Option<&Arc<dyn EditorWindows>>, offline: bool) -> Result<u64, String> {
+fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>, windows: Option<&Arc<dyn EditorWindows>>) -> Result<u64, String> {
     let hosted = state.instances.get_mut(&instance).ok_or("gone")?;
     let saved = hosted.made.save();
     let mut made = Made::new(Rc::clone(module), &hosted.class)?;
-    made.offline = offline;
+    made.offline = hosted.made.offline;
     made.load(&saved)?;
     if let Some(channels) = hosted.main {
         made.set_main_channels(channels);

@@ -119,6 +119,23 @@ fn a_render_lets_its_plug_ins_go_and_leaves_the_live_one() {
     assert!(released[1..].iter().all(|gone| *gone), "each render's let go: {released:?}");
 }
 
+/// As REAPER renders: a plug-in that has other algorithms for it (KClip3's
+/// oversampling) uses them in the file, and goes on in real time live.
+#[test]
+fn a_render_tells_its_plug_ins_they_render_offline_and_the_live_one_plays_on() {
+    let host = host();
+    let config = crate::Config { output: crate::Output::Null, block_frames: 128, ..crate::Config::default() };
+    let song = Song::configured("copies-offline", Some(&host), config);
+    song.track(1, "Tone", None);
+    song.audio(1, 1, 0.0, &vec![0.5; 8_192]);
+    song.effect(Owner::Track(TrackId(1)), 10, &format!("clap:{GAIN_ID}"), &[(0, 1.0)]);
+    render_master(&song);
+    let offline = host.offline(GAIN_ID);
+    assert!(offline.len() > 1, "a render made an instance of its own");
+    assert!(!offline[0], "the live one plays in real time");
+    assert!(offline[1..].iter().all(|told| *told), "each render's told: {offline:?}");
+}
+
 /// A sandboxed plug-in's child on a thread of this process, hosting the
 /// fake host's plug-ins: no process, no plug-in on disk.
 struct ThreadChild;
