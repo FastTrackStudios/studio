@@ -1211,35 +1211,76 @@ mod edit_groups {
         assert_eq!(kick.comp(CompId(1)).unwrap().areas[0].lane, LaneId(2));
     }
 
-    /// What a member had comped of its own, outside the gesture, isn't touched:
-    /// the whole comp isn't written over it.
+    /// The kit with a comp "Comp" on the kick (1) and the snare (2) of these
+    /// areas, each `(start, end, take)`; the snare plays its Take 2.
+    fn comped(kick: &[(f64, f64, u64)], snare: &[(f64, f64, u64)]) -> ProjectState {
+        use comping::{Area, CompId};
+        let mut actions = vec::Vec::new();
+        for (track, comp, first, areas) in [(1, CompId(1), 0, kick), (2, CompId(5), 10, snare)] {
+            let on = |action| LaneAction { owner: Owner::Track(TrackId(track)), action };
+            actions.push(on(C::CreateComp { id: comp, name: "Comp".into() }));
+            actions.extend(areas.iter().map(|(start, end, take)| on(C::AddCompArea { comp, area: Area::new(*start, *end, LaneId(first + take)) })));
+        }
+        actions.push(LaneAction { owner: Owner::Track(TrackId(2)), action: C::PlayLane { lane: LaneId(12) } });
+        done(&kit(), &actions)
+    }
+
+    /// `action` on the kick's comp, across the group: the snare's areas after
+    /// it, each `(start, end, take)`, and what it plays.
+    fn snare_after(kit: &ProjectState, action: C) -> (vec::Vec<(f64, f64, u64)>, Option<comping::Choice>) {
+        let after = done(kit, &kit.comped_across_group(TrackId(1), &[action]).unwrap());
+        let snare = after.comping(Owner::Track(TrackId(2)));
+        (snare.comp(comping::CompId(5)).unwrap().areas.iter().map(|area| (area.start, area.end, area.lane.0 - 10)).collect(), snare.active())
+    }
+
+    /// Only what's swiped is the group's: the pieces a swipe leaves of an old
+    /// area on the first track are no gesture, and what another track had
+    /// there and elsewhere stays its own.
     #[test]
-    fn a_swipe_leaves_what_the_other_tracks_had_comped_elsewhere() {
+    fn a_swipe_is_only_itself_on_a_track_comped_otherwise() {
         use comping::{Area, Choice, CompId};
-        let on = |track: u64, action| LaneAction { owner: Owner::Track(TrackId(track)), action };
-        let (kick, snare) = (CompId(1), CompId(5));
-        let own = Area::new(10.0, 12.0, LaneId(11));
-        let kit = done(&kit(), &[
-            on(1, C::CreateComp { id: kick, name: "Comp".into() }),
-            on(1, C::AddCompArea { comp: kick, area: Area::new(10.0, 14.0, LaneId(2)) }),
-            on(1, C::AddCompArea { comp: kick, area: Area::new(4.0, 6.0, LaneId(1)) }),
-            on(2, C::CreateComp { id: snare, name: "Comp".into() }),
-            on(2, C::AddCompArea { comp: snare, area: own }),
-            on(2, C::AddCompArea { comp: snare, area: Area::new(4.0, 6.0, LaneId(12)) }),
-            on(2, C::PlayLane { lane: LaneId(12) }),
-        ]);
-        let swiped = done(&kit, &kit.comped_across_group(TrackId(1), &[C::AddCompArea { comp: kick, area: Area::new(0.0, 5.0, LaneId(2)) }]).unwrap());
-        let theirs = swiped.comping(Owner::Track(TrackId(2)));
-        assert_eq!(theirs.comp(snare).unwrap().areas, [Area::new(0.0, 5.0, LaneId(12)), Area::new(5.0, 6.0, LaneId(11)), own]);
-        assert_eq!(theirs.active(), Some(Choice::Lane(LaneId(12))), "the gesture chose nothing: it plays what it played");
-        // Taken out on the kick, taken out on the snare: only that stretch.
-        let taken = done(&swiped, &swiped.comped_across_group(TrackId(1), &[C::RemoveCompArea { comp: kick, index: 0 }]).unwrap());
-        assert_eq!(taken.comping(Owner::Track(TrackId(2))).comp(snare).unwrap().areas, [Area::new(5.0, 6.0, LaneId(11)), own]);
-        // The comp chosen on the kick is chosen on the snare, its areas as they were.
-        let chosen = done(&taken, &taken.comped_across_group(TrackId(1), &[C::SetActiveComp { id: Some(kick) }]).unwrap());
-        let theirs = chosen.comping(Owner::Track(TrackId(2)));
-        assert_eq!(theirs.active(), Some(Choice::Comp(snare)));
-        assert_eq!(theirs.comps(), taken.comping(Owner::Track(TrackId(2))).comps());
+        let swipe = |start, end, take| C::AddCompArea { comp: CompId(1), area: Area::new(start, end, LaneId(take)) };
+        let kit = comped(&[(0.0, 10.0, 1), (20.0, 24.0, 2)], &[(0.0, 10.0, 2), (20.0, 22.0, 1)]);
+        let (areas, plays) = snare_after(&kit, swipe(4.0, 6.0, 1));
+        assert_eq!(areas, [(0.0, 4.0, 2), (4.0, 6.0, 1), (6.0, 10.0, 2), (20.0, 22.0, 1)]);
+        assert_eq!(plays, Some(Choice::Lane(LaneId(12))), "the gesture chose nothing: it plays what it played");
+        // The kick swiped as it already is: the snare comes along all the same.
+        let (areas, _) = snare_after(&kit, swipe(0.0, 10.0, 1));
+        assert_eq!(areas, [(0.0, 10.0, 1), (20.0, 22.0, 1)]);
+        // Only chosen: nothing else is touched.
+        let (areas, plays) = snare_after(&kit, C::SetActiveComp { id: Some(CompId(1)) });
+        assert_eq!((areas, plays), (vec![(0.0, 10.0, 2), (20.0, 22.0, 1)], Some(Choice::Comp(CompId(5)))));
+    }
+
+    /// Every other gesture on an area, on a track with the same areas and on
+    /// one whose areas differ there.
+    #[test]
+    fn an_areas_gestures_find_the_other_tracks_area_by_its_times() {
+        use comping::{CompId, Edge};
+        let comp = CompId(1);
+        let same = comped(&[(0.0, 2.0, 1), (2.0, 4.0, 2)], &[(0.0, 2.0, 1), (2.0, 4.0, 2)]);
+        let apart = comped(&[(0.0, 2.0, 1), (2.0, 4.0, 2)], &[(1.0, 3.0, 1), (3.0, 6.0, 2)]);
+        let swap = || C::SwapCompArea { comp, index: 1, back: false };
+        assert_eq!(snare_after(&same, swap()).0, [(0.0, 2.0, 1), (2.0, 4.0, 1)]);
+        assert_eq!(snare_after(&apart, swap()).0, [(1.0, 2.0, 1), (2.0, 4.0, 1), (4.0, 6.0, 2)], "that stretch from that take");
+        let remove = || C::RemoveCompArea { comp, index: 1 };
+        assert_eq!(snare_after(&same, remove()).0, [(0.0, 2.0, 1)]);
+        assert_eq!(snare_after(&apart, remove()).0, [(1.0, 2.0, 1), (4.0, 6.0, 2)], "that stretch out");
+        let edge = || C::MoveCompAreaEdge { comp, index: 0, edge: Edge::End, to: 1.5 };
+        assert_eq!(snare_after(&same, edge()).0, [(0.0, 1.5, 1), (1.5, 4.0, 2)]);
+        assert_eq!(snare_after(&apart, edge()).0, [(1.0, 3.0, 1), (3.0, 6.0, 2)], "it has no edge there");
+        let split = || C::SplitCompArea { comp, index: 1, at: 2.5 };
+        assert_eq!(snare_after(&same, split()).0, [(0.0, 2.0, 1), (2.0, 2.5, 2), (2.5, 4.0, 2)]);
+        assert_eq!(snare_after(&apart, split()).0, [(1.0, 2.5, 1), (2.5, 3.0, 1), (3.0, 6.0, 2)], "cut at the same time");
+        assert_eq!(snare_after(&same, C::ClearComp { id: comp }).0, []);
+        assert_eq!(snare_after(&apart, C::CompWholeLane { comp, lane: LaneId(2), start: 0.0, end: 8.0 }).0, [(0.0, 8.0, 2)]);
+        // Cut and joined again across the group: back as it was.
+        let cut = done(&same, &same.comped_across_group(TrackId(1), &[split()]).unwrap());
+        assert_eq!(snare_after(&cut, C::JoinCompAreas { comp, index: 1 }).0, [(0.0, 2.0, 1), (2.0, 4.0, 2)]);
+        let faded = done(&same, &same.comped_across_group(TrackId(1), &[C::SetCompAreaFades { comp, index: 1, fade_in: 0.1, fade_out: 0.2 }]).unwrap());
+        let snare = faded.comping(Owner::Track(TrackId(2)));
+        let area = snare.comp(CompId(5)).unwrap().areas[1];
+        assert_eq!((area.fade_in, area.fade_out), (0.1, 0.2));
     }
 
     /// A track of the group with no comp of the name gets the whole comp, and

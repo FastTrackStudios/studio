@@ -13,7 +13,7 @@
 
 use alloc::{format, string::String, vec::Vec};
 
-use comping::{Area, Choice, Comp, CompId, Comping, CompingAction, LaneId};
+use comping::{Area, Choice, Comp, CompId, Comping, CompingAction, Edge, LaneId};
 use item::{Item, ItemId, Take};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -150,32 +150,36 @@ impl ProjectState {
         }
     }
 
-    /// `actions` on track `track`'s comping (one gesture), and what they did
-    /// to a comp's areas done on each other track of the track's edit group
-    /// that has lanes, in its comp of the same name: the areas the gesture
-    /// took out go from it, those it put in or changed go in with the same
-    /// times and fades, each from its lane of the same id and name, else its
-    /// one lane of that name. So a swipe on one mic of a drum kit comps the
-    /// kit, phase-locked. What a track had comped of its own elsewhere stays.
-    /// A track with no comp of that name gets one, the whole comp. A comp the
-    /// gesture chose is chosen on each. Not in a group, or the group's other
-    /// tracks without lanes: `actions` alone. Lanes, and renaming, moving or
-    /// deleting a comp, stay the track's own.
+    /// `actions` on track `track`'s comping (one gesture), and the same done
+    /// on each other track of the track's edit group that has lanes, in its
+    /// comp of the same name ([`followed`]): a swipe is a swipe over what
+    /// that track has there, an area taken from another lane or moved at an
+    /// edge is its area there, each from its lane of the same id and name,
+    /// else its one lane of that name, with the same times and fades. So a
+    /// swipe on one mic of a drum kit comps the kit, phase-locked, and what a
+    /// track had comped of its own outside the gesture stays. A track with no
+    /// comp of that name gets one, the whole comp. A comp the gesture chose
+    /// is chosen on each. Not in a group, or the group's other tracks without
+    /// lanes: `actions` alone. Lanes, and renaming, moving or deleting a
+    /// comp, stay the track's own.
     ///
     /// # Errors
     ///
-    /// Whatever refuses `actions` on the track, and
-    /// [`ProjectRefusal::LanesDiffer`] when a track of the group with lanes
-    /// has none for a lane the gesture takes from.
+    /// Whatever refuses `actions` on the track or what follows it on another,
+    /// and [`ProjectRefusal::LanesDiffer`] when a track of the group with
+    /// lanes has none for a lane the gesture takes from.
     pub fn comped_across_group(&self, track: TrackId, actions: &[CompingAction]) -> Result<Vec<LaneAction>, ProjectError> {
         let owner = Owner::Track(track);
         let mut out: Vec<LaneAction> = actions.iter().map(|action| LaneAction { owner, action: action.clone() }).collect();
-        let mut after = self.clone();
+        // The track's comping before each action, and after the last.
+        let mut steps = alloc::vec![self.comping(owner)];
+        let mut project = self.clone();
         for action in &out {
-            after = after.apply_lanes(action)?;
+            project = project.apply_lanes(action)?;
+            steps.push(project.comping(owner));
         }
         let Some(group) = self.editing.group_of(track) else { return Ok(out) };
-        let (before, after) = (self.comping(owner), after.comping(owner));
+        let after = project.comping(owner);
         let mut touched: Vec<CompId> = actions.iter().filter_map(touched_comp).collect();
         touched.sort_unstable();
         touched.dedup();
@@ -210,23 +214,21 @@ impl ProjectState {
                 let named = |theirs: &&Comp| theirs.name == comp.name;
                 let existing = now.comp(*id).filter(named).or_else(|| now.comps().iter().find(named)).map(|theirs| theirs.id);
                 let theirs = existing.unwrap_or_else(|| CompId(now.comps().iter().map(|c| c.id.0).max().unwrap_or(0) + 1));
-                let old: &[Area] = if existing.is_some() {
-                    before.comp(*id).map(|comp| comp.areas.as_slice()).unwrap_or_default()
+                if existing.is_some() {
+                    for (n, action) in actions.iter().enumerate().filter(|(_, action)| touched_comp(action) == Some(*id)) {
+                        let (Some(before), Some(after), Some(there)) = (steps[n].comp(*id), steps[n + 1].comp(*id), now.comp(theirs)) else { continue };
+                        match followed(action, before, after, there, &lane_for) {
+                            Ok(same) => same.into_iter().try_for_each(|action| follow(&mut now, action))?,
+                            Err(name) => missing.push((name, member)),
+                        }
+                    }
                 } else {
                     follow(&mut now, CompingAction::CreateComp { id: theirs, name: comp.name.clone() })?;
-                    &[]
-                };
-                for gone in old.iter().filter(|area| !comp.areas.contains(area)) {
-                    let same_place = |area: &Area| area.start == gone.start && area.end == gone.end;
-                    let at = now.comp(theirs).and_then(|theirs| theirs.areas.iter().position(same_place));
-                    if let Some(index) = at.and_then(|at| u32::try_from(at).ok()) {
-                        follow(&mut now, CompingAction::RemoveCompArea { comp: theirs, index })?;
-                    }
-                }
-                for area in comp.areas.iter().filter(|area| !old.contains(area)) {
-                    match lane_for(area.lane) {
-                        Ok(lane) => follow(&mut now, CompingAction::AddCompArea { comp: theirs, area: Area { lane, ..*area } })?,
-                        Err(name) => missing.push((name, member)),
+                    for area in &comp.areas {
+                        match lane_for(area.lane) {
+                            Ok(lane) => follow(&mut now, CompingAction::AddCompArea { comp: theirs, area: Area { lane, ..*area } })?,
+                            Err(name) => missing.push((name, member)),
+                        }
                     }
                 }
                 if after.active() == Some(Choice::Comp(*id)) && (chooses || existing.is_none()) {
@@ -431,6 +433,64 @@ fn choose(choice: Option<Choice>) -> CompingAction {
         Some(Choice::Comp(id)) => CompingAction::SetActiveComp { id: Some(id) },
         None => CompingAction::SetActiveComp { id: None },
     }
+}
+
+/// What `action` on a comp that went from `before` to `after` comes to on
+/// `theirs`, the same comp of another track of the group: a swipe swiped
+/// over whatever they have; an area named by its place in `before` found by
+/// its times, since their areas can differ. Where they have no area with
+/// those times, one taken from another lane or taken out is that stretch of
+/// theirs, and an edge, a cut, a join or a fade is nothing of theirs. Refused
+/// with the lane's name when `lane_for` knows none of theirs for it.
+fn followed(action: &CompingAction, before: &Comp, after: &Comp, theirs: &Comp, lane_for: &dyn Fn(LaneId) -> Result<LaneId, String>) -> Result<Vec<CompingAction>, String> {
+    use CompingAction as C;
+    let comp = theirs.id;
+    let place = |is: &dyn Fn(&Area) -> bool| theirs.areas.iter().position(is).and_then(|at| u32::try_from(at).ok());
+    let area = |of: &Comp, index: u32| of.areas.get(index as usize).copied();
+    let same_times = |area: Area| place(&|own| own.start == area.start && own.end == area.end);
+    let one = |action: Option<C>| action.into_iter().collect::<Vec<C>>();
+    Ok(match *action {
+        C::AddCompArea { area, .. } => alloc::vec![C::AddCompArea { comp, area: Area { lane: lane_for(area.lane)?, ..area } }],
+        C::CompWholeLane { lane, start, end, .. } => alloc::vec![C::CompWholeLane { comp, lane: lane_for(lane)?, start, end }],
+        C::ClearComp { .. } => alloc::vec![C::ClearComp { id: comp }],
+        C::SetCompAreaLane { index, .. } | C::SwapCompArea { index, .. } => match area(after, index) {
+            Some(taken) => {
+                let lane = lane_for(taken.lane)?;
+                alloc::vec![match same_times(taken) {
+                    Some(index) => C::SetCompAreaLane { comp, index, lane },
+                    None => C::AddCompArea { comp, area: Area { lane, ..taken } },
+                }]
+            }
+            None => Vec::new(),
+        },
+        C::RemoveCompArea { index, .. } => match area(before, index) {
+            Some(gone) => match same_times(gone) {
+                Some(index) => alloc::vec![C::RemoveCompArea { comp, index }],
+                // Swiped over, then that taken out: their stretch, cut clean.
+                None => {
+                    let at = theirs.areas.iter().filter(|own| own.start < gone.start).count();
+                    let over = C::AddCompArea { comp, area: Area::new(gone.start, gone.end, lane_for(gone.lane)?) };
+                    u32::try_from(at).map(|index| alloc::vec![over, C::RemoveCompArea { comp, index }]).unwrap_or_default()
+                }
+            },
+            None => Vec::new(),
+        },
+        C::MoveCompAreaEdge { index, edge, to, .. } => one(area(before, index).and_then(|moved| {
+            let index = place(&|own| match edge {
+                Edge::Start => own.start == moved.start,
+                Edge::End => own.end == moved.end,
+            })?;
+            Some(C::MoveCompAreaEdge { comp, index, edge, to })
+        })),
+        C::SplitCompArea { at, .. } => one(place(&|own| at > own.start && at < own.end).map(|index| C::SplitCompArea { comp, index, at })),
+        C::JoinCompAreas { index, .. } => one(area(before, index).and_then(|first| {
+            let index = place(&|own| own.end == first.end)?;
+            let (own, next) = (area(theirs, index)?, area(theirs, index + 1)?);
+            (own.end == next.start && own.lane == next.lane).then_some(C::JoinCompAreas { comp, index })
+        })),
+        C::SetCompAreaFades { index, fade_in, fade_out, .. } => one(area(before, index).and_then(same_times).map(|index| C::SetCompAreaFades { comp, index, fade_in, fade_out })),
+        _ => Vec::new(),
+    })
 }
 
 /// The comp an action changes or makes, if any.
