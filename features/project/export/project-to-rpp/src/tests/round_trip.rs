@@ -679,3 +679,35 @@ fn a_parameters_envelope_is_written_with_its_effect_in_the_parameters_own_units(
         assert_eq!((&after.points, after.range), (&before.points, before.range), "read back the same");
     }
 }
+
+/// A project REAPER saved with a tone through two stock JS effects, an
+/// envelope on three of their sliders in the sliders' own units (the
+/// volume's -150 to 150 dB, the dynamics' detector gain, -40 to 40, and
+/// wet mix, -150 to 24), every point shape: each is written with its JS
+/// effect over the range it was read with, its points in decibels again,
+/// and reads back the same. (REAPER, rendering this file and the one
+/// written, hears no difference.)
+#[test]
+fn a_js_sliders_envelope_is_written_with_its_effect_in_the_sliders_own_units() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-js-envelopes.RPP");
+    let first = read(&std::fs::read_to_string(&path).expect("the fixture"));
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::Envelopes { .. } | What::Effects { .. })), "all written: {said:?}");
+    for header in ["<PARMENV 0 -150 150 0\n", "<PARMENV 1 -40 40 0\n", "<PARMENV 8 -150 24 0\n"] {
+        assert!(written.text.contains(header), "{header} in:\n{}", written.text);
+    }
+    for point in ["PT 0.000000 -18.000000 0", "PT 0.800000 12.000000 5 1 0 0 -0.6", "PT 2.400000 -3.000000 1"] {
+        assert!(written.text.contains(point), "{point} in:\n{}", written.text);
+    }
+    // After the JS block and before its WAK, as REAPER keeps it.
+    let volume = written.text.find("<JS utility/volume").expect("the volume");
+    let envelope = written.text.find("<PARMENV 0 -150 150 0").expect("its envelope");
+    let wak = written.text[volume..].find("WAK 0 0").expect("its WAK") + volume;
+    assert!(volume < envelope && envelope < wak, "{}", written.text);
+    let second = read(&written.text);
+    assert_eq!(second.automation.envelopes().len(), 3);
+    for (before, after) in first.automation.envelopes().iter().zip(second.automation.envelopes()) {
+        assert_eq!((&after.points, after.range), (&before.points, before.range), "read back the same");
+    }
+}
