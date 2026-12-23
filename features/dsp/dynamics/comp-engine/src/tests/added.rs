@@ -156,6 +156,59 @@ fn an_automatic_threshold_lies_as_far_from_the_program_whatever_its_level() {
     near(reduction(reference, 1.0), reduction(reference, 0.0), 0.2);
 }
 
+/// Switched off and on again, or played over after bands or the measured
+/// model, it hears the program it finds, not the one it left.
+#[test]
+fn an_automatic_threshold_switched_on_again_starts_over() {
+    let la2a = comp::profiles::profile_index(comp::profiles::LA2A).unwrap() as f64;
+    let mut playing = Playing::new(&[&HARD[..], &[(id::AUTO_THRESHOLD, 1.0)]].concat());
+    let reader = playing.controller.reader();
+    let set = |playing: &Playing, name: &str, value: f64| {
+        let at = comp::position(name).unwrap();
+        playing
+            .controller
+            .set_index(at as u32, comp::parameters()[at].normalize(value))
+            .unwrap();
+    };
+    for (name, away, back) in [(id::AUTO_THRESHOLD, 0.0, 1.0), (id::PROFILE, la2a, 0.0), ("bands", 1.0, 0.0)] {
+        playing.tone(188 * 10, 1_000.0, [0.5; 2]);
+        let _primed = reader.read();
+        playing.tone(4, 1_000.0, [0.5; 2]);
+        let loud = reader.read().threshold;
+        assert!(loud > -22.0, "{name}: it lies high over a loud program: {loud}");
+        set(&playing, name, away);
+        playing.tone(188 * 2, 1_000.0, [0.5; 2]);
+        set(&playing, name, back);
+        // A second of quiet sound: the loud program would still weigh on it.
+        playing.tone(188, 1_000.0, [0.02; 2]);
+        let _primed = reader.read();
+        playing.tone(4, 1_000.0, [0.02; 2]);
+        let quiet = reader.read().threshold;
+        assert!(quiet < -36.0, "{name}: {quiet}");
+    }
+}
+
+/// One sample that is no number, or endless, doesn't stay in the average.
+#[test]
+fn an_automatic_threshold_survives_a_broken_sample() {
+    use dynamics_dsp::comp::{CompressorConfig, Model, ProCControls, ProcessSpec};
+    for broken in [f64::NAN, f64::INFINITY, 1e200] {
+        let controls = ProCControls {
+            auto_threshold: true,
+            ..ProCControls::default()
+        };
+        let spec = ProcessSpec::new(48_000.0, 64).unwrap();
+        let mut comp = CompressorConfig::new(Model::ProC(controls)).prepare(spec).unwrap().processor();
+        for i in 0..48_000 {
+            let x = 0.2 * (f64::from(i) * 0.1).sin();
+            let key = if i == 9_000 { broken } else { x };
+            let _ = comp.process_frame_with_sidechain([x; 2], [key; 2]);
+        }
+        let threshold = comp.threshold_db();
+        assert!((-40.0..0.0).contains(&threshold), "{broken}: {threshold}");
+    }
+}
+
 #[test]
 fn the_key_has_a_level_and_its_bands_a_switch_and_a_slope() {
     let reduction = |hz: f32, set: &[(&str, f64)]| {
@@ -205,7 +258,7 @@ fn the_drive_sits_after_the_gain_stage_or_before_it() {
 }
 
 #[test]
-fn a_reader_sees_the_key_the_loudness_and_the_bands_and_nothing_is_measured_unread() {
+fn a_reader_sees_the_key_the_loudness_and_the_bands_allocating_nothing() {
     let cut = [("scshape_1", 3.0), ("scfreq_1", 4_000.0), ("scslope_1", 5.0)];
     let mut playing = Playing::new(&[&HARD[..], &cut, &[(id::AUTO_THRESHOLD, 1.0)]].concat());
     let reader = playing.controller.reader();
@@ -217,6 +270,7 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_and_nothing_is_measured_unre
     let hz = |db: &[f32]| 20.0 * 1000_f32.powf(at(db) / (crate::SPECTRUM_BINS - 1) as f32);
     assert!((hz(&seen.input) / 1_000.0 - 1.0).abs() < 0.06, "{}", hz(&seen.input));
     assert!(peak(&seen.key) < peak(&seen.input) - 60.0, "behind its cut");
+    assert!(peak(&seen.key) > -119.0, "but heard");
     // Half scale on both sides: -9 dB mean each, so -6 LUFS and a little.
     near(seen.input_loudness, -6.0, 0.5);
     near(*seen.input_mean.last().unwrap(), -9.03, 0.2);
@@ -226,11 +280,31 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_and_nothing_is_measured_unre
     let feeds = seen.feeds();
     assert_eq!(feeds.len(), 15);
 
+    // Unread for a second it stops. A panel opened again isn't told what
+    // was so the last time: nothing, then what plays now.
     let meters = playing.controller.meters();
     playing.tone(300, 1_000.0, [0.5; 2]);
     playing.tone(100, 1_000.0, [0.05; 2]);
     near(meters.readings().input_peak_db[0], -26.0, 0.1);
-    near(reader.read().input_loudness, -6.0, 0.5);
+    for _ in 0..2 {
+        let again = reader.read();
+        assert_eq!((again.input_loudness, again.key_peak), (-120.0, -120.0));
+        assert!(
+            [&again.input, &again.output, &again.key]
+                .iter()
+                .all(|db| db.iter().all(|x| *x == -120.0))
+        );
+        assert!(again.input_mean.iter().all(|x| *x == -96.0));
+        assert_eq!(again.threshold, -30.0, "as set");
+        assert_eq!(again.feeds().len(), 15);
+    }
+    playing.tone(8, 1_000.0, [0.05; 2]);
+    let soon = reader.read();
+    assert!(
+        peak(&soon.input) < -25.0 && soon.input_loudness < -26.0,
+        "none of the loud part: {}",
+        soon.input_loudness
+    );
     playing.tone(120, 1_000.0, [0.05; 2]);
     near(reader.read().input_loudness, -26.0, 0.5);
 
@@ -239,6 +313,8 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_and_nothing_is_measured_unre
     let _primed = reader.read();
     banded.tone(100, 300.0, [0.5; 2]);
     let seen = reader.read();
+    assert_eq!(peak(&seen.key), -120.0, "each band has its own key");
+    assert_eq!(seen.threshold, comp::parameters()[0].default as f32, "as set");
     assert!(seen.band_reduction[1] > 10.0, "{:?}", seen.band_reduction);
     assert_eq!(seen.band_reduction[3..], [0.0; 3], "unused");
     assert_eq!(banded.comp.latency(), 0);

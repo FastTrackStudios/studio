@@ -12,7 +12,7 @@ use dsp_core::num;
 
 use crate::comp::model::{
     CompressorConfig, CompressorProcessor, MeterSnapshot, Model, PreparedCompressor, ProCControls, ProcessSpec, SidechainBand,
-    SidechainFilterBank,
+    KeyPath, SidechainFilterBank,
 };
 
 pub const SC_EQ_BANDS_COUNT: usize = SC_EQ_BANDS;
@@ -76,8 +76,7 @@ pub struct CompChain {
     // (when running `Model::ProC`, `pro_c` owns lookahead, sidechain EQ, and oversampling).
     pub lookahead_samples: usize,
     override_lookahead: OverrideLookahead,
-    override_filters: SidechainFilterBank,
-    override_key_gain: f64,
+    override_key: KeyPath,
 }
 
 impl CompChain {
@@ -104,8 +103,7 @@ impl CompChain {
             override_mix: 0.0,
             lookahead_samples: 0,
             override_lookahead,
-            override_filters: SidechainFilterBank::bypassed(),
-            override_key_gain: 1.0,
+            override_key: KeyPath::new(SidechainFilterBank::bypassed(), 0.0),
         }
     }
 
@@ -151,6 +149,9 @@ impl CompChain {
     /// switching to/from `ProC` crossfades over 5 ms. Allocates nothing for
     /// `Generic` and `La2aGray`.
     pub fn set_model(&mut self, prepared: &PreparedCompressor) {
+        if !self.override_enabled {
+            self.override_key.settle();
+        }
         if let Some(model) = &mut self.override_model {
             if model.apply(prepared).is_err() {
                 self.override_model = Some(prepared.processor());
@@ -162,7 +163,10 @@ impl CompChain {
     }
 
     /// Return to the unified `ProC` component processor with a 5 ms crossfade.
-    pub const fn clear_model(&mut self) {
+    pub fn clear_model(&mut self) {
+        if self.override_enabled {
+            self.pro_c.come_back();
+        }
         self.override_enabled = false;
     }
 
@@ -297,7 +301,7 @@ impl CompChain {
         }
         self.override_mix = if self.override_enabled { 1.0 } else { 0.0 };
         self.override_lookahead.clear();
-        self.override_filters.reset();
+        self.override_key.reset();
     }
 
     /// Process a single stereo sample using internal sidechain.
@@ -331,7 +335,7 @@ impl CompChain {
         };
 
         let delayed = self.override_lookahead.exchange(in_frame);
-        let filtered_key = self.filter_override_key(key_frame);
+        let filtered_key = self.override_key.tick(key_frame);
         if self.override_mix >= 1.0 {
             self.pro_c.hear_key(filtered_key);
         }
@@ -377,14 +381,7 @@ impl CompChain {
     }
 
     fn sync_override_filters(&mut self, c: &ProCControls) {
-        self.override_filters.update_from_controls(c, self.spec.sample_rate(), false);
-        self.override_key_gain = crate::comp::components::db_gain(c.sc_level_db);
-    }
-
-    #[inline]
-    fn filter_override_key(&mut self, [left, right]: [f64; 2]) -> [f64; 2] {
-        self.override_filters
-            .tick(left * self.override_key_gain, right * self.override_key_gain)
+        self.override_key.configure(c, self.spec.sample_rate());
     }
 
     /// Keep the detector's key from now on, or stop
@@ -400,9 +397,18 @@ impl CompChain {
     }
 
     /// The threshold in force ([`CompressorProcessor::threshold_db`]).
+    /// A mounted model has none: as set.
     #[must_use]
     pub fn threshold_db(&self) -> f64 {
+        if self.override_enabled {
+            return self.controls().threshold_db;
+        }
         self.pro_c.threshold_db()
+    }
+
+    /// See [`CompressorProcessor::come_back`].
+    pub fn come_back(&mut self) {
+        self.pro_c.come_back();
     }
 }
 

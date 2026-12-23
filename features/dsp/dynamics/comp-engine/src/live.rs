@@ -6,63 +6,24 @@
 
 use super::{CompController, CompMeters, METER_HISTORY_LEN, Values};
 use dsp_core::audio::loudness::KWeightingFilter;
+use dsp_core::audio::spectrum::{self, Levels, Ring};
 use dsp_core::audio::watched::Watched;
-use dynamics_dsp::comp::CompChain;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 /// Points across a spectrum, 20 Hz to 20 kHz evenly in octaves.
 pub const SPECTRUM_BINS: usize = 128;
-/// Samples a spectrum is measured over.
-const WINDOW: usize = 2048;
-/// Frames one look keeps the audio thread measuring for.
-const LOOK_FRAMES: u32 = 32_768;
-const SILENT_DB: f32 = -120.0;
+/// How long one look keeps the audio thread measuring.
+const LOOK_SECONDS: f64 = 0.7;
+const SILENT_DB: f32 = spectrum::SILENT_DB;
 const NO_HISTORY_DB: f32 = -96.0;
-
-/// The last [`WINDOW`] samples of one signal.
-struct Ring {
-    kept: Box<[AtomicU32]>,
-    next: AtomicUsize,
-}
-
-impl Default for Ring {
-    fn default() -> Self {
-        Self {
-            kept: (0..WINDOW).map(|_| AtomicU32::new(0)).collect(),
-            next: AtomicUsize::new(0),
-        }
-    }
-}
-
-impl Ring {
-    fn keep(&self, samples: impl Iterator<Item = f32>) {
-        let mut at = self.next.load(Ordering::Relaxed);
-        for sample in samples {
-            self.kept[at].store(sample.to_bits(), Ordering::Relaxed);
-            at = (at + 1) % WINDOW;
-        }
-        self.next.store(at, Ordering::Release);
-    }
-
-    fn silence(&self) {
-        for sample in &self.kept {
-            sample.store(0, Ordering::Relaxed);
-        }
-    }
-
-    fn spectrum(&self, rate: f64) -> Vec<f32> {
-        let from = self.next.load(Ordering::Acquire);
-        let window: Vec<f32> = (0..WINDOW)
-            .map(|at| f32::from_bits(self.kept[(from + at) % WINDOW].load(Ordering::Relaxed)))
-            .collect();
-        dynamics_dsp::comp::multiband::spectrum_of(&window, rate, SPECTRUM_BINS as u32)
-    }
-}
 
 /// Shared between the audio thread and a reader.
 pub(crate) struct Live {
     watched: Watched,
+    /// Whether what's here has been kept up since somebody began to look.
+    /// If not it's from the last time, and no reader is told it.
+    current: AtomicBool,
     input: Ring,
     output: Ring,
     key: Ring,
@@ -78,14 +39,16 @@ pub(crate) struct Live {
     since: AtomicUsize,
 }
 
-impl Default for Live {
-    fn default() -> Self {
+impl Live {
+    pub fn new(rate: f64) -> Self {
+        let ring = || Ring::new(spectrum::window(rate));
         let at = |db: f32| AtomicU32::new(db.to_bits());
         Self {
             watched: Watched::default(),
-            input: Ring::default(),
-            output: Ring::default(),
-            key: Ring::default(),
+            current: AtomicBool::new(false),
+            input: ring(),
+            output: ring(),
+            key: ring(),
             input_loudness: at(SILENT_DB),
             output_loudness: at(SILENT_DB),
             key_peak: at(SILENT_DB),
@@ -95,9 +58,7 @@ impl Default for Live {
             since: AtomicUsize::new(0),
         }
     }
-}
 
-impl Live {
     pub fn is_watched(&self) -> bool {
         self.watched.is_watched()
     }
@@ -168,7 +129,6 @@ impl Loudness {
 pub(crate) struct Measuring {
     input: Loudness,
     output: Loudness,
-    going: bool,
 }
 
 fn mean_db(left: &[f64], right: &[f64]) -> f64 {
@@ -185,24 +145,26 @@ impl Measuring {
         Self {
             input: Loudness::new(rate),
             output: Loudness::new(rate),
-            going: false,
         }
     }
 
-    pub const fn rest(&mut self) {
-        self.going = false;
+    /// Nobody looks.
+    pub fn rest(&self, meters: &CompMeters) {
+        meters.live.current.store(false, Ordering::Relaxed);
     }
 
     /// What's about to be compressed.
     pub fn enter(&mut self, meters: &CompMeters, left: &[f64], right: &[f64]) {
         let live = &meters.live;
         let at = meters.write_pos.load(Ordering::Relaxed);
-        if !self.going {
-            self.going = true;
+        if !live.current.load(Ordering::Relaxed) {
             self.input.reset();
             self.output.reset();
             for ring in [&live.input, &live.output, &live.key] {
                 ring.silence();
+            }
+            for level in [&live.input_loudness, &live.output_loudness] {
+                store(level, f64::from(SILENT_DB));
             }
             live.since.store(at, Ordering::Relaxed);
         }
@@ -211,18 +173,21 @@ impl Measuring {
         store(&live.input_mean[at % METER_HISTORY_LEN], mean_db(left, right));
     }
 
-    /// What left, before the meters move on in their history.
-    pub fn leave(&mut self, meters: &CompMeters, left: &[f64], right: &[f64], chain: &CompChain) {
+    /// What left, before the meters move on in their history; what the
+    /// detector heard (nothing where the bands have their own), and the
+    /// threshold it was held against.
+    pub fn leave(&mut self, meters: &CompMeters, left: &[f64], right: &[f64], key: &[f32], threshold_db: f64) {
         let live = &meters.live;
         let at = meters.write_pos.load(Ordering::Relaxed);
         live.output.keep(middle(left, right));
         self.output.hear(left, right, &live.output_loudness);
         store(&live.output_mean[at % METER_HISTORY_LEN], mean_db(left, right));
-        let key = chain.key_heard();
-        live.key.keep(key.iter().copied());
+        let unheard = left.len().saturating_sub(key.len());
+        live.key.keep(key.iter().copied().chain(std::iter::repeat_n(0.0, unheard)));
         let peak = key.iter().fold(1e-6_f32, |peak, x| peak.max(x.abs()));
         store(&live.key_peak, 20.0 * f64::from(peak).log10());
-        store(&live.threshold, chain.threshold_db());
+        store(&live.threshold, threshold_db);
+        live.current.store(true, Ordering::Release);
         live.watched.played(left.len() as u32);
     }
 }
@@ -242,6 +207,7 @@ pub struct Readings {
     /// The detector's key, its last block's peak.
     pub key_peak: f32,
     /// The threshold in force: as set, or where the program has put it.
+    /// Bands put each its own; this is the one set.
     pub threshold: f32,
     /// The mean (RMS) level of each block of the meters' history, the
     /// oldest first.
@@ -252,6 +218,24 @@ pub struct Readings {
 }
 
 impl Readings {
+    /// Before anything is measured, with the threshold as set.
+    fn nothing(threshold: f32) -> Self {
+        let silent = || vec![SILENT_DB; SPECTRUM_BINS];
+        let empty = || vec![NO_HISTORY_DB; METER_HISTORY_LEN];
+        Self {
+            output: silent(),
+            input: silent(),
+            key: silent(),
+            input_loudness: SILENT_DB,
+            output_loudness: SILENT_DB,
+            key_peak: SILENT_DB,
+            threshold,
+            input_mean: empty(),
+            output_mean: empty(),
+            band_reduction: [0.0; 6],
+        }
+    }
+
     /// These by the names a face's meters bind (`effect-schemas`).
     #[must_use]
     pub fn feeds(&self) -> Vec<(String, Vec<f64>)> {
@@ -282,14 +266,20 @@ pub struct Reader {
     meters: Arc<CompMeters>,
     values: Box<dyn Fn() -> Values + Send + Sync>,
     rate: f64,
+    levels: Levels,
 }
 
 impl Reader {
-    /// The compressor now.
+    /// The compressor now. The first look after a while finds nothing: it
+    /// only starts the measuring.
     #[must_use]
     pub fn read(&self) -> Readings {
         let live = &self.meters.live;
-        live.watched.look(LOOK_FRAMES);
+        live.watched.look((LOOK_SECONDS * self.rate) as u32);
+        if !live.current.load(Ordering::Acquire) {
+            return Readings::nothing((self.values)().0[super::THRESHOLD] as f32);
+        }
+        let spectrum = |ring: &Ring| self.levels.of(ring, SPECTRUM_BINS);
         let next = self.meters.write_pos.load(Ordering::Acquire);
         let since = live.since.load(Ordering::Relaxed);
         let history = |of: &[AtomicU32; METER_HISTORY_LEN]| {
@@ -304,9 +294,9 @@ impl Reader {
         let bands = (self.values)().0[comp::WIDEBAND].round() as usize;
         let reductions = self.meters.bands.reductions();
         Readings {
-            output: live.output.spectrum(self.rate),
-            input: live.input.spectrum(self.rate),
-            key: live.key.spectrum(self.rate),
+            output: spectrum(&live.output),
+            input: spectrum(&live.input),
+            key: spectrum(&live.key),
             input_loudness: load(&live.input_loudness),
             output_loudness: load(&live.output_loudness),
             key_peak: load(&live.key_peak),
@@ -323,10 +313,12 @@ impl CompController {
     #[must_use]
     pub fn reader(&self) -> Reader {
         let held = self.held.clone();
+        let rate = *self.rate.lock();
         Reader {
             meters: self.meters(),
             values: Box::new(move || held.lock().0),
-            rate: *self.rate.lock(),
+            levels: Levels::new(rate),
+            rate,
         }
     }
 }

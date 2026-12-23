@@ -9,9 +9,11 @@
 //! `process_*` allocate nothing.
 
 mod bands;
+mod key;
 mod levels;
 
 pub use levels::{Glide, Pan, Parallel, balance};
+pub(super) use key::KeyPath;
 use levels::{KeyTap, ParallelMix, Program};
 
 use ::comp::{CompressionStyle, MAX_LOOKAHEAD_MS, SC_EQ_BANDS};
@@ -404,6 +406,8 @@ pub struct CompressorConfig {
     /// Linear wet fraction in `0.0..=2.0`: past 1 the difference the
     /// compressor makes is made that much larger.
     pub mix: f64,
+    /// How much further the mix goes, a share of itself in `0.0..=1.0`.
+    pub mix_over: f64,
     /// Where the wet signal sits, and a dry one beside it.
     pub parallel: Parallel,
 }
@@ -415,15 +419,21 @@ impl CompressorConfig {
             model,
             stereo_link: 1.0,
             mix: 1.0,
+            mix_over: 0.0,
             parallel: Parallel::NONE,
         }
     }
 
-    /// Gain on the detector's key, linear.
-    fn key_gain(&self) -> f64 {
+    /// The wet share altogether.
+    fn share(&self) -> f64 {
+        self.mix * (1.0 + self.mix_over)
+    }
+
+    /// Gain on the detector's key, dB.
+    fn key_level_db(&self) -> f64 {
         match self.model {
-            Model::ProC(c) => db_gain(c.sc_level_db),
-            Model::Generic(_) | Model::La2aGray(_) => 1.0,
+            Model::ProC(c) => c.sc_level_db,
+            Model::Generic(_) | Model::La2aGray(_) => 0.0,
         }
     }
 
@@ -436,6 +446,7 @@ impl CompressorConfig {
         let ratio_ok = |r: f64| (r.is_finite() && (1.0..=1000.0).contains(&r)) || (r.is_infinite() && r.is_sign_positive());
         let valid = range(self.stereo_link, 0.0, 1.0)
             && range(self.mix, 0.0, 2.0)
+            && range(self.mix_over, 0.0, 1.0)
             && self.parallel.is_valid()
             && match self.model {
                 Model::Generic(c) => {
@@ -679,7 +690,7 @@ impl SidechainFilterBank {
         bank
     }
 
-    pub(super) fn update_from_controls(&mut self, c: &ProCControls, sample_rate: f64, reset_states: bool) {
+    fn update_from_controls(&mut self, c: &ProCControls, sample_rate: f64, reset_states: bool) {
         let sr = sample_rate.max(1.0);
         let rate_changed = (self.sample_rate - sr).abs() > 0.01;
         self.sample_rate = sr;
@@ -726,12 +737,18 @@ impl SidechainFilterBank {
             }
         }
 
-        if rate_changed || reset_states || self.bands != c.sc_eq {
+        self.set_bands(&c.sc_eq, rate_changed || reset_states);
+    }
+
+    /// The parametric bands alone, every one from nothing with `restart_all`.
+    fn set_bands(&mut self, bands: &[SidechainBand; SC_EQ_BANDS], restart_all: bool) {
+        let sr = self.sample_rate;
+        if restart_all || self.bands != *bands {
             let old = self.bands;
-            self.bands = c.sc_eq;
+            self.bands = *bands;
             self.any_band_active = false;
             for (i, prev) in old.iter().enumerate() {
-                let band = c.sc_eq[i];
+                let band = bands[i];
                 let active = band.is_active();
                 self.band_active[i] = active;
                 if !active {
@@ -767,7 +784,7 @@ impl SidechainFilterBank {
                 } else {
                     (q * order_q(sections - 1) * core::f64::consts::SQRT_2).min(40.0)
                 };
-                let restart = reset_states || rate_changed || prev.shape != band.shape;
+                let restart = restart_all || prev.shape != band.shape;
                 let had = self.steep_count[i];
                 self.steep_count[i] = sections - 1;
                 for (at, filter) in self.steep[i][..sections - 1].iter_mut().enumerate() {
@@ -789,7 +806,7 @@ impl SidechainFilterBank {
         }
     }
 
-    pub(super) fn reset(&mut self) {
+    fn reset(&mut self) {
         self.hp.reset();
         self.lp.reset();
         for f in self.band_filters.iter_mut().chain(self.steep.iter_mut().flatten()) {
@@ -798,15 +815,18 @@ impl SidechainFilterBank {
     }
 
     #[inline]
-    pub(super) fn tick(&mut self, mut left: f64, mut right: f64) -> [f64; 2] {
+    fn tick(&mut self, mut left: f64, mut right: f64) -> [f64; 2] {
         if self.any_band_active {
-            for (i, active) in self.band_active.iter().enumerate() {
+            let steep = self.steep.iter_mut().zip(&self.steep_count);
+            for ((active, filter), (steep, count)) in self.band_active.iter().zip(&mut self.band_filters).zip(steep) {
                 if *active {
-                    left = self.band_filters[i].tick(left, 0);
-                    right = self.band_filters[i].tick(right, 1);
-                    for filter in &mut self.steep[i][..self.steep_count[i]] {
-                        left = filter.tick(left, 0);
-                        right = filter.tick(right, 1);
+                    left = filter.tick(left, 0);
+                    right = filter.tick(right, 1);
+                    if *count > 0 {
+                        for filter in steep.iter_mut().take(*count) {
+                            left = filter.tick(left, 0);
+                            right = filter.tick(right, 1);
+                        }
                     }
                 }
             }
@@ -996,7 +1016,7 @@ impl ProCSmoothState {
             input_gain_db: c.input_gain_db,
             output_gain_db: c.output_gain_db,
             auto_gain_db: auto,
-            mix: config.mix,
+            mix: config.share(),
             threshold_db: c.threshold_db,
             comp_slope: slope,
             exp_ratio: c.ratio.min(1000.0),
@@ -1037,7 +1057,7 @@ impl ProCSmoothState {
         let in_db = Self::step(&mut self.input_gain_db, c.input_gain_db, coeff);
         let out_db = Self::step(&mut self.output_gain_db, c.output_gain_db, coeff);
         let auto_db = Self::step(&mut self.auto_gain_db, target_auto, coeff * 0.5);
-        let mix = Self::step(&mut self.mix, config.mix, coeff);
+        let mix = Self::step(&mut self.mix, config.share(), coeff);
         let thresh = Self::step(&mut self.threshold_db, c.threshold_db, coeff);
         let slope = Self::step(&mut self.comp_slope, target_slope, coeff);
         let exp_ratio = if c.ratio.is_infinite() {
@@ -1076,7 +1096,7 @@ pub struct CompressorProcessor {
     lookahead: LookaheadRing,
     dry_alignment: LookaheadRing,
     oversampler: StereoOversampler,
-    sc_filters: SidechainFilterBank,
+    key: KeyPath,
     smooth: Option<ProCSmoothState>,
     feedback: [f64; 2],
     meter: MeterSnapshot,
@@ -1086,7 +1106,8 @@ pub struct CompressorProcessor {
     /// How far the mix comes after the dry signal beside it, instead of
     /// inside a style that has its own: 0 to 1.
     mix_last: Glide,
-    key_gain: Glide,
+    /// The simple models' [`CompressorConfig::mix_over`].
+    mix_over: Glide,
     program: Program,
     tap: KeyTap,
 }
@@ -1130,7 +1151,7 @@ impl CompressorProcessor {
                 LookaheadRing::default()
             },
             oversampler,
-            sc_filters: prepared.sc_filters.clone(),
+            key: KeyPath::new(prepared.sc_filters.clone(), prepared.config.key_level_db()),
             smooth,
             feedback: [0.0; 2],
             meter: MeterSnapshot::default(),
@@ -1141,7 +1162,7 @@ impl CompressorProcessor {
                 if prepared.config.parallel.is_none() { 0.0 } else { 1.0 },
                 prepared.effective_rate(),
             ),
-            key_gain: Glide::at(prepared.config.key_gain(), prepared.effective_rate()),
+            mix_over: Glide::at(prepared.config.mix_over, prepared.effective_rate()),
             program: Program::new(prepared.effective_rate()),
             // The simple models are made on the audio thread, and the chain
             // that mounts one keeps its key itself.
@@ -1166,7 +1187,7 @@ impl CompressorProcessor {
         let rate = prepared.effective_rate();
         self.parallel.aim(prepared.config.parallel, rate);
         self.aim_mix(rate);
-        self.key_gain.aim(prepared.config.key_gain(), rate);
+        self.mix_over.aim(prepared.config.mix_over, rate);
         self.program.set_rate(rate);
         match prepared.config.model {
             Model::Generic(_) | Model::La2aGray(_) => {
@@ -1197,7 +1218,7 @@ impl CompressorProcessor {
                 self.oversampler.set_factor(prepared.oversample_factor);
                 self.dry_alignment.set_delay(prepared.oversampling_latency_samples());
                 self.lookahead.set_delay(prepared.lookahead_samples);
-                self.sc_filters.update_from_controls(&c, effective_sr, false);
+                self.key.configure(&c, effective_sr);
                 if let Some(sm) = &mut self.smooth {
                     sm.update_rate(effective_sr);
                 }
@@ -1258,7 +1279,7 @@ impl CompressorProcessor {
     #[must_use]
     pub fn sidechain_magnitude_db(&self, freq_hz: f64) -> f64 {
         let effective_sr = self.spec.sample_rate * self.oversampler.factor().ratio() as f64;
-        self.sc_filters.magnitude_db(freq_hz, effective_sr)
+        self.key.magnitude_db(freq_hz, effective_sr)
     }
 
     pub fn reset(&mut self) {
@@ -1271,12 +1292,12 @@ impl CompressorProcessor {
         self.lookahead.clear();
         self.dry_alignment.clear();
         self.oversampler.reset();
-        self.sc_filters.reset();
+        self.key.reset();
         self.feedback = [0.0; 2];
         self.parallel.snap();
         self.aim_mix(self.spec.sample_rate * self.oversampler.factor().ratio() as f64);
         self.mix_last.snap();
-        self.key_gain.snap();
+        self.mix_over.snap();
         self.program.reset();
         self.meter = MeterSnapshot::default();
         if let Model::ProC(c) = self.config.model {
@@ -1376,6 +1397,13 @@ impl CompressorProcessor {
         self.tap.hear(key);
     }
 
+    /// It plays again after a while: an automatic threshold learns the
+    /// program anew, and the key's level and EQ are where they were set.
+    pub fn come_back(&mut self) {
+        self.program.reset();
+        self.key.settle();
+    }
+
     /// The threshold in force, dB: as set, or where the program has put it.
     #[must_use]
     pub fn threshold_db(&self) -> f64 {
@@ -1388,19 +1416,20 @@ impl CompressorProcessor {
 
     fn process_simple_frame(&mut self, input: [f64; 2], sidechain: [f64; 2]) -> [f64; 2] {
         let peak = sidechain[0].abs().max(sidechain[1].abs());
+        let mix = self.config.mix * (1.0 + self.mix_over.step());
         let mut output = input;
         for ((sample, detector_sample), channel) in output.iter_mut().zip(sidechain).zip(&mut self.channels) {
             let detector = self.config.stereo_link.mul_add(peak - detector_sample.abs(), detector_sample.abs());
             let wet = channel.process(*sample, detector);
             *sample = if self.parallel.is_idle() {
-                self.config.mix.mul_add(wet - *sample, *sample)
+                mix.mul_add(wet - *sample, *sample)
             } else {
                 wet
             };
         }
         if !self.parallel.is_idle() {
             let wet = self.parallel.mix(output, input);
-            output = core::array::from_fn(|ch| self.config.mix.mul_add(wet[ch] - input[ch], input[ch]));
+            output = core::array::from_fn(|ch| mix.mul_add(wet[ch] - input[ch], input[ch]));
         }
         self.meter.input_db = [amp_to_db(input[0].abs()), amp_to_db(input[1].abs())];
         self.meter.output_db = [amp_to_db(output[0].abs()), amp_to_db(output[1].abs())];
@@ -1471,9 +1500,8 @@ impl CompressorProcessor {
             [key_in[0] * in_gain, key_in[1] * in_gain]
         };
 
-        let key_gain = self.key_gain.step();
         // Sidechain EQ acts on signed audio before rectification.
-        let sc_lr = self.sc_filters.tick(raw_key[0] * key_gain, raw_key[1] * key_gain);
+        let sc_lr = self.key.tick(raw_key);
         self.tap.hear(sc_lr);
 
         if c.sc_audition {
