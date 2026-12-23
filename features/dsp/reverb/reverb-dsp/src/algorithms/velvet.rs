@@ -138,6 +138,14 @@ pub struct Velvet {
     last_built_key: u64,
 }
 
+/// The noise's shortest length at `size`, and what the full decay adds to
+/// it, s.
+#[must_use]
+pub fn length_span(size: f64) -> (f64, f64) {
+    let half = 0.5 * (MAX_TAIL_SECONDS - 0.2);
+    (size.mul_add(half, 0.2), half)
+}
+
 impl Velvet {
     #[must_use]
     pub fn new(sample_rate: f64) -> Self {

@@ -39,6 +39,10 @@ pub struct AlgorithmParams {
     /// collapse it onto `low_decay_mult` / `high_decay_mult`
     /// ([`decay_bands_collapsed`]).
     pub decay_bands: [DecayBand; DECAY_BANDS],
+    /// A multiple of the decay time, for the loops whose decay is a
+    /// feedback (Freeverb, Magneto); the chain has already scaled the time
+    /// of every other engine. 1.0 = as it is.
+    pub decay_rate: f64,
 }
 
 /// Number of Decay Rate EQ bands.
@@ -152,6 +156,14 @@ pub fn decay_bands_collapsed(bands: &[DecayBand; DECAY_BANDS]) -> (f64, f64) {
     (decay_rate_at(bands, 100.0), decay_rate_at(bands, 6000.0))
 }
 
+impl AlgorithmParams {
+    /// The tail is to hold: what the chain asks for while frozen.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.decay >= FREEZE_DECAY
+    }
+}
+
 impl Default for AlgorithmParams {
     fn default() -> Self {
         Self {
@@ -167,6 +179,7 @@ impl Default for AlgorithmParams {
             high_decay_mult: 1.0,
             band_crossover_hz: 700.0,
             decay_bands: [DecayBand::default(); DECAY_BANDS],
+            decay_rate: 1.0,
         }
     }
 }

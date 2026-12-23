@@ -114,3 +114,41 @@ fn with_no_timeline_a_synced_pre_delay_plays_its_free_time() {
     assert!((1_000 + 960..1_000 + 960 + 2_000).contains(&free), "{free}");
     assert!(free < 1_000 + 12_000);
 }
+
+/// How long after a second of sound the gated reverb is still heard.
+fn gated_for(bpm: f64) -> usize {
+    let mut values = Values::default();
+    let at = |name: &str| reverb::position(name).expect("a reverb parameter");
+    values.0[at(id::MIX)] = 1.0;
+    values.0[at(id::PREDELAY)] = 0.0;
+    values.0[at(id::GATE)] = 1.0;
+    values.0[at(id::GATE_SYNC)] = 1.0;
+    let (_, mut reverb) = Reverb::with_values(values, RATE, FRAMES);
+    let mut rig = Rig::new(&reverb, &FORMAT);
+    let mut heard = Vec::new();
+    let mut block = Block::new(0, FRAMES, RATE);
+    while heard.len() < 3 * 48_000 {
+        rig.clear_inputs(FRAMES);
+        let start = heard.len();
+        if start < 48_000 {
+            for channel in 0..2 {
+                for (k, x) in rig.input::<Audio>(0).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                    *x = ((start + k) as f32 * 0.31).sin() * 0.5;
+                }
+            }
+        }
+        rig.input::<Timeline>(1).unwrap().push(at_tempo(bpm, block.start));
+        rig.run(&mut reverb, &block);
+        heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+        block = block.next();
+    }
+    heard.iter().rposition(|x| x.abs() > 1e-5).expect("the reverb sounds") - 48_000
+}
+
+#[test]
+fn a_synced_gate_holds_a_note_at_the_tempo() {
+    // A quarter: 500 ms at 120, a second at 60, and the time it takes to shut.
+    let (fast, slow) = (gated_for(120.0), gated_for(60.0));
+    assert!((24_000..34_000).contains(&fast), "{fast} frames at 120");
+    assert!((slow - fast).abs_diff(24_000) < 1_200, "{slow} frames at 60, {fast} at 120");
+}

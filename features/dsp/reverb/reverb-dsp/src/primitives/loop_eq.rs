@@ -56,6 +56,24 @@ pub fn loop_t60(period_s: f64, loss_db: f64) -> f64 {
     if loss_db <= 1e-9 { f64::INFINITY } else { 60.0 * period_s / loss_db }
 }
 
+/// What to multiply a loop's gain by so its tail holds: the frequency it
+/// loses least at comes to next to no loss, and none goes past unity.
+/// `loss(hz)` is what it loses now, dB.
+#[must_use]
+pub fn holding_gain(sample_rate: f64, loss: impl Fn(f64) -> f64) -> f64 {
+    /// Left of the loss, dB a trip: a loop of 50 ms falls a dB in 25 s.
+    const LEFT_DB: f64 = 0.002;
+    let top = (sample_rate * 0.45).min(20_000.0);
+    let step = (top / 20.0).powf(1.0 / num::count_to_f64(GUARD_POINTS - 1));
+    let mut hz = 20.0;
+    let mut least = f64::INFINITY;
+    for _ in 0..GUARD_POINTS {
+        least = least.min(loss(hz));
+        hz *= step;
+    }
+    10.0_f64.powf((least - LEFT_DB) / 20.0)
+}
+
 /// How long the sum of parallel tails rings (`(t60, energy at the start)`
 /// each): the time the summed energy takes from −5 to −35 dB of what is
 /// left to come, doubled, as an RT60 is measured. Infinite when one of them

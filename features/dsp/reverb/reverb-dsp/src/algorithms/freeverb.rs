@@ -117,6 +117,11 @@ impl AllpassF {
     }
 }
 
+/// The most a longer decay rate raises the combs' feedback to.
+const MAX_FEEDBACK: f64 = 0.995;
+/// Theirs while the tail is held, with no damping.
+const HELD_FEEDBACK: f64 = 0.999_9;
+
 pub struct FreeVerb {
     // DC blockers on the comb-bank input keep incoming offset
     // out of the 16 recirculating loops.
@@ -193,7 +198,12 @@ impl ReverbAlgorithm for FreeVerb {
         // Decay multiplier
         let decay_boost = params.decay.mul_add(0.29, 0.7); // 0.7..0.99
 
-        let feedback = room_size * decay_boost;
+        let mut feedback = room_size * decay_boost;
+        if params.decay_rate != 1.0 {
+            // A loop rings `r` times as long where it loses `1/r` as much.
+            feedback = feedback.powf(1.0 / params.decay_rate).min(MAX_FEEDBACK);
+        }
+        let (feedback, damp) = if params.held() { (HELD_FEEDBACK, 0.0) } else { (feedback, damp) };
         for c in &mut self.combs_l {
             c.set_feedback(feedback);
             c.set_damp(damp);

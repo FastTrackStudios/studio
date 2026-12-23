@@ -48,6 +48,11 @@ pub struct Magneto {
     fb_damp_r: Lp1,
     fb_state_l: f64,
     fb_state_r: f64,
+    /// The feedback set, before the decay rate ([`Self::scale_feedback`]).
+    asked_feedback: f64,
+    decay_rate: f64,
+    /// Frozen: what is on the tape goes round.
+    held: bool,
     /// The decay bands in the tape's feedback (left, right).
     decay_eq: LoopEq,
     decay_bands: [DecayBand; DECAY_BANDS],
@@ -81,6 +86,9 @@ impl Magneto {
             tape_r: DelayLine::new(max_delay.saturating_add(1)),
             heads,
             feedback: 0.4,
+            asked_feedback: 0.4,
+            decay_rate: 1.0,
+            held: false,
             active_heads: 4,
             spacing: MagnetoSpacing::Even,
             last_delay_s: 0.6,
@@ -130,14 +138,38 @@ impl Magneto {
     /// tape's drive gives a quiet signal (and both heads of an uneven
     /// spacing).
     fn natural_loss_db(&self, hz: f64) -> f64 {
+        let damped = self.fb_damp_l.response(loop_eq::unit_delay(hz, self.sample_rate)).norm();
+        loop_eq::loss_db(self.feedback * self.loop_drive() * damped)
+    }
+
+    /// What a quiet signal gains round the tape before the feedback.
+    fn loop_drive(&self) -> f64 {
         let drive = if self.saturation < 0.001 { 1.0 } else { self.saturation.mul_add(2.0, 1.0) };
         let heads = if self.spacing == MagnetoSpacing::Uneven && self.active_heads >= 2 {
             std::f64::consts::SQRT_2
         } else {
             1.0
         };
-        let damped = self.fb_damp_l.response(loop_eq::unit_delay(hz, self.sample_rate)).norm();
-        loop_eq::loss_db(self.feedback * drive * heads * damped)
+        drive * heads
+    }
+
+    /// The feedback, for a tail `decay_rate` times as long: a loop rings
+    /// `r` times as long where it loses `1/r` as much. One that already
+    /// builds up (the tape's saturation holds it) stays as it is.
+    fn scale_feedback(&mut self) {
+        /// The most a longer rate raises the loop to.
+        const MAX_LOOP: f64 = 0.98;
+        self.feedback = self.asked_feedback;
+        let drive = self.loop_drive();
+        if self.held {
+            self.feedback = 1.0;
+            self.feedback = loop_eq::holding_gain(self.sample_rate, |hz| self.natural_loss_db(hz));
+            return;
+        }
+        let round = self.asked_feedback * drive;
+        if self.decay_rate != 1.0 && round > 0.0 && round < MAX_LOOP {
+            self.feedback = round.powf(1.0 / self.decay_rate).min(MAX_LOOP) / drive;
+        }
     }
 
     /// The Decay Rate EQ, from what the tape loses now.
@@ -217,8 +249,11 @@ impl ReverbAlgorithm for Magneto {
         // Knob remap (manual): DECAY -> delay time of the LAST head, up
         // to 1500 ms. Feedback comes from MagnetoParams (the PRE-DELAY
         // remap), not from decay.
-        self.last_delay_s = params.decay.mul_add(1.4, 0.1);
-        self.reposition_heads();
+        // Held, they stay where they are: moving one would cut the loop.
+        if !params.held() {
+            self.last_delay_s = params.decay.mul_add(1.4, 0.1);
+            self.reposition_heads();
+        }
 
         // Diffusion -> how much each head is diffused
         for (i, head) in self.heads.iter_mut().enumerate() {
@@ -242,6 +277,9 @@ impl ReverbAlgorithm for Magneto {
         // Saturation (extra_a)
         self.saturation = params.extra_a;
 
+        self.decay_rate = params.decay_rate;
+        self.held = params.held();
+        self.scale_feedback();
         self.decay_bands = params.decay_bands;
         self.design_decay_eq();
     }
@@ -250,7 +288,8 @@ impl ReverbAlgorithm for Magneto {
         self.ping_pong = params.ping_pong;
         self.active_heads = params.heads.count();
         self.spacing = params.spacing;
-        self.feedback = params.feedback.clamp(0.0, 1.0) * 0.85;
+        self.asked_feedback = params.feedback.clamp(0.0, 1.0) * 0.85;
+        self.scale_feedback();
         self.reposition_heads();
         self.design_decay_eq();
         true

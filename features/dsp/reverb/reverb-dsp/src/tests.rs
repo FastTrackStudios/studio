@@ -6,6 +6,7 @@ mod cloud_character;
 mod conv_mod;
 mod engine_params;
 mod generator_params;
+mod controls;
 mod golden;
 mod impulse_params;
 mod in_place;

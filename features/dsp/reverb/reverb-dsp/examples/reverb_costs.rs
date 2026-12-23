@@ -2,7 +2,7 @@
 //! a change moved its output.
 //!
 //! `cargo run --release -p dsp --features reverb --example reverb_costs --
-//! [--seconds S] [--dump FILE | --compare FILE] [ALGORITHM | PROFILE...]`
+//! [--seconds S] [--bands] [--dump FILE | --compare FILE] [ALGORITHM | PROFILE...]`
 //!
 //! A name is one of the four algorithms below, or a profile's id
 //! (`plate_224`); `profiles` is every one of them. The time is the CPU time
@@ -15,7 +15,9 @@
 //! does between a song's sections. It prints the best µs a block of seven
 //! runs after a warm-up. `--dump` writes every output (f64 LE); `--compare`
 //! nulls a run against such a file: bit for bit, or the largest difference
-//! in dB below the output's peak.
+//! in dB below the output's peak. `--bands` turns every decay band and
+//! every post band on, for what a full panel costs, and prints the time one
+//! parameter change takes with them.
 // Ported as it was: style lint newer than the code.
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
@@ -24,7 +26,8 @@ use std::time::Instant;
 
 use dsp_core::audio::{AudioConfig, Processor as _};
 use reverb::AlgorithmType;
-use reverb_dsp::chain::ReverbChain;
+use reverb_dsp::algorithm::DecayBand;
+use reverb_dsp::chain::{PostEqBand, ReverbChain};
 
 const SR: f64 = 48_000.0;
 const BLOCK: usize = 512;
@@ -61,7 +64,7 @@ fn cpu_seconds() -> Option<f64> {
     Some(ns * 1e-9)
 }
 
-fn chain((algo, variant): (AlgorithmType, usize)) -> ReverbChain {
+fn chain((algo, variant): (AlgorithmType, usize), bands: bool) -> ReverbChain {
     let mut c = ReverbChain::new();
     c.set_algorithm_variant(algo, variant);
     c.update(AudioConfig {
@@ -82,9 +85,35 @@ fn chain((algo, variant): (AlgorithmType, usize)) -> ReverbChain {
     c.input_lp_freq = 20_000.0;
     c.params.extra_a = 0.5;
     c.params.extra_b = 0.5;
+    if bands {
+        every_band(&mut c);
+    }
     c.update_params();
     c.reset();
     c
+}
+
+/// Every decay band and every post band shaping, with 48 dB cuts at the ends.
+fn every_band(c: &mut ReverbChain) {
+    for (band, freq_hz) in c.params.decay_bands.iter_mut().zip([60.0, 125.0, 250.0, 500.0, 1e3, 2e3, 4e3, 8e3]) {
+        *band = DecayBand { shape: 0, freq_hz, rate: 0.8, q: 1.0 };
+    }
+    let post = [(3, 80.0), (0, 200.0), (0, 600.0), (0, 1500.0), (0, 4000.0), (4, 12_000.0)];
+    for (band, (shape, freq_hz)) in c.post_eq.iter_mut().zip(post) {
+        *band = PostEqBand { shape, freq_hz, gain_db: -3.0, slope_db: 48, ..PostEqBand::default() };
+    }
+}
+
+/// Best µs of a parameter change (a decay band's rate moving) of 200.
+fn change_us(c: &mut ReverbChain) -> f64 {
+    (0..200)
+        .map(|i| {
+            c.params.decay_bands[3].rate = if i % 2 == 0 { 0.7 } else { 0.8 };
+            let start = Instant::now();
+            c.update_params();
+            start.elapsed().as_secs_f64() * 1e6
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 fn render(c: &mut ReverbChain, in_l: &[f64], in_r: &[f64]) -> (Vec<f64>, Vec<f64>) {
@@ -98,6 +127,7 @@ fn render(c: &mut ReverbChain, in_l: &[f64], in_r: &[f64]) -> (Vec<f64>, Vec<f64
 
 fn main() {
     let mut seconds = 20.0f64;
+    let mut bands = false;
     let mut dump = None;
     let mut compare = None;
     let mut names = Vec::new();
@@ -105,6 +135,7 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--seconds" => seconds = args.next().unwrap().parse().unwrap(),
+            "--bands" => bands = true,
             "--dump" => dump = args.next(),
             "--compare" => compare = args.next(),
             _ => names.push(a.to_lowercase()),
@@ -141,10 +172,10 @@ fn main() {
             },
         };
         // The output compared is a fresh chain's.
-        let (out_l, out_r) = render(&mut chain(algo), &in_l, &in_r);
+        let (out_l, out_r) = render(&mut chain(algo, bands), &in_l, &in_r);
         let mut times = Vec::new();
         for _ in 0..7 {
-            let mut c = chain(algo);
+            let mut c = chain(algo, bands);
             let (start, cpu) = (Instant::now(), cpu_seconds());
             let out = render(&mut c, &in_l, &in_r);
             let ran = cpu.zip(cpu_seconds()).map(|(from, to)| to - from);
@@ -153,6 +184,9 @@ fn main() {
         }
         times.sort_by(f64::total_cmp);
         let mut line = format!("{name:<17} {:>8.1} µs a block", times[0] * 1e6 / blocks);
+        if bands {
+            line += &format!("  {:>8.1} µs a change", change_us(&mut chain(algo, bands)));
+        }
         let mine: Vec<f64> = out_l.iter().chain(&out_r).copied().collect();
         if let Some(r) = reference.as_ref() {
             let theirs = &r[offset..offset + mine.len()];

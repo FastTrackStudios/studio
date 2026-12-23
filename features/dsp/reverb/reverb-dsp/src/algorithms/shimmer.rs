@@ -40,6 +40,8 @@ use pitch_dsp::spectral::SpectralShifter;
 /// (the spectral shifter spreads a voice over its window, so part of it
 /// comes sooner than a plain delay's would).
 const VOICE_DELAY_S: f64 = 0.035;
+/// The tank's feedback while the tail is held.
+const HELD_DECAY: f64 = 0.999_9;
 
 pub struct Shimmer {
     // Reverb tank
@@ -82,6 +84,8 @@ pub struct Shimmer {
     /// What is actually fed back: `amount`, capped so the loop stays under
     /// unity gain (see `update_injection`).
     injection: f64,
+    /// Frozen.
+    held: bool,
     decay: f64,
     // MX param overlay (voice intervals / amount / feedback mode).
     mx: ShimmerParams,
@@ -118,6 +122,7 @@ impl Shimmer {
             out_hp_r: OnePoleHp::new(24.0, sample_rate),
             amount: 0.5,
             injection: 0.5,
+            held: false,
             decay: 0.8,
             mx: ShimmerParams::default(),
             legacy_speed: 2.0,
@@ -207,7 +212,8 @@ impl Shimmer {
         .clamp(0.0, 0.999);
         let tank = 1.0 / (1.0 - g * g).sqrt();
         let voices = if self.mx.voice2 { std::f64::consts::SQRT_2 } else { 1.0 };
-        self.injection = self.amount.min(MAX_LOOP_GAIN / (tank * voices));
+        // A held tail has no room for more: the voices stay out of it.
+        self.injection = if self.held { 0.0 } else { self.amount.min(MAX_LOOP_GAIN / (tank * voices)) };
         self.gov.configure(g, self.injection * voices, voices, self.sample_rate);
     }
 }
@@ -406,13 +412,14 @@ impl ReverbAlgorithm for Shimmer {
 
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Decay
-        self.decay = params.decay.mul_add(0.55, 0.4);
+        self.held = params.held();
+        self.decay = if self.held { HELD_DECAY } else { params.decay.mul_add(0.55, 0.4) };
         self.fdn_l.set_decay(self.decay);
         self.fdn_r.set_decay(self.decay);
         self.update_injection();
 
         // Damping
-        let damp_coeff = params.damping * 0.5;
+        let damp_coeff = if self.held { 0.0 } else { params.damping * 0.5 };
         self.fdn_l.set_damping_coeff(damp_coeff);
         self.fdn_r.set_damping_coeff(damp_coeff);
 

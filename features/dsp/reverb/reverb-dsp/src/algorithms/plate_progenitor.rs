@@ -296,6 +296,11 @@ impl ReverbAlgorithm for PlateProgenitor {
         self.tank_a.ap3.set_modulation(1.1, mod_depth * 0.6, self.sample_rate);
         self.tank_b.ap1.set_modulation(0.8, mod_depth, self.sample_rate);
         self.tank_b.ap3.set_modulation(1.0, mod_depth * 0.6, self.sample_rate);
+        if params.held() {
+            // A little under what the loss says: some modes lose less than
+            // the mean of them, and a held tail must never grow.
+            self.decay *= 0.992 * loop_eq::holding_gain(self.sample_rate, |hz| self.half_loss_db(hz));
+        }
         // The Decay Rate EQ, from what a half loses now.
         let mut eq = core::mem::take(&mut self.decay_eq);
         eq.set(&params.decay_bands, self.sample_rate, |hz| self.half_loss_db(hz));

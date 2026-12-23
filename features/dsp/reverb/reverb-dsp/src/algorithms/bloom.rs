@@ -315,6 +315,14 @@ impl ReverbAlgorithm for Bloom {
         // -- Extra B: stereo width (cross-coupling between L/R) --
         self.stereo_width = params.extra_b;
 
+        if params.held() {
+            // The coupling makes the loop's gain more than `decay_gain`, and
+            // not in proportion to it: a few steps settle on the hold.
+            for _ in 0..6 {
+                self.decay_gain *= loop_eq::holding_gain(sr, |hz| self.natural_loss_db(hz)).powf(0.75);
+            }
+        }
+
         // Decay Rate EQ: every voice loses the same a trip.
         let mut eq = core::array::from_fn(|_| LoopEq::new());
         core::mem::swap(&mut eq, &mut self.decay_eq);

@@ -157,6 +157,8 @@ const N_FORMANTS: usize = 5;
 
 /// Half a grain, and the diffusion after it, s.
 const VOICE_DELAY_S: f64 = 0.05;
+/// The tank's feedback while the tail is held.
+const HELD_DECAY: f64 = 0.999_9;
 
 pub struct Chorale {
     // Reverb core
@@ -452,12 +454,13 @@ impl ReverbAlgorithm for Chorale {
 
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Decay
-        let decay = params.decay.mul_add(0.55, 0.4);
+        let held = params.held();
+        let decay = if held { HELD_DECAY } else { params.decay.mul_add(0.55, 0.4) };
         self.fdn_l.set_decay(decay);
         self.fdn_r.set_decay(decay);
 
         // Damping
-        let damp_coeff = params.damping * 0.5;
+        let damp_coeff = if held { 0.0 } else { params.damping * 0.5 };
         self.fdn_l.set_damping_coeff(damp_coeff);
         self.fdn_r.set_damping_coeff(damp_coeff);
 
@@ -466,7 +469,10 @@ impl ReverbAlgorithm for Chorale {
         // it, so the voices come down by as much.
         self.fdn_l.set_loop_curve(&params.decay_bands, self.sample_rate);
         self.fdn_r.set_loop_curve(&params.decay_bands, self.sample_rate);
-        self.band_trim = if self.fdn_l.has_decay_curve() {
+        self.band_trim = if held {
+            // A held tail has no room for more: the voices stay out of it.
+            0.0
+        } else if self.fdn_l.has_decay_curve() {
             let raised = self.fdn_l.peak_gain(self.sample_rate).clamp(decay, 0.999_9);
             (raised.mul_add(-raised, 1.0) / decay.mul_add(-decay, 1.0)).sqrt()
         } else {

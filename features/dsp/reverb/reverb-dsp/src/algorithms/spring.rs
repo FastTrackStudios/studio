@@ -33,6 +33,9 @@ use dsp_core::audio::delay_line::DelayLine;
 
 use std::f64::consts::PI;
 
+/// A spring's loop gain until the decay sets it.
+const OWN_LOOP_GAIN: f64 = 0.8;
+
 /// One physical spring with dispersion + feedback loop.
 struct SpringUnit {
     /// Spectral delay filter — the chirp generator.
@@ -99,7 +102,7 @@ impl SpringUnit {
             delay_samples,
             damp,
             dc_blocker: DcBlocker::with_cutoff(38.0, 48000.0), // matches the old 0.995 pole
-            loop_gain: 0.8,
+            loop_gain: OWN_LOOP_GAIN,
             chirp_eq,
             mod_phase: 0.0,
             mod_rate: mod_rate / sample_rate,
@@ -296,6 +299,8 @@ impl ReverbAlgorithm for Spring {
         let gain = params.decay.mul_add(0.45, 0.5); // 0.5 to 0.95
         self.a.loop_gain = gain;
         self.b.loop_gain = gain;
+        // The third spring has a decay of its own.
+        self.c.loop_gain = OWN_LOOP_GAIN;
 
         // Size → echo delay length (spring physical length)
         let delay_a = params.size.mul_add(35.0, 20.0); // 20ms to 55ms
@@ -343,6 +348,9 @@ impl ReverbAlgorithm for Spring {
 
         // Decay Rate EQ, in each spring's loop.
         for spring in [&mut self.a, &mut self.b, &mut self.c] {
+            if params.held() {
+                spring.loop_gain *= loop_eq::holding_gain(self.sample_rate, |hz| spring.natural_loss_db(hz, self.sample_rate));
+            }
             spring.set_decay_curve(&params.decay_bands, self.sample_rate);
         }
     }

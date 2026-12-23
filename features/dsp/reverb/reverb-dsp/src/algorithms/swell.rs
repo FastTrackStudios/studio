@@ -12,6 +12,8 @@ use crate::primitives::allpass_diffuser::AllpassDiffuser;
 use crate::primitives::fdn::{Fdn, MixMatrix};
 use dsp_core::audio::envelope::EnvelopeFollower;
 
+/// The tank's feedback while the tail is held.
+const HELD_DECAY: f64 = 0.999_9;
 /// 60 dB, in time constants of an exponential.
 const T60_PER_TAU: f64 = 6.907_755_278_982_137;
 
@@ -29,6 +31,8 @@ pub struct Swell {
     target: f64,
     /// The envelope follower's release, s.
     release_s: f64,
+    /// Frozen: the level stays where it is.
+    held: bool,
     sample_rate: f64,
 }
 
@@ -48,6 +52,7 @@ impl Swell {
             rate: 0.0001,
             target: 0.0,
             release_s: 0.5,
+            held: false,
             sample_rate,
         }
     }
@@ -82,17 +87,21 @@ impl ReverbAlgorithm for Swell {
     fn tail_t60(&self, hz: f64) -> Option<f64> {
         // The tank, and the level that lets it fade once the sound stops.
         let tank = Fdn::pair_t60(&self.fdn_l, &self.fdn_r, hz, self.sample_rate);
+        if self.held {
+            return Some(tank);
+        }
         Some(1.0 / (1.0 / tank + 1.0 / (T60_PER_TAU * self.release_s)))
     }
 
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Decay
-        let decay = params.decay.mul_add(0.48, 0.5);
+        self.held = params.held();
+        let decay = if self.held { HELD_DECAY } else { params.decay.mul_add(0.48, 0.5) };
         self.fdn_l.set_decay(decay);
         self.fdn_r.set_decay(decay);
 
         // Damping
-        let damp_coeff = params.damping * 0.6;
+        let damp_coeff = if params.held() { 0.0 } else { params.damping * 0.6 };
         self.fdn_l.set_damping_coeff(damp_coeff);
         self.fdn_r.set_damping_coeff(damp_coeff);
 
@@ -129,7 +138,9 @@ impl ReverbAlgorithm for Swell {
 
         // Swell: build up reverb level when signal is present
         self.target = env.min(1.0);
-        if self.level < self.target {
+        if self.held {
+            // It keeps the level it had.
+        } else if self.level < self.target {
             self.level += self.rate;
             if self.level > self.target {
                 self.level = self.target;

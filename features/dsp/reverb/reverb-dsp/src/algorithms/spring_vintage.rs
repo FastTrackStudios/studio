@@ -336,6 +336,9 @@ impl ReverbAlgorithm for SpringVintage {
 
         // Decay Rate EQ, in each spring's loop.
         for spring in [&mut self.spring_a, &mut self.spring_b, &mut self.spring_c] {
+            if params.held() {
+                spring.loop_gain *= loop_eq::holding_gain(self.sample_rate, |hz| spring.natural_loss_db(hz, self.sample_rate));
+            }
             spring.set_decay_curve(&params.decay_bands, self.sample_rate);
         }
 

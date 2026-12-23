@@ -1,7 +1,7 @@
 <Document id="a43f872a-a197-5846-ad40-9cd3e38a0492">
   <Page name="Surface" id="285ea603-8d71-5393-b26e-e21e80d76677">
-    <Frame name="Reverb Pro" id="fcb24e19-2256-58a2-ae66-0cc511101269" w=1200 h=878>
-      <Frame name="Pro" id="c9f6383e-5f2c-54dd-adae-25cbc1b4f4ac" w=1200 h=878 fill="#121419">
+    <Frame name="Reverb Pro" id="fcb24e19-2256-58a2-ae66-0cc511101269" w=1200 h=1024>
+      <Frame name="Pro" id="c9f6383e-5f2c-54dd-adae-25cbc1b4f4ac" w=1200 h=1024 fill="#121419">
         <Text name="REVERB" id="cf75d348-fb38-545c-8710-f776fdedf999" x=16 y=15 w=120 h=17 fill="#38bdf8" size=12>REVERB</Text>
         <Text name="POWER" id="141d6579-0801-550f-a32f-8c58cbff2fe1" x=1060 y=17 w=62 h=12 fill="#5d6574" size=8.5 text-align="right">POWER</Text>
         <Frame name="ON" id="cf787ee0-1409-5d5d-9a81-7f1725ef4f26" x=1130 y=10 w=58 h=28 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/on"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"2a2992c1-16dd-5f81-973d-a4cca63376c0","role":"Led"}]}}>
@@ -552,6 +552,19 @@
               <Rectangle name="thumb" id="53aa3316-a306-5e9b-8572-3b84f027e5fe" w=14 h=2 radius=1 fill="#38bdf8" />
             </Frame>
           </Frame>
+          <Rectangle name="rule" id="2aff2599-228b-5c9b-a092-bf9bc4356907" x=466 y=26 w=1 h=128 fill="#2c313b" />
+          <Frame name="Decay Rate All" id="c6ce37f1-a542-5cda-a0f5-bfce96cce650" x=479.2 y=74 w=67.6 h=90.17272727272729 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/decay_rate"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"23102b58-1e23-5d58-95c1-8c8c47557292","role":"ValueArc"},{"node":"d75c3f65-2643-5007-bafd-be56031d31fb","role":"Needle"},{"node":"a72419a2-ecc2-50ef-83e8-d28b8f050145","role":"Value"},{"node":"b70b8a3d-8e9b-5f69-b77f-89a6c46dfe6d","role":"Label"}]}}>
+            <Frame name="knob" id="bb9d26ee-d252-539c-8549-d70da9e67866" x=7.8 w=52 h=52>
+              <Vector name="track" id="31eaae70-0f82-5a75-b1bc-60ec3e1a666c" w=52 h=52 fill="#3a3b40" geometry="M 7.615 44.385 A 26.000 26.000 0 1 1 44.385 44.385 L 41.811 41.811 A 22.360 22.360 0 1 0 10.189 41.811 Z" />
+              <Ellipse name="value arc" id="23102b58-1e23-5d58-95c1-8c8c47557292" w=52 h=52 fill="#38bdf8" />
+              <Ellipse name="cap" id="7cbed351-e4e7-54df-b903-0b91ca3d9074" x=6.240000000000002 y=6.240000000000002 w=39.519999999999996 h=39.519999999999996 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.9454545454545455 stroke-align="inside" />
+              <Frame name="body" id="d75c3f65-2643-5007-bafd-be56031d31fb" w=52 h=52>
+                <Rectangle name="pointer" id="ec478026-9c73-56f2-a0b0-76af2b90cd8e" x=24.936363636363637 y=8.367272727272727 w=2.1272727272727274 h=17.632727272727273 radius=1.0636363636363637 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="a72419a2-ecc2-50ef-83e8-d28b8f050145" x=-44.2 y=55.031363636363636 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=600 letter-spacing=0.44909090909090915 text-align="center" />
+            <Text name="legend" id="b70b8a3d-8e9b-5f69-b77f-89a6c46dfe6d" x=-44.2 y=72.99499999999999 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=700 letter-spacing=0.44909090909090915 text-align="center">Rate</Text>
+          </Frame>
         </Frame>
         <Frame name="Character" id="0fcd6809-ba07-5179-ab29-0fdfd8eb474c" x=580 y=392 w=608 h=170 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
           <Text name="title" id="b6cce1a2-99ad-5199-8ebb-83f796d5411e" x=10 y=6 w=588 h=13 fill="#5d6574" size=9>CHARACTER</Text>
@@ -616,7 +629,7 @@
             <Text name="legend" id="9023a397-771c-59a4-927e-e85797d9d065" x=-40.8 y=67.38 w=144 h=14 fill="#dfe0e3" size=10.363636363636363 weight=700 letter-spacing=0.41454545454545455 text-align="center">Bass</Text>
           </Frame>
         </Frame>
-        <Frame name="Algorithm" id="b03cfed9-2c78-5761-9909-d5d3cc98f706" x=12 y=570 w=372 h=296 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+        <Frame name="Algorithm" id="b03cfed9-2c78-5761-9909-d5d3cc98f706" x=12 y=570 w=372 h=328 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
           <Text name="title" id="fec933aa-0242-5294-a488-fac619285739" x=10 y=6 w=352 h=13 fill="#5d6574" size=9>ALGORITHM</Text>
           <Text name="Each space reads the ones it has" id="fc50052f-9077-59a0-bba9-29d5bb1a93ed" x=150 y=6 w=212 h=11 fill="#5d6574" size=8 text-align="right">Each space reads the ones it has</Text>
           <Frame name="Character A" id="ac084dcd-d0bf-5dd6-877b-eec650719270" x=22 y=66 w=52 h=69.36363636363636 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/chara"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"bbb482b6-23ed-5d51-9fa9-10bc54987851","role":"ValueArc"},{"node":"79477b99-aa3d-5a11-a5f7-02eb2b1221e9","role":"Needle"},{"node":"0aaaa126-2d98-575c-b479-ca2c9a6d2e92","role":"Value"},{"node":"cecef110-c978-5612-a248-b4ce5248c4ee","role":"Label"}]}}>
@@ -716,7 +729,7 @@
             <Text name="legend" id="dcf766ff-1fc5-56b8-b1e1-973cdb58513d" x=-34 y=56.15 w=120 h=12 fill="#dfe0e3" size=8.636363636363637 weight=700 letter-spacing=0.34545454545454546 text-align="center">Chop</Text>
           </Frame>
         </Frame>
-        <Frame name="EQ" id="7057e785-8e15-5fe8-939c-ce33c53a8847" x=392 y=570 w=796 h=296 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+        <Frame name="EQ" id="7057e785-8e15-5fe8-939c-ce33c53a8847" x=392 y=570 w=796 h=328 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
           <Text name="title" id="9af668fe-428b-5809-b8b9-298ec012f940" x=10 y=6 w=776 h=13 fill="#5d6574" size=9>EQ</Text>
           <Frame name="EQ" id="f8f9c67f-2fcf-5e58-ab19-67a70e53196d" x=60 y=4 w=260 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
             <Frame name="Decay Rate" id="fd61fdb5-6d41-532c-8f34-923ec26ed129" w=130 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/eq_page"}}},"kind":{"Button":{"mode":{"Select":{"count":2,"index":0}}}},"slots":[{"node":"e20fdebb-dd85-539e-af6d-a363a1fd9cf0","role":"Led"}]}}>
@@ -729,9 +742,13 @@
               <Text name="text" id="b5671e4e-db45-5694-92a7-d8bc5758bb86" y=4.5 w=130 h=13 fill="#d9dde5" size=9.5 text-align="center">After the Tail</Text>
             </Frame>
           </Frame>
-          <Frame name="Decay Rate" id="edcc248c-f9d1-53ad-89b1-1c94b3b7bd44" y=34 w=796 h=262 control={{"kind":"Readout","show_if":{"addr":"reverb/eq_page","any_of":[0.0],"at_least":0.0,"not":false},"slots":[]}}>
-            <Frame name="" id="d25ada63-14c8-553c-8f1f-f4544a221f46" x=10 w=91 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 1" id="62381e69-8f0a-5e99-9168-4cb32ab25189" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 1</Text>
+          <Frame name="Decay Rate" id="edcc248c-f9d1-53ad-89b1-1c94b3b7bd44" y=34 w=796 h=294 control={{"kind":"Readout","show_if":{"addr":"reverb/eq_page","any_of":[0.0],"at_least":0.0,"not":false},"slots":[]}}>
+            <Frame name="" id="d25ada63-14c8-553c-8f1f-f4544a221f46" x=10 w=91 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 1" id="62381e69-8f0a-5e99-9168-4cb32ab25189" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 1</Text>
+              <Frame name="ON" id="efcf1f74-65f4-593b-97d3-62e7ce7fab1f" x=54 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/don_1"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"bf6101da-7e65-5f1c-9ef6-35b6acb779e3","role":"Led"}]}}>
+                <Rectangle name="lit" id="bf6101da-7e65-5f1c-9ef6-35b6acb779e3" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="b159e38c-70de-5405-b8b8-e964f5dc6125" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Decay Shape" id="f5625227-8918-5511-a764-2a66bb7e42ec" x=5 y=26 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="a8679495-2f28-5e27-9010-f79f8dc1410c" w=27 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dshape_1"}}},"kind":{"Button":{"mode":{"Select":{"count":3,"index":0}}}},"slots":[{"node":"1ae27fd7-50a5-5a22-8b5b-adf8a3d1d03a","role":"Led"}]}}>
                   <Rectangle name="lit" id="1ae27fd7-50a5-5a22-8b5b-adf8a3d1d03a" x=1 y=1 w=25 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -784,9 +801,17 @@
                 <Text name="value" id="f3ce6dee-c04e-584c-bfff-8341bf9662d0" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="db43a3b6-d06a-5b27-a12d-bb2d3a862ff3" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="NOTCH" id="fbe82f16-4d99-52a2-81a9-830b0bbd22f5" x=5 y=254 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dnotch_1"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"21489503-62cc-5aa2-a41c-e64c5b65f2f9","role":"Led"}]}}>
+                <Rectangle name="lit" id="21489503-62cc-5aa2-a41c-e64c5b65f2f9" w=81 h=22 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="37609fcb-220d-58dc-8219-71e273fe2561" y=4.5 w=81 h=13 fill="#d9dde5" size=9.5 text-align="center">NOTCH</Text>
+              </Frame>
             </Frame>
-            <Frame name="" id="c26b683b-29b8-54bd-a980-790bbeb57285" x=107 w=91 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 2" id="c2d73323-4ce0-5ea5-a8e3-149611f10ae1" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 2</Text>
+            <Frame name="" id="c26b683b-29b8-54bd-a980-790bbeb57285" x=107 w=91 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 2" id="c2d73323-4ce0-5ea5-a8e3-149611f10ae1" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 2</Text>
+              <Frame name="ON" id="9e55622c-f8c5-5fe9-80ab-1435565a2967" x=54 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/don_2"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"5a683ed5-9dab-55d2-9a88-23cfeb293e33","role":"Led"}]}}>
+                <Rectangle name="lit" id="5a683ed5-9dab-55d2-9a88-23cfeb293e33" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="666aec44-ba2d-54c8-8ca2-c6a0212ece3b" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Decay Shape" id="46646834-063f-5746-955f-a8931b5653c0" x=5 y=26 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="7b6ae0cf-a1d6-50c6-b8a7-82fed34d9a9c" w=27 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dshape_2"}}},"kind":{"Button":{"mode":{"Select":{"count":3,"index":0}}}},"slots":[{"node":"8246ffe9-b52a-50f6-b79c-bd4b31a79767","role":"Led"}]}}>
                   <Rectangle name="lit" id="8246ffe9-b52a-50f6-b79c-bd4b31a79767" x=1 y=1 w=25 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -839,9 +864,17 @@
                 <Text name="value" id="4ebe2d02-b9e8-57e5-a879-3185af13a04c" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="1c327732-d68f-58ff-bd81-29e0fdfb428b" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="NOTCH" id="7cb96131-d952-5531-b7a4-ca59fc0a2db1" x=5 y=254 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dnotch_2"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"0f76fe12-c4f6-5ce9-af81-0a1e0161c049","role":"Led"}]}}>
+                <Rectangle name="lit" id="0f76fe12-c4f6-5ce9-af81-0a1e0161c049" w=81 h=22 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="eeeeb5d5-f38d-5fe4-b740-635ce5dfe22f" y=4.5 w=81 h=13 fill="#d9dde5" size=9.5 text-align="center">NOTCH</Text>
+              </Frame>
             </Frame>
-            <Frame name="" id="80734825-880c-5e0c-ac2d-4d94c16fdec4" x=204 w=91 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 3" id="352a24da-b8fb-5978-ab2b-74faf2877902" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 3</Text>
+            <Frame name="" id="80734825-880c-5e0c-ac2d-4d94c16fdec4" x=204 w=91 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 3" id="352a24da-b8fb-5978-ab2b-74faf2877902" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 3</Text>
+              <Frame name="ON" id="5dac9b7e-1cbe-5951-a7b5-92038b5e82c6" x=54 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/don_3"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"51e77653-0859-5268-a8a8-3e2316bd5fb9","role":"Led"}]}}>
+                <Rectangle name="lit" id="51e77653-0859-5268-a8a8-3e2316bd5fb9" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="9d0edb49-f8e9-51f5-a836-63b401eb24f3" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Decay Shape" id="243c44c6-d768-5a4d-bcf6-4cedf6f28c21" x=5 y=26 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="0b36db5a-e660-518a-9384-70e2d69196df" w=27 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dshape_3"}}},"kind":{"Button":{"mode":{"Select":{"count":3,"index":0}}}},"slots":[{"node":"472e4e99-b854-5c0a-bbbe-b56d613cef9c","role":"Led"}]}}>
                   <Rectangle name="lit" id="472e4e99-b854-5c0a-bbbe-b56d613cef9c" x=1 y=1 w=25 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -894,9 +927,17 @@
                 <Text name="value" id="f71a26a7-6678-5e01-91ce-17ae9b96c031" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="d5c8ed56-ddac-5b68-82cd-a830fc69fe59" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="NOTCH" id="84ced193-7db9-5b77-928f-14c4cd4c916a" x=5 y=254 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dnotch_3"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"44bdf413-a9c9-5a55-b5ad-f8ede21e32fe","role":"Led"}]}}>
+                <Rectangle name="lit" id="44bdf413-a9c9-5a55-b5ad-f8ede21e32fe" w=81 h=22 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="1d5ef133-6c65-5f51-952c-0a70210665fa" y=4.5 w=81 h=13 fill="#d9dde5" size=9.5 text-align="center">NOTCH</Text>
+              </Frame>
             </Frame>
-            <Frame name="" id="62b1e2ed-330e-54be-b70d-f419a9615e2d" x=301 w=91 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 4" id="f7fc4fd6-03e3-5e7a-a86d-8379079b6a93" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 4</Text>
+            <Frame name="" id="62b1e2ed-330e-54be-b70d-f419a9615e2d" x=301 w=91 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 4" id="f7fc4fd6-03e3-5e7a-a86d-8379079b6a93" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 4</Text>
+              <Frame name="ON" id="f3421d8b-7c00-5bc3-9b5c-ca0032b85b3a" x=54 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/don_4"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"4cdf6b9b-7d9a-5ea6-ab1e-8be4dc988fd0","role":"Led"}]}}>
+                <Rectangle name="lit" id="4cdf6b9b-7d9a-5ea6-ab1e-8be4dc988fd0" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="bf4e8b18-381b-5194-8274-c4a5c71e72fc" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Decay Shape" id="0c83d5d2-7dbb-52e9-b15e-91690f0c9402" x=5 y=26 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="8ef04c99-aa9d-53d2-bbb3-cdeeafe5a245" w=27 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dshape_4"}}},"kind":{"Button":{"mode":{"Select":{"count":3,"index":0}}}},"slots":[{"node":"6342fcf8-8303-51e2-80ad-932eb292502a","role":"Led"}]}}>
                   <Rectangle name="lit" id="6342fcf8-8303-51e2-80ad-932eb292502a" x=1 y=1 w=25 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -949,9 +990,17 @@
                 <Text name="value" id="a89f9161-9755-570d-8a7e-39748f2d4bd6" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="df19eb8f-dee9-55de-a94d-abdbeeaca154" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="NOTCH" id="111644ad-c2b0-54d0-a1cd-e01bad2d974b" x=5 y=254 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dnotch_4"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"00bde2ec-9849-58fd-b133-e49f9e429d51","role":"Led"}]}}>
+                <Rectangle name="lit" id="00bde2ec-9849-58fd-b133-e49f9e429d51" w=81 h=22 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="5acfcc63-6444-58b6-a988-0f1e6beb2ddf" y=4.5 w=81 h=13 fill="#d9dde5" size=9.5 text-align="center">NOTCH</Text>
+              </Frame>
             </Frame>
-            <Frame name="" id="6965312f-2fe4-50d3-a9e8-1770f068abab" x=398 w=91 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 5" id="ea667fde-91c7-5b5a-8352-627c8767cbc9" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 5</Text>
+            <Frame name="" id="6965312f-2fe4-50d3-a9e8-1770f068abab" x=398 w=91 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 5" id="ea667fde-91c7-5b5a-8352-627c8767cbc9" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 5</Text>
+              <Frame name="ON" id="6689a821-1b7f-55ce-95f6-e1e348806f26" x=54 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/don_5"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"25a390c1-aa8a-59c6-9787-17e6b85dcfe4","role":"Led"}]}}>
+                <Rectangle name="lit" id="25a390c1-aa8a-59c6-9787-17e6b85dcfe4" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="d7793e0f-d442-559a-9d24-c628f38a802d" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Decay Shape" id="761fa748-e21f-5348-89d1-9cdc18ef9631" x=5 y=26 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="692482b0-8199-59c9-828a-b4aa0e6e2583" w=27 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dshape_5"}}},"kind":{"Button":{"mode":{"Select":{"count":3,"index":0}}}},"slots":[{"node":"e2f3a7ab-3a2c-510a-8a69-aa5689de3939","role":"Led"}]}}>
                   <Rectangle name="lit" id="e2f3a7ab-3a2c-510a-8a69-aa5689de3939" x=1 y=1 w=25 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1004,9 +1053,17 @@
                 <Text name="value" id="29c32150-2fcb-5ef2-b4b9-80f2279ce5d4" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="dccb911f-9b6c-53b9-b2a8-3395aa7b1c55" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="NOTCH" id="a6b6bfa4-c7a0-51db-8d77-247d08fdb207" x=5 y=254 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dnotch_5"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"3243d482-dbc5-5ba8-9ade-ea3b742d6371","role":"Led"}]}}>
+                <Rectangle name="lit" id="3243d482-dbc5-5ba8-9ade-ea3b742d6371" w=81 h=22 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="7b85b048-9801-5a97-9cba-1f5875497570" y=4.5 w=81 h=13 fill="#d9dde5" size=9.5 text-align="center">NOTCH</Text>
+              </Frame>
             </Frame>
-            <Frame name="" id="6d71d90c-1c04-5c5c-b614-7357843aeb0f" x=495 w=91 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 6" id="121204df-cb48-5b98-848f-d37ee2df9e98" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 6</Text>
+            <Frame name="" id="6d71d90c-1c04-5c5c-b614-7357843aeb0f" x=495 w=91 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 6" id="121204df-cb48-5b98-848f-d37ee2df9e98" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 6</Text>
+              <Frame name="ON" id="8440ceac-8670-5cfb-9ac6-0571005fa136" x=54 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/don_6"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"02e0a5b4-6540-5b6e-8dee-eeefd09d14a8","role":"Led"}]}}>
+                <Rectangle name="lit" id="02e0a5b4-6540-5b6e-8dee-eeefd09d14a8" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="c35f7d6c-2ef0-56b7-afd2-5820339c76d1" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Decay Shape" id="59924dac-4b2c-5ad0-9836-2c9068701d07" x=5 y=26 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="113ee8c1-23a0-5b0d-bee3-460b7c6d230f" w=27 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dshape_6"}}},"kind":{"Button":{"mode":{"Select":{"count":3,"index":0}}}},"slots":[{"node":"146ba739-24b2-5864-b797-b576e8696dd1","role":"Led"}]}}>
                   <Rectangle name="lit" id="146ba739-24b2-5864-b797-b576e8696dd1" x=1 y=1 w=25 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1059,9 +1116,17 @@
                 <Text name="value" id="b2459277-e9d4-57a6-a8c5-325e4d53d637" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="ca4f3815-1dda-5e6e-9af9-8c2c2fd3c08b" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="NOTCH" id="87883dcc-5899-5e52-9511-5166126935a7" x=5 y=254 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dnotch_6"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"e79caa28-947c-5cca-90c9-31ae3327f997","role":"Led"}]}}>
+                <Rectangle name="lit" id="e79caa28-947c-5cca-90c9-31ae3327f997" w=81 h=22 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="16f392d4-a947-58d8-9d83-321770a265cb" y=4.5 w=81 h=13 fill="#d9dde5" size=9.5 text-align="center">NOTCH</Text>
+              </Frame>
             </Frame>
-            <Frame name="" id="59ebb975-46cc-53e9-95bd-a4c04d67a95b" x=592 w=91 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 7" id="d4893003-e3aa-52e0-b6fb-4bb990ab06ef" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 7</Text>
+            <Frame name="" id="59ebb975-46cc-53e9-95bd-a4c04d67a95b" x=592 w=91 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 7" id="d4893003-e3aa-52e0-b6fb-4bb990ab06ef" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 7</Text>
+              <Frame name="ON" id="0739b5a5-3432-5684-95db-c1946092167a" x=54 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/don_7"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"ef826ea9-44ab-5031-a576-ecf0bb9eaa55","role":"Led"}]}}>
+                <Rectangle name="lit" id="ef826ea9-44ab-5031-a576-ecf0bb9eaa55" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="e1f54af5-5282-527c-999e-67723e6711de" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Decay Shape" id="1afbff91-ac47-5045-ba7f-b9792ac486af" x=5 y=26 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="7e48ebc7-bab5-5ccc-adf5-1b75b7c2b42d" w=27 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dshape_7"}}},"kind":{"Button":{"mode":{"Select":{"count":3,"index":0}}}},"slots":[{"node":"610746b1-3296-5c40-9a92-71c0beb6c510","role":"Led"}]}}>
                   <Rectangle name="lit" id="610746b1-3296-5c40-9a92-71c0beb6c510" x=1 y=1 w=25 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1114,9 +1179,17 @@
                 <Text name="value" id="535840cc-4518-5657-b5e2-d34d02713724" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="368eb10e-1a90-5ed4-a787-539d98098437" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="NOTCH" id="2c403533-7eb3-59d9-909d-e8c08f7b16e9" x=5 y=254 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dnotch_7"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"46c68feb-9be7-5fab-bde4-93113eb95476","role":"Led"}]}}>
+                <Rectangle name="lit" id="46c68feb-9be7-5fab-bde4-93113eb95476" w=81 h=22 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="e6917409-d88d-5bd4-a0b5-d637c22a6ddf" y=4.5 w=81 h=13 fill="#d9dde5" size=9.5 text-align="center">NOTCH</Text>
+              </Frame>
             </Frame>
-            <Frame name="" id="cf22787d-604b-5d9c-a3f8-d40e0fa10ad1" x=689 w=91 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 8" id="80ecc07d-0bde-5f10-a4a7-d7fbe6e28a0a" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 8</Text>
+            <Frame name="" id="cf22787d-604b-5d9c-a3f8-d40e0fa10ad1" x=689 w=91 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 8" id="80ecc07d-0bde-5f10-a4a7-d7fbe6e28a0a" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 8</Text>
+              <Frame name="ON" id="53b8fa1e-0e98-5cd1-b6d5-a512e89f3cd9" x=54 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/don_8"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"58117c99-569b-5ab0-b351-1421691a632c","role":"Led"}]}}>
+                <Rectangle name="lit" id="58117c99-569b-5ab0-b351-1421691a632c" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="ee8072d2-6f3d-5512-9e64-d82fd4ef9b3a" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Decay Shape" id="bfb3e6a0-368b-5592-818c-86eab3638879" x=5 y=26 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="21e3ce3f-047c-50c7-b9b6-6a1a5c2f1078" w=27 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dshape_8"}}},"kind":{"Button":{"mode":{"Select":{"count":3,"index":0}}}},"slots":[{"node":"c409ee1e-99fa-5937-a142-43615560bfeb","role":"Led"}]}}>
                   <Rectangle name="lit" id="c409ee1e-99fa-5937-a142-43615560bfeb" x=1 y=1 w=25 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1169,11 +1242,24 @@
                 <Text name="value" id="309ac55e-bb42-5eea-9322-e964886704c7" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="5971f090-451a-57c7-8d74-1ea538669a22" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="NOTCH" id="0f8f2056-1163-5349-b219-3f2a57f268e6" x=5 y=254 w=81 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/dnotch_8"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"b38c328b-a6d1-5fc9-b530-b11f5bc0ccb9","role":"Led"}]}}>
+                <Rectangle name="lit" id="b38c328b-a6d1-5fc9-b530-b11f5bc0ccb9" w=81 h=22 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="39637f89-ec1b-548e-afb8-0d4b26f7c2d4" y=4.5 w=81 h=13 fill="#d9dde5" size=9.5 text-align="center">NOTCH</Text>
+              </Frame>
+            </Frame>
+            <Frame name="Not used" id="e6d9a962-e168-5334-ac56-9571c15e291c" x=4 w=788 h=284 radius=6 fill="#121419c8" control={{"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"reverb/profile","any_of":[0.0,15.0,19.0,20.0],"at_least":0.0,"not":false},"slots":[]}}>
+              <Rectangle name="chip" id="25fbeda1-3772-539a-801d-e77c5ac92319" x=284 y=6 w=220 h=20 radius=10 fill="#1f232b">
+                <Text name="why" id="80dc366b-6e38-5839-9fcf-ac13bc0f5624" y=3 w=220 h=13 fill="#8b93a3" size=9.5 text-align="center">This space takes no decay bands</Text>
+              </Rectangle>
             </Frame>
           </Frame>
-          <Frame name="After the Tail" id="21dba11e-a51e-52e2-a7d2-7b2766d12d55" y=34 w=796 h=262 control={{"kind":"Readout","show_if":{"addr":"reverb/eq_page","any_of":[1.0],"at_least":0.0,"not":false},"slots":[]}}>
-            <Frame name="" id="53196586-e2bc-51f9-ba6d-7e21da693d0d" x=10 w=123.33333333333334 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 1" id="33c713e4-76d0-5db0-98b0-e60b11e069b6" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 1</Text>
+          <Frame name="After the Tail" id="21dba11e-a51e-52e2-a7d2-7b2766d12d55" y=34 w=796 h=294 control={{"kind":"Readout","show_if":{"addr":"reverb/eq_page","any_of":[1.0],"at_least":0.0,"not":false},"slots":[]}}>
+            <Frame name="" id="53196586-e2bc-51f9-ba6d-7e21da693d0d" x=10 w=123.33333333333334 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 1" id="33c713e4-76d0-5db0-98b0-e60b11e069b6" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 1</Text>
+              <Frame name="ON" id="d51a7fa6-f8cb-5f87-9bff-59d710d49e87" x=86.33333333333334 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pon_1"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"50ef73f9-a00c-56d5-9ef5-430bef4e4345","role":"Led"}]}}>
+                <Rectangle name="lit" id="50ef73f9-a00c-56d5-9ef5-430bef4e4345" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="b9cc14a2-2870-56af-8233-74637d71221a" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Post Shape" id="81b35411-1aa9-512b-a0be-e1a59e0eed2d" x=5 y=26 w=113.33333333333334 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="5761a106-0b94-5b76-95ba-076e238daa9e" w=22.666666666666668 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pshape_1"}}},"kind":{"Button":{"mode":{"Select":{"count":5,"index":0}}}},"slots":[{"node":"f24e51fa-1886-5f3f-9da0-90f285fbdadb","role":"Led"}]}}>
                   <Rectangle name="lit" id="f24e51fa-1886-5f3f-9da0-90f285fbdadb" x=1 y=1 w=20.666666666666668 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1236,9 +1322,19 @@
                 <Text name="value" id="23f513ee-0481-5884-9d74-dac7a065b388" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="47b70236-f171-5ae4-ab41-4bd19b620a6d" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="pslope_1" id="f0158fc7-af92-5c73-9da3-cc190a5fa490" x=5 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pslope_1"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"34cce485-64fd-5f60-98c2-202e3f98eb4a","role":"Value"}]}}>
+                <Text name="value" id="34cce485-64fd-5f60-98c2-202e3f98eb4a" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
+              <Frame name="pplace_1" id="29386e76-13af-5261-ba69-817761d77bad" x=63.66666666666667 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pplace_1"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"3f717802-daeb-5fc1-80d7-57bdf7810a04","role":"Value"}]}}>
+                <Text name="value" id="3f717802-daeb-5fc1-80d7-57bdf7810a04" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
             </Frame>
-            <Frame name="" id="a9de51e7-fd12-5494-b565-457e79175c13" x=139.33333333333334 w=123.33333333333334 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 2" id="ea6d174d-b7ce-546d-be10-617886e18527" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 2</Text>
+            <Frame name="" id="a9de51e7-fd12-5494-b565-457e79175c13" x=139.33333333333334 w=123.33333333333334 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 2" id="ea6d174d-b7ce-546d-be10-617886e18527" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 2</Text>
+              <Frame name="ON" id="7bd9144b-df3b-5404-9b11-e88126d0cb7c" x=86.33333333333334 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pon_2"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"7378b677-6203-5a4c-9b77-3e0dd5edb9a3","role":"Led"}]}}>
+                <Rectangle name="lit" id="7378b677-6203-5a4c-9b77-3e0dd5edb9a3" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="6aa73985-790e-5af3-8aa3-0874f7829ba9" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Post Shape" id="9952e193-86b6-5e2e-828b-b3835b47074d" x=5 y=26 w=113.33333333333334 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="f8f480ce-796d-5856-af2d-858a83a103e8" w=22.666666666666668 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pshape_2"}}},"kind":{"Button":{"mode":{"Select":{"count":5,"index":0}}}},"slots":[{"node":"e8c79d43-dc3a-5bac-9cc1-9b801d4db811","role":"Led"}]}}>
                   <Rectangle name="lit" id="e8c79d43-dc3a-5bac-9cc1-9b801d4db811" x=1 y=1 w=20.666666666666668 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1301,9 +1397,19 @@
                 <Text name="value" id="11a2efb3-e988-5b07-94b2-24f70eb55ecb" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="9467b9a8-2a50-556e-9ad5-bc25c89af181" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="pslope_2" id="21981f31-19b4-5102-9813-192d8cefcf92" x=5 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pslope_2"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"454bad41-545b-5ccf-aa62-7e5a97e64ed8","role":"Value"}]}}>
+                <Text name="value" id="454bad41-545b-5ccf-aa62-7e5a97e64ed8" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
+              <Frame name="pplace_2" id="3591b81f-2f14-5f1b-8004-3748f9d89171" x=63.66666666666667 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pplace_2"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"6e1b8cbf-044d-5538-b501-267020a3226c","role":"Value"}]}}>
+                <Text name="value" id="6e1b8cbf-044d-5538-b501-267020a3226c" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
             </Frame>
-            <Frame name="" id="2f2dc687-802d-5ac2-9520-f8eecd0f777c" x=268.6666666666667 w=123.33333333333334 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 3" id="75972d9a-bf58-5c99-8bde-8cbd903899ec" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 3</Text>
+            <Frame name="" id="2f2dc687-802d-5ac2-9520-f8eecd0f777c" x=268.6666666666667 w=123.33333333333334 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 3" id="75972d9a-bf58-5c99-8bde-8cbd903899ec" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 3</Text>
+              <Frame name="ON" id="65a21911-35dc-5800-946e-1778e9dfaeea" x=86.33333333333334 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pon_3"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"7096c99e-4836-5528-8bbf-27b7c3f40c35","role":"Led"}]}}>
+                <Rectangle name="lit" id="7096c99e-4836-5528-8bbf-27b7c3f40c35" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="ee3cc479-6f48-546b-b274-abb8299dd0aa" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Post Shape" id="1ff8f7d0-3f74-5879-85fd-8e159f86c191" x=5 y=26 w=113.33333333333334 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="8795a487-cdc4-5ef0-a9cb-2642eaf52069" w=22.666666666666668 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pshape_3"}}},"kind":{"Button":{"mode":{"Select":{"count":5,"index":0}}}},"slots":[{"node":"8acbb285-8cb9-5994-9d77-e7453cd76046","role":"Led"}]}}>
                   <Rectangle name="lit" id="8acbb285-8cb9-5994-9d77-e7453cd76046" x=1 y=1 w=20.666666666666668 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1366,9 +1472,19 @@
                 <Text name="value" id="c8b60a74-ce07-5102-b441-8a703f8a480f" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="a9875bcb-aa9e-5759-a094-0f6777b64ebb" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="pslope_3" id="4f1452b4-8e1b-5783-b9da-6fe3a52df6b6" x=5 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pslope_3"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"7e13c75b-b4a5-5e68-a2eb-209a86f0e3e8","role":"Value"}]}}>
+                <Text name="value" id="7e13c75b-b4a5-5e68-a2eb-209a86f0e3e8" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
+              <Frame name="pplace_3" id="fe323b52-926b-5fbc-b372-4cb5128328d7" x=63.66666666666667 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pplace_3"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"95a701c6-f01f-5b3f-a78b-e722442e4c65","role":"Value"}]}}>
+                <Text name="value" id="95a701c6-f01f-5b3f-a78b-e722442e4c65" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
             </Frame>
-            <Frame name="" id="578897d2-29e3-5fc2-bb05-3e7b2b6ca330" x=398 w=123.33333333333334 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 4" id="75baadd5-7811-5e1c-a0b7-97b8c54bca24" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 4</Text>
+            <Frame name="" id="578897d2-29e3-5fc2-bb05-3e7b2b6ca330" x=398 w=123.33333333333334 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 4" id="75baadd5-7811-5e1c-a0b7-97b8c54bca24" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 4</Text>
+              <Frame name="ON" id="fec803bc-fdfa-5abf-9753-e29bd67b65e1" x=86.33333333333334 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pon_4"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"151a9c3b-2988-551b-b66e-32dc6c3ac362","role":"Led"}]}}>
+                <Rectangle name="lit" id="151a9c3b-2988-551b-b66e-32dc6c3ac362" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="64b9bb95-3ec0-5143-b330-5e3a483ed5d4" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Post Shape" id="af3b95a1-de1d-5cce-97ef-6c9d34157084" x=5 y=26 w=113.33333333333334 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="19a3e07e-d369-5fbc-b32e-49899599d975" w=22.666666666666668 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pshape_4"}}},"kind":{"Button":{"mode":{"Select":{"count":5,"index":0}}}},"slots":[{"node":"596f5b7c-e960-5604-88ae-838e43455d62","role":"Led"}]}}>
                   <Rectangle name="lit" id="596f5b7c-e960-5604-88ae-838e43455d62" x=1 y=1 w=20.666666666666668 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1431,9 +1547,19 @@
                 <Text name="value" id="3a24887d-963e-5a00-9d6b-22845a29f2cf" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="638f116e-0cb8-5c3c-88de-7f8bdca08e73" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="pslope_4" id="06c63fc0-a92d-585c-aef7-3245214ea6a2" x=5 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pslope_4"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"27046031-793d-5754-8428-4bcd91adfda6","role":"Value"}]}}>
+                <Text name="value" id="27046031-793d-5754-8428-4bcd91adfda6" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
+              <Frame name="pplace_4" id="442aaa95-2684-5a6f-8b4a-d9b12c9a8d31" x=63.66666666666667 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pplace_4"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"bb050c43-cad0-552e-84c9-a760e0f01b86","role":"Value"}]}}>
+                <Text name="value" id="bb050c43-cad0-552e-84c9-a760e0f01b86" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
             </Frame>
-            <Frame name="" id="e29e505d-daa8-5ceb-b2ac-44c97f26e72f" x=527.3333333333334 w=123.33333333333334 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 5" id="b71cacec-d275-5f19-a7ff-178cb143d12c" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 5</Text>
+            <Frame name="" id="e29e505d-daa8-5ceb-b2ac-44c97f26e72f" x=527.3333333333334 w=123.33333333333334 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 5" id="b71cacec-d275-5f19-a7ff-178cb143d12c" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 5</Text>
+              <Frame name="ON" id="a654efda-69a9-537b-b98f-c8cd91d5380a" x=86.33333333333334 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pon_5"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"5a484907-28a1-5c82-9bf4-f70fc55357ed","role":"Led"}]}}>
+                <Rectangle name="lit" id="5a484907-28a1-5c82-9bf4-f70fc55357ed" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="0b348d15-e378-5e7e-aa7e-38b7bb4e690d" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Post Shape" id="c4e24aad-d77a-5fd0-8e75-ccfcacd8d862" x=5 y=26 w=113.33333333333334 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="e20f99c3-b70f-538e-9f78-27e3aa2e5d9c" w=22.666666666666668 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pshape_5"}}},"kind":{"Button":{"mode":{"Select":{"count":5,"index":0}}}},"slots":[{"node":"f993f0dc-3a62-5835-894b-f67e20b93b12","role":"Led"}]}}>
                   <Rectangle name="lit" id="f993f0dc-3a62-5835-894b-f67e20b93b12" x=1 y=1 w=20.666666666666668 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1496,9 +1622,19 @@
                 <Text name="value" id="4733df3c-e97c-5fa1-bc3a-51bc4069ab80" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="4cb4a177-84d4-5ff9-9eb8-f75782ef5646" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="pslope_5" id="2220d443-56ce-57f8-88f6-809c122e193a" x=5 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pslope_5"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"d2de7e84-b909-5f6f-94b3-82fb70cc90ae","role":"Value"}]}}>
+                <Text name="value" id="d2de7e84-b909-5f6f-94b3-82fb70cc90ae" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
+              <Frame name="pplace_5" id="cce63fd6-7aa4-5e36-8098-91dfb0d19dd5" x=63.66666666666667 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pplace_5"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"49e08aea-a7ed-519d-bdae-effbb9019d9e","role":"Value"}]}}>
+                <Text name="value" id="49e08aea-a7ed-519d-bdae-effbb9019d9e" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
             </Frame>
-            <Frame name="" id="2b0b568b-da83-5fbc-9957-e89de0d6680e" x=656.6666666666667 w=123.33333333333334 h=252 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
-              <Text name="BAND 6" id="ee563bfc-dfa7-511c-95b4-0c0e89143819" x=8 y=8 w=80 h=12 fill="#8b93a3" size=8.5>BAND 6</Text>
+            <Frame name="" id="2b0b568b-da83-5fbc-9957-e89de0d6680e" x=656.6666666666667 w=123.33333333333334 h=284 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+              <Text name="BAND 6" id="ee563bfc-dfa7-511c-95b4-0c0e89143819" x=8 y=8 w=50 h=12 fill="#8b93a3" size=8.5>BAND 6</Text>
+              <Frame name="ON" id="00622597-641d-583e-b900-feae1e6a923c" x=86.33333333333334 y=4 w=32 h=18 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pon_6"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"dc24f2f1-3604-5ddb-b36f-54ca684e5442","role":"Led"}]}}>
+                <Rectangle name="lit" id="dc24f2f1-3604-5ddb-b36f-54ca684e5442" w=32 h=18 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="b5ccc2cc-7242-5bfa-bb8a-fdf2397afdd9" y=2.5 w=32 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+              </Frame>
               <Frame name="Post Shape" id="2f764580-1827-57be-be44-dcbc0a139bfc" x=5 y=26 w=113.33333333333334 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
                 <Frame name="Bell" id="a8e4dfd7-a1d6-5872-b94a-8a7552aa6626" w=22.666666666666668 h=22 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pshape_6"}}},"kind":{"Button":{"mode":{"Select":{"count":5,"index":0}}}},"slots":[{"node":"2ce729c7-eedf-50a9-bcaf-2b3001bbb58d","role":"Led"}]}}>
                   <Rectangle name="lit" id="2ce729c7-eedf-50a9-bcaf-2b3001bbb58d" x=1 y=1 w=20.666666666666668 h=20 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
@@ -1561,6 +1697,60 @@
                 <Text name="value" id="6890503e-0993-56c4-9991-a76ac1a0e5e9" x=-23.8 y=30.16 w=84 h=11 fill="#dfe0e3" size=8 weight=600 letter-spacing=0.32 text-align="center" />
                 <Text name="legend" id="fc290d51-55b8-5936-8aaf-d550694d89a4" x=-23.8 y=42.96 w=84 h=11 fill="#dfe0e3" size=8 weight=700 letter-spacing=0.32 text-align="center">Q</Text>
               </Frame>
+              <Frame name="pslope_6" id="ca1e1026-fe59-534d-9a49-39aefbe3d6a6" x=5 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pslope_6"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"98e27413-3b3f-5a73-967b-6115f02827b1","role":"Value"}]}}>
+                <Text name="value" id="98e27413-3b3f-5a73-967b-6115f02827b1" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
+              <Frame name="pplace_6" id="4f528095-75b1-515e-9981-3750789bf08d" x=63.66666666666667 y=254 w=54.66666666666667 h=22 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/pplace_6"}}},"kind":{"Button":{"mode":"Cycle"}},"slots":[{"node":"105a315a-9617-5c4e-8f38-bfbb6fa57729","role":"Value"}]}}>
+                <Text name="value" id="105a315a-9617-5c4e-8f38-bfbb6fa57729" x=2 y=4.5 w=50.66666666666667 h=12 fill="#d9dde5" size=8.5 text-align="center" />
+              </Frame>
+            </Frame>
+          </Frame>
+        </Frame>
+        <Frame name="Tail" id="a2aeaf66-99e5-5deb-9ba5-d8fcbc8ad6de" x=12 y=906 w=1176 h=106 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+          <Text name="title" id="288339c7-acac-55fd-a591-d852f41195ac" x=10 y=6 w=1156 h=13 fill="#5d6574" size=9>TAIL</Text>
+          <Frame name="FREEZE" id="47adf557-1048-5930-8201-62f368ca4399" x=24 y=42 w=120 h=32 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/freeze"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"c52671cc-2f03-5274-9091-862d1893de52","role":"Led"}]}}>
+            <Rectangle name="lit" id="c52671cc-2f03-5274-9091-862d1893de52" w=120 h=32 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+            <Text name="text" id="20ac0409-885d-5645-ad39-d1bd03380689" y=9.5 w=120 h=13 fill="#d9dde5" size=9.5 text-align="center">FREEZE</Text>
+          </Frame>
+          <Rectangle name="rule" id="4868dd9f-6247-5d10-84d1-915f5d5c6b92" x=176 y=20 w=1 h=72 fill="#2c313b" />
+          <Frame name="Ducking" id="431640f0-39b9-5843-b1f9-f39c15acde1e" x=220 y=32 w=52 h=69.36363636363636 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/duck"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"f708eb07-8b91-53ed-81fa-1ee53589cb86","role":"ValueArc"},{"node":"21815f3e-2ea1-5878-ae95-33a449f24903","role":"Needle"},{"node":"2029ef33-50a7-5380-be28-0878fe479f8e","role":"Value"},{"node":"853d6769-c40c-5199-80ff-c387056c1e6f","role":"Label"}]}}>
+            <Frame name="knob" id="9d994651-f06d-539a-ac0a-d91325ced380" x=6 w=40 h=40>
+              <Vector name="track" id="ed93e53d-8987-504f-82b5-7c41b4f4332e" w=40 h=40 fill="#3a3b40" geometry="M 5.858 34.142 A 20.000 20.000 0 1 1 34.142 34.142 L 32.162 32.162 A 17.200 17.200 0 1 0 7.838 32.162 Z" />
+              <Ellipse name="value arc" id="f708eb07-8b91-53ed-81fa-1ee53589cb86" w=40 h=40 fill="#38bdf8" />
+              <Ellipse name="cap" id="87e72796-4a71-5c9b-9a13-0077794067a1" x=4.800000000000001 y=4.800000000000001 w=30.4 h=30.4 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.7272727272727273 stroke-align="inside" />
+              <Frame name="body" id="21815f3e-2ea1-5878-ae95-33a449f24903" w=40 h=40>
+                <Rectangle name="pointer" id="bbc90801-7782-5015-ae75-eb381f108375" x=19.181818181818183 y=6.436363636363637 w=1.6363636363636362 h=13.563636363636363 radius=0.8181818181818181 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="2029ef33-50a7-5380-be28-0878fe479f8e" x=-34 y=42.33181818181818 w=120 h=12 fill="#dfe0e3" size=8.636363636363637 weight=600 letter-spacing=0.34545454545454546 text-align="center" />
+            <Text name="legend" id="853d6769-c40c-5199-80ff-c387056c1e6f" x=-34 y=56.15 w=120 h=12 fill="#dfe0e3" size=8.636363636363637 weight=700 letter-spacing=0.34545454545454546 text-align="center">Ducking</Text>
+          </Frame>
+          <Rectangle name="rule" id="79a71e71-dc4b-5c44-b6ef-55bda8304e55" x=316 y=20 w=1 h=72 fill="#2c313b" />
+          <Frame name="GATE" id="878bb35b-2800-5373-990c-bd1794c6fd19" x=344 y=42 w=120 h=32 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/gate"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"19be7fbe-b61e-5e7a-bbd0-f1514c29a4ce","role":"Led"}]}}>
+            <Rectangle name="lit" id="19be7fbe-b61e-5e7a-bbd0-f1514c29a4ce" w=120 h=32 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+            <Text name="text" id="45e4e5c1-052b-5fa9-87b3-4557b7754673" y=9.5 w=120 h=13 fill="#d9dde5" size=9.5 text-align="center">GATE</Text>
+          </Frame>
+          <Frame name="SYNC" id="9ff37dc2-d34a-5af1-b68c-5b0c3ca8ec17" x=484 y=46 w=70 h=24 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/gate_sync"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"f6c138dc-8d36-5686-afcb-1ed255ad99b3","role":"Led"}]}}>
+            <Rectangle name="lit" id="f6c138dc-8d36-5686-afcb-1ed255ad99b3" w=70 h=24 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+            <Text name="text" id="5380c6fb-7292-5330-8607-b5875cd7260a" y=5.5 w=70 h=13 fill="#d9dde5" size=9.5 text-align="center">SYNC</Text>
+          </Frame>
+          <Frame name="Gate Hold" id="61f863dc-ddbf-5965-aa65-e7578724471e" x=610 y=32 w=52 h=69.36363636363636 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/gate_hold"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"show_if":{"addr":"reverb/gate_sync","any_of":[0.0],"at_least":0.0,"not":false},"slots":[{"node":"cfc62a49-6a6b-5c8e-9ea4-a4888369d5ec","role":"ValueArc"},{"node":"0f39e760-3fb1-5fe8-af48-1626ccf8ee3d","role":"Needle"},{"node":"ae763cde-3260-5406-82f0-14c191df4d7d","role":"Value"},{"node":"fd5c1002-bc1e-5896-a0b2-2a3999dba1f0","role":"Label"}]}}>
+            <Frame name="knob" id="5f99a573-b38e-5823-868a-39b5336e9e16" x=6 w=40 h=40>
+              <Vector name="track" id="e30f3c77-c6bc-5b42-8912-9c558a7ef40d" w=40 h=40 fill="#3a3b40" geometry="M 5.858 34.142 A 20.000 20.000 0 1 1 34.142 34.142 L 32.162 32.162 A 17.200 17.200 0 1 0 7.838 32.162 Z" />
+              <Ellipse name="value arc" id="cfc62a49-6a6b-5c8e-9ea4-a4888369d5ec" w=40 h=40 fill="#38bdf8" />
+              <Ellipse name="cap" id="c730fa7d-6ff0-5a05-8c92-782baa60da77" x=4.800000000000001 y=4.800000000000001 w=30.4 h=30.4 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.7272727272727273 stroke-align="inside" />
+              <Frame name="body" id="0f39e760-3fb1-5fe8-af48-1626ccf8ee3d" w=40 h=40>
+                <Rectangle name="pointer" id="9153fbf4-d19b-50fd-918e-2780c28646d0" x=19.181818181818183 y=6.436363636363637 w=1.6363636363636362 h=13.563636363636363 radius=0.8181818181818181 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="ae763cde-3260-5406-82f0-14c191df4d7d" x=-34 y=42.33181818181818 w=120 h=12 fill="#dfe0e3" size=8.636363636363637 weight=600 letter-spacing=0.34545454545454546 text-align="center" />
+            <Text name="legend" id="fd5c1002-bc1e-5896-a0b2-2a3999dba1f0" x=-34 y=56.15 w=120 h=12 fill="#dfe0e3" size=8.636363636363637 weight=700 letter-spacing=0.34545454545454546 text-align="center">Hold</Text>
+          </Frame>
+          <Frame name="HOLD" id="54984978-0c2d-5f8f-a3e2-3e826dbac8ba" x=580 y=42 w=112 h=30 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"reverb/gate_div"}}},"kind":{"Fader":{"orientation":"Horizontal"}},"show_if":{"addr":"reverb/gate_sync","any_of":[1.0],"at_least":0.0,"not":false},"slots":[{"node":"d9a98f0b-deef-5ac1-afb7-c9ee8b1e38c1","role":"Thumb"},{"node":"f5383b70-93db-5b3d-9056-e34500c0a8a5","role":"Value"}]}}>
+            <Text name="legend" id="df3f43a3-c0e9-5bff-832c-49a7977d469e" x=8 y=7.5 w=36.800000000000004 h=12 fill="#8b93a3" size=8.5>HOLD</Text>
+            <Text name="value" id="f5383b70-93db-5b3d-9056-e34500c0a8a5" x=44.800000000000004 y=7.5 w=59.19999999999999 h=13 fill="#d9dde5" size=9.5 text-align="right" />
+            <Frame name="track" id="00563285-d4b5-5719-bedb-a2c13bde6ea5" x=4 y=26 w=104 h=2>
+              <Rectangle name="thumb" id="d9a98f0b-deef-5ac1-afb7-c9ee8b1e38c1" w=14 h=2 radius=1 fill="#38bdf8" />
             </Frame>
           </Frame>
         </Frame>
