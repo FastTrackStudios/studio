@@ -202,6 +202,8 @@ pub enum Articulation {
     Accent,
     /// `.`: cut short.
     Staccato,
+    /// `\marcato`: a strong, short hit.
+    Marcato,
     /// `\fermata`: held, as long as it's wanted.
     Fermata,
     /// `!STOP`: the band stops on it.
@@ -209,7 +211,7 @@ pub enum Articulation {
 }
 
 impl Articulation {
-    pub const ALL: [Articulation; 4] = [Articulation::Accent, Articulation::Staccato, Articulation::Fermata, Articulation::Stop];
+    pub const ALL: [Articulation; 5] = [Articulation::Accent, Articulation::Staccato, Articulation::Marcato, Articulation::Fermata, Articulation::Stop];
 
     /// The mark a chart writes before the chord (`>C`, `.C`); none for
     /// one written after it.
@@ -218,7 +220,7 @@ impl Articulation {
         match self {
             Articulation::Accent => Some('>'),
             Articulation::Staccato => Some('.'),
-            Articulation::Fermata | Articulation::Stop => None,
+            Articulation::Marcato | Articulation::Fermata | Articulation::Stop => None,
         }
     }
 
@@ -228,6 +230,7 @@ impl Articulation {
     pub fn command(self) -> Option<&'static str> {
         match self {
             Articulation::Accent | Articulation::Staccato => None,
+            Articulation::Marcato => Some("\\marcato"),
             Articulation::Fermata => Some("\\fermata"),
             Articulation::Stop => Some("!STOP"),
         }

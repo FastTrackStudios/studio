@@ -161,6 +161,9 @@ fn a_fermata_and_a_stop_are_written_after_the_chord_and_taken_off_again() {
     assert_eq!(crate::articulations_at(&stopped, 1, 1), vec![Articulation::Stop]);
     let held = edited(chart, ChartAction::SetArticulation { bar: 2, beat: 2, articulation: Articulation::Fermata, on: true });
     assert_eq!(held.lines().last(), Some("4maj7_8 4maj7_8 4maj7_2. \\fermata"), "{held}");
+    let hit = edited(&held, ChartAction::SetArticulation { bar: 2, beat: 1, articulation: Articulation::Marcato, on: true });
+    assert_eq!(hit.lines().last(), Some("4maj7_8 \\marcato 4maj7_8 4maj7_2. \\fermata"), "{hit}");
+    assert_eq!(crate::articulations_at(&hit, 2, 1), vec![Articulation::Marcato]);
     let back = edited(&stopped, ChartAction::SetArticulation { bar: 1, beat: 1, articulation: Articulation::Stop, on: false });
     assert_eq!(back.lines().nth(4), Some("6m7"));
 }

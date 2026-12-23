@@ -88,6 +88,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Push, "'"),
         text(Action::Articulate(Articulation::Accent), ">"),
         text(Action::Articulate(Articulation::Staccato), "·"),
+        text(Action::Articulate(Articulation::Marcato), "^"),
         cell(Action::Articulate(Articulation::Fermata), Face::Glyph(Glyph::Fermata)),
         text(Action::Articulate(Articulation::Stop), "Stop"),
         text(Action::Input(InputMode::Note), "Notes"),
@@ -143,6 +144,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 .collect(),
         },
         Section { id: "tempo", title: "Tempo and meter", width: 44, cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
+        Section { id: "one-bar", title: "Meter, this bar only", width: 44, cells: of(|m| matches!(m, Mark::OneBar(..))) },
         Section { id: "layout", title: "Layout", width: 84, cells: of(|m| matches!(m, Mark::Break(_))) },
         Section { id: "text", title: "Text", width: 84, cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
         Section {

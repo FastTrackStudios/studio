@@ -214,10 +214,10 @@ async function walk(origin, size) {
   const pagesTurn = async () => {
     const alone = () => evaluate(`document.querySelector("[data-keyflow-window]")?.dataset.chartOnly === "true"`);
     const pageTops = () => evaluate(`[...document.querySelectorAll("[data-page]")].map((e) => { const r = e.getBoundingClientRect(); return { y: r.y, bottom: r.bottom }; })`);
-    // The pages once `there` holds of them, or as they are after five seconds: a turn is animated, slowly on a busy machine.
+    // The pages once `there` holds of them, or as they are after fifteen seconds: a turn is animated, and a busy machine draws few frames (two seconds at a load of 170).
     const pagesOnce = async (there) => {
       let tops = await pageTops();
-      for (const end = Date.now() + 5000; !there(tops) && Date.now() < end; tops = await pageTops()) await wait(100);
+      for (const end = Date.now() + 15000; !there(tops) && Date.now() < end; tops = await pageTops()) await wait(100);
       return tops;
     };
     const words = () => evaluate(`document.querySelector("[data-phone=transport-row]")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
@@ -1187,6 +1187,23 @@ async function editing(root, node, put, elsewhere) {
     await pressed(ben, "ArrowLeft", "ArrowLeft", 0);
     check(at("dynamics: and not on the beat before it"), await loud(false));
     await pressed(ben, "z", "KeyZ", CTRL);
+    // A bar of 2/4 in the song's meter: its own cell lit, not the lasting one; with a marcato on its chord.
+    const cell = (id) => ben.evaluate(`document.querySelector('[data-palette="${id}"]')?.dataset.lit ?? ""`);
+    const short = (wanted) => ben.until(`document.querySelector('[data-palette="mark.one-bar.2-4"]')?.dataset.lit === "${wanted}"`);
+    await ben.click(page);
+    await nowait(300);
+    await ben.click('[data-palette="mark.one-bar.2-4"]');
+    check(at("one bar's meter: 2/4 is this bar's only"), (await short(true)) && (await cell("mark.meter.2-4")) === "false");
+    const signs = `document.querySelectorAll('[data-anchor][data-kind="mark"][data-bar="1"]').length`;
+    const bare = await ben.evaluate(signs);
+    // From the short bar's last beat, where the selection went, to its chord on beat 1.
+    await pressed(ben, "ArrowLeft", "ArrowLeft", 0);
+    await ben.click('[data-palette="chord.marcato"]');
+    check(at("marcato: it is drawn on the selected chord"), await ben.until(`${signs} === ${bare + 1}`), `${bare} -> ${await ben.evaluate(signs)}`);
+    await ben.shot("one-bar-marcato");
+    await pressed(ben, "z", "KeyZ", CTRL);
+    await pressed(ben, "z", "KeyZ", CTRL);
+    check(at("one bar's meter: Undo takes it off"), await short(false));
     // Two verses typed on a bar, each its own row; both taken back.
     const sing = async (words) => {
       await ben.click(page);
