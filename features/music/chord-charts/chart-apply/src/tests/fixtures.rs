@@ -195,7 +195,7 @@ const MATRIX: &[Row] = &[
         Some(Feature::Push),
         Yes,
         Partly("a pull draws no mark"),
-        Partly("an eighth push only"),
+        Partly("a push, not a pull"),
         No,
         Yes,
     ),

@@ -8,7 +8,7 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{Articulation, BarMark, ChartViewAction, Navigation, Starts, Swell};
+use chart::{Articulation, BarMark, ChartViewAction, Navigation, Push, Starts, Swell};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
@@ -93,8 +93,8 @@ pub enum Action {
     Accidental(i8),
     /// The key's chord on degree 1 to 7, written on the selected beat.
     Degree(u8),
-    /// The chord on the selected beat pushed an eighth early, or back.
-    Push,
+    /// The chord on the selected beat pushed that much early, or back.
+    Push(Push),
     /// A chord symbol typed on the selected beat.
     TypeChord,
     /// A key change typed from the selected bar.
@@ -416,7 +416,8 @@ impl Action {
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
         all.extend([
-            Action::Push,
+            Action::Push(Push::Eighth),
+            Action::Push(Push::Sixteenth),
             Action::TypeChord,
             Action::KeyChange,
             Action::Words,
@@ -479,7 +480,8 @@ impl Action {
             Action::Accidental(0) => "note.natural".into(),
             Action::Accidental(_) => "note.sharp".into(),
             Action::Degree(n) => format!("chord.degree-{n}"),
-            Action::Push => "chord.push".into(),
+            Action::Push(Push::Eighth) => "chord.push".into(),
+            Action::Push(Push::Sixteenth) => "chord.push-sixteenth".into(),
             Action::TypeChord => "chord.type".into(),
             Action::KeyChange => "chart.key-change".into(),
             Action::Words => "chart.words".into(),
@@ -551,7 +553,7 @@ impl Action {
             Action::Accidental(0) => "Natural".into(),
             Action::Accidental(_) => "Sharp".into(),
             Action::Degree(n) => format!("Chord on degree {n}"),
-            Action::Push => "Push".into(),
+            Action::Push(by) => format!("Push: {} early", by.name()),
             Action::TypeChord => "Type a chord".into(),
             Action::KeyChange => "Key change".into(),
             Action::Words => "Words".into(),
@@ -628,7 +630,8 @@ impl Action {
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
             Action::Mix(_) => "]",
-            Action::Push => "'",
+            Action::Push(Push::Eighth) => "'",
+            Action::Push(Push::Sixteenth) => "\"",
             Action::TypeChord => "Ctrl+K",
             Action::KeyChange => "K",
             Action::Words => "Ctrl+L",
@@ -734,7 +737,7 @@ impl Action {
             Action::SilentSpace => page(V::EnterSpace),
             Action::Triplet => page(V::ToggleTriplet),
             Action::Accidental(by) => page(V::SetAccidental { by }),
-            Action::Push => page(V::TogglePush),
+            Action::Push(by) => page(V::TogglePush { by }),
             Action::TypeChord => page(V::TypeChord),
             Action::KeyChange => page(V::TypeKeyChange),
             Action::Words => page(V::TypeWords),

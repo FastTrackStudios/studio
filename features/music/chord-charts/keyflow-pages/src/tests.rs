@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use app_frame::slots::{Slot, SlotAction, Spaces};
-use chart::{ChartAction, ChartViewAction};
+use chart::{ChartAction, ChartViewAction, Push};
 
 use crate::actions::{Action, Does, InputMode, SpaceId};
 use crate::chart::OpenChart;
@@ -78,7 +78,7 @@ fn the_toolbars_buttons_are_the_pages_own_actions() {
         Does::Page(ChartViewAction::ChartDigit { digit: 2 })
     );
     assert_eq!(Action::Accidental(-1).does(), Does::Page(ChartViewAction::SetAccidental { by: -1 }));
-    assert_eq!(Action::Push.does(), Does::Page(ChartViewAction::TogglePush));
+    assert_eq!(Action::Push(Push::Sixteenth).does(), Does::Page(ChartViewAction::TogglePush { by: Push::Sixteenth }));
     assert_eq!(Action::Degree(4).does(), Does::Own, "the palette writes the key's chord itself");
 }
 
@@ -808,7 +808,7 @@ mod palette {
     use crate::actions::Action;
     use crate::actions::Mark;
     use crate::palette::{lit, matching, needs_selection, sections, tooltip};
-    use chart::{BarMark, Navigation};
+    use chart::{BarMark, Navigation, Push};
     use keyflow_lang::edit::InputState;
     use crate::theory::Key;
 
@@ -836,7 +836,7 @@ mod palette {
         let found = matching(sections(Key::read("D"), false, 120, &[]), "PUSH");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, "rhythm");
-        assert_eq!(found[0].cells.iter().map(|cell| cell.action).collect::<Vec<_>>(), [Action::Push]);
+        assert_eq!(found[0].cells.iter().map(|cell| cell.action).collect::<Vec<_>>(), Push::ALL.map(Action::Push));
         assert!(matching(sections(None, false, 120, &[]), "zzz").is_empty());
         assert_eq!(matching(sections(None, false, 120, &[]), "  ").len(), sections(None, false, 120, &[]).len(), "an empty search finds everything");
         assert!(!matching(sections(None, false, 120, &[]), "ctrl+d").is_empty(), "found by its key");

@@ -492,7 +492,7 @@ fn anchors(
     room: Room,
     pages: &[Page],
     text: &str,
-    lines: &[ChordBar],
+    lines: &[(ChordBar, usize)],
     sections: &[u32],
     scale: f64,
     paths: &mut std::collections::HashMap<String, Vec<usize>>,
@@ -665,21 +665,25 @@ fn first_bar_right_of(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
 }
 
 /// Each drawn bar's chord line, as written (keyflow's drawn bars: no
-/// count-in), from the first.
-fn chord_lines(chart: &chord_chart::Chart) -> Vec<ChordBar> {
-    keyflow_lang::edit::bars(chart).into_iter().map(ChordBar::from_measure).collect()
+/// count-in), from the first, and how many of its chords aren't written (the
+/// silence before a section's first chord, pushed): the engraver counts them.
+fn chord_lines(chart: &chord_chart::Chart) -> Vec<(ChordBar, usize)> {
+    keyflow_lang::edit::bars(chart)
+        .into_iter()
+        .map(|bar| (ChordBar::from_measure(bar), bar.chords.len() - keyflow_lang::edit::chords::written(bar).len()))
+        .collect()
 }
 
 /// Where the `nth` chord of drawn bar `measure` (from 0) is written: the bar
 /// (from 1), the tick in it (the engraver's 480 a quarter) and whether
 /// it's pushed. None when the line has no such chord.
-fn written_by_chart(lines: &[ChordBar], measure: usize, nth: usize) -> Option<(usize, i32, bool)> {
-    let line = lines.get(measure)?;
+fn written_by_chart(lines: &[(ChordBar, usize)], measure: usize, nth: usize) -> Option<(usize, i32, bool)> {
+    let (line, unwritten) = lines.get(measure)?;
     let starts = line.starts();
     let (at, token) = line.events.iter().enumerate().filter_map(|(i, e)| match &e.slot {
         Slot::Chord(token) => Some((starts[i], token)),
         _ => None,
-    }).nth(nth)?;
+    }).nth(nth.checked_sub(*unwritten)?)?;
     // keyflow's 384 a whole to the engraver's 1920.
     let tick = i32::try_from(at).ok()? * (TICKS_PER_QUARTER * 4) / keyflow_lang::edit::TICKS_PER_WHOLE as i32;
     Some((measure + 1, tick, token.trim_start_matches(['>', '.', '!']).starts_with('\'')))

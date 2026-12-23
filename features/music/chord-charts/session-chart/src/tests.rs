@@ -157,6 +157,7 @@ fn an_edited_song_saves_with_its_typed_chart_and_opens_as_it_was() {
                     bar: 2,
                     beat: 3,
                     pushed: true,
+                    by: chart::Push::Eighth,
                 },
             )
             .expect("bar 2's D"),

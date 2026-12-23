@@ -158,6 +158,16 @@ fn a_long_rest_comes_back_as_one() {
 }
 
 #[test]
+fn a_downbeat_pushed_over_the_barline_comes_back() {
+    for push in ["'", "''", ">'"] {
+        for bars in ["PG // D // | C | C // r2 | Em", "G // D // | PC | C // r2 | Em", "G | C | C // r2 | PEm"] {
+            let (chart, back, text) = round_trip(&format!("Song - Band\n#G 100bpm 4/4\n\nVS 4\n{}\n\nCH 1\n{push}C\n", bars.replace('P', push)));
+            assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{push} {bars}\ncame back\n{text}");
+        }
+    }
+}
+
+#[test]
 fn a_second_verse_comes_back_as_its_own_lane() {
     let lanes = "[lyrics 1]\n@1 First I went @2 down the @3 ri- ver\n@4 bank\n[lyrics 2]\n@1 Then I came @2:3 back with the @3 rain\n";
     let (chart, back, text) = round_trip(&format!("Song - Band\n#G 100bpm 4/4\n\nVS 4\nG\nC\nD\nG\n{lanes}\nCH 1\nC\n[lyrics lrc]\n@1 Hold on\n"));

@@ -1,4 +1,4 @@
-use chart::{PageBar, PageSection, Slot, SlotKind};
+use chart::{PageBar, PageSection, Push, Slot, SlotKind};
 use tool::{Anchor, Point};
 
 use super::*;
@@ -8,7 +8,7 @@ fn bar(number: u32, slots: Vec<Slot>) -> PageBar {
 }
 
 fn slot(at: u32, symbol: &str) -> Slot {
-    Slot { at, length: 96, kind: SlotKind::Chord { symbol: symbol.into(), pushed: false } }
+    Slot { at, length: 96, kind: SlotKind::Chord { symbol: symbol.into(), pushed: None } }
 }
 
 /// Two sections: a verse of bars 1 and 2, a chorus of bar 3.
@@ -113,7 +113,7 @@ fn a_chord_typed_after_a_press_is_committed_and_the_next_keys_still_arrive() {
     assert!(tool.marks(&geometry()).iter().any(|m| m.page == "notation.typing" && m.fields.contains(&("typed".into(), Value::Text("Am".into())))));
     assert_eq!(tool.input(&geometry(), &key("Enter")), Out::Commit(vec![ChartAction::SetChord { bar: 2, beat: 3, chord: "Am".into() }]));
     // Armed, the tool has the next key after a commit too.
-    assert_eq!(tool.input(&geometry(), &key("'")), Out::Commit(vec![ChartAction::SetPush { bar: 2, beat: 3, pushed: true }]));
+    assert_eq!(tool.input(&geometry(), &key("'")), Out::Commit(vec![ChartAction::SetPush { bar: 2, beat: 3, pushed: true, by: Push::Eighth }]));
 }
 
 #[test]

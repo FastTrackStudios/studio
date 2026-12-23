@@ -1,7 +1,7 @@
 //! Every chart edit on a made-up song (written for these tests), each
 //! checked on the page the edited chart draws.
 
-use chart::{ChartAction, ChartPage, ChartRefusal, SlotKind};
+use chart::{ChartAction, ChartPage, ChartRefusal, Push, SlotKind};
 use crate::{edit, edit_text, page, page_of};
 use project::{ProjectAction, ProjectState};
 use tempo_map::{TempoMap, TimeSignature};
@@ -32,7 +32,7 @@ fn line(page: &ChartPage, bar: u32) -> String {
         .filter_map(|slot| {
             let at = slot.at as f64 / beat + 1.0;
             match &slot.kind {
-                SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", if *pushed { "'" } else { "" })),
+                SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", "'".repeat(pushed.map_or(0, Push::quotes)))),
                 SlotKind::Rest => Some(format!("r@{at}")),
                 SlotKind::Hold => None,
             }
@@ -96,11 +96,50 @@ fn a_chord_typed_on_a_beat_takes_it_to_the_next_chord() {
 fn a_rest_and_a_push_go_on_beats() {
     let page = page_after(&ChartAction::SetRest { bar: 6, beat: 3 });
     assert_eq!(line(&page, 6), "Em7@1 r@3");
-    let page = page_after(&ChartAction::SetPush { bar: 7, beat: 3, pushed: false });
+    let page = page_after(&ChartAction::SetPush { bar: 7, beat: 3, pushed: false, by: Push::Eighth });
     assert_eq!(line(&page, 7), "C@1 D@3", "on its beat");
-    let page = page_after(&ChartAction::SetPush { bar: 5, beat: 3, pushed: true });
+    let page = page_after(&ChartAction::SetPush { bar: 5, beat: 3, pushed: true, by: Push::Eighth });
     assert_eq!(line(&page, 5), "G@1 D/F#'@3");
-    assert_eq!(edit_text(&text(), &ChartAction::SetPush { bar: 5, beat: 2, pushed: true }), Err(ChartRefusal::NoChordThere { bar: 5, beat: 2 }));
+    assert_eq!(edit_text(&text(), &ChartAction::SetPush { bar: 5, beat: 2, pushed: true, by: Push::Eighth }), Err(ChartRefusal::NoChordThere { bar: 5, beat: 2 }));
+    let page = page_after(&ChartAction::SetPush { bar: 5, beat: 3, pushed: true, by: Push::Sixteenth });
+    assert_eq!(line(&page, 5), "G@1 D/F#''@3");
+    let page = page_after(&ChartAction::SetPush { bar: 7, beat: 3, pushed: true, by: Push::Sixteenth });
+    assert_eq!(line(&page, 7), "C@1 D''@3", "a sixteenth in the eighth's place");
+}
+
+#[test]
+fn a_downbeat_is_pushed_over_the_barline_and_back() {
+    let song = "Lantern Pushes\n120bpm 4/4 #G\n\nVS 4\nG // D // | C | C // r2 | Em // D //\n\nCH 2\nC | G\n";
+    let page = |text: &str| page_of(text, &tempo(), "Lantern Pushes").expect("it reads");
+    let lines = |text: &str| (1..=6).map(|bar| line(&page(text), bar)).collect::<Vec<_>>();
+    for (by, mark) in [(Push::Eighth, "'"), (Push::Sixteenth, "''")] {
+        // After a chord, after a rest, a section's first bar, the chart's first.
+        for bar in [2, 4, 5, 1] {
+            let push = |pushed| ChartAction::SetPush { bar, beat: 1, pushed, by };
+            let early = edit_text(song, &push(true)).unwrap_or_else(|why| panic!("bar {bar} {by:?}: {why}"));
+            let mut wanted = lines(song);
+            let at = bar as usize - 1;
+            wanted[at] = wanted[at].replacen("@1", &format!("{mark}@1"), 1);
+            assert_eq!(lines(&early), wanted, "bar {bar} {by:?}: {early}");
+            let back = edit_text(&early, &push(false)).unwrap_or_else(|why| panic!("bar {bar} {by:?} back: {why}"));
+            assert_eq!(lines(&back), lines(song), "bar {bar} {by:?} back: {back}");
+        }
+    }
+    // The bar before is still its own to edit, its neighbour's push kept.
+    let early = edit_text(song, &ChartAction::SetPush { bar: 2, beat: 1, pushed: true, by: Push::Eighth }).expect("pushed");
+    let edited = edit_text(&early, &ChartAction::SetChord { bar: 1, beat: 3, chord: "Bm".into() }).expect("bar 1 takes a chord");
+    assert_eq!((line(&page(&edited), 1), line(&page(&edited), 2)), ("G@1 Bm@3".into(), "C'@1".into()), "{edited}");
+}
+
+#[test]
+fn an_accented_chord_is_pushed_once_and_keeps_its_accent() {
+    let text = "Song\n120bpm 4/4 #C\n\nVS 1\n| C // >G // |\n";
+    let pushed = edit_text(text, &ChartAction::SetPush { bar: 1, beat: 3, pushed: true, by: Push::Eighth }).expect("pushed");
+    assert!(pushed.contains(">'G"), "{pushed}");
+    let sooner = edit_text(&pushed, &ChartAction::SetPush { bar: 1, beat: 3, pushed: true, by: Push::Sixteenth }).expect("pushed");
+    assert!(sooner.contains(">''G"), "{sooner}");
+    let back = edit_text(&sooner, &ChartAction::SetPush { bar: 1, beat: 3, pushed: false, by: Push::Sixteenth }).expect("on its beat");
+    assert!(back.contains(">G") && !back.contains('\''), "{back}");
 }
 
 #[test]
