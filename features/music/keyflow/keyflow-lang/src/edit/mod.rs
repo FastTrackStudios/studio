@@ -16,6 +16,8 @@
 //!   text by its `source_span`), and Keyflow's own syntax typed at the
 //!   cursor ([`commit::splice_syntax`]): the third input mode, which parses
 //!   into the same chart the other two edit.
+//! - [`long_rests`]: a multi-measure rest (`R1*4`) broken into for an edit
+//!   inside it, and rests side by side made one.
 //!
 //! The state is the person's (their cursor, their tools: presence); the
 //! bars are the chart's. Nothing here keeps a copy of the chart between
@@ -25,6 +27,7 @@
 pub mod chords;
 pub mod commit;
 pub mod input;
+pub mod long_rests;
 pub mod music;
 pub mod select;
 

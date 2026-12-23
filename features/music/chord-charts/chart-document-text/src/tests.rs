@@ -482,3 +482,13 @@ fn a_bar_of_rest_is_written_in_its_place() {
     assert_eq!(first[1], chart::SlotKind::Rest, "the empty bar in its place: {text}");
     assert!(matches!(&first[2], chart::SlotKind::Chord { symbol, .. } if symbol == "C"), "{first:?}");
 }
+
+#[test]
+fn a_long_rest_is_one_line_of_its_first_bar() {
+    let text = "Song - Band\n#C 100bpm 4/4\n\nVS 6\nC\n\"Drums\" R1*4\nG\n";
+    let read = bound(text);
+    let events: Vec<usize> = read.document.sections[0].bars.iter().map(|bar| bar.events.len()).collect();
+    assert!(events.len() == 6 && events[1] > 0 && events[2..5] == [0, 0, 0], "{events:?}");
+    let again = written(&read);
+    assert!(again.ends_with("VS 6\nC\n\"Drums\" R1*4\nG\n"), "{again}");
+}

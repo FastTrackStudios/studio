@@ -2881,3 +2881,35 @@ fn a_cue_at_a_lines_start_stands_clear_of_the_bar_number() {
         assert!(cue.intersect(number).area() <= 0.0, "the cue {cue:?} is over the bar number {number:?}");
     }
 }
+
+/// A multi-measure rest is one bar on the page: one thick rest with its
+/// count, on one line, as wide as a bar, every bar of it still to be found
+/// by the cursor.
+#[test]
+fn a_long_rest_is_drawn_as_one_bar_that_holds_all_its_bars() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let head = "Rests - Test\n#G 100bpm 4/4\n\nVS 15\nG | C | D | ";
+    let chart = keyflow_lang::text::chart::parse_chart(&format!("{head}R1*12\n")).expect("it reads");
+    let page = LayoutMode::default();
+    for mode in [page.clone(), LayoutMode::ContinuousScroll { width: 2000.0 }] {
+        let result = engine.layout_chart(&chart, &mode);
+        let rests: Vec<&SceneNode> = result.scene.iter_with_transforms().map(|(node, _)| node).filter(|node| node.metadata.contains_key("multi_rest")).collect();
+        assert_eq!(rests.len(), 1, "{mode:?}: one rest");
+        let count: Vec<&str> = rests[0].commands.iter().filter_map(|cmd| match cmd {
+            PaintCommand::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        }).collect();
+        assert_eq!(count, ["\u{e081}\u{e082}"], "{mode:?}: 12, in the meter's figures");
+        // Every bar has its beats, one after another across the rest.
+        let mut starts: Vec<(usize, f64, f64)> = Vec::new();
+        for beat in result.beat_positions.iter().filter(|beat| beat.absolute_tick >= 0) {
+            if starts.last().is_none_or(|last| last.0 != beat.measure) {
+                starts.push((beat.measure, beat.x, beat.staff_y));
+            }
+        }
+        assert_eq!(starts.len(), 15, "{mode:?}: {starts:?}");
+        assert!(starts[3..].windows(2).all(|two| two[1].1 > two[0].1 && (two[1].2 - two[0].2).abs() < 0.1), "{mode:?}: on one line, in order: {starts:?}");
+        let (bar, rest) = (starts[2].1 - starts[1].1, starts[14].1 - starts[3].1);
+        assert!(rest < bar * 1.6, "{mode:?}: twelve bars of rest take {rest}, one bar {bar}");
+    }
+}

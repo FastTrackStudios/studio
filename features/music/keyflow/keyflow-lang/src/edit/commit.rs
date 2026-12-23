@@ -20,6 +20,7 @@ use super::input::{Score, replays};
 use super::music::Bar;
 use crate::text::chart::parse_chart;
 use crate::text::chart::parser::bar_cells;
+use crate::text::rests;
 
 /// Every bar of `chart`, in order, as the score counts them.
 fn measures(chart: &Chart) -> Vec<&Measure> {
@@ -321,8 +322,8 @@ fn bars_text_in(source: &str, chart: &Chart, score: &Score, changed: &[usize], s
 /// bar not written out in the text, or a text that does not read (the
 /// parser's message), and nothing is written.
 pub fn splice_syntax(source: &str, chart: &Chart, from: usize, typed: &str) -> Result<(String, usize), String> {
-    let cells: Vec<&str> = bar_cells(typed).into_iter().map(|(a, len)| &typed[a..a + len]).collect();
-    if cells.is_empty() {
+    let typed_cells: Vec<&str> = bar_cells(typed).into_iter().map(|(a, len)| &typed[a..a + len]).collect();
+    if typed_cells.is_empty() {
         return Err("Type one or more bars, separated by |".to_owned());
     }
     // A repeat sign is a barline, between the bars: typed here it was
@@ -337,6 +338,9 @@ pub fn splice_syntax(source: &str, chart: &Chart, from: usize, typed: &str) -> R
     if from > measures.len() {
         return Err(format!("There is no bar {}", from + 1));
     }
+    // A long rest (`R1*4`) goes in as its bars, and is made one again below.
+    let meter = measures.get(from).or(measures.last()).map_or((4, 4), |bar| bar.time_signature);
+    let (cells, long_rests) = super::long_rests::cells_written_out(&typed_cells, meter);
     // Bars typed past the chart's end are added after it (MuseScore adds
     // bars as note input runs off the end), so a chart can be sketched
     // from nothing.
@@ -344,7 +348,7 @@ pub fn splice_syntax(source: &str, chart: &Chart, from: usize, typed: &str) -> R
     let new: Vec<(usize, String)> = cells[..fit]
         .iter()
         .enumerate()
-        .map(|(k, cell)| (from + k, (*cell).to_owned()))
+        .map(|(k, cell)| (from + k, cell.clone()))
         .collect();
     let prefixes = prefixes(source, chart);
     let mut edits = placed(source, &measures, &prefixes, new)?;
@@ -352,6 +356,15 @@ pub fn splice_syntax(source: &str, chart: &Chart, from: usize, typed: &str) -> R
     let text = splice(source, edits);
     let written: Vec<usize> = (from..from + cells.len()).collect();
     check(&text, &measures, &replays(chart), &written, |_| Ok(()))?;
+    let mut text = text;
+    for rest in long_rests {
+        let (first, last) = (from + rest.start, from + rest.end - 1);
+        text = super::long_rests::joined(&text, first..last + 1)?;
+        let one = self::measures(&parse_chart(&text)?).get(last).is_some_and(|bar| rest.len() == 1 || bar.rest_run.is_some_and(|run| run.index >= last - first));
+        if !one {
+            return Err(format!("A rest of {} bars has to be bars of one section, with no marks between them", rest.len()));
+        }
+    }
     Ok((text, cells.len()))
 }
 
@@ -393,7 +406,7 @@ fn has_repeat_sign(typed: &str) -> bool {
 /// of their own after the last bar's, the last section's bar count (`vs
 /// 8`) raised to take them; or, in a chart with no bars, a section of
 /// their own.
-fn appended(source: &str, chart: &Chart, measures: &[&Measure], extra: &[&str]) -> Vec<(usize, usize, String)> {
+fn appended(source: &str, chart: &Chart, measures: &[&Measure], extra: &[String]) -> Vec<(usize, usize, String)> {
     if extra.is_empty() {
         return Vec::new();
     }
@@ -479,7 +492,7 @@ fn with_tempo_marks(own: &str, new: &str) -> String {
 
 /// The marks `bar` (a bar's text) opens with, before its first chord or
 /// rest.
-fn lead(bar: &str) -> &str {
+pub(crate) fn lead(bar: &str) -> &str {
     let bar = bar.trim_start();
     let mut at = 0;
     loop {
@@ -611,6 +624,8 @@ fn placed(
             let multi_repeat = text.trim().strip_prefix('%').is_some_and(|n| n.parse::<u32>().is_ok_and(|n| n > 1));
             if !item.3 && !(beat_counted && multi_repeat) {
                 item.2 = text.to_owned();
+            } else if let Some(run) = on_line.iter().find(|x| (x.1, x.2) == (item.0, item.1)).map(|x| measures[x.0]).filter(|m| m.rest_run.is_some()) {
+                item.2 = rests_together(&item.2, run.time_signature);
             }
         }
         if beat_counted {
@@ -627,6 +642,30 @@ fn placed(
         }
     }
     Ok(edits)
+}
+
+/// The bars of a rest that was broken into (`r1 | C | r1 | r1`), with the
+/// rests still side by side one again: `r1 | C | R1*2`.
+fn rests_together(bars: &str, meter: (u8, u8)) -> String {
+    let rest = rests::bar_rest(meter);
+    // Each bar's text and how many bars it is.
+    let mut out: Vec<(&str, usize)> = Vec::new();
+    for bar in bars.split(" | ") {
+        match out.last_mut() {
+            Some((before, count)) if bar == rest && super::long_rests::opens(before, &rest) => {
+                *count += 1;
+            }
+            _ => out.push((bar, 1)),
+        }
+    }
+    let written: Vec<String> = out
+        .into_iter()
+        .map(|(bar, count)| match bar.strip_suffix(rest.as_str()) {
+            Some(marks) if count > 1 => format!("{marks}{}", rests::rest_run(count, meter)),
+            _ => bar.to_owned(),
+        })
+        .collect();
+    written.join(" | ")
 }
 
 /// Whether bar `i` is written as the bar before it again: `%`, or `.`
@@ -655,6 +694,13 @@ fn own_text(source: &str, measures: &[&Measure], prefixes: &[String], i: usize) 
     }
     if is_repeat_text(text) {
         return Some("%".to_owned());
+    }
+    // A bar of an `R1*4`: the rest that fills it, the first with the marks
+    // that lead into the whole.
+    if let Some(run) = measures[i].rest_run {
+        let rest = rests::bar_rest(measures[i].time_signature);
+        let marks = lead(text);
+        return Some(if run.is_first() && !marks.is_empty() { format!("{marks} {rest}") } else { rest });
     }
     // The run it is in: the bars before and after it with this text.
     let has = |j: usize| measures[j].source_span.is_some_and(|s| s.start == a && s.start + s.len == b);
@@ -1482,6 +1528,30 @@ mod tests {
             let out = input.apply(&mut score, Op::Letter('C'));
             let new = write_bars(text, &chart, &score, &out.changed).unwrap_or_else(|e| panic!("bar {}: {e}", at + 1));
             assert!(new.contains(want), "{new}");
+        }
+    }
+
+    #[test]
+    fn a_bar_of_a_long_rest_is_edited_and_the_rest_stays_one_around_it() {
+        for (meter, line, at, want) in [
+            ("4/4", "| \"Drums\" R1*6 | G |", 2_usize, "| \"Drums\" R1*2 | C | R1*3 | G |"),
+            ("4/4", "| \"Drums\" R1*3 | G |", 0, "| \"Drums\" C | R1*2 | G |"),
+            ("4/4", "| R1*2 | G |", 1, "| r1 | C | G |"),
+            ("4/4", "| R1*4 | G |", 4, "| R1*4 | C |"),
+            ("4/4", "R1*3 G", 1, "r1 | C | r1 | G"),
+        ] {
+            let text = format!("T - A\n#C {meter}\n\nVS\n{line}\n");
+            let chart = parse_chart(&text).unwrap();
+            let mut score = Score::from_text(&text, &chart);
+            let mut input = InputState {
+                mode: Mode::NoteName,
+                ..InputState::default()
+            };
+            input.apply(&mut score, Op::MoveTo(crate::edit::Pos { bar: at, tick: 0 }));
+            input.apply(&mut score, Op::Duration(Value::Whole));
+            let out = input.apply(&mut score, Op::Letter('C'));
+            let new = write_bars(&text, &chart, &score, &out.changed).unwrap_or_else(|e| panic!("{line}, bar {}: {e}", at + 1));
+            assert_eq!(new.lines().last(), Some(want), "{line}, bar {}", at + 1);
         }
     }
 

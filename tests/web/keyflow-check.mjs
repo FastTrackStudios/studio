@@ -214,6 +214,12 @@ async function walk(origin, size) {
   const pagesTurn = async () => {
     const alone = () => evaluate(`document.querySelector("[data-keyflow-window]")?.dataset.chartOnly === "true"`);
     const pageTops = () => evaluate(`[...document.querySelectorAll("[data-page]")].map((e) => { const r = e.getBoundingClientRect(); return { y: r.y, bottom: r.bottom }; })`);
+    // The pages once `there` holds of them, or as they are after five seconds: a turn is animated, slowly on a busy machine.
+    const pagesOnce = async (there) => {
+      let tops = await pageTops();
+      for (const end = Date.now() + 5000; !there(tops) && Date.now() < end; tops = await pageTops()) await wait(100);
+      return tops;
+    };
     const words = () => evaluate(`document.querySelector("[data-phone=transport-row]")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
     const { innerWidth: iw, innerHeight: ih } = await evaluate("({ innerWidth, innerHeight })");
     check(at("a chart opens alone: no bar and no foot of the window's"), (await alone()) && !(await present(".as-topbar")) && !(await present(".as-pill")));
@@ -228,13 +234,14 @@ async function walk(origin, size) {
     await shot("alone");
     const centre = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
     await tap({ x: iw - 16, y: centre.y });
-    await wait(700);
-    const next = await pageTops();
-    check(at("a tap at the right edge turns to the next page"), Math.abs(next[1].y - tops[0].y) <= 3 && (await alone()), JSON.stringify(next.slice(0, 3)));
+    const turned = (now) => Math.abs(now[1].y - tops[0].y) <= 3;
+    const next = await pagesOnce(turned);
+    check(at("a tap at the right edge turns to the next page"), turned(next) && (await alone()), JSON.stringify(next.slice(0, 3)));
     await shot("alone-next");
     await tap({ x: 16, y: centre.y });
-    await wait(700);
-    check(at("and at the left edge back"), Math.abs((await pageTops())[0].y - tops[0].y) <= 3, JSON.stringify((await pageTops()).slice(0, 2)));
+    const back = (now) => Math.abs(now[0].y - tops[0].y) <= 3;
+    const returned = await pagesOnce(back);
+    check(at("and at the left edge back"), back(returned), JSON.stringify(returned.slice(0, 2)));
     const start = await words();
     await tapOn("[data-phone=next]");
     await wait(700);
@@ -242,7 +249,7 @@ async function walk(origin, size) {
     check(at("Next section moves on, and says where"), stepped !== start && /Bar \d+/.test(stepped), `${start} → ${stepped}`);
     await tapOn(`[data-progress-section="${sections - 1}"]`);
     await wait(700);
-    const last = await pageTops();
+    const last = await pagesOnce((now) => now[0].bottom < view.y);
     check(at("a section tapped in the progress bar goes there, its page shown"), (await words()) !== stepped && last[0].bottom < view.y, `${stepped} → ${await words()}`);
     await shot("alone-section");
     for (let i = 0; i < sections + 1; i++) await tapOn("[data-phone=previous]");
@@ -798,6 +805,8 @@ async function person(origin, size, tag) {
   };
   const centre = (selector) => evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
   const click = async (selector) => {
+    // A cell below a panel's fold is scrolled to first, as a person would.
+    await evaluate(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: "nearest", behavior: "instant" })`);
     const at = await centre(selector);
     if (!at) return false;
     await page("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
@@ -1147,6 +1156,16 @@ async function editing(root, node, put, elsewhere) {
     await moves("the palette's Transpose down moves it", () => ben.click('[data-palette="chart.transpose-down"]'), `(now) => now !== ${JSON.stringify(written)}`);
     await ben.shot("transposed-down");
     await moves("and up again is the chart as written", () => ben.click('[data-palette="chart.transpose-up"]'), was);
+    // A long rest: three bars selected, the verse's two and the chorus's one, made rests, then taken back.
+    const bars = () => ben.evaluate(`document.querySelectorAll('[data-anchor][data-kind="bar"]').length`);
+    const had = await bars();
+    await ben.click(page);
+    await nowait(300);
+    for (let n = 0; n < 2; n++) await pressed(ben, "ArrowRight", "ArrowRight", SHIFT);
+    await moves("Long rest writes the selected bars as rests, one a section", () => ben.click('[data-palette="bars.long-rest"]'), `(now) => now !== ${JSON.stringify(written)} && now.split("|").length < ${written.split("|").length}`);
+    check(at("long rest: every bar of it is still a bar"), (await bars()) === had, `${had} -> ${await bars()}`);
+    await ben.shot("long-rest");
+    await moves("Undo brings the three bars' chords back", () => pressed(ben, "z", "KeyZ", CTRL), was);
     await ben.click('[data-anchor][data-kind="bar"][data-bar="1"]');
     await nowait(300);
     // The second keys: Alt+Shift with T (Text), N (a new chart), 1 (Home), 2 (Chart), 3 (a triplet).

@@ -10,6 +10,8 @@ use chord_chart::key::ScaleMode;
 use chord_chart::time::{MusicalDuration, MusicalPositionExt, TimeSignature};
 use chord_chart::{Chart, ChordRhythm, SectionType};
 
+use crate::text::rests;
+
 #[must_use]
 pub fn chart_to_keyflow(chart: &Chart) -> String {
     let mut out = String::new();
@@ -60,7 +62,7 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
             out.push('\n');
         }
 
-        for (row_idx, row) in measures.chunks(4).enumerate() {
+        for (row_idx, row) in rows(&measures).into_iter().enumerate() {
             if row_idx > 0 {
                 out.push_str("    ");
             }
@@ -72,6 +74,12 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
             let mut pending_close = false;
             let mut pending_passes: Option<usize> = None;
             for measure in row {
+                // A long rest is written once, by its first bar.
+                if measure.rest_run.is_some_and(|run| !run.is_first()) {
+                    pending_close = matches!(measure.end_repeat, RepeatMark::Backward);
+                    pending_passes = pending_close.then(|| measure.repeat_count.max(2));
+                    continue;
+                }
                 let opens = matches!(measure.start_repeat, RepeatMark::Forward);
                 match (pending_close, opens) {
                     (true, _) => {
@@ -268,6 +276,24 @@ fn repeat_pass_copy(measure: &Measure) -> Measure {
     measure
 }
 
+/// The bars in lines of four, a long rest (`R1*4`) counted as one.
+fn rows(measures: &[Measure]) -> Vec<&[Measure]> {
+    let mut starts = vec![0];
+    let mut on_line = 0;
+    for (at, measure) in measures.iter().enumerate() {
+        if measure.rest_run.is_some_and(|run| !run.is_first()) {
+            continue;
+        }
+        if on_line == 4 {
+            starts.push(at);
+            on_line = 0;
+        }
+        on_line += 1;
+    }
+    let ends = starts.iter().skip(1).copied().chain([measures.len()]);
+    starts.iter().zip(ends).map(|(&from, to)| &measures[from..to]).filter(|row| !row.is_empty()).collect()
+}
+
 fn measure_to_keyflow(measure: &Measure, default_chord_length: Option<&ChordRhythm>) -> String {
     if !measure.melodies.is_empty() {
         let notation = measure_notation_to_keyflow(measure, default_chord_length);
@@ -318,6 +344,11 @@ fn measure_notation_to_keyflow(measure: &Measure, default_chord_length: Option<&
 
     for hairpin in &measure.hairpins {
         parts.push(hairpin_to_syntax(hairpin));
+    }
+
+    if let Some(run) = measure.rest_run {
+        parts.push(rests::rest_run(run.bars, measure.time_signature));
+        return parts.join(" ");
     }
 
     if measure.chords.is_empty() {

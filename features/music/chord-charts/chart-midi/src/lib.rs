@@ -348,6 +348,9 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         if measure.simile {
             values.push("simile".into());
         }
+        if let Some(run) = measure.rest_run.filter(|run| run.is_first()) {
+            values.push(format!("rest*{}", run.bars));
+        }
         if measure.repeat_count > 1 {
             values.push(format!("x{}", measure.repeat_count));
         }
@@ -574,6 +577,8 @@ struct Bar {
     at: i64,
     meter: (u8, u8),
     simile: bool,
+    /// A long rest opens here, this many bars (`R1*4`).
+    rests: Option<usize>,
     /// Played this many times (`xN` at the end of its line).
     repeat: u32,
     section: Option<Vec<String>>,
@@ -618,7 +623,7 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
             {
                 let meter = values(notation).first().and_then(|m| m.split_once('/')).and_then(|(n, d)| Some((n.parse().ok()?, d.parse().ok()?))).unwrap_or((4, 4));
                 let repeat = notation.values.iter().find_map(|v| v.strip_prefix('x')?.parse().ok()).unwrap_or(1);
-                bars.push(Bar { at: *at, meter, simile: notation.values.iter().any(|v| v == "simile"), repeat, ..Bar::default() });
+                bars.push(Bar { at: *at, meter, simile: notation.values.iter().any(|v| v == "simile"), rests: notation.values.iter().find_map(|v| v.strip_prefix("rest*")?.parse().ok().filter(|bars| *bars > 0)), repeat, ..Bar::default() });
             }
         }
     }
@@ -832,11 +837,18 @@ fn text(
     let mut meter = first_meter;
     let mut rendered: Vec<Option<(Vec<String>, String)>> = Vec::new();
     let mut counting = false;
+    // The bars left of a long rest its first bar wrote.
+    let mut resting = 0;
     for (n, bar) in bars.iter().enumerate() {
         if let Some(header) = &bar.section {
             counting = header.first().is_some_and(|w| w == "Count");
         }
         if counting {
+            rendered.push(None);
+            continue;
+        }
+        if resting > 0 {
+            resting -= 1;
             rendered.push(None);
             continue;
         }
@@ -878,6 +890,10 @@ fn text(
             .collect();
         if bar.simile && !tokens.is_empty() {
             tokens = vec![(bar.at, "%".into())];
+        }
+        if let Some(rests) = bar.rests {
+            tokens = vec![(bar.at, format!("R1*{rests}"))];
+            resting = rests - 1;
         }
         if tokens.is_empty() {
             tokens.push((bar.at, format!("s{}", written_length(quarters(bar.meter)).unwrap_or_else(|| "1".into()))));

@@ -50,6 +50,9 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
     let Ok((start, end)) = span(text, &chart, bar) else {
         return Vec::new();
     };
+    // A long rest's marks lead into its first bar; a repeat ends after its last.
+    let run = drawn_bars(&chart).get(bar.wrapping_sub(1) as usize).and_then(|measure| measure.rest_run);
+    let (first, last) = run.map_or((true, true), |run| (run.is_first(), run.is_last()));
     let mut marks: Vec<BarMark> = dynamic_lines(text, start)
         .into_iter()
         .map(|(_, level)| BarMark::Dynamic { level })
@@ -58,7 +61,10 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
     if repeat_start_at(text, start).is_some() {
         marks.push(BarMark::RepeatStart);
     }
-    if let Some((_, times)) = repeat_end_at(text, end) {
+    if !first {
+        marks.clear();
+    }
+    if last && let Some((_, times)) = repeat_end_at(text, end) {
         marks.push(BarMark::RepeatEnd { times });
     }
     marks

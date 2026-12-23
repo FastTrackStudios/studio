@@ -20,6 +20,7 @@
 
 use chart::ChartRefusal;
 use keyflow_lang::text::chart::read_chart;
+use keyflow_lang::text::rests::rest_run;
 
 use crate::page::drawn_bars;
 
@@ -41,13 +42,23 @@ pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, 
     };
     at(from)?;
     at(to)?;
-    let mut lines = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
     let mut last_span = None;
     for bar in from..=to {
         let measure = at(bar)?;
         let cannot = |why: &str| ChartRefusal::CannotEdit { bar, why: why.to_owned() };
         let span = measure.source_span.as_ref().ok_or_else(|| cannot("it has no text of its own"))?;
         let span = (span.start, span.len);
+        // A long rest: whole as it's written, a part of it as a rest of its bars.
+        if let Some(run) = measure.rest_run {
+            if bar == from || run.is_first() {
+                let bars = (run.bars - run.index).min((to - bar) as usize + 1);
+                let marks = if run.is_first() { written_marks(text, span) } else { "" };
+                lines.push(format!("{marks}{}", rest_run(bars, measure.time_signature)));
+            }
+            last_span = Some(span);
+            continue;
+        }
         if last_span == Some(span) {
             return Err(cannot("it's written once for several bars (`x2`): write them out first"));
         }
@@ -64,9 +75,15 @@ pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, 
     Ok(format!(
         "{name} - Snippet\n{}\n\n{kind} {}\n{}\n",
         head(text),
-        lines.len(),
+        to - from + 1,
         lines.join("\n")
     ))
+}
+
+/// What's written before the rest in a long rest's text: its marks.
+fn written_marks(text: &str, (start, len): (usize, usize)) -> &str {
+    let own = text.get(start..start + len).unwrap_or_default();
+    own.rfind(['R', 'r']).map_or("", |rest| &own[..rest])
 }
 
 /// A snippet's (or a chart's) bars as bar cells: each bar's own text,
@@ -79,6 +96,8 @@ pub fn bars_text(text: &str) -> Result<String, ChartRefusal> {
     let chart = read_chart(text).map_err(ChartRefusal::does_not_read)?;
     let cells: Vec<&str> = drawn_bars(&chart)
         .iter()
+        // A long rest is one cell (`R1*4`).
+        .filter(|measure| measure.rest_run.is_none_or(|run| run.is_first()))
         .filter_map(|measure| measure.source_span.as_ref())
         .filter_map(|span| text.get(span.start..span.start + span.len))
         .map(str::trim)
