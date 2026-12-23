@@ -268,6 +268,17 @@ pub enum BarMark {
     Navigation { sign: Navigation },
     /// The bar starts a line or a page of the chart, whatever fits before it.
     Break { starts: Starts },
+    /// Louder or softer little by little, from this bar's start to the end
+    /// of the last of `bars` bars, all in its section.
+    Hairpin { swell: Swell, bars: u8 },
+}
+
+/// Which way a [`BarMark::Hairpin`] goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Swell {
+    Crescendo,
+    Diminuendo,
 }
 
 /// What a [`BarMark::Break`] starts with its bar.
@@ -596,6 +607,7 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         }
         BarMark::RepeatEnd { times } if !(2..=9).contains(times) => refuse("a repeat is played 2 to 9 times"),
         BarMark::Ending { number } if !(1..=9).contains(number) => refuse("an ending is numbered 1 to 9"),
+        BarMark::Hairpin { bars, .. } if !(1..=64).contains(bars) => refuse("a hairpin is over 1 to 64 bars"),
         BarMark::Dynamic { .. }
         | BarMark::Tempo { .. }
         | BarMark::Meter { .. }
@@ -603,7 +615,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::RepeatEnd { .. }
         | BarMark::Ending { .. }
         | BarMark::Navigation { .. }
-        | BarMark::Break { .. } => Ok(()),
+        | BarMark::Break { .. }
+        | BarMark::Hairpin { .. } => Ok(()),
     }
 }
 

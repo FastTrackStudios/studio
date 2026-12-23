@@ -143,6 +143,8 @@ pub enum Glyph {
     Rest,
     /// A fermata: held as long as it's wanted.
     Fermata,
+    /// A hairpin: louder, or softer.
+    Hairpin(chart::Swell),
 }
 
 impl Glyph {
@@ -184,6 +186,13 @@ impl Glyph {
                 path { d: "M2.5 13a6.5 6.5 0 0 1 13 0", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linecap: "round" }
                 circle { cx: "9", cy: "11.6", r: "1.5", fill: ink }
             },
+            Glyph::Hairpin(swell) => {
+                let wedge = match swell {
+                    chart::Swell::Crescendo => "M16 5L2 9.5L16 14",
+                    chart::Swell::Diminuendo => "M2 5L16 9.5L2 14",
+                };
+                rsx! { path { d: wedge, fill: "none", stroke: ink, stroke_width: "1.6", stroke_linejoin: "round", stroke_linecap: "round" } }
+            }
             Glyph::Rest => rsx! {
                 path { d: "M7.5 1.8l3.4 4.2-3 3.4 3.4 4.2c-2.4-1.2-4.6-.4-2.6 2.8", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linejoin: "round", stroke_linecap: "round" }
             },

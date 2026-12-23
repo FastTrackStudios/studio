@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use keyflow_lang::edit::InputState;
 use notation_view::gesture::Selected;
 
-use chart::{Articulation, BarMark, Navigation};
+use chart::{Articulation, BarMark, Navigation, Swell};
 
 use crate::actions::{Action, InputMode, Mark, NOTE_VALUES, SectionKind};
 use crate::parts::{ACCENT, Glyph};
@@ -92,6 +92,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Articulate(Articulation::Stop), "Stop"),
         text(Action::Input(InputMode::Note), "Notes"),
     ]);
+    let hairpins = [Swell::Crescendo, Swell::Diminuendo].map(|swell| cell(Action::Mark(Mark::Hairpin(swell)), Face::Glyph(Glyph::Hairpin(swell))));
     vec![
         Section { id: "chords", title: "Chords in the key", width: 56, cells: chords },
         Section { id: "rhythm", title: "Rhythm", width: 34, cells: rhythm },
@@ -130,7 +131,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 text(Action::RemoveSection, "Take out"),
             ],
         },
-        Section { id: "dynamics", title: "Dynamics", width: 34, cells: of(|m| matches!(m, Mark::Dynamic(_))) },
+        Section { id: "dynamics", title: "Dynamics", width: 34, cells: of(|m| matches!(m, Mark::Dynamic(_))).into_iter().chain(hairpins).collect() },
         Section { id: "repeats", title: "Repeats and jumps", width: 52, cells: of(|m| matches!(m, Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
         Section {
             id: "signs",

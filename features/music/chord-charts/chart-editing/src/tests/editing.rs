@@ -376,6 +376,27 @@ fn a_dynamic_is_a_line_before_its_bar_which_gets_a_line_of_its_own() {
 }
 
 #[test]
+fn a_hairpin_runs_over_its_bars_beside_a_dynamic_and_a_cue() {
+    use chart::{BarMark, Swell};
+    let hairpin = |swell, bars| BarMark::Hairpin { swell, bars };
+    let louder = marked(MARKED, 1, hairpin(Swell::Crescendo, 2), true);
+    assert!(louder.contains("\nhairpin < 1..+1\nG\n"), "{louder}");
+    assert_eq!(crate::bar_marks(&louder, 1), [hairpin(Swell::Crescendo, 2)]);
+    assert_eq!(crate::bar_marks(&louder, 2), [], "it's the first bar's");
+    // Another takes its place; a dynamic and an instrument's cue stay.
+    let cued = edit_text(&louder, &ChartAction::SetCue { bar: 1, cue: "@drums Build".into() }).unwrap();
+    let marks = marked(&marked(&cued, 1, BarMark::Dynamic { level: "p".into() }, true), 1, hairpin(Swell::Diminuendo, 1), true);
+    assert!(marks.contains("\n@drums \"Build\"\ndyn p\nhairpin > 1..+0\nG\n"), "{marks}");
+    assert_eq!(crate::bar_marks(&marks, 1), [BarMark::Dynamic { level: "p".into() }, hairpin(Swell::Diminuendo, 1)]);
+    let again = edit_text(&marks, &ChartAction::SetCue { bar: 1, cue: "@drums Down".into() }).unwrap();
+    assert!(again.contains("@drums \"Down\"\ndyn p\n") && !again.contains("Build"), "one cue, over the dynamic: {again}");
+    let off = marked(&marks, 1, hairpin(Swell::Diminuendo, 1), false);
+    assert!(off.contains("\ndyn p\nG\n") && !off.contains("hairpin"), "{off}");
+    let past = edit_text(MARKED, &ChartAction::SetBarMark { bar: 2, mark: hairpin(Swell::Crescendo, 40), on: true });
+    assert!(matches!(past, Err(ChartRefusal::CannotEdit { bar: 2, .. })), "past its section's end: {past:?}");
+}
+
+#[test]
 fn a_mark_the_chart_cant_hold_there_is_refused_and_nothing_is_written() {
     use chart::BarMark;
     let repeated = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 4\nG | C x2\n";

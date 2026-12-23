@@ -715,7 +715,13 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                             melodies.entry(n).or_default().entry(v.first().copied().unwrap_or("0").to_string()).or_default().push((*at, v.get(1).copied().unwrap_or("").to_string()));
                         }
                         (NotationKind::Custom, names::HAIRPIN) => {
-                            let end = if v.get(2).is_some_and(|o| *o != "0") { format!("+{}:{}", v[2], v.get(3).unwrap_or(&"1")) } else { v.get(3).copied().unwrap_or("4").to_string() };
+                            let (on, beat) = (v.get(2).copied().unwrap_or("0"), v.get(3).copied().unwrap_or("4"));
+                            let end = match (on, beat) {
+                                // To the end of that bar, however many beats it has.
+                                (on, "255") => format!("+{on}"),
+                                ("0", beat) => beat.to_string(),
+                                (on, beat) => format!("+{on}:{beat}"),
+                            };
                             let above = if v.get(4) == Some(&"above") { " above" } else { "" };
                             before.entry(n).or_default().push(format!("hairpin {} {}..{end}{above}", v.first().unwrap_or(&"<"), v.get(1).unwrap_or(&"1")));
                         }

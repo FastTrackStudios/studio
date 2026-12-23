@@ -110,15 +110,10 @@ fn strip_text_cue(line: &str) -> String {
     line.to_owned()
 }
 
-/// The instrument cue line (`@drums "Fill"`) right above the line at
-/// `start`, as a byte range, if there is one.
+/// The instrument cue line (`@drums "Fill"`) above the line at `start`, its
+/// dynamics between them or not, as a byte range, if there is one.
 fn instrument_line_above(text: &str, start: usize) -> Option<(usize, usize)> {
-    if start == 0 {
-        return None;
-    }
-    let before = &text[..start - 1];
-    let from = before.rfind('\n').map_or(0, |n| n + 1);
-    text[from..start].trim_start().starts_with('@').then_some((from, start))
+    crate::marks::lines_above(text, start).into_iter().rfind(|(_, words)| words.starts_with('@')).map(|(range, _)| range)
 }
 
 /// A new section called `name` (a note in brackets after it) of `bars`
