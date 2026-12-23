@@ -392,6 +392,15 @@ impl Block {
         self
     }
 
+    /// This block with no view said, nor what stands in for it: what it
+    /// runs, which is the same through any view.
+    #[must_use]
+    pub fn without_view(mut self) -> Self {
+        self.face = None;
+        self.fallback = self.fallback.map(|block| Box::new(block.without_view()));
+        self
+    }
+
     /// The name to show: its own, else its plug-in's, else its kind's.
     #[must_use]
     pub fn shown_name(&self) -> &str {
