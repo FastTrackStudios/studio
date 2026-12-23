@@ -1,5 +1,7 @@
-//! Convolution modulation options: default transparency, motion,
-//! mod sources (wet duck, predelay), and dual-IR morph.
+//! Convolution modulation options: motion, mod sources (wet duck,
+//! predelay), and dual-IR morph. (That they change nothing at their
+//! defaults is held in `algorithms::convolution`'s own tests, against the
+//! sum of the impulse response's taps.)
 
 use std::f64::consts::PI;
 
@@ -9,63 +11,13 @@ use crate::algorithms::convolution::Convolution;
 
 const SR: f64 = 48000.0;
 
-/// Deterministic probe input: impulse + two sines (matches the
-/// pre-change baseline capture exactly).
+/// Deterministic probe input: impulse + two sines.
 fn probe_input(i: usize) -> f64 {
     let t = num::count_to_f64(i) / SR;
     0.1f64.mul_add(
         (2.0 * PI * 1337.0 * t).sin(),
         0.25f64.mul_add((2.0 * PI * 440.0 * t).sin(), if i == 0 { 1.0 } else { 0.0 }),
     )
-}
-
-/// All mod params at defaults must reproduce the pre-modulation
-/// convolver bit-for-bit. Expected values were captured from the
-/// implementation BEFORE the modulation options landed (same seed,
-/// same FFT path).
-#[test]
-fn defaults_are_bit_transparent() {
-    // (index, left, right) probes + total energy captured pre-change.
-    const EXPECTED_ENERGY: f64 = 7.490_316_960_892_111e2;
-    const EXPECTED: [(usize, f64, f64); 10] = [
-        (9000, 3.551_274_578_495_904_3e-1, 1.523_937_982_014_087_2e-1),
-        (0, 0.0, 0.0),
-        (1000, -1.303_661_719_155_252_6e-2, -4.190_476_673_827_804e-3),
-        (2000, 1.192_044_793_109_639_9e-1, -2.526_242_376_635_289e-1),
-        (3000, 6.060_384_060_909_755e-2, -5.617_114_973_418_321e-1),
-        (4000, 1.246_689_431_522_149e-2, -6.038_074_718_058_465e-2),
-        (5000, -5.518_698_769_813_348e-1, 3.609_453_731_800_272_3e-1),
-        (6000, -3.108_835_884_884_094_7e-1, 1.946_006_050_124_746_4e-1),
-        (7000, 2.027_685_565_699_985_4e-1, 1.139_684_129_683_064_8e-1),
-        (8000, 4.649_203_732_518_243e-1, 9.377_744_615_108_695e-2),
-    ];
-
-    let mut c = Convolution::new(SR);
-    // Defaults pushed explicitly through the trait — same as the chain does.
-    c.set_conv_mod_params(&ConvolutionModParams::default(), true);
-
-    let mut energy = 0.0f64;
-    let mut probes = Vec::new();
-    for i in 0..9600usize {
-        let x = probe_input(i);
-        let (l, r) = c.tick(x, x * 0.8);
-        energy += l.mul_add(l, r * r);
-        if i % 1000 == 0 {
-            probes.push((i, l, r));
-        }
-    }
-
-    assert!(
-        (energy - EXPECTED_ENERGY).abs() < 1e-9,
-        "default-path energy drifted: {energy} vs {EXPECTED_ENERGY}"
-    );
-    for (idx, el, er) in EXPECTED {
-        let (_, l, r) = probes[idx / 1000];
-        assert!(
-            (l - el).abs() < 1e-12 && (r - er).abs() < 1e-12,
-            "default path not bit-transparent at {idx}: ({l}, {r}) vs ({el}, {er})"
-        );
-    }
 }
 
 /// Render `seconds` of output for a given config mutation.

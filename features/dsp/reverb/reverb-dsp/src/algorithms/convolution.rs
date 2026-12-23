@@ -1635,6 +1635,32 @@ mod tests {
         }
     }
 
+    /// Every modulation option at its default: the engine is the plain
+    /// convolution of its impulse response, no more.
+    #[test]
+    fn with_its_options_at_rest_the_engine_plays_the_plain_convolution() {
+        const RATE: f64 = 48_000.0;
+        let mut engine = Convolution::new(RATE);
+        engine.set_conv_mod_params(&ConvolutionModParams::default(), true);
+        let tone = |n: usize, hz: f64| (2.0 * PI * hz * num::count_to_f64(n) / RATE).sin();
+        let left: Vec<f64> = (0..9600)
+            .map(|n| f64::from(u8::from(n == 0)) + 0.25 * tone(n, 440.0) + 0.1 * tone(n, 1337.0))
+            .collect();
+        let right: Vec<f64> = left.iter().map(|x| x * 0.8).collect();
+        let (got_l, got_r): (Vec<f64>, Vec<f64>) = left.iter().zip(&right).map(|(l, r)| engine.tick(*l, *r)).unzip();
+        for (seed, conv, input, got) in [
+            (0x00C0_FFEE, &engine.direct_a.l, &left, &got_l),
+            (0x0BAD_BEEF, &engine.direct_a.r, &right, &got_r),
+        ] {
+            let scale = conv.gain * num::count_to_f64(FFT_LEN);
+            let want = summed(&synthesize_ir(RATE, 1.5, seed), input);
+            assert!(want.iter().map(|x| x * scale).any(|x| x.abs() > 0.1), "silent");
+            for (n, (want, got)) in want.iter().zip(got).enumerate() {
+                assert!((want * scale - got).abs() < 1e-12, "{got} at {n}, {} summed", want * scale);
+            }
+        }
+    }
+
     /// Two impulses, a tap each side of a partition's middle: each comes out
     /// as late as the other.
     #[test]
