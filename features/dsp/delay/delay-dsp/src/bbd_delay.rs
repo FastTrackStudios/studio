@@ -325,6 +325,24 @@ mod tests {
     }
 
     #[test]
+    fn a_shorter_time_mid_note_stays_at_the_notes_level() {
+        for (from, to) in [(500.0, 100.0), (1500.0, 47.0), (47.0, 1500.0)] {
+            let mut d = make(from);
+            d.feedback = 0.5;
+            let mut peak = 0.0f64;
+            for n in 0..96_000u32 {
+                if n == 48_000 {
+                    d.time_ms = to;
+                    d.update(SR);
+                }
+                let x = 0.5 * (f64::from(n) * 100.0 * std::f64::consts::TAU / SR).sin();
+                peak = peak.max(d.tick(x, 0).abs());
+            }
+            assert!(peak < 2.0, "{from} ms to {to} ms peaked at {peak}");
+        }
+    }
+
+    #[test]
     fn silence_in_silence_out() {
         // The loop carries an analog noise floor (~−60 dB inside,
         // expander-gated at the output) — silence in means a residual
