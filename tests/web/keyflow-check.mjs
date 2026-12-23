@@ -778,7 +778,18 @@ async function accountSite(root, node, { signedOut = false } = {}) {
     upstream.on("error", () => socket.destroy());
     socket.on("error", () => upstream.destroy());
   });
-  return { server, reads, origin: `http://127.0.0.1:${server.address().port}` };
+  // The network gone: nothing answers at this address any more, and what was open is cut.
+  const sockets = new Set();
+  server.on("connection", (socket) => { sockets.add(socket); socket.on("close", () => sockets.delete(socket)); });
+  const cut = async () => {
+    const closed = new Promise((done) => server.close(done));
+    for (const socket of sockets) socket.destroy();
+    await closed;
+  };
+  // And back, at the same address.
+  const { port } = server.address();
+  const back = () => new Promise((done) => server.listen(port, "127.0.0.1", done));
+  return { server, reads, cut, back, origin: `http://127.0.0.1:${port}` };
 }
 
 // A file of the node's tree, as the page reads it.
@@ -1432,6 +1443,43 @@ async function importsOnAPhone(root, node) {
 }
 
 // Nobody signed in: the page opens on Home, where Sign in is, and Import says what signing in does.
+// The page and the songs it last had, opened with no network at all; then an edit made there, kept once it is back.
+async function noNetwork(root, node, size) {
+  const site = await accountSite(root, node);
+  const at = (what) => `no network, ${size.name}: ${what}`;
+  const ben = await person(site.origin, size, "away");
+  try {
+    check(at("the page opens"), await ben.open());
+    // The worker has the page, and each song is kept, never opened.
+    const kept = `(async () => { const page = await (await caches.open("keyflow-page")).keys(), songs = await (await caches.open("kept-drive")).keys(); return page.some((r) => r.url.endsWith(".wasm")) && songs.some((r) => decodeURIComponent(r.url).includes("version/") && r.url.endsWith(".session")); })()`;
+    let there = false;
+    for (const end = Date.now() + 40000; !there && Date.now() < end; await nowait(300)) there = await ben.evaluate(kept);
+    check(at("the page and the songs are kept on the device"), there, await ben.evaluate(`(async () => JSON.stringify((await Promise.all((await caches.keys()).map(async (n) => (await (await caches.open(n)).keys()).map((r) => decodeURIComponent(r.url).slice(-70))))).flat()))()`));
+    await site.cut();
+    check(at("it opens again with nothing answering"), await ben.open());
+    const banner = `document.querySelector("[data-library-banner]")?.textContent ?? ""`;
+    check(at("Home says so"), await ben.until(`(${banner}).includes("No connection")`), await ben.evaluate(banner));
+    await ben.shot("home");
+    await ben.click('[data-library-chart="Harbor Lights"]');
+    check(at("a song never opened here opens, engraved"), await ben.until(ben.engraved, 30000));
+    await ben.shot("chart");
+    // A phone's chart is alone at first, a tap showing the rest: edited on the desktop's.
+    if (size.mobile) return;
+    const drives = await stored(node, SONG);
+    const was = await ben.firstChord();
+    await ben.edit("Am");
+    check(at("it is edited"), await ben.until(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')?.getAttribute("aria-label") !== ${JSON.stringify(was)}`), `${was} -> ${await ben.firstChord()}`);
+    check(at("and said not to be saved yet"), await ben.saved("failed"));
+    await site.back();
+    check(at("saved by itself once the network is back"), await ben.saved());
+    const now = await stored(node, SONG);
+    check(at("on Drive, changed"), now !== null && now !== drives, `${drives?.length} -> ${now?.length} bytes`);
+  } finally {
+    await ben.close();
+    site.server.close();
+  }
+}
+
 async function signedOut(root, node) {
   const site = await accountSite(root, node, { signedOut: true });
   const at = (what) => `signed out: ${what}`;
@@ -1459,7 +1507,7 @@ const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-// PARTS=walks,account,editing,recording,imports,signed-out: only these, so that
+// PARTS=walks,account,editing,recording,imports,signed-out,no-network: only these, so that
 // two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
 const parts = process.env.PARTS?.split(",");
 const part = (name) => !parts || parts.includes(name);
@@ -1475,6 +1523,8 @@ if (process.env.DRIVE_NODE) {
   if (part("imports")) await imports(root, process.env.DRIVE_NODE, sized("desktop"), "i");
   if (part("imports")) await importsOnAPhone(root, process.env.DRIVE_NODE);
   if (part("signed-out")) await signedOut(root, process.env.DRIVE_NODE);
+  if (part("no-network")) await noNetwork(root, process.env.DRIVE_NODE, sized("desktop"));
+  if (part("no-network")) await noNetwork(root, process.env.DRIVE_NODE, sized("phone"));
 } else {
   console.log("skip account pass: no DRIVE_NODE (tests/web/keyflow-drive.sh sets one up)");
 }

@@ -6,8 +6,10 @@
 use std::rc::Rc;
 
 use dioxus::prelude::WritableExt as _;
-use drive_access::{DocPath, DriveAccess as _, OrgId};
-use keyflow_drive::Account;
+use drive_access::{DocPath, DriveAccess, OrgId};
+use kept_drive_access::browser::Browser;
+use kept_drive_access::{Device, Kept};
+use keyflow_drive::{Account, Listed};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow};
 use keyflow_pages::supply::{Banner, Offer, Saving, Supply};
@@ -83,7 +85,13 @@ pub async fn start(base: &str, home: &str) -> Start {
             )),
         };
     }
-    let drive = WebDrive::new(&config.drive, None);
+    // What is read is kept on the device: with no network, the songs it last had.
+    let drive = Kept::new(
+        WebDrive::new(&config.drive, None),
+        Browser {
+            left: || !sign_in::has_signed_in(),
+        },
+    );
     let reload = || Offer {
         label: "Try again".to_owned(),
         press: Rc::new(web_page::reload),
@@ -149,17 +157,45 @@ fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> 
     }
 }
 
+/// How long after opening the songs start to be kept on the device: what the
+/// person opened first goes first.
+const KEEP_AFTER_MS: u32 = 8000;
+/// Songs in a row that couldn't be read, after which keeping them stops until the page is next opened.
+const MISSES: usize = 3;
+
+/// Each of `songs` kept on the device at the version listed, one at a time:
+/// a song never opened here opens too when there is no network.
+async fn keep_ahead<D: DriveAccess, S: Device>(drive: Kept<D, S>, org: OrgId, songs: Vec<Listed>) {
+    web_page::sleep(KEEP_AFTER_MS).await;
+    let mut misses = 0;
+    for song in songs {
+        let Some(hash) = &song.hash else { continue };
+        misses = if drive.keep(&org, &song.path, hash).await { 0 } else { misses + 1 };
+        if misses == MISSES {
+            return;
+        }
+    }
+}
+
 /// `org`'s songs on `drive`, listed (none read).
-async fn account<D: drive_access::DriveAccess + Clone + 'static>(drive: D, org: OrgId, who: Option<String>) -> Ready {
-    let account = Account::new(drive, org.clone());
+async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(drive: Kept<D, S>, org: OrgId, who: Option<String>) -> Ready {
+    let account = Account::new(drive.clone(), org.clone());
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;
+    let away = drive.away();
     let (entries, said) = match &listed {
+        Ok(songs) if away => (
+            library::entries(songs),
+            "No connection: your songs as last seen here. Keep this page open until your changes are saved.".to_owned(),
+        ),
         Ok(songs) if songs.is_empty() => (Vec::new(), format!("Your songs ({whose}): none yet. New chart makes the first.")),
         Ok(songs) => (library::entries(songs), format!("Your songs ({whose})")),
         Err(why) => (Vec::new(), format!("Your songs couldn't be listed: {why}")),
     };
-    let offer = listed.is_err().then(|| Offer {
+    if let (Ok(songs), false) = (&listed, away) {
+        dioxus::core::spawn_forever(keep_ahead(drive, org, songs.clone()));
+    }
+    let offer = (listed.is_err() || away).then(|| Offer {
         label: "Try again".to_owned(),
         press: Rc::new(web_page::reload),
     });

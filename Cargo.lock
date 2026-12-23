@@ -11912,6 +11912,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kept-drive-access"
+version = "26.12.3"
+dependencies = [
+ "drive-access",
+ "drive-access-conformance",
+ "drive-access-fake",
+ "futures-util",
+ "js-sys",
+ "pollster",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "key-bindings"
 version = "26.12.3"
 dependencies = [
@@ -12138,6 +12155,7 @@ dependencies = [
  "drive-access-fake",
  "item",
  "js-sys",
+ "kept-drive-access",
  "keyflow-drive",
  "keyflow-import",
  "keyflow-pages",
