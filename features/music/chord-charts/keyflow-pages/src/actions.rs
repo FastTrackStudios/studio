@@ -8,7 +8,7 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{Articulation, BarMark, ChartViewAction, Navigation};
+use chart::{Articulation, BarMark, ChartViewAction, Navigation, Starts};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
@@ -251,6 +251,8 @@ pub enum Mark {
     RepeatEnd(u8),
     Ending(u8),
     Sign(Navigation),
+    /// The bar starts a line, or a page.
+    Break(Starts),
 }
 
 /// The meters the palette offers, as MuseScore's does.
@@ -265,6 +267,7 @@ impl Mark {
         all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
         all.extend([Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
         all.extend(Navigation::ALL.map(Mark::Sign));
+        all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all
     }
 
@@ -284,6 +287,8 @@ impl Mark {
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
             Mark::Ending(n) => format!("ending.{n}"),
             Mark::Sign(sign) => format!("sign.{}", sign.words().to_lowercase().replace('.', "").replace(' ', "-")),
+            Mark::Break(Starts::Line) => "break.line".into(),
+            Mark::Break(Starts::Page) => "break.page".into(),
         }
     }
 
@@ -299,6 +304,8 @@ impl Mark {
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
             Mark::Ending(n) => format!("Ending {n}"),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Break(Starts::Line) => "Start a line here".into(),
+            Mark::Break(Starts::Page) => "Start a page here".into(),
         }
     }
 
@@ -314,6 +321,8 @@ impl Mark {
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
             Mark::Ending(n) => format!("{n}."),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Break(Starts::Line) => "New line".into(),
+            Mark::Break(Starts::Page) => "New page".into(),
         }
     }
 
@@ -328,6 +337,7 @@ impl Mark {
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
+            Mark::Break(starts) => BarMark::Break { starts },
         }
     }
 

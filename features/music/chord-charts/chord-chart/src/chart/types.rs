@@ -232,6 +232,16 @@ impl RestInstance {
     }
 }
 
+/// What a bar is made to start: a line of the chart, or a page of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Facet)]
+#[repr(u8)]
+pub enum LayoutBreak {
+    /// `\break`: the bar is the first on its line.
+    Line,
+    /// `\pageBreak`: the first on its page.
+    Page,
+}
+
 /// A bar's place in a multi-measure rest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Facet)]
 pub struct RestRun {
@@ -418,6 +428,11 @@ pub struct Measure {
     #[facet(default)]
     pub rest_run: Option<RestRun>,
 
+    /// The bar starts a line or a page whatever would fit before it,
+    /// written `\break` or `\pageBreak` in front of it.
+    #[facet(default)]
+    pub starts: Option<LayoutBreak>,
+
     /// Text cues for instrument directions
     pub text_cues: Vec<TextCue>,
 
@@ -504,6 +519,7 @@ impl Measure {
             repeat_count: 1,        // Default to no repeat
             simile: false,
             rest_run: None,
+            starts: None,
             text_cues: Vec::new(),
             dynamics: Vec::new(),
             classical_dynamics: Vec::new(),

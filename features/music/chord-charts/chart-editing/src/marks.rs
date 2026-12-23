@@ -2,7 +2,7 @@
 //!
 //! - before the bar's chords, in its own text: an ending `[1]`, a road sign
 //!   over it `^"D.S. al Coda"`, a tempo `->120`, a meter `T3/4` (`!T3/4`
-//!   this bar only);
+//!   this bar only), a break `\break` or `\pageBreak`;
 //! - around it: `|:` before it, `:|` (`:|x3`) after it;
 //! - a line before it: `dyn mf` (a bar sharing its line is put on a line
 //!   of its own first: a line break ends a bar, so the bars stay as they are).
@@ -10,8 +10,10 @@
 //! Whatever is written, the bars must be the bars they were: an edit that
 //! would add or lose one is refused.
 
-use chart::{BarMark, ChartRefusal, Navigation};
+use chart::{BarMark, ChartRefusal, Navigation, Starts};
 use chord_chart::Chart;
+use chord_chart::chart::LayoutBreak;
+use keyflow_lang::text::breaks::{self, parse_break};
 use keyflow_lang::text::chart::read_chart;
 
 use crate::page::drawn_bars;
@@ -28,7 +30,7 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         })?,
         BarMark::RepeatStart => repeat_start(text, start, on),
         BarMark::RepeatEnd { times } => repeat_end(text, end, on.then_some(*times)),
-        BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } => {
+        BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } => {
             prefix(text, start, end, mark, on)
         }
     };
@@ -261,7 +263,7 @@ fn is_key_token(word: &str) -> bool {
     matches!(chars.next(), Some('#' | 'b')) && chart::is_key(chars.as_str())
 }
 
-/// The mark a bar's leading token writes, if it's one of the four written
+/// The mark a bar's leading token writes, if it's one of those written
 /// in the bar's text.
 fn read_prefix(token: &str) -> Option<BarMark> {
     if let Some(inner) = token.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
@@ -269,6 +271,13 @@ fn read_prefix(token: &str) -> Option<BarMark> {
         let numbers = inner.split_once(':').map_or(inner, |(numbers, _)| numbers);
         let number = numbers.split(',').next()?.trim().parse().ok()?;
         return Some(BarMark::Ending { number });
+    }
+    if let Some(starts) = parse_break(token) {
+        let starts = match starts {
+            LayoutBreak::Line => Starts::Line,
+            LayoutBreak::Page => Starts::Page,
+        };
+        return Some(BarMark::Break { starts });
     }
     if let Some(words) = token.strip_prefix("^\"").and_then(|t| t.strip_suffix('"')) {
         return Navigation::from_words(words).map(|sign| BarMark::Navigation { sign });
@@ -291,6 +300,8 @@ fn token(mark: &BarMark) -> String {
     match mark {
         BarMark::Ending { number } => format!("[{number}]"),
         BarMark::Navigation { sign } => format!("^\"{}\"", sign.words()),
+        BarMark::Break { starts: Starts::Line } => breaks::written(LayoutBreak::Line).to_owned(),
+        BarMark::Break { starts: Starts::Page } => breaks::written(LayoutBreak::Page).to_owned(),
         BarMark::Tempo { bpm } => format!("->{bpm}"),
         BarMark::Meter {
             numerator,

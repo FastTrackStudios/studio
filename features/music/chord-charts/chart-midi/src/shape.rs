@@ -29,6 +29,7 @@ pub enum Feature {
     Articulation,
     Rest,
     LongRest,
+    LayoutBreak,
     Space,
     Cue,
     StaffText,
@@ -57,6 +58,7 @@ impl Feature {
             Feature::Articulation => "articulations",
             Feature::Rest => "rests",
             Feature::LongRest => "multi-measure rests",
+            Feature::LayoutBreak => "layout breaks",
             Feature::Space => "spaces",
             Feature::Cue => "instrument cues",
             Feature::StaffText => "text cues",
@@ -134,6 +136,9 @@ fn bar_facts(m: &Measure, facts: &mut Vec<(Feature, String)>) {
     }
     if let Some(run) = m.rest_run {
         facts.push((Feature::LongRest, format!("{} of {}", run.index + 1, run.bars)));
+    }
+    if let Some(starts) = m.starts {
+        facts.push((Feature::LayoutBreak, format!("{starts:?}")));
     }
     if m.simile {
         facts.push((Feature::Simile, "%".into()));

@@ -17,7 +17,7 @@ use super::{
 };
 use super::{spacing, width_dist};
 use crate::Chart;
-use crate::chart::{Measure, RestRun};
+use crate::chart::{LayoutBreak, Measure, RestRun};
 use crate::engraver::layout::context::LayoutContextOwned;
 use crate::engraver::layout::orchestrator::{PageLayout, SystemLayout};
 use crate::engraver::layout::segment::SegmentType;
@@ -197,8 +197,10 @@ impl ChartLayoutEngine {
                     self.system_row(chart_section, section_folded, section_letters.get(&section_idx).copied(), &ctx);
                 let system_height = system_top_reserve + melody_extra_above + row_height + melody_extra_below + system_bottom_reserve;
 
-                // Check for page overflow (don't include spacing - last system doesn't need it)
-                if page_y + system_height > self.config.margins.top + content_height {
+                // Check for page overflow (don't include spacing - last system doesn't need it),
+                // or a bar told to start a page (`\pageBreak`).
+                let starts_page = system_measures.first().is_some_and(|bar| bar.starts == Some(LayoutBreak::Page));
+                if starts_page || page_y + system_height > self.config.margins.top + content_height {
                     // Finalize current page (background was already added when page started)
                     if !current_page_systems.is_empty() {
                         pages.push(PageLayout {

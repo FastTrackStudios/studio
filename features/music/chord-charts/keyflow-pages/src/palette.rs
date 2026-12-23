@@ -142,6 +142,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 .collect(),
         },
         Section { id: "tempo", title: "Tempo and meter", width: 44, cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
+        Section { id: "layout", title: "Layout", width: 84, cells: of(|m| matches!(m, Mark::Break(_))) },
         Section { id: "text", title: "Text", width: 84, cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
         Section {
             id: "snippets",

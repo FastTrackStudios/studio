@@ -35,6 +35,8 @@ pub mod api;
 
 /// When each bar is played, in seconds of the chart's recording.
 pub mod bar_times;
+/// Layout breaks: `\break`, `\pageBreak`.
+pub mod breaks;
 /// Multi-measure rests: `R1*4`.
 pub mod rests;
 

@@ -6,7 +6,7 @@ use super::LineState;
 use chord_chart::chart::commands::Command;
 
 use crate::text::chart::parser::ChartParser;
-use crate::text::chart::types::{ChordInstance, KeyChange, RhythmElement};
+use crate::text::chart::types::{ChordInstance, KeyChange, Measure, RhythmElement};
 use crate::text::chord::ChordRhythm;
 use crate::text::key::Key;
 use crate::text::primitives::{Accidental, RootNotation};
@@ -166,11 +166,17 @@ impl<'a> ChartParser<'a> {
         let previous_measure = st.measures.last().cloned().or_else(|| self.carried_measure.clone());
         if let Some(previous_measure) = previous_measure {
             let repeated = Self::simile_copy(&previous_measure);
-            for _ in 0..repeats {
-                st.measures.push(repeated.clone());
-            }
+            // What is written before the `%` is the first repeated bar's.
+            let opening = Measure {
+                starts: st.current_measure.starts.take(),
+                volta_start: st.current_measure.volta_start.take(),
+                start_repeat: std::mem::take(&mut st.current_measure.start_repeat),
+                ..repeated.clone()
+            };
+            st.measures.extend(std::iter::once(opening).chain(std::iter::repeat(repeated)).take(repeats));
         }
 
+        st.pending_start_repeat = false;
         st.just_processed_separator = false;
         st.measure_was_created_by_separator = false;
     }
