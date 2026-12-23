@@ -17,7 +17,7 @@ processor.workspace = true
 audio.workspace = true
 midi.workspace = true
 transport.workspace = true
-dsp-core = { workspace = true, features = ["modulation"] }
+dsp-core = { workspace = true, features = ["audio", "modulation"] }
 time.workspace = true
 architect = { workspace = true, features = ["rt"] }
 thiserror = { workspace = true, features = ["std"] }
