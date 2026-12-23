@@ -367,6 +367,16 @@ impl PanelSurface {
         self.embed.runtime().frame(t)
     }
 
+    /// [`Self::scene`] with `node` in it even under a hidden branch (an
+    /// unused band's knob), which a frame otherwise leaves out.
+    #[cfg(test)]
+    pub(crate) fn scene_with(&self, t: f64, node: NodeId) -> frame::document::proto::Scene {
+        let runtime = self.embed.runtime();
+        let design = &runtime.surface().scene;
+        let above: Vec<NodeId> = std::iter::successors(Some(node), |id| design.node(*id)?.parent).collect();
+        runtime.draw(t, self.embed.page(), &above).into_scene()
+    }
+
     /// Each control that draws a value arc: its address, and the arc's node.
     #[cfg(test)]
     pub(crate) fn arcs(&self) -> Vec<(String, NodeId)> {
@@ -401,8 +411,10 @@ impl PanelSurface {
         }
         // A meter once fed, or a picture that reads the clock, counts as
         // animating for good: whether it moves is whether it changes.
-        let now = runtime.frame(t);
-        self.watch.changing(now, t)
+        let now = runtime.draw(t, self.embed.page(), &[]);
+        let changing = self.watch.changing(&now, t);
+        runtime.keep(now);
+        changing
     }
 
     fn heard(&mut self, calls: Vec<EngineCall>) -> Vec<Change> {
