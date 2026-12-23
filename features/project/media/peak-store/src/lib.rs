@@ -186,12 +186,14 @@ impl media::PeakStore for PeakFiles {
         if !path.is_file() {
             return Err(MediaError::NotFound { id });
         }
-        let (peaks, built) = match current_cache(&path, None) {
-            Some((cache, peaks)) => (peaks, Built::Cache { path: cache.display().to_string() }),
-            None => {
-                // The session's own copy, when it's current, saves the read.
-                let carried = current_cache(&path, self.carried(&id).as_deref());
-                let peaks = carried.map_or_else(|| self.compute(&id, &path), |(_, peaks)| Ok(peaks))?;
+        // The first that's current: ours beside the file, which is all a
+        // shared song is served with; else REAPER's, or the session's own
+        // copy, which save reading the audio and are written there as ours.
+        let ours = sessionpeaks::cache_path(&path);
+        let (peaks, built) = match current_cache(&path, self.carried(&id).as_deref()) {
+            Some((cache, peaks)) if ours.as_ref() == Some(&cache) => (peaks, Built::Cache { path: cache.display().to_string() }),
+            other => {
+                let peaks = other.map_or_else(|| self.compute(&id, &path), |(_, peaks)| Ok(peaks))?;
                 let written = sessionpeaks::write(&path, &peaks).ok();
                 (peaks, Built::File { path: written.map(|path| path.display().to_string()) })
             }

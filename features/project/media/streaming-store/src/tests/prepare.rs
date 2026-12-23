@@ -77,6 +77,41 @@ fn peaks_that_could_not_be_written_are_a_failure_not_a_count() {
     assert_eq!(prepared[0].failed.len(), 2);
 }
 
+/// A song's takes, or its peaks folder, linked to another drive: nothing is
+/// written there, it says so, and the rest of the song is prepared. The song
+/// folder itself may be a link.
+#[cfg(unix)]
+#[test]
+fn nothing_is_written_through_a_link_out_of_the_song() {
+    use std::os::unix::fs::symlink;
+    let base = tempfile::tempdir().unwrap();
+    let drive = tempfile::tempdir().unwrap();
+    song(base.path(), "Same God");
+    let media = base.path().join("Same God/Media");
+    std::fs::write(drive.path().join("Take 1.wav"), b"wav").unwrap();
+    symlink(drive.path(), media.join("Takes")).unwrap();
+    // Drums' own peaks folder, on the drive too.
+    std::fs::create_dir(drive.path().join("Drum peaks")).unwrap();
+    symlink(drive.path().join("Drum peaks"), media.join("Drums/Peaks")).unwrap();
+    symlink(base.path().join("Same God"), base.path().join("Linked")).unwrap();
+
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let keep = asked.clone();
+    let store = store_with(base.path(), move |id| {
+        keep.lock().unwrap().push(Path::new(&id.0).file_name().unwrap().to_string_lossy().into_owned());
+        Built::File { path: Some(id.0) }
+    });
+    let prepared = store.prepare(prepare("Linked", false)).unwrap();
+    assert_eq!(*asked.lock().unwrap(), ["Bass.wav"], "no peaks asked for on the drive");
+    assert_eq!((prepared[0].proxies_made, prepared[0].peaks_made), (2, 1), "{:?}", prepared[0].failed);
+    let failed: Vec<&str> = prepared[0].failed.iter().map(|why| why.split(": its folder").next().unwrap()).collect();
+    assert_eq!(failed, ["Media/Drums/Kick.flac: its peaks", "Media/Takes/Take 1.wav: its proxy", "Media/Takes/Take 1.wav: its peaks"]);
+    let mut left: Vec<String> = std::fs::read_dir(drive.path()).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, ["Drum peaks", "Take 1.wav"], "the drive as it was");
+    assert_eq!(std::fs::read_dir(drive.path().join("Drum peaks")).unwrap().count(), 0);
+}
+
 #[test]
 fn a_folder_of_songs_is_prepared_song_by_song_and_a_reference_needs_the_engine() {
     let base = tempfile::tempdir().unwrap();

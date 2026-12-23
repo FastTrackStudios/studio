@@ -225,3 +225,25 @@ fn peaks_asked_for_beside_a_file_are_written_beside_it() {
     assert!(alone.peaks(id).is_some());
     assert!(matches!(alone.build_beside(media::MediaId(song.join("Media/Gone.wav").display().to_string())), Err(media::MediaError::NotFound { .. })));
 }
+
+/// REAPER's cache alone isn't ours beside the file: ours is written from
+/// it, the audio not read again; a stale one of ours is replaced.
+#[test]
+fn peaks_asked_for_beside_a_file_with_reaper_s_alone_are_written_from_them() {
+    let folder = tempfile::tempdir().unwrap();
+    file(folder.path());
+    let reads = Arc::new(AtomicU32::new(0));
+    store(folder.path(), &reads).build("Media/Tone.wav".into()).unwrap();
+    let ours = folder.path().join("Media/Peaks/Tone.wav.sessionpeaks");
+    let made = std::fs::read(&ours).unwrap();
+    // Beside the file, as REAPER writes it when it has no peaks folder.
+    std::fs::rename(&ours, folder.path().join("Media/Tone.wav.reapeaks")).unwrap();
+    for stale in [false, true] {
+        if stale {
+            std::fs::write(&ours, b"not peaks").unwrap();
+        }
+        let built = store_again(folder.path()).build_beside("Media/Tone.wav".into()).unwrap();
+        assert_eq!(built, Built::File { path: Some(ours.display().to_string()) }, "stale: {stale}");
+        assert_eq!(std::fs::read(&ours).unwrap(), made);
+    }
+}
