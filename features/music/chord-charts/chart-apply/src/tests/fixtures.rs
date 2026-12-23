@@ -204,8 +204,8 @@ const MATRIX: &[Row] = &[
         Some(Feature::Articulation),
         Yes,
         Yes,
-        No,
-        No,
+        Partly("no marcato"),
+        Partly("no marcato"),
         Yes,
     ),
     row("ties", None, Yes, Yes, No, No, Yes),
@@ -220,11 +220,11 @@ const MATRIX: &[Row] = &[
     ),
     row("text cues above and below", Some(Feature::StaffText), Yes, Yes, No, No, Yes),
     row("instrument cues", Some(Feature::Cue), Yes, Yes, No, No, Yes),
-    row("dynamics, mid-bar dynamics", Some(Feature::Dynamic), Yes, Yes, No, No, Yes),
+    row("dynamics, mid-bar dynamics", Some(Feature::Dynamic), Yes, Yes, Partly("at a bar's start"), Partly("at a bar's start"), Yes),
     row("hairpins", Some(Feature::Hairpin), Yes, Yes, No, No, Yes),
     row("key changes", Some(Feature::KeyChange), Yes, Yes, Yes, No, Yes),
-    row("meter changes, one-bar and lasting", Some(Feature::Meter), Yes, Yes, No, No, Yes),
-    row("tempo changes", Some(Feature::TempoChange), Yes, No, No, No, Yes),
+    row("meter changes, one-bar and lasting", Some(Feature::Meter), Yes, Yes, Partly("lasting only"), Partly("lasting only"), Yes),
+    row("tempo changes", Some(Feature::TempoChange), Yes, Yes, Yes, Yes, Yes),
     row(
         "lyric lanes: stamps, hyphens, melisma",
         Some(Feature::Lyrics),
@@ -261,7 +261,7 @@ const MATRIX: &[Row] = &[
     row("beaming control", None, No, Partly("automatic only"), No, No, No),
     row("clefs", None, Partly("in the header"), Yes, No, No, Partly("in the header")),
     row("transposing parts", None, No, No, No, No, No),
-    row("layout breaks", None, No, No, No, No, No),
+    row("layout breaks", None, Yes, Yes, Yes, Yes, Yes),
 ];
 
 /// The matrix as Markdown: the table above, with which fixtures use each

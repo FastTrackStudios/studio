@@ -444,7 +444,7 @@ mod structure {
 
 #[test]
 fn a_songs_bars_keep_their_marks_through_the_typed_chart() {
-    use chart::{BarMark, Navigation};
+    use chart::{BarMark, Navigation, Starts};
     let mut song = song();
     let marks = [
         (1, BarMark::Dynamic { level: "mf".into() }),
@@ -455,6 +455,8 @@ fn a_songs_bars_keep_their_marks_through_the_typed_chart() {
         (4, BarMark::Tempo { bpm: 120 }),
         (5, BarMark::Meter { numerator: 3, denominator: 4, once: true }),
         (6, BarMark::Navigation { sign: Navigation::DalSegnoAlCoda }),
+        (2, BarMark::Break { starts: Starts::Line }),
+        (5, BarMark::Break { starts: Starts::Page }),
     ];
     for (bar, mark) in &marks {
         let actions = edit(&song, &ChartAction::SetBarMark { bar: *bar, mark: mark.clone(), on: true }).unwrap_or_else(|why| panic!("{mark:?}: {why}"));

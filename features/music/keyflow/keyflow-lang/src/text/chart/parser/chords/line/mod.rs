@@ -315,6 +315,12 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
+            // A break is the bar's that comes after it.
+            if let Some(starts) = crate::text::breaks::parse_break(token_str) {
+                st.current_measure.starts = Some(starts);
+                continue;
+            }
+
             // Check for a command keyword (e.g. `\\fermata`, `\\accent`).
             // Commands are applied to the PREVIOUS chord.
             if token_str.starts_with('\\') && display_override.is_none() {

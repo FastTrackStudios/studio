@@ -307,6 +307,10 @@ fn measure_to_keyflow(measure: &Measure, default_chord_length: Option<&ChordRhyt
 fn measure_notation_to_keyflow(measure: &Measure, default_chord_length: Option<&ChordRhythm>) -> String {
     let mut parts = Vec::new();
 
+    if let Some(starts) = measure.starts {
+        parts.push(crate::text::breaks::written(starts).to_owned());
+    }
+
     // The ending bracket this bar opens — `[1]`, `[2]`, `[1, 3]`. It has to
     // come before the chords, which is where the parser looks for it, and
     // before the simile shortcut below: a first ending that happens to repeat

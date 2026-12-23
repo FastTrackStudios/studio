@@ -261,6 +261,16 @@ pub enum BarMark {
     Ending { number: u8 },
     /// A road sign over the bar.
     Navigation { sign: Navigation },
+    /// The bar starts a line or a page of the chart, whatever fits before it.
+    Break { starts: Starts },
+}
+
+/// What a [`BarMark::Break`] starts with its bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Starts {
+    Line,
+    Page,
 }
 
 /// The road signs of a chart: where the band jumps, and where it lands.
@@ -587,7 +597,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::RepeatStart
         | BarMark::RepeatEnd { .. }
         | BarMark::Ending { .. }
-        | BarMark::Navigation { .. } => Ok(()),
+        | BarMark::Navigation { .. }
+        | BarMark::Break { .. } => Ok(()),
     }
 }
 

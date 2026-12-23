@@ -26,10 +26,11 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use chord_chart::Chart;
-use chord_chart::chart::RepeatMark;
+use chord_chart::chart::{LayoutBreak, RepeatMark};
 use chord_chart::chart::types::{ChordInstance, RhythmElement};
 use chord_chart::chord::{ChordRhythm, PushPullAmount, PushPullBase};
 use chord_chart::time::{MusicalPositionExt, TimeSignature};
+use keyflow_lang::text::breaks;
 use midi_conventions::chart as convention;
 use midi_item::{Body, Event, EventId, MidiItem, Notation, NotationKind, Note, NoteId, TICKS_PER_QUARTER, TextKind};
 use spelling::Spelling;
@@ -367,6 +368,9 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         if closes {
             values.push(format!(":|{}", if copied { 2 } else { measure.repeat_count.max(2) }));
         }
+        if let Some(starts) = measure.starts {
+            values.push(breaks::written(starts).into());
+        }
         if let Some(volta) = &measure.volta_start {
             let numbers: Vec<String> = volta.numbers.iter().map(u8::to_string).collect();
             let length = if volta.length_measures > 1 { format!(":{}", volta.length_measures) } else { String::new() };
@@ -602,6 +606,8 @@ struct Bar {
     closes: Option<u32>,
     /// An ending starts here, as written (`[1]`, `[1:2]`).
     ending: Option<String>,
+    /// It starts a line or a page (`\break`, `\pageBreak`).
+    starts: Option<LayoutBreak>,
     /// Played this many times (`xN` at the end of its line).
     repeat: u32,
     section: Option<Vec<String>>,
@@ -654,6 +660,7 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                     opens: notation.values.iter().any(|v| v == "|:"),
                     closes: notation.values.iter().find_map(|v| v.strip_prefix(":|")?.parse().ok()),
                     ending: notation.values.iter().find(|v| v.starts_with('[')).cloned(),
+                    starts: notation.values.iter().find_map(|v| breaks::parse_break(v)),
                     repeat,
                     ..Bar::default()
                 });
@@ -888,6 +895,9 @@ fn text(
         let before_lines: Vec<String> = before.get(&n).cloned().unwrap_or_default();
         let length_ticks = ticks(quarters(bar.meter));
         let mut line = if bar.opens { "|: ".to_owned() } else { String::new() };
+        if let Some(starts) = bar.starts {
+            let _ = write!(line, "{} ", breaks::written(starts));
+        }
         if let Some(ending) = &bar.ending {
             let _ = write!(line, "{ending} ");
         }

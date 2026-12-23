@@ -28,6 +28,14 @@ impl ChartLayoutEngine {
         content_width: f64,
         measured_min: &[f64],
     ) -> Vec<Vec<usize>> {
+        // A bar told to start a line (`\break`) does: the bars from it on
+        // are grouped as if the section began there.
+        if let Some(at) = measures.iter().skip(1).position(|bar| bar.starts.is_some()).map(|found| found + 1) {
+            let mut systems = self.group_measures_into_systems(&measures[..at], content_width, measured_min.get(..at).unwrap_or(measured_min));
+            let rest = self.group_measures_into_systems(&measures[at..], content_width, measured_min.get(at..).unwrap_or_default());
+            systems.extend(rest.into_iter().map(|system| system.into_iter().map(|bar| bar + at).collect()));
+            return systems;
+        }
         let units = rest_runs::units(measures);
         if units.len() == measures.len() {
             return self.group_bars_into_systems(measures, content_width, measured_min);

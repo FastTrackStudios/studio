@@ -200,6 +200,7 @@ impl<'a> ChartParser<'a> {
         copy.classical_dynamics.clear();
         copy.hairpins.clear();
         copy.volta_start = None;
+        copy.starts = None;
         copy.start_repeat = RepeatMark::None;
         copy.end_repeat = RepeatMark::None;
         copy.repeat_count = 1;

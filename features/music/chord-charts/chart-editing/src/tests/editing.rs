@@ -476,3 +476,19 @@ fn bars_are_made_a_long_rest_and_one_is_copied_whole_or_in_part() {
         assert_eq!(crate::bars_text(&snippet).as_deref(), Ok(bars), "bars {from} to {to}");
     }
 }
+
+#[test]
+fn a_bar_is_made_to_start_a_line_or_a_page_and_let_go() {
+    use chart::{BarMark, Starts};
+    let at = |starts| BarMark::Break { starts };
+    let line = marked(MARKED, 4, at(Starts::Line), true);
+    assert!(line.contains("Em | \\break D | C | G"), "{line}");
+    assert_eq!(crate::bar_marks(&line, 4), [at(Starts::Line)]);
+    // A page instead of the line, not both.
+    let page = marked(&line, 4, at(Starts::Page), true);
+    assert!(page.contains("Em | \\pageBreak D | C | G"), "{page}");
+    assert_eq!(marked(&page, 4, at(Starts::Page), false), MARKED);
+    // A chord written on the bar leaves its break.
+    let chord = edit_text(&line, &ChartAction::SetChord { bar: 4, beat: 1, chord: "Am".into() }).expect("the bar takes a chord");
+    assert_eq!(crate::bar_marks(&chord, 4), [at(Starts::Line)], "{chord}");
+}

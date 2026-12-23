@@ -515,7 +515,8 @@ pub(crate) fn lead(bar: &str) -> &str {
             let key = matches!(letters.next(), Some('#' | 'b'))
                 && matches!(letters.next(), Some('A'..='G'))
                 && matches!(letters.as_str().trim_end_matches('m'), "" | "#" | "b");
-            if !(word.starts_with("->") || meter || ending || key) || word.is_empty() {
+            let starts = crate::text::breaks::parse_break(word).is_some();
+            if !(word.starts_with("->") || meter || ending || key || starts) || word.is_empty() {
                 break;
             }
             word.len()
@@ -851,6 +852,7 @@ fn same_in_run(m: &Measure, b: &Measure) -> bool {
     x.end_repeat = b.end_repeat;
     x.end_barline = b.end_barline;
     x.volta_start.clone_from(&b.volta_start);
+    x.starts = b.starts;
     music_of(&x, false) == music_of(b, false)
 }
 
@@ -1065,8 +1067,8 @@ fn music_of(m: &Measure, places: bool) -> String {
     };
     use std::fmt::Write as _;
     let mut out = format!(
-        "{:?} simile={} repeat={} {:?} {:?} {:?} {:?}\n",
-        m.time_signature, m.simile, m.repeat_count, m.start_repeat, m.end_repeat, m.end_barline, m.volta_start
+        "{:?} simile={} repeat={} {:?} {:?} {:?} {:?} {:?}\n",
+        m.time_signature, m.simile, m.repeat_count, m.start_repeat, m.end_repeat, m.end_barline, m.volta_start, m.starts
     );
     for c in &m.chords {
         let _ = writeln!(

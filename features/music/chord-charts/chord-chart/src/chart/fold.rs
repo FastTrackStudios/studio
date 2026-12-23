@@ -85,6 +85,7 @@ fn same_bar(previous: &Measure, current: &Measure) -> bool {
         && current.end_repeat == previous.end_repeat
         && current.end_barline == previous.end_barline
         && current.volta_start == previous.volta_start
+        && current.starts.is_none()
         && !carries_annotation(current)
         && !carries_annotation(previous)
         && current.chords.len() == previous.chords.len()
@@ -196,7 +197,7 @@ fn repeats(previous: &Measure, current: &Measure) -> bool {
 
     // Anything written on this bar is a reason to keep it drawn — folding it
     // away would take the annotation with it.
-    if carries_annotation(current) || current.volta_start.is_some() {
+    if carries_annotation(current) || current.volta_start.is_some() || current.starts.is_some() {
         return false;
     }
 

@@ -2915,3 +2915,32 @@ fn a_long_rest_is_drawn_as_one_bar_that_holds_all_its_bars() {
         assert!(rest < bar * 1.6, "{mode:?}: twelve bars of rest take {rest}, one bar {bar}");
     }
 }
+
+/// `\break` starts a line with its bar, `\pageBreak` a page; the lines
+/// either side are filled as ever. A phone's column takes both as lines.
+#[test]
+fn a_break_starts_its_line_and_a_page_break_its_page() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let chart = keyflow_lang::text::chart::parse_chart(
+        "Breaks - Test\n#G 100bpm 4/4\n\nVS 9\nG | C | D | \\break G | C | D | G | \\pageBreak C | G\n",
+    )
+    .expect("it reads");
+    for (mode, pages) in [(LayoutMode::default(), 2), (LayoutMode::ContinuousScroll { width: 700.0 }, 1)] {
+        let result = engine.layout_chart(&chart, &mode);
+        let mut lines: Vec<(u32, f64, Vec<usize>)> = Vec::new();
+        for beat in result.beat_positions.iter().filter(|beat| beat.absolute_tick >= 0) {
+            match lines.last_mut() {
+                Some((page, y, bars)) if *page == beat.page && (*y - beat.staff_y).abs() < 0.1 => {
+                    if bars.last() != Some(&beat.measure) {
+                        bars.push(beat.measure);
+                    }
+                }
+                _ => lines.push((beat.page, beat.staff_y, vec![beat.measure])),
+            }
+        }
+        let bars: Vec<usize> = lines.iter().map(|line| line.2.len()).collect();
+        assert_eq!(bars, [3, 4, 2], "{mode:?}: {lines:?}");
+        assert_eq!(lines[1].0, lines[0].0, "{mode:?}: a line, on the same page");
+        assert_eq!(lines[2].0 - lines[0].0 + 1, pages, "{mode:?}: {lines:?}");
+    }
+}
