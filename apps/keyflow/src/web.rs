@@ -44,6 +44,7 @@ const HOME: &str = "/";
 
 #[component]
 fn Page() -> Element {
+    use_hook(keyflow_web_assembly::offline::keep_page);
     let start = use_resource(|| keyflow_web_assembly::site::start(SITE_BASE, HOME));
     let said = |text: &str| {
         rsx! {
