@@ -395,6 +395,35 @@ pub struct Envelope {
     #[serde(default, rename = "mode", skip_serializing)]
     #[schemars(skip)]
     pub saved_mode: Option<Mode>,
+    /// A plug-in parameter's range in its own units, as the file it was
+    /// read from gave it (REAPER's `<PARMENV>` header): the points are
+    /// normalized (0 to 1) over it, and a file written back in those units
+    /// is scaled with it. `None`: the points are what's written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<ParameterRange>,
+}
+
+/// A parameter's range in its own units (an Audio Unit's cutoff in hertz,
+/// 10 to 23 760; a VST's 0 to 1), and its default there.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ParameterRange {
+    pub minimum: f64,
+    pub maximum: f64,
+    pub default: f64,
+}
+
+impl ParameterRange {
+    /// `plain` (in the parameter's units) as 0 to 1 over the range; a range
+    /// with no width gives 0.
+    pub fn normalize(self, plain: f64) -> f64 {
+        let width = self.maximum - self.minimum;
+        if width == 0.0 { 0.0 } else { (plain - self.minimum) / width }
+    }
+
+    /// `normalized` (0 to 1) in the parameter's units.
+    pub fn plain(self, normalized: f64) -> f64 {
+        self.minimum + normalized * (self.maximum - self.minimum)
+    }
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -420,6 +449,7 @@ impl Envelope {
             order: 0,
             authors: BTreeMap::new(),
             saved_mode: None,
+            range: None,
         }
     }
 

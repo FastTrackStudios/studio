@@ -1368,6 +1368,15 @@ impl<'t> Reader<'t> {
         if let Some(v) = fields.take("order") {
             envelope.order = self.whole(v, "a lane's place")?;
         }
+        if let Some(v) = fields.take("range") {
+            const WHAT: &str = "a parameter's range and default ((10 23760 11885))";
+            let [minimum, maximum, default] = self.sequence(v, WHAT)? else { return Err(self.expected(v, WHAT)) };
+            envelope.range = Some(automation::ParameterRange {
+                minimum: self.number(minimum)?,
+                maximum: self.number(maximum)?,
+                default: self.number(default)?,
+            });
+        }
         if let Some(v) = fields.take("authors") {
             const WHAT: &str = "an author ((5 leveler) (6 plugin 7) (8 agent \"name\"))";
             for entry in self.sequence(v, "authors ((point who) …)")? {

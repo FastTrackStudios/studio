@@ -837,6 +837,7 @@ fn envelope(envelope: &Envelope) -> String {
         authors,
         // Read from old texts only, and folded into the track's mode.
         saved_mode: _,
+        range,
     } = envelope;
     // Ids are written only when they aren't 1, 2, 3… in time order.
     let numbered = point_ids.iter().enumerate().all(|(n, id)| id.0 == n as u64 + 1);
@@ -853,6 +854,10 @@ fn envelope(envelope: &Envelope) -> String {
         .unless("height", *height, None, |h| h.map_or_else(String::new, |h| h.to_string()))
         .unless("colour", *colour, None, |c| c.map_or_else(String::new, |c| c.to_string()))
         .unless("order", *order, 0, |order| order.to_string());
+    // A plug-in parameter's own range and default: (10 23760 11885).
+    if let Some(automation::ParameterRange { minimum, maximum, default }) = *range {
+        line.field("range", format!("({} {} {})", number(minimum), number(maximum), number(default)));
+    }
     if !numbered {
         let ids: Vec<String> = point_ids.iter().map(|id| id.0.to_string()).collect();
         line.field("point-ids", format!("({})", ids.join(" ")));

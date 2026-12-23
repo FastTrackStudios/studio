@@ -269,6 +269,7 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
         .filter(|envelope| {
             sends::chunk_of(project, envelope).is_none()
                 && envelopes::master_chunk_of(envelope).is_none()
+                && !effects::parameter_written(project, envelope)
                 && !envelopes::item_chunk_of(envelope).is_some_and(|(item, _)| item_written(project, item))
                 && !project
                     .tracks

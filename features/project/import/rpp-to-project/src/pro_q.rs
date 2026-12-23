@@ -56,16 +56,17 @@ pub(super) fn translate(plugin: &FxPlugin) -> Result<Values, &'static str> {
     if plugin.parallel {
         return Err("parallel processing needs review");
     }
-    // Both output controls are linear from -36 to +36 dB. All other
-    // automation needs its own index and taper conversion before swapping.
+    // Both output controls are linear from -36 to +36 dB over their range
+    // (the VST3's 0 to 1, the CLAP's -1 to 1). All other automation needs
+    // its own index and taper conversion before swapping.
     if plugin.param_envelopes.iter().any(|lane| {
         lane.param.index != 556
-            || lane.range_max != 1.0
+            || !matches!((lane.minimum, lane.maximum), (0.0 | -1.0, 1.0))
             || !lane.automation_items.is_empty()
             || lane
                 .points
                 .iter()
-                .any(|p| !(0.0..=1.0).contains(&p.value) || p.flags.first().is_some_and(|shape| *shape != 0.0))
+                .any(|p| !(lane.minimum..=lane.maximum).contains(&p.value) || p.flags.first().is_some_and(|shape| *shape != 0.0))
     }) {
         return Err("its automation needs manual mapping");
     }

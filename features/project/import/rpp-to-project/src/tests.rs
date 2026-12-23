@@ -218,6 +218,19 @@ fn effects_are_carried_as_their_id_and_raw_state_with_their_envelopes() {
     assert_eq!((mute.value_at(0.0), mute.value_at(3.0)), (Some(0.0), Some(1.0)), "REAPER's 1 plays: turned over");
 }
 
+#[test]
+fn a_parameters_envelope_in_its_own_units_is_read_over_its_range_and_keeps_it() {
+    // An Audio Unit's cutoff, 10 to 23 760 Hz, its points in hertz.
+    let chain = "      BYPASS 0 0 0\n      <AU \"AU: AULowpass (Apple)\" \"Apple: AULowpass\" \"\" 1635083896<1819304307<1634758764\n        AAAA\n      >\n      FXID {1}\n      <PARMENV 0:0 10 23760 11885 \"Cutoff Frequency / Lowpass\"\n        ACT 1 -1\n        VIS 1 1 1\n        ARM 0\n        PT 0 10 0\n        PT 2 11885 0\n      >";
+    let (state, _) = opened(&one_chain(chain));
+    let [envelope] = state.automation.envelopes() else { panic!("one envelope") };
+    let range = automation::ParameterRange { minimum: 10.0, maximum: 23760.0, default: 11885.0 };
+    assert_eq!(envelope.range, Some(range));
+    let values: Vec<f64> = envelope.points.iter().map(|point| point.value).collect();
+    assert_eq!(values, [0.0, 0.5], "0 to 1 over the range");
+    assert_eq!(envelope.saved_mode, None, "the header's 10 is the range's bottom, not a mode");
+}
+
 /// A track whose chain is `chain` (REAPER's lines, indented as it writes them).
 fn one_chain(chain: &str) -> String {
     format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Kick\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n{chain}\n    >\n  >\n>\n")

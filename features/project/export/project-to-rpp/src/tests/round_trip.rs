@@ -336,10 +336,9 @@ fn an_envelope_it_cannot_write_yet_is_listed() {
 /// A project REAPER saved itself (`rpp`'s `tests/fixtures/envelopes`): a
 /// track's volume and pan envelopes, the master's (`MASTERVOLENV2`,
 /// `MASTERPANENV2`), an item's volume envelope, and ReaEQ with one of its
-/// parameter's envelopes. Every envelope but the effect's is written as
-/// REAPER keeps it, and reads back as it was; the effect's envelope is
-/// listed (with the master's strip and the track's settings, which the
-/// writer doesn't hold yet).
+/// parameter's envelopes. Every envelope is written as REAPER keeps it, the
+/// effect's with its effect over its parameter's range, and reads back as
+/// it was.
 #[test]
 fn the_masters_and_an_items_envelopes_are_written_as_reaper_saved_them() {
     use automation::Target;
@@ -374,12 +373,14 @@ fn the_masters_and_an_items_envelopes_are_written_as_reaper_saved_them() {
         !said.iter().any(|what| matches!(what, What::Effects { .. })),
         "ReaEQ, a VST2, is written: {said:?}"
     );
-    let envelopes: Vec<_> = said.iter().filter(|what| matches!(what, What::Envelopes { .. })).collect();
-    assert_eq!(
-        envelopes,
-        [&&What::Envelopes { count: 1 }],
-        "only its parameter's envelope is left out: {said:?}"
-    );
+    assert!(!said.iter().any(|what| matches!(what, What::Envelopes { .. })), "every envelope is written: {said:?}");
+    assert!(written.text.contains("<PARMENV "), "ReaEQ's parameter envelope:\n{}", written.text);
+    let parameter = |project: &ProjectState| {
+        let envelope = project.automation.envelopes().iter().find(|envelope| matches!(Target::from_address(&envelope.target), Some(Target::Parameter { .. })));
+        envelope.map(|envelope| (envelope.points.clone(), envelope.range))
+    };
+    assert!(parameter(&first).is_some(), "ReaEQ's envelope read");
+    assert_eq!(parameter(&second), parameter(&first), "its points and range, again");
 }
 
 #[test]
@@ -496,4 +497,32 @@ fn a_clap_an_au_and_a_vst2_are_written_as_reaper_finds_them() {
     let second = read(&written.text);
     assert_eq!(second.effects, first.effects, "the same chains, their state byte for byte");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+/// A project REAPER saved with one parameter envelope on each of a VST3
+/// (Pro-Q 4's output, 0 to 1), a CLAP (Pro-Q 4's, -1 to 1), an Audio Unit
+/// (AULowpass's cutoff, 10 to 23 760 Hz, its points at 500 and 5 000 Hz)
+/// and a VST2 (ReaEQ's gain): each is written with its effect, its header
+/// the range it was read with and its points in the parameter's own units
+/// again, curves and all. (REAPER, rendering this file and the one written,
+/// hears no difference.)
+#[test]
+fn a_parameters_envelope_is_written_with_its_effect_in_the_parameters_own_units() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-parmenv.RPP");
+    let first = read(&std::fs::read_to_string(&path).expect("the fixture"));
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::Envelopes { .. } | What::Effects { .. })), "all written: {said:?}");
+    for header in ["<PARMENV 556 0 1 0.5\n", "<PARMENV 556 -1 1 0\n", "<PARMENV 0 10 23760 11885\n", "<PARMENV 1 0 1 0.25\n"] {
+        assert!(written.text.contains(header), "{header} in:\n{}", written.text);
+    }
+    // The AU's points in hertz, a curve's tension kept.
+    for point in ["PT 0.000000 500.000000 0", "PT 0.800000 5000.000000 5 1 0 0 -0.6"] {
+        assert!(written.text.contains(point), "{point} in:\n{}", written.text);
+    }
+    let second = read(&written.text);
+    assert_eq!(second.automation.envelopes().len(), 4);
+    for (before, after) in first.automation.envelopes().iter().zip(second.automation.envelopes()) {
+        assert_eq!((&after.points, after.range), (&before.points, before.range), "read back the same");
+    }
 }
