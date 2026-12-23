@@ -78,6 +78,16 @@ impl KeyPath {
 
     #[inline]
     pub(in crate::comp) fn tick(&mut self, [left, right]: [f64; 2]) -> [f64; 2] {
+        // Nothing to do to it, as mostly: a gain of 1 on the pair, just
+        // written a side at a time, would wait for both.
+        if self.much == 0.0 && self.level_db.rests_at(0.0) {
+            return self.now.tick(left, right);
+        }
+        self.moved(left, right)
+    }
+
+    #[inline(never)]
+    fn moved(&mut self, left: f64, right: f64) -> [f64; 2] {
         if self.level_db.is_moving() {
             self.gain = db_gain(self.level_db.step());
         }
