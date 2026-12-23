@@ -3,11 +3,9 @@
 //! `#[ignore = "integration: …"]`; `just test-onboarding` and
 //! `just test-integration` run them.
 //!
-//! TODO: `apps/keyflow` isn't a crate yet (docs/apps.md, "Keyflow: the
-//! chart app"). This file sits where its test program will be and is not
-//! built until `apps/keyflow/Cargo.toml` exists; that manifest then names
-//! `deterministic` as a dev-dependency (and Session's harness for
-//! `band_member_follows_the_chart`).
+//! Both journeys are still all `todo` steps: nothing here drives the app
+//! yet. `band_member_follows_the_chart` will need Session's harness as a
+//! dev-dependency beside `deterministic`.
 
 // The program's modules sit in tests/integration/ (a file directly in tests/
 // would be a test program of its own).
