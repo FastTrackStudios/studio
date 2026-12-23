@@ -2,17 +2,13 @@
 //! a sum (old Signal's "Deluxe + AC30"), its output compared with what the
 //! lanes must make, and the run counted for allocations.
 
-#[allow(dead_code)]
-#[path = "patches/blocks.rs"]
-mod blocks;
-
 use audio::Audio;
 use processor::{Format, Rig};
 use signal::{Block as SignalBlock, Chain, Layer, LayerSend, Patches};
 use crate::patches::{PatchesProcessor, build};
 use time::Block;
 
-use blocks::{make, making};
+use super::blocks::{make, making};
 
 // The counting allocator is installed once for the crate's tests, in `src/tests.rs`.
 const FORMAT: Format = Format { max_frames: 128, channels: 2, events: 256 };

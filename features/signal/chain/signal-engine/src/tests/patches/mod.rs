@@ -2,6 +2,5 @@
 //! rebuild and value compared frame by frame, and the processor contract's
 //! promises.
 
-mod blocks;
 mod conformance;
 mod switching;

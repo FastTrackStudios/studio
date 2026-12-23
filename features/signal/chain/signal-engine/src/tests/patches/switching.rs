@@ -9,7 +9,7 @@ use signal::HEARD_FRAMES;
 use crate::patches::{PatchesControl, PatchesProcessor, build};
 use time::Block;
 
-use super::blocks::{chain, make, making};
+use crate::tests::blocks::{chain, make, making};
 
 const FORMAT: Format = Format { max_frames: 128, channels: 2, events: 256 };
 

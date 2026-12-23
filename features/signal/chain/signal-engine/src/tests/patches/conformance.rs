@@ -1,6 +1,6 @@
 // The processor contract's promises, kept by the rig (built for the
 // suite's longest block, as the engine builds it for its own).
-use super::blocks::{chain, make};
+use crate::tests::blocks::{chain, make};
 
 fn rig() -> crate::patches::PatchesProcessor {
     let patches = signal::Patches {

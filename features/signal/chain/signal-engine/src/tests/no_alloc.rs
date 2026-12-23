@@ -23,6 +23,8 @@ use signal_dsp::session::{HitBus, Session};
 use signal_dsp::{BlockFactory, BuiltinFactory, Controller, Graph, rigs};
 use time::{Block, SampleRate};
 
+use super::blocks;
+
 // The counting allocator is installed once for the crate's tests, in `src/tests.rs`.
 const SR: u32 = 48_000;
 const FRAMES: u32 = 256;
@@ -281,11 +283,6 @@ fn placing_a_pieces_hits_while_it_plays_allocates_nothing() {
 }
 
 // ── a Signal block's patches ────────────────────────────────────────────
-
-// The made-up blocks the patches' own tests use.
-#[path = "patches/blocks.rs"]
-#[allow(dead_code)] // each test uses part of them
-mod blocks;
 
 /// Says the control side is to stop, even when the test panics.
 struct Over<'a>(&'a AtomicBool);
