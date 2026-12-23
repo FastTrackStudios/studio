@@ -1204,6 +1204,22 @@ async function editing(root, node, put, elsewhere) {
     await pressed(ben, "z", "KeyZ", CTRL);
     await pressed(ben, "z", "KeyZ", CTRL);
     check(at("one bar's meter: Undo takes it off"), await short(false));
+    // Two instruments' cues typed on a bar, both there; then taken back.
+    const cues = `document.querySelectorAll('[data-anchor][data-kind="cue"][data-bar="1"]').length`;
+    const cued = await ben.evaluate(cues);
+    for (const cue of ["@drums Fill", "@keys Pad"]) {
+      await ben.click(page);
+      await nowait(300);
+      await ben.click('[data-palette="chart.cue"]');
+      for (const letter of cue) await pressed(ben, letter, /[a-z]/i.test(letter) ? `Key${letter.toUpperCase()}` : letter === " " ? "Space" : "Digit2", 0);
+      await pressed(ben, "Enter", "Enter", 0);
+      await nowait(300);
+    }
+    check(at("cues: the drums' and the keys' are both on the bar"), await ben.until(`${cues} === ${cued + 2}`), `${cued} -> ${await ben.evaluate(cues)}`);
+    await ben.shot("two-cues");
+    await pressed(ben, "z", "KeyZ", CTRL);
+    await pressed(ben, "z", "KeyZ", CTRL);
+    check(at("cues: Undo twice takes them back"), await ben.until(`${cues} === ${cued}`));
     // Two verses typed on a bar, each its own row; both taken back.
     const sing = async (words) => {
       await ben.click(page);

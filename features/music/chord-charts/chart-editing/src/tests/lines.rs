@@ -25,6 +25,36 @@ fn a_text_cue_goes_before_the_bars_chords_and_an_instruments_on_the_line_above()
 }
 
 #[test]
+fn a_bar_keeps_a_cue_for_each_instrument_and_words_over_and_under_it() {
+    let cue = |text: &str, bar: u32, cue: &str| edited(text, ChartAction::SetCue { bar, cue: cue.into() });
+    let both = cue(&cue(CHART, 3, "@drums Fill"), 3, "@keys Pad");
+    assert!(both.contains("\nCH 2\n@drums \"Fill\"\n@keys \"Pad\"\nG\n"), "{both}");
+    let again = cue(&both, 3, "@Drum Build");
+    assert!(again.contains("\n@Drum \"Build\"\n@keys \"Pad\"\nG\n"), "the drums' own replaced, by any of their names: {again}");
+    let on_three = cue(&both, 3, "@drums:3 Crash");
+    assert!(on_three.contains("@drums \"Fill\"\n@keys \"Pad\"\n@drums:3 \"Crash\"\nG\n"), "{on_three}");
+    assert!(!cue(&both, 3, "@drums").contains("drums"), "theirs alone taken off");
+    let words = cue(&cue(&both, 3, "Quietly"), 3, "^Lift");
+    assert!(words.contains("@keys \"Pad\"\n\"Quietly\" ^\"Lift\" G\n"), "{words}");
+    let words = cue(&words, 3, "Loudly");
+    assert!(words.contains("\n^\"Lift\" \"Loudly\" G\n"), "one under it: {words}");
+    assert_eq!(cue(&words, 3, ""), CHART);
+}
+
+#[test]
+fn a_cue_goes_after_the_marks_a_bar_opens_with() {
+    let cue = |text: &str, bar: u32, cue: &str| edited(text, ChartAction::SetCue { bar, cue: cue.into() });
+    let chart = "Song\n#C 120bpm 4/4\n\nVS 3\n->84bpm ^\"D.S.\" \"Big\" C\nF | G\n";
+    let small = cue(chart, 1, "Small");
+    assert!(small.contains("\n->84bpm ^\"D.S.\" \"Small\" C\n"), "{small}");
+    assert!(cue(chart, 1, "^Lift").contains("->84bpm ^\"D.S.\" \"Big\" ^\"Lift\" C\n"), "a road sign isn't a cue");
+    assert_eq!(cue(&small, 1, ""), chart.replace("\"Big\" ", ""));
+    // A bar after another on its line: words in it, an instrument's on a line of its own.
+    assert!(cue(chart, 3, "Tag").contains("\nF | \"Tag\" G\n"), "{}", cue(chart, 3, "Tag"));
+    assert!(cue(chart, 3, "@bass Walk").contains("\nF\n@bass \"Walk\"\nG\n"), "{}", cue(chart, 3, "@bass Walk"));
+}
+
+#[test]
 fn an_accent_and_a_staccato_go_on_and_come_off_a_chord_its_push_kept() {
     let accented = edited(CHART, ChartAction::SetArticulation { bar: 4, beat: 3, articulation: Articulation::Accent, on: true });
     assert!(accented.contains(">'G"), "{accented}");

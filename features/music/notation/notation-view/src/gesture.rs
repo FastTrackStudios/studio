@@ -504,7 +504,11 @@ pub fn status(editing: &Editing) -> String {
         Some(typed) => {
             let text = if typed.selected { format!("[{}]", typed.text) } else { typed.text.clone() };
             // Where in the bar the words start, if not on beat 1.
-            let hint = if typed.entry == Entry::Words { " · `:2.5 ` first puts them on the and of 2, `2. ` in verse 2" } else { "" };
+            let hint = match typed.entry {
+                Entry::Words => " · `:2.5 ` first puts them on the and of 2, `2. ` in verse 2",
+                Entry::Cue => " · `^` first puts it over the bar, `@drums ` makes it theirs, blank takes the bar's cues away",
+                _ => "",
+            };
             format!("{place} · {}: {text}▏{hint}", typed.entry.name())
         }
         None => place,
