@@ -1469,7 +1469,7 @@ async function noNetwork(root, node, size) {
     const was = await ben.firstChord();
     await ben.edit("Am");
     check(at("it is edited"), await ben.until(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')?.getAttribute("aria-label") !== ${JSON.stringify(was)}`), `${was} -> ${await ben.firstChord()}`);
-    check(at("and said not to be saved yet"), await ben.saved("failed"));
+    check(at("and said not to be saved yet, in words"), (await ben.saved("failed")) && (await ben.evaluate(`document.querySelector("[data-save=failed]").textContent.includes("no connection")`)), await ben.evaluate(`document.querySelector("[data-save=failed]")?.textContent`));
     // The page gone with the change not written (no warning asked: a phone just kills it), and opened again.
     const gone = () => ben.evaluate(`void (window.onbeforeunload = null)`);
     const mine = await ben.firstChord();

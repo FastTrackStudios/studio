@@ -245,7 +245,7 @@ mod account {
             let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device));
             unsaved.changed(HARBOR, left);
             pollster::block_on(keeper.flush());
-            assert!(matches!(*keyflow.saving.peek(), Saving::Failed(_)), "{:?}", keyflow.saving.peek());
+            assert!(matches!(&*keyflow.saving.peek(), Saving::Failed(why) if why.starts_with("no connection")), "{:?}", keyflow.saving.peek());
         });
         chart
     }
