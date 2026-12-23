@@ -106,10 +106,39 @@ fn processing_allocates_nothing_while_the_chain_is_changed() {
     assert!(peak > 0.0 && sent > 0, "it played while {sent} changes were sent");
 }
 
+/// The control side of [`play_while`]: its waits end when the playing does,
+/// so a processor that panics fails its test instead of hanging it.
+struct Commands<'a> {
+    controller: Controller,
+    stopped: &'a AtomicBool,
+}
+
+impl Commands<'_> {
+    /// Send `command`, waiting for room.
+    fn send(&mut self, mut command: Command) {
+        while let Err(back) = self.controller.send(command) {
+            if self.stopped.load(Ordering::Relaxed) {
+                return;
+            }
+            command = back;
+            thread::yield_now();
+        }
+    }
+
+    /// Wait until everything sent has been taken.
+    fn taken(&mut self) {
+        while self.controller.queued() > 0 && !self.stopped.load(Ordering::Relaxed) {
+            self.controller.collect();
+            thread::yield_now();
+        }
+    }
+}
+
 /// Play `graph` on this thread, counted, while `change` sends its commands
-/// from another until it returns; the loudest sample out.
-fn play_while(graph: Graph, change: impl FnOnce(&mut Controller) + Send) -> f32 {
-    let (mut controller, mut processor) = crate::new(FRAMES);
+/// from another until it returns; `after` is told each block played. The
+/// loudest sample out.
+fn play_while(graph: Graph, change: impl FnOnce(&mut Commands<'_>) + Send, mut after: impl FnMut(u64)) -> f32 {
+    let (controller, mut processor) = crate::new(FRAMES);
     processor.install(graph);
     let mut rig = Rig::new(
         &processor,
@@ -119,21 +148,21 @@ fn play_while(graph: Graph, change: impl FnOnce(&mut Controller) + Send) -> f32 
             events: 16,
         },
     );
-    let done = AtomicBool::new(false);
+    let (done, stopped) = (AtomicBool::new(false), AtomicBool::new(false));
+    let mut commands = Commands { controller, stopped: &stopped };
     thread::scope(|scope| {
+        // Dropped however this side ends, before the scope waits.
+        let playing = Over(&stopped);
         let changer = scope.spawn(|| {
             let _over = Over(&done);
-            change(&mut controller);
+            change(&mut commands);
             // Everything sent is taken before the playing stops.
-            while controller.queued() > 0 {
-                controller.collect();
-                thread::yield_now();
-            }
-            controller.collect();
+            commands.taken();
+            commands.controller.collect();
         });
         let peak = architect::rt::assert_no_alloc(|| {
             let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
-            let mut peak = 0.0_f32;
+            let (mut peak, mut played) = (0.0_f32, 0);
             while !done.load(Ordering::Relaxed) {
                 rig.clear_inputs(FRAMES);
                 if let Some(audio) = rig.input::<Audio>(0) {
@@ -145,21 +174,35 @@ fn play_while(graph: Graph, change: impl FnOnce(&mut Controller) + Send) -> f32 
                 peak = rig
                     .output::<Audio>(0)
                     .map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
+                played += 1;
+                after(played);
                 block = block.next();
             }
             peak
         });
         changer.join().expect("the changer finished");
+        drop(playing);
         peak
     })
 }
 
-/// Send `command`, waiting for room.
-fn send(controller: &mut Controller, mut command: Command) {
-    while let Err(back) = controller.send(command) {
-        command = back;
-        thread::yield_now();
-    }
+/// The playing side failing with commands still queued, and more waiting
+/// for room: the test above it fails; it doesn't hang.
+#[test]
+fn a_playing_side_that_panics_ends_the_test_that_counts_its_allocations() {
+    let failed = std::panic::catch_unwind(|| {
+        play_while(
+            chain(),
+            |commands| {
+                // Far more than the queue holds.
+                for _ in 0..4 * signal_dsp::engine::COMMAND_CAPACITY {
+                    commands.send(Command::Param { lane: 0, block: 0, param: 2, change: ParamChange::Set(1.0) });
+                }
+            },
+            |played| assert!(played < 2, "made to fail"),
+        )
+    });
+    assert!(failed.is_err());
 }
 
 /// One block replaced under the chain (a plug-in form of it, an amp's
@@ -174,20 +217,20 @@ fn swapping_each_block_of_the_chain_while_it_plays_allocates_nothing() {
         host: &NoHost,
     };
     let build = |spec: &signal::Block| Box::new(BuiltinFactory.build(spec, &context).expect("a block of Signal's own builds").backend);
-    let peak = play_while(chain(), |controller| {
+    let swap = |commands: &mut Commands<'_>| {
         for round in 0..40_u32 {
             for (block, spec) in preset.lanes[0].blocks.iter().enumerate() {
                 let change = ParamChange::Set((round % 12) as f32 - 6.0);
-                send(controller, Command::Param { lane: 0, block, param: 2, change });
+                commands.send(Command::Param { lane: 0, block, param: 2, change });
                 let backend = build(spec);
-                send(controller, Command::SwapBackend { lane: 0, block, backend });
+                commands.send(Command::SwapBackend { lane: 0, block, backend });
             }
         }
         // A place there is no block at: handed back, not dropped there.
         let backend = build(&preset.lanes[0].blocks[0]);
-        send(controller, Command::SwapBackend { lane: 9, block: 9, backend });
-    });
-    assert!(peak > 0.0, "it played");
+        commands.send(Command::SwapBackend { lane: 9, block: 9, backend });
+    };
+    assert!(play_while(chain(), swap, |_| {}) > 0.0, "it played");
 }
 
 /// A kit's overheads, their EQ keyed by the snare's hits: the host places
@@ -222,21 +265,19 @@ fn placing_a_pieces_hits_while_it_plays_allocates_nothing() {
         id: signal::SessionId("placed-hits".into()),
         hits: HitBus::new(),
     }));
-    let peak = play_while(graph, |controller| {
+    let place = |commands: &mut Commands<'_>| {
         for round in 0..400_u64 {
             // A hit every 10 ms from the start of what is played, more or
             // fewer of them each time.
             let hits: Vec<(u64, f32)> = (0..500 + 20 * (round % 50)).map(|k| (k * 480 + round, 0.8)).collect();
-            send(controller, Command::PlannedHits { piece, hits: hits.into_boxed_slice() });
+            commands.send(Command::PlannedHits { piece, hits: hits.into_boxed_slice() });
             // A piece this chain doesn't listen to: handed back.
-            send(controller, Command::PlannedHits { piece: piece + 1, hits: Box::new([(0, 1.0)]) });
+            commands.send(Command::PlannedHits { piece: piece + 1, hits: Box::new([(0, 1.0)]) });
             // Each list is taken before the next is sent.
-            while controller.queued() > 0 {
-                thread::yield_now();
-            }
+            commands.taken();
         }
-    });
-    assert!(peak > 0.0, "it played");
+    };
+    assert!(play_while(graph, place, |_| {}) > 0.0, "it played");
 }
 
 // ── a Signal block's patches ────────────────────────────────────────────
