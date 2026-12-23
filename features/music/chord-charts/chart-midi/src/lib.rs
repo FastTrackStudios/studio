@@ -63,6 +63,9 @@ pub mod names {
     pub const HAIRPIN: &str = "keyflow.hairpin";
     /// A lyric lane in a section: its name.
     pub const LYRICS: &str = "keyflow.lyrics";
+    /// A syllable of a later lane (a second verse): which lane, from 2, and
+    /// its text as a lyric event writes it. The first lane's are lyric events.
+    pub const VERSE: &str = "keyflow.verse";
     /// On a chord's root note: its rhythm as written (`//`, `_4.`, `` for a bar).
     pub const RHYTHM: &str = "keyflow.rhythm";
     /// On a chord's root note: pushed or pulled, as written (`'`, `''`, `'t`, `'_4`).
@@ -561,13 +564,14 @@ fn write_marks(item: &mut MidiItem, measure: &chord_chart::chart::types::Measure
 
 /// A section's lyric lanes as lyric events: each syllable at its bar and
 /// beat, a hyphen after one that joins the next, a carriage return after
-/// one that ends a line.
+/// one that ends a line. The lanes after the first are later verses of the
+/// same bars: each syllable says which.
 fn write_lanes(item: &mut MidiItem, chart: &Chart, section: usize, bars: &[PlacedBar]) {
     let Some(s) = chart.sections.get(section) else { return };
     let start = bars.iter().position(|b| b.section == section && b.pass == 1 && b.index == 0);
     let Some(start) = start else { return };
-    for track in &s.tracks {
-        let Some(line) = &track.lyrics else { continue };
+    let lanes = s.tracks.iter().filter_map(|track| Some((track, track.lyrics.as_ref()?)));
+    for (verse, (track, line)) in (1..).zip(lanes) {
         let lane_at = ticks(bars[start].at);
         add(item, lane_at, custom(names::LYRICS, [track.name.clone().unwrap_or_default()]));
         for syllable in &line.syllables {
@@ -581,7 +585,8 @@ fn write_lanes(item: &mut MidiItem, chart: &Chart, section: usize, bars: &[Place
             if syllable.line_break_after {
                 text.push('\r');
             }
-            add(item, ticks(bar.at + f64::from(syllable.beat) * per_beat), Body::Text { kind: TextKind::Lyric, text });
+            let body = if verse == 1 { Body::Text { kind: TextKind::Lyric, text } } else { custom(names::VERSE, [verse.to_string(), text]) };
+            add(item, ticks(bar.at + f64::from(syllable.beat) * per_beat), body);
         }
     }
 }
@@ -612,6 +617,14 @@ struct Bar {
     repeat: u32,
     section: Option<Vec<String>>,
     lanes: Vec<String>,
+}
+
+/// A syllable as the MIDI holds it: where, of which lane (from 1), its text.
+#[derive(Debug)]
+struct Sung {
+    at: i64,
+    verse: usize,
+    text: String,
 }
 
 /// A place's notation and what it is.
@@ -675,7 +688,7 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
     let mut marks: BTreeMap<usize, Vec<(i64, String)>> = BTreeMap::new();
     let mut before: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     let mut elements: BTreeMap<usize, Vec<(i64, Mark)>> = BTreeMap::new();
-    let mut lyrics: Vec<(i64, String)> = Vec::new();
+    let mut lyrics: Vec<Sung> = Vec::new();
     let mut tempos: Vec<(i64, String, bool)> = Vec::new();
     let mut keys: Vec<(i64, String)> = Vec::new();
     let mut melodies: Melodies = BTreeMap::new();
@@ -691,6 +704,11 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                         (NotationKind::Custom, names::TEMPO) => tempos.push((*at, v.first().copied().unwrap_or_default().to_string(), v.get(1) == Some(&"after"))),
                         (NotationKind::Custom, names::SECTION) => bars[n].section = Some(notation.values.clone()),
                         (NotationKind::Custom, names::LYRICS) => bars[n].lanes.push(v.first().copied().unwrap_or_default().to_string()),
+                        (NotationKind::Custom, names::VERSE) => {
+                            if let Some((verse, text)) = v.first().and_then(|n| n.parse().ok()).zip(v.get(1)) {
+                                lyrics.push(Sung { at: *at, verse, text: (*text).to_owned() });
+                            }
+                        }
                         (NotationKind::Custom, names::REST) => elements.entry(n).or_default().push((*at, Mark::Rest(notation.values.first().map_or("", String::as_str)))),
                         (NotationKind::Custom, names::SPACE) => elements.entry(n).or_default().push((*at, Mark::Space(notation.values.first().map_or("", String::as_str)))),
                         (NotationKind::Custom, names::MELODY) => {
@@ -721,7 +739,7 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                 Body::Text { kind: TextKind::Text, text } if text.starts_with(convention::KEY_PREFIX) => {
                     keys.push((*at, text[convention::KEY_PREFIX.len()..].to_string()));
                 }
-                Body::Text { kind: TextKind::Lyric, text } => lyrics.push((*at, text.clone())),
+                Body::Text { kind: TextKind::Lyric, text } => lyrics.push(Sung { at: *at, verse: 1, text: text.clone() }),
                 _ => {}
             }
         }
@@ -824,7 +842,7 @@ fn text(
     elements: &mut BTreeMap<usize, Vec<(i64, Mark)>>,
     marks: &BTreeMap<usize, Vec<(i64, String)>>,
     before: &BTreeMap<usize, Vec<String>>,
-    lyrics: &[(i64, String)],
+    lyrics: &[Sung],
     tempos: &[(i64, String, bool)],
     keys: &[(i64, String)],
     melodies: &Melodies,
@@ -1034,8 +1052,8 @@ fn text(
     out
 }
 
-/// What closes a section: a tempo mark after its last bar, its lyric lane.
-fn write_section_end(out: &mut String, bars: &[Bar], from: usize, to: usize, lyrics: &[(i64, String)], tempos: &[(i64, String, bool)]) {
+/// What closes a section: a tempo mark after its last bar, its lyric lanes.
+fn write_section_end(out: &mut String, bars: &[Bar], from: usize, to: usize, lyrics: &[Sung], tempos: &[(i64, String, bool)]) {
     let end = bars.get(to).map_or(i64::MAX, |b| b.at);
     let last = to.checked_sub(1).and_then(|k| bars.get(k)).map_or(0, |b| b.at);
     for (_, tempo, _) in tempos.iter().filter(|(at, _, after)| *after && *at > last && *at <= end) {
@@ -1114,20 +1132,27 @@ fn chord_token(symbol: &str, notation: &[Notation], length: i64) -> String {
     token
 }
 
-/// A section's lyric lane: `[lyrics <name>]`, then a line per sung line,
-/// each word after `@bar:beat` where its place changes.
-fn write_lyrics(out: &mut String, bars: &[Bar], from: usize, to: usize, lyrics: &[(i64, String)]) {
+/// A section's lyric lanes, a verse each: `[lyrics <name>]`, then a line
+/// per sung line, each word after `@bar:beat` where its place changes.
+fn write_lyrics(out: &mut String, bars: &[Bar], from: usize, to: usize, lyrics: &[Sung]) {
     let Some(first) = bars.get(from) else { return };
     let end = bars.get(to).map_or(i64::MAX, |b| b.at);
-    let sung: Vec<&(i64, String)> = lyrics.iter().filter(|(at, _)| *at >= first.at && *at < end).collect();
-    if first.lanes.is_empty() {
-        return;
+    for (verse, name) in (1..).zip(&first.lanes) {
+        let sung: Vec<&Sung> = lyrics.iter().filter(|word| word.verse == verse && word.at >= first.at && word.at < end).collect();
+        // A chart kept before verses were told apart names a second lane
+        // and has every word in the first.
+        if verse == 1 || !sung.is_empty() {
+            let _ = writeln!(out, "[lyrics {name}]");
+            write_lane(out, bars, from, &sung);
+        }
     }
-    let lane = first.lanes.first().cloned().unwrap_or_default();
-    let _ = writeln!(out, "[lyrics {lane}]");
+}
+
+/// One lane's sung lines, its bars counted from `from`.
+fn write_lane(out: &mut String, bars: &[Bar], from: usize, sung: &[&Sung]) {
     let mut line: Vec<String> = Vec::new();
     let mut last: Option<i64> = None;
-    for (at, text) in sung {
+    for Sung { at, text, .. } in sung {
         if last != Some(*at) {
             let n = bar_index(bars, *at);
             let bar = &bars[n];

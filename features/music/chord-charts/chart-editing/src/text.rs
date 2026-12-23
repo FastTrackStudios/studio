@@ -405,7 +405,7 @@ fn change_lane(lane: &str, change: impl FnOnce(&mut Vec<(String, Vec<Stamp>)>)) 
     let mut read = read_lane(own);
     change(&mut read);
     let written = write_lane(&read);
-    if written.is_empty() { after.trim_start_matches('\n').to_owned() } else { format!("{head}\n{written}{after}") }
+    if written.is_empty() { after.to_owned() } else { format!("{head}\n{written}{after}") }
 }
 
 /// Every stamp past bar `from` moved by `by` bars.
@@ -424,12 +424,19 @@ fn drop_bar(lines: &mut [(String, Vec<Stamp>)], bar: usize) {
     }
 }
 
-/// The lyric lines of section block `block` (byte range of the lane, from
-/// its `[lyrics` line to the block's end), if it has a lane.
-fn lane(text: &str, block: (usize, usize)) -> Option<(usize, usize)> {
-    let inside = &text[block.0..block.1];
-    let at = inside.find("[lyrics")?;
-    Some((block.0 + at, block.1))
+/// The lyric lanes of section block `block`, a verse each: from each
+/// `[lyrics` line to the next, the last to the block's end.
+fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
+    let mut at = block.0;
+    let mut starts: Vec<usize> = Vec::new();
+    for line in text[block.0..block.1].split_inclusive('\n') {
+        if line.trim_start().starts_with("[lyrics") {
+            starts.push(at);
+        }
+        at += line.len();
+    }
+    let ends = starts.iter().skip(1).copied().chain([block.1]);
+    starts.iter().copied().zip(ends).collect()
 }
 
 /// `text` with each range replaced by its text (ranges not overlapping).
@@ -457,7 +464,7 @@ fn add_bar(text: &str, chart: &Chart, after: u32) -> Result<String, ChartRefusal
     // Its place in the section, from 1: the lane's stamps after it move on.
     let position = if before { 0 } else { anchor.index + 1 };
     let mut edits = vec![((head.0, head.1), recount(&text[head.0..head.1], 1)), ((at, at), format!("{empty}\n"))];
-    if let Some(lane) = lane(text, block) {
+    for lane in lanes(text, block) {
         edits.push((lane, change_lane(&text[lane.0..lane.1], |lines| shift(lines, position, 1))));
     }
     Ok(splice(text, edits))
@@ -475,7 +482,7 @@ fn remove_bar(text: &str, chart: &Chart, bar: u32) -> Result<String, ChartRefusa
     let head = header(text, chart, place.section)?;
     let block = block(text, chart, place.section)?;
     let mut edits = vec![((head.0, head.1), recount(&text[head.0..head.1], -1)), (place.line, String::new())];
-    if let Some(lane) = lane(text, block) {
+    for lane in lanes(text, block) {
         // Its own words go; those after it move back a bar.
         let bar = place.index + 1;
         edits.push((lane, change_lane(&text[lane.0..lane.1], |lines| {
@@ -642,6 +649,24 @@ fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, Cha
     Ok(splice(text, vec![((start, end), format!("{token} {bare}"))]))
 }
 
+/// Typed words without what opens them: the verse they are of (`2. Then I
+/// came`, from 1) and where in the bar they start, as a lane writes it
+/// (`:2.5 Staying in…`, the "and" of 2), either one first.
+fn opening_words(typed: &str) -> (usize, String, &str) {
+    let (mut verse, mut at, mut words) = (1, String::new(), typed.trim());
+    loop {
+        let (first, rest) = words.split_once(' ').unwrap_or((words, ""));
+        let number = first.strip_suffix('.').filter(|n| n.len() == 1).and_then(|n| n.parse().ok()).filter(|n| *n > 0);
+        let place = first.strip_prefix(':').filter(|place| !rest.is_empty() && !place.is_empty() && place.chars().all(|c| c.is_ascii_digit() || c == '.'));
+        match (number, place) {
+            (Some(number), _) => verse = number,
+            (_, Some(place)) => at = format!(":{place}"),
+            _ => return (verse, at, words),
+        }
+        words = rest.trim();
+    }
+}
+
 fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String, ChartRefusal> {
     let places = places(text, chart)?;
     let place = places.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
@@ -649,14 +674,13 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
     let stamp = place.index + 1;
     // What a lane can't hold: its stamps' sign, a comment, a line break.
     let words: String = words.chars().filter(|c| !matches!(c, '@' | ';' | '\n' | '\r')).collect();
-    // Where in the bar, as the lane writes it: `:2.5 Staying in…` (the
-    // "and" of 2).
-    let (at, words) = match words.trim().strip_prefix(':').and_then(|rest| rest.split_once(' ')) {
-        Some((place, rest)) if !place.is_empty() && place.chars().all(|c| c.is_ascii_digit() || c == '.') => (format!(":{place}"), rest.to_owned()),
-        _ => (String::new(), words.clone()),
-    };
-    let words = words.trim();
-    match lane(text, block) {
+    let (verse, at, words) = opening_words(&words);
+    let words = Some(words).filter(|words| *words != "-").unwrap_or_default();
+    let verses = lanes(text, block);
+    if verse > verses.len() + 1 && !words.is_empty() {
+        return Err(ChartRefusal::CannotEdit { bar, why: format!("its section has no verse {} yet", verse - 1) });
+    }
+    match verses.get(verse - 1).copied() {
         Some(range) => {
             let words = words.to_owned();
             let lane = change_lane(&text[range.0..range.1], |lines| {
@@ -674,7 +698,13 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
         }
         None if words.is_empty() => Ok(text.to_owned()),
         None => {
-            // A lane after the section's last bar.
+            // A later verse goes under the ones there; the first after the
+            // section's last bar.
+            if let Some(&(start, end)) = verses.last() {
+                let own = text[start..end].find("\n\n").map_or(end, |at| start + at + 1);
+                let line = if text[start..own].ends_with('\n') { "" } else { "\n" };
+                return Ok(splice(text, vec![((own, own), format!("{line}[lyrics {verse}]\n@{stamp}{at} {words}\n"))]));
+            }
             let last = places.iter().filter(|other| other.section == place.section).map(|other| other.line.1).max().unwrap_or(block.1);
             Ok(splice(text, vec![((last, last), format!("[lyrics lrc]\n@{stamp}{at} {words}\n"))]))
         }

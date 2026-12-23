@@ -164,3 +164,34 @@ fn a_fermata_and_a_stop_are_written_after_the_chord_and_taken_off_again() {
     let back = edited(&stopped, ChartAction::SetArticulation { bar: 1, beat: 1, articulation: Articulation::Stop, on: false });
     assert_eq!(back.lines().nth(4), Some("6m7"));
 }
+
+#[test]
+fn a_second_verse_is_a_lane_of_its_own_under_the_first() {
+    let sing = |text: &str, bar: u32, words: &str| edited(text, ChartAction::SetLyric { bar, words: words.into() });
+    let first = sing(&sing(CHART, 1, "First I went"), 2, "to the sea");
+    let both = sing(&sing(&first, 1, "2. Then I came"), 2, "2. :3 with the rain");
+    let lanes = "F\n[lyrics lrc]\n@1 First I went\n@2 to the sea\n[lyrics 2]\n@1 Then I came\n@2:3 with the rain\n\nCH 2\n";
+    assert!(both.contains(lanes), "{both}");
+    let page = crate::page_of(&both, &tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
+    let bar = page.bar(2).unwrap();
+    assert_eq!((bar.lyric.as_deref(), bar.verses.as_slice()), (Some("to the sea"), &[(2, "with the rain".to_owned())][..]));
+
+    // Typed with a beat selected, the place is there before the verse is.
+    assert_eq!(sing(&sing(&first, 1, "2. Then I came"), 2, ":3 2. with the rain"), both);
+
+    // Retyping one verse leaves the other.
+    let retyped = sing(&both, 1, "Once I went");
+    assert!(retyped.contains("@1 Once I went\n@2 to the sea\n[lyrics 2]\n@1 Then I came\n"), "{retyped}");
+    // A bar put in or taken out moves the words of both.
+    let longer = edited(&both, ChartAction::AddBar { after: 1 });
+    assert!(longer.contains("@3 to the sea\n[lyrics 2]\n@1 Then I came\n@3:3 with the rain\n"), "{longer}");
+    let shorter = edited(&both, ChartAction::RemoveBar { bar: 1 });
+    assert!(shorter.contains("[lyrics lrc]\n@1 to the sea\n[lyrics 2]\n@1:3 with the rain\n\nCH 2\n"), "{shorter}");
+    // Its words taken off one by one, the verse goes.
+    let gone = sing(&sing(&both, 1, "2. -"), 2, "2.");
+    assert_eq!(gone, first);
+
+    // No verse 3 without a second.
+    let refused = edit_text(&first, &ChartAction::SetLyric { bar: 1, words: "3. Last".into() });
+    assert_eq!(refused, Err(ChartRefusal::CannotEdit { bar: 1, why: "its section has no verse 2 yet".into() }));
+}

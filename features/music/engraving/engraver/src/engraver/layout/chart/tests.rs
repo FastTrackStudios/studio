@@ -2684,6 +2684,37 @@ fn a_column_s_words_leave_no_empty_band_under_them() {
     }
 }
 
+/// Each verse is a row of its own under the staff, the first on top, and
+/// the next line's staff clear of the last: on paper and on a phone.
+#[test]
+fn a_second_verse_is_a_row_under_the_first() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let page = ChartLayoutConfig::master_rhythm();
+    let mut phone = ChartLayoutConfig::master_rhythm();
+    phone.section_labels_over_staff = true;
+    phone.tight_system_spacing = true;
+    let text = "Words - Test\n#G 100bpm 4/4\n\nVS 8\nG C D G\nG C D G\n[lyrics 1]\n@1 Alpha\n@5 Delta\n[lyrics 2]\n@1 Bravo\n@5 Echo\n";
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("it reads");
+    for (config, width) in [(page, 900.0), (phone, 460.0)] {
+        let layout = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width }, &config);
+        let row = |word: &str| {
+            let mut commands = layout.scene.iter_with_transforms().flat_map(|(node, at)| node.commands.iter().map(move |command| (command, at)));
+            commands
+                .find_map(|(command, at)| match command {
+                    PaintCommand::Text { text, position, .. } if text == word => Some((at * *position).y),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{word} is drawn"))
+        };
+        let sp = config.spatium;
+        for (first, second) in [("Alpha", "Bravo"), ("Delta", "Echo")] {
+            assert!(row(second) - row(first) > 1.5 * sp, "{second} is a row under {first}, {width} wide");
+        }
+        let next = layout.beat_positions.iter().map(|beat| beat.staff_y).filter(|top| *top > row("Bravo")).fold(f64::INFINITY, f64::min);
+        assert!(next < row("Delta") && next - row("Bravo") > 3.0 * sp, "the next staff is clear of the second verse, {width} wide");
+    }
+}
+
 /// A column in pages breaks between lines: every staff is wholly on one
 /// page, and none is lost.
 #[test]

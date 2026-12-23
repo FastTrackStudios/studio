@@ -661,6 +661,7 @@ fn Inspector() -> Element {
                 if let Some(words) = &bar.lyric {
                     rows.push(("Words", words.clone()));
                 }
+                rows.extend(bar.verses.iter().map(|(n, words)| ("Verse", format!("{n}. {words}"))));
                 if let Selected::Beat { beat, .. } = selected {
                     rows.insert(1, ("Beat", beat.to_string()));
                 }

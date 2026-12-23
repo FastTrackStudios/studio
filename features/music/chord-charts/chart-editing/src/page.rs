@@ -34,7 +34,9 @@ pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, S
         if !drawn(section) {
             continue;
         }
-        let words = words_by_bar(section);
+        let mut lanes = section.tracks.iter().filter_map(|track| track.lyrics.as_ref()).map(words_by_bar);
+        let words = lanes.next().unwrap_or_default();
+        let verses: Vec<_> = (2..).zip(lanes).collect();
         let name = names.get(page.sections.len()).cloned().unwrap_or_else(|| format!("{:?}", section.section.section_type));
         let mut out = PageSection { name, bars: Vec::new() };
         for (i, measure) in section.measures().iter().enumerate() {
@@ -49,6 +51,7 @@ pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, S
                 meter_change: meter_before.is_some_and(|before| before != meter),
                 tempo: tempo_change(&chart, s, i),
                 lyric: words.get(&i).cloned(),
+                verses: verses.iter().filter_map(|(n, words)| Some((*n, words.get(&i)?.clone()))).collect(),
                 plays: played.iter().filter(|(bar, _)| *bar + 1 == number as usize).map(|(_, at)| *at).collect(),
                 locked: line.locked.clone().or_else(|| measure.read_only.clone()),
             });
@@ -160,11 +163,10 @@ fn tempo_change(chart: &Chart, section: usize, index: usize) -> Option<f64> {
         .map(|change| change.to_tempo.bpm)
 }
 
-/// The words sung in each bar of `section` (by its index in the section):
+/// The words sung in each bar of a section (by its index in the section):
 /// its lyric lane's syllables, a hyphenated one joined to the next.
-fn words_by_bar(section: &chord_chart::ChartSection) -> std::collections::BTreeMap<usize, String> {
+fn words_by_bar(line: &chord_chart::chart::LyricLine) -> std::collections::BTreeMap<usize, String> {
     let mut out: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
-    let Some(line) = section.lyrics_track().and_then(|track| track.lyrics.as_ref()) else { return out };
     for syllable in &line.syllables {
         if syllable.text == "_" || syllable.text.is_empty() {
             continue;
