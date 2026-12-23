@@ -57,6 +57,9 @@ view-test.workspace = true
 # The headless window's snapshot asserts.
 headless-window.workspace = true
 view-shell.workspace = true
+# The factory's panels, for a block's panel open beside its chain.
+face-library.workspace = true
+effect-schemas.workspace = true
 view-fixtures.workspace = true
 timeline-view-model.workspace = true
 project.workspace = true

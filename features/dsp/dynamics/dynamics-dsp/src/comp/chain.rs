@@ -370,13 +370,22 @@ impl CompChain {
             Model::ProC(c) => c.ducking || c.sc_source == crate::comp::SidechainSource::External,
             Model::Generic(_) | Model::La2aGray(_) => false,
         };
-        for i in 0..left.len().min(right.len()) {
+        let frames = left.len().min(right.len());
+        let mut heard = MeterSnapshot::default();
+        for i in 0..frames {
             let (kl, kr) = if use_external {
                 key.map_or((0.0, 0.0), |(kl, kr)| (kl[i], kr[i]))
             } else {
                 (left[i], right[i])
             };
             self.process_sample_with_sidechain(&mut left[i], &mut right[i], kl, kr);
+            heard.raise(&self.meter());
+        }
+        if frames > 0 {
+            match &mut self.override_model {
+                Some(model) if self.override_enabled => model.set_meter(heard),
+                _ => self.pro_c.set_meter(heard),
+            }
         }
     }
 
