@@ -26,8 +26,9 @@ fn load(from: &AtomicU32) -> f32 {
     f32::from_bits(from.load(Ordering::Relaxed))
 }
 
+/// No louder than 200 dB, however broken a sample was.
 fn decibels(linear: f32) -> f32 {
-    (20.0 * linear.max(1e-6).log10()).max(SILENT_DB)
+    (20.0 * linear.clamp(1e-6, 1e10).log10()).max(SILENT_DB)
 }
 
 /// One band's numbers: levels linear, the rest as [`Readings`] says them.

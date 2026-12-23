@@ -209,3 +209,16 @@ fn the_spectra_tell_the_same_tone_at_any_rate() {
         assert!((loudest + 12.0).abs() < 1.6, "{loudest} dB at {hertz}");
     }
 }
+
+#[test]
+fn an_endless_sample_reads_as_a_number() {
+    let (controller, mut saturation) = Saturation::with_values(with(THREE), RATE, FRAMES);
+    let reader = controller.reader();
+    let mut rig = rig(&saturation);
+    let _primed = reader.read();
+    tone(&mut saturation, &mut rig, 0, 60, 0.5);
+    tone(&mut saturation, &mut rig, 60, 1, f32::INFINITY);
+    let feeds = reader.read().feeds();
+    let endless: Vec<_> = feeds.iter().filter(|(_, values)| values.iter().any(|x| !x.is_finite())).collect();
+    assert!(endless.is_empty(), "{endless:?}");
+}
