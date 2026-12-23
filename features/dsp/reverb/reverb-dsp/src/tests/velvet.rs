@@ -35,9 +35,29 @@ fn taps(rate: f64, p: &AlgorithmParams, seed: u64) -> Vec<(usize, f64)> {
 
 /// One side, `input` heard whole by the summed taps of `p`.
 fn summed(rate: f64, p: &AlgorithmParams, seed: u64, input: &[f64]) -> Vec<f64> {
-    let (mut hp, mut lp) = (Hp1::new(), Lp1::new());
-    hp.set_freq(p.extra_a.mul_add(480.0, 20.0), rate);
+    low_passed(rate, p, taps_summed(rate, p, seed, input))
+}
+
+/// The left side at 48 kHz, its taps `before`'s until sample `turned` and
+/// `after`'s from there.
+fn turned_at(turned: usize, before: &AlgorithmParams, after: &AlgorithmParams, input: &[f64]) -> Vec<f64> {
+    const RATE: f64 = 48_000.0;
+    let mut out = taps_summed(RATE, before, 0x00C0_FFEE, input);
+    out.truncate(turned);
+    out.extend(taps_summed(RATE, after, 0x00C0_FFEE, input).drain(turned..));
+    low_passed(RATE, after, out)
+}
+
+fn low_passed(rate: f64, p: &AlgorithmParams, out: Vec<f64>) -> Vec<f64> {
+    let mut lp = Lp1::new();
     lp.set_freq((1.0 - p.damping).mul_add(14_000.0, 1500.0), rate);
+    out.iter().map(|y| lp.tick(*y)).collect()
+}
+
+/// [`summed`] before its low-pass.
+fn taps_summed(rate: f64, p: &AlgorithmParams, seed: u64, input: &[f64]) -> Vec<f64> {
+    let mut hp = Hp1::new();
+    hp.set_freq(p.extra_a.mul_add(480.0, 20.0), rate);
     let input: Vec<f64> = input.iter().map(|x| hp.tick(*x)).collect();
     // The silence after it adds nothing, thousands of taps over.
     let sounding = input.iter().rposition(|x| *x != 0.0).map_or(0, |last| last + 1);
@@ -47,7 +67,7 @@ fn summed(rate: f64, p: &AlgorithmParams, seed: u64, input: &[f64]) -> Vec<f64> 
             *y += gain * x;
         }
     }
-    out.iter().map(|y| lp.tick(*y)).collect()
+    out
 }
 
 fn params(size: f64, decay: f64, diffusion: f64) -> AlgorithmParams {
@@ -96,59 +116,32 @@ fn it_plays_the_sum_of_its_taps_to_within_rounding() {
     }
 }
 
-/// A knob turned while it plays: within a tenth of a second it is the new
-/// noise over everything heard, before the turn too.
+/// A knob turned while it plays: from that sample on, it is the new noise
+/// over everything heard, as it always was. Automation sounds the same.
 #[test]
-fn a_moved_parameter_is_all_there_within_a_tenth_of_a_second() {
+fn a_moved_parameter_is_all_there_from_the_sample_it_moves() {
     const RATE: f64 = 48_000.0;
-    let turned = RATE as usize;
-    let settled = turned + (0.1 * RATE) as usize;
+    let sound = burst(RATE, 96_000, 3.0, 7);
     for (from, to) in [
         ((0.2, 0.2, 0.7), (1.0, 0.9, 0.7)),
         ((0.9, 0.9, 0.7), (0.3, 0.2, 0.2)),
         ((0.5, 0.5, 0.0), (0.5, 0.5, 1.0)),
     ] {
         let (before, after) = (params(from.0, from.1, from.2), params(to.0, to.1, to.2));
-        let input = burst(RATE, 2 * turned, 3.0, 7);
-        let mut velvet = Velvet::new(RATE);
-        velvet.set_params(&before);
-        let mut got = Vec::with_capacity(input.len());
-        for (n, x) in input.iter().enumerate() {
-            if n + 1000 == turned {
-                // Turned again before the first turn was taken in.
-                velvet.set_params(&params(0.7, 0.7, 0.5));
+        for turned in [48_128, 48_129, 48_400, 48_639] {
+            let mut velvet = Velvet::new(RATE);
+            velvet.set_params(&before);
+            let mut got = Vec::with_capacity(sound.len());
+            for (n, x) in sound.iter().enumerate() {
+                if n == turned {
+                    velvet.set_params(&after);
+                }
+                got.push(velvet.tick(*x, 0.0).0);
             }
-            if n == turned {
-                velvet.set_params(&after);
-            }
-            got.push(velvet.tick(*x, 0.0).0);
+            let want = turned_at(turned, &before, &after, &sound);
+            let off = difference_db(&want, &got);
+            assert!(off < -240.0, "{from:?} to {to:?} at {turned}: {off:.0} dB");
         }
-        let want = summed(RATE, &after, 0x00C0_FFEE, &input);
-        let off = difference_db(&want[settled..], &got[settled..]);
-        assert!(off < -240.0, "{from:?} to {to:?}: {off:.0} dB");
-    }
-}
-
-/// Turned twice and played: nothing was heard before the hit, so it gets
-/// the new noise alone, wherever in a block it falls and however far the
-/// first turn had been taken in.
-#[test]
-fn a_hit_after_silence_hears_only_the_newest_setting() {
-    const RATE: f64 = 48_000.0;
-    let (first, second) = (params(1.0, 1.0, 0.0), params(1.0, 1.0, 1.0));
-    let mut hit = vec![0.0; (6.0 * RATE) as usize];
-    hit[0] = 1.0;
-    let want = summed(RATE, &second, 0x00C0_FFEE, &hit);
-    for silence in [1, 32, 100, 511, 512, 1500, 3000] {
-        let mut velvet = Velvet::new(RATE);
-        velvet.set_params(&first);
-        for _ in 0..silence {
-            velvet.tick(0.0, 0.0);
-        }
-        velvet.set_params(&second);
-        let got: Vec<f64> = hit.iter().map(|x| velvet.tick(*x, 0.0).0).collect();
-        let off = difference_db(&want, &got);
-        assert!(off < -240.0, "{silence} samples between the turns: {off:.0} dB");
     }
 }
 

@@ -19,7 +19,7 @@
 //! or so: summing it tap by tap took most of a core (#182). Only the taps
 //! less than a block back are summed; the rest go through
 //! [`TailConvolver`], which gives the same output, at the same sample, to
-//! within rounding.
+//! within rounding, from the sample a parameter moves too.
 
 use dsp_core::num;
 use realfft::RealFftPlanner;
@@ -27,7 +27,7 @@ use realfft::RealFftPlanner;
 use crate::algorithm::{AlgorithmParams, ReverbAlgorithm};
 use crate::primitives::lcg_random::LcgRandom;
 use crate::primitives::one_pole::{Hp1, Lp1};
-use crate::primitives::tail_convolver::{BLOCK, SLICE, TailConvolver};
+use crate::primitives::tail_convolver::{BLOCK, TailConvolver};
 
 const MAX_TAIL_SECONDS: f64 = 5.0;
 /// Average impulse density per second. Above ~1500/s the result is
@@ -37,10 +37,6 @@ const DENSITY_HZ: f64 = 2000.0;
 /// The densest the pattern gets: [`Noise::at`] scales [`DENSITY_HZ`] by
 /// up to 2 (full diffusion).
 const MAX_DENSITY_HZ: f64 = DENSITY_HZ * 2.0;
-
-/// Partitions of new noise each side takes in every [`SLICE`] samples after
-/// a parameter moved. The longest noise is taken in within 80 ms.
-const PARTITIONS_A_SLICE: usize = 4;
 
 /// Average spacing between impulses at `density_hz`, in samples.
 fn spacing_for(density_hz: f64) -> f64 {
@@ -168,15 +164,22 @@ impl VelvetFir {
         });
     }
 
-    fn set_far(&mut self, noise: Noise, partition: usize) {
-        let mut taps = [0.0; BLOCK];
-        let from = partition.saturating_add(1).saturating_mul(BLOCK);
-        Self::taps_of_block(&self.draws, noise, from, |at, gain| {
-            if let Some(tap) = taps.get_mut(at) {
-                *tap = gain;
-            }
-        });
-        self.far.set_partition(partition, &taps);
+    /// Take up `noise`, over everything heard: from the next sample on, the
+    /// output is as if it had always been this noise. No allocation.
+    fn set(&mut self, noise: Noise) {
+        self.set_near(noise);
+        self.far.truncate(noise.partitions());
+        for partition in 0..noise.partitions().min(self.far.capacity()) {
+            let mut taps = [0.0; BLOCK];
+            let from = partition.saturating_add(1).saturating_mul(BLOCK);
+            Self::taps_of_block(&self.draws, noise, from, |at, gain| {
+                if let Some(tap) = taps.get_mut(at) {
+                    *tap = gain;
+                }
+            });
+            self.far.set_partition(partition, &taps);
+        }
+        self.far.taps_changed();
     }
 
     fn reset(&mut self) {
@@ -202,57 +205,6 @@ impl VelvetFir {
     }
 }
 
-/// The partitions of the noise the parameters ask for still to be taken in,
-/// in two runs: from the near end, and from where the last change's refresh
-/// had got to. A partition is heard no sooner than a block after the one
-/// before it, so the near run is ahead of anything played after the change,
-/// however often the knob moves; and the far run goes on through a sweep
-/// that never rests, so the far end is reached too.
-#[derive(Clone, Copy, Default)]
-struct Refresh {
-    near: usize,
-    near_end: usize,
-    far: usize,
-    far_end: usize,
-    /// Samples until the next few.
-    wait: usize,
-}
-
-impl Refresh {
-    /// All of `partitions` to take in, beginning at the next sample.
-    fn restart(&mut self, partitions: usize) {
-        let reached = if self.far < self.far_end { self.far } else { self.near };
-        let from = if self.is_done() || reached >= partitions { 0 } else { reached };
-        *self = Self {
-            near: 0,
-            near_end: from,
-            far: from,
-            far_end: partitions,
-            wait: 0,
-        };
-    }
-
-    const fn is_done(&self) -> bool {
-        self.near >= self.near_end && self.far >= self.far_end
-    }
-
-    /// The partition to take in as the `turn`th of a slice: the runs in
-    /// turn, or the one that's left.
-    fn next(&mut self, turn: usize) -> Option<usize> {
-        let near = self.near < self.near_end && (turn.is_multiple_of(2) || self.far >= self.far_end);
-        let (at, end) = if near {
-            (&mut self.near, self.near_end)
-        } else {
-            (&mut self.far, self.far_end)
-        };
-        (*at < end).then(|| {
-            let partition = *at;
-            *at = at.saturating_add(1);
-            partition
-        })
-    }
-}
-
 pub struct Velvet {
     fir_l: VelvetFir,
     fir_r: VelvetFir,
@@ -265,8 +217,6 @@ pub struct Velvet {
     size: f64,
     decay: f64,
     diffusion: f64,
-    noise: Noise,
-    refresh: Refresh,
     /// Tracks the params used to build the FIR so we only rebuild on change.
     last_built_key: u64,
 }
@@ -294,8 +244,6 @@ impl Velvet {
             size: 0.5,
             decay: 0.5,
             diffusion: 0.5,
-            noise: Noise { length: 0, spacing: 1.0 },
-            refresh: Refresh::default(),
             last_built_key: u64::MAX,
         };
         v.hp_l.set_freq(80.0, sample_rate);
@@ -303,9 +251,6 @@ impl Velvet {
         v.lp_l.set_freq(12000.0, sample_rate);
         v.lp_r.set_freq(12000.0, sample_rate);
         v.rebuild_firs();
-        while !v.refresh.is_done() {
-            v.refresh_some();
-        }
         v
     }
 
@@ -314,27 +259,12 @@ impl Velvet {
         self.size.mul_add(0.5, self.decay * 0.5).mul_add(MAX_TAIL_SECONDS - 0.2, 0.2)
     }
 
-    /// Take up the noise the parameters ask for: the first block of it now,
-    /// the rest over the next samples ([`Refresh`]).
+    /// The noise the parameters ask for, on both sides.
     fn rebuild_firs(&mut self) {
         // Length: 0.2s..MAX_TAIL_SECONDS, scaled jointly by size & decay.
-        self.noise = Noise::at(self.length_s(), self.diffusion, self.sample_rate);
-        let partitions = self.noise.partitions().min(self.fir_l.far.capacity());
-        for fir in [&mut self.fir_l, &mut self.fir_r] {
-            fir.set_near(self.noise);
-            fir.far.truncate(partitions);
-        }
-        self.refresh.restart(partitions);
-    }
-
-    /// Take in the next [`PARTITIONS_A_SLICE`] partitions.
-    fn refresh_some(&mut self) {
-        for turn in 0..PARTITIONS_A_SLICE {
-            if let Some(partition) = self.refresh.next(turn) {
-                self.fir_l.set_far(self.noise, partition);
-                self.fir_r.set_far(self.noise, partition);
-            }
-        }
+        let noise = Noise::at(self.length_s(), self.diffusion, self.sample_rate);
+        self.fir_l.set(noise);
+        self.fir_r.set(noise);
     }
 }
 
@@ -384,64 +314,10 @@ impl ReverbAlgorithm for Velvet {
 
     #[inline]
     fn tick(&mut self, left: f64, right: f64) -> (f64, f64) {
-        if !self.refresh.is_done() {
-            if self.refresh.wait == 0 {
-                self.refresh_some();
-                self.refresh.wait = SLICE;
-            }
-            self.refresh.wait = self.refresh.wait.saturating_sub(1);
-        }
         let l = self.hp_l.tick(left);
         let r = self.hp_r.tick(right);
         let wet_l = self.fir_l.tick(l);
         let wet_r = self.fir_r.tick(r);
         (self.lp_l.tick(wet_l), self.lp_r.tick(wet_r))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The partitions a slice takes in.
-    fn slice(refresh: &mut Refresh) -> Vec<usize> {
-        (0..PARTITIONS_A_SLICE).filter_map(|turn| refresh.next(turn)).collect()
-    }
-
-    #[test]
-    fn a_change_takes_every_partition_in_once_whenever_it_comes() {
-        for before in [0, 1, 7, 24, 40] {
-            let mut refresh = Refresh::default();
-            refresh.restart(100);
-            for _ in 0..before {
-                slice(&mut refresh);
-            }
-            refresh.restart(90);
-            let mut taken: Vec<usize> = Vec::new();
-            while !refresh.is_done() {
-                taken.extend(slice(&mut refresh));
-                // The near end first, two at least in each slice.
-                let slices = taken.len().div_ceil(PARTITIONS_A_SLICE);
-                assert!((0..(2 * slices).min(90)).all(|near| taken.contains(&near)), "{before}: {taken:?}");
-            }
-            taken.sort_unstable();
-            assert!(taken.iter().copied().eq(0..90), "{before}: {taken:?}");
-        }
-    }
-
-    #[test]
-    fn a_knob_that_never_rests_still_reaches_the_far_end() {
-        let mut refresh = Refresh::default();
-        let mut taken = Vec::new();
-        // Moved at every other slice, five times round the noise.
-        for _ in 0..125 {
-            refresh.restart(100);
-            taken.extend(slice(&mut refresh));
-            taken.extend(slice(&mut refresh));
-        }
-        for partition in 0..100 {
-            let times = taken.iter().filter(|taken| **taken == partition).count();
-            assert!(times >= 4, "partition {partition} taken in {times} times");
-        }
     }
 }

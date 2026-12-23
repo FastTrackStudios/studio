@@ -25,7 +25,7 @@ use crate::ir::prepared::{FFT_LEN, SPECTRUM_LEN};
 /// How many shares a block's work is cut into.
 const SLICES: usize = 16;
 /// Samples between two shares.
-pub const SLICE: usize = BLOCK / SLICES;
+const SLICE: usize = BLOCK / SLICES;
 
 const ZERO: Complex<f64> = Complex::new(0.0, 0.0);
 
@@ -88,7 +88,8 @@ impl TailConvolver {
 
     /// Set partition `index` (from 0) to the [`BLOCK`] taps starting
     /// `BLOCK · (index + 1)` samples back. One past the last in use puts it
-    /// in use; one further on is left alone.
+    /// in use; one further on is left alone. Then say so once, with
+    /// [`Self::taps_changed`].
     pub fn set_partition(&mut self, index: usize, taps: &[f64; BLOCK]) {
         let Some(spectrum) = self.taps.get_mut(index).filter(|_| index <= self.used) else {
             return;
@@ -101,6 +102,19 @@ impl TailConvolver {
         // The lengths are the plan's own: the transform can't fail.
         let _ = self.forward.process_with_scratch(&mut padded, spectrum, &mut self.scratch);
         self.used = self.used.max(index.saturating_add(1));
+    }
+
+    /// The taps have changed: the rest of the block being played is worked
+    /// out again with them, and so is what's been added of the next. From
+    /// here on the output is as if they had always been these.
+    pub fn taps_changed(&mut self) {
+        self.start_sum();
+        for index in 0..self.used {
+            // A block further back than for the next one.
+            self.add_partition(index, 1);
+        }
+        self.play_sum();
+        self.start_sum();
     }
 
     /// Drop the partitions from `count` on.
@@ -143,15 +157,22 @@ impl TailConvolver {
         let shares_left = SLICES.saturating_sub(self.at / SLICE).max(1);
         let share = self.used.saturating_sub(self.next).div_ceil(shares_left);
         for _ in 0..share {
-            self.add_partition(self.next);
+            self.add_partition(self.next, 0);
             self.next = self.next.saturating_add(1);
         }
     }
 
-    /// Add partition `index`'s part of the next block.
-    fn add_partition(&mut self, index: usize) {
+    /// Add partition `index`'s part of the block after the one being
+    /// filled, or of the one `before` it.
+    fn add_partition(&mut self, index: usize, before: usize) {
         let ring = self.heard.len();
-        let back = self.now.saturating_add(ring).saturating_sub(index) % ring.max(1);
+        let back = self
+            .now
+            .saturating_add(ring)
+            .saturating_sub(before)
+            .saturating_add(ring)
+            .saturating_sub(index)
+            % ring.max(1);
         if let (Some(taps), Some(heard)) = (self.taps.get(index), self.heard.get(back)) {
             for ((sum, tap), x) in self.sum.iter_mut().zip(taps).zip(heard) {
                 *sum += tap * x;
@@ -159,8 +180,25 @@ impl TailConvolver {
         }
     }
 
-    /// The block is in: its spectrum, the nearest partition's part, and the
-    /// next block to play.
+    fn start_sum(&mut self) {
+        self.sum.fill(ZERO);
+        self.next = 1;
+    }
+
+    /// The sum, as the block to play.
+    fn play_sum(&mut self) {
+        let mut frame = [0.0; FFT_LEN];
+        // The bins at 0 Hz and Nyquist are sums of products of real ones:
+        // real, so the transform can't fail.
+        let _ = self.inverse.process_with_scratch(&mut self.sum, &mut frame, &mut self.scratch);
+        for (out, sample) in self.output.iter_mut().zip(frame.iter().skip(BLOCK)) {
+            *out = *sample;
+        }
+    }
+
+    /// The block is in: its spectrum, what's left of the next block's sum
+    /// (the nearest partition, and any the shares didn't reach since the
+    /// taps changed), and the next block to play.
     fn finish_block(&mut self) {
         if let Some(spectrum) = self.heard.get_mut(self.now) {
             let mut frame = self.input;
@@ -168,18 +206,14 @@ impl TailConvolver {
         }
         self.input.copy_within(BLOCK.., 0);
         if self.used > 0 {
-            self.add_partition(0);
-            let mut frame = [0.0; FFT_LEN];
-            // The bins at 0 Hz and Nyquist are products of real ones: real.
-            let _ = self.inverse.process_with_scratch(&mut self.sum, &mut frame, &mut self.scratch);
-            for (out, sample) in self.output.iter_mut().zip(frame.iter().skip(BLOCK)) {
-                *out = *sample;
-            }
-        } else {
-            self.output.fill(0.0);
+            self.add_partition(0, 0);
         }
-        self.sum.fill(ZERO);
-        self.next = 1;
+        while self.next < self.used {
+            self.add_partition(self.next, 0);
+            self.next = self.next.saturating_add(1);
+        }
+        self.play_sum();
+        self.start_sum();
         self.now = self.now.saturating_add(1) % self.heard.len().max(1);
     }
 }
@@ -204,6 +238,51 @@ mod tests {
                     let out = tail.tick(if n == at { 1.0 } else { 0.0 });
                     let want = if n == at + tap { 0.5 } else { 0.0 };
                     assert!((out - want).abs() < 1e-15, "tap {tap}, input at {at}: {out} at {n}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn taps_changed_mid_block_are_heard_from_the_next_sample_over_all_that_was_heard() {
+        let sound = |n: usize| ((n * 37 % 101) as f64 / 50.0) - 1.0;
+        let old = |back: usize| {
+            if back >= BLOCK {
+                ((back * 13 % 29) as f64 - 14.0) / 100.0
+            } else {
+                0.0
+            }
+        };
+        let new = |back: usize| {
+            if back >= BLOCK {
+                ((back * 7 % 31) as f64 - 15.0) / 100.0
+            } else {
+                0.0
+            }
+        };
+        let set = |tail: &mut TailConvolver, partitions: usize, tap: &dyn Fn(usize) -> f64| {
+            tail.truncate(partitions);
+            for index in 0..partitions {
+                tail.set_partition(index, &std::array::from_fn(|k| tap((index + 1) * BLOCK + k)));
+            }
+            tail.taps_changed();
+        };
+        // Longer and shorter, in every part of a block.
+        for (before, after) in [(2, 5), (5, 2), (5, 5)] {
+            for at in [6 * BLOCK, 6 * BLOCK + 1, 6 * BLOCK + 300, 7 * BLOCK - 1] {
+                let mut tail = TailConvolver::new(6 * BLOCK, &mut RealFftPlanner::new());
+                set(&mut tail, before, &old);
+                for n in 0..9 * BLOCK {
+                    if n == at {
+                        set(&mut tail, after, &new);
+                    }
+                    let out = tail.tick(sound(n));
+                    if n >= at {
+                        let want: f64 = (0..=n.min((after + 1) * BLOCK - 1)).map(|back| new(back) * sound(n - back)).sum();
+                        assert!(
+                            (out - want).abs() < 1e-10,
+                            "{before} to {after} at {at}: {out} at {n}, {want} summed"
+                        );
+                    }
                 }
             }
         }
