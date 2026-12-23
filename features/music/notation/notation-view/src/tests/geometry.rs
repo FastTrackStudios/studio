@@ -159,6 +159,46 @@ fn a_phone_s_chart_has_as_many_bars_a_line_as_the_page() {
 }
 
 #[test]
+fn a_phone_s_pages_fit_the_screen_and_hold_every_bar_whole() {
+    use crate::engraving::{COLUMN_GAP, NEXT_PAGE_SHOWS};
+    let (width, height) = (390.0, 690.0);
+    // Upright, and on its side.
+    for ((name, text), (width, height)) in fixtures().into_iter().flat_map(|fixture| [(fixture.clone(), (width, height)), (fixture, (844.0, 293.0))]) {
+        let engraved = engrave(&text, 1, Room::paged(width, height)).unwrap();
+        for page in &engraved.pages {
+            assert!(page.width <= width && page.height + COLUMN_GAP + NEXT_PAGE_SHOWS <= height, "{name}: {} by {}", page.width, page.height);
+        }
+        assert_eq!(engraved.geometry.of_kind("bar").count(), page(&text).bars().count(), "{name}: every bar still there");
+        for bar in engraved.geometry.of_kind("bar") {
+            assert!(
+                engraved.pages.iter().any(|page| bar.rect.y >= page.top && bar.rect.y + bar.rect.h <= page.top + page.height),
+                "{name}: {} is on one page: {:?}",
+                bar.id,
+                bar.rect
+            );
+        }
+        for page in &engraved.pages {
+            let holds = engraved.geometry.of_kind("bar").any(|bar| bar.rect.y >= page.top && bar.rect.y < page.top + page.height);
+            assert!(holds, "{name} at {width} by {height}: no page without music, the title's too");
+        }
+    }
+    assert!(engrave(&fixtures()[0].1, 1, Room::paged(width, height)).unwrap().pages.len() > 1);
+}
+
+#[test]
+fn a_page_turns_to_the_next_and_back_and_no_further() {
+    use crate::turned;
+    let tops = [0.0, 600.0, 1200.0];
+    assert_eq!(turned(&tops, 0.0, true), Some(600.0));
+    assert_eq!(turned(&tops, 602.0, true), Some(1200.0));
+    assert_eq!(turned(&tops, 1200.0, true), None);
+    assert_eq!(turned(&tops, 1200.0, false), Some(600.0));
+    assert_eq!(turned(&tops, 0.0, false), None);
+    // Part way down a page, back is to its top.
+    assert_eq!(turned(&tops, 700.0, false), Some(600.0));
+}
+
+#[test]
 fn every_section_label_names_its_section_and_its_first_bar() {
     for ((name, text), room) in fixtures().into_iter().flat_map(|fixture| [(fixture.clone(), Room::FULL), (fixture, Room::for_view(390.0).0)]) {
         let geometry = engrave(&text, 1, room).unwrap().geometry;

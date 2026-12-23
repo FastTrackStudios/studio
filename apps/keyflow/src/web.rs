@@ -55,6 +55,10 @@ fn Page() -> Element {
     };
     rsx! {
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }
+        // Kept on a phone's Home Screen it opens with no browser round it, under the status bar.
+        document::Meta { name: "apple-mobile-web-app-capable", content: "yes" }
+        document::Meta { name: "mobile-web-app-capable", content: "yes" }
+        document::Meta { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" }
         if let Some(ready) = ready {
             Window { ready }
         }

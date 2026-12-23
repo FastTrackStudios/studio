@@ -4,6 +4,7 @@
 //! ([`Playback`]: the app's piano on the sound card, made by its assembly).
 //! The window asks; it never touches a device.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -63,6 +64,25 @@ pub struct Heard {
     pub count_in: Option<(f64, f64)>,
 }
 
+/// The song `chart` is of: its session's, else the chart laid out as one,
+/// as Session lays a chart over a new song.
+///
+/// # Errors
+///
+/// The text doesn't read.
+pub fn song_of(chart: &OpenChart) -> Result<Cow<'_, ProjectState>, String> {
+    if let Some(song) = &chart.song {
+        return Ok(Cow::Borrowed(song));
+    }
+    let mut next = 1_u64;
+    let applied = chart_apply::apply(&chart.text, &chart.title, &ProjectState::default(), &mut || {
+        next += 1;
+        next
+    })
+    .map_err(|why| why.to_string())?;
+    ProjectState::default().apply_all(&applied.actions).map(Cow::Owned).map_err(|why| why.to_string())
+}
+
 /// What `chart` sounds like: a song's chart item, else the chart laid out
 /// as a song (as Session lays a chart over a new song), its MIDI voiced
 /// for the piano (`chart_midi::piano`).
@@ -71,20 +91,8 @@ pub struct Heard {
 ///
 /// The text doesn't read, or it has no chords to play.
 pub fn heard(chart: &OpenChart) -> Result<Heard, String> {
-    let laid;
-    let project = match &chart.song {
-        Some(song) => &**song,
-        None => {
-            let mut next = 1_u64;
-            let applied = chart_apply::apply(&chart.text, &chart.title, &ProjectState::default(), &mut || {
-                next += 1;
-                next
-            })
-            .map_err(|why| why.to_string())?;
-            laid = ProjectState::default().apply_all(&applied.actions).map_err(|why| why.to_string())?;
-            &laid
-        }
-    };
+    let project = song_of(chart)?;
+    let project = &*project;
     let item = chart_editing::chart_item(project).ok_or("the chart has no MIDI to play")?;
     let notation = midi_item::MidiItem::of(item).ok_or("the chart's item isn't MIDI")?;
     let voiced = chart_midi::piano::piano(&notation);

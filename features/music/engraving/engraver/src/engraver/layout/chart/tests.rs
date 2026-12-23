@@ -2657,6 +2657,36 @@ fn a_section_named_over_its_staff_leaves_the_width_to_the_music() {
     }
 }
 
+/// A column in pages breaks between lines: every staff is wholly on one
+/// page, and none is lost.
+#[test]
+fn a_column_in_pages_breaks_between_its_lines() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let mut config = ChartLayoutConfig::master_rhythm();
+    config.section_labels_over_staff = true;
+    config.tight_system_spacing = true;
+    let chart = long_chart(9, 8, "G");
+    let staves = |config: &ChartLayoutConfig| {
+        let layout = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 460.0 }, config);
+        let mut tops: Vec<(f64, f64)> = layout.beat_positions.iter().map(|beat| (beat.staff_y, beat.staff_height)).collect();
+        tops.sort_by(|a, b| a.0.total_cmp(&b.0));
+        tops.dedup();
+        tops
+    };
+    let whole = staves(&config);
+    for page in [300.0, 411.5, 700.0] {
+        config.column_page_height = Some(page);
+        let paged = staves(&config);
+        assert_eq!(paged.len(), whole.len(), "every line, in pages of {page}");
+        for (top, height) in &paged {
+            let on = (top / page).floor();
+            assert!(top + height <= (on + 1.0) * page, "a staff at {top} crosses the end of page {on} of {page}");
+            assert!(on == 0.0 || top - on * page >= 20.0, "a staff at {top} leaves its chords no room at the top of page {on}");
+        }
+        assert!(paged.last().unwrap().0 > page, "more than one page of {page}");
+    }
+}
+
 /// Folded and compact ask for a five-bar section on one line: splitting it
 /// spends a whole system of height to print one bar, and height is the thing
 /// both modes are trying to save. Default keeps the four-bar grid.

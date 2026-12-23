@@ -197,6 +197,29 @@ pub struct Position {
     pub fraction: f64,
 }
 
+/// Where each section begins, seconds, in the order they are played.
+#[must_use]
+pub fn section_starts(page: &ChartPage) -> Vec<f64> {
+    let first = |section: &chart::PageSection| section.bars.iter().flat_map(|bar| &bar.plays).map(|(start, _)| *start).reduce(f64::min);
+    let mut starts: Vec<f64> = page.sections.iter().filter_map(first).collect();
+    starts.sort_by(f64::total_cmp);
+    starts
+}
+
+/// From `at`, the section after it (none after the last); or back to where
+/// this one began, or the one before when it has only just begun. Before the
+/// first is the chart's own start, its count-in.
+#[must_use]
+pub fn section_step(starts: &[f64], at: f64, forward: bool) -> Option<f64> {
+    /// A section begun less than this ago is one to go back past, seconds.
+    const JUST: f64 = 1.5;
+    if forward {
+        starts.iter().copied().find(|start| *start > at + 0.01)
+    } else {
+        Some(starts.iter().rev().copied().find(|start| *start < at - JUST).unwrap_or(0.0))
+    }
+}
+
 /// `seconds` as `m:ss`.
 #[must_use]
 pub fn clock(seconds: f64) -> String {
@@ -234,6 +257,9 @@ const MUSIC: Icon = Icon(&[
 const TYPE: Icon = Icon(&["M12 4v16", "M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2", "M9 20h6"]);
 const INFO: Icon = Icon(&["M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", "M12 16v-4", "M12 8h.01"]);
 const PLAY: Icon = Icon(&["M6 3 20 12 6 21z"]);
+/// The transport's: to the section before, to the next, and the window's bars back.
+pub const PREVIOUS: Icon = Icon(&["M19 20 9 12l10-8z", "M5 19V5"]);
+pub const NEXT: Icon = Icon(&["m5 4 10 8-10 8z", "M19 5v14"]);
 /// The top bar's Undo.
 pub const UNDO: Icon = Icon(&["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"]);
 /// The top bar's Redo.
@@ -336,6 +362,18 @@ mod tests {
         assert_eq!(title(SpaceId::Home, "Steady Ground"), "Keyflow");
         assert_eq!(title(SpaceId::Chart, "Steady Ground"), "Steady Ground");
         assert_eq!(title(SpaceId::Chart, "  "), "Chart");
+    }
+
+    #[test]
+    fn the_transport_steps_by_sections() {
+        let starts = section_starts(&page());
+        assert_eq!(starts, [0.0, 6.0]);
+        assert_eq!(section_step(&starts, 1.0, true), Some(6.0));
+        assert_eq!(section_step(&starts, 6.0, true), None, "none after the last");
+        assert_eq!(section_step(&starts, 7.9, false), Some(6.0), "back to where this one began");
+        assert_eq!(section_step(&starts, 6.5, false), Some(0.0), "only just begun: the one before");
+        assert_eq!(section_step(&[4.0, 8.0], 4.0, false), Some(0.0), "the count-in is before the first");
+        assert_eq!(section_step(&[], 3.0, true), None);
     }
 
     #[test]

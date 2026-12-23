@@ -348,8 +348,8 @@
    3 pro-tools
  256 processor
   47 processor-conformance
-  17 progress-view
-  19 progress-view-model
+  22 progress-view
+  24 progress-view-model
   98 project
    3 project-conformance
   10 project-document

@@ -12,8 +12,12 @@
 //    nothing on top of it, each opening what it says and the open one lit;
 //    the round button beside it is New chart on Home; the top bar is back,
 //    the title and Undo and Redo, and nothing in rows over the chart;
+//  - a chart opens alone, in pages: one whole on the screen and the start of
+//    the next, Session's progress bar over it and the transport under it, a
+//    tap at an edge turning it and one in the middle showing and hiding the
+//    rest, both clear of a notch and a home indicator;
 //  - the chart is engraved for the width and fills the room between the bars,
-//    more of it turned than before; a tap on a beat selects it, a swipe
+//    more of it turned than before; under a sheet a tap on a beat selects it, a swipe
 //    scrolls it and selects nothing;
 //  - the palette, the Text and the Info open over the chart as a sheet with
 //    the shell's handle (dragged between detents, or away), the chart
@@ -27,7 +31,7 @@
 //
 // Playback (`plays`, on the made-up charts, no network): at a phone's size and
 // a desktop's, nothing of the sound is fetched or started before the first
-// Play; Play (the shell's round button on a phone, the transport's on a
+// Play; Play (the transport's under a phone's chart, the transport's on a
 // desktop) opens it, says "The piano is loading" meanwhile, and then the
 // engine's own meter hears the piano (real samples, from the AudioWorklet),
 // its playhead moves and the transport shows it; Stop stops it and the meter
@@ -206,6 +210,54 @@ async function walk(origin, size) {
   };
   const said = () => evaluate(`document.querySelector("[data-phone-said]")?.innerText ?? ""`);
   const chords = () => evaluate(`[...document.querySelectorAll('[data-anchor][data-kind="chord"], [data-anchor][data-kind="dynamic"]')].map((e) => e.getAttribute("aria-label")).join("|")`);
+  // A chart as a phone opens it: alone, in pages, its progress over it and the transport under it.
+  const pagesTurn = async () => {
+    const alone = () => evaluate(`document.querySelector("[data-keyflow-window]")?.dataset.chartOnly === "true"`);
+    const pageTops = () => evaluate(`[...document.querySelectorAll("[data-page]")].map((e) => { const r = e.getBoundingClientRect(); return { y: r.y, bottom: r.bottom }; })`);
+    const words = () => evaluate(`document.querySelector("[data-phone=transport-row]")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
+    const { innerWidth: iw, innerHeight: ih } = await evaluate("({ innerWidth, innerHeight })");
+    check(at("a chart opens alone: no bar and no foot of the window's"), (await alone()) && !(await present(".as-topbar")) && !(await present(".as-pill")));
+    const progress = await rect("[data-progress-song]");
+    const sections = await evaluate(`document.querySelectorAll("[data-progress-section]").length`);
+    check(at("Session's progress bar is over it, with the song's sections"), !!progress && progress.y >= 0 && progress.w >= iw * 0.9 && sections >= 3, JSON.stringify({ progress, sections }));
+    const buttons = await evaluate(`[...document.querySelectorAll("[data-phone=transport-row] [role=button]")].map((e) => { const r = e.getBoundingClientRect(); return { name: e.dataset.phone, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; })`);
+    check(at("the transport is under it: previous, Play, next, and everything"), buttons.map((b) => b.name).join(",") === "previous,play,next,bars" && buttons.every((b) => b.w >= TOUCH - 0.5 && b.h >= TOUCH - 0.5 && b.right <= iw && b.bottom <= ih), JSON.stringify(buttons));
+    const { view } = await chartAt();
+    const tops = await pageTops();
+    check(at("a page is whole on the screen, with the start of the next under it"), tops.length >= 2 && tops[0].y >= view.y - 1 && tops[0].bottom < view.bottom && tops[1].y < view.bottom - 20 && tops[1].bottom > view.bottom, JSON.stringify({ view, tops: tops.slice(0, 3) }));
+    await shot("alone");
+    const centre = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+    await tap({ x: iw - 16, y: centre.y });
+    await wait(700);
+    const next = await pageTops();
+    check(at("a tap at the right edge turns to the next page"), Math.abs(next[1].y - tops[0].y) <= 3 && (await alone()), JSON.stringify(next.slice(0, 3)));
+    await shot("alone-next");
+    await tap({ x: 16, y: centre.y });
+    await wait(700);
+    check(at("and at the left edge back"), Math.abs((await pageTops())[0].y - tops[0].y) <= 3, JSON.stringify((await pageTops()).slice(0, 2)));
+    const start = await words();
+    await tapOn("[data-phone=next]");
+    await wait(700);
+    const stepped = await words();
+    check(at("Next section moves on, and says where"), stepped !== start && /Bar \d+/.test(stepped), `${start} → ${stepped}`);
+    await tapOn(`[data-progress-section="${sections - 1}"]`);
+    await wait(700);
+    const last = await pageTops();
+    check(at("a section tapped in the progress bar goes there, its page shown"), (await words()) !== stepped && last[0].bottom < view.y, `${stepped} → ${await words()}`);
+    await shot("alone-section");
+    for (let i = 0; i < sections + 1; i++) await tapOn("[data-phone=previous]");
+    await wait(700);
+    const home = await pageTops();
+    await tap(centre);
+    check(at("a tap in the middle shows everything"), !(await alone()) && (await present(".as-topbar")) && (await present(".as-pill")) && !(await present("[data-phone=progress]")));
+    check(at("and the music stays where it was"), Math.abs((await pageTops())[0].y - home[0].y) <= 3 && (await pageTops()).length === home.length, `${home[0].y} → ${(await pageTops())[0].y}`);
+    const full = (await chartAt()).view;
+    await tap({ x: full.x + full.w / 2, y: full.y + full.h / 2 });
+    check(at("and another hides it"), await alone());
+    await tapOn("[data-phone=bars]");
+    check(at("the last button shows everything too"), !(await alone()) && (await present(".as-pill")));
+    await wait(300);
+  };
   const windowState = () => evaluate(`document.querySelector("[data-keyflow-window]")?.dataset.keyflowWindow ?? ""`);
 
   try {
@@ -252,6 +304,7 @@ async function walk(origin, size) {
       check(at("a chart pressed opens"), await until(engraved, 20000) && (await windowState()) === "chart");
       await until(`document.querySelector("[data-anchor]")`);
       await wait(700);
+      await pagesTurn();
       check(at("the Chart tab is lit"), (await litTab()) === "Chart", await litTab());
       const title = await evaluate(`document.querySelector("[data-phone=title]")?.innerText`);
       check(at("the top bar says the chart's title, with back, Undo and Redo"), !!title && title !== "Keyflow" && (await present("[data-phone=back]")) && (await present("[data-phone=undo]")) && (await present("[data-phone=redo]")), title);
@@ -277,7 +330,8 @@ async function walk(origin, size) {
       check(at("the chart is engraved for the width (no sideways reading)"), await evaluate(`(() => { const e = ${scroller}; return !e || e.scrollWidth <= e.clientWidth + 1; })()`));
       check(at("the chart is on top where it's shown"), await chartOnTop());
 
-      // A tap on a chord selects its beat; a swipe scrolls and selects nothing.
+      // With a sheet open the chart is edited: a tap on a chord selects its beat; a swipe scrolls and selects nothing.
+      await tapOn(tab("Palette"));
       await evaluate(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="3"]')?.scrollIntoView({ block: "center" })`);
       await wait(300);
       const chord = await rect('[data-anchor][data-kind="chord"][data-bar="3"]');
@@ -297,6 +351,7 @@ async function walk(origin, size) {
         const again = await rect('[data-anchor][data-kind="chord"][data-bar="3"]');
         if (again) await tap(middle(again));
       }
+      await tapOn(tab("Chart"));
 
       // Each tab opens what it says; the open one is lit; the chart stays on top above the sheet.
       const sheets = { Palette: "palette", Text: "text", Info: "inspector" };
@@ -349,10 +404,10 @@ async function walk(origin, size) {
 
       // A palette press shows its result above the sheet; Undo, by touch, takes it back.
       // Bar 30 is of the second verse, which is written as the first: it has no text to change.
+      await tapOn(tab("Palette"));
       await evaluate(`document.querySelector('[data-anchor][data-kind="bar"][data-bar="30"]')?.scrollIntoView({ block: "center" })`);
       await wait(300);
       await tapOn('[data-anchor][data-kind="bar"][data-bar="30"]');
-      await tapOn(tab("Palette"));
       await evaluate(`document.querySelector('[data-palette="chord.degree-5"]')?.scrollIntoView({ block: "center" })`);
       await wait(200);
       await tapOn(`[data-palette="chord.degree-5"]`);
@@ -362,12 +417,12 @@ async function walk(origin, size) {
       let wrote = false, shownAbove = false, where = "", undone = false, restored = "", marked = "";
       const tried = [];
       for (const bar of [8, 12, 16, 11, 15, 20]) {
+        await tapOn(tab("Palette"));
         await evaluate(`document.querySelector('[data-anchor][data-kind="bar"][data-bar="${bar}"]')?.scrollIntoView({ block: "center" })`);
         await wait(300);
         const target = await rect(`[data-anchor][data-kind="chord"][data-bar="${bar}"]`) ?? (await rect(`[data-anchor][data-kind="bar"][data-bar="${bar}"]`));
         if (!target) continue;
         await tap(middle(target));
-        await tapOn(tab("Palette"));
         const had = await chords();
         // The sheet is scrolled to the cell, as a thumb would.
         await evaluate(`document.querySelector('[data-palette="mark.dynamic.ff"]')?.scrollIntoView({ block: "center" })`);
@@ -466,6 +521,16 @@ async function walk(origin, size) {
           check(at("the foot clears the home indicator (34 px)"), !!pill && pill.bottom <= ih - 30, pill && `pill ends ${Math.round(pill.bottom)} of ${ih}`);
           check(at("the top bar clears the notch (47 px)"), !!first && first.y >= 47 - 0.5, first && `title at ${Math.round(first.y)}`);
           await shot("safe-areas");
+          // The chart alone clears them too.
+          await tapOn("[data-library-chart]");
+          await until(`document.querySelector('[data-chart-only="true"] [data-page="1"]')`);
+          await wait(500);
+          const over = await rect("[data-progress-song]");
+          const under = await rect("[data-phone=play]");
+          check(at("alone, its progress clears the notch and its transport the home indicator"), !!over && over.y >= 47 && !!under && under.bottom <= ih - 34, JSON.stringify({ over, under }));
+          await shot("alone-safe-areas");
+          await tapOn("[data-phone=bars]");
+          await tapOn(tab("Home"));
           await page("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, bottom: 0, left: 0, right: 0 } });
         } else {
           check(at("safe areas: this Chrome can emulate them"), false, "Emulation.setSafeAreaInsetsOverride is not available");
@@ -505,6 +570,12 @@ async function walk(origin, size) {
     const flipped = size.name === "tablet" || size.name === "desktop" || size.name === "landscape" ? [390, 844] : [844, 390];
     await resize(...flipped);
     const phoneNow = isPhone(...flipped);
+    // A chart made a phone's is alone, until it's tapped.
+    if (phoneNow && (await windowState()) === "chart") {
+      check(at("made a phone's, the chart is alone"), await until(`document.querySelector('[data-chart-only="true"] [data-progress-song]')`, 5000));
+      await wait(500);
+      await tapOn("[data-phone=bars]");
+    }
     check(at(`resized to ${flipped.join("x")}, the arrangement follows`), await until(phoneNow ? `document.querySelector('[data-arrangement="phone"]') && document.querySelector(".as-pill")` : `document.querySelector('[data-arrangement="docked"]') && !document.querySelector(".as-pill")`, 5000));
     await wait(700);
     if (phoneNow) {
@@ -579,9 +650,9 @@ async function plays(origin, size) {
     }
     check(at("a chart is engraved"), await until(`document.querySelector("[data-anchor]")`, 20000));
     await wait(700);
-    const playButton = phone ? '.as-round[aria-label="Play"]' : '[data-title-button="play"]';
-    const stopButton = phone ? '.as-round[aria-label="Stop"]' : '[data-title-button="stop"]';
-    check(at("Play is where the shell puts it"), await until(`document.querySelector(${JSON.stringify(playButton)})`, 5000));
+    const playButton = phone ? '[data-phone="play"][aria-label="Play"]' : '[data-title-button="play"]';
+    const stopButton = phone ? '[data-phone="play"][aria-label="Stop"]' : '[data-title-button="stop"]';
+    check(at("Play is where the arrangement puts it"), await until(`document.querySelector(${JSON.stringify(playButton)})`, 5000));
     check(at("before the first Play nothing of the sound is fetched or started"), (await soundFetched(evaluate)) === "" && (await engineState(evaluate)) === null && (await evaluate(`!document.documentElement.dataset.keyflowSound`)));
 
     // The press.
@@ -976,6 +1047,7 @@ async function editing(root, node, put, elsewhere) {
     await phone.until(`document.querySelector('[data-library-chart="Harbor Lights"]')`);
     await phone.click('[data-library-chart="Harbor Lights"]');
     check(at("the song opens engraved"), await phone.until(phone.engraved));
+    await phone.click("[data-phone=bars]");
     await phone.click('.as-pill [role=tab][aria-label="Info"]');
     check(at("Info has the song's tempo and meter"), await phone.until(`document.querySelector('[data-song="tempo"]') && document.querySelector('[data-song="meter"]')`));
     const field = (mark) => phone.evaluate(`document.querySelector('[data-song="${mark}"]')?.value ?? null`);
@@ -1016,6 +1088,7 @@ async function editing(root, node, put, elsewhere) {
     await phone.until(`document.querySelector('[data-library-chart="Harbor Lights"]')`);
     await phone.click('[data-library-chart="Harbor Lights"]');
     check(at("the song opens again"), await phone.until(phone.engraved));
+    await phone.click("[data-phone=bars]");
     await phone.click('.as-pill [role=tab][aria-label="Info"]');
     await phone.until(`document.querySelector('[data-song="tempo"]')`);
     check(at("the tempo survived the reload"), (await field("tempo")) === newTempo, `${await field("tempo")}, set ${newTempo}`);

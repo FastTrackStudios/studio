@@ -53,6 +53,36 @@ impl Keyflow {
         self.arrangement() == Arrangement::Phone
     }
 
+    /// Whether a phone shows the chart alone: no bar of the window's, its
+    /// progress over it and the transport under it.
+    #[must_use]
+    pub fn chart_only(&self) -> bool {
+        self.phone() && (self.bare)() && self.space() == SpaceId::Chart && (self.sheet)().is_none() && self.pages_turn()
+    }
+
+    /// Whether a phone's chart is one to read page by page: it has bars, and
+    /// is no snippet.
+    fn pages_turn(&self) -> bool {
+        !self.chart.read().snippet && self.last_page.read().sections.iter().any(|section| !section.bars.is_empty())
+    }
+
+    /// How tall a view a phone's pages are made for, px: the room the chart
+    /// alone has, kept while the bars are round it, so that showing them
+    /// never lays the music out again.
+    #[must_use]
+    pub fn page_height(&self) -> Option<f64> {
+        let (width, height) = (*self.viewport.read()).filter(|_| self.phone() && self.pages_turn())?;
+        let measured = (*self.stage.read()).filter(|(at, _)| (at - width).abs() < 1.0);
+        Some(measured.map_or(height - PROGRESS_ROW - TRANSPORT_ROW, |(_, height)| height))
+    }
+
+    /// Whether a tap on the chart shows and hides the window's bars: with no
+    /// sheet over it, and no notes going in.
+    #[must_use]
+    pub fn taps_toggle(&self) -> bool {
+        self.phone() && (self.sheet)().is_none() && self.pages_turn() && !self.page.read().input.mode.is_input()
+    }
+
     /// The width the engraved chart has, px: the window's less the sidebars
     /// shown; none while the window isn't measured (the page at 100%).
     #[must_use]
@@ -87,6 +117,7 @@ impl Keyflow {
             self.go(SpaceId::Chart);
             let open = *self.sheet.peek();
             self.sheet.set(arrangement::sheet_after(open, action));
+            self.bare.set(false);
             return None;
         }
         let registry = parts::registry();
@@ -110,6 +141,68 @@ impl Keyflow {
     }
 }
 
+
+/// The rows over and under the chart alone, px, less the screen's own insets:
+/// the first as tall as the shell's top bar, so the chart stays put as they
+/// change places.
+const PROGRESS_ROW: f64 = 45.0;
+const TRANSPORT_ROW: f64 = 52.0;
+
+/// Over the chart alone: Session's song progress bar, its sections tapped or
+/// dragged along to go there, clear of a notch.
+#[component]
+fn SongProgress() -> Element {
+    let keyflow: Keyflow = use_context();
+    let song = use_memo(move || crate::playback::song_of(&keyflow.chart.read()).map(std::borrow::Cow::into_owned).unwrap_or_default());
+    let at = use_memo(move || keyflow.at() as f32);
+    let wide = (*keyflow.viewport.peek()).map(|(width, _)| width - 16.0);
+    rsx! {
+        div {
+            "data-phone": "progress",
+            // Written twice, for a renderer that can't read `env()`.
+            style: "flex:none; box-sizing:border-box; padding:4px 8px 0; padding-top:calc(env(safe-area-inset-top, 0px) + 4px); height:{PROGRESS_ROW}px; height:calc(env(safe-area-inset-top, 0px) + {PROGRESS_ROW}px);",
+            progress_view::ProgressBar {
+                project: song,
+                playhead: at,
+                on_seek: move |seconds: f64| keyflow.seek(seconds),
+                height: "2.25rem",
+                compact: true,
+                expected_width: wide,
+            }
+        }
+    }
+}
+
+/// Under the chart alone: where it is, the section before, Play or Stop and
+/// the next section, and the window's bars back; clear of a home indicator.
+#[component]
+fn Transport() -> Element {
+    let keyflow: Keyflow = use_context();
+    let at = navigation::position(&keyflow.last_page.read(), keyflow.at());
+    let bar = at.bar.map_or_else(|| "–".to_owned(), |bar| bar.to_string());
+    let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
+    let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
+    rsx! {
+        div {
+            "data-phone": "transport-row",
+            style: "flex:none; box-sizing:border-box; display:flex; align-items:center; padding:0 8px 0 16px; border-top:1px solid var(--as-border);                     height:{TRANSPORT_ROW}px; height:calc(env(safe-area-inset-bottom, 0px) + {TRANSPORT_ROW}px); padding-bottom:env(safe-area-inset-bottom, 0px);",
+            div { style: "flex:1 1 0; min-width:0; font-size:13px; line-height:1.25; white-space:nowrap;",
+                div { style: "font-weight:700;", "Bar {bar}" }
+                div { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
+            }
+            div { style: "flex:none; display:flex; align-items:center; gap:16px;",
+                TopButton { mark: "previous", action: Action::PreviousSection, icon: navigation::PREVIOUS, label: "Previous section" }
+                if let Some(round) = round {
+                    TopButton { mark: "play", action: round.action(), icon: round.icon(), label: round.action().label() }
+                }
+                TopButton { mark: "next", action: Action::NextSection, icon: navigation::NEXT, label: "Next section" }
+            }
+            div { style: "flex:1 1 0; display:flex; justify-content:flex-end;",
+                TopButton { mark: "bars", action: Action::ChartOnly, icon: icons::MORE, label: "Show everything" }
+            }
+        }
+    }
+}
 
 /// The shell's compact top bar: on a chart, back to Home, its title, Undo
 /// and Redo; on Home, the app's name.
@@ -318,6 +411,7 @@ pub fn PhoneColumn(children: Element) -> Element {
     let keyflow: Keyflow = use_context();
     let mut area = use_signal(|| 0.0_f64);
     let sheet = (keyflow.sheet)().filter(|_| keyflow.space() == SpaceId::Chart);
+    let only = keyflow.chart_only();
     // The room changed under the Text sheet (a keyboard came up): the
     // caret's line is brought into view, in a browser, where the editor's
     // text is the page's own to scroll.
@@ -337,7 +431,10 @@ pub fn PhoneColumn(children: Element) -> Element {
     // when it has settled.
     #[cfg(target_arch = "wasm32")]
     use_effect(move || {
-        let _ = (area(), (keyflow.sheet)(), keyflow.page.read().selected);
+        let _ = (area(), keyflow.page.read().selected);
+        if (keyflow.sheet)().is_none() {
+            return;
+        }
         spawn(async move {
             for wait in [60, 280] {
                 futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
@@ -356,13 +453,36 @@ pub fn PhoneColumn(children: Element) -> Element {
                     area.set(size.height);
                 }
             },
-            // Clipped: the chart is only what's above the sheet.
-            div { style: "position:relative; flex:1 1 0; min-height:0; overflow:clip;", {children} }
-            // In full while the chart is bare; under a sheet the chart's line has it in short.
-            if keyflow.space() == SpaceId::Chart && sheet.is_none() {
-                crate::notes::PhoneSaveNote {}
+            if only {
+                SongProgress {}
             }
-            Said {}
+            // Clipped: the chart is only what's above the sheet.
+            div {
+                style: "position:relative; flex:1 1 0; min-height:0; overflow:clip;",
+                onresize: move |event: ResizeEvent| {
+                    let Ok(size) = event.get_content_box_size() else { return };
+                    let mut stage = keyflow.stage;
+                    let now = (size.width, size.height);
+                    let changed = stage.peek().is_none_or(|(w, h)| (w - now.0).abs() >= 1.0 || (h - now.1).abs() >= 1.0);
+                    if changed && keyflow.chart_only() {
+                        stage.set(Some(now));
+                    }
+                },
+                {children}
+            }
+            // In full while the chart is bare; under a sheet the chart's line has it in short.
+            // Over a chart alone they lie on its foot, and take none of its room.
+            div { style: if only { "position:relative; flex:none; height:0; z-index:2;" } else { "flex:none;" },
+                div { style: if only { "position:absolute; left:0; right:0; bottom:0;" } else { "" },
+                    if keyflow.space() == SpaceId::Chart && sheet.is_none() {
+                        crate::notes::PhoneSaveNote {}
+                    }
+                    Said {}
+                }
+            }
+            if only {
+                Transport {}
+            }
             if let Some(sheet) = sheet {
                 // One sheet's scope each: Palette's hooks are not Text's.
                 SheetOver { key: "{sheet.part()}", sheet, area: area() }

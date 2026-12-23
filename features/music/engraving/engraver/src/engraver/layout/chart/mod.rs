@@ -173,6 +173,10 @@ pub struct ChartLayoutConfig {
     /// so the staff starts at the page's edge (a phone, whose width is the
     /// music's). A column's only: a printed page keeps its margin's labels.
     pub section_labels_over_staff: bool,
+    /// Break a column into pages this tall (points), between lines: the
+    /// page `n` is the column from `n` heights down, and no line crosses
+    /// from one to the next. None: one column, however long.
+    pub column_page_height: Option<f64>,
     /// Pack systems by their ink rather than holding the annotation band open
     /// under every one of them.
     ///

@@ -25,6 +25,21 @@ use kurbo::Affine;
 use tracing::debug;
 
 impl ChartLayoutEngine {
+    /// Where a line `height` tall that would start at `y` starts in a column
+    /// of pages `page` tall: there, else at the top of the next page when it
+    /// would cross this one's end. The room under a line's staff is mostly
+    /// air, so a line may run a space into the end. A line taller than a
+    /// page starts one.
+    fn column_line_top(&self, y: f64, height: f64, page: f64) -> f64 {
+        let sp = self.config.spatium;
+        // Over a page's first line: its chords and what stands over them.
+        let top = sp * 4.5;
+        let first = (y / page).floor() * page;
+        let y = if first > 0.0 { y.max(first + top) } else { y };
+        let crosses = y + height - sp > first + page;
+        if crosses && y > first + top + 0.01 { first + page + top } else { y }
+    }
+
     /// Layout chart in continuous scroll mode.
     pub(super) fn layout_continuous(&self, chart: &Chart, width: f64) -> ChartLayoutResult {
         let ctx_owned = LayoutContextOwned::new_minimal(self.styled_for_config());
@@ -175,10 +190,14 @@ impl ChartLayoutEngine {
                 // articulations on it. A tight column's lines leave no slack
                 // for that, so the line makes the room itself.
                 let system_artic_lift = chord_renderer::system_articulation_lift(system_measures.iter(), self.config.spatium);
-                let raised = if self.config.section_labels_over_staff { system_artic_lift } else { 0.0 };
+                let fermata = if system_measures.iter().any(holds_a_fermata) { self.config.spatium } else { 0.0 };
+                let raised = if self.config.section_labels_over_staff { system_artic_lift + fermata } else { 0.0 };
                 let heading_lead = if headed { self.section_heading_lead(global_system_index == 0, ink_above) } else { 0.0 };
-                let staff_y = total_height + heading_lead + raised + system_top_reserve + melody_extra_above;
                 let system_height = heading_lead + raised + system_top_reserve + melody_extra_above + row_height + melody_extra_below + system_bottom_reserve;
+                if let Some(page) = self.config.column_page_height {
+                    total_height = self.column_line_top(total_height, system_height, page);
+                }
+                let staff_y = total_height + heading_lead + raised + system_top_reserve + melody_extra_above;
 
                 let prefix = system_prefix(
                     chart,

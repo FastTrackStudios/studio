@@ -164,12 +164,17 @@ pub fn KeyflowWindow(
     // Playing, as the foot's transport needs it: told when it starts and
     // stops, not at every tick of the playhead.
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
-    let foot = phone.then(|| Foot::of(keyflow, space, playing()));
+    // A phone's chart alone has its own progress and transport ([`PhoneColumn`]), and nothing of the shell's.
+    let only = keyflow.chart_only();
+    let foot = (phone && !only).then(|| Foot::of(keyflow, space, playing()));
+    // A phone on its side: clear of the notch beside it.
+    let sides = if phone { "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px);" } else { "" };
     rsx! {
         div {
             "data-keyflow-window": "{space.id()}",
             "data-arrangement": if phone { "phone" } else { "docked" },
-            style: "position:absolute; inset:0; display:flex; outline:none; background:{Grounds::KEYFLOW.seam}; color:{INK}; font-family:system-ui, sans-serif; font-size:13px;",
+            "data-chart-only": "{only}",
+            style: "position:absolute; inset:0; {sides} display:flex; outline:none; background:{Grounds::KEYFLOW.seam}; color:{INK}; font-family:system-ui, sans-serif; font-size:13px;",
             tabindex: "-1",
             onresize: move |event: ResizeEvent| {
                 if let Ok(size) = event.get_content_box_size() {
@@ -198,7 +203,7 @@ pub fn KeyflowWindow(
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
-                phone_top_bar: phone.then(|| rsx! { PhoneTop {} }),
+                phone_top_bar: phone.then(|| if only { rsx! {} } else { rsx! { PhoneTop {} } }),
                 theme: phone.then(phone_theme),
                 destinations: foot.as_ref().map(|foot| foot.destinations.clone()).unwrap_or_default(),
                 destination: foot.as_ref().map(|foot| foot.lit.id().to_owned()),
@@ -208,7 +213,7 @@ pub fn KeyflowWindow(
                     }
                 })),
                 action: foot.and_then(|foot| foot.round),
-                accessory: playing().then(|| rsx! { Playing {} }).filter(|_| phone),
+                accessory: playing().then(|| rsx! { Playing {} }).filter(|_| phone && !only),
                 inside: rsx! { SpaceTabs {} },
                 control_bar: rsx! { ControlBar {} },
                 layout,
@@ -436,6 +441,12 @@ fn ChartCentre() -> Element {
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     });
     let mut told = keyflow.page;
+    let (only, taps) = (keyflow.chart_only(), keyflow.taps_toggle());
+    // Stopped, a phone's chart shows where Play starts again, as its progress does.
+    let playhead = match (keyflow.playhead)() {
+        stopped if stopped < 0.0 && taps && (keyflow.resume)() > 0.0 => (keyflow.resume)(),
+        playhead => playhead,
+    };
     // What the pointer rests on in the Text panel, outlined on the chart.
     let hint = keyflow.text_hover.read().and_then(|at| {
         let text = keyflow.chart.peek().text.clone();
@@ -454,7 +465,11 @@ fn ChartCentre() -> Element {
                 song: chart.title.clone(),
                 // A phone's top bar names the song already: its line says how the changes are kept.
                 line: keyflow.phone().then(|| crate::notes::phone_line(&keyflow.saving.read()).to_owned()),
-                playhead: (keyflow.playhead)(),
+                playhead,
+                paged: keyflow.page_height(),
+                whole_pages: only,
+                quiet: only,
+                ontap: taps.then(|| EventHandler::new(move |()| keyflow.run(Action::ChartOnly))),
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
