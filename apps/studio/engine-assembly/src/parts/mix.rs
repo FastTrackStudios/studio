@@ -204,6 +204,18 @@ pub(crate) struct EffectNode {
     /// A Signal fx holding patches (a live rig): their control, followed
     /// live as its profile is edited (`crate::rig::follow_state`).
     pub(crate) patches: Option<Arc<dyn effect_making::LivePatches>>,
+    /// A hosted instance's own state, just kept in the document from it
+    /// ([`Engine::keep_plugin_states`]): when its block's state comes to be
+    /// this, it's the instance's already, so nothing is loaded.
+    pub(crate) kept: Option<String>,
+}
+
+/// Whether a block's `state` is one a hosted instance is given live
+/// ([`PluginHost::load_state`](plugin_host::PluginHost::load_state)) rather
+/// than made again with: its own bytes (base64).
+fn hosted_state(state: Option<&str>) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.decode(state?).ok()
 }
 
 /// Tracks' MIDI inputs: the control side of the audio thread's MIDI in.
@@ -641,8 +653,10 @@ impl Mix {
                     // A rig's profile edited keeps its patches: followed live below.
                     let live = matches!(&run.block.kind, signal::BlockKind::Signal(name) if name == "saturation")
                         || (node.patches.is_some() && crate::rig::same_patches(node.made.state.as_deref(), run.block.state.as_deref()));
+                    // A hosted plug-in's new state is given to it live, below.
+                    let given = node.instance.is_some() && hosted_state(run.block.state.as_deref()).is_some();
                     run.block.kind.processor() != node.made.kind.processor()
-                        || (run.block.state != node.made.state && !live)
+                        || (run.block.state != node.made.state && !live && !given)
                         || alone(&run.block) != alone(&node.made)
                 })
             })
@@ -729,6 +743,20 @@ impl Mix {
                     controller.touch();
                 }
                 node.made.params.clone_from(&run.block.params);
+            }
+            // A hosted plug-in's state changed (an undo, a preset, another
+            // copy's edit): given to it as it runs. One it just gave the
+            // document is its own already.
+            if let (Some(instance), Some(hosting)) = (node.instance, &self.hosting)
+                && run.block.state != node.made.state
+                && let Some(bytes) = hosted_state(run.block.state.as_deref())
+            {
+                if node.kept != run.block.state {
+                    // A state it refuses leaves it as it was.
+                    let _ = hosting.host.load_state(instance, plugin_host::State(bytes));
+                }
+                node.kept = None;
+                node.made.state.clone_from(&run.block.state);
             }
             // A rig's profile edited: its patches follow, nothing made again
             // (a patch the audio side hasn't taken yet: the next follow).
@@ -1386,6 +1414,7 @@ impl Mix {
                             silence,
                             status,
                             patches,
+                            kept: None,
                         })
                     }
                     Err(why) => {
@@ -1413,6 +1442,7 @@ impl Mix {
                             silence: None,
                             status: EffectStatus::Unavailable { why },
                             patches: None,
+                            kept: None,
                         })
                     }
                 };

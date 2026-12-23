@@ -1287,3 +1287,101 @@ fn a_hosted_plug_in_that_sounds_is_never_said_silent() {
     engine.report();
     assert!(engine.silent_plugins().is_empty());
 }
+
+/// A session with the fake gain on track 1, its window open, moved there
+/// to 0.25: the engine, the host, the instance, the parameter, its value
+/// before and the folder.
+fn a_window_edit() -> (Engine, Arc<FakeHost>, plugin_host::InstanceId, parameters::ParameterId, parameters::Normalized, tempfile::TempDir) {
+    let folder = tempfile::tempdir().unwrap();
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    engine.new_session(&folder.path().join("Song")).unwrap();
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    let instance = the_one_instance(&host);
+    let gain = host.parameters(instance).unwrap()[0].id.clone();
+    let before = host.value(instance, gain.clone()).unwrap();
+    ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 10})).unwrap();
+    host.touch(instance, gain.clone(), parameters::Normalized::new(0.25)).unwrap();
+    assert_ne!(host.value(instance, gain.clone()).unwrap(), before, "the window moved it");
+    (engine, host, instance, gain, before, folder)
+}
+
+/// `saved` (a session file or folder) opened in a new engine with a new
+/// host: the gain's value there.
+fn reopened(saved: &std::path::Path, gain: parameters::ParameterId) -> parameters::Normalized {
+    let again = Arc::new(FakeHost::new());
+    let opened = self::engine(Some(&again));
+    opened.open(saved).unwrap();
+    let instance = the_one_instance(&again);
+    again.value(instance, gain).unwrap()
+}
+
+/// A parameter moved in a hosted plug-in's own window, then saved
+/// and opened again in a new engine with a new host (#1638).
+#[test]
+fn a_plug_ins_window_edit_is_saved_with_the_session() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    for _ in 0..5 {
+        engine.writing_tick();
+    }
+    let edited = host.value(instance, gain.clone()).unwrap();
+    ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})).unwrap();
+    let saved = engine.save().unwrap();
+    assert_eq!(reopened(&saved, gain), edited, "the window's edit survives save and open");
+}
+
+/// Saved while the window is still open, before the engine has asked what
+/// it changed: the save keeps it first.
+#[test]
+fn a_save_with_the_plug_ins_window_still_open_keeps_its_edit() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let edited = host.value(instance, gain.clone()).unwrap();
+    let saved = engine.save().unwrap();
+    assert_eq!(reopened(&saved, gain), edited);
+}
+
+/// Never saved: the edit is a step in the session's history, written as
+/// it's made, so the session opened again (after a crash) has it.
+#[test]
+fn a_window_edit_is_in_the_history_without_a_save() {
+    let (engine, host, instance, gain, _, folder) = a_window_edit();
+    engine.writing_tick();
+    let edited = host.value(instance, gain.clone()).unwrap();
+    // Gone without a save (its history written out as it goes).
+    drop(engine);
+    assert_eq!(reopened(&folder.path().join("Song"), gain), edited);
+}
+
+/// One gesture in the window is one undo step, and undo puts the running
+/// plug-in back where it was, not only the document.
+#[test]
+fn undoing_a_window_edit_puts_the_running_plug_in_back() {
+    let (engine, host, instance, gain, before, _folder) = a_window_edit();
+    let state_of = |engine: &Engine| {
+        engine.project.state().effects.chain(Owner::Track(TrackId(1))).unwrap().lanes[0].blocks[0].state.clone()
+    };
+    let was = state_of(&engine);
+    engine.writing_tick();
+    assert_ne!(state_of(&engine), was, "the gesture kept the plug-in's state in the document");
+    let instances = || (0..16).filter(|n| host.instance(plugin_host::InstanceId(*n)).is_ok()).count();
+    assert_eq!(instances(), 1, "kept without making the plug-in again");
+    let edited = host.value(instance, gain.clone()).unwrap();
+    let state = state_of(&engine);
+    // Moved again, and that undone: the running plug-in is given the state
+    // it had (not made again).
+    host.touch(instance, gain.clone(), parameters::Normalized::new(0.75)).unwrap();
+    engine.writing_tick();
+    assert_ne!(state_of(&engine), state);
+    engine.project.execute(ProjectAction::History(project::HistoryAction::Undo)).unwrap();
+    assert_eq!(state_of(&engine), state, "one step");
+    assert_eq!(host.value(instance, gain.clone()).unwrap(), edited, "the running plug-in is back, live");
+    assert_eq!(instances(), 1);
+    engine.project.execute(ProjectAction::History(project::HistoryAction::Redo)).unwrap();
+    assert_eq!(host.value(instance, gain.clone()).unwrap(), parameters::Normalized::new(0.75), "and redone");
+    // Undone back to no state at all: made again, at its defaults.
+    engine.project.execute(ProjectAction::History(project::HistoryAction::Undo)).unwrap();
+    engine.project.execute(ProjectAction::History(project::HistoryAction::Undo)).unwrap();
+    assert_eq!(state_of(&engine), was);
+    assert_eq!(host.value(the_one_instance(&host), gain).unwrap(), before);
+}

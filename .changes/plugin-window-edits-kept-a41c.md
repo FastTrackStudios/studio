@@ -1,0 +1,5 @@
+---
+"studio-engine" = "patch"
+---
+
+A change made in a hosted plug-in's own window is kept in the session (#1638). When a gesture in the window ends, the plug-in's whole state is put in the document as its block's state, as one undo step. That covers parameters and anything else the window changed, such as a preset or a loaded sample. A plug-in that sends values without gestures has its state kept once they have been quiet for 300 ms. The state is also kept when the window closes, and before a save for windows still open. Each kept state is a step in the session's history, so a session that was never saved keeps it too. When an envelope is being written, a value from the window is automation, as before, and isn't kept this way. Undo and redo give the running plug-in its earlier state without making it again; undoing back to a block with no state makes it again at its defaults. Keeping a state never stops the audio thread, and a sandboxed plug-in that doesn't answer is given up on within its sandbox's wait.
