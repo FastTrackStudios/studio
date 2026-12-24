@@ -35,6 +35,16 @@ pub trait Frames {
     /// them here).
     fn prepare(&mut self, _from: i64, _until: i64) {}
     fn frame(&mut self, at: i64) -> (f32, f32);
+    /// Whether what it plays keeps in phase with a guide, whose frames are
+    /// then read as the frames are: `prepare_guide` first.
+    fn guided(&self) -> bool {
+        false
+    }
+    fn prepare_guide(&mut self, _from: i64, _until: i64) {}
+    /// The guide's frame heard with content frame `at`, mono.
+    fn guide_frame(&mut self, _at: i64) -> f32 {
+        0.0
+    }
 }
 
 struct Pull<'a, F: Frames> {
@@ -53,6 +63,20 @@ impl<F: Frames> Source for Pull<'_, F> {
             let content = (self.base + self.direction * x as f64).round() as i64;
             (*l, *r) = self.frames.frame(content);
         }
+    }
+
+    fn guide(&mut self, start: i64, guide: &mut [f32]) -> bool {
+        if !self.frames.guided() {
+            return false;
+        }
+        let end = start + guide.len() as i64;
+        let (a, b) = (self.base + self.direction * start as f64, self.base + self.direction * (end - 1) as f64);
+        self.frames.prepare_guide(a.min(b).round() as i64, a.max(b).round() as i64 + 1);
+        for (j, g) in guide.iter_mut().enumerate() {
+            let content = (self.base + self.direction * (start + j as i64) as f64).round() as i64;
+            *g = self.frames.guide_frame(content);
+        }
+        true
     }
 }
 

@@ -176,6 +176,20 @@ fn split(solution: &solve::Solution) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The track every other keeps in phase with where it is drawn out: one
+/// that hears the whole kit (it is no one drum's), else the reference.
+fn guide<'t>(tracks: &'t [(&'t GroupTrack, EditLanes)]) -> Option<&'t (&'t GroupTrack, EditLanes)> {
+    if tracks.len() < 2 {
+        return None;
+    }
+    let hears_all = |t: &GroupTrack| !t.key && t.classes.iter().all(|c| c.0 == "Other");
+    tracks
+        .iter()
+        .find(|(t, _)| hears_all(t))
+        .or_else(|| tracks.iter().find(|(t, _)| t.reference))
+        .or(tracks.first())
+}
+
 /// The stroke that leads `id`: what it rides, followed to the end.
 fn led_by(strokes: &[Stroke], edit: &Edit, id: &str) -> String {
     let mut seen = BTreeSet::from([id]);
@@ -294,6 +308,7 @@ pub fn cut_with(
         pieces = without(pieces, recorded, &hits, lead, xfade)?;
     }
     let joins = Joins { crossfade: xfade };
+    let guide = guide(&tracks).map_or_else(Vec::new, |(track, lanes)| song.on_lane(track.track, Some(lanes.source)));
     let mut items = Vec::new();
     for (track, lanes) in &tracks {
         let lanes = TrackLanes {
@@ -301,6 +316,7 @@ pub fn cut_with(
             edit_lane: lanes.edit,
             edit: song.on_lane(track.track, Some(lanes.edit)),
             source: song.on_lane(track.track, Some(lanes.source)),
+            guide: guide.clone(),
         };
         items.extend(slicing_dsp::render::render(&lanes, &pieces, span, joins, &mut || ids.take()));
     }

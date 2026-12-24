@@ -44,6 +44,8 @@ pub const SOURCE: &str = "source";
 const GAIN: &str = "gain";
 const CHANNELS: &str = "channels";
 const PAN: &str = "pan";
+const GUIDE: &str = "guide";
+const GUIDE_LATER: &str = "guide_later";
 
 /// Which of its media's channels an item plays, onto the two sides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -77,6 +79,17 @@ impl ChannelMode {
     }
 }
 
+/// What a stretched item stays in phase with: one mic of the kit it is of,
+/// the same for every mic. Each turns its phases as the guide's turn, so
+/// what one stroke put on two mics stays as far apart as it was recorded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Guide {
+    pub source: MediaId,
+    /// How much later in the guide's media what is heard with a moment of
+    /// this item's is, seconds.
+    pub later: f64,
+}
+
 /// An audio item's own fields.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioItem {
@@ -89,6 +102,9 @@ pub struct AudioItem {
     /// REAPER take's pan: the far side turned down, the near side as it
     /// is). 0 leaves both sides as they are.
     pub pan: f64,
+    /// What it stays in phase with when it is stretched with its pitch
+    /// kept; none: itself.
+    pub guide: Option<Guide>,
 }
 
 impl AudioItem {
@@ -99,6 +115,7 @@ impl AudioItem {
             gain: 1.0,
             channels: ChannelMode::Normal,
             pan: 0.0,
+            guide: None,
         }
     }
 
@@ -125,7 +142,15 @@ impl AudioItem {
             Some(KindValue::Number(pan)) if (-1.0..=1.0).contains(pan) => *pan,
             Some(_) => return None,
         };
-        Some(AudioItem { source, gain, channels, pan })
+        let guide = match (data.get(GUIDE), data.get(GUIDE_LATER)) {
+            (None, _) => None,
+            (Some(KindValue::Text(source)), Some(KindValue::Number(later))) if !source.is_empty() && later.is_finite() => Some(Guide {
+                source: MediaId(source.clone()),
+                later: *later,
+            }),
+            _ => return None,
+        };
+        Some(AudioItem { source, gain, channels, pan, guide })
     }
 
     /// The fields as an item's data.
@@ -138,6 +163,10 @@ impl AudioItem {
         // Centred is no field at all: what every item saved before it had.
         if self.pan != 0.0 {
             data.insert(PAN.to_string(), KindValue::Number(self.pan));
+        }
+        if let Some(guide) = &self.guide {
+            data.insert(GUIDE.to_string(), KindValue::Text(guide.source.0.clone()));
+            data.insert(GUIDE_LATER.to_string(), KindValue::Number(guide.later));
         }
         data
     }
@@ -199,9 +228,14 @@ impl AudioItemAction {
             .iter()
             .filter(|item| item.kind == KIND)
             .filter_map(|item| Some((item.id, AudioItem::from_data(&item.data)?)))
-            .filter(|(_, audio)| audio.source == *from)
+            .filter(|(_, audio)| audio.source == *from || audio.guide.as_ref().is_some_and(|guide| guide.source == *from))
             .map(|(id, mut audio)| {
-                audio.source.clone_from(to);
+                if audio.source == *from {
+                    audio.source.clone_from(to);
+                }
+                if let Some(guide) = audio.guide.as_mut().filter(|guide| guide.source == *from) {
+                    guide.source.clone_from(to);
+                }
                 ItemAction::SetItemData { id, data: audio.to_data() }
             })
             .collect();

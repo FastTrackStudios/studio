@@ -3,6 +3,7 @@
 //! what lies outside a stretch — and the old draw-out of a slice's decay
 //! (`daw-view/src/stretch.rs` at `6985ad98f`) as marker spans.
 
+use audio_item::AudioItem;
 use comping::LaneId;
 use item::{Fade, Item, ItemAction, ItemId};
 
@@ -48,8 +49,9 @@ const SPAN_JOIN: f64 = 0.005;
 /// isn't stretched, else one per marker span at that span's rate (the
 /// source's rate times the span's), the first fading in, the last out,
 /// each fade fitted to its item. A span plays on into the next one's
-/// start, crossfaded ([`SPAN_JOIN`]).
-pub fn copies(source: &Item, lane: LaneId, placed: &Placed, new_id: &mut dyn FnMut() -> ItemId) -> Vec<ItemAction> {
+/// start, crossfaded ([`SPAN_JOIN`]). One drawn out keeps in phase with
+/// `guide`, a track's source lane, where one is given.
+pub fn copies(source: &Item, lane: LaneId, placed: &Placed, guide: &[Item], new_id: &mut dyn FnMut() -> ItemId) -> Vec<ItemAction> {
     let spans: Vec<(f64, f64, f64, f64)> = match &placed.markers {
         None => vec![(0.0, placed.length, placed.offset, source.rate)],
         Some(markers) => markers
@@ -87,9 +89,31 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, new_id: &mut dyn FnM
             let fade_in = if k == 0 { placed.fade_in } else { join(k - 1) };
             let fade_out = if k == last { placed.fade_out } else { join(k) };
             (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
+            if (rate - source.rate).abs() > GRAIN {
+                keep_in_phase(&mut item, source, guide);
+            }
             ItemAction::AddItem { item }
         })
         .collect()
+}
+
+/// `item`, drawn out from `source`, told to turn its phases as the item of `guide` (one
+/// track's source lane) playing with its content does: the same track for
+/// every mic, so their phases stay as they were to one another. Nothing
+/// there (or not audio): it goes by itself.
+fn keep_in_phase(item: &mut Item, source: &Item, guide: &[Item]) {
+    let at = source.position + (item.offset - source.offset) / source.rate;
+    let Some(leads) = guide.iter().find(|lead| lead.position <= at + GRAIN && at < lead.end()) else { return };
+    // Both at one speed, or there is no one distance between them.
+    if (leads.rate - source.rate).abs() > GRAIN {
+        return;
+    }
+    let (Some(mut audio), Some(lead)) = (AudioItem::from_data(&item.data), AudioItem::from_data(&leads.data)) else { return };
+    audio.guide = Some(audio_item::Guide {
+        source: lead.source,
+        later: leads.content_time(at) - item.offset,
+    });
+    item.data.extend(audio.to_data());
 }
 
 /// Fades brought to fit an item `length` long: neither negative, together

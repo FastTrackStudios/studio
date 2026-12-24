@@ -729,3 +729,35 @@ fn an_items_media_lines_up_with_the_timeline_as_reaper_rounds_it() {
     assert_eq!(crate::first_frame(&item, RATE), start + against);
     assert_ne!(start + against, (offset * 48_000.0).round() as i64, "rounded apart, it's a frame off");
 }
+
+#[test]
+fn mics_of_one_kit_stretched_keep_their_phases_by_one_guide() {
+    // Two mics, and one that hears both: stretched by one guide, what each
+    // plays adds up to what the third plays, at every frame.
+    let made = |f: &dyn Fn(f64) -> f64| {
+        let channel: Vec<f32> = (0..96_000).map(|n| f(f64::from(n) / 48_000.0) as f32).collect();
+        Arc::new(Decoded::new(48_000, 48_000, vec![channel.clone(), channel]))
+    };
+    let ring = |hz: f64, late: f64| move |t: f64| if t < late { 0.0 } else { 0.4 * (-6.0 * (t - late)).exp() * (std::f64::consts::TAU * hz * (t - late)).sin() };
+    let (kick, tom) = (ring(61.0, 0.1), ring(143.0, 0.1004));
+    let media = [("kick", made(&kick)), ("tom", made(&tom)), ("both", made(&|t| kick(t) + tom(t))), ("over", made(&|t| 0.5 * kick(t - 0.003) + 0.7 * tom(t - 0.002)))];
+    let play = |name: &str, guided: bool| {
+        let mut item = kept(9_600.0, 0.5, 0.0);
+        item.data = AudioItem {
+            guide: guided.then(|| audio_item::Guide { source: "over".into(), later: 0.0025 }),
+            ..AudioItem::new(name)
+        }
+        .to_data();
+        let found = |audio: &AudioItem| media.iter().find(|(name, _)| *name == audio.source.0).map(|(_, media)| media.clone());
+        let mut player = Player::new();
+        player.controller.play(clip(&item, RATE, found));
+        player.run(9_600).0
+    };
+    let apart = |guided: bool| {
+        let (kick, tom, both) = (play("kick", guided), play("tom", guided), play("both", guided));
+        both.iter().zip(kick.iter().zip(&tom)).map(|(both, (kick, tom))| (both - kick - tom).abs()).fold(0.0, f32::max)
+    };
+    assert!(play("both", true).iter().any(|sample| sample.abs() > 0.1), "it plays");
+    assert!(apart(true) < 1e-4, "guided: {}", apart(true));
+    assert!(apart(false) > 1e-3, "each by itself they drift: {}", apart(false));
+}
