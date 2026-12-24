@@ -498,10 +498,29 @@ fn every_play_stop_and_seek_tells_the_song_and_what_sounds() {
     );
 }
 
-/// A song made ready plays its stretched items by its own guide, not by the
-/// file of the same name in the song open.
+/// A song made ready plays its stretched items by its own guide, from its
+/// first moment: it sounds the same whatever file of the guide's name the
+/// song open has, and not as it would with no guide.
 #[test]
 fn a_song_made_ready_is_phased_by_its_own_guide() {
+    let second = u64::from(RATE);
+    let guided = after_a_song_with_guide(97.0, true, second);
+    assert!(guided.iter().any(|sample| sample.abs() > 0.05), "it plays");
+    assert_eq!(
+        worst(&after_a_song_with_guide(330.0, true, second), &guided),
+        None,
+        "(sample, after another song, after the first)"
+    );
+    // Its vocoder's first hop: before a guide that came late would be heard.
+    let start = ..2_000;
+    let plain = after_a_song_with_guide(97.0, false, second);
+    assert!(worst(&guided[start], &plain[start]).is_some(), "guided from its first moment");
+}
+
+/// `frames` of song 2, gone to after a second of song 1, both made ready: a
+/// stretched tone, `guided` by the song's `over.wav` or by nothing. Song
+/// 1's `over.wav` is a tone of `hz`.
+fn after_a_song_with_guide(hz: f32, guided: bool, frames: u64) -> Vec<f32> {
     let root = tempfile::tempdir().unwrap();
     let folders = Folders {
         songs: root.path().join("Songs"),
@@ -509,7 +528,7 @@ fn a_song_made_ready_is_phased_by_its_own_guide() {
     };
     let engine = playing();
     let audio = audio_item::AudioItem {
-        guide: Some(audio_item::Guide {
+        guide: guided.then(|| audio_item::Guide {
             source: "Media/over.wav".into(),
             later: 0.0,
         }),
@@ -525,27 +544,17 @@ fn a_song_made_ready_is_phased_by_its_own_guide() {
             project::ProjectAction::Item(item::ItemAction::AddItem { item }),
         ])
         .unwrap();
-    let songs: Vec<PathBuf> = [97.0_f32, 211.0]
-        .iter()
-        .zip(1..)
-        .map(|(hz, n)| {
-            let media = folders.songs.join(format!("Song {n}/Media"));
-            let tone = |hz: f32| move |k: u32| 0.3 * (std::f32::consts::TAU * hz * k as f32 / RATE as f32).sin();
-            tone_wav(&media.join("ramp.wav"), tone(130.0));
-            tone_wav(&media.join("over.wav"), tone(*hz));
-            make_song(&engine, &folders.songs, n, None, Some(project.clone()))
-        })
-        .collect();
+    for (n, hz) in [(1, hz), (2, 211.0)] {
+        let media = folders.songs.join(format!("Song {n}/Media"));
+        let tone = |hz: f32| move |k: u32| 0.3 * (std::f32::consts::TAU * hz * k as f32 / RATE as f32).sin();
+        tone_wav(&media.join("ramp.wav"), tone(130.0));
+        tone_wav(&media.join("over.wav"), tone(hz));
+        make_song(&engine, &folders.songs, n, None, Some(project.clone()));
+    }
     let performer = open_setlist(&engine, folders, 2);
     render(&engine, u64::from(RATE));
     performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
-    let heard = render(&engine, u64::from(RATE));
-    assert!(heard.iter().any(|sample| sample.abs() > 0.05), "it plays");
-    assert_eq!(
-        worst(&heard, &alone(&songs[1], u64::from(RATE))),
-        None,
-        "(sample, heard, song 2 alone)"
-    );
+    render(&engine, frames)
 }
 
 /// Ten seconds of `at`, mono.
