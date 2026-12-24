@@ -1,6 +1,7 @@
 mod common;
 mod app;
 mod bays;
+mod big_song;
 mod chart_keys;
 mod your_tools;
 mod agent_do;

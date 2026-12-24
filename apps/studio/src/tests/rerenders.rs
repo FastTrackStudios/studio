@@ -99,7 +99,8 @@ fn an_edit_re_renders_the_panels_that_show_the_project_and_not_the_root() {
 }
 
 /// The project's reads (`project.latest`) that start on this thread, once
-/// it [`watch`](reads::watch)es: a subscriber of its own, the process's
+/// it [`watch`](reads::watch)es, and the looks at the plug-in panels'
+/// folders (`faces.look`) on any: a subscriber of its own, the process's
 /// default, counting only the threads that ask.
 mod reads {
     use std::cell::Cell;
@@ -110,7 +111,9 @@ mod reads {
 
     thread_local! {
         static READS: Cell<Option<u32>> = const { Cell::new(None) };
+        static LOOKS: Cell<u32> = const { Cell::new(0) };
     }
+    static LOOKS_ANYWHERE: AtomicU64 = AtomicU64::new(0);
 
     struct Counting(AtomicU64);
 
@@ -121,6 +124,10 @@ mod reads {
         fn new_span(&self, span: &Attributes<'_>) -> Id {
             if span.metadata().name() == "project.latest" {
                 READS.with(|reads| reads.set(reads.get().map(|n| n + 1)));
+            }
+            if span.metadata().name() == "faces.look" {
+                LOOKS.with(|looks| looks.set(looks.get() + 1));
+                LOOKS_ANYWHERE.fetch_add(1, Ordering::Relaxed);
             }
             Id::from_u64(self.0.fetch_add(1, Ordering::Relaxed))
         }
@@ -140,6 +147,11 @@ mod reads {
     /// This thread's reads since the last take.
     pub fn take() -> u32 {
         READS.with(|reads| reads.replace(Some(0)).unwrap_or(0))
+    }
+
+    /// Looks at the folders so far: on this thread, and on every one.
+    pub fn looks() -> (u32, u64) {
+        (LOOKS.with(Cell::get), LOOKS_ANYWHERE.load(Ordering::Relaxed))
     }
 }
 
@@ -173,6 +185,85 @@ fn an_idle_window_never_reads_the_project_and_an_edit_reads_it_again() {
     assert!(reads::take() >= 1, "an edit is read");
     window.tick();
     assert!(window.named("lane").iter().any(|name| name == "Keys"), "and drawn: {:?}", window.named("lane"));
+}
+
+/// The plug-in panels' folders are looked at for a saved file off the
+/// window's thread: every file in them asked about, twice a second, held a
+/// frame for 100 to 800 ms when the disk was busy.
+#[test]
+fn the_window_never_looks_through_the_panels_folders_itself() {
+    reads::watch();
+    let mut room = Room::new(engine(), 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open(cody, Some(room.hub.clone()));
+    let (here, anywhere) = reads::looks();
+    // Until they've been looked at twice, by whoever does.
+    let given_up = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while reads::looks().1 < anywhere + 2 {
+        assert!(std::time::Instant::now() < given_up, "the folders are looked at");
+        window.tick();
+        std::thread::yield_now();
+    }
+    assert_eq!(reads::looks().0, here, "never on the window's thread");
+}
+
+/// One file's peaks landing draws that file's items again and no others:
+/// a song cut into 25,000 slices of 1,000 files drew every one of them
+/// again for each file, for as long as they took to load.
+#[test]
+fn a_files_peaks_landing_draws_no_other_files_items_again() {
+    const SLICES: u64 = 40;
+    let folder = tempfile::tempdir().expect("a folder");
+    let engine = engine();
+    engine.new_session(folder.path()).expect("a new session");
+    std::fs::create_dir_all(folder.path().join("Media")).expect("its media folder");
+    for name in ["Kick", "Bass"] {
+        a_wav(&folder.path().join(format!("Media/{name}.wav")));
+    }
+    let song = ProjectState::from_parts(
+        [Track::new(TrackId(1), "Kick")],
+        (0..SLICES).map(|n| {
+            let mut slice = Item::new(ItemId(10 + n), TrackId(1), audio_item::KIND, n as f64 * 0.1, 0.1);
+            slice.data = audio_item::AudioItem::new("Media/Kick.wav").to_data();
+            slice
+        }),
+    );
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let peaks = engine.peaks.clone();
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open(cody, Some(room.hub.clone()));
+    // Its own peaks, landed and drawn (told at most every 150 ms).
+    let given_up = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while window.screen.renders.lanes.waveforms.get() < SLICES as u32 {
+        assert!(std::time::Instant::now() < given_up, "the slices' waveforms are drawn");
+        window.tick();
+        std::thread::yield_now();
+    }
+    for _ in 0..12 {
+        window.tick();
+    }
+    let drawn = |window: &Window| (window.screen.renders.lanes.arrangement.get(), window.screen.renders.lanes.waveforms.get());
+    let (renders, waveforms) = drawn(&window);
+    media::PeakStore::build(&*peaks, media::MediaId("Media/Bass.wav".into())).expect("another file's peaks");
+    for _ in 0..12 {
+        window.tick();
+    }
+    let (renders_now, waveforms_now) = drawn(&window);
+    assert!(renders_now > renders, "the arrangement was told of the new peaks");
+    assert_eq!(waveforms_now, waveforms, "and drew none of the slices again");
+}
+
+/// A tenth of a second of a quiet square wave at `path`.
+fn a_wav(path: &std::path::Path) {
+    let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut writer = hound::WavWriter::create(path, spec).expect("the wav made");
+    for n in 0..4_800 {
+        writer.write_sample(if n % 100 < 50 { 4_000_i16 } else { -4_000 }).expect("a sample");
+    }
+    writer.finalize().expect("the wav written");
 }
 
 /// Ignition's Macros page, under the launcher's Ignition state, AUTO on
