@@ -319,6 +319,23 @@ fn a_note_left_to_ring_has_a_tie_into_nothing() {
     assert_eq!(rings("C:54-x C:54 r2"), 0);
 }
 
+/// After a key change, a note its key signature has sharp or flat needs no
+/// sign of its own, in a section's own key and from a bar on.
+#[test]
+fn notes_after_a_key_change_have_the_signs_of_their_own_key() {
+    for (change, opens) in [("BR 2 bBb", ""), ("BR 2", "bBb ")] {
+        let signs = |notes: &str| {
+            let result = render(&format!(
+                "K\n#G 86bpm 4/4\n\nVS 2\nG\nC\n\n{change}\n<< {opens}Bb ; m{{ {notes} }} >>\nEb\n"
+            ));
+            ['\u{E260}', '\u{E261}', '\u{E262}'].map(|sign| count_glyphs(&result.scene, sign))
+        };
+        let none = signs("D:44 D:44 D:44 D:44");
+        assert_eq!(signs("F:44 Bb:44 Eb:44 D:44"), none, "{change}");
+        assert_ne!(signs("F#:44 D:44 D:44 D:44"), none, "{change}");
+    }
+}
+
 #[test]
 fn a_key_change_at_a_line_start_cancels_the_old_key() {
     // Sleigh Ride: B major, then a verse in C.
