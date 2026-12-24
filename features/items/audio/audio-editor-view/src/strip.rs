@@ -51,7 +51,7 @@ pub fn Strip(
         inks: drawn::inks(&look),
         tempo: tempo.read().clone(),
         grid: None,
-        lanes: vec![Lane { ink, pieces, alone: true }],
+        lanes: Rc::new(vec![Lane { ink, pieces, alone: true }]),
         classes: Vec::new(),
         hits: Rc::default(),
         moves: Rc::default(),
