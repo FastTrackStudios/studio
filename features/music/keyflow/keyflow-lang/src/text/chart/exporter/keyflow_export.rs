@@ -590,7 +590,8 @@ fn rhythm_element_to_syntax(element: &RhythmElement, time_signature: (u8, u8)) -
     match element {
         RhythmElement::Chord(chord) => chord_to_syntax(chord, None, time_signature),
         RhythmElement::Rest(rest) => {
-            if !rest.original_token.is_empty() {
+            let held = if rest.fermata { " \\fermata" } else { "" };
+            let written = if !rest.original_token.is_empty() {
                 rest.original_token.clone()
             } else {
                 format!(
@@ -600,7 +601,8 @@ fn rhythm_element_to_syntax(element: &RhythmElement, time_signature: (u8, u8)) -
                         TimeSignature::new(u32::from(time_signature.0), u32::from(time_signature.1),)
                     )
                 )
-            }
+            };
+            format!("{written}{held}")
         }
         RhythmElement::Space(space) => {
             if !space.original_token.is_empty() {
