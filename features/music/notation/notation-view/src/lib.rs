@@ -34,6 +34,7 @@ pub mod keys;
 pub mod modes;
 pub mod pictures;
 pub mod playing;
+pub mod shadow;
 pub mod tools;
 
 use std::cell::RefCell;
@@ -68,6 +69,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the {name} heading", "[data-kind=section][data-name={name}]"),
     ("the bar playing", "[data-overlay=notation-playing]"),
     ("the beat playing", "[data-overlay=notation-beat]"),
+    ("the note about to be entered", "[data-overlay=notation-shadow]"),
 ];
 
 /// The status line's height, pixels.
@@ -290,6 +292,11 @@ pub fn EngravedPage(
     /// window's over it is typed in, and taken back once that is gone.
     #[props(default = true)]
     keyboard: bool,
+    /// Counts the times the window asked the page to take the keyboard
+    /// (another chart shown, Escape in the text): each one more takes it
+    /// once, so a field pressed after it keeps it.
+    #[props(default)]
+    keyboard_asked: u64,
     /// Told where the editing is whenever it changes (the input mode, the
     /// next note's duration, the selection, the status line's words): an
     /// app's own bars light what's chosen and insert where it is.
@@ -331,7 +338,8 @@ pub fn EngravedPage(
             });
         }
     };
-    use_effect(use_reactive!(|keyboard| {
+    use_effect(use_reactive!(|(keyboard, keyboard_asked)| {
+        let _ = keyboard_asked;
         if keyboard {
             focus();
         }
@@ -440,6 +448,19 @@ pub fn EngravedPage(
         (context.input.mode(), context.editing.selected)
     };
     let mode = input.name();
+    // The note under the pointer in note input. The moving pointer sets it
+    // by itself, the page not drawn again; here, what a key or an edit
+    // changed about it.
+    let mut shadow = use_signal(|| None::<shadow::Shadow>);
+    let showing = {
+        let context = tools.context.borrow();
+        context.pointer.and_then(|at| context.shadow(&geometry, at))
+    };
+    use_effect(use_reactive!(|showing| {
+        if *shadow.peek() != showing {
+            shadow.set(showing);
+        }
+    }));
     let state = PageState {
         input: tools.context.borrow().input.state.clone(),
         selected,
@@ -518,6 +539,7 @@ pub fn EngravedPage(
         }
     });
     let window_keys = keys.is_some();
+    let over = if input.is_input() { "default" } else { "pointer" };
     let keyed = (tools.clone(), geometry.clone());
     let pressing = (tools.clone(), geometry.clone(), page.clone());
     let hovering = (tools.clone(), geometry.clone());
@@ -554,10 +576,18 @@ pub fn EngravedPage(
         Some(shown) => {
             let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(if whole_pages { gesture::Selected::Nothing } else { selected }, None)];
             wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
-            let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone());
+            // In note input what is selected is the note at the input's place.
+            let entered = match tools.context.borrow().input.state.selected {
+                Some(at) if input.is_input() && !whole_pages => {
+                    let (bar, tick) = modes::place(at);
+                    gesture::written_at(&geometry, bar, f64::from(tick))
+                }
+                _ => Vec::new(),
+            };
+            let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone(), entered.clone());
             let mut cache = highlights.borrow_mut();
             if cache.as_ref().is_none_or(|(had, _)| *had != key) {
-                let pictures = highlighted(&look, &shown.engraved, &geometry, &wanted);
+                let pictures = highlighted(&look, &shown.engraved, &geometry, &wanted, &entered);
                 *cache = Some((key, pictures));
             }
             cache.as_ref().map(|(_, pictures)| pictures.clone()).unwrap_or_default()
@@ -648,7 +678,8 @@ pub fn EngravedPage(
                 }
             },
             onkeydown: move |event: KeyboardEvent| {
-                let (name, held) = (event.key().to_string(), held_of(&event.modifiers()));
+                let held = held_of(&event.modifiers());
+                let name = crate::keys::named(&event.key().to_string(), &event.code().to_string(), tools::held_of(held)).into_owned();
                 // The window's keymap decides every key but a field's typing:
                 // it goes on to the window (`WindowKeys`).
                 if window_keys && !(keyed.0.context.borrow().is_typing() && crate::keys::field_key(&name, tools::held_of(held)).is_some()) {
@@ -768,6 +799,7 @@ pub fn EngravedPage(
                         }
                     }
                     tool_host::Marks { marks }
+                    ShadowNote { shadow }
                     // What scripts find a thing by; the pointer passes through.
                     if let Some(shown) = &shown {
                         Anchors { anchors: shown.anchors.clone() }
@@ -777,7 +809,13 @@ pub fn EngravedPage(
                     // published geometry what is under them.
                     div {
                         "data-engraved-press": "",
-                        style: "position:absolute; left:0; top:0; width:100%; height:100%; cursor:pointer;",
+                        style: "position:absolute; left:0; top:0; width:100%; height:100%; cursor:{over};",
+                        // A right click takes a note away: no menu over it.
+                        oncontextmenu: move |event: MouseEvent| {
+                            if input.is_input() {
+                                event.prevent_default();
+                            }
+                        },
                         onmousedown: move |event: MouseEvent| {
                             // A press on the chart is the chart's (the window's mouse map doesn't see it).
                             event.stop_propagation();
@@ -791,7 +829,7 @@ pub fn EngravedPage(
                             let effects = pressing.0.host.borrow_mut().input(&pressing.1, &Raw::Down { at, held, button: button_of(&event), clicks: 1 });
                             // A pressed bar: the song goes there (the Music Stand).
                             let selected = pressing.0.context.borrow().editing.selected.bar();
-                            if let (Some(onseek), Some(bar), false) = (onseek, selected, held.shift)
+                            if let (Some(onseek), Some(bar), false) = (onseek, selected, held.shift || input.is_input())
                                 && let Some((start, _)) = pressing.2.bar(bar).and_then(|b| b.plays.first())
                             {
                                 onseek.call(*start);
@@ -826,7 +864,17 @@ pub fn EngravedPage(
                             }
                             let before = hovering.0.context.borrow().hovered;
                             let _ = hovering.0.host.borrow_mut().input(&hovering.1, &Raw::Move { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) }); // hover changes nothing
-                            if hovering.0.context.borrow().hovered != before {
+                            let (hovered, under) = {
+                                let mut context = hovering.0.context.borrow_mut();
+                                let at = Point { x: c.x, y: c.y };
+                                context.pointer = Some(at);
+                                (context.hovered, context.shadow(&hovering.1, at))
+                            };
+                            // Set only as it lands somewhere else.
+                            if *shadow.peek() != under {
+                                shadow.set(under);
+                            }
+                            if hovered != before {
                                 *moved.write() += 1;
                             }
                         },
@@ -834,7 +882,11 @@ pub fn EngravedPage(
                             if let Some(onpoint) = onpoint {
                                 onpoint.call(None);
                             }
+                            if shadow.peek().is_some() {
+                                shadow.set(None);
+                            }
                             let mut context = leaving_page.0.context.borrow_mut();
+                            context.pointer = None;
                             if context.hovered != gesture::Selected::Nothing {
                                 context.hovered = gesture::Selected::Nothing;
                                 drop(context);
@@ -844,7 +896,8 @@ pub fn EngravedPage(
                         // The second press of a double-click: what's there typed again.
                         ondoubleclick: move |event: MouseEvent| {
                             event.stop_propagation();
-                            if ontap.is_some() {
+                            // In note input each of its presses entered its note.
+                            if ontap.is_some() || input.is_input() {
                                 return;
                             }
                             let c = event.element_coordinates();
@@ -1230,9 +1283,39 @@ fn Pointer(at: (f64, f64), someone: Someone) -> Element {
     }
 }
 
+/// The note a click enters, drawn where it goes, in the look's accent.
+#[component]
+fn ShadowNote(shadow: Signal<Option<shadow::Shadow>>) -> Element {
+    let look = ::theme::current::use_look();
+    let shadow = shadow.read();
+    let Some((note, ink)) = shadow.as_ref().and_then(|note| Some((note, note.ink()?))) else { return rsx! {} };
+    let (bar, tick) = modes::place(note.at);
+    let Rect { x, y, w, h } = ink.rect;
+    let colour = look.chrome.accent.css();
+    rsx! {
+        div {
+            "data-overlay": "notation-shadow",
+            "data-bar": "{bar}",
+            "data-tick": "{tick}",
+            "data-line": "{note.line}",
+            style: "position:absolute; left:{x}px; top:{y}px; width:{w}px; height:{h}px; pointer-events:none;",
+            svg {
+                width: "{w}",
+                height: "{h}",
+                view_box: "0 0 {w} {h}",
+                style: "position:absolute; left:0; top:0; width:{w}px; height:{h}px; overflow:visible;",
+                for (n, d) in ink.shapes.into_iter().enumerate() {
+                    path { key: "{n}", d, fill: "{colour}" }
+                }
+            }
+        }
+    }
+}
+
 /// What the selections' overlays were made for (the engraving, and each
-/// selection with its selecter's hue, ours none), and each page's overlay.
-type Highlights = ((usize, Vec<(gesture::Selected, Option<u16>)>), Vec<Option<Picture>>);
+/// selection with its selecter's hue, ours none, and what note input has
+/// selected), and each page's overlay.
+type Highlights = ((usize, Vec<(gesture::Selected, Option<u16>)>, Vec<String>), Vec<Option<Picture>>);
 
 /// How far above a bar's staff someone's name goes: over its chord symbols.
 const NAME_OVER_BAR: f64 = 34.0;
@@ -1241,12 +1324,13 @@ const NAME_OVER_BAR: f64 = 34.0;
 const OUR_SELECTION: peniko::Color = peniko::Color::from_rgb8(0, 120, 215);
 
 /// Each page's overlay of `wanted` (a selection, and whose: none ours, else
-/// the selecter's hue), every selected element drawn again in its colour.
+/// the selecter's hue) and of the elements `entered`, ours, every selected
+/// element drawn again in its colour.
 #[cfg(not(target_arch = "wasm32"))]
-fn highlighted(look: &Look, engraved: &Engraved, geometry: &Geometry, wanted: &[(gesture::Selected, Option<u16>)]) -> Vec<Option<Picture>> {
+fn highlighted(look: &Look, engraved: &Engraved, geometry: &Geometry, wanted: &[(gesture::Selected, Option<u16>)], entered: &[String]) -> Vec<Option<Picture>> {
     let mut commands = Vec::new();
-    for (selected, hue) in wanted {
-        let ids = gesture::elements_of(geometry, *selected);
+    let selections = wanted.iter().map(|(selected, hue)| (gesture::elements_of(geometry, *selected), *hue));
+    for (ids, hue) in selections.chain([(entered.to_vec(), None)]) {
         if ids.is_empty() {
             continue;
         }
@@ -1300,7 +1384,7 @@ fn Hint(rect: Rect) -> Element {
         div {
             "data-overlay": "notation-hint",
             style: "position:absolute; left:{rect.x - 2.0}px; top:{rect.y - 2.0}px; width:{rect.w + 4.0}px; height:{rect.h + 4.0}px; \
-                    border:2px dashed rgba(232, 71, 154, 0.9); border-radius:4px; pointer-events:none;",
+                    border:2px dashed rgba(109, 40, 217, 0.9); border-radius:4px; pointer-events:none;",
         }
     }
 }

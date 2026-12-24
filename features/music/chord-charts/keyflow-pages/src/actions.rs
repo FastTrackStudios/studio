@@ -116,6 +116,9 @@ pub enum Action {
     CopyBars,
     /// The bars kept written from the selected bar on.
     PasteBars,
+    /// In note input the last note again; else the selected bars written
+    /// again after themselves.
+    Repeat,
     /// The selected bars written as one long rest (`R1*4`): a
     /// multi-measure rest, one thick bar with the count over it.
     LongRest,
@@ -154,6 +157,12 @@ pub enum Action {
     SaveFile,
     /// The open chart kept again as a chart of its own, once it has a name.
     CopyChart,
+    /// The chart shown closed: its tab goes, its file stays.
+    CloseTab,
+    /// The chart in the next tab, round the end.
+    NextTab,
+    /// The chart in the tab before.
+    PreviousTab,
     /// Our last step taken back (each person's own: someone else's edits stay).
     Undo,
     /// The last step taken back done again.
@@ -441,7 +450,7 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
-        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::PasteBars, Action::LongRest]);
+        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::PasteBars, Action::Repeat, Action::LongRest]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
         all.extend([Action::Mix(1), Action::Mix(-1)]);
         all.push(Action::SaveSnippet);
@@ -451,6 +460,9 @@ impl Action {
             Action::Print,
             Action::SaveFile,
             Action::CopyChart,
+            Action::CloseTab,
+            Action::NextTab,
+            Action::PreviousTab,
             Action::Undo,
             Action::Redo,
             Action::Palette,
@@ -503,6 +515,7 @@ impl Action {
             Action::Transpose(_) => "chart.transpose-down".into(),
             Action::CopyBars => "bars.copy".into(),
             Action::PasteBars => "bars.paste".into(),
+            Action::Repeat => "bars.repeat".into(),
             Action::LongRest => "bars.long-rest".into(),
             Action::AddBar => "chart.add-bar".into(),
             Action::RemoveBar => "chart.remove-bar".into(),
@@ -521,6 +534,9 @@ impl Action {
             Action::Print => "chart.print".into(),
             Action::SaveFile => "chart.save-file".into(),
             Action::CopyChart => "chart.copy".into(),
+            Action::CloseTab => "tab.close".into(),
+            Action::NextTab => "tab.next".into(),
+            Action::PreviousTab => "tab.previous".into(),
             Action::Undo => "edit.undo".into(),
             Action::Redo => "edit.redo".into(),
             Action::Palette => "panel.palette".into(),
@@ -582,6 +598,7 @@ impl Action {
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
             Action::CopyBars => "Copy the bars".into(),
             Action::PasteBars => "Paste the bars".into(),
+            Action::Repeat => "Repeat the note, or the bars".into(),
             Action::LongRest => "The selected bars one long rest".into(),
             Action::AddBar => "Add a bar".into(),
             Action::RemoveBar => "Remove the bar".into(),
@@ -600,6 +617,9 @@ impl Action {
             Action::Print => "Print, or save as PDF".into(),
             Action::SaveFile => "Save as a .kf file".into(),
             Action::CopyChart => "Make a copy of the chart".into(),
+            Action::CloseTab => "Close the chart".into(),
+            Action::NextTab => "Next open chart".into(),
+            Action::PreviousTab => "Previous open chart".into(),
             Action::Undo => "Undo".into(),
             Action::Redo => "Redo".into(),
             Action::Palette => "Palette".into(),
@@ -649,12 +669,14 @@ impl Action {
             Action::Cue => "Ctrl+E",
             Action::Articulate(Articulation::Accent) => "Shift+V",
             Action::Articulate(Articulation::Staccato) => "Shift+S",
-            Action::Articulate(Articulation::Marcato | Articulation::Fermata | Articulation::Stop) => "palette",
+            Action::Articulate(Articulation::Marcato) => "Shift+O",
+            Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
             Action::AddSection(_) => "palette",
             Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
             Action::Transpose(_) => "Ctrl+Shift+↓",
             Action::CopyBars => "Ctrl+C",
             Action::PasteBars => "Ctrl+V",
+            Action::Repeat => "R",
             Action::AddBar => "Insert",
             Action::RemoveBar => "Ctrl+Delete",
             Action::RenameSection => "Enter",
@@ -667,6 +689,9 @@ impl Action {
             Action::Print => "Ctrl+P",
             Action::SaveFile => "Ctrl+Alt+S",
             Action::CopyChart => "Ctrl+Alt+D",
+            Action::CloseTab => "Ctrl+W",
+            Action::NextTab => "Ctrl+Tab",
+            Action::PreviousTab => "Ctrl+Shift+Tab",
             Action::Undo => "Ctrl+Z",
             Action::Redo => "Ctrl+Shift+Z",
             Action::Palette => "Ctrl+B",
@@ -693,6 +718,9 @@ impl Action {
         match self {
             Action::Input(InputMode::Text) => Some("Alt+Shift+T"),
             Action::NewChart => Some("Alt+Shift+N"),
+            Action::CloseTab => Some("Alt+Shift+W"),
+            Action::NextTab => Some("Alt+Shift+X"),
+            Action::PreviousTab => Some("Alt+Shift+Z"),
             Action::Space(SpaceId::Home) => Some("Alt+Shift+1"),
             Action::Space(SpaceId::Chart) => Some("Alt+Shift+2"),
             Action::Triplet => Some("Alt+Shift+3"),
@@ -787,12 +815,16 @@ impl Action {
             | Action::Print
             | Action::SaveFile
             | Action::CopyChart
+            | Action::CloseTab
+            | Action::NextTab
+            | Action::PreviousTab
             | Action::CloseSheet
             | Action::Articulate(_)
             | Action::AddSection(_)
             | Action::Transpose(_)
             | Action::CopyBars
             | Action::PasteBars
+            | Action::Repeat
             | Action::LongRest
             | Action::Undo
             | Action::Redo
@@ -810,6 +842,9 @@ impl Action {
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
             ("b", true, false, false) => Some(Action::Palette),
             ("n", true, false, false) => Some(Action::NewChart),
+            ("w", true, false, false) => Some(Action::CloseTab),
+            ("tab", true, false, false) => Some(Action::NextTab),
+            ("tab", true, false, true) => Some(Action::PreviousTab),
             ("p", true, false, false) => Some(Action::Print),
             ("s", true, true, _) => Some(Action::SaveFile),
             ("d", true, true, _) => Some(Action::CopyChart),
@@ -817,6 +852,8 @@ impl Action {
             ("v", true, false, false) => Some(Action::PasteBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),
             ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),
+            ("o", false, false, true) => Some(Action::Articulate(Articulation::Marcato)),
+            ("r", false, false, _) => Some(Action::Repeat),
             ("z", true, false, false) => Some(Action::Undo),
             ("z", true, false, true) | ("y", true, false, false) => Some(Action::Redo),
             ("s", true, false, true) => Some(Action::SaveSnippet),

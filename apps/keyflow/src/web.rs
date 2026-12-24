@@ -48,7 +48,7 @@ fn Page() -> Element {
     let start = use_resource(|| keyflow_web_assembly::site::start(SITE_BASE, HOME));
     let said = |text: &str| {
         rsx! {
-            div { "data-opening": "", role: "status", style: "position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#0A0609; color:#9aa0aa; font:15px system-ui, sans-serif;", "{text}" }
+            div { "data-opening": "", role: "status", style: "position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#0D0E10; color:#9aa0aa; font:15px system-ui, sans-serif;", "{text}" }
         }
     };
     let ready: Option<Ready> = match &*start.read() {
@@ -126,7 +126,7 @@ fn Window(ready: Ready) -> Element {
         }
     };
     rsx! {
-        div { style: "position:fixed; left:0; width:100%; {place} overflow:clip; background:#0A0609; touch-action:manipulation;",
+        div { style: "position:fixed; left:0; width:100%; {place} overflow:clip; background:#0D0E10; touch-action:manipulation;",
             KeyflowWindow {
                 title: "Keyflow",
                 library: ready.library.clone(),
