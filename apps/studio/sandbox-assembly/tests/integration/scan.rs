@@ -14,6 +14,7 @@ fn catalog(folders: Vec<(Format, Vec<std::path::PathBuf>)>) -> ScanCatalog {
         folders,
         cache: None,
         timeout: Duration::from_secs(60),
+        turn: None,
     })
 }
 

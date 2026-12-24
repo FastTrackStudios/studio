@@ -249,7 +249,17 @@ fn window() -> Element {
         let person = keyflow_desktop_assembly::live::Person::here();
         keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry| live(entry, &person)))
     });
-    let supply = use_hook(move || folder.map(|folder| Supply { folder: Some(folder), ..Supply::default() }));
+    // The person's own marks, in a file beside each chart: read and written off the window's thread.
+    let supply = use_hook(move || {
+        let who = keyflow_desktop_assembly::live::Person::here().name;
+        let marks = keyflow_pages::supply::MarksKept(std::rc::Rc::new(move |from: &str, mine| {
+            let (chart, who) = (PathBuf::from(from), who.clone());
+            let (tell, told) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || tell.send(crate::marks::keep(&chart, &who, &mine)));
+            Box::pin(async move { told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) })
+        }));
+        Supply { marks: Some(marks), folder, ..Default::default() }
+    });
     rsx! {
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }
     }
