@@ -1,11 +1,12 @@
 //! Who the chart is shown for: as it's written, for a transposing
-//! instrument, or with a capo. Only what this window draws changes: the
+//! instrument, with a capo, or with its chords in numbers. Only what this window draws changes: the
 //! chart, what others see of it and what's played stay as written. While it
 //! is shown for someone the page isn't edited (what is typed there would be
 //! in the wrong key).
 
 use app_frame::look::{DIM, FAINT, INK, RIM};
 use chart::ChartPage;
+use chart_editing::{Part, Spelled};
 use dioxus::prelude::*;
 
 use crate::actions::Action;
@@ -27,6 +28,10 @@ pub enum ShownFor {
     F,
     /// A guitar with its capo on this fret: the shapes it plays.
     Capo(u8),
+    /// Someone who reads numbers: `1`, `6m`, `5/7`.
+    Numbers,
+    /// Someone who reads letters, of a chart in numbers.
+    Letters,
 }
 
 impl ShownFor {
@@ -44,14 +49,15 @@ impl ShownFor {
     /// Every one, as the commands list them.
     #[must_use]
     pub fn all() -> impl Iterator<Item = ShownFor> {
-        ShownFor::INSTRUMENTS.into_iter().chain(ShownFor::CAPOS)
+        let spelled = [ShownFor::Numbers, ShownFor::Letters];
+        ShownFor::INSTRUMENTS.into_iter().chain(ShownFor::CAPOS).chain(spelled)
     }
 
     /// The semitones from the written chart it can be read at, the shorter
     /// way first: an E♭ sax and a horn read a low tune above where it sounds.
     fn ways(self) -> Vec<i8> {
         match self {
-            ShownFor::Written => vec![0],
+            ShownFor::Written | ShownFor::Numbers | ShownFor::Letters => vec![0],
             ShownFor::Bb => vec![2],
             ShownFor::Eb => vec![-3, 9],
             ShownFor::F => vec![-5, 7],
@@ -68,6 +74,8 @@ impl ShownFor {
             ShownFor::Eb => "e-flat".to_owned(),
             ShownFor::F => "f".to_owned(),
             ShownFor::Capo(fret) => format!("capo-{fret}"),
+            ShownFor::Numbers => "numbers".to_owned(),
+            ShownFor::Letters => "letters".to_owned(),
         }
     }
 
@@ -86,6 +94,8 @@ impl ShownFor {
             ShownFor::Eb => Some("E♭".to_owned()),
             ShownFor::F => Some("F".to_owned()),
             ShownFor::Capo(fret) => Some(format!("Capo {fret}")),
+            ShownFor::Numbers => Some("Numbers".to_owned()),
+            ShownFor::Letters => Some("Letters".to_owned()),
         }
     }
 
@@ -101,8 +111,21 @@ impl ShownFor {
     /// # Errors
     ///
     /// Why it can't be moved, in words.
-    pub fn part(self, chart: &OpenChart) -> Option<Result<chart_editing::Part, String>> {
+    pub fn part(self, chart: &OpenChart) -> Option<Result<Part, String>> {
         let name = self.name()?;
+        let so = match self {
+            ShownFor::Numbers => Some(Spelled::Numbers),
+            ShownFor::Letters => Some(Spelled::Letters),
+            _ => None,
+        };
+        if let Some(so) = so {
+            let part = chart_editing::spelled(&chart.text, so).map(|text| Part {
+                text,
+                steps: 0,
+                semitones: 0,
+            });
+            return Some(part.map_err(|why| why.to_string()));
+        }
         let capo = matches!(self, ShownFor::Capo(_));
         let name = if capo { name } else { format!("{name} part") };
         Some(chart_editing::part_of(&chart.text, &self.ways(), &name, !capo).map_err(|why| why.to_string()))
@@ -180,6 +203,8 @@ pub fn ShownForChoice() -> Element {
             ShownFor::Eb => "For alto or baritone sax",
             ShownFor::F => "For French horn",
             ShownFor::Capo(_) => "The shapes to play with the capo on this fret",
+            ShownFor::Numbers => "Each chord by its place in the key",
+            ShownFor::Letters => "Each chord by its name",
         };
         rsx! {
             button {
@@ -195,6 +220,15 @@ pub fn ShownForChoice() -> Element {
             }
         }
     };
+    // The way its chords aren't written already.
+    let other = if keyflow.last_page.read().in_numbers() {
+        ShownFor::Letters
+    } else {
+        ShownFor::Numbers
+    };
+    let spelled = [ShownFor::Numbers, ShownFor::Letters]
+        .into_iter()
+        .filter(move |so| *so == other || *so == shown());
     let left = (keyflow.left_out)();
     let part = move |words: &'static str, lit: bool, action: Action| {
         let (ground, ink) = if lit { (ACCENT, ON_ACCENT) } else { ("#1D1E22", INK) };
@@ -227,6 +261,14 @@ pub fn ShownForChoice() -> Element {
             span { style: "{label}", "Capo" }
             div { style: cells,
                 for to in ShownFor::CAPOS {
+                    {choice(to)}
+                }
+            }
+        }
+        div { style: row,
+            span { style: "{label}", "Chords" }
+            div { style: cells,
+                for to in spelled {
                     {choice(to)}
                 }
             }
@@ -272,6 +314,14 @@ mod tests {
         assert_eq!(first_chords(ShownFor::Eb), read("E", ["E", "A", "C#m"]));
         assert_eq!(first_chords(ShownFor::F), read("D", ["D", "G", "Bm"]));
         assert_eq!(first_chords(ShownFor::Capo(5)), read("D", ["D", "G", "Bm"]));
+    }
+
+    #[test]
+    fn numbers_are_the_chords_places_in_the_chart_s_own_key() {
+        let (key, chords) = first_chords(ShownFor::Numbers);
+        assert_eq!(key.as_deref(), Some("G"));
+        assert_eq!(chords, ["1", "4", "6m"]);
+        assert_eq!(first_chords(ShownFor::Letters).1, ["G", "C", "Em"]);
     }
 
     #[test]

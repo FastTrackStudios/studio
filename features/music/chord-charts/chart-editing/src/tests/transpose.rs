@@ -131,7 +131,7 @@ fn a_bar_behind_a_break_or_a_barline_moves_too() {
     assert!(moved.contains("\nA\n\\doubleBar E\n\\break \\finalBar D // E //\n"), "{moved}");
 }
 
-fn charts(at: &Path, out: &mut Vec<PathBuf>) {
+pub(super) fn charts(at: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
         let path = entry.path();
         if path.is_dir() {
