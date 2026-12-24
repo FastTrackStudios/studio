@@ -929,7 +929,7 @@ fn an_arrow_onto_a_chord_takes_its_top_note_and_a_range_all_of_it() {
 
 #[test]
 fn a_fermata_goes_on_a_rest_and_an_accent_does_not() {
-    let mut page = Page::new(&["C:44 r:44 E:44 F:44"]);
+    let mut page = Page::new(&["C:44 r4 E:44 F:44"]);
     page.click("note:1.0.0.0", PLAIN);
     page.run(ChartViewAction::StepChart { by: 1 });
     let accent = ChartViewAction::ToggleChordMark {

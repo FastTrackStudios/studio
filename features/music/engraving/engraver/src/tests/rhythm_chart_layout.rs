@@ -859,6 +859,6 @@ fn a_repeat_sign_keeps_the_slashes_of_its_bar() {
 
 #[test]
 fn a_fermata_stands_over_a_written_rest() {
-    let result = render("F - x\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{ C:44 r:44-fermata E:44 F:44 } >>\n");
+    let result = render("F - x\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{ C:44 r4-fermata E:44 F:44 } >>\n");
     assert_eq!(count_glyphs(&result.scene, '\u{E4C0}'), 1);
 }
