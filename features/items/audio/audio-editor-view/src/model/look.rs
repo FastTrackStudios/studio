@@ -60,6 +60,9 @@ pub fn key(key: AudioKey, camera: Camera, extent: &Extent, playhead: f64, select
         | AudioKey::NudgeEarlier
         | AudioKey::NudgeLater
         | AudioKey::NudgeFarEarlier
-        | AudioKey::NudgeFarLater => return None,
+        | AudioKey::NudgeFarLater
+        | AudioKey::Tool(_)
+        | AudioKey::SliceHere
+        | AudioKey::FillGaps => return None,
     })
 }

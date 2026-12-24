@@ -144,6 +144,19 @@ pub fn lanes(project: &ProjectState, look: &Look, shown: &Shown, playing: &[Rc<V
         .collect()
 }
 
+/// `lanes` with each `(row, items gone, items there now)` of `changed`.
+#[must_use]
+pub fn redrawn(lanes: &[Lane], changed: &[(usize, Vec<item::ItemId>, Vec<Item>)], selected: &[item::ItemId], sounds: Option<&Sounds>) -> Vec<Lane> {
+    let mut out = lanes.to_vec();
+    for (row, gone, now) in changed {
+        let Some(lane) = out.get_mut(*row) else { continue };
+        lane.pieces.retain(|piece| !gone.iter().any(|id| id.0 == piece.item));
+        lane.pieces.extend(now.iter().map(|item| piece(item, sounds, selected.contains(&item.id))));
+        lane.pieces.sort_by(|a, b| a.from.total_cmp(&b.from));
+    }
+    out
+}
+
 /// The lanes with the hits over them.
 #[must_use]
 pub fn sheet(project: &ProjectState, look: &Look, shown: &Shown, lanes: Rc<Vec<Lane>>, marks: Marks) -> Sheet {

@@ -209,6 +209,8 @@ pub enum Offer {
     /// The picked hits, locked, or let go again.
     Lock,
     Remove,
+    /// Every mic cut here.
+    Slice(f64),
     Add(ClassLabel, f64),
     Find(ClassLabel),
     /// This mic put on a drum, or none.
@@ -232,12 +234,14 @@ pub fn drums_of(group: &EditGroup, track: TrackId, now: Option<&ClassLabel>) -> 
 /// The menu over `on`, a hit that's picked, else over `at` of the drum
 /// there; `all_locked`, whether every picked one is.
 #[must_use]
-pub fn offers(on: bool, all_locked: bool, class: Option<&ClassLabel>, at: f64) -> Vec<Row> {
-    if on {
-        return vec![(if all_locked { "Unlock" } else { "Lock" }.to_owned(), false, Offer::Lock), ("Delete".to_owned(), false, Offer::Remove)];
+pub fn offers(on: Option<f64>, all_locked: bool, class: Option<&ClassLabel>, at: f64) -> Vec<Row> {
+    if let Some(cut) = on {
+        return vec![("Slice at it".to_owned(), false, Offer::Slice(cut)), (if all_locked { "Unlock" } else { "Lock" }.to_owned(), false, Offer::Lock), ("Delete".to_owned(), false, Offer::Remove)];
     }
-    let Some(class) = class else { return Vec::new() };
+    let slice = ("Slice here".to_owned(), false, Offer::Slice(at));
+    let Some(class) = class else { return vec![slice] };
     vec![
+        slice,
         (format!("Add a {} hit here", class.0), false, Offer::Add(class.clone(), at)),
         (format!("Find the {} hits", class.0), false, Offer::Find(class.clone())),
     ]

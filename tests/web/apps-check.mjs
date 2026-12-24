@@ -46,7 +46,7 @@ if (!dx && !live) {
 // labels them, and what each tab's page shows once it's there.
 const APPS = [
   {
-    name: "session", package: "session-app",
+    name: "session", package: "session",
     // Its top-level navigation (docs/apps.md): Home, Setlists and its own place;
     // `foreign` is a link to another app's place.
     places: ["Home", "Setlists", "Sessions"], own: "Sessions", foreign: "/signal",
