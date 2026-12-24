@@ -785,9 +785,9 @@ impl Keyflow {
 
     /// The page at the playhead of who plays the song it's joined to, while
     /// nothing plays here. Whether it is. Called at the screen's pace.
-    pub(crate) fn follow_joined(self) -> bool {
+    pub(crate) fn follow_joined(self, heard: &mut crate::live::HeardAt) -> bool {
         use crate::live::Follows;
-        let theirs = self.live.peek().as_ref().and_then(crate::live::Live::playing);
+        let theirs = self.live.peek().as_ref().and_then(|live| live.playing(heard));
         let (mut follows, mut playhead, mut resume) = (self.follows, self.playhead, self.resume);
         let was = *follows.peek();
         let now = crate::live::follow(was, theirs.is_some(), *playhead.peek() >= 0.0);

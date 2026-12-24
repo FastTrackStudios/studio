@@ -90,11 +90,12 @@ impl Live {
     }
 
     /// Where the song is, seconds, while someone it's joined to plays it:
-    /// the one who leads, else the first who plays.
+    /// the one who leads, else the first who plays. `heard` is what it goes
+    /// by from one look to the next.
     #[must_use]
-    pub fn playing(&self) -> Option<f64> {
+    pub fn playing(&self, heard: &mut HeardAt) -> Option<f64> {
         self.joined.as_ref()?;
-        played(&self.host.session(), self.me, (self.clock)())
+        heard.now(played(&self.host.session(), self.me), (self.clock)())
     }
 
     /// Our own colour, as everyone else sees it.
@@ -105,8 +106,23 @@ impl Live {
     }
 }
 
-/// Where someone other than `me` in `session` plays, at `now_ms`.
-fn played(session: &session::Session, me: session::Author, now_ms: f64) -> Option<f64> {
+/// Someone's playhead as it last came, and when that was here. Their own
+/// time of it is on their program's clock, which isn't ours: they send it
+/// again every couple of seconds while they play, so it's never far out.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HeardAt(Option<(session::Playhead, f64)>);
+
+impl HeardAt {
+    /// Where `theirs` is at `now_ms`, seconds; none: they don't play.
+    fn now(&mut self, theirs: Option<session::Playhead>, now_ms: f64) -> Option<f64> {
+        let came = self.0.filter(|(before, _)| Some(*before) == theirs).map_or(now_ms, |(_, came)| came);
+        self.0 = theirs.map(|theirs| (theirs, came));
+        theirs.map(|theirs| session::Playhead { at_ms: came, ..theirs }.seconds_at(now_ms).max(0.0))
+    }
+}
+
+/// The playhead of someone other than `me` in `session` who plays.
+fn played(session: &session::Session, me: session::Author) -> Option<session::Playhead> {
     let leader = session.leader();
     session
         .devices()
@@ -114,7 +130,7 @@ fn played(session: &session::Session, me: session::Author, now_ms: f64) -> Optio
         .filter(|device| device.author != me)
         .filter_map(|device| Some((device.author.person, device.presence.playhead.filter(|playhead| playhead.playing)?)))
         .min_by_key(|(person, _)| Some(*person) != leader)
-        .map(|(_, playhead)| playhead.seconds_at(now_ms).max(0.0))
+        .map(|(_, playhead)| playhead)
 }
 
 /// Whose playhead the page shows, when a joined song is played there.
@@ -283,7 +299,7 @@ pub(crate) fn splice<'a>(from: &str, to: &'a str) -> (usize, usize, &'a str) {
 mod follow_tests {
     use session::{Author, DeviceId, DeviceKind, PersonId, PersonKind, Playhead, Presence, Role, Session, SessionAction};
 
-    use super::{Follows, follow, played};
+    use super::{Follows, HeardAt, follow, played};
 
     fn author(person: u64) -> Author {
         Author { person: PersonId(person), device: DeviceId(person) }
@@ -302,12 +318,25 @@ mod follow_tests {
 
     #[test]
     fn a_joined_song_is_where_it_is_played() {
-        let at = |playheads: &[(bool, f64)], me| played(&session(playheads), author(me), 3_000.0);
-        assert_eq!(at(&[(true, 8.0), (false, 0.0)], 2), Some(10.0), "worked out between sends");
+        let at = |playheads: &[(bool, f64)], me| played(&session(playheads), author(me)).map(|playhead| playhead.seconds);
+        assert_eq!(at(&[(true, 8.0), (false, 0.0)], 2), Some(8.0));
         assert_eq!(at(&[(false, 8.0), (false, 0.0)], 2), None);
         assert_eq!(at(&[(true, 8.0)], 1), None, "never our own");
-        assert_eq!(at(&[(true, 8.0), (true, 40.0), (false, 0.0)], 3), Some(10.0), "the leader's first");
-        assert_eq!(at(&[(false, 8.0), (true, 40.0), (false, 0.0)], 3), Some(42.0));
+        assert_eq!(at(&[(true, 8.0), (true, 40.0), (false, 0.0)], 3), Some(8.0), "the leader's first");
+        assert_eq!(at(&[(false, 8.0), (true, 40.0), (false, 0.0)], 3), Some(40.0));
+    }
+
+    /// Their clock starts when their program does, ours in 1970.
+    #[test]
+    fn it_goes_on_between_sends_whatever_their_clock_says() {
+        let sent = |seconds: f64, at_ms: f64| Some(Playhead { playing: true, seconds, at_ms, rate: 1.0 });
+        let mut heard = HeardAt::default();
+        let start = 1_700_000_000_000.0;
+        assert_eq!(heard.now(sent(8.0, 1_000.0), start), Some(8.0));
+        assert_eq!(heard.now(sent(8.0, 1_000.0), start + 500.0), Some(8.5));
+        assert_eq!(heard.now(sent(9.0, 2_000.0), start + 1_010.0), Some(9.0), "sent again");
+        assert_eq!(heard.now(None, start + 1_100.0), None);
+        assert_eq!(heard.now(sent(9.0, 2_000.0), start + 5_000.0), Some(9.0), "played again from there");
     }
 
     #[test]

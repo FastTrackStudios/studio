@@ -102,9 +102,10 @@ pub fn KeyflowWindow(
     use_future(move || async move {
         let mut said: Option<String> = None;
         let mut playing = false;
+        let mut joined = crate::live::HeardAt::default();
         loop {
             futures_timer::Delay::new(std::time::Duration::from_millis(33)).await;
-            if keyflow.follow_joined() {
+            if keyflow.follow_joined(&mut joined) {
                 continue;
             }
             let Some(player) = keyflow.player.peek().clone() else { continue };

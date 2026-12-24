@@ -936,12 +936,16 @@ impl Studio {
         self.host.set_presence(self.presence(), now_ms);
     }
 
+    fn playhead_now(&self, now_ms: f64) -> session::Playhead {
+        let state = self.transport.state();
+        let time::Seconds(seconds) = state.rate.seconds(state.position_at(self.transport.now()));
+        session::Playhead { playing: state.playing, seconds, at_ms: now_ms, rate: state.play_rate }
+    }
+
     /// Our playhead, sent when it isn't where everyone works it out to be:
     /// started, stopped, moved, or at another speed.
     fn look_at_playhead(&mut self, now_ms: f64) {
-        let state = self.transport.state();
-        let time::Seconds(seconds) = state.rate.seconds(state.position_at(self.transport.now()));
-        let here = session::Playhead { playing: state.playing, seconds, at_ms: now_ms, rate: state.play_rate };
+        let here = self.playhead_now(now_ms);
         let expected = self.playhead.unwrap_or(session::Playhead { playing: false, seconds: 0.0, at_ms: now_ms, rate: here.rate });
         if here.playing != expected.playing || here.rate != expected.rate || (here.seconds - expected.seconds_at(now_ms)).abs() > PLAYHEAD_OFF {
             self.playhead = Some(here);
@@ -951,8 +955,10 @@ impl Studio {
 
     /// Now and then (every two seconds): say who we are and what we have,
     /// so newcomers see us and anything lost is sent again, and forget
-    /// whoever has gone quiet.
+    /// whoever has gone quiet. Playing, where we are now: who has just
+    /// come, or has another clock, goes by when it reaches them.
     pub fn heartbeat(&mut self, now_ms: f64) {
+        self.playhead = Some(self.playhead_now(now_ms)).filter(|here| here.playing).or(self.playhead);
         self.host.set_presence(self.presence(), now_ms);
         self.host.heartbeat(now_ms);
     }
