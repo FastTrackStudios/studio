@@ -398,6 +398,35 @@ fn notes_are_copied_repeated_pasted_and_cut() {
 }
 
 #[test]
+fn what_was_copied_is_pasted_at_half_or_double_its_length_or_swapped() {
+    use ChartViewAction as A;
+    let mut page = Page::new(&["C:44 D:44. E:48 F:44", "r1", "r1", "G:42 A:42"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.288.0", SHIFT);
+    page.run(A::ChartCopy);
+    page.click("rest:2.0.0", PLAIN);
+    assert_eq!(page.run(A::ChartPasteHalf), 1);
+    assert_eq!(page.bar(2), "C4:48 D4:72 E4:24 F4:48 r:192");
+    page.click("rest:3.0.0", PLAIN);
+    page.click("note:2.0.0.0", PLAIN);
+    assert_eq!(page.run(A::ChartPasteDouble), 1);
+    assert_eq!(
+        (page.bar(2).as_str(), page.bar(3).as_str()),
+        ("C4:192 D4:192", "D4:96 E4:96 F4:192"),
+        "a note past the barline tied over it"
+    );
+    // The two of bar 4 for the first of them, which is then what is copied.
+    page.click("note:1.0.0.0", PLAIN);
+    page.run(A::ChartCopy);
+    page.click("note:4.0.0.0", PLAIN);
+    assert_eq!(page.run(A::ChartSwap), 1);
+    assert_eq!(page.bar(4), "C4:96 r:96 A4:192");
+    page.click("note:4.0.192.0", PLAIN);
+    page.run(A::ChartPaste);
+    assert_eq!(page.bar(4), "C4:96 r:96 G4:192", "what was there before is what's copied now");
+}
+
+#[test]
 fn a_slur_and_an_accent_go_on_the_notes_selected() {
     let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
     page.click("note:1.0.0.0", PLAIN);

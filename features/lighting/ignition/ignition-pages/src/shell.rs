@@ -185,6 +185,8 @@ pub enum ShellPress {
     Tap,
     /// Black out, or back.
     Black,
+    /// Black out and panic opened, each a key to hold.
+    Safety,
     /// The song played or paused; songs and sections stepped.
     Play,
     Song(isize),
@@ -383,6 +385,7 @@ fn LiveState(strip: Strip) -> Element {
         }
         Guarded { class: if black { "gn-live black on" } else { "gn-live black" }, ms: HOLD_MS, title: "Hold to black out", "data-strip-press": "black", "data-on": "{black}",
             on_fire: move |()| shell.press(ShellPress::Black),
+            on_tap: move |()| shell.press(ShellPress::Safety),
             span { class: "gn-live-k", "BLACK" br {} "OUT" }
         }
     }

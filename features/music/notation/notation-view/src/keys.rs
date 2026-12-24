@@ -110,6 +110,10 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('c', true, false) => Some(A::ChartCopy),
         ('x', true, false) => Some(A::ChartCut),
         ('v', true, false) => Some(A::ChartPaste),
+        // Shift held too: Ctrl+W is the window's.
+        ('Q', true, false) => Some(A::ChartPasteHalf),
+        ('W', true, false) => Some(A::ChartPasteDouble),
+        ('X', true, false) => Some(A::ChartSwap),
         ('s', false, false) => Some(A::ToggleSlur),
         ('S', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Staccato }),
         ('V', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Accent }),
@@ -215,6 +219,9 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ChartCopy
         | A::ChartCut
         | A::ChartPaste
+        | A::ChartPasteHalf
+        | A::ChartPasteDouble
+        | A::ChartSwap
         | A::ToggleSlur
         | A::ToggleTenuto
         | A::SwitchNoteTarget
