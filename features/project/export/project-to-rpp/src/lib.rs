@@ -20,6 +20,8 @@
 //! - every audio item on it: position, length, its source's file and
 //!   offset, gain, fades, mute, snap offset, loop, colour, timebase
 //!   (`BEAT`), rate and pitch (`PLAYRATE`);
+//! - its fixed lanes, the lane playing, its comps' areas, and each item's
+//!   lane ([`lanes`]);
 //! - its receives (`AUXRECV`) and hardware outputs (`HWOUT`), each with
 //!   its envelopes ([`sends`]);
 //! - its own envelopes (volume, pan, width, mute, trim, and any kept by
@@ -42,6 +44,7 @@ use std::fmt::Write as _;
 
 mod effects;
 mod envelopes;
+mod lanes;
 mod sends;
 
 use audio_item::{AudioItem, ChannelMode};
@@ -107,7 +110,8 @@ pub enum What {
     /// A track's trim or width (its strip's, not its envelopes'), its
     /// timebase stretched at tempo changes, or its automation mode.
     TrackSettings,
-    /// A track's fixed lanes and comps.
+    /// A track's fixed lanes and comps REAPER's lines can't hold
+    /// ([`lanes`]).
     Lanes,
     /// Groups and VCAs (`GROUP_FLAGS`).
     Groups { count: usize },
@@ -375,12 +379,12 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
     if *master != written {
         notes.add(&Place::Master, What::MasterStrip);
     }
-    if !project
-        .compings
-        .all()
-        .iter()
-        .all(|owned| matches!(owned.owner, project::lanes::Owner::Item(_)))
-    {
+    // An item's takes are listed with it; a track's lanes are written
+    // when REAPER's lines can hold them ([`lanes`]).
+    if project.compings.all().iter().any(|owned| match owned.owner {
+        project::lanes::Owner::Item(_) => false,
+        project::lanes::Owner::Track(track) => lanes::unwritten(project, track),
+    }) {
         notes.add(&place, What::Lanes);
     }
     let groups = project.groups.all().count();
@@ -466,6 +470,7 @@ fn write_track(
     // `MIDIOUT`: the device × 32 + its channel (0 each message's own); -1 none.
     let midi_output = strip.midi_output.map_or(-1, |out| i32::from(out.device) * 32 + i32::from(out.channel.unwrap_or(0)));
     let _ = writeln!(text, "    MIDIOUT {midi_output} -1");
+    text.push_str(&lanes::header(project, track.id));
     let parent_send = !project.routing.parent_send_off().contains(&track.id);
     let _ = writeln!(text, "    MAINSEND {} {}", u8::from(parent_send), strip.parent_offset);
     let written = Strip {
@@ -496,6 +501,7 @@ fn write_track(
     if let Some(Ok(chain)) = effects::input_chain(project, track.id, instances) {
         text.push_str(&chain);
     }
+    text.push_str(&lanes::areas(project, track.id));
     for item in project.items.all().iter().filter(|item| item.track == track.id) {
         write_item(item, project, n, text, notes, instances);
     }
@@ -531,6 +537,10 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
     }
     if let Some(mode) = item.timebase.and_then(beat) {
         let _ = writeln!(text, "      BEAT {mode}");
+    }
+    let lane = item.lane.map(|lane| lanes::item_place(project, item.track, lane));
+    if let Some(Some(place)) = &lane {
+        text.push_str(place);
     }
     if let Some(color) = item.color {
         let _ = writeln!(text, "      COLOR {} R", native(color));
@@ -573,7 +583,7 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
         || audio.channels != ChannelMode::Normal
         || item.timebase.is_some_and(|timebase| beat(timebase).is_none())
         || item.group.is_some()
-        || item.lane.is_some()
+        || lane.is_some_and(|place| place.is_none())
         || !item.stretch_markers.is_empty()
         || item.fade_in.curve != 0.0
         || item.fade_out.curve != 0.0;

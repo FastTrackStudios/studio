@@ -904,3 +904,37 @@ fn a_tracks_and_an_items_settings_are_written() {
     assert_eq!(second.items, first.items, "the same items:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): a track
+/// in fixed lanes, the tone on lanes A, B and C at three levels, and a
+/// comp lane C1 playing: its areas take 0–1 s from A, 1–2 s from B and
+/// 2–3 s from C with 10 ms crossfades, and REAPER cut its items from them.
+/// The lanes, the one playing, the comp and each item's lane are written
+/// and read back as they were.
+#[test]
+fn a_tracks_fixed_lanes_and_its_comp_are_written() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-fixed-lanes-and-comp.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    let track = first.tracks.all()[0].id;
+    let comping = first.compings.get(project::lanes::Owner::Track(track)).expect("its lanes");
+    let names: Vec<&str> = comping.lanes().iter().map(|lane| lane.name.as_str()).collect();
+    assert_eq!(names, ["C1", "A", "B", "C"]);
+    assert_eq!(comping.comps().len(), 1, "{:?}", comping.comps());
+    assert_eq!(comping.comps()[0].areas.len(), 3);
+    assert!(first.items.all().iter().all(|item| item.lane.is_some()), "every item in a lane");
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::Lanes | What::ItemSettings)), "the lanes are written: {said:?}");
+    let text = &written.text;
+    for line in ["    FREEMODE 2\n", "    LANESOLO 1 0 0 0 0 0 0 0\n", "    LANENAME \"C1\" \"A\" \"B\" \"C\"\n", "    ITEMLANES 4\n", "    LINKEDLANE 1 2 2 0 -1 0.01 0.01\n", "      YPOS 0.75 0.25 2\n"] {
+        assert!(text.contains(line), "{line:?} in:\n{text}");
+    }
+
+    let second = read(text);
+    assert_eq!(second.compings, first.compings, "the same lanes and comp:\n{text}");
+    // Their places in beats follow the project's timebase, written apart.
+    let placed = |state: &ProjectState| -> Vec<item::Item> { state.items.all().iter().map(|item| item::Item { beats: None, ..item.clone() }).collect() };
+    assert_eq!(placed(&second), placed(&first), "the same items, in the same lanes:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}

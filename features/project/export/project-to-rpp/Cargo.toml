@@ -21,6 +21,8 @@ tempo-map.workspace = true
 time.workspace = true
 # Timebases, written as `BEAT` and `TIMELOCKMODE`.
 timebase.workspace = true
+# A track's lanes and comps, written as REAPER's fixed lanes.
+comping.workspace = true
 effect-chains.workspace = true
 # Envelopes and automation items, written as REAPER's chunks (`rpp` writes them).
 automation.workspace = true

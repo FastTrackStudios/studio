@@ -18020,6 +18020,7 @@ dependencies = [
  "audio-item",
  "automation",
  "base64 0.22.1",
+ "comping",
  "curve",
  "effect-chains",
  "item",
