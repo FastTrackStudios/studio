@@ -12,6 +12,8 @@
 
 use dsp_core::num;
 
+use std::f64::consts::PI;
+
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
 
@@ -36,6 +38,38 @@ pub(crate) fn write_partition(padded: &mut [f64; FFT_LEN], taps: &[f64]) {
     }
 }
 
+/// The most `ir` turns any one frequency up by: at least that, and at most
+/// 1.09 times it. 0 for an empty IR. Allocates, and transforms four times the
+/// IR's length: a background thread's work, as preparing it is.
+///
+/// The transform sees the response at its own frequencies only. Between two
+/// of them the response of `len` taps rises above the higher by no more than
+/// `1 / cos(π (len − 1) / 2N)`, `N` the transform's length: a trigonometric
+/// polynomial of degree `(len − 1) / 2`, held at `N` even points (Ehlich and
+/// Zeller, 1964).
+#[must_use]
+pub(crate) fn strongest(ir: &[f64]) -> f64 {
+    if ir.is_empty() {
+        return 0.0;
+    }
+    let padded_len = ir.len().saturating_mul(4).next_power_of_two();
+    // A planner of its own: a worker's lives as long as the app, and would
+    // hold on to the tables of every length it met.
+    let fft = RealFftPlanner::<f64>::new().plan_fft_forward(padded_len);
+    let mut padded = fft.make_input_vec();
+    for (to, tap) in padded.iter_mut().zip(ir) {
+        *to = *tap;
+    }
+    let mut spectrum = fft.make_output_vec();
+    if fft.process(&mut padded, &mut spectrum).is_err() {
+        // Can't happen with the lengths it gave; the taps' sum is a bound too.
+        return ir.iter().map(|tap| tap.abs()).sum();
+    }
+    let highest = spectrum.iter().map(|bin| bin.norm_sqr()).fold(0.0, f64::max).sqrt();
+    let between = PI * num::count_to_f64(ir.len().saturating_sub(1)) / (2.0 * num::count_to_f64(padded_len));
+    highest / between.cos()
+}
+
 /// Single-channel pre-FFT'd IR.
 #[derive(Clone)]
 pub struct PreparedIr {
@@ -43,6 +77,10 @@ pub struct PreparedIr {
     pub partitions: Vec<Vec<Complex<f64>>>,
     /// Compensation gain to apply to the IFFT output.
     pub gain: f64,
+    /// The most the IR, played with `gain`, turns any one frequency up by
+    /// (an upper bound, [`strongest`]). What feeds its output back divides
+    /// by this, or it doesn't fade.
+    pub peak: f64,
     /// Original IR length in samples (for diagnostics / UI).
     pub original_len: usize,
 }
@@ -54,6 +92,7 @@ impl PreparedIr {
         Self {
             partitions: Vec::new(),
             gain: 1.0,
+            peak: 0.0,
             original_len: 0,
         }
     }
@@ -78,6 +117,14 @@ impl PreparedIr {
     ///
     /// Panics if the FFT computation fails.
     pub fn build_with_planner(ir: &[f64], planner: &mut RealFftPlanner<f64>) -> Self {
+        let mut prepared = Self::build_unmeasured(ir, planner);
+        prepared.peak = prepared.gain * num::count_to_f64(FFT_LEN) * strongest(ir);
+        prepared
+    }
+
+    /// [`Self::build_with_planner`] with `peak` left at 0, for an IR whose
+    /// peak is known without measuring it.
+    pub(crate) fn build_unmeasured(ir: &[f64], planner: &mut RealFftPlanner<f64>) -> Self {
         if ir.is_empty() {
             return Self::empty();
         }
@@ -113,6 +160,7 @@ impl PreparedIr {
         Self {
             partitions,
             gain,
+            peak: 0.0,
             original_len: ir.len(),
         }
     }
@@ -190,4 +238,59 @@ impl PreparedIrPair {
 pub enum IrTrash {
     Prepared(PreparedIr),
     Raw(std::sync::Arc<Vec<f64>>),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dsp_core::golden::signal::{noise, widen};
+
+    /// The response's magnitude at `points` frequencies up to half the rate,
+    /// each summed tap by tap: the strongest.
+    fn dense(ir: &[f64], points: usize) -> f64 {
+        (0..=points)
+            .map(|k| {
+                let w = PI * num::count_to_f64(k) / num::count_to_f64(points);
+                let turn = Complex::from_polar(1.0, w);
+                ir.iter().rev().fold(Complex::new(0.0, 0.0), |sum, tap| sum * turn + *tap).norm()
+            })
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn the_strongest_frequency_is_never_understated_and_hardly_over() {
+        let tone =
+            |hz: f64, len: usize| -> Vec<f64> { (0..len).map(|n| (2.0 * PI * hz * num::count_to_f64(n) / 48_000.0).sin()).collect() };
+        let mut two_taps = vec![0.0; 64];
+        two_taps[0] = 1.0;
+        two_taps[37] = -0.8;
+        let irs: [(&str, Vec<f64>); 9] = [
+            ("one tap", vec![0.0, 0.0, -0.7, 0.0]),
+            ("length 1", vec![0.3]),
+            ("length 2", vec![1.0, -1.0]),
+            ("two taps", two_taps),
+            ("noise", widen(&noise(1000, 7))),
+            ("noise, a power of two long", widen(&noise(1024, 8))),
+            // Bins of the 4096 the transform takes are 11.7 Hz apart.
+            ("a tone on a bin", tone(937.5, 1024)),
+            ("a tone between bins", tone(943.359_375, 1024)),
+            ("a tone between bins, an odd length", tone(5_005.0, 777)),
+        ];
+        for (name, ir) in irs {
+            let (bound, dense) = (strongest(&ir), dense(&ir, 1 << 15));
+            assert!(bound >= dense * (1.0 - 1e-12), "{name}: {bound} is under {dense}");
+            assert!(bound <= dense * 1.09, "{name}: {bound} is far over {dense}");
+        }
+        assert_eq!(strongest(&[]).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(PreparedIr::build(&[]).peak.to_bits(), 0.0_f64.to_bits());
+    }
+
+    /// With the make-up gain in it: a lone tap comes out twice as loud.
+    #[test]
+    fn the_peak_is_of_the_ir_as_it_is_played() {
+        let mut ir = vec![0.0; 700];
+        ir[600] = 0.25;
+        let peak = PreparedIr::build(&ir).peak;
+        assert!((2.0..2.0 * 1.09).contains(&peak), "{peak}");
+    }
 }
