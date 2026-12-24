@@ -382,12 +382,12 @@ pub fn InkLayer(
                 onkeydown: move |event: KeyboardEvent| {
                     event.stop_propagation();
                     let mut put = put;
-                    match event.key() {
-                        Key::Escape => {
+                    match event.key().to_string().as_str() {
+                        "Escape" => {
                             words.set(String::new());
                             typing.set(None);
                         }
-                        Key::Enter => put(),
+                        "Enter" => put(),
                         _ => {}
                     }
                 },
