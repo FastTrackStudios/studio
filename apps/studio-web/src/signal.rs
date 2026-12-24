@@ -715,7 +715,9 @@ mod web {
             }
         }
         // The input remembered here, else the default one.
-        ask(&rig, "useInput", &[]).await.map_err(|why| format!("No instrument: {why}"))?;
+        ask(&rig, "useInput", &[])
+            .await
+            .map_err(|why| format!("no instrument input. Plug one in and let this page use the microphone ({why})"))?;
         let library = library.cloned();
         let fetch_bytes = Closure::<dyn FnMut(JsValue) -> Promise>::new(move |path: JsValue| {
             let library = library.clone();

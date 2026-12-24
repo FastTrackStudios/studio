@@ -264,7 +264,15 @@ impl Highlighter {
                 | "int"
                 | "breakdown"
                 | "bd"
-        );
+                | "pre"
+                | "solo"
+                | "tag"
+                | "vamp"
+                | "refrain"
+                | "turnaround"
+                | "opening"
+        ) || first_word_lower.starts_with("pre-")
+            || first_word_lower.starts_with("post-");
 
         // Also check for preset modifiers (Down, Build, etc.)
         let is_preset_modifier = matches!(
@@ -1245,6 +1253,14 @@ mod tests {
         assert!(has(line, " the end", HighlightKind::Comment), "{:?}", read(line));
         // Not closed on its line: what's after the `;` may still be a comment.
         assert!(has("<< C ; not yet", " not yet", HighlightKind::Comment));
+    }
+
+    #[test]
+    fn every_section_the_palette_adds_is_one() {
+        for word in ["IN", "VS", "PRE", "CH", "BR", "INST", "SOLO", "OUT", "Pre-Chorus"] {
+            let line = format!("{word} 8");
+            assert!(has(&line, word, HighlightKind::Section) && has(&line, "8", HighlightKind::MeasureCount), "{:?}", read(&line));
+        }
     }
 
     #[test]

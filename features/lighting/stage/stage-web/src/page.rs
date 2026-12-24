@@ -221,8 +221,8 @@ fn attach() -> Result<(), String> {
 /// A browser with no WebGPU adapter would draw nothing: say why instead.
 async fn webgpu() -> Result<(), String> {
     use wasm_bindgen::JsValue;
-    const NO_WEBGPU: &str = "This browser has no WebGPU, which the stage needs (Chrome, Edge, Safari 26).";
-    const NO_ADAPTER: &str = "This browser has WebGPU but gave no adapter (on Linux, Chrome needs --enable-unsafe-webgpu).";
+    const NO_WEBGPU: &str = "No stage picture in this browser: open it in Chrome, Edge or Safari 26.";
+    const NO_ADAPTER: &str = "No stage picture: this browser can't use the graphics card (WebGPU found none).";
     let window = web_sys::window().ok_or("no window")?;
     let gpu = js_sys::Reflect::get(&window.navigator(), &JsValue::from_str("gpu")).map_err(|_| NO_WEBGPU.to_owned())?;
     if gpu.is_undefined() || gpu.is_null() {
