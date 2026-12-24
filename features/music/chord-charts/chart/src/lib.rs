@@ -269,6 +269,32 @@ impl Push {
     }
 }
 
+/// A mark only a note has, not a chord symbol: a drum's, or how it's let go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteMark {
+    /// `-x`: an X for its head (a cymbal, a hi-hat).
+    Cross,
+    /// `-ghost`: its head in parentheses, hardly played.
+    Ghost,
+    /// `-trem1` to `-trem3`: one to three strokes through its stem.
+    Tremolo,
+    /// `-!`: as short as it can be, a wedge over it.
+    Staccatissimo,
+    /// `-fall`: dropped away from, off its end.
+    Fall,
+}
+
+impl NoteMark {
+    pub const ALL: [NoteMark; 5] = [
+        NoteMark::Cross,
+        NoteMark::Ghost,
+        NoteMark::Tremolo,
+        NoteMark::Staccatissimo,
+        NoteMark::Fall,
+    ];
+}
+
 /// What a chord is played with: a mark over or under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -339,7 +365,7 @@ pub enum HeaderField {
 }
 
 /// The clefs a chart's header can name.
-pub const CLEFS: [&str; 4] = ["bass", "treble", "alto", "tenor"];
+pub const CLEFS: [&str; 5] = ["bass", "treble", "alto", "tenor", "percussion"];
 
 /// What a bar is marked with, as a palette offers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -729,7 +755,7 @@ impl ChartPage {
                 }
                 if *field == HeaderField::Clef && !value.trim().is_empty() && !CLEFS.contains(&value.trim()) {
                     return Err(ChartRefusal::NotAMark {
-                        why: String::from("a chart's clef is bass, treble, alto or tenor"),
+                        why: String::from("a chart's clef is bass, treble, alto, tenor or percussion"),
                     });
                 }
                 Ok(())

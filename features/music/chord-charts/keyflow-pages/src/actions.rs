@@ -8,7 +8,7 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{Articulation, BarMark, ChartViewAction, Navigation, Push, Starts, Swell};
+use chart::{Articulation, BarMark, ChartViewAction, Navigation, NoteMark, Push, Starts, Swell};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
@@ -90,6 +90,8 @@ pub enum Action {
     /// One beam over the notes selected, or a note by itself.
     Beam,
     Tenuto,
+    /// A drum note's X head, parentheses or tremolo; a staccatissimo, a fall.
+    NoteMark(NoteMark),
     Rest,
     /// A space on chord symbols (`s4`): silent, not drawn.
     SilentSpace,
@@ -516,6 +518,11 @@ impl Action {
             Action::Tenuto,
             Action::Articulate(Articulation::Fermata),
             Action::Articulate(Articulation::Stop),
+            Action::NoteMark(NoteMark::Cross),
+            Action::NoteMark(NoteMark::Ghost),
+            Action::NoteMark(NoteMark::Tremolo),
+            Action::NoteMark(NoteMark::Staccatissimo),
+            Action::NoteMark(NoteMark::Fall),
             Action::AddBar,
             Action::RemoveBar,
             Action::RenameSection,
@@ -589,6 +596,11 @@ impl Action {
             Action::Slur => "note.slur".into(),
             Action::Beam => "note.beam".into(),
             Action::Tenuto => "note.tenuto".into(),
+            Action::NoteMark(NoteMark::Cross) => "note.cross".into(),
+            Action::NoteMark(NoteMark::Ghost) => "note.ghost".into(),
+            Action::NoteMark(NoteMark::Tremolo) => "note.tremolo".into(),
+            Action::NoteMark(NoteMark::Staccatissimo) => "note.staccatissimo".into(),
+            Action::NoteMark(NoteMark::Fall) => "note.fall".into(),
             Action::Rest => "note.rest".into(),
             Action::SilentSpace => "note.space".into(),
             Action::Tuplet(notes) => format!("note.{}", tuplet_name(notes).to_lowercase()),
@@ -681,6 +693,11 @@ impl Action {
             Action::Slur => "Slur".into(),
             Action::Beam => "Beam".into(),
             Action::Tenuto => "Tenuto".into(),
+            Action::NoteMark(NoteMark::Cross) => "X notehead (cymbal, hi-hat)".into(),
+            Action::NoteMark(NoteMark::Ghost) => "Ghost note".into(),
+            Action::NoteMark(NoteMark::Tremolo) => "Tremolo: 1, 2, 3 strokes, then none".into(),
+            Action::NoteMark(NoteMark::Staccatissimo) => "Staccatissimo".into(),
+            Action::NoteMark(NoteMark::Fall) => "Fall".into(),
             Action::Rest => "Rest".into(),
             Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
             Action::Tuplet(notes) => tuplet_name(notes).into(),
@@ -803,7 +820,7 @@ impl Action {
             Action::Articulate(Articulation::Accent) => "Shift+V",
             Action::Articulate(Articulation::Staccato) => "Shift+S",
             Action::Articulate(Articulation::Marcato) => "Shift+O",
-            Action::Tenuto | Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
+            Action::Tenuto | Action::NoteMark(_) | Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
             Action::AddSection(_) => "palette",
             Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
             Action::Transpose(_) => "Ctrl+Shift+↓",
@@ -930,6 +947,7 @@ impl Action {
             Action::Slur => page(V::ToggleSlur),
             Action::Beam => page(V::ToggleBeam),
             Action::Tenuto => page(V::ToggleTenuto),
+            Action::NoteMark(mark) => page(V::ToggleNoteMark { mark }),
             Action::Rest => page(V::EnterRest),
             Action::SilentSpace => page(V::EnterSpace),
             Action::Tuplet(notes) => page(V::MakeTuplet { notes }),

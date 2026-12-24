@@ -74,6 +74,9 @@ pub const WINDOWS_OWN: &[&str] = &[
     "arrangement",
     // What a window's MIDI editor shows: its grid, snap, lane and camera.
     "midi_editor",
+    // The audio editor shown: its keys, and what it shows.
+    "audio_editor",
+    "audio_editor_view",
     // The chart shown's keys (its selection, its input modes).
     "chart_view",
     // The 3D stage shown's camera (its presets, saved views, following cuts).

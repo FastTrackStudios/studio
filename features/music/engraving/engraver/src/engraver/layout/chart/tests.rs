@@ -2677,6 +2677,53 @@ fn a_section_named_over_its_staff_leaves_the_width_to_the_music() {
     }
 }
 
+/// A phone's sections stand evenly: a direction over a section's first bar
+/// has its room in the heading, not in an empty band before it, and words
+/// hung low under stems stay clear of the next section's name.
+#[test]
+fn a_phone_s_sections_stand_evenly() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let config = ChartLayoutConfig::phone_column(None);
+    let sp = config.spatium;
+    let text = "Even - Test\n#G 100bpm 4/4\n\nVS 4\nG C D G\n\nCH 4\n^\"Lift\" G C D G\n\nVS 4\nG C D G\n\nBR 4\nG_8 C_8 D_4 G_2 C D G\n[lyrics lrc]\n@1 Low @2 words\n\nCH 4\nG C D G\n";
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("it reads");
+    let layout = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 460.0 }, &config);
+    let (mut capsules, mut words) = (Vec::new(), None);
+    for (node, at) in layout.scene.iter_with_transforms() {
+        for command in &node.commands {
+            match command {
+                PaintCommand::Rect {
+                    rect,
+                    corner_radius: Some(_),
+                    ..
+                } => capsules.push(at.transform_rect_bbox(*rect)),
+                PaintCommand::Text { text, position, .. } if text.contains("words") => words = Some((at * *position).y),
+                _ => {}
+            }
+        }
+    }
+    capsules.sort_by(|a, b| a.y0.total_cmp(&b.y0));
+    assert_eq!(capsules.len(), 5, "{capsules:?}");
+    // From the staff over a section's name to the name.
+    let over = |n: usize| {
+        let above = layout
+            .beat_positions
+            .iter()
+            .map(|beat| beat.staff_y + beat.staff_height)
+            .filter(|bottom| *bottom < capsules[n].y0);
+        capsules[n].y0 - above.fold(f64::NEG_INFINITY, f64::max)
+    };
+    assert!(
+        (over(1) - over(2)).abs() < 0.01,
+        "a direction makes no band: {} and {} spaces",
+        over(1) / sp,
+        over(2) / sp
+    );
+    let words = words.expect("the words are drawn");
+    let clear = (capsules[4].y0 - words) / sp;
+    assert!((1.0..4.0).contains(&clear), "the next name is {clear} spaces under the words");
+}
+
 /// The words under a line of a phone's column keep only the room they need:
 /// the next line's chords are clear of them, and close.
 #[test]
