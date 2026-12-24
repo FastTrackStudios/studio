@@ -184,7 +184,7 @@ fn Transport() -> Element {
     let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
     let mut practising = keyflow.practising;
     let practice = keyflow.practice();
-    let slower = (practice.speed != 1.0).then(|| format!(" · {:.0}%", practice.speed * 100.0)).unwrap_or_default();
+    let slower = if practice.speed == 1.0 { String::new() } else { format!(" · {:.0}%", practice.speed * 100.0) };
     rsx! {
         div {
             "data-phone": "transport-row",

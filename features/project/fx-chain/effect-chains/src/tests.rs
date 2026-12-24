@@ -219,3 +219,18 @@ fn a_block_moves_into_another_owners_chain_or_stays_and_says_why() {
     let past = EffectsMove::MoveBlockToChain { block: "1".into(), owner: Owner::Master, layer: None, at: Some(5) };
     assert!(matches!(chains().move_block(&past, there), Err(EffectsError::Signal(SignalError::OutOfRange { .. }))));
 }
+
+#[test]
+fn a_chains_own_refusal_is_written_with_its_own_word_and_reads_back_as_itself() {
+    let refusals = [
+        EffectsError::Signal(SignalError::NoSuchLayer { layer: "Nope".into() }),
+        EffectsError::Signal(SignalError::NoSuchEffect { block: "1".into(), kind: "reverbb".into(), nearest: vec!["reverb".into()] }),
+        EffectsError::NotABlockNumber { block: "eq".into() },
+    ];
+    for refusal in refusals {
+        let written = serde_json::to_value(&refusal).unwrap();
+        assert_eq!(serde_json::from_value::<EffectsError>(written.clone()).unwrap(), refusal, "{written}");
+    }
+    let written = serde_json::to_value(EffectsError::Signal(SignalError::NoSuchLayer { layer: "Nope".into() })).unwrap();
+    assert_eq!(written, serde_json::json!({ "error": "no_such_layer", "layer": "Nope" }));
+}

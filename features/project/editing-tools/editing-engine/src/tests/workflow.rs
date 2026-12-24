@@ -420,6 +420,44 @@ fn a_revert_keeps_what_a_hand_placed_only_when_asked() {
     assert_eq!(group(&back).event(&chosen.id).unwrap().placed, None, "and forgotten");
 }
 
+/// The silences an edit leaves are listed, then filled on every track with
+/// no hit moved, or accepted as they are and not listed again.
+#[test]
+fn gaps_are_filled_or_accepted() {
+    let (song, _, _, engine) = prepared();
+    let (edited, ..) = run(&engine, &song, quantize(16));
+    let g = group(&edited);
+    let was: Vec<f64> = g.events.iter().map(|e| plays(&edited, &e.id)).collect();
+    // 60 ms of ring taken out of every track, away from any hit.
+    let at = was.windows(2).find(|w| w[1] - w[0] > 0.2).map(|w| w[0] + 0.1).expect("a ring");
+    let span = editing::Span { from: at, to: at + 0.06 };
+    let (gapped, ..) = run(&engine, &edited, EditRequest::RemoveSpan { group: GROUP, span, tracks: Vec::new() });
+    let gaps = |song: &Song| {
+        let query = editing::EditQuery::Judge { group: GROUP, place: Where::everywhere(), settings: Patch::default(), kinds: vec![editing::SpotKind::Gap], limit: None };
+        let editing::EditAnswer::Judge(judged) = engine.read(song.clone(), query).unwrap() else { panic!("judged") };
+        judged.spots.iter().map(|spot| spot.at).collect::<Vec<_>>()
+    };
+    let listed = gaps(&gapped);
+    assert_eq!(listed.len(), 1, "{listed:?}");
+
+    let (filled, ..) = run(&engine, &gapped, EditRequest::FillGaps { group: GROUP, place: Where::everywhere() });
+    assert_eq!(gaps(&filled), Vec::<f64>::new());
+    let cut = cuts(&filled, &g.tracks[0]);
+    for t in &g.tracks[1..] {
+        assert_eq!(cuts(&filled, t), cut, "every track alike");
+    }
+    for (e, was) in g.events.iter().zip(&was) {
+        assert!((plays(&filled, &e.id) - was).abs() < 1e-6, "{} moved", e.id.0);
+    }
+    let (elsewhere, ..) = run(&engine, &gapped, EditRequest::FillGaps { group: GROUP, place: Where::span(at + 1.0, at + 1.5) });
+    assert_eq!(gaps(&elsewhere), listed, "only where asked");
+
+    let mut kept = gapped;
+    let places = vec![editing::Accepted { kind: editing::SpotKind::Gap, at: listed[0] }];
+    kept.editing = kept.editing.apply(&EditingAction::AcceptPlaces { id: GROUP, places, again: false }).unwrap();
+    assert_eq!(gaps(&kept), Vec::<f64>::new());
+}
+
 #[test]
 fn detecting_on_every_take_says_it_cant_yet() {
     let (song, _, _, engine) = prepared();

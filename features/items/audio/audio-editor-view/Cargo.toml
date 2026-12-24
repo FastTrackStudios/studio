@@ -20,6 +20,8 @@ audio-item.workspace = true
 comping.workspace = true
 # The tracks edited as one, their hits, what's asked of the engine.
 editing.workspace = true
+# Where slices meet, and the gaps between them filled as the engine fills them.
+slicing-dsp.workspace = true
 # Which drum a track is, by its name and folders.
 edit-classes-dsp.workspace = true
 project.workspace = true

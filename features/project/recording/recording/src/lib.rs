@@ -222,15 +222,20 @@ pub struct RecordingSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RecordingAction {
+    /// How recording starts and stops: freely, or by a punch or loop range.
     SetRecordMode { mode: RecordMode },
+    /// Which lane a new take lands on.
     SetTakeLanePolicy { policy: LanePolicy },
     /// The pre-roll, in measures (0 is none, and turns it off).
     SetPreRoll { measures: f64 },
+    /// The pre-roll twice as long.
     DoublePreRoll,
+    /// The pre-roll half as long.
     HalvePreRoll,
     /// The pre-roll played before recording, or not. On with no length,
     /// it's a measure (a pre-roll leads by something).
     SetPreRollOn { on: bool },
+    /// Count in before recording, or don't.
     SetCountIn { on: bool },
     /// The post-roll, in measures (0 is none, and turns it off).
     SetPostRoll { measures: f64 },

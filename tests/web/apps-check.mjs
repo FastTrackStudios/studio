@@ -1,7 +1,6 @@
 // The three apps' web builds in headless Chrome (docs/apps.md, "Web"): each
 // bundle served at the root of an origin of its own (as the deploy's subdomains
-// are; only the exact path `/` is the site's landing page, the app's home is
-// `/home`), opened on the made-up library at a
+// are: the app is at `/`, and its home's address is `/home`), opened on the made-up library at a
 // phone's and a desktop's width. Each lands on a set's Overview; Open goes
 // into its view; every tab of the view shows its page; Back returns to the
 // Overview. Ignition is its view alone (docs/apps.md, "No launchers"): its own
@@ -18,8 +17,8 @@
 //
 // With APPS_LIVE the apps are the deployed sites, not local bundles: the same
 // walk through the made-up library (`?fixture`), plus what only a deploy has:
-// the landing at exactly `/` (and its Open app link to the app's home), the
-// app everywhere else (`/home`, `/setlists/<id>`, `/auth/callback`), real 404s
+// the app at `/`, `/index.html`, `/home` and every other path that isn't a file
+// (`/setlists/<id>`, `/auth/callback`), one page and no redirect, real 404s
 // for files that aren't there (`/assets`, `/stage`, `/engine`, `/signal`,
 // `/_site`), the headers (COOP/COEP, `.wasm`), config.json, and Sign in going
 // to the issuer with this app's own `/auth/callback` and the issuer's answer
@@ -98,17 +97,14 @@ const types = {
 };
 
 // One app's bundle at the root of an origin of its own, as the deploy serves
-// each on its subdomain: exactly `/` is a placeholder landing with an Open app
-// link to /home; a file is that file; a file that isn't there under a folder of
-// files (assets/, stage/, engine/, signal/, _site/) is a 404; any other path is
-// the app's page (it routes itself).
-const landing = `<!doctype html><title>landing</title><a href="/home">Open app</a>`;
+// each on its subdomain: a file is that file; a file that isn't there under a
+// folder of files (assets/, stage/, engine/, signal/, _site/) is a 404; any
+// other path, `/` too, is the app's page (it routes itself).
 const filesOnly = ["/assets/", "/stage/", "/engine/", "/signal/", "/_site/"];
 function serve(root) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
-    if (url.pathname === "/" || url.pathname === "/index.html") return res.writeHead(200, { ...headers, "content-type": "text/html" }).end(landing);
     const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
     // The made-up library has no config.json.
     if (path === "/config.json") return res.writeHead(404, headers).end();
@@ -356,20 +352,18 @@ async function run() {
     const tag = `${app.name} live`;
     const html = (response) => /text\/html/.test(response.headers.get("content-type") ?? "");
     const isolated = (response) => response.headers.get("cross-origin-opener-policy") === "same-origin" && response.headers.get("cross-origin-embedder-policy") === "require-corp";
-    // The landing: exactly `/`, with a link (not a redirect) to the app's home.
+    // The app: `/`, `/index.html`, its home and its deep links are one page,
+    // answered where they're asked (no redirect), whatever the path.
     const root = await fetch(origin + "/", { redirect: "manual" });
     const rootText = await root.text();
-    check(`${tag}: / is the landing (200, html, not a redirect)`, root.status === 200 && html(root), `${root.status} ${root.headers.get("content-type")}`);
-    // Its button: "Open <app>" (or "Open app"), to this site's /home, written
-    // relative or absolute (the product landings, web/site, write it absolute).
-    const homeLink = new RegExp(`href=["'](?:${origin.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")})?/home["']`);
-    check(`${tag}: the landing has an Open app link to /home`, homeLink.test(rootText) && new RegExp(`open (app|${app.name})`, "i").test(rootText));
+    // The app's own page starts its bundle; a landing in front of it wouldn't.
+    const startsApp = /<script[^>]+src=["'][^"']*\/assets\/[^"']+\.js["']/;
+    check(`${tag}: / is the app (200, html, not a redirect)`, root.status === 200 && html(root) && /<title>/.test(rootText) && startsApp.test(rootText), `${root.status} ${root.headers.get("content-type")}`);
     const index = await fetch(origin + "/index.html", { redirect: "manual" });
-    check(`${tag}: /index.html is the landing too`, index.status === 200 && (await index.text()) === rootText, String(index.status));
-    // The app: its home and deep links are its page, whatever the path.
-    const home = await fetch(origin + "/home");
+    check(`${tag}: /index.html is the same page`, index.status === 200 && (await index.text()) === rootText, String(index.status));
+    const home = await fetch(origin + "/home", { redirect: "manual" });
     const homeText = await home.text();
-    check(`${tag}: /home is the app (200, html, not the landing)`, home.status === 200 && html(home) && /<title>/.test(homeText) && homeText !== rootText, `${home.status} ${home.headers.get("content-type")}`);
+    check(`${tag}: /home is the same page`, home.status === 200 && html(home) && homeText === rootText, `${home.status} ${home.headers.get("content-type")}`);
     check(`${tag}: COOP/COEP on / and /home`, isolated(root) && isolated(home), `${root.headers.get("cross-origin-opener-policy")} / ${root.headers.get("cross-origin-embedder-policy")}`);
     for (const path of ["/auth/callback?code=x&state=y", "/setlists/some-id", "/setlists/some-id/lyrics", "/s/some-org/some-token", "/any/other/path"]) {
       const response = await fetch(origin + path);

@@ -55,6 +55,7 @@ pub enum ChartViewAction {
     SelectWholeChart,
     /// The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End).
     ChartToFirst,
+    /// The input's cursor to the chart's last note (Ctrl+End).
     ChartToLast,
     /// The note a semitone up or down (↑, ↓).
     StepPitch {
@@ -91,8 +92,9 @@ pub enum ChartViewAction {
     /// The selected note or chord again at the cursor, as long; the notes
     /// selected again after themselves (R).
     RepeatNote,
-    /// The notes selected kept to paste (Ctrl+C), and made rests (Ctrl+X).
+    /// The notes selected kept to paste (Ctrl+C).
     ChartCopy,
+    /// The notes selected kept to paste, and made rests (Ctrl+X).
     ChartCut,
     /// The notes kept written from the note or beat selected (Ctrl+V).
     ChartPaste,
@@ -112,9 +114,11 @@ pub enum ChartViewAction {
     ToggleDot,
     /// The note twice as long, or half (W, Q).
     DoubleDuration,
+    /// The note half as long (Q).
     HalveDuration,
     /// The note a dot longer or shorter (Shift+W, Shift+Q).
     LengthenNote,
+    /// The note a dot shorter (Shift+Q).
     ShortenNote,
     /// The next note flat (-1), sharp (1) or natural (0) (-, +, =).
     SetAccidental {

@@ -14,4 +14,6 @@ The engine: the song's graph, its device, and every action the front ends send (
 - **A part's fields**: on `Engine` (`src/lib.rs`): the parts are its child modules and see them as they are.
 - **Effects made, automation, meters, taps, mixdown copies, peaks**: their existing modules in `src/` (`effects.rs`, `automate.rs`, `meters.rs`, `taps.rs`, `mixdown.rs`, `peaks.rs`).
 - **Preparing by the golden template, the guide, colours by name**: not the engine's. They're the `song-template` service (`golden-prepare` implements it over the engine's `project` and `media`), held by the apps that prepare songs.
+- **A request from outside the app** (an agent, the command line, HTTP), refused for an effect or parameter nobody has, then run: `src/parts/outside.rs`.
+- **What some actions would do, without doing it** (`preview.preview_actions`): `src/parts/preview.rs`, and what a step touched, found by comparing the document before and after, `src/parts/preview/diff.rs`.
 - **Tests**: `tests/<part or feature>.rs`; old Studio's ported suites keep their `old_` names.

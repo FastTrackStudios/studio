@@ -13,10 +13,14 @@ kind = "library"
 actions.workspace = true
 action-call.workspace = true
 changes.workspace = true
+history.workspace = true
 session.workspace = true
 architect-surface.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+effect-chains.workspace = true
 mixer.workspace = true
+signal.workspace = true
 track.workspace = true
+transport.workspace = true

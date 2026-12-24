@@ -266,16 +266,43 @@ fn reference(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../reference/6985ad98f").join(file)
 }
 
+/// `ask` of every action, in the table's order. Each wants a fresh engine,
+/// half a second to start, so a few are asked at once.
+fn of_every_action<T: Send>(ask: impl Fn(&'static actions::Entry) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)).min(8);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut answers: Vec<(usize, T)> = std::thread::scope(|scope| {
+        let asking: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut answers = Vec::new();
+                    loop {
+                        let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(entry) = CATALOG.get(at) else { return answers };
+                        answers.push((at, ask(entry)));
+                    }
+                })
+            })
+            .collect();
+        asking.into_iter().flat_map(|thread| thread.join().expect("asked")).collect()
+    });
+    answers.sort_by_key(|(at, _)| *at);
+    answers.into_iter().map(|(_, answer)| answer).collect()
+}
+
 #[test]
 fn every_action_says_whether_the_engine_serves_it() {
     let mut unmade = Vec::new();
     let mut rows: Vec<(&actions::Entry, Served)> = Vec::new();
-    for entry in CATALOG {
-        match make(entry) {
-            Ok(action) => {
-                let (engine, _library) = offline();
-                rows.push((entry, served(&engine, action)));
-            }
+    let asked = of_every_action(|entry| {
+        make(entry).map(|action| {
+            let (engine, _library) = offline();
+            served(&engine, action)
+        })
+    });
+    for (entry, answer) in CATALOG.iter().zip(asked) {
+        match answer {
+            Ok(served) => rows.push((entry, served)),
             Err(why) => unmade.push(format!("{}: {why}", entry.name)),
         }
     }
@@ -404,10 +431,8 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
     };
     let (mut answered, mut refused, mut not_served, mut windows) = (0, BTreeMap::<String, usize>::new(), 0, 0);
     let mut problems = Vec::new();
-    for entry in CATALOG {
-        let name = entry.name.to_string();
-        let Ok(action) = make(entry) else { continue };
-        let mut args = serde_json::to_value(&action).expect("an action serializes");
+    let replies = of_every_action(|entry| {
+        let mut args = serde_json::to_value(make(entry).ok()?).expect("an action serializes");
         if let Some(fields) = args.as_object_mut() {
             fields.remove("action");
             fields.remove("contract");
@@ -415,7 +440,12 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
         let (engine, _library) = offline();
         let surface = action_surface::ActionSurface::new(Engined(engine), session::Author::LOCAL);
         let server = studio_mcp::server(Arc::new(surface), None);
-        let reply = call(&server, &architect_mcp_tool(&name), args.clone());
+        let reply = call(&server, &architect_mcp_tool(&entry.name.to_string()), args.clone());
+        Some((args, reply))
+    });
+    for (entry, reply) in CATALOG.iter().zip(replies) {
+        let Some((args, reply)) = reply else { continue };
+        let name = entry.name.to_string();
         let result = &reply["result"];
         if result.is_null() {
             problems.push(format!("{name}: no result: {reply}"));

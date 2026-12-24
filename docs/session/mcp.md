@@ -247,10 +247,9 @@ so and pass.
   copied by the tests.
 - **`perform_go_to_song` on a headless server** answers after a minute that no
   window took it in; `perform_open_setlist {from}` opens a song at an entry.
-- **Effects refusals don't read.** `effects_*` answers some refusals
-  (`no_such_layer`, `layer_exists`) as `a refusal that doesn't read: unknown
-  variant …`: the actions crate's decoder doesn't know them. The layer is
-  addressed by name and a block's id is a number.
+- **A chain's layer is addressed by name, and a block's id is a number.** An
+  effect or a parameter that doesn't exist is refused, naming what there is
+  ([`docs/signal/mcp.md`](../signal/mcp.md), "What an agent can't put in a chain").
 - **The guide isn't an action.** A song's click, count-in and cues are tracks
   and items; changing the structure doesn't regenerate them from the tools yet:
   edit the guide's items, or open the song in the app.
