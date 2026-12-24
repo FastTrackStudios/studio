@@ -445,44 +445,62 @@ fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId) {
 pub fn browse_song(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, entry: EntryId, now_ms: f64) -> Result<(), String> {
     match launcher_model::loaded::browse(loaded, setlist, entry) {
         Browse::Read | Browse::Live => Ok(()),
-        Browse::GoTo(entry) => hub.perform(PerformAction::GoToSong { entry }, now_ms),
+        Browse::GoTo(entry) => hub.perform_apart(PerformAction::GoToSong { entry }, now_ms).map_err(|why| why.to_string()),
         Browse::Open(entry) => {
             // The clock Realtime's effects ran on: the set waits for Play.
             let clock = &hub.engine().transport;
             if transport::Transport::state(&**clock).playing {
                 transport::Transport::execute(&**clock, transport::TransportAction::Stop).map_err(|why| why.to_string())?;
             }
-            open_heard_by_references(hub, setlist, Some(entry), now_ms)
+            open_heard_by_references(hub, setlist, Some(entry), now_ms, Box::new(|_, _| Ok(())))
         }
     }
 }
 
 /// What a play press on `setlist` from `from` does first, `loaded` what's
-/// loaded now ([`launcher_model::loaded::play`]): `true` when it moved
-/// (opened the set, replacing the loaded one, or went to the song).
+/// loaded now ([`launcher_model::loaded::play`]): `true` when it moves
+/// (opens the set, replacing the loaded one, or goes to the song), apart
+/// from the window's frames, `after` once it's there.
 ///
 /// # Errors
 ///
 /// The performer's refusal (the words).
-pub fn play_from(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, from: Option<EntryId>, now_ms: f64) -> Result<bool, String> {
+pub fn play_from(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, from: Option<EntryId>, now_ms: f64, after: crate::opening::Then) -> Result<bool, String> {
     match from.map(|entry| launcher_model::loaded::play(loaded, setlist, entry)) {
         Some(Play::Here) => Ok(false),
         None if loaded.setlist() == Some(setlist) => Ok(false),
-        Some(Play::GoTo(entry)) => hub.perform(PerformAction::GoToSong { entry }, now_ms).map(|()| true),
-        Some(Play::Open(_)) | None => open_heard_by_references(hub, setlist, from, now_ms).map(|()| true),
+        Some(Play::GoTo(entry)) => hub.perform_apart_then(PerformAction::GoToSong { entry }, now_ms, after).map(|()| true).map_err(|why| why.to_string()),
+        Some(Play::Open(_)) | None => open_heard_by_references(hub, setlist, from, now_ms, after).map(|()| true),
     }
 }
 
 /// Setlist `setlist` opened from `from`, heard by its references (unless
-/// it's heard so already): what replaces the loaded set.
-fn open_heard_by_references(hub: &mut Hub, setlist: &SetlistId, from: Option<EntryId>, now: f64) -> Result<(), String> {
+/// it's heard so already): what replaces the loaded set. The engine opens
+/// it apart from the window's frames (a set of 18 songs held them 3.5 s),
+/// `after` once it's open.
+fn open_heard_by_references(hub: &mut Hub, setlist: &SetlistId, from: Option<EntryId>, now: f64, after: crate::opening::Then) -> Result<(), String> {
     let _span = tracing::info_span!("home.load_set", setlist = %setlist.0).entered();
     let hearing = hub.engine().hearing();
     let heard = if hearing.is_reference() { Ok(()) } else { hub.engine().hear(Hearing::Reference).map_err(|why| why.to_string()) };
-    heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now))?;
-    // Ignition's next plain start opens this one (`launch::last_set`).
-    crate::launch::last_set::remember(&setlist.0);
-    Ok(())
+    heard?;
+    let opened = setlist.clone();
+    let then: crate::opening::Then = Box::new(move |hub, now_ms| {
+        // Ignition's next plain start opens this one (`launch::last_set`).
+        crate::launch::last_set::remember(&opened.0);
+        after(hub, now_ms)
+    });
+    hub.perform_apart_then(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now, then).map_err(|why| why.to_string())
+}
+
+/// The set loaded played from where it is, heard by its references.
+fn play_heard(hub: &mut Hub, now_ms: f64) -> Result<(), String> {
+    hear_references(hub, now_ms)?;
+    hub.perform(PerformAction::PlaySetlist, now_ms)
+}
+
+/// The set loaded heard by its references, unless it's heard so already.
+fn hear_references(hub: &mut Hub, now_ms: f64) -> Result<(), String> {
+    if hub.engine().hearing().is_reference() { Ok(()) } else { hub.perform(PerformAction::Hear { by: Hearing::Reference }, now_ms) }
 }
 
 /// Listen to `setlist` from `from`: heard by its references; the song
@@ -496,27 +514,18 @@ fn listen(screen: &Screen, setlist: &SetlistId, from: Option<EntryId>) {
     let first = {
         let mut hub = hub.borrow_mut();
         let loaded = loaded_now(screen, &hub);
-        play_from(&mut hub, &loaded, setlist, from, now)
+        play_from(&mut hub, &loaded, setlist, from, now, Box::new(play_heard))
     };
-    let moved = match first {
-        Ok(moved) => moved,
-        Err(why) => {
-            let mut refused = screen.refused;
-            refused.set(Some(why));
-            return;
+    let done = match first {
+        // On its way there: played once it's open.
+        Ok(true) => Ok(true),
+        Ok(false) => {
+            let same = from.is_none() || screen.set.peek().current == from;
+            let resume = same && (screen.playhead)() > 0.05;
+            let mut hub = hub.borrow_mut();
+            if same && (playing || resume) { hear_references(&mut hub, now).map(|()| false) } else { play_heard(&mut hub, now).map(|()| true) }
         }
-    };
-    let same = !moved && (from.is_none() || screen.set.peek().current == from);
-    let resume = same && (screen.playhead)() > 0.05;
-    let done = {
-        let mut hub = hub.borrow_mut();
-        let hearing = hub.engine().hearing();
-        let heard = if hearing.is_reference() { Ok(()) } else { hub.perform(PerformAction::Hear { by: Hearing::Reference }, now) };
-        match heard {
-            Err(why) => Err(why),
-            Ok(()) if same && (playing || resume) => Ok(false),
-            Ok(()) => hub.perform(PerformAction::PlaySetlist, now).map(|()| true),
-        }
+        Err(why) => Err(why),
     };
     match done {
         Ok(true) => {}
@@ -645,7 +654,10 @@ pub fn LauncherPanel() -> Element {
                                 &*store,
                                 &setlist,
                                 screen.platform.home.as_ref().map(|places| places.setlists.as_path()),
-                                CHARTS_AHEAD,
+                                // The keys, tempos and lengths the `.song`s don't
+                                // say come as each song is read ([`take_song`]):
+                                // 18 sessions read here held the window 2.6 s.
+                                false,
                             )
                             .map(|mut opened| {
                                 // Ignition's Overview is each song's lighting.
@@ -938,12 +950,6 @@ fn unpaired_venue(loading: bool) -> Option<(PathBuf, Vec<u16>)> {
     }
     crate::stage_pane::venue_named(crate::stage_pane::REALTIME_VENUE)
 }
-
-/// Whether a setlist's running order reads each song's chart when it
-/// opens, for the key, tempo and length its `.song` doesn't say. Not on a
-/// phone: its Overview shows at once from the set and the `.song` files,
-/// and what's missing comes as each song is read ([`take_song`]).
-const CHARTS_AHEAD: bool = !cfg!(feature = "phone");
 
 /// How often the songs read are taken in while some are left to read, and
 /// once all are.
@@ -1586,9 +1592,9 @@ fn step_song(screen: &Screen, order: Option<&RunningOrder>, by: isize) -> bool {
         return false;
     }
     let action = if by < 0 { PerformAction::PreviousSong } else { PerformAction::NextSong };
-    if let Err(why) = hub.perform(action, (screen.platform.now_ms)()) {
+    if let Err(why) = hub.perform_apart(action, (screen.platform.now_ms)()) {
         let mut refused = screen.refused;
-        refused.set(Some(why));
+        refused.set(Some(why.to_string()));
     }
     true
 }

@@ -161,6 +161,15 @@ impl Hub {
         if let Some(going) = &self.opening {
             return Err(format!("{} is still opening", going.name()));
         }
+        // What it opened written out for everyone there too (a big song's
+        // whole session, most of a second), before the windows follow: the
+        // host is locked meanwhile, and following asks it which song this is.
+        let host = self.host.clone();
+        let work = move |engine: &Engine| {
+            let opened = work(engine);
+            host.announce();
+            opened
+        };
         self.opening = Some(crate::opening::InWindow::start(&self.engine, name, opening, work, then)?);
         Ok(())
     }
@@ -331,13 +340,25 @@ impl Hub {
     ///
     /// Not served here (no setlists), or something is opening already.
     pub fn perform_apart(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
+        self.perform_apart_then(action, now_ms, Box::new(|_, _| Ok(())))
+    }
+
+    /// [`Hub::perform_apart`], then `after` on the window's thread once it
+    /// is done and followed (a set opened, then played). Not when refused.
+    ///
+    /// # Errors
+    ///
+    /// As [`Hub::perform_apart`]'s, and `after`'s when it was done at once.
+    pub fn perform_apart_then(&mut self, action: PerformAction, now_ms: f64, after: crate::opening::Then) -> Result<(), actions::Refusal> {
         let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        let failed = |why| actions::Refusal::Action(actions::ActionError::BadArguments { name: "perform".into(), why });
         if let Some(sent) = self.engine.remote_perform(&action) {
-            return sent;
+            return sent.and_then(|()| after(self, now_ms).map_err(failed));
         }
         self.engine.performer().ok_or_else(not_here)?;
         if self.opening.is_some() {
-            return self.perform_typed(action, now_ms);
+            self.perform_typed(action, now_ms)?;
+            return after(self, now_ms).map_err(failed);
         }
         self.sets.leave(self.position());
         let steps = match self.sets.before(action.clone()) {
@@ -365,10 +386,10 @@ impl Hub {
             hub.following.revision += 1;
             hub.follow(now_ms);
             tracing::info!(action = ?action, "setlist: performed apart and followed");
-            Ok(())
+            after(hub, now_ms)
         });
         // The song's name is the engine's to say once it reaches its folder.
-        self.open_apart("the next song", loading::Opening::SetlistSong, work, then).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: "perform".into(), why }))
+        self.open_apart("the next song", loading::Opening::SetlistSong, work, then).map_err(failed)
     }
 
     /// When the engine has opened another session (a song switched to,
@@ -408,6 +429,9 @@ impl Hub {
         self.following.rejoins += 1;
         let fresh_carrier = |peer: u64| peer ^ (self.following.rejoins << 48);
         let mut followed = true;
+        // Asked once, first: a window that has rejoined is sent the whole
+        // song by the receiving thread, the host locked while it's written.
+        let document = self.host.document();
         for (studio, copy) in &self.following.windows {
             let Ok(mut studio) = studio.try_borrow_mut() else {
                 followed = false;
@@ -416,7 +440,6 @@ impl Hub {
             let peer = studio.who().author.peer();
             let fresh = copy(peer);
             tracing::debug!(carrier = fresh_carrier(peer), "a window rejoins the session");
-            let document = self.host.document();
             match rejoin(fresh_carrier(peer)) {
                 Ok((carrier, invite)) => {
                     studio.follow_session(
@@ -443,7 +466,7 @@ impl Hub {
             self.following.session = Some(was);
         }
         // Whatever the engine had announced was for the old copies.
-        self.host.announce();
+        self.announce();
         followed
     }
 
@@ -598,8 +621,11 @@ impl Hub {
 
     /// Everyone gets what the engine's document gained that they weren't
     /// sent: an edit through the command line, HTTP or MCP, a folder opened.
-    pub fn announce(&mut self) {
-        self.host.announce();
+    /// Its own thread does it while it receives apart.
+    pub fn announce(&self) {
+        if self.apart.is_none() {
+            self.host.announce();
+        }
     }
 
     /// Now and then: say what the engine has, so anyone missing something
@@ -640,6 +666,11 @@ impl Hub {
             return;
         }
         let Some(last) = self.kept.replace(now_ms) else { return };
+        // The engine opening a set holds its set playback: a render would
+        // wait for it here, in the window's frame.
+        if self.opening.as_ref().is_some_and(crate::opening::InWindow::engine_working) {
+            return;
+        }
         let seconds = ((now_ms - last) / 1_000.0 * self.speed).clamp(0.0, MOST_SECONDS * self.speed.max(1.0));
         self.owed += seconds * f64::from(self.engine.config.rate.hz());
         let frames = self.owed.floor();
