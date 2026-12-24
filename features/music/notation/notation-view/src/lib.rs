@@ -1093,6 +1093,11 @@ pub fn EngravedPage(
                             if shadow.peek().is_some() {
                                 shadow.set(None);
                             }
+                            // Let go out there, nothing would take it away; back on the
+                            // page with the button held, it is drawn again.
+                            if lasso.peek().is_some() {
+                                lasso.set(None);
+                            }
                             let mut context = leaving_page.0.context.borrow_mut();
                             context.pointer = None;
                             if context.hovered != gesture::Selected::Nothing {
