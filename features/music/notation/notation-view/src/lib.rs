@@ -486,6 +486,8 @@ pub fn EngravedPage(
         (false, _) => Some(Fit::Room(room)),
     };
     let margin = match () {
+        // The line lies over the page: the page starts under it, or its title is covered.
+        () if bleed && line.is_some() && !reading && !quiet => format!("{STATUS_H}px auto 0"),
         () if bleed => "0 auto".to_owned(),
         // Under the last page, the room the start of a next would take: it
         // reaches the view's top as the others do.

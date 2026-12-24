@@ -809,6 +809,29 @@ mod window {
     }
 
     #[test]
+    fn a_key_that_moves_the_texts_caret_is_never_the_pages() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        click(&mut window, "[data-kind=beat][data-bar=2][data-beat=1]", &mut at);
+        let text = text_of(&mut window);
+        typing_in_the_text(&mut window, &mut at);
+        let typed = text_of(&mut window);
+        for name in ["Home", "End", "ArrowLeft", "ArrowUp", "Backspace", "Delete"] {
+            for (ctrl, alt, shift) in [(true, false, false), (true, false, true), (false, true, false)] {
+                let took = window.in_runtime(|| state().key_down(name, ctrl, alt, shift));
+                assert!(!took, "{name} is the text's");
+            }
+        }
+        assert_eq!(text_of(&mut window), typed);
+        assert_ne!(text, typed);
+        // The page's again once it has the keyboard.
+        window.in_runtime(|| state().page_takes_keys());
+        settled(&mut window, &mut at);
+        assert!(window.in_runtime(|| state().key_down("End", true, false, false)));
+    }
+
+    #[test]
     fn escape_in_the_text_gives_the_page_the_keyboard() {
         let mut window = window();
         let mut at = 0.0;
