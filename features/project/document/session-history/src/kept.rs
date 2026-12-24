@@ -410,7 +410,8 @@ impl SessionHistory {
     /// Save as a session in `folder`, the song kept as it is: the folder's
     /// history begins with the whole document.
     fn save_as(&self, folder: &Path) -> Result<PathBuf, ProjectFileError> {
-        if folder.join(crate::HISTORY).exists() {
+        let text = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+        if folder.join(crate::HISTORY).exists() || text.exists() || crate::old_studio(folder) {
             return Err(ProjectFileError::AlreadyThere {
                 path: folder.display().to_string(),
             });
@@ -587,8 +588,18 @@ impl ProjectFiles for SessionHistory {
                 } else {
                     format!("{to}{FILE_EXTENSION}")
                 };
+                // A copy is a new file: never over another song, nor the
+                // place of one's text not saved yet.
+                let path = Path::new(&file);
+                let unsaved = path.parent().is_some_and(|folder| {
+                    folder.join(crate::HISTORY).exists() && path == folder.join(format!("{}.{EXTENSION}", name_of(folder)))
+                });
+                let there = || ProjectFileError::AlreadyThere { path: file.clone() };
+                if unsaved {
+                    return Err(there());
+                }
                 let text = session_text::to_text(&self.state());
-                fs::write(&file, text).map_err(disk(Path::new(&file)))?;
+                crate::disk::write_over(path, &text, None).map_err(disk_error)?.ok_or_else(there)?;
                 FileDone::Saved { path: file }
             }
             ProjectFileAction::CheckpointSession { name } => {
