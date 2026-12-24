@@ -24,6 +24,7 @@ use media::Decoded;
 use processor::{Format, Inputs, Outputs, PortBuffer, Processor};
 use tempo_map::TempoMap;
 use time::{Block, SampleRate, Seconds};
+use transport::{TransportAction, TransportController};
 
 /// The longest block a device may hand (some ignore the size asked for).
 pub const MAX_FRAMES: u32 = 4_096;
@@ -224,6 +225,17 @@ pub fn count_in(metronome: &metronome::MetronomeController, tempo: &TempoMap, sp
     let (from, to) = span.unwrap_or_default();
     metronome.follow(tempo);
     metronome.only_between(Some((Seconds(from), Seconds(to))));
+}
+
+/// `transport` going round `looped` (from and to, seconds), or on to the
+/// end with none.
+pub fn go_round(transport: &TransportController, looped: Option<(f64, f64)>) {
+    // Refused only for a loop under ten milliseconds, which no bar is, and
+    // for turning off what is off.
+    if let Some((start, end)) = looped {
+        let _ = transport.execute(TransportAction::SetLoopRange { start, end });
+    }
+    let _ = transport.execute(TransportAction::SetLooping { on: looped.is_some() });
 }
 
 /// The clip that plays `item` of the recording `media`: cut to the

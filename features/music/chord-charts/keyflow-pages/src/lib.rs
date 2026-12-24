@@ -33,6 +33,7 @@ pub mod notes;
 pub mod palette;
 pub mod phone;
 pub mod playback;
+pub mod practise;
 pub mod parts;
 pub mod remote;
 pub mod retime;

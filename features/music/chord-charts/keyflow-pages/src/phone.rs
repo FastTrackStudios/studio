@@ -182,12 +182,27 @@ fn Transport() -> Element {
     let bar = at.bar.map_or_else(|| "–".to_owned(), |bar| bar.to_string());
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
+    // Practising: its speed, loop and click, over the foot of the chart.
+    let mut practising = use_signal(|| false);
+    let practice = keyflow.practice();
+    let slower = (practice.speed != 1.0).then(|| format!(" · {:.0}%", practice.speed * 100.0)).unwrap_or_default();
+    let round_again = if practice.looped.is_some() { " · loop" } else { "" };
     rsx! {
         div {
             "data-phone": "transport-row",
-            style: "flex:none; box-sizing:border-box; display:flex; align-items:center; padding:0 8px 0 16px; border-top:1px solid var(--as-border);                     height:{TRANSPORT_ROW}px; height:calc(env(safe-area-inset-bottom, 0px) + {TRANSPORT_ROW}px); padding-bottom:env(safe-area-inset-bottom, 0px);",
-            div { style: "flex:1 1 0; min-width:0; font-size:13px; line-height:1.25; white-space:nowrap;",
-                div { style: "font-weight:700;", "Bar {bar}" }
+            style: "position:relative; flex:none; box-sizing:border-box; display:flex; align-items:center; padding:0 8px 0 16px; border-top:1px solid var(--as-border);                     height:{TRANSPORT_ROW}px; height:calc(env(safe-area-inset-bottom, 0px) + {TRANSPORT_ROW}px); padding-bottom:env(safe-area-inset-bottom, 0px);",
+            if practising() {
+                div { "data-phone": "practise", style: "position:absolute; left:0; right:0; bottom:100%; z-index:3; display:flex; justify-content:center; padding:8px; pointer-events:none;",
+                    div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
+                }
+            }
+            div {
+                "data-phone": "practising",
+                role: "button",
+                "aria-label": "Practise: speed, loop and click",
+                style: "flex:1 1 0; min-width:0; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
+                onclick: move |_| practising.toggle(),
+                div { style: "font-weight:700;", "Bar {bar}{slower}{round_again}" }
                 div { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
             div { style: "flex:none; display:flex; align-items:center; gap:16px;",

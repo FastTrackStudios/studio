@@ -115,7 +115,7 @@ pub fn KeyflowWindow(
                 said = now;
             }
             match player.0.position() {
-                Some(at) => playhead.set(at),
+                Some(at) => playhead.set(keyflow.practice_now().from_player(at)),
                 // Stopped by itself (the end): where it stopped is kept.
                 None => {
                     let mut resume = keyflow.resume;
@@ -416,6 +416,7 @@ fn ControlBar() -> Element {
                 },
             }
             MixPill {}
+            crate::practise::PractisePill {}
             div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0;",
                 People {}
                 Pill {

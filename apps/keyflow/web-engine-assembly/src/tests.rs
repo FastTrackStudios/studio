@@ -41,6 +41,8 @@ fn follow_of(heard: &Heard) -> Follow {
             .map(|reference| Recording { item: reference.item.clone(), media: reference.file.display().to_string() })
             .collect(),
         count_in: heard.count_in,
+        click: heard.click,
+        looped: heard.looped,
     }
 }
 
