@@ -305,7 +305,11 @@ mod tests {
     use crate::actions::SpaceId;
 
     fn chart_layout() -> Layout {
-        parts::spaces()[1].layout
+        parts::spaces()
+            .into_iter()
+            .find(|space| space.id == SpaceId::Chart.id())
+            .expect("Chart")
+            .layout
     }
 
     /// A panel's action in a window `width` wide, as the window runs it.

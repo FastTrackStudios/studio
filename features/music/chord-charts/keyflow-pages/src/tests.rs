@@ -128,7 +128,12 @@ fn keyflows_spaces_start_as_the_owner_laid_them_out() {
         (None, None, None),
         "Home is the centre alone"
     );
-    let chart = spaces.all()[1].layout;
+    let chart = spaces
+        .all()
+        .iter()
+        .find(|space| space.id == crate::actions::SpaceId::Chart.id())
+        .expect("Chart")
+        .layout;
     assert_eq!(chart.toolbar.showing(), Some(parts::TOOLBAR));
     assert_eq!(chart.left.showing(), Some(parts::PALETTE));
     assert_eq!(chart.right.showing(), Some(parts::TEXT));
