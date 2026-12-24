@@ -2,12 +2,13 @@
 //! a colour a drum.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use audio_editor_canvas::{Class, Hit, Inks, Lane, Move, Piece, Sheet, Trace};
 use audio_item::{AudioItem, warp::Warp};
 use editing::ClassLabel;
-use item::Item;
+use item::{Item, ItemId};
 use media::PeakStoreRef;
 use peniko::Color;
 use project::ProjectState;
@@ -130,40 +131,68 @@ pub fn classes(shown: &Shown, heard: impl IntoIterator<Item = ClassLabel>) -> Ve
     out
 }
 
-/// The lanes as drawn: each mic with what plays on it.
+/// Each mic's colour, in their order.
 #[must_use]
-pub fn lanes(
-    project: &ProjectState,
-    look: &Look,
-    shown: &Shown,
-    playing: &[Rc<Vec<Item>>],
-    selected: &[item::ItemId],
-    sounds: Option<&Sounds>,
-) -> Vec<Lane> {
+pub fn colors(project: &ProjectState, look: &Look, shown: &Shown) -> Vec<Color> {
     shown
         .mics
         .iter()
+        .map(|mic| paint_of(mic_color(project, look, shown, mic)))
+        .collect()
+}
+
+/// The lanes as drawn: each mic with what plays on it, nothing picked.
+#[must_use]
+pub fn lanes(shown: &Shown, colors: &[Color], playing: &[Rc<Vec<Item>>], sounds: Option<&Sounds>) -> Vec<Lane> {
+    shown
+        .mics
+        .iter()
+        .zip(colors)
         .zip(playing)
-        .map(|(mic, items)| Lane {
-            ink: paint_of(mic_color(project, look, shown, mic)),
-            pieces: items.iter().map(|item| piece(item, sounds, selected.contains(&item.id))).collect(),
+        .map(|((mic, ink), items)| Lane {
+            ink: *ink,
+            pieces: items.iter().map(|item| piece(item, sounds, false)).collect(),
             alone: mic.alone,
         })
         .collect()
+}
+
+/// `lanes`, made with nothing picked, with `picked` picked: the same pieces,
+/// none made again.
+#[must_use]
+pub fn picked_on(lanes: &Rc<Vec<Lane>>, picked: &BTreeSet<ItemId>) -> Rc<Vec<Lane>> {
+    let is_picked = |piece: &Piece| picked.contains(&ItemId(piece.item));
+    if picked.is_empty() || !lanes.iter().flat_map(|lane| &lane.pieces).any(is_picked) {
+        return lanes.clone();
+    }
+    let marked = lanes.iter().map(|lane| Lane {
+        ink: lane.ink,
+        pieces: lane
+            .pieces
+            .iter()
+            .map(|piece| Piece {
+                selected: is_picked(piece),
+                ..piece.clone()
+            })
+            .collect(),
+        alone: lane.alone,
+    });
+    Rc::new(marked.collect())
 }
 
 /// `lanes` with each `(row, items gone, items there now)` of `changed`.
 #[must_use]
 pub fn redrawn(
     lanes: &[Lane],
-    changed: &[(usize, Vec<item::ItemId>, Vec<Item>)],
-    selected: &[item::ItemId],
+    changed: &[(usize, Vec<ItemId>, Vec<Item>)],
+    selected: &BTreeSet<ItemId>,
     sounds: Option<&Sounds>,
 ) -> Vec<Lane> {
     let mut out = lanes.to_vec();
     for (row, gone, now) in changed {
         let Some(lane) = out.get_mut(*row) else { continue };
-        lane.pieces.retain(|piece| !gone.iter().any(|id| id.0 == piece.item));
+        let gone: BTreeSet<ItemId> = gone.iter().copied().collect();
+        lane.pieces.retain(|piece| !gone.contains(&ItemId(piece.item)));
         lane.pieces
             .extend(now.iter().map(|item| piece(item, sounds, selected.contains(&item.id))));
         lane.pieces.sort_by(|a, b| a.from.total_cmp(&b.from));
@@ -202,4 +231,66 @@ pub fn sheet(project: &ProjectState, look: &Look, shown: &Shown, lanes: Rc<Vec<L
 
 fn ink_of(look: &Look, class: &ClassLabel) -> Color {
     paint_of(class_color(look, class))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use audio_editor_canvas::Read;
+    use track::TrackId;
+
+    struct Flat;
+
+    impl Trace for Flat {
+        fn key(&self) -> u64 {
+            1
+        }
+        fn sample(&self) -> f64 {
+            1.0
+        }
+        fn columns(&self, _: f64, _: f64, _: &mut [(f32, f32)]) -> Read {
+            Read::Whole
+        }
+    }
+
+    fn slice(id: u64) -> Item {
+        Item::new(ItemId(id), TrackId(1), audio_item::KIND, id as f64, 1.0)
+    }
+
+    #[test]
+    fn picking_a_slice_marks_it_and_makes_no_piece_again() {
+        let trace: Rc<dyn Trace> = Rc::new(Flat);
+        let pieces = (0..3).map(|id| Piece {
+            trace: Some(trace.clone()),
+            ..piece(&slice(id), None, false)
+        });
+        let lanes = Rc::new(vec![Lane {
+            ink: Color::BLACK,
+            pieces: pieces.collect(),
+            alone: false,
+        }]);
+        assert!(Rc::ptr_eq(&picked_on(&lanes, &BTreeSet::new()), &lanes));
+        // One picked elsewhere in the song is none of these.
+        assert!(Rc::ptr_eq(&picked_on(&lanes, &BTreeSet::from([ItemId(9)])), &lanes));
+        let marked = picked_on(&lanes, &BTreeSet::from([ItemId(1), ItemId(9)]));
+        assert_eq!(
+            marked[0].pieces.iter().map(|piece| piece.selected).collect::<Vec<_>>(),
+            [false, true, false]
+        );
+        let kept = |piece: &Piece| piece.trace.as_ref().is_some_and(|held| Rc::ptr_eq(held, &trace));
+        assert!(marked[0].pieces.iter().all(kept));
+    }
+
+    #[test]
+    fn a_drag_redraws_only_the_slices_it_changes() {
+        let lanes = [Lane {
+            ink: Color::BLACK,
+            pieces: (0..3).map(|id| piece(&slice(id), None, false)).collect(),
+            alone: false,
+        }];
+        let longer = Item { length: 2.0, ..slice(1) };
+        let now = redrawn(&lanes, &[(0, vec![ItemId(1)], vec![longer])], &BTreeSet::from([ItemId(1)]), None);
+        let drawn: Vec<(u64, f64, bool)> = now[0].pieces.iter().map(|piece| (piece.item, piece.to, piece.selected)).collect();
+        assert_eq!(drawn, [(0, 1.0, false), (1, 3.0, true), (2, 3.0, false)]);
+    }
 }

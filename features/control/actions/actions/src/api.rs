@@ -115,7 +115,20 @@ pub struct Alias {
 }
 
 /// The renamed actions. An old name runs the new action.
-pub const ALIASES: &[Alias] = &[];
+pub const ALIASES: &[Alias] = &[
+    Alias {
+        old: "audio_editor.fill_gaps",
+        new: "audio_editor.fill_shown_gaps",
+        since: ApiVersion::new(1, 5),
+        removed_in: 2,
+    },
+    Alias {
+        old: "audio_editor.judge",
+        new: "audio_editor.judge_list",
+        since: ApiVersion::new(1, 5),
+        removed_in: 2,
+    },
+];
 
 /// The alias of `aliases` that `name` is the old name of.
 #[must_use]

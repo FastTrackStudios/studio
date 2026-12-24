@@ -13,6 +13,7 @@
 //! offsets and fades, exactly), and the delay between the mics is what it
 //! was, to the sample.
 
+mod by_hand;
 mod judging;
 mod pattern;
 

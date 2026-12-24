@@ -85,6 +85,7 @@ const EDIT_GROUPS: &str = "edit-groups";
 const EDIT_GROUP_ORDER: &str = "edit-group-order";
 const EDIT_EVENTS: &str = "edit-events";
 const EDIT_ZONES: &str = "edit-zones";
+const EDIT_JUDGED: &str = "edit-judged";
 const FIXTURE_TYPES: &str = "fixture-types";
 const PATCH: &str = "patch";
 const PATCHED: &str = "patched-fixtures";
@@ -1807,7 +1808,9 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
 }
 
 /// The edit groups: each group's own fields by its id, in their order;
-/// its events and zones each a record of their own, keyed `group/id`.
+/// its events and zones each a record of their own, keyed `group/id`, and
+/// so is each stroke refused, place accepted and class's own detection
+/// (`group/list/what`).
 fn read_editing(doc: &LoroDoc) -> editing::Editing {
     let mut events: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
     for (key, event) in read_records::<serde_json::Value>(doc, EDIT_EVENTS) {
@@ -1821,6 +1824,13 @@ fn read_editing(doc: &LoroDoc) -> editing::Editing {
             zones.entry(group.into()).or_default().push(zone);
         }
     }
+    let mut judged: BTreeMap<String, Judged> = BTreeMap::new();
+    for (key, entry) in read_records::<serde_json::Value>(doc, EDIT_JUDGED) {
+        let mut parts = key.splitn(3, '/');
+        if let (Some(group), Some(list), Some(what)) = (parts.next(), parts.next(), parts.next()) {
+            judged.entry(group.into()).or_default().take(list, what, entry);
+        }
+    }
     let groups: Vec<(String, serde_json::Value)> = read_records(doc, EDIT_GROUPS);
     let groups = in_order(
         &read_list(doc, EDIT_GROUP_ORDER),
@@ -1830,12 +1840,102 @@ fn read_editing(doc: &LoroDoc) -> editing::Editing {
         let fields = group.as_object_mut()?;
         fields.insert("events".into(), serde_json::Value::Array(events.remove(&key).unwrap_or_default()));
         fields.insert("zones".into(), serde_json::Value::Array(zones.remove(&key).unwrap_or_default()));
+        judged.remove(&key).unwrap_or_default().join(fields);
         // A record a merge left unreadable is left out.
-        serde_json::from_value::<editing::EditGroup>(group).ok()
+        let mut group = serde_json::from_value::<editing::EditGroup>(group).ok()?;
+        group.sort_judged();
+        Some(group)
     }))
 }
 
-/// A group's own fields: everything but its events and zones.
+/// A group's fields with a record an entry in [`EDIT_JUDGED`]. A document
+/// from before kept each whole in the group's own record.
+const JUDGED_FIELDS: [&str; 3] = ["refused", "accepted", "class_detect"];
+
+/// One group's entries of [`EDIT_JUDGED`], as they're read.
+#[derive(Default)]
+struct Judged {
+    refused: Vec<serde_json::Value>,
+    accepted: Vec<serde_json::Value>,
+    class_detect: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Judged {
+    fn take(&mut self, list: &str, what: &str, entry: serde_json::Value) {
+        match list {
+            "refused" => self.refused.push(entry),
+            "accepted" => self.accepted.push(entry),
+            "class_detect" => drop(self.class_detect.insert(what.into(), entry)),
+            // A list a later version writes: left as it is.
+            _ => {}
+        }
+    }
+
+    /// Put into the group's `fields`, beside what an old document's record
+    /// holds there.
+    fn join(self, fields: &mut serde_json::Map<String, serde_json::Value>) {
+        for (name, entries) in [("refused", self.refused), ("accepted", self.accepted)] {
+            if let Some(all) = fields.entry(name).or_insert_with(|| serde_json::json!([])).as_array_mut() {
+                all.extend(entries);
+            }
+        }
+        if let Some(all) = fields
+            .entry("class_detect")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+        {
+            all.extend(self.class_detect);
+        }
+    }
+}
+
+/// Every group's entries of [`EDIT_JUDGED`], by `group/list/what`.
+fn edit_judged_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .editing
+        .groups()
+        .iter()
+        .flat_map(|group| {
+            let id = group.id.0;
+            let refused = group
+                .refused
+                .iter()
+                .map(move |stroke| (format!("{id}/refused/{}@{}", stroke.class.0, stroke.at), fields_of(stroke)));
+            let accepted = group
+                .accepted
+                .iter()
+                .map(move |place| (format!("{id}/accepted/{:?}@{}", place.kind, place.at), fields_of(place)));
+            let detect = group
+                .class_detect
+                .iter()
+                .map(move |(class, patch)| (format!("{id}/class_detect/{}", class.0), fields_of(patch)));
+            refused.chain(accepted).chain(detect)
+        })
+        .collect()
+}
+
+/// Write the entries that changed. In a document from before, the lists
+/// leave the groups' own records and every entry gets its own.
+fn write_judged(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
+    let groups = doc.get_map(EDIT_GROUPS);
+    let mut from_before = false;
+    for group in after.editing.groups() {
+        let record = groups
+            .get(&group.id.0.to_string())
+            .and_then(|value| value.into_container().ok()?.into_map().ok());
+        let Some(record) = record else { continue };
+        for name in JUDGED_FIELDS {
+            if record.get(name).is_some() {
+                record.delete(name)?;
+                from_before = true;
+            }
+        }
+    }
+    let was = if from_before { BTreeMap::new() } else { edit_judged_records(before) };
+    write_records(&doc.get_map(EDIT_JUDGED), &was, &edit_judged_records(after))
+}
+
+/// A group's own fields: everything with no record of its own.
 fn edit_group_records(project: &ProjectState) -> BTreeMap<String, Fields> {
     project
         .editing
@@ -1845,6 +1945,9 @@ fn edit_group_records(project: &ProjectState) -> BTreeMap<String, Fields> {
             let mut fields = fields_of(group);
             fields.remove("events");
             fields.remove("zones");
+            for name in JUDGED_FIELDS {
+                fields.remove(name);
+            }
             (group.id.0.to_string(), fields)
         })
         .collect()
@@ -2222,6 +2325,7 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         )?;
         write_records(&doc.get_map(EDIT_EVENTS), &edit_event_records(before), &edit_event_records(after))?;
         write_records(&doc.get_map(EDIT_ZONES), &edit_zone_records(before), &edit_zone_records(after))?;
+        write_judged(doc, before, after)?;
     }
     write_lighting(doc, before, after)?;
     write_extras(doc, before, after)

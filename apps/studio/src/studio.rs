@@ -798,8 +798,14 @@ impl Studio {
             }
             Action::Read(ReadAction::GetProject) => answer(serde_json::to_value(self.project.state())),
             Action::Read(ReadAction::GetTracks) => answer(serde_json::to_value(self.project.state().track_lines())),
-            Action::Read(ReadAction::GetItems { tracks, from, to, limit }) => {
-                answer(serde_json::to_value(self.project.state().items_between(&tracks, from, to, limit)))
+            Action::Read(ReadAction::GetItems {
+                tracks,
+                from,
+                to,
+                limit,
+                every_lane,
+            }) => {
+                answer(serde_json::to_value(self.project.state().items_between(&tracks, from, to, limit, every_lane)))
             }
             Action::Read(ReadAction::GetTransport) => answer(serde_json::to_value(self.transport.state())),
             Action::Read(ReadAction::GetSession) => answer(serde_json::to_value(self.host.session())),

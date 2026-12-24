@@ -474,6 +474,12 @@ pub struct Screen {
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
+    /// How many of those change the song when they're done: until then it
+    /// isn't undone, saved or exported.
+    working: Rc<Cell<usize>>,
+    /// How many times the audio editor has asked for a change: whether a key
+    /// of its did anything.
+    audio_asked: Rc<Cell<u64>>,
     /// What the engine last said to the audio editor's reads.
     pub audio_reads: Signal<audio_editor_view::Reads>,
     /// The session's media files and their lengths (seconds): the
@@ -685,6 +691,8 @@ impl Screen {
             deferred: Rc::default(),
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
+            working: Rc::default(),
+            audio_asked: Rc::default(),
             audio_reads: Signal::new(audio_editor_view::Reads::default()),
             media: Signal::new(Vec::new()),
             media_scan: Rc::new(RefCell::new(None)),
@@ -1034,24 +1042,94 @@ impl Screen {
             refused.set(Some(why));
             return;
         }
-        let said = self.refused.peek().clone();
+        // The last refusal is over; one the action says itself on the way (a
+        // theme that couldn't be found, drawn as it was) stays, though it's
+        // word for word the same.
+        self.unrefuse();
         let done = self.run_request(action);
         let mut refused = self.refused;
         match done {
             // A person's first save of an imported song: asked where.
             Err(actions::Refusal::ProjectFile(project_file::ProjectFileError::Untitled)) => self.choose_first_save(),
-            Ok(_) => {
-                // Cleared, unless the action itself said something on the
-                // way (a theme that couldn't be found, drawn as it was).
-                if refused.peek().is_some() && *refused.peek() == said {
-                    refused.set(None);
-                }
-            }
+            Ok(_) => {}
             Err(why) => {
                 tracing::info!(refusal = %why, "refused");
                 refused.set(Some(why.to_string()));
             }
         }
+    }
+
+    /// Nothing refused now.
+    fn unrefuse(&self) {
+        let mut refused = self.refused;
+        if refused.peek().is_some() {
+            refused.set(None);
+        }
+    }
+
+    /// How many edits the engine is still working out for this window, and
+    /// the last thing refused: what a caller outside waits on
+    /// (`crate::control`).
+    pub(crate) fn still_working(&self) -> (usize, Option<String>) {
+        (self.working.get(), self.refused.peek().clone())
+    }
+
+    /// Why `action` waits for an edit still being worked out: an undo would
+    /// take back the step before it, a save or an export leave it out.
+    fn waits(&self, action: &Action) -> Result<(), actions::Refusal> {
+        use project_file::ProjectFileAction as File;
+        let after_it = match action {
+            Action::History(_) | Action::ProjectExport(_) => true,
+            Action::ProjectFile(file) => !matches!(file, File::PruneCheckpoints { .. }),
+            Action::AudioEditor(key) => key.edits(),
+            _ => false,
+        };
+        if self.working.get() == 0 || !after_it {
+            return Ok(());
+        }
+        Err(actions::Refusal::Action(actions::ActionError::BadArguments {
+            name: action.name().to_string(),
+            why: "an edit is still being worked out: try again when it's done".into(),
+        }))
+    }
+
+    /// A key of the audio editor's, run by name: whether it did anything,
+    /// for one that edits.
+    fn run_audio_key(&self, key: audio_editor::AudioKey) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        let asked = self.audio_asked.get();
+        self.unrefuse();
+        if !self.audio_remote.key(key) {
+            return Err(actions::Refusal::AudioEditor(audio_editor::AudioEditorError::NotShown));
+        }
+        let did = self.audio_asked.get() != asked;
+        Ok(key.edits().then(|| serde_json::json!({ "did": did })))
+    }
+
+    /// What the audio editor shows, changed by name: an editor's that's
+    /// there, on tracks that are.
+    fn run_audio_view(&self, asked: &audio_editor::AudioEditorAction) -> Result<(), actions::Refusal> {
+        use audio_editor::AudioEditorAction as Asked;
+        if !self.audio_remote.shown() {
+            return Err(actions::Refusal::AudioEditor(audio_editor::AudioEditorError::NotShown));
+        }
+        let track = match asked {
+            Asked::OpenFolder { folder } => *folder,
+            Asked::SetTrackAlone { track, .. } => Some(*track),
+            _ => None,
+        };
+        if let Some(track) = track
+            && self.project.peek().tracks.get(track).is_none()
+        {
+            return Err(actions::Refusal::Action(actions::ActionError::BadArguments {
+                name: Action::AudioEditorView(asked.clone()).name().to_string(),
+                why: format!("there's no track {}", track.0),
+            }));
+        }
+        // Read and let go of first: the signal can't be set while it's read.
+        let next = self.audio_shown.peek().apply(asked).map_err(actions::Refusal::AudioEditor)?;
+        let mut shown = self.audio_shown;
+        shown.set(next);
+        Ok(())
     }
 
     /// Run one named action as this window's person and say what it
@@ -1073,6 +1151,7 @@ impl Screen {
             other => other,
         };
         self.hear(|| serde_json::to_value(&action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
+        self.waits(&action)?;
         if let Some(why) = self.not_shown_here(&action) {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments {
                 name: action.name().to_string(),
@@ -1101,23 +1180,11 @@ impl Screen {
         if let Action::AudioEditor(_) | Action::AudioEditorView(_) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
-            let done = match &action {
-                Action::AudioEditor(key) => self
-                    .audio_remote
-                    .key(*key)
-                    .then_some(())
-                    .ok_or(audio_editor::AudioEditorError::NotShown),
-                Action::AudioEditorView(asked) => {
-                    // Read and let go of first: the signal can't be set while it's read.
-                    let next = self.audio_shown.peek().apply(asked);
-                    next.map(|next| {
-                        let mut shown = self.audio_shown;
-                        shown.set(next);
-                    })
-                }
-                _ => Ok(()),
+            return match &action {
+                Action::AudioEditor(key) => self.run_audio_key(*key),
+                Action::AudioEditorView(asked) => self.run_audio_view(asked).map(|()| None),
+                _ => Ok(None),
             };
-            return done.map(|()| None).map_err(actions::Refusal::AudioEditor);
         }
         // A tool armed in the arrangement (a held `z`): its tool host's.
         if let Action::Arrangement(timeline::ArrangementAction::ArmTool { tool }) = &action {
@@ -1890,6 +1957,9 @@ impl Screen {
     pub fn run_audio_edit(&self, edit: audio_editor_view::Edit) {
         use audio_editor_view::{Ask, Edit as Asked};
         use timeline_view_model::editing_ui::EngineAsk;
+        if let Asked::Items(_) | Asked::Editing(_) | Asked::Engine(_) | Asked::Lanes(_) = &edit {
+            self.audio_asked.set(self.audio_asked.get() + 1);
+        }
         match edit {
             Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
@@ -2327,6 +2397,8 @@ impl Screen {
         let asking = held.get_or_insert_with(|| EngineAsks::start(apart));
         let mut busy = self.engine_busy;
         *busy.write() += asks.len();
+        let steps = asks.iter().filter(|(_, asked)| asked.changes_the_song()).count();
+        self.working.set(self.working.get() + steps);
         for (action, asked) in asks {
             asking.ask(action, asked);
         }
@@ -2376,6 +2448,9 @@ impl Screen {
             busy.set(left);
         }
         for (ran, asked) in answers {
+            if asked.changes_the_song() {
+                self.working.set(self.working.get().saturating_sub(1));
+            }
             if let AskedFor::Preview(number) = asked {
                 // Refused, there's nothing to show: the bar says so by
                 // saying nothing.
@@ -4669,6 +4744,16 @@ enum AskedFor {
     Notes,
     /// The pitch sung in this recording, for the note editor to draw.
     Sung(media::MediaId),
+}
+
+impl AskedFor {
+    /// Whether a step of the song's comes of it.
+    fn changes_the_song(&self) -> bool {
+        match self {
+            AskedFor::Done | AskedFor::BestComp(_) | AskedFor::Staging => true,
+            AskedFor::MissingMedia | AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::Notes | AskedFor::Sung(_) => false,
+        }
+    }
 }
 
 /// A read's answer; refused, or not one, none and why in the log.

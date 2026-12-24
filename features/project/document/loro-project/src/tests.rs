@@ -1,4 +1,5 @@
 mod chart_document;
+mod judged;
 mod old_session_sync;
 
 use super::*;
