@@ -268,7 +268,7 @@ fn notes_are_pasted_where_they_are_put_and_selected_there() {
 fn a_phrase_keeps_its_ties_marks_and_accidentals_over_a_barline() {
     let from = "<< C ; m{ C#:44->~ C#:42 F:44-. } >>";
     let (bars, _) = pasted(&[from, EMPTY, EMPTY], &[pick(0, 0), pick(0, 96), pick(0, 288)], Pos { bar: 1, tick: 192 });
-    assert_eq!(bars[1], "r2 C#:44->~ C#:44~");
+    assert_eq!(bars[1], "r2 C#:44~-> C#:44~");
     assert_eq!(bars[2], "C#:44 F:44-. r2");
 }
 

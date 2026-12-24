@@ -243,4 +243,22 @@ interactions (
         {at 0.3, does click, on "the note on beat 2 of bar 1", says "click the G"}
         {at 1.0, does key, key "Delete", says "a rest in its place (Delete)"}
     )}
+    {name "copy and paste notes", binding "Ctrl C, Ctrl V with notes picked", seconds 4.0, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 1 of bar 1", says "click the first note"}
+        {at 0.9, does click, on "the note on beat 3 of bar 1", hold shift, says "Shift+click the last"}
+        {at 1.5, does key, key "ctrl+c", says "copied (Ctrl C)"}
+        {at 2.2, does click, on "the note on beat 1 of bar 2", says "click where they go"}
+        {at 2.8, does key, key "ctrl+v", says "pasted, and selected there (Ctrl V)"}
+    )}
+    {name "repeat notes", binding "R with notes picked", seconds 3.0, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 1 of bar 2", says "click a note"}
+        {at 0.9, does click, on "the note on beat 2 of bar 2", hold shift, says "Shift+click the next"}
+        {at 1.6, does key, key "r", says "both again, right after (R)"}
+    )}
+    {name "slur and accent notes", binding "S, Shift V with notes picked", seconds 3.5, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 1 of bar 1", says "click the first note"}
+        {at 0.9, does click, on "the note on beat 3 of bar 1", hold shift, says "Shift+click the last"}
+        {at 1.6, does key, key "s", says "a slur over them (S)"}
+        {at 2.4, does key, key "shift+v", says "an accent on each (Shift V)"}
+    )}
 )

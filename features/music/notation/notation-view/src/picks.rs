@@ -241,13 +241,13 @@ fn clipboard(context: &mut Context, action: ChartViewAction) -> Option<Option<Ch
         return None;
     }
     match action {
-        A::CopyNotes | A::CutNotes => {
+        A::ChartCopy | A::ChartCut => {
             let model = context.model.clone()?;
             match notes::copy(&model.score, &context.input.state.picks) {
                 Ok(phrase) => {
                     let notes = phrase.notes();
                     KEPT.set(Some(phrase));
-                    let out = if action == A::CutNotes { context.change(Change::Delete) } else { None };
+                    let out = if action == A::ChartCut { context.change(Change::Delete) } else { None };
                     context.said = Some(format!("{notes} {} copied", if notes == 1 { "note" } else { "notes" }));
                     Some(out)
                 }
@@ -257,7 +257,7 @@ fn clipboard(context: &mut Context, action: ChartViewAction) -> Option<Option<Ch
                 }
             }
         }
-        A::PasteNotes => {
+        A::ChartPaste => {
             let picked = context.input.state.picks.first().map(|pick| (pick.pos(), pick.voice));
             let ticks = |bar: u32| context.page.bar(bar).map_or(96, chart::PageBar::beat_ticks);
             let at = match context.editing.selected {
@@ -361,24 +361,31 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
         A::ShortenNote => Change::ByDot(false),
         A::ToggleTie => Change::Tie,
         A::ToggleSlur => Change::Slur,
+        A::ToggleTenuto => Change::Mark(mark("tenuto")?),
         // The band's stop is a chord's.
-        A::ToggleChordMark { articulation } => Change::Mark(mark_of(articulation)?),
+        A::ToggleChordMark { articulation } => Change::Mark(mark(mark_name(articulation)?)?),
         A::ChartDelete | A::EnterRest => Change::Delete,
         _ => return None,
     };
     Some(context.change(change))
 }
 
-/// The mark on a note that is `articulation`.
-fn mark_of(articulation: Articulation) -> Option<u8> {
-    let name = match articulation {
-        Articulation::Accent => "accent",
-        Articulation::Staccato => "staccato",
-        Articulation::Marcato => "marcato",
-        Articulation::Fermata => "fermata",
-        Articulation::Stop => return None,
-    };
-    MARKS.iter().position(|mark| *mark == name).and_then(|i| u8::try_from(i).ok())
+/// The mark on a note that is `articulation`; none for the band's stop,
+/// which only a chord has.
+#[must_use]
+pub fn mark_name(articulation: Articulation) -> Option<&'static str> {
+    match articulation {
+        Articulation::Accent => Some("accent"),
+        Articulation::Staccato => Some("staccato"),
+        Articulation::Marcato => Some("marcato"),
+        Articulation::Fermata => Some("fermata"),
+        Articulation::Stop => None,
+    }
+}
+
+/// The place of the mark called `name` in [`MARKS`].
+fn mark(name: &str) -> Option<u8> {
+    MARKS.iter().position(|known| *known == name).and_then(|i| u8::try_from(i).ok())
 }
 
 /// The note or rest beside `pick`, slashes passed over.

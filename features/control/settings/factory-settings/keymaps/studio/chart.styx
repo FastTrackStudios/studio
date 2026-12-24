@@ -11,12 +11,12 @@ bindings (
     {keys "<C-S-i>", action "chart_view.toggle_repitch", context @Custom"chart", desc "Re-pitch, the rhythm kept"}
     {keys "<D-S-i>", action "chart_view.toggle_repitch", context @Custom"chart", desc "Re-pitch, the rhythm kept"}
     {keys "R", action "chart_view.repeat_note", context @Custom"chart", desc "Repeat the note"}
-    {keys "<C-c>", action "chart_view.copy_notes", context @Custom"chart", desc "Copy the notes"}
-    {keys "<D-c>", action "chart_view.copy_notes", context @Custom"chart", desc "Copy the notes"}
-    {keys "<C-x>", action "chart_view.cut_notes", context @Custom"chart", desc "Cut the notes"}
-    {keys "<D-x>", action "chart_view.cut_notes", context @Custom"chart", desc "Cut the notes"}
-    {keys "<C-v>", action "chart_view.paste_notes", context @Custom"chart", desc "Paste the notes"}
-    {keys "<D-v>", action "chart_view.paste_notes", context @Custom"chart", desc "Paste the notes"}
+    {keys "<C-c>", action "chart_view.chart_copy", context @Custom"chart", desc "Copy the notes"}
+    {keys "<D-c>", action "chart_view.chart_copy", context @Custom"chart", desc "Copy the notes"}
+    {keys "<C-x>", action "chart_view.chart_cut", context @Custom"chart", desc "Cut the notes"}
+    {keys "<D-x>", action "chart_view.chart_cut", context @Custom"chart", desc "Cut the notes"}
+    {keys "<C-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
+    {keys "<D-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
     {keys "s", action "chart_view.toggle_slur", context @Custom"chart", desc "Slur"}
     {keys "<C-t>", action "chart_view.note_input_via_syntax", context @Custom"chart", desc "Type Keyflow at the cursor"}
     {keys "<D-t>", action "chart_view.note_input_via_syntax", context @Custom"chart", desc "Type Keyflow at the cursor"}

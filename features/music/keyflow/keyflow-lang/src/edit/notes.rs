@@ -408,10 +408,20 @@ pub struct Common {
     pub rests: bool,
     /// All tied into the next note.
     pub tied: bool,
+    /// Under one slur, from the first to the last.
+    pub slurred: bool,
     /// The accidental they all have against the key signature.
     pub accidental: Option<i8>,
     /// The articulations all have ([`MARKS`], a bit each).
     pub marks: u8,
+}
+
+impl Common {
+    /// Whether they all have the articulation called `name` ([`MARKS`]).
+    #[must_use]
+    pub fn marked(&self, name: &str) -> bool {
+        MARKS.iter().position(|mark| *mark == name).is_some_and(|i| self.marks >> i & 1 == 1)
+    }
 }
 
 /// What `picks` have in common: `None` with nothing selected.
@@ -430,6 +440,7 @@ pub fn common(score: &Score, picks: &[Pick]) -> Option<Common> {
         triplet: all(|event| event.duration.triplet),
         rests: all(|event| event.kind == EventKind::Rest),
         tied: sounding().next().is_some() && sounding().all(|event| event.tie),
+        slurred: sounding().next().is_some_and(|event| event.slur_start) && sounding().last().is_some_and(|event| event.slur_stop),
         accidental: accidental.filter(|_| pitches.iter().all(|pitch| against(pitch) == accidental)),
         marks: sounding().map(|event| event.marks).reduce(|a, b| a & b).unwrap_or(0),
     })

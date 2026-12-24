@@ -397,9 +397,9 @@ impl Keyflow {
                     let mut clipboard = self.clipboard;
                     clipboard.set(None);
                     let cut = action == Action::CutNotes;
-                    self.keys().run(if cut { chart::ChartViewAction::CutNotes } else { chart::ChartViewAction::CopyNotes }).err()
+                    self.keys().run(if cut { chart::ChartViewAction::ChartCut } else { chart::ChartViewAction::ChartCopy }).err()
                 }
-                Action::PasteBars if self.clipboard.peek().is_none() => self.keys().run(chart::ChartViewAction::PasteNotes).err(),
+                Action::PasteBars if self.clipboard.peek().is_none() => self.keys().run(chart::ChartViewAction::ChartPaste).err(),
                 Action::Transpose(by) if self.on_notes() => self.keys().run(chart::ChartViewAction::StepPitch { up: by > 0 }).err(),
                 Action::CutNotes => None,
                 Action::CopyBars => match self.copy_bars() {

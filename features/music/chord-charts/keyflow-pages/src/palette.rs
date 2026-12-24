@@ -88,6 +88,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
     rhythm.extend([
         cell(Action::Dot, Face::Glyph(Glyph::Dot)),
         cell(Action::Tie, Face::Glyph(Glyph::Tie)),
+        cell(Action::Slur, Face::Glyph(Glyph::Slur)),
         cell(Action::Rest, Face::Glyph(Glyph::Rest)),
         text(Action::SilentSpace, "s"),
         text(Action::Triplet, "3"),
@@ -98,6 +99,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Articulate(Articulation::Accent), ">"),
         text(Action::Articulate(Articulation::Staccato), "·"),
         text(Action::Articulate(Articulation::Marcato), "^"),
+        text(Action::Tenuto, "–"),
         cell(Action::Articulate(Articulation::Fermata), Face::Glyph(Glyph::Fermata)),
         text(Action::Articulate(Articulation::Stop), "Stop"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
@@ -210,6 +212,8 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::TypeChord
         | Action::Push(_)
         | Action::Tie
+        | Action::Slur
+        | Action::Tenuto
         | Action::Rest
         | Action::SilentSpace
         | Action::KeyChange
@@ -302,6 +306,9 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
         Action::Rest => notes.rests,
         Action::Triplet => notes.triplet,
         Action::Tie => notes.tied,
+        Action::Slur => notes.slurred,
+        Action::Tenuto => notes.marked("tenuto"),
+        Action::Articulate(articulation) => notation_view::picks::mark_name(articulation).is_some_and(|name| notes.marked(name)),
         Action::Accidental(by) => notes.accidental == Some(by),
         _ => false,
     })
