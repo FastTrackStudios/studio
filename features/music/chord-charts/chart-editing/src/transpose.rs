@@ -408,7 +408,7 @@ fn music_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 /// The parts of a document (`--- chordpro ---`), by name in small letters
 /// with where each one's own text starts and ends. A chart alone is one.
-fn blocks(text: &str) -> Vec<(String, usize, usize)> {
+pub(crate) fn blocks(text: &str) -> Vec<(String, usize, usize)> {
     let mut out = vec![("keyflow".to_owned(), 0, text.len())];
     let mut at = 0;
     for line in text.split_inclusive('\n') {
@@ -524,7 +524,7 @@ fn chords(text: &str, chart: &Chart) -> Vec<(usize, usize)> {
 }
 
 /// Where each section's header line starts.
-fn headers(text: &str, chart: &Chart) -> BTreeSet<usize> {
+pub(crate) fn headers(text: &str, chart: &Chart) -> BTreeSet<usize> {
     let offset = blocks(text)
         .into_iter()
         .find(|(name, ..)| name == "keyflow")

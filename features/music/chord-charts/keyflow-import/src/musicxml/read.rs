@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use roxmltree::Node;
-use spelling::{Letter, Spelling};
+use spelling::{Interval, Letter, Spelling};
 
 use super::symbol::Symbol;
 
@@ -54,6 +54,8 @@ pub(super) struct Bar {
     pub signs: Vec<&'static str>,
     pub harmonies: Vec<(Ticks, Symbol)>,
     pub voices: Vec<Vec<Note>>,
+    /// Another player's line, printed small: a voice each.
+    pub cues: Vec<Vec<Note>>,
     pub sung: Vec<Sung>,
 }
 
@@ -96,6 +98,8 @@ pub(super) struct Note {
     pub tied: bool,
     pub slur_starts: bool,
     pub slur_stops: bool,
+    pub beam_starts: bool,
+    pub beam_stops: bool,
     pub marks: Vec<&'static str>,
 }
 
@@ -114,6 +118,8 @@ impl Note {
             tied: false,
             slur_starts: false,
             slur_stops: false,
+            beam_starts: false,
+            beam_stops: false,
             marks: Vec::new(),
         }
     }
@@ -161,6 +167,8 @@ pub(super) fn part(part: Node) -> Part {
         meter: (4, 4),
         key: None,
         clef: None,
+        sounds: Interval::UNISON,
+        written_key: (0, false),
         simile: false,
         open_wedges: BTreeMap::new(),
     };
@@ -171,12 +179,19 @@ pub(super) fn part(part: Node) -> Part {
     reader.out
 }
 
+/// What the name of a voice's cue notes begins with: they're a line of their own.
+const CUE: &str = "cue ";
+
 struct Reader {
     out: Part,
     divisions: i64,
     meter: (u8, u8),
     key: Option<(i8, bool)>,
     clef: Option<&'static str>,
+    /// From what a transposing instrument reads to what it sounds.
+    sounds: Interval,
+    /// The key it reads.
+    written_key: (i8, bool),
     simile: bool,
     /// By number: the bar it began in, and its place in that bar's list.
     open_wedges: BTreeMap<String, (usize, usize)>,
@@ -238,9 +253,14 @@ impl Reader {
         bar.clef = self.clef;
         bar.simile = self.simile;
         bar.length = if reached > 0 { reached } else { bar_length(self.meter) };
-        for (_, mut notes) in voices {
+        for (name, mut notes) in voices {
             notes.sort_by_key(|note| note.start);
-            bar.voices.push(end_to_end(notes, bar.length));
+            let notes = end_to_end(notes, bar.length);
+            if name.starts_with(CUE) {
+                bar.cues.push(notes);
+            } else {
+                bar.voices.push(notes);
+            }
         }
         self.out.bars.push(bar);
     }
@@ -248,6 +268,10 @@ impl Reader {
     fn attributes(&mut self, node: Node, bar: &mut Bar) {
         if let Some(divisions) = number_in::<f64>(node, "divisions").filter(|divisions| *divisions >= 1.0) {
             self.divisions = divisions as i64;
+        }
+        // Written after the key, and the key is the one it reads.
+        if let Some(transpose) = child(node, "transpose") {
+            self.transpose(transpose);
         }
         for child in node.children().filter(Node::is_element) {
             match child.tag_name().name() {
@@ -257,7 +281,8 @@ impl Reader {
                     if !matches!(mode, "major" | "minor" | "none" | "ionian" | "aeolian") {
                         self.lose("Modes other than major and minor (the key signature is kept)");
                     }
-                    self.key = Some((fifths.clamp(-7, 7), matches!(mode, "minor" | "aeolian")));
+                    self.written_key = (fifths.clamp(-7, 7), matches!(mode, "minor" | "aeolian"));
+                    self.key = Some(self.sounding_key().0);
                 }
                 "time" => {
                     let beats = child
@@ -286,7 +311,6 @@ impl Reader {
                     };
                     self.clef = clef.or(self.clef);
                 }
-                "transpose" => self.lose("Transposing-instrument settings"),
                 "measure-style" => {
                     if let Some(bars) = number_in::<usize>(child, "multiple-rest") {
                         bar.long_rest = bars;
@@ -299,6 +323,34 @@ impl Reader {
                 _ => {}
             }
         }
+    }
+
+    /// A transposing instrument's part: a chart is in the key it sounds in.
+    /// Of an instrument read whole octaves from its sound the notes stay
+    /// where they're read, as on the page it came from.
+    fn transpose(&mut self, node: Node) {
+        let semitones = number_in::<f64>(node, "chromatic").unwrap_or(0.0).round().clamp(-24.0, 24.0) as i32;
+        let steps = number_in::<i32>(node, "diatonic").map(|steps| steps.clamp(-14, 14));
+        self.sounds = steps.map_or_else(|| Interval::for_semitones(semitones), |steps| Interval::new(steps, semitones));
+        if self.key.is_some() {
+            self.key = Some(self.sounding_key().0);
+        }
+        if number_in::<i32>(node, "octave-change").is_some_and(|octaves| octaves != 0) {
+            self.lose("An instrument that sounds in another octave (the notes are kept where they're read)");
+        }
+    }
+
+    /// The key it sounds in, and the interval there: one with more than
+    /// seven sharps or flats is named the other way, and all in it.
+    fn sounding_key(&self) -> ((i8, bool), Interval) {
+        let (fifths, minor) = self.written_key;
+        let sharps = i32::from(fifths) + 7 * self.sounds.semitones - 12 * self.sounds.steps;
+        let turn = if sharps > 7 { 1 } else { -i32::from(sharps < -7) };
+        let named = (sharps - 12 * turn).clamp(-7, 7);
+        (
+            (i8::try_from(named).unwrap_or(0), minor),
+            Interval::new(self.sounds.steps + turn, self.sounds.semitones),
+        )
     }
 
     fn note(&mut self, node: Node, at: &mut Ticks, bar: &mut Bar, voices: &mut Vec<(String, Vec<Note>)>) {
@@ -335,10 +387,9 @@ impl Reader {
         if length == 0 || !shown {
             return;
         }
-        if has("cue") {
-            if bar.sung.len() == words_from {
-                self.lose("Cue notes");
-            }
+        // One that carries words is only where they're sung.
+        let cue = has("cue");
+        if cue && bar.sung.len() > words_from {
             return;
         }
         let slash = child(node, "notehead")
@@ -350,10 +401,10 @@ impl Reader {
             Head::Slash
         } else {
             child(node, "pitch")
-                .and_then(pitch)
+                .and_then(|node| pitch(node, self.sounding_key().1))
                 .map_or(Head::Slash, |pitch| Head::Pitches(vec![pitch]))
         };
-        let voice = text_in(node, "voice").unwrap_or("1").to_owned();
+        let voice = format!("{}{}", if cue { CUE } else { "" }, text_in(node, "voice").unwrap_or("1"));
         let place = voices.iter().position(|(name, _)| *name == voice).unwrap_or_else(|| {
             voices.push((voice, Vec::new()));
             voices.len() - 1
@@ -371,8 +422,16 @@ impl Reader {
             node.children()
                 .any(|node| node.has_tag_name("tie") && node.attribute("type") == Some(kind))
         };
+        // The eighths' beam is the one that says which notes stand together.
+        let beam = node
+            .children()
+            .find(|node| node.has_tag_name("beam") && node.attribute("number").is_none_or(|number| number == "1"))
+            .and_then(|beam| beam.text())
+            .map(str::trim);
         let mut note = Note {
             head,
+            beam_starts: beam == Some("begin"),
+            beam_stops: beam == Some("end"),
             stemless: text_in(node, "stem") == Some("none"),
             tied_from: tied("stop"),
             tied: tied("start"),
@@ -424,7 +483,7 @@ impl Reader {
         if number_in::<u8>(node, "staff").is_some_and(|staff| staff > 1) {
             return;
         }
-        match Symbol::read(node) {
+        match Symbol::read(node, self.sounding_key().1) {
             Some(symbol) => {
                 let at = (at + self.offset(node)).max(0);
                 if !symbol.whole {
@@ -639,10 +698,19 @@ fn end_to_end(notes: Vec<Note>, length: Ticks) -> Vec<Note> {
     out
 }
 
-fn pitch(node: Node) -> Option<(Spelling, u8)> {
+/// The pitch of a `<pitch>`, moved by `sounds`.
+fn pitch(node: Node, sounds: Interval) -> Option<(Spelling, u8)> {
     let letter = Letter::from_char(text_in(node, "step")?.chars().next()?)?;
     let alter = number_in::<f64>(node, "alter").unwrap_or(0.0).round().clamp(-2.0, 2.0) as i8;
-    Some((Spelling::new(letter, alter), number_in::<u8>(node, "octave").unwrap_or(4).min(9)))
+    let octave = number_in::<u8>(node, "octave").unwrap_or(4).min(9);
+    let read = Spelling::new(letter, alter);
+    if sounds == Interval::UNISON {
+        return Some((read, octave));
+    }
+    let above_c = |name: Spelling| name.letter.natural() + i32::from(name.accidental);
+    let name = read.transposed(sounds);
+    let octave = (i32::from(octave) * 12 + above_c(read) + sounds.semitones - above_c(name)).div_euclid(12);
+    Some((name, u8::try_from(octave.clamp(0, 9)).unwrap_or(0)))
 }
 
 fn sung(node: Node, at: Ticks) -> Option<Sung> {

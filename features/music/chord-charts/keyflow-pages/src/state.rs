@@ -107,6 +107,8 @@ pub struct Keyflow {
     /// Who this window shows the chart for ([`crate::shown`]): kept from
     /// one song to the next.
     pub shown_for: Signal<crate::shown::ShownFor>,
+    /// What this window's page leaves out of the chart, kept likewise.
+    pub left_out: Signal<crate::shown::LeftOut>,
     /// The Text panel's hints on (off at first: they get in the way).
     pub hints: Signal<bool>,
     /// What plays the chart (the app's piano); none: silent.
@@ -267,6 +269,12 @@ pub const HEARD_SETTLE: std::time::Duration = std::time::Duration::from_millis(6
 /// Typing this long after the last key is a new undo step.
 pub const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(1000);
 
+/// What the choice of who the chart is shown for is remembered as.
+const SHOWN_FOR: &str = "shown-for";
+
+/// What the page leaves out, as it's remembered.
+const LEFT_OUT: &str = "left-out";
+
 impl Keyflow {
     /// The window's state, made once in its root, over `library`, opening
     /// `open` (or the library's first chart) on the chart space.
@@ -279,6 +287,16 @@ impl Keyflow {
         supply: Option<Supply>,
     ) -> Keyflow {
         // A library that is only listed starts on Home: nothing in it is read yet.
+        let shown_for = supply
+            .as_ref()
+            .and_then(|supply| supply.memory.as_ref()?.0.get(SHOWN_FOR))
+            .and_then(|who| crate::shown::ShownFor::named(&who))
+            .unwrap_or_default();
+        let left_out = supply
+            .as_ref()
+            .and_then(|supply| supply.memory.as_ref()?.0.get(LEFT_OUT))
+            .map(|kept| crate::shown::LeftOut::named(&kept))
+            .unwrap_or_default();
         let home_first = supply.as_ref().is_some_and(|supply| supply.home_first);
         let first = open
             .or_else(|| library.first().cloned().filter(|_| !home_first))
@@ -312,7 +330,8 @@ impl Keyflow {
             touch: Signal::new(crate::touch_edit::Touch::default()),
             stage: Signal::new(None),
             hints: Signal::new(false),
-            shown_for: Signal::new(crate::shown::ShownFor::default()),
+            shown_for: Signal::new(shown_for),
+            left_out: Signal::new(left_out),
             said: Signal::new(None),
             note: Signal::new(None),
             player: Signal::new(player),
@@ -451,6 +470,7 @@ impl Keyflow {
                 Action::Mark(mark) => self.mark(mark).err(),
                 Action::Articulate(articulation) => self.articulate(articulation).err(),
                 Action::AddSection(kind) => self.add_section(kind).err(),
+                Action::Clef(clef) => self.section_clef(crate::actions::clef_word(clef)).err(),
                 Action::CutNotes if self.whole_bars().is_some() => self.cut_bars().err(),
                 Action::CutNotes if !self.on_notes() && !self.on_symbol() => Some("Select the bars, notes or chord to cut".to_owned()),
                 Action::CopyBars | Action::CutNotes if self.on_notes() || self.on_symbol() => {
@@ -569,7 +589,22 @@ impl Keyflow {
                     }
                     why => why,
                 },
-                Action::Print | Action::SaveFile | Action::SaveAs(_) => self.hand_out(action),
+                Action::Print | Action::PrintParts | Action::SaveFile | Action::SaveAs(_) => self.hand_out(action),
+                Action::ShowFor(who) => {
+                    self.show_for(who);
+                    None
+                }
+                Action::ShowLyrics | Action::ShowCues => {
+                    let mut left = *self.left_out.peek();
+                    let which = if action == Action::ShowLyrics {
+                        &mut left.words
+                    } else {
+                        &mut left.cues
+                    };
+                    *which = !*which;
+                    self.leave_out(left);
+                    None
+                }
                 Action::CloseTab => self.close_shown(),
                 Action::NextTab => {
                     self.step_tab(1);
@@ -775,6 +810,16 @@ impl Keyflow {
         Ok(())
     }
 
+    /// The selected section written in `clef`, the others as they were.
+    fn section_clef(self, clef: &str) -> Result<(), String> {
+        self.flush_typed();
+        let section = self.selected_section().ok_or("Select a bar of the section first")?;
+        let text = chart_editing::section_clef(&self.chart.peek().text, section, clef).map_err(|why| why.to_string())?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChartText { text }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
     /// The selected bars kept, or their `chords_only`, to paste: what's kept,
     /// said back.
     fn copy_bars(self, chords_only: bool) -> Result<String, String> {
@@ -795,6 +840,24 @@ impl Keyflow {
         } else {
             format!("{what} bars {from}–{to}")
         })
+    }
+
+    /// The page without what `left` names from here on, in the next window too.
+    pub fn leave_out(self, left: crate::shown::LeftOut) {
+        let mut out = self.left_out;
+        out.set(left);
+        if let Some(memory) = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone()) {
+            memory.0.set(LEFT_OUT, &left.id());
+        }
+    }
+
+    /// The chart shown for `who` from here on, in the next window too.
+    pub fn show_for(self, who: crate::shown::ShownFor) {
+        let mut shown = self.shown_for;
+        shown.set(who);
+        if let Some(memory) = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone()) {
+            memory.0.set(SHOWN_FOR, &who.id());
+        }
     }
 
     /// The bars or the section selected `by` semitones up, their chords and
@@ -1513,6 +1576,7 @@ impl Keyflow {
             && *self.last_page.peek() != page
         {
             self.retitle(&page.title);
+            self.marks_follow(&self.last_page.peek().clone(), &page);
             self.last_page.set(page);
             self.keep_beat_in_bar();
         }
@@ -1765,10 +1829,11 @@ impl Keyflow {
     }
 
     /// Whether there are changes that aren't kept anywhere yet: ones not
-    /// written, or typed and not the chart's yet. What leaving should warn about.
+    /// written, typed and not the chart's yet, or typed in a song's chart and
+    /// not read. What leaving should warn about.
     #[must_use]
     pub fn unsaved(&self) -> bool {
-        self.typed.read().is_some() || self.saving.read().unsaved()
+        self.typed.read().is_some() || self.chart.read().untaken.is_some() || self.saving.read().unsaved()
     }
 
     /// What was typed made the chart's now: its page, its document, its save.
@@ -1862,7 +1927,7 @@ impl Keyflow {
 
     /// The chart told to `saved`, when this copy writes its file.
     fn save(self) {
-        let writes = self.live.peek().as_ref().is_none_or(|live| live.saves);
+        let writes = self.live.peek().as_ref().is_none_or(|live| live.keeper.is_here());
         if writes && let Some(saved) = self.saved {
             saved.call(self.chart.peek().clone());
         }
@@ -1890,6 +1955,9 @@ impl Keyflow {
         let changed = self.chart.peek().revision != before;
         if changed {
             self.read_page();
+        }
+        // The one who kept the file closed: what it hadn't written is ours to.
+        if live.keeper.owed() || changed {
             self.save();
         }
         changed

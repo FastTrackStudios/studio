@@ -417,7 +417,15 @@ const UNDER_POINTER: &str = "
 #[component]
 fn ControlBar() -> Element {
     let keyflow: Keyflow = use_context();
-    let page = keyflow.last_page.read().clone();
+    // While it plays, here or in the session it's joined to, what's in force there.
+    let now = use_memo(move || {
+        let page = keyflow.last_page.read();
+        match (keyflow.playhead)() {
+            at if at >= 0.0 => crate::now::Now::at(&keyflow.chart.read(), &page, at),
+            _ => crate::now::Now::opening(&page),
+        }
+    });
+    let page = now();
     let run = move |action: Action| EventHandler::new(move |()| keyflow.run(action));
     // A chart with nothing written yet reads as a new chart would: 4/4.
     let meter = if page.meter.0 == 0 || page.meter.1 == 0 {
@@ -531,10 +539,17 @@ fn ChartCentre() -> Element {
     // the chart's; one that can't be moved shows as written, and says why.
     let moved = use_memo(move || (keyflow.shown_for)().of(&keyflow.chart.read()));
     let shown_for = (keyflow.shown_for)();
-    let (text, page) = match &*moved.read() {
-        Some(Ok((text, page))) => (text.clone(), page.clone()),
-        Some(Err(_)) | None => (chart.text.clone(), page),
+    let (text, page, written) = match &*moved.read() {
+        Some(Ok((text, page))) => (text.clone(), page.clone(), Some(chart.text.clone())),
+        Some(Err(_)) | None => (chart.text.clone(), page, None),
     };
+    let drawn = use_memo(move || {
+        let left = (keyflow.left_out)();
+        match &*moved.read() {
+            Some(Ok((text, _))) => left.of(text),
+            Some(Err(_)) | None => left.of(&keyflow.chart.read().text),
+        }
+    });
     let execute_all = use_callback(move |actions: Vec<ChartAction>| {
         if let Some(name) = (keyflow.shown_for)().name() {
             return Err(match &*moved.peek() {
@@ -567,6 +582,8 @@ fn ChartCentre() -> Element {
                 width: keyflow.chart_room(),
                 text,
                 page,
+                written,
+                drawn: drawn(),
                 execute,
                 execute_all,
                 revision: chart.revision,

@@ -34,12 +34,30 @@ pub struct Supply {
     pub hand_out: Option<crate::handout::HandsOut>,
     /// Keeps the person's own marks over each chart; none: they last as long as the window.
     pub marks: Option<MarksKept>,
+    /// Remembers what this person chose, on this device; none: it lasts as long as the window.
+    pub memory: Option<Memory>,
     /// The folder a new chart is kept in when no chart is open or listed to
     /// keep it beside (the desktop's own, opened with nothing named).
     pub folder: Option<std::path::PathBuf>,
     /// What the MIDI keyboards play ([`crate::keyboard_in`]); none: notes
     /// are entered with the computer's keys and the mouse alone.
     pub keyboard: Option<crate::keyboard_in::MidiKeys>,
+}
+
+/// A person's own choices, kept on their device (the app's).
+pub trait Remembers {
+    fn get(&self, what: &str) -> Option<String>;
+    fn set(&self, what: &str, value: &str);
+}
+
+/// What remembers them: equal to itself only.
+#[derive(Clone)]
+pub struct Memory(pub Rc<dyn Remembers>);
+
+impl PartialEq for Memory {
+    fn eq(&self, other: &Memory) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// The marks kept, or why they couldn't be.

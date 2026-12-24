@@ -9,8 +9,8 @@
 //! session host on a carrier, the pump between them); the window reads
 //! it at the screen's pace: what changed, and who's here.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use notation_view::gesture::Selected;
 use session::SessionHost as _;
@@ -30,18 +30,74 @@ pub struct Live {
     pub changes: Arc<AtomicU64>,
     /// The session's clock, in milliseconds.
     pub clock: Arc<dyn Fn() -> f64 + Send + Sync>,
-    /// Whether this copy writes the chart's file: the copy that hosts it.
-    /// A song joined from Session is saved by Session.
-    pub saves: bool,
-    /// What it's joined to, as the status line says it (`Session`, a
-    /// second window), or none: alone.
-    pub joined: Option<String>,
+    /// Who writes the chart's file: the copy that hosts it. A song joined
+    /// from Session is saved by Session, until Session closes.
+    pub keeper: Keeper,
     /// Whether this program had the document open already, so that it may be
     /// ahead of what was read from the chart's file.
     pub open_already: bool,
     /// What keeps it going (the pump, the carrier): dropped with the last
     /// clone, it stops.
     pub keep: Arc<dyn std::any::Any + Send + Sync>,
+}
+
+/// Who writes a chart's file: this copy, or the program it's joined to.
+/// Shared by every clone, for that program may close and leave it to us.
+#[derive(Clone, Default)]
+pub struct Keeper(Arc<Mutex<Kept>>);
+
+#[derive(Default)]
+struct Kept {
+    /// What we're joined to, as the status line says it.
+    joined: Option<String>,
+    /// The file is ours since the other one closed, and what the document
+    /// holds hasn't been written by us yet.
+    owed: bool,
+}
+
+impl Keeper {
+    /// The file is kept by the program `with`.
+    #[must_use]
+    pub fn joined(with: String) -> Keeper {
+        let keeper = Keeper::default();
+        keeper.join(with);
+        keeper
+    }
+
+    fn held(&self) -> MutexGuard<'_, Kept> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the chart is joined to (`Session`, a second window). None: alone.
+    #[must_use]
+    pub fn with(&self) -> Option<String> {
+        self.held().joined.clone()
+    }
+
+    /// Whether this copy writes the file.
+    #[must_use]
+    pub fn is_here(&self) -> bool {
+        self.held().joined.is_none()
+    }
+
+    /// The file is `with`'s to keep from now on.
+    pub fn join(&self, with: String) {
+        *self.held() = Kept {
+            joined: Some(with),
+            owed: false,
+        };
+    }
+
+    /// The file is ours from now on, and owed what the document holds.
+    pub fn take_over(&self) {
+        *self.held() = Kept { joined: None, owed: true };
+    }
+
+    /// Whether the file is owed what the document holds, asked once.
+    #[must_use]
+    pub fn owed(&self) -> bool {
+        std::mem::take(&mut self.held().owed)
+    }
 }
 
 impl PartialEq for Live {
@@ -94,7 +150,7 @@ impl Live {
     /// by from one look to the next.
     #[must_use]
     pub fn playing(&self, heard: &mut HeardAt) -> Option<f64> {
-        self.joined.as_ref()?;
+        self.keeper.with()?;
         heard.now(played(&self.host.session(), self.me), (self.clock)())
     }
 

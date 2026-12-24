@@ -457,6 +457,13 @@ impl<'a> ChartParser<'a> {
             return Ok(());
         }
 
+        // `\part "Alto sax"`: whose part it is, over the page's left corner.
+        if let Some(value) = trimmed.strip_prefix("\\part ").or_else(|| trimmed.strip_prefix("\\Part ")) {
+            let part = Self::directive_text(value);
+            self.metadata.part_name = (!part.is_empty()).then_some(part);
+            return Ok(());
+        }
+
         // A top-level `\Duration` (before any section) sets a chart-wide default
         // duration applied to every section unless that section overrides it.
         let trimmed = line.trim();
