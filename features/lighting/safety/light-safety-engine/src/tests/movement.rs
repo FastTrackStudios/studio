@@ -86,7 +86,10 @@ fn chans(selection: &Selection) -> Vec<ChanId> {
 }
 
 fn state(rules: &SafetyRules, head: Head) -> SafetyState {
-    SafetyState::for_rules(rules, [1, 2], chans).with_movement(rules, [(1, head)], chans)
+    let mut state = SafetyState::for_rules(rules, [1, 2], chans).with_movement(rules, [(1, head)], chans);
+    // Known to be wherever it's first asked for.
+    state.movers.iter_mut().for_each(|mover| mover.known = true);
+    state
 }
 
 /// A frame of head 1 at full, asked for (`pan`, `tilt`): its pan, tilt and
@@ -516,5 +519,42 @@ proptest! {
                 }
             }
         }
+    }
+}
+
+/// The engine just started: the head may be pointing anywhere.
+#[test]
+fn a_head_nobody_knows_the_aim_of_is_dark_until_it_must_have_come() {
+    let rules = limited(&[kept_out()]);
+    let mut now = SafetyState::for_rules(&rules, [1], chans).with_movement(&rules, [(1, hung())], chans);
+    // 270 degrees at 200 a second: 1.35 s.
+    let dark = (0..200).take_while(|_| frame(&rules, &mut now, (0.0, 0.0)).1 == 0.0).count();
+    assert!((54..=55).contains(&dark), "{dark} frames of 40 a second");
+    assert!(!now.moving());
+}
+
+/// Dropped frames don't turn a head: it's no further on than its speed.
+#[test]
+fn a_head_turns_no_faster_for_frames_taken_back() {
+    let rules = limited(&[MovementLimit {
+        max_deg_per_second: Some(200.0),
+        ..free(1)
+    }]);
+    let mut now = SafetyState::for_rules(&rules, [1], chans)
+        .with_movement(&rules, [(1, hung())], chans)
+        .taking_back();
+    let mut sent = |k: u64, aim| {
+        let shows = k * 1_200;
+        now.showing(shows, 48_000, FRAME);
+        let sent = frame(&rules, &mut now, aim).0;
+        now.showed(shows);
+        sent
+    };
+    sent(0, (0.0, 0.0));
+    for k in 1..20 {
+        let there = sent(k, (0.0, 120.0)).1;
+        assert!(near(there, 5.0 * k as f32), "{there} at frame {k}");
+        sent(k + 1, (0.0, 120.0));
+        sent(k + 2, (0.0, 120.0));
     }
 }

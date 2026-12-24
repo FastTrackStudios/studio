@@ -12138,8 +12138,11 @@ dependencies = [
  "audio-item-player",
  "carrier",
  "dirs",
+ "engraver",
+ "futures-channel",
  "item",
  "keyflow-pages",
+ "lopdf 0.36.0",
  "media",
  "metronome",
  "midi",
@@ -12149,6 +12152,7 @@ dependencies = [
  "processor",
  "project",
  "project-document",
+ "rfd",
  "sample-stream",
  "sampler-bank",
  "sampler-engine",
@@ -19414,6 +19418,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "routing-matrix"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "dioxus",
+ "headless-window",
+ "mixer",
+ "mixer-view",
+ "mixer-view-model",
+ "project",
+ "routing",
+ "track",
+]
+
+[[package]]
 name = "rowan"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22754,6 +22773,7 @@ dependencies = [
  "render-ahead",
  "render-view",
  "rmcp",
+ "routing-matrix",
  "rpp",
  "screen-surface",
  "screen-surface-view",
@@ -25720,6 +25740,7 @@ dependencies = [
  "project",
  "tempo-map",
  "theme",
+ "time 26.12.3",
  "tool",
  "tool-host",
  "track",

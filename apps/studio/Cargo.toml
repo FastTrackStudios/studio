@@ -253,6 +253,7 @@ browser.workspace = true
 media-bay.workspace = true
 fx-bay.workspace = true
 track-manager.workspace = true
+routing-matrix.workspace = true
 action-list.workspace = true
 mixer-view.workspace = true
 mixer-canvas.workspace = true
