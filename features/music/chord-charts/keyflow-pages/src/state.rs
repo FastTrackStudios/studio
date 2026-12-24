@@ -415,6 +415,15 @@ impl Keyflow {
         if *self.pasting.peek() {
             self.pasting.set(false);
         }
+        // One sheet asks at a time: another left under it would have no keyboard.
+        if matches!(action, Action::TransposeTo | Action::NewChart | Action::CopyChart) {
+            if self.naming.peek().is_some() {
+                self.naming.set(None);
+            }
+            if *self.transposing.peek() {
+                self.transposing.set(false);
+            }
+        }
         let said = match action.does() {
             Does::Page(view) => {
                 self.go(SpaceId::Chart);

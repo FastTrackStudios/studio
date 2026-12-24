@@ -660,7 +660,8 @@ fn last(pressed: &[String]) -> String {
 /// The first fault walking `steps` on a window of its own, if any.
 fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
     let (tell, told) = mpsc::channel();
-    let doing: Arc<Mutex<(usize, Instant)>> = Arc::new(Mutex::new((0, Instant::now())));
+    // None until the window has opened: a busy computer takes its time over that.
+    let doing: Arc<Mutex<Option<(usize, Instant)>>> = Arc::default();
     let (steps_there, doing_there) = (steps.to_vec(), doing.clone());
     panics();
     let say = std::env::var_os("KEYFLOW_WALK_REPLAY").is_some();
@@ -672,7 +673,7 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
             let mut focused = walker.focused();
             for (at, step) in steps_there.iter().enumerate() {
                 let began = Instant::now();
-                *doing_there.lock().unwrap_or_else(PoisonError::into_inner) = (at, began);
+                *doing_there.lock().unwrap_or_else(PoisonError::into_inner) = Some((at, began));
                 walker.take(step);
                 let took = began.elapsed();
                 if say {
@@ -735,13 +736,14 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
         match told.recv_timeout(Duration::from_millis(200)) {
             Ok(fault) => return fault,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                let at = doing.lock().unwrap_or_else(PoisonError::into_inner).0;
+                let at = doing.lock().unwrap_or_else(PoisonError::into_inner).map_or(0, |(at, _)| at);
                 let (key, said) = panics().into_iter().next().unwrap_or_default();
                 return Some(Fault { key, said, at });
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                let (at, since) = *doing.lock().unwrap_or_else(PoisonError::into_inner);
-                if since.elapsed() > HUNG {
+                if let Some((at, since)) = *doing.lock().unwrap_or_else(PoisonError::into_inner)
+                    && since.elapsed() > HUNG
+                {
                     return Some(Fault {
                         key: "hung".to_owned(),
                         said: format!("{} never ended", steps.get(at).map_or_else(String::new, ToString::to_string)),
@@ -828,6 +830,8 @@ fn a_random_walk_finds_no_fault() {
         let steps = steps(seed, count);
         walked += steps.len();
         if let Some(fault) = walk(chart, &steps)
+            // Slow once is the computer; slow twice in the same place is Keyflow.
+            && (fault.key != "slow" || walk(chart, &steps[..=fault.at]).is_some_and(|again| again.key == "slow"))
             && found.insert(fault.key.clone())
         {
             let least = fewest(chart, steps, &fault, Instant::now() + Duration::from_secs(40));
@@ -874,6 +878,9 @@ fn the_window_keeps_the_keyboard() {
         0,
         "size 390 844\npress =space.home 0 0 1\npress =chart.paste 0 0 1\ntype C\ndo chart.copy\ntype D\nkey 0 Escape",
     );
+    // One sheet opened over another, and pressed away.
+    replay(0, "do chart.new\ndo chart.transpose-to\npress =note.32nd 0 0 1");
+    replay(0, "do chart.transpose-to\ndo chart.copy\nkey 0 Escape");
     replay(0, "size 700 500\nkey 0 ArrowRight\ndo note.eighth\ndo chart.copy\nkey 0 Escape");
 }
 

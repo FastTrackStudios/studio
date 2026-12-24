@@ -165,7 +165,9 @@ async function walk(steps) {
         await wait(25);
         now = await evaluate(FOCUSED);
       }
-      if (focused && !now) return { key: `focus:${step[0]}`, said: `the keyboard goes nowhere after ${name}; pressed ${pressed.slice(-4).join(" | ")}`, at };
+      // Tab past the last of the page goes to the browser itself.
+      const left = step[0] === "key" && step[1] === "Tab";
+      if (focused && !now && !left) return { key: `focus:${step[0]}`, said: `the keyboard goes nowhere after ${name}; pressed ${pressed.slice(-4).join(" | ")}`, at };
       focused = now;
     }
     return null;
