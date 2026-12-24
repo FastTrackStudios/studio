@@ -347,6 +347,73 @@ fn escape_in_a_drag_puts_it_all_back() {
 }
 
 #[test]
+fn notes_carried_sideways_by_touch_go_to_another_place() {
+    use crate::touch::{Held, Made};
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "r1"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    let (from, to) = (page.on("note:1.0.96.0"), page.on("rest:2.0.0"));
+    let geometry = geometry(&page.model());
+    let made = {
+        let mut context = page.context.borrow_mut();
+        let mut held = Held::begin(&mut context, &geometry, from, 20.0).expect("holds the note");
+        let by = |x, y| Point { x, y };
+        held.moved(&mut context, &geometry, by(to.x - from.x, 5.0), 1.0);
+        assert!(held.goes_to(&geometry).is_some());
+        held.lifted(&mut context, None)
+    };
+    let Made::Edit(chart::ChartAction::SetChartText { text }) = made else {
+        panic!("one edit, not {made:?}")
+    };
+    page.read(&text);
+    assert_eq!(
+        (page.bar(1).as_str(), page.bar(2).as_str()),
+        ("r:192 E4:96 C4:96", "D4:96 r:96 r:192")
+    );
+}
+
+#[test]
+fn notes_dragged_sideways_go_to_another_place_or_are_copied_there() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "r1", "r1"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    // The second of them dragged to bar 2: the first goes before it.
+    let there = |page: &Page, id: &str| page.on(id);
+    let (from, to) = (there(&page, "note:1.0.96.0"), there(&page, "rest:2.0.0"));
+    page.down(from, PLAIN);
+    page.send(&Input::Move {
+        at: Point { x: to.x, y: from.y },
+        held: PLAIN,
+    });
+    assert!(
+        matches!(page.context.borrow().dragging, Some(Drag::Carry { copy: false, .. })),
+        "{:?}",
+        page.context.borrow().dragging
+    );
+    assert_eq!(page.up(Point { x: to.x, y: from.y }), 1, "one edit");
+    assert_eq!(
+        (page.bar(1).as_str(), page.bar(2).as_str()),
+        ("r:192 E4:96 C4:96", "D4:96 r:96 r:192"),
+        "over what was there"
+    );
+    assert_eq!(page.picked(), ["1.288", "2.0"]);
+    // With Ctrl held, a copy.
+    let (from, to) = (there(&page, "note:2.0.0.0"), there(&page, "rest:3.0.0"));
+    page.click("note:2.0.0.0", PLAIN);
+    page.down(from, PLAIN);
+    let held = tool::Held { ctrl: true, ..PLAIN };
+    page.send(&Input::Move {
+        at: Point { x: to.x, y: from.y },
+        held,
+    });
+    assert_eq!(page.up(Point { x: to.x, y: from.y }), 1);
+    assert_eq!(
+        (page.bar(2).as_str(), page.bar(3).as_str()),
+        ("D4:96 r:96 r:192", "D4:96 r:96 r:192")
+    );
+}
+
+#[test]
 fn a_box_takes_what_it_goes_round() {
     let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:44 A:44 B:44 C:44"]);
     page.drag(Point { x: 80.0, y: 20.0 }, Point { x: 420.0, y: 260.0 });

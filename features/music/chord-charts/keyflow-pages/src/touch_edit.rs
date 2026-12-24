@@ -391,6 +391,20 @@ mod tests {
     }
 
     #[test]
+    fn a_degree_pressed_flat_or_sharp_by_touch_is_written() {
+        for (degree, sign) in [("7", 'b'), ("4", '#')] {
+            let chord = signed(degree, sign, false).expect("signs it");
+            let action = ChartAction::SetChord {
+                bar: 1,
+                beat: 1,
+                chord: chord.clone(),
+            };
+            let text = chart_editing::edit_text("S\n120bpm 4/4 #Bb\n\nVS 2\n1 | 5\n", &action).expect("written");
+            assert!(text.contains(&format!("{chord} | 5")), "{text}");
+        }
+    }
+
+    #[test]
     fn a_root_a_sign_and_a_bass_are_pressed_onto_a_symbol() {
         assert_eq!(rooted(None, "G", false).as_deref(), Some("G"));
         assert_eq!(rooted(Some("Am7/G"), "D", false).as_deref(), Some("D"));

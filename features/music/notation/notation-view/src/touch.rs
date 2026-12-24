@@ -249,8 +249,15 @@ pub enum Pivot {
 pub enum Held {
     /// A note put where it lifts.
     Placing { from: Point },
-    /// Notes moved up or down: what is moved, the one drawn, and by how much.
-    Moving { picks: Vec<Pick>, shown: Shadow, by: i32 },
+    /// Notes moved: `picks` with `note` under the finger, up or down `by`
+    /// steps, or `carried` to another place (and the line drawn there).
+    Moving {
+        picks: Vec<Pick>,
+        note: Pick,
+        shown: Shadow,
+        by: i32,
+        carried: Option<(Pos, Rect)>,
+    },
     /// The chord on a beat taken to another.
     Chord { from: (u32, u32), to: (u32, u32) },
     /// The selection drawn along from its other end.
@@ -326,6 +333,9 @@ fn shadow_of(geometry: &Geometry, model: &Model, pick: Pick, by: i32) -> Option<
     })
 }
 
+/// How far across a finger goes before notes are carried to another place.
+const SIDEWAYS: f64 = 24.0;
+
 /// How far down the page a finger's `dy` on screen goes at `zoom`: a staff
 /// step of `space` for each [`STEP`] at least.
 fn eased(dy: f64, space: f64, zoom: f64) -> f64 {
@@ -353,8 +363,10 @@ impl Held {
             {
                 return Some(Held::Moving {
                     picks: vec![pick],
+                    note: pick,
                     shown,
                     by: 0,
+                    carried: None,
                 });
             }
             return context.shadow(geometry, at).map(|_| Held::Placing { from: at });
@@ -368,8 +380,10 @@ impl Held {
             if selected && let Some(shown) = shadow_of(geometry, &model, pick, 0) {
                 return Some(Held::Moving {
                     picks: context.input.state.picks.clone(),
+                    note: pick,
                     shown,
                     by: 0,
+                    carried: None,
                 });
             }
         }
@@ -406,8 +420,29 @@ impl Held {
         let Some(model) = context.model.clone() else { return };
         match self {
             Held::Placing { .. } => {}
-            Held::Moving { picks, shown, by: steps } => {
-                let to = -(eased(by.y, shown.space, zoom) / (shown.space / 2.0)).round() as i32;
+            Held::Moving {
+                picks,
+                note,
+                shown,
+                by: steps,
+                carried,
+            } => {
+                // Sideways, to another place in the music: the phrase goes there.
+                let sideways = !context.input.mode().is_input() && by.x.abs() > SIDEWAYS.max(by.y.abs());
+                // From the middle of its head, about 1.2 spaces wide.
+                let at = Point {
+                    x: shown.x + 0.6 * shown.space + by.x / zoom,
+                    y: shown.top + 2.0 * shown.space + by.y / zoom,
+                };
+                *carried = sideways
+                    .then(|| context.place_under(geometry, *note, at))
+                    .flatten()
+                    .filter(|(to, _)| *to != note.pos());
+                let to = if carried.is_some() {
+                    0
+                } else {
+                    -(eased(by.y, shown.space, zoom) / (shown.space / 2.0)).round() as i32
+                };
                 shown.line -= to - *steps;
                 shown.step += to - *steps;
                 if to != *steps {
@@ -416,9 +451,17 @@ impl Held {
                 *steps = to;
                 if !context.input.mode().is_input() {
                     context.input.state.picks.clone_from(picks);
-                    context.dragging = Some(Drag::Notes {
-                        by: to,
-                        step: shown.space / 2.0,
+                    context.dragging = Some(match *carried {
+                        Some((to, line)) => Drag::Carry {
+                            from: note.pos(),
+                            to,
+                            copy: false,
+                            line,
+                        },
+                        None => Drag::Notes {
+                            by: to,
+                            step: shown.space / 2.0,
+                        },
                     });
                 }
             }
@@ -468,9 +511,19 @@ impl Held {
         }
     }
 
-    /// Where the chord held goes, to be lit.
+    /// Where the chord or the notes held go, to be lit.
     #[must_use]
-    pub fn chord_to(&self, geometry: &Geometry) -> Option<Rect> {
+    pub fn goes_to(&self, geometry: &Geometry) -> Option<Rect> {
+        if let Held::Moving {
+            carried: Some((_, line)), ..
+        } = self
+        {
+            return Some(Rect {
+                x: line.x - 2.0,
+                w: line.w + 4.0,
+                ..*line
+            });
+        }
         let Held::Chord { from, to: (bar, beat) } = self else { return None };
         if from == &(*bar, *beat) {
             return None;
@@ -504,6 +557,15 @@ impl Held {
                 };
                 let step = modes::put(&model, &context.input, shadow.at, shadow.step, Put::Add);
                 context.take(step).map_or(Made::Nothing, Made::Edit)
+            }
+            Held::Moving {
+                picks,
+                note,
+                carried: Some((to, _)),
+                ..
+            } => {
+                context.input.state.picks = picks;
+                context.carry(note.pos(), to, false).map_or(Made::Nothing, Made::Edit)
             }
             Held::Moving { by: 0, .. } | Held::Selecting { .. } => Made::Nothing,
             Held::Moving { picks, by, .. } => {

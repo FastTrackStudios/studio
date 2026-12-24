@@ -777,7 +777,12 @@ pub fn is_chord(chord: &str) -> bool {
     // a push (`>'G`).
     let chord = chord.trim().trim_start_matches(['>', '.', '\'']);
     let mut chars = chord.chars();
-    let root = matches!(chars.next(), Some('A'..='G' | '1'..='7'));
+    let root = match chars.next() {
+        Some('A'..='G' | '1'..='7') => true,
+        // A degree out of the key: `b7`, `#4`.
+        Some('b' | '#') => matches!(chars.next(), Some('1'..='7')),
+        _ => false,
+    };
     let rest_ok = chord
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));
