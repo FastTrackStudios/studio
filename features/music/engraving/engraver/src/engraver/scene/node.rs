@@ -28,6 +28,9 @@ pub mod metadata_keys {
     /// The notes a beam joins (their semantic ids, comma-separated): a
     /// selection of all of them draws the beam and its stems too.
     pub const BEAMED: &str = "beamed";
+    /// Where each word of a line of lyrics is and when it is sung
+    /// (JSON-serialized Vec`<SungWord>`)
+    pub const SUNG: &str = "sung";
     /// Measure index
     pub const MEASURE: &str = "measure";
     /// Beat index

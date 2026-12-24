@@ -52,6 +52,18 @@ fn render_with(dir: &Path, block: u32, envelope: Envelope, frames: u64) -> Vec<f
 
 /// [`render_with`], track 1 in `mode`.
 fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64) -> Vec<f32> {
+    left_of(&steady(dir, block, envelope, mode), frames)
+}
+
+/// The next `frames` `engine` plays, left.
+fn left_of(engine: &Engine, frames: u64) -> Vec<f32> {
+    let wav = engine.render_wav(frames).unwrap();
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+    reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
+}
+
+/// [`render_in`]'s engine, with nothing rendered yet.
+fn steady(dir: &Path, block: u32, envelope: Envelope, mode: Mode) -> Engine {
     let engine = playing(block);
     let path = dir.join("steady.wav");
     if !path.exists() {
@@ -77,9 +89,7 @@ fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
     run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
     run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode }));
-    let wav = engine.render_wav(frames).unwrap();
-    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
-    reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
+    engine
 }
 
 #[test]
@@ -224,6 +234,30 @@ fn a_trim_envelope_multiplies_the_volume_whatever_the_mode() {
         let heard = render_in(dir.path(), 128, trim.clone(), mode, 4_800);
         assert!(heard.iter().all(|s| (s - LEVEL * 0.5).abs() < 1e-6), "{mode:?}: {:?}", &heard[..4]);
     }
+}
+
+/// A volume envelope multiplies its fader. Bypassed, it isn't played but
+/// isn't gone either: the fader alone is heard, its points stay, and
+/// switched on again it plays them.
+#[test]
+fn a_bypassed_envelope_keeps_its_points_and_plays_the_control() {
+    const FADER: f32 = 0.25;
+    let dir = tempfile::tempdir().expect("a folder");
+    let envelope = Envelope { points: vec![Point::new(0.0, 0.5)], ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
+    let engine = steady(dir.path(), 128, envelope, Mode::Read);
+    run(&engine, ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(TrackId(1)), gain: f64::from(FADER) }));
+    let points = || engine.project.state().automation.get(EnvelopeId(1)).expect("the envelope is there").points.clone();
+    // Each stretch is read from its middle on: the fader has landed by then.
+    let plays = |gain: f32, when: &str| {
+        let heard = left_of(&engine, 9_600);
+        assert!(heard[4_800..].iter().all(|s| (s - LEVEL * gain).abs() < 1e-6), "{when}: {} against {}", heard[9_599], LEVEL * gain);
+    };
+    plays(0.5 * FADER, "the envelope, times the fader");
+    run(&engine, ProjectAction::Automation(AutomationAction::SetEnvelopeBypassed { id: EnvelopeId(1), bypassed: true }));
+    plays(FADER, "bypassed, the fader alone");
+    assert_eq!(points(), [Point::new(0.0, 0.5)], "its points are kept");
+    run(&engine, ProjectAction::Automation(AutomationAction::SetEnvelopeBypassed { id: EnvelopeId(1), bypassed: false }));
+    plays(0.5 * FADER, "played again, the envelope times the fader");
 }
 
 /// Track 1 playing a second of a 1 kHz sine of 0.5 with a volume envelope

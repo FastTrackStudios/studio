@@ -10,6 +10,7 @@ use notation_view::{PageState, WindowKeys};
 use crate::actions::{Action, Does, SpaceId};
 use crate::chart::OpenChart;
 use crate::parts;
+use crate::practise::Practice;
 use crate::supply::{Opening, Saving, Supply};
 
 /// What doesn't read in the open chart's text, worked out once a change and
@@ -99,6 +100,16 @@ pub struct Keyflow {
     pub resume: Signal<f64>,
     /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
     pub mix: Signal<f32>,
+    /// The chart's own marks of the person here ([`crate::annotate`]).
+    pub marking: Signal<crate::annotate::Marking>,
+    /// What marks are being made with; none: the page is pressed as ever.
+    pub pen: Signal<Option<notation_view::ink::Pen>>,
+    /// The pen as it was last put away.
+    pub last_pen: Signal<notation_view::ink::Pen>,
+    /// Whether a phone shows the practise controls over its chart.
+    pub practising: Signal<bool>,
+    /// How each chart is practised, by where it came from; none: as it is.
+    pub practices: Signal<std::collections::HashMap<String, Practice>>,
     /// Whether the chart has a reference recording to mix with.
     pub has_reference: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
@@ -270,6 +281,11 @@ impl Keyflow {
             playhead: Signal::new(-1.0),
             resume: Signal::new(0.0),
             mix: Signal::new(0.5),
+            marking: Signal::default(),
+            pen: Signal::default(),
+            last_pen: Signal::default(),
+            practising: Signal::default(),
+            practices: Signal::default(),
             has_reference: Signal::new(false),
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
@@ -437,6 +453,21 @@ impl Keyflow {
                     self.set_mix(now + 0.1 * f32::from(step));
                     None
                 }
+                Action::Speed(step) => {
+                    self.practise(|now| now.stepped(step));
+                    None
+                }
+                Action::Click => {
+                    self.practise(|now| Practice { click: !now.click, ..now });
+                    None
+                }
+                Action::Loop => self.toggle_loop(),
+                Action::Annotate => {
+                    self.go(SpaceId::Chart);
+                    self.sheet.set(None);
+                    self.toggle_pen();
+                    None
+                }
                 Action::Play => self.play(),
                 Action::Stop => self.stop(),
                 // Made once it has a name ([`Keyflow::new_chart`]).
@@ -460,6 +491,11 @@ impl Keyflow {
                 }
                 Action::PreviousTab => {
                     self.step_tab(-1);
+                    None
+                }
+                // With the pen out they're the marks' steps.
+                Action::Undo | Action::Redo if self.pen.peek().is_some() => {
+                    self.step_marks(action == Action::Undo);
                     None
                 }
                 Action::Undo => self.history(project::HistoryAction::Undo),
@@ -719,8 +755,9 @@ impl Keyflow {
             .filter(|_| !self.chart_only())
             .and_then(|(bar, _)| self.last_page.peek().bar(bar).and_then(|bar| bar.plays.first().map(|(start, _)| *start)))
             .unwrap_or(*self.resume.peek());
+        let from = self.practice_now().starting(&self.last_page.peek(), from);
         self.tell_player();
-        player.0.play(from);
+        player.0.play(self.practice_now().to_player(from));
         let (mut playhead, mut note) = (self.playhead, self.note);
         playhead.set(from);
         // Playing all the same (the page follows): news, not a refusal.
@@ -761,7 +798,10 @@ impl Keyflow {
                 if *has_reference.peek() == heard.references.is_empty() {
                     has_reference.set(!heard.references.is_empty());
                 }
-                player.0.follow(&heard);
+                let practice = self.practice_now();
+                let at = self.playhead.peek().max(*self.resume.peek());
+                let looped = practice.looped.and_then(|bars| crate::practise::span(&self.last_page.peek(), bars, at));
+                player.0.follow(&heard.practised(practice, looped));
             }
             Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
         }
@@ -805,8 +845,56 @@ impl Keyflow {
         if *self.playhead.peek() >= 0.0
             && let Some(player) = self.player.peek().clone()
         {
-            player.0.play(seconds);
+            player.0.play(self.practice_now().to_player(seconds));
         }
+    }
+
+    /// How the chart shown is practised, for a page to draw.
+    #[must_use]
+    pub fn practice(&self) -> Practice {
+        self.practices.read().get(&self.chart.read().from).copied().unwrap_or_default()
+    }
+
+    /// [`Self::practice`], for an action or the clock: nothing drawn again.
+    #[must_use]
+    pub fn practice_now(&self) -> Practice {
+        self.practices.peek().get(&self.chart.peek().from).copied().unwrap_or_default()
+    }
+
+    /// The chart shown practised another way, heard at once: playing, it
+    /// plays on from the same place in the song.
+    pub fn practise(self, change: impl FnOnce(Practice) -> Practice) {
+        let (was, from) = (self.practice_now(), self.chart.peek().from.clone());
+        let now = change(was);
+        if now == was {
+            return;
+        }
+        let mut practices = self.practices;
+        practices.write().insert(from, now);
+        self.heard_later();
+        let at = *self.playhead.peek();
+        let Some(player) = self.player.peek().clone().filter(|_| at >= 0.0) else { return };
+        self.tell_player();
+        let to = now.starting(&self.last_page.peek(), at);
+        if now.speed != was.speed || to != at {
+            player.0.play(now.to_player(to));
+        }
+    }
+
+    /// The selected bars, else the section playing, played round; looping
+    /// already, on to the end.
+    fn toggle_loop(self) -> Option<String> {
+        if self.practice_now().looped.is_some() {
+            self.practise(|now| Practice { looped: None, ..now });
+            return None;
+        }
+        let at = self.playhead.peek().max(*self.resume.peek());
+        let bars = self.selected_bars().filter(|(from, to)| from != to && !self.chart_only());
+        let Some(bars) = bars.or_else(|| crate::practise::section_at(&self.last_page.peek(), at)) else {
+            return Some("No bars to loop".to_owned());
+        };
+        self.practise(|now| Practice { looped: Some(bars), ..now });
+        None
     }
 
     /// The library's snippets, in its order: what the palette offers,
