@@ -276,9 +276,9 @@ pub fn PractisePill(#[props(default)] tall: bool) -> Element {
                     onmounted: move |event| async move { let _ = event.set_focus(true).await; },
                     onkeydown: move |event: KeyboardEvent| {
                         event.stop_propagation();
-                        match event.key() {
-                            Key::Escape => typing.set(false),
-                            Key::Enter => set(),
+                        match event.key().to_string().as_str() {
+                            "Escape" => typing.set(false),
+                            "Enter" => set(),
                             _ => {}
                         }
                     },
