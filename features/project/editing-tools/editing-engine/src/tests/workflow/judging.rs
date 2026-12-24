@@ -242,6 +242,31 @@ fn strokes_too_near_to_cut_between_are_never_pulled_apart() {
 }
 
 #[test]
+fn a_stroke_with_no_cut_of_its_own_still_sounds_once() {
+    // A false double 28 ms after the first kick, its marker removed, and a
+    // snare just after it: the kick goes earlier, the snare stays, so the
+    // snare's slice reaches back for what sounds between.
+    let (song, ..) = prepared();
+    let kick = first_kick(&song);
+    let with = |song: &mut Song, id: &str, class: &str, by: f64| {
+        let mut event = kick.clone();
+        event.id = editing::EventId(id.into());
+        event.class = ClassLabel::new(class);
+        event.at += by;
+        song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: event.clone() }).unwrap();
+        event
+    };
+    let mut song = song;
+    let double = with(&mut song, "Kick@double", "Kick", 0.028);
+    let snare = with(&mut song, "Snare@after", "Snare", 0.058);
+    let (_, cut) = sent_without(&song, &[(&kick.id, kick.at - 0.023), (&snare.id, snare.at)], &[&double.id]);
+    let edited = apply(&song, &cut.expect("nothing to refuse"));
+    let sounds = edited.plays_all(&group(&edited), double.at, &double.class);
+    assert_eq!(sounds.len(), 1, "{sounds:?}");
+    assert!((sounds[0] - plays(&edited, &kick.id) - 0.028).abs() < 1e-6, "with the slice before it: {sounds:?}");
+}
+
+#[test]
 fn a_moment_moves_though_its_loudest_stroke_rides_a_quieter_one() {
     // A tom struck with the first kick and louder: it rides the kick, so
     // it has no line of its own to give the moment.

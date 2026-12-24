@@ -269,6 +269,9 @@ pub fn cut_with(
         })
         .collect();
     hits.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let unmarked = unmarked(&strokes, edit, &solution, &hits, lead);
+    hits.extend(unmarked);
+    hits.sort_by(|a, b| a.at.total_cmp(&b.at));
     hits.dedup_by(|a, b| (a.at - b.at).abs() < 1e-6);
     let reference = tracks.iter().find(|(t, _)| t.reference).or(tracks.first());
     let takes = reference.map_or_else(Vec::new, |(t, lanes)| slicing_dsp::takes::takes_of(&song.on_lane(t.track, Some(lanes.source))));
@@ -318,6 +321,28 @@ pub fn cut_with(
         report,
         ..EditOutcome::default()
     })
+}
+
+/// The strokes with no cut of their own (their marker removed: a false
+/// double) as hits all the same: their attack is in the recording, and a
+/// slice reaching back over it would sound it twice. Each goes with the
+/// slice it sounds in: the one before it, or the one after when it is
+/// inside that one's `lead`.
+fn unmarked(strokes: &[Stroke], edit: &Edit, solution: &solve::Solution, hits: &[Hit], lead: f64) -> Vec<Hit> {
+    let deleted = |at: f64| {
+        let before = solution.moments.iter().filter(|m| m.recorded <= at).max_by(|a, b| a.recorded.total_cmp(&b.recorded));
+        before.is_some_and(|m| m.deleted)
+    };
+    strokes
+        .iter()
+        .filter(|s| edit.remove.contains(&s.id) && !deleted(s.recorded))
+        .filter_map(|s| {
+            let after = hits.partition_point(|h| h.at <= s.recorded);
+            let next = hits.get(after).filter(|h| h.at - s.recorded <= lead);
+            let with = next.or_else(|| hits.get(after.checked_sub(1)?))?;
+            Some(Hit { at: s.recorded, shift: with.shift })
+        })
+        .collect()
 }
 
 /// `pieces` with the stroke recorded at `recorded` taken out: its slice
