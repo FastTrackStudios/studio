@@ -134,6 +134,8 @@ pub fn quality(now: &str, pressed: &str) -> String {
                 format!("m{pressed}")
             }
         }
+        // The seventh of the triad there is.
+        "7" if matches!(now, "m" | "dim") => format!("{now}7"),
         whole if whole == now => String::new(),
         whole => whole.to_owned(),
     }
@@ -398,6 +400,8 @@ mod tests {
         let presses = |list: &[&str]| list.iter().fold(String::new(), |now, press| quality(&now, press));
         assert_eq!(presses(&["m"]), "m");
         assert_eq!(presses(&["m", "m"]), "");
+        assert_eq!(presses(&["m", "7"]), "m7");
+        assert_eq!(presses(&["dim", "7"]), "dim7");
         assert_eq!(presses(&["maj7", "9"]), "maj9");
         assert_eq!(presses(&["m7", "11", "11"]), "m7");
         assert_eq!(presses(&["7", "b9"]), "7b9");
