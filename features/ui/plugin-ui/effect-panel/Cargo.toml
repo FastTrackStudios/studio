@@ -11,7 +11,7 @@ kind = "ui"
 
 [features]
 # The panel in a Blitz window (`window::EffectPanel`).
-window = ["dep:dioxus", "dep:blitz-dom", "dep:blitz-traits", "dep:anyrender", "dep:dioxus-native-dom", "dep:futures-timer", "dep:tracing", "dep:fontique", "dep:keyboard-focus", "dep:key-bindings", "frame/host-scene"]
+window = ["dep:dioxus", "dep:blitz-dom", "dep:blitz-traits", "dep:anyrender", "dep:dioxus-native-dom", "dep:futures-timer", "dep:web-time", "dep:tracing", "dep:fontique", "dep:keyboard-focus", "dep:key-bindings", "frame/host-scene"]
 
 [dependencies]
 dioxus = { workspace = true, optional = true }
@@ -20,6 +20,8 @@ blitz-traits = { workspace = true, optional = true }
 anyrender = { workspace = true, optional = true }
 dioxus-native-dom = { workspace = true, optional = true }
 futures-timer = { workspace = true, optional = true }
+# std's `Instant` natively, the page's clock in a browser.
+web-time = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 keyboard-focus = { workspace = true, optional = true }
 key-bindings = { workspace = true, optional = true }

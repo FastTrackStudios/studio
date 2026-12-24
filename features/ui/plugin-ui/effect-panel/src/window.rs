@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyrender::Scene;
 use blitz_dom::Widget;
@@ -31,6 +31,7 @@ use face_library::Library;
 use frame::embed::{AnyRender, Button, Modifiers};
 use frame::surface::runtime::{Key as FaceKey, KeyCode};
 use kurbo::Affine;
+use web_time::Instant;
 
 use crate::hand::{Hand, Heard, Modifier, Press};
 use crate::surface::{KeyPress, PanelSurface};
