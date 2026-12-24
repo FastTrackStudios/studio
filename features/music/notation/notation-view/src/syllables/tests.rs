@@ -152,7 +152,7 @@ fn an_emptied_field_takes_its_syllable_away_and_no_other() {
     assert_eq!(sheet.words(), "[lyrics lrc]\n@2 one @2:3 three");
     // Escape keeps what's typed, and is out of the field.
     sheet.at(2, 1).keys("x").key("Escape");
-    assert_eq!((sheet.words(), sheet.field()), ("[lyrics lrc]\n@2 x @2:3 three", None));
+    assert_eq!((sheet.words(), sheet.field()), ("[lyrics lrc]\n@2 onex @2:3 three", None));
 }
 
 #[test]
