@@ -42,6 +42,8 @@ mod lights;
 mod opening;
 mod players;
 mod product;
+#[cfg(feature = "session-pages")]
+mod session_touched;
 mod session_view;
 #[cfg(feature = "chart-pages")]
 mod sheet;

@@ -425,6 +425,29 @@ pub fn cab() -> Schema {
     }
 }
 
+/// Live pitch correction's schema version.
+pub const PITCH_CORRECTION_VERSION: u32 = 1;
+
+/// Live pitch correction (`pitch-correction`): one algorithm; besides the
+/// levels, how far the pitch sung and the pitch played are from the note over
+/// the last seconds, in cents, and the note meant now.
+#[must_use]
+pub fn pitch_correction() -> Schema {
+    Schema {
+        effect: "pitch-correction".into(),
+        version: PITCH_CORRECTION_VERSION,
+        parameters: pitch_correction::parameters(),
+        algorithm: None,
+        feeds: LEVEL_FEEDS
+            .iter()
+            .copied()
+            .chain(["pitch_sung", "pitch_played", "pitch_note", "note_sung", "note_aimed", "pitch_pull"])
+            .map(str::to_string)
+            .chain((0..12).map(|key| format!("pitch_key_{key}")))
+            .collect(),
+    }
+}
+
 /// Every built-in effect's schema.
 #[must_use]
 pub fn all() -> Vec<Schema> {
@@ -441,6 +464,7 @@ pub fn all() -> Vec<Schema> {
         modulation(),
         pitch(),
         unison(),
+        pitch_correction(),
         amp_sim(),
         nam(),
         cab(),

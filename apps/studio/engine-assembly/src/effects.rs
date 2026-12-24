@@ -232,6 +232,7 @@ fn silent_no_op() -> Made {
         parameters: Box::new(|_: &effect_making::Values| None),
         most_latency: 0,
         collect: Box::new(|| {}),
+        chords: None,
         instance: None,
     }
 }
@@ -450,6 +451,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
         }),
         most_latency,
         collect: Box::new(|| {}),
+        chords: None,
         instance: Some(instance),
     })
 }

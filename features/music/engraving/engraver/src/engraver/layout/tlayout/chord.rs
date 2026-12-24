@@ -15,6 +15,7 @@ use crate::engraver::scene::paint::PaintCommand;
 
 use super::LayoutData;
 use super::note::{Accidental, NoteDuration, NoteHeadType, NoteParams, SlashLongStyle, layout_note};
+use super::note_marks::{self, NoteMarks, STEM_LENGTH};
 
 /// SMuFL codepoints for stems and flags.
 pub mod glyphs {
@@ -106,6 +107,8 @@ pub struct ChordParams {
     pub beamed: bool,
     /// Whether to hide the stem (stemless notation)
     pub stemless: bool,
+    /// A tremolo's strokes, a ghost note's parentheses
+    pub marks: NoteMarks,
 }
 
 impl Default for ChordParams {
@@ -123,6 +126,7 @@ impl Default for ChordParams {
             dots: 0,
             beamed: false,
             stemless: false,
+            marks: NoteMarks::default(),
         }
     }
 }
@@ -164,7 +168,7 @@ pub fn layout_chord(params: &ChordParams, ctx: &LayoutContext) -> (LayoutData, S
         .map(|n| n.accidental.width())
         .fold(0.0f64, f64::max);
     let has_any_accidental = max_acc_width_sp > 0.0;
-    let column_width_param = has_any_accidental.then_some(max_acc_width_sp);
+    let column_width_param = has_any_accidental.then_some(params.marks.accidental_room(max_acc_width_sp));
     // Layout each note
     for (i, note) in sorted_notes.iter().enumerate() {
         let note_params = NoteParams {
@@ -204,6 +208,13 @@ pub fn layout_chord(params: &ChordParams, ctx: &LayoutContext) -> (LayoutData, S
         chord_node.add_child(note_node);
     }
 
+    // Flags, if it has a stem and no beam; the stem as long as they and a
+    // tremolo's strokes need.
+    let flags = if params.beamed { 0 } else { params.duration.flag_count() };
+    let hang = note_marks::flags_hang(flags, stem_dir != StemDirection::Down);
+    let stem_length = STEM_LENGTH.max(note_marks::stem_for(params.marks.strokes, hang)) * spatium;
+    let mut stem_x = None;
+
     // Add stem if required (and not stemless)
     if params.duration.has_stem() && !params.stemless {
         let stem_commands = draw_stem(
@@ -212,20 +223,26 @@ pub fn layout_chord(params: &ChordParams, ctx: &LayoutContext) -> (LayoutData, S
             &notehead_offsets,
             params.head_type,
             params.duration,
+            stem_length,
             spatium,
         );
+        stem_x = stem_commands
+            .first()
+            .and_then(PaintCommand::bounding_box)
+            .map(|stem| stem.center().x);
 
         let stem_node = SceneNode::anonymous_leaf(stem_commands);
         chord_node.add_child(stem_node);
 
         // Add flags if not beamed
-        if !params.beamed && params.duration.flag_count() > 0 {
+        if flags > 0 {
             let flag_commands = draw_flags(
                 &sorted_notes,
                 stem_dir,
                 &notehead_offsets,
                 params.duration,
                 params.head_type,
+                stem_length,
                 spatium,
             );
 
@@ -236,11 +253,42 @@ pub fn layout_chord(params: &ChordParams, ctx: &LayoutContext) -> (LayoutData, S
         }
     }
 
+    let strokes = strokes_of(params, &sorted_notes, stem_dir, stem_x, (stem_length, hang), spatium);
+    if let Some(strokes) = strokes {
+        chord_node.add_child(SceneNode::anonymous_leaf(vec![strokes]));
+    }
+
     // Create collision shape
     let shape = Shape::from_rect(total_bbox);
     let layout = LayoutData::new(Point::ZERO, total_bbox, shape);
 
     (layout, chord_node)
+}
+
+/// The tremolo's strokes of the chord of `notes`: on its stem, at `stem_x`
+/// and `length` long with `hang` spaces of flags, or by its heads' middle
+/// where it has none.
+fn strokes_of(
+    params: &ChordParams,
+    notes: &[ChordNote],
+    stem_dir: StemDirection,
+    stem_x: Option<f64>,
+    (length, hang): (f64, f64),
+    spatium: f64,
+) -> Option<PaintCommand> {
+    let strokes = params.marks.strokes;
+    let (outer, away) = match stem_dir {
+        StemDirection::Down => (notes.first()?, 1.0),
+        StemDirection::Up | StemDirection::Auto => (notes.last()?, -1.0),
+    };
+    let head = -f64::from(outer.line) * spatium / 2.0;
+    match stem_x {
+        Some(x) => note_marks::strokes_on_stem(strokes, x, head, head + away * length, hang, spatium),
+        None => {
+            let middle = params.head_type.width() / 2.0 * spatium;
+            note_marks::strokes_at(strokes, Point::new(middle, head + away * 2.0 * spatium), spatium)
+        }
+    }
 }
 
 /// Calculate notehead X offsets for chord voicing.
@@ -384,6 +432,7 @@ fn draw_stem(
     offsets: &[f64],
     head_type: NoteHeadType,
     duration: NoteDuration,
+    stem_length: f64,
     spatium: f64,
 ) -> Vec<PaintCommand> {
     // Early return if no notes (shouldn't happen but guard against panic)
@@ -392,7 +441,6 @@ fn draw_stem(
     };
 
     let stem_width = STEM_WIDTH * spatium;
-    let stem_length = spatium * 3.5;
 
     let top_y = -top_note.line as f64 * spatium / 2.0;
     let bottom_y = -bottom_note.line as f64 * spatium / 2.0;
@@ -474,6 +522,7 @@ fn draw_flags(
     offsets: &[f64],
     duration: NoteDuration,
     head_type: NoteHeadType,
+    stem_length: f64,
     spatium: f64,
 ) -> Vec<PaintCommand> {
     let flag_count = duration.flag_count();
@@ -486,7 +535,6 @@ fn draw_flags(
         return Vec::new();
     };
 
-    let stem_length = spatium * 3.5;
     let stem_width = STEM_WIDTH * spatium;
     let stem_notehead_x_offset = stem_side_notehead_offset(stem_dir, offsets);
 
@@ -810,6 +858,7 @@ mod tests {
             &offsets,
             NoteHeadType::Normal,
             NoteDuration::Quarter,
+            STEM_LENGTH * spatium,
             spatium,
         );
 
@@ -845,6 +894,7 @@ mod tests {
             &offsets,
             NoteHeadType::Normal,
             NoteDuration::Quarter,
+            STEM_LENGTH * spatium,
             spatium,
         );
 
