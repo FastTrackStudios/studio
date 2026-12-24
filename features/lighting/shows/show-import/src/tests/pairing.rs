@@ -758,6 +758,7 @@ fn the_venue_says_where_its_heads_may_point() {
         ),
         (Some(180.0), "Audience")
     );
+    assert!(rig.error.is_none(), "{:?}", rig.error);
     write("");
     let rig = pairing::rig(&paired);
     let _ = std::fs::remove_dir_all(&dir);
@@ -926,4 +927,34 @@ fn a_role_the_venue_lacks_plays_as_its_fallback() {
     assert_eq!(bindings.roles.get("Strobe"), bindings.roles.get("Wash"));
     // Room 138 binds Towers itself (its tower lamps): no finding.
     assert!(!rig.unmapped.iter().any(|u| u.name == "Towers"), "{:#?}", rig.unmapped);
+}
+
+/// A venue's movement limit on a group its rig hasn't got holds nobody: said,
+/// not silent.
+#[test]
+fn a_venue_rule_that_names_a_group_the_rig_lacks_is_an_error() {
+    let dir = std::env::temp_dir().join(format!("studio-venue-nobody-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+    {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    std::fs::write(
+        dir.join("safety.json"),
+        r#"{"movement": [{"target": {"Union": [{"Group": "Movers"}, {"Group": "Moving Heads"}]}, "max_deg_per_second": 180}]}"#,
+    )
+    .unwrap();
+    let (song, _) = song();
+    let (paired, _) = migrated(&song, dir.to_str().unwrap());
+    let rig = pairing::rig(&paired);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(rig.safety.movement.len(), 1, "what it does name is held");
+    assert!(
+        matches!(&rig.error, Some(pairing::PairError::Safety { why, .. }) if why.contains("Moving Heads") && !why.contains("Movers,")),
+        "{:?}",
+        rig.error
+    );
 }

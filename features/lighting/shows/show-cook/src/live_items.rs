@@ -305,6 +305,31 @@ pub struct ItemLights {
     /// What a crossfade back to the show starts from: the frame sent
     /// before it began (made room for off the audio thread).
     from: Frame,
+    /// The engine sample the next frame shows, when the tick said.
+    shows: Option<u64>,
+    /// Where the lights that play next find what the safety stage remembers
+    /// ([`ItemLights::with_wire`]).
+    wire: Option<Wire>,
+    /// Frames it still looks there: it began with nothing remembered.
+    looking: u32,
+    /// What it found, copied: freed with these lights, not in a frame.
+    found: Option<light_safety_engine::SafetyState>,
+}
+
+/// What the safety stage remembers of what's on the wire, between lights on
+/// different tracks: a song's on one, the next song's on another. The one
+/// that stops playing leaves it, the one that starts takes it, or its heads
+/// would turn at any speed from nobody knows where.
+pub type Wire = Arc<std::sync::Mutex<Option<light_safety_engine::SafetyState>>>;
+
+/// Lights let go of while they play (their track's player gone) leave what
+/// they remember.
+impl Drop for ItemLights {
+    fn drop(&mut self) {
+        if self.state.last_k.is_some() {
+            self.leave();
+        }
+    }
 }
 
 /// A head with movement limits at one of its addresses.
@@ -332,6 +357,10 @@ impl Clone for ItemLights {
             arena: Arena::with_capacity(self.arena.allocated_bytes()),
             frame: self.frame.clone(),
             from: self.from.clone(),
+            shows: None,
+            wire: self.wire.clone(),
+            looking: self.looking,
+            found: None,
         }
     }
 }
@@ -545,6 +574,10 @@ impl ItemLights {
             arena: Arena::new(),
             from: frame.clone(),
             frame,
+            shows: None,
+            wire: None,
+            looking: 0,
+            found: None,
         };
         let Some((at_least, spans)) = sized else {
             // Off the audio thread: its working memory grows as frames need.
@@ -620,6 +653,10 @@ impl ItemLights {
             arena: Arena::new(),
             frame: Frame::new(&[]),
             from: Frame::new(&[]),
+            shows: None,
+            wire: None,
+            looking: 0,
+            found: None,
         }
     }
 
@@ -655,7 +692,15 @@ impl ItemLights {
             })
         });
         let state = light_safety_engine::SafetyState::for_rules(rules, stage.table.iter().map(|(chan, _)| chan), resolve)
-            .with_movement(rules, heads, resolve);
+            .with_movement(rules, heads, resolve)
+            .with_shutters(
+                stage
+                    .defaults
+                    .iter()
+                    .filter(|((_, attribute), _)| *attribute == Attribute::Strobe)
+                    .map(|((chan, _), open)| (*chan, *open)),
+            )
+            .taking_back();
         let slot_of = |universe: u16| self.frame.numbers.iter().position(|n| *n == universe && universe != 0);
         self.limited = state
             .limited()
@@ -712,11 +757,48 @@ impl ItemLights {
             .map(|(slot, mut at)| {
                 at.sort_unstable();
                 at.dedup();
-                let state = light_safety_engine::SafetyState::for_channels(at.len());
+                let state = light_safety_engine::SafetyState::for_channels(at.len()).taking_back();
                 (slot, at, state)
             })
             .collect();
         self
+    }
+
+    /// These lights go on from what the ones before them on `wire` sent, and
+    /// leave there what they sent.
+    #[must_use]
+    pub fn with_wire(mut self, wire: Wire) -> ItemLights {
+        self.wire = Some(wire);
+        self.looking = self.state.hz;
+        self
+    }
+
+    /// Leave what the safety stage remembers for the lights that play next.
+    fn leave(&mut self) {
+        if let (Some(wire), Some((_, state))) = (self.wire.take(), self.safety.as_mut()) {
+            let mut left = wire.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            // What was there before is freed with these lights.
+            let spent = left.replace(std::mem::take(state));
+            *state = spent.unwrap_or_default();
+        }
+    }
+
+    /// Take what the lights before left, once it's there. Allocates nothing.
+    fn look(&mut self) {
+        if self.looking == 0 {
+            return;
+        }
+        self.looking -= 1;
+        let (Some(wire), Some((_, state))) = (&self.wire, self.safety.as_mut()) else {
+            return;
+        };
+        if let Ok(mut left) = wire.try_lock()
+            && let Some(old) = left.take()
+        {
+            state.carry_from(&old, Some);
+            self.found = Some(old);
+            self.looking = 0;
+        }
     }
 
     /// What the safety stage did to the last frame evaluated.
@@ -752,6 +834,9 @@ impl ItemLights {
         if self.state.silent {
             return &self.frame;
         }
+        self.look();
+        let shows = self.shows.take();
+        let rate = self.state.rate.hz();
         let again = self.state.last_k == Some(k);
         let jumped = self.state.last_k.is_none_or(|last| last + 1 != k) && !again;
         self.state.last_k = Some(k);
@@ -1165,7 +1250,16 @@ impl ItemLights {
         triggers.retire(&show, clock);
         let parked = std::collections::BTreeMap::new();
         if let Some((rules, safety)) = self.safety.as_mut() {
-            self.reading = light_safety_engine::clamp(&mut out, rules, safety, frame_seconds);
+            let seconds = shows.map_or(frame_seconds, |shows| safety.showing(shows, rate, frame_seconds));
+            // Its colour is solved below, from the intent, over the emitters.
+            let colour = |chan: ChanId| {
+                let rgb = intents.get(&chan)?.rgb()?;
+                Some(rgb.red.max(rgb.green).max(rgb.blue).clamp(0.0, 1.0))
+            };
+            self.reading = light_safety_engine::clamp_colours(&mut out, colour, rules, safety, seconds);
+            if let Some(shows) = shows {
+                safety.showed(shows);
+            }
         }
         let bytes = encode_in(&stage.table, &out, &intents, &parked, alloc);
         let frame = &mut self.frame;
@@ -1206,12 +1300,31 @@ impl ItemLights {
         }
         if let Some((rules, _)) = self.safety.as_ref() {
             for (slot, dimmers, state) in &mut self.byte_safety {
-                let held = light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, frame_seconds);
+                let seconds = shows.map_or(frame_seconds, |shows| state.showing(shows, rate, frame_seconds));
+                let held = light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, seconds);
+                if let Some(shows) = shows {
+                    state.showed(shows);
+                }
                 self.reading.strobe_limited += held.strobe_limited;
             }
         }
         &self.frame
     }
+}
+
+/// The heads `rules` keep out of a zone, and how fast each turns at most,
+/// degrees a second.
+#[must_use]
+pub fn kept_out(stage: &Stage, rules: &light_safety::SafetyRules) -> std::collections::BTreeMap<ChanId, f32> {
+    let mut heads = std::collections::BTreeMap::new();
+    for limit in rules.movement.iter().filter(|limit| !limit.keep_out.is_empty()) {
+        let Some(speed) = limit.max_deg_per_second else { continue };
+        for chan in light_patch::selection::resolve_with(&limit.target, &stage.groups, &stage.rig, &stage.roles) {
+            let slowest = heads.entry(chan).or_insert(speed);
+            *slowest = speed.min(*slowest);
+        }
+    }
+    heads
 }
 
 /// What takes `patched`'s light away: its dimmer or emitters, else its
@@ -1238,6 +1351,9 @@ impl crate::tick::Evaluate for ItemLights {
     fn evaluate(&mut self, k: u64, wall_dt: f32) -> &Frame {
         ItemLights::evaluate_with(self, k, wall_dt)
     }
+    fn showing(&mut self, shows: u64) {
+        self.shows = Some(shows);
+    }
     fn rate_hz(&self) -> (u32, u32) {
         (self.state.rate.hz(), self.state.hz)
     }
@@ -1253,6 +1369,11 @@ impl crate::tick::Evaluate for ItemLights {
         // of the last second's flashes again.
         if let (Some((_, new)), Some((_, old))) = (self.safety.as_mut(), older.safety.as_ref()) {
             new.carry_from(old, Some);
+            self.looking = 0;
+            // It plays on here: nothing left for another track's.
+            older.wire = None;
+        } else if self.state.silent {
+            older.leave();
         }
         for (slot, at, state) in &mut self.byte_safety {
             let number = self.frame.numbers[*slot];
