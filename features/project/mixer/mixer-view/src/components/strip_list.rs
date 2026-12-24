@@ -26,8 +26,9 @@ fn menu_rows<E>(rows: &[Row<E>]) -> Vec<::components::MenuRow> {
 
 /// `rows` in a menu at `left`, `top`, called `named` to a script
 /// (`data-strip-list`), every list of it whole inside `room` (the box it's
-/// drawn in, which cuts off what's past it): a pick is told as what it asks, then
-/// `onchosen` that the menu shut (picked or not).
+/// drawn in, which cuts off what's past it) and the `aside` px left of it: a
+/// pick is told as what it asks, then `onchosen` that the menu shut (picked or
+/// not).
 #[component]
 pub fn AskList(
     named: &'static str,
@@ -35,18 +36,19 @@ pub fn AskList(
     left: f64,
     top: f64,
     room: (f64, f64),
+    #[props(default)] aside: f64,
     onpick: EventHandler<Ask>,
     onchosen: EventHandler<()>,
 ) -> Element {
     let drawn = menu_rows(&rows);
     rsx! {
-        div { "data-strip-list": named, style: "display:contents;",
+        div { "data-strip-list": named, style: "position:absolute; left:{-aside}px; top:0; right:0; bottom:0;",
             ::components::Menu {
                 rows: drawn,
-                left,
+                left: left + aside,
                 top,
                 width: 280.0,
-                room,
+                room: (room.0 + aside, room.1),
                 on_pick: move |n: usize| {
                     if let Some(Some(ask)) = edits(&rows).get(n) {
                         onpick.call((*ask).clone());

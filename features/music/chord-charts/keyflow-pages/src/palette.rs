@@ -123,6 +123,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::NoteMark(NoteMark::LetRing), "l.v."),
         text(Action::GraceNote, "Grace"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
+        icon(Action::HearNotes, "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"),
     ]);
     let tuplets = (2..=9).map(|notes| text(Action::Tuplet(notes), &notes.to_string())).collect();
     let hairpins =
@@ -144,6 +145,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
 
             cells: vec![
                 icon(Action::AddBar, "M4 5v14M20 5v14M12 8v8M8 12h8"),
+                icon(Action::AddBarBefore, "M20 5v14M9 8v8M5 12h8M16 5v14"),
                 icon(Action::RemoveBar, "M4 5v14M20 5v14M8 12h8"),
                 icon(Action::RenameSection, "M4 5h16v14H4zM9 16l3-8 3 8M10 13.5h4"),
                 text(Action::KeyChange, "♯♭"),
@@ -153,6 +155,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 icon(Action::CopyChords, "M9 9h11v11H9zM15 9V4H4v11h5M16.5 12.8a2.2 2.2 0 1 0 0 3.4"),
                 icon(Action::CutNotes, "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"),
                 icon(Action::PasteBars, "M8 5H5v15h14V5h-3M8 3h8v4H8zM9 12h6M9 16h6"),
+                icon(Action::PasteAsNewBars, "M8 5H5v15h14V5h-3M8 3h8v4H8zM12 10v7M8.5 13.5h7"),
                 icon(Action::LongRest, "M4 7v10M20 7v10M4 11h16v2H4z"),
             ],
         },
@@ -256,8 +259,10 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::CopyChords
         | Action::CutNotes
         | Action::PasteBars
+        | Action::PasteAsNewBars
         | Action::LongRest
         | Action::AddBar
+        | Action::AddBarBefore
         | Action::RemoveBar
         | Action::RenameSection
         | Action::SectionAgain
@@ -295,6 +300,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::PreviousSection
         | Action::NextSection
         | Action::Hints
+        | Action::HearNotes
         | Action::Mix(_)
         | Action::Speed(_)
         | Action::Loop
@@ -591,7 +597,7 @@ pub fn Palette() -> Element {
                             if open {
                                 div { style: "display:grid; grid-template-columns:repeat(auto-fill, minmax({side}px, 1fr)); gap:{gap}px;",
                                     for each in section.cells {
-                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked), needs: needs_first(each.action, &state), cell: named_for(each, &state) }
+                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked) || (each.action == Action::HearNotes && (keyflow.hear_notes)()), needs: needs_first(each.action, &state), cell: named_for(each, &state) }
                                     }
                                 }
                             }

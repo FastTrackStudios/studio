@@ -112,7 +112,7 @@ fn drawn_bars(chart: &Chart) -> Vec<Drawn<'_>> {
     for change in &chart.tempo_changes {
         let pos = &change.position.total_duration;
         let bar = usize::try_from(pos.measure).unwrap_or(0);
-        let beat = f64::from(pos.beat.max(0));
+        let beat = f64::from(pos.beat.max(0)) + f64::from(pos.subdivision) / 1000.0;
         changes
             .entry((change.section_index, bar))
             .or_default()
@@ -353,9 +353,16 @@ fn section_order(bars: &[Drawn<'_>], base: usize, order: &mut Vec<(usize, u32)>)
         }
         order.push((base + i, pass));
         if m.end_repeat == RepeatMark::Backward {
-            let passes = u32::try_from(m.repeat_count.max(2)).unwrap_or(2);
+            // As many passes as it says, or as its endings are numbered for.
+            let last = bars
+                .len()
+                .min(i + 1 + ending[i + 1..].iter().take_while(|numbers| numbers.is_some()).count());
+            let numbered = ending[span_start..last].iter().flatten().flat_map(|numbers| numbers.iter()).max();
+            let written = u32::try_from(m.repeat_count.max(2)).unwrap_or(2);
+            let passes = numbered.map_or(written, |last| written.max(u32::from(*last)));
             if pass < passes {
                 pass += 1;
+                after_repeat = false;
                 i = span_start;
                 continue;
             }

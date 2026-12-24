@@ -439,7 +439,7 @@ fn bar_tempos(chart: &Chart, opening: Opening) -> BTreeMap<(usize, usize), BarTe
         changes
             .entry((change.section_index, bar))
             .or_default()
-            .push((f64::from(at.beat.max(0)), change.to_tempo.bpm));
+            .push((f64::from(at.beat.max(0)) + f64::from(at.subdivision) / 1000.0, change.to_tempo.bpm));
     }
     let mut bpm = opening.bpm;
     let mut out = BTreeMap::new();

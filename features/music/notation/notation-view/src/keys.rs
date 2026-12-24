@@ -82,6 +82,7 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
         ("Delete" | "Backspace", true, false, false) => Some(A::ChartRemoveBar),
         ("Delete" | "Backspace", false, false, false) => Some(A::ChartDelete),
         ("Insert", false, false, false) => Some(A::InsertBar),
+        ("Insert", false, false, true) => Some(A::InsertBarBefore),
         ("Enter", false, false, false) => Some(A::RenameSection),
         _ => None,
     }
@@ -182,7 +183,9 @@ pub fn is_typing(held: Held) -> bool {
 /// else None (the keymap's).
 #[must_use]
 pub fn field_key(name: &str, held: Held) -> Option<&str> {
-    if is_typing(held) {
+    if name == " " && held.shift && is_typing(held) {
+        Some(BACK)
+    } else if is_typing(held) {
         Some(name)
     } else if held.ctrl && !held.alt && name.eq_ignore_ascii_case("a") {
         Some(SELECT_ALL)
@@ -190,6 +193,12 @@ pub fn field_key(name: &str, held: Held) -> Option<&str> {
         None
     }
 }
+
+/// Shift+Space in a field: back a syllable in the words, elsewhere a space.
+pub const BACK: &str = "ShiftSpace";
+
+/// Text pasted into a field: this, then the text, given as a key.
+pub const PASTED: &str = "Paste:";
 
 /// Ctrl+A in a field: what's typed selected, so the next key replaces it.
 pub const SELECT_ALL: &str = "SelectAll";
@@ -266,6 +275,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ExtendToNextNote
         | A::TogglePush { .. }
         | A::InsertBar
+        | A::InsertBarBefore
         | A::RenameSection => None,
     }
 }

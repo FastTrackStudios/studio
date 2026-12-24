@@ -10,7 +10,7 @@ use time::SampleRate;
 
 use crate::{
     DECAY_MODE, DECAY_NOTE, DECAY_TIME, DUCK, GATE, GATE_HOLD, GATE_NOTE, GATE_SYNC, MIX, POST_EQ, POST_EQ_MORE, PREDELAY, PREDELAY_NOTE,
-    PREDELAY_SYNC, Values, WIDTH, chain, rebuilds, sync_at,
+    PREDELAY_SYNC, Values, WET_GAIN, WIDTH, chain, rebuilds, sync_at,
 };
 use reverb::{AlgorithmType, POST_EQ_BANDS};
 
@@ -28,7 +28,7 @@ impl Asked {
     pub(crate) fn new(values: &Values, tempo: Option<f64>, format: (SampleRate, u32)) -> Asked {
         let (mut values, unheard) = (*values, Values::default());
         let post = (POST_EQ..POST_EQ + 4 * POST_EQ_BANDS).chain(POST_EQ_MORE..POST_EQ_MORE + 3 * POST_EQ_BANDS);
-        let after = [MIX, WIDTH, DUCK, GATE, GATE_HOLD, GATE_SYNC, GATE_NOTE];
+        let after = [MIX, WIDTH, DUCK, GATE, GATE_HOLD, GATE_SYNC, GATE_NOTE, WET_GAIN];
         // The decay's time and note, where it isn't set by them; the
         // pre-delay, but on the tape echo, whose feedback it is.
         let mode = values.0[DECAY_MODE].round();
