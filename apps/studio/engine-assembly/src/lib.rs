@@ -50,6 +50,7 @@ mod parts;
 pub use parts::hosting::{EffectReport};
 pub use parts::project::WorkedOut;
 pub use parts::render::{RenderError};
+pub use parts::gain_staging::gain_staged;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
 pub use parts::health::{ProcessorMeter};
@@ -97,6 +98,7 @@ use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use item::{ItemKinds, ItemPlayer, Song};
 use editing::{EditOutcome, service::EditorRef};
 use media::{MediaStore, MediaStoreRef};
+use vocal_tuning::{Tuner as _, TunerRef, TuningAction};
 use click_instrument::ClickInstrument;
 use dmx_out::DmxOutRef;
 use midi::Midi;
@@ -260,6 +262,8 @@ pub enum EngineAction {
     Transport(TransportAction),
     Project(ProjectAction),
     AudioItem(AudioItemAction),
+    /// An edit of a take's notes: its audio item's fields.
+    Tuning(vocal_tuning::TuningAction),
     MidiItem(MidiItemAction),
     /// An edit of the song's chart: its chart item's MIDI written again.
     Chart(chart::ChartAction),
@@ -277,6 +281,8 @@ pub enum EngineError {
     Project(#[from] ProjectError),
     #[error(transparent)]
     AudioItem(#[from] AudioItemError),
+    #[error(transparent)]
+    Tuning(#[from] vocal_tuning::TuningError),
     #[error(transparent)]
     MidiItem(#[from] MidiItemError),
     /// Refused by a part (a registered feature), or for want of one.
@@ -311,6 +317,10 @@ pub struct Engine {
     /// The media store's ended loads as of the mix's last follow for them
     /// (`wait_for_media`).
     media_followed: Arc<std::sync::atomic::AtomicU64>,
+    /// Hears takes and plays them tuned.
+    pub tuner: TunerRef,
+    /// How many takes heard the mix has followed, as for media.
+    takes_followed: Arc<std::sync::atomic::AtomicU64>,
     /// What opening a session is doing right now (`loading`'s progress):
     /// what the splash, a window's in-place view and an agent read.
     pub loading: load_feed::Feed,
@@ -373,6 +383,8 @@ pub struct Engine {
     mix: Arc<Mutex<Mix>>,
     /// How songs are heard now, read without the mix's lock (`Mix::hearing_now`).
     hearing_now: Arc<Mutex<setlist::Hearing>>,
+    /// The mix against its reference, read without the mix's lock.
+    compared_now: Arc<Mutex<reference_compare::Compared>>,
     /// How it renders: what its plug-in host is made for.
     rendering: effect_making::Rendering,
     /// Automation written by hand: the writer, and what faders hold.
@@ -495,7 +507,7 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
 /// [`start`], the app's built-in effects registered at once
 /// ([`Engine::register_effects`]).
 pub fn start_with_effects(config: Config, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
-    start_shared(config, None, built_ins)
+    start_shared(config, None, built_ins, None)
 }
 
 /// Build the engine and open its output, hosting plug-ins through `hosting`.
@@ -506,7 +518,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
 /// Build the engine and open its output, hosting plug-ins through
 /// `hosting`, making the app's built-in effects with `built_ins`.
 pub fn start_with(config: Config, hosting: Option<Hosting>, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
-    let engine = start_shared(config, hosting.map(Arc::new), built_ins)?;
+    let engine = start_shared(config, hosting.map(Arc::new), built_ins, None)?;
     engine.watch_catalog();
     Ok(engine)
 }
@@ -516,8 +528,9 @@ pub fn start_with(config: Config, hosting: Option<Hosting>, built_ins: effects::
 pub(crate) const EVENTS_PER_BLOCK: u32 = 64;
 
 /// [`start_hosting`] with a host another engine shares (the mixdown's
-/// copies of the song use the live engine's).
-fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
+/// copies of the song use the live engine's), and what it has heard of the
+/// song's takes.
+fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effects::BuiltInsRef, tuner: Option<TunerRef>) -> Result<Engine, DeviceError> {
     // The graph's blocks: the device's, or the guard's where longer.
     let format = Format {
         max_frames: config.buffer_guard.map_or(config.block_frames, |guard| guard.block.max(config.block_frames)),
@@ -724,7 +737,10 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let lights = dmx_outlet::Source::default();
     let pictures = Pictures::default();
     let keep_pitch = audio_item_player::KeepPitch::default();
+    let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
+    let tuner = tuner.unwrap_or_else(|| Arc::new(Traced(vocal_tuning_engine::TakeTuner::with_jobs(media.clone(), jobs.clone()))));
     let hearing_now = Arc::new(Mutex::new(setlist::Hearing::Stems));
+    let compared_now = Arc::new(Mutex::new(reference_compare::Compared::default()));
     let rendering = if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live };
     let mix = Arc::new(Mutex::new(Mix {
         graph,
@@ -739,7 +755,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
             outs: BTreeMap::new(),
         },
         lead: Lead::default(),
-        kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, None, &keep_pitch),
+        kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, None, &keep_pitch, &tuner),
+        tuner: tuner.clone(),
         keep_pitch,
         monitor: audio_device::ReferenceMonitor::default(),
         chasing: false,
@@ -753,6 +770,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         following: false,
         hearing: setlist::Hearing::Stems,
         hearing_now: hearing_now.clone(),
+        compared: reference_compare::Compared::default(),
+        compared_now: compared_now.clone(),
         heard: None,
         checked: std::collections::HashMap::new(),
         ready: BTreeMap::new(),
@@ -867,7 +886,6 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     });
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
-    let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
     let live_taps = Arc::new(taps::EngineTaps {
         mix: Arc::clone(&mix),
         project: Arc::new(Traced(session.clone())),
@@ -889,6 +907,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let link = Arc::new(Mutex::new(LinkHost::default()));
     let engine = Engine {
         hearing_now,
+        compared_now,
         effect_watch: Mutex::new(None),
         rendering,
         clock,
@@ -967,6 +986,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         parts: std::sync::RwLock::new(BTreeMap::new()),
         importing: std::sync::RwLock::new(None),
         media_followed: Arc::default(),
+        tuner,
+        takes_followed: Arc::default(),
     };
     // Media loaded in the background reaches the players as it arrives.
     engine.follow_media_as_it_loads();
@@ -1047,6 +1068,9 @@ impl Engine {
             | Action::LiveTracks(_)
             | Action::History(_)
             | Action::AudioItem(_)
+            | Action::Tuning(_)
+            | Action::Tuner(_)
+            | Action::TuningRead(_)
             | Action::MidiItem(_)
             | Action::Chart(_)
             | Action::VideoItem(_)
@@ -1064,6 +1088,8 @@ impl Engine {
             | Action::Preview(_) => self.run_project(&action, asked),
             Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
+            Action::Reference(_) => self.run_reference(&action, asked),
+            Action::GainStaging(_) => self.run_gain_staging(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),
             Action::VideoCapture(_) if self.video().is_none() => Err(engine_part::not_in_this_app(&action, video_making::VIDEO)),
@@ -1121,8 +1147,12 @@ impl Engine {
             self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
         }
         // A song switched to by whatever ran (a setlist's perform, a file
-        // opened): its on-open steps, once.
-        self.song_opened_if_new();
+        // opened): its on-open steps, once. Not while a load goes on: the
+        // thread opening the song does them at its end, and this may be a
+        // window's (a read of the desk's state did them in its frame).
+        if !self.loading.loading() {
+            self.song_opened_if_new();
+        }
         ran
     }
 

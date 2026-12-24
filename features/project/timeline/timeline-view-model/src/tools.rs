@@ -343,7 +343,7 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
         swipe: take.map(|lane| (track, drag::swipe_comp(&scene.project, track), lane)),
         razor: under.iter().any(|anchor| anchor.kind == "razor"),
     };
-    drag::grab(here.does(keys, &scene.bindings)?, &here, pointer)
+    drag::grab(here.does(keys, &scene.bindings)?, &here, pointer).map(|grab| drag::on_seam(&scene.project, grab, near))
 }
 
 /// The item's box under `at`, topmost first: of a track's take lanes put

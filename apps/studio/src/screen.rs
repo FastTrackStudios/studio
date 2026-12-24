@@ -273,6 +273,8 @@ pub struct Screen {
     /// bar's mode selector (`link_mode`).
     pub link: Signal<transport_link::Following>,
     pub hearing: Signal<setlist::Hearing>,
+    /// The mix against its reference, as the engine has it.
+    pub compared: Signal<reference_compare::Compared>,
     pub link_song: Signal<Option<String>>,
     pub link_menu: Signal<bool>,
     /// The link's follow offset, ms (`transport_link.set_follow_offset`).
@@ -331,6 +333,15 @@ pub struct Screen {
     pub audio_shown: Signal<audio_editor::AudioView>,
     /// The audio editor shown: its keys, and what it draws where.
     pub audio_remote: audio_editor_view::AudioRemote,
+    /// What this window's note editor shows, and whether it's shown rather
+    /// than the audio.
+    pub tuning_shown: Signal<tuning_editor::TuningView>,
+    /// What's sung in each recording it has asked the engine about.
+    pub tuning_heard: Signal<tuning_editor_view::Heard>,
+    /// How many times the engine is hearing a take for it.
+    pub tuning_hearing: Signal<u32>,
+    /// The note editor shown: its keys, and what it draws where.
+    pub tuning_remote: tuning_editor_view::TuningRemote,
     /// What the MIDI editor last published of what it draws (its notes,
     /// keys, rows and the lane's points).
     pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
@@ -345,6 +356,8 @@ pub struct Screen {
     /// What the last look for the song's missing files came to, until its
     /// line is closed.
     pub missing_media: Signal<Option<media_finding::Finding>>,
+    /// The song's effects that aren't running, as the engine last said.
+    pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
     /// Which look that was (the engine numbers them).
     media_look: Rc<Cell<u64>>,
     /// What the open song is called: its folder's name, or the project
@@ -576,6 +589,7 @@ impl Screen {
             playhead: Signal::new(0.0),
             link: Signal::new(transport_link::Following::default()),
             hearing: Signal::new(setlist::Hearing::default()),
+            compared: Signal::new(reference_compare::Compared::default()),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
             link_offset: Signal::new(0.0),
@@ -605,12 +619,17 @@ impl Screen {
             audio: audio_editor_canvas::Meter::default(),
             audio_shown: Signal::new(audio_editor::AudioView::default()),
             audio_remote: audio_editor_view::AudioRemote::default(),
+            tuning_shown: Signal::new(tuning_editor::TuningView::default()),
+            tuning_heard: Signal::new(tuning_editor_view::Heard::new()),
+            tuning_hearing: Signal::new(0),
+            tuning_remote: tuning_editor_view::TuningRemote::default(),
             midi_geometry: Rc::default(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
             missing_media: Signal::new(None),
+            effects_not_running: Signal::new(Vec::new()),
             media_look: Rc::default(),
             song_name: Signal::new(None),
             picking: Signal::new(None),
@@ -1054,6 +1073,12 @@ impl Screen {
         if let Action::MixerView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            if *asked == mixer::MixerViewAction::ResetLoudness {
+                if let Some(meters) = &self.meters {
+                    meters.measure_master_afresh();
+                }
+                return Ok(None);
+            }
             return self.mixer_remote.scroll(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
         // The 3D stage's camera: the viewer keys were last pressed in.
@@ -1568,6 +1593,10 @@ impl Screen {
             self.audio_remote.key(key);
             return;
         }
+        if let Some(key) = tuning_editor::TuningKey::named(&run.name) {
+            self.tuning_remote.key(key);
+            return;
+        }
         // A command of the keymap's: resolved here, as `session do
         // command.<name>` is ([`Screen::run_command`]).
         if let Some(command) = key_bindings::Command::of_call(&run) {
@@ -1736,6 +1765,38 @@ impl Screen {
             Asked::Unloop => self.run(Edit::Transport(transport::TransportAction::SetLooping { on: false })),
             Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
+        }
+    }
+
+    /// What the note editor asks for, as the actions it is.
+    pub fn run_tuning_edit(&self, edit: tuning_editor_view::Edit) {
+        use tuning_editor_view::Edit as Asked;
+        match edit {
+            Asked::View(view) => {
+                let mut shown = self.tuning_shown;
+                shown.set(view);
+            }
+            Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Hear(items) => {
+                let request = vocal_tuning::TuningRequest::AnalyseTakes { items, again: false };
+                if self.ask_apart(vec![(Action::Tuner(request), AskedFor::Notes)]) {
+                    let mut hearing = self.tuning_hearing;
+                    hearing += 1;
+                }
+            }
+            Asked::Sung(item) => {
+                let source = self.project.peek().items.get(item).and_then(|item| audio_item::AudioItem::from_data(&item.data)).map(|audio| audio.source);
+                if let Some(source) = source {
+                    self.ask_apart(vec![(Action::TuningRead(vocal_tuning::TuningQuery::GetSungCurve { id: item }), AskedFor::Sung(source))]);
+                }
+            }
+            Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
+            Asked::Play => self.run(Edit::Transport(transport::TransportAction::Play)),
+            Asked::Stop => self.run(Edit::Transport(transport::TransportAction::Stop)),
+            Asked::Refused(why) => {
+                let mut refused = self.refused;
+                refused.set(Some(why));
+            }
         }
     }
 
@@ -2016,12 +2077,13 @@ impl Screen {
     }
 
     /// Each of `asks` run by the engine in order, on a thread of its own;
-    /// answered in [`take_engine_answers`](Self::take_engine_answers).
-    fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) {
+    /// answered in [`take_engine_answers`](Self::take_engine_answers). False
+    /// when there's no engine here to ask.
+    fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) -> bool {
         let Some(apart) = self.platform.studio.borrow().apart() else {
             let mut refused = self.refused;
             refused.set(Some("the engine isn't here to do it".into()));
-            return;
+            return false;
         };
         let mut held = self.engine_asks.borrow_mut();
         let asking = held.get_or_insert_with(|| EngineAsks::start(apart));
@@ -2030,6 +2092,7 @@ impl Screen {
         for (action, asked) in asks {
             asking.ask(action, asked);
         }
+        true
     }
 
     /// A read for the audio editor, on the same thread, in its turn: what's
@@ -2093,7 +2156,18 @@ impl Screen {
             if let Some(before) = ran.stepped_from {
                 self.platform.studio.borrow_mut().stepped_apart(before);
             }
+            if let AskedFor::Notes = asked {
+                let mut hearing = self.tuning_hearing;
+                let left = hearing.peek().saturating_sub(1);
+                hearing.set(left);
+            }
             match (ran.answer, asked) {
+                (Ok(Some(value)), AskedFor::Sung(source)) => {
+                    if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
+                        let mut heard = self.tuning_heard;
+                        heard.write().insert(source, Rc::new((&curve).into()));
+                    }
+                }
                 (Ok(Some(value)), AskedFor::BestComp(folder)) => {
                     if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
                         let project = self.platform.studio.borrow().project();
@@ -2105,6 +2179,12 @@ impl Screen {
                 (Ok(Some(value)), AskedFor::Cursor) => {
                     if let Some(at) = value.get("at").and_then(serde_json::Value::as_f64) {
                         self.run(timeline::TimelineAction::SetEditCursor { at }.into());
+                    }
+                }
+                (Ok(Some(value)), AskedFor::Staging) => {
+                    // Set here, not in the engine: one step this window undoes.
+                    if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
+                        self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
                     }
                 }
                 (Ok(Some(value)), AskedFor::MissingMedia) => {
@@ -2132,6 +2212,16 @@ impl Screen {
         shown.set((!finding.is_empty()).then_some(finding));
     }
 
+    /// Which of the song's effects the engine can't run.
+    fn follow_effects(&self) {
+        let Some(slots) = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().not_running()) else { return };
+        let now = crate::effects_not_running::of_the_song(&self.project.peek(), &slots);
+        let mut shown = self.effects_not_running;
+        if *shown.peek() != now {
+            shown.set(now);
+        }
+    }
+
     /// The open song's name, as its tab shows it.
     fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
@@ -2143,6 +2233,13 @@ impl Screen {
         if *shown.peek() != name {
             shown.set(name);
         }
+    }
+
+    /// Tracks brought to a loudness: the engine listens, off this thread,
+    /// and what it proposes is set as this window's own step.
+    pub fn stage_gains(&self, wanted: gain_staging::MatchLoudness) {
+        let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
+        self.ask_apart(vec![(gain_staging::GainStagingAction::MatchLoudness(measured).into(), AskedFor::Staging)]);
     }
 
     /// The song's missing files looked for, in `folder` or beside the song,
@@ -2401,6 +2498,7 @@ impl Screen {
         }
         if frame % MEDIA_EVERY_FRAMES == 1 {
             self.follow_media();
+            self.follow_effects();
         }
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
@@ -2697,6 +2795,10 @@ impl Screen {
             let following = engine.following();
             let offset = engine.follow_offset_ms();
             let hearing = engine.hearing();
+            let (compared, mut shown) = (engine.compared(), self.compared);
+            if *shown.peek() != compared {
+                shown.set(compared);
+            }
             let song = match following.place {
                 Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
                 _ => None,
@@ -3027,6 +3129,7 @@ pub fn App() -> Element {
             },
             SetlistBarHere {}
             crate::missing_media::MissingMediaHere {}
+            crate::effects_not_running::EffectsNotRunningHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}
@@ -3997,7 +4100,7 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
 }
 
 /// What the window does with an engine's answer.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum AskedFor {
     /// Nothing: the engine did it.
     Done,
@@ -4009,10 +4112,16 @@ enum AskedFor {
     Cursor,
     /// The files found are played from where they are.
     MissingMedia,
+    /// The gains proposed are set.
+    Staging,
     /// The audio editor draws what a quantise would do, by its number.
     Preview(u64),
     /// Its list of what to hear.
     Judged(u64),
+    /// The note editor has a take's notes, or was refused them.
+    Notes,
+    /// The pitch sung in this recording, for the note editor to draw.
+    Sung(media::MediaId),
 }
 
 /// A read's answer; refused, or not one, none and why in the log.
@@ -4932,7 +5041,10 @@ pub fn MixerPanelHere() -> Element {
     // The inserts' presets, and their own windows.
     let (presets, opening) = (screen.presets, screen.clone());
     let open = use_callback(move |block: effect_chains::BlockId| opening.open_effect(block));
-    use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open });
+    // Gain staging measures: asked of the engine apart, off this thread.
+    let staging = screen.clone();
+    let stage = use_callback(move |wanted| staging.stage_gains(wanted));
+    use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open, stage });
     // A held fader, heard as it moves and written where its strip's mode writes.
     let (touching, touches) = (screen.clone(), use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))));
     let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));
@@ -4945,17 +5057,28 @@ pub fn MixerPanelHere() -> Element {
     let published = screen.mixer_geometry.clone();
     // The wheel over the strips: `mixer_view.scroll_mixer`, traced, run back on the panel.
     let scrolling = screen.clone();
+    // The master at the right, its inserts' rack as tall as the tracks'.
+    let inserts_shown = use_signal(Vec::new);
+    use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
+    let length = use_memo(move || project_now.read().end());
+    let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
     rsx! {
-        MixerPanel {
-            project,
-            timeline: Some(timeline),
+        div { style: "display:flex; width:100%; height:100%; overflow:hidden;",
+        div { style: "flex:1 1 0; min-width:0; height:100%;", MixerPanel {
+            project: project.clone(),
+            timeline: Some(timeline.clone()),
             levels: None,
             execute,
             on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
             meter: Some(screen.mixer.clone()),
             remote: Some(screen.mixer_remote.clone()),
             on_scroll: move |action: mixer::MixerViewAction| scrolling.run_action(action.into()),
+        } }
+        div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
+            MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
+        }
+        crate::reference::LoudnessHere { length }
         }
     }
 }
@@ -4977,7 +5100,48 @@ pub(crate) fn EditorPanel() -> Element {
             None => screen.audio_shown.read().folder.is_some_and(|folder| project.tracks.get(folder).is_some()),
         }
     });
-    if audio() { rsx! { AudioEditorPanel {} } } else { rsx! { MidiEditorPanel {} } }
+    // The notes sung on one audio item's track, while they're asked for.
+    let notes = use_memo(move || audio() && screen.tuning_shown.read().open && screen.audio_shown.read().folder.is_none());
+    if notes() {
+        rsx! { TuningEditorPanel {} }
+    } else if audio() {
+        rsx! { AudioEditorPanel {} }
+    } else {
+        rsx! { MidiEditorPanel {} }
+    }
+}
+
+/// The note editor on the selected audio item's track, its notes the
+/// engine's.
+#[component]
+fn TuningEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let (timeline, transport) = (screen.timeline, screen.transport);
+    let selected = use_memo(move || timeline.read().presence.items.clone());
+    let playing = use_memo(move || transport.read().playing);
+    let asked = screen.tuning_hearing;
+    let hearing = use_memo(move || asked() > 0);
+    let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
+    let (running, keyed) = (screen.clone(), screen.clone());
+    let execute = use_callback(move |edit| running.run_tuning_edit(edit));
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Custom(tuning_editor_view::CONTEXT.to_owned())),
+            tuning_editor_view::TuningEditor {
+                project: screen.project,
+                selected,
+                view: screen.tuning_shown,
+                playhead: screen.playhead,
+                playing_now: playing,
+                heard: screen.tuning_heard,
+                hearing,
+                stores,
+                execute,
+                meter: screen.audio.clone(),
+                remote: screen.tuning_remote.clone(),
+            }
+        }
+    }
 }
 
 /// The audio editor on what's selected, its waveforms from the engine's
@@ -4992,6 +5156,11 @@ fn AudioEditorPanel() -> Element {
     let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
     let (running, keyed) = (screen.clone(), screen.clone());
     let execute = use_callback(move |edit| running.run_audio_edit(edit));
+    let shown = screen.tuning_shown;
+    let notes = use_callback(move |()| {
+        let mut shown = shown;
+        shown.with_mut(|shown| shown.open = true);
+    });
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             // A key on its way to the window: the audio editor's bindings first.
@@ -5008,6 +5177,7 @@ fn AudioEditorPanel() -> Element {
                 execute,
                 meter: screen.audio.clone(),
                 remote: screen.audio_remote.clone(),
+                onnotes: move |()| notes.call(()),
             }
         }
     }

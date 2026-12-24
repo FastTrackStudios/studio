@@ -152,6 +152,8 @@ contracts! {
     Recording: "read.get_project";
     Group: "read.get_project";
     MixSnapshot: "read.get_project";
+    Reference: "read.get_project";
+    GainStaging: "read.get_project";
     Timebase: "read.get_project";
     Editing: "read.get_project";
     Fixture: "read.get_project";
@@ -162,6 +164,8 @@ contracts! {
     Project: "read.get_project";
     Timeline: "read.get_project";
     AudioItem: "read.get_project";
+    Tuning: "tuning_read.list_tuned_notes";
+    Tuner: "read.get_project";
     MediaFinding: "read.get_project";
     MidiItem: "read.get_project";
     MidiSelection: "read.get_project";
@@ -288,6 +292,16 @@ reasons! {
         Conflict: SnapshotExists NameTaken;
         Refused: EmptyName OutOfRange;
     }
+    reference_compare::Refused {
+        NotFound: NoReference NoSuchTrack;
+        Refused: NotALevel Silent;
+        Failed: NotMeasured;
+    }
+    gain_staging::Refused {
+        NotFound: NoSuchTrack;
+        Refused: NoTracks EmptySpan NoSuchLevel Silent;
+        Failed: NotMeasured;
+    }
     timebase::TimebaseError {
         NotFound: NoSuchTrack;
         Refused: BadRuler;
@@ -342,6 +356,17 @@ reasons! {
     audio_item::AudioItemError {
         NotFound: NoSuchItem;
         Refused: NotAudio GainOutOfRange NoSource NothingPlays ManyItems;
+    }
+    vocal_tuning::TuningError {
+        NotFound: NoSuchItem NoSuchNote;
+        Conflict: NotesOverlap;
+        Refused: NotAudio NotAnalysed ShiftOutOfRange FormantOutOfRange AmountOutOfRange GainOutOfRange BadSnap MovedTooFar
+            SplitOutside NotNeighbours BadNotes;
+    }
+    vocal_tuning::TunerError {
+        Refused: NothingSung;
+        Failed: Unreadable Unwritten;
+        => inside: Refused;
     }
     media_finding::Refused {
         NotFound: NoFolder;

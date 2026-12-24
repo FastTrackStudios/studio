@@ -130,9 +130,12 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// Take in and answer this window's requests: from its frame loop.
-    pub fn serve(&self, screen: &Screen, platform: &Platform) {
-        for job in self.inbox.take(self.window) {
+    /// Take in and answer this window's requests: from its frame loop. How
+    /// many there were.
+    pub fn serve(&self, screen: &Screen, platform: &Platform) -> usize {
+        let jobs = self.inbox.take(self.window);
+        let served = jobs.len();
+        for job in jobs {
             let answer = match job.ask {
                 Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
@@ -151,6 +154,7 @@ impl Slot {
             // The asker may have stopped waiting: nothing to do then.
             let _ = job.reply.send(answer);
         }
+        served
     }
 }
 
@@ -522,6 +526,7 @@ impl agent_socket::Host for Host {
         let checked = self.engine.check_from_outside(&request.action);
         if self.windows == 0 {
             checked?;
+            self.engine.within_its_range(&request.action)?;
             return self.engine.run(request);
         }
         let window = window.unwrap_or(0).min(self.windows - 1);
@@ -533,6 +538,7 @@ impl agent_socket::Host for Host {
                 None => checked?,
             }
         }
+        self.engine.within_its_range(&request.action)?;
         let unanswered = || {
             Err(Refusal::Action(ActionError::BadArguments {
                 name: request.action.name().to_string(),
@@ -541,8 +547,10 @@ impl agent_socket::Host for Host {
         };
         // An edit the engine works out is the window's to make (its undo
         // takes it back), on this thread rather than between its frames; a
-        // read is of the same copy, so it sees the edit before it.
-        if let actions::Action::Edit(_) | actions::Action::EditRead(_) | actions::Action::Arrange(_) | actions::Action::ArrangeRead(_) = &request.action {
+        // read is of the same copy, so it sees the edit before it. What
+        // listens to the song takes as long as the song may: the window
+        // goes on drawing, and answering, meanwhile.
+        if let actions::Action::Edit(_) | actions::Action::EditRead(_) | actions::Action::Arrange(_) | actions::Action::ArrangeRead(_) | actions::Action::Listen(_) = &request.action {
             let Some(Answer::Apart(apart)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs())) else { return unanswered() };
             let ran = apart?.run(request.action);
             if let Some(before) = ran.stepped_from {

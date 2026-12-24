@@ -873,7 +873,7 @@ pub fn ArrangementView(
             let areas = comping
                 .active_comp()
                 .or_else(|| comping.comps().first())
-                .map(|comp| comp.areas.iter().filter_map(|area| Some((lanes.iter().position(|lane| *lane == area.lane)?, area.start, area.end))).collect())
+                .map(|comp| comp.areas.iter().filter_map(|area| Some((lanes.iter().position(|lane| *lane == area.lane)?, area.start, area.end, (area.fade_in, area.fade_out)))).collect())
                 .unwrap_or_default();
             Some((*track, lanes, areas))
         })
@@ -1199,7 +1199,7 @@ pub fn ArrangementView(
                 mixer::StripId::Master(_) => None,
             })
             .collect();
-        let take_lanes: Vec<crate::geometry::TakeLanes> = shown_lanes.iter().map(|(track, lanes, areas)| (*track, lanes.clone(), areas.clone())).collect();
+        let take_lanes: Vec<crate::geometry::TakeLanes> = shown_lanes.iter().map(|(track, lanes, areas)| (*track, lanes.clone(), areas.iter().map(|(lane, from, to, _)| (*lane, *from, *to)).collect())).collect();
         // The panel's rows near what's on screen (a screen's height either
         // side): laying out every row's page for its hit areas was most of
         // what publishing still cost.
@@ -2418,12 +2418,12 @@ fn BrowserChip(label: String, attribute: &'static str, onpress: EventHandler<Mou
     }
 }
 
-/// A track's take lanes drawn: its key, how many, and each lane's band
-/// (index, top, height).
-pub(crate) type LaneBand = (String, usize, Vec<(usize, f64, f64)>);
+/// A track's take lanes drawn: its key, how many, and what its comp plays
+/// (the lane, from, to, the fades in and out).
+pub(crate) type LaneBand = (String, usize, Vec<(usize, f64, f64, (f64, f64))>);
 
 /// A track whose lanes show, its lanes, and each lane's band.
-type ShownLanes = (track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>);
+type ShownLanes = (track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64, (f64, f64))>);
 
 /// Where a point of the canvas is: the time and track under it, and the
 /// take lane, if one.
@@ -2634,7 +2634,7 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
             let areas = comping
                 .active_comp()
                 .or_else(|| comping.comps().first())
-                .map(|comp| comp.areas.iter().filter_map(|area| Some((lanes.iter().position(|lane| *lane == area.lane)?, area.start, area.end))).collect())
+                .map(|comp| comp.areas.iter().filter_map(|area| Some((lanes.iter().position(|lane| *lane == area.lane)?, area.start, area.end, (area.fade_in, area.fade_out)))).collect())
                 .unwrap_or_default();
             Some((mixer_view_model::guid_of(mixer::StripId::Track(*track)), lanes.len(), areas))
         })

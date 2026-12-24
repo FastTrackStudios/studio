@@ -290,6 +290,22 @@ pub fn item_name(item: &item::Item) -> String {
     item_name_in(item, &show::ShowDocument::default())
 }
 
+/// The rating of the take an item is, on its track's lane; none on no lane.
+#[must_use]
+pub fn rating_of(item: &item::Item) -> Option<item::Rating> {
+    item.take(item.lane?)?.rating
+}
+
+/// `name` with the item's rating before it: its stars, or ✗ for a take
+/// turned down.
+fn starred(item: &item::Item, name: String) -> String {
+    match rating_of(item) {
+        Some(item::Rating::Up(stars)) => format!("{} {name}", "\u{2605}".repeat(usize::from(stars))),
+        Some(item::Rating::Down) => format!("\u{2717} {name}"),
+        None => name,
+    }
+}
+
 /// [`item_name`] with the show at hand: a lighting item playing a cue is
 /// named by the cue's name.
 pub fn item_name_in(item: &item::Item, show: &show::ShowDocument) -> String {
@@ -363,7 +379,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
             let patch = patch_look(item, &rigs);
             let colour = patch.as_ref().and_then(|(_, colour)| *colour);
             let audio = (item.kind == audio_item::KIND).then(|| audio_item::AudioItem::from_data(&item.data)).flatten();
-            let name: std::sync::Arc<str> = patch.map_or_else(|| item_name_in(item, &project.show), |(name, _)| name).into();
+            let name: std::sync::Arc<str> = starred(item, patch.map_or_else(|| item_name_in(item, &project.show), |(name, _)| name)).into();
             ItemRow {
                 id: item.id,
                 guid: item_guid(item.id).into(),
@@ -805,6 +821,8 @@ struct Memo {
     serial: u64,
     /// Its own colour, when its kind gives one (a patch change: its patch's).
     colour: Option<u32>,
+    /// Its take's rating, as its name was made with.
+    rating: Option<item::Rating>,
 }
 
 impl Memo {
@@ -816,7 +834,8 @@ impl Memo {
         Memo {
             data: item.data.clone(),
             kind: item.kind.as_str().into(),
-            name: patch.as_ref().map_or_else(|| item_name_in(item, show), |(name, _)| name.clone()).into(),
+            name: starred(item, patch.as_ref().map_or_else(|| item_name_in(item, show), |(name, _)| name.clone())).into(),
+            rating: rating_of(item),
             guid: item_guid(item.id).into(),
             colour: patch.and_then(|(_, colour)| colour),
             chart: midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart),
@@ -872,7 +891,7 @@ impl ItemsMemo {
         let rigs = &self.rigs;
         for item in items {
             let made = match self.kept.get_mut(&item.id) {
-                Some(memo) if memo.data.shares(&item.data) && *memo.kind == *item.kind => continue,
+                Some(memo) if memo.data.shares(&item.data) && *memo.kind == *item.kind && memo.rating == rating_of(item) => continue,
                 Some(memo) => {
                     self.next += 1;
                     *memo = Memo::of(item, self.next, show, rigs);

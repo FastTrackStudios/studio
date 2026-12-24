@@ -23,8 +23,12 @@ stretch-dsp.workspace = true
 # An item's envelopes: their curves, and the faders' balance law for pan.
 curve.workspace = true
 mixer.workspace = true
+# Takes whose notes are tuned.
+vocal-tuning.workspace = true
 
 [dev-dependencies]
+vocal-tuning = { workspace = true, features = ["fake"] }
+vocal-tuning-dsp.workspace = true
 # The warp's properties over any markers (src/warp.rs).
 proptest = "1"
 track.workspace = true

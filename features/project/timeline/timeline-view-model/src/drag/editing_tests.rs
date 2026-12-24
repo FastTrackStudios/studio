@@ -142,7 +142,7 @@ fn takes() -> ProjectState {
     let on = |action| ProjectAction::from(LaneAction { owner: Owner::Track(VOX), action });
     let lanes = [LaneId(1), LaneId(2)].map(|id| on(CompingAction::AddLane { lane: Lane::new(id, "Take"), at: None }));
     let items = [(A, 1), (B, 2)].map(|(id, lane)| ItemAction::AddItem { item: Item { lane: Some(LaneId(lane)), ..audio(id, VOX, 2.0, 2.0) } }.into());
-    let actions: Vec<ProjectAction> = lanes.into_iter().chain(items).chain([on(CompingAction::SetActiveLane { id: LaneId(1) })]).collect();
+    let actions: Vec<ProjectAction> = lanes.into_iter().chain(items).chain([on(CompingAction::PlayLane { lane: LaneId(1) })]).collect();
     song([]).apply_all(&actions).expect("builds")
 }
 

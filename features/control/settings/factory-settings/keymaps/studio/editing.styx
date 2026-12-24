@@ -32,6 +32,13 @@ bindings (
     {keys "<S-tab>", action "command.next_attack back=true", desc "To the note or word before"}
     {keys "<A-down>", action "command.swap_comp_area back=false", desc "Comp: the area under the cursor from the next lane down"}
     {keys "<A-up>", action "command.swap_comp_area back=true", desc "Comp: the area under the cursor from the lane above"}
+    {keys "<C-A-f>", action "command.flatten_comp", desc "Comp: made into plain items on a lane of its own"}
+    {keys "<A-0>", action "command.rate_take stars=0", desc "Rate the take: none"}
+    {keys "<A-1>", action "command.rate_take stars=1", desc "Rate the take: 1 star"}
+    {keys "<A-2>", action "command.rate_take stars=2", desc "Rate the take: 2 stars"}
+    {keys "<A-3>", action "command.rate_take stars=3", desc "Rate the take: 3 stars"}
+    {keys "<A-4>", action "command.rate_take stars=4", desc "Rate the take: 4 stars"}
+    {keys "<A-5>", action "command.rate_take stars=5", desc "Rate the take: 5 stars"}
     {keys "d", action "command.delete_selected_items", desc "Delete selected items"}
     {keys "q", action "edit.quantize_events", desc "Quantize the kit to the grid (the selected track's group)", why "A kit is many mics of one performance: cutting and moving them apart would put it out of phase with itself, so the kit quantizes as one — and once a section's settings are judged, the next is one key."}
     {keys "<delete>", action "command.delete_selected_items", desc "Delete"}
