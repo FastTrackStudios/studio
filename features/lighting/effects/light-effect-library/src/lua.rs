@@ -51,7 +51,9 @@ impl Budget {
 /// functions to call.
 pub(crate) struct Loaded {
     effect: Effect,
-    lua: Lua,
+    /// Its script's machine, kept only while there's a function to call:
+    /// one is most of half a megabyte, and most files are data alone.
+    lua: Option<Lua>,
     budget: Arc<Budget>,
     recipe: Option<Function>,
     frame: Option<Function>,
@@ -112,7 +114,7 @@ impl Loaded {
         let written = effect.phaser.as_ref().map(crate::phaser::Phaser::written).unwrap_or_default();
         let mut loaded = Self {
             effect,
-            lua,
+            lua: (recipe.is_some() || frame.is_some()).then_some(lua),
             budget,
             recipe,
             frame,
@@ -130,14 +132,14 @@ impl Loaded {
 
     pub(crate) fn recipe_with(&self, params: &BTreeMap<String, f32>, limits: Limits) -> Result<Recipe, EffectError> {
         let name = &self.effect.name;
-        let Some(build) = &self.recipe else {
+        let (Some(build), Some(lua)) = (&self.recipe, &self.lua) else {
             return self.effect.recipe.clone().ok_or_else(|| refusal(name, "it has no recipe"));
         };
         self.budget.arm(limits.load);
         let built = self
-            .params(params)
+            .params(lua, params)
             .and_then(|p| build.call::<Value>(p))
-            .and_then(|value| self.lua.from_value::<Recipe>(value));
+            .and_then(|value| lua.from_value::<Recipe>(value));
         self.budget.disarm();
         built.map_err(|e| fault(name, &e, &self.budget))
     }
@@ -155,17 +157,19 @@ impl Loaded {
             phaser.frame_of(frame, fixtures, cells, &self.inputs.written, out);
             return Ok(());
         }
-        let Some(run) = self.frame.clone() else {
+        let (Some(run), Some(lua)) = (self.frame.clone(), self.lua.clone()) else {
             return Err(refusal(&self.effect.name, "it has no frame function"));
         };
         self.budget.arm(limits.frame);
-        let ran = self.run_frame(&run, frame, fixtures, cells, params, out);
+        let ran = self.run_frame(&lua, &run, frame, fixtures, cells, params, out);
         self.budget.disarm();
         ran.map_err(|e| fault(&self.effect.name, &e, &self.budget))
     }
 
+    #[expect(clippy::too_many_arguments, reason = "a frame's inputs, each its own")]
     fn run_frame(
         &mut self,
+        lua: &Lua,
         run: &Function,
         frame: &Frame<'_>,
         fixtures: &[Fixture<'_>],
@@ -173,9 +177,8 @@ impl Loaded {
         params: &BTreeMap<String, f32>,
         out: &mut Vec<FrameValue>,
     ) -> mlua::Result<()> {
-        let ctx = self.ctx(frame)?;
-        let params = self.params_kept(params)?;
-        let lua = &self.lua;
+        let ctx = self.ctx(lua, frame)?;
+        let params = self.params_kept(lua, params)?;
         let Inputs { fixtures: tables, attributes, places: kept_places, .. } = &mut self.inputs;
         let now = key(fixtures);
         if kept_places.0 != now || kept_places.1.len() != fixtures.len() {
@@ -244,9 +247,8 @@ impl Loaded {
     }
 
     /// `ctx` for `frame`: the table kept, its fields set again.
-    fn ctx(&mut self, frame: &Frame<'_>) -> mlua::Result<Table> {
+    fn ctx(&mut self, lua: &Lua, frame: &Frame<'_>) -> mlua::Result<Table> {
         if self.inputs.ctx.is_none() {
-            let lua = &self.lua;
             let made = Ctx {
                 ctx: lua.create_table()?,
                 audio: lua.create_table()?,
@@ -304,7 +306,7 @@ impl Loaded {
             let at = match pieces.iter().position(|(name, _)| name == hit.piece) {
                 Some(at) => at,
                 None => {
-                    pieces.push((hit.piece.to_string(), self.lua.create_table()?));
+                    pieces.push((hit.piece.to_string(), lua.create_table()?));
                     pieces.len() - 1
                 }
             };
@@ -320,21 +322,21 @@ impl Loaded {
     }
 
     /// The params table for `given`, made again only when they changed.
-    fn params_kept(&mut self, given: &BTreeMap<String, f32>) -> mlua::Result<Table> {
+    fn params_kept(&mut self, lua: &Lua, given: &BTreeMap<String, f32>) -> mlua::Result<Table> {
         if let Some((was, table)) = &self.inputs.params
             && was == given
         {
             return Ok(table.clone());
         }
-        let table = self.params(given)?;
+        let table = self.params(lua, given)?;
         self.inputs.params = Some((given.clone(), table.clone()));
         Ok(table)
     }
 
     /// The params table: each declared default, overlaid with `given`
     /// clamped to its range.
-    fn params(&self, given: &BTreeMap<String, f32>) -> mlua::Result<Table> {
-        let table = self.lua.create_table()?;
+    fn params(&self, lua: &Lua, given: &BTreeMap<String, f32>) -> mlua::Result<Table> {
+        let table = lua.create_table()?;
         for (name, param) in &self.effect.params {
             let value = given.get(name).map_or(param.default, |v| param.clamp(*v));
             table.raw_set(name.as_str(), value)?;
@@ -544,4 +546,18 @@ fn fault(name: &str, error: &mlua::Error, budget: &Budget) -> EffectError {
 fn luau_web_ready() {
     #[cfg(target_arch = "wasm32")]
     luau_web::ready();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file that is data alone lets its script's machine go once read;
+    /// one with a function to call keeps it.
+    #[test]
+    fn only_a_file_with_a_function_keeps_its_machine() {
+        let kept = |text: &str| Loaded::compile("it", text, &BTreeMap::new(), Limits::default()).expect("loads").lua.is_some();
+        assert!(!kept("return { matricks = { wings = 2 } }"));
+        assert!(kept("return { frame = function(ctx, f, p) return { dimmer = 1 } end }"));
+    }
 }

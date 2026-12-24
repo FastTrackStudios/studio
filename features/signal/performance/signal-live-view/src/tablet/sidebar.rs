@@ -189,8 +189,8 @@ fn rig_button() -> String {
 #[component]
 fn RigRow(here: RigHere) -> Element {
     let (said, button, load) = match &here.state {
-        RigState::Loaded => ("Rig loaded on this computer", "Unload rig", false),
-        RigState::Controller { .. } => ("Controller · no rig on this computer", "Load rig", true),
+        RigState::Loaded => ("Loaded", "Unload rig", false),
+        RigState::Controller { .. } => ("Not loaded", "Load rig", true),
     };
     let failed = match &here.state {
         RigState::Controller { failed: Some(why) } => Some(why.clone()),
