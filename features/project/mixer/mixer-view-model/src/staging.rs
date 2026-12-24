@@ -1,0 +1,86 @@
+//! The list that brings a strip's track, or all those selected with it, to
+//! a loudness by their trims or their faders. The engine measures and
+//! moves them, as one step.
+
+use gain_staging::{MatchLoudness, Target, Where};
+use track::TrackId;
+
+use crate::inserts::Ask;
+use crate::list::Row;
+
+/// The loudnesses offered, LUFS: room for a loud mix, and a hotter feed.
+const OFFERED: [f64; 2] = [-23.0, -18.0];
+
+/// What `track`'s strip offers, with these tracks `picked`.
+#[must_use]
+pub fn menu(track: TrackId, picked: &[TrackId]) -> Vec<Row<Ask>> {
+    let tracks: std::collections::BTreeSet<TrackId> = crate::output::chosen(track, picked).into_iter().collect();
+    let rows = |together: bool| {
+        let tracks = tracks.clone();
+        [("Trim", Where::Trim), ("Fader", Where::Fader)]
+            .into_iter()
+            .flat_map(move |(name, control)| {
+                let tracks = tracks.clone();
+                OFFERED.map(move |lufs| {
+                    let wanted = MatchLoudness {
+                        tracks: tracks.clone(),
+                        span: None,
+                        target: Target { lufs, ..Target::default() },
+                        control,
+                        together,
+                        dry_run: false,
+                    };
+                    Row::Pick {
+                        label: format!("{name} to {lufs:.0} LUFS"),
+                        checked: false,
+                        edit: Ask::Stage(wanted),
+                    }
+                })
+            })
+    };
+    let mut list = Vec::new();
+    if tracks.len() > 1 {
+        list.push(Row::Heading(format!("Each of {} tracks", tracks.len())));
+        list.extend(rows(false));
+        list.push(Row::Heading("Together, their balance kept".into()));
+        list.extend(rows(true));
+    } else {
+        list.extend(rows(false));
+    }
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asked(rows: Vec<Row<Ask>>) -> Vec<MatchLoudness> {
+        rows.into_iter()
+            .filter_map(|row| {
+                if let Row::Pick {
+                    edit: Ask::Stage(wanted), ..
+                } = row
+                {
+                    Some(wanted)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_strip_is_staged_alone_or_with_those_selected_with_it() {
+        let alone = asked(menu(TrackId(1), &[TrackId(2), TrackId(3)]));
+        assert!(
+            alone
+                .iter()
+                .all(|wanted| wanted.tracks.iter().eq(&[TrackId(1)]) && !wanted.together),
+            "{alone:?}"
+        );
+        assert_eq!(alone.len(), 4, "the trim or the fader, to either loudness");
+        let picked = asked(menu(TrackId(2), &[TrackId(2), TrackId(3)]));
+        assert!(picked.iter().all(|wanted| wanted.tracks.len() == 2 && wanted.check().is_ok()));
+        assert_eq!(picked.iter().filter(|wanted| wanted.together).count(), 4);
+    }
+}

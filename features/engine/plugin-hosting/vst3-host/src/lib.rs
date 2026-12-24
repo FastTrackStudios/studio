@@ -365,6 +365,10 @@ impl PluginHost for Vst3Host {
         })
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         if let Health::Blocked { why } = self.health(id.clone()) {
             return Err(PluginError::Blocked { id: id.to_string(), why });

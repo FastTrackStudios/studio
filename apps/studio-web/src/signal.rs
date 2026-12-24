@@ -324,16 +324,48 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     let key = format!("{state:?}{}{:?}", loading(), started.read().as_ref().map(|now| Arc::as_ptr(&now.linked)));
     let here = RigHere { state, on_load };
     let now = started();
+    // A phone's width: the rig's pages, one at a time, the tabs at the foot.
+    let width = crate::browser::use_width();
+    let phone = whole && width() <= launcher_view::PHONE_WIDTH;
+    let mut page = use_signal(|| tab);
     rsx! {
         for key in [key] {
-            SignalPage { key: "{key}", tab, profile: profile.clone(), started: now.clone(), here: here.clone(), whole }
+            SignalPage { key: "{key}", tab: if phone { page() } else { tab }, profile: profile.clone(), started: now.clone(), here: here.clone(), whole: whole && !phone }
+        }
+        if phone {
+            PhoneTabs { on: page(), onpick: move |to| page.set(to) }
+        }
+    }
+}
+
+/// The rig's pages on a phone, at its foot under a thumb.
+#[component]
+fn PhoneTabs(on: Tab, onpick: EventHandler<Tab>) -> Element {
+    rsx! {
+        nav { "data-signal-tabs": "",
+            style: "position:absolute; left:12px; right:12px; bottom:calc(14px + env(safe-area-inset-bottom, 0px)); height:54px; display:flex; padding:4px; box-sizing:border-box; border:1px solid #2c2c31; border-radius:27px; background:#1c1c1f;",
+            for tab in [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser] {
+                button {
+                    key: "{tab.name()}",
+                    "data-signal-to": "{tab.name()}",
+                    "aria-current": if tab == on { "page" } else { "false" },
+                    style: format!(
+                        "flex:1; min-width:0; padding:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; border:none; border-radius:23px; background:{}; color:{}; font:600 11px system-ui, sans-serif; cursor:pointer;",
+                        if tab == on { "#17351f" } else { "transparent" },
+                        if tab == on { "#4ade80" } else { "#9aa0aa" },
+                    ),
+                    onclick: move |_| onpick.call(tab),
+                    launcher_view::Icon { name: launcher_view::tab_icon(tab), size: 20 }
+                    span { "{tab.name()}" }
+                }
+            }
         }
     }
 }
 
 /// One of Signal's pages over `profile`, played by the rig `started` here
 /// (none: unplugged); `here` its sidebar's Load. `whole`: the rig's whole
-/// screen (Signal's site), else the tab's page.
+/// screen (Signal's site, wider than a phone), else the tab's page.
 #[component]
 fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHere, whole: bool) -> Element {
     use_context_provider(|| here.clone());

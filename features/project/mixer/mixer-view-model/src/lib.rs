@@ -44,6 +44,7 @@ pub mod hit;
 pub mod input;
 pub mod inserts;
 pub mod list;
+pub mod loudness;
 pub mod meters;
 pub mod modes;
 pub mod output;
@@ -51,6 +52,7 @@ pub mod pointer;
 pub mod rack;
 pub mod rides;
 pub mod sends;
+pub mod staging;
 
 /// One channel strip as the mixer draws it: old `daw_proto::Track`'s
 /// fields that the strip reads, under their old names.

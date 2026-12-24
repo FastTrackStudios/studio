@@ -14,12 +14,16 @@ pub enum MixerViewAction {
     ScrollMixer { by: f64 },
     /// The strips scrolled so `x` is at the left edge.
     ScrollMixerTo { x: f64 },
+    /// The master's loudness (integrated, true peak, its history) measured
+    /// afresh from now on.
+    ResetLoudness,
 }
 
 impl MixerViewAction {
     /// Where the strips are scrolled to after it, from `at`, with
     /// `room` pixels past the left edge to scroll through (the strips'
-    /// length less the view's width): always within `0..=room`.
+    /// length less the view's width): always within `0..=room`. One that
+    /// isn't a scroll leaves them there.
     ///
     /// # Errors
     ///
@@ -28,6 +32,7 @@ impl MixerViewAction {
         let to = match self {
             MixerViewAction::ScrollMixer { by } if by.is_finite() => at + by,
             MixerViewAction::ScrollMixerTo { x } if x.is_finite() => x,
+            MixerViewAction::ResetLoudness => at,
             MixerViewAction::ScrollMixer { .. } | MixerViewAction::ScrollMixerTo { .. } => return Err(MixerViewError::NotADistance),
         };
         Ok(to.clamp(0.0, room.max(0.0)))

@@ -313,7 +313,8 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
     ];
     let does = places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| scene.bindings.does(place, keys))?;
     let swipe = take.map(|lane| (track, drag::swipe_comp(&scene.project, track), lane));
-    drag::grab(does, hit, edge.map(|(_, edge)| edge), fade.map(|(_, edge)| edge), swipe, pointer)
+    let near = drag::EDGE_PX / scene.pixels_per_second.max(f64::EPSILON);
+    drag::grab(does, hit, edge.map(|(_, edge)| edge), fade.map(|(_, edge)| edge), swipe, pointer).map(|grab| drag::on_seam(&scene.project, grab, near))
 }
 
 /// The lanes' drag: what [`taken`] takes hold of, previewed as it
