@@ -136,7 +136,9 @@ pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Ed
             _ => None,
         });
         let mut changed = false;
-        for (a, b) in refused.chain(split(&strokes, &solution.moments)) {
+        let pulled = split(&solution);
+        let pulled = pulled.iter().filter_map(|(a, b)| Some((of(a)?, of(b)?)));
+        for (a, b) in refused.chain(pulled) {
             if (a.now - b.now).abs() > LOOSE {
                 continue;
             }
@@ -161,15 +163,16 @@ pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Ed
     (edit, notes)
 }
 
-/// The strokes `moments` pulls apart that were recorded too near each other
-/// for a cut between them.
-fn split<'s>(strokes: &'s [Stroke], moments: &[solve::Moment]) -> Vec<(&'s Stroke, &'s Stroke)> {
+/// The strokes, by id, that `solution` pulls apart and that were recorded
+/// too near each other for a cut between them.
+fn split(solution: &solve::Solution) -> Vec<(String, String)> {
     let shift = |m: &solve::Moment| m.lands() - m.recorded;
-    let mut kept: Vec<&solve::Moment> = moments.iter().filter(|m| !m.deleted).collect();
+    let first = |m: &solve::Moment| Some(solution.strokes.get(*m.hits.first()?)?.id.clone());
+    let mut kept: Vec<&solve::Moment> = solution.moments.iter().filter(|m| !m.deleted).collect();
     kept.sort_by(|a, b| a.recorded.total_cmp(&b.recorded));
     kept.windows(2)
         .filter(|w| w[1].recorded - w[0].recorded < INSEPARABLE && (shift(w[1]) - shift(w[0])).abs() > AS_PLAYED)
-        .filter_map(|w| Some((strokes.get(*w[0].hits.first()?)?, strokes.get(*w[1].hits.first()?)?)))
+        .filter_map(|w| Some((first(w[0])?, first(w[1])?)))
         .collect()
 }
 

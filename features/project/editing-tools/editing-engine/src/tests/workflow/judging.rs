@@ -159,12 +159,12 @@ fn the_planner_s_lines_are_a_target_and_stay_where_they_are_once_edited() {
     assert_eq!(again.report.moved, 0, "{:?}", again.report);
 }
 
-/// The kit with a snare by hand this long after its first kick.
-fn with_a_flam(song: &Song, after: f64) -> (Song, editing::EventId) {
+/// The kit with a snare by hand 60 ms after its first kick.
+fn with_a_flam(song: &Song) -> (Song, editing::EventId) {
     let mut flam = first_kick(song);
     flam.id = editing::EventId("Snare@flam".into());
     flam.class = ClassLabel::new("Snare");
-    flam.at += after;
+    flam.at += 0.060;
     let id = flam.id.clone();
     let mut song = song.clone();
     song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: flam }).unwrap();
@@ -172,11 +172,17 @@ fn with_a_flam(song: &Song, after: f64) -> (Song, editing::EventId) {
 }
 
 fn sent(song: &Song, to: &[(&editing::EventId, f64)]) -> (Vec<String>, Result<EditOutcome, editing::RequestError>) {
+    sent_without(song, to, &[])
+}
+
+/// [`sent`], these strokes' own cuts taken out as well.
+fn sent_without(song: &Song, to: &[(&editing::EventId, f64)], out: &[&editing::EventId]) -> (Vec<String>, Result<EditOutcome, editing::RequestError>) {
     let group = group(song);
     let mut edit = slip_dsp::solve::Edit::default();
     for (id, at) in to {
         edit.targets.insert(id.0.clone(), *at);
     }
+    edit.remove.extend(out.iter().map(|id| id.0.clone()));
     let base = crate::cut::Base::Now;
     let (settled, said) = crate::cut::settled(song, &group, &group.settings, edit, base);
     let cut = crate::cut::cut(song, &group, &group.settings, &settled, base, &mut crate::cut::Ids::of(song));
@@ -185,7 +191,7 @@ fn sent(song: &Song, to: &[(&editing::EventId, f64)]) -> (Vec<String>, Result<Ed
 
 #[test]
 fn a_loose_pair_sent_to_one_line_keeps_its_distance_and_is_said() {
-    let (song, flam) = with_a_flam(&prepared().0, 0.060);
+    let (song, flam) = with_a_flam(&prepared().0);
     let kick = first_kick(&song);
     let (said, cut) = sent(&song, &[(&kick.id, 1.030), (&flam, 1.030)]);
     assert_eq!(said.len(), 1, "{said:?}");
@@ -196,9 +202,19 @@ fn a_loose_pair_sent_to_one_line_keeps_its_distance_and_is_said() {
 
 #[test]
 fn strokes_too_near_to_cut_between_are_never_pulled_apart() {
-    let (song, flam) = with_a_flam(&prepared().0, 0.015);
-    let kick = first_kick(&song);
-    let (said, cut) = sent(&song, &[(&kick.id, kick.at), (&flam, kick.at + 0.060)]);
+    // On the second kick, the first let go of: the solve's own count of
+    // the strokes is not the group's.
+    let (song, ..) = prepared();
+    let kicks: Vec<editing::Event> = group(&song).events.into_iter().filter(|e| e.class.0 == "Kick").collect();
+    let [gone, kick, ..] = kicks.as_slice() else { panic!("two kicks") };
+    let mut flam = kick.clone();
+    flam.id = editing::EventId("Snare@flam".into());
+    flam.class = ClassLabel::new("Snare");
+    flam.at += 0.015;
+    let mut song = song;
+    song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: flam.clone() }).unwrap();
+    let flam = flam.id;
+    let (said, cut) = sent_without(&song, &[(&kick.id, kick.at), (&flam, kick.at + 0.060)], &[&gone.id]);
     assert_eq!(said.len(), 1, "{said:?}");
     let edited = apply(&song, &cut.expect("nothing to refuse"));
     let apart = plays(&edited, &flam) - plays(&edited, &kick.id);
