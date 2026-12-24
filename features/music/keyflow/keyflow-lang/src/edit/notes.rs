@@ -1161,21 +1161,30 @@ fn reach(score: &Score, pick: Pick) -> Pos {
 }
 
 /// Silence from `from` to `to`, as long as what is there, note for note:
-/// a tuplet's stays in it.
+/// a tuplet's stays in it. Of a note sounding through either end, the part
+/// between them.
 fn silence(score: &Score, voice: u8, from: Pos, to: Pos) -> Vec<Event> {
     let bars = score.voice_bars(voice);
     let mut out = Vec::new();
     for (bar, line) in bars.iter().enumerate().take(to.bar + 1).skip(from.bar) {
-        let places = line
-            .events
-            .iter()
-            .zip(line.starts())
-            .map(|(event, tick)| (event, Pos { bar, tick }));
-        out.extend(
-            places
-                .filter(|(_, at)| from <= *at && *at < to)
-                .map(|(event, _)| Event::rest(event.duration)),
-        );
+        let first = if bar == from.bar { from.tick } else { 0 };
+        let last = if bar == to.bar { to.tick } else { line.length };
+        for (event, start) in line.events.iter().zip(line.starts()) {
+            let end = start + event.duration.ticks();
+            let (start, until) = (start.max(first), end.min(last));
+            if start >= until {
+                continue;
+            }
+            if until - start == event.duration.ticks() {
+                out.push(Event::rest(event.duration));
+            } else {
+                out.extend(
+                    Duration::split_in(until - start, event.duration.tuplet)
+                        .into_iter()
+                        .map(Event::rest),
+                );
+            }
+        }
     }
     out
 }
