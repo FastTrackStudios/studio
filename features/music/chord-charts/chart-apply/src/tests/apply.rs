@@ -621,7 +621,8 @@ fn repeats_and_endings_come_back_from_the_chart_item() {
 
 #[test]
 fn a_rit_is_a_ramp_in_the_song_s_tempo_map() {
-    use tempo_map::{Seconds, TempoShape};
+    use tempo_map::TempoShape;
+    use time::Seconds;
     // 120 to 60 over two bars, then back: 2 s, 5.333 s at 90 on the way, 2 s.
     let laid = layout("Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n").unwrap();
     let ends = 2.0 + 8.0 * 60.0 / 90.0;
