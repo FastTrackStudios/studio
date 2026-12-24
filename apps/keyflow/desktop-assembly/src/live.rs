@@ -129,12 +129,13 @@ pub fn live(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction
     tracing::info!(keyflow.chart = %path.display(), keyflow.joined = ?joined, "keyflow: the chart's document");
     let keeper = joined.map_or_else(Keeper::default, Keeper::joined);
     let stop = Arc::new(AtomicBool::new(false));
+    let lock = Arc::new(Mutex::new(lock));
     let door = Door {
         network,
         folder: folder.to_path_buf(),
         keeper: keeper.clone(),
         changes: changes.clone(),
-        lock,
+        lock: lock.clone(),
         looked: 0.0,
     };
     pump(host.clone(), document.clone(), stop.clone(), door);
@@ -146,7 +147,7 @@ pub fn live(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction
         clock: Arc::new(now_ms),
         keeper,
         open_already: false,
-        keep: Arc::new(Kept { stop }),
+        keep: Arc::new(Kept { stop, lock }),
     })
 }
 
@@ -195,15 +196,21 @@ fn again(live: &Live) -> Box<dyn Fn() -> Option<Live> + Send> {
     })
 }
 
+/// The folder's lock, while it's ours.
+type Held = Arc<Mutex<Option<socket_carrier::lock::HostLock>>>;
+
 /// What a chart's document keeps while it's open: dropped, the pump stops
 /// and lets the folder go.
 struct Kept {
     stop: Arc<AtomicBool>,
+    lock: Held,
 }
 
 impl Drop for Kept {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        // At once: the next to open it isn't to join us.
+        drop(self.lock.lock().unwrap_or_else(PoisonError::into_inner).take());
     }
 }
 
@@ -215,7 +222,7 @@ struct Door {
     keeper: Keeper,
     changes: Arc<AtomicU64>,
     /// Ours while we host.
-    lock: Option<socket_carrier::lock::HostLock>,
+    lock: Held,
     /// When the folder was last looked at.
     looked: f64,
 }
@@ -225,7 +232,7 @@ impl Door {
     /// file with it, unless another who had joined was quicker. Then we join
     /// them. Tried again on the next look while it can't be done.
     fn mind(&mut self, host: &session_host::Host, now: f64) {
-        if self.lock.is_some() || !self.network.host_gone().is_raised() || now - self.looked < LOOK_MS {
+        if self.keeper.is_here() || !self.network.host_gone().is_raised() || now - self.looked < LOOK_MS {
             return;
         }
         self.looked = now;
@@ -243,7 +250,7 @@ impl Door {
         let socket = self.network.ready_to_share().map_err(|why| why.to_string())?;
         match socket_carrier::lock::claim(&self.folder, &socket).map_err(|why| why.to_string())? {
             Claim::Host(lock) => {
-                self.lock = Some(lock);
+                *self.lock.lock().unwrap_or_else(PoisonError::into_inner) = Some(lock);
                 self.keeper.take_over();
                 host.set_document(Some(hash(self.folder.as_os_str().as_encoded_bytes())));
                 // The window looks when the count moves: it saves then.
