@@ -38,6 +38,8 @@ app-shell-native = { workspace = true, features = ["hot-reload"] }
 dioxus-native.workspace = true
 # The command socket's lines, read on the window's thread.
 futures-util.workspace = true
+# Where the Documents folder is (charts kept when none are named).
+dirs = "7"
 # The chart heard: the piano on the sound card.
 keyflow-desktop-assembly.workspace = true
 

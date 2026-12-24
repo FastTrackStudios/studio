@@ -12062,6 +12062,7 @@ dependencies = [
  "deterministic",
  "dioxus",
  "dioxus-native",
+ "dirs",
  "fontique 0.12.0",
  "futures-util",
  "keyflow-desktop-assembly",
