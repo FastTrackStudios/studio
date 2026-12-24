@@ -98,6 +98,13 @@ pub enum ChartViewAction {
     ChartCut,
     /// The notes kept written from the note or beat selected (Ctrl+V).
     ChartPaste,
+    /// The notes copied, pasted at half their length (Ctrl+Shift+Q).
+    ChartPasteHalf,
+    /// The notes copied, pasted at double their length (Ctrl+Shift+W).
+    ChartPasteDouble,
+    /// What was copied before pasted at the notes selected, and they copied
+    /// in its place (Ctrl+Shift+X).
+    ChartSwap,
     /// A slur over the notes selected, or away (S).
     ToggleSlur,
     /// The notes selected held their full length, or not.
