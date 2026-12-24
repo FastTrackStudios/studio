@@ -306,7 +306,7 @@ impl Engine {
                 let outcome = self.arranger().arrange(&project, request).map_err(actions::Refusal::Arrange)?;
                 return Ok(WorkedOut {
                     answer: serde_json::to_value(outcome.report).expect("our own values serialize"),
-                    actions: outcome.items.into_iter().map(ProjectAction::Item).collect(),
+                    actions: outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried).collect(),
                 });
             }
             actions::Action::Edit(edit) => edit,

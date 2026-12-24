@@ -16,6 +16,8 @@ pub const SHORTEST: f64 = 0.001;
 pub struct Edited {
     pub items: Items,
     pub actions: Vec<ItemAction>,
+    /// What goes with them ([`crate::carried`]).
+    pub carried: Vec<project::ProjectAction>,
     pub report: Report,
     next: u64,
     next_group: u32,
@@ -30,6 +32,7 @@ impl Edited {
             next_group: all.iter().filter_map(|item| item.group).max().unwrap_or(0) + 1,
             items: project.items.clone(),
             actions: Vec::new(),
+            carried: Vec::new(),
             report: Report::default(),
         }
     }
@@ -222,6 +225,7 @@ impl Edited {
         self.report.spots.sort_by(|a, b| a.start.total_cmp(&b.start));
         Outcome {
             items: self.actions,
+            carried: self.carried,
             report: self.report,
         }
     }

@@ -35,7 +35,13 @@ fn with(items: impl IntoIterator<Item = Item>) -> ProjectState {
 
 fn after(project: &ProjectState, request: &R) -> (ProjectState, Outcome) {
     let outcome = plan(project, request).unwrap();
-    let actions: Vec<ProjectAction> = outcome.items.iter().cloned().map(Into::into).collect();
+    let actions: Vec<ProjectAction> = outcome
+        .items
+        .iter()
+        .cloned()
+        .map(Into::into)
+        .chain(outcome.carried.iter().cloned())
+        .collect();
     (project.apply_all(&actions).unwrap(), outcome)
 }
 
@@ -387,4 +393,46 @@ fn reversing_twice_is_as_it_was_and_an_edit_that_listens_says_so() {
         sensitivity: 0.5,
     };
     assert!(listens.listens() && plan(&project, &listens) == Err(ArrangeError::Listens));
+}
+
+/// A volume envelope on `track` with points at these seconds.
+fn volume(id: u32, track: TrackId, at: &[f64]) -> ProjectAction {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Point, Target};
+    let mut envelope = Envelope::new(EnvelopeId(id.into()), Target::Volume(track));
+    envelope.points = at.iter().map(|at| Point::new(*at, 1.0)).collect();
+    AutomationAction::AddEnvelope { envelope }.into()
+}
+
+#[test]
+fn automation_closes_up_with_its_track_and_markers_only_with_the_whole_song() {
+    use marker::{MarkId, Marker, MarkerAction};
+    let mark = MarkerAction::AddMarker {
+        marker: Marker::new(MarkId(1), 6.0, "Chorus"),
+    };
+    let project = with([piece(1, AMP, 0.0, 8.0, 0.0), piece(2, DI, 0.0, 8.0, 0.0)])
+        .apply_all(&[volume(1, AMP, &[0.0, 5.0]), volume(2, DI, &[0.0, 5.0]), mark.into()])
+        .unwrap();
+    let last = |project: &ProjectState, n: usize| project.automation.envelopes()[n].points.last().unwrap().at;
+    let out = |tracks: Vec<TrackId>| {
+        let on = On {
+            tracks,
+            from: Some(1.0),
+            to: Some(3.0),
+            ..On::default()
+        };
+        after(&project, &R::RemoveItems { on, close: true }).0
+    };
+    let one = out(vec![AMP]);
+    assert_eq!((last(&one, 0), last(&one, 1), one.marks.markers()[0].at), (3.0, 5.0, 6.0));
+    let all = out(vec![AMP, DI]);
+    assert_eq!((last(&all, 0), last(&all, 1), all.marks.markers()[0].at), (3.0, 3.0, 4.0));
+    let (wide, _) = after(
+        &all,
+        &R::InsertTime {
+            at: 1.0,
+            seconds: 2.0,
+            tracks: vec![],
+        },
+    );
+    assert_eq!((last(&wide, 0), wide.marks.markers()[0].at), (5.0, 6.0));
 }

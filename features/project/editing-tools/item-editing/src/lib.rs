@@ -29,6 +29,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
+mod carried;
 mod edited;
 mod plan;
 mod reach;
@@ -343,6 +344,8 @@ fn window() -> f64 {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outcome {
     pub items: Vec<ItemAction>,
+    /// What goes with them when time closes or opens: automation, markers.
+    pub carried: Vec<project::ProjectAction>,
     pub report: Report,
 }
 

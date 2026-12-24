@@ -35,5 +35,4 @@ Tighten follows the kick and snare's close mics, one lead part, or the grid. *Sl
 
 ## Not yet
 
-- Closing up moves items, not markers or automation.
 - Time can't be moved on a track where a comp plays: flatten the comp first.

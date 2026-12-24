@@ -10,12 +10,17 @@ description = "Editing recorded items by hand, many at once: split, trim, nudge,
 kind = "contract"
 
 [dependencies]
+automation.workspace = true
 comping.workspace = true
+effect-chains.workspace = true
 item.workspace = true
+marker.workspace = true
+parameters.workspace = true
 project.workspace = true
 schemars.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+time.workspace = true
 track.workspace = true
 
 [dev-dependencies]
