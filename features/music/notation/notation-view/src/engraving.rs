@@ -331,8 +331,8 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         .with_glyph_outlines(move |codepoint, size| fonts.glyph_outline(codepoint, size))
         .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic));
     let gap = if let Room::Paged { .. } = room { COLUMN_GAP } else { PAGE_GAP };
-    for page in sheets {
-        let drawn = writer.on_page(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only()).pieces(&layout.scene);
+    let drawings = writer.pages(&layout.scene, sheets.iter().map(|page| SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only()));
+    for (page, drawn) in sheets.into_iter().zip(drawings) {
         let (width, height) = (page.width * scale, page.height * scale);
         pages.push(Page { top, width, height, pieces: pieces(drawn), area: (page.x_offset, page.y_offset, page.width, page.height) });
         top += height + gap;

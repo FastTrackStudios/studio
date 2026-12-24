@@ -31,7 +31,7 @@ fn an_edit_in_a_long_chart() {
     for sections in [19, 60] {
         let text = long(sections);
         let mut stages: [Vec<f64>; 3] = Default::default();
-        let mut pages = 0;
+        let mut count = 0;
         for n in 0..40 {
             // Another chord each time, half way down.
             let at = text[text.len() / 2..].find("Gmaj7").unwrap() + text.len() / 2;
@@ -50,15 +50,13 @@ fn an_edit_in_a_long_chart() {
             let mut writer = SvgSerializer::new(SvgExportConfig::default())
                 .with_glyph_outlines(move |c, size| fonts.glyph_outline(c, size))
                 .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic));
-            for page in &laid.pages {
-                let on = SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only();
-                black_box(writer.on_page(on).pieces(&laid.scene));
-            }
+            let pages = laid.pages.iter().map(|page| SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only());
+            black_box(writer.pages(&laid.scene, pages));
             lap(2);
-            pages = laid.pages.len();
+            count = laid.pages.len();
         }
         let [read, laid, drawn] = stages;
-        println!("{} bars, {pages} pages", sections * 8);
+        println!("{} bars, {count} pages", sections * 8);
         report("read", read);
         report("lay out", laid);
         report("draw", drawn);
