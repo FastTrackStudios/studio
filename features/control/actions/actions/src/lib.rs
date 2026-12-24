@@ -1153,6 +1153,7 @@ actions! {
         ToggleMediaBay "toggle_media_bay" Changes,
         ToggleFxBay "toggle_fx_bay" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
+        ToggleRoutingMatrix "toggle_routing_matrix" Changes,
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
         OpenRender "open_render" Changes,

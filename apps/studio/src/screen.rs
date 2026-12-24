@@ -4082,6 +4082,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::bays::TrackManagerHere {} },
         ),
         kind(
+            key_bindings::command::ROUTING_MATRIX,
+            "Routing Matrix",
+            "ROUTE",
+            floating(180.0, 120.0, 960.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::RoutingMatrixHere {} },
+        ),
+        kind(
             key_bindings::command::ACTION_LIST,
             "Action List",
             "ACTS",
